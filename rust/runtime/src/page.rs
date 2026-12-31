@@ -4606,13 +4606,7 @@ impl<'doc> Page<'doc> {
         }
         interaction.view.project_motion(&self.layout);
         interaction.view.miss(&interaction.missed, &self.layout);
-        interaction.view.place_panels(
-            self.session
-                .mounted_scenes()
-                .iter()
-                .flat_map(|(_, scene)| scene.panels())
-                .collect(),
-        );
+        interaction.view.place_panels(&self.session);
         Ok(())
     }
 

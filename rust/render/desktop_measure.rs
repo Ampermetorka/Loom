@@ -1,8 +1,7 @@
 use super::{desktop_rows::{self, Flow}, face, resources};
 use loom_render::{
     Frame, Kind,
-    page_font::PageFont,
-    page_text::{FieldLines, TextPlace, TextRequest, requested, requested_with_font},
+    page_text::{FieldLines, TextPlace, TextRequest, requested},
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, PictureSource, Session, ShownText, TextAnswer, TextHost,
@@ -373,9 +372,7 @@ impl TextHost for DesktopMeasurer {
     }
 
     fn text_lines(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>) -> Option<(f64, usize)> {
-        let props = session.instances().get(item.instance as usize)?.properties.slice(session.properties())?;
-        let own = PageFont::local(props, session.values()).ok()?;
-        requested_with_font(session, item.instance, &[], own, item.text.to_owned(), Value::Null, place(width), |request| {
+        requested(session, item.instance, &[], item.text.to_owned(), Value::Null, place(width), |request| {
             let laid = self.laid(&request, None)?;
             let size = laid.measured(&mut Vec::new(), width).ok()?.answer(true).size;
             Some((size.width, laid.rows.len()))

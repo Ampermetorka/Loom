@@ -28,8 +28,13 @@ pub(super) struct Motion {
 }
 
 impl Motion {
-    pub fn sample(&mut self, screen: &mut Screen<'_>) -> Value {
-        screen.snapshot_scene(Grid::default(), &mut self.scene);
+    pub fn sample(&mut self, screen: &mut Screen<'_>) -> Result<Value, String> {
+        if screen.games.is_some() {
+            screen.draw_games()?;
+        } else {
+            screen.snapshot_scene(Grid::default(), &mut self.scene);
+        }
+        let drawn = screen.games.as_ref().and_then(|games| games.scene()).unwrap_or(&self.scene);
         let nodes = screen.runtime.instances();
         let page = &screen.viewport.page;
         let instances: HashMap<u32, usize> = (0..nodes.len())
@@ -42,7 +47,7 @@ impl Motion {
         let mut now = BTreeMap::new();
         let mut shown = Record::empty();
         page.presented(
-            &self.scene,
+            drawn,
             screen.viewport.size,
             |element, frame, opacity| {
                 let Some(&i) = instances.get(&element) else {
@@ -64,7 +69,7 @@ impl Motion {
                 now.insert(nodes[i].identity.0, seen);
             },
         );
-        let exits = &self.scene.exits;
+        let exits = &drawn.exits;
         for exit in &exits.samples {
             let Some(root) = self.seen.get(&exit.id).map(|root| root.frame) else {
                 continue;
@@ -99,6 +104,6 @@ impl Motion {
             }
         }
         self.seen = now;
-        Value::Record(shown)
+        Ok(Value::Record(shown))
     }
 }

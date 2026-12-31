@@ -967,7 +967,7 @@ fn empty_labels_shape_the_same_line_as_a_zero_width_space() {
 }
 
 #[test]
-fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
+fn a_text_is_measured_in_the_font_of_its_parent_without_its_line_limit() {
     let bytes = greeting();
     with_glyphs(|_| {
         let mut host = DesktopMeasurer::new(1.);
@@ -983,8 +983,8 @@ fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
             let item = TextItem { text: "Hello there", line_limit: 1, instance: inside };
             host.text_lines(item, width, snapshot.session).unwrap()
         };
-        assert_eq!(measured(1e6), (plain, 1));
-        assert_eq!(measured(plain - 1.).1, 2);
+        assert_eq!(measured(1e6), (large, 1));
+        assert_eq!(measured(plain).1, 2);
     });
 }
 

@@ -1,14 +1,25 @@
 #![forbid(unsafe_code)]
+use loom_render::{Frame, picture_layer::PictureLayer};
+use loom_runtime::{
+    display::{Effect, Step},
+    host::{NamedPicture, PictureSource},
+    layout::{
+        box_model::Size,
+        engine::TextAnswer,
+        page::{TextHost, TextItem},
+    },
+    page::Snapshot as PageSnapshot,
+};
 use loom_tools::{
     Value, json,
     protocol::{Fields, object},
     runner::{
         ast,
-        previews::{Candidate, SheetLayout, Tile, candidates, decode_variants, variant_reports},
+        previews::{Candidate, SheetLayout, Tile, candidates, command_with_host, decode_variants, variant_reports},
     },
     scenario::Scenarios,
 };
-use std::{fs, io::Write};
+use std::{fs, io::Write, path::Path};
 
 fn expand(input: &str, scenarios: Option<&Scenarios>) -> Result<Vec<Candidate>, String> {
     candidates(
@@ -696,4 +707,69 @@ fn chat_recipe_previews_use_deferred_lazy_rows() {
     assert!(!built_rows.iter().any(|id| id == "m-109"), "{built_rows:?}");
     assert!(built_rows.iter().any(|id| id == "m-120"), "{built_rows:?}");
     assert_eq!(list_height, Some(5076.));
+}
+
+#[derive(Default)]
+struct Host(Option<PictureSource>);
+
+impl TextHost for Host {
+    fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
+        TextAnswer { size: Size::default(), reusable: true }
+    }
+    fn image(&mut self, _: &str) -> Size {
+        Size::default()
+    }
+    fn set_pictures(&mut self, pictures: Option<PictureSource>) {
+        self.0 = pictures.or(self.0.take());
+    }
+}
+
+fn preview(folder: &Path, source: &str, mut drawn: impl FnMut(PageSnapshot<'_, '_>)) -> Host {
+    fs::create_dir_all(folder).unwrap();
+    let [page, sheet] = ["card.loom", "sheet.png"].map(|name| folder.join(name));
+    fs::write(&page, source).unwrap();
+    let args = [&*page.to_string_lossy(), r#"[{"label":"One"}]"#, &*sheet.to_string_lossy()].map(str::to_owned);
+    let mut host = Host::default();
+    command_with_host(&args, |shot| {
+        shot.preview_raster(&mut host, |_, page| {
+            drawn(page);
+            PictureLayer::covering(Frame { width: 40., height: 40., ..Frame::default() }).map_err(|error| format!("{error:?}"))
+        })
+    })
+    .unwrap();
+    fs::remove_dir_all(folder).unwrap();
+    host
+}
+
+#[test]
+fn previews_find_the_pictures_beside_the_page() {
+    let folder = std::env::temp_dir().join(format!("loom-previews-media-{}", std::process::id()));
+    fs::create_dir_all(folder.join("media")).unwrap();
+    fs::write(folder.join("media/media.json"), r#"{"photo":"photo.png"}"#).unwrap();
+    let find = preview(&folder, r#"Image("photo")"#, |_| {}).0.expect("the page has no pictures");
+    let Some(NamedPicture::File { path, scale }) = find("photo") else { panic!("the photo is not found") };
+    assert_eq!((path, scale), (folder.join("media/photo.png"), 1.));
+    assert!(find("other").is_none());
+}
+
+#[test]
+fn previews_show_animated_views_at_rest() {
+    let folder = std::env::temp_dir().join(format!("loom-previews-rest-{}", std::process::id()));
+    let mut drawn = vec![];
+    preview(
+        &folder,
+        r#"VStack {
+    Rect().fill(.red).frame(width: 10, height: 10).keyframes(opacity: [0, 1], duration: 1)
+    Rect().fill(.red).frame(width: 10, height: 10).opacity(0.5).keyframes(opacity: [0.2, 0.9], duration: 1, repeat: true)
+}"#,
+        |page| {
+            let steps = page.display.drawing().into_iter().flat_map(|scene| &scene.commands);
+            drawn.extend(steps.map(|command| match command.step {
+                Step::Group { effect: Effect::Opacity(opacity), .. } => Some(opacity),
+                Step::Fill { .. } => None,
+                ref other => panic!("{other:?}"),
+            }));
+        },
+    );
+    assert_eq!(drawn, [None, Some(0.5), None]);
 }

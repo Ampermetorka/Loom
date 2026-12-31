@@ -1,7 +1,9 @@
 mod command;
 mod font;
+pub(super) mod games;
 pub mod inspector;
 mod motion;
+pub(super) mod pager;
 mod query;
 mod record;
 mod report;
@@ -614,6 +616,9 @@ fn dispatch(screen: &mut Screen<'_>, rows: &[Row], request: &Value) -> Result<()
             if screen.viewport.scrollable(i)
                 && value.as_double().is_some_and(|v| v.abs() <= 1e5) =>
         {
+            if screen.flag(i, PropKey::Pager) {
+                return screen.turn_pager(i, value.as_double().unwrap());
+            }
             if screen.viewport.scroll(i, value.as_double().unwrap()) {
                 screen.layout()?;
                 screen.advance(0.)?
@@ -774,7 +779,7 @@ pub(crate) fn serve_desktop(
         let mut motion = motion::Motion::default();
         let mut sample = |screen: &mut Screen<'_>| match moves {
             true => motion.sample(screen),
-            false => Value::Record(Record::empty()),
+            false => Ok(Value::Record(Record::empty())),
         };
         loop {
             screen.advance(0.)?;
@@ -783,7 +788,7 @@ pub(crate) fn serve_desktop(
                 screen.advance(1000. / 60.)?;
                 let content = record::snapshot_content(screen)?;
                 frames.push(object([
-                    ("visible", sample(screen)),
+                    ("visible", sample(screen)?),
                     ("content", Value::Int(content)),
                 ]));
             }
@@ -810,7 +815,7 @@ pub(crate) fn serve_desktop(
                 ("calls", names(&screen.calls[calls..])),
                 ("events", names(&screen.events[events..])),
                 ("frames", Value::list(frames)),
-                ("sample", sample(screen)),
+                ("sample", sample(screen)?),
                 (
                     "findings",
                     Value::list(

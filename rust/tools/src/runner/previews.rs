@@ -15,12 +15,13 @@ use loom_code_editor::{
     sheet::SheetGrid,
 };
 use loom_render::picture_layer::PictureLayer;
-use loom_runtime::model::Frame;
+use loom_runtime::{host::PictureSource, model::Frame};
 use loom_strings::characters;
 use std::{
     collections::{HashMap, hash_map::Entry},
     fs,
     path::Path,
+    rc::Rc,
 };
 
 mod input;
@@ -88,6 +89,8 @@ pub fn command_with_host(
     check_output(&output, &inputs)?;
     let candidates = candidates(&variants, &source, scenarios.as_ref(), &[], input::edit)?;
     let env = &configured.env;
+    let named = target.as_deref().map(|file| super::screen_check::Named::beside(file, None, None)).transpose()?;
+    let named = named.map(Rc::new);
     let libraries = match target {
         Some(ref file) => super::registry(file, env)?,
         None => std::borrow::Cow::Borrowed(&env.libraries),
@@ -122,14 +125,16 @@ pub fn command_with_host(
         } else {
             (&light.0, light.1)
         };
-        let raster = capture(HostedShot::preview(
+        let mut shot = HostedShot::preview(
             page,
             &candidate.scenario,
             candidate.scale,
             remaining,
             Some(background),
             Some(palette.clone()),
-        ))?;
+        );
+        shot.pictures = named.clone().map(|named| -> PictureSource { Rc::new(move |name| named.find(name)) });
+        let raster = capture(shot)?;
         let tile = Tile::from_layer(&raster.pixels)?;
         remaining = remaining
             .checked_sub(u64::from(tile.width) * u64::from(tile.height))

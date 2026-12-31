@@ -2165,7 +2165,7 @@ impl<'a> Session<'a> {
         self.advance_scene_with_physics(None, now)
     }
 
-    pub(crate) fn advance_scene_with_physics(&mut self, drawing: Option<&crate::display::Scene>, now: f64) -> Result<()> {
+    pub fn advance_scene_with_physics(&mut self, drawing: Option<&crate::display::Scene>, now: f64) -> Result<()> {
         let Some(scene) = self.hosts.scene()? else { return Ok(()) };
         let fixed = self.has_handler("fixedTick");
         let ticking = self.has_handler("tick");
