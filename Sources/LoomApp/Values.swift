@@ -1,5 +1,6 @@
 import Foundation
 import LoomCore
+@_exported import func LoomCore.detectedTextLinks
 @_exported import struct LoomCore.Document
 @_exported import enum LoomCore.LoomAccess
 @_exported import struct LoomCore.LoomBarButtonSpec
@@ -14,14 +15,20 @@ import LoomCore
 @_exported import class LoomCore.LoomDocumentEvaluator
 @_exported import class LoomCore.LoomDocumentValue
 @_exported import protocol LoomCore.LoomEnvironment
+@_exported import enum LoomCore.LoomEventKind
+@_exported import protocol LoomCore.LoomFocusTarget
 @_exported import typealias LoomCore.LoomFont
 @_exported import struct LoomCore.LoomFontWeight
 @_exported import class LoomCore.LoomFunction
 @_exported import protocol LoomCore.LoomHost
+@_exported import protocol LoomCore.LoomHostLayer
 @_exported import enum LoomCore.LoomHostModules
+@_exported import protocol LoomCore.LoomHostWindow
+@_exported import protocol LoomCore.LoomInputEvent
 @_exported import class LoomCore.LoomLibraries
 @_exported import struct LoomCore.LoomLibrary
 @_exported import enum LoomCore.LoomListMerge
+@_exported import struct LoomCore.LoomModifierFlags
 @_exported import typealias LoomCore.LoomModuleResolver
 @_exported import struct LoomCore.LoomModuleSource
 @_exported import enum LoomCore.LoomPageRules
@@ -34,13 +41,14 @@ import LoomCore
 @_exported import enum LoomCore.LoomTextAlignment
 @_exported import enum LoomCore.LoomTrust
 @_exported import struct LoomCore.Node
-@_exported import func LoomCore.detectedTextLinks
+@_exported import func LoomCore.textLinkRuns
 @_exported import struct LoomGeometry.System
 @_exported import func LoomGeometry.floorToScreenPixels
 public typealias DocumentID = String
 public typealias Rules = LoomCore.LoomRules
 public typealias RowID = String
 public typealias Value = LoomCore.Value
+public typealias LoomCurve = LoomCore.LoomCurve
 public typealias LoomJSON = LoomCore.LoomJSON
 public typealias LoomRecord = LoomCore.LoomRecord
 public typealias LoomShape = LoomCore.LoomShape
