@@ -20,7 +20,6 @@ private final class PointerWindow: NSWindow {
 }
 
 final class HostedArtworkTests: XCTestCase {
-    @available(macOS 14.0, *)
     func testDirectPageMountsAndReleasesTheLayerAtItsMediaSlot() throws {
         let artwork = RecordingArtwork()
         let doc = try LoomCompiler.compile("""

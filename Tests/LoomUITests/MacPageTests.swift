@@ -99,7 +99,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual(($0 as? PageFailure)?.reason, reason, line: line) }
     }
 
-    @available(macOS 14.0, *)
     func testARowThatMovesOnADirectPageStartsItsMoveNow() throws {
         let document = try LoomCompiler.compile("""
             state loading = true
@@ -122,7 +121,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         for move in moves { XCTAssertEqual(move.beginTime, CACurrentMediaTime(), accuracy: 2) }
     }
 
-    @available(macOS 14.0, *)
     func testAPageThatGetsItsSizeLaterDrawsInTheColorsOfItsTheme() throws {
         let document = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
         var theme = LoomTheme.dark
@@ -140,7 +138,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(pictures[0], pictures[1])
     }
 
-    @available(macOS 14.0, *)
     func testAnInsetFromAnUpdateIsShownAndTheFirstRowsOpenWithoutAMove() throws {
         let document = try LoomCompiler.compile("""
             state ready = false
@@ -165,7 +162,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(tops, [50])
     }
 
-    @available(macOS 14.0, *)
     func testMacPageDestination() throws {
         let document = try LoomCompiler.compile("""
             state enabled = false
@@ -217,7 +213,6 @@ final class MacPageTests: XCTestCase, PageEvents {
             }
         }
     }
-    @available(macOS 14.0, *)
     func testTheAppsOwnDragDropsOnAViewThatNamesIt() throws {
         let document = try LoomCompiler.compile(#"state note = ""; Rect().frame(width: 80, height: 40).dropKinds("app").onDrop { note = text }"#)
         for direct in [false, true] {
@@ -246,7 +241,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testMacPageRefusesUntrustedDestinations() throws {
         let document = try LoomCompiler.compile("Text(\"page\")")
         for version: ((String) -> UInt64?)? in [nil, { _ in 1 }] {
@@ -257,7 +251,6 @@ final class MacPageTests: XCTestCase, PageEvents {
             }
         }
     }
-    @available(macOS 14.0, *)
     func testMacPageDeliversPictures() throws {
         let doc = try LoomCompiler.compile(#"Image("peer:1").frame(width: 30, height: 30)"#)
         var host: LoomPlatformView?
@@ -283,7 +276,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(releases.count, 1)
         XCTAssertTrue(releases.first === ticket)
     }
-    @available(macOS 14.0, *)
     func testAccountHeaderAcceptsProvidersBeforeOrAfterMount() throws {
         let avatar = "settingsRoot:avatar:1:peer:2:letters:22"
         let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Sidebar", functions: [
@@ -372,7 +364,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testPageKeepsAnUnresolvedAvatarUntilThePeerAndPhotoArrive() throws {
         let document = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 44, height: 44) }"#)
         let images = FakeImageSource()
@@ -406,7 +397,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(images.cancelled, ["peer:1"])
     }
 
-    @available(macOS 14.0, *)
     func testScrollThumbHandsItsFadeToTheLayer() throws {
         let doc = try LoomCompiler.compile(#"ScrollView { List(spacing: 0) { for i in range(60) key i { Rect().fill(.accent).frame(width: 90, height: 40) }.rowHeight(40) } }.fillWidth().fillHeight()"#)
         let app = LoomApplicationPage(id: "scroll", document: doc, context: context(.light, "scroll"), initialState: [:],
@@ -450,7 +440,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testApplicationPicturesFollowTheSource() throws {
         let doc = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 30, height: 20) }"#)
         for direct in [true, false] {
@@ -491,7 +480,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testProvidedPicturesLookLikeTheOriginalPageInEveryMode() throws {
         let doc = try LoomCompiler.compile("""
             HStack(spacing: 4) {
@@ -520,7 +508,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageTakesFocusOnlyWhenTheDocumentAcceptsIt() throws {
         for accepts in [true, false] {
             let document = try LoomCompiler.compile("""
@@ -560,7 +547,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageWearsTheTokensOfTheDocument() throws {
         let doc = try LoomCompiler.compile("""
             meta tokens = ["accent": "#ff0000"]
@@ -582,7 +568,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageDrawsEverySpanWhereTheOriginalPageDoes() throws {
         let texts = [
             ##"Text { Span("  +5 ").badge(.accent).color(.accentText).size(11).weight("bold"); Span("  Counts 20%") }.font(size: 13)"##,
@@ -628,7 +613,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testTextsOfTheAppLookAndActTheSameOnBothPages() throws {
         let words = "Ping @alex about hidden 🤡 words", font = NSFont.systemFont(ofSize: 13)
         let string = NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor.systemRed])
@@ -710,7 +694,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesMarkASelectionInOneRoundedShape() throws {
         final class Front: NSWindow {
             var key = true
@@ -762,7 +745,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesTurnByAWheelOfTheHost() throws {
         let document = try LoomCompiler.compile("""
             state page = 0
@@ -797,7 +779,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(reports[0], reports[1])
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesNameThePressedRowAndFollowItsPlace() throws {
         let document = try LoomCompiler.compile("""
             state gap = 0
@@ -829,7 +810,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesScrollWhereTheirDocumentAsks() throws {
         let document = try LoomCompiler.compile("""
             import scroll
@@ -1072,7 +1052,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesGiveThePictureOfOneElementWithoutWhatLiesBehindIt() throws {
         let document = try LoomCompiler.compile("""
             ZStack {
@@ -1111,7 +1090,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testAPressThatAsksTheWindowEndsWhenAnotherViewCoversThePage() throws {
         let document = try LoomCompiler.compile("""
             state taps = 0
@@ -1142,7 +1120,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "taps"), .int(2))
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesOpenTheSameTextMenuAndCopyTheSameText() throws {
         let document = try LoomCompiler.compile("""
             state link = ""
@@ -1201,7 +1178,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(told[1].last, "copy the guide [\"guide\"]")
     }
 
-    @available(macOS 14.0, *)
     func testAPageTellsItsChangesOutsideAWindow() throws {
         let document = try LoomCompiler.compile("""
             state shown = 0
@@ -1225,7 +1201,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageHearsAPressThatIsHeld() throws {
         let schedule = LoomView.scheduleLongPressWork
         var held: DispatchWorkItem?, delay = 0.0
@@ -1260,7 +1235,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "taps"), .int(1))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageRoutesKeysPastesAndShakesLikeTheOriginalPage() throws {
         let host = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("pass", [], kind: .action, summary: "")])
         let libraries = LoomLibraries.standard.merged(with: LoomLibraries([host]))
@@ -1355,7 +1329,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(view.hasEnteredText)
     }
 
-    @available(macOS 14.0, *)
     func testHostFollowsTheFirstScrollOfBothPages() throws {
         let document = try LoomCompiler.compile("""
             state rows = range(40)
@@ -1408,7 +1381,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(told[1], told[0])
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesPassTheSameClicksToTheHost() throws {
         final class Box: LoomNativeControl {
             let view = NSView(), hitPolicy: LoomNativeHitPolicy
@@ -1467,7 +1439,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(Set(answers[0]), ["page", "below", "native"])
     }
 
-    @available(macOS 14.0, *)
     func testContentAboveNativesStaysAboveTheMediaOfBothPages() throws {
         final class Box: LoomNativeControl {
             let view = NSView()
@@ -1505,7 +1476,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testHostedViewsKeepTheOrderOfTheDocumentOnBothPages() throws {
         final class Box: LoomNativeControl {
             let view = NSView(), hitPolicy: LoomNativeHitPolicy
@@ -1615,7 +1585,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNotEqual(first[0], first[2])
     }
 
-    @available(macOS 14.0, *)
     func testAFlightLandsTheSameWayOnBothPages() throws {
         let document = try LoomCompiler.compile("""
             state rows = [1]
@@ -1702,7 +1671,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testAPageThatGrowsWhileItIsShownDrawsItsNewPart() throws {
         let document = try LoomCompiler.compile("""
             state rows = 2
@@ -1733,7 +1701,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testAReleasedNativeIsNotMadeAgain() throws {
         final class Box: LoomNativeControl {
             let view = NSView()
@@ -1763,7 +1730,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false
@@ -1790,7 +1756,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testAnInactiveWindowPausesTheDirectPageAndAMenuKnowsItsEvent() throws {
         let host = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("menu", [], kind: .action, summary: "")])
         let libraries = LoomLibraries.standard.merged(with: LoomLibraries([host]))
@@ -1834,7 +1799,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNil(view.menuEvent)
     }
 
-    @available(macOS 14.0, *)
     func testHostsTakePressesFromBothPages() throws {
         let document = try LoomCompiler.compile("""
             state taps = 0
@@ -1893,7 +1857,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(Array(answers[0].prefix(2)), [.int(0), .double(0)])
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageAnswersThemeSourcesDrawsBadgesAndReportsUpdatesWithoutAWindow() throws {
         let document = try LoomCompiler.compile("""
             import theme
@@ -1932,7 +1895,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testScrollRequestsOfTheDocumentMoveBothPages() throws {
         let document = try LoomCompiler.compile("""
             import scroll
@@ -1967,7 +1929,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(places[1], places[0])
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesTellTheSameTabsMenusActionsAndHostedViews() throws {
         final class Box: LoomNativeControl {
             let view: NSView = NSButton(title: "Hosted", target: nil, action: nil)
@@ -2020,7 +1981,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(told[1], told[0])
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesOfferTheTooltipsOfTheDocument() throws {
         let document = try LoomCompiler.compile("""
             state name = "one"
@@ -2065,7 +2025,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(told[9].map(\.rect.height), [100])
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageRaisesTheSwitchLensAndFollowsTheWindowState() throws {
         let enabled = LoomControlLens.enabled
         LoomControlLens.enabled = { true }
@@ -2116,7 +2075,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testBothPagesAnswerSwipeAndHitQueries() throws {
         let document = try LoomCompiler.compile("""
             state page = 1
@@ -2154,7 +2112,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(answers[0][3].hasSuffix("true tile"))
     }
 
-    @available(macOS 14.0, *)
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1
@@ -2185,7 +2142,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         app.page?.close()
     }
 
-    @available(macOS 14.0, *)
     func testPageMountUsesTheWholeCompiledDocumentRegardlessOfItsName() throws {
         let plain = try LoomCompiler.compile(#"VStack { Text("Hello") Button("Done") {} }"#)
         let frame = CGRect(x: 0, y: 0, width: 260, height: 120)
@@ -2209,7 +2165,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         check(plain, false)
     }
 
-    @available(macOS 14.0, *)
     func testDirectSceneAndPhysicsReceiveGameKeysOnce() throws {
         for scene in [#"Scene3D(shadows: false) { Mesh(.box) }"#, #"""
         Physics(gravity: [0, 0]) {
@@ -2243,7 +2198,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectImageParticlesUseTheExistingEmitter() throws {
         let document = try LoomCompiler.compile("""
         state shown = true
@@ -2275,7 +2229,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNil(sparks(root))
     }
 
-    @available(macOS 14.0, *)
     func testDirectGlassMatchesTheOriginalSurfaceAndReleasesItsHost() throws {
         let document = try LoomCompiler.compile("""
         state shown = true
@@ -2309,7 +2262,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertFalse(child.isDescendant(of: host))
     }
 
-    @available(macOS 14.0, *)
     func testDirectRowsKeepTheFirstVisibleKeyWhenPagesChangeAboveAndBelow() throws {
         let document = try LoomCompiler.compile("""
         state sections = ["rest": []]
@@ -2350,7 +2302,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(view.visibleRows(within: "rows").first?.key, .string("r-2"))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageHidesSecretAndProtectedGroupsWithoutAShield() throws {
         let document = try LoomCompiler.compile("""
             VStack {
@@ -2386,7 +2337,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(guarded(try XCTUnwrap(host.layer)), 2)
     }
 
-    @available(macOS 14.0, *)
     func testDirectTextMovingFromSRGBToP3AtTheSameScaleMatchesAFreshP3Window() throws {
         let document = try LoomCompiler.compile(##"Text("Colour").foreground("#FF7700").font(size: 22)"##)
         let rect = CGRect(x: 0, y: 0, width: 180, height: 50)
@@ -2427,7 +2377,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(try pixels(start: .sRGB), try pixels(start: .displayP3))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageTilesTheThemePattern() throws {
         let document = try LoomCompiler.compile(#"Rect().gradient(type: "wallpaper", phase: 0).fillWidth().fillHeight()"#)
         let pattern = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
@@ -2444,7 +2393,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTFail("Missing theme pattern")
     }
 
-    @available(macOS 14.0, *)
     func testStyledLabelMatchesTheOriginalPageInBothThemes() throws {
         let doc = try LoomCompiler.compile("""
             VStack {
@@ -2456,7 +2404,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         try assertBothPagesDrawAlike("labels", doc, CGRect(x: 0, y: 0, width: 240, height: 140))
     }
 
-    @available(macOS 14.0, *)
     func testContentThatArrivesInAnOpenPageComesToRestWhereAFreshPagePutsIt() throws {
         let document = try LoomCompiler.compile("""
             state loaded = false
@@ -2508,7 +2455,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(late.last == fresh)
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageUsesTheStyledLettersOfMarkdownAndSpans() throws {
         let document = try LoomCompiler.compile("""
             VStack {
@@ -2537,7 +2483,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(pictures[0], pictures[1])
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageUsesTheDocumentBackgroundAndTheCurrentRowFont() throws {
         let document = try LoomCompiler.compile("""
             meta background = "surface"
@@ -2575,7 +2520,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testInsetPageTakesRowPressAndSearchInputAtItsSpokenFrames() throws {
         let document = try LoomCompiler.compile("""
             state query = ""
@@ -2619,7 +2563,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(host.session.value(of: "query"), .string("language"))
     }
 
-    @available(macOS 14.0, *)
     func testMacPageInputClientRangesCommandsAndGeometry() throws {
         let document = try LoomCompiler.compile("""
             state name = ""
@@ -2662,7 +2605,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(field.session.value(of: "name"), .string("testin"))
     }
 
-    @available(macOS 14.0, *)
     func testFirstPageEditorSkipsDisabledFieldsAndKeepsTheActiveSelection() throws {
         let document = try LoomCompiler.compile("""
             state name = ""
@@ -2699,7 +2641,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testResigningTheDirectPageEmptiesThePickerFieldAndTheTextCaret() throws {
         let document = try LoomCompiler.compile("""
             state time = ["hours": 9, "minutes": 5, "seconds": nil]
@@ -2752,7 +2693,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "name"), .string("abc"))
     }
 
-    @available(macOS 14.0, *)
     private func showFields(_ source: String, _ body: (LoomApplicationPage, LoomMacPageView, NSWindow, () -> [HostField]) throws -> Void) throws {
         var made: [HostField] = []
         var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
@@ -2773,7 +2713,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         try body(app, host, window) { made }
     }
 
-    @available(macOS 14.0, *)
     func testMacPageHostsTheFieldsOfARichPage() throws {
         try showFields("""
             state note = "one"
@@ -2811,7 +2750,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testMacPageMovesAHostFieldWithItsScrollView() throws {
         try showFields("""
             state note = ""
@@ -2842,7 +2780,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testMacPageHandsTheKeyboardBetweenItsOwnAndHostFields() throws {
         try showFields("""
             state query = ""
@@ -2891,7 +2828,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""
@@ -2924,7 +2860,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(failures.isEmpty)
     }
 
-    @available(macOS 14.0, *)
     func testPathTextMatchesTheOriginalPageInBothThemesAndAnimatesOnCoreAnimation() throws {
         let still = try LoomCompiler.compile("""
             ZStack(alignment: .topLeading) {
@@ -2974,7 +2909,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(failures.isEmpty)
     }
 
-    @available(macOS 14.0, *)
     func testAudioDocumentMatchesTheOriginalPageInBothThemes() throws {
         let document = try LoomCompiler.compile("""
             import audio
@@ -2989,7 +2923,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(failures.isEmpty)
     }
 
-    @available(macOS 14.0, *)
     func testShadersMatchTheOriginalPageInBothThemesAndKeepUntrustedLimits() throws {
         let document = try LoomCompiler.compile("""
             VStack(spacing: 10) {
@@ -3079,6 +3012,45 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         XCTAssertNotNil(bound?.inputs?.binding(0))
         XCTAssertTrue(failures.isEmpty)
+    }
+
+    func testADirectPageScrollsByTheTimerOfItsClockWhereThereIsNoDisplayLink() throws {
+        let document = try LoomCompiler.compile("""
+            ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth().id("row\\(r)") } } }.fillWidth().fillHeight()
+            """)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 200), rate = LoomFrameClock.benchRate, visible = LoomFrameClock.assumeVisible
+        (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = (60, true)
+        defer { (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = (rate, visible) }
+        let app = LoomApplicationPage(id: "timer", document: document, context: context(.light, "timer"), initialState: [:], frame: frame, trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = window(frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        var offsets: [CGFloat] = []
+        host.followPageScroll { offsets.append($0.scrollOffset.y) }
+        XCTAssertTrue(host.reveal(id: "row30", animated: true, flash: false))
+        var seen = -1
+        while offsets.count != seen {
+            seen = offsets.count
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        }
+        XCTAssertGreaterThan(offsets.count, 5)
+        XCTAssertEqual(offsets.last, 1120)
+    }
+
+    func testADirectPageNeverCutsWhatStandsOutsideItsFrame() throws {
+        let app = LoomApplicationPage(id: "outside", document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), context: context(.light, "outside"),
+                                      initialState: [:], frame: CGRect(x: 40, y: 40, width: 60, height: 60), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let window = window(frame, NSView(frame: frame))
+        defer { app.page?.close(); window.close() }
+        window.contentView?.addSubview(host)
+        app.startSources()
+        host.updateNow()
+        host.setFrameSize(CGSize(width: 80, height: 60))
+        window.display()
+        XCTAssertFalse(host.clipsToBounds)
+        XCTAssertEqual(host.layer?.masksToBounds, false)
     }
 }
 

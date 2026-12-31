@@ -53,7 +53,6 @@ final class OverlayTests: LoomUITestCase {
         XCTAssertEqual(grid.presentWindowOverlay(try flight(), trust: .app)?.view.trust, .user)
     }
 
-    @available(macOS 14.0, *)
     func testADirectPagePresentsAnOverlayThatClosesWhenThePageLeavesItsWindow() throws {
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         windows.append(window)

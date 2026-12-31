@@ -345,19 +345,17 @@ final class LoomLayerHostTests: XCTestCase {
             XCTAssertTrue(nested == alone, name)
             let expected = try rendered(page, width: 400, height: 90, images: Labels { ready })
             XCTAssertEqual(view.snapshotImage(scale: 2)?.dataProvider?.data as Data?, expected.snapshotImage(scale: 2)?.dataProvider?.data as Data?, name)
-            if #available(macOS 14.0, *) {
-                var context = LoomUIContext(theme: .light, localize: { $0 })
-                context.platform.directPage = "outer"
-                source.image = nil
-                let app = LoomApplicationPage(id: "outer", document: try document(page), context: context, initialState: [:],
-                                              frame: CGRect(x: 0, y: 0, width: 400, height: 90), images: source, trust: .app)
-                XCTAssertTrue(app.platformView is LoomMacPageView)
-                let delivered = expectation(description: name)
-                app.onReady = { delivered.fulfill() }
-                app.startSources()
-                wait(for: [delivered], timeout: 2)
-                XCTAssertEqual(source.image?.dataProvider?.data as Data?, alone, name)
-            }
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = "outer"
+            source.image = nil
+            let app = LoomApplicationPage(id: "outer", document: try document(page), context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 400, height: 90), images: source, trust: .app)
+            XCTAssertTrue(app.platformView is LoomMacPageView)
+            let delivered = expectation(description: name)
+            app.onReady = { delivered.fulfill() }
+            app.startSources()
+            wait(for: [delivered], timeout: 2)
+            XCTAssertEqual(source.image?.dataProvider?.data as Data?, alone, name)
         }
     }
 }

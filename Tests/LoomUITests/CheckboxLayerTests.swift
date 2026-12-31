@@ -41,7 +41,6 @@ final class CheckboxLayerTests: XCTestCase {
         XCTAssertEqual(LoomCheckboxControl.imageSize(CGSize(width: 14, height: 0)), CGSize(width: 14, height: 0))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPagePaintsBothPaymentChoicesAndChangesThemIndependently() throws {
         let doc = try LoomCompiler.compile("""
             state shipping = true

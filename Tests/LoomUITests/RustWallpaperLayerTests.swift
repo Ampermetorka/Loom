@@ -9,7 +9,6 @@ final class RustWallpaperLayerTests: RustPageTestCase {
     private let source = "Rect().fillWidth().fillHeight().gradient(type: \"wallpaper\")"
     private let colors = [0x7FA381, 0xFFF5C5, 0x336F55, 0xFBE37D].map { LoomTheme.rgb($0) }
 
-    @available(macOS 14.0, *)
     func testDirectPageRequestsTheThemePatternWhenWallpaperAppears() throws {
         let document = try LoomCompiler.compile("""
             state show = false

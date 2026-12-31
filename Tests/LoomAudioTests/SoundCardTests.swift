@@ -138,7 +138,6 @@ final class SoundCardTests: XCTestCase {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectMacPagePlaysAudioAndStopsWhenClosed() throws {
         let doc = try LoomCompiler.compile("""
         import audio

@@ -5,7 +5,6 @@ import LoomCore
 @testable import LoomUI
 
 final class AccessibilityLabelTests: XCTestCase {
-    @available(macOS 14.0, *)
     func testDirectPageSelectionAndMenuFollowTheDisplayedText() throws {
         let document = try LoomCompiler.compile("""
             state body = "alpha bravo gamma"
@@ -43,7 +42,6 @@ final class AccessibilityLabelTests: XCTestCase {
         XCTAssertNil(host.menu(for: click))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageLinksPerformTheirOwnActionAndExpireWithTheText() throws {
         let document = try LoomCompiler.compile("""
             state message = "[One](first) or [Two](second)"

@@ -78,7 +78,6 @@ final class PresentedNativeOrderTests: XCTestCase {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPagePlaysParentTracksAndExcludesProtectedMedia() throws {
         let doc = try LoomCompiler.compile("""
             state on = false
@@ -120,7 +119,6 @@ final class PresentedNativeOrderTests: XCTestCase {
         }
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageMeasuresMediaWithItsStateAndAvailableWidth() throws {
         let document = try LoomCompiler.compile(#"VStack { ZStack { Media("preview", state: 37).fillWidth() }.fillWidth() }.fillWidth()"#)
         var context = LoomUIContext(theme: .light, localize: { $0 })
@@ -143,7 +141,6 @@ final class PresentedNativeOrderTests: XCTestCase {
         XCTAssertEqual(control.view.frame.size, CGSize(width: 240, height: 120))
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageMountsReordersAndReleasesRealControls() throws {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.platform.directPage = "slots"

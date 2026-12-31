@@ -58,7 +58,6 @@ final class SymbolImageTests: XCTestCase {
         return contents as! CGImage
     }
 
-    @available(macOS 14.0, *)
     func testDirectPageTintsTheSystemSymbolAtItsDeclaredPointSize() throws {
         let source = #"VStack { Image("eye.slash.fill").symbol(size: 16, weight: .semibold).frame(width: 24, height: 24).tint(.accent).id("eye") }"#
         var context = LoomUIContext(theme: .light, localize: { $0 })
