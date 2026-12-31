@@ -1,7 +1,6 @@
 {
   "exports": [
     "loom_access_bounds",
-    "loom_access_role",
     "loom_access_tree",
     "loom_asset_values_check",
     "loom_asset_values_json",
@@ -712,7 +711,6 @@
   ],
   "declarations": [
     "loom_access_bounds",
-    "loom_access_role",
     "loom_access_tree",
     "loom_asset_values_check",
     "loom_asset_values_json",

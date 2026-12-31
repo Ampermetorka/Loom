@@ -48,7 +48,8 @@ struct HostedOwners {
 }
 
 extension Screen {
-    private static let roleAliases: [String: LoomAccessibilityRole] = ["busyIndicator": .progressIndicator, "incrementor": .slider]
+    private static let hostedRoles: [String: LoomAccessibilityRole] = ["busyIndicator": .progressIndicator, "button": .button, "checkBox": .checkBox, "group": .group, "image": .image, "incrementor": .slider,
+                                                                       "link": .link, "radioButton": .radioButton, "sensitive": .staticText, "slider": .slider, "staticText": .staticText]
 
     var hidesHostedViews: Bool { isAccessibilityHidden && !accessHost().isOutside && (hostingView?.hostAccessibilityChildren != nil || hostingView?.hostAccessibilityIsElement != nil || spokenEditor != nil) }
 
@@ -128,7 +129,7 @@ extension Screen {
 
     private func node(_ read: LoomHostAccessibility, owner: AnyObject, frame: CGRect, hitTest: ((CGPoint) -> Bool)?, hostedID: UInt64? = nil) -> Access.Node {
         let isSecret = read.isSecure || isReadSecretly
-        let role = isSecret ? .secret : (read.role.flatMap { Self.roleAliases[$0] ?? LoomAccessibilityRole(named: $0) } ?? viewSpeech?().role).map(Access.Role.init) ?? .group
+        let role = isSecret ? .secret : (read.role.flatMap { Self.hostedRoles[$0] } ?? viewSpeech?().role).map(Access.Role.init) ?? .group
         var node = Access.Node(element: runtime.root, screen: self, role: role, frame: !frame.isEmpty && hitTest?(CGPoint(x: frame.midX, y: frame.midY)) == false ? .zero : frame,
                                label: read.label ?? "", help: read.help ?? "", enabled: read.isEnabled, focused: read.isFocused, selected: read.isSelected ? true : nil, names: read.isEnabled ? read.actions.map(\.name) : [], owner: owner, hostedID: hostedID)
         if role.holdsState { node.on = (read.value as? Bool) ?? (read.value as? Int).map { $0 != 0 } ?? false } else if !isSecret, let value = read.value { node.value = value as? String ?? (value as? NSAttributedString)?.string ?? "\(value)" }

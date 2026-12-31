@@ -5382,30 +5382,6 @@ fn loom_label_line_uses_only_the_requested_slice() {
     assert_eq!([plain(2, 0, 0).kept, plain(0, 2, 0).kept, plain(0, 0, 2).kept], [-1; 3]);
 }
 
-use loom_runtime::access::Role;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SpokenRole {
-    role: u8,
-    hidden: bool,
-    secret: bool,
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_access_role(name: *const u8, length: usize) -> SpokenRole {
-    guard(SpokenRole { role: 255, hidden: true, secret: false }, || {
-        let unknown = SpokenRole { role: 255, hidden: false, secret: false };
-        let unreadable = SpokenRole { hidden: true, ..unknown };
-        if length > 32 { return unknown; }
-        shown_string(name, length, |name| Some(SpokenRole {
-            role: Role::named(name).map_or(255, |role| role as u8),
-            hidden: name == "none",
-            secret: name == "sensitive",
-        })).unwrap_or(unreadable)
-    })
-}
-
 use crate::navigation::{self as nav, DragInput};
 use loom_motion::pages::{PageMetrics, StageGeometry, SwipeTracker};
 
