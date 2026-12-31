@@ -7,6 +7,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
+    mem::size_of_val,
     rc::Rc,
 };
 
@@ -143,6 +144,7 @@ struct CachedClusters {
 
 #[derive(Default)]
 struct ClusterCache {
+    storage: usize,
     generation: u64,
     heads: HashMap<u64, u32, BuildHasherDefault<IdentityHash>>,
     items: Vec<CachedClusters>,
@@ -159,6 +161,7 @@ impl ClusterCache {
     }
 
     fn clear(&mut self) {
+        self.storage = 0;
         self.heads.clear();
         self.items.clear();
         self.key_bytes.clear();
@@ -213,11 +216,14 @@ impl ClusterCache {
     }
 
     fn insert(&mut self, hash: u64, clusters: Rc<[Cluster]>) {
-        if self.items.len() >= MAX_CLUSTER_ENTRIES
-            || self.key_bytes.len() + self.scratch.len() > MAX_CLUSTER_STORAGE
-        {
+        let bytes = self.scratch.len() + size_of_val(clusters.as_ref());
+        if bytes > MAX_CLUSTER_STORAGE {
+            return;
+        }
+        if self.items.len() >= MAX_CLUSTER_ENTRIES || self.storage + bytes > MAX_CLUSTER_STORAGE {
             self.clear();
         }
+        self.storage += bytes;
         let key_start = self.key_bytes.len() as u32;
         let key_len = self.scratch.len() as u32;
         self.key_bytes.extend_from_slice(&self.scratch);
@@ -1867,6 +1873,24 @@ mod tests {
             .reveal_bands(source, loom_render::runtime::TextReveal { from: 0., to: 23., progress: 1.0 }, frame, leading)
             .unwrap();
         assert_eq!(full, None);
+    }
+
+    #[test]
+    fn the_cluster_budget_includes_the_runs_and_resets_with_the_fonts() {
+        let mut cache = ClusterCache::default();
+        for letter in ["a", "b", "c", "d", "e"] {
+            let text = letter.repeat(16_000);
+            let key = cache.encode(&text, &[]).unwrap();
+            let clusters: Rc<[Cluster]> = (1..=16_000).map(|end| Cluster { end, advance: 1., flags: ONE_UNIT }).collect();
+            cache.insert(key, clusters.clone());
+            assert!(Rc::ptr_eq(&cache.lookup(key).unwrap(), &clusters));
+            let runs: usize = cache.items.iter().map(|item| size_of_val(item.clusters.as_ref())).sum();
+            assert!(cache.key_bytes.len() + runs <= MAX_CLUSTER_STORAGE);
+            assert_eq!(cache.storage, cache.key_bytes.len() + runs);
+        }
+        cache.sync(1);
+        assert_eq!(cache.storage, 0);
+        assert!(cache.items.is_empty());
     }
 
     #[test]

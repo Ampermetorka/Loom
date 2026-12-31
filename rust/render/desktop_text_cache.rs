@@ -135,8 +135,12 @@ struct CachedEntry {
     key: Box<[u8]>,
     origin: [f64; 2],
     _block: ShapedText,
-    _headers: Vec<ShapedText>,
     lines: CachedLines,
+    extras: Option<Box<Extras>>,
+}
+
+struct Extras {
+    _headers: Vec<ShapedText>,
     backgrounds: Box<[TextBackground]>,
     spoilers: Box<[Frame]>,
     quotes: Box<[QuoteBox]>,
@@ -144,60 +148,63 @@ struct CachedEntry {
     reveal_bands: Option<Box<[Frame]>>,
 }
 
+impl Extras {
+    fn collect(output: &TextOutput<'_>, headers: Vec<ShapedText>) -> Option<Box<Self>> {
+        let backgrounds = output.written_backgrounds();
+        let spoilers = output.written_spoilers();
+        let quotes = output.written_quotes();
+        let clip = output.current_clip();
+        let bands = output.current_reveal_bands();
+        if headers.is_empty() && backgrounds.is_empty() && spoilers.is_empty() && quotes.is_empty()
+            && clip.is_none() && bands.is_none()
+        {
+            return None;
+        }
+        Some(Box::new(Self {
+            _headers: headers,
+            backgrounds: backgrounds.into(),
+            spoilers: spoilers.into(),
+            quotes: quotes.into(),
+            clip,
+            reveal_bands: bands.map(Into::into),
+        }))
+    }
+}
+
 impl CachedEntry {
     fn emit(&self, frame: Frame, output: &mut TextOutput<'_>) -> Result<(), Error> {
-        if let Some(bands) = &self.reveal_bands {
+        if let Some(bands) = self.extras.as_ref().and_then(|e| e.reveal_bands.as_ref()) {
             output.place_reveal_bands(Some(bands.to_vec()));
         }
         let dx = frame.x - self.origin[0];
         let dy = frame.y - self.origin[1];
-        if dx == 0. && dy == 0. {
-            for &line in self.lines.as_slice() {
-                output.line(line)?;
+        let moved = dx != 0. || dy != 0.;
+        for mut line in self.lines.as_slice().iter().copied() {
+            if moved {
+                line.x = (f64::from(line.x) + dx) as f32;
+                line.baseline = (f64::from(line.baseline) + dy) as f32;
             }
-            for &background in self.backgrounds.iter() {
-                output.background(background)?;
+            output.line(line)?;
+        }
+        let Some(extras) = &self.extras else { return Ok(()) };
+        let shifted = |mut rect: Frame| {
+            if moved {
+                rect.x += dx;
+                rect.y += dy;
             }
-            for &spoiler in self.spoilers.iter() {
-                output.spoiler(spoiler)?;
-            }
-            for &quote in self.quotes.iter() {
-                output.quote(quote)?;
-            }
-            if let Some(clip) = self.clip {
-                output.set_clip(Some(clip));
-            }
-            return Ok(());
+            rect
+        };
+        for &background in &extras.backgrounds {
+            output.background(TextBackground { frame: shifted(background.frame), ..background })?;
         }
-        for &line in self.lines.as_slice() {
-            let mut moved = line;
-            moved.x = (f64::from(line.x) + dx) as f32;
-            moved.baseline = (f64::from(line.baseline) + dy) as f32;
-            output.line(moved)?;
+        for &spoiler in &extras.spoilers {
+            output.spoiler(shifted(spoiler))?;
         }
-        for &background in self.backgrounds.iter() {
-            let mut moved = background;
-            moved.frame.x += dx;
-            moved.frame.y += dy;
-            output.background(moved)?;
+        for &quote in &extras.quotes {
+            output.quote(QuoteBox { frame: shifted(quote.frame), ..quote })?;
         }
-        for &spoiler in self.spoilers.iter() {
-            output.spoiler(Frame {
-                x: spoiler.x + dx,
-                y: spoiler.y + dy,
-                ..spoiler
-            })?;
-        }
-        for &quote in self.quotes.iter() {
-            let mut moved = quote;
-            moved.frame.x += dx;
-            moved.frame.y += dy;
-            output.quote(moved)?;
-        }
-        if let Some(mut clip) = self.clip {
-            clip.x += dx;
-            clip.y += dy;
-            output.set_clip(Some(clip));
+        if let Some(clip) = extras.clip {
+            output.set_clip(Some(shifted(clip)));
         }
         Ok(())
     }
@@ -208,6 +215,7 @@ pub(super) struct PreparedTextCache {
     environment: Option<Environment>,
     entries: HashMap<u64, CachedEntry, BuildHasherDefault<IdHash>>,
     frame: u64,
+    written: usize,
     scratch: Vec<u8>,
     scratch_valid: bool,
     scratch_id: u64,
@@ -219,6 +227,7 @@ impl PreparedTextCache {
             self.entries.clear();
             self.environment = Some(env);
         }
+        self.written = 0;
         self.frame = self.frame.wrapping_add(1);
         if self.frame == 0 {
             self.entries.clear();
@@ -228,8 +237,9 @@ impl PreparedTextCache {
     }
 
     pub(super) fn finish(&mut self) {
-        let frame = self.frame;
-        self.entries.retain(|_, entry| entry.stamp == frame);
+        if self.written != self.entries.len() {
+            self.entries.retain(|_, entry| entry.stamp == self.frame);
+        }
         self.scratch_valid = false;
     }
 
@@ -245,6 +255,7 @@ impl PreparedTextCache {
         if entry.stamp == self.frame || entry.command != text.before {
             return Ok(false);
         }
+        self.written += 1;
         entry.stamp = self.frame;
         entry.command = text.command;
         entry.emit(frame, output)?;
@@ -263,6 +274,7 @@ impl PreparedTextCache {
         if entry.stamp == self.frame || !entry.fast.matches(&next, key.reused_row) {
             return Ok(false);
         }
+        self.written += 1;
         entry.stamp = self.frame;
         entry.fast = next;
         entry.command = key.command;
@@ -287,6 +299,7 @@ impl PreparedTextCache {
         if entry.stamp == self.frame || entry.key.as_ref() != self.scratch.as_slice() {
             return Ok(false);
         }
+        self.written += 1;
         entry.stamp = self.frame;
         entry.fast = FastSignature::of(&key.fast);
         entry.command = key.fast.command;
@@ -317,6 +330,7 @@ impl PreparedTextCache {
         if self.entries.len() >= MAX_CACHED_ENTRIES && !self.entries.contains_key(&id) {
             return Some((block, headers));
         }
+        self.written += 1;
         self.entries.insert(
             id,
             CachedEntry {
@@ -326,13 +340,8 @@ impl PreparedTextCache {
                 key: self.scratch.as_slice().into(),
                 origin: [key.fast.frame.x, key.fast.frame.y],
                 _block: block,
-                _headers: headers,
                 lines: CachedLines::from_slice(output.written_lines()),
-                backgrounds: output.written_backgrounds().into(),
-                spoilers: output.written_spoilers().into(),
-                quotes: output.written_quotes().into(),
-                clip: output.current_clip(),
-                reveal_bands: output.current_reveal_bands().map(Into::into),
+                extras: Extras::collect(output, headers),
             },
         );
         None
@@ -592,6 +601,46 @@ mod tests {
                     base.reused_row,
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_frame_that_reuses_plain_labels_retires_only_the_missing_rows() {
+        use super::super::{DesktopMeasurer, NativePage};
+        use loom_render::{list::Trust, runtime::{Page, PageEvent, PageSurface, Size, SlotId, StateInput}};
+        let _guard = crate::desktop::media::tests::exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let source = r#"
+            state rows = []
+            ScrollView {
+                List {
+                    for row in rows key row.id {
+                        Text(row.text).font(size: 14).frame(height: 40).fillWidth()
+                    }
+                }
+            }
+        "#;
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None,
+            libraries: &loom_compiler::libraries::Libraries::standard(), resolver: None,
+            source_id: None, lints: false, pixels: false,
+        };
+        let data = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let mut host = DesktopMeasurer::new(1.);
+        let mut surface = PageSurface { viewport: Size { width: 200., height: 240. }, ..Default::default() };
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut host).unwrap();
+        page.set_scene_only(true);
+        let mut native = NativePage::default();
+        let rows = [1, 2, 3].map(|i| [("id", StateInput::Int(i)), ("text", StateInput::Text("Message"))]);
+        let items = rows.each_ref().map(|r| StateInput::Record(r));
+        for count in [3, 3, 1, 0, 2] {
+            surface.now += 1.;
+            let change = PageEvent::Set(SlotId(0), StateInput::List(&items[..count]));
+            let snapshot = page.step(&[change], &[], surface, &mut host).unwrap();
+            native.prepare(&snapshot, |_| false).unwrap();
+            let cache = &native.text_cache;
+            assert_eq!(cache.entries.len(), count);
+            assert!(cache.entries.values().all(|e| e.stamp == cache.frame && e.extras.is_none()));
         }
     }
 }
