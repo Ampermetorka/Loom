@@ -227,6 +227,7 @@ fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
     assert_eq!(exception(r#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), None);
     assert_eq!(exception("meta host = \"Test.Host\"\nmeta containerBackground = \"card\"\nText(\"title\")"), None);
     assert_eq!(exception("meta sections = \"tabs\"\nText(\"title\")"), None);
+    assert_eq!(exception("Rect().rowPin(from: 1, to: 5, line: 8)"), None);
     assert_eq!(exception("state rows = [1]\nList { for r in rows key r { Text(\"row\") }.onMove { rows = [] } }"), None);
 }
 

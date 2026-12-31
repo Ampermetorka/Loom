@@ -26,6 +26,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
+    private(set) var pins: LoomRowPins?
     private let renderer: LoomPageLayers
     private var imageSource: LoomImageSource?
     private var mediaFactory: LoomNativeControlFactory?
@@ -63,6 +64,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         renderer.glassGroupFactory = context.makeGlassGroup
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
         super.init(frame: frame)
+        if document.hasRowPins { pins = LoomRowPins(view: self) }
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         for plane in [display.lowerRoot, content, display.upperRoot] {
@@ -78,6 +80,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         session.onPageRetired = { [weak self, weak page] in
             self?.display.frameView = nil
+            self?.pinRows(to: nil)
             self?.dropReveal()
             self?.releaseSlots()
             page?.close()
@@ -237,8 +240,9 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private func namedLayers(id: String) -> [LoomPlatformLayer]? {
         guard !id.isEmpty, self.page?.closed == false, let page = session.handle,
               page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true,
-              var target = page.observe([.string("namedLayer"), .string(id)]), target.integer(8) != nil,
+              var target = page.observe([.string("namedLayer"), .string(id)]), let key = target.integer(8),
               let node = target.integer(4), let ordinal = target.integer(4) else { return nil }
+        if let layer = pins?.layers[key] { return [layer] }
         return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
     }
 
@@ -296,13 +300,13 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         let changed = session.hasPendingChanges || session.dirty
         session.deferFlushForRust()
         var theme = text.theme
-        let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
+        let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil, pins: pins?.prepare())
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
         if let provider = theme.wallpaperProvider, session.document.uses(.gradient), handle.observe([.string("needsWallpaper")])?.firstFlag == true {
             let wallpaper = provider()
             (theme.wallpaper, theme.wallpaperPhase, theme.wallpaperProvider) = (wallpaper.mode, wallpaper.phase, nil)
             text.theme = theme
-            guard session.render(surface, [], theme: (LoomRustSession.colors(theme), LoomWallpaperMode.packet(wallpaper))), session.handle === handle else {
+            guard session.render(surface, [], theme: (LoomRustSession.colors(theme), LoomWallpaperMode.packet(wallpaper)), pins: pins?.prepare()), session.handle === handle else {
                 session.onPagePresentation?(false)
                 return
             }
@@ -313,8 +317,32 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
         if !shown { releaseSlots() }
         let mounted = shown && (changedSlots != true || mountSlots())
+        if mounted { pins?.show(on: display) }
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
+    }
+
+    func refreshPins(_ pins: LoomRowPins) {
+        guard page?.closed == false, session.handle != nil else { return }
+        if session.dirty || session.hasPendingChanges { return present() }
+        guard let changes = pins.prepare(), session.render(surface, [], pins: changes) else { return }
+        if session.dirty || session.hasPendingChanges { return present() }
+        if changes.changed || pins.transition != nil || pins.glide == nil && !pins.follower.isEmpty {
+            LoomLayerTransaction.still { pins.show(on: display, rebind: changes.reset) }
+        }
+    }
+
+    func placePinnedSlots(_ pins: LoomRowPins) {
+        for mount in slots.mounts.values where mount.pin != 0 {
+            guard let control = mount.element.renderObject as? LoomNativeControl else { continue }
+            let shift = pins.changes.shift(mount.pin) ?? 0
+            let frame = control.frame(for: mount.element.frame.offsetBy(dx: 0, dy: shift))
+            if let framed = control as? LoomHostFramedControl { framed.slotChanged(frame) }
+            else if control.view.frame != frame { control.view.frame = frame }
+            if let move = pins.changes.movements[mount.pin], let layer = control.view.layer {
+                pins.apply(move, to: layer, shift: shift)
+            }
+        }
     }
 
     private static func releaseSlot(_ element: Element) {
