@@ -269,6 +269,7 @@ impl<'a> Builder<'a> {
     ) -> Result<Option<Drawing>, Error> {
         let view = numbers::list(p.get(Name::ViewBox).unwrap_or(""));
         let mut fitted = Transform::IDENTITY;
+        let mut view_origin = (0.0, 0.0);
         self.viewport = size;
         if view.len() == 4 {
             if !(view[2] > 0.0 && view[3] > 0.0) {
@@ -287,6 +288,7 @@ impl<'a> Builder<'a> {
             {
                 return error("bad marker viewBox");
             }
+            view_origin = (view[0], view[1]);
             self.viewport = (view[2].abs(), view[3].abs());
         }
         let base = if view.len() == 4 {
@@ -294,8 +296,8 @@ impl<'a> Builder<'a> {
         } else {
             outer
         };
-        let x = self.marker_reference(p.named("refX"), 0, base);
-        let y = self.marker_reference(p.named("refY"), 1, base);
+        let x = self.marker_reference(p.named("refX"), 0, base, view_origin.0);
+        let y = self.marker_reference(p.named("refY"), 1, base, view_origin.1);
         let (x, y) = fitted.point(x, y);
         let placement = Transform::translation(-x, -y).then(Transform::scale(scale, scale));
         let index = self.c.nodes.len();
@@ -335,7 +337,13 @@ impl<'a> Builder<'a> {
         }))
     }
 
-    fn marker_reference(&mut self, value: Option<&str>, axis: usize, base: (f64, f64)) -> f64 {
+    fn marker_reference(
+        &mut self,
+        value: Option<&str>,
+        axis: usize,
+        base: (f64, f64),
+        origin: f64,
+    ) -> f64 {
         let Some(value) = value else { return 0.0 };
         let keywords = if axis == 0 {
             ["left", "center", "right"]
@@ -343,18 +351,69 @@ impl<'a> Builder<'a> {
             ["top", "center", "bottom"]
         };
         if let Some(index) = keywords.iter().position(|k| *k == value) {
-            return index as f64
-                * if axis == 0 {
-                    self.viewport.0
-                } else {
-                    self.viewport.1
-                }
-                / 2.0;
+            return origin
+                + index as f64
+                    * if axis == 0 {
+                        self.viewport.0
+                    } else {
+                        self.viewport.1
+                    }
+                    / 2.0;
         }
         let inner = self.viewport;
         self.viewport = base;
         let found = self.length(value, axis).unwrap_or(0.0);
         self.viewport = inner;
         found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Limits, compile};
+
+    fn marker_transforms(marker_attrs: &str) -> Vec<f32> {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><defs>\
+             <marker id='m' markerUnits='userSpaceOnUse' orient='0' {marker_attrs}>\
+             <path d='M10 20h4v4h-4z'/></marker></defs>\
+             <path d='M50 60h10' fill='none' stroke='black' marker-start='url(#m)'/></svg>"
+        );
+        let compiled = compile(&svg, &Limits::APP).unwrap();
+        assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+        compiled.vector.transforms
+    }
+
+    #[test]
+    fn marker_reference_keywords_respect_nonzero_view_box_origin() {
+        for (ref_x, expected_x) in [("left", "10"), ("center", "12"), ("right", "14")] {
+            for (ref_y, expected_y) in [("top", "20"), ("center", "22"), ("bottom", "24")] {
+                let actual = marker_transforms(&format!(
+                    "viewBox='10 20 4 4' markerWidth='8' markerHeight='8' refX='{ref_x}' refY='{ref_y}'"
+                ));
+                let expected = marker_transforms(&format!(
+                    "viewBox='10 20 4 4' markerWidth='8' markerHeight='8' refX='{expected_x}' refY='{expected_y}'"
+                ));
+                assert_eq!(actual, expected, "refX={ref_x} refY={ref_y}");
+            }
+        }
+        assert_eq!(
+            marker_transforms(
+                "viewBox='-5 -5 10 10' markerWidth='20' markerHeight='10' refX='center' refY='center'"
+            ),
+            marker_transforms(
+                "viewBox='-5 -5 10 10' markerWidth='20' markerHeight='10' refX='0' refY='0'"
+            )
+        );
+        assert_eq!(
+            marker_transforms("markerWidth='8' markerHeight='6' refX='right' refY='bottom'"),
+            marker_transforms("markerWidth='8' markerHeight='6' refX='8' refY='6'")
+        );
+        assert_eq!(
+            marker_transforms("viewBox='10 20 4 4' markerWidth='8' markerHeight='8'"),
+            marker_transforms(
+                "viewBox='10 20 4 4' markerWidth='8' markerHeight='8' refX='0' refY='0'"
+            )
+        );
     }
 }
