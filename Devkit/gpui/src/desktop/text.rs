@@ -780,7 +780,7 @@ fn right_to_left(text: &str) -> bool {
     if text.is_ascii() {
         return false;
     }
-    text.chars().any(|c| matches!(c as u32, 0x590..=0x8ff | 0x200f | 0xfb1d..=0xfdff | 0xfe70..=0xfefc | 0x10800..=0x10fff | 0x1e800..=0x1efff))
+    text.chars().any(|c| matches!(c as u32, 0x590..=0x8ff | 0x200f | 0x202b | 0x202e | 0x2067 | 0xfb1d..=0xfdff | 0xfe70..=0xfefc | 0x10800..=0x10fff | 0x1e800..=0x1efff))
 }
 
 fn has_right_to_left_letter(text: &str) -> bool {
@@ -3577,6 +3577,19 @@ pub mod tests {
         let line = Shaper::new(&system, text, &spans).shape(0..text.len());
         let at = |word: &str| line.extents(text.find(word).map(|i| i..i + word.len()).unwrap())[0].start;
         assert!(at("one") < at("עולם") && at("עולם") < at("שלום") && at("שלום") < at("two"));
+    }
+
+    #[test]
+    fn right_to_left_controls_order_numbers_around_an_attachment() {
+        let system = system();
+        for text in ["from \u{2067}12 🌟 34\u{2069} to", "from \u{202b}12 🌟 34\u{202c} to", "from \u{202e}12 🌟 34\u{202c} to"] {
+            let star = text.find('🌟').unwrap();
+            let mut spans = sized(text, &[(star, 13.), (star + '🌟'.len_utf8(), 13.), (text.len(), 13.)]);
+            spans[1].style.attachment = Some(16.);
+            let line = Shaper::new(&system, text, &spans).shape(0..text.len());
+            let at = |word: &str| line.extents(text.find(word).map(|i| i..i + word.len()).unwrap())[0].start;
+            assert!(at("from") < at("34") && at("34") < at("🌟") && at("🌟") < at("12") && at("12") < at("to"), "{text:?}");
+        }
     }
 
     #[test]
