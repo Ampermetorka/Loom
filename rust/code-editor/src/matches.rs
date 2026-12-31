@@ -7,10 +7,11 @@ struct PreparedQuery {
     wanted: String,
     inside: bool,
     multiline: bool,
+    whole_characters: bool,
 }
 
 impl PreparedQuery {
-    fn new(query: &str) -> Self {
+    fn new(query: &str, whole_characters: bool) -> Self {
         let query_units = units(query);
         Self {
             wanted: key(&query_units),
@@ -20,6 +21,7 @@ impl PreparedQuery {
                 [] => false,
             },
             multiline: query_units.contains(&10),
+            whole_characters,
         }
     }
 }
@@ -75,7 +77,11 @@ impl CodeMatches {
     pub const LIMIT: usize = 5000;
 
     pub fn new(query: &str, buffer: &CodeBuffer) -> Self {
-        let prepared = PreparedQuery::new(query);
+        Self::search(query, buffer, false)
+    }
+
+    pub(crate) fn search(query: &str, buffer: &CodeBuffer, whole_characters: bool) -> Self {
+        let prepared = PreparedQuery::new(query, whole_characters);
         let ranges = Self::find(&prepared, buffer.units(), 0, buffer.length());
         Self { query: query.to_string(), prepared, ranges }
     }
@@ -116,7 +122,7 @@ impl CodeMatches {
         let mut found = Vec::new();
         let mut start = from;
         while !prepared.wanted.is_empty() && found.len() < Self::LIMIT {
-            let Some(range) = search(text, &prepared.wanted, prepared.inside, start, to) else { break };
+            let Some(range) = search(text, prepared, start, to) else { break };
             found.push(range);
             start = range.max();
         }
@@ -126,7 +132,8 @@ impl CodeMatches {
 
 /// The first place at or after `from` where the composed character sequences of the text hold `wanted`. A search that
 /// begins with a mark may begin inside a character, after its base letter.
-fn search(text: &[u16], wanted: &str, inside: bool, from: usize, to: usize) -> Option<NsRange> {
+fn search(text: &[u16], query: &PreparedQuery, from: usize, to: usize) -> Option<NsRange> {
+    let wanted = &query.wanted;
     let first = wanted.as_bytes()[0];
     (from..to).find_map(|at| {
         let is_plain = text[at] < 128 && at + 1 < to && text[at + 1] < 0x300;
@@ -140,10 +147,11 @@ fn search(text: &[u16], wanted: &str, inside: bool, from: usize, to: usize) -> O
             return found.then(|| NsRange::new(at, wanted.len()));
         }
         let range = composed(&text[..to], at);
-        if range.start < at && !inside && at > from {
+        if range.start < at && !query.inside && at > from {
             return None;
         }
-        matches_at(text, wanted, at, to).map(|stop| NsRange::new(at, stop - at))
+        let start = if query.whole_characters { range.start } else { at };
+        matches_at(text, query, at, to).map(|stop| NsRange::new(start, stop - start))
     })
 }
 
@@ -164,14 +172,15 @@ fn plain_match(text: &[u16], wanted: &[u8]) -> Option<bool> {
     Some(true)
 }
 
-fn matches_at(text: &[u16], wanted: &str, at: usize, to: usize) -> Option<usize> {
+fn matches_at(text: &[u16], query: &PreparedQuery, at: usize, to: usize) -> Option<usize> {
+    let wanted = query.wanted.as_str();
     let mut index = at;
     let mut seen = String::new();
     while index < to {
         let end = composed(&text[..to], index).end.max(index + 1).min(to);
         if let Some(joiner) = text[index..end].iter().position(|&unit| unit == 0x200D).filter(|&place| place > 0) {
             if format!("{seen}{}", key(&text[index..index + joiner])) == wanted {
-                return Some(index + joiner);
+                return Some(if query.whole_characters { end } else { index + joiner });
             }
         }
         seen.push_str(&key(&text[index..end]));

@@ -447,6 +447,20 @@ fn a_hint_keeps_its_width_when_the_whole_text_is_replaced() {
 }
 
 #[test]
+fn find_counts_matches_that_select_a_whole_emoji() {
+    for (text, query) in [("👍🏽 👋🏽", "🏽"), ("👩‍💻 👩‍🚀", "👩")] {
+        let mut page = Page::new(text, 0, "loom");
+        page.shortcut(3, &["cmd"], false);
+        page.send("query", &[word(query)]);
+        assert_eq!((page.selection(), page.states["found"].as_str()), ([0, 1], Some("1 of 2")));
+        page.send("find", &[word("next")]);
+        assert_eq!((page.selection(), page.states["found"].as_str()), ([2, 3], Some("2 of 2")));
+        page.send("find", &[word("previous")]);
+        assert_eq!(page.states["found"].as_str(), Some("1 of 2"));
+    }
+}
+
+#[test]
 fn find_moves_between_matches_and_closes_on_escape() {
     let mut page = Page::new("Row row\nrow", 0, "loom");
     page.shortcut(3, &["cmd"], false);

@@ -612,7 +612,7 @@ impl CodeEditor {
     }
 
     fn find_matches(&mut self) {
-        self.matches = Some(CodeMatches::new(&self.query, &self.buffer));
+        self.matches = Some(CodeMatches::search(&self.query, &self.buffer, true));
     }
 
     fn find(&mut self, is_forward: bool, offset: usize, page: &mut EditorAnswer) {
