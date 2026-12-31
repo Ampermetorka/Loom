@@ -30,7 +30,7 @@ public final class LinuxPlatform: HostServices {
     public var application: PlatformApplication { linux }
     public let capturePermissions: PlatformCapturePermissions
     private let devices: LinuxCaptureDevices
-    private let camera: LinuxCameraHost
+    private let camera: (String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?
     public var captureDevices: PlatformCaptureDevices { devices }
     public let accessibility: PlatformAccessibility
     public let sounds: PlatformSounds
@@ -46,7 +46,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: (PortalWorkspaceBus & PortalInhibitBus & PortalCameraBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, filePanelsHost: PlatformFilePanels? = nil, locationHost: PlatformLocation? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: LinuxCameraHost? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
+    init(portal: (PortalWorkspaceBus & PortalInhibitBus & PortalCameraBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, filePanelsHost: PlatformFilePanels? = nil, locationHost: PlatformLocation? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }
@@ -63,7 +63,7 @@ public final class LinuxPlatform: HostServices {
         systemProxy = LinuxSystemProxy(bus: portal)
         capturePermissions = permissions ?? portal.map { PortalCapturePermissions(bus: $0) } ?? base.capturePermissions
         self.devices = devices
-        self.camera = camera ?? HostCamera(portal: portal != nil)
+        self.camera = camera ?? { device, receive in CameraFrames.observe(receive) { loom_camera_start($0, device, CameraFrames.frame, CameraFrames.finish) } }
         self.notifications = notifications ?? base.notifications
         screens = monitors?.makeScreens() ?? base.screens
         input = HostInput(base: base.input, idle: { idle.current }, languages: keyboard?.languages ?? { nil }, shortcuts: shortcuts)
@@ -94,7 +94,7 @@ public final class LinuxPlatform: HostServices {
     }
 
     public func makeCameraSession(uniqueID: String) -> PlatformCameraSession? {
-        devices.makeCameraSession(uniqueID: uniqueID, permissions: capturePermissions, host: camera)
+        PlatformCameraStream(permissions: capturePermissions) { [camera] in camera(uniqueID, $0) }
     }
 
     private var openFilm: PlatformMovieOpener? {

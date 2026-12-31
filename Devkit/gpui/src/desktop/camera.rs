@@ -10,6 +10,8 @@ use std::{
 mod layout;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod nodes;
 #[cfg(all(target_os = "linux", feature = "pipewire-camera"))]
 mod remote;
 #[cfg(target_os = "windows")]

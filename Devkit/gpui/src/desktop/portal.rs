@@ -8,7 +8,11 @@ use std::{
     future::Future,
     io,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Instant,
 };
@@ -217,6 +221,11 @@ struct Portal {
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
+static SERVED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn served() -> bool {
+    SERVED.load(Ordering::Relaxed)
+}
 
 fn lock() -> MutexGuard<'static, Option<Portal>> {
     PORTAL.lock().unwrap_or_else(PoisonError::into_inner)
@@ -461,6 +470,7 @@ fn connect(connection: Connection) -> zbus::Result<()> {
         lose();
     })?;
     refresh_appearance();
+    SERVED.store(true, Ordering::Relaxed);
     Ok(())
 }
 
@@ -1269,6 +1279,12 @@ mod tests {
         extern "C" fn ignored(_: LoomPortalEvent) {}
         let _desktop = Desktop::new();
         assert!(loom_portal_connect(ignored));
+    }
+
+    #[test]
+    fn a_portal_that_was_there_once_stays_the_way_to_the_camera_after_its_loss() {
+        drop(Desktop::new());
+        assert!(lock().is_none() && served());
     }
 
     #[test]

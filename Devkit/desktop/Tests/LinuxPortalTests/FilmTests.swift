@@ -6,7 +6,7 @@ import XCTest
 @testable import LinuxPortal
 
 final class FilmTests: XCTestCase {
-    private final class Camera: LinuxCameraHost {
+    private final class Camera {
         private let lock = NSLock()
         private var receive: ((PlatformCameraEvent) -> Void)?
         private var openings = 0
@@ -14,9 +14,7 @@ final class FilmTests: XCTestCase {
         var isOpen: Bool { lock.withLock { receive != nil } }
         var openCount: Int { lock.withLock { openings } }
 
-        func openPipeWireCamera(uniqueID: String, videoNode: UInt32?, receive: @escaping (PlatformCameraEvent) -> Void) -> LinuxCameraConnection { .useV4L2 }
-
-        func openV4L2Camera(node: UInt32, receive: @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation? {
+        func open(device: String, receive: @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation? {
             lock.withLock { (self.receive, openings) = (receive, openings + 1) }
             return PlatformBlockObservation { [weak self] in self?.lock.withLock { self?.receive = nil } }
         }
@@ -71,7 +69,7 @@ final class FilmTests: XCTestCase {
             try Data("0\n".utf8).write(to: node.appendingPathComponent("index"))
         }
         let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
-        return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, devices: LinuxCaptureDevices(root: root, microphone: microphone), camera: camera)
+        return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, devices: LinuxCaptureDevices(root: root, microphone: microphone), camera: camera.open)
     }
 
     private func frame(_ level: UInt8, width: Int = 64, height: Int = 48, turn: PlatformVideoFrame.Turn = .none) throws -> PlatformVideoFrame {
