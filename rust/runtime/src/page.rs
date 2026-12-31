@@ -3420,6 +3420,11 @@ impl<'doc> Page<'doc> {
         self.after_slide(None, |controls, scene, _| controls.wheel_targets(scene, point, dx, dy, paging))
     }
 
+    pub fn scrolls_at(&mut self, point: Point, room: Option<FieldRoom>) -> Result<crate::controls::batch::ScrollsAt> {
+        let in_field = self.wheel_is_over_field(room, point)?;
+        self.after_slide(None, |controls, scene, _| controls.scrolls_at(scene, point, in_field))
+    }
+
     pub fn wheel_handler(&mut self, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
         if !self.session.document().facts().has_wheel_handler {
             return Ok(None);
