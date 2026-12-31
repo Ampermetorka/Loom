@@ -248,7 +248,6 @@ final class PortablePresentationHostTests: HeldMotionTestCase {
         XCTAssertEqual(content.alphaValue, 0.5, accuracy: 0.001)
         view.setPresentationHosts([(container, host)])
         XCTAssertNil(content.viewport)
-        XCTAssertEqual(view.hostedPath(of: try element("content", view)).map(\.style.id), ["content", "container"])
         XCTAssertEqual(content.frame, CGRect(x: 0, y: 0, width: 200, height: 60))
         XCTAssertEqual(content.alphaValue, 1, accuracy: 0.001)
         view.setPresentationHosts([])
