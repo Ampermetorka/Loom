@@ -253,14 +253,21 @@ fn follow<S: StreamTrait, M: Fn() -> bool>(
             drop(stream);
             let mut queue = lock(&output.queue);
             queue.failed = false;
+            if !queue.running {
+                return;
+            }
             if queue.consumed.take().is_some() {
                 played = true;
                 FAILURES.store(0, Ordering::Relaxed);
                 continue;
             }
         }
-        thread::sleep(retry_delay(FAILURES.fetch_add(1, Ordering::Relaxed)));
-        if !played {
+        let delay = retry_delay(FAILURES.fetch_add(1, Ordering::Relaxed));
+        let (queue, _) = output
+            .changed
+            .wait_timeout_while(lock(&output.queue), delay, |queue| queue.running)
+            .unwrap_or_else(PoisonError::into_inner);
+        if !played || !queue.running {
             return;
         }
     }
@@ -281,7 +288,9 @@ fn play(output: &Arc<Output>, renderer: &Mutex<Renderer>) {
     if current.as_ref().is_some_and(|current| Arc::ptr_eq(current, output)) {
         *current = None;
         drop(current);
-        sound_card_lost();
+        if lock(&output.queue).running {
+            sound_card_lost();
+        }
     }
 }
 
@@ -412,6 +421,29 @@ mod tests {
         }
         let queue = lock(&output.queue);
         assert_eq!((queue.samples.len(), queue.running), (8, true));
+    }
+
+    #[test]
+    fn a_lost_speaker_is_not_reopened_after_the_mixer_goes_idle() {
+        for pause_at in [1, 2] {
+            let output = Output::running();
+            let mut attempts = 0;
+            follow(&output, &mut silence, || {
+                attempts += 1;
+                assert!(attempts <= pause_at, "opened an idle speaker");
+                output.change(|queue| {
+                    if attempts == 1 {
+                        queue.consumed = Some(Instant::now());
+                        queue.failed = true;
+                    }
+                    if attempts == pause_at {
+                        pause_queue(queue);
+                    }
+                });
+                (attempts == 1).then_some((Speaker, || false))
+            });
+            assert_eq!(attempts, pause_at);
+        }
     }
 
     #[test]
