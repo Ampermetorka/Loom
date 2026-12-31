@@ -1328,7 +1328,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.hoveredChart = found.chart?.element
         if let chart = found.chart { painter.chartPointer = chart.local }
         if relights { (painter.hoverColored, painter.hoverContent) = (found.color?.element, found.content?.element) }
-        if let cause {
+        if cause != nil {
             if scenes?.hover(p) == true { acted = true }
         }
         if !awaitsFrame { awaitsFrame = acted || pointerChangesPicture }
