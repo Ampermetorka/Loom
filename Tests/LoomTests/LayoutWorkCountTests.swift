@@ -27,16 +27,6 @@ final class LayoutWorkCountTests: XCTestCase {
             layout()
         }
 
-        var scroll: Element? {
-            var found: Element?
-            func walk(_ e: Element) {
-                if found == nil, e.kind == .scroll { found = e }
-                for c in e.children where found == nil { walk(c) }
-            }
-            walk(runtime.root)
-            return found
-        }
-
         func layout() {
             _ = runtime.flush()
             engine.placePage(runtime, in: size, realizedRowsOnly: true)
@@ -134,61 +124,6 @@ final class LayoutWorkCountTests: XCTestCase {
             RelayoutFuzzTests.shot(page.runtime.root, &shot, page.measurer)
             XCTAssertEqual(shot, RelayoutFuzzTests.fresh(doc, ["open": .bool(open)], page.size))
         }
-    }
-
-    static let feed = """
-    state items = []
-    ScrollView {
-        VStack(spacing: 0) {
-            Text("Header")
-            List(spacing: 2) {
-                for item in items key item.id {
-                    HStack {
-                        Text(item.name).lineLimit(1)
-                        Spacer()
-                        Text(item.body).lineLimit(item.lines)
-                    }
-                    .padding(horizontal: 10, vertical: 6)
-                }
-            }
-        }
-    }
-    """
-
-    static func items(_ n: Int, taller: Int = -1, first: Int = 0) -> Value {
-        .list((first..<n).map { i in
-            .record(["id": .int(i), "name": .string("Item \(i)"), "body": .string(i == taller ? "a much longer body that wraps over a few lines in the row" : "short body \(i % 13)"), "lines": .int(i == taller ? 0 : 1)])
-        })
-    }
-
-    func lazyListWork(rows: Int) throws -> [Work] {
-        let page = try Page(LayoutWorkCountTests.feed, size: CGSize(width: 320, height: 600), state: ["items": LayoutWorkCountTests.items(rows)])
-        guard let scroll = page.scroll else { throw XCTSkip("no scroll") }
-        var work: [Work] = []
-        work.append(page.work { scroll.scrollOffset.y = 1200 })
-        work.append(page.work { scroll.scrollOffset.y += 300 })
-        work.append(page.work { scroll.scrollOffset.y -= 450 })
-        var inserted = LayoutWorkCountTests.items(rows)
-        if case .list(var list) = inserted {
-            list.insert(.record(["id": .int(-1), "name": .string("New"), "body": .string("new body"), "lines": .int(1)]), at: 0)
-            inserted = .list(list)
-        }
-        work.append(page.work { page.runtime.set("items", inserted) })
-        let visible = Int(scroll.scrollOffset.y / 30) + 5
-        var taller = LayoutWorkCountTests.items(rows, taller: visible)
-        if case .list(var list) = taller {
-            list.insert(.record(["id": .int(-1), "name": .string("New"), "body": .string("new body"), "lines": .int(1)]), at: 0)
-            taller = .list(list)
-        }
-        work.append(page.work { page.runtime.set("items", taller) })
-        return work
-    }
-
-    func testALazyListCostsTheSameAtAHundredAndAHundredThousandRows() throws {
-        let small = try lazyListWork(rows: 100)
-        let large = try lazyListWork(rows: 100_000)
-        XCTAssertEqual(small, large)
-        XCTAssertEqual(small, [Work(measured: 155, texts: 76, placed: 156, arranged: 79, realized: 38), Work(measured: 43, texts: 20, placed: 44, arranged: 23, realized: 10), Work(measured: 0, texts: 0, placed: 1, arranged: 0, realized: 0), Work(measured: 3, texts: 0, placed: 90, arranged: 3, realized: 0), Work(measured: 6, texts: 3, placed: 53, arranged: 5, realized: 0)])
     }
 
     func testNestedTyping() throws {

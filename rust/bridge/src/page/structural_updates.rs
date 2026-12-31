@@ -317,13 +317,15 @@ fn a_new_row_from_a_recycled_one_appears_in_place() {
 #[test]
 fn scrolling_and_a_new_window_size_do_not_start_a_structural_animation() {
     let mut stage = Stage::ready(r#"meta structuralAnimation = 1
-        ScrollView { List(spacing: 0) { for row in range(400) key row {
+        state shift = 0
+        ScrollView { VStack(spacing: 0) { Rect().frame(height: 10 + shift); List(spacing: 0) { for row in range(400) key row {
             Rect().frame(height: 20 + row % 3 * 7).fillWidth().id("\(row)")
-        } } }.scrollIndicators(false).fillWidth().fillHeight().id("scroll")"#);
+        } } } }.scrollIndicators(false).fillWidth().fillHeight().id("scroll")"#);
     for frame in 1..=20 {
         stage.scroll("scroll", f64::from(frame) * 210.);
         assert_eq!(stage.draw(f64::from(frame) / 60., &[]), None, "{frame}");
     }
+    assert_eq!(stage.draw(1., &[("shift", Int(5))]), None);
     stage.size = [150., 120.];
     assert_eq!(stage.draw(2., &[]), None);
 }

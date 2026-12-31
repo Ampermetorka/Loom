@@ -477,3 +477,113 @@ fn a_row_that_moves_in_its_list_slides_from_where_it_was_shown() {
     screen.frame_at(screen.now + 5.);
     assert!(parts(&screen).iter().all(|&(_, x, _)| x.abs() < 1e-6));
 }
+
+// testAStripScrolledFarFromItsTabStaysThereWhenItGrows
+#[test]
+fn a_strip_scrolled_far_from_its_target_stays_when_it_grows() {
+    for center in ["", ", justify: .center"] {
+        let source = format!(
+            r#"
+state count = 200
+ScrollView(.horizontal, reveal: "t20"{center}) {{
+    List(.horizontal, spacing: 0) {{ for i in range(count) key i {{ Rect().frame(width: 36, height: 20).id("t\(i)") }} }}
+}}.fillWidth().id("strip")
+"#
+        );
+        let mut screen = Screen::open(&source, size(200., 40.));
+        assert!(strip(&screen) > 0.);
+        while strip(&screen) < 5000. {
+            screen.scroll(at(100., 20.), 0., -400., true);
+        }
+        screen.lift();
+        let held = strip(&screen);
+        screen.set("count", Input::Int(201));
+        for _ in 0..2 {
+            screen.frame();
+            assert_eq!(strip(&screen), held, "{center}");
+        }
+        rest(&mut screen);
+        assert_eq!(strip(&screen), held, "{center}");
+    }
+}
+
+// testAStripOfGroupsStaysWhereItWasScrolledWhenItsBadgeChanges
+#[test]
+fn a_strip_of_groups_stays_where_it_was_scrolled_when_its_badge_changes() {
+    for center in ["", ", justify: .center"] {
+        let source = format!(
+            r#"
+state badge = 5
+ScrollView(.horizontal, reveal: "t10"{center}) {{
+    HStack(spacing: 0) {{
+        Rect().frame(width: badge, height: 5)
+        List(.horizontal, spacing: 0) {{ for g in range(1) key g {{ List(.horizontal, spacing: 0) {{ for t in range(100) key t {{ Rect().frame(width: 50, height: 20).id("t\(t)") }} }} }} }}
+    }}
+}}.frame(height: 40).fillWidth().id("strip")
+"#
+        );
+        let mut screen = Screen::open(&source, size(200., 40.));
+        while strip(&screen) < 2600. {
+            screen.scroll(at(100., 20.), 0., -100., true);
+        }
+        screen.lift();
+        let held = strip(&screen);
+        for badge in [25, 5, 25] {
+            screen.set("badge", Input::Int(badge));
+            screen.frame();
+            assert_eq!(strip(&screen), held, "{badge}{center}");
+            rest(&mut screen);
+            assert_eq!(strip(&screen), held, "{badge}{center} at rest");
+        }
+    }
+}
+
+// testALazyListCostsTheSameAtAHundredAndAHundredThousandRows
+#[test]
+fn a_lazy_list_costs_the_same_at_a_hundred_and_at_almost_a_hundred_thousand_rows() {
+    let work = |rows: usize| {
+        let source = format!(
+            r#"
+state first = 0
+state tall = -1
+ScrollView {{
+    VStack(spacing: 0) {{
+        Text("Header")
+        List(spacing: 2) {{
+            for i in range(first, {rows}) key i {{
+                HStack {{ Text("Item"); Spacer(); Rect().frame(width: 20, height: i == tall ? 60 : 20) }}.padding(horizontal: 10, vertical: 6)
+            }}
+        }}
+    }}
+}}.id("list")
+"#
+        );
+        let mut screen = Screen::open(&source, size(320., 600.));
+        let counts = |screen: &Screen| {
+            let engine = &screen.page.snapshot().unwrap().layout.layout;
+            [engine.measure_count, engine.place_count, engine.arrange_count, screen.page.session().instances().len()]
+        };
+        let mut before = counts(&screen);
+        let mut steps = vec![before];
+        let mut note = |screen: &mut Screen| {
+            screen.frame();
+            let now = counts(screen);
+            steps.push([now[0] - before[0], now[1] - before[1], now[2] - before[2], now[3]]);
+            before = now;
+        };
+        for distance in [-1200., -300., 450.] {
+            screen.scroll(at(100., 300.), 0., distance, true);
+            note(&mut screen);
+        }
+        assert_eq!(screen.offset("list").y, 1050.);
+        screen.set("first", Input::Int(-1));
+        note(&mut screen);
+        screen.set("tall", Input::Int(35));
+        note(&mut screen);
+        steps
+    };
+    let small = work(100);
+    assert_eq!(small, work(99_000));
+    assert!(small.iter().flatten().all(|&count| count < 1000), "{small:?}");
+    assert!(small[1][0] > 0 && small[5][0] > 0, "{small:?}");
+}

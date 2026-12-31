@@ -68,6 +68,8 @@ fn sorted_updates_preserve_ties_and_last_writes_across_flushes() {
             [2, 1, 1, 3, 0],
         ),
         ([text("é"), text("b"), text("e\u{301}"), text("a"), text("z")], [3, 1, 3, 0, 2]),
+        ([integer(i64::MAX), integer(i64::MIN), integer(0), integer(-1), num(-0.5)], [4, 0, 3, 1, 2]),
+        ([integer(30), integer(10), vec![0], integer(20), integer(5)], [3, 1, 4, 2, 0]),
     ];
     for (ranks, positions) in cases {
         let mut keys: Vec<_> = (0..180).map(|i| i % ranks.len()).collect();

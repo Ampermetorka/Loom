@@ -96,45 +96,4 @@ final class IntegerOrderingTests: XCTestCase {
         XCTAssertEqual(ordered([.local(1), .unary(.neg)]), .list([rows[2], rows[1], rows[0]]))
         XCTAssertEqual(ordered([.local(0), .field("name")]), .list([rows[1], rows[0], rows[2]]))
     }
-
-    func testSortByKeepsSourceOrderForTiesAcrossProjectionEdits() throws {
-        let doc = try LoomCompiler.compile("""
-        state rows = []
-        ScrollView { List { for row in sortBy(rows, r => r.rank) key row.id { Text(row.id) } } }
-        """)
-        let sort = Expr(code: [.slot(0), .each(.sortBy, 0, 0)])
-        let key = Expr(code: [.local(0), .field("rank")])
-        let large = 1 << 53
-        let cases: [(ranks: [Value], order: [Int])] = [
-            ([.int(.max), .int(.min), 0, .int(.max), -1, .int(.min)], [3, 0, 2, 3, 1, 0]),
-            (["é", "z", "e\u{301}", "a", "z", "é"], [2, 1, 2, 0, 1, 2]),
-            ([.int(large + 1), .double(Double(large)), .int(large), .double(-0.5), .int(large + 1)], [2, 1, 1, 0, 2]),
-            ([30, 10, .null, 20, .null, 5], [3, 1, 4, 2, 4, 0])
-        ]
-        for (ranks, positions) in cases {
-            func row(_ i: Int) -> Value {
-                .record(["id": .int(i), "rank": ranks[i]])
-            }
-            var indices = Array(ranks.indices.dropLast())
-            let runtime = LoomRustSession(document: doc, initialState: ["rows": .list(indices.map(row))], trust: .app)
-            _ = runtime.flush()
-            let list = try XCTUnwrap(runtime.lazyForEaches.first)
-            func verify() {
-                let expected = indices.sorted { positions[$0] < positions[$1] }.map(row)
-                let result = VM.eval(sort, slots: [.list(indices.map(row))], locals: [], env: nil, program: [key])
-                XCTAssertEqual(result, .list(expected))
-                let projected = runtime.projectedLocals(list)?.compactMap { $0.dropLast().last }
-                XCTAssertEqual(projected, expected)
-            }
-            let last = indices.count
-            XCTAssertTrue(runtime.applyListOps("rows", [.insert(at: last, record: row(last))]))
-            indices.append(last)
-            _ = runtime.flush()
-            verify()
-            XCTAssertTrue(runtime.applyListOps("rows", [.move(key: .int(last), to: 0, from: last)]))
-            indices.insert(indices.removeLast(), at: 0)
-            _ = runtime.flush()
-            verify()
-        }
-    }
 }

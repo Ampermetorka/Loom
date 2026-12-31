@@ -144,26 +144,6 @@ final class LayoutSessionTests: XCTestCase {
         XCTAssertEqual(session.moveCurve, spring)
     }
 
-    func testRowsBuiltByScrollingOrOnRequestAreNoStructuralUpdate() throws {
-        let session = LoomLayoutSession(document: try LoomCompiler.compile("""
-        meta structuralAnimation = 0.2
-        state shift = 0
-        ScrollView { VStack(spacing: 0) { Rect().frame(height: 10 + shift); List(spacing: 0) { for item in range(400) key item { Rect().frame(height: 20 + item % 3).fillWidth() } } } }.fillWidth().fillHeight().id("scroll")
-        """), measurer: FixedMeasurer(), visibleRowsOnly: true)
-        let size = CGSize(width: 200, height: 200)
-        var root = session.layout(in: size), updates = 0
-        session.onAnimatedUpdate = { _ in updates += 1 }
-        for step in 1...10 {
-            root.layoutChildren.first?.scrollOffset.y = CGFloat(step) * 400
-            root = session.layout(in: size)
-        }
-        let rows = try XCTUnwrap(session.runtime.lazyForEaches.first)
-        XCTAssertNotNil(session.runtime.realize(rows, row: 390))
-        session.runtime.set("shift", .int(5))
-        _ = session.layout(in: size)
-        XCTAssertEqual(updates, 0)
-    }
-
     func testTheWayOfTheRowsThatAListHoldsInPlaceIsHandedOn() throws {
         let session = LoomLayoutSession(document: try LoomCompiler.compile("""
         state rows = \(Array(0..<60))
@@ -667,42 +647,6 @@ final class LayoutSessionTests: XCTestCase {
             session.runtime.set("tab", .int(20))
             _ = session.layout(in: Self.stripSize)
             XCTAssertEqual(strip.scrollOffset.x, 646, "\(row) selected again")
-        }
-    }
-
-    func testAStripScrolledFarFromItsTabStaysThereWhenItGrows() throws {
-        let tabs = (0..<200).map { Self.box($0, 36) }
-        let (session, strip) = try makeStrip(tab: 20, tabs)
-        strip.scrollOffset.x = 5_000
-        _ = session.layout(in: Self.stripSize)
-        session.runtime.set("tabs", .list(tabs + [Self.box(200, 36)]))
-        for _ in 0..<2 { _ = session.layout(in: Self.stripSize) }
-        XCTAssertEqual(strip.scrollOffset.x, 5_000)
-    }
-
-    func testAStripOfGroupsStaysWhereItWasScrolledWhenItsBadgeChanges() throws {
-        for alignment in ["", ", justify: .center"] {
-            let session = try makeSession("""
-            state groups = []
-            state badge = 5
-            ScrollView(.horizontal, reveal: "tab 10"\(alignment)) {
-                HStack(spacing: 0) {
-                    Rect().frame(width: badge, height: 5)
-                    List(.horizontal, spacing: 0) { for g in groups key g.id { List(.horizontal, spacing: 0) { for t in g.tabs key t { Text("tab").frame(width: 50, height: 20).id("tab \\(t)") } } } }
-                }
-            }.frame(height: 40).fillWidth()
-            """, ["groups": .list([.record(["id": .int(0), "tabs": .list((0..<100).map(Value.int))])])])
-            let strip = try first(.hscroll, session.layout(in: Self.stripSize))
-            while strip.scrollOffset.x < 2600 {
-                strip.scrollOffset.x += 100
-                _ = session.layout(in: Self.stripSize)
-            }
-            let offset = strip.scrollOffset.x
-            for badge in [25, 5, 25] {
-                session.runtime.set("badge", .int(badge))
-                _ = session.layout(in: Self.stripSize)
-                XCTAssertEqual(strip.scrollOffset.x, offset, "badge \(badge)\(alignment)")
-            }
         }
     }
 
