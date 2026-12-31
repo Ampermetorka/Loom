@@ -672,3 +672,16 @@ VStack(spacing: 4, alignment: .leading) {{\n{}\n{}\n}}",
         }
     }
 }
+
+#[test]
+fn a_wide_stack_shrinks_in_linear_time() {
+    let texts = (0..20_000).map(|at| {
+        let priority = if at % 3 == 0 { format!(".priority({})", at % 5) } else { String::new() };
+        format!("Text(\"{}\"){priority}", "a".repeat(1 + at % 13))
+    });
+    let source = format!("HStack(spacing: 1) {{ {} }}", texts.collect::<Vec<_>>().join(" "));
+    let start = std::time::Instant::now();
+    let view = View::new(&source, &[], Opening { size: [900., 100_000.], ..CHAT });
+    assert_eq!(view.all(Kind::Text).len(), 20_000);
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}

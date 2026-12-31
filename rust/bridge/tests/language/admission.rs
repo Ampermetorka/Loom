@@ -175,3 +175,9 @@ Rect().fill(\"#FF0000\").frame(width: 8, height: 4)
         assert_eq!(error(source, Trust::User), None, "{source}");
     }
 }
+
+#[test]
+fn an_alignment_beside_a_full_width_is_the_one_of_the_frame() {
+    let encoded = |modifiers: &str| compile(&format!("ZStack {{ Text(\"Name\") }}{modifiers}")).encoded().unwrap();
+    assert_eq!(encoded(".fillWidth(alignment: .leading)"), encoded(".frame(alignment: .leading).fillWidth()"));
+}

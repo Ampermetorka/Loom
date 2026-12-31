@@ -390,3 +390,32 @@ fn trimming_takes_everything_around_the_first_and_the_last_letter_mark_or_number
         }
     }
 }
+
+#[test]
+fn small_languages_match_as_foundation_recorded() {
+    let mut recorded = include_str!("foundation.txt").lines().map(|line| line.split('\t').collect::<Vec<_>>());
+    let expanded = ["a?a?a?b", "(a|b)(a|b)(a|b)?(a|b)?a", "(ab)+", "aa+b?b?", "(a?b)(a?b)", "(aa|a)(aa|a)?(aa|a)?b"];
+    for (line, expanded) in recorded.by_ref().take(6).zip(expanded) {
+        assert_eq!(line.len(), 128);
+        for (bits, &expected) in (1_u32..).zip(&line[1..]) {
+            let input: String = format!("{bits:b}")[1..].bytes().map(|bit| if bit == b'1' { 'a' } else { 'b' }).collect();
+            let expected = (expected != "-").then_some(expected);
+            assert_eq!(extract(&input, line[0], 0), expected, "{} on {input}", line[0]);
+            assert_eq!(matches(&input, line[0]), Some(expected.is_some()));
+            assert_eq!(find_all(&input, line[0], 64, 0), find_all(&input, expanded, 64, 0));
+        }
+    }
+    for line in recorded {
+        assert_eq!(line.len(), 1366);
+        for (code, expected) in (1_usize..).zip(&line[1..]) {
+            let (mut value, mut input) = (code, String::new());
+            while value > 1 {
+                input.push(['a', '_', '!', '2'][(value - 2) % 4]);
+                value = (value - 2) / 4 + 1;
+            }
+            let found = find_all(&input, line[0], 64, 0).unwrap();
+            assert_eq!(found.join(","), *expected, "{} on {input}", line[0]);
+            assert_eq!(matches(&input, line[0]), Some(!found.is_empty()));
+        }
+    }
+}

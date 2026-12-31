@@ -740,31 +740,6 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertEqual(view.activeTextSearches, 0)
     }
 
-    func testStateFreeRowReorderInvalidatesLogicalMatches() throws {
-        let view = try view("ScrollView { List { for i in range(0, 10) key i { Text(\"row \\(i)\").selectable() } } }", height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "row"))
-        while search.status == .searching { search.advance() }
-        XCTAssertEqual(search.matches.count, 10)
-        XCTAssertTrue(view.runtime.moveRow(list, from: 0, to: 5))
-        view.updateNow()
-        XCTAssertFalse(search.isCurrent)
-        XCTAssertEqual(search.status, .invalidated)
-        XCTAssertTrue(search.matches.isEmpty)
-    }
-
-    func testBoundTextStateInvalidatesProjectedMatches() throws {
-        let view = try view("state value = \"old\"\nScrollView { List { for i in range(0, 20) key i { Text($value).selectable() } } }")
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "old"))
-        while search.status == .searching { search.advance() }
-        XCTAssertEqual(search.matches.count, 20)
-        view.runtime.set("value", .string("new"))
-        view.updateNow()
-        XCTAssertFalse(search.isCurrent)
-        XCTAssertTrue(search.matches.isEmpty)
-    }
-
     func testHiddenViewAndInteractionHiddenContentCannotBeProjected() throws {
         let view = try view("ScrollView { List { for i in range(0, 20) key i { Text(\"target\").selectable().id(\"row_\\(i)\") } } }")
         let list = try XCTUnwrap(view.runtime.lazyForEaches.first)

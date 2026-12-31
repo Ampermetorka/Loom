@@ -352,3 +352,13 @@ fn a_colour_goes_to_oklch_and_back_and_fits_into_the_gamut() {
     refusal("Text(str(oklch([1, 1, 1], 2)))");
     refusal("Text(str(oklchToRGB()))");
 }
+
+#[test]
+fn another_anchor_of_a_transform_only_repaints() {
+    let mut page = Page::new("state bottom = false\nRect().anchor(bottom ? .bottom : .top).scale(0.8)");
+    page.session.host_changes(None);
+    let revision = page.session.revision();
+    page.set("bottom", true);
+    let (changed, only_paint) = page.session.host_changes(Some(revision)).unwrap();
+    assert_eq!((changed, only_paint), (&[0][..], true));
+}

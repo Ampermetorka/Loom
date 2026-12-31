@@ -187,3 +187,19 @@ fn repeated_scan_warning_is_kept_for_a_viewless_module() {
     assert_eq!(found[0].file.as_deref(), Some("/modules/rows.loom"));
     assert_eq!(found[0].line, 1);
 }
+
+#[test]
+fn long_names_are_not_copied_at_every_call() {
+    let joined = |count: usize, between: &str, item: &dyn Fn(usize) -> String| (0..count).map(item).collect::<Vec<_>>().join(between);
+    let long = "n".repeat(60_000);
+    let parameters = joined(16, ", ", &|at| format!("{long}{at}"));
+    let states = joined(30, "", &|at| format!("state s{at} = []\n"));
+    let searches = joined(30, " + ", &|at| format!("sum(s{at}, x => x)"));
+    let calls = format!("Text(str(f({})))\n", joined(16, ", ", &|at| at.to_string())).repeat(1000);
+    let body = format!("{states}func f({parameters}) = {searches}\n{}\nVStack {{ {calls} }}", list("Text(str(sum(items, x => x.size)))"));
+    let start = std::time::Instant::now();
+    assert!(warnings(&body, false, None).is_empty());
+    let plain = start.elapsed();
+    assert_eq!(scans(&body).len(), 1);
+    assert!(start.elapsed() - plain < 3 * plain);
+}

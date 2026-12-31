@@ -3,19 +3,6 @@ import XCTest
 @testable import LoomCore
 
 final class LayoutBoundaryTests: XCTestCase {
-    func testChangingTransformAnchorStillOnlyRepaints() throws {
-        let runtime = try loomRuntime("""
-        state bottom = false
-        Rect().anchor(bottom ? .bottom : .top).scale(0.8)
-        """)
-        _ = runtime.flush()
-        LoomHostLayout(measurer: FixedMeasurer()).placePage(runtime, in: CGSize(width: 200, height: 100), realizedRowsOnly: true)
-        settle(runtime.root)
-        runtime.set("bottom", .bool(true))
-        XCTAssertFalse(runtime.flush().needsLayout)
-        XCTAssertTrue(runtime.root.dirty.contains(.paint))
-    }
-
     func testAnInheritedColorChangeRepaintsAGlassWave() throws {
         let runtime = try loomRuntime("""
         state warm = false

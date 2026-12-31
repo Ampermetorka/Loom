@@ -352,3 +352,59 @@ ScrollView { List(spacing: 0) {
         assert_eq!(edited.value("rows"), packed(&parts));
     }
 }
+
+#[test]
+fn edits_that_rename_rows_follow_a_whole_list_and_leave_the_other_list_alone() {
+    let source = "state data = [\"rows\": [], \"other\": []]
+ScrollView {
+    List {
+        for row in data.rows key row.id { Text(row.title).id(row.id) }
+        for item in data.other key item.id { Text(item.title).id(item.id) }
+    }
+}";
+    let row = |id: i64, title: &str| record([("id", id.into()), ("title", title.into())]);
+    let packed = |rows: &[Value]| record([("rows", Value::list(rows.to_vec())), ("other", list([row(-1, "other")]))]);
+    let rows: Vec<_> = (0..10_000).map(|id| row(id, "before")).collect();
+    let mut view = View::new(source, &[], CHAT);
+    view.set("data", packed(&rows));
+    let mut edits: Vec<_> = (9_500..10_000).map(|id| Edit::Patch(id.into(), "title", "after".into(), None)).collect();
+    edits.push(Edit::Patch(9_998.into(), "id", 10_001.into(), None));
+    edits.push(Edit::Update(10_001.into(), row(10_001, "renamed"), None));
+    let renamed = applied(&rows, &edits);
+    send(&mut view, "data", Some("rows"), &edits);
+    let moved = |hint| [Edit::Patch(9_500.into(), "id", 10_000.into(), None), Edit::Move(10_000.into(), 1, hint), Edit::Remove(9_999.into(), None)];
+    send(&mut view, "data", Some("rows"), &moved(Some(0)));
+    let expected = applied(&renamed, &moved(None));
+    let twice = ["temporary", "after"].map(|title| Edit::Patch(10_000.into(), "title", title.into(), None));
+    send(&mut view, "data", Some("rows"), &twice);
+    view.layout();
+    assert_eq!(view.value("data"), packed(&expected));
+    assert_eq!((expected.len(), &expected[1], &expected[9_998]), (9_999, &row(10_000, "after"), &row(10_001, "renamed")));
+    assert_eq!(view.geometry().count(), 9_999);
+    assert_eq!(view.property_of("10000"), "after");
+}
+
+#[test]
+fn heights_of_rows_that_were_never_built_follow_a_state_and_an_edit_of_one_step() {
+    let source = "state compact = false
+state rows = []
+ScrollView {
+    List(spacing: 0) {
+        for row in rows key row.id { Rect().frame(height: (compact ? 20 : 40) + row.extra) }.rowHeight((compact ? 20 : 40) + row.extra)
+    }
+}";
+    let row = |id: i64, extra: i64| record([("id", id.into()), ("extra", extra.into())]);
+    let rows = [row(1, 1), row(2, 2), row(3, 3)];
+    let structure = vec![Edit::Remove(1.into(), None), Edit::Insert(1, row(4, 7))];
+    for (edits, heights) in [(structure, [22., 27., 23.]), (vec![Edit::Patch(2.into(), "extra", 8.into(), None)], [21., 28., 23.])] {
+        let mut view = View::new(source, &[("rows", list(rows.clone()))], Opening { size: [320., 72.], ..CHAT });
+        view.build([]);
+        assert_eq!((view.geometry().heights.clone(), view.rows(0)), (vec![41., 42., 43.], vec![]));
+        view.set("compact", true);
+        send(&mut view, "rows", None, &edits);
+        view.layout();
+        assert_eq!(view.value("rows"), Value::list(applied(&rows, &edits)));
+        assert_eq!((view.geometry().heights.clone(), view.rows(0)), (heights.to_vec(), vec![]));
+        assert_eq!(view.geometry().offsets, [0., heights[0], heights[0] + heights[1]]);
+    }
+}
