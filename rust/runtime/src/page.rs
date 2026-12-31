@@ -2305,7 +2305,7 @@ impl<'doc> Page<'doc> {
                     turns
                 })),
                 AccessAction::StepField(..) | AccessAction::SetField(..) if node.role == access::Role::TimePicker => {
-                    access::change_time(&mut self.session, instance, action)
+                    access::change_time(&mut self.session, &mut self.layout, instance, action)
                 }
                 AccessAction::Token(_) | AccessAction::Chart(_) => change.map_or(Ok(true), |change| dispatch(change).map(|_| true)),
                 _ if !node.has_actions() => Ok(false),

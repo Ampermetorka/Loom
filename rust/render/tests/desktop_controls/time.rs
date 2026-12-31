@@ -508,6 +508,40 @@ fn a_screen_reader_sets_a_field_within_its_range() {
 }
 
 #[test]
+fn a_screen_reader_adjustment_ends_the_digit_pair_even_when_the_clock_skips_an_hour() {
+    for action in [AccessAction::StepField(0, false), AccessAction::SetField(0, 2.)] {
+        let mut screen = show(r#"
+            state time = ["hours": 9, "minutes": 30]
+            TimePicker(time: time).frame(width: 120, height: 30).onChange {
+                emit("time", newValue.hours, newValue.minutes)
+                time = newValue.hours == 2 ? ["hours": 3, "minutes": newValue.minutes] : newValue
+            }
+        "#);
+        screen.tap_field(0);
+        screen.write("3");
+        assert!(screen.change(action));
+        assert_eq!(screen.times(), ["3:30", "2:30"]);
+        assert_eq!(screen.time_rows()[0].value, "03:30");
+        screen.write("4");
+        assert_eq!(screen.times(), ["4:30"]);
+        assert_eq!(screen.time_rows()[0].value, "04:30");
+        assert!(screen.fields()[0].is_focused);
+    }
+}
+
+#[test]
+fn a_screen_reader_leaves_a_pending_digit_in_other_or_unchanged_fields() {
+    let mut screen = open(NINE);
+    screen.tap_field(0);
+    screen.write("1");
+    assert!(!screen.change(AccessAction::SetField(0, 1.)));
+    assert!(screen.change(AccessAction::StepField(1, true)));
+    screen.write("7");
+    assert_eq!(screen.times(), ["1:5", "1:6", "17:6"]);
+    assert!(screen.fields()[1].is_focused);
+}
+
+#[test]
 fn a_screen_reader_focuses_a_field_for_typing() {
     let mut screen = open(NINE);
     let focused = |screen: &mut Screen| screen.time_rows().iter().map(|row| row.is_focused).collect::<Vec<_>>();
