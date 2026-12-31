@@ -27,14 +27,6 @@ final class LayerScrollFrameRateTests: LoomUITestCase {
         return (view, try XCTUnwrap(scroll))
     }
 
-    func testFastRangeOnlyOnHighRefreshScreensOutsideLowPower() {
-        guard #available(macOS 12.0, *) else { return }
-        XCTAssertEqual(LoomFrameRatePreference.fast(screenRate: 120, lowPower: false), LoomFrameRatePreference(minimum: 80, maximum: 120, preferred: 120))
-        XCTAssertEqual(LoomFrameRatePreference.fast(screenRate: 144, lowPower: false), LoomFrameRatePreference(minimum: 80, maximum: 120, preferred: 120))
-        XCTAssertNil(LoomFrameRatePreference.fast(screenRate: 60, lowPower: false))
-        XCTAssertNil(LoomFrameRatePreference.fast(screenRate: 120, lowPower: true))
-    }
-
     func testScrollSubscriberRequestsFastRangeAndStopsWhenIdle() throws {
         guard #available(macOS 14.0, *) else { return }
         let (view, e) = try makeView(visible: true)

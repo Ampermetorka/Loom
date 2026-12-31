@@ -8,6 +8,15 @@ fn rates(minimum: f32, maximum: f32, preferred: f32) -> Option<RatePreference> {
 }
 
 #[test]
+fn fast_range_only_on_high_refresh_screens_outside_low_power() {
+    let fast = |screen, low_power| RatePreference::resolve(true, None, 0.0, screen, low_power);
+    assert_eq!(fast(120.0, false), rates(80.0, 120.0, 120.0));
+    assert_eq!(fast(144.0, false), rates(80.0, 120.0, 120.0));
+    assert_eq!(fast(60.0, false), None);
+    assert_eq!(fast(120.0, true), None);
+}
+
+#[test]
 fn a_rate_preference_follows_the_fast_and_the_steady_rules() {
     assert_eq!(Some(RatePreference::steady(60.0)), rates(60.0, 60.0, 60.0));
     assert_eq!(RatePreference::fast(60.0, false), None);
