@@ -1697,19 +1697,27 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] ?? rustPage?.hostedInput(for: e).flatMap { fields[ObjectIdentifier($0)] } }
 
     private func clipToAncestors(_ control: LoomNativeControl, _ e: Element, _ frame: CGRect, in content: CALayer?, followsScroll: Bool, unposed: Bool) {
+        let owners = LoomView.clipNative(control, at: frame, ancestors: e.parent, isFlipped: isFlipped, followsScroll: followsScroll, plane: scenePlane(of: control)) { candidate in
+            unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate, in: content) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate)
+        }
+        clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
+    }
+
+    static func clipNative(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, followsScroll: Bool = false, plane: CALayer? = nil,
+                           rectOf: (Element) -> CGRect?) -> [ObjectIdentifier] {
         let view = control.view
         var plan = HostedClipPlan(frame: frame, flipsY: view.isFlipped != isFlipped, overflows: control.drawsOutsideFrame)
         let viewports = control.clipsToScrollViewport
         var paths: [CGPath] = []
         var owners: [ObjectIdentifier] = []
-        var ancestor = e.parent
+        var ancestor = first
         while let candidate = ancestor {
             if followsScroll, candidate.kind == .scroll { break }
             ancestor = candidate.parent
             guard let clip = HostedClipPlan.clip(of: candidate, viewports: viewports) else { continue }
             var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = clip == .viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard let rect = unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate, in: content) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
+            guard let rect = rectOf(candidate) else { continue }
             if case let .record(spec) = candidate.style.mask, let data = spec["path"]?.asString,
                let path = (candidate.renderObject as? CALayer).map({ ($0.mask as? LoomPathMask).flatMap { $0.lineWidth == 0 ? $0.path : nil } }) ?? LoomPathData.path(data) {
                 let place = plan.place(rect)
@@ -1731,10 +1739,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             paths.append(corners?.path(local) ?? CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
             owners.append(ObjectIdentifier(candidate))
         }
-        clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
-
         let maskName = LoomNativeFollow.clipMaskName
-        let plane = scenePlane(of: control)
         if let plane {
             let radius = plan.frameRadius
             LoomLayerTransaction.still { (plane.cornerRadius, plane.masksToBounds) = (radius ?? 0, radius != nil) }
@@ -1743,10 +1748,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let layer = host, layer.masksToBounds, plan.isDrawn(byCornerRadius: layer.cornerRadius) { paths = [] }
         guard !paths.isEmpty else {
             if host?.mask?.name == maskName { host?.mask = nil }
-            return
+            return owners
         }
         view.wantsLayer = true
-        guard let layer = host ?? view.layer, layer.mask == nil || layer.mask?.name == maskName else { return }
+        guard let layer = host ?? view.layer, layer.mask == nil || layer.mask?.name == maskName else { return owners }
         LoomLayerTransaction.begin(animated: false)
         var parent = layer
         for path in paths {
@@ -1766,6 +1771,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if parent.mask?.name == maskName { parent.mask = nil }
         LoomLayerTransaction.commit()
+        return owners
     }
 
     @discardableResult

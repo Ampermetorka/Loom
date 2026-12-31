@@ -1670,6 +1670,84 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testMacPageHostsTheFieldsOfARichPage() throws {
+        let document = try LoomCompiler.compile("""
+            state note = "one"
+            state sent = ""
+            VStack {
+                Text(focusedField)
+                TextField("Note", text: $note).rich(["entities": []]).id("note").frame(width: 200, height: 40).onTap { sent = note }
+            }
+            """)
+        var made: [HostField] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+            made.append(HostField(changed))
+            return made.last
+        })
+        context.platform.directPage = "rich"
+        let app = LoomApplicationPage(id: "rich", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let control = try XCTUnwrap(made.first)
+        XCTAssertEqual(made.count, 1)
+        XCTAssertTrue(control.field.superview === host)
+        XCTAssertEqual(control.field.stringValue, "one")
+        XCTAssertEqual(control.field.frame.width, 200)
+
+        control.changed(.record(["text": .string("two"), "entities": .list([])]))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(app.value(of: "note"), .string("two"))
+        XCTAssertEqual(control.field.stringValue, "two")
+        control.onSubmit?("two")
+        XCTAssertEqual(app.value(of: "sent"), .string("two"))
+
+        XCTAssertTrue(app.platformView.hasTextInput)
+        XCTAssertTrue(app.platformView.focusField(id: "note", selectAll: false))
+        XCTAssertEqual(app.platformView.focusedFieldId, "note")
+        XCTAssertEqual(app.value(of: "$focusedField"), .string("note"))
+        XCTAssertTrue(window.makeFirstResponder(host))
+        XCTAssertNil(app.platformView.focusedFieldId)
+        XCTAssertEqual(made.count, 1)
+    }
+
+    @available(macOS 14.0, *)
+    func testMacPageCutsAHostFieldOffAtItsScrollView() throws {
+        let document = try LoomCompiler.compile("""
+            state note = ""
+            VStack {
+                Rect().frame(width: 200, height: 30)
+                ScrollView { TextField("Note", text: $note).rich(["entities": []]).id("note").frame(width: 200, height: 100) }.frame(width: 200, height: 40)
+            }
+            """)
+        var made: [HostField] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+            made.append(HostField(changed))
+            return made.last
+        })
+        context.platform.directPage = "rich"
+        let app = LoomApplicationPage(id: "rich", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let control = try XCTUnwrap(made.first)
+        let place = try XCTUnwrap(app.platformView.pageRect(id: "note"))
+        XCTAssertEqual(control.field.frame.minX, place.minX, accuracy: 1)
+        XCTAssertEqual(control.field.frame.minY, place.minY, accuracy: 1)
+        XCTAssertNotNil(control.field.layer?.mask)
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""
@@ -1901,4 +1979,17 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNotNil(bound?.inputs?.binding(0))
         XCTAssertTrue(failures.isEmpty)
     }
+}
+
+private final class HostField: LoomNativeTextInput {
+    let field = NSTextField()
+    let changed: (LoomApp.Value) -> Void
+    var onSubmit: ((String) -> Void)?
+    var view: NSView { field }
+    var responder: NSResponder? { field }
+
+    init(_ changed: @escaping (LoomApp.Value) -> Void) { self.changed = changed }
+
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) { field.stringValue = element.style.text }
+    func shake() {}
 }

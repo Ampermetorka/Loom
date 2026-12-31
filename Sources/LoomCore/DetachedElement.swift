@@ -200,6 +200,7 @@ extension Element {
         return { [unowned self] in (storedStyle, parent) = (style, above); invalidateLayout() }
     }
 
+    package var styleCopy: Style { storedStyle }
     package func moveSlot(_ rect: CGRect, under above: Element?) { adoptSlot(rect, under: above); styleStamp &+= 1 }
     package func adoptSlot(_ rect: CGRect, under above: Element?) { frame = rect; rendered = true; parent = above }
 
