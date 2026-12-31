@@ -21,7 +21,7 @@ fn source(doc: &Document, file: &str) -> Option<String> {
 }
 
 pub fn metal_source<'a>(file: &str, blocks: impl Iterator<Item = (i64, &'a str)>) -> Option<String> {
-    let mut text = include_str!("header.metal").to_owned();
+    let mut text = include_str!("../../../../Sources/LoomUI/Shaders/LoomShaderHeader.metal").to_owned();
     for (line, s) in blocks {
         writeln!(text, "#line {line} \"{file}\"\n{s}").ok()?;
     }
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn program_formats_header_and_line_directives() {
-        let header = include_str!("header.metal");
+        let header = include_str!("../../../../Sources/LoomUI/Shaders/LoomShaderHeader.metal");
         let text = metal_source("card.loom", [(5, "LOOM_FILL(glow) { return half4(1); }")].into_iter()).unwrap();
         assert!(text.starts_with(header));
         assert!(text.ends_with("#line 5 \"card.loom\"\nLOOM_FILL(glow) { return half4(1); }\n"));

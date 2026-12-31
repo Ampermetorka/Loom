@@ -14,6 +14,7 @@ if not host.is_relative_to(work) or not (host / "packages/Loom").is_dir() or (ho
 loom = host / "packages/Loom"
 gpui = loom / "Devkit/gpui"
 desktop = gpui / "src/desktop"
+engine_folders = ["rust", "Sources/LoomUI/Shaders"]
 bridge = loom / "rust/bridge/src"
 output = work / "phone-headless"
 output.mkdir(exist_ok=True)
@@ -35,14 +36,14 @@ def sync_revision(revision, delta_base):
     engine = commit((host / "loom-revision").read_text().strip()) if delta_base else rev
     with tempfile.TemporaryDirectory(dir=work) as staging:
         archive = Path(staging) / "loom.tar"
-        for source, paths in [(engine, ["rust"]), (rev, ["Devkit/gpui", "Devkit/media"])]:
+        for source, paths in [(engine, engine_folders), (rev, ["Devkit/gpui", "Devkit/media"])]:
             subprocess.run(["git", "-C", local, "archive", source, "--output", archive, *paths], check=True)
             subprocess.run(["tar", "xf", archive, "-C", staging], check=True)
         if delta_base:
-            patch = subprocess.check_output(["git", "-C", local, "diff", "--binary", commit(delta_base), rev, "--", "rust"])
+            patch = subprocess.check_output(["git", "-C", local, "diff", "--binary", commit(delta_base), rev, "--", *engine_folders])
             if patch:
                 subprocess.run(["git", "apply", "-"], input=patch, check=True, cwd=staging)
-        for folder in ("rust", "Devkit/gpui", "Devkit/media"):
+        for folder in (*engine_folders, "Devkit/gpui", "Devkit/media"):
             subprocess.run(["rsync", "-rc", "--delete", "--exclude=target", "--exclude=.build",
                             str(Path(staging) / folder)+"/", str(loom / folder)+"/"], check=True)
     for file in output.glob("source-*"):
