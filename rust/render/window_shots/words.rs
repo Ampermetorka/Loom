@@ -24,6 +24,18 @@ fn drawn(body: &str) -> [f64; 4] {
 }
 
 #[test]
+fn spans_of_several_styles_are_drawn_like_lines_of_their_own() {
+    let first = "Span(\"Loom \").bold().color(\"#cc0000\"); Span(\"Привет\").font(size: 18)";
+    let last = "Span(\"mixed words\").italic().color(\"#808080\")";
+    let together = shot(&format!("Text {{ {first}; Span(\"\\n\"); {last} }}.lineLimit(3)"));
+    assert_eq!(together, shot(&format!("VStack(alignment: .leading, spacing: 0) {{ Text {{ {first} }} Text {{ {last} }} }}")));
+    for plain in [first.replace(".bold()", ""), first.replace(".font(size: 18)", ""), first.replace(".color(\"#cc0000\")", "")] {
+        assert_ne!(together, shot(&format!("Text {{ {plain}; Span(\"\\n\"); {last} }}.lineLimit(3)")), "{plain}");
+    }
+    assert_ne!(together, shot(&format!("Text {{ {first}; Span(\"\\n\"); {} }}.lineLimit(3)", last.replace(".italic()", ""))));
+}
+
+#[test]
 fn a_text_without_width_or_height_is_not_drawn() {
     for text in [
         "Text(\"Zero\")", "Text(\"Zero\").lineLimit(1)", "Text(\"Zero\").underline().strikethrough()",

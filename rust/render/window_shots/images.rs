@@ -333,6 +333,34 @@ fn nearest_keeps_the_edges_of_an_enlarged_picture() {
 }
 
 #[test]
+fn nearest_follows_the_picture_and_not_the_wider_frame_around_it() {
+    for scale in [1., 2.] {
+        let pictures = Pictures::new().bitmap("square", [16, 16], 1., |x, y| [x as u8 * 16, y as u8 * 16, ((x * 7 + y * 5) % 16) as u8 * 16, 255]);
+        let shot = |frame: &str| drawn(&pictures, &format!("ZStack {{ Image(\"square\").sampling(\"nearest\").frame({frame}) }}.frame(width: 120, height: 90)"), [120., 90.], scale);
+        let square = shot("width: 90, height: 90");
+        assert_eq!(shot("width: 120, height: 90"), square, "{scale}");
+        assert_ne!(shot("width: 80, height: 80"), square, "{scale}");
+    }
+}
+
+#[test]
+fn a_lone_picture_that_ends_inside_a_pixel_has_a_soft_edge() {
+    for view in ["Image(\"white\")", "Media(\"white\")"] {
+        let edge = |look: &str| {
+            let pictures = Pictures::new().bitmap("white", [40, 20], 1., |_, _| [255; 4]);
+            pictures.show();
+            let mut shown = Shown::open(&format!("ZStack(alignment: .topLeading) {{ {view}.contentMode(\"stretch\").frame(width: 30.5, height: 20){look} }}.frame(width: 60, height: 20, alignment: .topLeading)"), 60., 20., 1.);
+            let shot = shown.shots(&[0., 0.1]);
+            [shot.picture.get_pixel(10, 10).0, shot.picture.get_pixel(30, 10).0, shot.picture.get_pixel(50, 10).0]
+        };
+        let [inside, border, page] = edge(".pixelSnap(false)");
+        assert!(border != inside && border != page, "{view}: {inside:?} {border:?} {page:?}");
+        let [inside, border, page] = edge("");
+        assert!(border == inside || border == page, "{view}: {inside:?} {border:?} {page:?}");
+    }
+}
+
+#[test]
 fn trilinear_averages_a_small_picture() {
     let source = "Image(\"stripes\").contentMode(\"stretch\").frame(width: 16, height: 16)";
     let [linear, trilinear] = ["", ".sampling(\"trilinear\")"].map(|sampling| sampled(&format!("{source}{sampling}"), [64., 32.]));

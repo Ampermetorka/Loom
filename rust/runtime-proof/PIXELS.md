@@ -70,8 +70,6 @@ The final JSON groups contain the seeds and a reduced example for each combinati
 
 ## Hosted media
 
-Run `python3 -B rust/runtime-proof/check_hosted_resize.py SWIFT_RECORDER NATIVE_RECORDER` to check requested sizes, padding and sampling during a resize. The test supplies stripes at the two layout sizes and checks every intermediate checkpoint on both scales. It is separate from the page corpus.
-
 With a Telegram checkout, the runner supplies Resources/tgs to both captures. Set LOOM_PROOF_SLOT_ROOT to the equivalent directory for a standalone checkout. The generated layout scenarios use the desktop benchmark’s sticker and emoji frames. Both hosts use the recorded clock. An undecodable bundled animation fails the capture.
 
 The fixture host has no account, camera, web browser or attached child view. When the Swift painter exhausts its sources and the empty fixture host has no content, the recorder reports the unbound request. The Rust recorder independently reports its unresolved slots. With LOOM_PROOF_SLOT_AUDIT=1, each request precedes its LPX1 frame as SLT1, a little-endian u32 byte count and the UTF-8 source. The runner compares the multiset at every checkpoint before comparing every RGBA byte. An unmatched request, including a difference in multiplicity, fails capture. Matched empty requests are listed in unboundMedia for completed scales. They prove the fixture’s empty state only. Live content needs a separate run with the host attached.
@@ -92,4 +90,4 @@ When a replay using fresh drawing replies reaches an archived move without a des
 
 When a view-size retry encounters an unrecorded action, the recorder collects the calls made while drawing at that scale. It compares again from the first checkpoint and keeps the action failure in `drawingError`.
 
-While drawing, `theme.scale` is recorded at the backing scale being drawn, and every `effects.fly` and `effects.play` call with the handlers it sends and when. Run `python3 -B rust/runtime-proof/check_pixel_drawing_answers.py SWIFT_RECORDER NATIVE_RECORDER` to compare a page that measures text, reads both theme sources beside a bound host source and flies a sticker. Recording swaps the libraries of the open page, which binds its sources again. A source call the swap repeats with the same arguments is recorded once.
+While drawing, `theme.scale` is recorded at the backing scale being drawn, and every `effects.fly` and `effects.play` call with the handlers it sends and when. Recording swaps the libraries of the open page, which binds its sources again. A source call the swap repeats with the same arguments is recorded once.
