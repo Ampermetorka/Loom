@@ -984,6 +984,7 @@ impl ExitGroups {
         size: Size,
         grid: Grid,
         commands: &[Command],
+        airborne: usize,
         waves: &[(u32, u64)],
         turns: &[(usize, [f64; 2])],
         wake: &mut Option<f64>,
@@ -1368,6 +1369,7 @@ impl ExitGroups {
         let tracks_color = !self.is_hosted && page.movers.has_exit_fill();
         let tracks_effects = watches_matching || tracks_fade || tracks_scale || tracks_color;
         let settle_immediately = !self.is_hosted || !self.samples.is_empty();
+        let lift = commands.len().saturating_sub(airborne);
         let mut scope = (0, commands.len(), None, None, None, NIL);
         loop {
             let (first, end, host, stop, keeper, outer_turn) = scope;
@@ -1480,6 +1482,8 @@ impl ExitGroups {
                 if !tracks || self.picked == Some(start) {
                     continue;
                 }
+                // A view that flies is drawn at the root: the row it left is not there with it.
+                let stop = if first == 0 && start >= lift { page.around_airborne(command.element) } else { stop };
                 let mut owner = if command.element == last_owner_el {
                     last_owner
                 } else {

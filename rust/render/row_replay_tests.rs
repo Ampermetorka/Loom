@@ -1502,6 +1502,53 @@ fn rows_that_leave_the_window_during_an_animated_change() {
     });
 }
 
+#[test]
+fn a_row_that_leaves_while_its_view_flies_stays_inside_its_scroll_view() {
+    let _guard = exclusive();
+    let source = r##"
+state rows = []
+state on = false
+VStack(spacing: 0) {
+    Circle().fill("#888888").frame(width: 100, height: 580)
+    ScrollView { VStack(spacing: 4) {
+        for row in rows key row {
+            ZStack(alignment: .topLeading) {
+                Circle().fill("#00aa00").frame(width: 60, height: 30)
+                Rect().fill(on ? "#ff0000" : "#0000ff").frame(width: 20, height: 20).margin(leading: 70, top: 5)
+            }.transition("fade/0.1/linear|fade/1/linear")
+        }
+        Circle().fill("#cccc00").frame(width: 60, height: 600)
+    } }.scrollIndicators(false).fillWidth().frame(height: 120)
+}.fillWidth().fillHeight()
+"##;
+    let size = [100., 700.];
+    let draw = |steps: usize, flies: bool, by: f64| {
+        let _images = install_images(ActiveImage::Absent);
+        let page = HostPage::open(source, size, 1., &[("rows", numbers(0..2))]);
+        let act = move |page: &mut HostPage, step: usize| match step {
+            2 if flies => page.fly(None, Some(1)),
+            6 => page.set("rows", numbers(0..1)),
+            8 => page.scroll([50., 640.], 0., -by, true),
+            _ => {}
+        };
+        let (pixels, page) = run_capture(page, size, steps, 20., None, act, |_| {});
+        let (header, list) = pixels.split_at(100 * 580 * 4);
+        (header.to_vec(), list.to_vec(), page.wake)
+    };
+    let (header, ..) = draw(1, false, 0.);
+    for by in [0., 300., 400., 500.] {
+        for steps in [10, 12, 18, 26] {
+            let (above, list, wake) = draw(steps, true, by);
+            assert!(above == header, "over the header after {steps} steps, scrolled by {by}, next frame at {wake}");
+            if by == 0. && steps < 18 {
+                let circle = |list: &[u8]| list[(49 * 100 + 12) * 4..][..3].to_vec();
+                assert_eq!(circle(&list), circle(&draw(steps, false, by).1), "the row fades in its place");
+                assert_ne!(circle(&list), circle(&draw(26, true, by).1), "the row fades in its place");
+            }
+        }
+    }
+}
+
 const LEAVING_LIST: &str = r#"
 if open < 0 {
     VStack(spacing: 4) {

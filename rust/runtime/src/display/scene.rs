@@ -2018,7 +2018,7 @@ impl PageLayout {
             into.exits.is_hosted = exits == super::Exits::Hosted;
             into.exits.marker = into.tab_parts.marker.clone();
             into.exits.picked = into.tabs.iter().find(|look| look.picked).map(|look| look.command as usize);
-            into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &into.turn_origins, &mut into.wake);
+            into.exits.update(self, stage, viewport, grid, &into.commands[..body], into.airborne, &into.waves_shown, &into.turn_origins, &mut into.wake);
             into.cleanup = into.cleanup.into_iter().chain(into.exits.cleanup).reduce(f64::min);
             into.follow_leaving_waves(now);
         } else if into.exits.holds_items() {

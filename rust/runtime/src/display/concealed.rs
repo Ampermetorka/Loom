@@ -1,5 +1,5 @@
 use crate::identity::InstanceId;
-use crate::layout::page::PageLayout;
+use crate::layout::{page::PageLayout, tree::NIL};
 
 use crate::model::Frame;
 
@@ -40,6 +40,13 @@ impl Concealed {
 impl PageLayout {
     pub fn flight_cover(&self, e: u32) -> Option<FlightCover> {
         self.concealed.covers.iter().find(|c| c.element == self.identity(e)).copied()
+    }
+
+    /// The view around the flying one that holds `e`.
+    pub(super) fn around_airborne(&self, e: u32) -> Option<(u32, u64)> {
+        let mut views = std::iter::successors(Some(e), |&at| Some(self.layout.tree.n(at).parent).filter(|&at| at != NIL));
+        let around = self.layout.tree.n(views.find(|at| self.concealed.airborne.contains(at))?).parent;
+        (around != NIL).then(|| (around, self.identity(around).0))
     }
 
     pub(crate) fn conceal(&mut self, ids: impl IntoIterator<Item = InstanceId>, lifting: impl IntoIterator<Item = InstanceId>, slide: [f64; 2], covers: Vec<FlightCover>) -> bool {
