@@ -34,6 +34,29 @@ fn the_first_direct_scene_starts_its_clock_and_delivers_ticks() {
 }
 
 #[test]
+fn a_growing_pie_chart_stays_drawn_while_its_percentages_change() {
+    use crate::mac_display::{Style, open_with_controls, slide_tests::kind};
+    thread_local! { static SECTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn sectors(_: usize, event: u32, _: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if event == 0 && kind(style) == 21 { SECTORS.set(SECTORS.get() + 1); }
+        true
+    }
+    let page = PointerPage::at_size(r#"
+        PieChart([["id": "a", "count": 500, "color": "red"], ["id": "b", "count": 300, "color": "blue"]], text: "800 MB").frame(width: 300, height: 200)
+    "#, 0, [300, 200], 1., 1 << 25);
+    motion_tests::hosted(page.0);
+    let display = open_with_controls(true).id;
+    let show = |now| crate::border::loom_ca_present(display, page.0, 2., 0, Some(sectors), now);
+    assert_eq!(show(0.) & 4, 4);
+    for step in 1..=12 {
+        SECTORS.set(0);
+        assert!(show(1. + f64::from(step) / 60.) != crate::FAILED);
+        assert!(SECTORS.get() > 0, "tick {step}");
+    }
+    assert!(crate::free(display));
+}
+
+#[test]
 fn the_direct_mac_host_plays_a_row_slide_without_asking_for_frames() {
     use crate::mac_display::{open_with_controls, painted_tracks, slide_tests::accept};
     let document = motion_tests::test_document(r##"

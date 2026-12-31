@@ -472,7 +472,7 @@ impl Asker {
         request: &mut Vec<u8>,
         parse: impl FnOnce(&[u8]) -> Option<R>,
     ) -> Option<R> {
-        if DISPLAY_TICK.get() { return None; }
+        if DISPLAY_TICK.get() && kind != TEXT { return None; }
         let (id, len) = FAST_ASKS.with(|cell| {
             let mut state = cell.borrow_mut();
             state.seq = state.seq.wrapping_add(1) & !FAST_ASK_BIT;

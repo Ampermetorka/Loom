@@ -7,6 +7,8 @@ const PAGE: &str = "4c4f4f4d040002000723666630303030000000000002110003110005010a
 
 thread_local! { static REPAINTED: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
+pub(crate) fn kind(style: &Style) -> u32 { style.kind }
+
 pub(crate) fn follows_scroll(handle: u64, page: u64, row: (u32, u32)) -> bool {
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter()
         .position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap();
