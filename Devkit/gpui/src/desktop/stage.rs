@@ -1308,8 +1308,17 @@ impl Scene {
         group::begin_frame();
         let all = self.items();
         let shown = self.frame.as_deref().map_or(all, |frame| visible_tail(all, frame.viewport, window.scale_factor()));
+        self.begin_groups(all.len() - shown.len(), window);
         self.paint_items(all.len() - shown.len()..all.len(), &mut text::Letters::default(), window, cx);
         self.mark_whole(window);
+    }
+
+    fn begin_groups(&self, start: usize, window: &Window) {
+        let Some(frame) = &self.frame else { return };
+        let mut ground = (start..).zip(&self.items()[start..]).take_while(|(_, item)| !matches!(item.shape, Shape::Group(..)));
+        if ground.any(|(at, item)| item.covers_viewport(frame.viewport, window.scale_factor()) && !self.parts.iter().any(|part| part.items.contains(&at))) {
+            group::begin_opaque();
+        }
     }
 
     fn paint_items(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {

@@ -64,7 +64,7 @@ impl Group {
 }
 
 pub fn prepare(mut prepare: impl FnMut(EffectShader, EffectEntryPoints)) {
-    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "round_frag", "fade_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
+    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "round_frag", "round_below_frag", "fade_frag", "fade_below_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
         prepare(SHADER, EffectEntryPoints::Draw { vertex: "group_vert", fragment });
     }
     prepare(SHADER, EffectEntryPoints::Draw { vertex: "keep_vert", fragment: "keep_frag" });
@@ -79,7 +79,8 @@ struct Spare {
 
 #[derive(Default)]
 pub struct Kept {
-    stack: Vec<Rc<EffectImage>>,
+    stack: Vec<(Rc<EffectImage>, bool)>,
+    is_opaque: bool,
     drawn: Vec<Rc<EffectImage>>,
     spares: Vec<Spare>,
 }
@@ -117,6 +118,7 @@ impl Kept {
 
     fn begin_steps(&mut self, free: Vec<Rc<EffectImage>>) {
         self.stack.clear();
+        self.is_opaque = false;
         self.spares.retain_mut(|spare| {
             spare.idle = spare.idle.saturating_add(1);
             spare.idle < IDLE_FRAMES
@@ -135,6 +137,10 @@ pub fn swap(other: &mut Kept) {
 
 pub fn begin_frame() {
     KEPT.with_borrow_mut(Kept::begin_frame);
+}
+
+pub fn begin_opaque() {
+    KEPT.with_borrow_mut(|kept| kept.is_opaque = true);
 }
 
 pub type Held = Rc<RefCell<Vec<Rc<EffectImage>>>>;
@@ -200,7 +206,7 @@ pub fn round(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, radius: Pixels, windo
     let [x, y, w, h, left, top] = [area.origin.x, area.origin.y, quad.size.width, quad.size.height, quad.origin.x, quad.origin.y].map(ScaledPixels::as_f32);
     let metal = cfg!(target_os = "macos") as u8 as f32;
     let params = Rc::from([x, y, w, h, f32::from(radius) * scale, metal, left, top]);
-    composite(area, "round_frag", params, window);
+    composite(area, ["round_frag", "round_below_frag"], params, window);
 }
 
 pub fn fade(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, stops: &[(f32, gpui::Hsla)], window: &mut Window) {
@@ -215,13 +221,23 @@ pub fn fade(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, stops: &[(f32, gpui::H
         stop[0] = at;
         stop[1] = color.a;
     }
-    composite(area, "fade_frag", Rc::from(values), window);
+    composite(area, ["fade_frag", "fade_below_frag"], Rc::from(values), window);
 }
 
-fn composite(area: Bounds<ScaledPixels>, fragment: &'static str, params: Rc<[f32]>, window: &mut Window) {
-    let Some(below) = KEPT.with_borrow_mut(|kept| kept.stack.pop()) else { return };
-    let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(below)];
-    let step = draw((SHADER, "group_vert"), fragment, bindings, EffectTarget::Frame, Some(area));
+fn composite(area: Bounds<ScaledPixels>, [mixes, covers]: [&'static str; 2], params: Rc<[f32]>, window: &mut Window) {
+    let Some((below, is_opaque)) = KEPT.with_borrow_mut(|kept| {
+        let (below, _) = kept.stack.pop()?;
+        Some((below, kept.is_opaque && kept.stack.iter().all(|(_, clears)| !clears)))
+    }) else { return };
+    let (fragment, bindings) = if is_opaque {
+        (covers, vec![EffectBinding::Image(below), EffectBinding::Uniform(params)])
+    } else {
+        (mixes, vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(below)])
+    };
+    let mut step = draw((SHADER, "group_vert"), fragment, bindings, EffectTarget::Frame, Some(area));
+    if is_opaque && let EffectStep::Draw { blend, .. } = &mut step {
+        *blend = EffectBlend::SourceOver;
+    }
     window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds: area, textures: Vec::new(), steps: vec![step] }));
 }
 
@@ -391,7 +407,7 @@ impl Group {
         if let Self::Keep { clears } = self {
             let image = KEPT.with_borrow_mut(|kept| {
                 let image = kept.take([w, h].map(|side| (side as u32).max(1).next_multiple_of(SIDE_STEP)));
-                kept.stack.push(Rc::clone(&image));
+                kept.stack.push((Rc::clone(&image), clears));
                 image
             });
             window.paint_backdrop_effect(Rc::new(capture_effect(image, area, [w, h], clears)));
@@ -406,7 +422,7 @@ impl Group {
         let mut bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into())];
         let steps = KEPT.with_borrow_mut(|kept| {
             let first = kept.stack.len().checked_sub(self.reads())?;
-            let images: Vec<_> = kept.stack.drain(first..).collect();
+            let images: Vec<_> = kept.stack.drain(first..).map(|(image, _)| image).collect();
             if let (Self::Blur(sigma), [below]) = (self, images.as_slice()) {
                 return Some(soften(sigma * window.scale_factor(), area, Rc::clone(below)));
             }

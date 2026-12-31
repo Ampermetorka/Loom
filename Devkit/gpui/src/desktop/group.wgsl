@@ -38,7 +38,7 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     return mix(kept(first, pos), kept(second, pos), drawn(pos).a);
 }
 
-@fragment fn round_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+fn round_alpha(pos: vec4f) -> f32 {
     let half_size = P.area.zw * 0.5;
     let d = abs(pos.xy - P.look.zw - half_size) - half_size + P.look.x;
     let distance = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - P.look.x;
@@ -47,13 +47,23 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
         let normal = normalize(d);
         edge = normal.x + normal.y;
     }
-    let alpha = round(saturate(0.5 - distance / edge) * 255.0) / 255.0;
-    return mix(kept(first, pos), drawn(pos), alpha);
+    return round(saturate(0.5 - distance / edge) * 255.0) / 255.0;
 }
 
-@fragment fn fade_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let below = textureLoad(first, vec2i(pos.xy - fade[0].xy), 0);
-    if pos.y < fade[1].x || pos.y >= fade[1].y { return below; }
+fn below_alpha(below: vec4f, alpha: f32) -> vec4f {
+    return vec4f(below.rgb, 1.0) * (1.0 - alpha);
+}
+
+@fragment fn round_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    return mix(kept(first, pos), drawn(pos), round_alpha(pos));
+}
+
+@fragment fn round_below_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    return below_alpha(kept(frame, pos), round_alpha(pos));
+}
+
+fn fade_alpha(pos: vec4f) -> f32 {
+    if pos.y < fade[1].x || pos.y >= fade[1].y { return 0.0; }
     let origin = fade[0].x;
     let width = fade[0].z;
     var lo = 2u;
@@ -64,7 +74,7 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     }
     let a = fade[lo].xy;
     let b = fade[hi].xy;
-    if fade[1].z == 0.0 && min(a.y, b.y) >= 1.0 { return drawn(pos); }
+    if fade[1].z == 0.0 && min(a.y, b.y) >= 1.0 { return 1.0; }
     let center = origin + width * 0.5;
     var t: f32;
     if fade[1].z != 0.0 {
@@ -80,7 +90,16 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     let rank = ((z & 1u) << 3u) | ((cell.y & 1u) << 2u) | (z & 2u) | ((cell.y & 2u) >> 1u);
     let dither = (f32(rank) + 0.5) * 0.125 - 1.;
     let alpha = mix(a.y, b.y, saturate(t)) + dither * (1.5 / 255.);
-    return mix(below, drawn(pos), round(saturate(alpha) * 255.) / 255.);
+    return round(saturate(alpha) * 255.) / 255.;
+}
+
+@fragment fn fade_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let below = textureLoad(first, vec2i(pos.xy - fade[0].xy), 0);
+    return mix(below, drawn(pos), fade_alpha(pos));
+}
+
+@fragment fn fade_below_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    return below_alpha(textureLoad(frame, vec2i(pos.xy - fade[0].xy), 0), fade_alpha(pos));
 }
 
 @fragment fn over_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {

@@ -66,6 +66,7 @@ enum Part {
     BlurClose(f32),
     Pattern([f32; 4], bool),
     Paper([f32; 4]),
+    Cropped([f32; 4], f32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -244,6 +245,22 @@ fn show(part: &Part, time: f64) {
             glass::set_window_effects(effects);
             let (picture, blend) = (INK.with(Rc::clone), blend::Blend::new(8, false).unwrap());
             assert!(pattern(blend::Pattern { blend, bounds: rect(x, y, w, h), radii: Default::default(), tile: rect(0., 0., 16., 16.), columns: 8, opacity: 1., id: 1, picture, is_covered: false, ground: None }));
+        }
+        Part::Cropped([x, y, w, h], radius) => {
+            assert!(loom_group_begin(x, y, w, h, false));
+            show(&Part::Block([x, y, w, h], 4., 0x2080e0ff), time);
+            show(&Part::Block([x + 9., y + 5., w - 20., h - 9.], 3., 0xffd04080), time);
+            loom_group_next();
+            if radius > 0. {
+                loom_quad(x, y, w, h, radius, radius, radius, radius, 0xff, 0., 0);
+            } else {
+                loom_gradient(90.);
+                for (at, color) in [(0., 0x000000ff), (0.25, 0x000000ff), (0.75, 0x00000040), (1., 0x00000000)] {
+                    loom_gradient_stop(at, color);
+                }
+                loom_quad(x, y, w, h, 0., 0., 0., 0., 0, 0., 0);
+            }
+            assert!(loom_group_end(0, 1.));
         }
         Part::Paper([x, y, w, h]) => {
             let corners = [[219., 221., 187.], [107., 165., 135.], [213., 216., 141.], [136., 184., 132.]];
@@ -1454,6 +1471,31 @@ fn an_occluded_background_stays_skipped_during_partial_steps() {
             })
             .collect();
         assert!(counts[0] < 30 && counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_rounded_or_faded_group_on_an_opaque_page_reads_the_page_once() {
+    let _guard = exclusive();
+    let shot = |page: &[Part], group: &[Part], scale: f32| {
+        PARTS.set([page, group].concat());
+        let mut stand = Stand::new(Content::Parts, scale);
+        let pixels = stand.pixels();
+        let effects = stand.cx.update_window(stand.window, |_, window, _| {
+            window.rendered_scene().customs.iter().filter_map(|custom| custom.effect().map(|placed| placed.effect.clone())).collect::<Vec<_>>()
+        }).unwrap();
+        let reads = effects.iter().filter(|effect| effect.steps.iter().any(|step| step.reads_frame())).count();
+        (pixels, effects.len(), reads)
+    };
+    let page = [Part::Block([0., 0., 120., 90.], 0., 0xe0f0d0ff), Part::Block([20., 20., 60., 30.], 3., 0x803020ff)];
+    for scale in [1., 1.5, 2., 3.] {
+        for (name, group) in [("round", Part::Cropped([8., 8., 72., 48.], 12.)), ("faded", Part::Cropped([4., 4., 64., 40.], 0.))] {
+            let (direct, effects, reads) = shot(&page, &[group], scale);
+            let apart = [&[Part::GroupOpen([0., 0., 120., 90.])], &page[..]].concat();
+            let (mixed, all, more) = shot(&apart, &[group, Part::GroupClose(1.)], scale);
+            assert_eq!((effects, reads, all, more), (2, 1, 4, 4), "{name} at {scale}");
+            assert!(direct == mixed, "{name} at {scale}");
+        }
     }
 }
 

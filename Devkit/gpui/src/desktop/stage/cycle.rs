@@ -1384,6 +1384,7 @@ impl Steps {
     pub fn paint(&self, scene: &Scene, views: Option<Vec<AnyElement>>, window: &mut Window, cx: &mut App) {
         scene.show_cursor(window);
         group::begin_steps(self.gone.take().into_iter());
+        scene.begin_groups(0, window);
         let mut letters = Letters::default();
         let mut views = views.map(Vec::into_iter);
         for piece in &self.pieces {
