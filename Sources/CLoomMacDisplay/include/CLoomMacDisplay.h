@@ -45,7 +45,8 @@ typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertica
 typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
 
 @interface LoomMacDisplay : NSObject
-@property (nonatomic, weak, nullable) NSView *frameView;
+@property (nonatomic, copy, nullable) void (^wantsFrames)(BOOL);
+- (BOOL)advanceTo:(CFTimeInterval)time;
 - (void)reviveArcs;
 + (void)performFrame:(void (NS_NOESCAPE ^)(void))updates;
 - (instancetype)initWithRoot:(CALayer *)root NS_SWIFT_NAME(init(root:));

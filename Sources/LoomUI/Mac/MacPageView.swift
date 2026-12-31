@@ -65,6 +65,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var focusWatch: NSKeyValueObservation?
     private var tracking: [NSTrackingArea] = [], hovers = false
     private var reducedMotion = false
+    private lazy var frameClock = LoomFrameClock(view: self)
+    private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
@@ -124,6 +126,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             self?.finishPresentedShaders()
             self?.reportScroll()
         }
+        display.wantsFrames = { [weak self] in self?.setFrames($0) }
         display.shaderLayer = { [weak self] identifier, instance, frame, list in
             guard let self, let page = session.handle else { return nil }
             var unused: UInt8 = 0
@@ -146,7 +149,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             display.sceneChanged = { [weak self] in self?.resourcesChanged() }
         }
         session.onPageRetired = { [weak self, weak page] in
-            self?.display.frameView = nil
+            self?.setFrames(false)
             self?.pinRows(to: nil)
             self?.dropReveal()
             self?.releaseFlights()
@@ -285,7 +288,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     package required init?(coder: NSCoder) { nil }
-    deinit { display.frameView = nil; releaseSlots(); releaseShaders() }
+    deinit { releaseSlots(); releaseShaders() }
 
     package override var isFlipped: Bool { true }
     package override func makeBackingLayer() -> CALayer { LoomRootLayer() }
@@ -394,7 +397,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         followedWindow = window
         windowStateChanged()
         renderer.space = LoomRasterSpace.of(window)
-        display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
+        setFrames(false)
         if window != nil { needsLayout = true } else { closeWindowOverlays() }
         focusWatch = makeHostField == nil ? nil : window?.observe(\.firstResponder) { [weak self] _, _ in
             if Thread.isMainThread { self?.publishFocusedField() } else { DispatchQueue.main.async { self?.publishFocusedField() } }
@@ -402,8 +405,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
 
-    package override func viewDidHide() { super.viewDidHide(); display.frameView = nil; onHostHide?() }
-    package override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true; onHostUnhide?() }
+    package override func viewDidHide() { super.viewDidHide(); setFrames(false); onHostHide?() }
+    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; onHostUnhide?() }
     package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         renderer.space = LoomRasterSpace.of(window)
@@ -428,6 +431,15 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package override func viewWillMove(toWindow next: NSWindow?) {
         if next !== window { onWindowWillChange?(next) }
         super.viewWillMove(toWindow: next)
+    }
+    private func setFrames(_ wanted: Bool) {
+        if !wanted { stopFrames?(); stopFrames = nil }
+        else if stopFrames != nil { frameClock.refresh() }
+        else {
+            stopFrames = frameClock.add(maxFps: 0) { [weak self] _ in
+                if let self, display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
+            }
+        }
     }
     package var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
     package func updateNow() {

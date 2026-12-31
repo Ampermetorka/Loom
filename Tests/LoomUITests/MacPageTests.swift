@@ -1647,6 +1647,58 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testContentThatArrivesInAnOpenPageComesToRestWhereAFreshPagePutsIt() throws {
+        let document = try LoomCompiler.compile("""
+            state loaded = false
+            state ready = false
+            ScrollView {
+                VStack(spacing: 0, alignment: .leading) {
+                    if ready {
+                        for row in range(12) key row {
+                            HStack(spacing: 0) {
+                                Rect().fill(.accent).frame(width: 30, height: 20)
+                                Spacer()
+                                ZStack(alignment: .trailing) {
+                                    HStack(spacing: 0) {
+                                        if loaded { Rect().fill(.accent).frame(width: 9, height: 13).padding(leading: 16, top: 3, bottom: 3) }
+                                        else { Rect().fill(.accent).frame(width: 32, height: 13).margin(leading: 16) }
+                                        Rect().fill(.accent).frame(width: 8, height: 12).padding(leading: 6)
+                                    }.opacity(1).keyframes(opacity: [], times: [0, 0.625, 1], duration: 0.4)
+                                }
+                            }.frame(height: 40).fillWidth()
+                        }
+                    }
+                    Rect().fill(.accent).frame(width: 50, height: 20)
+                }.fillWidth()
+            }.background(.background).fillWidth().fillHeight()
+            """)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 220), rate = LoomFrameClock.benchRate, visible = LoomFrameClock.assumeVisible
+        LoomFrameClock.benchRate = 60
+        LoomFrameClock.assumeVisible = true
+        defer { LoomFrameClock.benchRate = rate; LoomFrameClock.assumeVisible = visible }
+        func rest(_ steps: [[String: LoomApp.Value]], from state: [String: LoomApp.Value]) throws -> (first: Data, last: Data) {
+            let app = LoomApplicationPage(id: "late", document: document, context: context(.light, "late"), initialState: state, frame: frame, trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = window(frame, NSView(frame: frame))
+            defer { app.page?.close(); window.close() }
+            XCTAssertNil(app.view)
+            host.structuralAnimation = 0.2
+            window.contentView?.addSubview(host)
+            app.startSources()
+            host.updateNow()
+            host.setScrollInsets(top: 50, bottom: 20)
+            for step in steps { app.set(step); host.updateNow() }
+            let first = try pixels(app)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+            return (first, try pixels(app))
+        }
+        let ready: [String: LoomApp.Value] = ["ready": .bool(true)], loaded: [String: LoomApp.Value] = ["loaded": .bool(true)]
+        let fresh = try rest([], from: ready.merging(loaded) { $1 }).last
+        let late = try rest([ready, loaded], from: [:])
+        XCTAssertFalse(late.first == fresh)
+        XCTAssertTrue(late.last == fresh)
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageUsesTheStyledLettersOfMarkdownAndSpans() throws {
         let document = try LoomCompiler.compile("""
             VStack {

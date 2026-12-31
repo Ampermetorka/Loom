@@ -1414,7 +1414,6 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
 
 @implementation LoomMacDisplay {
     uint64_t _handle, _presentingPage;
-    CADisplayLink *_link API_AVAILABLE(macos(14.0));
     CGFloat _backing;
     LoomMacDisplay *_panel;
     BOOL _enabled;
@@ -3631,29 +3630,13 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     return loom_ca_slide(_handle,page,moves,count,slid,shown,scale,now,(uintptr_t)(__bridge void *)self,apply);
 }
 
-- (void)setFrameView:(NSView *)view {
-    if (view && _frameView == view) return;
-    if (@available(macOS 14.0, *)) {
-        [_link invalidate];
-        _link = nil;
-    }
-    _frameView = view;
-}
-
-- (void)advanceFrame:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
-    NSView *view = _frameView;
-    if (!view.window || view.isHiddenOrHasHiddenAncestor) {
-        self.frameView = nil;
-        return;
-    }
-    uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,NSDate.date.timeIntervalSince1970 + link.targetTimestamp - CACurrentMediaTime());
+- (BOOL)advanceTo:(CFTimeInterval)time {
+    uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,time);
     if ((result & 3) == 1 && _afterPresent) _afterPresent();
-    if (!(result & 4)) {
-        if (result & 8) view.needsLayout = YES;
-        if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
-        [link invalidate];
-        _link = nil;
-    }
+    if (result & 4) return NO;
+    if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
+    if (_wantsFrames) _wantsFrames(NO);
+    return (result & 8) != 0;
 }
 
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale {
@@ -3667,19 +3650,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         CALayer *content = contentLayer(_root);
         content.bounds = (CGRect){content.bounds.origin,_root.bounds.size};
         uint32_t result = loom_ca_present(_handle,page,scale,(uintptr_t)(__bridge void *)self,apply,0);
-        if (@available(macOS 14.0, *)) {
-            if (result & 4) {
-                result &= ~4u;
-                _backing = scale;
-                if (!_link && _frameView.window) {
-                    _link = [_frameView displayLinkWithTarget:self selector:@selector(advanceFrame:)];
-                    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-                }
-            } else if (_link) {
-                [_link invalidate];
-                _link = nil;
-            }
-        }
+        _backing = scale;
+        if (_wantsFrames) _wantsFrames((result & 4) != 0);
+        result &= ~4u;
         if (result < 2) return result;
         if (!_fallbackReason) _fallbackReason = @"Unsupported drawing command or unavailable page handle";
     }
