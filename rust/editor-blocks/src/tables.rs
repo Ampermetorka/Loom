@@ -1,0 +1,426 @@
+//! Rows, columns and cells of a table, and the selection of whole rows or columns, as `DocumentEditor+Tables`
+//! and `TableBlock+Editing` of the Swift editor have them. A table edit applies at the caret, and to a selection
+//! of rows or columns when there is one.
+
+use crate::editor::Joins;
+use crate::positions::length;
+use crate::runs::slice;
+use crate::tree::Stack;
+use crate::{Alignment, Block, BlockId, Cell, Color, Editor, Kind, Paragraph, Row, Table, VerticalAlignment};
+
+/// Whole rows or whole columns of one table, both ends counted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableSelection {
+    pub table: BlockId,
+    pub columns: bool,
+    pub first: usize,
+    pub last: usize,
+}
+
+/// The commands of the table's own menu. Each needs a selection of rows or columns and drops it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableAction {
+    AddRowAbove,
+    AddRowBelow,
+    DeleteRows,
+    AddColumnLeft,
+    AddColumnRight,
+    DeleteColumns,
+    Align(Alignment),
+    ToggleBordered,
+    ToggleCompact,
+}
+
+const NEW_COLUMN: f64 = 100.;
+const DEFAULT_COLUMN: f64 = 120.;
+
+struct Anchor {
+    row: usize,
+    column: usize,
+    column_span: usize,
+    row_span: usize,
+    /// Where the cell is declared: its row and its index in that row.
+    at: (usize, usize),
+}
+
+/// Which cell covers each slot of a table whose cells may span rows and columns.
+struct Map {
+    rows: usize,
+    columns: usize,
+    anchors: Vec<Anchor>,
+    owners: Vec<Option<usize>>,
+}
+
+impl Map {
+    fn new(table: &Table) -> Self {
+        let (rows, columns) = (table.rows.len(), table.column_widths.len());
+        let mut owners = vec![None; rows * columns];
+        let mut anchors: Vec<Anchor> = Vec::new();
+        for (row, cells) in table.rows.iter().enumerate() {
+            let mut column = 0;
+            for (index, cell) in cells.cells.iter().enumerate() {
+                while column < columns && owners[row * columns + column].is_some() {
+                    column += 1;
+                }
+                if column >= columns {
+                    continue;
+                }
+                let column_span = (cell.column_span.max(1) as usize).min(columns - column);
+                let row_span = (cell.row_span.max(1) as usize).min(rows - row);
+                for down in row..row + row_span {
+                    for across in column..column + column_span {
+                        owners[down * columns + across] = Some(anchors.len());
+                    }
+                }
+                anchors.push(Anchor { row, column, column_span, row_span, at: (row, index) });
+                column += column_span;
+            }
+        }
+        Self { rows, columns, anchors, owners }
+    }
+
+    fn anchor(&self, row: usize, column: usize) -> Option<&Anchor> {
+        if row >= self.rows || column >= self.columns {
+            return None;
+        }
+        self.owners[row * self.columns + column].map(|index| &self.anchors[index])
+    }
+
+    /// The index in `row` of a cell that starts at `column`.
+    fn declaration(&self, row: usize, column: usize) -> usize {
+        self.anchors.iter().filter(|anchor| anchor.row == row && anchor.column < column).count()
+    }
+
+    fn covering(&self, mut wanted: impl FnMut(&Anchor) -> bool) -> impl Iterator<Item = &Anchor> {
+        self.anchors.iter().filter(move |anchor| wanted(anchor))
+    }
+}
+
+fn header(row: &Row) -> bool {
+    !row.cells.is_empty() && row.cells.iter().all(|cell| cell.header)
+}
+
+impl Editor {
+    fn empty_cell(&mut self, header: bool) -> Cell {
+        let id = self.new_id();
+        let paragraph = Block { id: self.new_id(), kind: Kind::Paragraph(Paragraph::default()) };
+        Cell {
+            id,
+            blocks: vec![paragraph],
+            background: None,
+            alignment: Alignment::Center,
+            vertical_alignment: VerticalAlignment::Top,
+            header,
+            column_span: 1,
+            row_span: 1,
+        }
+    }
+
+    fn insert_row(&mut self, table: &mut Table, at: usize) {
+        let map = Map::new(table);
+        let at = at.min(table.rows.len());
+        for anchor in map.covering(|anchor| anchor.row < at && at < anchor.row + anchor.row_span) {
+            table.rows[anchor.at.0].cells[anchor.at.1].row_span += 1;
+        }
+        let mut cells = Vec::new();
+        for column in 0..map.columns {
+            if at >= map.rows || map.anchor(at, column).is_some_and(|anchor| anchor.row == at) {
+                cells.push(self.empty_cell(false));
+            }
+        }
+        table.rows.insert(at, Row { id: self.new_id(), height: None, cells });
+    }
+
+    fn insert_column(&mut self, table: &mut Table, at: usize, width: f64) {
+        let map = Map::new(table);
+        let at = at.min(table.column_widths.len());
+        table.column_widths.insert(at, width);
+        for anchor in map.covering(|anchor| anchor.column < at && at < anchor.column + anchor.column_span) {
+            table.rows[anchor.at.0].cells[anchor.at.1].column_span += 1;
+        }
+        for row in 0..table.rows.len() {
+            if at >= map.columns || map.anchor(row, at).is_some_and(|anchor| anchor.column == at) {
+                let cell = self.empty_cell(header(&table.rows[row]));
+                let index = map.declaration(row, at).min(table.rows[row].cells.len());
+                table.rows[row].cells.insert(index, cell);
+            }
+        }
+    }
+
+    /// The top-level table the caret is in, with the row and column of its cell.
+    fn active_table(&self) -> Option<(usize, usize, usize)> {
+        let (index, start, block) = self.document.top(self.head)?;
+        let Kind::Table(table) = &block.kind else { return None };
+        for (row, cells) in table.rows.iter().enumerate() {
+            for column in 0..cells.cells.len() {
+                if self.document.cell_contains(start, table, row, column, self.head) {
+                    return Some((index, row, column));
+                }
+            }
+        }
+        None
+    }
+
+    fn table_at(&self, index: usize) -> Option<&Table> {
+        match &self.document.blocks.get(index)?.kind {
+            Kind::Table(table) => Some(table),
+            _ => None,
+        }
+    }
+
+    fn structural(&self, columns: bool) -> Option<(usize, usize)> {
+        let selection = self.table_selection.as_ref().filter(|selection| selection.columns == columns)?;
+        Some((selection.first, selection.last))
+    }
+
+    fn caret_to_cell(&mut self, index: usize, row: usize, column: usize) {
+        let Some((start, _)) = self.document.starts_of(&Stack::new(), index) else { return };
+        let Some(table) = self.table_at(index) else { return };
+        let row = row.min(table.rows.len().saturating_sub(1));
+        let column = column.min(table.column_widths.len().saturating_sub(1));
+        // A row under or beside spanning cells declares fewer cells than the table has columns.
+        let column = column.min(table.rows.get(row).map_or(0, |row| row.cells.len().saturating_sub(1)));
+        let position = self.document.cell_start(start, table, row, column);
+        self.place(position.unwrap_or_else(|| self.head.min(self.document.size())));
+    }
+
+    /// One undo step that changes the table at the caret and puts the caret into the cell the change names.
+    fn edit_table(&mut self, edit: impl FnOnce(&mut Self, &mut Table, &mut (usize, usize))) {
+        let Some((index, row, column)) = self.active_table() else { return };
+        self.editing(Joins::Nothing, false, |editor| {
+            let Some(mut table) = editor.table_at(index).cloned() else { return };
+            let mut caret = (row, column);
+            edit(editor, &mut table, &mut caret);
+            editor.document.blocks[index].kind = Kind::Table(table);
+            editor.caret_to_cell(index, caret.0, caret.1);
+        });
+    }
+
+    pub(crate) fn insert_table_row(&mut self, above: bool) {
+        self.edit_table(|editor, table, caret| {
+            let (first, last) = editor.structural(false).unwrap_or((caret.0, caret.0));
+            caret.0 = if above { first.max(1) } else { last + 1 };
+            editor.insert_row(table, caret.0);
+        });
+    }
+
+    pub(crate) fn insert_table_column(&mut self, left: bool) {
+        self.edit_table(|editor, table, caret| {
+            let (first, last) = editor.structural(true).unwrap_or((caret.1, caret.1));
+            caret.1 = if left { first } else { last + 1 };
+            let width = match table.column_widths.len() {
+                0 => DEFAULT_COLUMN,
+                count => table.column_widths.iter().sum::<f64>() / count as f64,
+            };
+            editor.insert_column(table, caret.1, width);
+        });
+    }
+
+    pub(crate) fn delete_table_selection(&mut self, columns: bool) {
+        let Some((index, row, column)) = self.active_table() else { return };
+        let Some(table) = self.table_at(index) else { return };
+        let selection = self.structural(columns);
+        let current = if columns { column } else { row };
+        let (first, last) = selection.unwrap_or((current, current));
+        let count = if columns { table.column_widths.len() } else { table.rows.len() };
+        let drops_table = first == 0 && last + 1 >= count;
+        if columns && drops_table && selection.is_none() {
+            return;
+        }
+        let mut table = table.clone();
+        self.editing(Joins::Nothing, false, |editor| {
+            if drops_table {
+                editor.delete_table(index);
+                return;
+            }
+            if columns {
+                for column in (first..=last.min(count - 1)).rev() {
+                    if table.column_widths.len() > 1 {
+                        remove_column(&mut table, column);
+                    }
+                }
+            } else {
+                let mut at = 0;
+                table.rows.retain(|_| {
+                    at += 1;
+                    !(first..=last).contains(&(at - 1))
+                });
+                if let Some(top) = table.rows.first_mut()
+                    && !header(top)
+                {
+                    top.cells.iter_mut().for_each(|cell| cell.header = true);
+                }
+            }
+            editor.document.blocks[index].kind = Kind::Table(table);
+            if columns {
+                editor.caret_to_cell(index, row, first);
+            } else {
+                editor.caret_to_cell(index, first, column);
+            }
+        });
+        self.table_selection = None;
+    }
+
+    fn delete_table(&mut self, index: usize) {
+        self.document.blocks.remove(index);
+        if self.document.blocks.is_empty() {
+            let body = self.body_paragraph("");
+            self.document.blocks.push(body);
+        }
+        let next = index.min(self.document.blocks.len() - 1);
+        if let Some((_, target)) = self.document.starts_of(&Stack::new(), next) {
+            let caret = self.snap(target, true);
+            self.place(caret);
+        }
+    }
+
+    pub(crate) fn toggle_table_bordered(&mut self) {
+        self.edit_table(|_, table, _| table.bordered = !table.bordered);
+    }
+
+    pub(crate) fn toggle_table_compact(&mut self) {
+        self.edit_table(|_, table, _| table.compact = !table.compact);
+    }
+
+    /// The rows and columns between the two ends of the selection, when both are in cells of the table.
+    fn selected_cells(&self) -> Option<((usize, usize), (usize, usize))> {
+        let (_, start, block) = self.document.top(self.head)?;
+        let Kind::Table(table) = &block.kind else { return None };
+        let cell_of = |position| {
+            table.rows.iter().enumerate().find_map(|(row, cells)| {
+                (0..cells.cells.len())
+                    .find(|&column| self.document.cell_contains(start, table, row, column, position))
+                    .map(|column| (row, column))
+            })
+        };
+        let (from, to) = (cell_of(self.from())?, cell_of(self.to())?);
+        Some(((from.0.min(to.0), from.0.max(to.0)), (from.1.min(to.1), from.1.max(to.1))))
+    }
+
+    pub(crate) fn set_column_alignment(&mut self, alignment: Alignment) {
+        let selected = self.selected_cells();
+        self.edit_table(|editor, table, caret| {
+            let (first, last) = editor.structural(true).or(selected.map(|cells| cells.1)).unwrap_or((caret.1, caret.1));
+            for row in &mut table.rows {
+                let cells = row.cells.iter_mut().enumerate();
+                cells.filter(|(column, _)| (first..=last).contains(column)).for_each(|(_, cell)| {
+                    cell.alignment = alignment;
+                });
+            }
+        });
+    }
+
+    pub(crate) fn set_cell_background(&mut self, color: Option<Color>) {
+        let selected = self.selected_cells();
+        self.edit_table(|editor, table, caret| {
+            let all = (0, usize::MAX);
+            let (rows, columns) = match (editor.structural(false), editor.structural(true)) {
+                (Some(rows), _) => (rows, all),
+                (None, Some(columns)) => (all, columns),
+                (None, None) => selected.unwrap_or(((caret.0, caret.0), (caret.1, caret.1))),
+            };
+            for (row, cells) in table.rows.iter_mut().enumerate() {
+                for (column, cell) in cells.cells.iter_mut().enumerate() {
+                    if (rows.0..=rows.1).contains(&row) && (columns.0..=columns.1).contains(&column) {
+                        cell.background = color;
+                    }
+                }
+            }
+        });
+    }
+
+    pub(crate) fn insert_table(&mut self, rows: usize, columns: usize) {
+        let paragraph_at = |editor: &Self| {
+            let spot = editor.document.resolve(editor.head)?;
+            matches!(editor.document.at(&spot).kind, Kind::Paragraph(_)).then_some((spot.index, spot.local))
+        };
+        if self.document.blocks.is_empty() || self.document.inside_table(self.head) || paragraph_at(self).is_none() {
+            return;
+        }
+        self.editing(Joins::Nothing, true, |editor| {
+            let Some((index, offset)) = paragraph_at(editor) else { return };
+            let (rows, columns) = (rows.max(1), columns.max(1));
+            let id = editor.new_id();
+            let rows = (0..rows)
+                .map(|row| {
+                    let cells = (0..columns).map(|_| editor.empty_cell(row == 0)).collect();
+                    Row { id: editor.new_id(), height: None, cells }
+                })
+                .collect();
+            let table = Table { column_widths: vec![NEW_COLUMN; columns], rows, compact: true, bordered: true };
+            let table = Block { id, kind: Kind::Table(table) };
+            let at = editor.insert_between(index, offset, table);
+            editor.caret_to_cell(at, 0, 0);
+        });
+    }
+
+    /// Puts a block at `offset` of the top-level paragraph at `index`: in its middle the paragraph is split.
+    fn insert_between(&mut self, index: usize, offset: usize, block: Block) -> usize {
+        if let Kind::Paragraph(paragraph) = &self.document.blocks[index].kind
+            && offset > 0
+            && offset < length(&paragraph.runs)
+        {
+            let paragraph = paragraph.clone();
+            let upper = Paragraph { runs: slice(&paragraph.runs, 0, offset), ..paragraph.clone() };
+            let lower = Paragraph { runs: slice(&paragraph.runs, offset, length(&paragraph.runs)), ..paragraph };
+            let lower = Block { id: self.new_id(), kind: Kind::Paragraph(lower) };
+            self.document.blocks[index].kind = Kind::Paragraph(upper);
+            self.document.blocks.splice(index + 1..index + 1, [block, lower]);
+            return index + 1;
+        }
+        let at = if offset == 0 { index } else { index + 1 };
+        self.document.blocks.insert(at, block);
+        at
+    }
+
+    pub(crate) fn select_table(&mut self, table: BlockId, columns: bool, first: usize, last: usize) {
+        let Some(index) = self.document.blocks.iter().position(|block| block.id == table) else { return };
+        let cell = |first: usize| if columns { (0, first) } else { (first, 0) };
+        let Some((start, _)) = self.document.starts_of(&Stack::new(), index) else { return };
+        let Some(model) = self.table_at(index) else { return };
+        let (row, column) = cell(first);
+        let Some(position) = self.document.cell_start(start, model, row, column) else { return };
+        self.set_caret(position);
+        if self.active_table().is_none() {
+            return;
+        }
+        self.table_selection = Some(TableSelection { table, columns, first, last: last.max(first) });
+    }
+
+    pub(crate) fn table_menu(&mut self, action: TableAction) {
+        let active = self.active_table().map(|(index, ..)| &self.document.blocks[index].id);
+        if self.table_selection.as_ref().map(|selection| &selection.table) != active || active.is_none() {
+            return;
+        }
+        match action {
+            TableAction::AddRowAbove => self.insert_table_row(true),
+            TableAction::AddRowBelow => self.insert_table_row(false),
+            TableAction::DeleteRows => self.delete_table_selection(false),
+            TableAction::AddColumnLeft => self.insert_table_column(true),
+            TableAction::AddColumnRight => self.insert_table_column(false),
+            TableAction::DeleteColumns => self.delete_table_selection(true),
+            TableAction::Align(alignment) => self.set_column_alignment(alignment),
+            TableAction::ToggleBordered => self.toggle_table_bordered(),
+            TableAction::ToggleCompact => self.toggle_table_compact(),
+        }
+        self.table_selection = None;
+    }
+}
+
+/// Takes a column away: a cell that spans it gets narrower, a cell that only stands in it goes.
+fn remove_column(table: &mut Table, column: usize) {
+    let map = Map::new(table);
+    table.column_widths.remove(column);
+    let mut gone = Vec::new();
+    for anchor in map.covering(|anchor| (anchor.column..anchor.column + anchor.column_span).contains(&column)) {
+        if anchor.column_span > 1 {
+            table.rows[anchor.at.0].cells[anchor.at.1].column_span -= 1;
+        } else {
+            gone.push(anchor.at);
+        }
+    }
+    gone.sort_unstable();
+    for (row, index) in gone.into_iter().rev() {
+        table.rows[row].cells.remove(index);
+    }
+}

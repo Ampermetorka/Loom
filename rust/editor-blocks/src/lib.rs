@@ -13,12 +13,14 @@ mod numbers;
 mod places;
 mod positions;
 mod runs;
+mod tables;
 mod tree;
 mod typing;
 
 pub use editor::{Command, Editor};
 pub use format::Target;
 pub use navigate::{Movement, Offer, Vertical};
+pub use tables::{TableAction, TableSelection};
 
 pub use model::{
     Alignment, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind, List, Marker,

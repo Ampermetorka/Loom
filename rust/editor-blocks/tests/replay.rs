@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 1078;
+const REPLAYED: usize = 1526;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 1809;
+const ALONE: usize = 2108;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -291,6 +291,44 @@ fn languages(blocks: &[Value]) -> Vec<String> {
     code.map(|block| optional(field(block, "value"), "language").map_or("", string).to_string()).collect()
 }
 
+fn alignment(name: &str) -> Alignment {
+    match name.to_ascii_lowercase().as_str() {
+        "left" => Alignment::Left,
+        "center" => Alignment::Center,
+        "right" => Alignment::Right,
+        _ => Alignment::Natural,
+    }
+}
+
+/// Selects what a recorded state has selected in its table. The command names the rows or columns; the block is
+/// the one of the state after it.
+fn select_table(editor: &mut Editor, block: &str, range: &Value, names: &HashMap<String, String>) {
+    let columns = optional(range, "columns");
+    let ends = list(columns.unwrap_or_else(|| field(range, "rows")));
+    let made = names.iter().find(|(_, name)| *name == block).map(|(made, _)| made.as_str());
+    editor.execute(Command::SelectTable {
+        table: BlockId(made.unwrap_or(block).into()),
+        columns: columns.is_some(),
+        first: integer(&ends[0]),
+        last: integer(&ends[1]),
+    });
+}
+
+/// The selected rows or columns as a recorded state writes them.
+fn selected(editor: &Editor, names: &HashMap<String, String>) -> Option<(String, bool, usize, usize)> {
+    let selection = editor.table_selection()?;
+    let id = selection.table.0.to_string();
+    let id = names.get(&id).cloned().unwrap_or(id);
+    Some((id, selection.columns, selection.first, selection.last))
+}
+
+fn recorded_selection(step: &Value) -> Option<(String, bool, usize, usize)> {
+    let table = optional(step, "table")?;
+    let columns = optional(table, "columns");
+    let ends = list(columns.unwrap_or_else(|| field(table, "rows")));
+    Some((string(field(table, "block")).into(), columns.is_some(), integer(&ends[0]), integer(&ends[1])))
+}
+
 /// Does what a case names; `false` for a command the crate doesn't have yet.
 fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<String, String>) -> bool {
     let kind = string(field(given, "do"));
@@ -405,6 +443,36 @@ fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<S
             }
         }
         "unmark" => Command::Unmark,
+        "insertTable" => {
+            Command::InsertTable { rows: integer(field(given, "rows")), columns: integer(field(given, "columns")) }
+        }
+        "insertTableRowAbove" => Command::InsertRow { above: true },
+        "insertTableRowBelow" => Command::InsertRow { above: false },
+        "insertTableColumnLeft" => Command::InsertColumn { left: true },
+        "insertTableColumnRight" => Command::InsertColumn { left: false },
+        "deleteTableRow" => Command::DeleteRows,
+        "deleteTableColumn" => Command::DeleteColumns,
+        "deleteTableSelection" => {
+            if matches!(field(given, "columns"), Value::Bool(true)) {
+                Command::DeleteColumns
+            } else {
+                Command::DeleteRows
+            }
+        }
+        "setColumnAlignment" => Command::SetColumnAlignment(alignment(string(field(given, "alignment")))),
+        "toggleTableBordered" => Command::ToggleTableBordered,
+        "toggleTableCompact" => Command::ToggleTableCompact,
+        "tableMenu" => Command::TableMenu(match string(field(given, "action")) {
+            "addRowAbove" => TableAction::AddRowAbove,
+            "addRowBelow" => TableAction::AddRowBelow,
+            "deleteRows" => TableAction::DeleteRows,
+            "addColumnLeft" => TableAction::AddColumnLeft,
+            "addColumnRight" => TableAction::AddColumnRight,
+            "deleteColumns" => TableAction::DeleteColumns,
+            "borders" => TableAction::ToggleBordered,
+            "compact" => TableAction::ToggleCompact,
+            other => TableAction::Align(alignment(other.trim_start_matches("align"))),
+        }),
         "undo" => Command::Undo,
         "redo" => Command::Redo,
         "toggle" | "setLink" | "removeLink" => {
@@ -463,7 +531,18 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
             {
                 return Ok(number);
             }
-            if !play(editor, &mut app, given, &mut names) {
+            // Swift leaves composed text marked through a command of a table, where its range no longer fits: the
+            // crate ends the composition, and the case stops there.
+            let kind = string(field(given, "do"));
+            if editor.marked().is_some() && optional(&step, "marked").is_some() && kind.contains("Table")
+                || editor.marked().is_some() && kind == "tableMenu"
+            {
+                return Ok(number);
+            }
+            if kind == "selectTable" {
+                let Some(table) = optional(&step, "table") else { return Ok(number) };
+                select_table(editor, string(field(table, "block")), given, &names);
+            } else if !play(editor, &mut app, given, &mut names) {
                 return Ok(number);
             }
         }
@@ -475,6 +554,10 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
         if written != expected {
             let found = Value::list(written).text();
             return Err(format!("{at}\n  recorded {}\n  found    {found}", Value::list(expected).text()));
+        }
+        let (wanted, found) = (recorded_selection(&step), selected(editor, &names));
+        if wanted != found {
+            return Err(format!("{at}\n  recorded table {wanted:?}\n  found    {found:?}"));
         }
         previous.insert(doc.clone(), expected.clone());
         let marked = optional(&step, "marked").map(|range| {
@@ -528,8 +611,12 @@ fn every_recorded_command_the_crate_has_answers_as_swift_did() {
     println!("{replayed} steps replayed");
 }
 
-/// One key press from the recorded state before it, also after commands the crate doesn't have. Left out: undo
-/// and redo, which need the steps before, composed text, table selections, formats switched on at a bare caret,
+/// The blocks of a recorded state, its anchor and head, whether a key press can't start from it, and its
+/// selected rows or columns.
+type State = (Vec<Value>, usize, usize, bool, Option<Value>);
+
+/// One key press or table command from the recorded state before it, also after commands the crate doesn't have. Left out: undo
+/// and redo, which need the steps before, composed text, formats switched on at a bare caret,
 /// which Swift keeps outside the document, and texts where Swift has split a surrogate pair.
 #[test]
 fn every_recorded_key_press_answers_from_the_state_before_it() {
@@ -539,7 +626,7 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let mut app = App::default();
         let mut recorded: HashMap<(String, String), Value> = HashMap::new();
-        let mut states: HashMap<String, (Vec<Value>, usize, usize, bool)> = HashMap::new();
+        let mut states: HashMap<String, State> = HashMap::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut first_languages: HashMap<String, Vec<String>> = HashMap::new();
         for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
@@ -556,7 +643,7 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 .map(|id| recorded[&(doc.clone(), string(id).to_string())].clone())
                 .collect();
             let (anchor, head) = (integer(field(&step, "anchor")), integer(field(&step, "head")));
-            let special = ["marked", "table", "pending"].iter().any(|key| optional(&step, key).is_some())
+            let special = ["marked", "pending"].iter().any(|key| optional(&step, key).is_some())
                 || Value::list(expected.clone()).text().contains('\u{fffd}');
             let given = field(&step, "command");
             let kind = string(field(given, "do"));
@@ -602,11 +689,23 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 "selectAll",
                 "selectWord",
                 "selectParagraph",
+                "insertTable",
+                "insertTableRowAbove",
+                "insertTableRowBelow",
+                "insertTableColumnLeft",
+                "insertTableColumnRight",
+                "deleteTableRow",
+                "deleteTableColumn",
+                "deleteTableSelection",
+                "setColumnAlignment",
+                "toggleTableBordered",
+                "toggleTableCompact",
+                "tableMenu",
             ]
             .contains(&kind);
             let first = first_languages.entry(doc.clone()).or_insert_with(|| languages(&expected));
             let hidden_spaces = kind == "moveToEndOfDocument" && *first != languages(&expected);
-            if let Some((blocks, anchor_before, head_before, special_before)) = states.get(&doc)
+            if let Some((blocks, anchor_before, head_before, special_before, table_before)) = states.get(&doc)
                 && key
                 && !hidden_spaces
                 && !special_before
@@ -620,6 +719,10 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 let blocks = app.read_blocks(blocks);
                 let mut editor = Editor::new(app.numbers(), Document { blocks, direction: Direction::Auto });
                 editor.execute(Command::Select { anchor: *anchor_before, head: *head_before });
+                if let Some(table) = table_before {
+                    select_table(&mut editor, string(field(table, "block")), table, &HashMap::new());
+                    assert_eq!(editor.selection(), (*anchor_before, *head_before), "{name}, line {}", number + 1);
+                }
                 let mut names: HashMap<String, String> =
                     (1..=highest).map(|n| (format!("earlier{n}"), format!("new{n}"))).collect();
                 assert!(play(&mut editor, &mut app, given, &mut names));
@@ -648,7 +751,7 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                     ));
                 }
             }
-            states.insert(doc, (expected, anchor, head, special));
+            states.insert(doc, (expected, anchor, head, special, optional(&step, "table").cloned()));
         }
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));

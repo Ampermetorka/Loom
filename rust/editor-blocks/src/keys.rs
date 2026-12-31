@@ -138,6 +138,9 @@ impl Editor {
         if let Some((group, tile)) = self.tile.clone() {
             return self.remove_tile(&group, tile);
         }
+        if let Some(columns) = self.table_selection.as_ref().map(|selection| selection.columns) {
+            return self.delete_table_selection(columns);
+        }
         if let Some(index) = self.selected_media() {
             return self.editing(Joins::Nothing, false, |editor| editor.delete_media(index));
         }
@@ -281,6 +284,9 @@ impl Editor {
     }
 
     pub(crate) fn delete_forward(&mut self) {
+        if let Some(columns) = self.table_selection.as_ref().map(|selection| selection.columns) {
+            return self.delete_table_selection(columns);
+        }
         if let Some(index) = self.selected_media()
             && matches!(self.document.blocks[index].kind, Kind::Media(_))
         {
@@ -410,6 +416,7 @@ impl Editor {
     }
 
     pub(crate) fn insert_newline(&mut self) {
+        self.table_selection = None;
         if self.code_language_to_body() {
             return;
         }
@@ -442,6 +449,7 @@ impl Editor {
     }
 
     fn leave_block(&mut self) {
+        self.table_selection = None;
         if self.document.inside_table(self.head)
             && let Some((index, _, block)) = self.document.top(self.head)
             && matches!(block.kind, Kind::Table(_))

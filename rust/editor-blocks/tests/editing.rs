@@ -480,3 +480,78 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
         assert_eq!(editor.document(), &before, "round {round}");
     }
 }
+
+/// A cell of two columns over two cells.
+fn spanning() -> Block {
+    let mut block = table(["over", ""]);
+    let Kind::Table(table) = &mut block.kind else { unreachable!() };
+    let mut top = table.rows[0].clone();
+    top.id = BlockId("top".into());
+    top.cells.truncate(1);
+    top.cells[0].id = BlockId("wide".into());
+    top.cells[0].column_span = 2;
+    table.rows[0].cells[0].blocks = vec![paragraph("cp", "one")];
+    table.rows[0].cells[1].blocks = vec![paragraph("dp", "two")];
+    table.rows.insert(0, top);
+    block
+}
+
+fn grid(editor: &Editor) -> Vec<Vec<(u32, u32)>> {
+    let Kind::Table(table) = &editor.document().blocks[0].kind else { panic!("a table") };
+    let spans = |row: &Row| row.cells.iter().map(|cell| (cell.column_span, cell.row_span)).collect();
+    table.rows.iter().map(spans).collect()
+}
+
+fn select_columns(editor: &mut Editor, first: usize, last: usize) {
+    let table = editor.document().blocks[0].id.clone();
+    editor.execute(Command::SelectTable { table, columns: true, first, last });
+}
+
+#[test]
+fn a_column_put_under_a_wide_cell_widens_it_and_goes_with_it() {
+    let mut editor = editor(vec![spanning()], 0, 0);
+    select_columns(&mut editor, 0, 0);
+    editor.execute(Command::InsertColumn { left: false });
+    assert_eq!(grid(&editor), [vec![(3, 1)], vec![(1, 1), (1, 1), (1, 1)]]);
+    select_columns(&mut editor, 1, 1);
+    editor.execute(Command::DeleteBackward);
+    assert_eq!(grid(&editor), [vec![(2, 1)], vec![(1, 1), (1, 1)]]);
+    assert_eq!(editor.table_selection(), None);
+}
+
+#[test]
+fn every_row_selected_takes_the_table_and_leaves_a_paragraph() {
+    let mut editor = editor(vec![spanning()], 0, 0);
+    let table = editor.document().blocks[0].id.clone();
+    editor.execute(Command::SelectTable { table, columns: false, first: 0, last: 1 });
+    editor.execute(Command::DeleteForward);
+    assert_eq!(shape(&editor.document().blocks), "''");
+    editor.execute(Command::Undo);
+    assert_eq!(grid(&editor).len(), 2);
+}
+
+#[test]
+fn a_colour_goes_to_the_selected_column_and_typing_drops_the_selection() {
+    let mut editor = editor(vec![table(["a", "b"])], 0, 0);
+    select_columns(&mut editor, 1, 1);
+    let red = Color { red: 1., green: 0., blue: 0., alpha: 1. };
+    editor.execute(Command::SetCellBackground(Some(red)));
+    let Kind::Table(found) = &editor.document().blocks[0].kind else { panic!("a table") };
+    assert_eq!(found.rows[0].cells.iter().map(|cell| cell.background).collect::<Vec<_>>(), [None, Some(red)]);
+    assert!(editor.table_selection().is_some());
+    editor.execute(Command::InsertText("x".into()));
+    assert_eq!(editor.table_selection(), None);
+    // The menu needs a selection.
+    editor.execute(Command::TableMenu(TableAction::AddColumnRight));
+    assert_eq!(grid(&editor), [vec![(1, 1), (1, 1)]]);
+}
+
+#[test]
+fn a_caret_key_and_select_all_drop_the_selected_column() {
+    let mut editor = editor(vec![table(["a", "b"])], 0, 0);
+    for command in [Command::Tab { backwards: false }, Command::SelectAll] {
+        select_columns(&mut editor, 0, 0);
+        editor.execute(command);
+        assert_eq!(editor.table_selection(), None);
+    }
+}

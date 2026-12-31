@@ -5,17 +5,23 @@ use loom_runtime::controls::history::{History, Phase};
 
 use crate::compose::Composition;
 use crate::{
-    Block, BlockId, ButtonAlignment, Document, GroupKind, Marker, MediaKind, Movement, Numbers, Style, Target, Vertical,
+    Alignment, Block, BlockId, ButtonAlignment, Color, Document, GroupKind, Marker, MediaKind, Movement, Numbers,
+    Style, TableAction, TableSelection, Target, Vertical,
 };
 
 const STEPS: usize = 100;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
-    Select { anchor: usize, head: usize },
+    Select {
+        anchor: usize,
+        head: usize,
+    },
     InsertText(String),
     InsertNewline,
-    Return { leaving_block: bool },
+    Return {
+        leaving_block: bool,
+    },
     DeleteBackward,
     DeleteForward,
     Restyle(Vec<Target>),
@@ -30,33 +36,114 @@ pub enum Command {
     PullQuote,
     CodeBlock,
     SetCodeLanguage(String),
-    InsertMedia { kind: MediaKind, media_id: String },
-    InsertGroup { kind: GroupKind, media_ids: Vec<String> },
-    AddToGroup { block: BlockId, media_ids: Vec<String> },
-    SetGroupKind { block: BlockId, kind: GroupKind },
-    GroupFromMedia { block: BlockId, kind: GroupKind, adding: Vec<String> },
-    SelectTile { block: BlockId, tile: usize },
-    RemoveTile { block: BlockId, tile: usize },
-    ReplaceMedia { block: BlockId, tile: Option<usize>, media_id: String },
-    SetMediaSpoiler { block: BlockId, tile: Option<usize>, spoiler: bool },
+    InsertMedia {
+        kind: MediaKind,
+        media_id: String,
+    },
+    InsertGroup {
+        kind: GroupKind,
+        media_ids: Vec<String>,
+    },
+    AddToGroup {
+        block: BlockId,
+        media_ids: Vec<String>,
+    },
+    SetGroupKind {
+        block: BlockId,
+        kind: GroupKind,
+    },
+    GroupFromMedia {
+        block: BlockId,
+        kind: GroupKind,
+        adding: Vec<String>,
+    },
+    SelectTile {
+        block: BlockId,
+        tile: usize,
+    },
+    RemoveTile {
+        block: BlockId,
+        tile: usize,
+    },
+    ReplaceMedia {
+        block: BlockId,
+        tile: Option<usize>,
+        media_id: String,
+    },
+    SetMediaSpoiler {
+        block: BlockId,
+        tile: Option<usize>,
+        spoiler: bool,
+    },
     RemoveMedia(BlockId),
     InsertButtonRow(u32),
-    AppendButton { row: BlockId, button: u32 },
-    AlignButtons { row: BlockId, alignment: ButtonAlignment },
+    AppendButton {
+        row: BlockId,
+        button: u32,
+    },
+    AlignButtons {
+        row: BlockId,
+        alignment: ButtonAlignment,
+    },
     DeleteButtonRow(BlockId),
-    InsertAtom { number: Option<u32>, replacing: Option<usize> },
+    InsertAtom {
+        number: Option<u32>,
+        replacing: Option<usize>,
+    },
     InsertInlineButton(u32),
-    ReplaceAtom { at: usize, number: Option<u32> },
-    Move { movement: Movement, extending: bool },
-    DeleteTo { movement: Movement, forward: bool },
-    Tab { backwards: bool },
+    ReplaceAtom {
+        at: usize,
+        number: Option<u32>,
+    },
+    Move {
+        movement: Movement,
+        extending: bool,
+    },
+    DeleteTo {
+        movement: Movement,
+        forward: bool,
+    },
+    Tab {
+        backwards: bool,
+    },
     Vertical(Vertical),
-    SelectWord { at: usize },
-    SelectParagraph { at: usize },
+    SelectWord {
+        at: usize,
+    },
+    SelectParagraph {
+        at: usize,
+    },
     SelectAll,
-    Mark { text: String, selected: (usize, usize) },
+    Mark {
+        text: String,
+        selected: (usize, usize),
+    },
     Unmark,
     CancelMarked,
+    InsertTable {
+        rows: usize,
+        columns: usize,
+    },
+    InsertRow {
+        above: bool,
+    },
+    InsertColumn {
+        left: bool,
+    },
+    DeleteRows,
+    DeleteColumns,
+    SetColumnAlignment(Alignment),
+    SetCellBackground(Option<Color>),
+    ToggleTableBordered,
+    ToggleTableCompact,
+    /// Whole rows or columns of a table, both ends counted.
+    SelectTable {
+        table: BlockId,
+        columns: bool,
+        first: usize,
+        last: usize,
+    },
+    TableMenu(TableAction),
     Undo,
     Redo,
 }
@@ -103,6 +190,7 @@ pub struct Editor {
     made: u64,
     pub(crate) typed_as: Option<u32>,
     pub(crate) tile: Option<(BlockId, usize)>,
+    pub(crate) table_selection: Option<TableSelection>,
 }
 
 fn change(before: Before, after: &[Block]) -> Change {
@@ -134,6 +222,7 @@ impl Editor {
             composing_as: None,
             original: None,
             continues_composition: false,
+            table_selection: None,
         }
     }
 
@@ -149,6 +238,10 @@ impl Editor {
         (self.anchor, self.head)
     }
 
+    pub fn table_selection(&self) -> Option<&TableSelection> {
+        self.table_selection.as_ref()
+    }
+
     pub fn can_undo(&self) -> bool {
         self.history.can_undo(true, self.pending.is_some())
     }
@@ -159,6 +252,11 @@ impl Editor {
 
     pub fn execute(&mut self, command: Command) {
         let composes = matches!(command, Command::InsertText(_) | Command::Mark { .. } | Command::CancelMarked);
+        // The view hands Return during a composition to the input method, which answers with a new line.
+        let command = match command {
+            Command::Return { leaving_block: false } if self.marked.is_some() => Command::InsertNewline,
+            command => command,
+        };
         if !composes && !matches!(command, Command::TypeAs(_)) {
             self.marked = None;
         }
@@ -167,6 +265,7 @@ impl Editor {
                 let end = self.document.size();
                 (self.anchor, self.head) = (anchor.min(end), head.min(end));
                 self.typed_as = None;
+                self.table_selection = None;
             }
             Command::InsertText(text) => self.insert_composed(&text),
             Command::InsertNewline => self.insert_newline(),
@@ -212,6 +311,17 @@ impl Editor {
             Command::Mark { text, selected } => self.mark(&text, selected),
             Command::Unmark => {}
             Command::CancelMarked => self.cancel_composition(),
+            Command::InsertTable { rows, columns } => self.insert_table(rows, columns),
+            Command::InsertRow { above } => self.insert_table_row(above),
+            Command::InsertColumn { left } => self.insert_table_column(left),
+            Command::DeleteRows => self.delete_table_selection(false),
+            Command::DeleteColumns => self.delete_table_selection(true),
+            Command::SetColumnAlignment(alignment) => self.set_column_alignment(alignment),
+            Command::SetCellBackground(color) => self.set_cell_background(color),
+            Command::ToggleTableBordered => self.toggle_table_bordered(),
+            Command::ToggleTableCompact => self.toggle_table_compact(),
+            Command::SelectTable { table, columns, first, last } => self.select_table(table, columns, first, last),
+            Command::TableMenu(action) => self.table_menu(action),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }
@@ -241,6 +351,7 @@ impl Editor {
     pub(crate) fn set_caret(&mut self, position: usize) {
         self.place(position);
         self.typed_as = None;
+        self.table_selection = None;
     }
 
     pub(crate) fn editing(&mut self, joins: Joins, replacing_selection: bool, body: impl FnOnce(&mut Self)) {

@@ -393,6 +393,20 @@ impl Document {
         rows
     }
 
+    /// Whether a text of a cell of the table that starts at `start` holds `position`.
+    pub(crate) fn cell_contains(
+        &self,
+        start: usize,
+        table: &Table,
+        row: usize,
+        column: usize,
+        position: usize,
+    ) -> bool {
+        let base = cell_base(table, start, row, column);
+        let blocks = &table.rows[row].cells[column].blocks;
+        starts(blocks, base).any(|(node, block)| block.offset_of(node, position, true).is_some())
+    }
+
     pub(crate) fn cell_start(&self, start: usize, table: &Table, row: usize, column: usize) -> Option<usize> {
         let base = cell_base(table, start, row, column);
         let mut texts = Vec::new();
