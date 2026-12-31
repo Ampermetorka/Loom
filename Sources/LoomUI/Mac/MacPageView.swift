@@ -16,7 +16,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var onHostHide: (() -> Void)?, onHostUnhide: (() -> Void)?
     package var shouldScroll: ((LoomPlatformEvent) -> Bool)?
     package var acceptsFocus: Bool
-    package var structuralAnimation = 0.0 { didSet { session.setStructuralAnimation(structuralAnimation) } }
+    package var structuralAnimation = 0.0 { didSet { if opened { session.setStructuralAnimation(structuralAnimation) } } }
+    private var opened = false, presenting = false, asked = false
+    package override var needsLayout: Bool {
+        get { super.needsLayout }
+        set { super.needsLayout = newValue; if newValue, presenting { asked = true } }
+    }
     private var held: (work: DispatchWorkItem, point: CGPoint)?
     private var base: LoomTheme, tokens: LoomDocumentTokenState
     package var makeRevealIcon: LoomRevealIconFactory?
@@ -380,11 +385,17 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?
     package override func layout() {
         super.layout()
+        presenting = true
+        defer { presenting = false }
         for _ in 0 ..< 3 {
+            asked = false
             present()
-            if !session.hasPendingChanges { break }
+            if !asked, !session.hasPendingChanges { break }
         }
         onHostLayout?()
+        guard asked else { return }
+        asked = false
+        DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
     }
     package override func viewWillMove(toWindow next: NSWindow?) {
         if next !== window { onWindowWillChange?(next) }
@@ -492,7 +503,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
-    package func setScrollInsets(top: CGFloat, bottom: CGFloat) { scrollInsets = (top, bottom); needsLayout = true }
+    package func setScrollInsets(top: CGFloat, bottom: CGFloat) {
+        guard scrollInsets.map({ $0 == (top, bottom) }) != true else { return }
+        scrollInsets = (top, bottom)
+        needsLayout = true
+    }
     package var scrollElasticity = LoomScrollElasticity.automatic {
         didSet { if scrollElasticity != oldValue { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) } }
     }
@@ -559,6 +574,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if !shown { releaseSlots(); releaseShaders() }
         let mounted = shown && (changedSlots != true && !(appearance && makeHostField != nil) || mountSlots())
         if mounted { pins?.show(on: display) }
+        if mounted, !opened, window != nil { opened = true; session.setStructuralAnimation(structuralAnimation) }
         thumbLenses.drop(all: false)
         if mounted {
             finishPresentedShaders()
