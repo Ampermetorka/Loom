@@ -59,8 +59,6 @@ pub struct Source {
     parent: Host,
     carrier: Host,
     carrier_origin: [f64; 2],
-    /// The first view above the parent that draws or leaves on its own, and its origin: the exit plays over it when
-    /// the parent goes with a row that only lays out.
     over: Option<((u32, u64), [f64; 2])>,
     pub scales: Vec<(Range<usize>, ExitScale)>,
     pub fades: Vec<(Range<usize>, ExitOpacity)>,
@@ -593,8 +591,6 @@ impl PageLayout {
         None
     }
 
-    /// The nearest view from `parent` up that draws something or has a transition, when a row of a keyed `for` that only
-    /// lays out stands between: what has an exit inside such a row leaves by itself when the row goes and plays nothing.
     fn drawing_around(&self, parent: u32) -> Option<u32> {
         let tree = &self.layout.tree;
         let (mut at, mut row) = (parent, false);

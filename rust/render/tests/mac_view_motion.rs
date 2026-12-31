@@ -191,7 +191,6 @@ fn a_removed_keyed_child_shrinks_to_a_fifth_and_fades() {
     assert!(screen.at(2.3, "").leaving.is_empty());
 }
 
-// testClusterShapedSegmentsMoveAndShrinkTheirIcon: the row only lays out, so its icon leaves on its own
 #[test]
 fn an_icon_shrinks_away_when_the_row_around_it_is_removed() {
     let source = r#"state items = ["a", "b", "c"]
@@ -213,12 +212,10 @@ HStack(spacing: 0) {
     near(screen.at(2.1, "").leaving[0].scale, 0.6);
     assert!(screen.at(2.3, "").leaving.is_empty());
 
-    // The same with a structural animation, where the row could fade by itself but the update is not animated.
     let mut screen = open(&format!("meta structuralAnimation = 0.2\n{}", source.replace("ROW", "")), 300., 100.);
     screen.at(1., "");
     assert_eq!(screen.at(2., "drop").leaving.len(), 1);
 
-    // A row that draws takes its icon with it, as it did.
     let mut screen = open(&source.replace("ROW", ".background(.card)"), 300., 100.);
     screen.at(1., "");
     assert!(screen.at(2., "drop").leaving.is_empty());
