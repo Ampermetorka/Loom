@@ -92,6 +92,17 @@ struct Pictures<P> {
     visible: bool,
 }
 
+impl<P> Pictures<P> {
+    fn late(&self, clip: &Clip, shown: Option<usize>, wanted: usize, repeats: bool) -> Option<usize> {
+        let (range, length) = (clip.first..=clip.last, clip.last - clip.first + 1);
+        let behind = |at: usize| (wanted + length).saturating_sub(at) % length;
+        self.latest.filter(|at| {
+            self.frames.contains_key(at) && range.contains(at) && (repeats || *at <= wanted)
+                && shown.filter(|own| range.contains(own)).is_none_or(|own| behind(*at) < behind(own))
+        })
+    }
+}
+
 impl<P> Default for Pictures<P> {
     fn default() -> Self {
         Self { frames: HashMap::new(), players: Vec::new(), asked: None, latest: None, on_screen: None, failed: false, tintable: false, loops: false, identical_frames: false, total: 0, used: 0., visible: false }
@@ -350,8 +361,8 @@ impl<P> FrameStore<P> {
                     && (pictures.frames.len() == info.frames || pictures.frames.len() >= steps
                         && (first..=range.1).step_by(every).all(|at| pictures.frames.contains_key(&at))));
             } else {
-                let shared = pictures.latest.filter(|latest| pictures.frames.contains_key(latest)).or(pictures.on_screen);
-                index = index.filter(|own| pictures.frames.contains_key(own)).or(shared.filter(|_| source.repeats()));
+                index = index.filter(|own| pictures.frames.contains_key(own));
+                index = pictures.late(&clip, index, wanted, source.repeats()).or(index).or(pictures.on_screen.filter(|_| source.repeats()));
                 shown.moves = plays && index.is_some() && !waits && !pictures.failed;
             }
             if let Some(clip) = kept { clip.hold(&mut ahead); }
@@ -847,14 +858,16 @@ impl<P> FrameStore<P> {
         let request = self.request;
         let item = self.elements.get_mut(&(owner, element))?;
         let pictures = self.pictures.get_mut(&item.frame)?;
+        let clip = self.clocks.get(&item.clock).and_then(|clock| clock.clip);
         if pictures.frames.len() < pictures.total && !pictures.failed {
-            let clip = self.clocks.get(&item.clock)?.clip?;
+            let clip = clip?;
             if !clip.retained {
                 clip.upcoming(index, wait.is_finite(), matches!(item.clock, ClockId::Shared(_)), &item.frame, pictures,
                     &mut item.ahead, &mut self.request, &mut self.asks);
             }
         }
-        if pictures.frames.contains_key(&index) {
+        let arrived = pictures.frames.contains_key(&index).then_some(index);
+        if let Some(index) = arrived.or_else(|| pictures.late(&clip?, item.index, index, matches!(item.clock, ClockId::Shared(_)))) {
             item.index = Some(index);
             if let Some((frame, last)) = &mut item.picture && *frame == item.frame { *last = index; }
         }
@@ -1561,6 +1574,73 @@ mod tests {
             answer(&mut store);
         }
         assert!(store.bytes() <= 31 * 600 * 600 * 4, "{}", store.bytes());
+    }
+
+    fn late_store(name: &str) -> FrameStore {
+        let mut store: FrameStore = FrameStore::default();
+        pass(&mut store, 0., &[(0, name, 600)]);
+        store.opened("a", FrameInfo { width: 600, height: 600, frames: 60, rate: 60, tintable: false });
+        pass(&mut store, 0., &[(0, name, 600)]);
+        answer(&mut store);
+        store
+    }
+
+    #[test]
+    fn a_clip_whose_pictures_arrive_late_plays_and_ends_once_on_its_last_picture() {
+        let once = "frames:a:once";
+        let mut store = late_store(once);
+        let (mut shown, mut ends) = (vec![0], 0);
+        for tick in 0..80 {
+            let now = f64::from(tick) / 30.;
+            let picture = pass(&mut store, now, &[(0, once, 600)]).remove(0);
+            let index = picture.index.expect("a picture stays");
+            assert!(index >= shown[shown.len() - 1] && index as f64 <= now * 60., "tick {tick}: {shown:?} {index}");
+            shown.push(index);
+            ends += picture.events.iter().filter(|event| matches!(event, MediaEvent::Ended { .. })).count();
+            assert_eq!(ends, usize::from(tick >= 30), "tick {tick}");
+            if !(28..40).contains(&tick) { answer(&mut store); }
+            assert_eq!(index == 59, tick > 41, "tick {tick}: {index}");
+        }
+        shown.dedup();
+        assert!(shown.len() > 20, "{shown:?}");
+        assert!(store.take_ask().is_none());
+    }
+
+    #[test]
+    fn a_streamed_loop_shows_the_pictures_that_arrive_late() {
+        let mut store = late_store(LOOP);
+        pass(&mut store, 0., &[(0, LOOP, 600)]);
+        let mut shown = HashSet::new();
+        for tick in 1..30 {
+            store.stream_frame(0, 0, f64::from(tick) / 30.).expect("a picture stays");
+            shown.insert(store.elements[&(0, 0)].index);
+            answer(&mut store);
+        }
+        assert!(shown.len() > 20, "{shown:?}");
+    }
+
+    #[test]
+    fn a_clip_of_a_few_pictures_never_shows_one_of_the_whole_loop_beside_it() {
+        for clip in ["frames:a:once:from=30:to=40", "frames:a:loop:from=30:to=40"] {
+            for is_streamed in [false, true] {
+                let mut store = late_store(LOOP);
+                let (mut shown, own) = (Vec::new(), |at: &usize| (30..=40).contains(at));
+                for tick in 1..90 {
+                    let now = f64::from(tick) / 30.;
+                    let drawn = if is_streamed && shown.last().is_some_and(own) {
+                        store.stream_frame(0, 0, now);
+                        store.stream_frame(0, 1, now);
+                        store.elements[&(0, 1)].index
+                    } else {
+                        pass(&mut store, now, &[(0, LOOP, 600), (1, clip, 600)]).remove(1).index
+                    };
+                    shown.extend(drawn);
+                    answer(&mut store);
+                }
+                let start = shown.iter().position(own).expect("a picture of its own");
+                assert!((start == 0 || clip.contains("loop")) && shown[start..].iter().all(own), "{clip} {is_streamed}: {shown:?}");
+            }
+        }
     }
 
     #[test]
