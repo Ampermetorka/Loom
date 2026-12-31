@@ -450,7 +450,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private var mediaHosts: [ObjectIdentifier: Hosted] = [:]
     private var media = LoomPageSlots(), mediaScrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:]
     private(set) var liftHost: LoomRaisedView?, lifted: Set<ObjectIdentifier> = []
-    private var mediaRaised: Set<ObjectIdentifier> = [], mediaShift: CGFloat = 0, mediaStale = true
+    private var mediaRaised: Set<ObjectIdentifier> = [], mediaShift: CGFloat = 0, mediaStale = true, stillMedia = Set<UInt64>()
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
     private(set) var slotFollowers = Set<ObjectIdentifier>()
     private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
@@ -595,16 +595,19 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         if host.document.frame != document { host.document.frame = document }
         return host
     }
-    private func placeMediaSlots() -> Bool {
+    private func isStill(_ slot: LoomPageSlots.Mount) -> Bool? { view.nativeControl(for: slot.element).map { !$0.followsAncestorMotion && !$0.followsAncestorTransforms } }
+    private var asksAgain: Bool { media.mounts.contains { id, slot in isStill(slot).map { $0 ? !stillMedia.contains(id) && !slot.isAtRest : stillMedia.contains(id) } == true } }
+    private func placeMediaSlots(again: Bool = false) -> Bool {
         guard view.rustMediaSlots || !media.mounts.isEmpty else { return true }
         defer { view.followCubes(media) }
         let moved = mediaShift != shown
         if !mediaStale { if moved { mediaShift = shown; view.syncFields(resizeOnly: true) }; return true }
         mediaShift = shown
-        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, view.childDocuments, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
+        stillMedia = Set(media.mounts.filter { isStill($0.value) == true }.keys)
+        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, view.childDocuments, still: stillMedia, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
         view.pendingChildViews.bind(media)
         mediaStale = false
-        if !changed { if moved { view.syncFields(resizeOnly: true) }; return true }
+        if !changed, !again { if moved { view.syncFields(resizeOnly: true) }; return true }
         mediaScrolls.removeAll(keepingCapacity: true); mediaRaised.removeAll(keepingCapacity: true); lifted.removeAll(keepingCapacity: true); mediaPins.removeAll(keepingCapacity: true)
         slotFollowers.removeAll(keepingCapacity: true)
         for slot in media.mounts.values {
@@ -625,7 +628,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         }
         if !mediaRaised.isEmpty, view.raisedView == nil { raisePlane() }
         view.leaveCubes(media)
-        view.syncFields(reordered: previousOrder != mediaOrder)
+        view.syncFields(reordered: previousOrder != mediaOrder, isRepeated: again)
+        if !again, asksAgain { mediaStale = true; return placeMediaSlots(again: true) }
         playSlotTracks()
         return !media.mounts.values.contains { $0.flags & 1 != 0 && view.nativeControl(for: $0.element).map { $0.followsAncestorMotion || $0.followsAncestorOpacity || $0.followsAncestorTransforms } == true }
     }
@@ -633,7 +637,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func playTracksAgain() {
         guard !isWorking else { return }
         stepped = frameTime
-        playSlotTracks()
+        if asksAgain { mediaStale = true; _ = placeMediaSlots(again: true) } else { playSlotTracks() }
         if view.rustDeferredLayout { playRowTracks() }
     }
 
@@ -647,11 +651,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 if !slot.tracks.contains(where: { $0.kind == 9 }) { followNativeFade(control, id) }
             } else if let opacity = slot.pathOpacity { view.followedOpacity.apply(Float(opacity), to: control.view) }
             else { view.followedOpacity.reset(control.view) }
-            let moves = control.followsAncestorMotion || control.followsAncestorTransforms
-            let tracks = slot.tracks.filter { $0.kind == 9 ? control.followsAncestorOpacity : moves }
-            let pose = moves ? slot.pose : nil
+            let tracks = slot.tracks.filter { $0.kind != 9 || control.followsAncestorOpacity }
             let anchor = view.nativeAnchor(of: control)
-            if pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(control.view)] = (control, nil, pose, tracks, CGPoint(x: anchor.x, y: anchor.y + slideShift(slot.element))) }
+            if slot.pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(control.view)] = (control, nil, slot.pose, tracks, CGPoint(x: anchor.x, y: anchor.y + slideShift(slot.element))) }
         }
         playTracks(playing, in: &mediaTracks)
     }

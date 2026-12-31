@@ -1401,9 +1401,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return parent is LoomMediaScrollContainer.Document ? .scrolledDocument : .screen
     }
 
-    func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false, reordered: Bool = false) {
+    func syncFields(animation: Double = 0, resizeOnly: Bool = false, reordered: Bool = false, isRepeated: Bool = false) {
         defer { (accessibilityGroupContext, retiredSlots) = (nil, []) }
-        let holdsStill: Bool = renderer.suppressesLayoutAnimations
+        let holdsStill: Bool = isRepeated || renderer.suppressesLayoutAnimations
         syncSprites()
         if !editedKeyFields.isEmpty { resyncEditedKeyFields() }
         guard !controlElements.isEmpty || !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !reusableMedia.isEmpty || !lastLiveNatives.isEmpty else {
