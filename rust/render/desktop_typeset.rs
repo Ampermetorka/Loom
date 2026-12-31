@@ -81,7 +81,7 @@ pub struct LoomLaidText {
 }
 
 thread_local! {
-    static SHAPES: RefCell<resources::Paragraphs> = RefCell::default();
+    static SHAPES: RefCell<(u64, resources::Paragraphs)> = RefCell::default();
 }
 
 fn face(typed: &Typed) -> resources::Face<'_> {
@@ -96,7 +96,11 @@ pub fn loom_text_lay(
     mut boxes: c_slice::Mut<'_, LoomLaidQuote>,
 ) -> LoomLaidText {
     let (text, typed, base) = text::typed();
-    SHAPES.with_borrow_mut(|cache| {
+    SHAPES.with_borrow_mut(|(seen, cache)| {
+        let current = text::generation();
+        if *seen != current {
+            (*seen, *cache) = (current, Default::default());
+        }
         let Some(base) = base.as_ref().or_else(|| typed.first().map(|(_, style)| style)) else { return LoomLaidText::default() };
         let spans = typed
             .iter()
@@ -233,4 +237,30 @@ fn lay<'a>(
         }
     }
     Ok(answer)
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod tests {
+    use super::*;
+    use crate::desktop::text::{loom_text_base, loom_text_begin, loom_text_features, loom_text_span, tests::install_bundled};
+
+    #[test]
+    fn shapes_are_dropped_when_the_fonts_change() {
+        install_bundled();
+        let lay = |text: &std::ffi::CStr| {
+            loom_text_begin();
+            loom_text_span(text.into(), c".SystemUIFont".into(), 14., 400., 0, 0xff, 0., 0.);
+            loom_text_base(c".SystemUIFont".into(), 14., 400., 0, 0xff);
+            let mut lines = [LoomLaidLine::default(); 4];
+            let ask = LoomLayAsk { width: 400., line_height: -1., ..Default::default() };
+            assert_eq!(loom_text_lay(ask, [].as_slice().into(), lines.as_mut_slice().into(), [].as_mut_slice().into()).lines, 1);
+        };
+        let held = |part| SHAPES.with_borrow(|shapes| shapes.1.holds(part));
+        lay(c"zebra");
+        lay(c"quartz");
+        assert!(held("zebra") && held("quartz"));
+        loom_text_features(9, c"tnum".into());
+        lay(c"vault");
+        assert!(held("vault") && !held("zebra") && !held("quartz"));
+    }
 }
