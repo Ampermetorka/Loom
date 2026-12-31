@@ -4638,6 +4638,43 @@ ScrollView {
     }
 
     #[test]
+    fn the_clock_of_a_fill_stops_and_goes_on_where_it_stood() {
+        use crate::page::stage::{Reply, Stage, near};
+        use Input::{Bool, Double, Text};
+        let frame = |stage: &mut Stage, now: f64, changes: &[(&str, Input<'_>)], seconds: f64, moves: bool| {
+            assert_eq!(stage.draw(now, changes).is_some(), moves, "{now}");
+            near(Reply(&query(stage.id, &[Text("shaderSeconds"), Text("fill")]).unwrap()).number(), seconds);
+        };
+        let mut stage = Stage::open(r#"state moving = true
+            MetalView("blob", "red", [7], animated: moving).frame(width: 60, height: 60).id("fill")"#);
+        frame(&mut stage, 5., &[], 0., true);
+        frame(&mut stage, 5.5, &[], 0.5, true);
+        frame(&mut stage, 9., &[("moving", Bool(false))], 0.5, false);
+        frame(&mut stage, 20., &[("moving", Bool(true))], 0.5, true);
+        frame(&mut stage, 20.25, &[], 0.75, true);
+        for name in ["aurora", "meshGradient", "blob"] {
+            let mut stage = Stage::open(&format!(r#"MetalView("{name}", animated: true).frame(width: 60, height: 60).id("fill")"#));
+            frame(&mut stage, 0., &[], 0., true);
+            frame(&mut stage, 0.5, &[], 0.5, true);
+            stage.reduces_motion = true;
+            frame(&mut stage, 2., &[], 0.5, false);
+        }
+        let mut stage = Stage::open(r#"state moving = true
+            state speed = 0.0
+            MetalView("blob", "red", [7], animated: moving, clock: ["speed": speed]).frame(width: 60, height: 60).id("fill")"#);
+        for (now, changes, seconds, moves) in [
+            (10., &[][..], 0., false), (12., &[], 0., false),
+            (20., &[("speed", Double(2.))], 0., true), (20.0625, &[], 0.125, true),
+            (20.125, &[("speed", Double(0.5))], 0.25, true), (20.1875, &[], 0.28125, true),
+            (21., &[("moving", Bool(false))], 0.28125, false),
+            (30., &[("moving", Bool(true))], 0.28125, true), (30.0625, &[], 0.3125, true),
+            (30.125, &[("speed", Double(0.))], 0.34375, false), (40., &[], 0.34375, false),
+        ] {
+            frame(&mut stage, now, changes, seconds, moves);
+        }
+    }
+
+    #[test]
     fn shader_texture_checks_the_named_layer_and_its_branch() {
         let id = test_page(r#"VStack {
             Rect().frame(width: 8, height: 8).id("art")

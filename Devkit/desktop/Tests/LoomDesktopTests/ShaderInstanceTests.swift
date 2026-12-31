@@ -7,7 +7,7 @@ import XCTest
 final class ShaderInstanceTests: XCTestCase {
     private let blank = ##"Rect().frame(width: 96, height: 96).fill("#FFFFFF")"##
 
-    private func shot(_ body: String, scale: Int = 1, state: [String: Value] = [:], changes: [LoomTrust] = []) throws -> Data {
+    private func shot(_ body: String, state: [String: Value] = [:], changes: [LoomTrust] = []) throws -> Data {
         let screen = try Screen(document: LoomCompiler.compile(body), title: "", size: CGSize(width: 96, height: 96), state: state)
         let pause = Desktop.pause, ahead = Desktop.ahead
         defer { Desktop.pause = pause; Desktop.ahead = ahead }
@@ -15,89 +15,9 @@ final class ShaderInstanceTests: XCTestCase {
         Desktop.pause = { _ in
             if let trust = pending.next() { screen.runtime.trust = trust }
         }
-        let picture = try pictureData(screen, ["--scale", "\(scale)"] + changes.flatMap { _ in ["--wait", "0"] })
+        let picture = try pictureData(screen, ["--scale", "1"] + changes.flatMap { _ in ["--wait", "0"] })
         XCTAssertNil(pending.next())
         return picture
-    }
-
-    func testQuadsDrawTintedBarsAroundTheirCenters() throws {
-        let bars = try shot(##"""
-        MetalView("quad", "#34C759", instances: [
-            ["x": 26, "y": 56, "width": 16, "height": 32],
-            ["x": 48, "y": 40, "width": 16, "height": 64],
-            ["x": 70, "y": 48, "width": 16, "height": 48]
-        ]).frame(width: 96, height: 96).background("#FFFFFF")
-        """##)
-        XCTAssertNotEqual(bars, try shot(blank))
-        XCTAssertEqual(bars, try shot(##"""
-        ZStack(alignment: .topLeading) {
-            \##(blank)
-            Rect().frame(width: 16, height: 32).fill("#34C759").offset(x: 18, y: 40)
-            Rect().frame(width: 16, height: 64).fill("#34C759").offset(x: 40, y: 8)
-            Rect().frame(width: 16, height: 48).fill("#34C759").offset(x: 62, y: 24)
-        }
-        """##))
-    }
-
-    func testEmptyPassesAndTexturesLeaveAQuadAlone() throws {
-        func quad(_ options: String) throws -> Data {
-            try shot(##"""
-            MetalView("quad", "red", instances: [["x": 48, "y": 40, "width": 16, "height": 64]]\##(options))
-                .frame(width: 96, height: 96).background("#FFFFFF")
-            """##)
-        }
-        let plain = try quad("")
-        let empty = try shot(blank)
-        XCTAssertNotEqual(plain, empty)
-        XCTAssertEqual(try quad(", passes: [], textures: []"), plain)
-        XCTAssertEqual(try quad(", passes: [[\"blur\": 2]]"), empty)
-    }
-
-    func testQuadsStayInsideAnOffsetView() throws {
-        let clipped = try shot(##"""
-        ZStack(alignment: .topLeading) {
-            \##(blank)
-            MetalView("quad", "#34C759", instances: [
-                ["x": 2, "y": 38, "width": 12, "height": 16],
-                ["x": 24, "y": 16, "width": 10, "height": 12, "opacity": 0]
-            ]).frame(width: 40, height: 40).offset(x: 24, y: 16)
-        }
-        """##)
-        XCTAssertEqual(clipped, try shot(##"""
-        ZStack(alignment: .topLeading) {
-            \##(blank)
-            Rect().frame(width: 8, height: 10).fill("#34C759").offset(x: 24, y: 46)
-        }
-        """##))
-    }
-
-    func testWalletSymbolUsesTheTextBaselineAndTint() throws {
-        let atlas = ##"""
-        MetalView("atlas", "#219949", instances: [["glyph": "$", "x": 32, "y": 64]],
-            textures: [["glyphs": "$", "size": 34, "weight": "bold", "design": "rounded", "features": ["cv09"]]])
-            .frame(width: 96, height: 96)
-        """##
-        for scale in [1, 2] {
-            let symbol = try shot(atlas + ##".background("#FFFFFF")"##, scale: scale)
-            XCTAssertNotEqual(symbol, try shot(blank, scale: scale))
-            XCTAssertEqual(symbol, try shot(##"""
-            ZStack(alignment: .topLeading) {
-                \##(blank)
-                ZStack(alignment: .topLeading) {
-                    \##(atlas).offset(x: -32, y: -32)
-                }.frame(width: 32, height: 32).offset(x: 32, y: 32)
-            }
-            """##, scale: scale))
-            XCTAssertEqual(symbol, try shot(##"""
-            ZStack(alignment: .topLeading) {
-                \##(blank)
-                HStack(spacing: 0, alignment: .firstBaseline) {
-                    Rect().frame(width: 32, height: 64).fill("#FFFFFF")
-                    Text("$").font(size: 34, weight: .bold, design: .rounded, features: ["cv09"]).color("#219949")
-                }
-            }
-            """##, scale: scale))
-        }
     }
 
     func testAnUnchangedBatchIsAdmittedAgainWhenTrustChanges() throws {
@@ -114,91 +34,5 @@ final class ShaderInstanceTests: XCTestCase {
             XCTAssertEqual(try shot(source, state: state, changes: [.untrusted]), empty)
             XCTAssertEqual(try shot(source, state: state, changes: [.untrusted, .app]), painted)
         }
-    }
-
-    func testUnsupportedGlyphGeometryAndSamplersAreSkipped() throws {
-        let source = ##"""
-        state factor = 1
-        state sampler = "linear"
-        MetalView("atlas", "#219949", instances: [["glyph": "$", "x": 32, "y": 64, "scale": factor]],
-            textures: [["glyphs": "$", "size": 34, "filter": sampler]])
-            .frame(width: 96, height: 96).background("#FFFFFF")
-        """##
-        let empty = try shot(blank)
-        XCTAssertNotEqual(try shot(source), empty)
-        XCTAssertEqual(try shot(source, state: ["factor": 2]), empty)
-        XCTAssertEqual(try shot(source, state: ["sampler": "trilinear"]), empty)
-    }
-
-    private func animated(_ parameters: String, speed: Double = 1, observesMotion: Bool = false) throws -> (LoomListPublisher, (Double) -> Double?) {
-        let opacity = observesMotion ? ".opacity(env.reduceMotion ? 1 : 1)" : ""
-        let source = """
-        state position = 12
-        MetalView("quad", "red", instances: [["x": position, "y": 30, "width": 10, "height": 10]])
-            .frame(width: 96, height: 96).animation(\(parameters)).speed(\(speed))\(opacity)
-        """
-        let stage = try PaintStage(source, CGSize(width: 96, height: 96), paper: .clear)
-        return (stage.session.runtime, { stage.frame($0) })
-    }
-
-    func testNewPositionsAnimateUntilSettledOrMotionIsReduced() throws {
-        let (runtime, frame) = try animated(#"duration: 1, curve: "linear""#, observesMotion: true)
-        XCTAssertNil(frame(0))
-        XCTAssertEqual(runtime.value(of: "env.reduceMotion"), .bool(false))
-        runtime.set("position", 48)
-        XCTAssertNotNil(frame(1))
-        XCTAssertNotNil(frame(1.5))
-        XCTAssertNil(frame(2.1))
-        runtime.set("position", 80)
-        XCTAssertNotNil(frame(3))
-        runtime.set("env.reduceMotion", .bool(true))
-        XCTAssertEqual(runtime.value(of: "env.reduceMotion"), .bool(true))
-        XCTAssertNil(frame(3.1))
-    }
-
-    func testInstancesFollowTheClockOfTheirView() throws {
-        let parameters = #"duration: 1, curve: "linear""#
-        let (stopped, still) = try animated(parameters, speed: 0)
-        XCTAssertNil(still(0))
-        stopped.set("position", 48)
-        XCTAssertNil(still(1))
-        XCTAssertNil(still(1.5))
-
-        let (fast, tick) = try animated(parameters, speed: 2)
-        XCTAssertNil(tick(0))
-        fast.set("position", 48)
-        XCTAssertNotNil(tick(1))
-        XCTAssertNotNil(tick(1.25))
-        XCTAssertNil(tick(1.6))
-    }
-
-    func testSpringsDoNotIntegrateTheirDelayOrKeepRedrawingForever() throws {
-        for damping in [0, 40] {
-            let (runtime, frame) = try animated("mass: 1, stiffness: 400, damping: \(damping), delay: 1")
-            XCTAssertNil(frame(0))
-            runtime.set("position", 48)
-            XCTAssertNotNil(frame(1))
-            XCTAssertNotNil(frame(2))
-            XCTAssertNil(frame(4.1))
-        }
-    }
-
-    func testInvalidOrOversizedBatchesDoNotDrawAPrefix() throws {
-        let source = ##"""
-        state bars = []
-        MetalView("quad", "#34C759", instances: bars).frame(width: 96, height: 96).background("#FFFFFF")
-        """##
-        let bar: Value = ["x": 48, "y": 40, "width": 16, "height": 64]
-        let empty = try shot(blank)
-        XCTAssertNotEqual(try shot(source, state: ["bars": .list([bar])]), empty)
-        XCTAssertEqual(try shot(source, state: ["bars": .list([bar, ["x": "bad"]])]), empty)
-        XCTAssertEqual(try shot(source, state: ["bars": [["x": 48, "y": 48, "width": 1000000, "height": 1, "scale": 1000000]]]), empty)
-        XCTAssertEqual(try shot(source, state: ["bars": .list(Array(repeating: bar, count: 16385))]), empty)
-    }
-
-    func testCustomInstanceShaderPreservesPackedArgsAndStillTime() throws {
-        let source = "shader stamp \"\"\"\nLOOM_INSTANCE(stamp) { return half4(half(floor(u.args[0].x / 65536.0) / 255.0), half(floor(fmod(u.args[0].x, 65536.0) / 256.0) / 255.0), half(fmod(u.args[0].x, 256.0) / 255.0), 1.0h); }\n\"\"\"\nMetalView(\"stamp\", 16728128, still: true, instances: [[\"x\": 48, \"y\": 48, \"width\": 96, \"height\": 96]]).frame(width: 96, height: 96)"
-        let pixels = try DocumentShaderTests.unpacked(try shot(source), 96, 96)
-        XCTAssertEqual(Array(pixels[(48 * 96 + 48) * 4..<(48 * 96 + 48) * 4 + 4]), [255, 64, 64, 255])
     }
 }

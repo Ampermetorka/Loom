@@ -1,0 +1,109 @@
+use super::*;
+
+const INSET: f64 = 40.;
+
+fn open(body: &str) -> Shown {
+    Shown::open(&format!("state on = true\nZStack(alignment: .topLeading) {{ {body} }}.font(size: 14).color(\"#000000\").padding(40).fillWidth().fillHeight().background(\"#ffffff\")"), 640., 240., 2.)
+}
+
+fn shot(body: &str) -> Shot {
+    open(body).shot()
+}
+
+fn ink(shot: &Shot) -> Option<[f64; 4]> {
+    let inked = shot.picture.enumerate_pixels().filter(|(.., pixel)| pixel.0 != [255; 4]);
+    let bounds = inked.fold(None, |bounds: Option<[u32; 4]>, (x, y, _)| {
+        let [left, top, right, bottom] = bounds.unwrap_or([x, y, x + 1, y + 1]);
+        Some([left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1)])
+    });
+    bounds.map(|bounds| bounds.map(|edge| f64::from(edge) / 2. - INSET))
+}
+
+fn drawn(body: &str) -> [f64; 4] {
+    ink(&shot(body)).unwrap_or_else(|| panic!("{body}"))
+}
+
+#[test]
+fn a_text_without_width_or_height_is_not_drawn() {
+    for text in [
+        "Text(\"Zero\")", "Text(\"Zero\").lineLimit(1)", "Text(\"Zero\").underline().strikethrough()",
+        "Text { Span(\"Zero \"); Span(\"red\").background(.red) }", "Text(spans: [[\"text\": \"Zero\", \"quote\": [\"id\": \"q\"]]])",
+    ] {
+        drawn(text);
+        for frame in [".frame(width: 0)", ".frame(height: 0)", ".frame(maxWidth: 0)", ".frame(width: 0, height: 0)", ".frame(width: 60, height: 0)"] {
+            assert_eq!(ink(&shot(&format!("{text}{frame}"))), None, "{text}{frame}");
+        }
+    }
+}
+
+#[test]
+fn a_toggle_does_not_draw_a_title_it_has_no_room_for() {
+    assert_eq!(shot("Toggle(\"Title\", isOn: $on)"), shot("Toggle(\"\", isOn: $on)"));
+}
+
+#[test]
+fn lines_below_the_frame_are_cut_at_the_margin_of_the_mac() {
+    let words = "Text(\"one two three four five six seven eight nine ten\")";
+    let [whole, cut] = ["", ", height: 16"].map(|height| shot(&format!("{words}.frame(width: 100{height})")));
+    let bottom = (40 + 16 + 3) * 2;
+    let mut below = 0;
+    for (x, y, pixel) in whole.picture.enumerate_pixels() {
+        let left = cut.picture.get_pixel(x, y);
+        assert_eq!(left.0, if y < bottom { pixel.0 } else { [255; 4] }, "{x} {y}");
+        below += usize::from(y >= bottom && pixel.0 != [255; 4]);
+    }
+    assert!(below > 0);
+}
+
+#[test]
+fn a_wide_letter_is_cut_at_the_sides() {
+    for modifiers in ["", ".textAlign(.center)", ".textAlign(.trailing)"] {
+        let [left, _, right, _] = drawn(&format!("Text(\"W\").font(size: 40).frame(width: 10){modifiers}"));
+        assert!(left >= -2. && right <= 12., "{modifiers} {left} {right}");
+    }
+}
+
+#[test]
+fn a_text_that_fits_keeps_every_pixel() {
+    for text in [
+        "Text(\"ÅẾgjpqy, Ấ\")", "Text(\"fjord off\").italic().font(size: 60)", "Text(\"a 👩‍👩‍👧‍👦 b 🇺🇳\")", "Text(\"tall ÅẾgj\\nlines\").lineHeight(points: 8)",
+        "Text { Span(\"See \"); Span(\"Hiking club\").pill(.red) }", "Text { Span(\"big\").font(size: 40).background(.red); Span(\" small\") }.lineHeight(points: 16)",
+        "Text(spans: [[\"text\": \"One line\", \"background\": \"red\", \"block\": true]])", "Text(\"under\").underline()",
+    ] {
+        assert_eq!(shot(&format!("ZStack {{ {text} }}.offset(x: 20, y: 20)")), shot(&format!("ZStack {{ {text}.padding(60) }}.offset(x: -40, y: -40)")), "{text}");
+    }
+}
+
+#[test]
+fn the_margin_grows_with_tall_letters_and_backgrounds() {
+    let framed = |text: &str| drawn(&format!("{text}.frame(width: 60, height: 10)"));
+    assert!(framed("Text(\"one two three four five\")")[3] <= 13.);
+    assert!(framed("Text(\"ÅÅ one two three four\").font(size: 24).lineHeight(points: 11)")[1] < -3.);
+    assert!(framed("Text { Span(\"big big big\").font(size: 24).background(.red) }.lineHeight(points: 11)")[3] > 13.);
+}
+
+#[test]
+fn a_shadow_falls_outside_the_cut() {
+    assert!(drawn("Text(\"one two three four five six\").frame(width: 60, height: 16).shadow(color: .red, radius: 2, x: 0, y: 12)")[3] > 20.);
+}
+
+fn blob(arguments: &str, look: &str) -> Shown {
+    Shown::open(&format!("VoiceBlob({arguments}).frame(width: 100, height: 100){look}"), 100., 100., 1.)
+}
+
+#[test]
+fn a_voice_blob_stands_still_with_reduced_motion_and_has_its_color() {
+    let animated = "level: 0.5, animated: true";
+    let mut calm = blob(animated, "");
+    calm.surface.reduces_motion = true;
+    assert_eq!([0., 1.].map(|now| calm.moves(now)), [false; 2]);
+    let still = calm.shot();
+    assert_eq!(calm.at(2.).shot(), still);
+    let mut moving = blob(animated, "");
+    assert!(moving.moves(1.));
+    let first = moving.shot();
+    assert_ne!(moving.at(2.).shot(), first);
+    let colored = |color: &str| blob("level: 1, animated: true", &format!(".color(\"{color}\")")).at(1.).shot();
+    let shots = [blob("level: 1, animated: false", "").at(1.).shot(), colored("#ff0000"), colored("#0000ff")];
+    assert_eq!(distinct(&shots), 3);
+}

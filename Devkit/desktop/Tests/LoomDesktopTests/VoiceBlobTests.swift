@@ -6,17 +6,7 @@ import XCTest
 final class VoiceBlobTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 100, height: 100) }
 
-    private func wakes(_ body: String, at times: [Double], reduceMotion: Bool = false) throws -> [Double?] {
-        hold(LoomStandardLibrary.reduceMotionOverride, reduceMotion) { LoomStandardLibrary.reduceMotionOverride = $0 }
-        let stage = try PaintStage("VStack(spacing: 0) { \(body) }", size, paper: .clear, trust: .app, visibleRowsOnly: true)
-        return times.map { stage.frame($0) }
-    }
-
     private func blob(_ arguments: String) -> String { "VoiceBlob(\(arguments)).frame(width: 100, height: 100)" }
-
-    func testReducedMotionAsksForNoFrames() throws {
-        XCTAssertEqual(try wakes(blob("level: 0.5, animated: true"), at: [0, 1], reduceMotion: true), [nil, nil])
-    }
 
     private func shot(_ body: String, wait: Double = 1, state: [String: Value] = [:]) throws -> Data {
         let screen = try make(body, state)
@@ -27,12 +17,5 @@ final class VoiceBlobTests: ScreenTestCase {
         let body = blob("level: 0.5, animated: true") + ".opacity(env.reduceMotion ? 1 : 0.9)", still: [String: Value] = ["env.reduceMotion": .bool(true)]
         XCTAssertEqual(try shot(body, wait: 1, state: still), try shot(body, wait: 2, state: still))
         XCTAssertNotEqual(try shot(body, wait: 1), try shot(body, wait: 2))
-    }
-
-    func testTheBlobIsDrawnInItsColor() throws {
-        let empty = try shot(blob("level: 1, animated: false"))
-        let red = try shot(blob("level: 1, animated: true") + ".color(\"#ff0000\")")
-        XCTAssertNotEqual(red, empty)
-        XCTAssertNotEqual(red, try shot(blob("level: 1, animated: true") + ".color(\"#0000ff\")"))
     }
 }

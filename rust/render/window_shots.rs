@@ -1,5 +1,5 @@
 use super::*;
-use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}};
+use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}, wheel::Phase};
 use loom_render::runtime::{Grid, Page, PageEvent, PageSurface, Size, StateInput};
 
 #[path = "window_shots/bands.rs"]
@@ -8,6 +8,10 @@ mod bands;
 mod bend;
 #[path = "window_shots/effects.rs"]
 mod effects;
+#[path = "window_shots/fills.rs"]
+mod fills;
+#[path = "window_shots/fractional.rs"]
+mod fractional;
 #[path = "window_shots/game.rs"]
 mod game;
 #[path = "window_shots/glyphs.rs"]
@@ -16,16 +20,22 @@ mod glyphs;
 mod masks;
 #[path = "window_shots/matched.rs"]
 mod matched;
+#[path = "window_shots/programs.rs"]
+mod programs;
 #[path = "window_shots/replicate.rs"]
 mod replicate;
 #[path = "window_shots/roll.rs"]
 mod roll;
 #[path = "window_shots/shapes.rs"]
 mod shapes;
+#[path = "window_shots/textures.rs"]
+mod textures;
 #[path = "window_shots/turned.rs"]
 mod turned;
 #[path = "window_shots/vector.rs"]
 mod vector;
+#[path = "window_shots/words.rs"]
+mod words;
 
 #[derive(PartialEq)]
 pub(super) struct Shot {
@@ -58,9 +68,9 @@ pub(super) struct Shown {
     window: Capture,
 }
 
-pub(super) fn compiled(source: &str) -> Vec<u8> {
+pub(super) fn compiled(source: &str, trust: Trust) -> Vec<u8> {
     let options = loom_compiler::Options {
-        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        trust: if matches!(trust, Trust::App) { loom_compiler::Trust::App } else { loom_compiler::Trust::Untrusted }, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
         resolver: None, source_id: None, lints: false, pixels: false,
     };
     loom_compiler::compile(source, &options).unwrap_or_else(|error| panic!("{source}: {error:?}")).document.encoded().unwrap()
@@ -75,14 +85,18 @@ impl Shown {
         Self::trusted(source, size, scale, now, Trust::App)
     }
 
-    pub(super) fn trusted(source: &str, [width, height]: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
+    pub(super) fn trusted(source: &str, size: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
+        Self::compiled(&compiled(source, trust), size, scale, now, trust)
+    }
+
+    pub(super) fn compiled(document: &[u8], [width, height]: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
         if crate::desktop::text::platform().is_none() {
             crate::desktop::text::tests::install_bundled();
         }
         let grid = Grid { backing: scale.into(), ..Grid::default() };
         let surface = PageSurface { viewport: Size { width, height }, now, grid, flat_glass: true, renders_frames: true, ..PageSurface::default() };
         let mut measure = DesktopMeasurer::new(scale.into());
-        let mut page = Page::open_owned(&compiled(source), trust, &[], &[], surface, &mut measure).unwrap();
+        let mut page = Page::open_owned(document, trust, &[], &[], surface, &mut measure).unwrap();
         page.set_scene_only(true);
         let window = Capture::open(width as f32, height as f32, scale).unwrap();
         let mut shown = Self { page, measure, native: NativePage::default(), surface, window };
@@ -134,6 +148,11 @@ impl Shown {
             self.at(now).shot();
         }
         self.at(times[times.len() - 1]).shot()
+    }
+
+    pub(super) fn scroll(&mut self, x: f64, y: f64, dy: f64) -> &mut Self {
+        let still = Phase::None;
+        self.input(&[Touch::Wheel { point: Point { x, y }, dx: 0., dy, phase: still, momentum: still, precise: true, modifiers: 0, inverted: false }])
     }
 
     pub(super) fn send_at(&mut self, now: f64, name: &str, values: &[StateInput<'_>]) -> &mut Self {
