@@ -976,6 +976,24 @@ fn separate_slots_share_the_width() {
 }
 
 #[test]
+fn pressing_the_end_of_a_wide_title_does_not_pick_its_short_neighbour() {
+    for rtl in [false, true] {
+        let style = Style {
+            overlapping: true,
+            rtl,
+            ..Default::default()
+        };
+        let mut s = Segments::default();
+        s.layout = strip(180., style, &[120., 20.]);
+        for (x, index) in [(125., 0), (140., 1), (158., 1)] {
+            let point = p(if rtl { 180. - x } else { x }, 20.);
+            assert!(s.press(point));
+            assert_eq!(s.release(point).0.unwrap().index, index);
+        }
+    }
+}
+
+#[test]
 fn overlapping_slots_step_back_by_the_overlap() {
     let style = Style {
         overlapping: true,

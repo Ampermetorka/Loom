@@ -169,10 +169,15 @@ impl Layout {
             return slots.iter().position(|s| x >= s.x && x < s.x + s.width);
         }
         if self.style.overlapping {
+            let outside = |s: &Frame| x < s.x || x >= s.x + s.width;
             return slots
                 .iter()
                 .enumerate()
-                .min_by(|(_, a), (_, b)| (center(a) - x).abs().total_cmp(&(center(b) - x).abs()))
+                .min_by(|(_, a), (_, b)| {
+                    outside(a)
+                        .cmp(&outside(b))
+                        .then_with(|| (center(a) - x).abs().total_cmp(&(center(b) - x).abs()))
+                })
                 .map(|(i, _)| i);
         }
         slots
