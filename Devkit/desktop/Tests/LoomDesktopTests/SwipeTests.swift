@@ -88,7 +88,7 @@ final class SwipeTests: ScreenTestCase {
         ZStack {
             if revealing == "" { Rect().frame(height: 1) }
             ScrollView { List(spacing: 0) { for row in range(20) key row {
-                Rect().frame(height: 70).fillWidth().id("row" + str(row)).onTap { emit("tap") }.reveal(\(Self.options)) { emit("swipe", action) }
+                Rect().frame(height: 70).fillWidth().id("row" + str(row)).onTap { emit("tap") }.reveal(\(Self.options.replacingOccurrences(of: "\"Archive\"", with: "\"Add\""))) { emit("swipe", action) }
             } } }.fillWidth().fillHeight()
         }
         """)
@@ -106,7 +106,7 @@ final class SwipeTests: ScreenTestCase {
         _ = Desktop.window.lift()
         stageFrames(size, step: 0.5)
         let row = try pageRow(XCTUnwrap(view.surface as? Screen))
-        let width = dx > 0 ? 64.0 : 139.5
+        let width = dx > 0 ? 64.0 : 120.0
         XCTAssertEqual(row.offset, dx > 0 ? width : -width, accuracy: 0.5)
         let x = dx > 0 ? Float(width / 2) : Float(size.width) - Float(width) + 25
         for kind: UInt32 in 0...2 { LoomDesktop.mouse(kind, x, 35, 0, 1, 0) }
