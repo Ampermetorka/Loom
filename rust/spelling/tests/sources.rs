@@ -136,6 +136,16 @@ fn dictionaries_follow_the_languages_of_the_user() {
 }
 
 #[test]
+fn a_regional_dictionary_matches_the_locale_across_separators() {
+    let files = BTreeMap::from([("en-GB".into(), "British"), ("en-US".into(), "American")]);
+    let languages = surroundings(&[("LANG", "en_US.UTF-8")]).languages(&[]);
+    assert_eq!(choose(&files, Script::Latin, &languages), [&"American"]);
+    let latin = |files: &[&'static str], tag| chosen(files, Script::Latin, &[tag]);
+    assert_eq!(latin(&["en_GB", "en_US"], "en-US"), ["en_US"]);
+    assert_eq!(latin(&["en-US", "en_US"], "en_US"), ["en_US"]);
+}
+
+#[test]
 fn a_first_language_without_a_dictionary_marks_nothing() {
     let files = ["de_DE", "en_US", "ru_RU"];
     for languages in [&["pl_PL"][..], &["en", "pl_PL"], &["pl", "de", "en"]] {

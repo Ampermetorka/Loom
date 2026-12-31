@@ -167,6 +167,11 @@ pub fn choose<'a, T>(
                 .iter()
                 .filter(|(key, _)| language(key) == own && is_ours(key))
         };
+        if let Some((_, file)) =
+            near().find(|(key, _)| key.split(['_', '-']).eq(wanted.split(['_', '-'])))
+        {
+            return Some(file);
+        }
         let doubled = format!("{own}_{own}");
         near()
             .find(|(key, _)| {
