@@ -103,7 +103,7 @@ impl SliderInput {
                 control_width,
                 live,
             }
-        } else if let Some(diameter) = number(202) {
+        } else if let Some(diameter) = number(202).filter(|d| d.is_finite() && *d > 0.) {
             Track::Knob { diameter }
         } else {
             Track::Plain
