@@ -500,6 +500,30 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testAPageTellsItsChangesOutsideAWindow() throws {
+        let document = try LoomCompiler.compile("""
+            state shown = 0
+            Rect().fill(.accent).frame(width: 80, height: 40 + shown)
+            """)
+        for original in [true, false] {
+            for frame in [CGRect(x: 0, y: 0, width: 80, height: 40), .zero] {
+                let app = LoomApplicationPage(id: "observed", document: document, context: context(.light, original ? "off" : nil), initialState: [:], frame: frame, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                var seen: [LoomApp.Value?] = []
+                app.startSources()
+                app.platformView.updateNow()
+                app.platformView.onUpdate = { [weak app] _ in seen.append(app?.value(of: "shown")) }
+                for value in 1 ... 2 {
+                    app.set(["shown": .int(value)])
+                    drain()
+                }
+                XCTAssertEqual(seen, [.int(1), .int(2)], "\(original) \(frame)")
+            }
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageHearsAPressThatIsHeld() throws {
         let schedule = LoomView.scheduleLongPressWork
         var held: DispatchWorkItem?, delay = 0.0

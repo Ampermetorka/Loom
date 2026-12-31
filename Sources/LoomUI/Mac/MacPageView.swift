@@ -499,7 +499,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     private func present(appearance: Bool = false) {
-        guard let handle = session.handle, !bounds.isEmpty, page?.closed == false else { return }
+        guard let handle = session.handle, page?.closed == false else { return }
+        if bounds.isEmpty {
+            if session.hasPendingChanges { session.deferFlushForRust(); onUpdate?(LoomMetrics()) }
+            return
+        }
         if let window, text.scale != window.backingScaleFactor {
             text.scale = window.backingScaleFactor
             renderer.scale = text.scale
