@@ -159,9 +159,18 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         let changed = session.hasPendingChanges
         session.deferFlushForRust()
-        let theme = text.theme
+        var theme = text.theme
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
+        if let provider = theme.wallpaperProvider, session.document.uses(.gradient), handle.observe([.string("needsWallpaper")])?.firstFlag == true {
+            let wallpaper = provider()
+            (theme.wallpaper, theme.wallpaperPhase, theme.wallpaperProvider) = (wallpaper.mode, wallpaper.phase, nil)
+            text.theme = theme
+            guard session.render(surface, [], theme: (LoomRustSession.colors(theme), LoomWallpaperMode.packet(wallpaper))), session.handle === handle else {
+                session.onPagePresentation?(false)
+                return
+            }
+        }
         let shown = display.present(page: handle.id, scale: text.scale) != .fallback
         if !shown { releaseSlots() }
         let mounted = shown && mountSlots()
