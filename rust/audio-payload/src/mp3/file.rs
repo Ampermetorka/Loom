@@ -223,10 +223,14 @@ impl File {
                 .and_then(|s| s.first_chunk::<4>())
                 .map_or(0, |v| u32::from_be_bytes(*v))
         };
+        let is_xing = |at| matches!(word(at), 0x58696e67 | 0x496e666f);
         let mut offset = 4 + header.side();
+        if header.crc && !is_xing(offset) {
+            offset += 2;
+        }
         if word(36) == 0x56425249 {
             packets.remove(0);
-        } else if matches!(word(offset), 0x58696e67 | 0x496e666f) {
+        } else if is_xing(offset) {
             let flags = word(offset + 4);
             let frames = word(offset + 8);
             offset += 8 + [4, 4, 100, 4]

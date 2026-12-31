@@ -240,6 +240,23 @@ fn the_silence_of_the_encoder_is_cut() {
 }
 
 #[test]
+fn protected_layer3_frames_keep_the_encoder_trim_with_or_without_a_shifted_tag() {
+    let sound = frame().repeat(4);
+    for tag in [b"Info", b"Xing"] {
+        let mut note = info(4, 576, 1000);
+        note[..4].copy_from_slice(tag);
+        for shift in [0, 2] {
+            let mut first = PLAIN.with(&note);
+            first.copy_within(4..PLAIN.length - shift, 4 + shift);
+            first[1] &= !1;
+            first[4..6].copy_from_slice(&[0xd0, 0xbf]);
+            let file = [first, sound.clone()].concat();
+            assert_eq!(decode(&file).frames, 4 * 1152 - 576 - 1000);
+        }
+    }
+}
+
+#[test]
 fn any_bit_rate_and_channel_count_may_follow() {
     let free: Vec<u8> = (0..5)
         .flat_map(|i| {
