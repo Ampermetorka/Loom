@@ -7,10 +7,8 @@ import LoomCore
 final class PageTests: XCTestCase, PageEvents {
     var readyCount = 0
     var actions: [(String, [LoomApp.Value])] = []
-    var requests: [Request] = []
-    var cancellations: [Request] = []
-    var tickets: [Ticket] = []
-    var releases: [Ticket] = []
+    var requests: [Request] = [], cancellations: [Request] = []
+    var tickets: [Ticket] = [], releases: [Ticket] = []
     var failures: [PageFailure] = []
     var slices: [(String, RowID?, Int)] = []
     var view: LoomView!
@@ -114,6 +112,7 @@ final class PageTests: XCTestCase, PageEvents {
 
     private var library: LoomLibraries {
         LoomLibraries([LoomLibrary(name: "api", summary: "", functions: [
+            LoomFunction("load", ["key"], kind: .action, access: .app, summary: ""),
             LoomFunction("load", ["key"], kind: .async, access: .app, summary: ""),
             LoomFunction("observe", ["key"], kind: .source, summary: "")
         ])])
@@ -156,11 +155,7 @@ final class PageTests: XCTestCase, PageEvents {
 
     func testCloseDuringInitialSource() throws {
         onCall = { $0.close() }
-        let page = try start("""
-            import api
-            state live = "" from api.observe("first")
-            Text(live)
-            """, libraries: library)
+        let page = try start(stream, libraries: library)
         drain()
         XCTAssertEqual(readyCount, 0)
         XCTAssertEqual(cancellations.count, 1)
@@ -169,8 +164,7 @@ final class PageTests: XCTestCase, PageEvents {
 
     func testCloseWhileRustIsReading() throws {
         let local = LoomLibraries([LoomLibrary(name: "read", summary: "", functions: [LoomFunction("local", ["n"], summary: "")])])
-        var active: Page?
-        var reads = 0
+        var active: Page?, reads = 0
         local.implement("read.local") { args in
             if let active {
                 reads += 1
@@ -215,16 +209,12 @@ final class PageTests: XCTestCase, PageEvents {
         XCTAssertEqual(readyCount, 0)
     }
 
-    func testTypedHostRetainsBindings() throws {
-        let bindings = library
-        var stopped = 0
-        bindings.implementSource("api.observe") { (args, _: LoomApp.LoomCall, publish) in
-            publish(args[0])
-            return { stopped += 1 }
-        }
+    private func host(_ bindings: LoomLibraries) throws -> LoomApplicationPage {
         let doc = try LoomCompiler.compile("""
             import api
             state key = 1
+            state answer = nil
+            on go() { api.load(1); try { answer = await api.load(2) } catch problem { answer = problem } }
             state live = 0 from api.observe(key)
             on show() { emit("value", live) }
             on load() { emit("needRows", "live", nil, 8) }
@@ -232,7 +222,17 @@ final class PageTests: XCTestCase, PageEvents {
             """, libraries: bindings, trust: .app)
         var context = LoomUIContext(theme: .light, localize: { _ in "a" })
         context.libraries = bindings
-        let host = LoomApplicationPage(id: "test", document: doc, context: context, initialState: ["key": .int(3)], frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
+        return LoomApplicationPage(id: "test", document: doc, context: context, initialState: ["key": .int(3)], frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, events: self)
+    }
+
+    func testTypedHostRetainsBindings() throws {
+        let bindings = library
+        var stopped = 0
+        bindings.implementSource("api.observe") { (args, _: LoomApp.LoomCall, publish) in
+            publish(args[0])
+            return { stopped += 1 }
+        }
+        let host = try host(bindings)
         var seen: [LoomApp.Value] = [], demands: [[LoomApp.Value]] = []
         host.onEvent = { name, args in if name == "needRows" { demands.append(args) } else { seen += args } }
         host.view.startSources()
@@ -250,13 +250,51 @@ final class PageTests: XCTestCase, PageEvents {
         XCTAssertEqual(stopped, 2)
     }
 
+    func testSharedHostDeliversTypedRequestsAndCancelsOnlyLiveCalls() throws {
+        var host: LoomApplicationPage! = try self.host(library)
+        view = host.view
+        let page = try XCTUnwrap(host.page)
+        host.startSources()
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.libraries = library
+        host.update(context: context)
+        host.reload(context: context, document: view.pageDocument)
+        try page.update(.init(language: "ar"))
+        let source = try XCTUnwrap(requests.first)
+        try page.reply(to: source, result: .success(1))
+        try page.reply(to: source, result: .success(2))
+        XCTAssertEqual(view.value(of: "live"), .int(2))
+        XCTAssertTrue(host.handle("go"))
+        XCTAssertEqual(requests.map(\.kind), [.source, .action, .async])
+        let load = try XCTUnwrap(requests.last), problem: LoomApp.Value = ["message": "denied", "id": 2]
+        fails(.invalid, try page.reply(to: load, result: .failure(PageFailure(.invalid, .call, value: .double(.nan)))))
+        try page.reply(to: load, result: .failure(PageFailure(.refused, .call, value: problem)))
+        drain()
+        XCTAssertEqual(view.value(of: "answer"), problem)
+        fails(.stale, try page.reply(to: load, result: .success(.null)))
+        XCTAssertTrue(host.handle("go"))
+        let pending = try XCTUnwrap(requests.last)
+        host.reload(context: context, document: try LoomCompiler.compile(effect, libraries: library, trust: .app))
+        XCTAssertEqual(cancellations.count, 2)
+        XCTAssertEqual(Set(cancellations.map(ObjectIdentifier.init)), Set([source, pending].map(ObjectIdentifier.init)))
+        fails(.stale, try page.reply(to: pending, result: .success(.null)))
+        fails(.stale, try XCTUnwrap(host.page).reply(to: source, result: .success(3)))
+        fails(.stale, try page.set(["key": 9]))
+        XCTAssertTrue(host.handle("go"))
+        host = nil
+        XCTAssertEqual(cancellations.count, 3)
+        XCTAssertTrue(cancellations.last === requests.last)
+    }
+
+    private let stream = """
+        import api
+        state key = "a"
+        state result = "" from api.observe(key)
+        Text(result)
+        """
+
     func testSourceRetiresOnArgumentChange() throws {
-        let page = try start("""
-            import api
-            state key = "a"
-            state result = "" from api.observe(key)
-            Text(result)
-            """, libraries: library)
+        let page = try start(stream, libraries: library)
         let first = try XCTUnwrap(requests.first)
         try page.set(["key": .string("b")])
         XCTAssertTrue(cancellations.first === first)

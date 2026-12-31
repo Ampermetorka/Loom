@@ -19,10 +19,11 @@ public struct PageFailure: Error {
     }
     public let reason: Reason
     public let operation: Operation
+    public let value: Value?
     public let request: Request?
     public let ticket: Ticket?
-    public init(_ reason: Reason, _ operation: Operation, request: Request? = nil, ticket: Ticket? = nil) {
-        self.reason = reason; self.operation = operation; self.request = request; self.ticket = ticket
+    public init(_ reason: Reason, _ operation: Operation, request: Request? = nil, ticket: Ticket? = nil, value: Value? = nil) {
+        self.reason = reason; self.operation = operation; self.request = request; self.ticket = ticket; self.value = value
     }
 
     package init(_ error: Error?, operation: Operation) {
@@ -62,7 +63,10 @@ public final class Destination {
 public final class Request {
     fileprivate weak var page: Page?
     fileprivate var answer: ((Result<Value, PageFailure>) -> Void)?
-    fileprivate init() {}
+    public let kind: LoomFunction.Kind
+    fileprivate init(_ page: Page, _ kind: LoomFunction.Kind, _ answer: ((Result<Value, PageFailure>) -> Void)?) {
+        self.page = page; self.kind = kind; self.answer = answer
+    }
 }
 
 public final class Ticket {
@@ -70,8 +74,7 @@ public final class Ticket {
     package var pending: Bool { finish != nil }
     fileprivate let request: MediaRequest
     fileprivate var finish: ((Media?) -> Bool)?
-    fileprivate var sent = false
-    fileprivate var attached = false
+    fileprivate var sent = false, attached = false
     fileprivate init(_ request: MediaRequest, _ finish: @escaping (Media?) -> Bool) {
         self.request = request; self.finish = finish
     }
@@ -87,14 +90,13 @@ public func open(document: DocumentID, in destination: Destination, values: [Str
 
 public final class Page {
     private weak var events: PageEvents?
-    private var session: LoomRustSession?
+    package weak var cancellationEvents: PageEvents?
+    package private(set) var session: LoomRustSession?
     package var closed: Bool { session == nil }
     private var apply: ((Environment) -> Void)?
     private var tickets: [ObjectIdentifier: Ticket] = [:]
     private var slices: [String: Set<RowID?>] = [:]
-    private var mounted = false
-    private var presented = false
-    private var ready = false
+    private var mounted = false, presented = false, ready = false
 
     package init(_ document: DocumentID, _ destination: Destination, _ fields: [String: Value], _ environment: Environment, _ events: PageEvents) throws {
         guard Thread.isMainThread else { throw PageFailure(.busy, .open) }
@@ -158,14 +160,11 @@ public final class Page {
         return session
     }
 
-    public func set(_ values: [String: Value]) throws {
-        _ = try current(.set)
-        try Value.checkFields(values, .set)
-        try setFields(values)
-    }
+    public func set(_ values: [String: Value]) throws { try setFields(values) }
 
     package func setFields(_ values: [String: Value], ignoringMissing: Bool = false) throws {
         let active = try current(.set)
+        if !ignoringMissing { try Value.checkFields(values, .set) }
         func change(_ name: String, _ value: Value) throws -> [Value]? {
             if let slot = active.document.slot(named: name) { return [.int(0), .int(slot), value] }
             if ignoringMissing { return nil }
@@ -195,15 +194,16 @@ public final class Page {
     public func reply(to request: Request, result: Result<Value, PageFailure>) throws {
         _ = try current(.reply)
         guard request.page === self, let answer = request.answer else { throw PageFailure(.stale, .reply, request: request) }
-        let checked: Result<Value, PageFailure>
         switch result {
         case let .success(value):
             try value.checked(.reply)
-            checked = result
-        case let .failure(error): checked = .failure(PageFailure(error.reason, .reply, request: request))
+            if request.kind != .source { request.answer = nil }
+            answer(result)
+        case let .failure(error):
+            try error.value?.checked(.reply)
+            request.answer = nil
+            answer(.failure(PageFailure(error.reason, .reply, request: request, value: error.value)))
         }
-        request.answer = nil
-        answer(checked)
     }
 
     public func deliver(_ ticket: Ticket, result: Result<Media, PageFailure>) throws {
@@ -259,20 +259,18 @@ public final class Page {
         if slices[list, default: []].insert(after).inserted { events?.needRows(self, list: list, after: after, limit: limit) }
     }
 
-    package func call(_ name: String, _ args: [Value], answer: @escaping (Result<Value, PageFailure>) -> Void) -> () -> Void {
+    @discardableResult package func call(_ name: String, _ args: [Value], _ kind: LoomFunction.Kind, answer: ((Result<Value, PageFailure>) -> Void)? = nil) -> () -> Void {
         guard session != nil, let split = name.lastIndex(of: "."), let events else {
-            answer(.failure(PageFailure(.unavailable, .call)))
+            answer?(.failure(PageFailure(.unavailable, .call)))
             return {}
         }
-        let request = Request()
-        request.page = self
-        request.answer = answer
+        let request = Request(self, kind, answer)
         events.call(self, request: request, library: String(name[..<split]), function: String(name[name.index(after: split)...]), arguments: args)
         return { [weak self] in
             guard let self, request.page === self else { return }
             request.answer = nil
             request.page = nil
-            self.events?.cancel(self, request: request)
+            (self.events ?? self.cancellationEvents)?.cancel(self, request: request)
         }
     }
 

@@ -49,18 +49,17 @@ private extension LoomUIContext {
             if let f = libraries.function(name, kind: .async), !libraries.isImplemented(f) {
                 libraries.implementAsync(name) { [weak page] args, call in
                     guard let page else { return }
-                    let cancel = page.call(name, args) { result in
+                    call.onCancel(page.call(name, args, .async) { result in
                         switch result {
                         case let .success(value): call.reply(value)
-                        case let .failure(error): call.fail(.string(error.reason.rawValue))
+                        case let .failure(error): call.fail(error.value ?? .string(error.reason.rawValue))
                         }
-                    }
-                    call.onCancel(cancel)
+                    })
                 }
             }
             if let f = libraries.function(name, kind: .source), !libraries.isImplemented(f) {
                 libraries.implementSource(name) { [weak page] args, _, publish in
-                    page?.call(name, args) { result in
+                    page?.call(name, args, .source) { [weak page] result in
                         switch result {
                         case let .success(value): publish(value)
                         case let .failure(error): page?.sourceFailed(error)
@@ -69,7 +68,7 @@ private extension LoomUIContext {
                 }
             }
             if let f = libraries.function(name, kind: .action), !libraries.isImplemented(f) {
-                libraries.implementAction(name) { [weak page] args, _ in page?.emit(name, args) }
+                libraries.implementAction(name) { [weak page] args, _ in page?.call(name, args, .action) }
             }
         }
     }
@@ -125,6 +124,7 @@ public final class LoomApplicationPage: PageEvents {
     public private(set) var platformView: LoomPlatformView!
     public var view: LoomView! { platformView as? LoomView }
     public private(set) var page: Page?
+    private weak var requests: PageEvents?
     private var base: LoomUIContext
     private var images: LoomImageSource?
     public var onReady: (() -> Void)?
@@ -133,17 +133,19 @@ public final class LoomApplicationPage: PageEvents {
     private let id: String
 
     public init(id: String?, document: Document, context: LoomUIContext, initialState: [String: LoomApp.Value], frame: CGRect,
-                            images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil) {
+                            images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil) {
         self.id = id ?? "embedded"
+        requests = events
         base = context
         #if os(macOS) && !LOOM_PORTABLE
         if #available(macOS 14.0, *), let id, context.platform.directPage == id, trust == .app {
             self.images = images
             let destination = Destination { [self] page, _, values, _ in
+                if requests != nil { try base.bind(page, document: document, trust: trust) }
                 let source = images.map { images in PageImages(page) { name in
                     images.handles(name) ? UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue)) : nil
                 } }
-                let host = LoomMacPageView(page: page, document: document, context: context, values: values, frame: frame, images: source, media: media)
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: source, media: media)
                 platformView = host
                 try page.attach(host.session) { [weak self] environment in
                     host.apply(environment, context: self?.base.applying(environment))
@@ -157,51 +159,46 @@ public final class LoomApplicationPage: PageEvents {
                          media: media, layers: layers, trust: trust, startsSources: false, rendersInitially: false, hostTextRegistry: hostTextRegistry))
     }
 
-    public init(id: String?, view: LoomView, context: LoomUIContext) {
+    public init(id: String?, view: LoomView, context: LoomUIContext, events: PageEvents? = nil) {
         self.id = id ?? "embedded"
+        requests = events
         base = context
         connect(view)
     }
 
     private func connect(_ view: LoomView) {
-        platformView = view
-        onEvent = view.onEmit
-        view.onEmit = { [weak self] name, args in
-            if let page = self?.page, !page.closed { page.emit(name, args) }
-            else { self?.onEvent?(name, args) }
+        if platformView !== view {
+            platformView = view
+            onEvent = view.onEmit
+            view.onEmit = { [weak self] name, args in
+                if let page = self?.page, !page.closed { page.emit(name, args) }
+                else { self?.onEvent?(name, args) }
+            }
         }
-        connect()
-    }
-
-    private func connect() {
-        guard let view else { return }
         let destination = Destination { [self] page, _, _, _ in
             try page.attach(view.runtime, reportsPresentation: false) { [weak self] environment in
-                guard let self else { return }
-                view.apply(environment, context: base.applying(environment))
+                view.apply(environment, context: self?.base.applying(environment))
+            }
+            if requests != nil {
+                let libraries = base.libraries
+                try base.bind(page, document: view.runtime.document, trust: view.runtime.trust)
+                if libraries !== base.libraries { view.runtime.adopt(libraries: view.completedLibraries(base.libraries)) }
             }
         }
         perform { page = try Page(id, destination, [:], .init(), self) }
     }
 
-    deinit { page?.close() }
+    deinit { page?.cancellationEvents = requests; page?.close() }
 
     public func startSources() {
+        (view?.runtime ?? page?.session)?.activateSources()
         #if os(macOS) && !LOOM_PORTABLE
-        if let host = platformView as? LoomMacPageView {
-            host.session.activateSources()
-            host.apply(.init(), context: nil)
-            return
-        }
+        (platformView as? LoomMacPageView)?.apply(.init(), context: nil)
         #endif
-        view?.startSources()
     }
 
     @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = []) -> Bool {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let host = platformView as? LoomMacPageView { return host.session.handle(name, arguments) }
-        #endif
-        return view?.handle(name, arguments) ?? false
+        view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false
     }
 
     public func setScrollInsets(top: CGFloat, bottom: CGFloat) {
@@ -213,30 +210,38 @@ public final class LoomApplicationPage: PageEvents {
 
     public func update(context: LoomUIContext, themeOnly: Bool = false) {
         let apply = { [self] in
-            #if os(macOS) && !LOOM_PORTABLE
-            if let host = platformView as? LoomMacPageView {
-                if themeOnly { base.theme = context.theme } else { base = context }
-                host.apply(.init(), context: base)
-                return
+            if themeOnly { base.theme = context.theme }
+            else {
+                var next = context
+                if requests != nil, let page, let session = page.session {
+                    try next.bind(page, document: session.document, trust: session.trust)
+                }
+                base = next
             }
+            #if os(macOS) && !LOOM_PORTABLE
+            if let host = platformView as? LoomMacPageView { return host.apply(.init(), context: base) }
             #endif
-            if themeOnly { base.theme = context.theme; view.update(theme: context) }
-            else { base = context; view.update(context: context); view.runtime.restoreDeferredFlush() }
+            if themeOnly { view.update(theme: context) }
+            else { view.update(context: base); view.runtime.restoreDeferredFlush() }
         }
-        if let page, !page.closed { perform { try page.updateHost(apply) } }
-        else { apply() }
+        perform {
+            if let page, !page.closed { try page.updateHost(apply) }
+            else { try apply() }
+        }
     }
 
     public func reload(context: LoomUIContext, document: Document, preservingInteraction: Bool = true, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
         guard let view else { onFailure?(PageFailure(.unavailable, .update)); return }
         let old = view.runtime
+        var context = context
+        if requests != nil, old.document == document, let page {
+            do { try context.bind(page, document: document, trust: old.trust) }
+            catch { onFailure?(PageFailure(.refused, .update)); return }
+        }
         if preservingInteraction { view.reload(context: context, document: document, bindLazyRowResources: bindLazyRowResources) }
         else { view.update(context: context, document: document, bindLazyRowResources: bindLazyRowResources) }
-        if view.runtime !== old {
-            base = context
-            page = nil
-            connect()
-        }
+        base = context
+        if view.runtime !== old { page?.close(); page = nil; connect(view) }
     }
 
     private func perform(_ body: () throws -> Void) {
@@ -253,8 +258,11 @@ public final class LoomApplicationPage: PageEvents {
     public func action(_ page: Page, name: String, arguments: [LoomApp.Value]) { onEvent?(name, arguments) }
     public func ready(_ page: Page) { onReady?() }
     public func needRows(_ page: Page, list: String, after: RowID?, limit: Int) { onEvent?("needRows", [.string(list), after.map(LoomApp.Value.string) ?? .null, .int(limit)]) }
-    public func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
-    public func cancel(_ page: Page, request: Request) {}
+    public func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {
+        guard let requests else { return perform { try page.reply(to: request, result: .failure(PageFailure(.unavailable, .call))) } }
+        requests.call(page, request: request, library: library, function: function, arguments: arguments)
+    }
+    public func cancel(_ page: Page, request: Request) { requests?.cancel(page, request: request) }
     public func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {
         #if os(macOS) && !LOOM_PORTABLE
         let scale = platformView.window?.backingScaleFactor ?? 1

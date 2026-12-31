@@ -17,8 +17,8 @@ use loom_runtime::{
     },
     model::{SlotId, Trust, Value},
     page::{Page, Surface},
-    session::{Event, Input, Session},
-    values::{Result as RuntimeResult, Values},
+    session::{Event, Input, OpenError, Session},
+    values::{Error, Result as RuntimeResult, Values},
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -66,6 +66,64 @@ fn feed_libraries(func: &str, arg: &str) -> Libraries {
         .unwrap(),
     );
     libraries
+}
+
+#[test]
+fn an_untrusted_page_cannot_call_privileged_typed_bindings() {
+    for (kind, declaration, body) in [
+        (Kind::Source, "source", "state result = nil from feed.load(1)"),
+        (Kind::Action, "action", "on go() { feed.load(1) }"),
+        (Kind::Async, "async", "state result = nil\non go() { try { result = await feed.load(1) } catch error { result = error } }"),
+    ] {
+        let mut libraries = Libraries::standard();
+        libraries.declare(
+            Library::from_json(&format!(
+                r#"{{"name":"feed","summary":"","functions":[{{"name":"load","parameters":["id"],"kind":"{declaration}","summary":""}}]}}"#
+            ))
+            .unwrap(),
+        );
+        let bytes = compile_with(&format!("import feed\n{body}\nText(\"test\")"), &libraries);
+        let binding = Binding {
+            name: "feed.load",
+            kind,
+            access: Trust::Untrusted,
+            min_arguments: 1,
+            max_arguments: 1,
+            replies: &[],
+        };
+        for access in [Trust::Untrusted, Trust::User, Trust::App] {
+            let opened = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[Binding { access, ..binding }]);
+            if kind == Kind::Source && access != Trust::Untrusted {
+                assert!(matches!(opened, Err(OpenError::Runtime(Error::AccessDenied))));
+                continue;
+            }
+            let mut page = opened.unwrap();
+            if kind == Kind::Source {
+                assert!(matches!(page.effects(), [Effect::Subscribe { .. }]));
+                continue;
+            }
+            let result = page.step(&[Event::Handler("go", &[])]);
+            if access == Trust::Untrusted {
+                result.unwrap();
+                assert!(page.effects().iter().any(|effect| matches!(
+                    (kind, effect),
+                    (Kind::Action, Effect::Action { .. }) | (Kind::Async, Effect::Await { .. })
+                )));
+            } else {
+                if kind == Kind::Async {
+                    result.unwrap();
+                    assert_eq!(page.values().text(page.state()[0]).unwrap(), "denied");
+                    assert_eq!(page.pending_awaits().len(), 0);
+                } else {
+                    assert!(matches!(result, Err(Error::AccessDenied)));
+                }
+                assert!(!page.effects().iter().any(|effect| matches!(
+                    effect,
+                    Effect::Action { .. } | Effect::Await { .. }
+                )));
+            }
+        }
+    }
 }
 
 #[test]
