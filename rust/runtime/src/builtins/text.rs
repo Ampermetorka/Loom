@@ -290,6 +290,29 @@ pub(super) fn ascii(
     made.map(Some)
 }
 
+fn reverse_ascii(source: &str) -> Result<std::string::String> {
+    let bytes = source.as_bytes();
+    let out = if !bytes.contains(&b'\r') {
+        let mut out = bytes.to_vec();
+        out.reverse();
+        out
+    } else {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut end = bytes.len();
+        while end > 0 {
+            if end >= 2 && bytes[end - 2] == b'\r' && bytes[end - 1] == b'\n' {
+                out.extend_from_slice(b"\r\n");
+                end -= 2;
+            } else {
+                out.push(bytes[end - 1]);
+                end -= 1;
+            }
+        }
+        out
+    };
+    std::string::String::from_utf8(out).map_err(|_| Error::InvalidReference)
+}
+
 pub(super) fn call(
     constants: &Constants<'_>,
     arena: &mut Arena,
@@ -343,28 +366,25 @@ pub(super) fn call(
                 return Ok(a);
             }
             if !source.is_ascii() {
-                let clusters: Vec<_> = loom_strings::characters(&source).collect();
-                if clusters.len() <= 1 && matches!(a, String(_)) {
-                    return Ok(a);
+                let mut clusters = loom_strings::characters(&source);
+                let first = clusters.next().unwrap_or("");
+                if first.len() == source.len() {
+                    if matches!(a, String(_)) {
+                        return Ok(a);
+                    }
+                    drop(clusters);
+                    source.into_owned()
+                } else {
+                    let rest: Vec<_> = clusters.collect();
+                    let mut out = std::string::String::with_capacity(source.len());
+                    for cluster in rest.into_iter().rev() {
+                        out.push_str(cluster);
+                    }
+                    out.push_str(first);
+                    out
                 }
-                let mut out = std::string::String::with_capacity(source.len());
-                for cluster in clusters.into_iter().rev() {
-                    out.push_str(cluster);
-                }
-                out
             } else {
-                let mut out = std::string::String::with_capacity(source.len());
-                let mut end = source.len();
-                while end > 0 {
-                    let start = if source[..end].ends_with("\r\n") {
-                        end - 2
-                    } else {
-                        end - 1
-                    };
-                    out.push_str(&source[start..end]);
-                    end = start;
-                }
-                out
+                reverse_ascii(&source)?
             }
         }
         31 => {
@@ -887,6 +907,17 @@ mod tests {
         assert_eq!(reverse("👨\u{200d}👩\u{200d}👧"), ("👨\u{200d}👩\u{200d}👧".into(), true));
         assert_eq!(reverse("e\u{301}"), ("e\u{301}".into(), true));
         assert_eq!(reverse("é"), ("é".into(), true));
+        assert_eq!(reverse("🇺🇸🇺🇦"), ("🇺🇦🇺🇸".into(), false));
+        assert_eq!(reverse("🇺🇸🇺🇦🇺"), ("🇺🇺🇦🇺🇸".into(), false));
+        assert_eq!(reverse("a\u{200d}👩"), ("👩a\u{200d}".into(), false));
+        assert_eq!(reverse("a\u{0600}\u{0301}b"), ("b\u{0600}\u{0301}a".into(), false));
+        assert_eq!(reverse("\r\n\u{301}é"), ("é\u{301}\r\n".into(), false));
+        assert_eq!(reverse("é\r\n"), ("\r\né".into(), false));
+        assert_eq!(reverse("ab\r\nc\r\r\n"), ("\r\n\rc\r\nba".into(), false));
+        assert_eq!(reverse("abcdef"), ("fedcba".into(), false));
+        assert_eq!(reverse("\n\r"), ("\r\n".into(), false));
+        assert_eq!(reverse("x\r\n"), ("\r\nx".into(), false));
+        assert_eq!(reverse("\r\n"), ("\r\n".into(), true));
 
         let within = format!("{}x", "e\u{301}".repeat(letters::MAX_BYTES / 3 - 1));
         assert!(within.len() <= letters::MAX_BYTES);
