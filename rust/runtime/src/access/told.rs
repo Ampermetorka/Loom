@@ -231,8 +231,12 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             return Ok(Some([node.number.unwrap_or(0.), 0., last_step]));
         }
         let Some(number) = node.number else { return Ok(None) };
-        let ends = if kind == Kind::Slider { [self.number(node.instance, MIN_VALUE)?, self.number(node.instance, MAX_VALUE)?] } else { [None; 2] };
-        Ok(Some([number, ends[0].unwrap_or(0.), ends[1].unwrap_or(1.)]))
+        if kind != Kind::Slider {
+            return Ok(Some([number, 0., 1.]));
+        }
+        let low = self.number(node.instance, MIN_VALUE)?.unwrap_or(0.);
+        let high = self.number(node.instance, MAX_VALUE)?.unwrap_or(1.).max(low);
+        Ok(Some([number.clamp(low, high), low, high]))
     }
 
     fn tell_fields(&self, node: &AccessNode, rows: &mut Vec<Told>, text: &mut impl TextHost) -> Result<()> {

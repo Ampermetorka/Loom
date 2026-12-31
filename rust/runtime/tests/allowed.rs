@@ -6,7 +6,7 @@ use loom_runtime::{
         engine::TextAnswer,
         page::{TextHost, TextItem},
     },
-    model::{SlotId, Trust},
+    model::{Frame, SlotId, Trust},
     page::{Page, Surface},
     session::{Event, Input},
 };
@@ -39,6 +39,20 @@ fn offers(page: &Page<'_>) -> Vec<(String, u32)> {
     let view = page.snapshot().unwrap();
     let offered = view.access.iter().map(|node| (node.label.clone(), allowed(view.session, node).unwrap().0));
     offered.collect()
+}
+
+#[test]
+fn a_slider_reports_the_level_at_the_drawn_end_of_the_track() {
+    let hex = include_str!("fixtures/choices.txt").trim();
+    let data: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut Host).unwrap();
+    let area = Frame { x: 0., y: 0., width: 320., height: 480. };
+    for (level, drawn) in [(125., 100.), (-5., 0.), (42.5, 42.5)] {
+        page.step(&[Event::Set(SlotId(7), Input::Double(level))], &[], surface(), &mut Host).unwrap();
+        let rows = page.told(&Host, area, &mut Host).unwrap().unwrap();
+        let slider = rows.iter().find_map(|row| row.range.filter(|range| range[2] == 100.)).unwrap();
+        assert_eq!(slider, [drawn, 0., 100.]);
+    }
 }
 
 #[test]
