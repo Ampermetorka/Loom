@@ -94,6 +94,16 @@ fn an_emissive_texture_needs_the_places_of_the_base_color() {
 }
 
 #[test]
+fn a_disabled_glow_leaves_the_coordinates_for_the_normal_map() {
+    let material = r#"{"normalTexture":{"index":0},"emissiveFactor":[1,1,1],"emissiveTexture":{"index":1,"texCoord":1},"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":0}}}"#;
+    let bytes = encoded(painted(material, "").document(true).as_bytes());
+    let model = model(&bytes);
+    let m = &model.materials()[0];
+    assert_eq!(m.normal, Some((0, 1.)));
+    assert_eq!(m.surface.emission_texture, -1);
+}
+
+#[test]
 fn a_broken_glow_is_left_out_and_the_model_opens() {
     for texture in [
         r#"{"index":99}"#,

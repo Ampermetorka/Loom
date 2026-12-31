@@ -124,6 +124,9 @@ fn emission(
             .and_then(Value::number)
             .unwrap_or(1.)
             .clamp(0., 1e6) as f32;
+        if strength == 0. {
+            return;
+        }
         if let Some(raw) = o.get("emissiveTexture") {
             let Some(info) = raw.object() else { return };
             let Some(ti) = info.index("index").filter(|&i| i < textures.entries.len()) else {
