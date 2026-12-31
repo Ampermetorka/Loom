@@ -26,16 +26,19 @@ final class HostMainQueueTests: XCTestCase {
     }
 
     func testAnswersOfThePortalAndOfNotificationsWakeTheWindow() {
-        let portal = ClosedPortal()
         let disconnected = HostPortalBus(connected: false)
-        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), filePanelsHost: HostFilePanels.make(bus: disconnected), locationHost: HostLocation(bus: disconnected))
-        let camera = HostCapturePermissions(bus: disconnected)
+        var appearanceState = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
+        let appearance = HostAppearance(read: { appearanceState }, observe: disconnected.observeAppearance)
+        let platform = LinuxPlatform(portal: disconnected, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), appearance: appearance)
         assertWakes("file panel") { kept.append(platform.filePanels.open(PlatformOpenPanelRequest(), host: .modal) { _ in }) }
         assertWakes("location") { kept.append(platform.location.requestFix(accuracy: .street) { _ in }) }
-        assertWakes("camera") { camera.request(.video) { _ in } }
-        assertWakes("known permission") { camera.request(.audio) { _ in } }
+        assertWakes("camera") { platform.capturePermissions.request(.video) { _ in } }
+        assertWakes("known permission") { platform.capturePermissions.request(.audio) { _ in } }
         kept.append(platform.application.observeAppearance {})
-        assertWakes("appearance") { portal.turnDark() }
+        var changed = LoomPortalEvent()
+        changed.kind = .appearanceChanged
+        appearanceState.color_scheme = 1
+        assertWakes("appearance") { disconnected.receive(changed) }
         assertWakes("notifications") { platform.notifications.requestAuthorization { _ in } }
     }
 
@@ -426,31 +429,4 @@ final class HostMainQueueTests: XCTestCase {
         ask()
         wait(for: [woken], timeout: 5)
     }
-}
-
-private final class ClosedPortal: PortalBus, PortalWorkspaceBus, PortalAppearanceBus, PortalMemoryBus, PortalProxyBus, @unchecked Sendable {
-    let uniqueName = ":1.1"
-    private var isDark = false
-    private var changed: ((PortalAppearanceSignal) -> Void)?
-
-    func turnDark() {
-        isDark = true
-        changed?(.changed)
-    }
-    func read(_ reply: @escaping (PortalAppearanceSnapshot?) -> Void) { reply(isDark ? PortalAppearanceSnapshot(colorScheme: 1) : nil) }
-    func observe(_ handler: @escaping (PortalAppearanceSignal) -> Void) -> PlatformObservation {
-        changed = handler
-        return PlatformBlockObservation {}
-    }
-
-    func send(_ request: PortalFileChooserRequest, reply: @escaping (String?) -> Void) { reply(nil) }
-    func onResponse(handle: String, _ handler: @escaping (PortalFileChooserResponse) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func onServiceLoss(_ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func close(handle: String) {}
-    func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func lookUpProxies(for uri: String, _ reply: @escaping @Sendable (PortalProxyReply) -> Void) { reply(.failed) }
-    func openURI(_ uri: String) -> Bool { false }
-    func openFile(_ path: String) -> Bool { false }
-    func openDirectory(containing path: String) {}
-    func showItems(_ uris: [String]) -> Bool { false }
 }

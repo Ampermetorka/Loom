@@ -12,7 +12,6 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
     private var name = ""
     private var isConnected = false
     private let replies = HostReplies<LoomPortalEvent>()
-    private let events = HostEventObservers<LoomPortalEvent>()
     private let settings = HostEventObservers<LoomPortalEvent>()
 
     init(connected: Bool = false, post: ((UInt32) -> Void)? = nil) {
@@ -25,19 +24,11 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
     }
 
     public var uniqueName: String { lock.withLock { name } }
-    public var observationCount: Int { events.count }
+    public var observationCount: Int { replies.count }
     var pendingReplyCount: Int { replies.count }
 
     public func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
         settings.add { if $0.kind == .lowMemory { handler(UInt8(clamping: $0.code)) } }
-    }
-
-    public func onServiceLoss(_ handler: @escaping () -> Void) -> PlatformObservation {
-        guard let observation = lock.withLock({ isConnected ? events.add { if $0.kind == .restarted || $0.kind == .lost { handler() } } : nil }) else {
-            handler()
-            return PlatformBlockObservation {}
-        }
-        return observation
     }
 
     func watchNetwork(_ handler: @escaping (LoomPortalNetwork?) -> Void) -> PlatformObservation {
@@ -71,8 +62,6 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
         settings.add { if $0.kind == .appearanceChanged { handler() } }
     }
 
-    public func close(handle: String) { loom_portal_close(handle) }
-
     private static func failedEvent() -> LoomPortalEvent {
         var event = LoomPortalEvent()
         event.kind = .replied
@@ -104,12 +93,11 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
                 isConnected = false
                 return replies.removeAll()
             }
-            events.notify(event)
             let failed = Self.failedEvent()
             pending.forEach { $0(failed) }
             if !pending.isEmpty { HostMainQueue.wake() }
         case .lowMemory, .appearanceChanged, .networkChanged: settings.notify(event)
-        default: events.notify(event)
+        default: break
         }
     }
 }

@@ -64,14 +64,12 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testTheApplicationMakesATrayItemOnTheBus() throws {
-        let base = Platform.current.application, tray = Tray()
-        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), status: tray).application
+        let base = Platform.current.application, tray = HostStatusItem()
+        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), statusItem: { tray }).application
         let item = try XCTUnwrap(application.makeStatusItem())
+        XCTAssertTrue(item === tray)
         item.setTooltip("2 unread")
-        XCTAssertEqual(tray.shown?.title, "Telegram")
-        XCTAssertEqual(tray.shown?.tooltip, "2 unread")
         item.remove()
-        XCTAssertNil(tray.shown)
         application.dockBadgeLabel = "2"
         defer { base.dockBadgeLabel = nil }
         XCTAssertEqual(base.dockBadgeLabel, "2")
@@ -91,7 +89,8 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testACameraDenialNeverFallsThroughToTheDevice() throws {
-        let bus = DesktopPortal()
+        var sent: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { sent.append($0) }
         let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
         XCTAssertTrue(platform.captureDevices is LinuxCaptureDevices)
         let session = try XCTUnwrap(platform.makeCameraSession(uniqueID: "missing"))
@@ -99,16 +98,17 @@ final class LinuxPlatformTests: XCTestCase {
         let denied = expectation(description: "permission denied")
         session.start { events.append($0); denied.fulfill() }
         XCTAssertTrue(events.isEmpty)
-        bus.answer("/camera/1", 1)
+        bus.receive(reply(try XCTUnwrap(sent.last), code: 1))
         wait(for: [denied], timeout: 5)
         XCTAssertEqual(events, [.failed(.permissionDenied)])
         session.start { events.append($0) }
         XCTAssertEqual(events, [.failed(.permissionDenied), .failed(.permissionDenied)])
-        XCTAssertEqual(bus.cameraTokens.count, 1)
+        XCTAssertEqual(sent.count, 1)
     }
 
     func testACancelledCameraRequestDropsTheGrantAndResolvesTheDeviceOnRestart() throws {
-        let bus = DesktopPortal()
+        var sent: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { sent.append($0) }
         let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
         let session = try XCTUnwrap(platform.makeCameraSession(uniqueID: "missing"))
         session.start { _ in XCTFail("stopped session") }
@@ -118,27 +118,28 @@ final class LinuxPlatformTests: XCTestCase {
             XCTAssertEqual($0, .failed(.deviceRemoved))
             removed.fulfill()
         }
-        bus.answer("/camera/1", 0)
+        for id in sent { bus.receive(reply(id, code: 0)) }
         wait(for: [removed], timeout: 5)
-        XCTAssertEqual(bus.cameraTokens.count, 1)
+        XCTAssertEqual(platform.capturePermissions.status(of: .video), .granted)
     }
 
-    func testTheCameraIsAskedForThroughThePortal() {
-        let bus = DesktopPortal()
+    func testTheCameraIsAskedForThroughThePortal() throws {
+        var sent: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { sent.append($0) }
         let permissions = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle()).capturePermissions
         XCTAssertEqual(permissions.status(of: .video), .undetermined)
         XCTAssertEqual(permissions.status(of: .audio), .granted)
-        for (index, code) in [UInt32(1), 0].enumerated() {
+        for code in [UInt32(1), 0] {
             let answered = expectation(description: "answer \(code)")
             permissions.request(.video) {
                 XCTAssertEqual($0, code == 0)
                 answered.fulfill()
             }
-            bus.answer("/camera/\(index + 1)", code)
+            bus.receive(reply(try XCTUnwrap(sent.last), code: code))
             wait(for: [answered], timeout: 5)
             XCTAssertEqual(permissions.status(of: .video), code == 0 ? .granted : .denied)
         }
-        XCTAssertEqual(Set(bus.cameraTokens).count, 2)
+        XCTAssertEqual(Set(sent).count, 2)
     }
 
     func testWithoutAPortalTheMicrophoneIsGrantedAndTheCameraAsksTheServiceUnderIt() {
@@ -299,9 +300,10 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testAppearanceAndReducedMotionFollowThePortal() {
-        let bus = DesktopPortal()
-        bus.settings = PortalAppearanceSnapshot(colorScheme: 1, accentColor: PortalRGB(red: 0.25, green: 0.5, blue: 1), enableAnimations: false)
-        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
+        let bus = HostPortalBus(connected: true)
+        var raw = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: false)
+        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host)
         let application = platform.application, accessibility = platform.accessibility
         XCTAssertEqual(application.effectiveAppearance, .dark)
         XCTAssertEqual(application.accentColor?.red, 0.25)
@@ -312,11 +314,14 @@ final class LinuxPlatformTests: XCTestCase {
         var events: [String] = []
         let appearance = application.observeAppearance { events.append("appearance") }
         let motion = accessibility.observeDisplayOptions { events.append("motion") }
-        bus.change(to: bus.settings)
+        var changed = LoomPortalEvent()
+        changed.kind = .appearanceChanged
+        bus.receive(changed)
         settle()
         XCTAssertEqual(events, [])
 
-        bus.change(to: PortalAppearanceSnapshot(colorScheme: 2))
+        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
+        bus.receive(changed)
         settle()
         XCTAssertEqual(events.sorted(), ["appearance", "motion"])
         XCTAssertEqual(application.effectiveAppearance, .light)
@@ -325,7 +330,8 @@ final class LinuxPlatformTests: XCTestCase {
 
         appearance.cancel()
         motion.cancel()
-        bus.change(to: PortalAppearanceSnapshot(colorScheme: 1, enableAnimations: false))
+        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 1, has_accent: false, reduced_motion: true, high_contrast: false)
+        bus.receive(changed)
         settle()
         XCTAssertEqual(events.sorted(), ["appearance", "motion"])
         XCTAssertEqual(application.effectiveAppearance, .dark)
@@ -362,19 +368,25 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testHighContrastReducesTransparency() {
-        let bus = DesktopPortal()
-        let accessibility = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle()).accessibility
+        let bus = HostPortalBus(connected: true)
+        var raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
+        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
+        let accessibility = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host).accessibility
         XCTAssertFalse(accessibility.reduceTransparency)
         XCTAssertFalse(accessibility.voiceOverEnabled)
         var changes = 0
         let observation = accessibility.observeDisplayOptions { changes += 1 }
         defer { observation.cancel() }
-        bus.highContrast = true
+        var changed = LoomPortalEvent()
+        changed.kind = .appearanceChanged
+        raw.high_contrast = true
+        bus.receive(changed)
         settle()
         XCTAssertTrue(accessibility.reduceTransparency)
         XCTAssertFalse(accessibility.reduceMotion)
         XCTAssertEqual(changes, 1)
-        bus.highContrast = false
+        raw.high_contrast = false
+        bus.receive(changed)
         settle()
         XCTAssertFalse(accessibility.reduceTransparency)
         XCTAssertEqual(changes, 2)
@@ -425,14 +437,14 @@ final class LinuxPlatformTests: XCTestCase {
 
     func testWithoutAPortalTheAppearanceComesFromTheInstalledPlatform() {
         let base = Platform.current
-        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), status: Tray()).application
+        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle()).application
         XCTAssertFalse(application === base.application)
         XCTAssertEqual(application.effectiveAppearance, base.application.effectiveAppearance)
         XCTAssertEqual(application.accentColor == nil, base.application.accentColor == nil)
     }
 
     func testWithoutAPortalTheInstalledPlatformKeepsTheDisplayAwake() {
-        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), status: Tray()).application
+        let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle()).application
         XCTAssertEqual(application.keepDisplayAwake(reason: "Video Playing") == nil, Platform.current.application.keepDisplayAwake(reason: "Video Playing") == nil)
     }
 
@@ -451,7 +463,7 @@ final class LinuxPlatformTests: XCTestCase {
 
     func testTheWorkspaceReportsTheEventsOfTheSession() {
         let session = Session()
-        let workspace = LinuxPlatform(portal: DesktopPortal(), notifications: nil, monitors: nil, idle: idle(), session: session).workspace
+        let workspace = LinuxPlatform(portal: HostPortalBus(connected: true), notifications: nil, monitors: nil, idle: idle(), session: session).workspace
         var events: [PlatformWorkspaceEvent] = []
         let observations = PlatformWorkspaceEvent.allCases.map { event in workspace.observe(event) { events.append(event) } }
         session.send?(.locked(true)) {}
@@ -530,18 +542,6 @@ final class LinuxPlatformTests: XCTestCase {
         }
     }
 
-    private final class Tray: StatusNotifierBus {
-        var shown: StatusNotifierItemDescriptor?
-
-        func register(_ item: StatusNotifierItemDescriptor, reply: @escaping (Bool) -> Void) {
-            shown = item
-            reply(true)
-        }
-        func update(_ item: StatusNotifierItemDescriptor) { shown = item }
-        func remove() { shown = nil }
-        func observe(_ handler: @escaping (StatusNotifierEvent) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    }
-
     private final class ListedSharing: PlatformScreenSharing {
         func sources() -> [PlatformShareSource] { [] }
         func observeSources(_ handler: @escaping ([PlatformShareSource]) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
@@ -554,14 +554,7 @@ final class LinuxPlatformTests: XCTestCase {
         func availableSourceTypes(reply: @escaping (UInt32?) -> Void) { reply(types) }
     }
 
-    private final class DesktopPortal: PortalBus, PortalWorkspaceBus, PortalLocationBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalMemoryBus, PortalProxyBus, PortalContrastBus, @unchecked Sendable {
-        var highContrast = false { didSet { contrastChanged?() } }
-        private var contrastChanged: (() -> Void)?
-        func observeContrast(_ handler: @escaping () -> Void) -> PlatformObservation {
-            contrastChanged = handler
-            return PlatformBlockObservation { [weak self] in self?.contrastChanged = nil }
-        }
-
+    private final class DesktopPortal: PortalInhibitBus, PortalMemoryBus, PortalProxyBus, @unchecked Sendable {
         var proxies = PortalProxyReply.missing
         var lookups: [String] = []
         func lookUpProxies(for uri: String, _ reply: @escaping @Sendable (PortalProxyReply) -> Void) {
@@ -570,59 +563,27 @@ final class LinuxPlatformTests: XCTestCase {
         }
 
         var warn: ((UInt8) -> Void)?
-        var settings: PortalAppearanceSnapshot?
-        private var observers: [Int: (PortalAppearanceSignal) -> Void] = [:]
         var reasons: [String] = []
         var closed: [String] = []
-        var cameraTokens: [String] = []
-        private var answers: [String: (UInt32) -> Void] = [:]
-        var uniqueName: String { ":1.1" }
-        private var losses: [() -> Void] = []
 
-        func read(_ reply: @escaping (PortalAppearanceSnapshot?) -> Void) { reply(settings) }
-        func observe(_ handler: @escaping (PortalAppearanceSignal) -> Void) -> PlatformObservation {
-            let id = observers.count
-            observers[id] = handler
-            return PlatformBlockObservation { [weak self] in self?.observers[id] = nil }
-        }
-        func change(to settings: PortalAppearanceSnapshot?) {
-            self.settings = settings
-            observers.values.forEach { $0(.changed) }
-        }
         func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
             warn = handler
             return PlatformBlockObservation { [weak self] in self?.warn = nil }
         }
-        func lose() { losses.forEach { $0() } }
         func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) {
             reasons.append(reason)
             reply("/request/\(reasons.count)")
         }
-        func accessCamera(token: String, reply: @escaping (String?) -> Void) {
-            cameraTokens.append(token)
-            reply("/camera/\(cameraTokens.count)")
-        }
-        func answer(_ handle: String, _ code: UInt32) { answers[handle]?(code) }
         func close(handle: String) { closed.append(handle) }
-        func onServiceLoss(_ handler: @escaping () -> Void) -> PlatformObservation {
-            losses.append(handler)
-            return PlatformBlockObservation {}
-        }
-        func onResponse(handle: String, _ handler: @escaping (PortalFileChooserResponse) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-        func onResponse(handle: String, _ handler: @escaping (UInt32) -> Void) -> PlatformObservation {
-            answers[handle] = handler
-            return PlatformBlockObservation { [weak self] in self?.answers[handle] = nil }
-        }
-        func onLocation(session: String, _ handler: @escaping (PortalLocationUpdate) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-        func onSessionClosed(session: String, _ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-        func createSession(token: String, accuracy: UInt32, reply: @escaping (String?) -> Void) { reply(nil) }
-        func start(session: String, token: String, reply: @escaping (String?) -> Void) { reply(nil) }
-        func close(session: String) {}
-        func send(_ request: PortalFileChooserRequest, reply: @escaping (String?) -> Void) { reply(nil) }
-        func openURI(_ uri: String) -> Bool { false }
-        func openFile(_ path: String) -> Bool { false }
-        func openDirectory(containing path: String) {}
-        func showItems(_ uris: [String]) -> Bool { false }
+        func onServiceLoss(_ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
+    }
+
+    private func reply(_ id: UInt32, code: UInt32) -> LoomPortalEvent {
+        var event = LoomPortalEvent()
+        event.kind = .replied
+        event.id = id
+        event.code = code
+        return event
     }
 
     private func reading(_ id: UInt32, connected: Bool, metered: Bool = false, code: UInt32 = 0) -> LoomPortalEvent {
