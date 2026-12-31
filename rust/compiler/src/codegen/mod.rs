@@ -89,6 +89,7 @@ pub(crate) struct ScopeData {
     local_count: Cell<i32>,
     lifted: Cell<Option<(i32, i32)>>,
     local_bindings: RefCell<BTreeMap<String, LocalBinding>>,
+    loose_locals: RefCell<BTreeSet<String>>,
     depth: usize,
     module: i32,
     call: Option<(Rc<Component>, Location)>,
@@ -110,6 +111,7 @@ impl Scope {
             local_count: Cell::new(parent.map_or(0, Scope::local_count)),
             lifted: Cell::new(None),
             local_bindings: RefCell::default(),
+            loose_locals: RefCell::default(),
             depth: parent.map_or(0, |p| p.0.depth) + 1,
             module: parent.map_or(module, |p| p.0.module),
             call,
@@ -340,6 +342,19 @@ impl Scope {
         if let Some(kind) = self.0.local_bindings.borrow().get(name) { return *kind == LocalBinding::Let; }
         if self.0.locals.borrow().contains_key(name) || self.0.params.borrow().contains_key(name) { return false; }
         self.0.parent.as_ref().is_some_and(|parent| parent.declares_let(name))
+    }
+
+    fn mark_loose(&self, name: &str) {
+        self.0.loose_locals.borrow_mut().insert(loom_strings::canonical(name).into_owned());
+    }
+
+    fn is_loose(&self, name: &str) -> bool {
+        let name = &*loom_strings::canonical(name);
+        if self.0.locals.borrow().contains_key(name) {
+            return self.0.local_bindings.borrow().get(name) == Some(&LocalBinding::Var)
+                || self.0.loose_locals.borrow().contains(name);
+        }
+        self.0.parent.as_ref().is_some_and(|parent| parent.is_loose(name))
     }
 
     pub(crate) fn lookup_mutable(&self, name: &str) -> Option<i32> {

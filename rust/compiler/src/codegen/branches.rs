@@ -39,7 +39,7 @@ pub(super) struct Branches {
     active: Vec<Rc<Reads>>,
 }
 
-fn visit_children(e: &Ast, mut visit: impl FnMut(&Ast)) {
+pub(super) fn visit_children(e: &Ast, mut visit: impl FnMut(&Ast)) {
     match e {
         Ast::Literal(_) | Ast::Ident(..) | Ast::Binding(..) | Ast::EnumCase(_) => {}
         Ast::List(items) | Ast::Interpolation(items) | Ast::Call(_, items, _) => items.iter().for_each(visit),

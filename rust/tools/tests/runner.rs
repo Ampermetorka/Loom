@@ -3751,3 +3751,36 @@ fn a_test_file_names_its_screen_and_filters_its_tests() {
     }
     assert_eq!(run(Some("missing")).err().as_deref(), Some("no tests matched missing"));
 }
+
+#[test]
+fn a_timer_is_reported_only_when_its_block_never_runs() {
+    use loom_compiler::{Options, Trust, compile, libraries::Libraries};
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: true, pixels: false,
+    };
+    let dir = support::Folder::new();
+    let path = dir.join("timer.loom");
+    fs::write(path.with_extension("test.loom"), "test \"runs\" { handle(\"go\") advance(1100000) expect(n == 1) }\n").unwrap();
+    let delays = [
+        "2", "+2", "2.", ".5", "0.2", "1e3", "1E3", "2e-1", "0x2", "+0x2", "0x1p1", "0x1.8", " 2 ", "2 ", " 2", "\u{a0}2", "", " ", ".", "+", "e3",
+        "+-2", "--2", "1_0", "1,5", "2s", "2f", "0x", "0xg", "0x 2", "\u{968}", "inf", "+inf", "infinity", "nan", "NaN", "snan", "nan(1)", "nan()",
+    ];
+    let mut timers: Vec<(String, bool)> = delays
+        .iter()
+        .map(|text| (format!("after(\"{text}\")"), matches!(text.trim_start_matches('+'), "2" | "2." | ".5" | "0.2" | "1e3" | "1E3" | "2e-1" | "0x2" | "0x1p1" | "0x1.8")))
+        .collect();
+    timers.extend([
+        ("var k = 1\n    k = \"a\"\n    debounce(k, 0.3)".to_owned(), true),
+        ("var k = 1\n    k = \"a\"\n    let j = k\n    debounce(j, 0.3)".to_owned(), true),
+        ("debounce(1, 0.3)".to_owned(), false),
+        ("let k = 1\n    debounce(k, 0.3)".to_owned(), false),
+    ]);
+    for (timer, expected) in timers {
+        let page = format!("state n: int = 0\non go() {{\n    {timer} {{ n += 1 }}\n}}\nText(str(n))\n");
+        fs::write(&path, &page).unwrap();
+        let runs = runner::run(&path, &Environment::default(), None, None).unwrap().failed() == 0;
+        let found = compile(&page, &options).unwrap().warnings;
+        assert_eq!((runs, found.is_empty()), (expected, expected), "{timer}: {found:?}");
+    }
+}

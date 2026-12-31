@@ -293,3 +293,67 @@ fn a_module_reports_its_own_file() {
         ["./cards.loom:3"],
     );
 }
+
+#[test]
+fn a_timer_that_never_runs_its_block_is_reported() {
+    let page = |timer: &str| {
+        format!(
+            r#"enum Work {{ search, save }}
+state id: int = 1
+state name: string = "chat"
+state wait: string = "0.2"
+state shown = 0
+state slow: bool = false
+Button("Go") {{
+    {timer} {{ shown += 1 }}
+}}"#
+        )
+    };
+    let delay = |name: &str, shown: &str| format!("{name} needs a number of seconds, so with {shown} its block never runs");
+    let key = |name: &str, ty: &str| format!("{name} needs a text key, so with a key of type {ty} its block never runs");
+    for (timer, expected) in [
+        (r#"after("2s")"#, delay("after", "\"2s\"")),
+        (r#"after("")"#, delay("after", "\"\"")),
+        ("after(.slow)", delay("after", ".slow")),
+        (r#"after(slow ? "2s" : 1)"#, delay("after", "\"2s\"")),
+        (r#"let job = every("1 s")"#, delay("every", "\"1 s\"")),
+        (r#"debounce("k", [1])"#, delay("debounce", "this value")),
+        (r#"throttle("k", "fast")"#, delay("throttle", "\"fast\"")),
+        ("debounce(id, 0.3)", key("debounce", "int")),
+        ("throttle(1, 0.3)", key("throttle", "int")),
+        ("debounce([name], 0.3)", key("debounce", "[string]")),
+        ("let k = 1\n    debounce(k, 0.3)", key("debounce", "int")),
+        ("let k = id\n    debounce(k + 1, 0.3)", key("debounce", "int")),
+    ] {
+        let found = warnings(&page(timer));
+        assert_eq!(found.iter().map(|w| w.message.as_str()).collect::<Vec<_>>(), [expected.as_str()], "{timer}");
+        assert!(found[0].strict && found[0].line as usize == 8 + timer.matches('\n').count(), "{timer}");
+    }
+    for timer in [
+        "after(2)",
+        "after(0.2)",
+        r#"after("0.2")"#,
+        "after(wait)",
+        "after(slow ? 2 : 0.2)",
+        r#"debounce("k", 0.3)"#,
+        "debounce(name, 0.3)",
+        r#"debounce("chat-\(id)", 0.3)"#,
+        "debounce(str(id), 0.3)",
+        "debounce(Work.search, 0.3)",
+        "throttle(.save, wait)",
+        "var k = 1\n    k = \"a\"\n    debounce(k, 0.3)",
+        "var k = 1\n    k = \"a\"\n    let j = k\n    debounce(j, 0.3)",
+        "var k = 1\n    for i in [1, 2] { k = \"a\" }\n    let j = k\n    debounce(j, 0.3)",
+    ] {
+        let found = warnings(&page(timer));
+        assert!(found.is_empty(), "{timer}: {found:?}");
+    }
+    let function = "state shown = 0\nfunc search(id: int) {\n    debounce(id, 0.3) { shown += 1 }\n}\nButton(\"Go\") { search(1) }";
+    assert_eq!(descriptions(&warnings(function)), [format!("3:5: {}", key("debounce", "int"))]);
+    let component = r#"component Find(id, named = false) {
+    Button("Go") { if named { debounce(id, 0.3) { emit("find", id) } } else { emit("open", id) } }
+}
+Find(id: 1)
+Find(id: "a", named: true)"#;
+    assert!(warnings(component).is_empty());
+}

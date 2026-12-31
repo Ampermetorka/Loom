@@ -266,6 +266,9 @@ impl Codegen<'_> {
                     let inner = scope.child();
                     inner.bind_local(name, *mutable);
                     if !mutable && loc.line > 0 { inner.mark_let(name); }
+                    if self.lints && self.is_loose(value, &scope) {
+                        inner.mark_loose(name);
+                    }
                     let ty = match declared {
                         Some(t) => Some(t.clone()),
                         None if self.checks_types() => Some(self.inferred_local_type(value, *mutable, &scope)),
@@ -408,6 +411,7 @@ impl Codegen<'_> {
         context: Option<super::CpsContext>,
         loc: Location,
     ) -> Result<(ActionOp, Scope)> {
+        self.lint_timer(kind, key, delay, scope, loc);
         let delay = self.expr_ref(delay, scope)?;
         let key = key.map(|k| self.expr_ref(k, scope)).transpose()?;
         let mut scope = scope.clone();

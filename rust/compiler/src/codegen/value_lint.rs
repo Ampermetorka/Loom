@@ -1,6 +1,6 @@
-use super::{Codegen, PRELUDE_BASE, Scope, error, lint::edit_distance};
-use crate::syntax::{Expr, Location};
-use crate::{BinaryOp, PropKey, Value, parse_double};
+use super::{Codegen, PRELUDE_BASE, Scope, branches::visit_children, error, lint::edit_distance};
+use crate::syntax::{Expr, Location, LoomType};
+use crate::{BinaryOp, PropKey, TimerKind, Value, parse_double};
 
 #[derive(Clone, Copy)]
 enum Usage {
@@ -304,6 +304,56 @@ impl Codegen<'_> {
                 self.report_input(problem, loc, scope, true);
             }
         });
+    }
+
+    pub(super) fn is_loose(&self, expr: &Expr, scope: &Scope) -> bool {
+        let mut found = match expr {
+            Expr::Ident(name, _) | Expr::Binding(name, _) => scope.is_loose(name),
+            Expr::Call(name, ..) => crate::ops::method_owner(name).is_some_and(|owner| scope.is_loose(owner)),
+            _ => false,
+        };
+        visit_children(expr, |child| found = found || self.is_loose(child, scope));
+        found
+    }
+
+    pub(super) fn lint_timer(
+        &mut self,
+        kind: TimerKind,
+        key: Option<&Expr>,
+        delay: &Expr,
+        scope: &Scope,
+        loc: Location,
+    ) {
+        if !self.lints {
+            return;
+        }
+        let name = match kind {
+            TimerKind::After => "after",
+            TimerKind::Every => "every",
+            TimerKind::Debounce => "debounce",
+            TimerKind::Throttle => "throttle",
+        };
+        leaves(delay, &mut |leaf| {
+            let shown = match leaf {
+                Expr::EnumCase(case) => format!(".{case}"),
+                Expr::Literal(Value::String(s)) if !parse_double(s).is_some_and(f64::is_finite) => format!("\"{s}\""),
+                Expr::List(_) | Expr::Record(_) => "this value".to_owned(),
+                _ => return,
+            };
+            let problem = format!("{name} needs a number of seconds, so with {shown} its block never runs");
+            self.report_input(problem, loc, scope, true);
+        });
+        let Some(key) = key.filter(|key| matches!(key, Expr::Literal(_)) || !scope.has_params() && !self.is_loose(key, scope)) else { return };
+        let ty = self.type_of(key, scope, 0);
+        let is_text = match ty.unwrapped() {
+            LoomType::Named(name) => !matches!(name.as_str(), "int" | "double" | "number" | "bool" | "record"),
+            LoomType::List(_) | LoomType::Dictionary(..) => false,
+            _ => true,
+        };
+        if !is_text {
+            let problem = format!("{name} needs a text key, so with a key of type {ty} its block never runs");
+            self.report_input(problem, loc, scope, true);
+        }
     }
 }
 

@@ -607,6 +607,9 @@ impl Codegen<'_> {
                     let inner = scope.child();
                     inner.bind_local(name, *mutable);
                     if !mutable && loc.line > 0 { inner.mark_let(name); }
+                    if self.lints && self.is_loose(value, &scope) {
+                        inner.mark_loose(name);
+                    }
                     let ty = match declared {
                         Some(t) => Some(t.clone()),
                         None if self.checks_types() => {
@@ -904,6 +907,9 @@ impl Codegen<'_> {
         let item_slot = loop_scope.local_count();
         loop_scope.bind_local(item, false);
         loop_scope.mark_let(item);
+        if self.lints && self.is_loose(items, scope) {
+            loop_scope.mark_loose(item);
+        }
         if self.enriches_locals() {
             loop_scope.set_type(item, self.type_of(items, scope, 0).iterated().cloned());
         }
