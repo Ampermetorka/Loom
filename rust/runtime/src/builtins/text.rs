@@ -4,9 +4,9 @@ use crate::letters;
 use crate::model::Value::{self, *};
 use crate::values::{Arena, COLLECTION_LIMIT, Error, Result, STRING_BYTES, Values};
 use loom_strings::change_case;
-pub(crate) use loom_strings::has_no_case;
 #[cfg(test)]
 use loom_strings::swift_cased;
+pub(crate) use loom_strings::{has_no_case, utf16_count};
 use std::borrow::Cow;
 
 pub(super) fn text(v: Values<'_>, value: Value) -> Result<Cow<'_, str>> {
@@ -17,19 +17,6 @@ pub(super) fn text(v: Values<'_>, value: Value) -> Result<Cow<'_, str>> {
         Spans(id) => Cow::Borrowed(v.string(v.spans(id)?.text)?),
         _ => Cow::Owned(v.text(value)?),
     })
-}
-
-pub(crate) fn utf16_count(text: &str) -> usize {
-    if text.is_ascii() {
-        return text.len();
-    }
-    let (chunks, tail) = text.as_bytes().as_chunks::<64>();
-    let width = |&byte: &u8| u8::from((byte as i8) >= -64) + u8::from(byte >= 240);
-    chunks
-        .iter()
-        .map(|bytes| usize::from(bytes.iter().map(width).sum::<u8>()))
-        .sum::<usize>()
-        + usize::from(tail.iter().map(width).sum::<u8>())
 }
 
 fn is_right_to_left_script(c: char) -> bool {

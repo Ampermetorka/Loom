@@ -187,7 +187,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::LongList(l) => l.len.min(i64::MAX as u64) as i64,
             _ => 0,
         }),
-        Utf16 => Value::Int(a0.text().encode_utf16().count() as i64),
+        Utf16 => Value::Int(loom_strings::utf16_count(&a0.as_text()) as i64),
         Str => match a0 {
             Value::String(s) if s.len() <= STRING_LIMIT => a0.clone(),
             Value::String(_) => Value::Null,
@@ -747,6 +747,25 @@ mod tests {
 
     fn record(pairs: &[(&str, Value)]) -> Value {
         Value::Record(Record::from_pairs(pairs.iter().map(|(key, value)| (Rc::from(*key), value.clone()))))
+    }
+
+    #[test]
+    fn utf16_length_counts_across_block_edges_and_coerces_values() {
+        for prefix in [0, 61, 62, 63, 64] {
+            for suffix in ["", "ñ", "日", "🪺"] {
+                let text = "z".repeat(prefix) + suffix;
+                assert_eq!(call(Utf16, &[s(&text)]), Int(text.encode_utf16().count() as i64), "{text:?}");
+            }
+        }
+        for (value, text) in [
+            (Null, ""),
+            (Value::Bool(false), "false"),
+            (Int(-42), "-42"),
+            (Double(3.125), "3.125"),
+            (list(&[s("🪺")]), "[🪺]"),
+        ] {
+            assert_eq!(call(Utf16, &[value]), Int(text.encode_utf16().count() as i64), "{text:?}");
+        }
     }
 
     #[test]

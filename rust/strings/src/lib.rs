@@ -44,6 +44,17 @@ static CHANGES: [u64; 1024] = {
     bits
 };
 
+#[inline]
+pub fn utf16_count(text: &str) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
+    let (chunks, tail) = text.as_bytes().as_chunks::<64>();
+    let width = |&byte: &u8| u8::from((byte as i8) >= -64) + u8::from(byte >= 240);
+    chunks.iter().map(|bytes| usize::from(bytes.iter().map(width).sum::<u8>())).sum::<usize>()
+        + usize::from(tail.iter().map(width).sum::<u8>())
+}
+
 pub fn canonical(text: &str) -> Cow<'_, str> {
     if text.is_ascii() || text.chars().all(stands_alone) { Cow::Borrowed(text) } else { Cow::Owned(composed(text)) }
 }
