@@ -72,6 +72,11 @@ impl Snapshot {
                 {
                     continue;
                 }
+                if name == "Localizable.strings"
+                    && entry.metadata().map_err(|e| e.to_string())?.len() > 2 << 20
+                {
+                    continue;
+                }
                 let source = path.canonicalize().map_err(|e| e.to_string())?;
                 if !source.starts_with(root) {
                     continue;

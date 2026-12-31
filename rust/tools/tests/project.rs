@@ -150,3 +150,28 @@ fn a_project_drive_reads_the_strings_beside_the_screen() {
         assert!(text.contains("Good morning"), "{text}");
     }
 }
+
+#[test]
+fn a_large_catalog_does_not_stop_the_project_server() {
+    let project =
+        std::env::temp_dir().join(format!("loom-tools-project-catalog-{}", std::process::id()));
+    fs::create_dir_all(project.join("en.lproj")).unwrap();
+    let page = project.join("main.loom");
+    fs::write(&page, r#"Text("Ready")"#).unwrap();
+    fs::write(
+        project.join("en.lproj/Localizable.strings"),
+        "\"Greeting\" = \"Good morning\";\n".repeat(80_000),
+    )
+    .unwrap();
+    let direct = loom_tools::runner::drive::command(&[page.display().to_string()]).unwrap();
+    assert!(direct.contains("Ready"), "{direct}");
+    let server = Project::open(&project, None).unwrap();
+    let input = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"loom_drive","arguments":{"screen":"main.loom"}}}"#;
+    let mut output = vec![];
+    server.serve(input.as_bytes(), &mut output).unwrap();
+    fs::remove_dir_all(project).unwrap();
+    let reply = json::parse(String::from_utf8(output).unwrap().trim()).unwrap();
+    let content = &reply.field("result").field("content").as_list().unwrap()[0];
+    let text = content.string("text").unwrap();
+    assert!(text.contains("Ready"), "{text}");
+}
