@@ -405,3 +405,85 @@ fn autostart_reads_as_off_when_the_desktop_switched_it_off() {
     assert!(home.autostart(PROGRAM, None));
     assert!(!home.autostart("/moved/telegram", None));
 }
+
+#[test]
+fn a_handler_whose_program_is_gone_does_not_keep_the_scheme() {
+    let mut home = Home::new();
+    home.write("bin/there", "");
+    home.write("bin/with space", "");
+    home.write("bin/plain", "");
+    for name in ["there", "with space"] {
+        fs::set_permissions(home.path(&format!("bin/{name}")), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let bin = home.path("bin");
+    home.change("PATH", Some(&format!("/none:{bin}")));
+    let cases = [
+        (format!("{bin}/there"), true),
+        ("there".to_string(), true),
+        (format!("{bin}/with\\sspace"), true),
+        (String::new(), true),
+        (format!("{bin}/gone"), false),
+        ("gone".to_string(), false),
+        (format!("{bin}/plain"), false),
+        (bin.clone(), false),
+    ];
+    for (program, keeps) in &cases {
+        let entry = format!("[Desktop Entry]\nExec=other %u\nTryExec={program}\nMimeType={TG};\n");
+        home.write("data/applications/other.desktop", &entry);
+        for list in ["", "[Default Applications]\nx-scheme-handler/tg=other.desktop;\n"] {
+            home.write(LIST, list);
+            home.register();
+            assert_eq!(home.read(LIST) == list, *keeps, "{program:?} {list:?}");
+        }
+    }
+}
+
+#[test]
+fn an_entry_whose_program_is_gone_gives_way_to_the_next_folder() {
+    let text = |more: &str| format!("[Desktop Entry]\nExec=other %u\n{more}\nMimeType={TG};\n");
+    let (stale, works, hidden) = (text("TryExec=/none/other"), text("TryExec=/bin/sh"), text("Hidden=true"));
+    let cases = [
+        ("other.desktop", &stale, "other.desktop", &works, true),
+        ("other.desktop", &stale, "other.desktop", &stale, false),
+        ("old.desktop", &stale, "other.desktop", &works, true),
+        ("other.desktop", &hidden, "other.desktop", &works, false),
+        ("other.desktop", &stale, "other.desktop", &hidden, false),
+        ("other.desktop", &works, "other.desktop", &stale, true),
+    ];
+    for (index, (user, first, system, second, keeps)) in cases.into_iter().enumerate() {
+        for list in [String::new(), format!("{DEFAULTS}\n{TG}={user};{system};\n")] {
+            let home = Home::new();
+            home.write(&format!("system/applications/{system}"), second);
+            home.write(&format!("data/applications/{user}"), first);
+            home.write(LIST, &list);
+            home.register();
+            assert_eq!(home.read(LIST) == list, keeps, "case {index} {list:?}");
+            assert_eq!(!home.exists(ENTRY_FILE), keeps, "case {index} {list:?}");
+        }
+    }
+}
+
+#[test]
+fn an_entry_is_read_as_the_format_says() {
+    let cases = [
+        (format!("[Desktop Entry]\nMimeType = {TG};\n"), true),
+        (format!("[Desktop Entry]\n[Desktop Action a]\nHidden=true\n[Desktop Entry]\nMimeType={TG};\n"), true),
+        (format!("[Desktop Entry]\nHidden = true\nMimeType={TG};\n"), false),
+        (format!("[Desktop Entry]\nName=Other\n[Desktop Action a]\nMimeType={TG};\n"), false),
+        (format!("[Desktop Entry]\n# MimeType={TG};\nMimeType[de]={TG};\n"), false),
+    ];
+    for (entry, keeps) in &cases {
+        let home = Home::new();
+        home.write("system/applications/other.desktop", entry);
+        home.register();
+        assert_eq!(!home.exists(LIST), *keeps, "{entry}");
+    }
+    let home = Home::new();
+    for line in ["Hidden = true", "X-GNOME-Autostart-enabled = false"] {
+        home.write("config/autostart/start.desktop", &format!("[Desktop Entry]\nTryExec = {PROGRAM}\n{line}\n"));
+        assert!(!home.autostart(PROGRAM, None), "{line}");
+    }
+    let action = format!("[Desktop Entry]\nTryExec = {PROGRAM}\n[Desktop Action a]\nHidden=true\n");
+    home.write("config/autostart/start.desktop", &action);
+    assert!(home.autostart(PROGRAM, None));
+}

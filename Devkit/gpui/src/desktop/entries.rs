@@ -126,10 +126,27 @@ impl Desktop<'_> {
     }
 
     fn entry(&self, id: &str) -> Option<Vec<String>> {
-        let data =
-            self.data_directories().iter().find_map(|folder| fs::read(format!("{folder}/applications/{id}")).ok())?;
-        let lines = lines(&data);
-        (!lines.iter().any(|line| line == "Hidden=true")).then_some(lines)
+        for folder in self.data_directories() {
+            let Ok(data) = fs::read(format!("{folder}/applications/{id}")) else {
+                continue;
+            };
+            let lines = lines(&data);
+            if values(&lines, "Hidden").any(|value| value == "true") {
+                return None;
+            }
+            if values(&lines, "TryExec").all(|program| self.found(&unescaped(program))) {
+                return Some(lines);
+            }
+        }
+        None
+    }
+
+    fn found(&self, program: &str) -> bool {
+        let runs = |path: &Path| path.is_file() && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok();
+        if program.is_empty() || program.starts_with('/') {
+            return program.is_empty() || runs(Path::new(program));
+        }
+        (self.variables)("PATH").is_none_or(|path| path.split(':').any(|folder| runs(&Path::new(folder).join(program))))
     }
 
     fn opened(&self, kind: &str, ours: &dyn Fn(&str) -> bool) -> bool {
@@ -144,10 +161,7 @@ impl Desktop<'_> {
             id.ends_with(".desktop")
                 && !ours(&id)
                 && self.entry(&id).is_some_and(|lines| {
-                    lines
-                        .iter()
-                        .filter_map(|line| line.strip_prefix("MimeType="))
-                        .any(|types| types.split(';').any(|name| name == kind))
+                    values(&lines, "MimeType").any(|types| types.split(';').any(|name| name == kind))
                 })
         })
     }
@@ -201,8 +215,8 @@ impl Desktop<'_> {
             return false;
         };
         let lines = lines(&data);
-        let has = |wanted: &str| lines.iter().any(|line| line == wanted);
-        has(&format!("TryExec={program}")) && !has("Hidden=true") && !has("X-GNOME-Autostart-enabled=false")
+        let has = |key: &str, wanted: &str| values(&lines, key).any(|value| value == wanted);
+        has("TryExec", spaces_trimmed(&program)) && !has("Hidden", "true") && !has("X-GNOME-Autostart-enabled", "false")
     }
 }
 
@@ -286,6 +300,37 @@ fn lines(data: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(data).split(newline).filter(|line| !line.is_empty()).map(String::from).collect()
 }
 
+fn values<'a>(lines: &'a [String], wanted: &'a str) -> impl Iterator<Item = &'a str> {
+    let mut inside = true;
+    lines.iter().filter_map(move |line| {
+        let line = line.trim_matches(space);
+        if line.starts_with('[') {
+            inside = line == "[Desktop Entry]";
+        }
+        let (key, value) = line.split_once('=')?;
+        (inside && spaces_trimmed(key) == wanted).then(|| spaces_trimmed(value))
+    })
+}
+
+fn unescaped(text: &str) -> String {
+    let mut characters = text.chars();
+    let mut out = String::with_capacity(text.len());
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            out.push(character);
+            continue;
+        }
+        out.push(match characters.next() {
+            Some('s') => ' ',
+            Some('t') => '\t',
+            Some('n') => '\n',
+            Some('r') => '\r',
+            other => other.unwrap_or('\\'),
+        });
+    }
+    out
+}
+
 fn contains(data: &[u8], text: &str) -> bool {
     !text.is_empty() && data.windows(text.len()).any(|window| window == text.as_bytes())
 }
@@ -300,7 +345,7 @@ fn runs(lines: &[String], executable: &str) -> bool {
         format!("env {quoted}"),
         format!("/bin/sh {quoted}"),
     ];
-    lines.iter().filter_map(|line| line.strip_prefix("Exec=")).any(|line| {
+    values(lines, "Exec").any(|line| {
         commands.iter().any(|command| {
             line.strip_prefix(command.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
         })
