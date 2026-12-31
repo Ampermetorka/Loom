@@ -2,6 +2,7 @@ pub mod block_layout;
 pub mod editor;
 pub mod glyph_reuse;
 pub mod label;
+pub mod letter_breaks;
 pub mod letters;
 pub mod line_fit;
 pub mod line_geometry;
