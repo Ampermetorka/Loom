@@ -185,6 +185,29 @@ fn clouds_around_the_camera_wrap_with_it() -> Result<(), Error> {
 }
 
 #[test]
+fn fixed_system_bounds_include_cards_after_long_flights() -> Result<(), Error> {
+    let spec = Spec {
+        count: 32,
+        velocity_low: [0.0, -150.0, 0.0],
+        velocity_high: [0.0, -150.0, 0.0],
+        life: [10.0; 2],
+        cycle: [10.0; 2],
+        ..Spec::default()
+    };
+    let centre = [0.0, 1500.0, 0.0];
+    let bounds = spec.bounds(centre, [0.0; 3])?;
+    let systems = [System::prepare(&spec, centre, [0.0; 3], None)?];
+    let batch = Batch::new(&systems, &frame(0.0), None)?;
+    let mut cards = Vec::new();
+    batch.step_range(0..batch.len(), &mut cards)?;
+    assert!(cards.iter().any(|card| card.centre[1] < 400.0));
+    for card in cards {
+        assert!((bounds.lo[1]..=bounds.hi[1]).contains(&card.centre[1]));
+    }
+    Ok(())
+}
+
+#[test]
 fn the_clock_stays_continuous_when_it_wraps() -> Result<(), Error> {
     let spec = Spec {
         count: 60,

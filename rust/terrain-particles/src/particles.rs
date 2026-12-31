@@ -372,11 +372,10 @@ impl Spec<'_> {
             let speed = length(self.velocity_low).max(length(self.velocity_high))
                 + length(wind_velocity) * self.wind;
             let life = self.life[1];
-            let reach = (speed * life
+            let reach = speed * life
                 + 0.5 * length(self.gravity) * life * life
                 + self.wander * life
-                + self.size[0].max(self.size[1]))
-            .min(1000.0);
+                + self.size[0].max(self.size[1]);
             add(scale(self.area, 0.5), [reach; 3])
         };
         Ok(Bounds {
