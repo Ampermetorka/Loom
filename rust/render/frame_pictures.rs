@@ -120,14 +120,14 @@ pub fn begin(owner: u64, is_active: bool) {
     });
 }
 
-pub fn show(owner: u64, element: u64, name: &str, width: u32, height: u32) -> (HostPicture, FrameShown) {
+pub fn show(owner: u64, element: u64, name: &str, width: u32, height: u32, is_shown: bool) -> (HostPicture, FrameShown) {
     if frame_key(name).is_none_or(|key| key.len() > MAX_KEY_BYTES)
         && REFUSED.with_borrow_mut(|refused| refused.len() < 64 && refused.insert(name.chars().take(200).collect()))
     {
         eprintln!("loom: refused {name:.200}: the name is frames:KEY:loop|once|still[:option=value], KEY has no colon and at most {MAX_KEY_BYTES} bytes");
     }
     STORE.with_borrow_mut(|store| {
-        let shown = store.show(owner, element, name, width, height);
+        let shown = store.show(owner, element, name, width, height, is_shown);
         let image = match store.pixels(owner, element) {
             Some(picture) => HostPicture { id: picture.0.id, width: f64::from(width), height: f64::from(height), has_tint: !shown.tintable, ..Default::default() },
             None => HostPicture::default(),

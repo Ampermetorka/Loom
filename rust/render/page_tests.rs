@@ -7282,6 +7282,72 @@ fn identical_loop_frames_only_keep_pace_when_the_player_emits_events() {
     }
 }
 
+fn played_frames(players: &mut resources::MediaPlayers, pictures: &[(u64, &str, bool)], emits: bool) -> (bool, bool, usize) {
+    players.begin(0., true, pictures.iter().map(|picture| picture.0));
+    for &(element, name, in_view) in pictures {
+        players.frame_picture(element, 0, name, [2, 2], emits, in_view);
+    }
+    players.finish_frames();
+    let mut loops = 0;
+    players.retain_loops(|_| true, |_, _, _| {
+        loops += 1;
+        true
+    });
+    (players.moves(), players.waits(true), loops)
+}
+
+fn load_frames(players: &mut resources::MediaPlayers, element: u64, name: &str, key: &[u8], frames: u32, sent: usize) {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};
+    played_frames(players, &[(element, name, true)], false);
+    assert_eq!(taken_ask(), (1, 0, key.to_vec()));
+    loom_frames_opened(key.into(), 2, 2, frames, 1, false);
+    played_frames(players, &[(element, name, true)], false);
+    let (kind, request, _) = taken_ask();
+    assert_eq!(kind, 2);
+    let mut pixels = vec![255; 16 * sent];
+    pixels[16] = 0;
+    assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, 8, pixels.as_slice().into()));
+}
+
+#[test]
+fn a_moving_picture_out_of_view_lets_the_page_settle_and_plays_again_in_view() {
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    let name = "frames:away:loop";
+    load_frames(&mut players, 7, name, b"away", 5, 4);
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], false), (false, false, 1));
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 0));
+    assert_eq!(taken_ask().0, 0);
+    for emits in [false, true] {
+        assert_eq!(played_frames(&mut players, &[(7, name, false)], emits), (false, true, 0));
+    }
+    crate::desktop::window::set_test_time(Some(crate::desktop::window::now() + 2.5));
+    for emits in [false, true] {
+        assert_eq!(played_frames(&mut players, &[(7, name, false)], emits), (false, true, 0));
+    }
+    assert_eq!(taken_ask().0, 0);
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], false), (false, false, 1));
+    assert_eq!(taken_ask().0, 2);
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 0));
+    crate::desktop::window::set_test_time(None);
+}
+
+#[test]
+fn of_two_moving_pictures_only_the_one_in_view_loops_and_a_still_page_stays_settled() {
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    let (near, far) = ("frames:near:loop", "frames:far:loop");
+    load_frames(&mut players, 7, near, b"near", 2, 2);
+    load_frames(&mut players, 8, far, b"far", 2, 2);
+    assert_eq!(played_frames(&mut players, &[(7, near, true), (8, far, true)], false), (false, false, 2));
+    assert_eq!(played_frames(&mut players, &[(7, near, true), (8, far, false)], false), (false, false, 1));
+    assert_eq!(played_frames(&mut players, &[(7, near, false), (8, far, true)], false), (false, false, 1));
+    assert_eq!(played_frames(&mut players, &[(7, near, false), (8, far, false)], false), (false, true, 0));
+    assert_eq!(played_frames(&mut players, &[(7, "frames:near:still", true)], false), (false, true, 0));
+    assert_eq!(played_frames(&mut players, &[(7, "frames:near:still", true)], true), (false, true, 0));
+    assert_eq!(taken_ask().0, 0);
+}
+
 #[test]
 fn only_the_frames_in_the_selected_range_and_rate_need_to_be_equal() {
     use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};

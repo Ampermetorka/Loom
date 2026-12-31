@@ -570,7 +570,7 @@ mod tests {
             for id in visible.clone() {
                 let name = &names[id];
                 let reel = mac.reel(0, id as u64, name, 60, 60, true, 1024);
-                let shown = desktop.show(0, id as u64, name, 60, 60);
+                let shown = desktop.show(0, id as u64, name, 60, 60, true);
                 if shown.index.is_some() {
                     available += 1;
                     if let Some(key) = &reel.key {
@@ -1184,7 +1184,7 @@ mod tests {
             let mut shown = None;
             for tick in 0..90 {
                 store.begin(0, 1. + f64::from(tick) / 30., true, false);
-                shown = store.show(0, 1, name, 8, 8).index;
+                shown = store.show(0, 1, name, 8, 8, true).index;
                 store.end(0);
                 while let Some(ask) = store.take_ask() {
                     match ask {
@@ -1290,7 +1290,7 @@ mod tests {
             let (mut old, mut new) = (Seen::default(), Seen::default());
             if name != before || width != narrow || is_forgotten {
                 linux.begin(0, now - 1e-7, true, false);
-                old.tell(&linux.show(0, 1, &before, narrow, 8).events);
+                old.tell(&linux.show(0, 1, &before, narrow, 8, true).events);
                 linux.end(0);
                 mac.clock_at(now - 1e-7, true, false);
                 new.tell(&mac.reel(0, 1, &before, narrow, 8, true, 1024).events);
@@ -1302,7 +1302,7 @@ mod tests {
             }
             for _ in 0..2000 {
                 linux.begin(0, now, true, false);
-                let shown = linux.show(0, 1, &name, width, 8);
+                let shown = linux.show(0, 1, &name, width, 8, true);
                 linux.end(0);
                 old.tell(&shown.events);
                 old.frame = shown.index;
@@ -1408,7 +1408,7 @@ mod tests {
                         events.extend(store.reel(0, 1, name, side, side, true, 1024).events);
                     } else {
                         store.begin(0, now, true, false);
-                        events.extend(store.show(0, 1, name, side, side).events);
+                        events.extend(store.show(0, 1, name, side, side, true).events);
                         store.end(0);
                     }
                     let asks: Vec<_> = std::iter::from_fn(|| store.take_ask()).collect();
@@ -1484,7 +1484,7 @@ mod tests {
                 } else {
                     self.store.begin(0, self.now, true, false);
                     for &(element, name, _) in shown.iter().filter(|one| one.2) {
-                        let shown = self.store.show(0, element, name, 8, 8);
+                        let shown = self.store.show(0, element, name, 8, 8, true);
                         if shown.index.is_none() {
                             self.blank.insert(element);
                         } else {

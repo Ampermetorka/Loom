@@ -112,7 +112,7 @@ impl MediaPlayers {
             self.owner = frame_pictures::owner();
             frame_pictures::begin(self.owner, self.is_active || self.options & 1 != 0);
         }
-        let (image, shown) = frame_pictures::show(self.owner, element, name, width, height);
+        let (image, shown) = frame_pictures::show(self.owner, element, name, width, height, in_view);
         if emits {
             self.events.extend(shown.events.into_iter().map(|event| (instance, event)));
         }

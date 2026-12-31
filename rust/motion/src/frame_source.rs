@@ -254,7 +254,7 @@ impl<P> FrameStore<P> {
         (self.now, self.is_active, self.is_reduced) = (now, is_active, is_reduced);
     }
 
-    pub fn show(&mut self, owner: u64, element: u64, name: &str, width: u32, height: u32) -> FrameShown {
+    pub fn show(&mut self, owner: u64, element: u64, name: &str, width: u32, height: u32, is_shown: bool) -> FrameShown {
         let mut shown = FrameShown { index: None, moves: false, identical_frames: false, tintable: false, events: Vec::new() };
         let Some(source) = MediaSource::read(name) else { return shown };
         let Some(key) = frame_key(name).filter(|key| key.len() <= MAX_KEY_BYTES) else {
@@ -309,7 +309,16 @@ impl<P> FrameStore<P> {
             let (wanted, plays) = if waits {
                 let resting = source.resting(range);
                 let stands = resting.is_some() || ["paused", "manual"].iter().any(|flag| source.has(flag));
-                (resting.unwrap_or(first), self.is_active && !holds && !stands && info.frames > 1)
+                (resting.unwrap_or(first), is_shown && self.is_active && !holds && !stands && info.frames > 1)
+            } else if !is_shown {
+                let elapsed = self.clocks.get(&id).map_or(0., |clock| clock.clock.elapsed(now));
+                let passed = (elapsed * f64::from(info.rate) + 1e-9) as usize;
+                let stands = source.resting(range).unwrap_or(match () {
+                    _ if is_over(&source, range, info.rate, elapsed) => end_frame(&source, range),
+                    _ => first + passed % (range.1 - first + 1) / every * every,
+                });
+                let held = index.filter(|at| pictures.frames.contains_key(at)).unwrap_or(first);
+                (if pictures.frames.contains_key(&stands) { stands } else { held }, false)
             } else {
                 let clock = self.clocks.entry(id.clone()).or_default();
                 let media = match &clock.shown {
@@ -790,7 +799,7 @@ impl<P> FrameStore<P> {
         let request = self.request;
         let previous = (self.now, self.is_active, self.is_reduced);
         (self.now, self.is_active, self.is_reduced) = (now, true, false);
-        self.show(owner, element, &name, width, height);
+        self.show(owner, element, &name, width, height, true);
         (self.now, self.is_active, self.is_reduced) = previous;
         Some(self.request != request)
     }
@@ -916,7 +925,7 @@ mod tests {
 
         fn draw(&mut self, now: f64, active: bool, reduced: bool, elements: &[(u64, &str)]) -> Vec<Option<usize>> {
             self.store.begin(0, now, active, reduced);
-            let shown = elements.iter().map(|&(element, name)| self.store.show(0, element, name, 8, 8).index).collect();
+            let shown = elements.iter().map(|&(element, name)| self.store.show(0, element, name, 8, 8, true).index).collect();
             self.store.end(0);
             while let Some(ask) = self.store.take_ask() {
                 match ask {
@@ -1410,7 +1419,7 @@ mod tests {
         host.answer();
         for now in [1., 3., 6.] {
             host.store.begin(5, now, true, false);
-            host.store.show(5, 1, LOOP, 8, 8);
+            host.store.show(5, 1, LOOP, 8, 8, true);
             host.store.end(5);
         }
         assert!(host.store.bytes() > 0);
@@ -1456,7 +1465,7 @@ mod tests {
         let mut store: FrameStore = FrameStore::default();
         store.begin(0, 0., true, false);
         for (width, height) in [(0, 8), (8, MAX_FRAME_SIDE + 1), (MAX_FRAME_SIDE, MAX_FRAME_SIDE)] {
-            store.show(0, 1, LOOP, width, height);
+            store.show(0, 1, LOOP, width, height, true);
         }
         assert_eq!(store.take_ask(), None);
     }
@@ -1465,7 +1474,7 @@ mod tests {
         store.begin(0, now, true, false);
         let shown = keys
             .iter()
-            .map(|&(key, side)| store.show(0, key, &format!("frames:k{key}:loop"), side, side).index)
+            .map(|&(key, side)| store.show(0, key, &format!("frames:k{key}:loop"), side, side, true).index)
             .collect();
         store.end(0);
         while let Some(ask) = store.take_ask() {
@@ -1508,7 +1517,7 @@ mod tests {
 
     fn pass(store: &mut FrameStore, now: f64, shown: &[(u64, &str, u32)]) -> Vec<FrameShown> {
         store.begin(0, now, true, false);
-        let answers = shown.iter().map(|&(element, name, side)| store.show(0, element, name, side, side)).collect();
+        let answers = shown.iter().map(|&(element, name, side)| store.show(0, element, name, side, side, true)).collect();
         store.end(0);
         answers
     }
@@ -1746,7 +1755,7 @@ mod tests {
         for step in 0..round * 10 {
             store.begin(0, step as f64 / 30. + if step > 2 { 0.016 } else { 0.001 }, true, false);
             for (element, name, side, count) in &pictures {
-                let shown = store.show(0, *element, name, *side, *side).index;
+                let shown = store.show(0, *element, name, *side, *side, true).index;
                 let before = std::mem::replace(&mut last[*element as usize], shown.unwrap_or(0));
                 assert!(step < 3 || shown == Some((before + 1) % count), "{name} at {step}: {before} then {shown:?}");
             }
@@ -1882,5 +1891,82 @@ mod tests {
         assert_eq!(told, [1, 0, 0, 1, 0]);
         pass(&mut store, 6., &[]);
         assert!(store.refused.is_empty());
+    }
+
+    fn glimpse(host: &mut Host, now: f64, elements: &[(u64, &str, bool)]) -> Vec<(Option<usize>, bool, usize)> {
+        host.store.begin(0, now, true, false);
+        let shown = elements.iter().map(|&(element, name, is_shown)| {
+            let shown = host.store.show(0, element, name, 8, 8, is_shown);
+            (shown.index, shown.moves, shown.events.len())
+        }).collect();
+        host.store.end(0);
+        shown
+    }
+
+    #[test]
+    fn a_picture_out_of_view_stands_on_the_frame_of_its_time_without_moving_or_asking() {
+        let mut host = Host::started(4, 10, LOOP);
+        let mut twin = Host::started(4, 10, LOOP);
+        for host in [&mut host, &mut twin] {
+            host.see(0., &[(1, LOOP)]);
+            while host.answer() {}
+            assert_eq!(glimpse(host, 0., &[(1, LOOP, true)]), [(Some(0), true, 1)]);
+            host.log();
+        }
+        for (now, stands) in [(0.15, 1), (0.25, 2), (5., 2)] {
+            assert_eq!(glimpse(&mut host, now, &[(1, LOOP, false)]), [(Some(stands), false, 0)]);
+            assert!(host.store.take_ask().is_none());
+        }
+        let back = glimpse(&mut host, 5.35, &[(1, LOOP, true)]);
+        assert_eq!((back[0].0, back[0].1), (Some(1), true));
+        let steady = glimpse(&mut twin, 5.35, &[(1, LOOP, true)]);
+        assert_eq!((back[0].0, back[0].1), (steady[0].0, steady[0].1));
+    }
+
+    #[test]
+    fn a_picture_first_met_out_of_view_asks_for_one_frame_and_starts_when_it_is_seen() {
+        let mut host = Host::new(4, 10);
+        glimpse(&mut host, 0., &[(1, LOOP, false)]);
+        host.store.take_ask();
+        host.open();
+        assert_eq!(glimpse(&mut host, 1., &[(1, LOOP, false)]), [(None, false, 0)]);
+        let Some(FrameAsk::Frames { request, frame, first, count, step }) = host.store.take_ask() else { panic!("no ask") };
+        assert_eq!((first, count), (0, 1));
+        host.waiting.push_back((request, frame, first, count, step));
+        assert!(host.answer());
+        assert_eq!(glimpse(&mut host, 2., &[(1, LOOP, false)]), [(Some(0), false, 1)]);
+        assert_eq!(glimpse(&mut host, 7., &[(1, LOOP, false)]), [(Some(0), false, 0)]);
+        assert!(host.store.take_ask().is_none());
+        assert_eq!(glimpse(&mut host, 7.5, &[(1, LOOP, true)])[0].0, Some(0));
+    }
+
+    #[test]
+    fn of_two_equal_pictures_only_the_one_in_view_moves() {
+        let mut host = Host::started(4, 10, LOOP);
+        host.see(0., &[(1, LOOP), (2, LOOP)]);
+        while host.answer() {}
+        assert_eq!(glimpse(&mut host, 0., &[(1, LOOP, true), (2, LOOP, true)]), [(Some(0), true, 1), (Some(0), true, 1)]);
+        for order in [[(2, LOOP, false), (1, LOOP, true)], [(1, LOOP, true), (2, LOOP, false)]] {
+            let shown = glimpse(&mut host, 0.25, &order);
+            let moving: Vec<u64> = order.iter().zip(&shown).filter(|(_, shown)| shown.1).map(|(one, _)| one.0).collect();
+            assert_eq!(moving, [1]);
+        }
+        assert!(host.store.loop_frame(0, 1, 0.3).is_some());
+    }
+
+    #[test]
+    fn a_once_picture_out_of_view_ends_by_the_clock_without_moving() {
+        let once = "frames:a:once";
+        let mut host = Host::started(4, 10, once);
+        host.see(0., &[(1, once)]);
+        while host.answer() {}
+        assert_eq!(glimpse(&mut host, 0., &[(1, once, true)]), [(Some(0), true, 1)]);
+        host.log();
+        assert_eq!(glimpse(&mut host, 0.15, &[(1, once, false)]), [(Some(1), false, 0)]);
+        assert!(host.store.take_ask().is_none());
+        host.see(9., &[(1, once)]);
+        while host.answer() {}
+        let back = glimpse(&mut host, 9., &[(1, once, true)]);
+        assert_eq!((back[0].0, back[0].1), (Some(3), false));
     }
 }

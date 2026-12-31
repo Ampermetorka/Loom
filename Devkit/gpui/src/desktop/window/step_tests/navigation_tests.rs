@@ -560,7 +560,7 @@ fn page_updates_wait_for_the_slide_and_reach_the_destination() {
 fn arriving_picture() -> u32 {
     ARRIVING_PICTURE.with(|&owner| {
         frames::begin(owner, true);
-        let image = frames::show(owner, 1, "frames:arrive:still", 16, 16).0;
+        let image = frames::show(owner, 1, "frames:arrive:still", 16, 16, true).0;
         frames::end(owner);
         image.id
     })
