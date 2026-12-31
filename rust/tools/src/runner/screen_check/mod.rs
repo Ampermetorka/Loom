@@ -19,7 +19,7 @@ use crate::{
     protocol::{object, printed},
     scenario::Scenario,
 };
-use loom_compiler::{NodeKind, PropKey};
+use loom_compiler::{Document, NodeKind, PropKey};
 use loom_render::{list, picture_layer::PictureLayer};
 use loom_runtime::{
     controls::Point,
@@ -31,6 +31,7 @@ use flashes::Flashes;
 use named::{Arrivals, Named};
 use needless_drawing::NeedlessDrawing;
 use rows_jump::RowsJump;
+pub(crate) use set::longer;
 use set::{Folder, Shot, Variant};
 use std::{
     collections::{HashMap, HashSet},
@@ -287,6 +288,27 @@ fn chosen(text: Option<&str>, known: &'static [&'static str], what: &str, all: &
                 .ok_or_else(|| format!("unknown {what} {name}; {all}: {}", known.join(", ")))
         })
         .collect()
+}
+
+pub(crate) fn prepare_data(name: &str, document: &Document, scenario: &mut Scenario) -> Result<(), String> {
+    match name {
+        "none" | "many" => {
+            data::fill(name, document, scenario, 12);
+        }
+        "long" => {
+            let variant = Variant {
+                is_dark: scenario.theme.as_deref() == Some("dark"),
+                is_wide: false,
+                is_long: true,
+                is_rtl: scenario.direction.as_deref() == Some("rtl"),
+            };
+            let size = (scenario.width, scenario.height);
+            *scenario = variant.scenario(scenario, document);
+            (scenario.width, scenario.height) = size;
+        }
+        _ => return Err("expected none, many or long".into()),
+    }
+    Ok(())
 }
 
 pub(crate) fn run(file: &Path, env: &Environment, base: &Scenario, request: &Request<'_>) -> Result<Report, String> {

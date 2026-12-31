@@ -67,7 +67,7 @@ impl Variant {
     }
 }
 
-pub(super) fn longer(text: &str) -> String {
+pub(crate) fn longer(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }

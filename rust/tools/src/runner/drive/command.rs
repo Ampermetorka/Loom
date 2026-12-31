@@ -218,7 +218,7 @@ fn run_at_scale(
         file,
         env,
         request.case,
-        request.setup,
+        (request.setup, None),
         scale,
         None,
         |screen, scenario| {

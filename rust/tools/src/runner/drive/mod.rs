@@ -9,7 +9,7 @@ pub(in crate::runner) mod theme;
 mod tree;
 pub(super) mod validation;
 use super::{
-    Environment, Prepared, Screen, compiled, compiled_with_observer, prepare,
+    Environment, Prepared, Screen, compiled, compiled_with_observer, prepare, screen_check,
     screen::{Drawn, RowWindow, Surface},
     shot, sites,
     values::export,
@@ -80,7 +80,7 @@ fn open<T>(
     file: &Path,
     env: &Environment,
     case: &str,
-    mut setup: Record,
+    (mut setup, data): (Record, Option<&str>),
     scale: Option<f64>,
     theme: Option<&str>,
     run: impl FnOnce(&mut Screen<'_>, &Scenario) -> Result<T, String>,
@@ -98,6 +98,9 @@ fn open<T>(
         }
         setup.remove("motion");
         scenario.apply(&setup)?;
+        if let Some(data) = data {
+            screen_check::prepare_data(data, &prepared.compiled, &mut scenario)?;
+        }
         scenario.validate(&prepared.compiled, prepared.registry)?;
         let palette = theme
             .map(|value| theme::load(value, &mut scenario))
@@ -667,6 +670,7 @@ pub fn serve(
 
 #[derive(Default)]
 pub(crate) struct Desktop<'a> {
+    data: Option<&'a str>,
     scale: Option<f64>,
     theme: Option<&'a str>,
     output: Option<PathBuf>,
@@ -702,6 +706,7 @@ impl<'a> Desktop<'a> {
             None
         };
         Ok(Self {
+            data: parsed.values.get("--data").copied(),
             scale: scale(parsed)?,
             theme: parsed.values.get("--theme").copied(),
             output,
@@ -739,9 +744,9 @@ pub(crate) fn serve_desktop(
     let setup = read(&mut input)?
         .and_then(|s| s.as_record().cloned())
         .unwrap_or_else(Record::empty);
-    let Desktop { scale, theme, .. } = desktop;
+    let Desktop { data, scale, theme, .. } = desktop;
     let moves = setup.get("motion").is_some_and(Value::is_truthy);
-    open(file, env, case, setup, scale, theme, |screen, scenario| {
+    open(file, env, case, (setup, data), scale, theme, |screen, scenario| {
         let missing = missing(screen, scenario);
         let mut previous = state(screen)?;
         let mut calls = screen.calls.len();

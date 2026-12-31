@@ -192,7 +192,7 @@ impl<'a> Host<'a> {
     ) -> Result<Exit, String> {
         let env = self.env;
         let setup = self.setup.clone();
-        open(file, env, case, setup, None, None, |screen, scenario| {
+        open(file, env, case, (setup, None), None, None, |screen, scenario| {
             self.stack.push(Entry {
                 name: name.into(),
                 modal,

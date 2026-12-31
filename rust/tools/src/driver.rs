@@ -151,6 +151,7 @@ pub fn run_with_desktop(
                 "--theme",
                 "--icons",
                 "--out",
+                "--data",
             ]);
             let parsed = Arguments::parse("drive", args, &options, &["--drive"])?;
             parsed.require("drive", 1..=1)?;
@@ -162,6 +163,11 @@ pub fn run_with_desktop(
                 setup.env.strings = crate::runner::strings::load(std::path::Path::new(path))?;
             } else {
                 crate::runner::strings::load_nearby(&file, &mut setup.env)?;
+            }
+            if parsed.values.get("--data") == Some(&"long") {
+                for text in setup.env.strings.values_mut() {
+                    *text = crate::runner::screen_check::longer(text);
+                }
             }
             crate::runner::drive::serve_desktop(
                 &file,
