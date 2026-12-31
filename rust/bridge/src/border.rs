@@ -5380,7 +5380,7 @@ fn loom_label_line_uses_only_the_requested_slice() {
 }
 
 use crate::navigation::{self as nav, DragInput};
-use loom_motion::pages::{PageMetrics, StageGeometry, SwipeTracker};
+use loom_motion::pages::StageGeometry;
 
 use loom_runtime::controls::text_drop::{self, Transfer};
 
@@ -5406,9 +5406,6 @@ control_calls! {
     fn loom_route_width(stage:nav::Stage) -> f64 = 0., StageGeometry::from(stage).slot_width();
     fn loom_route_duration(stage:nav::Stage,base:f64) -> f64 = base, StageGeometry::from(stage).scaled(base);
     fn loom_route_x(x:f64,width:f64,container:f64,rtl:bool) -> f64 = x, StageGeometry::new(container).page_x(x,width,rtl);
-    fn loom_swipe_begins(x:f64,y:f64) -> bool = false, SwipeTracker::begins(x,y);
-    fn loom_swipe_delta(x:f64,inverted:bool,rtl:bool) -> f64 = 0., SwipeTracker::finger_delta(x,inverted,rtl);
-    fn loom_swipe_track(state:nav::Sample,delta:f64,now:f64) -> nav::Sample = state, state.track(delta,now);
     fn loom_reveal_center(viewport:f64,top:f64,bottom:f64,content:f64,scale:f64,row:f64,height:f64) -> f64 = f64::NAN, nav::center(viewport,top,bottom,content,scale,row,height);
     fn loom_reorder_lift(drag:DragInput,x:f64,y:f64) -> bool = false, drag.lift(x,y);
     fn loom_reorder_hold(drag:DragInput,x:f64,y:f64) -> bool = false, drag.finish(x,y);
@@ -5653,12 +5650,9 @@ control_calls! {
     fn loom_nav_frame(input:nav::Layout) -> nav::PageFrame = nav::PageFrame::default(), input.frame();
     fn loom_nav_initial(frame:ControlRect,left:f64,top:f64) -> ControlRect = ControlRect::default(), nav::initial(frame,left,top);
     fn loom_nav_columns(w:f64,l:f64,t:f64,k:f64,rtl:bool,own:f64,host:f64,reserved:bool,hosted:bool) -> nav::Columns = nav::Columns::default(), nav::columns(w,l,t,k,rtl,own,host,reserved,hosted);
-    fn loom_nav_advance(sample:nav::Sample,phase:u8,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(sample,phase,event,x,y,time,inverted,rtl,width,flings);
+    fn loom_nav_advance(swipe:nav::SwipeUpdate,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(swipe,event,x,y,time,inverted,rtl,width,flings);
     fn loom_nav_swipe(back:bool,phase:u8,previous:u8,answer:bool) -> u8 = 0, nav::navigate(back,phase,previous,answer);
-    fn loom_nav_backward(delta:f64,time:f64) -> bool = false, nav::backward(delta,time);
-    fn loom_nav_moved(phase:u8) -> bool = false, nav::moved(phase);
-    fn loom_nav_settle(sample:nav::Sample,phase:u8,distance:f64) -> f64 = 0., nav::settle(sample,phase,distance);
-    fn loom_nav_end(sample:nav::Sample,phase:u8,width:f64,time:f64,cancelled:bool,flings:bool) -> u8 = 4, nav::end(sample,phase,width,time,cancelled,flings);
+    fn loom_nav_settle(swipe:nav::SwipeUpdate,distance:f64) -> f64 = 0., nav::settle(swipe,distance);
 }
 
 control_calls! {

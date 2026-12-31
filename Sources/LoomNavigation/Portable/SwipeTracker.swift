@@ -8,13 +8,23 @@ public struct LoomSwipeTracker: Equatable {
 
     struct Scroll { let phase: LoomEventPhase, deltaX: CGFloat, deltaY: CGFloat, time: TimeInterval }
 
-    public let direction: Direction
-    public private(set) var distance: CGFloat = 0, phase = Phase.began, velocity: CGFloat = 0
-    public var moved: Bool { loom_nav_moved(phase.rawValue) }
-    private var lastTime: TimeInterval
+    private var state: LoomSwipeUpdate
+    public var direction: Direction { state.back ? .back : .forward }
+    public var distance: CGFloat { state.distance }
+    public var velocity: CGFloat { state.velocity }
+    public var phase: Phase { Phase(rawValue: state.phase) ?? .cancelled }
+    public var moved: Bool { state.moved }
+
+    public static func == (a: Self, b: Self) -> Bool {
+        (a.direction, a.phase) == (b.direction, b.phase) && (a.distance, a.velocity, a.state.time) == (b.distance, b.velocity, b.state.time)
+    }
+
+    private static func read(_ scroll: Scroll, inverted: Bool = true, rightToLeft: Bool = false) -> LoomSwipeUpdate {
+        loom_nav_advance(.init(), UInt64(scroll.phase.rawValue), scroll.deltaX, scroll.deltaY, scroll.time, inverted, rightToLeft, 0, false)
+    }
 
     public static func fingerDelta(scrollingDeltaX: CGFloat, inverted: Bool, rightToLeft: Bool) -> CGFloat {
-        loom_swipe_delta(scrollingDeltaX, inverted, rightToLeft)
+        read(Scroll(phase: .began, deltaX: scrollingDeltaX, deltaY: 0, time: 0), inverted: inverted, rightToLeft: rightToLeft).finger
     }
 
     public static func isConsumed<Node: AnyObject>(at point: CGPoint, startingAt hit: Node?, parent: KeyPath<Node, Node?>) -> Bool {
@@ -25,50 +35,40 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public static func begins(scrollingDeltaX: CGFloat, scrollingDeltaY: CGFloat) -> Bool {
-        loom_swipe_begins(scrollingDeltaX, scrollingDeltaY)
+        read(Scroll(phase: .began, deltaX: scrollingDeltaX, deltaY: scrollingDeltaY, time: 0)).starts
     }
 
     public init(fingerDelta: CGFloat, at time: TimeInterval) {
-        direction = loom_nav_backward(fingerDelta, time) ? .back : .forward
-        lastTime = time
+        state = Self.read(Scroll(phase: .began, deltaX: fingerDelta, deltaY: 0, time: time))
     }
 
     init?(_ scroll: Scroll, inverted: Bool, rightToLeft: Bool) {
-        let result = loom_nav_advance(.init(), 0, UInt64(scroll.phase.rawValue), scroll.deltaX, scroll.deltaY, scroll.time, inverted, rightToLeft, 0, false)
-        guard result.phase != 0 else { return nil }
-        (direction, lastTime) = (result.back ? .back : .forward, result.time)
+        state = Self.read(scroll, inverted: inverted, rightToLeft: rightToLeft)
+        guard state.starts else { return nil }
     }
 
-    func advanced(by scroll: Scroll?, inverted: Bool, rightToLeft: Bool, width: CGFloat, flings: Bool) -> Self? {
-        let next = loom_nav_advance(sample, phase.rawValue, UInt64(scroll?.phase.rawValue ?? .max), Double(scroll?.deltaX ?? 0), Double(scroll?.deltaY ?? 0), scroll?.time ?? 0, inverted, rightToLeft, width, flings)
-        guard let phase = Phase(rawValue: next.phase) else { return nil }
+    func advanced(by scroll: Scroll?, inverted: Bool = true, rightToLeft: Bool = false, width: CGFloat = 0, flings: Bool = false) -> Self? {
         var result = self
-        (result.distance, result.velocity, result.lastTime, result.phase) = (CGFloat(next.distance), CGFloat(next.velocity), next.time, phase)
-        return result
+        result.state = loom_nav_advance(state, UInt64(scroll?.phase.rawValue ?? .max), Double(scroll?.deltaX ?? 0), Double(scroll?.deltaY ?? 0), scroll?.time ?? 0, inverted, rightToLeft, width, flings)
+        return result.state.phase == 0 ? nil : result
     }
-
-    private var sample: LoomSwipeSample { .init(distance: distance, velocity: velocity, time: lastTime, back: direction == .back, moved: moved) }
 
     public mutating func track(fingerDelta: CGFloat, at time: TimeInterval) {
-        guard phase == .began || phase == .changed else { return }
-        let step = loom_swipe_track(sample, fingerDelta, time)
-        resume(step.distance, velocity: step.velocity, time: step.time)
+        self = advanced(by: Scroll(phase: .changed, deltaX: fingerDelta, deltaY: 0, time: time)) ?? self
     }
 
     package mutating func resume(_ position: CGFloat, velocity: CGFloat, time: TimeInterval) {
-        (distance, self.velocity, lastTime, phase) = (position, velocity, time, .changed)
+        (state.distance, state.velocity, state.time, state.phase, state.moved) = (position, velocity, time, Phase.changed.rawValue, true)
     }
 
     public mutating func settle(at available: CGFloat) {
         guard available.bitPattern != distance.bitPattern else { return }
-        distance = loom_nav_settle(sample, phase.rawValue, available)
+        state.distance = loom_nav_settle(state, available)
     }
 
     public func ending(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Self {
-        var result = self
-        result.phase = Phase(rawValue: loom_nav_end(sample, phase.rawValue, width, time, cancelled, flings)) ?? .cancelled
-        return result
+        advanced(by: Scroll(phase: cancelled ? .cancelled : .ended, deltaX: 0, deltaY: 0, time: time), width: width, flings: flings) ?? self
     }
 
-    public var aborted: Self { var result = self; result.phase = .cancelled; return result }
+    public var aborted: Self { advanced(by: nil) ?? self }
 }

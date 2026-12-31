@@ -44,39 +44,6 @@ impl From<Route> for PageMetrics {
 fn optional(n: f64) -> Option<f64> {
     (!n.is_nan()).then_some(n)
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Sample {
-    distance: f64,
-    velocity: f64,
-    time: f64,
-    back: bool,
-    moved: bool,
-}
-impl Sample {
-    pub fn tracker(self) -> SwipeTracker {
-        let mut tracker = SwipeTracker::new(if self.back { 1. } else { -1. }, self.time);
-        if self.moved {
-            tracker.phase = SwipePhase::Changed;
-        }
-        tracker.velocity = self.velocity;
-        tracker.distance = self.distance;
-        tracker
-    }
-
-    pub fn track(self, delta: f64, time: f64) -> Self {
-        let mut t = self.tracker();
-        t.track(delta, time);
-        Self {
-            distance: t.distance,
-            velocity: t.velocity,
-            time,
-            back: self.back,
-            moved: t.moved(),
-        }
-    }
-}
-
 pub use loom_runtime::layout::request::center;
 
 #[repr(C)]
@@ -374,18 +341,42 @@ pub fn initial(bounds: ControlRect, left: f64, top: f64) -> ControlRect {
 }
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct SwipeUpdate {
     distance: f64,
     velocity: f64,
     time: f64,
+    finger: f64,
     phase: u8,
     back: bool,
+    moved: bool,
+    starts: bool,
+}
+
+impl SwipeUpdate {
+    fn of(tracker: SwipeTracker, time: f64) -> Self {
+        Self {
+            distance: tracker.distance,
+            velocity: tracker.velocity,
+            time,
+            phase: write_phase(tracker.phase),
+            back: tracker.direction == Direction::Back,
+            moved: tracker.moved(),
+            ..Self::default()
+        }
+    }
+
+    fn tracker(self) -> SwipeTracker {
+        let mut tracker = SwipeTracker::new(if self.back { 1. } else { -1. }, self.time);
+        tracker.phase = read_phase(self.phase);
+        tracker.velocity = self.velocity;
+        tracker.distance = self.distance;
+        tracker
+    }
 }
 
 pub fn advance(
-    sample: Sample,
-    phase: u8,
+    swipe: SwipeUpdate,
     event: u64,
     x: f64,
     y: f64,
@@ -401,30 +392,25 @@ pub fn advance(
         y,
         time,
     };
-    let next = if phase == 0 {
-        SwipeTracker::begin(input, inverted, rtl)
-    } else {
-        let mut tracker = sample.tracker();
-        tracker.phase = read_phase(phase);
-        tracker.advanced(
-            (event != u64::MAX).then_some(input),
-            inverted,
-            rtl,
-            width,
-            flings,
-        )
-    };
-    let Some(t) = next else {
-        return SwipeUpdate::default();
-    };
-    let phase = write_phase(t.phase);
-    SwipeUpdate {
-        distance: t.distance,
-        velocity: t.velocity,
-        time: if phase <= 2 { time } else { sample.time },
-        phase,
-        back: t.direction == Direction::Back,
+    if swipe.phase == 0 {
+        let finger = SwipeTracker::finger_delta(x, inverted, rtl);
+        return SwipeUpdate {
+            finger,
+            starts: SwipeTracker::begin(input, inverted, rtl).is_some(),
+            ..SwipeUpdate::of(SwipeTracker::new(finger, time), time)
+        };
     }
+    let next = swipe.tracker().advanced(
+        (event != u64::MAX).then_some(input),
+        inverted,
+        rtl,
+        width,
+        flings,
+    );
+    next.map_or_else(SwipeUpdate::default, |tracker| {
+        let answer = SwipeUpdate::of(tracker, time);
+        if answer.phase <= 2 { answer } else { SwipeUpdate { time: swipe.time, ..answer } }
+    })
 }
 
 #[cfg(test)]
@@ -761,39 +747,23 @@ fn write_phase(phase: SwipePhase) -> u8 {
     }
 }
 
-pub fn backward(delta: f64, time: f64) -> bool {
-    SwipeTracker::new(delta, time).direction == Direction::Back
-}
-
-pub fn moved(phase: u8) -> bool {
-    read_phase(phase) != SwipePhase::Began
-}
-
-pub fn settle(sample: Sample, phase: u8, distance: f64) -> f64 {
-    let mut tracker = sample.tracker();
-    tracker.phase = read_phase(phase);
+pub fn settle(swipe: SwipeUpdate, distance: f64) -> f64 {
+    let mut tracker = swipe.tracker();
     tracker.settle(distance);
     tracker.distance
 }
 
-pub fn end(sample: Sample, phase: u8, width: f64, time: f64, cancelled: bool, flings: bool) -> u8 {
-    let mut tracker = sample.tracker();
-    tracker.phase = read_phase(phase);
-    write_phase(tracker.ending(width, time, cancelled, flings).phase)
-}
-
 #[cfg(test)]
-mod swipe_sample_tests {
+mod swipe_update_tests {
     use super::*;
+    use loom_motion::Phase;
 
-    fn start(delta: f64, time: f64) -> Sample {
-        Sample {
-            distance: 0.,
-            velocity: 0.,
-            time,
-            back: backward(delta, time),
-            moved: moved(1),
-        }
+    fn event(swipe: SwipeUpdate, phase: Phase, delta: f64, time: f64) -> SwipeUpdate {
+        advance(swipe, phase.0, delta, 0., time, true, false, 0., false)
+    }
+
+    fn start(delta: f64, time: f64) -> SwipeUpdate {
+        event(SwipeUpdate::default(), Phase::BEGAN, delta, time)
     }
 
     #[test]
@@ -801,17 +771,43 @@ mod swipe_sample_tests {
         let back = start(4., 0.);
         assert!(back.back);
         assert!(!back.moved);
-        let back = back.track(4., 0.01);
+        let back = event(back, Phase::CHANGED, 4., 0.01);
         assert!(back.moved);
-        assert!(moved(2));
+        assert_eq!(back.phase, 2);
         assert_eq!(back.distance, 0.);
-        let back = back.track(30., 0.02).track(-10., 0.03);
+        let back = event(event(back, Phase::CHANGED, 30., 0.02), Phase::CHANGED, -10., 0.03);
         assert_eq!(back.distance, 20.);
         let forward = start(-4., 0.);
         assert!(!forward.back);
-        let forward = forward.track(-4., 0.01).track(-30., 0.02);
+        let forward = event(event(forward, Phase::CHANGED, -4., 0.01), Phase::CHANGED, -30., 0.02);
         assert_eq!(forward.distance, 30.);
-        assert_eq!(settle(forward, 2, 12.), 12.);
+        assert_eq!(settle(forward, 12.), 12.);
+    }
+
+    #[test]
+    fn a_fresh_event_reads_the_finger_and_says_whether_it_starts_a_swipe() {
+        let fresh = |phase: Phase, x, y, rtl| {
+            advance(SwipeUpdate::default(), phase.0, x, y, 3., true, rtl, 0., false)
+        };
+        assert!(fresh(Phase::BEGAN, 5., 0., false).starts);
+        assert!(!fresh(Phase::BEGAN, 5., 1., false).starts);
+        assert!(!fresh(Phase::CHANGED, 5., 0., false).starts);
+        assert_eq!(fresh(Phase::BEGAN, 5., 1., true).finger, -5.);
+        let still = fresh(Phase::BEGAN, 0., 0., false);
+        assert!(!still.starts && !still.back && !still.moved);
+        assert_eq!((still.phase, still.time), (1, 3.));
+    }
+
+    #[test]
+    fn a_finished_swipe_keeps_its_travel_and_the_time_of_its_last_move() {
+        let moved = event(event(start(5., 0.), Phase::CHANGED, 5., 0.01), Phase::CHANGED, 140., 0.02);
+        let ended = advance(moved, Phase::ENDED.0, 0., 0., 0.03, true, false, 400., true);
+        assert_eq!((ended.phase, ended.distance, ended.time), (3, 140., 0.02));
+        let aborted = advance(ended, u64::MAX, 0., 0., 0., true, false, 0., false);
+        assert_eq!((aborted.phase, aborted.distance, aborted.time), (4, 140., 0.02));
+        let after = event(aborted, Phase::CHANGED, 60., 0.04);
+        assert_eq!((after.phase, after.distance, after.time), (4, 140., 0.02));
+        assert_eq!(settle(after, 10.), 140.);
     }
 }
 

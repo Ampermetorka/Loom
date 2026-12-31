@@ -4,13 +4,9 @@
 
 typedef struct { double width, exitX, leading, trailing, depth; } LoomStageInput;
 typedef struct { double keep, inset; bool full; } LoomRouteInput;
-typedef struct { double distance, velocity, time; bool back, moved; } LoomSwipeSample;
 double loom_route_width(LoomStageInput stage);
 double loom_route_duration(LoomStageInput stage, double base);
 double loom_route_x(double x, double width, double container, bool rtl);
-bool loom_swipe_begins(double x, double y);
-double loom_swipe_delta(double x, bool inverted, bool rtl);
-LoomSwipeSample loom_swipe_track(LoomSwipeSample state, double delta, double now);
 typedef struct { LoomControlRect frame; double offset; uint32_t node, ordinal; bool found; } LoomRevealLocation;
 LoomRevealLocation loom_reveal_location(uint64_t page, const uint8_t *_Nullable id, size_t count, uint32_t scroll);
 bool loom_reveal_ready(uint64_t page, const uint8_t *_Nullable id, size_t count);
@@ -59,17 +55,14 @@ typedef struct { bool consumes, forwards, pops; } LoomKeyRoute;
 typedef struct { LoomControlRect rect; double offset, keep; } LoomPagePlacement;
 typedef struct { double width, height, host, inset, overflow, left, top, right, bottom, requested, reserve, bar; bool behind, absorbs, full, resize, show, swipe, update, tied; } LoomPageLayoutInput;
 typedef struct { double leading, trailing, headerX, width; } LoomHeaderColumns;
-typedef struct { double distance, velocity, time; uint8_t phase; bool back; } LoomSwipeUpdate;
+typedef struct { double distance, velocity, time, finger; uint8_t phase; bool back, moved, starts; } LoomSwipeUpdate;
 LoomKeyRoute loom_nav_key(bool locked, bool covered, intptr_t depth);
 LoomPagePlacement loom_nav_frame(LoomPageLayoutInput input);
 LoomControlRect loom_nav_initial(LoomControlRect frame, double left, double top);
 LoomHeaderColumns loom_nav_columns(double width, double leading, double trailing, double keep, bool rtl, double own, double host, bool reserved, bool hosted);
-LoomSwipeUpdate loom_nav_advance(LoomSwipeSample sample, uint8_t phase, uint64_t event, double x, double y, double time, bool inverted, bool rtl, double width, bool flings);
+LoomSwipeUpdate loom_nav_advance(LoomSwipeUpdate swipe, uint64_t event, double x, double y, double time, bool inverted, bool rtl, double width, bool flings);
 uint8_t loom_nav_swipe(bool back, uint8_t phase, uint8_t previous, bool answer);
-bool loom_nav_backward(double delta, double time);
-bool loom_nav_moved(uint8_t phase);
-double loom_nav_settle(LoomSwipeSample sample, uint8_t phase, double distance);
-uint8_t loom_nav_end(LoomSwipeSample sample, uint8_t phase, double width, double time, bool cancelled, bool flings);
+double loom_nav_settle(LoomSwipeUpdate swipe, double distance);
 #define LOOM_NAV_FRAME_KEEP 0
 #define LOOM_NAV_FRAME_ANIMATE 2
 #define LOOM_NAV_FRAME_SLIDE 1
