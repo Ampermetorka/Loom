@@ -339,12 +339,9 @@ impl<'a, 'b> Suggester<'a, 'b> {
                 self.left -= budget - own.left;
                 found
             };
-            let mut next = Vec::with_capacity((result.len() * choices.len()).min(limit));
-            'heads: for head in &result {
+            let mut next = Vec::with_capacity(result.len() * choices.len());
+            for head in &result {
                 for choice in &choices {
-                    if next.len() >= limit {
-                        break 'heads;
-                    }
                     let mut combined =
                         Vec::with_capacity(head.len() + usize::from(index > 0) + choice.len());
                     combined.extend_from_slice(head);
@@ -357,7 +354,24 @@ impl<'a, 'b> Suggester<'a, 'b> {
             }
             result = next;
         }
+        self.prefer_accepted(&mut result, limit);
         result
+    }
+
+    fn prefer_accepted(&mut self, words: &mut Vec<Vec<u16>>, limit: usize) {
+        let mut accepted = Vec::new();
+        for word in words.iter() {
+            if accepted.len() >= limit {
+                break;
+            }
+            if self.works(|reader| reader.accepts(word)) {
+                accepted.push(word.clone());
+            }
+        }
+        if !accepted.is_empty() {
+            *words = accepted;
+        }
+        words.truncate(limit);
     }
 
     fn works(&mut self, question: impl FnOnce(&mut Reader<'a>) -> bool) -> bool {
@@ -1030,9 +1044,19 @@ mod tests {
                         next.push(combined);
                     }
                 }
-                next.truncate(limit);
                 result = next;
             }
+            let mut accepted = result.clone();
+            let mut count = 0;
+            accepted.retain(|word| {
+                let fits = count < limit && self.works(|r| r.accepts(word));
+                count += usize::from(fits);
+                fits
+            });
+            if !accepted.is_empty() {
+                result = accepted;
+            }
+            result.truncate(limit);
             result
         }
 

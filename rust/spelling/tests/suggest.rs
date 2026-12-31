@@ -224,6 +224,17 @@ fn only_a_few_parts_are_corrected() {
 }
 
 #[test]
+fn two_corrected_parts_make_a_word_the_dictionary_accepts() {
+    let dict = dictionary(
+        "SET UTF-8\nTRY eort\nBREAK 0\n",
+        "5\nred\nrod\ncar\ncat\nrod-cat\n",
+    );
+    assert!(!dict.accepts("red-car"));
+    assert_eq!(dict.suggestions("rxd-cax", 8), ["rod-cat"]);
+    assert_eq!(dict.suggestions("rxd-cax", 1), ["rod-cat"]);
+}
+
+#[test]
 fn conversion_that_makes_hyphens_ends() {
     let dict = dictionary("SET UTF-8\nTRY ab\nICONV 1\nICONV a a-a\n", "2\nb\ncab\n");
     assert!(dict.suggestions("ac", 8).is_empty());
