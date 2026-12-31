@@ -64,7 +64,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
-    private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:]
+    private var marked: [Value]?, markedText: HostedText?, rowCounts: [ObjectIdentifier: Int] = [:]
     private(set) var raisedScrolls: [ObjectIdentifier] = []
     private(set) var scrolling = false
     private(set) var turnedList: LoomRustPlace?
@@ -420,16 +420,17 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime.pagePath(to: element, &known) }
 
-    func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink, _ rects: (Element, Range<Int>) -> [CGRect] = { _, _ in [] }) -> Bool {
+    func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink, _ hosted: (Element) -> HostedText? = { _ in nil }) -> Bool {
+        var text: HostedText?, range = 0..<0
         let next: [Value]? = selection.flatMap { selection in
             guard !selection.range.isEmpty, let e = selection.element, let way = path(e) else { return nil }
-            let boxes = rects(e, selection.range)
-            let base: [Value] = [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
-            return boxes.isEmpty ? base : base + [.list(boxes.map { .list([.double(Double($0.minX)), .double(Double($0.minY)), .double(Double($0.width)), .double(Double($0.height))]) })]
+            (text, range) = (hosted(e), selection.range)
+            return [.list(way), .int(range.lowerBound), .int(range.upperBound), .int(Int(ink(e).packed))]
         }
-        guard next != marked else { return true }
-        guard observe([.string("markText")] + (next ?? [])) != nil else { return false }
-        marked = next
+        guard next != marked || text !== markedText else { return true }
+        let boxes: [Value] = (text.map { $0.frames($0.text.units(range)) } ?? []).map { .list([.double(Double($0.minX)), .double(Double($0.minY)), .double(Double($0.width)), .double(Double($0.height))]) }
+        guard observe([.string("markText")] + (next ?? []) + (boxes.isEmpty ? [] : [.list(boxes)])) != nil else { return false }
+        (marked, markedText) = (next, text)
         return tick()
     }
 
@@ -866,9 +867,7 @@ extension Screen {
                 painter.selection = nil
             }
         }
-        guard held.mark(painter.selection, painter.selectionInk(of:), { e, range in
-            type.hosted(e).map { $0.frames($0.text.units(range)) } ?? []
-        }) else { return failure("marked text") }
+        guard held.mark(painter.selection, painter.selectionInk(of:), type.hosted) else { return failure("marked text") }
         guard held.giveHostTexts(rustHostText) else { return failure("host text layouts") }
         return nil
     }
