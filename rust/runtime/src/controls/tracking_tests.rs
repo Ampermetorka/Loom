@@ -241,6 +241,32 @@ fn scrub_hover_reports_changes_and_the_exit_once() {
 }
 
 #[test]
+fn leaving_without_a_slider_allows_the_same_preview_when_it_returns() {
+    scene(Kind::Slider, |c, s| {
+        let hover = || {
+            input(Input::Hover {
+                point: Point { x: 40., y: 12. },
+                leave_local: None,
+                content_changed: false,
+            })
+        };
+        for _ in 0..2 {
+            assert!(matches!(
+                c.batch(s, &[hover(), hover()]),
+                [Change::Scrub {
+                    phase: Phase::Hover,
+                    value: Some(40.),
+                    ..
+                }]
+            ));
+            let sliders = std::mem::take(&mut s.sliders);
+            assert!(c.batch(s, &[input(Input::LeaveLook)]).is_empty());
+            s.sliders = sliders;
+        }
+    });
+}
+
+#[test]
 fn switches_drag_in_reading_order_and_commit_the_requested_side() {
     for mirrored in [false, true] {
         scene(Kind::Toggle, |c, s| {

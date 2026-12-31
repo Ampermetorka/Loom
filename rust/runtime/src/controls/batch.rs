@@ -3670,7 +3670,7 @@ impl Controls {
     }
 
     fn scrub_hover(&mut self, scene: &Scene<'_>, hit: Option<Hit>) {
-        if scene.sliders.is_empty()
+        if scene.sliders.is_empty() && !self.scrub.has_hover()
             || self
                 .press
                 .as_ref()
