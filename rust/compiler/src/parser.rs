@@ -1935,13 +1935,19 @@ impl Parser {
 
     fn is_method_call(&self) -> bool {
         let TokenKind::Ident(base) = &self.tok().kind else { return false };
-        if self.imports.contains(base) || self.module_aliases.contains(base) || self.enum_names.contains(base) {
+        if self.imports.contains(base) || self.enum_names.contains(base) {
             return false;
         }
-        match self.tokens.get(self.p + 2) {
-            Some(Token { kind: TokenKind::Ident(f), .. }) => is_named(f),
-            _ => false,
+        let mut last = 2;
+        if self.module_aliases.contains(base) {
+            while self.is_symbol_at(".", last + 1) && self.peek_ident(last + 2).is_some() {
+                last += 2;
+            }
+            if last == 2 {
+                return false;
+            }
         }
+        self.peek_ident(last).is_some_and(is_named)
     }
 
     fn is_lambda_head(&self) -> bool {
