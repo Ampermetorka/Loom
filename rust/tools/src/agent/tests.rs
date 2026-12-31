@@ -1883,6 +1883,21 @@ fn diff_resolves_components_before_comparing_both_versions() {
 }
 
 #[test]
+fn diff_compares_the_versions_at_the_width_it_was_asked_for() {
+    let repo = Repo::new("diff-width");
+    for (folder, height) in [("packages/Shop/Sources/ShopUI/Loom", 20), ("overrides", 30)] {
+        let page = format!("VStack {{ HStack {{ Spacer() }}.frame(height: {height}).id(\"bar\") }}");
+        fs::write(repo.0.join(folder).join("shop.empty.loom"), page).unwrap();
+    }
+    for (width, expected) in [("", 400), (r#","width":120"#, 120), (r#","width":99999"#, 4096)] {
+        let result = repo.tool("diff", &format!(r#"{{"id":"shop.empty","version":0{width}}}"#));
+        let change = &result.field("changes").as_list().unwrap()[0];
+        let sizes = json::parse(&format!("[[{expected},20],[{expected},30]]")).unwrap();
+        assert_eq!(change.field("resized"), &sizes, "{result:?}");
+    }
+}
+
+#[test]
 fn diff_and_ast_go_through_the_history() {
     let repo = Repo::new("diffs");
     let ast = r#"{"id":"shop.home","edits":[{"op":"addModifier","element":"title","value":"padding(3)"}],"request":"pad"}"#;

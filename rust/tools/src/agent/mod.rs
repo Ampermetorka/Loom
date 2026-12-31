@@ -753,12 +753,7 @@ impl Host {
         };
         self.use_screen_modules(id, &file);
         let env = &self.config.env;
-        let width = match args.field("width") {
-            Value::Int(n) => Some(*n as f64),
-            Value::Double(n) if n.is_finite() => Some(*n),
-            _ => None,
-        }
-        .map(|n| n.round().clamp(1., 4096.));
+        let width = Self::width(args);
         let tokens = args.integer("tokens");
         let result = if let Some(selector) = selector {
             drive::inspect_query(&file, env, selector, tokens, width).map(Value::Record)
@@ -770,6 +765,15 @@ impl Host {
             Err(drive::InspectionError::Compile(error)) if has_components => errors(error),
             other => other.map_err(String::from),
         }
+    }
+
+    fn width(args: &Value) -> Option<f64> {
+        let width = match args.field("width") {
+            Value::Int(n) => *n as f64,
+            Value::Double(n) if n.is_finite() => *n,
+            _ => return None,
+        };
+        Some(width.round().clamp(1., 4096.))
     }
 
     fn number(args: &Value, key: &str) -> Result<Option<f64>> {
@@ -820,6 +824,7 @@ impl Host {
         id: &str,
         before: &Path,
         after: &Path,
+        width: f64,
     ) -> Result<(Vec<Value>, Vec<Value>)> {
         let unavailable = || format!("Cannot preview {id}");
         let has_components = self.use_screen_components().map_err(|_| unavailable())?;
@@ -828,7 +833,7 @@ impl Host {
             self.config.env.modules.clone_from(&profile);
             self.use_screen_modules(id, file);
             let query = drive::Query::new(None, None, 64000);
-            match drive::inspect_tree(file, &self.config.env, query, Some(400.)) {
+            match drive::inspect_tree(file, &self.config.env, query, Some(width)) {
                 Ok(value) => Ok(value.as_list().unwrap_or_default().to_vec()),
                 Err(drive::InspectionError::Compile(_)) if has_components => Err(unavailable()),
                 Err(error) => Err(error.into()),
@@ -852,8 +857,9 @@ impl Host {
         };
         let points = Self::number(args, "points")?.unwrap_or(0.);
         let color = Self::number(args, "color")?.unwrap_or(0.) as i64;
+        let width = Self::width(args).unwrap_or(400.);
         let rows = after.and_then(|after| {
-            let found = self.diff_rows(id, &before.0, &after.0);
+            let found = self.diff_rows(id, &before.0, &after.0, width);
             Self::done(&after);
             found
         });
