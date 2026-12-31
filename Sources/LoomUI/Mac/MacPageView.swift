@@ -10,7 +10,7 @@ import LoomNavigation
 package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private weak var page: Page?
     let session: LoomRustSession
-    package var windowAttachment: UInt64 = 0
+    package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
     package var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     package var onFrameSizeChange: ((CGSize, CGSize) -> Void)?
     package var onHostHide: (() -> Void)?, onHostUnhide: (() -> Void)?
@@ -362,7 +362,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         windowStateChanged()
         renderer.space = LoomRasterSpace.of(window)
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
-        if window != nil { needsLayout = true }
+        if window != nil { needsLayout = true } else { closeWindowOverlays() }
         focusWatch = makeHostField == nil ? nil : window?.observe(\.firstResponder) { [weak self] _, _ in
             if Thread.isMainThread { self?.publishFocusedField() } else { DispatchQueue.main.async { self?.publishFocusedField() } }
         }
