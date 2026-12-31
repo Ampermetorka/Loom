@@ -1086,6 +1086,121 @@ mod tests {
     }
 
     #[test]
+    fn a_style_keeps_the_numerals_of_its_calendar() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn numerals(at: f64, field: Input<'_>) -> String {
+            let (day, clock) = ((at as i64).div_euclid(DAY), (at as i64).rem_euclid(DAY));
+            let [year, month, date] = dates::civil(day);
+            match field {
+                Text("d") => format!("<{date}>"),
+                Text("y") => format!("<{}>", year + 543),
+                _ => format!("<{date}> m{month} '<{}>, {:02}:{:02}", year + 543, clock / 3_600, clock / 60 % 60),
+            }
+        }
+        fn host(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
+            ASKED.fetch_add(1, Relaxed);
+            match (question, arguments) {
+                (16, _) => places(2140, arguments, say),
+                (17, _) => say(&[Text("d MMM ''y, HH:mm")]),
+                (1, [Double(at), field, Int(2), ..]) => say(&[Text(&numerals(*at, *field))]),
+                _ => calendar(question, arguments, false, say),
+            }
+        }
+        let look = Look { pattern: None, styles: [2, 1], calendar: 0 };
+        let system = system(&host);
+        let text = |at: i64| system.date(at as f64, look, Null, Text("UTC")).unwrap().unwrap();
+        assert_eq!(text(day(2022, 3, 27)), "<27> m3 '<2565>, 00:00");
+        let asked = ASKED.load(Relaxed);
+        for hour in 0..9_000 {
+            let at = day(2021, 12, 25) + hour * 3_600;
+            assert_eq!(text(at), numerals(at as f64, Null));
+        }
+        assert_eq!(ASKED.load(Relaxed), asked);
+    }
+
+    #[test]
+    fn a_named_pattern_keeps_the_digits_of_the_language() {
+        fn host(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
+            match (question, arguments) {
+                (16, _) => places(2170, arguments, say),
+                (17, _) => say(&[Text("d MMM ''y, HH:mm")]),
+                (1, [Double(at), Text(_), Int(2), ..]) => say(&[Text(&format!("<{at}>"))]),
+                _ => calendar(question, arguments, false, say),
+            }
+        }
+        let look = Look { pattern: Some("d MMM ''y, HH:mm"), styles: [2, 0], calendar: 0 };
+        let text = system(&host).date(day(2022, 3, 27) as f64, look, Null, Text("UTC")).unwrap().unwrap();
+        assert_eq!(text, "27 m3 '2565, 00:00");
+    }
+
+    #[test]
+    fn a_style_that_the_page_cannot_write_is_asked_for_each_date() {
+        fn host<const ORDINARY: bool>(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
+            match (question, arguments) {
+                (16, _) => places(2160 + i64::from(ORDINARY), arguments, say),
+                (17, _) => say(&[Text("d MMM ''y, HH:mm")]),
+                (1, [Double(at), _, Int(2), ..]) => say(&[Text(&format!("<{at}>"))]),
+                _ => calendar(question, arguments, ORDINARY, say),
+            }
+        }
+        let look = Look { pattern: None, styles: [2, 1], calendar: 0 };
+        for at in [day(2022, 3, 27), day(2022, 3, 28)] {
+            for system in [system(&host::<false>), system(&host::<true>)] {
+                assert_eq!(system.date(at as f64, look, Null, Text("UTC")).unwrap().unwrap(), format!("<{at}>"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_year_of_an_era_is_written_by_the_system() {
+        fn imperial(day: i64) -> [i64; 2] {
+            let date = dates::civil(day);
+            match date[0] {
+                year @ ..1989 => [0, year - 1925],
+                year if date < [2019, 5, 1] => [1, year - 1988],
+                year => [2, year - 2018],
+            }
+        }
+        fn host(question: u8, arguments: &[Input<'_>], say: Say<'_>) {
+            let shown = |at: f64| {
+                let day = (at as i64).div_euclid(DAY);
+                let year = imperial(day)[1];
+                let year = if year == 1 { "元".to_owned() } else { year.to_string() };
+                format!("{year}年{}月{}日", dates::civil(day)[1], dates::civil(day)[2])
+            };
+            match (question, arguments) {
+                (16, _) => places(2150, arguments, say),
+                (1, [Double(at), ..]) => say(&[Text(&shown(*at))]),
+                (18, [Text("y年M月d日"), _, _, seconds @ ..]) => {
+                    let text = |at: &Input<'_>| if let Double(at) = *at { shown(at) } else { panic!() };
+                    say_all(seconds.iter().map(text).collect(), say);
+                }
+                (18, [Text("M"), _, _, seconds @ ..]) => {
+                    let month = |at: &Input<'_>| if let Double(at) = *at { dates::civil(at as i64 / DAY)[1] } else { 0 };
+                    say_all(seconds.iter().map(|at| month(at).to_string()).collect(), say);
+                }
+                (14, [_, _, Int(from), Int(to)]) => {
+                    let row = |day| {
+                        let [era, year] = imperial(day);
+                        let [civil, month, _] = dates::civil(day);
+                        [Int(day), Int(era), Int(year), Int(month), Int(civil), Bool(false), Null]
+                    };
+                    let days = (*from..*to).filter(|&day| dates::civil(day)[2] == 1);
+                    let rules = [Int(1), Int(1), Bool(false), Bool(false)];
+                    say(&rules.into_iter().chain(days.flat_map(row)).collect::<Vec<_>>());
+                }
+                _ => calendar(question, arguments, false, say),
+            }
+        }
+        let look = Look { pattern: Some("y年M月d日"), styles: [0, 0], calendar: 0 };
+        let text = |at: i64| system(&host).date(at as f64, look, Null, Text("UTC")).unwrap().unwrap();
+        assert_eq!(text(day(2019, 4, 30)), "31年4月30日");
+        assert_eq!(text(day(2019, 5, 1)), "元年5月1日");
+        assert_eq!(text(day(2019, 12, 31)), "元年12月31日");
+        assert_eq!(text(day(2020, 1, 1)), "2年1月1日");
+    }
+
+    #[test]
     fn a_page_asks_for_its_facts_once_until_its_environment_changes() {
         struct Page(SystemFacts, AtomicUsize);
         impl SystemHost for Page {

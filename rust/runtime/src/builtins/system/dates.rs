@@ -158,6 +158,12 @@ pub(super) struct Pattern {
     clock: [bool; 2],
 }
 
+impl Pattern {
+    fn names_years(&self) -> bool {
+        self.pieces.iter().any(|piece| matches!(piece, Piece::Literal(text) if text.contains('年')))
+    }
+}
+
 pub(super) fn civil(day: i64) -> [i64; 3] {
     if day < -141_427 {
         return calendar_date(day).0;
@@ -532,6 +538,7 @@ impl System<'_> {
         let clock = ['m', 's'].map(|unit| fields.iter().any(|(is_field, text)| *is_field && text.starts_with(unit)));
         let mut pieces = Vec::with_capacity(fields.len());
         let mut fields = fields.into_iter();
+        let noon = |day: i64| (day * DAY + DAY / 2) as f64;
         while let Some((is_field, text)) = fields.next() {
             if !is_field {
                 pieces.push(Piece::Literal(text));
@@ -555,7 +562,6 @@ impl System<'_> {
                 pieces.push(Piece::Number(part, width));
                 continue;
             }
-            let noon = |day: i64| (day * DAY + DAY / 2) as f64;
             let at: Vec<f64> = match (part, months) {
                 (Part::Month, None) => (1..=12).map(|month| noon(day_of([2001, month, 15]))).collect(),
                 (Part::MonthName, _) => rules.month_samples.iter().map(|&start| noon(start + 1)).collect(),
@@ -587,7 +593,7 @@ impl System<'_> {
             }
             pieces.push(Piece::Name(part, names));
         }
-        let pattern = Pattern { pieces, digits, calendar: rules, clock };
+        let mut pattern = Pattern { pieces, digits, calendar: rules, clock };
         let checks = CHECKS.map(|at| at + (span * TABLE_DAYS * DAY) as f64);
         let arguments: Vec<_> = [Text(&source), locale, Int(calendar)].into_iter().chain(checks.map(Double)).collect();
         let mut own = Vec::new();
@@ -603,7 +609,37 @@ impl System<'_> {
                         .all(|(text, own)| matches!((text, own), (Text(text), Some(own)) if text == own)),
             )
         })?;
-        Ok(same.then_some(pattern))
+        if !same || !(1..=4).contains(&date) {
+            return Ok(same.then_some(pattern));
+        }
+        let shown = self.asked_date(checks[0], *look, locale, UTC)?;
+        if own[0] == shown {
+            return Ok(Some(pattern));
+        }
+        let table = &pattern.calendar;
+        if table.months.iter().any(|month| month.era_start.is_some()) {
+            return Ok(None);
+        }
+        let months = table.months.windows(2).map(|pair| pair[0].start..pair[1].start);
+        let Some(longest) = months.max_by_key(|month| month.end - month.start) else { return Ok(None) };
+        for piece in &mut pattern.pieces {
+            let (field, part, days): (_, _, Vec<_>) = match *piece {
+                Piece::Number(Part::Date, width) => ("d".repeat(width), Part::Date, longest.clone().collect()),
+                Piece::Number(Part::Year, width) => {
+                    ("y".repeat(width), Part::YearName, table.years.iter().map(|year| year.0 + 1).collect())
+                }
+                _ => continue,
+            };
+            let numeral = Look { pattern: Some(&field), ..*look };
+            let numerals = keep(
+                |kept| &mut kept.names,
+                &format!("numerals|{place}|{calendar}|{date}|{field}|{}", days[0]),
+                || days.iter().map(|&day| self.asked_date(noon(day), numeral, locale, UTC)).collect(),
+            )?;
+            let Some(numerals) = numerals else { return Ok(None) };
+            *piece = Piece::Name(part, numerals);
+        }
+        Ok((self.compose(&pattern, checks[0], place, locale, UTC)? == shown).then_some(pattern))
     }
 
     fn compose(
@@ -650,6 +686,7 @@ impl System<'_> {
         let mut week = None;
         let mut number = |part| {
             Some(match part {
+                Part::Year if year == 1 && pattern.names_years() => return None,
                 Part::Year => year + if calendar.buddhist { 543 } else { 0 },
                 Part::ExtendedYear => year,
                 Part::YearName => month_row?.year_index as i64 + 1,
@@ -735,6 +772,10 @@ impl System<'_> {
         if !matches!(zone, Text("UTC")) && self.zone(zone)?.is_none() {
             return Ok(None);
         }
+        let look = match look.pattern {
+            Some(_) if look.styles[0] != super::TEMPLATE => Look { styles: [0, 0], ..look },
+            _ => look,
+        };
         let [date, time] = look.styles;
         let key = format!("{place}|{date}{time}{}|{}", look.calendar, look.pattern.unwrap_or_default());
         let pattern = |span| {
