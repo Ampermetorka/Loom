@@ -563,7 +563,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
                     let mut inputs = [TimedInput { time: surface.now, event }; 4];
-                    let first = super::interaction::press_handler(event);
+                    let first = match event {
+                        Control::Wheel { phase, momentum, .. } if live.display_link => {
+                            use loom_runtime::controls::wheel::Phase;
+                            Some(Control::HostBounces(phase != Phase::None || momentum != Phase::None))
+                        }
+                        _ => super::interaction::press_handler(event),
+                    };
                     let second = super::interaction::second_click(&live.page, parts);
                     let scene = match event {
                         Control::ClickPress { point, .. } => {

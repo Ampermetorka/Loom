@@ -1894,6 +1894,52 @@ fn the_direct_mac_host_paints_the_bound_search_in_place_of_the_hint() {
 }
 
 #[test]
+fn the_direct_mac_host_returns_short_pages_to_the_top_and_keeps_real_travel() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    for height in [240, 400, 408] {
+        let page = PointerPage::at_size(&format!(r#"
+            ScrollView {{ Rect().frame(width: 300, height: {height}) }}.fillWidth().fillHeight().id("target")
+        "#), 0, [300, 400], 1., 1 << 25);
+        let display = open_with_controls(true).id;
+        let scroll = super::scroll_instance(page.0, Some("target")).unwrap() as usize;
+        let offset = || super::with_page_snapshot(page.0, |s| s.layout.layout.offset(s.layout.element(scroll).unwrap()).y).unwrap();
+        let at = page.center();
+        let wheel = |now, dy, phase, momentum| {
+            page.send_at(3, at, &[int(0), num(dy), int(phase), int(momentum), vec![2], int(0), vec![1]], now);
+        };
+        let settle = |start| {
+            let show = |now| crate::border::loom_ca_present(display, page.0, 2., 0, Some(accept), now);
+            let mut result = show(0.);
+            for tick in 1..=120 {
+                assert_ne!(result, crate::FAILED);
+                if result & 4 == 0 { return; }
+                result = show(start + tick as f64 / 60.);
+            }
+            panic!("scroll still asks for frames at height {height}");
+        };
+        let end = (height - 400).max(0) as f64;
+        for (start, delta, target) in [(2., -295., end), (5., 295., 0.)] {
+            wheel(start, delta, 1, 0);
+            wheel(start + 0.02, delta, 4, 0);
+            wheel(start + 0.04, 0., 8, 0);
+            wheel(start + 0.05, delta, 0, 1);
+            wheel(start + 0.06, 0., 0, 8);
+            settle(start + 0.06);
+            assert_eq!(offset(), target, "fling at height {height}");
+        }
+        wheel(8., 120., 1, 0);
+        wheel(8.1, 0., 8, 0);
+        settle(8.1);
+        assert_eq!(offset(), 0., "pull at height {height}");
+        wheel(11., -295., 0, 0);
+        assert_eq!(offset(), end, "single wheel at height {height}");
+        wheel(12., 295., 0, 0);
+        assert_eq!(offset(), 0., "reverse wheel at height {height}");
+        assert!(crate::free(display));
+    }
+}
+
+#[test]
 fn the_direct_mac_host_keeps_a_wheel_step_that_moved_its_list() {
     let page = PointerPage::at_size(r#"
         ScrollView { Rect().frame(width: 100, height: 300) }.fillWidth().fillHeight().id("target")
