@@ -1,20 +1,16 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
 public enum LoomParabola {
+    static func point(from a: CGPoint, to b: CGPoint, elevation: CGFloat, at k: Double) -> CGPoint {
+        let x = a.x * (1 - k) + b.x * k
+        if abs(a.y - b.y) < 5 && abs(a.x - b.x) < 5 { return CGPoint(x: x, y: a.y * (1 - k) + b.y * k) }
+        let m = a.y + (a.y > b.y ? elevation : -elevation)
+        return CGPoint(x: x, y: a.y * 2 * (k - 0.5) * (k - 1) - m * 4 * k * (k - 1) + b.y * 2 * k * (k - 0.5))
+    }
+
     public static func points(from a: CGPoint, to b: CGPoint, elevation: CGFloat, count: Int = 10) -> [CGPoint] {
-        let flight = LoomOverlayFlight(ax: a.x, ay: a.y, bx: b.x, by: b.y, elevation: elevation, scale: 1)
-        if count == 10 {
-            let p = loom_overlay_path(flight).points
-            func point(_ p: LoomOverlayPoint) -> CGPoint { CGPoint(x: p.x, y: p.y) }
-            return [point(p.0), point(p.1), point(p.2), point(p.3), point(p.4),
-                    point(p.5), point(p.6), point(p.7), point(p.8), point(p.9)]
-        }
-        return (0..<count).map { i in
-            let p = loom_overlay_pose(flight, Double(i) / Double(count - 1), false)
-            return CGPoint(x: p.x, y: p.y)
-        }
+        (0..<count).map { point(from: a, to: b, elevation: elevation, at: Double($0) / Double(count - 1)) }
     }
 }
 

@@ -34,7 +34,8 @@ public struct PreviewSheetLayout {
     public func topDownPicture(_ index: Int) -> CGRect { cells[index].topDownPicture.rect }
 
     public static func fits(_ size: CGSize, scale: CGFloat, after tiles: [Pixels]) -> Bool {
-        loom_code_sheet_fits(size.width, size.height, scale, Int64(tiles.reduce(0) { $0 + $1.count }))
+        let area = Double(size.width) * Double(size.height) * Double(scale) * Double(scale), used = Int64(tiles.reduce(0) { $0 + $1.count })
+        return area.isFinite && area > 0 && area <= Double(used < 16_000_000 - Int64.max ? .max : 16_000_000 - used)
     }
 }
 

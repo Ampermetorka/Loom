@@ -36,10 +36,7 @@ LoomPagePlacement loom_nav_frame(LoomPageLayoutInput input);
 LoomHeaderColumns loom_nav_columns(double width, double leading, double trailing, double keep, bool rtl, double own, double host, bool reserved, bool hosted);
 LoomSwipeUpdate loom_nav_advance(LoomSwipeUpdate swipe, uint64_t event, double x, double y, double time, bool inverted, bool rtl, double width, bool flings);
 uint8_t loom_nav_swipe(bool back, uint8_t phase, uint8_t previous, bool answer);
-double loom_nav_settle(LoomSwipeUpdate swipe, double distance);
 typedef struct { double reserved, bottom, top, overflow; bool returns; } LoomHeaderStep;
 LoomHeaderStep loom_nav_header(double reserved, double bottom, double height, double realHeight, uint64_t id);
-typedef struct { double duration, fade, span, opacity, scale; bool zoom; } LoomFlightDropLook;
-LoomFlightDropLook loom_flight_drop(double scale, double duration, double fade, bool spring, double elapsed);
 
 #endif

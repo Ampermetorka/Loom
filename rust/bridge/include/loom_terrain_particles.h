@@ -11,9 +11,4 @@ LoomDustUpdate loom_dust_words(LoomDustUpdate state, const LoomDustWord *_Nullab
                                 const LoomControlRect *_Nullable rects, size_t length, double rate, LoomDustClock clock,
                                 LoomDustWord *_Nullable out, size_t capacity);
 
-typedef struct { double rate; size_t count; float strength; } LoomSpriteEmitter;
-typedef struct { double rate; bool changed, reset; } LoomSpriteChange;
-LoomSpriteEmitter loom_sprite_emitter(double rate, double life, size_t count, size_t limit, double strength);
-LoomSpriteChange loom_sprite_change(bool playing, bool next, size_t count, double requested, bool archive, double rate);
-
 #endif

@@ -176,10 +176,6 @@ pub fn chrome(dark: bool) -> LoomBridgeAnswer {
     })
 }
 
-pub fn format_hex(r: f64, g: f64, b: f64, alpha: f64) -> LoomBridgeAnswer {
-    bytes(|| Some(palette::format_hex(r, g, b, alpha).into_bytes()))
-}
-
 #[cfg(not(feature = "language-server"))]
 #[allow(dead_code, unused_imports)]
 #[path = "../../tools/src/preview/swift.rs"]

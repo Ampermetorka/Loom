@@ -11,13 +11,11 @@ public struct OverlayEffectPlan: Equatable {
 
         public init(from: CGPoint, to: CGPoint, elevation: CGFloat, scale: Double) { (self.from, self.to, self.elevation, self.scale) = (from, to, elevation, scale) }
 
-        fileprivate var raw: LoomOverlayFlight {
-            LoomOverlayFlight(ax: from.x, ay: from.y, bx: to.x, by: to.y, elevation: elevation, scale: scale)
-        }
-
         public func pose(at progress: Double) -> (center: CGPoint, scale: CGFloat) {
-            let p = loom_overlay_pose(raw, progress, true)
-            return (CGPoint(x: p.x, y: p.y), CGFloat(p.scale))
+            let place = progress * 9, leg = place >= 8 ? 8 : place > 0 ? Int(place) : 0, along = place - Double(leg)
+            let a = LoomParabola.point(from: from, to: to, elevation: elevation, at: Double(leg) / 9)
+            let b = LoomParabola.point(from: from, to: to, elevation: elevation, at: Double(leg + 1) / 9)
+            return (CGPoint(x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along), CGFloat(1 + (scale - 1) * (1 - abs(progress * 2 - 1))))
         }
     }
 

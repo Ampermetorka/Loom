@@ -29,7 +29,6 @@ bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offse
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 
 typedef struct { double x, y, width, height; } LoomControlRect;
-double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);

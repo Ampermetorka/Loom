@@ -62,7 +62,6 @@ mod text_tools;
 mod wire_bytes;
 mod svg;
 mod vectors;
-mod terrain_particles;
 
 #[doc(hidden)]
 pub use border::{answer, answer_into, loom_bridge_free, loom_page_advance, loom_page_open, physics_2d_kernels, physics_kernels};

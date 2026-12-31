@@ -352,12 +352,6 @@ fn write_phase(phase: SwipePhase) -> u8 {
     }
 }
 
-pub fn settle(swipe: SwipeUpdate, distance: f64) -> f64 {
-    let mut tracker = swipe.tracker();
-    tracker.settle(distance);
-    tracker.distance
-}
-
 #[cfg(test)]
 mod swipe_update_tests {
     use super::*;
@@ -386,7 +380,6 @@ mod swipe_update_tests {
         assert!(!forward.back);
         let forward = event(event(forward, Phase::CHANGED, -4., 0.01), Phase::CHANGED, -30., 0.02);
         assert_eq!(forward.distance, 30.);
-        assert_eq!(settle(forward, 12.), 12.);
     }
 
     #[test]
@@ -412,7 +405,6 @@ mod swipe_update_tests {
         assert_eq!((aborted.phase, aborted.distance, aborted.time), (4, 140., 0.02));
         let after = event(aborted, Phase::CHANGED, 60., 0.04);
         assert_eq!((after.phase, after.distance, after.time), (4, 140., 0.02));
-        assert_eq!(settle(after, 10.), 140.);
     }
 }
 

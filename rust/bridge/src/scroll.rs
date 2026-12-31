@@ -1320,31 +1320,6 @@ fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
     }
 }
 
-pub fn autoscroll(rendered: bool, limit: f64, y: f64, top: f64, height: f64) -> f64 {
-    if !rendered || !(limit > 0.) || !y.is_finite() {
-        return 0.;
-    }
-    loom_runtime::controls::reorder::Mode::default().autoscroll(
-        Point { x: 0., y },
-        loom_runtime::model::Frame {
-            x: 0.,
-            y: top,
-            width: 0.,
-            height,
-        },
-    )
-}
-
-#[test]
-fn autoscroll_requires_a_visible_surface_with_room() {
-    let step = |visible, limit, y| autoscroll(visible, limit, y, 20., 40.);
-    assert_eq!(step(true, 10., 2.), -18.);
-    assert_eq!(step(true, 10., 64.), 4.);
-    assert_eq!(step(true, 10., 60.), 0.);
-    assert_eq!(step(false, 10., 64.), 0.);
-    assert_eq!(step(true, 0., 2.), 0.);
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct ViewSwipe {

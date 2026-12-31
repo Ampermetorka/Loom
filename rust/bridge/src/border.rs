@@ -1395,18 +1395,6 @@ pub(super) extern "C" fn loom_pixels_blur(
     )
 }
 
-use crate::terrain_particles::rules;
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_sprite_emitter(rate: f64, life: f64, count: usize, limit: usize, strength: f64) -> rules::LoomSpriteEmitter {
-    guard(Default::default(), || rules::sprite_emitter(rate, life, count, limit, strength))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_sprite_change(playing: bool, next: bool, count: usize, requested: f64, archive: bool, rate: f64) -> rules::LoomSpriteChange {
-    guard(Default::default(), || rules::sprite_change(playing, next, count, requested, archive, rate))
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_pose_robot(binary: bool) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_gltf::robot(binary))))
@@ -4211,8 +4199,6 @@ numbers!(SheetCell);
 control_calls! {
     fn loom_code_sheet(cells:*mut SheetCell,count:usize) -> SheetGrid = Default::default(),
         lend_written(cells, count, |cells| cells.and_then(SheetGrid::layout).unwrap_or_default());
-    fn loom_code_sheet_fits(width:f64,height:f64,scale:f64,used:i64) -> bool = false,
-        SheetGrid::fits(loom_code_editor::Size::new(width, height), scale, used);
 }
 
 
@@ -4241,7 +4227,6 @@ control_calls! {
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
     fn loom_mock_next(id:u64,start:f64,millis:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, start, millis, delivered);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
-    fn loom_code_format_hex(r:f64,g:f64,b:f64,alpha:f64) -> LoomBridgeAnswer = FAILED_ANSWER, code::format_hex(r,g,b,alpha);
     fn loom_code_lines(text:*const u8,length:usize,starts:*mut usize,count:usize) -> code::LineInfo = Default::default(),
         if overlaps(text, length, starts, count) { Default::default() } else {
             code_text(text, length, Default::default(), |s| lend_mut(starts, count, |a| code::line_starts(s, a.unwrap_or_default())))
@@ -4304,7 +4289,6 @@ mod sections;
 use crate::clock::ParsedCurve;
 
 control_calls! {
-    fn loom_overlay_path(flight:crate::overlay::LoomOverlayFlight) -> crate::overlay::LoomOverlayPath = Default::default(), crate::overlay::path(flight);
     fn loom_dust_words(state:dust_native::Update,words:*const DustWord,count:usize,rects:*const ControlRect,length:usize,rate:f64,clock:dust_native::Clock,out:*mut DustWord,capacity:usize) -> dust_native::Update = dust_native::Update { changed: false, ..state }, {
         lend(readable_empty(words,count),count,|prior| lend(readable_empty(rects,length),length,|rects| lend_mut(out,capacity,|out| {
             let (Some(prior),Some(rects),Some(out)) = (prior,rects,out) else {
@@ -4312,9 +4296,6 @@ control_calls! {
             };
             state.replace(prior, rects.iter().map(|r| [r.x,r.y,r.width,r.height]), rate, clock, out)
         })))
-    };
-    fn loom_overlay_pose(flight:crate::overlay::LoomOverlayFlight,progress:f64,interpolated:bool) -> crate::overlay::LoomOverlayPose = Default::default(), {
-        crate::overlay::pose(flight, progress, interpolated)
     };
     fn loom_overlay_plan(input:*const u8,count:usize,start:crate::scroll::ControlRect,target:crate::scroll::ControlRect,flies:bool,rtl:bool) -> crate::overlay::LoomOverlayPlan = Default::default(), {
         lend(input, count, |input| crate::overlay::prepare(input?, start, target, flies, rtl)).unwrap_or_default()
@@ -4333,14 +4314,6 @@ control_calls! {
         lend_optional(data, count, ParsedCurve::value);
     fn loom_curve_continue(curve:ParsedCurve,distance:f64,remaining:f64,next:f64) -> ParsedCurve = ParsedCurve::default(),
         curve.continuing(distance, remaining, next);
-}
-
-control_calls! {
-    fn loom_inline_band(left:f64,right:f64,ascent:f64,descent:f64,x:f64,y:f64,emoji:bool,height:f64,fixed:bool,font_height:f64)
-        -> paint::Bounds = paint::Bounds::default(), {
-            use loom_render::inline::Band;
-            Band { origin: [x, y], ascent, descent }.placement(left, right, emoji, fixed.then_some(height), font_height)
-        };
 }
 
 use loom_runtime::controls::{editing, input_keys};
@@ -5183,15 +5156,9 @@ control_calls! {
 
 use crate::find_text;
 
-use crate::flight;
-
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
 const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
 numbers!(ControlRect DustWord);
-
-control_calls! {
-    fn loom_wheel_autoscroll(rendered:bool,limit:f64,y:f64,top:f64,height:f64) -> f64 = 0., scroll::autoscroll(rendered,limit,y,top,height);
-}
 
 use loom_motion::menu as placement;
 
@@ -5220,7 +5187,6 @@ control_calls! {
     fn loom_nav_columns(w:f64,l:f64,t:f64,k:f64,rtl:bool,own:f64,host:f64,reserved:bool,hosted:bool) -> nav::Columns = nav::Columns::default(), nav::columns(w,l,t,k,rtl,own,host,reserved,hosted);
     fn loom_nav_advance(swipe:nav::SwipeUpdate,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(swipe,event,x,y,time,inverted,rtl,width,flings);
     fn loom_nav_swipe(back:bool,phase:u8,previous:u8,answer:bool) -> u8 = 0, nav::navigate(back,phase,previous,answer);
-    fn loom_nav_settle(swipe:nav::SwipeUpdate,distance:f64) -> f64 = 0., nav::settle(swipe,distance);
 }
 
 control_calls! {
@@ -5294,10 +5260,6 @@ control_calls! {
         }));
     fn loom_history_remove(id:u64,owner:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.remove(owner));
     fn loom_history_next(id:u64,undo:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.next(undo));
-}
-
-control_calls! {
-    fn loom_flight_drop(scale:f64,duration:f64,fade:f64,spring:bool,elapsed:f64) -> flight::DropLook = flight::DropLook::default(), flight::drop_look(scale,duration,fade,spring,elapsed);
 }
 
 control_calls! {

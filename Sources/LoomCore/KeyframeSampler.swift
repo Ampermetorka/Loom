@@ -10,13 +10,13 @@ public struct LoomKeyframeSegments: Equatable {
 
     public init(count: Int, in k: LoomKeyframes, named name: String? = nil) {
         let supplied = k.times(for: count)
-        var times = supplied ?? [Double](repeating: 0, count: max(0, count))
+        let last = Double(max(1, count - 1))
+        keys = supplied ?? (0..<max(0, count)).map { Double($0) / last }
+        ordered = supplied.map { zip($0, $0.dropFirst()).allSatisfy(<=) } ?? true
         curves = LoomSegmentCurves(k).selected(for: name).flatMap { timing -> [Float] in
             let c = LoomTimingCurve(timing)
             return [Float(c.x1), Float(c.y1), Float(c.x2), Float(c.y2)]
         }
-        ordered = loom_sampling_keys(&times, times.count, supplied != nil)
-        keys = times
     }
 
     public func sample(at progress: Double) -> (from: Int, to: Int, fraction: Double)? {
@@ -49,28 +49,28 @@ extension LoomKeyframes {
     public func times(for count: Int) -> [Double]? { times?.count == count ? times : nil }
 
     package func playedBlur(maximumBlur: Double) -> [Double]? {
-        guard var frames = values["blur"], !frames.isEmpty else { return nil }
-        loom_sampling_played(&frames, frames.count, maximumBlur)
-        return frames
+        guard let frames = values["blur"], !frames.isEmpty else { return nil }
+        return frames.map { min(maximumBlur, max(0, $0)) }
     }
 }
 
 public struct LoomKeyframeClock {
-    private let clock: LoomSamplingClock
-    public var duration: Double { clock.duration }
+    private let start: Double, offset: Double, cycle: Double, total: Double
+    public let duration: Double
 
     public init(_ k: LoomKeyframes, start: Double) {
-        clock = loom_sampling_clock(start, k.duration, k.offset, k.repeatCount, k.autoreverse)
+        let duration = max(0.001, k.duration), cycle = duration * (k.autoreverse ? 2 : 1)
+        let repeats: Float = k.repeatCount >= 1 ? k.repeatCount : 1
+        (self.start, self.duration, offset, self.cycle, total) = (start, duration, k.offset, cycle, repeats == .infinity ? .infinity : cycle * Double(repeats))
     }
 
-    package func sample(at now: Double) -> (progress: Double?, elapsed: Double) {
-        let time = loom_sampling_progress(clock, now)
-        return (time.progress.sampled, time.elapsed)
+    package func sample(at now: Double) -> (progress: Double?, elapsed: Double) { (progress(at: now), now - start + offset) }
+
+    public func progress(at now: Double) -> Double? {
+        let elapsed = now - start + offset
+        guard elapsed < total else { return nil }
+        guard elapsed > 0 else { return 0 }
+        let phase = (cycle == 1 ? elapsed - elapsed.rounded(.towardZero) : elapsed < cycle ? elapsed : elapsed.truncatingRemainder(dividingBy: cycle)) / duration
+        return phase > 1 ? 2 - phase : phase
     }
-
-    public func progress(at now: Double) -> Double? { loom_sampling_progress(clock, now).progress.sampled }
-}
-
-private extension Double {
-    var sampled: Double? { isNaN ? nil : self }
 }

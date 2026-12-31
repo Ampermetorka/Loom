@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -6,9 +5,7 @@ public struct LoomFlightDrop {
     public var scale: CGFloat, duration: Double, fadeDuration: Double, spring: Bool
 
     public init(scale: CGFloat = 1, duration: Double = 0.15, fadeDuration: Double? = nil, spring: Bool = false) {
-        (self.scale, self.spring) = (scale, spring)
-        let look = loom_flight_drop(scale, duration, fadeDuration ?? duration, spring, .nan)
-        (self.duration, self.fadeDuration) = (look.duration, look.fade)
+        (self.scale, self.duration, self.fadeDuration, self.spring) = (scale, max(0.01, duration), max(0.01, fadeDuration ?? duration), spring)
     }
 
     public static let fade = LoomFlightDrop()
@@ -20,17 +17,20 @@ public struct LoomFlightDrop {
         package let keyPath: String, to: CGFloat, curve: LoomCurve
     }
 
+    private var curveKind: LoomCurve.Kind { spring ? .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5) : .timing("easeInOut") }
+
     package var tracks: [Track] {
-        let kind: LoomCurve.Kind = spring ? .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5) : .timing("easeInOut")
-        let fade = Track(keyPath: "opacity", to: 0, curve: LoomCurve(kind: kind, duration: fadeDuration, delay: 0))
-        return !loom_flight_drop(scale, duration, fadeDuration, spring, .nan).zoom ? [fade] : [fade, Track(keyPath: "transform.scale", to: scale, curve: LoomCurve(kind: kind, duration: duration, delay: 0))]
+        let fade = Track(keyPath: "opacity", to: 0, curve: LoomCurve(kind: curveKind, duration: fadeDuration, delay: 0))
+        return scale == 1 ? [fade] : [fade, Track(keyPath: "transform.scale", to: scale, curve: LoomCurve(kind: curveKind, duration: duration, delay: 0))]
     }
 
-    public var span: Double { loom_flight_drop(scale, duration, fadeDuration, spring, .nan).span }
+    public var span: Double { max(max(0.01, duration), max(0.01, fadeDuration)) }
 
     public func look(at elapsed: Double) -> (opacity: Double, scale: Double) {
-        let look = loom_flight_drop(scale, duration, fadeDuration, spring, elapsed)
-        return (look.opacity, look.scale)
+        guard elapsed.isFinite else { return (0, 0) }
+        let fade = LoomCurve(kind: curveKind, duration: max(0.01, fadeDuration), delay: 0).progress(at: elapsed)
+        let zoom = scale != 1 ? max(0, 1 + (scale - 1) * LoomCurve(kind: curveKind, duration: max(0.01, duration), delay: 0).progress(at: elapsed)) : 1
+        return (min(1, max(0, 1 - fade)), zoom)
     }
 }
 

@@ -54,7 +54,8 @@ public enum EditorDesignPalette {
     }
 
     public static func formatHex(red: Double, green: Double, blue: Double, alpha: Double = 1) -> String {
-        let bytes = try? loom_code_format_hex(red, green, blue, alpha).bytes()
-        return String(decoding: bytes ?? [], as: UTF8.self)
+        let byte: (Double) -> Int = { Int((min(1, max(0, $0)) * 255).rounded()) }
+        let hex = String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
+        return alpha < 0.995 ? "\(hex) (\(Int32(truncatingIfNeeded: Int64(exactly: (alpha * 100).rounded()) ?? .min))%)" : hex
     }
 }

@@ -62,8 +62,7 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public mutating func settle(at available: CGFloat) {
-        guard available.bitPattern != distance.bitPattern else { return }
-        state.distance = loom_nav_settle(state, available)
+        if phase == .began || phase == .changed { state.distance = available }
     }
 
     public func ending(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Self {
