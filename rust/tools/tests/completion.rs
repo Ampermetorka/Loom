@@ -2283,3 +2283,26 @@ fn the_runner_accepts_every_explained_command() {
         }
     }
 }
+
+#[test]
+fn names_below_an_open_bracket_stay_known() {
+    let mut client = Client::new(Host::default());
+    for open in [
+        "component Card(title) {\n    VStack {\n        Text(title)\n}",
+        "component Card(title {\n    Text(title)\n}",
+        "type Point {\n    x: number",
+        "enum Side {\n    left",
+        "state list = [1, 2",
+    ] {
+        for (below, expected) in [
+            ("component Row(kind) { Text(kind) }\n\nRo‸w(1)", "Row(kind)"),
+            ("func twice(n) = n * 2\n\nText(str(twi‸ce(1)))", "twice(n)"),
+            ("state total = 1\n\nText(str(tot‸al))", "total"),
+        ] {
+            let source = format!("{open}\n\n{below}");
+            let found = client.hover(&source);
+            assert!(found.contains(expected), "{source}: {found}");
+            assert!(found.contains("This Document"), "{source}: {found}");
+        }
+    }
+}

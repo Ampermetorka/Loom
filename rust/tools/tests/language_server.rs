@@ -2393,3 +2393,33 @@ fn viewless_module_diagnostics_are_kept_and_cleared() {
     c.change(u, &format!(r#"{{"text":{}}}"#, quote("func label() = \"ok\"")));
     assert!(c.issues()[u].is_empty());
 }
+
+#[test]
+fn an_open_bracket_keeps_the_declarations_below_it() {
+    for (open, first) in [
+        ("component Card(title) {\n    VStack {\n        Text(title)\n}\n", "Card"),
+        ("component Card(title {\n    Text(title)\n}\n", "Card"),
+        ("func twice(n) {\n    let sum = (n + n\n    return sum\n", "twice"),
+        ("state list = [1, 2\n", "list"),
+        ("state list = [\n", "list"),
+    ] {
+        let mut c = Client::new();
+        let u = "untitled:open";
+        let rows = open.matches('\n').count() as i64;
+        c.open(
+            u,
+            &format!("{open}state total = 1\ncomponent Row(kind) {{\n    Text(kind)\n}}\nRow(total)"),
+        );
+        let outline = c.ask("textDocument/documentSymbol", &at(u, 0, 0));
+        let found = outline.field("result").as_list().unwrap();
+        let names: Vec<_> = found.iter().map(|v| v.string("name").unwrap()).collect();
+        assert_eq!(names, [first, "total", "Row"], "{open}");
+        let end = found[0].field("range");
+        assert!(span(end)[2] < rows, "{open}");
+        for (column, target) in [(1, [rows + 1, 10]), (5, [rows, 6])] {
+            let definition = c.ask("textDocument/definition", &at(u, rows + 4, column));
+            let place = span(definition.field("result").field("range"));
+            assert_eq!(place[..2], target, "{open}");
+        }
+    }
+}
