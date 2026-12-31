@@ -172,7 +172,8 @@ fn lay<'a>(
         laid.quote(quotes, asked.iter().map(|quote| quote.title), width, line_height, limit, cut)?;
     }
     let rows = if text.is_empty() { 0 } else { laid.rows.len() };
-    let opens_line = ask.editing && text.ends_with(LINE_BREAKS) && !laid.truncated(text) && rows < limit;
+    let truncated = if parts.is_empty() { laid.truncated(text) } else { laid.stops_short(text, limit) };
+    let opens_line = ask.editing && text.ends_with(LINE_BREAKS) && !truncated && rows < limit;
     let count = rows + usize::from(opens_line);
     let mut answer = LoomLaidText {
         lines: count as u32,
@@ -182,7 +183,7 @@ fn lay<'a>(
         descent,
         lower: 1.,
         ellipsis: u32::MAX,
-        truncated: if parts.is_empty() { laid.truncated(text) } else { laid.stops_short(text, limit) },
+        truncated,
         ..Default::default()
     };
     let Some(lines) = lines.get_mut(..count) else { return Ok(answer) };
@@ -191,7 +192,8 @@ fn lay<'a>(
     let reach = desktop_rows::reach(cache, text, &laid, room)?;
     answer.width = reach.width;
     answer.ellipsis = reach.ellipsis.unwrap_or(u32::MAX);
-    answer.height = laid.quotes.as_ref().map_or(answer.advance * count.max(1) as f64, |quotes| quotes.size.height);
+    let opened = if opens_line { answer.advance } else { 0. };
+    answer.height = laid.quotes.as_ref().map_or(answer.advance * count.max(1) as f64, |quotes| quotes.size.height + opened);
     if let Some(quotes) = &laid.quotes {
         for (answered, part) in boxes.iter_mut().zip(&quotes.boxes) {
             let loom_render::Frame { x, y, width, height } = part.frame;
