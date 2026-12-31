@@ -61,7 +61,6 @@ import LoomCompiler
 
     public static let inspectLimit = 5000
     public static let inspectTokens = 8000
-    public static let queryTokens = 2000
 
     public static func disableTimers(on runtime: LoomRustSession) {
         runtime.developerTimerClock = { _, _, _ in nil }
