@@ -231,7 +231,7 @@ impl LocomotionState {
             return Err(Error::InvalidData);
         }
         let forward = direction(frame.instance, FORWARD);
-        let yaw = forward[0].atan2(forward[2]);
+        let yaw = atan2(forward[0], forward[2]);
         let dt = frame.dt.min(MAX_LOCOMOTION_DT);
         if dt > 0.0 {
             let mut measured = [0.0; 3];
@@ -282,7 +282,7 @@ impl LocomotionState {
             self.heading_ready = true;
         }
         let target = if config.face && self.speed > start && self.moving {
-            self.velocity[0].atan2(self.velocity[2])
+            atan2(self.velocity[0], self.velocity[2])
         } else if config.face {
             self.heading
         } else {
@@ -1125,8 +1125,8 @@ impl Rig {
                 normalized(sub(point(inv, target), head), FORWARD)
             });
             let local = act(inverse_quat(facing), direction);
-            let raw_yaw = local[0].atan2(local[2]);
-            let raw_pitch = local[1].clamp(-1.0, 1.0).asin();
+            let raw_yaw = atan2(local[0], local[2]);
+            let raw_pitch = f64::from(local[1].clamp(-1.0, 1.0)).asin() as f32;
             let yaw_limit = look.limits[0] * PI / 180.0;
             let pitch_limit = look.limits[1] * PI / 180.0;
             yaw = raw_yaw.clamp(-yaw_limit, yaw_limit);
@@ -1374,7 +1374,7 @@ impl Pose {
         let ba = normalized(sub(a, b), UP);
         let bc = normalized(bc, DOWN);
         let at = at.map_or(ac, |at| normalized(at, ac));
-        let acos = |c: f32| c.clamp(-1.0, 1.0).acos();
+        let acos = |c: f32| f64::from(c.clamp(-1.0, 1.0)).acos() as f32;
         let ac_ab0 = acos(dot(ac, ab));
         let ba_bc0 = acos(dot(ba, bc));
         let ac_at0 = acos(dot(ac, at));

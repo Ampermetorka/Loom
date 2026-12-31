@@ -136,7 +136,7 @@ impl Character {
         };
         let q = world.rotation(body);
         let offset = rotate(
-            Quat::from_axis_angle(2. * q.y.atan2(q.w), V3::new(0., 1., 0.)),
+            Quat::from_axis_angle(2. * f64::from(q.y).atan2(f64::from(q.w)) as f32, V3::new(0., 1., 0.)),
             self.offset,
         );
         let swing = offset - self.last.replace(offset).unwrap_or(offset);

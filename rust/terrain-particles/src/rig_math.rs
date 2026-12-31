@@ -20,6 +20,11 @@ pub(crate) const DOWN: Vec3 = [0.0, -1.0, 0.0];
 pub(crate) const FORWARD: Vec3 = [0.0, 0.0, 1.0];
 
 #[inline(always)]
+pub(crate) fn atan2(y: f32, x: f32) -> f32 {
+    f64::from(y).atan2(f64::from(x)) as f32
+}
+
+#[inline(always)]
 pub fn add<const N: usize>(a: [f32; N], b: [f32; N]) -> [f32; N] {
     std::array::from_fn(|i| a[i] + b[i])
 }
@@ -227,7 +232,7 @@ pub fn slerp(from: Quat, to: Quat, t: f32) -> Quat {
     };
     let diff = sub(from, to);
     let sum = add(from, to);
-    let angle = 2.0 * dot4(diff, diff).sqrt().atan2(dot4(sum, sum).sqrt());
+    let angle = 2.0 * atan2(dot4(diff, diff).sqrt(), dot4(sum, sum).sqrt());
     let k = reciprocal(sinc(angle));
     let from_weight = sinc((1.0 - t) * angle) * k * (1.0 - t);
     let to_weight = sinc(t * angle) * k * t;
@@ -258,7 +263,7 @@ pub fn slerp_from_identity(to: Quat, t: f32) -> Quat {
         let xyz = (x2 + y2) + z2;
         (xyz + dw * dw, xyz + sw * sw)
     };
-    let angle = 2.0 * diff_sq.sqrt().atan2(sum_sq.sqrt());
+    let angle = 2.0 * atan2(diff_sq.sqrt(), sum_sq.sqrt());
     let one_minus_t = 1.0 - t;
     let (from_weight, to_weight) = if angle == 0.0 {
         (one_minus_t, t)
@@ -279,7 +284,7 @@ pub fn slerp_from_identity(to: Quat, t: f32) -> Quat {
 }
 
 pub fn limited(q: Quat, max_angle: f32) -> Quat {
-    let angle = 2.0 * length(xyz(q)).atan2(q[3]);
+    let angle = 2.0 * atan2(length(xyz(q)), q[3]);
     if angle > max_angle && angle > 1e-6 {
         slerp(IDENTITY, q, max_angle / angle)
     } else {

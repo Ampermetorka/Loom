@@ -33,7 +33,7 @@ pub(crate) fn arc_between(a: Quat, b: Quat) -> (f32, f32) {
     if dot.is_nan() {
         return (0.0, -1.0);
     }
-    let whole = dot.min(1.0).acos();
+    let whole = f64::from(dot.min(1.0)).acos() as f32;
     let sine = whole.sin();
     if sine.abs() < 1e-6 {
         return (0.0, -1.0);
@@ -116,7 +116,7 @@ fn shares(dot: f32, u: f32) -> Option<(f32, f32)> {
     if dot.is_nan() {
         return None;
     }
-    let whole = dot.min(1.0).acos();
+    let whole = f64::from(dot.min(1.0)).acos() as f32;
     let sine = whole.sin();
     if sine.abs() < 1e-6 {
         return None;

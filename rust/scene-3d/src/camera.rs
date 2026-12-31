@@ -30,7 +30,7 @@ pub fn look_at(eye: V, target: V, up: V) -> Matrix {
 }
 #[inline(always)]
 pub fn perspective(fov_y: f32, aspect: f32, near: f32, far: f32) -> Matrix {
-    let y = 1. / (fov_y * 0.5).tan();
+    let y = 1. / f64::from(fov_y * 0.5).tan() as f32;
     let z = far / (near - far);
     [
         [y / aspect, 0., 0., 0.],

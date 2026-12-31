@@ -222,8 +222,13 @@ pub fn rotation(angle: f32) -> V2 {
 }
 
 #[inline]
+pub fn atan2(y: f32, x: f32) -> f32 {
+    f64::from(y).atan2(f64::from(x)) as f32
+}
+
+#[inline]
 pub fn angle(q: V2) -> f32 {
-    q.y.atan2(q.x)
+    atan2(q.y, q.x)
 }
 
 #[inline]
@@ -237,7 +242,7 @@ pub fn integrate_rotation(q: V2, a: f32) -> V2 {
 pub fn relative_angle(b: V2, a: V2) -> f32 {
     let s = b.y * a.x - b.x * a.y;
     let c = b.x * a.x + b.y * a.y;
-    s.atan2(c)
+    atan2(s, c)
 }
 
 #[inline]

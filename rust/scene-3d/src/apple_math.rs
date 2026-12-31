@@ -167,7 +167,8 @@ pub(super) fn interpolate_rotation(start: V4, end: V4, alpha: f32) -> V4 {
     };
     let delta = std::array::from_fn(|i| start[i] - end[i]);
     let sum = std::array::from_fn(|i| start[i] + end[i]);
-    let angle = 2. * dot4(delta, delta).sqrt().atan2(dot4(sum, sum).sqrt());
+    let (rise, run) = (dot4(delta, delta).sqrt(), dot4(sum, sum).sqrt());
+    let angle = 2. * f64::from(rise).atan2(f64::from(run)) as f32;
     let scale = reciprocal(sinc(angle));
     let weight = |x| sinc(x * angle) * scale * x;
     let (a, b) = (weight(1. - alpha), weight(alpha));

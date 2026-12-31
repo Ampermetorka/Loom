@@ -2,7 +2,7 @@ use crate::admission::{MAX_JOINTS, valid, valid_vector};
 use crate::collision::LINEAR_SLOP;
 use crate::contact_softness::ContactSoftness;
 use crate::joint_rows::{Timing, axial_mass};
-use crate::math::{PI, V2, left_perp, length, max, min, normalize, relative_angle, rotate};
+use crate::math::{PI, V2, atan2, left_perp, length, max, min, normalize, relative_angle, rotate};
 use crate::physics_buffer::push_tight;
 use crate::physics_world::PhysicsJoint;
 use crate::physics_world::body_flags::AWAKE;
@@ -309,7 +309,7 @@ impl Joint {
 }
 
 fn wrapped(turn: f32) -> f32 {
-    turn.sin().atan2(turn.cos())
+    atan2(turn.sin(), turn.cos())
 }
 
 const INVALID_JOINT: &str = "Invalid joint definition, body reference or joint limit reached";

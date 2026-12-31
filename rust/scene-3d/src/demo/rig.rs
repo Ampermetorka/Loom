@@ -180,10 +180,9 @@ fn leg(pose: &mut [Q], i: usize, hips: V, ankle: V) {
     let (a, b) = (length(upper), length(lower));
     let target = sub(ankle, hip);
     let d = length(target).clamp(0.05, a + b - 0.002);
-    let phi = target[2].atan2(-target[1]);
-    let alpha = ((a * a + d * d - b * b) / (2. * a * d))
-        .clamp(-1., 1.)
-        .acos();
+    let phi = f64::from(target[2]).atan2(f64::from(-target[1])) as f32;
+    let cosine = ((a * a + d * d - b * b) / (2. * a * d)).clamp(-1., 1.);
+    let alpha = f64::from(cosine).acos() as f32;
     let thigh = [0., -(phi + alpha).cos(), (phi + alpha).sin()];
     let knee = add(hip, scale(thigh, a));
     let unit = crate::normalized;
