@@ -45,13 +45,16 @@ pub fn refusal(source: &str) -> String {
 }
 
 pub fn built(source: &str, prelude: Option<&str>, modules: &[(&str, &str)]) -> Result<(Compiled, SourceMap), CompileError> {
+    built_with(source, prelude, modules, &Libraries::standard())
+}
+
+pub fn built_with(source: &str, prelude: Option<&str>, modules: &[(&str, &str)], libraries: &Libraries) -> Result<(Compiled, SourceMap), CompileError> {
     let prelude = prelude.map(|prelude| Prelude::parse(prelude).unwrap());
     let find: Resolver<'_> = &|path, _| {
         let found = modules.iter().find(|(id, _)| *id == path).ok_or("missing module")?;
         Ok(ModuleSource { id: path.into(), text: found.1.into() })
     };
-    let libraries = Libraries::standard();
-    let options = Options { prelude: prelude.as_ref(), resolver: Some(find), lints: true, ..options(&libraries) };
+    let options = Options { prelude: prelude.as_ref(), resolver: Some(find), lints: true, ..options(libraries) };
     let compiled = loom_compiler::compile(source, &options)?;
     let (with_symbols, map) = loom_compiler::compile_with_source_map(source, &options, None, false)?;
     assert_eq!(compiled.document.nodes.len(), with_symbols.document.nodes.len());
@@ -93,6 +96,14 @@ pub fn read(values: Values<'_>, value: model::Value) -> Value {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub request: u64,
+    pub branch: u8,
+    pub name: String,
+    pub arguments: Vec<Value>,
 }
 
 pub struct Page {
@@ -176,6 +187,58 @@ impl Page {
     pub fn tap(&mut self, id: &str) {
         let instance = self.find(id).unwrap_or_else(|| panic!("no element {id}")) as u32;
         self.session.step(&[Event::Activate { instance, property: PropKey::OnTap as u16 }]).unwrap();
+    }
+
+    pub fn clock(&mut self, now: f64) {
+        self.session.step(&[Event::Clock(now)]).unwrap();
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        let (session, document) = (&self.session, self.session.document());
+        let started = session.effects().iter().filter_map(|effect| match effect {
+            Effect::Await { request, branch, function, args, .. } => {
+                let name = document.constants.string(document.functions[*function as usize]).unwrap();
+                let arguments = args.iter().map(|&value| read(session.values(), value)).collect();
+                Some(Call { request: *request, branch: *branch, name: name.into(), arguments })
+            }
+            _ => None,
+        });
+        started.collect()
+    }
+
+    pub fn call(&self) -> Call {
+        let mut calls = self.calls();
+        assert_eq!(calls.len(), 1);
+        calls.remove(0)
+    }
+
+    pub fn cancelled(&self) -> Vec<u64> {
+        self.session.effects().iter().filter_map(|effect| if let Effect::CancelAwait { request, .. } = effect { Some(*request) } else { None }).collect()
+    }
+
+    pub fn answer(&mut self, call: &Call, answer: Result<Value, Value>) {
+        let answer = answer.as_ref().map(input).map_err(input);
+        self.session.step(&[Event::Reply { request: call.request, branch: call.branch, answer }]).unwrap();
+    }
+
+    pub fn reply(&mut self, call: &Call, value: impl Into<Value>) {
+        self.answer(call, Ok(value.into()));
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.session.pending_awaits().len()
+    }
+
+    pub fn performed(&self) -> Vec<(String, Vec<Value>)> {
+        let (session, document) = (&self.session, self.session.document());
+        let done = session.effects().iter().filter_map(|effect| match effect {
+            Effect::Action { function, args, .. } => {
+                let name = document.constants.string(document.functions[*function as usize]).unwrap();
+                Some((name.into(), args.iter().map(|&value| read(session.values(), value)).collect()))
+            }
+            _ => None,
+        });
+        done.collect()
     }
 
     pub fn emitted(&self) -> Vec<(String, Vec<Value>)> {
