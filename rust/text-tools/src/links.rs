@@ -304,9 +304,22 @@ fn tail_stop(units: &[u16], start: usize, query: bool) -> usize {
 fn trimmed(units: &[u16], tail: Range<usize>, sentence_marks: bool) -> usize {
     let is_trailing = |unit| match unit {
         33 | 39 | 40 | 44 | 46 | 58 | 59 | 63 | 91 | 123 | 0x2019 | 0x2026 => true,
-        0x05C3 | 0x060C | 0x061B | 0x061F | 0x06D4 | 0x0964 | 0x0965 | 0x0F0D | 0x104B | 0x1362 | 0x1363 | 0x17D4 => {
-            sentence_marks
-        }
+        0x05C3
+        | 0x060C
+        | 0x061B
+        | 0x061F
+        | 0x06D4
+        | 0x0700
+        | 0x0964
+        | 0x0965
+        | 0x0F0D..=0x0F0E
+        | 0x104A..=0x104B
+        | 0x1362..=0x1368
+        | 0x166E
+        | 0x17D4..=0x17D5
+        | 0x1803
+        | 0x1809
+        | 0xA4FF => sentence_marks,
         _ => false,
     };
     tail.end - units[tail].iter().rev().take_while(|&&unit| is_trailing(unit)).count()

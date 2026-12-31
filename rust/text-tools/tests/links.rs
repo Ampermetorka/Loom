@@ -192,7 +192,11 @@ fn links_keep_their_units_between_a_bracket_and_a_full_stop() {
 
 #[test]
 fn a_sentence_mark_ends_a_link_only_at_its_end() {
-    for mark in "\u{61F}\u{60C}\u{61B}\u{6D4}\u{964}\u{965}\u{1362}\u{1363}\u{17D4}\u{5C3}\u{104B}\u{F0D}".chars() {
+    let marks = concat!(
+        "\u{61F}\u{60C}\u{61B}\u{6D4}\u{964}\u{965}\u{1362}\u{1363}\u{17D4}\u{5C3}\u{104B}\u{F0D}",
+        "\u{700}\u{F0E}\u{104A}\u{1364}\u{1365}\u{1366}\u{1367}\u{1368}\u{166E}\u{17D5}\u{1803}\u{1809}\u{A4FF}",
+    );
+    for mark in marks.chars() {
         for link in ["https://example.com/page", "https://example.com", "example.com/page", "person@example.com"] {
             check_links(&format!("👋 ({link}{mark}{mark}!)."), &[(4, link)]);
         }
