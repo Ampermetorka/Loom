@@ -66,11 +66,6 @@ public enum Value: Hashable, Sendable {
         asFiniteDouble.map { Float(min(max($0, range.lowerBound), range.upperBound)) }
     }
 
-    @inlinable
-    public func clampedFloat(limit: Double) -> Float? {
-        clampedFloat(in: -limit...limit)
-    }
-
     public var asInt: Int? {
         switch self {
         case let .int(i): return i
@@ -160,15 +155,5 @@ extension Array where Element == Value {
     @inlinable
     public func finiteDouble(at index: Int) -> Double? {
         indices.contains(index) ? self[index].asFiniteDouble : nil
-    }
-
-    @inlinable
-    public func clampedFloat(at index: Int, in range: ClosedRange<Double>) -> Float? {
-        indices.contains(index) ? self[index].clampedFloat(in: range) : nil
-    }
-
-    @inlinable
-    public func clampedFloat(at index: Int, limit: Double) -> Float? {
-        clampedFloat(at: index, in: -limit...limit)
     }
 }

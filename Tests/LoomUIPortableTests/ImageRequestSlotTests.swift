@@ -49,8 +49,4 @@ final class ImageRequestSlotTests: XCTestCase {
         slot = nil
         XCTAssertEqual(cancelled, ["held"])
     }
-
-    func testCenteredSizeRoundsItsOrigin() {
-        XCTAssertEqual(CGSize(width: 101, height: 50).centered(in: CGSize(width: 200, height: 101)), CGRect(x: 50, y: 26, width: 101, height: 50))
-    }
 }

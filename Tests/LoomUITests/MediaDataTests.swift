@@ -78,8 +78,6 @@ final class MediaDataTests: XCTestCase {
         XCTAssertEqual(data.from, 12)
         XCTAssertEqual(data.to, 48)
         XCTAssertEqual(data.replay, "3")
-        XCTAssertEqual(data.frameRange(count: 30), 12...29)
-        XCTAssertEqual(LoomMediaSource("lottie:data:abc")?.frameRange(count: 60), 0...59)
         XCTAssertTrue(LoomMediaSource("lottie:data:abc")?.playing == true)
         XCTAssertTrue(LoomMediaSource("lottie:data:abc")?.autoplay == true)
         XCTAssertNil(LoomMediaSource("lottie"))
@@ -145,11 +143,9 @@ final class MediaDataTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "taps"), .int(0))
     }
 
-    func testFrameTriggersParseAndClampToTheFrameCount() throws {
+    func testFrameTriggersParse() throws {
         let source = try XCTUnwrap(LoomMediaSource("lottie:data:abc:at=30,10:at=90:at=-2:at=x"))
         XCTAssertEqual(source.frameTriggers, [10, 30, 90])
-        XCTAssertEqual(source.frameTriggers(count: 60), [10, 30])
-        XCTAssertEqual(source.frameTriggers(count: 0), [])
         XCTAssertEqual(LoomMediaSource("lottie:duck")?.frameTriggers, [])
         XCTAssertEqual(LoomMediaPlaybackEvent.reached(frame: 30), .record(["event": .string("frame"), "frame": .int(30)]))
         XCTAssertEqual(LoomMediaPlaybackEvent.loaded(frames: 60), .record(["event": .string("load"), "frames": .int(60)]))

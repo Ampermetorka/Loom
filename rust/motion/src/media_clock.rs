@@ -272,6 +272,8 @@ mod tests {
         ] {
             assert_eq!(play(steps), shown, "{steps:?}");
         }
+        let beyond = MediaSource::read("gif:wave:from=18:to=2").unwrap();
+        assert_eq!([5, 0].map(|count| beyond.range(count)), [Some((2, 4)), None]);
     }
 
     #[test]

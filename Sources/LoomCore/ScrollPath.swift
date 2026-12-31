@@ -80,13 +80,4 @@ public struct LoomScrollPath: Equatable {
         return Track(times: kept.map(\.time), moves: kept.map { CGPoint(x: $0.x, y: $0.y) },
                      scales: run.scales ? kept.map { CGFloat($0.scale) } : nil, opacities: run.fades ? kept.map { CGFloat($0.opacity) } : nil)
     }
-
-    private func track(times: [TimeInterval], poses shown: [Pose]) -> Track? {
-        let base = pose(at: offset)
-        guard shown.contains(where: { $0 != base }) else { return nil }
-        let changes = shown.map { Change(from: base, to: $0) }
-        return Track(times: times, moves: changes.map(\.move),
-                     scales: changes.contains { $0.scale != 1 } ? changes.map(\.scale) : nil,
-                     opacities: changes.contains { $0.opacity != nil } ? shown.map(\.opacity) : nil)
-    }
 }

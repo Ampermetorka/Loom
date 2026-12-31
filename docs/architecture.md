@@ -278,7 +278,7 @@ Fuzz targets and how to run them are in [security.md](security.md#fuzzing).
 
 `.alphaMorphology` installs Core Image morphology, optional Gaussian blur and coverage-to-colour filters on the existing Core Animation layer. Subsequent changes to that layer and its child layers pass through the same filters. A separate `.blur` is applied last and keeps its animation key path. Untrusted documents are limited to 8 points of dilation, erosion and Gaussian radius. Higher trust levels allow 64 points. The [surface reference](../Sources/LoomCompiler/Docs/surface.md#alphamorphology) shows the modifier in a document.
 
-LoomDesktop takes the same rules from `AlphaMorphologyPlan` in LoomCore and applies them on the CPU to a bitmap of the view. It grows and shrinks the outline with a disc, and lowers the resolution for a radius above 32 pixels.
+LoomDesktop gets the same filter from the Rust page (`rust/runtime/src/display/morphology.rs`), and `alpha_filter` in `rust/render/scene_batch.rs` draws it.
 
 ## Pointer-driven transforms
 

@@ -53,20 +53,6 @@ public struct LoomMediaSource: Equatable {
     public var dataID: String? { isData ? name : nil }
 
     public var identity: String { isData ? "\(kind):\(Self.dataMarker):\(name)" : "\(kind):\(name)" }
-
-    public func frameRange(count: Int) -> ClosedRange<Int>? {
-        guard count > 0 else { return nil }
-        let final = count - 1
-        let start = min(from ?? 0, final)
-        let end = min(to ?? final, final)
-        let range = start <= end ? start...end : end...start
-        return last ? range.upperBound...range.upperBound : range
-    }
-
-    public func frameTriggers(count: Int) -> [Int] {
-        guard count > 0 else { return [] }
-        return frameTriggers.filter { $0 < count }
-    }
 }
 
 public enum LoomMediaPlaybackEvent {

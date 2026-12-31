@@ -9,7 +9,7 @@ final class MediaSourceTests: XCTestCase {
         defer { LoomMediaData.remove(id: id) }
         let source = try XCTUnwrap(LoomMediaSource(name + ":loop:at=2,7:at=2,1"))
         XCTAssertEqual(source.identity, name)
-        XCTAssertEqual(source.frameTriggers(count: 3), [1, 2])
+        XCTAssertEqual(source.frameTriggers, [1, 2, 7])
         let first = try XCTUnwrap(source.payload)
         XCTAssertEqual(first.data, Data([1]))
         XCTAssertNil(LoomMediaSource("lottie:data:\(id)")?.payload)
@@ -22,16 +22,12 @@ final class MediaSourceTests: XCTestCase {
         XCTAssertNil(source.payload)
     }
 
-    func testRangeClampsBothEndsAndHandlesEmptyMedia() throws {
+    func testRangeOptionsAreRead() throws {
         let source = try XCTUnwrap(LoomMediaSource("gif:wave:from=18:to=2:at=0,3"))
-        XCTAssertEqual(source.frameRange(count: 5), 2...4)
-        XCTAssertNil(source.frameRange(count: 0))
-        XCTAssertEqual(source.frameTriggers(count: 0), [])
-    }
-
-    func testLastCollapsesTheRangeToItsEnd() throws {
-        XCTAssertEqual(try XCTUnwrap(LoomMediaSource("lottie:data:a:last")).frameRange(count: 30), 29...29)
-        XCTAssertEqual(try XCTUnwrap(LoomMediaSource("lottie:icon:from=3:to=8:last")).frameRange(count: 30), 8...8)
+        XCTAssertEqual(source.from, 18)
+        XCTAssertEqual(source.to, 2)
+        XCTAssertEqual(source.frameTriggers, [0, 3])
+        XCTAssertTrue(try XCTUnwrap(LoomMediaSource("lottie:data:a:last")).last)
         XCTAssertFalse(try XCTUnwrap(LoomMediaSource("lottie:icon:still")).last)
     }
 }
