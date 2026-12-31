@@ -13,7 +13,7 @@ fn main() -> io::Result<()> {
     fs::write(&stage, format!("{}\ninclude!({:?});\n", fs::read_to_string(&stage)?, lab.join("rows.rs")))?;
     let window = desktop.join("window.rs");
     let frame = "(hooks.frame)(w, h, window.scale_factor(), time)";
-    let place = "    let shown = show_rust_page(handle, |page| page.place(handle, surface,";
+    let place = "    let mut placement = show_rust_page(handle, |page| page.place(handle, surface,";
     let refill = "if let Some((handle, placing)) = refill {";
     let prepare = "    frame_log::count(frame_log::Work::Staged);";
     let child = "    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background, media_only))";
