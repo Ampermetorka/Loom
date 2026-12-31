@@ -19,13 +19,29 @@ pub fn has_no_case(c: char) -> bool {
     matches!(c, '\0'..='\u{7f}' | '\u{600}'..='\u{109f}' | '\u{2e80}'..='\u{a63f}' | '\u{1f000}'..)
 }
 
+fn ascii_case<const UPPER: bool>(text: &str) -> Cow<'_, str> {
+    let changes = |byte: &u8| {
+        if UPPER { byte.is_ascii_lowercase() } else { byte.is_ascii_uppercase() }
+    };
+    let (chunks, tail) = text.as_bytes().as_chunks::<16>();
+    if chunks.iter().any(|chunk| chunk.iter().fold(false, |found, b| found | changes(b))) || tail.iter().any(changes) {
+        Cow::Owned(if UPPER { text.to_ascii_uppercase() } else { text.to_ascii_lowercase() })
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 fn change_case_for<const UPPER: bool, const INCLUDE_DARWIN_CASES: bool>(text: &str) -> Cow<'_, str> {
-    let ascii = if UPPER { text.to_ascii_uppercase() } else { text.to_ascii_lowercase() };
+    if text.is_ascii() {
+        return ascii_case::<UPPER>(text);
+    }
     let bytes = text.as_bytes();
     let mut result = std::string::String::new();
+    let mut has_ascii = false;
     let (mut copied, mut at) = (0, 0);
     while let Some(&byte) = bytes.get(at) {
         if byte < 0x80 {
+            has_ascii = true;
             let word = bytes[at..].first_chunk().map_or(!0, |word| u64::from_le_bytes(*word));
             at += ((word & 0x8080_8080_8080_8080).trailing_zeros() / 8).max(1) as usize;
             continue;
@@ -54,18 +70,26 @@ fn change_case_for<const UPPER: bool, const INCLUDE_DARWIN_CASES: bool>(text: &s
         if copied == 0 {
             result.reserve(text.len());
         }
-        result.push_str(&ascii[copied..start]);
-        result.extend(letters.into_iter().flatten());
+        result.push_str(&text[copied..start]);
+        if let [Some(letter), None, None] = letters {
+            result.push(letter);
+        } else {
+            result.extend(letters.into_iter().flatten());
+        }
         copied = at;
     }
-    if copied > 0 {
-        result.push_str(&ascii[copied..]);
-        Cow::Owned(result)
-    } else if ascii == text {
-        Cow::Borrowed(text)
-    } else {
-        Cow::Owned(ascii)
+    if copied == 0 {
+        return if has_ascii { ascii_case::<UPPER>(text) } else { Cow::Borrowed(text) };
     }
+    result.push_str(&text[copied..]);
+    if has_ascii {
+        if UPPER {
+            result.make_ascii_uppercase();
+        } else {
+            result.make_ascii_lowercase();
+        }
+    }
+    Cow::Owned(result)
 }
 
 pub fn change_case<const UPPER: bool>(text: &str) -> Cow<'_, str> {
@@ -82,6 +106,22 @@ pub fn compiler_case<const UPPER: bool>(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn case_conversion_preserves_unchanged_borrows_and_converts_around_expansions() {
+        for n in [0, 1, 15, 16, 17, 31, 32, 33] {
+            let prefix = "x".repeat(n);
+            for tail in ["", "東京", "я", "🌿"] {
+                let text = format!("{prefix}{tail}");
+                assert!(matches!(change_case::<false>(&text), Cow::Borrowed(_)));
+                assert_eq!(change_case::<false>(&format!("{text}Z")), format!("{text}z"));
+            }
+        }
+        assert!(matches!(change_case::<true>("OK ДА!"), Cow::Borrowed(_)));
+        assert_eq!(change_case::<true>("aßbяc"), "ASSBЯC");
+        assert_eq!(change_case::<false>("AİBЯC"), "ai\u{307}bяc");
+        assert_eq!(change_case::<true>("字a字"), "字A字");
+    }
 
     #[test]
     fn platform_modes_and_compiler_constants_remain_distinct_where_required() {
