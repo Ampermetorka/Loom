@@ -118,6 +118,7 @@ impl<'a> Page<'a> {
                 name: block.name.clone(),
                 scenario: None,
                 line: block.line,
+                column: None,
                 error: None,
                 unanswered: vec![],
             };

@@ -55,12 +55,18 @@ pub struct Test {
     name: String,
     scenario: Option<String>,
     line: u32,
+    column: Option<u32>,
     error: Option<String>,
     /// Async functions and sources the test asked with no mock. They decide nothing.
     unanswered: Vec<String>,
 }
 
 impl Test {
+    fn place(&self) -> String {
+        let column = self.column.map(|column| format!(":{column}")).unwrap_or_default();
+        format!("{}:{}{column}", files::readable(&self.file), self.line)
+    }
+
     fn notes(&self) -> impl Iterator<Item = String> + '_ {
         self.unanswered.iter().map(|name| format!("no answer given for `{name}`"))
     }
@@ -77,7 +83,7 @@ impl Report {
         let mut lines = vec![format!("{} passed, {failed} failed", self.0.len() - failed)];
         for test in &self.0 {
             if let Some(e) = &test.error {
-                lines.push(format!("{}:{} {}: {e}", files::readable(&test.file), test.line, test.name))
+                lines.push(format!("{} {}: {e}", test.place(), test.name))
             }
             for note in test.notes() {
                 lines.push(format!("{}:{} {}: {note}", files::readable(&test.file), test.line, test.name))
@@ -97,6 +103,9 @@ impl Report {
                     ("line", Value::Int(test.line.into())),
                 ]);
                 if let Value::Record(r) = &mut data {
+                    if let Some(column) = test.column {
+                        r.set("column", Value::Int(column.into()))
+                    }
                     if let Some(s) = &test.scenario {
                         r.set("scenario", Value::string(s))
                     }
@@ -187,13 +196,13 @@ fn run_file<'a>(
     filter: Option<&str>,
     selected: Option<&str>,
     report: &mut Report,
-) -> Result<(), (u32, String)> {
-    let read = |p: &Path| fs::read_to_string(p).map_err(|e| (1, e.to_string()));
+) -> Result<(), (u32, Option<u32>, String)> {
+    let read = |p: &Path| fs::read_to_string(p).map_err(|e| (1, None, e.to_string()));
     let source = read(file)?;
     let mut blocks = fixture::parse(source.trim_start_matches('\u{feff}'), "test")
-        .map_err(|e| (e.line, e.to_string()))?;
+        .map_err(|e| (e.line, Some(e.column), e.message))?;
     if blocks.is_empty() {
-        return Err((1, "expected at least one test".into()));
+        return Err((1, None, "expected at least one test".into()));
     }
     if let Some(query) = filter.filter(|query| !query.is_empty()) {
         blocks.retain(|block| contains_case_insensitive(&block.name, query));
@@ -210,6 +219,7 @@ fn run_file<'a>(
                 name: block.name,
                 scenario: selected.map(str::to_owned),
                 line: block.line,
+                column: None,
                 error: Some(error.clone()),
                 unanswered: vec![],
             }));
@@ -222,7 +232,7 @@ fn run_file<'a>(
         None => read(&screen)?,
     };
     let text = source.trim_start_matches('\u{feff}');
-    let libraries = registry(&screen, env).map_err(|e| (1, e))?;
+    let libraries = registry(&screen, env).map_err(|e| (1, None, e))?;
     let registry = libraries.as_ref();
     let compile =
         |source: &str| compiled_with_observer(&screen, source, env, registry, true, &|_| {});
@@ -250,6 +260,7 @@ fn run_file<'a>(
                     file.file_name().unwrap().to_string_lossy()
                 ),
                 line: e.line,
+                column: (e.column > 0).then_some(e.column),
                 scenario: selected.map(str::to_owned),
                 error: Some(e.message),
                 unanswered: vec![],
@@ -257,16 +268,17 @@ fn run_file<'a>(
             return Ok(());
         }
     };
-    let scenarios = Scenarios::load(&screen).map_err(|s| (1, s))?;
+    let scenarios = Scenarios::load(&screen).map_err(|s| (1, None, s))?;
     let prepared = runner
         .prepare(compiled.document, registry, compiled.document_functions)
-        .map_err(|e| (1, e))?;
+        .map_err(|e| (1, None, e))?;
     for block in blocks {
         let mut test = Test {
             file: file.to_string_lossy().into_owned(),
             name: block.name.clone(),
             scenario: selected.map(str::to_owned),
             line: block.line,
+            column: None,
             error: None,
             unanswered: vec![],
         };
@@ -309,7 +321,7 @@ pub(crate) fn run_as(
             .clone()
     };
     for file in test_files(path, name)? {
-        if let Err((line, e)) = run_file(&file, runner, filter, selected, &mut report) {
+        if let Err((line, column, e)) = run_file(&file, runner, filter, selected, &mut report) {
             report.0.push(Test {
                 file: file.to_string_lossy().into_owned(),
                 name: file
@@ -319,6 +331,7 @@ pub(crate) fn run_as(
                     .into_owned(),
                 scenario: selected.map(str::to_owned),
                 line,
+                column,
                 error: Some(e),
                 unanswered: vec![],
             })
@@ -578,6 +591,7 @@ fn a_test_with_no_answer_says_so_whether_it_passed_or_not() {
         name: "a card".into(),
         scenario: None,
         line: 1,
+        column: None,
         error: error.map(str::to_owned),
         unanswered: vec!["app.load".into()],
     };

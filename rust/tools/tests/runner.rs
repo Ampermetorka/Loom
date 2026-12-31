@@ -203,7 +203,7 @@ VStack { Sprite("hero").id("sheet"); Svg("badge.svg").id("badge") }"#,
     let missing = run();
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(valid, "1 passed, 0 failed");
-    assert!(missing.contains("main.loom:2 "), "{missing}");
+    assert!(missing.contains("main.loom:2:13 "), "{missing}");
     assert!(missing.contains("spritesheet aseprite:"), "{missing}");
 }
 
@@ -3235,6 +3235,25 @@ test "valid" { expect(n == 7) }"#,
     ] {
         assert!(summary.contains(part), "{part}: {summary}");
     }
+}
+
+#[test]
+fn a_syntax_or_compile_error_is_reported_with_its_line_and_column() {
+    let dir = document_cases(&[
+        ("broken.loom", "Text(\"a\")\nText(nope)"),
+        ("broken.test.loom", r#"test "one" { expect(true) }"#),
+        ("typo.loom", r#"Text("a")"#),
+        ("typo.test.loom", "test \"one\" {\n    expect(1 ==)\n}"),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    for part in [
+        "broken.loom:2:6 broken.test.loom did not run, the screen does not compile: unknown name nope",
+        "typo.test.loom:2:16 typo.test.loom: expected an expression",
+    ] {
+        assert!(summary.contains(part), "{part}: {summary}");
+    }
+    assert!(report.json().contains("\"column\":16"), "{}", report.json());
 }
 
 #[test]
