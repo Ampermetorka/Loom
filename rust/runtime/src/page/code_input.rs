@@ -65,30 +65,6 @@ impl Page<'_> {
         loose.into_iter().for_each(|id| self.layout.forget_code(id));
     }
 
-    pub fn take_code_cells(&mut self, id: crate::identity::InstanceId, cells: &[Option<u8>]) -> Result<()> {
-        self.layout.ensure_by_identity();
-        let Some(element) = self.layout.live(id) else { return Ok(()) };
-        let instance = self.layout.instance_of(element);
-        if !self.is_code(instance) || crate::access::is_secret(&self.session, instance)?
-            || crate::controls::field_capture::protected_ancestor(&self.session, instance as usize)
-        {
-            return Ok(());
-        }
-        let mut entry = self.layout.typed_code(&self.session, instance)?;
-        if entry.cells().len() != cells.len() || !entry.cells().iter().flatten().eq(cells.iter().flatten()) {
-            return Ok(());
-        }
-        if entry.cells() != cells {
-            for (i, &digit) in cells.iter().enumerate() {
-                entry.set(digit, i);
-            }
-            self.layout.keep_code(&self.session, instance, &entry);
-            self.framed_at = None;
-            self.show_rows_again();
-        }
-        Ok(())
-    }
-
     pub fn code_caret(&mut self, offset: Option<usize>) -> Option<(usize, Frame)> {
         let instance = self.focus().filter(|&instance| self.is_code(instance))?;
         let entry = self.layout.typed_code(&self.session, instance).ok()?;

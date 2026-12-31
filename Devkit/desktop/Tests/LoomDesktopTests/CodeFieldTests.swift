@@ -35,7 +35,7 @@ final class CodeFieldTests: DesktopTextTestCase {
         }
     }
 
-    private func type(_ text: String, in screen: Screen) throws { screen.edit(0, session: try XCTUnwrap(screen.rustCodeInput?.field.session ?? screen.painter.field?.session), range: nil, text: text, selected: nil) }
+    private func type(_ text: String, in screen: Screen) throws { screen.edit(0, session: try XCTUnwrap(screen.rustCodeInput?.field.session), range: nil, text: text, selected: nil) }
 
     private func click(_ x: CGFloat, in screen: Screen, _ field: Element, button: UInt32 = 0) {
         let frame = screen.absoluteFrame(field), p = CGPoint(x: frame.minX + x, y: frame.midY)
@@ -50,8 +50,7 @@ final class CodeFieldTests: DesktopTextTestCase {
     }
 
     private func focused(_ screen: Screen, _ field: Element) -> Int? {
-        let rust = screen.rustCodeInput.flatMap { $0.element === field ? $0.field.frame : nil }
-        guard let caret = rust ?? screen.painter.field.flatMap({ $0.element === field ? screen.caret($0.session, $0.edit.selection) : nil }) else { return nil }
+        guard let caret = screen.rustCodeInput.flatMap({ $0.element === field ? $0.field.frame : nil }) else { return nil }
         let origin = screen.absoluteFrame(field).origin
         return LoomCodeCells(count: 4, in: field.frame.size).index(at: CGPoint(x: caret.midX - origin.x, y: caret.midY - origin.y))
     }
@@ -74,7 +73,7 @@ final class CodeFieldTests: DesktopTextTestCase {
         XCTAssertEqual(screen.rustFieldElement?.style.id, "name")
         press("shift+tab", in: screen)
         XCTAssertEqual(focused(screen, field), 3)
-        XCTAssertEqual(screen.painter.field?.edit.selection.isEmpty ?? screen.rustCodeInput.map { $0.field.anchor == $0.field.caret }, true)
+        XCTAssertEqual(screen.rustCodeInput.map { $0.field.anchor == $0.field.caret }, true)
     }
 
     func testOtherKeysShakeTheFocusedCell() throws {

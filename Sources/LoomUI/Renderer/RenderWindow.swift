@@ -75,10 +75,10 @@ public extension LoomRenderWindow {
     func show(cursor: UInt32) { loom_cursor(cursor) }
     func hold(cursor: UInt32?) { loom_cursor_hold(cursor ?? .max) }
     func offerSelection(_ text: String) { loom_host_select(text) }
-    func pasteSelection() { loom_host_paste_selection() }
+    func pasteSelection() { loom_host_paste(true) }
     func copy(_ text: String) { loom_host_copy(text) }
     func dragText(_ text: String) { _ = loom_host_drag_text(text) }
-    func paste() { loom_host_paste() }
+    func paste() { loom_host_paste(false) }
     func open(link: String) { loom_host_open_url(link) }
 
     func publish(_ field: RenderedField) {

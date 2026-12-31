@@ -1768,17 +1768,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("drafts"), Input::List(drafts)] => {
-            let (drafts, code) = match drafts.split_last() {
-                Some((&Input::List(&[way @ Input::List(_), Input::List(digits)]), rest)) => {
-                    if digits.len() > u8::MAX as usize { return None }
-                    let cells = digits.iter().map(|d| match *d {
-                        Input::Null => Some(None),
-                        n => Some(Some(integer::<u8>(n).filter(|&n| n < 10)?)),
-                    }).collect::<Option<Vec<_>>>()?;
-                    (rest, row_ways::rows(page, &[way])?.pop()?.map(|id| (id, cells)))
-                }
-                _ => (drafts, None),
-            };
             let pairs = drafts.iter().map(|&draft| match draft {
                 Input::List(&[place, Input::Text(text)]) => Some((place, text)),
                 _ => None,
@@ -1798,7 +1787,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 })
             }).collect();
             page.take_drafts(drafts);
-            if let Some((id, cells)) = code { page.take_code_cells(id, &cells).ok()?; }
             w.byte(1)?;
         }
         [Input::Text("secretField"), Input::Text(name)] => {
@@ -5995,26 +5983,6 @@ fn drawn_code_cells_report_only_opaque_public_digits() {
     "#);
     let read = |name, time| query(id, &[Input::Text("codeCells"), Input::Text(name), Input::Double(time)]);
     assert_eq!(read("code", 1.).unwrap(), [3, 7, 255, 255]);
-    let handle = find::<PageHandle>(id).unwrap();
-    let path = {
-        let guard = handle.lock().unwrap();
-        let page = &guard.as_ref().unwrap().page;
-        let instance = page.named_instance("code").unwrap() as usize;
-        let nodes = page.snapshot().unwrap().session.instances();
-        let step = |n: usize| [Input::Int(nodes[n].node.0.into()), Input::Int(0), Input::Null];
-        [step(nodes[instance].parent.unwrap() as usize), step(instance)].concat()
-    };
-    let transfer = |digit| query(id, &[Input::Text("drafts"), Input::List(&[Input::List(&[
-        Input::List(&path), Input::List(&[Input::Int(3), Input::Null, Input::Int(digit), Input::Null])
-    ])])]);
-    assert!(transfer(10).is_none());
-    assert_eq!(transfer(8).unwrap(), [1]);
-    let present = || super::step(id, Some(&super::motion_tests::packet(None, None)), super::Output::Advance).state;
-    assert_eq!(present(), crate::DONE);
-    assert_eq!(read("code", 2.).unwrap(), [3, 7, 255, 255]);
-    assert_eq!(transfer(7).unwrap(), [1]);
-    assert_eq!(present(), crate::DONE);
-    assert_eq!(read("code", 2.).unwrap(), [3, 255, 7, 255]);
     assert!(read("code", f64::NAN).is_none());
     assert!(read("private", 1.).is_none());
     assert!(read("hidden", 1.).is_none());

@@ -17,7 +17,6 @@ public final class Look {
     let hasStateColor: Bool
     let hasMatrix: Bool
     var fieldContent: AnyObject?
-    var digits: CodeDigits? { fieldContent as? CodeDigits }
     let scrollPath: LoomScrollPath?
 
     init(_ e: Element, _ palette: Palette, _ generation: Int) {

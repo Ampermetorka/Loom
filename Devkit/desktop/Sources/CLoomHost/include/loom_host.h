@@ -1115,10 +1115,9 @@ void loom_host_on_lift(bool (*_Nonnull lift)(double velocity_x, double velocity_
 void loom_host_on_scroll_reset(void (*_Nonnull reset)(bool started, bool touch, LoomScrollState sample));
 void loom_host_on_paste(void (*_Nonnull paste)(bool plain));
 void loom_host_on_fonts(void (*_Nonnull changed)(void));
-void loom_host_paste(void);
+void loom_host_paste(bool primary);
 void loom_host_copy(const char *_Nonnull text);
 void loom_host_select(const char *_Nonnull text);
-void loom_host_paste_selection(void);
 void loom_host_open_url(const char *_Nonnull url);
 void loom_host_quit(void);
 

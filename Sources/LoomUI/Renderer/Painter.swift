@@ -142,7 +142,6 @@ public final class Painter {
         }
         let made = Look(e, palette, type.looks)
         if kept == nil || kept is Look { e.renderObject = made }
-        if e.kind == .codeField { made.fieldContent = (kept as? Look)?.digits ?? CodeDigits(e) }
         if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         return made
     }

@@ -672,7 +672,7 @@ mod tests {
         extern "C" fn mouse(kind: u32, _: f32, _: f32, button: u32, _: u32, _: u32) {
             match (kind, button) {
                 (1, 0) => window::loom_host_select(c"picked".into()),
-                (1, 2) => window::loom_host_paste_selection(),
+                (1, 2) => window::loom_host_paste(true),
                 _ => {}
             }
         }

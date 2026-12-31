@@ -72,7 +72,7 @@ extension Screen {
         return true
     }
 
-    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField].contains(e.kind) || [.textField, .searchField, .codeField].contains(e.kind) && !Field.secret(e) }
+    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField, .codeField].contains(e.kind) || [.textField, .searchField].contains(e.kind) && !Field.secret(e) }
 
     private static weak var wantedInput: Element?
     private static var wantedInputLook = (selectAll: false, reveals: true)

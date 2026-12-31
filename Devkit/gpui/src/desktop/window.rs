@@ -3494,13 +3494,8 @@ pub fn loom_host_on_scroll_reset(reset: extern "C" fn(bool, bool, LoomScrollStat
 }
 
 #[ffi_export]
-pub fn loom_host_paste() {
-    PENDING.with_borrow_mut(|p| p.paste = true);
-}
-
-#[ffi_export]
-pub fn loom_host_paste_selection() {
-    PENDING.with_borrow_mut(|p| p.paste_selection = true);
+pub fn loom_host_paste(primary: bool) {
+    PENDING.with_borrow_mut(|p| if primary { p.paste_selection = true } else { p.paste = true });
 }
 
 #[ffi_export]

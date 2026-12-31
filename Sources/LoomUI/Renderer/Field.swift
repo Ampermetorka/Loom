@@ -37,7 +37,7 @@ final class FieldTexts {
 
     func text(_ e: Element) -> String { Self.key(e).flatMap { told[$0] ?? kept[$0] } ?? e.style.text }
 
-    func drafts(in screen: Screen, _ way: (Element) -> [Value]?) -> [Value] {
+    func drafts(in screen: Screen) -> [Value] {
         forgetHidden(in: screen)
         guard !kept.isEmpty else { return [] }
         var drafts: [Value] = []

@@ -263,7 +263,7 @@ fn a_copied_cell_is_pasted_as_text_and_not_as_its_picture() {
     field::loom_host_field(1, false, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
     let table = Desktop::connect();
     table.copy_cell();
-    loom_host_paste();
+    loom_host_paste(false);
     let asked = run("Paste", |_, _| {
         let (mut asked, end) = (Vec::new(), Instant::now() + PATIENCE);
         while !PASTED.load(Ordering::Relaxed) && Instant::now() < end {
