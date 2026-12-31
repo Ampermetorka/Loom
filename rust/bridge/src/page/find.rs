@@ -830,7 +830,7 @@ impl Search {
     fn passed(&self, from: Option<usize>, to: usize, forward: bool) -> Option<u32> {
         let row = |at: usize| self.found[at].row;
         let (from, to) = (from.map(row), row(to));
-        let mut rows = self.pending.iter().map(|pending| pending.row);
+        let rows = self.pending.iter().map(|pending| pending.row);
         let is_between = |at: u32| match (from, forward) {
             (None, true) => at < to,
             (None, false) => at > to,
@@ -840,7 +840,8 @@ impl Search {
         if forward {
             rows.filter(|&at| is_between(at)).min_by_key(|&at| at.wrapping_sub(from.map_or(0, |from| from + 1)))
         } else {
-            rows.rfind(|&at| is_between(at))
+            let before = from.map_or(u32::MAX, |from| from.wrapping_sub(1));
+            rows.filter(|&at| is_between(at)).min_by_key(|&at| before.wrapping_sub(at))
         }
     }
 }

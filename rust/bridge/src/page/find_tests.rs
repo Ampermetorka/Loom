@@ -1084,3 +1084,59 @@ fn letters_that_a_picture_replaces_are_not_read() {
         assert_eq!(page.finish(id).0.found, found, "{query}");
     }
 }
+
+#[test]
+fn stepping_backward_across_wrap_passes_the_nearest_pending_row_before_wrapping() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+        VStack { if i == 30 || i == 70 { Text("needle \(i)") } else { if i == 10 || i == 90 { Text("needle far").lineLimit(1) } else { Text("row \(i)") } } }.frame(height: 30)
+    } } }"#);
+    let (id, _) = page.open("needle", Null).unwrap();
+    assert_eq!(page.finish(id).0, Told { status: 1, processed: 100, found: 2 });
+    let mut reply = page.ask("findOrder", &[Int(id)]).unwrap();
+    let found: Vec<_> = (0..reply.count()).map(|_| reply.count() as i64).collect();
+    assert_eq!(found.len(), 2);
+    let step = |from: V, to: i64, forward: bool| {
+        let mut reply = page.ask("findStep", &[Int(id), from, Int(to), Bool(forward)]).unwrap();
+        (!reply.is_at_end()).then(|| reply.count())
+    };
+    assert_eq!(step(Int(found[0]), found[1], false), Some(10));
+    assert_eq!(step(Int(found[1]), found[0], true), Some(90));
+    assert_eq!(step(Null, found[1], false), Some(90));
+    assert_eq!(step(Null, found[0], true), Some(10));
+
+    let single = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+        VStack { if i == 50 { Text("needle \(i)") } else { if i == 10 || i == 90 { Text("needle far").lineLimit(1) } else { Text("row \(i)") } } }.frame(height: 30)
+    } } }"#);
+    let (id, _) = single.open("needle", Null).unwrap();
+    assert_eq!(single.finish(id).0, Told { status: 1, processed: 100, found: 1 });
+    let mut reply = single.ask("findOrder", &[Int(id)]).unwrap();
+    let found: Vec<_> = (0..reply.count()).map(|_| reply.count() as i64).collect();
+    assert_eq!(found.len(), 1);
+    let only = found[0];
+    let step_single = |from: V, forward: bool| {
+        let mut reply = single.ask("findStep", &[Int(id), from, Int(only), Bool(forward)]).unwrap();
+        (!reply.is_at_end()).then(|| reply.count())
+    };
+    assert_eq!(step_single(Int(only), false), Some(10));
+    assert_eq!(step_single(Int(only), true), Some(90));
+
+    let at_zero = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+        VStack { if i == 0 || i == 70 { Text("needle \(i)") } else { if i == 80 || i == 90 { Text("needle far").lineLimit(1) } else { Text("row \(i)") } } }.frame(height: 30)
+    } } }"#);
+    let (id, _) = at_zero.open("needle", Null).unwrap();
+    assert_eq!(at_zero.finish(id).0, Told { status: 1, processed: 100, found: 2 });
+    let mut reply = at_zero.ask("findOrder", &[Int(id)]).unwrap();
+    let found: Vec<_> = (0..reply.count()).map(|_| reply.count() as i64).collect();
+    let mut reply = at_zero.ask("findStep", &[Int(id), Int(found[0]), Int(found[1]), Bool(false)]).unwrap();
+    assert_eq!((!reply.is_at_end()).then(|| reply.count()), Some(90));
+
+    let inner = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+        VStack { if i == 30 || i == 70 { Text("needle \(i)") } else { if i == 40 || i == 60 { Text("needle far").lineLimit(1) } else { Text("row \(i)") } } }.frame(height: 30)
+    } } }"#);
+    let (id, _) = inner.open("needle", Null).unwrap();
+    assert_eq!(inner.finish(id).0, Told { status: 1, processed: 100, found: 2 });
+    let mut reply = inner.ask("findOrder", &[Int(id)]).unwrap();
+    let found: Vec<_> = (0..reply.count()).map(|_| reply.count() as i64).collect();
+    let mut reply = inner.ask("findStep", &[Int(id), Int(found[1]), Int(found[0]), Bool(false)]).unwrap();
+    assert_eq!((!reply.is_at_end()).then(|| reply.count()), Some(60));
+}
