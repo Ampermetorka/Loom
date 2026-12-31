@@ -309,6 +309,10 @@ impl World {
     }
 
     pub fn region(&mut self, lower: V2, upper: V2, limit: i32) -> Vec<i32> {
+        self.region_where(lower, upper, limit, |_| true)
+    }
+
+    pub fn region_where(&mut self, lower: V2, upper: V2, limit: i32, keeps: impl Fn(i32) -> bool) -> Vec<i32> {
         let mut result = Vec::new();
         if !valid_vector(lower) || !valid_vector(upper) || limit <= 0 {
             return result;
@@ -322,7 +326,7 @@ impl World {
         for &id in found.as_slice() {
             let body = self.shapes[id as usize].body;
             let overlaps = world.shape_aabb(id, world.sim_of(id).transform()).overlaps(bounds);
-            if overlaps && !result.contains(&body) {
+            if overlaps && keeps(body) && !result.contains(&body) {
                 result.push(body);
                 if result.len() == limit as usize {
                     break;

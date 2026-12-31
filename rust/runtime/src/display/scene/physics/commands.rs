@@ -8,6 +8,7 @@ use loom_physics_2d::box_cast::BoxCast;
 use loom_physics_2d::geometry::Geometry;
 use loom_physics_2d::math::{PI, Transform, V2, length};
 use loom_physics_2d::types::BodyType;
+use std::collections::HashSet;
 
 fn r1(v: f32) -> Input<'static> {
     Input::Double((f64::from(v) * 10.).round() / 10.)
@@ -281,12 +282,17 @@ impl Simulation {
                 };
                 let lo = V2::new(x1.min(x2), y1.min(y2));
                 let hi = V2::new(x1.max(x2), y1.max(y2));
+                let named: HashSet<i32> = self
+                    .members
+                    .values()
+                    .filter(|m| m.label.as_deref().is_some_and(|label| !label.is_empty()))
+                    .map(|m| m.id)
+                    .collect();
                 let mut names: Vec<String> = self
                     .world
-                    .region(lo / s, hi / s, 64)
+                    .region_where(lo / s, hi / s, 64, |body| named.contains(&body))
                     .into_iter()
                     .map(|body| self.label_of(body).to_owned())
-                    .filter(|s| !s.is_empty())
                     .collect();
                 self.append_soft_ids(lo, hi, &mut names);
                 names.sort();
@@ -793,5 +799,45 @@ mod tests {
         let reset = query(&mut sims, &constants, &mut arena, "p2d.body", &[Input::Text("ball")]).unwrap();
         assert_eq!(field(&constants, &arena, reset, "x"), Some(Value::Double(100.)));
         assert_eq!(field(&constants, &arena, reset, "vx"), Some(Value::Double(0.)));
+    }
+
+    #[test]
+    fn region_query_counts_only_named_bodies() {
+        let frame = Frame { x: 0., y: 0., width: 400., height: 300. };
+        let world = InstanceId(1);
+        let mut sims = Simulations::default();
+        let item = |kind, label: Option<&str>| Item {
+            body: box_body(kind),
+            links: None,
+            name: crate::layout::tree::NIL,
+            label: label.map(Arc::from),
+            circle: true,
+            corner: 0.,
+            size: [2., 2.],
+            layout: [100., 100.],
+        };
+        sims.begin(world, frame, Config { limit: 128, ..world_config() }, Trust::App, 0.);
+        for i in 0..70 {
+            sims.place(world, InstanceId(10 + i), item(BodyType::Dynamic, None), V2::new(1., 1.), 0.).unwrap();
+        }
+        sims.place(world, InstanceId(2), item(BodyType::Static, Some("coin")), V2::new(1., 1.), 0.).unwrap();
+        sims.finish();
+
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let corners = [0., 0., 400., 300.].map(Input::Double);
+        let found = query(&mut sims, &constants, &mut arena, "p2d.regionQuery", &corners).unwrap();
+        let Value::List(range) = found else { panic!("{found:?}") };
+        let values = Values { constants: &constants, arena: &arena };
+        let names: Vec<_> = values
+            .list(range)
+            .unwrap()
+            .iter()
+            .map(|&item| match item {
+                Value::String(id) => values.string(id).unwrap(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(names, ["coin"]);
     }
 }
