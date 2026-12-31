@@ -1,0 +1,65 @@
+== typing-words: word by word to the left
+> {"at": 0.7, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
+  - selection 9 9
+  + selection 14 14
+
+== typing-words: word by word to the left
+> {"at": 0.8, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
+  - selection 4 4
+
+== typing-words: word by word to the left
+> {"at": 0.9, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
+  - selection 0 0
+  + selection 7 7
+
+== typing-words: word by word to the left
+> {"at": 1.0, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
+  + selection 4 4
+
+== typing-words: words are erased from the end
+> {"at": 2.0, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
+  - ! change "name" "one two, "
+  - text "one two, "
+  - selection 9 9
+  - reads.name "one two, "
+  - reads.last "Last: one two,"
+  + ! change "name" "one two, three"
+  + text "one two, three"
+  + selection 14 14
+  + reads.name "one two, three"
+  + reads.last "Last: one two, three"
+
+== typing-words: words are erased from the end
+> {"at": 2.1, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
+  - ! change "name" "one "
+  - text "one "
+  - selection 4 4
+  - reads.name "one "
+  - reads.last "Last: one"
+  + ! change "name" "one two, "
+
+== typing-words: words are erased from the end
+> {"at": 2.2, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
+  - ! change "name" ""
+  - text ""
+  - selection 0 0
+  - reads.name ""
+  - reads.last "Last:"
+  + ! change "name" "one two"
+  + text "one two"
+  + selection 7 7
+  + reads.name "one two"
+  + reads.last "Last: one two"
+
+== typing-words: words are erased from the end
+> {"at": 2.4, "kind": "key", "key": "z", "modifiers": ["ctrl", "shift"]}
+  - ! change "name" ""
+  - text ""
+  - selection 0 0
+  - reads.name ""
+  - reads.last "Last:"
+  + ! change "name" "one two"
+  + text "one two"
+  + selection 7 7
+  + reads.name "one two"
+  + reads.last "Last: one two"
