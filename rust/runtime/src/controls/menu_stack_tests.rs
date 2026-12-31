@@ -85,6 +85,24 @@ fn a_submenu_is_asked_for_once_per_row() {
 }
 
 #[test]
+fn a_replacement_in_the_same_row_can_load_its_own_submenu() {
+    let mut stack = open(&[(vec![row("Folders", ENABLED | SUBMENU)], None)]);
+    let first = stack.child(0, 0, true, true).load.unwrap();
+    stack.rows(0, vec![row("Teams", ENABLED | SUBMENU)], None, None, false);
+    let next = stack.child(0, 0, true, true).load;
+    assert!(next.is_some() && next != Some(first));
+    let reply = |request| Loaded {
+        request,
+        nonempty: true,
+        same_source: true,
+        under: Some(0),
+        ..Default::default()
+    };
+    assert_eq!(stack.loaded(0, 0, reply(first)), None);
+    assert_eq!(stack.loaded(0, 0, reply(next.unwrap())), Some(Some(Focus::Pointer)));
+}
+
+#[test]
 fn loaded_rows_open_the_submenu_only_for_the_last_request() {
     let mut stack = open(&[(vec![row("Move", ENABLED | SUBMENU)], None)]);
     stack.select(0, Some(0), true);

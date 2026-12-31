@@ -273,6 +273,12 @@ impl MenuStack {
         };
         let new = entries(&rows);
         let old = entries(&self.levels[level].rows);
+        if let Some(pending) = &self.levels[level].loading {
+            let row = pending.load.row;
+            if !new.get(row).is_some_and(|entry| entry.opens(old[row].title, old[row].source)) {
+                self.levels[level].loading = None;
+            }
+        }
         let update = submenu::update(
             &new,
             &old,

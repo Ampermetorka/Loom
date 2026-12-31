@@ -20,7 +20,7 @@ pub struct Entry {
     pub hovers: bool,
 }
 impl Entry {
-    fn opens(self, title: u64, source: Option<u64>) -> bool {
+    pub(super) fn opens(self, title: u64, source: Option<u64>) -> bool {
         self.submenu && self.source == source && (source.is_some() || self.title == title)
     }
 }
