@@ -604,6 +604,19 @@ fn placed(page: &Page) -> Option<Vec<f64>> {
 }
 
 #[test]
+fn a_narrow_screen_keeps_the_completion_list_on_screen_without_the_detail_column() {
+    let mut page = Page::default();
+    let screen = sides(&[0., 0., 640., 900.]);
+    page.send("panelPlaced", &[Value::Bool(false), sides(&[100., 300., 1., 16.]), screen.clone(), screen]);
+    let top = record(&[("label", word("top")), ("kind", word("field")), ("doc", record(&[("name", word("top"))]))]);
+    page.send("panelList", &[Value::list(vec![top]), word("t")]);
+    assert_eq!(placed(&page), Some(vec![76., 87., 450., 210.]));
+    let frame = &page.states["completionFrame"];
+    assert_eq!(field(frame, "w"), field(frame, "list"));
+    assert_eq!(field(frame, "list"), &Value::Double(450.));
+}
+
+#[test]
 fn a_list_in_its_own_window_grows_with_a_documentation_and_goes_back_to_a_plain_one() {
     let mut page = panel();
     let top = record(&[("label", word("top")), ("kind", word("field")), ("doc", record(&[("name", word("top")), ("kind", word("field"))]))]);
