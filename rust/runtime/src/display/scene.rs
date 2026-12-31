@@ -2007,7 +2007,7 @@ impl PageLayout {
         self.on_path(e, frame, self.turn_of(e, frame))
     }
 
-    pub(super) fn turn_of(&self, e: u32, frame: Frame) -> Option<Affine> {
+    pub fn turn_of(&self, e: u32, frame: Frame) -> Option<Affine> {
         let turn = self.turn(e);
         (turn != Turn::STILL).then(|| self.turned(e, turn, frame))
     }
