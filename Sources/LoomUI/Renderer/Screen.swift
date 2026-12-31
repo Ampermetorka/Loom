@@ -2699,12 +2699,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func step(_ e: Element, by direction: Int) {
-        if e.kind == .stepSlider {
-            guard let page = hostedPage, let id = page.handles([e]).first?.id,
-                  var answer = page.observe([.string("adjustStep"), .int(id), .int(direction)]), let index = answer.count() else { return }
-            return change(e, .int(index))
-        }
-        if e.kind == .slider, let next = LoomSliderStep.value(from: currentValue(e.style), by: direction, style: e.style) { change(e, .double(next)) }
+        guard let page = hostedPage, let id = page.handles([e]).first?.id,
+              var answer = page.observe([.string("adjustStep"), .int(id), .int(direction)]),
+              let next = e.kind == .slider ? answer.double().map(Value.double) : answer.count().map(Value.int) else { return }
+        change(e, next)
     }
 
     func reveal(_ e: Element, _ part: CGRect? = nil, pages: Bool = true, margin: CGFloat = 0) {

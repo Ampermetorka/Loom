@@ -1636,7 +1636,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("flightRoute"), Input::Int(id)] |
         [Input::Text("flightRoute"), Input::Int(id), Input::Text("mount")] => super::flights::route(&page.snapshot().ok()?, id as u64, request.len() == 3, &mut w)?,
         [Input::Text("adjustStep"), Input::Int(id), Input::Int(direction @ (-1 | 1))] => {
-            w.count(page.adjust_step(id as u64, direction as i32)?)?;
+            match page.adjust_step(id as u64, direction as i32)? {
+                Input::Int(index) => w.count(usize::try_from(index).ok()?)?,
+                Input::Double(value) => w.floats(&[value])?,
+                _ => return None,
+            }
         }
         [Input::Text("stepThumb"), Input::Int(id), now] => {
             let now = number(now).filter(|time| time.is_finite())?;
@@ -3853,6 +3857,26 @@ VStack {
     assert_eq!(step(Input::List(&address), -1).unwrap(), 0u32.to_le_bytes());
     assert!(step(Input::List(&address), 1).unwrap().is_empty());
     assert!(step(identity, 2).is_none());
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_step_of_a_slider_answers_its_next_value_and_nothing_at_the_end() {
+    let id = super::motion_tests::test_page(r#"VStack {
+    Slider(90, min: 0, max: 100, step: 30).onChange { emit("a", newValue) }.id("slider")
+    Slider(90, min: 0, max: 100, step: 30).onChange { emit("a", newValue) }.disabled(true).id("off")
+    StepSlider(value: 0, steps: ["One", "Two"]).onChange { emit("a", newValue) }.id("steps")
+}"#);
+    let step = |name, d| {
+        let layer = query(id, &[Input::Text("namedLayer"), Input::Text(name)]).unwrap();
+        let identity = Input::Int(i64::from_le_bytes(layer[..8].try_into().unwrap()));
+        query(id, &[Input::Text("adjustStep"), identity, Input::Int(d)])
+    };
+    assert_eq!(step("slider", 1).unwrap(), 100f64.to_le_bytes());
+    assert_eq!(step("slider", -1).unwrap(), 60f64.to_le_bytes());
+    assert_eq!(step("steps", 1).unwrap(), 1u32.to_le_bytes());
+    assert!(step("steps", -1).is_none());
+    assert!(step("off", 1).is_none());
     assert!(crate::free(id));
 }
 

@@ -1773,20 +1773,19 @@ impl<'doc> Page<'doc> {
         }
     }
 
-    pub fn adjust_step(&mut self, identity: u64, direction: i32) -> Option<usize> {
-        use crate::controls::widgets::Kind::StepSlider;
+    pub fn adjust_step(&mut self, identity: u64, direction: i32) -> Option<Input<'static>> {
+        use crate::controls::widgets::Kind::{Slider, StepSlider};
         self.sync_controls().ok()?;
         let state = self.interaction.as_mut()?;
         let id = InstanceId(identity);
-        let instance = state.view.targets().iter().position(|target| {
-            target.identity == id && target.control.kind == StepSlider && !target.control.disabled && !target.control.busy
-        })? as u32;
+        let (instance, kind) = state.view.targets().iter().enumerate().find_map(|(instance, target)| {
+            let control = &target.control;
+            (target.identity == id && matches!(control.kind, Slider | StepSlider) && !control.disabled && !control.busy)
+                .then_some((instance as u32, control.kind))
+        })?;
         match state.controls.adjust(instance, id, direction)? {
-            Change::Pick { index, .. } => Some(index),
-            Change::Adjust { .. } => match state.actions.adjustment(&self.session, instance, StepSlider, direction).ok()?? {
-                Input::Int(index) => usize::try_from(index).ok(),
-                _ => None,
-            },
+            Change::Pick { index, .. } => Some(Input::Int(index as i64)),
+            Change::Adjust { .. } => state.actions.adjustment(&self.session, instance, kind, direction).ok()?,
             _ => None,
         }
     }

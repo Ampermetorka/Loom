@@ -1813,8 +1813,11 @@ impl Controls {
                 Input::HoverAction { point, slide } => {
                     self.leave_removed();
                     let place = scene.slide(slide);
-                    let hit = point.and_then(|p| self.hover_targets(scene, p, 1).targets[0]);
-                    self.hover_action(scene, hit.map(|h| Hit { instance: h.instance, point: h.local }), None, point, false);
+                    let questions = if scene.sliders.is_empty() { 1 } else { 1 | 8 };
+                    let targets = point.map_or_else(Default::default, |p| self.hover_targets(scene, p, questions).targets);
+                    let [hit, _, _, scrubbed, ..] = targets.map(|t| t.map(|h| Hit { instance: h.instance, point: h.local }));
+                    self.scrub_hover(scene, scrubbed);
+                    self.hover_action(scene, hit, None, point, false);
                     scene.put_back(place);
                 }
                 Input::LeaveHover(point) => {
