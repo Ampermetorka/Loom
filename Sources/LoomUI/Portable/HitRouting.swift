@@ -102,24 +102,3 @@ struct LoomNativeHitWalk<View: AnyObject> {
         return nil
     }
 }
-
-enum LoomHitClip {
-    static func cuts(_ point: CGPoint, off e: Element, owners: [ObjectIdentifier], frame: (Element) -> CGRect?) -> Bool {
-        guard !owners.isEmpty else { return false }
-        var ancestor = e.parent
-        while let candidate = ancestor {
-            ancestor = candidate.parent
-            guard owners.contains(ObjectIdentifier(candidate)), let rect = frame(candidate) else { continue }
-            if !contains(point, in: rect, radius: candidate.style.cornerRadius) { return true }
-        }
-        return false
-    }
-
-    static func contains(_ point: CGPoint, in rect: CGRect, radius: CGFloat) -> Bool {
-        guard rect.contains(point) else { return false }
-        let radius = min(radius, min(rect.width, rect.height) / 2)
-        guard radius > 0 else { return true }
-        let x = max(rect.minX + radius - point.x, point.x - rect.maxX + radius, 0), y = max(rect.minY + radius - point.y, point.y - rect.maxY + radius, 0)
-        return x * x + y * y <= radius * radius
-    }
-}

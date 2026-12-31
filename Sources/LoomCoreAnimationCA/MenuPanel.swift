@@ -26,11 +26,11 @@ public final class LoomMenuShadowLayer: CALayer {
 
     public required init?(coder: NSCoder) { nil }
 
-    fileprivate func unfold(_ player: LoomMenuPlayer, in shape: CGRect, radius: CGFloat) {
-        let outline = { (frame: LoomMenuFrame) in CGPath.rounded(frame.rect.tokenRect.offsetBy(dx: -shape.minX, dy: -shape.minY), radius) }
+    func unfold(in shape: CGRect, radius: CGFloat, play: (String, CALayer, (CGRect) -> Any) -> Void) {
+        let outline = { (frame: CGRect) in CGPath.rounded(frame.offsetBy(dx: -shape.minX, dy: -shape.minY), radius) }
         let area = cutout.bounds, origin = shadow.frame.origin
-        player.play("shadowPath", on: shadow, as: "unfold", outline)
-        player.play("path", on: cutout, as: "unfold") { frame in
+        play("shadowPath", shadow, outline)
+        play("path", cutout) { frame in
             let path = CGMutablePath()
             path.addRect(area)
             path.addPath(outline(frame), transform: CGAffineTransform(translationX: origin.x, y: origin.y))
@@ -121,7 +121,9 @@ struct LoomMenuPlayer {
             masks.append((target, mask))
         }
         play("opacity", on: layer, as: "bubbleAlpha") { NSNumber(value: $0.opacity) }
-        shadow?.unfold(self, in: shape, radius: radius)
+        shadow?.unfold(in: shape, radius: radius) { path, target, outline in
+            self.play(path, on: target, as: "unfold") { outline($0.rect.tokenRect) }
+        }
         LoomLayerTransaction.commit()
     }
 }

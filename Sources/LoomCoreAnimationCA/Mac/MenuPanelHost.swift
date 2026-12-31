@@ -61,9 +61,7 @@ public final class LoomMenuPanel: LoomPresentationSlot {
     public var backdropRect: NSRect? { didSet { if oldValue != backdropRect { relayout() } } }
 
     public init(content: NSView, backdrop: Backdrop, dark: Bool, fill color: CGColor, glassTint: CGColor? = nil, scale: CGFloat = 2, cornerRadius: CGFloat = LoomMenuPanel.cornerRadius, rim: Bool = true, shadow: Shadow? = .menu, glassHostsContent: Bool = true, rasterizesVeil: Bool = true) {
-        self.content = content
-        self.radius = cornerRadius
-        self.dark = dark
+        (self.content, self.radius, self.dark) = (content, cornerRadius, dark)
         edges = rim ? [CALayer(), CALayer()] : []
         self.shadowLayer = shadow.map { LoomMenuShadowLayer(radius: $0.radius, opacity: $0.opacity, drop: $0.drop) }
         let glass = backdrop == .glass ? LoomMenuPanel.makeGlass(cornerRadius: cornerRadius) : nil
@@ -89,11 +87,12 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         contentHost = glass != nil && glassHostsContent ? LoomLayerSlot(interactive: true).view : nil
         super.init(frame: .zero)
         route = { [weak self] hit, point in
-            guard let self else { return hit }
-            guard self.clipsContentHitsToReveal, hit === self.content || hit.isDescendant(of: self.content) else { return hit }
+            guard let self, self.clipsContentHitsToReveal, hit === self.content || hit.isDescendant(of: self.content) else { return hit }
             let local = self.view.convert(point, from: self.view.superview)
+            let mask = (self.content.layer?.mask).map { $0.presentation() ?? $0 }
+            let point = self.content.convert(local, from: self.view)
             if self.limit?.contains(local) != false,
-               self.content.layer?.mask?.presentation()?.frame.contains(self.content.convert(local, from: self.view)) != false { return hit }
+               LoomHitClip.contains(point, in: mask?.frame ?? self.content.bounds, radius: mask?.cornerRadius ?? self.radius) { return hit }
             guard self.limit == nil else { return self.view }
             for sibling in self.view.subviews.reversed() where sibling !== self.content && !self.content.isDescendant(of: sibling) {
                 if let fallback = sibling.hitTest(local) { return fallback }
@@ -159,10 +158,8 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         LoomLayerTransaction.begin(animated: false)
         shadowLayer?.update(roundedRect: layout.shape.tokenRect, cornerRadius: radius)
         for (line, edge) in zip(edges, [layout.rim, layout.hairline]) {
-            line.frame = edge.frame.tokenRect
-            line.borderWidth = edge.width
-            line.borderColor = CGColor(gray: edge.gray, alpha: edge.alpha)
-            line.cornerRadius = edge.radius
+            (line.frame, line.cornerRadius) = (edge.frame.tokenRect, edge.radius)
+            (line.borderWidth, line.borderColor) = (edge.width, CGColor(gray: edge.gray, alpha: edge.alpha))
         }
         LoomLayerTransaction.commit()
     }
@@ -174,6 +171,33 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         glass.setValue(cornerRadius, forKey: "cornerRadius")
         glass.wantsLayer = true
         return glass
+    }
+
+    public func animateReveal(_ track: LoomKeyframes, completion: (() -> Void)? = nil) {
+        let options = LoomKeyframeMirrorOptions(maximumDuration: track.duration, maximumRepeats: 1)
+        for case let part? in [content, glassClip == nil ? effect : nil] {
+            part.applyKeyframes(track, options) { [weak part, done = part === content ? completion : nil] in
+                part?.removeKeyframes()
+                done?()
+            }
+        }
+        guard glassClip != nil || !edges.isEmpty || shadowLayer != nil else { return }
+        let shape = bodyRect ?? bounds
+        guard let plan = LoomKeyframeMaskPlan(track, bounds: shape), let times = plan.samples["maskWidth"]?.keys else { return }
+        let frames = times.map { plan.shown(at: $0).rect }, keys = times.map { NSNumber(value: $0) }
+        func play(_ path: String, on layer: CALayer, _ value: (CGRect) -> Any) {
+            layer.add(CAKeyframeAnimation(path, values: frames.map(value), times: keys, seconds: track.duration), forKey: "reveal." + path)
+        }
+        let glass = glassClip == nil ? nil : effect?.layer
+        for part in [glassClip?.layer, glass].compactMap({ $0 }) + edges {
+            let inset = (shape.width - part.frame.width) / 2
+            play("bounds", on: part) { NSValue(rect: CGRect(origin: .zero, size: $0.insetBy(dx: inset, dy: inset).size)) }
+            play("position", on: part) { [anchor = part.anchorPoint] rect in
+                let box = rect.insetBy(dx: inset, dy: inset), origin = part === glass ? CGPoint.zero : box.origin
+                return NSValue(point: CGPoint(x: origin.x + anchor.x * box.width, y: origin.y + anchor.y * box.height))
+            }
+        }
+        shadowLayer?.unfold(in: shape, radius: radius, play: play)
     }
 
     public func animateShow(anchor: NSPoint, fromScale: CGFloat = LoomMenuPanel.appearScale) {

@@ -373,6 +373,48 @@ final class PortableMenuTests: HeldMotionTestCase {
         XCTAssertFalse(try picture(3) == round)
     }
 
+    func testRevealMasksMaterialAndContentAndRejectsHitsOutsideTheStrip() throws {
+        let content = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let panel = LoomMenuPanel(content: content, backdrop: .blur, fill: .clear, cornerRadius: 20, rim: false, shadow: nil)
+        panel.clipsContentHitsToReveal = true
+        panel.bodyRect = CGRect(x: 20, y: 10, width: 160, height: 80)
+        panel.backdropRect = panel.bodyRect
+        XCTAssertIdentical(panel.hitTest(CGPoint(x: 178, y: 12)), panel)
+        let seconds = (0...36).map { Double($0) / 36 * 0.3 }
+        func samples(_ delta: Double, _ swell: Double = 0, end: Double = 0) -> Value {
+            .list(seconds.map { t in
+                let anticipation = sin(min(1, t / 0.05) * .pi / 2)
+                let remaining = pow(1 - min(1, max(0, (t - 0.03) / 0.25)), 3)
+                return .double(end + (delta + swell * anticipation) * remaining)
+            })
+        }
+        let track = try XCTUnwrap(LoomKeyframes.parse([
+            "maskWidth": samples(-80, 4, end: 160), "maskHeight": samples(-40, 3, end: 80),
+            "maskX": samples(-40), "maskY": samples(-20), "maskRadius": .list([.int(20), .int(20)]),
+            "maskCurve": .string("continuous"), "duration": .double(0.3), "curve": .string("linear")
+        ]))
+        var completed = 0
+        panel.animateReveal(track) { completed += 1 }
+        let material = try XCTUnwrap(panel.materialView)
+        XCTAssertEqual(content.shownMask?.frame, CGRect(x: 0, y: 0, width: 80, height: 40))
+        XCTAssertEqual(material.shownMask, content.shownMask)
+        XCTAssertIdentical(panel.hitTest(CGPoint(x: 30, y: 20)), content)
+        for point in [CGPoint(x: 99, y: 11), CGPoint(x: 150, y: 70)] { XCTAssertIdentical(panel.hitTest(point), panel) }
+        pass(0.15)
+        XCTAssertEqual(completed, 0)
+        let mask = try XCTUnwrap(content.shownMask), box = mask.frame
+        let expected: [CGFloat] = [-0.281216, -0.210912, 149.313792, 74.797504]
+        for (value, target) in zip([box.minX, box.minY, box.width, box.height], expected) { XCTAssertEqual(value, target, accuracy: 0.001) }
+        XCTAssertEqual(mask.radius, 20)
+        XCTAssertTrue(mask.isContinuous)
+        XCTAssertEqual(material.shownMask, content.shownMask)
+        pass(0.2)
+        XCTAssertEqual(completed, 1)
+        for view in [content, material] { XCTAssertNil(view.shownMask) }
+        XCTAssertIdentical(panel.hitTest(CGPoint(x: 178, y: 12)), panel)
+        XCTAssertIdentical(panel.hitTest(CGPoint(x: 150, y: 70)), content)
+    }
+
     func testPortablePanelClipsContentHitsToCollapsedBackdrop() {
         let content = LoomHostView(frame: CGRect(x: 0, y: 0, width: 160, height: 80))
         let panel = LoomMenuPanel(content: content, backdrop: .veil, fill: .white)
@@ -381,10 +423,10 @@ final class PortableMenuTests: HeldMotionTestCase {
         panel.backdropRect = CGRect(x: 40, y: 20, width: 80, height: 40)
         XCTAssertTrue(panel.hitTest(CGPoint(x: 10, y: 10)) === panel)
         XCTAssertTrue(panel.hitTest(CGPoint(x: 60, y: 30)) === content)
-        panel.backdropRect = panel.bodyRect
-        XCTAssertTrue(panel.hitTest(CGPoint(x: 10, y: 10)) === content)
-        panel.backdropRect = nil
-        XCTAssertTrue(panel.hitTest(CGPoint(x: 10, y: 10)) === content)
+        for open in [panel.bodyRect, nil] {
+            panel.backdropRect = open
+            XCTAssertIdentical(panel.hitTest(CGPoint(x: 10, y: 10)), content)
+        }
     }
 
     func testACollapsedBackdropBlocksHitsBeforeItAsksWhatTheContentShows() {

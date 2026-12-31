@@ -84,8 +84,20 @@ public final class LoomMenuPanel: LoomHostView {
         guard let hit = super.hitTest(point) else { return nil }
         guard clipsContentHitsToReveal, hit === content || hit.isDescendant(of: content) else { return hit }
         let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
-        if limit?.contains(local) != false, content.shownFrame.contains(local) { return hit }
+        let mask = content.shownMask
+        if limit?.contains(local) != false, content.shownFrame.contains(local),
+           LoomHitClip.contains(content.convert(local, from: self), in: mask?.frame ?? content.bounds, radius: mask?.radius ?? content.cornerRadius) { return hit }
         return limit == nil ? subviews.reversed().lazy.filter { $0 !== self.content }.compactMap { $0.hitTest(local) }.first ?? self : self
+    }
+
+    public func animateReveal(_ track: LoomKeyframes, completion: (() -> Void)? = nil) {
+        let options = LoomKeyframeMirrorOptions(maximumDuration: track.duration, maximumRepeats: 1)
+        materialView?.applyKeyframes(track, options, completion: nil)
+        content.applyKeyframes(track, options) { [weak content, weak materialView] in
+            materialView?.removeKeyframes()
+            content?.removeKeyframes()
+            completion?()
+        }
     }
 
     public func animateShow(anchor: CGPoint, fromScale: CGFloat = LoomMenuPanel.appearScale) {
