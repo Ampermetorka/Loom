@@ -212,6 +212,7 @@ fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
         mac_page_exception(&doc, &tail(&doc))
     };
     assert_eq!(exception(ROWS), None);
+    assert_eq!(exception(r#"Rect().reveal(leading: [["id": "read"]], trailing: [["id": "pin"]]) { emit("tap", action) }"#), None);
     assert_eq!(exception("TextField(\"Name\").secure(false)"), None);
     assert_eq!(exception("state locked = false\nTextField(\"\").secure(locked)"), Some(PrivateInput));
     assert_eq!(exception("state hidden = true\nVStack { if !hidden { TextField(\"\").secure() } }"), Some(PrivateInput));

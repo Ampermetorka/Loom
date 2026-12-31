@@ -5585,6 +5585,7 @@ impl<'doc> Page<'doc> {
                         redraws = true;
                     }
                     if let Change::RowSwipe(gesture) = change {
+                        self.layout.hosts_row_wheel |= surface.host_window_input;
                         let targets = interaction.view.targets();
                         let busy = targets.get(gesture.instance as usize).is_none_or(|t| t.control.busy);
                         let (moved, choice) =

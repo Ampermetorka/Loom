@@ -1944,6 +1944,55 @@ fn the_direct_mac_host_returns_short_pages_to_the_top_and_keeps_real_travel() {
 }
 
 #[test]
+fn the_direct_mac_host_holds_one_row_and_plays_its_release_on_the_display() {
+    let page = PointerPage::at_size(r#"
+        state picked = ""
+        VStack(spacing: 0) {
+            for row in ["a", "b"] key row {
+                Rect().frame(width: 300, height: 62)
+                    .reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "pin", "title": "Pin"]]) { picked = row + action }.id(row)
+            }
+        }
+    "#, 0, [300, 124], 1., (1 << 24) | (1 << 25));
+    motion_tests::hosted(page.0);
+    let rows = || {
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let guard = handle.lock().unwrap();
+        let page = &guard.as_ref().unwrap().page;
+        (page.host_swipe_rows(), page.held_swipe())
+    };
+    let swipe = |now: f64, y: f64, dx: f64, id: &str| {
+        for (i, phase) in [1, 4, 4, 8].into_iter().enumerate() {
+            let result = page.send_at(3, [150., y], &[num(if phase == 8 { 0. } else { dx }), int(0), int(phase), int(0), vec![2], int(0), vec![2]], now + i as f64 * 0.09);
+            assert_ne!(result[result.len() - 17] & 4, 0, "unclaimed {id} phase {phase}");
+            let (shown, held) = rows();
+            assert_eq!(held.is_some(), phase != 8);
+            let active = shown.iter().filter(|r| r.active).collect::<Vec<_>>();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].name, id);
+            if phase == 8 { assert!(active[0].open); }
+        }
+        let tracks = crate::mac_display::painted_tracks(page.0);
+        assert!(tracks.contains(&0), "{tracks:?}");
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let mut lock = handle.lock().unwrap();
+        let page = &mut lock.as_mut().unwrap().page;
+        assert!(!page.host_motion_schedule().0);
+        assert!(page.settling_rows().iter().any(|row| row.duration > 0. && row.offsets.len() > 2));
+    };
+    let press = |time, at, action| {
+        page.send_at(0, at, &[int(1)], time);
+        page.send_at(1, at, &[vec![0], vec![1]], time + 0.1);
+        assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text(action));
+    };
+    swipe(2., 31., 19., "a");
+    swipe(4., 93., -19., "b");
+    press(6., [268., 93.], "bpin");
+    swipe(8., 31., 19., "a");
+    press(10., [30., 31.], "aread");
+}
+
+#[test]
 fn the_direct_mac_host_keeps_a_wheel_step_that_moved_its_list() {
     let page = PointerPage::at_size(r#"
         ScrollView { Rect().frame(width: 100, height: 300) }.fillWidth().fillHeight().id("target")
