@@ -69,6 +69,17 @@ fn scenes_and_their_nodes_have_properties_of_their_own() {
 }
 
 #[test]
+fn voxel_palette_matches_equivalent_characters_in_the_grid() {
+    let page = scene("Voxels(palette: [\"é\": 1, \"a\u{308}\": 2], size: [4, 1, 1], data: \"e\u{301}é.ä\")");
+    let document = compiled(&page, Trust::App).unwrap().document;
+    let model = document.nodes.iter().find_map(|node| match node.prop(PropKey::Node3d) {
+        Some(PropValue::Constant(Value::Record(record))) => record.get("model")?.as_record(),
+        _ => None,
+    });
+    assert_eq!(model.unwrap().get("grid").and_then(Value::as_str), Some("2CAB"));
+}
+
+#[test]
 fn scene_structure_and_voxel_data_are_checked() {
     for source in [
         r#"Scene3D(camera: .ortho(size: 4)) { Text("x") }"#,

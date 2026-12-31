@@ -68,7 +68,7 @@ impl Codegen<'_> {
                         }
                         let rgb = color(value)
                             .ok_or_else(|| error(format!("voxels palette colour for {key} is \"#rrggbb\""), at))?;
-                        index.insert(key.clone(), palette.len());
+                        index.insert(loom_strings::canonical(key).into_owned(), palette.len());
                         palette.push(Value::Int(rgb));
                     }
                     if palette.len() > 61 {
@@ -119,7 +119,7 @@ impl Codegen<'_> {
             let id = if ch == "." {
                 0
             } else {
-                *index.get(ch).ok_or_else(|| {
+                *index.get(loom_strings::canonical(ch).as_ref()).ok_or_else(|| {
                     error(format!("voxels data uses \"{ch}\", which is not in the palette"), Some(loc))
                 })?
             };
