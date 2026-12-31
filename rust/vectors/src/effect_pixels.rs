@@ -24,13 +24,23 @@ pub fn apply(
         out.copy_from_slice(source);
         return true;
     }
-    let alpha: Vec<u8> = if effect.shadows.is_empty() {
-        Vec::new()
-    } else {
-        source.as_chunks::<4>().0.iter().map(|pixel| pixel[3]).collect()
-    };
+    let shadows = effect.shadows.iter().filter(|shadow| shadow.color & 0xff != 0);
+    let has_shadows = shadows.clone().next().is_some();
+    let blurs = effect.blur > 0.0;
+    if !has_shadows && (!effect.draws_source || !blurs) {
+        if effect.draws_source {
+            for (dest, pixel) in out.as_chunks_mut::<4>().0.iter_mut().zip(source.as_chunks::<4>().0) {
+                *dest = pixel.map(|value| value.min(pixel[3]));
+            }
+        } else {
+            out.fill(0);
+        }
+        return true;
+    }
+    let alpha: Vec<u8> =
+        if !has_shadows { Vec::new() } else { source.as_chunks::<4>().0.iter().map(|pixel| pixel[3]).collect() };
     let shades = |is_inner: bool| {
-        let shadows = effect.shadows.iter().filter(move |shadow| shadow.is_inner == is_inner);
+        let shadows = shadows.clone().filter(move |shadow| shadow.is_inner == is_inner);
         shadows.map(|shadow| Shade::new(shadow, &alpha, width, height, place, scale)).collect()
     };
     let mut layers = Layers {
@@ -42,8 +52,8 @@ pub fn apply(
         draws_source: effect.draws_source,
         moved: vec![[0.0; LANES]; width.div_ceil(LANES) * ROWS],
     };
-    let is_linear = effect.is_linear && effect.blur > 0.0;
-    let mut blur = Blur::<4>::new(width, height, if effect.blur > 0.0 { effect.blur * scale } else { 0.0 });
+    let is_linear = effect.is_linear && blurs;
+    let mut blur = Blur::<4>::new(width, height, if blurs { effect.blur * scale } else { 0.0 });
     let mut rows = vec![[0.0; LANES]; blur.stride * ROWS];
     let mut known = vec![(0, 0.0); if is_linear { 1 << KNOWN_BITS } else { 0 }];
     for out in out.chunks_mut(width * 4 * ROWS) {
