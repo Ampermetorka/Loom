@@ -87,17 +87,15 @@ public final class HostPasteboard: PlatformPasteboard {
     }
 
     public func setData(_ data: Data?, forType type: PlatformPasteboardType) -> Bool {
-        if let data {
-            let bytes = [UInt8](data)
-            return Self.finish { loom_pasteboard_set_bytes(type.rawValue, true, bytes, bytes.count) } == true
-        }
-        return Self.finish { loom_pasteboard_set_bytes(type.rawValue, false, nil, 0) } == true
+        let bytes = data.map { [UInt8]($0) } ?? []
+        return Self.finish { loom_pasteboard_set_bytes(type.rawValue, data != nil, bytes, bytes.count) } == true
     }
 
     public func copyImage(_ image: PlatformImage) -> Bool { write(fileURLs: [], images: [image]) }
 
     public func write(fileURLs: [URL], images: [PlatformImage]) -> Bool {
-        prepareWrite(fileURLs: fileURLs, images: images)()
+        let publish = prepareWrite(fileURLs: fileURLs, images: images)
+        return publish()
     }
 
     public func prepareWrite(fileURLs: [URL], images: [PlatformImage]) -> () -> Bool {
