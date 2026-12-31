@@ -4,12 +4,14 @@ use crate::{
     dictionary::{Dictionary, LONGEST_WORD},
     flags,
     hash::Hash,
+    letters::is_digit,
     reader::{Answer, Place, Reader, Reading},
     rules::{Rules, Step},
     stems::SearchMode,
+    suggestions::nears_word,
 };
 
-const MOST_PARTS: usize = 32;
+pub(crate) const MOST_PARTS: usize = 32;
 const BEFORE_HYPHEN: [u16; 3] = [0x46, 0x47, 0x48];
 
 #[derive(Clone, Copy, Default)]
@@ -310,7 +312,10 @@ impl Reader<'_> {
         }
         self.checked.clear();
         if rules.compound != 0 || rules.compound_first != 0 || rules.compound_last != 0 {
-            if self.joined_root(word, capital) && !self.is_replaceable(word, 0..word.len()) {
+            if self.joined_root(word, capital)
+                && !self.is_replaceable(word, 0..word.len())
+                && !self.is_mistyped(word, capital)
+            {
                 return true;
             }
         }
@@ -323,6 +328,21 @@ impl Reader<'_> {
             }
         }
         false
+    }
+
+    fn is_mistyped(&mut self, word: &[u16], capital: bool) -> bool {
+        if self.parts <= 2 || self.is_open || is_digit(word[0]) {
+            return false;
+        }
+        self.most_parts = 2;
+        let is_pair = self.joined_root(word, capital);
+        self.most_parts = MOST_PARTS;
+        if is_pair || self.is_tired() {
+            return false;
+        }
+        let (nears, left) = nears_word(self.dictionary, word, self.left);
+        self.left = left;
+        nears
     }
 
     fn joined_root(&mut self, word: &[u16], capital: bool) -> bool {
@@ -534,7 +554,7 @@ impl Reader<'_> {
         capital: bool,
         known: &mut PartCache,
     ) -> bool {
-        if !self.spend(1) || count >= MOST_PARTS {
+        if !self.spend(1) || count >= self.most_parts {
             return false;
         }
         let rules = &self.dictionary.rules;
@@ -556,6 +576,7 @@ impl Reader<'_> {
                         || (self.allows(word, &earlier[..count], part)
                             && !self.splits_word(word, &earlier[..count], part)))
                 {
+                    self.parts = count + 1;
                     return true;
                 }
             }

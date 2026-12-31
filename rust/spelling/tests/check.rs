@@ -264,6 +264,22 @@ fn capitals_and_triple_letters_in_a_compound_and_hyphens_at_its_edges() {
 }
 
 #[test]
+fn a_compound_of_three_parts_does_not_hide_a_mistyped_word() {
+    let dict = dictionary(
+        "SET ISO8859-1\n\
+         TRY eth\n\
+         COMPOUNDMIN 4\n\
+         COMPOUNDFLAG z\n",
+        "6\ntrykk/z\nfast/z\nhett/z\nskole/z\nfasthet\ntrykkfasthet\n",
+    );
+    check(
+        &dict,
+        "trykkfasthet fasthett trykkhett skoletrykkfast Skoletrykkfast",
+        "trykkfasthett Trykkfasthett TRYKKFASTHETT",
+    );
+}
+
+#[test]
 fn the_last_part_of_a_compound_takes_two_suffixes() {
     let affixes = "SET UTF-8\n\
         COMPOUNDMIN 3\n\

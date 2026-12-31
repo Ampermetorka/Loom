@@ -32,6 +32,14 @@ impl Dictionary {
     }
 }
 
+pub(crate) fn nears_word(dictionary: &Dictionary, word: &[u16], left: usize) -> (bool, usize) {
+    let mut reader = Reader::new(dictionary);
+    let mut own = Suggester::with_budget(&mut reader, left as i64, 0);
+    own.stops_at_first = true;
+    own.edit(word, false);
+    (!own.found.is_empty(), own.left.max(0) as usize)
+}
+
 pub(crate) struct WordPool {
     units: Vec<u16>,
     ends: Vec<u32>,
@@ -169,6 +177,7 @@ struct Suggester<'a, 'b> {
     joined: usize,
     reserve: i64,
     left: i64,
+    stops_at_first: bool,
 }
 
 impl<'a, 'b> Suggester<'a, 'b> {
@@ -184,6 +193,7 @@ impl<'a, 'b> Suggester<'a, 'b> {
             joined: 0,
             reserve,
             left,
+            stops_at_first: false,
         }
     }
 
@@ -436,7 +446,9 @@ impl<'a, 'b> Suggester<'a, 'b> {
     }
 
     fn done(&self, joins: bool) -> bool {
-        self.left <= 0 || (joins && self.joined >= JOINED_WORDS)
+        self.left <= 0
+            || (joins && self.joined >= JOINED_WORDS)
+            || (self.stops_at_first && !self.found.is_empty())
     }
 
     fn edit(&mut self, word: &[u16], joins: bool) {

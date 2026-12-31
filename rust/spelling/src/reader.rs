@@ -1,5 +1,5 @@
 use crate::{
-    compounds::{CheckedCache, Miss},
+    compounds::{CheckedCache, MOST_PARTS, Miss},
     dictionary::Dictionary,
     flags::{self, PLAIN_FORBIDDEN, PLAIN_HIDDEN, PLAIN_KNOWN},
     hash::Hash,
@@ -40,6 +40,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) is_open: bool,
     pub(crate) exact_effort: bool,
     pub(crate) skipped_bound: usize,
+    pub(crate) most_parts: usize,
+    pub(crate) parts: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -52,6 +54,8 @@ impl<'a> Reader<'a> {
             is_open: false,
             exact_effort: true,
             skipped_bound: 0,
+            most_parts: MOST_PARTS,
+            parts: 0,
         }
     }
 
