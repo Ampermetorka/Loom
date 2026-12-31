@@ -13,6 +13,37 @@ fn grouped_layers_keep_unsigned_gids_and_inherited_properties() {
 }
 
 #[test]
+fn tile_objects_fill_missing_dimensions_before_alignment() {
+    let map = parse(
+        br#"{"width":1,"height":1,"tilewidth":8,"tileheight":8,
+        "tilesets":[{"firstgid":1,"tilecount":1},{"firstgid":5,"tilecount":2,
+            "tilewidth":20,"tileheight":12,"objectalignment":"center"}],
+        "layers":[{"type":"objectgroup","objects":[
+            {"gid":2147483654,"x":40,"y":30},
+            {"gid":5,"x":40,"y":30,"width":30,"height":0},
+            {"gid":1,"x":40,"y":30,"height":6},
+            {"x":40,"y":30,"point":true},
+            {"gid":4,"x":40,"y":30}]}]}"#,
+    )
+    .unwrap();
+    let rects: Vec<_> = map
+        .objects
+        .iter()
+        .map(|o| [o.x, o.y, o.width, o.height])
+        .collect();
+    assert_eq!(
+        rects,
+        [
+            [30., 24., 20., 12.],
+            [25., 24., 30., 12.],
+            [40., 24., 8., 6.],
+            [40., 30., 0., 0.],
+            [40., 30., 0., 0.],
+        ]
+    );
+}
+
+#[test]
 fn resources_stay_inside_the_supplied_tree() {
     let bytes=br#"{"width":2,"height":1,"tilewidth":8,"tileheight":8,"tilesets":[{"firstgid":1,"source":"../tiles/a.tsj"}]}"#;
     let assets = HashMap::from([(

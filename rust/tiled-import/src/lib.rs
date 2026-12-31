@@ -262,9 +262,10 @@ impl Parser {
         let kind = o.kind()?.unwrap_or("").into();
         let mut x = o.float("x", 0.0)?;
         let mut y = o.float("y", 0.0)?;
-        let size = |v: f32| if v >= 0.0 { v } else { 0.0 };
-        let width = size(o.float("width", 0.0)?);
-        let height = size(o.float("height", 0.0)?);
+        let width = o.float("width", 0.0)?;
+        let height = o.float("height", 0.0)?;
+        let mut anchor = [0.0, 0.0];
+        let mut defaults = [0, 0];
         if let Some(v) = o.get("gid") {
             let n = v.number().ok_or("object gid must be a number")?;
             let tile = if n.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(&n) {
@@ -272,14 +273,22 @@ impl Parser {
             } else {
                 0
             };
-            let anchor = self
-                .anchors
-                .range(..=tile)
-                .next_back()
-                .map_or([0.0, 1.0], |(_, p)| *p);
-            x -= anchor[0] * width;
-            y -= anchor[1] * height;
+            let alignment = self.anchors.range(..=tile).next_back();
+            anchor = alignment.map_or([0.0, 1.0], |(_, p)| *p);
+            let sets = &self.map.tilesets;
+            if (width == 0.0 || height == 0.0)
+                && let Some((&first, _)) = alignment
+                && let Some(set) = sets.iter().find(|s| s.first_gid as usize == first)
+                && (set.tile_count == 0 || tile - first < set.tile_count)
+            {
+                defaults = [set.tile_width, set.tile_height];
+            }
         }
+        let size = |v: f32, default: usize| if v == 0.0 { default as f32 } else { v.max(0.0) };
+        let width = size(width, defaults[0]);
+        let height = size(height, defaults[1]);
+        x -= anchor[0] * width;
+        y -= anchor[1] * height;
         let properties = properties(o)?
             .into_iter()
             .filter_map(|(k, v)| Some((k.to_string(), property_text(&v)?)))
