@@ -7003,3 +7003,48 @@ fn an_option_click_on_a_field_or_selectable_text_is_a_plain_click() {
     assert!(plain.iter().flatten().all(Option::is_some), "{plain:?}");
     assert_eq!(plain, option);
 }
+
+#[test]
+fn a_part_that_lifts_out_of_its_block_leaves_from_where_the_path_put_it() {
+    use loom_render::geometry::Affine;
+    use loom_runtime::model::Frame;
+    let page = PointerPage::at_size(r#"
+        state y = 0
+        state turned = false
+        on turn() { withAnimation(1) { turned = !turned } }
+        ZStack(alignment: .topLeading) {
+            ScrollView(offset: $y) { Rect().frame(height: 2000).fillWidth().onTap { emit("page") } }.fillWidth().fillHeight().id("scroll")
+            if !turned {
+                ZStack(alignment: .topLeading) {
+                    Image("part").frame(width: 40, height: 40).scrollPath(offset: 0, at: [0, 200], x: [0, 30]).transition("|fade/1/linear+blur8+lift")
+                }.scrollPath(offset: 0, at: [0, 200], y: [0, 100]).transition("|fade/0.2/linear")
+            }
+        }.fillWidth().fillHeight()
+    "#, 0, [200, 300], 0., 4096 | 64 | 16);
+    let at = crate::with_page_snapshot(page.0, |s| s.session.instances().iter()
+        .position(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8).unwrap()).unwrap();
+    let draw = |now, delta| {
+        let surface = list(&[int(200), int(300), num(now), int(1), int(1), int(4096 | 64 | 16), int(0), int(0)]);
+        let scroll = if delta != 0. { vec![list(&[int(at), num(delta)])] } else { Vec::new() };
+        ask(page.0, &[text("render"), surface, list(&scroll)]).unwrap();
+    };
+    draw(0.001, 200.);
+    let offset = crate::with_page_snapshot(page.0, |shown| shown.layout.layout.offset(shown.layout.element(at).unwrap()).y).unwrap();
+    assert_eq!(offset, 200.);
+    let mut places = Vec::new();
+    let mut now = 0.001;
+    for (turned, time) in [(false, 1.), (true, 1.), (true, 1.5)] {
+        ask(page.0, &[text("send"), num(now), list(&[int(0), int(1), vec![if turned { 2 } else { 1 }]])]).unwrap();
+        draw(time, 0.);
+        now = time;
+        let art = super::queries::query(page.0, &[Input::Text("presentedArt")]).unwrap();
+        let mut reply = super::stage::Reply(&art);
+        while !reply.0.is_empty() {
+            reply.text();
+            let [a, b, c, d, tx, ty, width, height, _opacity] = reply.numbers();
+            reply.byte();
+            places.push(Affine { a, b, c, d, tx, ty }.bounds(Frame { x: 0., y: 0., width, height }));
+        }
+    }
+    assert_eq!(places, [Frame { x: 30., y: 100., width: 40., height: 40. }; 3]);
+}
