@@ -1366,12 +1366,23 @@ impl Scene {
     }
 
     pub(super) fn next_part(&self, follows: bool) -> Option<f64> {
-        let arc = if follows { None } else { self.next_arc() };
-        let refresh = loom_host_refresh();
-        let next_frame = self.time + refresh;
-        self.visible_parts().filter(|part| part.follows == follows && part.due.is_finite() && !part.suspended())
-            .filter(|part| !part.is_particle() || arc.is_none_or(|at| part.due.max(next_frame) + refresh < at))
-            .map(|part| part.due).reduce(f64::min)
+        let mut next = None;
+        let mut arc = None;
+        for part in self.parts.iter() {
+            if part.follows != follows || !part.due.is_finite() || next.is_some_and(|at| part.due >= at) {
+                continue;
+            }
+            if part.suspended() || !self.shows_part(part) {
+                continue;
+            }
+            if follows || !part.is_particle() || arc.get_or_insert_with(|| self.next_arc()).is_none_or(|at| {
+                let refresh = loom_host_refresh();
+                part.due.max(self.time + refresh) + refresh < at
+            }) {
+                next = Some(part.due);
+            }
+        }
+        next
     }
 
     pub fn next_look(&self) -> Option<f64> {
@@ -1524,6 +1535,40 @@ fn only_a_step_that_changes_a_part_copies_the_list() {
     assert!(scene.parts[0].shown.is_none());
     assert_eq!(played.parts[0].shown.as_ref().unwrap().items().len(), 1);
     reset();
+}
+
+#[test]
+fn each_clock_takes_the_earliest_visible_finite_deadline() {
+    let part = |at: usize, due, follows| Part {
+        number: at as u32,
+        draw: Draw::Replacement,
+        clip: Default::default(),
+        rounds: Vec::new(),
+        room: None,
+        above: Vec::new(),
+        items: at..at + 1,
+        shown: None,
+        wait: 0.,
+        due,
+        follows,
+        sampled: 0.,
+        recorded: 0.,
+    };
+    let mut scene = Scene::of(Frame { hidden: 1, ..Default::default() });
+    scene.parts = vec![
+        part(0, 1., false),
+        part(1, 7., false),
+        part(2, f64::NEG_INFINITY, false),
+        part(3, 4., true),
+        part(4, f64::NAN, true),
+        part(5, 5., false),
+        part(6, 5., false),
+        part(7, 9., false),
+    ].into();
+    assert_eq!(scene.next_part(false), Some(5.));
+    assert_eq!(scene.next_part(true), Some(4.));
+    scene.parts.edit()[3].due = f64::INFINITY;
+    assert_eq!(scene.next_part(true), None);
 }
 
 #[test]
