@@ -1327,7 +1327,7 @@ extern "C" fn loom_ca_inside(handle: u64, page: u64, node: u32, ordinal: u32, co
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_accessibility_action(
+pub extern "C" fn loom_page_accessibility_action(
     id: u64,
     revision: u64,
     row: u32,
@@ -1354,7 +1354,7 @@ fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(recited, count, |recited| {
             crate::page::accessibility_in(id, sensitive, loom_runtime::model::Frame { x, y, width, height }, recited.unwrap_or_default())
