@@ -1880,6 +1880,7 @@ pub(crate) fn open_with_facts(
 
 pub(crate) struct ControlResources<'a> {
     pub(crate) direct: bool,
+    pub(crate) fonts: Option<&'a PageFonts>,
     pub(crate) next_frame: bool,
     hosted: Option<&'a mut Hosted>,
     entries: &'a mut Vec<Vec<u8>>,
@@ -1971,7 +1972,16 @@ pub(crate) fn with_display<T>(
         moving || due.is_finite() || crate::split::moves(live.split)
     };
     let entries = &mut live.control_resources;
-    let mut labels = ControlResources { direct: live.display_link, next_frame, hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries, native_rolls: None };
+    let fonts = if live.display_link { Some(live.library.fonts.read().ok()?) } else { None };
+    let mut labels = ControlResources {
+        direct: live.display_link,
+        fonts: fonts.as_deref().map(AsRef::as_ref),
+        next_frame,
+        hosted: live.metrics.hosted.as_mut(),
+        next: entries.len(),
+        entries,
+        native_rolls: None,
+    };
     let result = work(live.page.snapshot().ok()?, &mut labels);
     labels.entries.truncate(labels.next);
     if let Some(rolls) = labels.native_rolls {

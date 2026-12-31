@@ -164,14 +164,15 @@ impl PageFonts {
         varied.or_else(|| fonts.base.as_ref().filter(fits))
     }
 
+    pub(crate) fn base(&self, style: &str) -> Option<&PageStyle> {
+        self.plain.get(style).or_else(|| self.plain.get("body"))
+    }
+
     fn plain(&self, font: &PageFont<'_>) -> Option<PageStyle> {
         if self.plain.is_empty() || (self.provider && font.style.is_none()) {
             return None;
         }
-        let plain = font
-            .style
-            .and_then(|style| self.plain.get(style))
-            .or_else(|| self.plain.get("body"));
+        let plain = self.base(font.style.unwrap_or("body"));
         if self.provider && plain.is_none() {
             return None;
         }
@@ -387,7 +388,7 @@ pub(super) struct Library {
     lookup: bool,
     row: std::sync::Arc<std::sync::atomic::AtomicU8>,
     facts: loom_runtime::environment::SystemFacts,
-    fonts: RwLock<Arc<PageFonts>>,
+    pub(super) fonts: RwLock<Arc<PageFonts>>,
     measured: Arc<Mutex<MeasuredLetters>>,
     sound: Option<std::sync::Arc<super::audio::Seat>>,
     draws_texts: bool,

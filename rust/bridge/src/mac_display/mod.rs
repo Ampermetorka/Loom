@@ -575,14 +575,21 @@ pub(crate) fn painted_names(page: u64) -> Vec<(u32, String)> {
 }
 
 fn font_weight(name: &str, fallback: f64) -> f64 {
-    match name {
-        "regular" => 0.,
-        "medium" => 0.23,
-        "semibold" => 0.3,
-        "bold" => 0.4,
-        "heavy" => 0.56,
-        "light" => -0.4,
-        _ => fallback,
+    loom_render::page_font::weight(name).map_or(fallback, |weight| mac_weight(weight.into()))
+}
+
+fn mac_weight(weight: f64) -> f64 {
+    match weight as i32 {
+        100 => -0.8,
+        200 => -0.6,
+        300 => -0.4,
+        400 => 0.,
+        500 => 0.23,
+        600 => 0.3,
+        700 => 0.4,
+        800 => 0.56,
+        900 => 0.62,
+        _ => 0.,
     }
 }
 
@@ -2858,15 +2865,19 @@ impl Presenter {
                                 });
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
-                            let (base, weight) = match text(24) {
-                                "largeTitle" => (26., 0.4),
-                                "title" => (20., 0.3),
-                                "title2" => (17., 0.3),
-                                "headline" => (15., 0.3),
-                                "callout" | "subheadline" => (12., 0.),
-                                "caption" => (11., 0.),
-                                "footnote" => (10., 0.),
-                                _ => (13., 0.),
+                            let role = text(24);
+                            let (base, weight) = match labels.as_ref().and_then(|l| l.fonts).and_then(|fonts| fonts.base(role)) {
+                                Some(font) => (font.size, mac_weight(font.weight)),
+                                None => match role {
+                                    "largeTitle" => (26., 0.4),
+                                    "title" => (20., 0.3),
+                                    "title2" => (17., 0.3),
+                                    "headline" => (15., 0.3),
+                                    "callout" | "subheadline" => (12., 0.),
+                                    "caption" => (11., 0.),
+                                    "footnote" => (10., 0.),
+                                    _ => (13., 0.),
+                                },
                             };
                             style.args[0] = values
                                 .double(last(25))

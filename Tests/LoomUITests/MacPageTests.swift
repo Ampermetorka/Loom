@@ -188,6 +188,44 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectPageUsesTheDocumentBackgroundAndTheCurrentRowFont() throws {
+        let document = try LoomCompiler.compile("""
+            meta background = "surface"
+            VStack {
+                Text("Row").font(.row)
+                Text("Sized").font(size: 12)
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.theme.fontSizes["row"] = (14, "regular")
+        context.platform.directPage = "list"
+        let app = LoomApplicationPage(id: "list", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 300, height: 220), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        defer { app.page?.close() }
+        app.startSources()
+        for size in [CGFloat(14), 17] {
+            if size == 17 {
+                context.theme = .dark
+                context.theme.fontSizes["row"] = (size, "medium")
+                app.update(context: context, themeOnly: true)
+            }
+            host.layoutSubtreeIfNeeded()
+            var layers = [try XCTUnwrap(host.layer)]
+            var fonts = [String: CGFloat]()
+            let surface = try XCTUnwrap(context.theme.colors["surface"])
+            var painted = false
+            while let layer = layers.popLast() {
+                if layer.backgroundColor == surface { painted = true }
+                if let text = layer as? CATextLayer, let label = text.string as? String { fonts[label] = text.fontSize }
+                layers += layer.sublayers ?? []
+            }
+            XCTAssertTrue(painted)
+            XCTAssertEqual(fonts, ["Row": size, "Sized": 12])
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testInsetPageTakesRowPressAndSearchInputAtItsSpokenFrames() throws {
         let document = try LoomCompiler.compile("""
             state query = ""

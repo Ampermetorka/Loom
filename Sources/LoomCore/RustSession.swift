@@ -1659,6 +1659,9 @@ public final class LoomRustSession {
     private func newFonts() -> (key: Int?, table: Value)? {
         #if LOOM_PORTABLE
         guard measuresText || rule == nil else { return nil }
+        #else
+        guard opening == .direct else { return nil }
+        #endif
         let environment = environment ?? rule?.environment, key = environment?.textFontsKey
         if environment !== fontSource {
             fontSource = environment
@@ -1668,7 +1671,6 @@ public final class LoomRustSession {
         let table = environment?.textFonts ?? .null
         if table != givenFonts.table { return (key, table) }
         givenFonts.key = key
-        #endif
         return nil
     }
 

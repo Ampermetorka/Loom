@@ -84,7 +84,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             session.refreshEnvironment()
         }
         session.set(LoomDisplaySettings.motionSlot, .bool(reducedMotion))
-        display.backgroundColor = text.theme.colorOrNil(.token("background"))
+        let background = session.document.meta["background"]?.asString ?? "background"
+        display.backgroundColor = text.theme.colorOrNil(.token(background))
         present(appearance: true)
     }
 
