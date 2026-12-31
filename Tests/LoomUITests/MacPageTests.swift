@@ -582,6 +582,46 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testHostFollowsTheFirstScrollOfBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            state rows = range(40)
+            VStack(spacing: 0) {
+                Text("Title").frame(height: 20)
+                ScrollView { VStack(spacing: 0) { for row in rows key row { Rect().fill(.accent).frame(width: 100, height: 20) } } }.id("list").fillWidth().fillHeight()
+            }
+            """)
+        var told: [[CGFloat]] = []
+        for original in [true, false] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = original ? "off" : "scroll"
+            let app = LoomApplicationPage(id: "scroll", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 220), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view != nil, original)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { app.page?.close(); window.close() }
+            host.setScrollInsets(top: 30, bottom: 10)
+            app.startSources()
+            host.updateNow()
+            var seen: [CGFloat] = []
+            func note(_ scroll: any LoomScrollMetrics) {
+                seen += [scroll.scrollOffset.y, scroll.contentSize.height, scroll.frame.height, scroll.contentInsetTop, scroll.contentInsetBottom]
+            }
+            note(try XCTUnwrap(host.pageScroll))
+            host.followPageScroll(note)
+            for y in [120.0, 120, 400, 0] {
+                host.scrollPage(to: y, animated: false)
+                host.updateNow()
+            }
+            told.append(seen)
+        }
+        XCTAssertEqual(told[0], [0, 840, 200, 30, 10, 120, 840, 200, 30, 10, 400, 840, 200, 30, 10, 0, 840, 200, 30, 10])
+        XCTAssertEqual(told[1], told[0])
+    }
+
+    @available(macOS 14.0, *)
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1

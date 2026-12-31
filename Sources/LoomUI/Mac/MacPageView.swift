@@ -97,7 +97,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             self?.needsLayout = true
         }
         finishShaders = display.bindShaders(passthrough: true)
-        display.afterPresent = { [weak self] in self?.finishPresentedShaders() }
+        display.afterPresent = { [weak self] in
+            self?.finishPresentedShaders()
+            self?.reportScroll()
+        }
         display.shaderLayer = { [weak self] identifier, instance, frame, list in
             guard let self, let page = session.handle else { return nil }
             var unused: UInt8 = 0
@@ -392,6 +395,17 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
     package func setScrollInsets(top: CGFloat, bottom: CGFloat) { scrollInsets = (top, bottom); needsLayout = true }
+    package var scrollElasticity = LoomScrollElasticity.automatic {
+        didSet { if scrollElasticity != oldValue { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: CACurrentMediaTime()) } }
+    }
+    private var onPageScroll: ((any LoomScrollMetrics) -> Void)?, shownScroll: CGPoint?
+    package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { onPageScroll = report }
+    private func reportScroll() {
+        guard let onPageScroll, page?.closed == false, let scroll = LoomPageScroll(session.handle), scroll.scrollOffset != shownScroll else { return }
+        let moved = shownScroll != nil
+        shownScroll = scroll.scrollOffset
+        if moved { onPageScroll(scroll) }
+    }
 
     private var surface: [LoomApp.Value] {
         var flags = 16 | 16777216 | (1 << 25) | LoomView.buttonFeedbackFlags
@@ -441,7 +455,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if !shown { releaseSlots(); releaseShaders() }
         let mounted = shown && (changedSlots != true || mountSlots())
         if mounted { pins?.show(on: display) }
-        if mounted { finishPresentedShaders() }
+        if mounted { finishPresentedShaders(); reportScroll() }
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
     }
@@ -604,7 +618,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     @discardableResult private func pointer(_ kind: Int, _ event: NSEvent, _ extra: [LoomApp.Value]) -> Bool {
         guard page?.closed == false else { return false }
-        let p = convert(event.locationInWindow, from: nil)
+        var p = convert(event.locationInWindow, from: nil)
+        if kind == 3, !bounds.contains(p) { p = CGPoint(x: bounds.midX, y: bounds.midY) }
         let input: [LoomApp.Value] = [.int(kind), .double(p.x), .double(p.y)] + extra
         guard let answer = session.pointer(input, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime()) else {
             page?.sourceFailed(PageFailure(.refused, .action))

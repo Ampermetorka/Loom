@@ -435,7 +435,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         return Some(out.0);
     }
     let page = &mut live.page;
-    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "measure" | "measureHost" | "offscreen")))
+    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "measure" | "measureHost" | "offscreen")))
         && let Some(end) = page.motion_end()
         && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         && (live.surface.now..=end).contains(&time.as_secs_f64())
@@ -2592,6 +2592,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = page.named_instance(name)?;
             let layout = page.snapshot().ok()?.layout;
             w.byte(layout.holds_row(layout.element(at as usize)?).into())?;
+        }
+        [Input::Text("scrollView"), name] => {
+            let at = page.scroll_instance(match name {
+                Input::Null => None,
+                Input::Text(name) => Some(name),
+                _ => return None,
+            })?;
+            let snapshot = page.snapshot().ok()?;
+            let e = snapshot.layout.element(at as usize)?;
+            let tree = &snapshot.layout.layout.tree;
+            let (offset, content, size) = (tree.offset(e), tree.content(e), tree.n(e).frame);
+            let [top, bottom] = tree.scroll(e).map_or([0.; 2], |s| [s.inset_top, s.inset_bottom]);
+            w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
+            w.floats(&[offset.x, offset.y, content.width, content.height, size.width, size.height, top, bottom])?;
         }
         [Input::Text("heldRow"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;

@@ -78,6 +78,8 @@ private extension LoomUIContext {
 }
 
 public extension LoomView {
+    func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { onScroll = report }
+
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)? {
         guard let element = interactiveElement(at: point), !element.style.id.isEmpty else { return nil }
         return (element.style.id, rect(of: element))
@@ -162,6 +164,8 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     func attachmentLayer(id: String) -> LoomPlatformLayer?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
+    var scrollElasticity: LoomScrollElasticity { get set }
+    func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void)
     var selectedPageText: (id: String, range: NSRange, text: String)? { get }
     func clearTextSelection(inID id: String)
     var focusedFieldId: String? { get }
