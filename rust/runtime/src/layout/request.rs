@@ -505,8 +505,15 @@ impl PageLayout {
             }
             Aim::Reveal(gap) => {
                 let scroll = self.nearest(e, false)?;
-                let offset = row_offset(self.frame_in_page(e), self.seen(scroll), gap)?;
-                Some(to(scroll, offset))
+                let seen = self.seen(scroll);
+                let mut row = self.frame_in_page(e);
+                if let Some(offset) = row_offset(row, seen, gap) {
+                    return Some(to(scroll, offset));
+                }
+                if settling { return None; }
+                let flight = self.scroll_flight(scroll)?;
+                row.y += seen.offset.y - flight.to;
+                row_offset(row, seen, gap).map(|_| to(scroll, seen.offset.y))
             }
         }
     }

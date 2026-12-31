@@ -259,6 +259,37 @@ fn rows_that_arrive_during_a_glide_do_not_move_it() {
 }
 
 #[test]
+fn reversing_a_page_jump_keeps_the_newly_selected_row_in_view() {
+    let source = r#"ScrollView { List(spacing: 0) { for i in range(12) key i {
+    Rect().frame(height: 40).id("row-\(i)")
+} } }.id("list")
+on down() { scroll.reveal("row-3") }
+on up() { scroll.reveal("row-1") }"#;
+    let mut screen = open(source);
+    screen.act("down", 1.);
+    screen.frame_at(1.1);
+    assert!((60.0..120.0).contains(&screen.list()));
+    screen.act("down", 1.1);
+    screen.frame_at(2.);
+    assert_eq!(screen.list(), 120.);
+
+    for (first, back, start, end) in [("down", "up", 0., 40.), ("up", "down", 60., 120.)] {
+        let mut screen = open(source);
+        if first == "up" {
+            screen.act("down", 1.);
+            screen.frame_at(2.);
+        }
+        screen.act(first, 3.);
+        screen.frame_at(3.02);
+        let shown = screen.list();
+        assert!(shown > start && shown < end, "{first}: {shown}");
+        screen.act(back, 3.02);
+        screen.frame_at(4.);
+        assert_eq!(screen.list(), shown, "{back}");
+    }
+}
+
+#[test]
 fn a_far_scroll_keeps_the_row_it_aims_at() {
     let mut screen = open(
         r#"ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().frame(height: 30).id("row-\(i)") } } }.id("list")
