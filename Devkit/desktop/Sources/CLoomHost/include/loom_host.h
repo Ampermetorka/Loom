@@ -642,8 +642,7 @@ typedef struct {
 typedef struct { bool connected, metered; } LoomNetwork;
 typedef struct {
     uint32_t failure;
-    double latitude, longitude, accuracy, altitude, altitude_accuracy, heading, speed;
-    int64_t time;
+    double latitude, longitude, accuracy, altitude, altitude_accuracy, heading, speed, time;
 } LoomPlace;
 typedef struct { uint32_t accent; bool dark, animations, transparency, known; } LoomAppearance;
 typedef struct { uint64_t written, size; uint32_t attributes; bool known; } LoomFileState;
@@ -708,8 +707,7 @@ void loom_memory_observe(void (*_Nonnull changed)(uint32_t level));
 void loom_memory_stop(void);
 int32_t loom_capability_access(const char *_Nonnull name);
 void loom_capability_request(uint32_t id, const char *_Nonnull name, void (*_Nonnull reply)(uint32_t id, int32_t status));
-void loom_location_access(uint32_t id, void (*_Nonnull reply)(uint32_t id, int32_t status));
-void loom_location_find(uint32_t id, uint32_t meters, int64_t age, int64_t timeout, void (*_Nonnull reply)(uint32_t id, LoomPlace place));
+void loom_location_find(uint32_t id, uint32_t meters, void (*_Nonnull reply)(uint32_t id, LoomPlace place));
 void loom_location_cancel(uint32_t id);
 int64_t loom_process_start(uint32_t process, void (*_Nonnull found)(const char *_Nonnull name));
 void loom_process_app(uint32_t process, void (*_Nonnull found)(const char *_Nonnull app));

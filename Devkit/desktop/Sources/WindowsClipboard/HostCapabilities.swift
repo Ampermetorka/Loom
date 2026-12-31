@@ -41,35 +41,32 @@ final class HostCapture: WindowsCaptureHost, WindowsCameraHost {
     }
 }
 
-final class HostLocation: WindowsLocationHost {
-    private static let accesses = HostReplies<Int32>()
-    private static let places = HostReplies<WindowsLocationReply>()
+final class HostLocation: PlatformLocation {
+    private static let places = HostReplies<LoomPlace>()
 
-    func requestAccess(reply: @escaping (Int32) -> Void) {
-        loom_location_access(Self.accesses.add(reply)) { HostLocation.accesses.answer($0, $1) }
-    }
-
-    func capabilityAccess() -> Int32? { Capability.access("location") }
-
-    func requestReading(_ query: WindowsLocationQuery, reply: @escaping (WindowsLocationReply) -> Void) -> PlatformObservation {
-        let id = Self.places.add(reply)
-        loom_location_find(id, query.desiredAccuracyInMeters, Self.ticks(query.maximumAge), Self.ticks(query.timeout)) {
-            HostLocation.places.answer($0, HostLocation.reply($1))
+    func requestFix(accuracy: PlatformLocationAccuracy, completion: @escaping (Result<PlatformLocationFix, PlatformLocationError>) -> Void) -> PlatformObservation {
+        let pending = PendingLocationRequest(onMain: WindowsPlatform.onMain, completion: completion)
+        let id = Self.places.add { [weak pending] in pending?.finish(Self.result($0)) }
+        WindowsPlatform.onMain { [weak pending] in
+            guard pending?.isActive == true else { return }
+            loom_location_find(id, accuracy == .street ? 100 : 3_000) { HostLocation.places.answer($0, $1) }
         }
         return PlatformBlockObservation {
+            pending.cancel()
             Self.places.remove(id)
             loom_location_cancel(id)
         }
     }
 
-    private static func ticks(_ seconds: TimeInterval) -> Int64 { Int64(seconds * WindowsLocationReading.ticksPerSecond) }
-
-    static func reply(_ place: LoomPlace) -> WindowsLocationReply {
-        guard place.failure == 0 else { return .failed(code: place.failure) }
-        func known(_ value: Double) -> Double? { value.isNaN ? nil : value }
-        return .reading(WindowsLocationReading(latitude: place.latitude, longitude: place.longitude, accuracy: place.accuracy,
-                                               altitude: known(place.altitude), altitudeAccuracy: known(place.altitude_accuracy),
-                                               heading: known(place.heading), speed: known(place.speed), universalTime: place.time))
+    static func result(_ place: LoomPlace) -> Result<PlatformLocationFix, PlatformLocationError> {
+        switch place.failure {
+        case 0: return PlatformLocationFix(latitude: place.latitude, longitude: place.longitude, accuracy: place.accuracy, altitude: place.altitude,
+                                           altitudeAccuracy: place.altitude_accuracy, course: place.heading, speed: place.speed,
+                                           date: Date(timeIntervalSince1970: place.time)).map(Result.success) ?? .failure(.unavailable)
+        case 1: return .failure(.denied)
+        case 3: return .failure(.restricted)
+        default: return .failure(.unavailable)
+        }
     }
 }
 #endif

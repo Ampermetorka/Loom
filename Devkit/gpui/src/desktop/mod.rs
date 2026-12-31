@@ -72,6 +72,8 @@ mod keyboard;
 mod launcher;
 #[cfg(target_os = "windows")]
 mod layouts;
+#[cfg(target_os = "windows")]
+mod location;
 #[cfg(feature = "capture")]
 mod lifecycle;
 #[cfg(all(feature = "capture", any(target_os = "windows", target_os = "linux")))]

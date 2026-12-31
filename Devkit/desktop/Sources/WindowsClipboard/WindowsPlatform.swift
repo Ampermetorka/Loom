@@ -122,7 +122,7 @@ public final class WindowsPlatform: HostServices {
         power = HostPowerBus.shared
         memoryPressure = HostMemory()
         capturePermissions = WindowsCapturePermissions(host: HostCapture(), deliver: Self.onMain)
-        location = WindowsLocation(host: HostLocation(), onMain: Self.onMain)
+        location = HostLocation()
         processUsage = WindowsProcessUsage(times: HostProcessUsage.times, privateBytes: HostProcessUsage.privateBytes)
         let feedback = WindowsFeedback(cursorHost: HostSounds(), soundHost: HostSounds())
         sounds = feedback
