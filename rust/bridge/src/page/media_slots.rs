@@ -1808,6 +1808,27 @@ fn only_a_host_that_shields_gets_a_protected_slot_and_it_is_marked() {
 }
 
 #[test]
+fn a_view_of_the_host_stands_inside_its_padding() {
+    use super::{motion_tests::test_page, queries};
+    let id = test_page(r#"state name = ""
+        state tab = 0
+        ZStack(alignment: .topLeading) { VStack(spacing: 0) {
+            Media("video").padding(h: 20).frame(width: 200, height: 40)
+            Segments(titles: ["A", "B"], binding: $tab).padding(h: 20).frame(width: 200, height: 40)
+            Toggle(value: false).padding(h: 20).frame(width: 200, height: 40)
+            TextField("Name", text: $name).padding(h: 20).frame(width: 200, height: 40)
+        } }.fillWidth().fillHeight()"#);
+    let kinds = [Kind::Media, Kind::Segments, Kind::Toggle, Kind::TextField];
+    for (row, kind) in kinds.into_iter().enumerate() {
+        let sent = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&[Input::Int(kind as i64)]), Input::Int(0), Input::Bool(true)]).unwrap();
+        assert_eq!(sent[8..12], 1u32.to_le_bytes(), "{kind:?}");
+        let place = [20., 40. * row as f64, 160., 40.].map(f64::to_le_bytes).concat();
+        assert!(sent.windows(32).any(|bytes| bytes == place), "{kind:?}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
 fn a_secret_field_is_never_asked_of_the_host() {
     use super::{Output, motion_tests::{packet, test_page}, queries, step};
     let id = test_page(r#"state closed = false
