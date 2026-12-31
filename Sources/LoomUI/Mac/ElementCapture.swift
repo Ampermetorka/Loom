@@ -71,6 +71,7 @@ struct LoomCapturedProperties {
     private static func drawn(_ layer: CALayer) -> CGImage? {
         let canvas = LoomCaptureCanvas(covering: layer.bounds.size, scale: layer.contentsScale)
         guard LoomShaderTextureSpec.valid(canvas.width, canvas.height), let ctx = LoomShaderState.context(canvas.width, canvas.height) else { return nil }
+        ctx.setAllowsFontSmoothing(false)
         ctx.concatenate(canvas.transform(for: layer.bounds))
         layer.draw(in: ctx)
         return ctx.makeImage()

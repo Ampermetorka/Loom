@@ -87,6 +87,30 @@ final class ElementCaptureTests: XCTestCase {
         }
     }
 
+    func testACopyOfATextLayerIsNoBolderThanTheTextOnScreen() throws {
+        let text = CATextLayer()
+        text.contentsScale = 2
+        text.font = LoomFont.systemFont(ofSize: 13) as CTFont
+        text.fontSize = 13
+        text.foregroundColor = CGColor(gray: 0, alpha: 1)
+        text.string = "Private Chats"
+        text.anchorPoint = .zero
+        text.bounds = CGRect(x: 0, y: 0, width: 100, height: 20)
+        text.display()
+        XCTAssertNotNil(text.contents)
+        let copy = try XCTUnwrap(LoomLayerCopy(text, presentation: false)).make()
+        func ink(_ layer: CALayer) throws -> Int {
+            let context = try XCTUnwrap(LoomRasterSpace.context(width: 200, height: 40))
+            context.scaleBy(x: 2, y: 2)
+            layer.render(in: context)
+            let data = try XCTUnwrap(context.makeImage()?.dataProvider?.data as Data?)
+            return stride(from: 3, to: data.count, by: 4).reduce(0) { $0 + Int(data[$1]) }
+        }
+        let shown = try ink(text)
+        XCTAssertGreaterThan(shown, 0)
+        XCTAssertEqual(Double(try ink(copy)), Double(shown), accuracy: Double(shown) * 0.02)
+    }
+
     func testLayerCopyRestoresMaskAndCropsInTheParentsCoordinates() throws {
         let root = CALayer(), branch = CALayer(), stop = CALayer()
         root.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
