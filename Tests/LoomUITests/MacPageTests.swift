@@ -248,6 +248,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { app.page?.close(); window.close() }
+        var enabled: LoomApp.Value?
+        app.onUpdate { [weak app] _ in enabled = app?.value(of: "enabled") }
         app.startSources()
         app.setScrollInsets(top: 50, bottom: 12)
         for label in ["Notifications", "Search"] {
@@ -264,6 +266,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             host.mouseUp(with: click)
         }
         XCTAssertEqual(host.session.value(of: "enabled"), .bool(true))
+        XCTAssertEqual(enabled, .bool(true))
         host.insertText("language", replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertEqual(host.session.value(of: "query"), .string("language"))
     }

@@ -7,6 +7,7 @@ import LoomCoreAnimationCA
 final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private weak var page: Page?
     let session: LoomRustSession
+    var onUpdate: ((LoomMetrics) -> Void)?
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
@@ -122,13 +123,16 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             for plane in [display.lowerRoot, content, display.upperRoot] { plane.bounds.size = bounds.size }
             session.publishViewSize(bounds.size)
         }
+        let changed = session.hasPendingChanges
         session.deferFlushForRust()
         let theme = text.theme
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
         let shown = display.present(page: handle.id, scale: text.scale) != .fallback
         if !shown { releaseSlots() }
-        session.onPagePresentation?(shown && mountSlots())
+        let mounted = shown && mountSlots()
+        session.onPagePresentation?(mounted)
+        if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
     }
 
     private static func releaseSlot(_ element: Element) {

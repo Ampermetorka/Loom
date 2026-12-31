@@ -203,6 +203,17 @@ public final class LoomApplicationPage: PageEvents {
         view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false
     }
 
+    public func value(of slot: String) -> LoomApp.Value? {
+        view?.value(of: slot) ?? page?.session?.value(of: slot)
+    }
+
+    public func onUpdate(_ update: @escaping (LoomMetrics) -> Void) {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let host = platformView as? LoomMacPageView { host.onUpdate = update; return }
+        #endif
+        view?.onUpdate = update
+    }
+
     public func setScrollInsets(top: CGFloat, bottom: CGFloat) {
         #if os(macOS) && !LOOM_PORTABLE
         if let host = platformView as? LoomMacPageView { host.scrollInsets = (top, bottom); return }
