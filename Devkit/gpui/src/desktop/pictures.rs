@@ -1,21 +1,28 @@
-use super::workspace::{PATIENCE, worker};
+use super::{clipboard::file_path, workspace::{PATIENCE, worker}};
 use loom_win32_shell::Picture;
 use safer_ffi::prelude::*;
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    fs,
+    fs, iter,
     os::windows::fs::MetadataExt,
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    thread,
+    time::{Duration, Instant},
 };
-use winsafe::{GetDriveType, co};
+use winsafe::{GetDriveType, HFILE, co};
 
 const WORKERS: usize = 2;
+const MAX_NATIVE_CALLS: usize = 2 * WORKERS;
 const WAITING: usize = 256;
-const CACHED: i32 = 0x10;
-const ELSEWHERE: u32 = 0x1000 | 0x40_0000;
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MAXIMUM_PIXELS: f64 = 1024.0;
+const CACHE_ONLY: i32 = 0x18;
+const EXTRACT: i32 = 0x09;
+const DIRECTORY: u32 = 0x10;
+const ELSEWHERE: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
 
-type Reply = extern "C" fn(u32, LoomShellPicture);
+type Reply = extern "C" fn(u32, LoomShellPicture, f64);
 
 #[derive_ReprC]
 #[repr(C)]
@@ -25,57 +32,200 @@ pub struct LoomShellPicture {
     height: u32,
 }
 
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoomFileState {
+struct Target {
+    side: f64,
+    scale: f64,
+    pixels: i32,
+}
+
+impl Target {
+    fn new(width: f64, height: f64, scale: f64) -> Option<Self> {
+        [width, height, scale].into_iter().all(|value| value.is_finite() && value > 0.0).then(|| {
+            let side = width.max(height);
+            let pixels = (side * scale).min(MAXIMUM_PIXELS).ceil() as i32;
+            Self { side, scale, pixels }
+        })
+    }
+
+    fn fitted(self, picture: &Picture) -> f64 {
+        self.scale.max(f64::from(picture.width.max(picture.height)) / self.side)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FileState {
     written: u64,
     size: u64,
     attributes: u32,
-    known: bool,
+}
+
+impl FileState {
+    fn elsewhere(self) -> bool { self.attributes & ELSEWHERE != 0 }
+
+    fn same_file(self, next: Self) -> bool {
+        (self.attributes | next.attributes) & DIRECTORY == 0 && self.written == next.written && self.size == next.size
+    }
+}
+
+type FileIdentity = (u32, u64, u64);
+
+struct Snapshot {
+    file: FileState,
+    identity: Option<FileIdentity>,
+}
+
+impl Snapshot {
+    fn capture(path: &str, state: impl FnOnce(&str) -> Option<FileState>, identity: impl FnOnce(&str) -> Option<FileIdentity>) -> Option<Self> {
+        let file = state(path).filter(|file| file.attributes & DIRECTORY == 0)?;
+        let identity = (!file.elsewhere()).then(|| identity(path)).flatten();
+        Some(Self { file, identity })
+    }
+}
+
+struct Input {
+    number: u64,
+    path: String,
+    target: Target,
 }
 
 struct Request {
+    input: Input,
+    snapshot: Snapshot,
+}
+
+struct Running {
+    number: u64,
+    active: bool,
+}
+
+struct Workers(Vec<Running>);
+
+impl Workers {
+    fn active(&self) -> usize {
+        self.0.iter().filter(|worker| worker.active).count()
+    }
+
+    fn available(&self) -> usize {
+        (WORKERS - self.active()).min(MAX_NATIVE_CALLS - self.0.len())
+    }
+
+    fn begin(&mut self, number: u64) {
+        self.0.push(Running { number, active: true });
+    }
+
+    fn expire(&mut self, number: u64) {
+        if let Some(worker) = self.0.iter_mut().find(|worker| worker.number == number) {
+            worker.active = false;
+        }
+    }
+
+    fn end(&mut self, number: u64) {
+        self.0.retain(|worker| worker.number != number);
+    }
+}
+
+struct Pending {
+    number: u64,
     id: u32,
-    path: String,
-    side: i32,
-    flags: i32,
+    until: Instant,
     reply: Reply,
 }
 
+impl Pending {
+    fn answer(self, picture: Option<Picture>, scale: f64) {
+        (self.reply)(self.id, hold(picture), scale);
+    }
+}
+
 struct Queue {
+    incoming: VecDeque<Input>,
     waiting: VecDeque<Request>,
-    running: Vec<u32>,
+    preparing: Workers,
+    running: Workers,
+    next_number: u64,
+    pending: VecDeque<Pending>,
+    watching: bool,
 }
 
 impl Queue {
-    fn run(&mut self, request: Request, start: impl FnOnce(Request) -> bool) -> bool {
-        let id = request.id;
-        let runs = start(request);
-        if runs {
-            self.running.push(id);
+    const fn new() -> Self {
+        Self {
+            incoming: VecDeque::new(), waiting: VecDeque::new(), preparing: Workers(Vec::new()), running: Workers(Vec::new()),
+            next_number: 0, pending: VecDeque::new(), watching: false,
         }
-        runs
     }
 
-    fn submit(&mut self, request: Request) -> bool {
-        if self.running.len() < WORKERS {
-            return self.run(request, start);
-        }
-        if self.waiting.len() == WAITING {
-            return false;
-        }
-        self.waiting.push_back(request);
+    fn accept(&mut self, id: u32, path: String, target: Target, reply: Reply) -> bool {
+        if self.pending.len() - self.running.active() >= WAITING + self.running.available() { return false; }
+        let number = self.next_number;
+        self.next_number += 1;
+        self.pending.push_back(Pending { number, id, until: Instant::now() + TIMEOUT, reply });
+        self.incoming.push_back(Input { number, path, target });
         true
     }
 
-    fn leave(&mut self, id: u32) -> bool {
-        let place = self.running.iter().position(|running| *running == id);
-        place.map(|place| self.running.swap_remove(place)).is_some()
+    fn submit(&mut self, id: u32, path: String, target: Target, reply: Reply) -> bool {
+        if !self.watching {
+            self.watching = thread::Builder::new().name("loom-thumbnail-timeouts".into()).spawn(watch).is_ok();
+        }
+        let accepted = self.watching && self.accept(id, path, target, reply);
+        CHANGED.notify_all();
+        accepted
+    }
+
+    fn next_input(&mut self) -> Option<Input> {
+        let input = (self.preparing.available() > 0).then(|| self.incoming.pop_front()).flatten()?;
+        self.preparing.begin(input.number);
+        Some(input)
+    }
+
+    fn next_request(&mut self) -> Option<Request> {
+        let request = (self.running.available() > 0).then(|| self.waiting.pop_front()).flatten()?;
+        self.running.begin(request.input.number);
+        Some(request)
+    }
+
+    fn start(&mut self, mut prepares: impl FnMut(Input) -> bool, mut serves: impl FnMut(Request) -> bool) -> Vec<Pending> {
+        let mut failed = Vec::new();
+        while let Some(input) = self.next_input() {
+            let number = input.number;
+            if !prepares(input) {
+                self.preparing.end(number);
+                failed.extend(self.take(number));
+            }
+        }
+        while let Some(request) = self.next_request() {
+            let number = request.input.number;
+            if !serves(request) {
+                self.running.end(number);
+                failed.extend(self.take(number));
+            }
+        }
+        failed
+    }
+
+    fn take(&mut self, number: u64) -> Option<Pending> {
+        let index = self.pending.iter().position(|pending| pending.number == number)?;
+        self.pending.remove(index)
+    }
+
+    fn active(&self, number: u64, now: Instant) -> bool {
+        self.pending.iter().any(|pending| pending.number == number && pending.until > now)
+    }
+
+    fn expired(&mut self, now: Instant) -> Option<Pending> {
+        let front = self.pending.front().filter(|pending| pending.until <= now)?;
+        let number = front.number;
+        self.preparing.expire(number);
+        self.running.expire(number);
+        self.incoming.retain(|input| input.number != number);
+        self.waiting.retain(|request| request.input.number != number);
+        self.pending.pop_front()
     }
 }
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue { waiting: VecDeque::new(), running: Vec::new() });
+static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
+static CHANGED: Condvar = Condvar::new();
 
 thread_local! {
     static PIXELS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -85,20 +235,82 @@ fn queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn start(request: Request) -> bool {
-    worker(move || serve(request))
+fn prepare(mut input: Input) {
+    loop {
+        let number = input.number;
+        let active = || queue().active(number, Instant::now());
+        let snapshot = Snapshot::capture(&input.path, |path| active().then(|| state(path)).flatten(), |path| active().then(|| identity(path)).flatten());
+        let (pending, next) = {
+            let mut queue = queue();
+            queue.preparing.end(number);
+            let pending = if let Some(snapshot) = snapshot && queue.active(number, Instant::now()) {
+                queue.waiting.push_back(Request { input, snapshot });
+                None
+            } else {
+                queue.take(number)
+            };
+            CHANGED.notify_all();
+            (pending, queue.next_input())
+        };
+        if let Some(pending) = pending {
+            pending.answer(None, 1.0);
+        }
+        let Some(next) = next else { return };
+        input = next;
+    }
+}
+
+fn settle(
+    mut queue: MutexGuard<'_, Queue>, prepares: impl FnMut(Input) -> bool, serves: impl FnMut(Request) -> bool,
+) -> Option<MutexGuard<'_, Queue>> {
+    let now = Instant::now();
+    let mut replies: Vec<_> = iter::from_fn(|| queue.expired(now)).collect();
+    replies.extend(queue.start(prepares, serves));
+    if replies.is_empty() { return Some(queue); }
+    drop(queue);
+    for pending in replies {
+        pending.answer(None, 1.0);
+    }
+    None
+}
+
+fn watch() {
+    let prepares = |input| thread::Builder::new().name("loom-thumbnail-files".into()).spawn(move || prepare(input)).is_ok();
+    loop {
+        let Some(mut queue) = settle(queue(), prepares, |request| worker(move || serve(request))) else { continue };
+        let Some(front) = queue.pending.front() else {
+            queue.watching = false;
+            CHANGED.notify_all();
+            return;
+        };
+        let wait = front.until.saturating_duration_since(Instant::now());
+        drop(CHANGED.wait_timeout(queue, wait));
+    }
 }
 
 fn serve(mut request: Request) {
     loop {
-        let Request { id, path, side, flags, reply } = request;
-        reply(id, hold(thumbnail(&path, side, flags)));
-        let mut queue = queue();
-        if !queue.leave(id) {
-            return;
+        let Request { input: Input { number, path, target }, snapshot } = request;
+        #[cfg(test)]
+        let pause = tests::take_pause(&path);
+        let native = |path: &str, side, flags| {
+            #[cfg(test)]
+            if flags == CACHE_ONLY && let Some(pause) = &pause { pause.wait(); }
+            native_thumbnail(path, side, flags)
+        };
+        let picture = find_thumbnail(&path, target.pixels, snapshot, || queue().active(number, Instant::now()), state, identity, native);
+        let (pending, next) = {
+            let mut queue = queue();
+            queue.running.end(number);
+            CHANGED.notify_all();
+            (queue.take(number), queue.next_request())
+        };
+        if let Some(pending) = pending {
+            let picture = picture.filter(|_| pending.until > Instant::now());
+            let scale = picture.as_ref().map_or(1.0, |picture| target.fitted(picture));
+            pending.answer(picture, scale);
         }
-        let Some(next) = queue.waiting.pop_front() else { return };
-        queue.running.push(next.id);
+        let Some(next) = next else { return };
         request = next;
     }
 }
@@ -109,24 +321,63 @@ fn hold(picture: Option<Picture>) -> LoomShellPicture {
     LoomShellPicture { width, height }
 }
 
-fn state(path: &str) -> LoomFileState {
-    let Some(root) = path.get(..3).filter(|root| root.ends_with(r":\")) else { return LoomFileState::default() };
-    if GetDriveType(Some(root)) == co::DRIVE::REMOTE {
-        return LoomFileState::default();
-    }
-    let Ok(details) = fs::symlink_metadata(path) else { return LoomFileState::default() };
-    LoomFileState { written: details.last_write_time(), size: details.file_size(), attributes: details.file_attributes(), known: true }
+fn local_item(path: &str) -> bool {
+    let Some((root, name)) = path.split_at_checked(3) else { return false };
+    root.as_bytes()[0].is_ascii_alphabetic() && root.ends_with(r":\")
+        && !name.is_empty() && path.encode_utf16().count() < 32768
+        && name.split('\\').all(|part| {
+            let stem = part.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+            let port = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+            !part.is_empty() && !part.ends_with(['.', ' ']) && !part.contains(['<', '>', ':', '"', '|', '?', '*', '/'])
+                && !part.bytes().any(|byte| byte < 32 || byte == 127)
+                && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+                && !port.is_some_and(|number| matches!(number, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        })
 }
 
-fn thumbnail(path: &str, side: i32, flags: i32) -> Option<Picture> {
-    let picture = loom_win32_shell::thumbnail(path, side, flags).ok()?;
-    let large = picture.width.max(picture.height) >= side as u32;
-    (large || flags & CACHED == 0 || state(path).attributes & ELSEWHERE != 0).then_some(picture)
+fn state(path: &str) -> Option<FileState> {
+    if GetDriveType(path.get(..3)) == co::DRIVE::REMOTE { return None; }
+    let details = fs::symlink_metadata(path).ok()?;
+    Some(FileState { written: details.last_write_time(), size: details.file_size(), attributes: details.file_attributes() })
 }
 
-#[ffi_export]
-pub fn loom_file_state(path: char_p::Ref<'_>) -> LoomFileState {
-    state(path.to_str())
+fn identity(path: &str) -> Option<FileIdentity> {
+    let sharing = co::FILE_SHARE::READ | co::FILE_SHARE::WRITE | co::FILE_SHARE::DELETE;
+    let flags = co::FILE_FLAG::BACKUP_SEMANTICS | co::FILE_FLAG::OPEN_NO_RECALL;
+    let (handle, _) = HFILE::CreateFile(path, co::GENERIC::default(), Some(sharing), None, co::DISPOSITION::OPEN_EXISTING,
+        co::FILE_ATTRIBUTE::default(), Some(flags), None, None).ok()?;
+    let info = handle.GetFileInformationByHandle().ok()?;
+    (handle.GetFileType().ok()? == co::FILE_TYPE::DISK && info.dwFileAttributes.raw() & (DIRECTORY | ELSEWHERE) == 0)
+        .then(|| (info.dwVolumeSerialNumber, info.nFileIndex(), info.ftLastWriteTime.into()))
+}
+
+fn native_thumbnail(path: &str, side: i32, flags: i32) -> Option<Picture> {
+    loom_win32_shell::thumbnail(path, side, flags).ok()
+}
+
+fn find_thumbnail(
+    path: &str, side: i32, snapshot: Snapshot, active: impl Fn() -> bool,
+    state: impl Fn(&str) -> Option<FileState>, identity: impl Fn(&str) -> Option<FileIdentity>,
+    native: impl Fn(&str, i32, i32) -> Option<Picture>,
+) -> Option<Picture> {
+    let Snapshot { file: first, identity: original } = snapshot;
+    let same = |current: FileState| {
+        active() && first.same_file(current) && (first.elsewhere() || {
+            let found = (!current.elsewhere()).then(|| identity(path)).flatten();
+            found == original
+        })
+    };
+    let cache = active().then(|| native(path, side, CACHE_ONLY)).flatten();
+    let cached = cache.filter(|picture| first.elsewhere() || picture.width.max(picture.height) >= side as u32);
+    let picture = if cached.is_some() || first.elsewhere() {
+        cached
+    } else {
+        let current = active().then(|| state(path)).flatten()?;
+        if current.elsewhere() || !same(current) || !active() { return None; }
+        native(path, side, EXTRACT)
+    }?;
+    let final_state = active().then(|| state(path)).flatten()?;
+    (same(final_state) && active()).then_some(picture)
 }
 
 #[ffi_export]
@@ -136,36 +387,25 @@ pub fn loom_file_icon_picture(index: i32, side: u32) -> LoomShellPicture {
     hold(answer.recv_timeout(PATIENCE).ok().flatten())
 }
 
-#[ffi_export]
-pub fn loom_thumbnail_start(id: u32, path: char_p::Ref<'_>, side: i32, flags: i32, reply: extern "C" fn(u32, LoomShellPicture)) {
-    let request = Request { id, path: path.to_string(), side, flags, reply };
-    if !queue().submit(request) {
-        reply(id, LoomShellPicture::default());
+fn thumbnail_path(address: &str) -> Option<String> {
+    if let Some(authority) = address.get(5..).and_then(|rest| rest.strip_prefix("//"))
+        .and_then(|rest| rest.split('/').next())
+        && authority.contains(['@', ':'])
+    {
+        return None;
     }
+    file_path(address.as_bytes()).filter(|path| local_item(path))
 }
 
 #[ffi_export]
-pub fn loom_thumbnail_cancel(id: u32) {
-    cancel(queue(), id, start);
-}
-
-fn cancel(mut queue: MutexGuard<'_, Queue>, id: u32, start: impl FnOnce(Request) -> bool) {
-    queue.waiting.retain(|request| request.id != id);
-    if !queue.leave(id) {
+pub fn loom_thumbnail_start(id: u32, address: char_p::Ref<'_>, width: f64, height: f64, scale: f64, reply: Reply) {
+    if let Some(target) = Target::new(width, height, scale)
+        && let Some(path) = thumbnail_path(address.to_str())
+        && queue().submit(id, path, target, reply)
+    {
         return;
     }
-    let Some(next) = queue.waiting.pop_front() else { return };
-    let mut refused = vec![(next.id, next.reply)];
-    if queue.run(next, start) {
-        return;
-    }
-    if queue.running.is_empty() {
-        refused.extend(queue.waiting.drain(..).map(|request| (request.id, request.reply)));
-    }
-    drop(queue);
-    for (id, reply) in refused {
-        reply(id, LoomShellPicture::default());
-    }
+    reply(id, LoomShellPicture::default(), 1.0);
 }
 
 #[ffi_export]
@@ -182,7 +422,7 @@ pub fn loom_shell_picture_read(mut bytes: c_slice::Mut<'_, u8>) -> bool {
 mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
-    use std::{env, path::PathBuf, process, sync::Once, thread, time::Duration};
+    use std::{env, path::PathBuf, process, sync::Once};
     use winsafe::{CoCreateInstance, IPersistFile, IShellLink, IUnknown, SHGetFileInfo, SetFileAttributes, prelude::*};
 
     const ONLY: i32 = 0x08;
@@ -220,9 +460,17 @@ mod tests {
         done.recv().unwrap()
     }
 
+    fn sample_thumbnail(
+        path: &str, side: i32, state: impl Fn(&str) -> Option<FileState>,
+        identity: impl Fn(&str) -> Option<FileIdentity>, native: impl Fn(&str, i32, i32) -> Option<Picture>,
+    ) -> Option<Picture> {
+        let snapshot = Snapshot::capture(path, &state, &identity)?;
+        find_thumbnail(path, side, snapshot, || true, state, identity, native)
+    }
+
     fn made(path: &str, side: i32, flags: i32) -> Option<Picture> {
         let path = path.to_owned();
-        shell(move || thumbnail(&path, side, flags))
+        shell(move || native_thumbnail(&path, side, flags))
     }
 
     fn drawn(path: &str, side: u32) -> Picture {
@@ -261,13 +509,28 @@ mod tests {
     fn a_small_cached_thumbnail_is_enough_only_for_a_file_that_is_elsewhere() {
         let folder = Folder::new("cached");
         let path = folder.picture("a.png", 1000, 500);
-        let width = |side, flags| made(&path, side, flags).map(|picture| picture.width);
-        assert_eq!(width(64, ONLY | CACHED), None);
-        assert_eq!(width(64, ONLY), Some(64));
-        assert_eq!(width(64, ONLY | CACHED), Some(64));
-        assert_eq!(width(256, ONLY | CACHED), None);
+        assert!(made(&path, 64, CACHE_ONLY).is_none());
+        assert_eq!(made(&path, 64, ONLY).unwrap().width, 64);
+        assert_eq!(made(&path, 64, CACHE_ONLY).unwrap().width, 64);
+        let check = || {
+            let path = path.clone();
+            shell(move || {
+                let extracted = std::cell::Cell::new(false);
+                let picture = sample_thumbnail(&path, 256, state, identity, |path, side, flags| {
+                    if flags == EXTRACT {
+                        extracted.set(true);
+                        return None;
+                    }
+                    native_thumbnail(path, side, flags)
+                });
+                (picture.map(|picture| picture.width), extracted.get())
+            })
+        };
+        assert_eq!(check(), (None, true));
         SetFileAttributes(&path, co::FILE_ATTRIBUTE::OFFLINE).unwrap();
-        assert!(width(256, ONLY | CACHED).is_some_and(|width| (64..256).contains(&width)));
+        let (width, extracted) = check();
+        assert!(width.is_some_and(|width| (64..256).contains(&width)));
+        assert!(!extracted);
     }
 
     #[test]
@@ -316,73 +579,355 @@ mod tests {
     }
 
     #[test]
-    fn the_state_of_a_file_is_known_only_on_this_computer() {
+    fn local_file_state_contains_metadata() {
         let folder = Folder::new("state");
         let path = folder.path("файл.txt");
         fs::write(&path, "four").unwrap();
-        let found = state(&path);
-        assert!(found.known && found.size == 4 && found.written > 0);
-        assert!(state(folder.0.to_str().unwrap()).attributes & co::FILE_ATTRIBUTE::DIRECTORY.raw() != 0);
-        for path in [folder.path("missing"), r"\\localhost\C$\Windows\win.ini".into(), "win.ini".into(), "é:".into(), String::new()] {
-            assert_eq!(state(&path), LoomFileState::default(), "{path}");
-        }
+        let found = state(&path).unwrap();
+        assert!(found.size == 4 && found.written > 0);
+        assert!(state(folder.0.to_str().unwrap()).unwrap().attributes & co::FILE_ATTRIBUTE::DIRECTORY.raw() != 0);
+        assert!(state(&folder.path("missing")).is_none());
     }
 
     #[test]
-    fn a_full_queue_refuses_and_a_cancelled_request_makes_room() {
-        static GATE: Mutex<()> = Mutex::new(());
-        static ANSWERS: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
-        extern "C" fn reply(id: u32, picture: LoomShellPicture) {
-            if id < WORKERS as u32 {
-                drop(GATE.lock());
-            }
-            ANSWERS.lock().unwrap().push((id, picture.width));
-        }
-        let answered = |ids: Vec<u32>| {
-            while ANSWERS.lock().unwrap().len() < ids.len() || !queue().running.is_empty() {
-                thread::sleep(Duration::from_millis(5));
-            }
-            let mut answers = ANSWERS.lock().unwrap().clone();
-            answers.sort_unstable();
-            assert_eq!(answers, ids.into_iter().map(|id| (id, 0)).collect::<Vec<_>>());
+    fn cached_pictures_win_and_cloud_files_never_extract() {
+        let flags = RefCell::new(Vec::new());
+        let draw = |_: &str, _: i32, flag| {
+            flags.borrow_mut().push(flag);
+            (flag == EXTRACT).then(|| Picture { width: 64, ..Default::default() })
         };
-        let path = char_p::new(r"C:\loom-missing\file.png");
-        let start = |id| loom_thumbnail_start(id, path.as_ref(), 64, ONLY, reply);
-        let gate = GATE.lock().unwrap();
-        let (stuck, last) = (WORKERS as u32, (WORKERS + WAITING) as u32);
-        for id in 0..=last {
-            start(id);
+        let file = |attributes| Some(FileState { written: 1, size: 2, attributes });
+        let location = |_: &str| Some((1, 1, 0));
+        for attribute in [0x1000, 0x4_0000, 0x40_0000] {
+            assert!(sample_thumbnail("file", 64, |_| file(attribute), location, draw).is_none());
+            assert_eq!(flags.take(), [CACHE_ONLY]);
         }
-        let refused = std::mem::take(&mut *ANSWERS.lock().unwrap());
-        assert_eq!(refused, [(last, 0)]);
-        loom_thumbnail_cancel(stuck);
-        assert!(ANSWERS.lock().unwrap().is_empty());
-        (0..stuck).for_each(|id| loom_thumbnail_cancel(id));
-        answered((stuck + 1..last).collect());
-        drop(gate);
-        answered((0..last).filter(|id| *id != stuck).collect());
+        assert!(sample_thumbnail("file", 64, |_| file(DIRECTORY), location, draw).is_none());
+        assert!(flags.take().is_empty());
+        assert!(sample_thumbnail("file", 64, |_| file(0), location, draw).is_some());
+        assert_eq!(flags.take(), [CACHE_ONLY, EXTRACT]);
+        let cached = |_: &str, _: i32, flag| {
+            flags.borrow_mut().push(flag);
+            Some(Picture { width: 32, ..Default::default() })
+        };
+        assert!(sample_thumbnail("file", 32, |_| file(0), location, cached).is_some());
+        assert_eq!(flags.take(), [CACHE_ONLY]);
+        assert!(sample_thumbnail("file", 64, |_| file(0x1000), location, cached).is_some());
+        assert_eq!(flags.take(), [CACHE_ONLY]);
+        assert!(sample_thumbnail("file", 64, |_| file(0), location, cached).is_some());
+        assert_eq!(flags.take(), [CACHE_ONLY, EXTRACT]);
     }
 
     #[test]
-    fn a_failed_replacement_replies_once_after_unlocking() {
-        static QUEUE: Mutex<Queue> = Mutex::new(Queue { waiting: VecDeque::new(), running: Vec::new() });
-        static ANSWERS: Mutex<Vec<(u32, LoomShellPicture, bool)>> = Mutex::new(Vec::new());
-        extern "C" fn reply(id: u32, picture: LoomShellPicture) {
-            ANSWERS.lock().unwrap().push((id, picture, QUEUE.try_lock().is_ok()));
+    fn a_replacement_during_cache_or_extraction_is_discarded() {
+        use std::cell::Cell;
+        let version = Cell::new(0);
+        let state = |_: &str| Some(FileState { written: 10, size: 40, attributes: 0 });
+        let identity = |_: &str| Some((0, version.get(), 0));
+        for replaced_during in [CACHE_ONLY, EXTRACT] {
+            let calls = RefCell::new(Vec::new());
+            let draw = |_: &str, _: i32, flags| {
+                calls.borrow_mut().push(flags);
+                if flags == replaced_during { version.set(version.get() + 1); }
+                (flags == EXTRACT).then(|| Picture { width: 64, ..Default::default() })
+            };
+            assert!(sample_thumbnail("file", 64, state, identity, draw).is_none());
+            assert_eq!(*calls.borrow(), if replaced_during == CACHE_ONLY { &[CACHE_ONLY][..] } else { &[CACHE_ONLY, EXTRACT][..] });
         }
-        let mut queue = QUEUE.lock().unwrap();
-        queue.running.extend([1, 2]);
-        assert!(queue.submit(Request { id: 3, path: String::new(), side: 64, flags: ONLY, reply }));
-        cancel(queue, 1, |_| false);
-        assert_eq!(*ANSWERS.lock().unwrap(), [(3, LoomShellPicture::default(), true)]);
-        let mut queue = QUEUE.lock().unwrap();
-        assert!(queue.waiting.is_empty());
-        assert_eq!(queue.running, [2]);
-        queue.waiting.extend([4, 5].map(|id| Request { id, path: String::new(), side: 64, flags: ONLY, reply }));
-        cancel(queue, 2, |_| false);
-        assert_eq!(ANSWERS.lock().unwrap()[1..], [4, 5].map(|id| (id, LoomShellPicture::default(), true)));
-        let queue = QUEUE.lock().unwrap();
-        assert!(queue.waiting.is_empty() && queue.running.is_empty());
+        for changed in [FileState { written: 11, size: 40, attributes: 0 }, FileState { written: 10, size: 41, attributes: 0 }] {
+            let current = Cell::new(state("").unwrap());
+            let draw = |_: &str, _: i32, flags| {
+                assert_eq!(flags, CACHE_ONLY);
+                current.set(changed);
+                Some(Picture { width: 64, ..Default::default() })
+            };
+            assert!(sample_thumbnail("file", 64, |_| Some(current.get()), identity, draw).is_none());
+        }
+    }
+
+    #[test]
+    fn an_in_place_write_between_metadata_and_handle_reads_is_discarded() {
+        use std::{cell::Cell, io::Write, time::SystemTime};
+        let folder = Folder::new("rewrite");
+        let path = folder.path("file.png");
+        fs::write(&path, b"old!").unwrap();
+        let original = identity(&path).unwrap();
+        let reads = Cell::new(0);
+        let read = |path: &str| {
+            let snapshot = state(path);
+            if reads.replace(reads.get() + 1) == 1 {
+                let mut file = fs::File::options().write(true).open(path).unwrap();
+                file.write_all(b"new!").unwrap();
+                file.set_times(fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))).unwrap();
+            }
+            snapshot
+        };
+        let cached = |_: &str, _: i32, flags: i32| (flags == CACHE_ONLY).then(|| Picture { width: 64, ..Default::default() });
+        assert!(sample_thumbnail(&path, 64, read, identity, cached).is_none());
+        assert_eq!(reads.get(), 2);
+        let rewritten = identity(&path).unwrap();
+        assert_eq!((original.0, original.1), (rewritten.0, rewritten.1));
+        assert_ne!(original.2, rewritten.2);
+    }
+
+    #[test]
+    fn invalid_file_addresses_and_sizes_are_refused() {
+        static ANSWERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+        extern "C" fn reply(id: u32, picture: LoomShellPicture, _: f64) {
+            ANSWERS.lock().unwrap().push(id + picture.width);
+        }
+        for (index, address) in ["https://example.test/a.png", "file://example.test/share/a.png", "file://user@localhost/C:/a.png",
+            "file://localhost:80/C:/a.png", "file:///C:/folder%2Fa.png", "file:///C:/../a.png", "file:///C:/CON.txt", "file:///C:/bad%7F.png"].into_iter().enumerate()
+        {
+            assert!(thumbnail_path(address).is_none(), "{address}");
+            loom_thumbnail_start(index as u32, char_p::new(address).as_ref(), 32.0, 32.0, 1.0, reply);
+        }
+        for (width, height, scale) in [(0.0, 32.0, 1.0), (32.0, f64::NAN, 1.0), (32.0, 32.0, f64::INFINITY)] {
+            loom_thumbnail_start(8, char_p::new("file:///C:/a.png").as_ref(), width, height, scale, reply);
+        }
+        assert_eq!(*ANSWERS.lock().unwrap(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8]);
+        assert_eq!(thumbnail_path("file://localhost/C:/a.png").as_deref(), Some(r"C:\a.png"));
+        assert_eq!(Target::new(1280.0, 12.0, 2.0).unwrap().pixels, 1024);
+        let target = Target::new(10.5, 2.0, 2.0).unwrap();
+        assert_eq!(target.pixels, 21);
+        assert_eq!(target.fitted(&Picture { width: 42, ..Default::default() }), 4.0);
+    }
+
+    pub(super) struct Pause {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+        _done: mpsc::Sender<()>,
+    }
+
+    impl Pause {
+        pub(super) fn wait(&self) {
+            let _ = self.entered.send(());
+            let _ = self.release.recv();
+        }
+    }
+
+    static PAUSES: Mutex<Vec<(String, Pause)>> = Mutex::new(Vec::new());
+
+    pub(super) fn take_pause(path: &str) -> Option<Pause> {
+        let mut pauses = PAUSES.lock().unwrap();
+        let index = pauses.iter().position(|(name, _)| name == path)?;
+        Some(pauses.swap_remove(index).1)
+    }
+
+    const WAIT: Duration = Duration::from_secs(3);
+    static QUEUE_TEST: Mutex<()> = Mutex::new(());
+    static ANSWERS: Mutex<Option<mpsc::Sender<(u32, u32)>>> = Mutex::new(None);
+
+    extern "C" fn reply(id: u32, picture: LoomShellPicture, _: f64) {
+        if let Some(send) = ANSWERS.lock().unwrap().as_ref() {
+            let _ = send.send((id, picture.width));
+        }
+    }
+
+    struct Gate {
+        began: mpsc::Receiver<()>,
+        resume: mpsc::Sender<()>,
+        finished: mpsc::Receiver<()>,
+    }
+
+    impl Gate {
+        fn new(path: &str) -> Self {
+            let (entered, began) = mpsc::channel();
+            let (resume, release) = mpsc::channel();
+            let (_done, finished) = mpsc::channel();
+            PAUSES.lock().unwrap().push((path.to_owned(), Pause { entered, release, _done }));
+            Self { began, resume, finished }
+        }
+
+        fn started(&self) { self.began.recv_timeout(WAIT).unwrap(); }
+
+        fn finish(self) {
+            self.resume.send(()).unwrap();
+            assert_eq!(self.finished.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
+        }
+    }
+
+    struct QueueProbe {
+        folder: Folder,
+        answers: mpsc::Receiver<(u32, u32)>,
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    impl QueueProbe {
+        fn new(name: &str) -> Self {
+            let lock = QUEUE_TEST.lock().unwrap_or_else(PoisonError::into_inner);
+            let (send, answers) = mpsc::channel();
+            *ANSWERS.lock().unwrap() = Some(send);
+            Self { folder: Folder::new(name), answers, _lock: lock }
+        }
+
+        fn start(&self, id: u32, path: &str) {
+            let address = super::super::pasteboard::windows::file_address(path).unwrap();
+            loom_thumbnail_start(id, char_p::new(address.as_str()).as_ref(), 64.0, 64.0, 1.0, reply);
+        }
+
+        fn gate(&self, id: u32, name: &str) -> Gate {
+            let path = self.folder.picture(name, 128, 128);
+            let gate = Gate::new(&path);
+            self.start(id, &path);
+            gate
+        }
+
+        fn queued(&self, count: usize) {
+            let (queue, _) = CHANGED.wait_timeout_while(queue(), WAIT, |queue| queue.waiting.len() < count).unwrap();
+            assert_eq!(queue.waiting.len(), count);
+        }
+
+        fn expire(&self, count: usize) {
+            let mut queue = queue();
+            assert!(queue.pending.len() >= count);
+            let now = Instant::now();
+            for pending in queue.pending.iter_mut().take(count) {
+                pending.until = now;
+            }
+            CHANGED.notify_all();
+        }
+
+        fn answer(&self) -> (u32, u32) { self.answers.recv_timeout(WAIT).unwrap() }
+
+        fn success(&self, expected: u32) {
+            let (id, width) = self.answer();
+            assert_eq!(id, expected);
+            assert!(width > 0);
+        }
+
+        fn idle(&self) {
+            let (queue, _) = CHANGED.wait_timeout_while(queue(), WAIT, |queue| queue.watching).unwrap();
+            assert!(!queue.watching);
+            assert_eq!(self.answers.try_recv(), Err(mpsc::TryRecvError::Empty));
+        }
+    }
+
+    impl Drop for QueueProbe {
+        fn drop(&mut self) {
+            *ANSWERS.lock().unwrap() = None;
+            PAUSES.lock().unwrap().clear();
+        }
+    }
+
+    #[test]
+    fn a_file_replaced_in_the_shell_queue_is_discarded() {
+        let probe = QueueProbe::new("queued");
+        let first = probe.gate(1, "first.png");
+        let second = probe.gate(2, "second.png");
+        first.started();
+        second.started();
+        let name = "pending #%20.png";
+        let path = probe.folder.picture(name, 128, 128);
+        probe.start(3, &path);
+        probe.queued(1);
+        fs::rename(&path, probe.folder.path("original.png")).unwrap();
+        probe.folder.picture(name, 96, 96);
+        first.finish();
+        probe.success(1);
+        assert_eq!(probe.answer(), (3, 0), "queued request accepted the replacement");
+        second.finish();
+        probe.success(2);
+        probe.idle();
+    }
+
+    #[test]
+    fn timeouts_reclaim_replies_without_unbounded_shell_workers() {
+        let probe = QueueProbe::new("stalled");
+        let first = probe.gate(1, "first.png");
+        let second = probe.gate(2, "second.png");
+        first.started();
+        second.started();
+        let third = probe.gate(3, "third.png");
+        let fourth = probe.gate(4, "fourth.png");
+        probe.queued(2);
+        probe.expire(2);
+        assert_eq!(probe.answer(), (1, 0));
+        assert_eq!(probe.answer(), (2, 0));
+        third.started();
+        fourth.started();
+
+        let path = probe.folder.picture("waiting #%20.png", 128, 128);
+        let expired = Gate::new(&path);
+        let overflow = 5 + WAITING as u32;
+        for id in 5..=overflow {
+            probe.start(id, &path);
+        }
+        assert_eq!(probe.answers.try_recv(), Ok((overflow, 0)));
+        probe.queued(WAITING);
+        probe.expire(WAITING + 2);
+        for id in 3..overflow {
+            assert_eq!(probe.answer(), (id, 0));
+        }
+        let next = probe.gate(overflow + 1, "next.png");
+        probe.queued(1);
+        assert_eq!(next.began.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert_eq!(expired.began.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        first.finish();
+        next.started();
+        second.finish();
+        third.finish();
+        fourth.finish();
+        assert_eq!(expired.began.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert_eq!(probe.answers.try_recv(), Err(mpsc::TryRecvError::Empty));
+        next.finish();
+        probe.success(overflow + 1);
+        probe.idle();
+    }
+
+    fn ask(queue: &mut Queue, ids: std::ops::Range<u32>, reply: Reply) {
+        for id in ids {
+            assert!(queue.accept(id, r"C:\a.png".into(), Target::new(64.0, 64.0, 1.0).unwrap(), reply));
+        }
+    }
+
+    #[test]
+    fn files_that_never_answer_leave_room_for_the_next() {
+        let mut queue = Queue::new();
+        ask(&mut queue, 0..6, reply);
+        let read = |queue: &mut Queue| {
+            let mut started = Vec::new();
+            assert!(queue.start(|input| { started.push(input.number); true }, |_| panic!()).is_empty());
+            started
+        };
+        let expire = |queue: &mut Queue| {
+            let now = Instant::now();
+            queue.pending.iter_mut().take(2).for_each(|pending| pending.until = now);
+            iter::from_fn(|| queue.expired(now)).map(|pending| pending.id).collect::<Vec<_>>()
+        };
+        assert_eq!(read(&mut queue), [0, 1]);
+        assert!(read(&mut queue).is_empty());
+        assert_eq!(expire(&mut queue), [0, 1]);
+        assert_eq!(read(&mut queue), [2, 3]);
+        assert_eq!(expire(&mut queue), [2, 3]);
+        assert!(read(&mut queue).is_empty());
+        queue.preparing.end(0);
+        assert_eq!(read(&mut queue), [4]);
+    }
+
+    #[test]
+    fn a_worker_that_cannot_start_answers_each_request_once_after_unlocking() {
+        static LOCAL: Mutex<Queue> = Mutex::new(Queue::new());
+        static ANSWERED: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+        extern "C" fn record(id: u32, _: LoomShellPicture, _: f64) {
+            ANSWERED.lock().unwrap().push((id, LOCAL.try_lock().is_ok()));
+        }
+        let mut queue = LOCAL.lock().unwrap();
+        ask(&mut queue, 0..3, record);
+        assert!(settle(queue, |_| false, |_| panic!()).is_none());
+
+        let mut queue = LOCAL.lock().unwrap();
+        ask(&mut queue, 3..6, record);
+        let file = FileState { written: 0, size: 0, attributes: 0 };
+        while let Some(input) = queue.incoming.pop_front() {
+            queue.waiting.push_back(Request { input, snapshot: Snapshot { file, identity: None } });
+        }
+        assert!(settle(queue, |_| panic!(), |_| false).is_none());
+
+        let queue = settle(LOCAL.lock().unwrap(), |_| panic!(), |_| panic!()).unwrap();
+        assert!(queue.pending.is_empty() && queue.preparing.0.is_empty() && queue.running.0.is_empty());
+        assert_eq!(*ANSWERED.lock().unwrap(), [0, 1, 2, 3, 4, 5].map(|id| (id, true)));
     }
 
     #[test]

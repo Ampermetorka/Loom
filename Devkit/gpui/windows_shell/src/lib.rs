@@ -28,7 +28,6 @@ pub mod webcam;
 pub use pictures::{Picture, icon, nv12, thumbnail};
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
 use std::sync::LazyLock;
 use windows::ApplicationModel::DataTransfer::DataTransferManager;
 use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
@@ -111,11 +110,8 @@ pub fn reveal(folder: &str, files: &[String]) -> bool {
                 items.push(pidl);
             }
         }
-        let shown = if items.is_empty() {
-            Path::new(folder).is_dir() && open(folder).is_ok()
-        } else {
-            SHOpenFolderAndSelectItems(folder_pidl, items.len() as u32, items.as_ptr(), 0) >= 0
-        };
+        let shown = !items.is_empty()
+            && SHOpenFolderAndSelectItems(folder_pidl, items.len() as u32, items.as_ptr(), 0) >= 0;
         for pidl in allocated {
             CoTaskMemFree(pidl);
         }
@@ -151,8 +147,12 @@ pub fn toasts_unrestricted() -> bool {
     unrestricted(known(notification_mode(), quiet_hours::mode), unsafe { SHQueryUserNotificationState() })
 }
 
+pub fn valid_item_path(path: &str) -> bool {
+    !path.split('\\').any(|name| name.ends_with(['.', ' ']))
+}
+
 fn item(path: &str) -> Result<IShellItem> {
-    if path.split('\\').any(|name| name.ends_with(['.', ' '])) {
+    if !valid_item_path(path) {
         return Err(E_INVALIDARG.into());
     }
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }
@@ -240,6 +240,13 @@ pub fn show_share(window: u64) -> Result<()> {
 mod tests {
     use super::*;
     use windows::Win32::Foundation::E_NOINTERFACE;
+
+    #[test]
+    fn shell_items_reject_trailing_dots_and_spaces_in_any_component() {
+        assert!(valid_item_path(r"C:\two words\a.b"));
+        assert!(!valid_item_path(r"C:\docs.\a"));
+        assert!(!valid_item_path(r"C:\docs\a "));
+    }
 
     #[test]
     fn toasts_are_unrestricted_only_when_the_mode_and_the_shell_both_say_so() {

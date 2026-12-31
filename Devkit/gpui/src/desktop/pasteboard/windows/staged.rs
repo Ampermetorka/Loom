@@ -1,6 +1,6 @@
 use super::{
     Board, System, bitmap,
-    files::{PAYLOAD_LIMIT, allowed, decode_files, encode_files, narrowed, normalize_path},
+    files::{PAYLOAD_LIMIT, allowed, decode_files, encode_files, narrowed},
     html::{decode_html, encode_html},
     text::{TEXT_LIMIT, decode_ansi, decode_unicode, encode_unicode},
     types::{self, BITMAPS, CLOUD, CONCEALED, EXCLUDED, FILE_URL, FILES, HISTORY, HTML, JPEG, NARROW, PNG, STRING, UNICODE, URL},
@@ -74,8 +74,7 @@ fn picture_pieces(picture: &Picture) -> Pieces {
 }
 
 fn file_address(path: &str) -> Option<String> {
-    let path = normalize_path(path).filter(|_| allowed(path))?;
-    Some(types::address(&path))
+    super::file_address(path).filter(|_| allowed(path))
 }
 
 impl<S: System> Desk<'_, S> {

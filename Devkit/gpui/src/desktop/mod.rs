@@ -27,6 +27,8 @@ mod hello;
 mod passkey_creation;
 mod clipboard;
 mod inherited;
+#[cfg(any(target_os = "windows", test))]
+mod dialog_rules;
 #[cfg(target_os = "windows")]
 mod dialogs;
 #[cfg(target_os = "windows")]
@@ -102,7 +104,7 @@ mod pasteboard;
 #[cfg(all(test, not(any(target_os = "linux", target_os = "windows"))))]
 mod pasteboard {
     type Contents = Vec<(String, std::sync::Arc<[u8]>)>;
-    mod windows;
+    pub(super) mod windows;
 }
 #[cfg(target_os = "windows")]
 mod pictures;

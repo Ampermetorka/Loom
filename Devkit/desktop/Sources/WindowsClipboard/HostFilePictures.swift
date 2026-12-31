@@ -5,11 +5,11 @@ import HostInput
 import PlatformServices
 import PlatformWindows
 
-private func image(_ picture: LoomShellPicture) -> PlatformImage? {
+private func image(_ picture: LoomShellPicture, scale: CGFloat = 1) -> PlatformImage? {
     let count = Int(picture.width) * Int(picture.height) * 4
     var bytes = [UInt8](repeating: 0, count: count)
     guard count > 0, loom_copy_picture(&bytes, count) else { return nil }
-    return PlatformImage(width: Int(picture.width), height: Int(picture.height), pixels: PlatformPixels(premultipliedRGBA: Data(bytes)))
+    return PlatformImage(width: Int(picture.width), height: Int(picture.height), scale: scale, pixels: PlatformPixels(premultipliedRGBA: Data(bytes)))
 }
 
 final class HostFileIcons: WindowsFileIconShell {
@@ -31,21 +31,13 @@ final class HostFileIcons: WindowsFileIconShell {
     }
 }
 
-final class HostFileThumbnails: WindowsThumbnailShell {
+final class HostFileThumbnails: DesktopWorkspace {
     private static let replies = HostReplies<PlatformImage?>()
 
-    func fileState(at path: String) -> WindowsFileState? {
-        let state = loom_file_state(path)
-        return state.known ? WindowsFileState(attributes: state.attributes, lastWriteTime: state.written, size: state.size) : nil
-    }
-
-    func thumbnail(_ request: WindowsThumbnailRequest, reply: @escaping (PlatformImage?) -> Void) -> PlatformObservation {
-        let id = Self.replies.add(reply)
-        loom_thumbnail_start(id, request.path, request.pixels, request.flags) { id, picture in
-            HostFileThumbnails.replies.remove(id)?(image(picture))
-        }
-        return PlatformBlockObservation {
-            if Self.replies.remove(id) != nil { loom_thumbnail_cancel(id) }
+    override func thumbnail(for url: URL, size: CGSize, scale: CGFloat, completion: @escaping (PlatformImage?) -> Void) {
+        let id = Self.replies.add { [deliver] picture in deliver { completion(picture) } }
+        loom_thumbnail_start(id, url.absoluteString, Double(size.width), Double(size.height), Double(scale)) { id, picture, scale in
+            HostFileThumbnails.replies.answer(id, image(picture, scale: CGFloat(scale)))
         }
     }
 }

@@ -1,4 +1,7 @@
-use super::file_name::without_variables;
+use super::{
+    dialog_rules::{self, DialogFields, DialogInput},
+    file_name::without_variables,
+};
 use safer_ffi::prelude::*;
 use std::{
     cell::Cell,
@@ -13,6 +16,7 @@ use winsafe::{
 };
 
 const CANCEL_CHECK: u32 = 50;
+const QUERY_CLASSES_64: u32 = 0x0101;
 const OPTIONS: [co::FOS; 8] = [
     co::FOS::OVERWRITEPROMPT,
     co::FOS::STRICTFILETYPES,
@@ -24,16 +28,12 @@ const OPTIONS: [co::FOS; 8] = [
     co::FOS::FILEMUSTEXIST,
 ];
 
+type Event = extern "C" fn(u32, u32, char_p::Raw);
+
 struct Request {
     save: bool,
     owner: u64,
-    options: u32,
-    title: String,
-    button: String,
-    folder: String,
-    name: String,
-    extension: String,
-    filters: Vec<(String, String)>,
+    fields: DialogFields,
 }
 
 static CANCELLED: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
@@ -56,11 +56,6 @@ pub(super) fn emit(event: impl FnOnce(u32, u32, char_p::Ref<'_>), id: u32, kind:
 
 fn options(bits: u32) -> co::FOS {
     OPTIONS.into_iter().filter(|option| bits & option.raw() != 0).fold(co::FOS::default(), |all, option| all | option)
-}
-
-fn filters(lines: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = lines.lines().collect();
-    lines.as_chunks().0.iter().map(|[name, pattern]| (name.to_string(), pattern.to_string())).collect()
 }
 
 fn owner(handle: u64) -> HrResult<HWND> {
@@ -90,24 +85,25 @@ extern "system" fn close_when_cancelled(_: HWND, _: co::WM, _: usize, _: u32) {
 }
 
 fn show(id: u32, dialog: &impl shell_IFileDialog, request: &Request) -> HrResult<bool> {
-    dialog.SetOptions(options(request.options))?;
-    if !request.filters.is_empty() {
-        dialog.SetFileTypes(&request.filters)?;
+    let fields = &request.fields;
+    dialog.SetOptions(options(fields.options))?;
+    if !fields.filters.is_empty() {
+        dialog.SetFileTypes(&fields.filters)?;
     }
-    if !request.extension.is_empty() {
-        dialog.SetDefaultExtension(&request.extension)?;
+    if !fields.extension.is_empty() {
+        dialog.SetDefaultExtension(&fields.extension)?;
     }
-    if !request.title.is_empty() {
-        dialog.SetTitle(&request.title)?;
+    if !fields.title.is_empty() {
+        dialog.SetTitle(&fields.title)?;
     }
-    if !request.button.is_empty() {
-        dialog.SetOkButtonLabel(&request.button)?;
+    if !fields.button.is_empty() {
+        dialog.SetOkButtonLabel(&fields.button)?;
     }
-    if !request.name.is_empty() {
-        dialog.SetFileName(&without_variables(&request.name, |name| env::var_os(name).is_some()))?;
+    if !fields.name.is_empty() {
+        dialog.SetFileName(&without_variables(&fields.name, |name| env::var_os(name).is_some()))?;
     }
-    if !request.folder.is_empty()
-        && let Ok(folder) = SHCreateItemFromParsingName::<IShellItem>(&request.folder, None::<&IBindCtx>)
+    if !fields.folder.is_empty()
+        && let Ok(folder) = SHCreateItemFromParsingName::<IShellItem>(&fields.folder, None::<&IBindCtx>)
     {
         dialog.SetFolder(&folder).ok();
     }
@@ -150,29 +146,38 @@ pub fn loom_dialog_show(
     id: u32,
     save: bool,
     owner: u64,
-    options: u32,
+    files: bool,
+    folders: bool,
+    multiple: bool,
     title: char_p::Ref<'_>,
     button: char_p::Ref<'_>,
     folder: char_p::Ref<'_>,
     name: char_p::Ref<'_>,
-    extension: char_p::Ref<'_>,
-    filters: char_p::Ref<'_>,
-    event: extern "C" fn(u32, u32, char_p::Raw),
+    extensions: Option<char_p::Ref<'_>>,
+    types: char_p::Ref<'_>,
+    event: Event,
 ) -> bool {
-    let request = Request {
+    let options = (if !files && folders { co::FOS::PICKFOLDERS.raw() } else { 0 })
+        | (if multiple { co::FOS::ALLOWMULTISELECT.raw() } else { 0 });
+    let input = DialogInput {
         save,
-        owner,
         options,
-        title: title.to_string(),
-        button: button.to_string(),
-        folder: folder.to_string(),
-        name: name.to_string(),
-        extension: extension.to_string(),
-        filters: self::filters(filters.to_str()),
+        title: title.to_str(),
+        button: button.to_str(),
+        folder: folder.to_str(),
+        name: name.to_str(),
+        extensions: extensions.map(list),
+        types: list(types),
     };
+    let fields = input.fields();
+    let request = Request { save, owner, fields };
     lock().get_or_insert_default().insert(id, false);
     let started = thread::Builder::new().name("loom-dialog".into()).spawn(move || {
         let paths = panic::catch_unwind(|| run(id, &request).ok()).ok().flatten();
+        let paths = paths.and_then(|result| match result {
+            Some(paths) => dialog_rules::selection(paths, save, request.fields.options).map(Some),
+            None => Some(None),
+        });
         lock().as_mut().map(|dialogs| dialogs.remove(&id));
         finish(id, |id, kind, text| event(id, kind, text.into()), paths);
     });
@@ -182,11 +187,29 @@ pub fn loom_dialog_show(
     started.is_ok()
 }
 
+fn list(value: char_p::Ref<'_>) -> Vec<&str> {
+    let value = value.to_str();
+    if value.is_empty() { Vec::new() } else { value.split('\n').collect() }
+}
+
 #[ffi_export]
 pub fn loom_dialog_cancel(id: u32) {
     if let Some(cancelled) = lock().as_mut().and_then(|dialogs| dialogs.get_mut(&id)) {
         *cancelled = true;
     }
+}
+
+#[ffi_export]
+pub fn loom_file_association(
+    value: char_p::Ref<'_>,
+    extension: bool,
+    reply: extern "C" fn(char_p::Raw) -> *mut std::ffi::c_char,
+) -> *mut std::ffi::c_char {
+    dialog_rules::association(value.to_str(), extension, |path, name| {
+        windows_registry::CLASSES_ROOT.options().access(QUERY_CLASSES_64).open(path).ok()?.get_string(name).ok()
+    })
+    .and_then(|text| char_p::Box::try_from(text).ok())
+    .map_or(std::ptr::null_mut(), |text| reply(text.as_ref().into()))
 }
 
 #[cfg(test)]
@@ -206,8 +229,17 @@ mod tests {
     }
 
     #[test]
-    fn only_known_options_and_complete_filters_reach_the_dialog() {
+    fn a_dialog_cancels_through_its_export() {
+        let id = u32::MAX;
+        lock().get_or_insert_default().insert(id, false);
+        assert!(!is_cancelled(id));
+        loom_dialog_cancel(id);
+        let cancelled = lock().as_mut().and_then(|dialogs| dialogs.remove(&id));
+        assert_eq!(cancelled, Some(true));
+    }
+
+    #[test]
+    fn only_known_options_reach_the_dialog() {
         assert_eq!(options(u32::MAX).raw(), 0x1a6e);
-        assert_eq!(filters("Text\n*.txt;*.md\nlost"), [("Text".to_owned(), "*.txt;*.md".to_owned())]);
     }
 }

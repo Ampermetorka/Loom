@@ -55,6 +55,10 @@ pub(super) trait System: Send + Sync {
 
 type Offers = Vec<(u32, Arc<[u8]>)>;
 
+pub(in crate::desktop) fn file_address(path: &str) -> Option<String> {
+    files::normalize_path(path).map(|path| types::address(&path))
+}
+
 enum Stage<O> {
     Over,
     Trying(Instant),

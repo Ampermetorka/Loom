@@ -11,12 +11,12 @@ final class FilePanelsTests: XCTestCase {
         let saved = Platform.current
         defer { Platform.install(saved) }
         WindowsPlatform.install()
-        XCTAssertTrue(Platform.current.filePanels is WindowsFilePanels)
+        XCTAssertTrue(Platform.current.filePanels is HostFileDialogs)
     }
 }
 
 final class FileDialogTests: XCTestCase {
-    private var panels = WindowsFilePanels(driver: HostFileDialogs())
+    private var panels = HostFileDialogs()
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dialog-" + UUID().uuidString, isDirectory: true)
 
     override func setUpWithError() throws {
@@ -61,7 +61,7 @@ final class FileDialogTests: XCTestCase {
                 Self.accept(dialog, typing: "a b.txt")
             })
             XCTAssertTrue(IsWindowEnabled(parent.window))
-            panels = WindowsFilePanels(driver: HostFileDialogs(window: { parent.windowHandle }))
+            panels = HostFileDialogs(window: { parent.windowHandle })
         }
         check("parent-closes", ["cancelled"], open(host: .sheet(window: parent)), act: { _ in parent.close() })
         check("parent-gone", ["failed"], open(host: .sheet(window: parent)), act: nil)

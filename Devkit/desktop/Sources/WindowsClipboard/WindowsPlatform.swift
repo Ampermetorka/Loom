@@ -106,14 +106,14 @@ public final class WindowsPlatform: HostServices {
         let microphoneHost = microphone ?? HostMicrophone()
         devices = WindowsCaptureDevices(microphone: microphoneHost)
         let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
-                                     base: base.workspace, fileIcons: HostFileIcons(), processShell: HostProcessShell(),
-                                     thumbnails: WindowsFileThumbnails(shell: HostFileThumbnails()), deliver: Self.onMain)
+                                     base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain),
+                                     fileIcons: HostFileIcons(), processShell: HostProcessShell(), deliver: Self.onMain)
         shell.linkHandler = links
-        workspace = shell
+        workspace = HostWorkspace(shell)
         screens = HostDisplays().makeScreens()
         screenSharing = WindowsScreenSharing(host: HostScreenShare(), makeSurface: Self.makeSharePreview, schedule: { Self.repeating(every: 2, $0) })
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
-        filePanels = WindowsFilePanels(driver: HostFileDialogs(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }), deliver: Self.onMain)
+        filePanels = HostFileDialogs(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }, deliver: Self.onMain)
         let previewBus = filePreviews ?? HostFilePreviews(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
         self.filePreviews = WindowsFilePreviews(bus: previewBus, workspace: workspace, deliver: Self.onMain)
         sharing = DesktopSharing(transport: HostShare())

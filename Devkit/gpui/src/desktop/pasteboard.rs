@@ -18,7 +18,7 @@ mod win32;
 #[cfg(target_os = "linux")]
 mod window;
 #[cfg(any(target_os = "windows", test))]
-mod windows;
+pub(super) mod windows;
 #[cfg(target_os = "linux")]
 mod x11;
 

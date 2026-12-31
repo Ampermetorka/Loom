@@ -54,14 +54,6 @@ final class FilePictureTests: XCTestCase {
         for file in [text, folder, folder.appendingPathComponent("missing.png")] { XCTAssertNil(thumbnail(file, 64, scale: 1)) }
     }
 
-    func testACancelledThumbnailIsNotAnswered() throws {
-        let shell = CancellingShell()
-        workspace = WindowsWorkspace(shell: HostShell(), base: workspace, thumbnails: WindowsFileThumbnails(shell: shell), deliver: WindowsPlatform.onMain)
-        XCTAssertNotNil(thumbnail(try picture(), 64, scale: 1))
-        XCTAssertGreaterThan(shell.cancelled, 0)
-        XCTAssertEqual(shell.answered, 0)
-    }
-
     func testIconsAreSharpAtEverySize() throws {
         let text = folder.appendingPathComponent("текст.txt")
         try Data("text".utf8).write(to: text)
@@ -85,16 +77,4 @@ final class FilePictureTests: XCTestCase {
     }
 }
 
-private final class CancellingShell: WindowsThumbnailShell {
-    private let host = HostFileThumbnails()
-    private(set) var cancelled = 0, answered = 0
-
-    func fileState(at path: String) -> WindowsFileState? { host.fileState(at: path) }
-
-    func thumbnail(_ request: WindowsThumbnailRequest, reply: @escaping (PlatformImage?) -> Void) -> PlatformObservation {
-        host.thumbnail(request) { [self] _ in answered += 1 }.cancel()
-        cancelled += 1
-        return host.thumbnail(request, reply: reply)
-    }
-}
 #endif

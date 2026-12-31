@@ -8,18 +8,19 @@ import PlatformWindows
 
 final class HostShell: WindowsBrowserShell {
     private static let lock = NSLock()
-    private static let recycling = HostReplies<[String]?>()
     private static var program: String?
 
     func openURI(_ uri: String) -> Bool { loom_workspace_visit(uri, "") }
 
-    func openFile(_ path: String) -> Bool { loom_workspace_open(path) }
+    func openFile(_ path: String) -> Bool { loom_workspace_open(path, false) }
 
     func openBrowserItem(_ uri: String, progID: String) { _ = loom_workspace_visit(uri, progID) }
 
-    func revealItems(_ paths: [String], inFolder folder: String) -> Bool { loom_workspace_reveal(folder, paths.joined(separator: "\n")) }
+    func revealItems(_ paths: [String], inFolder folder: String) -> Bool {
+        loom_workspace_reveal(paths.map { URL(fileURLWithPath: $0, isDirectory: false).absoluteString }.joined(separator: "\n"))
+    }
 
-    func openFolder(_ folder: String) { _ = loom_workspace_reveal(folder, "") }
+    func openFolder(_ folder: String) { _ = openFile(folder) }
 
     func defaultProgID(forURLScheme scheme: String) -> String? {
         Self.lock.withLock {
@@ -30,13 +31,71 @@ final class HostShell: WindowsBrowserShell {
     }
 
     func recycle(_ paths: [String], completion: @escaping (Result<[String: String], Error>) -> Void) {
-        let id = Self.recycling.add { moved in
-            guard let moved else { return completion(.failure(WindowsWorkspaceError.recycleFailed)) }
-            completion(.success(Dictionary(zip(paths, moved), uniquingKeysWith: { first, _ in first })))
+        HostWorkspace.move(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }) { result in
+            completion(result.map { Dictionary(zip(paths, $0.map(\.path)), uniquingKeysWith: { first, _ in first }) })
         }
-        loom_workspace_recycle(id, paths.joined(separator: "\n")) { id, kind, text in
-            HostShell.recycling.answer(id, kind == 1 ? String(cString: text).split(separator: "\n").map(String.init) : nil)
+    }
+}
+
+final class HostWorkspace: DesktopWorkspace {
+    private let windows: WindowsWorkspace
+    private static let recycling = HostReplies<Result<[URL], Error>>()
+
+    init(_ windows: WindowsWorkspace) {
+        self.windows = windows
+        super.init(base: windows, browserScheme: "windows-browser", deliver: windows.deliver)
+    }
+
+    override func openURI(_ uri: String) -> Bool { windows.openURI(uri) }
+    override func openWithBrowser(_ urls: [URL], application: URL) { windows.openWithBrowser(urls, application: application) }
+    override func openDocument(_ file: URL) -> Bool { windows.openDocument(file) }
+    override func openDocumentOrReveal(_ file: URL) {
+        DispatchQueue.global(qos: .userInitiated).async { super.openDocumentOrReveal(file) }
+    }
+
+    override func openLocalFile(_ url: URL) -> Bool { loom_workspace_open(url.absoluteString, true) }
+    override func openFile(_ path: String) -> Bool { !path.utf8.contains(0) && loom_workspace_open(path, false) }
+    override func activateFileViewerSelecting(_ urls: [URL]) {
+        _ = loom_workspace_reveal(urls.map(\.absoluteString).joined(separator: "\n"))
+    }
+
+    fileprivate static func move(_ urls: [URL], reply: @escaping (Result<[URL], Error>) -> Void) {
+        let id = recycling.add(reply)
+        loom_workspace_recycle(id, urls.map(\.absoluteString).joined(separator: "\n")) { id, kind, text in
+            guard let reply = HostWorkspace.recycling.remove(id) else { return }
+            guard kind == 1 else {
+                return reply(.failure(kind == 3 ? WindowsWorkspaceError.invalidPath : WindowsWorkspaceError.recycleFailed))
+            }
+            reply(Result {
+                try String(cString: text).split(separator: "\n").map {
+                    guard let url = URL(string: String($0)) else { throw WindowsWorkspaceError.recycleFailed }
+                    return url
+                }
+            })
         }
+    }
+
+    override func recycle(_ urls: [URL], completion: (([URL: URL], Error?) -> Void)?) {
+        Self.move(urls) { [deliver] result in
+            guard let completion else { return }
+            deliver {
+                switch result {
+                case let .success(moved): completion(Dictionary(zip(urls, moved), uniquingKeysWith: { first, _ in first }), nil)
+                case let .failure(error): completion([:], error)
+                }
+            }
+        }
+    }
+
+    override func trash(_ item: URL) throws -> URL? {
+        let done = DispatchSemaphore(value: 0)
+        var moved: Result<[URL], Error> = .failure(WindowsWorkspaceError.recycleFailed)
+        Self.move([item]) { result in
+            moved = result
+            done.signal()
+        }
+        done.wait()
+        return try moved.get().first
     }
 }
 
