@@ -179,7 +179,7 @@ impl MediaClock {
         } else if let Some(held) = self.held.take() {
             self.start = now - held;
         }
-        let elapsed = self.held.unwrap_or((now - self.start).max(0.));
+        let elapsed = self.elapsed(now) + 1e-9;
         let pass = (elapsed / length).floor();
         let ended = !repeats && elapsed >= length * times as f64;
         let playing = timeline.frame(from + elapsed - pass * length).clamp(first, last);

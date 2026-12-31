@@ -145,12 +145,13 @@ pub(crate) struct ResidentLoop {
     pub notified: bool,
     pub reduced: bool,
     pub restages: bool,
+    pub reports: bool,
     pub arrival: Option<f64>,
 }
 
 impl ResidentLoop {
     pub fn new(owner: u64, element: u64) -> Self {
-        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, arrival: None }
+        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, reports: false, arrival: None }
     }
 
     pub fn silhouette(self) -> Option<std::sync::Arc<gpui::RenderImage>> {

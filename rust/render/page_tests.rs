@@ -7420,7 +7420,7 @@ fn played_frames(players: &mut resources::MediaPlayers, pictures: &[(u64, &str, 
         loops += 1;
         true
     });
-    (players.moves(), players.waits(true), loops)
+    (players.moves() || players.next_frame().is_some(), players.waits(true), loops)
 }
 
 fn load_frames(players: &mut resources::MediaPlayers, element: u64, name: &str, key: &[u8], frames: u32, sent: usize) {

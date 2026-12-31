@@ -123,9 +123,14 @@ impl MediaPlayers {
         }
         self.shown.insert(element);
         let moving = shown.moves && (emits || !shown.identical_frames);
-        self.moves |= moving && (emits || image.id == 0);
+        self.moves |= moving && image.id == 0;
         if image.id != 0 {
             let streamed = moving && !emits;
+            if moving && emits {
+                let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
+                cycle.reports = true;
+                self.loops.push((image.id, cycle));
+            }
             if in_view && let Some(slot) = self.reserved.get_mut(&element) {
                 let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
                 if slot.fade(&mut cycle, name, [width, height]) {
@@ -250,17 +255,23 @@ impl MediaPlayers {
         let mut playing = HashSet::new();
         (self.retained, self.next_frame) = (true, None);
         for &(id, cycle) in &self.loops {
-            if !is_staged(id) { continue; }
+            if !cycle.reports && !is_staged(id) { continue; }
+            let wait = || match cycle.sample(0.) {
+                Some((current, wait)) if current == id => wait,
+                Some(_) => 0.,
+                None => f64::INFINITY,
+            };
+            if cycle.reports {
+                let wait = Some(wait()).filter(|wait| wait.is_finite()).unwrap_or(1. / 60.);
+                self.next_frame = Some(self.next_frame.map_or(wait, |next| next.min(wait)));
+                continue;
+            }
             self.retained &= if !playing.insert(id) {
                 cycle.shared()
             } else if cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
                 play(id, cycle, f64::INFINITY)
             } else {
-                let wait = match cycle.sample(0.) {
-                    Some((current, wait)) if current == id => wait,
-                    Some(_) => 0.,
-                    None => f64::INFINITY,
-                };
+                let wait = wait();
                 let plays = play(id, cycle, wait);
                 let waits = !plays && wait > 0. && wait.is_finite();
                 if waits { self.next_frame = Some(self.next_frame.map_or(wait, |next| next.min(wait))); }
