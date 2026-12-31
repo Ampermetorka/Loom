@@ -1004,7 +1004,7 @@ impl Scene {
             None => self.parts.iter().find(|part| matches!(part.draw, Draw::Replacement)
                 && part.shown.as_ref().is_some_and(|shown| shown.items().iter().any(matches)))?.items.start,
         };
-        if self.is_behind(&(index..index + 1)) { return None; }
+        let is_behind = self.is_behind(&(index..index + 1));
         let original = frame.items.get(index)?;
         let at = self.parts.partition_point(|part| part.items.end <= index);
         let clip = frame.strip.as_ref().map_or(original.clip, |s| s.original_clip(index, original.clip));
@@ -1033,7 +1033,9 @@ impl Scene {
         }
         let moving = self.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&index));
         let area = previous.union(&draw.bounds);
-        let visible = if let Some(scroll) = moving {
+        let visible = if is_behind {
+            false
+        } else if let Some(scroll) = moving {
             let dy = gpui::px((scroll.band.origin - scroll.sample.position) as f32);
             let area = if item.clip == scroll.band.viewport { area } else { area.intersect(&item.clip) };
             !area.is_empty() && (area + gpui::point(gpui::px(0.), dy)).intersects(&scroll.band.viewport.dilate(gpui::px(2.)))

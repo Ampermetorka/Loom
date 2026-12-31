@@ -1950,6 +1950,11 @@ mod diff_tests {
                 moving.carry(ScrollBand { generation: 1, items: 0..2, viewport: view, prepared: 0. ..=100., origin: 50., motion }, 0.).unwrap();
                 assert_eq!(moving.replace_picture(first.id, &second, [0.; 4]), Some((true, visible)));
             }
+            let mut covered = page(20., first.clone(), ink);
+            Rc::get_mut(covered.frame.as_mut().unwrap()).unwrap().hidden = 1;
+            for (old, new) in [(&first, &second), (&second, &first)] {
+                assert_eq!(covered.replace_picture(old.id, new, [0.; 4]), Some((false, false)));
+            }
         }
     }
 
