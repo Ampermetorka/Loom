@@ -90,10 +90,17 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags in
             guard let self else { return nil }
             if !rowIcons.isEmpty, let button = rowIcons[name] { return button.holder }
-            if resource == .text || paint || resource == .glass || resource == .glassGroup {
+            if resource == .text || paint || resource == .glass || resource == .glassGroup || resource == .control {
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
+                if resource == .control {
+                    guard let element = reader.hostedLeaf(size: frame.size), element.kind == .particles else { return nil }
+                    let layer = LoomLayer()
+                    layer.bounds.size = frame.size
+                    renderer.applyEmitter(layer, element, hosted: true)
+                    return layer
+                }
                 if resource == .glass || resource == .glassGroup {
                     guard let rows = reader.rows() else { return nil }
                     let pane = renderer.pageSurface(rows, frame, group: resource == .glassGroup, scale: text.scale)

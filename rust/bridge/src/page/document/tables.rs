@@ -536,7 +536,7 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     }
     if uses(RowPin) { return Some(PinnedHeader); }
     if uses(Shader) { return Some(ShaderSource); }
-    if has(Kind::Scene3D) || has(Kind::Particles) || uses(Physics) || uses(Game) { return Some(Simulation); }
+    if has(Kind::Scene3D) || uses(Physics) || uses(Game) { return Some(Simulation); }
     if uses(Sound) || uses(Audio) { return Some(AudioPlayback); }
     None
 }

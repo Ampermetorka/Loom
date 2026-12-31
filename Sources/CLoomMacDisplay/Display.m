@@ -2386,7 +2386,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 BOOL label = !display.resourceContent && resource == LoomMacResourceText && (s->flags & (64 | 128));
                 name = label ? @"" : [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
                 BOOL picture = !display.resourceContent && (resource == LoomMacResourcePicture || resource == LoomMacResourceMedia);
-                BOOL surface = !display.resourceContent && (resource == LoomMacResourceGlass || resource == LoomMacResourceGlassGroup);
+                BOOL surface = !display.resourceContent && (resource == LoomMacResourceGlass || resource == LoomMacResourceGlassGroup || resource == LoomMacResourceControl);
                 if ((surface || picture || label || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer) {
                     BOOL paint = (label || resource == LoomMacResourcePicture) && (s->flags & 128);
                     prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) : 0);

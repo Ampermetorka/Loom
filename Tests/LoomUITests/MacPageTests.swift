@@ -340,6 +340,38 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectImageParticlesUseTheExistingEmitter() throws {
+        let document = try LoomCompiler.compile("""
+        state shown = true
+        if shown {
+            Particles(image: "star", birthRate: 20, lifetime: 1.5).frame(width: 82, height: 36)
+        }
+        """)
+        var theme = LoomTheme.light
+        let image = FakeImageSource.image("star")
+        theme.images = { $0 == "star" ? image : nil }
+        let app = LoomApplicationPage(id: "sparks", document: document, context: .init(theme: theme, localize: { $0 }),
+            initialState: [:], frame: CGRect(x: 0, y: 0, width: 180, height: 80), trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.onFailure = { XCTFail(String(describing: $0)) }
+        app.startSources()
+        host.updateNow()
+        func sparks(_ layer: CALayer) -> CAEmitterLayer? {
+            (layer as? CAEmitterLayer) ?? layer.sublayers?.lazy.compactMap(sparks).first
+        }
+        let root = try XCTUnwrap(host.layer)
+        let emitter = try XCTUnwrap(sparks(root))
+        XCTAssertEqual(emitter.bounds.size, CGSize(width: 82, height: 36))
+        let cell = try XCTUnwrap(emitter.emitterCells?.first)
+        XCTAssertTrue(cell.contents as AnyObject? === image)
+        XCTAssertEqual(cell.birthRate, 20)
+        app.set(["shown": false])
+        host.updateNow()
+        XCTAssertNil(sparks(root))
+    }
+
+    @available(macOS 14.0, *)
     func testDirectGlassMatchesTheOriginalSurfaceAndReleasesItsHost() throws {
         let document = try LoomCompiler.compile("""
         state shown = true
