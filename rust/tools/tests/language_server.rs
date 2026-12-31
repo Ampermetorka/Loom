@@ -478,6 +478,84 @@ fn test_command_arguments_are_checked_before_playback() {
 }
 
 #[test]
+fn removing_the_last_test_reports_an_error_until_a_test_returns() {
+    let root = Folder::new(&[]);
+    let tests = root.uri("card.test.loom");
+    let mocks = root.uri("card.mock.loom");
+    let mut c = Client::new();
+    c.open(&tests, "test \"ok\" { expect(true) }");
+    c.open(&mocks, "");
+    let opened = c.issues();
+    assert!(opened[&tests].is_empty() && opened[&mocks].is_empty());
+    for edit in [r#"{"text":""}"#, r#"{"text":"// no tests yet\n"}"#] {
+        c.change(&tests, edit);
+        let issues = c.issues();
+        let errors = &issues[&tests];
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            errors[0].string("message"),
+            Some("expected at least one test")
+        );
+        assert_eq!(span(errors[0].field("range"))[0], 0);
+    }
+    c.change(&tests, r#"{"text":"test \"back\" { expect(true) }"}"#);
+    assert!(c.issues()[&tests].is_empty());
+}
+
+#[test]
+fn edited_scenarios_check_the_last_value_of_each_setting() {
+    let good = r#"scenario "day" {
+    width(0)
+    width(1)
+    height(2048)
+    theme("orange")
+    theme(.light)
+    direction("invalid")
+    direction(true ? "ltr" : "rtl")
+    actions([])
+}
+scenario "night" {
+    width(2048)
+    direction("rtl")
+}"#;
+    let bad = r#"scenario "day" {
+    width(-1)
+    height(2048 + 1)
+    theme("orange")
+    direction("up")
+    actions(false)
+}
+scenario "night" {
+    width(300)
+    width(0)
+}"#;
+    let root = Folder::new(&[("card.mock.loom", good)]);
+    let u = root.uri("card.mock.loom");
+    let mut c = Client::new();
+    c.open(&u, good);
+    assert!(c.issues()[&u].is_empty());
+    c.change(&u, &format!(r#"{{"text":{}}}"#, quote(bad)));
+    let issues = c.issues();
+    let errors: Vec<_> = issues[&u]
+        .iter()
+        .map(|d| (span(d.field("range"))[0], d.string("message").unwrap()))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (1, "width must be between 1 and 2048"),
+            (2, "height must be between 1 and 2048"),
+            (3, "theme must be light or dark"),
+            (4, "direction must be ltr or rtl"),
+            (5, "actions must be a list"),
+            (9, "width must be between 1 and 2048"),
+        ]
+    );
+    c.change(&u, &format!(r#"{{"text":{}}}"#, quote(good)));
+    assert!(c.issues()[&u].is_empty());
+}
+
+#[test]
 fn mock_calls_are_checked_in_the_edited_buffer() {
     let good = r#"scenario "day" {
     state(count: 4, title: "Hi")

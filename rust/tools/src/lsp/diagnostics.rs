@@ -218,24 +218,22 @@ pub(super) fn check(
     };
     if name.ends_with(".test.loom") || name.ends_with(".mock.loom") {
         let test = name.ends_with(".test.loom");
+        let error = |(row, message): (u32, String)| (true, CompileError::new(message, row, 1));
         match fixture::parse(source, if test { "test" } else { "scenario" }) {
             Err(e) => {
                 stops = true;
                 errors.push((true, e))
             }
-            Ok(blocks) if test => errors.extend(
+            Ok(blocks) if test && blocks.is_empty() => {
+                errors.push((true, CompileError::new("expected at least one test", 1, 1)));
+            }
+            Ok(blocks) if test => errors.extend(blocks.iter().flat_map(fixture::check).map(error)),
+            Ok(blocks) => errors.extend(
                 blocks
                     .iter()
-                    .flat_map(fixture::check)
-                    .map(|(row, s)| (true, CompileError::new(s, row, 1))),
+                    .flat_map(crate::scenario::check_steps)
+                    .map(error),
             ),
-            Ok(blocks) => {
-                for step in blocks.iter().flat_map(|b| &b.steps) {
-                    if let Err(message) = crate::scenario::check_step(step) {
-                        errors.push((true, CompileError::new(message, step.line, 1)));
-                    }
-                }
-            }
         }
     } else if prelude_error.is_some() && host.prelude_path.is_some() {
         if let Err(error) = loom_compiler::parse(source) {

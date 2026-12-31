@@ -277,11 +277,13 @@ pub(crate) fn state_slot(doc: &Document, name: &str) -> Option<usize> {
         .position(|slot| loom_strings::equal(&slot.name, name))
 }
 
+const SETTINGS: [&str; 5] = ["actions", "theme", "direction", "width", "height"];
+
 fn check_field(name: &str) -> Result<(), String> {
-    match name {
-        "state" | "update" | "libraries" | "strings" | "actions" | "theme" | "direction"
-        | "width" | "height" => Ok(()),
-        _ => Err(format!("unknown scenario field {name}")),
+    if matches!(name, "state" | "update" | "libraries" | "strings") || SETTINGS.contains(&name) {
+        Ok(())
+    } else {
+        Err(format!("unknown scenario field {name}"))
     }
 }
 
@@ -325,11 +327,40 @@ fn arguments(step: &fixture::Step, first: Option<&Value>) -> Result<Arguments, &
     }
 }
 
-pub(crate) fn check_step(step: &fixture::Step) -> Result<(), String> {
-    if matches!(arguments(step, None)?, Arguments::Single) {
-        check_field(&step.name)?;
+fn check_step(step: &fixture::Step, seen: &mut [bool; SETTINGS.len()]) -> Result<(), String> {
+    use fixture::expression::{Constant, compute, evaluate};
+
+    if !matches!(arguments(step, None)?, Arguments::Single) {
+        return Ok(());
     }
-    Ok(())
+    let Some(i) = SETTINGS.iter().position(|&name| name == step.name) else {
+        return check_field(&step.name);
+    };
+    // The last call wins, even when its value is still being typed.
+    if std::mem::replace(&mut seen[i], true) {
+        return Ok(());
+    }
+    let expr = &step.arguments[0].1;
+    let literal = |e: &Expr| matches!(e, Expr::Literal(_) | Expr::EnumCase(_));
+    match expr {
+        Expr::Literal(_) | Expr::EnumCase(_) => {}
+        Expr::Unary(_, v) if literal(v) => {}
+        Expr::Binary(_, a, b) if literal(a) && literal(b) => {}
+        _ => return Ok(()),
+    }
+    Scenario::default().apply_setting(&step.name, &evaluate(expr, &Constant, compute)?)
+}
+
+pub(crate) fn check_steps(block: &fixture::Block) -> Vec<(u32, String)> {
+    let mut seen = [false; SETTINGS.len()];
+    let mut errors = Vec::new();
+    for step in block.steps.iter().rev() {
+        if let Err(message) = check_step(step, &mut seen) {
+            errors.push((step.line, message));
+        }
+    }
+    errors.reverse();
+    errors
 }
 
 impl Scenario {
@@ -384,30 +415,33 @@ impl Scenario {
         if self.strings.values().any(|v| v.as_str().is_none()) {
             return Err("strings must contain strings".into());
         }
-        if let Some(v) = input.get("actions") {
-            self.actions = v.as_list().ok_or("actions must be a list")?.to_vec()
-        }
-        for (key, slot, options) in [
-            ("theme", &mut self.theme, ["light", "dark"]),
-            ("direction", &mut self.direction, ["ltr", "rtl"]),
-        ] {
+        for key in SETTINGS {
             if let Some(v) = input.get(key) {
-                *slot = Some(
-                    v.as_str()
-                        .filter(|s| options.contains(s))
-                        .ok_or_else(|| format!("{key} must be {} or {}", options[0], options[1]))?
-                        .into(),
-                )
+                self.apply_setting(key, v)?;
             }
         }
-        for (key, slot) in [("width", &mut self.width), ("height", &mut self.height)] {
-            if let Some(v) = input.get(key) {
-                *slot = Some(
-                    v.as_double()
-                        .filter(|x| (1.0..=2048.).contains(x))
-                        .ok_or_else(|| format!("{key} must be between 1 and 2048"))?,
-                )
-            }
+        Ok(())
+    }
+
+    fn apply_setting(&mut self, key: &str, v: &Value) -> Result<(), String> {
+        let choice = |a: &str, b: &str| {
+            v.as_str()
+                .filter(|&s| s == a || s == b)
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{key} must be {a} or {b}"))
+        };
+        let size = || {
+            v.as_double()
+                .filter(|x| (1.0..=2048.).contains(x))
+                .ok_or_else(|| format!("{key} must be between 1 and 2048"))
+        };
+        match key {
+            "actions" => self.actions = v.as_list().ok_or("actions must be a list")?.to_vec(),
+            "theme" => self.theme = Some(choice("light", "dark")?),
+            "direction" => self.direction = Some(choice("ltr", "rtl")?),
+            "width" => self.width = Some(size()?),
+            "height" => self.height = Some(size()?),
+            _ => return Err(format!("unknown scenario field {key}")),
         }
         Ok(())
     }
