@@ -1,5 +1,5 @@
 use super::pointer_tests::{Pointer, at};
-use loom_runtime::{controls::batch::Input as Touch, session::Input};
+use loom_runtime::{controls::batch::Input as Touch, display::Step, session::Input};
 
 const PICKER: &str = r#"
     state taps = 0
@@ -40,6 +40,10 @@ impl Pointer {
     fn focused(&self) -> Option<u32> {
         self.page.snapshot().unwrap().access.iter().find(|node| node.focused).map(|node| node.instance)
     }
+
+    fn draws_ring(&self) -> bool {
+        self.page.snapshot().unwrap().display.drawing().is_some_and(|scene| scene.commands.iter().any(|command| matches!(command.step, Step::Border { .. })))
+    }
 }
 
 #[test]
@@ -76,6 +80,28 @@ fn tab_skips_disabled_controls_and_goes_on_from_one_that_became_disabled() {
     view.set(1, Input::Bool(true));
     assert_eq!(view.stops(), view.all(&["first", "last"]));
     assert_eq!(view.tab(), Some(view.named("last")));
+}
+
+#[test]
+fn a_control_that_became_disabled_keeps_the_focus_until_it_is_enabled_again() {
+    for (control, counts) in [
+        (r#"Button("Send") { sent += 1 }"#, ["1", "1", "2"]),
+        (r#"Text("Send").onTap { sent += 1 }"#, ["1", "2", "3"]),
+    ] {
+        let mut view = Pointer::open(&format!("state sent = 0\nstate off = false\n{control}.disabled(off).id(\"send\")"));
+        let send = view.named("send");
+        assert!(!view.draws_ring(), "{control}");
+        assert_eq!(view.tab(), Some(send), "{control}");
+        for (off, count) in [false, true, false].into_iter().zip(counts) {
+            view.set(1, Input::Bool(off));
+            assert!(view.page.tab_visible(send), "{control}, disabled: {off}");
+            let takes = ["space", "tab"].map(|key| view.page.focus_takes_key(send, key));
+            assert_eq!(takes, [Some(true), Some(false)], "{control}, disabled: {off}");
+            view.send(&[Touch::Key("space")]);
+            assert_eq!((view.focused(), view.state()[0].as_str()), (Some(send), count), "{control}, disabled: {off}");
+            assert!(view.draws_ring(), "{control}, disabled: {off}");
+        }
+    }
 }
 
 #[test]

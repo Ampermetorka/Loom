@@ -2165,8 +2165,7 @@ impl Controls {
                 }
                 Input::Focus(next) => {
                     let target = next.and_then(|i| scene.targets.get(i as usize));
-                    let disabled =
-                        target.is_some_and(|t| t.control.disabled && t.control.kind == Kind::Field);
+                    let disabled = target.is_some_and(|t| t.control.is_disabled_field());
                     use super::focus::{Request, request};
                     let request = match next {
                         None => request(None, false, disabled),

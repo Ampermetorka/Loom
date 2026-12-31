@@ -4668,7 +4668,7 @@ impl<'doc> Page<'doc> {
 
     pub fn tab_visible(&mut self, at: u32) -> bool {
         self.sync_controls().is_ok()
-            && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.disabled)
+            && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.is_disabled_field())
             && self.focus_visible(at)
     }
 

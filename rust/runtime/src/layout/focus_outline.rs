@@ -408,7 +408,7 @@ impl PageLayout {
             if let Some(scene) = controls.scene()
                 && let Some(target) = scene.targets.get(instance as usize)
                 // A locked code field keeps the keyboard, so its cell stays the focused one.
-                && (!target.control.disabled || session.instances()[instance as usize].kind == Element::CodeField as u8)
+                && (!target.control.is_disabled_field() || session.instances()[instance as usize].kind == Element::CodeField as u8)
             {
                 if target.control.kind == Kind::Field {
                     return self.focus_field(session, instance, time, update, window, typing);

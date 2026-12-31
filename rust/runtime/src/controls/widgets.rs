@@ -64,6 +64,10 @@ impl Control {
             .then_some(self.delay.unwrap_or(fallback))
     }
 
+    pub fn is_disabled_field(self) -> bool {
+        self.disabled && self.kind == Kind::Field
+    }
+
     pub fn can_activate(self) -> bool {
         !self.busy && !(self.kind == Kind::Button && self.disabled)
     }
