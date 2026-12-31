@@ -727,7 +727,7 @@ pub(super) fn search_field(
     tree: &mut Tree,
     reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
 ) -> Option<Vec<u64>> {
-    let Some(sample) = scene.search_field(cmd.instance).filter(|sample| !sample.search.bare) else { return Some(Vec::new()) };
+    let Some(sample) = scene.search_field(cmd.instance) else { return Some(Vec::new()) };
     let (search, layout, instance) = (sample.search, sample.layout, cmd.instance);
     let (theme, paint) = (&page.layout.theme, page.layout.paint(cmd.element));
     let tint = paint.tint.shown().map(|ink| theme.rgba(ink));
@@ -750,6 +750,25 @@ pub(super) fn search_field(
         node.style.rect(frame);
         node
     };
+    let mut parts = Vec::new();
+    if labels.direct && search.text {
+        use loom_runtime::{controls::field_label::FieldLabel, display::DisplayLayer};
+        let layer = DisplayLayer { instance, element: cmd.element, frame, clip: frame, opacity: 1., ops: 0 };
+        if let Some(label) = FieldLabel::read(page.layout, page.session, &layer).ok()? {
+            let mut area = label.frame;
+            if let Some(lines) = label.lines {
+                let line = labels.measure("A", FONT_SIZE, None, None)?;
+                area.y = lines.top(area, line.height, 0.);
+                area.height = line.height;
+            }
+            let mut query = part(8);
+            let ink = loom_render::runtime::packed(label.color, 1.);
+            place_label(&mut query, labels, 0, &label.text, FONT_SIZE, None, None, ink, area, scale, scale == 1., false)?;
+            query.style.flags = label.align as u32;
+            parts.push(Some(query));
+        }
+    }
+    if search.bare { return tree.add_parts(parts, reserve) }
     let holder = within(frame, layout.holder());
     let mut held = Vec::with_capacity(2);
     if !search.text && !sample.hint.is_empty() {
@@ -766,7 +785,7 @@ pub(super) fn search_field(
     }));
     let mut pose = posed(identity | 1 << 40, instance, holder, 1., 1., sample.slide.as_ref());
     pose.children = tree.add_parts(held, reserve)?;
-    let mut parts = vec![Some(pose)];
+    parts.push(Some(pose));
     if search.clear() {
         let spot = within(frame, layout.clear(scale));
         let icon = match labels.icon("icon.searchClear") {

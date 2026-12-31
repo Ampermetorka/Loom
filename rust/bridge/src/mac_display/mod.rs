@@ -3111,11 +3111,13 @@ impl Presenter {
                         Kind::TokenField => steps::token_field(scene, &s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                         _ => steps::time_picker(&s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                     };
-                    let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
-                    field.style.control(frame, kind as u8);
-                    field.style.args[5] = scale;
-                    field.look = self.looks.of(&s, cmd.element, cmd.instance);
-                    node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);
+                    if !labels.direct || kind != Kind::SearchField {
+                        let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
+                        field.style.control(frame, kind as u8);
+                        field.style.args[5] = scale;
+                        field.look = self.looks.of(&s, cmd.element, cmd.instance);
+                        node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);
+                    }
                     style.kind = 5;
                     style.rect(canvas);
                     style.args[0] = 1.;
