@@ -1730,6 +1730,69 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    private func onBothPages(_ source: String, _ size: CGSize = CGSize(width: 200, height: 200), media: LoomNativeControlFactory? = nil,
+                             _ body: (LoomApplicationPage, any LoomPageView, String) throws -> Void) throws {
+        let document = try LoomCompiler.compile(source)
+        for choice in ["off", "names"] {
+            let app = LoomApplicationPage(id: "names", document: document, context: context(.light, choice), initialState: [:],
+                                          frame: CGRect(origin: .zero, size: size), media: media, trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view == nil, choice != "off")
+            app.startSources()
+            host.updateNow()
+            try body(app, host, choice)
+        }
+    }
+
+    private static let longList = "ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth() } } }.id(\"list\").fillWidth().fillHeight()"
+
+    func testBothPagesShowTheirNewPlaceAtOnceAfterAJump() throws {
+        var pictures: [[Data]] = []
+        try onBothPages("ScrollView { VStack(spacing: 10) { for r in range(0, 12) key r { Rect().fill(.accent).frame(width: 160, height: 50) } } }.fillWidth().fillHeight()") { app, host, _ in
+            pictures.append(try [0, 90, 130].map { host.scrollPage(to: $0, animated: false); return try pixels(app) })
+        }
+        XCTAssertEqual(pictures[0], pictures[1])
+        XCTAssertEqual(Set(pictures[1]).count, 3)
+    }
+
+    private func runFrames() {
+        let kept = (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible)
+        (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = (60, true)
+        addTeardownBlock { (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = kept }
+    }
+
+    func testBothPagesTellWhenTheirScrollHasLanded() throws {
+        runFrames()
+        try onBothPages(Self.longList) { _, host, choice in
+            var ends: [String] = []
+            func scroll(_ name: String, to y: CGFloat, animated: Bool) {
+                host.scrollPage(to: y, animated: animated) { ends.append("\(name) \($0) \(Int(host.pageScroll?.scrollOffset.y ?? -1))") }
+                host.updateNow()
+            }
+            func wait(_ count: Int) {
+                let limit = Date(timeIntervalSinceNow: 5)
+                while ends.count < count, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            }
+            scroll("jump", to: 100, animated: false)
+            wait(1)
+            XCTAssertEqual(ends, ["jump true 100"], choice)
+            scroll("far", to: 900, animated: true)
+            XCTAssertEqual(ends.count, 1, choice)
+            wait(2)
+            XCTAssertEqual(ends.last, "far true 900", choice)
+            scroll("over", to: 5000, animated: true)
+            wait(3)
+            XCTAssertEqual(ends.last, "over true 1400", choice)
+            scroll("first", to: 0, animated: true)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            scroll("second", to: 700, animated: false)
+            wait(5)
+            XCTAssertEqual(ends.dropFirst(3).map { $0.components(separatedBy: " ").prefix(2).joined(separator: " ") }.sorted(), ["first false", "second true"], choice)
+            XCTAssertEqual(host.pageScroll?.scrollOffset.y, 700, choice)
+        }
+    }
+
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false

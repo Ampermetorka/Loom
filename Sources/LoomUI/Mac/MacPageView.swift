@@ -323,6 +323,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         session.onPageRetired = { [weak self, weak page] in
             self?.setFrames(false)
+            self?.awaitScroll(nil)
             self?.pinRows(to: nil)
             self?.dropReveal()
             self?.releaseFlights()
@@ -538,7 +539,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         else if stopFrames != nil { frameClock.refresh() }
         else {
             stopFrames = frameClock.add(maxFps: 0) { [weak self] _ in
-                if let self, display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
+                guard let self else { return }
+                if display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
+                if landing != nil { reportScroll() }
             }
         }
     }
@@ -667,11 +670,26 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private func sendElasticity() { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) }
     private var onPageScroll: ((any LoomScrollMetrics) -> Void)?, shownScroll: CGPoint?
     package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { (onPageScroll, shownScroll) = (report, pageScroll?.scrollOffset) }
+    private var landing: (goal: CGFloat?, reply: (Bool) -> Void)?
+    func awaitScroll(_ reply: ((Bool) -> Void)?) {
+        let replaced = landing
+        landing = reply.map { (nil, $0) }
+        replaced?.reply(false)
+    }
     private func reportScroll() {
-        guard let onPageScroll, page?.closed == false, let scroll = LoomPageScroll(session.handle), scroll.scrollOffset != shownScroll else { return }
+        guard onPageScroll != nil || landing != nil, page?.closed == false, let scroll = LoomPageScroll(session.handle) else { return }
+        defer { land(scroll) }
+        guard let onPageScroll, scroll.scrollOffset != shownScroll else { return }
         let moved = shownScroll != nil
         shownScroll = scroll.scrollOffset
         if moved { onPageScroll(scroll) }
+    }
+
+    private func land(_ scroll: LoomPageScroll) {
+        guard let landing else { return }
+        if let goal = scroll.goal { self.landing?.goal = goal; return }
+        self.landing = nil
+        landing.reply(landing.goal.map { abs($0 - scroll.scrollOffset.y) < 0.5 } ?? true)
     }
 
     private var surface: [LoomApp.Value] {

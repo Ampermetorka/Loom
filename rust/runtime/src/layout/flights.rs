@@ -226,14 +226,13 @@ impl PageLayout {
         first
     }
 
-    pub(crate) fn scroll_by_key(&mut self, session: &Session<'_>, scroll: u32, step: f64, glides: bool) {
+    pub(crate) fn scroll_by_key(&mut self, session: &Session<'_>, scroll: u32, step: f64, glides: bool) -> bool {
         let tree = &self.layout.tree;
         let (from, end) = (position(tree, scroll), furthest(tree, scroll));
         let to = clamped(self.scroll_goal(scroll).unwrap_or(from) + step, end);
         if !glides {
             self.cancel_scroll(scroll);
-            self.scroll_by(scroll, to - from);
-            return;
+            return self.scroll_by(scroll, to - from);
         }
         let aim = if step == -f64::MAX {
             Aim::Anchor(Anchor::Start, 0.)
@@ -244,6 +243,7 @@ impl PageLayout {
         };
         let id = self.id(session, scroll);
         self.glide(scroll, ScrollRequest { id, aim, animated: true, duration: None });
+        false
     }
 
     pub fn cancel_scroll(&mut self, scroll: u32) {

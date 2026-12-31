@@ -35,13 +35,16 @@ public extension LoomPageView {
         return LoomPageScroll(rowSession?.handle)
     }
 
-    func scrollPage(to y: CGFloat, animated: Bool) {
+    func scrollPage(to y: CGFloat, animated: Bool, completion: ((Bool) -> Void)? = nil) {
         if let view = self as? LoomView {
-            if let scroll = view.firstScroll() { view.scroll(scroll, toOffset: y, animated: animated) }
-            return
+            guard let scroll = view.firstScroll() else { completion?(false); return }
+            return view.scroll(scroll, toOffset: y, animated: animated, completion: completion)
         }
         guard let session = rowSession, let scroll = LoomPageScroll(session.handle),
-              session.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: scroll.identity)), .double(y - scroll.scrollOffset.y), .bool(animated)], observing: true) != nil else { return }
+              session.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: scroll.identity)), .double(y - (scroll.goal ?? scroll.scrollOffset.y)), .bool(animated && window != nil)], observing: true) != nil else { completion?(false); return }
+        #if os(macOS) && !LOOM_PORTABLE
+        (self as? LoomMacPageView)?.awaitScroll(completion)
+        #endif
         session.dirty = true
         needsLayout = true
     }

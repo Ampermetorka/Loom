@@ -111,12 +111,13 @@ extension Element: LoomScrollMetrics {}
 
 final class LoomPageScroll: LoomScrollMetrics {
     let identity: UInt64, scrollOffset: CGPoint, contentSize: CGSize, frame: CGRect, contentInsetTop: CGFloat, contentInsetBottom: CGFloat
+    let goal: CGFloat?
     init?(_ page: LoomBridgeObject?, named name: String = "") {
         guard var reply = page?.observe([.string("scrollView"), name.isEmpty ? .null : .string(name)]), let id = reply.integer(8),
               let x = reply.double(), let y = reply.double(), let content = reply.size(), let size = reply.size(),
               let top = reply.double(), let bottom = reply.double() else { return nil }
         (identity, scrollOffset, contentSize, frame) = (id, CGPoint(x: x, y: y), content, CGRect(origin: .zero, size: size))
-        (contentInsetTop, contentInsetBottom) = (top, bottom)
+        (contentInsetTop, contentInsetBottom, goal) = (top, bottom, reply.double().map { CGFloat($0) })
     }
 }
 

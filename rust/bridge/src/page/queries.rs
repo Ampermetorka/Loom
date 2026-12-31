@@ -2844,6 +2844,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let [top, bottom] = tree.scroll(e).map_or([0.; 2], |s| [s.inset_top, s.inset_bottom]);
             w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
             w.floats(&[offset.x, offset.y, content.width, content.height, size.width, size.height, top, bottom])?;
+            if let Some(goal) = snapshot.layout.scroll_goal(e) { w.floats(&[goal])?; }
         }
         [Input::Text("heldRow"), target, slide] => {
             let at = match target {

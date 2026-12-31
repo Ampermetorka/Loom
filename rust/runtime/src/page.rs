@@ -1567,7 +1567,7 @@ impl<'doc> Page<'doc> {
             return None;
         }
         self.navigation.cancel(id);
-        self.layout.scroll_by_key(&self.session, scroll, step, glides);
+        self.host_changed |= self.layout.scroll_by_key(&self.session, scroll, step, glides);
         if let Some(interaction) = &mut self.interaction { interaction.revision = None; }
         Some(())
     }
