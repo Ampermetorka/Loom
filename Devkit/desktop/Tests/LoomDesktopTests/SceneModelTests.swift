@@ -31,7 +31,6 @@ final class SceneModelTests: XCTestCase {
     }
 
     func testRustPageDrawsTheProvidedModel() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let file = try scene(#"Model("hero.glb")"#)
         var options = try Options([file.path])
         options.models = Models()

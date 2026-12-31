@@ -7,8 +7,6 @@ import XCTest
 
 final class RustHostedPointerTests: XCTestCase {
     func testTheRustPageTakesThePointerAndSwiftKeepsThePresses() throws {
-        let was = RustHostedPage.isOn
-        defer { RustHostedPage.isOn = was }
         let size = CGSize(width: 400, height: 300)
         let source = """
         state count = 0
@@ -21,7 +19,6 @@ final class RustHostedPointerTests: XCTestCase {
             Text("Row").frame(width: 400, height: 60).cursor("pointingHand").onTap { other += 1; emit("check") }
         }.frame(width: 400, height: 300, alignment: .top)
         """
-        RustHostedPage.isOn = true
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         _ = try pictureData(screen, steps: [.click(200, 90), .wait(1), .click(200, 210), .wait(1)])
         XCTAssertTrue(screen.drawsRustPage)

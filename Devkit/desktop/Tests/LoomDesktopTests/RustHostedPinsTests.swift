@@ -31,8 +31,7 @@ final class RustHostedPinsTests: XCTestCase {
     }.fillWidth().fillHeight()
     """
 
-    private func screens(_ list: String, _ pins: String, rust: Bool, rightToLeft: Bool = false) throws -> (Screen, Screen, Screen) {
-        hold(RustHostedPage.isOn, rust) { RustHostedPage.isOn = $0 }
+    private func screens(_ list: String, _ pins: String, rightToLeft: Bool = false) throws -> (Screen, Screen, Screen) {
         func open(_ source: String, _ state: [String: Value] = [:]) throws -> Screen {
             let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: state, rightToLeft: rightToLeft)
             screen.clock.uptime = { 0 }
@@ -46,14 +45,14 @@ final class RustHostedPinsTests: XCTestCase {
 
     private func pictures(_ list: String, _ pins: String, rust: Bool, scale: Double, rightToLeft: Bool) throws -> [(String, Data)] {
         let steps = ["to 0", "to 37", "to 444", "to 481", "to 505", "to 518", "wait 0.1", "wait 0.4", "to 640.3", "to 999", "to 1210", "wait 0.05", "wait 0.4", "to 1500", "hold", "rows -4", "to 1300", "release", "wait 0.1", "wait 0.1", "wait 0.3", "to 20"]
-        if !rust && RustHostedPage.rustOnly {
+        if !rust {
             return try steps.map { step in
                 let frame = try reference.next(name)
                 XCTAssertEqual(frame.events, [step])
                 return (step, frame.picture)
             }
         }
-        let (page, rows, over) = try screens(list, pins, rust: rust, rightToLeft: rightToLeft)
+        let (page, rows, over) = try screens(list, pins, rightToLeft: rightToLeft)
         over.pinRows(to: rows)
         var time = 1.0
         func frame() throws -> Data { try captureData(size, scale, frame: { page.frame(self.size, scale: $0, time: time) }) }
@@ -70,7 +69,7 @@ final class RustHostedPinsTests: XCTestCase {
             default: break
             }
             let picture = try frame()
-            XCTAssertEqual(over.drawsRustPage, rust, step)
+            XCTAssertTrue(over.drawsRustPage, step)
             return (step, picture)
         }
     }
@@ -111,8 +110,8 @@ final class RustHostedPinsTests: XCTestCase {
         }.fillWidth().fillHeight()
         """
         func answers(rust: Bool) throws -> [String] {
-            if !rust && RustHostedPage.rustOnly { return try XCTUnwrap(reference.next(name).events) }
-            let (_, rows, over) = try screens(list, source, rust: rust)
+            if !rust { return try XCTUnwrap(reference.next(name).events) }
+            let (_, rows, over) = try screens(list, source)
             _ = try captureData(size, 1, frame: { rows.frame(self.size, scale: $0, time: 1) })
             let scroll = try XCTUnwrap(rows.runtime.lazyForEaches[0].verticalListPlace?.scroll)
             over.pinRows(to: rows)
@@ -120,7 +119,7 @@ final class RustHostedPinsTests: XCTestCase {
             for (at, top) in [0.0, 130, 505, 640.3].enumerated() {
                 scroll.settleScroll(at: CGFloat(top))
                 _ = try pictureData(over, steps: [.wait(1)])
-                XCTAssertEqual(over.drawsRustPage, rust)
+                XCTAssertTrue(over.drawsRustPage)
                 for y in stride(from: 6.0, to: 300, by: 16) {
                     for x in [30.0, 110, 160] {
                         over.runtime.set("hit", .string(""))
@@ -140,8 +139,8 @@ final class RustHostedPinsTests: XCTestCase {
         let was = Screen.rollsWheel
         defer { Screen.rollsWheel = was }
         Screen.rollsWheel = false
-        func film(rust: Bool, scale: Double, pinsInRust: Bool = false) throws -> [Data] {
-            let (page, rows, over) = try screens(list, pins, rust: rust, rightToLeft: scale == 2)
+        func film(rust: Bool, scale: Double) throws -> [Data] {
+            let (page, rows, over) = try screens(list, pins, rightToLeft: scale == 2)
             over.pinRows(to: rows)
             let p = CGPoint(x: 150, y: 150)
             func wheel(_ dy: Double) -> () -> Void { { _ = rows.scroll(p, dx: 0, dy: dy, precise: true) } }
@@ -151,21 +150,19 @@ final class RustHostedPinsTests: XCTestCase {
                          wheel(-358.7), rest, wheel(200), rest, wheel(900), rest]
             var time = 1.0
             return try steps.enumerated().map { at, step in
-                if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
+                if !rust { return try reference.next(name).picture }
                 time += 0.1
                 step()
                 let picture = try captureData(size, scale, frame: { page.frame(self.size, scale: $0, time: time) })
-                XCTAssertEqual(rows.drawsRustPage, rust, "\(at)")
-                XCTAssertEqual(over.drawsRustPage, RustHostedPage.rustOnly || pinsInRust, "\(at)")
+                XCTAssertTrue(rows.drawsRustPage, "\(at)")
+                XCTAssertTrue(over.drawsRustPage, "\(at)")
                 return picture
             }
         }
         for scale in [1.0, 2] {
             let swift = try film(rust: false, scale: scale)
             XCTAssertGreaterThan(Set(swift).count, 12)
-            for pinsInRust in [false, true] {
-                for (at, (a, b)) in zip(swift, try film(rust: true, scale: scale, pinsInRust: pinsInRust)).enumerated() where a != b { XCTFail("step \(at), scale \(scale), pins in Rust \(pinsInRust)") }
-            }
+            for (at, (a, b)) in zip(swift, try film(rust: true, scale: scale)).enumerated() where a != b { XCTFail("step \(at), scale \(scale)") }
         }
     }
 }

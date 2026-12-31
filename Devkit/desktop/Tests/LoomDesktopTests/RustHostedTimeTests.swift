@@ -16,7 +16,6 @@ final class RustHostedTimeTests: DesktopTextTestCase {
     """
 
     private func draw(_ steps: [(time: Double, act: (Screen) -> Void)]) throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let screen = try make(page)
         screen.clock.uptime = { [unowned self] in time }
         _ = try captureData(size, frame: { [unowned self] scale in

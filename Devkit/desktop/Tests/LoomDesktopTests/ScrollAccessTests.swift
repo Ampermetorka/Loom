@@ -13,7 +13,6 @@ final class ScrollAccessTests: DesktopTextTestCase {
     private func bars(_ screen: Screen) -> [Access.Node] { screen.accessNodes().filter { $0.role == .scrollBar } }
 
     func testAListHitAndTheNextFrameShareGeometryUntilMotionChanges() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let screen = try open("""
         state count = 40
         ScrollView { List(spacing: 0) { for row in range(count) key row {

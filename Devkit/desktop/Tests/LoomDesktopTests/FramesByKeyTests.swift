@@ -32,7 +32,6 @@ final class FramesByKeyTests: DesktopStageTestCase {
 
     override func setUp() {
         super.setUp()
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         LoomFrames.source = source
     }

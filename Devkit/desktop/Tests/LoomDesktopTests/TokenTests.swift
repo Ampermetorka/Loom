@@ -6,8 +6,7 @@ final class TokenTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 200) }
 
     private func openTokens(_ field: String, people: Int = 3, named: Bool = true, query: String = "", rightToLeft: Bool = false,
-                            focused: Bool = false, hosted: Bool = false, below: String = "", state: String = "") throws -> Screen {
-        if hosted { hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 } }
+                            focused: Bool = false, below: String = "", state: String = "") throws -> Screen {
         let screen = try open("""
         state people = \(list(people, named: named))
         state query = "\(query)"
@@ -90,7 +89,7 @@ final class TokenTests: DesktopTextTestCase {
     }
     func testTokenMotionWakesOnlyWhileMovingAndShakesTheFailedPart() throws {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
-        let screen = try openTokens(#"TokenField("Find", text: $query, tokens: people, failed: query == "bad" ? [2] : []).id("t")"#, hosted: true)
+        let screen = try openTokens(#"TokenField("Find", text: $query, tokens: people, failed: query == "bad" ? [2] : []).id("t")"#)
         func wake(_ time: Double? = nil) throws -> Double { try XCTUnwrap(chips(screen, at: time).first).wake }
         XCTAssertEqual(try wake(), .infinity)
         send(screen, "drop", [.int(1)])
@@ -113,7 +112,7 @@ final class TokenTests: DesktopTextTestCase {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
         for reduced in [false, true] {
             LoomStandardLibrary.reduceMotionOverride = reduced
-            let screen = try openTokens(Self.plain, people: 8, named: false, hosted: true), before = tokens(screen)
+            let screen = try openTokens(Self.plain, people: 8, named: false), before = tokens(screen)
             func chip(_ id: Int64, at time: Double? = nil) throws -> LoomPresentedChip { try XCTUnwrap(chips(screen, at: time, scale: 2).first { $0.id == id }) }
             screen.send("drop", [.int(1)])
             send(screen, "add", [.int(9)])
@@ -133,7 +132,7 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testTokensFollowTheWidthOfTheFieldWithoutMotion() throws {
-        let screen = try openTokens(Self.plain, people: 8, named: false, hosted: true), narrow = CGSize(width: 180, height: 200)
+        let screen = try openTokens(Self.plain, people: 8, named: false), narrow = CGSize(width: 180, height: 200)
         let wide = tokens(screen).map(\.frame)
         XCTAssertEqual(try chips(screen, at: 1, in: narrow).last?.wake, .infinity)
         XCTAssertNotEqual(tokens(screen).map(\.frame), wide)
@@ -144,10 +143,10 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testTokenMotionEndsWithItsWindow() throws {
-        let other = try openTokens(Self.plain, hosted: true)
+        let other = try openTokens(Self.plain)
         weak var fading: RustHostedPage?
         do {
-            let screen = try openTokens(Self.plain, people: 40, named: false, hosted: true)
+            let screen = try openTokens(Self.plain, people: 40, named: false)
             send(screen, "drop", [.int(1)])
             fading = screen.hostedPage
             XCTAssertEqual(try chips(screen).filter(\.leaving).map(\.id), [1])

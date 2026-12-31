@@ -4,7 +4,7 @@ import LoomCore
 import XCTest
 
 final class RustParticlesTests: RustPageTestCase {
-    private enum Engine { case swift, page, pageWithState }
+    private enum Engine { case page, pageWithState }
 
     private func film(_ source: String, by engine: Engine, _ active: [Bool], isPicture: Bool = false, _ steps: [Int: (Screen) -> Void] = [:]) throws -> TestPNG.Picture {
         let (isWindowActive, capturing) = (Screen.isWindowActive, GlassHost.capturing)
@@ -13,19 +13,19 @@ final class RustParticlesTests: RustPageTestCase {
         GlassHost.capturing = isPicture
         Screen.isWindowActive = { active[min(frame, active.count - 1)] }
         let state = engine == .pageWithState || !steps.isEmpty ? "state on = true\nstate x = 0.5\n" : ""
-        let data = try play("\(state)ZStack { \(source) }.fillWidth().fillHeight().background(\"#203040\")", inRust: engine != .swift, active.indices.map { index in
+        let data = try play("\(state)ZStack { \(source) }.fillWidth().fillHeight().background(\"#203040\")", active.indices.map { index in
             { screen in
                 frame = index + 1
                 steps[index]?(screen)
             }
         }, step: 0.05, prepare: { ($0.painter.isActive, $0.painter.keyWindow) = (Screen.isWindowActive, { GlassHost.capturing || Screen.isWindowActive() }) }, staysInRust: false) { screen in
-            XCTAssertEqual(screen.drawsRustPage, engine != .swift, "\(engine) \(source)")
+            XCTAssertTrue(screen.drawsRustPage, "\(engine) \(source)")
         }
         return try XCTUnwrap(TestPNG.decode(data))
     }
 
     private func compare(_ source: String, _ active: [Bool] = Array(repeating: true, count: 24), steps: [Int: (Screen) -> Void] = [:], isPicture: Bool = false, line: UInt = #line) throws {
-        let swift = try RustHostedPage.rustOnly ? XCTUnwrap(TestPNG.decode(recorded("RustParticles"))) : film(source, by: .swift, active, isPicture: isPicture, steps)
+        let swift = try XCTUnwrap(TestPNG.decode(recorded("RustParticles")))
         XCTAssertGreaterThan(Set(stride(from: 0, to: swift.rgba.count, by: 4).map { Array(swift.rgba[$0..<$0 + 3]) }).count, 1, "nothing is drawn: \(source)", line: line)
         for engine in steps.isEmpty ? [Engine.page, .pageWithState] : [.pageWithState] {
             let rust = try film(source, by: engine, active, isPicture: isPicture, steps)

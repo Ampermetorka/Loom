@@ -229,7 +229,6 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
     }
 
     func testARustPageOffersUnconsumedWheelsWhenItsScrollCannotMove() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
 
         let short = try show("ScrollView { Rect().frame(height: 40) }.fillWidth().fillHeight()")
         short.scrollElasticity = .none

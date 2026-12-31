@@ -11,7 +11,6 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
     override func setUp() {
         super.setUp()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
     }
 

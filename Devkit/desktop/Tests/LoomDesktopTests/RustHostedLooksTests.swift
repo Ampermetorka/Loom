@@ -20,12 +20,11 @@ final class RustHostedLooksTests: XCTestCase {
     """
 
     private func pictures(rust: Bool, _ steps: [Options.Step] = [], scale: Int = 1, in folder: URL) throws -> Data {
-        if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
-        hold(RustHostedPage.isOn, rust) { RustHostedPage.isOn = $0 }
+        if !rust { return try reference.next(name).picture }
         let page = folder.appendingPathComponent("page.loom")
         let screen = try Screen(Options([page.path, "--size", "400,300", "--icons", folder.path]))
         let data = try pictureData(screen, ["--scale", String(scale)], steps: steps)
-        XCTAssertEqual(screen.drawsRustPage, rust)
+        XCTAssertTrue(screen.drawsRustPage)
         return data
     }
 
@@ -69,7 +68,6 @@ final class RustHostedLooksTests: XCTestCase {
         }.frame(width: 300, height: 120, alignment: .bottom)
         """
         let size = CGSize(width: 300, height: 120), p = CGPoint(x: 150, y: 80)
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
         for icons in [folder, set] {
             let images = try Images(icons: icons, media: nil), screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: images)
             for (name, width, height) in [("wide", 30.0, 20.0), ("small", 12, 16)] {
@@ -78,11 +76,10 @@ final class RustHostedLooksTests: XCTestCase {
                 XCTAssertNotEqual(picture.id, 0)
             }
             func picture(rust: Bool, scale: Double, wheels: Int) throws -> Data {
-                if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
-                RustHostedPage.isOn = rust
+                if !rust { return try reference.next(name).picture }
                 let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: Images(icons: icons, media: nil))
                 return try film(screen, size, scale, steps: 90) { step in
-                    XCTAssertEqual(screen.drawsRustPage, rust)
+                    XCTAssertTrue(screen.drawsRustPage)
                     guard step > 0, step <= wheels else { return }
                     if rust {
                         let wheel: [Value] = [.int(3), .double(150), .double(80), .double(step < 6 ? -24 : 0), .double(0), .int(step < 6 ? 0 : 8), .int(0), .bool(true), .int(0), .bool(true)]
@@ -111,12 +108,10 @@ final class RustHostedLooksTests: XCTestCase {
             "both": ##""plate": "square:#ffffff:3:24", "tint": "#ff0000", "mirror": true, "flip": true"##, "flipped": ##""flip": true"##, "mirrored": ##""mirror": true, "tint": "#ff0000""##,
         ]
         try Data("{\(looks.map { ##""\##($0)": {"file": "mark.svg", \##($1)}"## }.joined(separator: ", "))}".utf8).write(to: folder.appendingPathComponent("icons.json"))
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
         func picture(_ body: String, rust: Bool, scale: Double) throws -> Data {
-            if !rust && RustHostedPage.rustOnly { return try reference.next(name).picture }
-            RustHostedPage.isOn = rust
+            if !rust { return try reference.next(name).picture }
             let screen = try Screen(document: LoomCompiler.compile("ZStack { \(body) }.frame(width: 80, height: 60)"), title: "", size: CGSize(width: 80, height: 60), state: [:], images: Images(icons: folder, media: nil))
-            return try film(screen, CGSize(width: 80, height: 60), scale, steps: 1) { _ in XCTAssertEqual(screen.drawsRustPage, rust) }
+            return try film(screen, CGSize(width: 80, height: 60), scale, steps: 1) { _ in XCTAssertTrue(screen.drawsRustPage) }
         }
         func pixels(_ picture: Data, _ scale: Double) throws -> [UInt8] {
             try capturedPixels(picture, byteCount: Int(80 * scale) * Int(60 * scale) * 4) { read in _ = try paintedData(CGSize(width: 10, height: 10)) { _ in read() } }

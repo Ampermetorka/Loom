@@ -20,7 +20,7 @@ final class DoubleClickTests: XCTestCase {
                 return step == 0
             }
             #if os(Linux) || os(Windows)
-            XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn)
+            XCTAssertTrue(screen.drawsRustPage)
             #endif
             XCTAssertTrue(screen.focus(on: "note"))
             let area = screen.window(field).bounds(CGRect(origin: .zero, size: field.frame.size))

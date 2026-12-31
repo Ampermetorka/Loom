@@ -60,25 +60,22 @@ final class ScreenTimersTests: DocumentsCase {
             window.screen = screen
             func paint(_ time: Double) throws { _ = try captureData(size) { _ in window.perform { screen.frame(size, scale: 1, time: time) } } }
             try paint(1)
-            XCTAssertTrue(screen.runtime.handle("run", []) && screen.drawsRustPage == (RustHostedPage.rustOnly || RustHostedPage.isOn))
+            XCTAssertTrue(screen.runtime.handle("run", []) && screen.drawsRustPage)
             return try [{ window.isOccluded = hidden; self.spin(0.45) }, { window.isOccluded = false; try paint(resume) }, { self.spin(0.25) }].map { (work: () throws -> Void) in
                 (heard, window.redraws) = ("", 0)
                 try work()
                 return (heard, window.redraws > 0)
             }
         }
-        for isHosted in [false, true] {
-            hold(RustHostedPage.isOn, isHosted) { RustHostedPage.isOn = $0 }
-            let quiet = try run(beat), hidden = try run(beat, hidden: true), often = try run(#"after(0.001) { emit("a") emit("run") }"#)[0]
-            XCTAssertTrue(quiet.allSatisfy { !$0.asks } && (3...4).contains(quiet[0].heard.count), "\(quiet)")
-            XCTAssertTrue(hidden[0].heard.isEmpty && hidden[1].heard == "a" && !hidden[2].heard.isEmpty, "\(hidden)")
-            let delayed = try run(beat, hidden: true, resume: 1)
-            XCTAssertTrue(delayed[0].heard.isEmpty && delayed[1].heard == "a" && !delayed[2].heard.isEmpty, "\(delayed)")
-            XCTAssertTrue(!often.asks && (8...28).contains(often.heard.count), "\(often)")
-            XCTAssertEqual(try run(#"after(0.02) { text = "Changed" }"#).map(\.asks), [true, false, false])
-            XCTAssertTrue(try run(#"after(0.02) { animate(0.3) { emit("a") } }"#)[0] == ("a", true) && run(beat, trust: .user)[0].asks)
-            XCTAssertEqual(try run(#"after(0.02) { emit("a") } after(0.02) { emit("b") job.cancel() } job = after(0.02) { emit("c") }"#)[0].heard, "ab")
-        }
+        let quiet = try run(beat), hidden = try run(beat, hidden: true), often = try run(#"after(0.001) { emit("a") emit("run") }"#)[0]
+        XCTAssertTrue(quiet.allSatisfy { !$0.asks } && (3...4).contains(quiet[0].heard.count), "\(quiet)")
+        XCTAssertTrue(hidden[0].heard.isEmpty && hidden[1].heard == "a" && !hidden[2].heard.isEmpty, "\(hidden)")
+        let delayed = try run(beat, hidden: true, resume: 1)
+        XCTAssertTrue(delayed[0].heard.isEmpty && delayed[1].heard == "a" && !delayed[2].heard.isEmpty, "\(delayed)")
+        XCTAssertTrue(!often.asks && (8...28).contains(often.heard.count), "\(often)")
+        XCTAssertEqual(try run(#"after(0.02) { text = "Changed" }"#).map(\.asks), [true, false, false])
+        XCTAssertTrue(try run(#"after(0.02) { animate(0.3) { emit("a") } }"#)[0] == ("a", true) && run(beat, trust: .user)[0].asks)
+        XCTAssertEqual(try run(#"after(0.02) { emit("a") } after(0.02) { emit("b") job.cancel() } job = after(0.02) { emit("c") }"#)[0].heard, "ab")
     }
 
     func testAnEmbeddedScreenLosesItsTimersWithItsElement() throws {

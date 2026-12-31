@@ -12,7 +12,6 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
     override func setUp() {
         super.setUp()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
     }
 
     private func open(_ source: String, _ read: (LoomView, Screen) throws -> Void) throws {

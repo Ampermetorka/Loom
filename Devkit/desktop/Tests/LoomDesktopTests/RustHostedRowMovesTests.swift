@@ -27,7 +27,6 @@ final class RustHostedRowMovesTests: XCTestCase {
     private let steps = ["slide", "wait 0.1", "wait 0.1", "again", "wait 0.1", "part", "wait 0.2", "wait 0.4", "cut", "wait 0.1", "wait 0.2", "wait 0.2", "leave", "wait 0.1", "wait 0.1", "back", "wait 0.1", "wait 0.5"]
 
     private func picture(after count: Int) throws -> Data {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         screen.clock.uptime = { 0 }
         var time = 1.0, ghost: AnyObject?, frame = CGRect.zero

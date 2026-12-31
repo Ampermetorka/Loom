@@ -46,17 +46,6 @@ final class TabLensTests: XCTestCase {
     """
     private static let plain = bar.replacingOccurrences(of: ".glass(radius: 24)", with: "")
     private static let inks = "meta tabGroupInk = \"text\"\nmeta tabGroupSelectedInk = \"accent\"\n"
-    private static let elastic = "meta tabGroupElasticSelection = true\n"
-    private static let elasticBar = inks + elastic + bar
-    private static let rowless = elasticBar.replacingOccurrences(of: ".id(\"tabs.items\")", with: "")
-    private static let fading = elasticBar.replacingOccurrences(of: ".id(\"tabs.item.\" + tabs[i])", with: ".id(\"tabs.item.\" + tabs[i]).transition(\"|fade/500/linear\")")
-    static let leaving = fading.replacingOccurrences(of: "\"selected\": index]", with: "\"selected\": index]\n        tabs = [\"b\", \"c\", \"d\"]")
-    private static let three = fading.replacingOccurrences(of: ", \"d\"]", with: "]")
-    private static let leavingLast = three.replacingOccurrences(of: "\"selected\": index]", with: "\"selected\": 1]\n        tabs = [\"a\", \"b\"]")
-    private static let pickedLast = three.replacingOccurrences(of: "\"reorder\": false", with: "\"reorder\": true")
-        .replacingOccurrences(of: "str(to) + \";\" }", with: "str(to) + \";\"\n        tabs = [\"a\", \"c\"] }")
-    static let departures = [leaving, leavingLast, pickedLast]
-    static let comparisonBars = [bar, elasticBar, rowless, fading] + departures
 
     override func setUpWithError() throws {
         prepareDesktopText()

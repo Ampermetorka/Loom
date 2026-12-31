@@ -12,7 +12,6 @@ final class RustHostedPicturesTests: DesktopStageTestCase {
 
     override func setUp() {
         super.setUp()
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
     }
 
@@ -27,8 +26,7 @@ final class RustHostedPicturesTests: DesktopStageTestCase {
     private func pixels(_ image: LoomPixelImage?) -> [UInt8] { image?.pixels ?? [] }
 
     func testAPictureHoldsThePageInsideAsItIsShown() throws {
-        func take(rust: Bool) throws -> [[UInt8]] {
-            RustHostedPage.isOn = rust
+        func take() throws -> [[UInt8]] {
             let host = try view("ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { Media(\"page\").frame(width: 100, height: 70) }.id(\"card\").frame(width: 110, height: 76, alignment: .topLeading).background(\"#0000ff\") }.frame(width: 120, height: 80, alignment: .topLeading)")
             let page = try view("ZStack(alignment: .topLeading) { \(Self.rows).margin(top: top) }.frame(width: 100, height: 70, alignment: .topLeading).background(\"#ffff00\")")
             let outer = try screen(host), inner = try screen(page)
@@ -49,17 +47,15 @@ final class RustHostedPicturesTests: DesktopStageTestCase {
             _ = inner.scroll(CGPoint(x: 20, y: 40), dx: 0, dy: -45, precise: true)
             draw()
             all += try pictures()
-            XCTAssertEqual(inner.drawsRustPage, rust, inner.fallbackReason ?? "")
+            XCTAssertTrue(inner.drawsRustPage, inner.fallbackReason ?? "")
             return all
         }
-        let swift = try take(rust: false), rust = try take(rust: true)
-        XCTAssertEqual(Set(swift).count, swift.count)
-        for (step, (a, b)) in zip(swift, rust).enumerated() { XCTAssertTrue(a == b, "picture \(step)") }
+        let shown = try take()
+        XCTAssertEqual(Set(shown).count, shown.count)
     }
 
     func testAPictureOfAScrolledPageShowsItsPlace() throws {
-        func take(rust: Bool) throws -> [[UInt8]] {
-            RustHostedPage.isOn = rust
+        func take() throws -> [[UInt8]] {
             let host = try view("ZStack(alignment: .topLeading) { ZStack { \(Self.rows) }.id(\"card\").margin(top: top) }.frame(width: 120, height: 80, alignment: .topLeading)"), page = try screen(host)
             var all: [[UInt8]] = []
             page.frame(Self.size, scale: 1, time: 0)
@@ -72,12 +68,11 @@ final class RustHostedPicturesTests: DesktopStageTestCase {
             try add(10)
             host.runtime.set("tint", .string("#ff00ff"))
             try add(15)
-            XCTAssertEqual(page.drawsRustPage, rust, page.fallbackReason ?? "")
+            XCTAssertTrue(page.drawsRustPage, page.fallbackReason ?? "")
             return all
         }
-        let swift = try take(rust: false), rust = try take(rust: true)
-        XCTAssertEqual(Set(swift).count, swift.count)
-        for (step, (a, b)) in zip(swift, rust).enumerated() { XCTAssertTrue(a == b, "picture \(step)") }
+        let shown = try take()
+        XCTAssertEqual(Set(shown).count, shown.count)
     }
 
     func testNoPictureIsTakenOnceThePageItselfOrOneInsideIsProtected() throws {

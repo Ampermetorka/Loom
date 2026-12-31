@@ -368,7 +368,6 @@ final class HostImageTests: LayerWindowTestCase {
         box.addSublayer(layer)
         try openWindow("Moving")
         hold(RenderWindows.parts, [:]) { RenderWindows.parts = $0 }
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
         hold(LoomHostMotion.now, { [unowned self] in clock }) { LoomHostMotion.now = $0 }
         hold(LoomHostMotion.onNeedsWindowFrame, { window, _ in asked.insert(ObjectIdentifier(window)) }) { LoomHostMotion.onNeedsWindowFrame = $0 }
         let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, frame: layer.frame, trust: .app)

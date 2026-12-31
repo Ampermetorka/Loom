@@ -45,7 +45,6 @@ final class WindowWheelTests: XCTestCase {
 
     func testTheWheelTellsARustPageTheTimeOfItsPictures() throws {
         let screen = try Screen(document: LoomCompiler.compile("Rect()"), title: "", size: size, state: [:])
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         var times: [Double] = []
         _ = try film(screen, size, 1, steps: 3) { _ in
             XCTAssertTrue(screen.drawsRustPage)
@@ -55,7 +54,6 @@ final class WindowWheelTests: XCTestCase {
     }
 
     func testACancelledOrLiftedWheelCanTakeAnotherDirectionOnARustPageAsInSwift() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let source = """
         ScrollView { VStack(spacing: 0) {
             ScrollView(.horizontal, wheel: "horizontal") { HStack(spacing: 0) { for j in range(12) key j { Rect().fill(j % 2 == 0 ? "#3a86ff" : "#ff006e").frame(width: 60, height: 60) } } }.frame(width: 300, height: 60)

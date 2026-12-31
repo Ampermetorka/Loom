@@ -5,9 +5,6 @@ import XCTest
 
 final class RustHostedCursorTests: ScreenTestCase {
     func testAChartKeepsItsPointerFromSwift() throws {
-        let wasOn = RustHostedPage.isOn
-        defer { RustHostedPage.isOn = wasOn }
-        RustHostedPage.isOn = true
         let screen = try open(##"""
         state changed = false
         VStack(alignment: .leading, spacing: 0) {
