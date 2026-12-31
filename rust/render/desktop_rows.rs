@@ -732,7 +732,12 @@ impl<'t> Laid<'t> {
         let mut headers = self.quotes.iter().flat_map(|quotes| quotes.link_headers(request));
         for link in links {
             if link.range.is_empty() {
-                frames.push(headers.find(|(target, _)| *target == link.target).map(|(_, frame)| frame));
+                let mut ahead = headers.clone();
+                let header = ahead.find(|(target, _)| *target == link.target);
+                if header.is_some() {
+                    headers = ahead;
+                }
+                frames.push(header.map(|(_, frame)| frame));
                 continue;
             }
             let ends = (offsets.get(link.range.start), offsets.get(link.range.end));
@@ -1362,6 +1367,39 @@ pub(super) fn shape<'a>(
 #[cfg(all(test, feature = "capture"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_quote_on_a_line_has_a_header_link_frame() {
+        let source = r#"Text(spans: [
+            ["text": "one ", "quote": ["id": "a", "header": "First", "link": "first"]],
+            ["text": "two", "quote": ["id": "b", "header": "Second", "link": "second"]]
+        ])"#;
+        super::super::content_tests::run(source, false, |stage| {
+            stage.surface.accessibility = true;
+            stage.paint(1., &[]);
+            let mut host = super::super::DesktopMeasurer::new(1.);
+            let frames = stage.page.link_frames(0, &mut host).unwrap();
+            assert!(matches!(frames.as_slice(), [None, Some(_)]), "{frames:?}");
+        });
+    }
+
+    #[test]
+    fn a_repeated_quote_keeps_the_header_link_frames_after_it() {
+        let source = r#"Text(spans: [
+            ["text": "one", "quote": ["id": "a", "header": "First", "link": "first"]],
+            ["text": "\nplain\n"],
+            ["text": "two", "quote": ["id": "a", "header": "First", "link": "first"]],
+            ["text": "\nplain\n"],
+            ["text": "three", "quote": ["id": "b", "header": "Second", "link": "second"]]
+        ])"#;
+        super::super::content_tests::run(source, false, |stage| {
+            stage.surface.accessibility = true;
+            stage.paint(1., &[]);
+            let mut host = super::super::DesktopMeasurer::new(1.);
+            let frames = stage.page.link_frames(0, &mut host).unwrap();
+            assert!(matches!(frames.as_slice(), [Some(a), Some(b)] if a.y < b.y), "{frames:?}");
+        });
+    }
 
     #[test]
     fn a_line_as_wide_as_its_measured_width_does_not_break() {

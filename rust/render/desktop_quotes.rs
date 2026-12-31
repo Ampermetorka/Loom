@@ -309,7 +309,7 @@ impl<'a> Layout<'a> {
         self.bands.iter().zip(&self.widths).map(place).collect()
     }
 
-    pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&'a str, Frame)> {
+    pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&'a str, Frame)> + Clone {
         let [x, y] = request.block_origin(self.size);
         self.boxes.iter().filter(|part| part.title.is_some()).filter_map(move |part| {
             let frame = Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame };
