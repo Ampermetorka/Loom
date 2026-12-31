@@ -532,6 +532,9 @@ impl Codegen<'_> {
                             ops.extend(self.compile_cps_raw(&body, &scope, ctx)?);
                             return Ok(ops);
                         }
+                        if let Some(result) = scope.lookup_type("return") {
+                            self.require_type(e, &result, &scope, Some(*loc), 0)?;
+                        }
                         if ctx.return_local >= 0 {
                             ops.push(ActionOp::SetLocal { index: ctx.return_local, expr: self.expr_ref(e, &scope)? });
                         }
@@ -945,6 +948,7 @@ impl Codegen<'_> {
         if callee.local_count() + af.params.len() as i32 > MAX_LOCALS {
             return Err(Self::locals_error(loc));
         }
+        callee.set_type("return", self.file.function_types.get(name).and_then(|t| t.result.clone()));
         let types = self.file.function_types.get(name).map(|t| t.parameters.clone()).unwrap_or_default();
         for (param, arg) in af.params.iter().zip(args) {
             if let Some(ty) = types.get(param) {

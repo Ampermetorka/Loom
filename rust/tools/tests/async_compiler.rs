@@ -612,3 +612,30 @@ fn async_timer_let_compound_event_param_and_unbound_param_parity() {
     }
 }
 
+#[test]
+fn an_awaited_function_returns_its_declared_type() {
+    for (function, expected) in [
+        ("async func load() -> int {\n    n = 1\n    return \"x\"\n}", "4:5: expected int, got string"),
+        ("func load() -> int {\n    n = 1\n    return \"x\"\n}", "4:5: expected int, got string"),
+        (
+            "async func load() -> int {\n    let text = \"x\"\n    if n > 1 {\n        return 1\n    }\n    return text\n}",
+            "7:5: expected int, got string",
+        ),
+        (
+            "type Entry { id: int }\nasync func load() -> Entry {\n    return [id: \"x\"]\n}",
+            "4:5: expected int, got string",
+        ),
+    ] {
+        rejects(&format!("state n = 0\n{function}\nButton(\"Go\") {{ let v = await load() }}\nText(str(n))"), expected);
+    }
+    for function in [
+        "async func load() -> int { return 1 }",
+        "async func load() -> double { return 1 }",
+        "async func load() -> int? { return nil }",
+        "async func load() { return \"x\" }",
+        "async func next() -> int { return 1 }\nasync func load() -> int { return await next() }",
+    ] {
+        let source = format!("state n = 0\n{function}\nButton(\"Go\") {{ let v = await load() }}\nText(str(n))");
+        assert_eq!(build(&source, Trust::App).err().map(|e| e.to_string()), None, "{source}");
+    }
+}
