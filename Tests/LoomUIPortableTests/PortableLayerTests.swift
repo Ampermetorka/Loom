@@ -57,7 +57,7 @@ final class PortableLayerTests: HeldMotionTestCase {
         XCTAssertTrue(card.isReached(at: point))
     }
 
-    func testHostedContentFadesWithTheElementsAroundIt() throws {
+    func testHostedContentTakesTheOpacityOfTheElementsAroundIt() throws {
         let view = try view("state shown = 1\nVStack(spacing: 0) { VStack(spacing: 0) { Media(\"layer\").frame(width: 10, height: 10) Media(\"view\").frame(width: 10, height: 10) Media(\"own\").frame(width: 10, height: 10) }.opacity(shown).animation(duration: 0.2, curve: \"easeOut\") }.opacity(shown == 1 ? 1 : 0.5)")
         let hosted = LoomHostView(frame: .zero), own = LoomHostView(frame: .zero)
         view.media = { element, _ in element.style.image == "layer" ? nil : LoomHostedControl(element.style.image == "view" ? hosted : own, opacity: element.style.image == "view") }
@@ -69,16 +69,12 @@ final class PortableLayerTests: HeldMotionTestCase {
         view.runtime.set("shown", .double(0))
         view.updateNow()
         XCTAssertEqual([layer, hosted, own].map(\.alphaValue), [0, 0, 1])
-        XCTAssertEqual([layer, hosted, own].map(\.isFading), [true, true, false])
-        view.updateNow()
-        XCTAssertTrue(hosted.isFading)
         view.runtime.set("shown", .double(0.5))
         view.updateNow()
         XCTAssertEqual([layer, hosted, own].map(\.alphaValue), [0.25, 0.25, 1])
         view.media = nil
         view.hostedLayers = nil
         XCTAssertEqual([layer, hosted].map(\.alphaValue), [1, 1])
-        XCTAssertFalse(layer.isFading || hosted.isFading)
     }
 
     func testAnElementWithoutALayerGetsItsView() throws {

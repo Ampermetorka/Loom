@@ -1293,6 +1293,26 @@ fn a_slot_tells_its_own_opacity_apart_from_the_one_of_its_parents() {
 }
 
 #[test]
+fn a_slot_fades_with_the_element_around_it() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    let id = test_page(r#"state silent = false
+        ZStack { ZStack { Media("on") }.opacity(silent ? 0 : 1).animation(duration: 1, curve: "linear") }.opacity(silent ? 0.5 : 1)"#);
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let sent = || {
+        let slots = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(0), Input::Bool(true)]).unwrap();
+        f64::from_le_bytes(slots[77..85].try_into().unwrap())
+    };
+    assert_eq!(sent(), 1.);
+    assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+    for (time, level) in [(0., 0.5), (0.5, 0.25), (1.5, 0.)] {
+        let time = [b"LPI0".as_slice(), &f64::to_le_bytes(time)].concat();
+        assert_eq!(step(id, Some(&time), Output::Advance).state, crate::DONE);
+        assert_eq!(sent(), level);
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
 fn a_page_without_a_layout_has_no_slots_until_its_first_step() {
     use super::{Output, motion_tests::{packet, test_document}, queries, step};
     let document = test_document(r#"ZStack { Media("a").id("a") Media("b").id("b") }"#);

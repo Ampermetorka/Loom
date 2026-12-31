@@ -829,6 +829,29 @@ final class LayerStageTests: LayerWindowTestCase {
         XCTAssertNotNil(page.layer(of: second))
     }
 
+    func testAHostedViewFadesWithItsPageWhereverTheFadeStands() throws {
+        let fade = ".opacity(shown).animation(duration: 0.4, curve: \"linear\")"
+        for count in [3, 5, 12] {
+            let views = ["own": ground(.zero, .black), "outer": ground(.zero, .black)]
+            let page = LoomView(document: try LoomCompiler.compile("""
+            meta background = "#ffffff"
+            state shown = 1
+            ZStack(alignment: .topLeading) {
+                Media("own").frame(width: 60, height: 60)\(fade)
+                ZStack { Media("outer").frame(width: 60, height: 60) }\(fade).margin(leading: 100)
+                Rect().fill("#000000").frame(width: 60, height: 60)\(fade).margin(leading: 200)
+            }.fillWidth().fillHeight()
+            """), frame: CGRect(origin: .zero, size: size), media: { element, _ in views[element.style.image].map { LoomHostedControl($0, opacity: true) } }, trust: .app)
+            try show(page)
+            page.set("shown", .double(0))
+            page.updateNow()
+            let shown = try captured { _ in stageFrames(self.size, count, step: 0.05) }, levels = [30, 130, 230].map { Int(shown.rgb($0, 30).r) }
+            XCTAssertEqual(levels[0], levels[2], accuracy: 2, "\(count): \(levels)")
+            XCTAssertEqual(levels[1], levels[2], accuracy: 2, "\(count): \(levels)")
+            XCTAssertEqual(levels[2] > 0 && levels[2] < 255, count < 12, "\(count): \(levels)")
+        }
+    }
+
     func testAPageShowsEveryNewPictureOfALayerThatComesAndGoes() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let (red, blue) = try (tile([0, 0, 255, 255]), tile())

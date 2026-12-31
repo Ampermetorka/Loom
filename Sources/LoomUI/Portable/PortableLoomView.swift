@@ -1330,18 +1330,17 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func followOpacity(_ view: LoomHostView, of element: Element, pathOnly: Double? = nil) {
         let id = ObjectIdentifier(view), known = followedOpacity[id].flatMap { $0.view === view ? $0.levels : nil }
-        let path: [Element?] = [element, nil, presentation(of: element)?.element], shown: [CGFloat] = [element.style.opacity, pageSlots.mount(of: element)?.opacity ?? 1, path[2]?.style.opacity ?? 1]
+        let presented = presentation(of: element)?.element, shown: [CGFloat] = [element.style.opacity, pageSlots.mount(of: element)?.opacity ?? 1, presented?.style.opacity ?? 1]
         let levels = pathOnly.map { [$0] } ?? shown.map { Double(min(1, max(0, $0))) }
         guard levels != known, pathOnly == nil || known != nil || levels.contains(where: { $0 != 1 }) else { return }
         followedOpacity[id] = FollowedOpacity(view: view, levels: levels)
         let level = levels.reduce(1, *), previous = known?.reduce(1, *)
         guard level != previous ?? 1 else { return }
-        guard pathOnly == nil, let known, known.count == levels.count,
-              let changed = zip(path, zip(known, levels)).first(where: { $1.0 != $1.1 })?.0, changed.style.animation > 0, LoomScrollPath(changed)?.fades != true else {
+        guard pathOnly == nil, let presented, let known, known.count == levels.count, known.last != levels.last, presented.style.animation > 0, LoomScrollPath(presented)?.fades != true else {
             view.alphaValue = CGFloat(level)
             return
         }
-        view.fade(from: view.shownOpacity, to: level, changed.style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: changed.style.animation, delay: 0), completion: nil)
+        view.fade(from: view.shownOpacity, to: level, presented.style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: presented.style.animation, delay: 0), completion: nil)
     }
 
     func resetOpacity(of view: LoomHostView) {
