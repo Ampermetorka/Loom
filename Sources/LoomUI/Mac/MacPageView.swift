@@ -34,6 +34,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var trust: LoomTrust { session.trust }
     package var runtime: LoomRustSession { session }
     package var loomIsVisible: Bool { showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) }
+    private var shaderGeneration = 0
+    private var shaders: [UInt64: LoomLayer] = [:]
+    private var finishShaders: () -> Void = {}
     package var sounds: LoomAudioAssetSource? {
         didSet {
             guard sounds !== oldValue else { return }
@@ -47,7 +50,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app) {
         self.page = page
         imageSource = source
         layerFactory = layers
@@ -59,14 +62,14 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         text.measureNativeControl = context.measureNativeControl
         environment.textSystem = text
         session = LoomRustSession(document: document, environment: environment, initialState: values,
-                                  lazy: context.virtualizesLists, libraries: context.libraries, trust: .app,
+                                  lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
                                   maximumElements: context.maximumElements,
                                   spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
         display = LoomMacDisplay(root: content, enabled: true)
         renderer = LoomPageLayers(theme: context.theme, root: content)
         renderer.textSystem = text
         renderer.scale = text.scale
-        renderer.trust = .app
+        renderer.trust = trust
         renderer.images = source
         renderer.hostedLayers = layers
         renderer.glassFactory = context.makeGlass
@@ -82,6 +85,27 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         session.delegate = self
         renderer.hostView = self
+        renderer.loadShaders(of: document) { [weak self] in
+            self?.shaderGeneration &+= 1
+            self?.needsLayout = true
+        }
+        finishShaders = display.bindShaders(passthrough: true)
+        display.afterPresent = { [weak self] in self?.finishPresentedShaders() }
+        display.shaderLayer = { [weak self] identifier, instance, frame, list in
+            guard let self, let page = session.handle else { return nil }
+            var unused: UInt8 = 0
+            guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
+            var reader = LoomRustReader(bytes)
+            guard reader.byte() == 255, let spec = reader.value(), let (passes, instances) = reader.shaderParts(), reader.isAtEnd else { return nil }
+            let layer = shaders[identifier] ?? LoomLayer()
+            layer.bounds.size = frame.size
+            layer.contentsScale = text.scale
+            renderer.bindShader(layer, .rect, spec, passes: passes, instances: instances, list: list)
+            layer.shader?.inputs?.refresh()
+            if layer.shader?.fill == true { layer.shader?.refresh() }
+            shaders[identifier] = layer
+            return layer
+        }
         display.glassPress = LoomPageLayers.pressPane
         if document.uses(.scene3d) {
             display.sceneModel = LoomPlugins.sceneModel
@@ -92,6 +116,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             self?.pinRows(to: nil)
             self?.dropReveal()
             self?.releaseSlots()
+            self?.releaseShaders()
             page?.close()
         }
         display.maskImage = { [weak self] name, use in
@@ -219,7 +244,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     package required init?(coder: NSCoder) { nil }
-    deinit { display.frameView = nil; releaseSlots() }
+    deinit { display.frameView = nil; releaseSlots(); releaseShaders() }
 
     package override var isFlipped: Bool { true }
     package override func makeBackingLayer() -> CALayer { LoomRootLayer() }
@@ -298,6 +323,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         let scale = scale ?? text.scale
         guard let layer, let frame = pageRect(id: id, skipHidden: true), LoomElementPicturePlan.fits(frame.size, scale: scale),
               let layers = namedLayers(id: id) else { return nil }
+        let shaderFrames = LoomShaders.snapshotFrames(under: layers)
+        defer { LoomLayerTransaction.still { shaderFrames.forEach { $0.removeFromSuperlayer() } } }
         return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
     }
 
@@ -320,7 +347,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
         if reducedMotion { flags |= 4 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
-                                       .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
+                                       .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ shaderGeneration) & Int.max)]
         if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) {
             values += [scrollInsets.map { .double($0.top) } ?? .null, scrollInsets.map { .double($0.bottom) } ?? .null,
                        .list([]), .null, .null, .null, style]
@@ -349,6 +376,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             let wallpaper = provider()
             (theme.wallpaper, theme.wallpaperPhase, theme.wallpaperProvider) = (wallpaper.mode, wallpaper.phase, nil)
             text.theme = theme
+            renderer.theme = theme
             guard session.render(surface, [], theme: (LoomRustSession.colors(theme), LoomWallpaperMode.packet(wallpaper)), pins: pins?.prepare()), session.handle === handle else {
                 session.onPagePresentation?(false)
                 return
@@ -358,9 +386,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             follows: { _ in true }, remove: Self.releaseSlot) : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
-        if !shown { releaseSlots() }
+        if !shown { releaseSlots(); releaseShaders() }
         let mounted = shown && (changedSlots != true || mountSlots())
         if mounted { pins?.show(on: display) }
+        if mounted { finishPresentedShaders() }
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
     }
@@ -386,6 +415,20 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 pins.apply(move, to: layer, shift: shift)
             }
         }
+    }
+
+    private func finishPresentedShaders() {
+        finishShaders()
+        for (id, layer) in shaders where layer.superlayer == nil {
+            layer.endShading()
+            shaders[id] = nil
+        }
+        LoomShaders.refreshElementInputs(after: renderer)
+    }
+
+    private func releaseShaders() {
+        for layer in shaders.values { layer.endShading() }
+        shaders.removeAll()
     }
 
     private static func releaseSlot(_ element: Element) {

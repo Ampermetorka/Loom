@@ -232,6 +232,9 @@ fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
     assert_eq!(exception(r#"Text("Ring").alongPath(rect: [0, 0, 120, 80], radius: 16, speed: 18)"#), None);
     assert_eq!(exception(r#"Rect().sound("builtin:engine", loop: true).audio(range: 200)"#), None);
     assert_eq!(exception("import audio\non hit() { audio.play(\"builtin:coin\") }\nRect()"), None);
+    assert_eq!(exception(r##"MetalView("aurora", "#3388ff", "#ff44aa", still: true)"##), None);
+    assert_eq!(exception(r##"Rect().fill("#ff0000").layerEffect("identity", passes: [["blur": 4]])"##), None);
+    assert_eq!(exception(r##"Rect().fill("#ff0000").shader("grayscale", 1)"##), None);
 }
 
 #[test]

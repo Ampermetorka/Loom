@@ -1338,6 +1338,12 @@ pub(crate) mod tests {
         hosted_surface(document, host, 0)
     }
 
+    pub(crate) fn hosted_untrusted_document(document: &[u8], host: u64) -> u64 {
+        let page = super::super::open_hosted(Some(document), 0, Some(&opening_flags(0)), Asker::new(host, native));
+        assert_eq!(page.state, crate::DONE);
+        page.id
+    }
+
     pub(crate) fn hosted_surface(document: &[u8], host: u64, flags: i64) -> u64 {
         open_document(document, host, &opening_flags(flags))
     }

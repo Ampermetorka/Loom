@@ -217,6 +217,33 @@ extension LoomRustSession {
     }
 }
 
+extension LoomMacDisplay {
+    func bindShaders(passthrough: Bool = false) -> () -> Void {
+        blurLayer = { radius, scale, rect, flags, contentsScale, list in
+            let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
+            layer.contentsScale = contentsScale
+            let shader = layer.beginShading()
+            shader.name = "identity"; shader.software = LoomShaders.softwarePasses
+            let pass = LoomShaderPass(name: nil, radius: Float(radius.width), radiusY: Float(radius.height),
+                                      scale: Float(scale.width), scaleY: Float(scale.height), extendsEdges: flags & 1 != 0, within: within, linearLight: flags & 2 != 0)
+            shader.setList(list, passes: [pass])
+            return layer
+        }
+        var inputs: [LoomShaderState] = []
+        shaderSource = { layer in
+            if let shader = (layer as? LoomLayer ?? layer.sublayers?.first as? LoomLayer)?.shader {
+                inputs.append(shader)
+                return shader.source
+            }
+            return passthrough ? layer : nil
+        }
+        return {
+            for shader in inputs.reversed() where shader.owner?.superlayer != nil { shader.refresh(firstFrame: true) }
+            inputs.removeAll(keepingCapacity: true)
+        }
+    }
+}
+
 private extension LoomMacDisplay {
     func bindPageLayers() -> () -> Void {
         var masks: [LoomCaptureMask] = []
@@ -232,26 +259,7 @@ private extension LoomMacDisplay {
         }
         detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
-        blurLayer = { radius, scale, rect, flags, contentsScale, list in
-            let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
-            layer.contentsScale = contentsScale
-            let shader = layer.beginShading()
-            shader.name = "identity"; shader.software = LoomShaders.softwarePasses
-            let pass = LoomShaderPass(name: nil, radius: Float(radius.width), radiusY: Float(radius.height),
-                                      scale: Float(scale.width), scaleY: Float(scale.height), extendsEdges: flags & 1 != 0, within: within, linearLight: flags & 2 != 0)
-            shader.setList(list, passes: [pass])
-            return layer
-        }
-        var inputs: [LoomShaderState] = []
-        shaderSource = { layer in
-            guard let shader = (layer as? LoomLayer ?? layer.sublayers?.first as? LoomLayer)?.shader else { return nil }
-            inputs.append(shader)
-            return shader.source
-        }
-        return {
-            for shader in inputs.reversed() where shader.owner?.superlayer != nil { shader.refresh(firstFrame: true) }
-            inputs.removeAll(keepingCapacity: true)
-        }
+        return bindShaders()
     }
 }
 
