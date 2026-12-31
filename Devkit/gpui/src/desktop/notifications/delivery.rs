@@ -2,7 +2,7 @@ use super::store::{Command, Key, Record, Store, StoreEvent, Update};
 
 impl Store {
     pub(super) fn acknowledge(&mut self, ticket: u64, id: u32) -> Update {
-        if id == 0 {
+        if id == 0 || self.key(id).and_then(|key| self.delivered.get(key)).is_some_and(|owner| owner.ticket > ticket) {
             return self.fail(ticket);
         }
         let Some(key) = self.tickets.remove(&ticket) else { return Update::default() };
