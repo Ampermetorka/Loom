@@ -445,4 +445,74 @@ mod tests {
         let too_long = format!(r"C:\{}", "x".repeat(32765));
         assert_eq!(selection(vec![too_long], true, 0), None);
     }
+
+    #[test]
+    fn dialog_rules_offer_one_compound_type_when_opening_and_saving() {
+        let fields = |save| DialogInput {
+            save, name: "archive.", extensions: Some(vec![".zip.", "tar.gz", "txt.."]), ..open()
+        }.fields();
+        let (opened, saved) = (fields(false), fields(true));
+        assert_eq!(opened.filters, [("*.tar.gz".into(), "*.tar.gz".into())]);
+        assert_eq!(saved.filters, opened.filters);
+        assert_eq!((saved.name.as_str(), saved.extension.as_str()), ("archive.tar.gz", "tar.gz"));
+    }
+
+    #[test]
+    fn dialog_rules_offer_every_picture_and_film_for_a_photo() {
+        let fields = DialogInput { types: vec!["public.image", "public.movie"], ..open() }.fields();
+        let patterns = "*.jpg;*.jpeg;*.jpe;*.jfif;*.png;*.heic;*.heif;*.tiff;*.tif;*.gif;*.webp;*.bmp;*.ico;*.psd;*.svg;\
+            *.mp4;*.mpg4;*.3gp;*.3gpp;*.3g2;*.3gp2;*.mov;*.qt;*.m4v;*.mkv;*.webm;*.avi";
+        assert_eq!(fields.filters, [("Images, Videos".into(), patterns.into())]);
+        assert_eq!(fields.options & MULTIPLE, 0);
+    }
+
+    #[test]
+    fn dialog_rules_keep_the_type_of_a_long_name_without_adding_a_filter() {
+        let long = format!("{}.mp4", "я".repeat(300));
+        for (name, extension) in [(long.as_str(), "mp4"), ("Отчёт №1.DOCX", "DOCX")] {
+            let fields = DialogInput { save: true, name, ..open() }.fields();
+            assert_eq!(fields.extension, extension);
+            assert!(fields.name.ends_with(&format!(".{extension}")) && fields.name.encode_utf16().count() <= 255);
+            assert!(fields.filters.is_empty());
+        }
+        let typed = DialogInput { save: true, name: "photo.jpg", extensions: Some(vec!["png"]), ..open() }.fields();
+        assert_eq!(typed.filters, [("*.png".into(), "*.png".into())]);
+    }
+
+    #[test]
+    fn dialog_rules_drop_a_label_with_a_nul_before_a_combining_mark() {
+        let fields = |title, button| DialogInput { save: true, title, button, ..open() }.fields();
+        let marked = fields("m\0\u{301}sg", "S&\u{301}ave");
+        assert_eq!((marked.title.as_str(), marked.button.as_str()), ("", "S&&\u{301}ave"));
+        assert_eq!(fields("", "Save\0\u{301}").button, "");
+    }
+
+    #[test]
+    fn dialog_rules_return_every_chosen_file_in_order() {
+        let chosen = |paths: &[&str], save, options| selection(paths.iter().map(|path| (*path).to_owned()).collect(), save, options);
+        assert_eq!(chosen(&[r"C:\b.txt", "C:\\\u{430}.txt", r"C:\b.txt"], false, MULTIPLE).unwrap(),
+            ["file:///C:/b.txt", "file:///C:/%D0%B0.txt", "file:///C:/b.txt"]);
+        for folder in [r"C:\Folder", r"C:\Folder\"] {
+            assert_eq!(chosen(&[folder], false, PICK_FOLDERS).unwrap(), ["file:///C:/Folder/"]);
+        }
+        assert_eq!(chosen(&[r"C:\out.txt"], true, 0).unwrap(), ["file:///C:/out.txt"]);
+        assert_eq!(chosen(&[r"\\?\uNc\server\share\"], false, 0).unwrap(), ["file:////server/share/"]);
+        for invalid in ["C:\\bad\0name.txt", "\\\\server\\\u{301}share\\bad\0"] {
+            assert_eq!(chosen(&[invalid], false, 0), None);
+            assert_eq!(chosen(&[r"C:\ok.txt", invalid], false, MULTIPLE), None);
+        }
+    }
+
+    #[test]
+    fn dialog_rules_look_up_only_a_plain_extension_or_type() {
+        assert_eq!(association("video/mp4", false, |_, _| Some(".MP4".into())).as_deref(), Some("mp4"));
+        for invalid in [" ", "."] {
+            assert_eq!(association(invalid, true, |_, _| panic!("invalid extension queried the registry")), None);
+            assert_eq!(association("image/jpeg", false, |_, _| Some(invalid.into())), None);
+        }
+        for invalid in [" ", r"image/j\pg"] {
+            assert_eq!(association(invalid, false, |_, _| panic!("invalid MIME type queried the registry")), None);
+            assert_eq!(association("jpg", true, |_, _| Some(invalid.into())), None);
+        }
+    }
 }

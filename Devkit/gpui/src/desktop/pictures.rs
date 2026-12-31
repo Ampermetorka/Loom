@@ -1042,4 +1042,148 @@ mod tests {
         hold(Some(Picture { width: 1, height: 1, pixels: vec![1, 2, 3, 4] }));
         assert!(!loom_shell_picture_read([0; 3].as_mut_slice().into()));
     }
+
+    fn traced(calls: &RefCell<Vec<(i32, i32)>>, answer: impl Fn(i32) -> bool) -> impl Fn(&str, i32, i32) -> Option<Picture> {
+        move |_, side, flags| {
+            calls.borrow_mut().push((side, flags));
+            answer(flags).then(|| Picture { width: side as u32, ..Default::default() })
+        }
+    }
+
+    #[test]
+    fn a_thumbnail_is_asked_for_in_pixels_and_shown_in_points() {
+        let target = || Target::new(40.0, 30.0, 2.0).unwrap();
+        assert_eq!(target().pixels, 80);
+        for (width, height, scale) in [(80, 60, 2.0), (160, 120, 4.0), (20, 10, 2.0)] {
+            assert_eq!(target().fitted(&Picture { width, height, ..Default::default() }), scale);
+        }
+        for (width, height, scale, pixels) in [(10.0, 33.0, 1.5, 50), (5000.0, 10.0, 2.0, 1024)] {
+            assert_eq!(Target::new(width, height, scale).unwrap().pixels, pixels);
+        }
+        for (width, height, scale) in [(0.0, 10.0, 2.0), (10.0, -1.0, 2.0), (f64::INFINITY, 10.0, 2.0), (10.0, 10.0, 0.0), (10.0, 10.0, f64::NAN)] {
+            assert!(Target::new(width, height, scale).is_none(), "{width} {height} {scale}");
+        }
+    }
+
+    #[test]
+    fn a_cached_picture_of_a_replaced_or_lost_file_is_discarded() {
+        use std::cell::Cell;
+        let state = |_: &str| Some(FileState { written: 10, size: 40, attributes: 0 });
+        for (next, shown) in [(Some((1, 7, 3)), true), (Some((1, 8, 3)), false), (None, false)] {
+            let (current, calls) = (Cell::new(Some((1, 7, 3))), RefCell::new(Vec::new()));
+            let draw = traced(&calls, |_| { current.set(next); true });
+            assert_eq!(sample_thumbnail("file", 80, state, |_| current.get(), draw).is_some(), shown, "{next:?}");
+            assert_eq!(calls.take(), [(80, 0x18)]);
+        }
+    }
+
+    #[test]
+    fn a_file_that_takes_the_place_of_an_equal_one_has_another_identity() {
+        use std::time::SystemTime;
+        let folder = Folder::new("identity");
+        let [path, next] = ["a.pdf", "next.pdf"].map(|name| folder.path(name));
+        for (path, bytes) in [(&path, [1, 2, 3, 4]), (&next, [8, 7, 6, 5])] {
+            fs::write(path, bytes).unwrap();
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+            fs::File::options().write(true).open(path).unwrap().set_times(fs::FileTimes::new().set_modified(time)).unwrap();
+        }
+        let facts = |path: &str| state(path).map(|file| (file.written, file.size));
+        let (seen, first) = (facts(&path), identity(&path));
+        assert!(first.is_some());
+        assert_eq!((facts(&next), identity(&path)), (seen, first));
+        let replaced = |_: &str, _: i32, flags: i32| {
+            fs::rename(&next, &path).unwrap();
+            (flags == CACHE_ONLY).then(|| Picture { width: 64, ..Default::default() })
+        };
+        assert!(sample_thumbnail(&path, 64, state, identity, replaced).is_none());
+        assert_eq!(facts(&path), seen);
+        assert!(identity(&path).is_some_and(|found| Some(found) != first));
+    }
+
+    #[test]
+    fn a_folder_a_missing_file_and_a_cloud_file_are_never_opened() {
+        let opened = |_: &str| -> Option<FileIdentity> { panic!("the file was opened") };
+        for file in [None, Some(FileState { written: 1, size: 0, attributes: DIRECTORY })] {
+            assert!(Snapshot::capture("file", |_| file, opened).is_none());
+        }
+        for attribute in [0x1000, 0x4_0000, 0x40_0000] {
+            let state = |_: &str| Some(FileState { written: 1, size: 10, attributes: attribute | 0x20 });
+            for cached in [false, true] {
+                let calls = RefCell::new(Vec::new());
+                assert_eq!(sample_thumbnail("file", 80, state, opened, traced(&calls, |_| cached)).is_some(), cached);
+                assert_eq!(calls.take(), [(80, 0x18)], "{attribute:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_made_and_shown_only_while_its_file_stays_the_same() {
+        use std::cell::Cell;
+        let file = |written, size, attributes| Some(FileState { written, size, attributes });
+        let (asked, made) = ((80, 0x18), (80, 0x09));
+        for (next, same) in [
+            (file(1, 10, 0x80), true), (file(2, 10, 0x20), false), (file(1, 11, 0x20), false), (file(1, 10, DIRECTORY), false), (None, false),
+        ] {
+            let show = |changes: i32, answers: i32| {
+                let (current, calls) = (Cell::new(file(1, 10, 0x20)), RefCell::new(Vec::new()));
+                let draw = traced(&calls, |flags| {
+                    if flags == changes { current.set(next); }
+                    flags == answers
+                });
+                let shown = sample_thumbnail("file", 80, |_| current.get(), |_| None, draw).is_some();
+                (shown, calls.take())
+            };
+            assert_eq!(show(CACHE_ONLY, CACHE_ONLY), (same, vec![asked]));
+            assert_eq!(show(CACHE_ONLY, EXTRACT), (same, if same { vec![asked, made] } else { vec![asked] }));
+            assert_eq!(show(EXTRACT, EXTRACT), (same, vec![asked, made]));
+        }
+        for attribute in [0x1000, 0x4_0000, 0x40_0000] {
+            let (current, calls) = (Cell::new(file(1, 10, 0x20)), RefCell::new(Vec::new()));
+            let draw = traced(&calls, |flags| { current.set(file(1, 10, attribute)); flags == EXTRACT });
+            assert!(sample_thumbnail("file", 80, |_| current.get(), |_| None, draw).is_none());
+            assert_eq!(calls.take(), [asked], "{attribute:#x}");
+        }
+    }
+
+    #[test]
+    fn a_request_that_times_out_after_the_cache_is_not_made() {
+        use std::cell::Cell;
+        let file = FileState { written: 1, size: 10, attributes: 0x20 };
+        for during_the_check in [false, true] {
+            let (active, reads, calls) = (Cell::new(true), Cell::new(0), RefCell::new(Vec::new()));
+            let state = |_: &str| {
+                reads.set(reads.get() + 1);
+                active.set(!during_the_check);
+                Some(file)
+            };
+            let draw = traced(&calls, |flags| { active.set(during_the_check); flags == EXTRACT });
+            let found = find_thumbnail("file", 80, Snapshot { file, identity: None }, || active.get(), state, |_| None, draw);
+            assert!(found.is_none());
+            assert_eq!((reads.get(), calls.take()), (i32::from(during_the_check), vec![(80, 0x18)]));
+        }
+    }
+
+    #[test]
+    fn a_request_that_times_out_before_its_turn_is_never_read() {
+        let mut queue = Queue::new();
+        ask(&mut queue, 0..3, reply);
+        let now = Instant::now();
+        assert!((0..3).all(|number| queue.active(number, now)));
+        queue.pending.iter_mut().for_each(|pending| pending.until = now);
+        assert!((0..3).all(|number| !queue.active(number, now)));
+        let expired: Vec<_> = iter::from_fn(|| queue.expired(now)).map(|pending| pending.id).collect();
+        assert_eq!(expired, [0, 1, 2]);
+        assert!(queue.start(|_| panic!("an expired file was read"), |_| panic!("an expired picture was made")).is_empty());
+    }
+
+    #[test]
+    fn a_stream_a_device_and_a_root_have_no_thumbnail() {
+        assert_eq!(thumbnail_path("file:///C:/Docs/a%20b.pdf").as_deref(), Some(r"C:\Docs\a b.pdf"));
+        for address in ["file://server/share/a.pdf", "file:///C:/Docs/NUL.pdf", "file:///C:/a.pdf%3Astream", "file:///a.pdf", "file:///C:/", "https://example.test/a.pdf"] {
+            assert_eq!(thumbnail_path(address), None, "{address}");
+        }
+        for path in ["relative.pdf", r"C:\", r"\\server\share\preview.tmp", "C:\\temp\\bad\u{7f}.pdf"] {
+            assert!(!local_item(path), "{path}");
+        }
+    }
 }
