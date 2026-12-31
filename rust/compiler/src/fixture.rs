@@ -141,6 +141,9 @@ pub fn parse(source: &str, keyword: &str) -> Result<Vec<Block>, CompileError> {
             return Err(cursor.error(format!("expected {keyword}")));
         }
         let name = match &cursor.token().kind {
+            TokenKind::String(_) if !cursor.token().interpolations.is_empty() => {
+                return Err(cursor.error(format!("{keyword} name must be plain text")));
+            }
             TokenKind::String(s) if !s.is_empty() => s.clone(),
             _ => return Err(cursor.error("expected a quoted name")),
         };
@@ -184,4 +187,16 @@ pub fn check(block: &Block) -> impl Iterator<Item = (u32, String)> + '_ {
             None
         }
     })
+}
+
+#[test]
+fn fixture_names_cannot_contain_interpolations() {
+    for keyword in ["test", "scenario"] {
+        let source = format!(r#"{keyword} "🌍 \(name)" {{}}"#);
+        let error = parse(&source, keyword).unwrap_err();
+        assert_eq!(error.message, format!("{keyword} name must be plain text"));
+        assert_eq!((error.line, error.column), (1, keyword.len() as u32 + 2));
+        let escaped = format!(r#"{keyword} "🌍 \\(name)" {{}}"#);
+        assert_eq!(parse(&escaped, keyword).unwrap()[0].name, r"🌍 \(name)");
+    }
 }
