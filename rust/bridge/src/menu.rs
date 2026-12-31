@@ -22,16 +22,33 @@ pub struct Context {
     top: bool,
     moved: f64,
     held: f64,
+    pub(crate) hover_known: bool,
+    pub(crate) hover_inside: bool,
 }
 
 #[repr(C)]
-#[derive(Default)]
 pub struct Route {
+    pub wake: f64,
     pub action: u32,
     pub swallow: bool,
     pub interacted: bool,
     pub consume_token: bool,
 }
+
+/// The answer after a caught panic: nothing to do, and the deadline that runs stays.
+impl Default for Route {
+    fn default() -> Self {
+        Self {
+            wake: -2.,
+            action: 0,
+            swallow: false,
+            interacted: false,
+            consume_token: false,
+        }
+    }
+}
+
+pub const CHECK_HOVER: u32 = 7;
 
 pub fn event(code: u32) -> MenuEvent {
     use MenuEvent::*;
@@ -89,6 +106,7 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
         MenuRoute::Pick => (8, true),
     };
     Route {
+        wake: -2.,
         action,
         swallow,
         interacted,
@@ -109,15 +127,6 @@ fn entry(bits: u8) -> Entry {
         picks_with_submenu: bits & 16 != 0,
         hovers: bits & 32 != 0,
         ..Default::default()
-    }
-}
-
-pub fn activate(bits: u8, mouse: bool) -> u32 {
-    match submenu::activate(entry(bits), mouse) {
-        Activation::Ignore => 0,
-        Activation::Pick => 1,
-        Activation::Submenu(Focus::Pointer) => 2,
-        Activation::Submenu(Focus::Keyboard) => 3,
     }
 }
 
@@ -856,16 +865,6 @@ mod levels_tests {
     }
 }
 
-pub fn delay(kind: u8) -> f64 {
-    match kind {
-        0 => submenu::HOVER_DELAY,
-        1 => submenu::OPEN_DELAY,
-        2 => submenu::CLOSE_DELAY,
-        3 => 0.02,
-        5 => submenu::WAY_REST,
-        _ => 0.3,
-    }
-}
 impl HitRow {
     pub const EMPTY: Self = Self {
         hovered: -1,

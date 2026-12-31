@@ -28,28 +28,11 @@ final class MenuSubtreeTests: XCTestCase {
         XCTAssertNil(rows.highlighted)
     }
 
-    func testSubmenuRowsAreReplacedBySourceAndPathsFollowTheParents() {
+    func testSubmenuRowsAreReplacedBySource() {
         let source = NSObject()
         let leaf = LoomMenuEntry(title: "Leaf", hovers: true, source: source)
         var tree = [LoomMenuEntry(title: "Branch", submenu: [leaf])]
         XCTAssertTrue(LoomMenuSubtree.replaceSubmenu(&tree, source: source, with: [leaf]))
         XCTAssertEqual(tree[0].submenu.first?.submenu.map(\.title), ["Leaf"])
-        XCTAssertEqual(LoomMenuSubtree.path(levels: [nil, 2, 1], row: 0), [2, 1, 0])
-    }
-
-    func testActivationDistinguishesMousePicksFromKeyboardSubmenus() {
-        var entry = LoomMenuEntry(title: "Move")
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: false), .pick)
-        entry.loadSubmenu = { _ in }
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: true), .submenu(.pointer))
-        entry.picksWithSubmenu = true
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: true), .pick)
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: false), .submenu(.keyboard))
-        entry.enabled = false
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: true), .ignore)
-        entry.enabled = true
-        entry.inert = true
-        XCTAssertEqual(LoomMenuSubtree.activation(entry, byMouse: false), .ignore)
-        XCTAssertEqual(LoomMenuSubtree.activation(.init(title: "", separator: true), byMouse: true), .ignore)
     }
 }

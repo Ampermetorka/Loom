@@ -21,18 +21,6 @@ public enum LoomMenuSubtree {
     public static let minWidth: CGFloat = 100, clickMaxHeight: CGFloat = 600, hoverMaxHeight: CGFloat = 288
     public static let cornerRadius: CGFloat = 12, submenuAppearScale: CGFloat = 0.55
 
-    public enum SubmenuFocus { case pointer, keyboard }
-    public enum Activation: Equatable { case ignore, pick, submenu(SubmenuFocus) }
-
-    public static func activation(_ entry: LoomMenuEntry, byMouse: Bool) -> Activation {
-        switch loom_menu_activate(entry.menuFlags, byMouse) {
-        case 1: return .pick
-        case 2: return .submenu(.pointer)
-        case 3: return .submenu(.keyboard)
-        default: return .ignore
-        }
-    }
-
     package static func replaceSubmenu(_ list: inout [LoomMenuEntry], source: AnyObject, with entries: [LoomMenuEntry]) -> Bool {
         var found = false
         for index in list.indices {
@@ -44,9 +32,5 @@ public enum LoomMenuSubtree {
             }
         }
         return found
-    }
-
-    package static func path(levels: some Sequence<Int?>, row: Int) -> [Int] {
-        levels.compactMap { $0 } + [row]
     }
 }
