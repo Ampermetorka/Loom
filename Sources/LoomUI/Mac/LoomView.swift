@@ -969,7 +969,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
-    var windowAttachment: UInt64 = 0
+    public internal(set) var windowAttachment: UInt64 = 0
     public var onHostLayout: (() -> Void)?, onHostHide: (() -> Void)?, onHostAppearanceChange: (() -> Void)?, onHostUnhide: (() -> Void)?
     public var onHostScrollWheel: ((NSEvent) -> Bool)?, onUnconsumedScrollWheel: ((NSEvent) -> Bool)?, onHostMagnify: ((NSEvent) -> Bool)?, onHostPointerMove: ((CGPoint?) -> Void)?
     public var onVisibleRectChange: ((CGRect) -> Void)? { didSet { observeVisibleRect() } }

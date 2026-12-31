@@ -9,6 +9,7 @@ import LoomCoreAnimationCA
 final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private weak var page: Page?
     let session: LoomRustSession
+    var windowAttachment: UInt64 = 0
     var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     private let text: TextSystem
     private let content = CALayer()
@@ -117,7 +118,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         super.viewDidMoveToWindow()
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
         if window != nil { needsLayout = true }
-        onWindowChange?(.attachment(window))
+        windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
 
     override func viewDidHide() { super.viewDidHide(); display.frameView = nil }
@@ -125,7 +126,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
     override func layout() { super.layout(); present() }
 
-    var scrollInsets: (top: CGFloat, bottom: CGFloat)? { didSet { needsLayout = true } }
+    private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
+    func setScrollInsets(top: CGFloat, bottom: CGFloat) { scrollInsets = (top, bottom); needsLayout = true }
 
     private var surface: [LoomApp.Value] {
         var flags = 16 | 16777216 | (1 << 25) | LoomView.buttonFeedbackFlags

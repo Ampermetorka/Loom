@@ -339,7 +339,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         var enabled: LoomApp.Value?
         host.onUpdate = { [weak app] _ in enabled = app?.value(of: "enabled") }
         app.startSources()
-        app.setScrollInsets(top: 50, bottom: 12)
+        host.setScrollInsets(top: 50, bottom: 12)
         for label in ["Notifications", "Search"] {
             host.layoutSubtreeIfNeeded()
             var items = host.accessibilityChildren() as? [LoomAccessibilityElement] ?? []

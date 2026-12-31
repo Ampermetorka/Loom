@@ -11,7 +11,7 @@ extension LoomSpinnerBinding {
     public static var presentToast: ((LoomHostWindow, Bool, @escaping () -> Void) -> (() -> Void)?)?
 }
 
-extension LoomView: LoomSecretFieldHost {}
+extension LoomView: LoomSecretFieldHost, LoomPageView {}
 
 public extension LoomView {
     static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
