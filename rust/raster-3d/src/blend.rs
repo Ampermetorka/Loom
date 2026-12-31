@@ -12,6 +12,7 @@ struct Draw {
     mesh: Mesh,
     base: u32,
     surface: Surface,
+    mirrored: bool,
     opacity: f32,
     distance: f32,
     ordinal: usize,
@@ -31,6 +32,10 @@ impl Blends {
         self.draws.clear();
         self.keys.clear();
     }
+}
+
+fn wound([a, b, c]: [u32; 3], mirrored: bool) -> [u32; 3] {
+    if mirrored { [a, c, b] } else { [a, b, c] }
 }
 
 fn visible([a, b, c]: [&Projected; 3]) -> bool {
@@ -103,7 +108,7 @@ impl Draw {
             } else {
                 area(v) / 2.
             };
-            if !self.surface.culls || a < 0. {
+            if !self.surface.culls || (a < 0.) != self.mirrored {
                 sum += a.abs()
             }
             if sum > limit {
@@ -116,7 +121,8 @@ impl Draw {
         keys.clear();
         for (i, &indices) in self.mesh.indices().as_chunks::<3>().0.iter().enumerate() {
             let v = indices.map(|i| &frame.vertices[(self.base + i) as usize]);
-            if !visible(v) || self.surface.culls && v.iter().all(|p| p.code & (NEAR | WIDE) == 0) && area(v) > 0. {
+            let is_back = || if self.mirrored { area(v) < 0. } else { area(v) > 0. };
+            if !visible(v) || self.surface.culls && v.iter().all(|p| p.code & (NEAR | WIDE) == 0) && is_back() {
                 continue;
             }
             let z = v[0].clip[2] + v[1].clip[2] + v[2].clip[2];
@@ -139,18 +145,21 @@ impl Frame {
             &object.surface
         };
         let indices = object.mesh.indices();
+        let mirrored = object.is_mirrored();
         if surface.coverage != Coverage::Blend {
-            return self.opaque(detail, indices, base, surface);
+            return self.opaque(detail, indices, base, surface, mirrored);
         }
         let alpha = (object.color >> 24) as f32 / 255.;
         let blends = alpha < SOLID
             || surface.texture.as_ref().is_some_and(|t| !t.is_opaque())
             || object.mesh.vertices().iter().any(|v| v.color >> 24 != 255);
         if !blends {
-            return self.opaque(detail, indices, base, &Surface { coverage: Coverage::Opaque, ..surface.clone() });
+            let solid = Surface { coverage: Coverage::Opaque, ..surface.clone() };
+            return self.opaque(detail, indices, base, &solid, mirrored);
         }
         if alpha >= SOLID && surface.texture.as_ref().is_none_or(|t| t.has_opaque()) {
-            self.opaque(detail, indices, base, &Surface { coverage: Coverage::Mask(SOLID), ..surface.clone() })?;
+            let mask = Surface { coverage: Coverage::Mask(SOLID), ..surface.clone() };
+            self.opaque(detail, indices, base, &mask, mirrored)?;
         }
         let mut low = [f32::MAX; 3];
         let mut high = [-f32::MAX; 3];
@@ -171,6 +180,7 @@ impl Frame {
             mesh: object.mesh.clone(),
             base,
             surface: clear,
+            mirrored,
             opacity: alpha,
             distance: dot(delta, delta),
             ordinal: self.blends.draws.len(),
@@ -178,7 +188,14 @@ impl Frame {
         Ok(())
     }
 
-    fn opaque(&mut self, detail: &Details, indices: &[u32], base: u32, surface: &Surface) -> Result<(), Error> {
+    fn opaque(
+        &mut self,
+        detail: &Details,
+        indices: &[u32],
+        base: u32,
+        surface: &Surface,
+        mirrored: bool,
+    ) -> Result<(), Error> {
         let index = self.surfaces.len() as u32;
         self.surfaces.push(surface.clone());
         let groups = indices.as_chunks::<3>().0;
@@ -188,6 +205,7 @@ impl Frame {
             return Err(Error::InvalidMesh);
         }
         for (source, &group) in groups.iter().enumerate() {
+            let group = wound(group, mirrored);
             let ids = group.map(|id| base + id);
             if surface.casts && self.light.projection.is_some() {
                 let v = ids.map(|i| &self.vertices[i as usize]);
@@ -226,7 +244,7 @@ impl Frame {
         for draw in rest {
             draw.surface.coverage =
                 Coverage::Mask(if draw.surface.texture.is_some() { 0.5 * draw.opacity } else { 0. });
-            self.opaque(detail, draw.mesh.indices(), draw.base, &draw.surface)?;
+            self.opaque(detail, draw.mesh.indices(), draw.base, &draw.surface, draw.mirrored)?;
         }
         self.first_blend = self.triangles.len();
         for draw in kept.iter().rev() {
@@ -238,7 +256,8 @@ impl Frame {
             for side in start..2 {
                 self.front = Some(side == 1);
                 for &key in &blends.keys {
-                    self.submit(indices[key as u32 as usize].map(|i| i + draw.base), index, &draw.surface)?;
+                    let group = wound(indices[key as u32 as usize], draw.mirrored);
+                    self.submit(group.map(|i| i + draw.base), index, &draw.surface)?;
                 }
             }
             self.front = None;

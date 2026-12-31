@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use loom_raster_3d::{
-    AsciiSets, Binding, Error, IDENTITY, Instance, MAX_SIDE, Matrix, Mesh, Renderer, Scene, ShadowProjection, Surface,
-    Vertex,
+    AsciiSets, Binding, Coverage, Error, IDENTITY, Instance, MAX_SIDE, Matrix, Mesh, Renderer, Scene, ShadowProjection,
+    Surface, Vertex,
 };
 
 fn square(z: f32, color: u32) -> Instance {
@@ -818,4 +818,50 @@ fn meshes_out_of_the_view_change_no_pixel_of_the_others() {
         assert!(drawn(&crowd) == drawn(&scene), "{turn}, limit");
     }
     assert!(seen > 150);
+}
+
+#[test]
+fn a_mirrored_mesh_keeps_its_front_side() {
+    let across = |v: [f32; 3]| [-v[0], v[1], v[2]];
+    let (points, faces) = ball(9);
+    let other: Vec<Vertex> =
+        points.iter().map(|&v| Vertex { position: across(v.position), normal: across(v.normal), ..v }).collect();
+    let turned: Vec<u32> = faces.as_chunks::<3>().0.iter().flat_map(|&[a, b, c]| [a, c, b]).collect();
+    let (ball, baked) = (Mesh::new(points, faces).expect("ball"), Mesh::new(other, turned).expect("mirrored"));
+    let mut mirror = IDENTITY;
+    mirror[0][0] = -1.;
+    mirror[3] = [1., 0., -5., 1.];
+    let mut place = IDENTITY;
+    place[3] = mirror[3];
+    let plain = Surface::default();
+    let cases = [
+        ("flat", plain.clone(), u32::MAX),
+        ("lit", Surface::new(1, 90, 0), u32::MAX),
+        ("both sides", Surface { culls: false, flips_back: true, ..Surface::new(1, 90, 0) }, u32::MAX),
+        ("blend", Surface { coverage: Coverage::Blend, ..plain.clone() }, 0x80ff_ffff),
+    ];
+    let mut wrong = Vec::new();
+    for (name, surface, color) in cases {
+        for shadows in [false, true] {
+            let mut scene = Scene::default();
+            scene.view.view_proj = LENS;
+            scene.view.light.ambient = [0.3; 3];
+            scene.view.light.sun = [0.7; 3];
+            scene.view.light.towards_sun = [0.6, 0.6, 0.5];
+            scene.view.light.projection = shadows.then(|| ShadowProjection {
+                matrix: [[0.2, 0., 0., 0.], [0., 0.1, 0.05, 0.], [0., 0.2, -0.05, 0.], [0., 0., 0.5, 1.]],
+                texel: 0.01,
+                bias: 0.001,
+            });
+            let item =
+                |mesh: &Mesh, transform| Instance { mesh: mesh.clone(), transform, color, surface: surface.clone() };
+            scene.instances = vec![item(&ball, mirror)];
+            let shown = drawn(&scene);
+            scene.instances = vec![item(&baked, place)];
+            if shown != drawn(&scene) {
+                wrong.push((name, shadows));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

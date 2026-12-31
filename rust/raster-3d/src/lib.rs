@@ -224,6 +224,13 @@ pub struct Instance {
     pub surface: Surface,
 }
 
+impl Instance {
+    pub(crate) fn is_mirrored(&self) -> bool {
+        let [across, up, depth, _] = self.transform.map(math::xyz);
+        !self.mesh.0.cards && math::dot(math::cross(across, up), depth) < 0.
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct View {
     pub view_proj: Matrix,

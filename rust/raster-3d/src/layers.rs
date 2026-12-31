@@ -151,7 +151,8 @@ impl Layers {
         let mut count = 0;
         for obj in &scene.instances {
             let n = obj.mesh.indices().len() / 3;
-            if !obj.surface.culls || !(96..=4096).contains(&n) || obj.mesh.vertices().len() > 4096 {
+            if !obj.surface.culls || obj.is_mirrored() || !(96..=4096).contains(&n) || obj.mesh.vertices().len() > 4096
+            {
                 return false;
             }
             count += n;
