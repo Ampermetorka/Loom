@@ -32,6 +32,55 @@ pub struct LoomTrayEntry {
     pub(super) enabled: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct MenuEntry {
+    pub(super) children: usize,
+    pub(super) name: String,
+    pub(super) key: String,
+    pub(super) label: String,
+    pub(super) separator: bool,
+    pub(super) checked: bool,
+    pub(super) enabled: bool,
+}
+
+pub(super) fn parse(entries: &[LoomTrayEntry], text: &[u8]) -> Option<Vec<MenuEntry>> {
+    let mut parsed = Vec::with_capacity(entries.len());
+    let mut parents: Vec<usize> = Vec::new();
+    let mut end = 0;
+    for entry in entries {
+        let name = entry.name.get(text)?;
+        let key = entry.key.get(text)?;
+        let label = entry.label.get(text)?;
+        end = end.max(entry.name.end).max(entry.key.end).max(entry.label.end);
+        if let Some(left) = parents.last_mut() {
+            *left -= 1;
+            if *left == 0 {
+                parents.pop();
+            }
+        }
+        if entry.separator {
+            if entry.children != 0 {
+                return None;
+            }
+        } else if entry.children != 0 {
+            parents.push(entry.children);
+        }
+        parsed.push(MenuEntry {
+            children: entry.children,
+            name: name.to_owned(),
+            key: key.to_owned(),
+            label: label.to_owned(),
+            separator: entry.separator,
+            checked: entry.checked,
+            enabled: entry.enabled,
+        });
+    }
+    if !parents.is_empty() || end != text.len() {
+        return None;
+    }
+    Some(parsed)
+}
+
 #[derive(Hash, Eq, PartialEq)]
 enum Key {
     Separator(usize),
@@ -69,17 +118,12 @@ impl Identifiers {
         Some(id)
     }
 
-    pub(super) fn replace(&mut self, entries: &[LoomTrayEntry], text: &[u8]) -> Option<Vec<Row>> {
+    pub(super) fn apply(&mut self, entries: &[MenuEntry]) -> Option<Vec<Row>> {
         let mut next = Self { last: self.last, ..Self::default() };
         let mut rows = Vec::with_capacity(entries.len());
         let mut parents: Vec<(i32, usize)> = Vec::new();
         let mut separators = 0;
-        let mut end = 0;
         for entry in entries {
-            let name = entry.name.get(text)?;
-            let key = entry.key.get(text)?;
-            let label = entry.label.get(text)?;
-            end = end.max(entry.name.end).max(entry.key.end).max(entry.label.end);
             let parent = if let Some((id, left)) = parents.last_mut() {
                 let parent = *id;
                 *left -= 1;
@@ -98,19 +142,25 @@ impl Identifiers {
                 let id = next.number(self, Key::Separator(separators), None)?;
                 rows.push(Row { id, parent, label: None, checked: false, enabled: true });
             } else {
-                let id = next.number(self, Key::Command(parent, key.into()), Some(name))?;
-                let label = Some(label.split('\0').next()?.to_owned());
+                let id = next.number(self, Key::Command(parent, entry.key.as_str().into()), Some(&entry.name))?;
+                let label = Some(entry.label.split('\0').next()?.replace('_', "__"));
                 rows.push(Row { id, parent, label, checked: entry.checked, enabled: entry.enabled });
                 if entry.children != 0 {
                     parents.push((id, entry.children));
                 }
             }
         }
-        if !parents.is_empty() || end != text.len() {
+        if !parents.is_empty() {
             return None;
         }
         *self = next;
         Some(rows)
+    }
+
+    #[cfg(test)]
+    pub(super) fn replace(&mut self, entries: &[LoomTrayEntry], text: &[u8]) -> Option<Vec<Row>> {
+        let parsed = parse(entries, text)?;
+        self.apply(&parsed)
     }
 }
 
@@ -241,7 +291,7 @@ mod tests {
         let mut ids = Identifiers::default();
         let name = "e\u{301}\0x";
         let key = "é\0x";
-        let label = "A__B\0C";
+        let label = "A_B\0C";
         let (mut entries, mut text) = batch(&[(key, Some(label), 0)]);
         entries[0].name = append(&mut text, name);
         let first = ids.replace(&entries, &text).unwrap();
@@ -256,6 +306,24 @@ mod tests {
         publish(&mut ids, &[]);
         let readded = publish(&mut ids, &[current]);
         assert_eq!(ids.name(readded[0].id).as_deref(), Some(key));
+    }
+
+    #[test]
+    fn labels_escape_underscores_and_stop_at_nul() {
+        let mut ids = Identifiers::default();
+        let rows = publish(
+            &mut ids,
+            &[
+                ("parent", Some("Menu"), 2),
+                ("e\u{301}\0x", Some("M_ute"), 0),
+                ("", None, 0),
+                ("", Some(""), 0),
+                ("é", Some("a_\u{301}b_\u{fe0f}_\0_"), 0),
+                ("a\0b", Some("__\0_"), 0),
+            ],
+        );
+        let labels: Vec<_> = rows.iter().map(|row| row.label.as_deref()).collect();
+        assert_eq!(labels, [Some("Menu"), Some("M__ute"), None, Some(""), Some("a__\u{301}b__\u{fe0f}__"), Some("____")]);
     }
 
     #[test]

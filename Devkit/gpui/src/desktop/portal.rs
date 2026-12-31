@@ -393,10 +393,13 @@ fn lose() {
     tell(Event::new(Kind::AppearanceLost));
 }
 
+static CONNECT: Mutex<()> = Mutex::new(());
+
 #[ffi_export]
 pub fn loom_portal_connect(event: extern "C" fn(LoomPortalEvent)) -> bool {
+    let _connecting = CONNECT.lock().unwrap_or_else(PoisonError::into_inner);
     if lock().is_some() {
-        return false;
+        return true;
     }
     listen(Arc::new(move |told| told.send(event)));
     bus::session().and_then(connect).is_ok()
@@ -1052,5 +1055,58 @@ mod tests {
         let mut owner = ":1.9".to_owned();
         assert_eq!(owner_changed(&mut owner, ":1.9", ""), Some(true));
         assert_eq!(owner, "");
+    }
+
+    #[test]
+    fn connect_returns_true_when_already_connected() {
+        extern "C" fn ignored(_: LoomPortalEvent) {}
+        let _desktop = Desktop::new();
+        assert!(loom_portal_connect(ignored));
+    }
+
+    #[test]
+    fn pending_session_inhibit_camera_and_shortcut_replies_fail_on_disconnect() {
+        let mut desktop = Desktop::new();
+        loom_portal_create_session(10, c"loc".into(), 1);
+        desktop.call("CreateSession");
+        loom_portal_start_session(11, c"/session/1".into(), c"start".into());
+        desktop.call("Start");
+        loom_portal_inhibit(12, c"idle".into(), c"Video".into());
+        desktop.call("Inhibit");
+        loom_portal_access_camera(13, c"cam".into());
+        desktop.call("AccessCamera");
+        loom_portal_create_shortcuts(14, c"sc".into(), c"ss".into());
+        desktop.call("CreateSession");
+        loom_portal_bind_shortcut(15, c"/session/2".into(), c"talk".into(), c"Talk".into(), c"F9".into(), c"".into(), c"bind".into());
+        desktop.call("BindShortcuts");
+
+        desktop.daemon.0.kill().unwrap();
+        let mut failed_ids = Vec::new();
+        let mut saw_lost = false;
+        let mut saw_appearance_lost = false;
+        while !saw_appearance_lost {
+            let event = desktop.event();
+            match event.kind {
+                Kind::Replied => {
+                    assert_eq!(event, Event::failure(event.id));
+                    failed_ids.push(event.id);
+                }
+                Kind::Lost => saw_lost = true,
+                Kind::AppearanceLost => saw_appearance_lost = true,
+                _ => {}
+            }
+        }
+        failed_ids.sort_unstable();
+        assert!(saw_lost);
+        assert_eq!(failed_ids, [10, 11, 12, 13, 14, 15]);
+        assert!(lock().is_none());
+
+        loom_portal_create_session(20, c"after".into(), 1);
+        loom_portal_inhibit(21, c"after".into(), c"Video".into());
+        loom_portal_access_camera(22, c"after".into());
+        for id in [20, 21, 22] {
+            assert_eq!(desktop.event(), Event::failure(id));
+        }
+        assert!(desktop.events.try_recv().is_err());
     }
 }

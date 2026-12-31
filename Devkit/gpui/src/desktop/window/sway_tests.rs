@@ -131,7 +131,7 @@ extern "C" fn notified(event: notifications::LoomNotificationEvent) {
     }
 }
 
-extern "C" fn picked(kind: u32, _: c_slice::Raw<u8>) {
+extern "C" fn picked(_: u32, kind: u32, _: c_slice::Raw<u8>) {
     if kind == 2 {
         tell(&RAISE);
     }
@@ -197,8 +197,11 @@ fn check() {
     let alerts = notifications::loom_notifications_connect(notified);
     assert_ne!(alerts, 0);
     assert!(portal::loom_portal_connect(answered));
-    assert!(tray::loom_tray_connect(picked));
-    tray::loom_tray_register();
+    let tray = tray::loom_tray_connect(picked);
+    assert_ne!(tray, 0);
+    assert!(tray::loom_tray_publish(
+        tray, c"telegram".into(), c"Telegram".into(), c"".into(), c"".into(), [].as_slice().into(), [].as_slice().into(),
+    ));
     let actions = [notifications::LoomNotificationAction { key: c"default".into(), title: c"".into() }];
     assert!(notifications::loom_notifications_send(
         alerts, 1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), [].as_slice().into(),

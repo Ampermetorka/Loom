@@ -321,7 +321,9 @@ fn connect(connection: Connection, receive: Receive) -> zbus::Result<u32> {
             |message| self::receive(&to, message),
             |call| call.finish(&to, None),
         );
-        let mut waiting = lock().take().map(|mut n| n.pending.reset()).unwrap_or_default();
+        let mut slot = lock();
+        let mut waiting = slot.take_if(|n| n.listener.connection == to.connection).map(|mut n| n.pending.reset()).unwrap_or_default();
+        drop(slot);
         waiting.sort_unstable();
         for call in waiting {
             call.finish(&to, None);
@@ -416,7 +418,14 @@ pub fn loom_notifications_send(
     connection: u32, id: u32, replaces: u32, summary: char_p::Ref<'_>, body: char_p::Ref<'_>, entry: char_p::Ref<'_>,
     actions: c_slice::Ref<'_, LoomNotificationAction<'_>>, hints: c_slice::Ref<'_, LoomNotificationHint<'_>>,
 ) -> bool {
-    let Some(hints) = notification_hints(entry.to_str(), &hints, |file| notification_file(file, entry.to_str())) else { return false };
+    let fallback;
+    let entry = if entry.to_str().is_empty() {
+        fallback = super::window::identity().unwrap_or_default();
+        fallback.as_str()
+    } else {
+        entry.to_str()
+    };
+    let Some(hints) = notification_hints(entry, &hints, |file| notification_file(file, entry)) else { return false };
     let actions: Vec<_> = actions.iter().flat_map(|action| [action.key.to_str(), action.title.to_str()]).collect();
     notifications(connection, |n| {
         let arguments = ("Telegram", replaces, "telegram", summary.to_str(), body.to_str(), actions, hints, -1i32);
@@ -722,6 +731,24 @@ mod tests {
         assert!(!hints.contains_key("sound-file"));
     }
 
+    #[test]
+    fn empty_entry_falls_back_to_host_identity() {
+        let _one = ONE_BUS.lock().unwrap();
+        let (daemon, address) = bus::testing::daemon();
+        let (_service, calls) = server(&address);
+        let connection = connect(bus::testing::client(&address), ignored()).unwrap();
+        super::super::window::loom_host_identify(c"org.telegram.desktop".into());
+        assert!(loom_notifications_send(
+            connection, 1, 0, c"Title".into(), c"".into(), c"".into(), [].as_slice().into(), [].as_slice().into(),
+        ));
+        type Body<'a> = (&'a str, u32, &'a str, &'a str, &'a str, Vec<&'a str>, HashMap<&'a str, Value<'a>>, i32);
+        let message = next(&calls, "Notify");
+        let body = message.body();
+        let (_, _, _, _, _, _, hints, _) = body.deserialize::<Body>().unwrap();
+        assert_eq!(hints.get("desktop-entry"), Some(&Value::from("org.telegram.desktop")));
+        disconnect(daemon);
+    }
+
     fn message<B: serde::Serialize + zbus::zvariant::DynamicType>(member: &str, body: &B) -> Message {
         Message::signal(PATH, SERVICE, member).unwrap().build(body).unwrap()
     }
@@ -924,5 +951,32 @@ mod tests {
         assert!(result.is_ok());
         assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(true));
         assert!(SLOT.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn pending_replies_fail_on_bus_disconnect_and_subsequent_calls_return_false() {
+        let _one = ONE_BUS.lock().unwrap();
+        let (daemon, address) = bus::testing::daemon();
+        let (_service, calls) = server(&address);
+        let (receive, events) = told();
+        let connection = connect(bus::testing::client(&address), receive).unwrap();
+
+        assert!(loom_notifications_capabilities(connection, 10));
+        assert!(loom_notifications_inhibited(connection, 11));
+        assert!(show(connection, 12));
+        for member in ["GetCapabilities", "Get", "Notify"] {
+            next(&calls, member);
+        }
+
+        drop(daemon);
+        let expected = [(Kind::Capabilities, 10), (Kind::Inhibited, 11), (Kind::Shown, 12), (Kind::Lost, 0)];
+        for (kind, id) in expected {
+            assert_eq!(events.recv_timeout(bus::PATIENCE * 2), Ok((connection, Event::new(kind, id))));
+        }
+        assert!(lock().is_none());
+        assert!(!loom_notifications_capabilities(connection, 13));
+        assert!(!loom_notifications_inhibited(connection, 14));
+        assert!(!show(connection, 15));
+        assert!(events.try_recv().is_err());
     }
 }

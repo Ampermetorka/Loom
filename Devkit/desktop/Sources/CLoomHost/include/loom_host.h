@@ -1082,32 +1082,45 @@ static inline void loom_search_send(const LoomSearchRow *_Nonnull rows, size_t c
     loom_search_reply((LoomSearchRows){rows, count}, (LoomSearchBytes){bytes, length});
 }
 typedef enum : uint32_t {
-    LoomPlayerPlay, LoomPlayerPause, LoomPlayerPlayPause, LoomPlayerStop, LoomPlayerNext, LoomPlayerPrevious, LoomPlayerSeek, LoomPlayerSetPosition, LoomPlayerLost,
+    LoomPlayerPlay, LoomPlayerPause, LoomPlayerTogglePlayPause, LoomPlayerNextTrack, LoomPlayerPreviousTrack, LoomPlayerSeek, LoomPlayerLost,
 } __attribute__((enum_extensibility(closed))) LoomPlayerEventKind;
-typedef struct { LoomPlayerEventKind kind; uint32_t connection; int64_t value; const char *_Nullable track; } LoomPlayerEvent;
-typedef struct { const char *_Nonnull name; } LoomPlayerArtist;
-typedef struct { const LoomPlayerArtist *_Nonnull data; size_t length; } LoomPlayerArtists;
-typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPlayerPixels;
-typedef struct { bool fresh; uint32_t width, height; LoomPlayerPixels pixels; } LoomPlayerArtwork;
+typedef struct { LoomPlayerEventKind kind; uint32_t connection; double seconds; } LoomPlayerEvent;
+typedef enum : uint32_t { LoomPlayerAudio, LoomPlayerVideo } __attribute__((enum_extensibility(closed))) LoomPlayerKind;
+typedef enum : uint32_t { LoomPlayerPlaying, LoomPlayerPaused, LoomPlayerStopped } __attribute__((enum_extensibility(closed))) LoomPlayerState;
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPlayerBytes;
+typedef struct { bool fresh; uint32_t width, height; LoomPlayerBytes pixels; } LoomPlayerArtwork;
 typedef struct {
-    const char *_Nonnull status, *_Nonnull track, *_Nonnull title;
-    LoomPlayerArtists artists;
+    LoomPlayerBytes title, artist;
+    bool has_artist;
+    LoomPlayerKind kind;
+    LoomPlayerState state;
+    double duration, elapsed, rate;
+    LoomPlayerBytes track_identity;
+    bool has_track_identity;
     LoomPlayerArtwork artwork;
-    double rate;
-    int64_t length;
-    bool next, previous, seek;
-} LoomPlayerContent;
-uint32_t loom_player_connect(int64_t (*_Nonnull position)(uint32_t connection), void (*_Nonnull event)(LoomPlayerEvent event));
-bool loom_player_export(uint32_t connection, LoomPlayerContent content);
-bool loom_player_update(uint32_t connection, LoomPlayerContent content);
-static inline bool loom_player_post(bool (*_Nonnull send)(uint32_t connection, LoomPlayerContent content), uint32_t connection,
-                                    const char *_Nonnull status, const char *_Nonnull track, const char *_Nonnull title,
-                                    const LoomPlayerArtist *_Nonnull artists, size_t count,
-                                    bool fresh, uint32_t width, uint32_t height, const uint8_t *_Nonnull pixels, size_t bytes,
-                                    double rate, int64_t length, bool next, bool previous, bool seek) {
-    return send(connection, (LoomPlayerContent){status, track, title, {artists, count}, {fresh, width, height, {pixels, bytes}}, rate, length, next, previous, seek});
+} LoomPlayerItem;
+typedef struct { bool next, previous, seek; } LoomPlayerAvailable;
+uint32_t loom_player_connect(void (*_Nonnull event)(LoomPlayerEvent event));
+bool loom_player_publish(uint32_t connection, const LoomPlayerItem *_Nullable item, const LoomPlayerAvailable *_Nullable available);
+static inline bool loom_player_post(uint32_t connection,
+                                    const uint8_t *_Nonnull title, size_t title_length,
+                                    bool has_artist, const uint8_t *_Nonnull artist, size_t artist_length,
+                                    LoomPlayerKind kind, LoomPlayerState state,
+                                    double duration, double elapsed, double rate,
+                                    bool has_track_identity, const uint8_t *_Nonnull track_identity, size_t track_identity_length,
+                                    bool fresh, uint32_t width, uint32_t height, const uint8_t *_Nonnull pixels, size_t bytes) {
+    LoomPlayerItem item = {
+        {title, title_length}, {artist, artist_length}, has_artist, kind, state,
+        duration, elapsed, rate,
+        {track_identity, track_identity_length}, has_track_identity,
+        {fresh, width, height, {pixels, bytes}},
+    };
+    return loom_player_publish(connection, &item, 0);
 }
-void loom_player_seeked(uint32_t connection, int64_t position);
+static inline bool loom_player_set_available(uint32_t connection, bool next, bool previous, bool seek) {
+    LoomPlayerAvailable available = {next, previous, seek};
+    return loom_player_publish(connection, 0, &available);
+}
 void loom_player_withdraw(uint32_t connection);
 typedef struct { size_t start, end; } LoomTrayString;
 typedef struct {
@@ -1117,15 +1130,14 @@ typedef struct {
 } LoomTrayEntry;
 typedef struct { const LoomTrayEntry *_Nonnull data; size_t length; } LoomTrayEntries;
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomTrayText;
-bool loom_tray_connect(void (*_Nonnull event)(uint32_t kind, LoomTrayText name));
-void loom_tray_publish(const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+uint32_t loom_tray_connect(void (*_Nonnull event)(uint32_t connection, uint32_t kind, LoomTrayText name));
+bool loom_tray_publish(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
                        LoomTrayEntries entries, LoomTrayText text);
-static inline void loom_tray_publish_menu(const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
-                                         const LoomTrayEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
-    loom_tray_publish(id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
+static inline bool loom_tray_publish_menu(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+                                          const LoomTrayEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
+    return loom_tray_publish(connection, id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
 }
-bool loom_tray_register(void);
-void loom_tray_withdraw(void);
+void loom_tray_withdraw(uint32_t connection);
 bool loom_launcher_connect(void (*_Nonnull restarted)(void));
 bool loom_launcher_update(const char *_Nonnull uri, int64_t count);
 typedef struct { uint32_t width, height, uri, modified; } LoomFilePicture;

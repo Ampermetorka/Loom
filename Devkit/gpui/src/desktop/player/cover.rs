@@ -7,19 +7,38 @@ use std::{
 };
 
 const SIDE: u32 = 512;
+const MAX_SIDE: u32 = 4096;
+const MAX_PIXELS: u64 = 4 * 1024 * 1024;
 
 pub(super) struct Cover {
     folder: PathBuf,
     uri: String,
 }
 
+fn prepare(width: u32, height: u32, premultiplied: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let side = width.max(height);
+    if width == 0
+        || height == 0
+        || side > MAX_SIDE
+        || u64::from(width) * u64::from(height) > MAX_PIXELS
+        || premultiplied.len() != (width as usize).checked_mul(height as usize)?.checked_mul(4)?
+    {
+        return None;
+    }
+    if side <= SIDE {
+        return Some((width, height, premultiplied.to_vec()));
+    }
+    let small_width = ((u64::from(width) * u64::from(SIDE) + u64::from(side) / 2) / u64::from(side)).max(1) as u32;
+    let small_height = ((u64::from(height) * u64::from(SIDE) + u64::from(side) / 2) / u64::from(side)).max(1) as u32;
+    let source = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, premultiplied.to_vec())?;
+    let resized = image::imageops::resize(&source, small_width, small_height, image::imageops::FilterType::Triangle);
+    Some((small_width, small_height, resized.into_raw()))
+}
+
 impl Cover {
     pub(super) fn new(parent: &Path, width: u32, height: u32, premultiplied: &[u8]) -> Option<Self> {
-        let sides = 1..=SIDE;
-        if !sides.contains(&width) || !sides.contains(&height) || premultiplied.len() != (width * height * 4) as usize {
-            return None;
-        }
-        let picture = png(width, height, premultiplied)?;
+        let (width, height, pixels) = prepare(width, height, premultiplied)?;
+        let picture = png(width, height, &pixels)?;
         let folder = path::absolute(parent).ok()?.join(format!("loom-mpris-{:016x}", RandomState::new().hash_one(())));
         DirBuilder::new().mode(0o700).create(&folder).ok()?;
         let file = folder.join("cover.png");
@@ -74,10 +93,36 @@ mod tests {
 
     #[test]
     fn a_picture_with_wrong_sizes_is_no_cover() {
-        for (width, height, bytes) in [(0, 1, 0), (1, 0, 0), (513, 1, 513 * 4), (1, 513, 513 * 4), (u32::MAX, u32::MAX, 4), (2, 1, 4), (1, 1, 5)] {
+        for (width, height, bytes) in [
+            (0, 1, 0),
+            (1, 0, 0),
+            (4097, 1, 4097 * 4),
+            (1, 4097, 4097 * 4),
+            (4096, 1025, 4),
+            (u32::MAX, u32::MAX, 4),
+            (513, 1, 4),
+            (513, 1, 513 * 4 + 1),
+            (2, 1, 4),
+            (1, 1, 5),
+        ] {
             assert!(Cover::new(&env::temp_dir(), width, height, &vec![0; bytes]).is_none(), "{width} {height} {bytes}");
         }
         assert!(Cover::new(&env::temp_dir(), 512, 5, &[0; 512 * 5 * 4]).is_some());
+    }
+
+    #[test]
+    fn a_large_picture_is_resized_to_bounded_dimensions() {
+        let (width, height, pixels) = prepare(1, 1, &[255, 0, 0, 255]).unwrap();
+        assert_eq!((width, height, pixels), (1, 1, vec![255, 0, 0, 255]));
+
+        let large = vec![128u8; 513 * 5 * 4];
+        let (width, height, pixels) = prepare(513, 5, &large).unwrap();
+        assert_eq!((width, height, pixels.len()), (512, 5, 512 * 5 * 4));
+
+        let cover = Cover::new(&env::temp_dir(), 513, 5, &large).unwrap();
+        let file = cover.folder.join("cover.png");
+        let picture = image::open(file).unwrap().into_rgba8();
+        assert_eq!(picture.dimensions(), (512, 5));
     }
 
     #[test]

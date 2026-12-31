@@ -27,7 +27,7 @@ final class HostApplication: LinuxWindowWatchHost {
     private final class Window {}
 
     private let base: PlatformApplication
-    private let status: StatusNotifierBus?
+    private let status: (() -> PlatformStatusItem)?
     private let appearance: PortalAppearance?
     private let control: HostWindowControl
     private let window = Window()
@@ -39,7 +39,7 @@ final class HostApplication: LinuxWindowWatchHost {
     private var isHiding = false
     private var attentionRequests = 0
 
-    init(base: PlatformApplication, status: StatusNotifierBus?, appearance: PortalAppearance?, control: HostWindowControl = HostWindowControl()) {
+    init(base: PlatformApplication, status: (() -> PlatformStatusItem)?, appearance: PortalAppearance?, control: HostWindowControl = HostWindowControl()) {
         self.base = base
         self.status = status
         self.appearance = appearance
@@ -93,7 +93,7 @@ final class HostApplication: LinuxWindowWatchHost {
     func windowWatch(for window: AnyObject) -> LinuxWindowWatch? { window === self.window ? watch : nil }
 
     func makeStatusItem() -> PlatformStatusItem? {
-        status.map { LinuxStatusItem(bus: $0, id: "telegram", title: "Telegram") } ?? base.makeStatusItem()
+        status?() ?? base.makeStatusItem()
     }
 
     var effectiveAppearance: PlatformAppearance { appearance?.effectiveAppearance ?? base.effectiveAppearance }
