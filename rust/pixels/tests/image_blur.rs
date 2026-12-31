@@ -1,6 +1,28 @@
 use loom_pixels::box_blur;
 
 #[test]
+fn reducing_from_bytes_matches_a_full_float_source() {
+    let (w, h) = (257, 19);
+    let input: Vec<_> = (0..w * h * 4).map(|i| (i * 137 + i / 11) as u8).collect();
+    let look = loom_pixels::Blur {
+        radius: 0.8,
+        radius_y: 1.2,
+        within: None,
+        extends_edges: true,
+        linear_light: false,
+        size: [64., 7.],
+        scale: 1.,
+    };
+    let full = loom_pixels::Blur { within: Some([0., 0., 1., 1.]), ..look };
+    for size in [[64, 7], [w, 5], [2, h], [1, 1], [w - 1, h - 1]] {
+        let reference = loom_pixels::blur_reduced(&input, [w, h], size, full).unwrap();
+        assert_eq!(loom_pixels::blur_reduced(&input, [w, h], size, look).unwrap(), reference);
+        assert!(loom_pixels::blur_reduced(&input[1..], [w, h], size, look).is_none());
+    }
+    assert!(loom_pixels::blur_reduced(&input, [usize::MAX / 4, 8], [1, 1], look).is_none());
+}
+
+#[test]
 fn reduced_blur_matches_the_separate_output_buffer() {
     for ([w, h], [width, height], linear, expected) in [
         ([7, 5], [3, 3], true, &[
