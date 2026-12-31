@@ -133,7 +133,7 @@ impl<'a> Scanner<'a> {
             if self
                 .bytes
                 .get(self.at..end)
-                .is_some_and(|found| found.to_ascii_lowercase() == name.as_bytes())
+                .is_some_and(|found| found.eq_ignore_ascii_case(name.as_bytes()))
             {
                 self.at = end;
                 return scale;
@@ -146,4 +146,28 @@ impl<'a> Scanner<'a> {
 pub(crate) fn list(text: &str) -> Vec<f64> {
     let mut scanner = Scanner::new(text);
     std::iter::from_fn(|| scanner.number()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Scanner;
+    use crate::transform::{ANGLE_UNITS, LENGTH_UNITS};
+
+    #[test]
+    fn unit_consumes_only_a_matching_suffix_in_any_ascii_case() {
+        let mut length = Scanner::new("1rEm,2");
+        assert_eq!(length.number(), Some(1.0));
+        assert_eq!(length.unit(&LENGTH_UNITS), 16.0);
+        assert_eq!(length.current(), Some(b','));
+
+        let mut angle = Scanner::new("TuRn)");
+        assert_eq!(angle.unit(&ANGLE_UNITS), 360.0);
+        assert_eq!(angle.current(), Some(b')'));
+
+        for suffix in ["tu", "xyz", "°", ""] {
+            let mut other = Scanner::new(suffix);
+            assert_eq!(other.unit(&ANGLE_UNITS), 1.0);
+            assert_eq!(other.at, 0);
+        }
+    }
 }
