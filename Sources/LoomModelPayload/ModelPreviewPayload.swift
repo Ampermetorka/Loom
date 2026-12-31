@@ -2,7 +2,15 @@ import CLoomBridge
 import Foundation
 import LoomBridge
 import LoomWireBytes
-import LoomSIMD
+#if canImport(simd)
+import simd
+#else
+public struct simd_float4x4: Equatable {
+    public var columns: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+    public static func == (a: Self, b: Self) -> Bool { a.columns == b.columns }
+}
+public let matrix_identity_float4x4 = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 0, 0, 1)))
+#endif
 
 public enum ModelPreviewPayloadError: Error, Equatable {
     case malformed

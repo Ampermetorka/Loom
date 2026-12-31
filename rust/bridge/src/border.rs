@@ -4019,29 +4019,6 @@ mod spelling_tests {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_gltf_components(kind: *const u8, length: usize) -> usize {
-    guard(1, || {
-        lend(kind, length, |data| {
-            data.and_then(|s| std::str::from_utf8(s).ok()).map_or(1, loom_gltf::writer_components)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_bounds(values: *const f32, count: usize, output: *mut f32, length: usize) -> u32 {
-    guard(FAILED, || fill(values, count, output, length, loom_gltf::write_bounds))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_write(json: *const u8, length: usize, bin: *const u8, size: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(json, length, |json| {
-            lend(bin, size, |bin| crate::bytes(|| loom_gltf::write_glb(json?, bin?)))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_gltf_read(
     model: *const u8,
     length: usize,

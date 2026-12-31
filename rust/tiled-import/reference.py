@@ -15,6 +15,7 @@ args = parser.parse_args()
 LAST_SWIFT = "5b47eb369"
 LAST_2D = "79d6e31c5"
 TWO_D = ["Sources/LoomGame/Sprites.swift", "Sources/LoomGame/Tilemap.swift"]
+MATRICES = ["LoomPortableSIMD", "LoomSIMD"]
 FUZZ = "Tests/LoomGameTests/AdmissionFuzzTests.swift"
 
 
@@ -29,7 +30,7 @@ def history(out):
 def last_2d(out):
     tree = out / "history-2d"
     tree.mkdir(exist_ok=True)
-    archive = subprocess.run(["git", "-C", Path(__file__).resolve().parents[2], "archive", LAST_2D, *TWO_D], check=True, capture_output=True).stdout
+    archive = subprocess.run(["git", "-C", Path(__file__).resolve().parents[2], "archive", LAST_2D, *TWO_D, *(f"Sources/{name}" for name in MATRICES)], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", tree], input=archive, check=True)
     return tree
 
@@ -116,7 +117,7 @@ modules = ["LoomSIMD","LoomWireBytes","LoomGame"]
 if sys.platform!="darwin":
     modules.insert(0,"LoomPortableSIMD")
 for module in modules:
-    files = sorted((src/module).glob("*.swift"))
+    files = sorted(((two_d/"Sources" if module in MATRICES else src)/module).glob("*.swift"))
     if module=="LoomGame":
         files = [two_d/name for name in TWO_D]
     obj = out/(module+(".obj" if os.name=="nt" else ".o"))

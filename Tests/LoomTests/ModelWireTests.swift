@@ -1,6 +1,5 @@
 import Foundation
 import LoomModelPayload
-import LoomSIMD
 import XCTest
 
 final class ModelWireTests: XCTestCase {
@@ -13,8 +12,7 @@ final class ModelWireTests: XCTestCase {
         )
         let joint = ModelPreviewPayload.Joint(
             name: "根", parentIndex: -1, bindTranslation: .zero,
-            bindRotation: SIMD4(0, 0, 0, 1), bindScale: SIMD3(repeating: 1),
-            inverseBindMatrix: matrix_identity_float4x4
+            bindRotation: SIMD4(0, 0, 0, 1), bindScale: SIMD3(repeating: 1)
         )
         let track = ModelPreviewPayload.AnimationTrack(
             jointIndex: 0, times: [0, 1], translations: [0, 0, 0, 1, 0, 0],
@@ -41,6 +39,31 @@ final class ModelWireTests: XCTestCase {
         model.materials[0].name = "metal/blue"
         try model.validate(limits: .plugin)
         XCTAssertEqual(try ModelPreviewPayload.decode(model.encoded(), limits: .plugin), model)
+    }
+
+    func testSurfacesMapsAndColorsSurviveEncodingAndAreChecked() throws {
+        var model = payload(skinned: false)
+        model.textures = Array(repeating: .init(width: 1, height: 1, pixels: Data([128, 128, 255, 255])), count: 2)
+        model.meshes[0].material = 0
+        model.meshes[0].texcoords = [0, 0, 1, 0, 0, 1]
+        model.meshes[0].colors = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 188, 128]
+        for coverage: ModelPreviewPayload.Coverage in [.opaque, .mask(cutoff: 0.25), .blend] {
+            model.materials = [.init(color: SIMD4(repeating: 1), metalness: 0.25, roughness: 0.75, texture: 0, lighting: .physicallyBased, isDoubleSided: false,
+                                     coverage: coverage, wrap: .init(u: .clamp, v: .mirror), emission: .init(color: SIMD3(1, 0, 0.5), texture: 1, wrap: .init(u: .clamp)),
+                                     normalTexture: 0, normalScale: 0.5, finishTexture: 1)]
+            try model.validate(limits: .standard)
+            let bytes = model.encoded()
+            XCTAssertEqual([UInt8](bytes)[4], 3)
+            XCTAssertEqual(try ModelPreviewPayload.decode(bytes, limits: .standard), model)
+        }
+        for (normal, finish, scale) in [(Int32(2), Int32(-1), Float(1)), (0, 2, 1), (0, -1, .nan), (0, -1, .infinity)] {
+            var wrong = model
+            (wrong.materials[0].normalTexture, wrong.materials[0].finishTexture, wrong.materials[0].normalScale) = (normal, finish, scale)
+            XCTAssertThrowsError(try wrong.validate(limits: .standard))
+            XCTAssertThrowsError(try ModelPreviewPayload.decode(wrong.encoded(), limits: .standard))
+        }
+        model.meshes[0].colors.removeLast()
+        XCTAssertThrowsError(try model.validate(limits: .standard))
     }
 
     func testVersionOneGolden() throws {
