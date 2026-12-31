@@ -618,10 +618,11 @@ impl Codegen<'_> {
         if scope.module() == 0
             && let Some(af) = self.resolved_action_functions.get(name)
         {
-            let message = if af.is_async {
-                format!("{name} is async; call it with `await` inside an action")
-            } else {
-                format!("{name} is an action function; call it inside an action")
+            let message = match (self.in_action, af.is_async) {
+                (true, true) => format!("{name} is async; call it with `await`"),
+                (true, false) => format!("{name} is an action function; call it with `await`"),
+                (false, true) => format!("{name} is async; call it with `await` inside an action"),
+                (false, false) => format!("{name} is an action function; call it inside an action"),
             };
             return Err(error(message, Some(l)));
         }

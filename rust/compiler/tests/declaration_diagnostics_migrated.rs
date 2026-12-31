@@ -33,6 +33,16 @@ fn duplicate_assets_and_shaders_report_the_declaration() {
 }
 
 #[test]
+fn an_action_function_value_in_an_action_asks_for_await() {
+    for body in ["seen += 1", "await time.sleep(1)"] {
+        let source = format!("import time\nstate seen = 0\nstate n = 0\nfunc pick() {{\n    {body}\n    return 1\n}}\nButton(\"x\") {{\n    let r = pick()\n    n = r\n}}");
+        let message = diagnostic(&source).message;
+        assert!(message.ends_with("call it with `await`"), "{source}: {message}");
+        compiled(&source.replace("= pick()", "= await pick()")).unwrap();
+    }
+}
+
+#[test]
 fn action_function_syntax_error_reports_its_own_location() {
     let source = r#"state n = 0
 state items = [["id": 1, "n": 1]]
