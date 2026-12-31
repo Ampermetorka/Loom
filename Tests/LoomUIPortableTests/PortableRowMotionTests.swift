@@ -279,7 +279,7 @@ final class PortableRowMotionTests: HeldMotionTestCase {
         hostLayers(in: view)
         func layer(_ row: Int) throws -> LoomHostView {
             let row = try XCTUnwrap(view.element(id: "row-\(row)"))
-            return try XCTUnwrap(view.hostedLayersInPlace.first { $0.element.parent === row }).view
+            return try XCTUnwrap(row.children.lazy.compactMap(view.rowHost).first { $0 is LoomLayerView })
         }
         change(view, motion, LoomRowMotionPlan(slides: true, fadeIn: [0])) { show([0, 1, 2, 3], in: view) }
         for (passed, top, opacity) in [(0, 0, 0), (0.1, 5, 0.25), (0.1, 10, 0.5)] as [(Double, CGFloat, Double)] {
@@ -290,7 +290,7 @@ final class PortableRowMotionTests: HeldMotionTestCase {
         }
         change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [2])) { show([0, 1, 3], in: view) }
         let pictures = try XCTUnwrap(view.layer?.sublayers?.last?.sublayers)
-        XCTAssertEqual(pictures.map(\.frame.minX), [30, 10])
+        XCTAssertEqual(pictures.map(\.frame.minX), [10, 30])
         for picture in pictures { XCTAssertEqual(picture.frame.minY, 30, accuracy: 0.01) }
         surface.drawnLayers = ["view"]
         change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [3])) { show([0, 1], in: view) }
@@ -637,7 +637,7 @@ final class PortableRowMotionTests: HeldMotionTestCase {
         change(view, motion, LoomRowMotionPlan(slides: true, fadeIn: [4], enterOffset: [4: 30])) { show([1, 2, 3, 4], in: view) }
         let row4 = try XCTUnwrap(view.element(id: "row-4"))
         let native = try XCTUnwrap(try hosted(4, in: view).first)
-        let raised = try XCTUnwrap(view.hostedLayersInPlace.first { $0.element.parent === row4 }?.view)
+        let raised = try XCTUnwrap(row4.children.lazy.compactMap(view.rowHost).first { $0 is LoomLayerView })
         XCTAssertTrue(native.isSliding && native.isFading)
         XCTAssertTrue(raised.isFading)
         LoomRowMotion.cancelEntrance(of: row4, in: view)

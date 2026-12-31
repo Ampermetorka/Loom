@@ -25,6 +25,8 @@ struct Ancestry {
     path_scale: Option<f64>,
     path_opacity: Option<f64>,
     shift: [f64; 2],
+    offset_shift: [f64; 2],
+    offset_by_host: [f64; 2],
     scrolls: Vec<u32>,
     clips: Vec<Clip>,
     rounding: Option<(Value, f64)>,
@@ -256,7 +258,9 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
                     if i == at { opacity = level; }
                 }
             }
-            let moved = if moves_in_host || found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
+            let mut moved = if found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
+            if moves_in_host { found.offset_by_host = std::mem::take(&mut moved); }
+            found.offset_shift = [found.offset_shift[0] + moved[0], found.offset_shift[1] + moved[1]];
             let flown = if controls && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
             let swiped = [page.layout.row_offset(e), 0.];
             for [dx, dy] in [moved, flown, swiped] {
@@ -279,16 +283,22 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
 
 fn motion(page: &mut Page<'_>, found: &Ancestry) -> Option<Affine> {
     let [mut rest, mut shown] = [Affine::scaled(1., 1.); 2];
-    let is_scaled = found.media_scale.is_some();
-    for &at in if is_scaled { &found.ancestors } else { &found.tracks } {
-        let frame = if is_scaled { page.unposed_frame(at) } else { page.resting_frame_in(at, None) }.ok()?;
-        let layout = page.snapshot().ok()?.layout;
-        let element = layout.element(at as usize)?;
-        let still = layout.turn_of(element, frame).filter(|_| is_scaled);
-        if let Some(still) = still { rest = rest.then(still); }
-        if let Some(current) = layout.moving_transform(element, frame).or(still) { shown = shown.then(current); }
+    for (i, &at) in found.ancestors.iter().enumerate() {
+        let turns = |layout: &PageLayout, frame| {
+            let element = layout.element(at as usize)?;
+            if layout.layout.tree.n(element).kind.transparent() { return Some((None, None)) }
+            Some((layout.turn_of(element, frame), layout.moving_transform(element, frame)))
+        };
+        if turns(page.snapshot().ok()?.layout, Frame::default())? == (None, None) { continue }
+        let frame = page.resting_unposed_frame(at).ok()?;
+        let (still, current) = turns(page.snapshot().ok()?.layout, frame)?;
+        let still = still.unwrap_or(Affine::scaled(1., 1.));
+        let [x, y] = if i == 0 { found.offset_by_host } else { [0.; 2] };
+        rest = rest.then(still).then(Affine::moved(x, y));
+        shown = shown.then(current.unwrap_or(still));
     }
-    Some(if is_scaled { rest.inverse().map_or(Affine::scaled(0., 0.), |back| back.then(shown)) } else { shown })
+    rest = rest.then(Affine::moved(found.offset_shift[0], found.offset_shift[1]));
+    Some(rest.inverse().map_or(Affine::scaled(0., 0.), |back| back.then(shown)))
 }
 
 fn drawable(pose: Matrix, [x, y]: [f64; 2]) -> Matrix {
@@ -3274,7 +3284,7 @@ fn a_hosted_view_with_a_fixed_scale_follows_keyframes_like_the_drawn_view_beside
     use super::{host, motion_tests::{change, hosted, test_document, test_page}};
     let one = "x: on ? [0, 20] : []";
     let both = "scaleX: on ? [1, 2] : [], x: on ? [0, 20] : []";
-    for (scale, frames, around) in [
+    for ((scale, frames, around), right_to_left, page_scale) in [
         ("", both, ""),
         (".scale(2)", one, ""),
         (".scale(2)", "scaleX: on ? [1, 2] : []", ""),
@@ -3285,29 +3295,77 @@ fn a_hosted_view_with_a_fixed_scale_follows_keyframes_like_the_drawn_view_beside
         ("", one, ".scale(0.5).anchor(.bottomTrailing)"),
         (".scale(x: 2, y: 3)", both, ""),
         (".scale(2)", one, ".scale(x: 0.5, y: 2)"),
+        (".scale(2).offset(x: 6)", both, ""),
+        (".offset(x: 6, y: 5)", "scale: on ? [1, 3] : [], x: on ? [0, 6] : []", ""),
+        (".offset(x: 6)", "scale: on ? [1, 3] : []", ".offset(y: 9)"),
+        (".offset(x: 6)", "opacity: on ? [1, 0.5] : []", ""),
+        (".offset(x: 6)", "rotation: on ? [0, 90] : [], x: on ? [0, 6] : []", ""),
+        ("", both, r#".offset(x: on ? 30 : 0).animation(duration: 0.4, curve: "linear")"#),
+        (".scale(2)", both, r#".offset(x: on ? 30 : 0).animation(duration: 0.4, curve: "linear")"#),
         (".scale(0)", "scale: on ? [0.5, 1] : [], x: on ? [0, 20] : []", ""),
         (".scale(0.0000001)", "scale: on ? [0.5, 1] : [], x: on ? [0, 20] : []", ""),
-    ] {
+    ].into_iter().flat_map(|row| [(row, false, ""), (row, true, ""), (row, false, ".scale(3)")]) {
         let keys = format!(r#"{scale}.keyframes({frames}, duration: 0.4, curve: "linear")"#);
-        let boxed = |content: &str| format!("ZStack {{ ZStack {{ {content} }}.frame(width: 40, height: 24){keys} }}.frame(width: 60, height: 40){around}");
+        let boxed = |content: &str| format!("ZStack {{ ZStack {{ ZStack {{ {content} }}.frame(width: 40, height: 24){keys} }}.frame(width: 60, height: 40){around} }}{page_scale}");
         let source = format!(r#"state on = false
             ZStack(alignment: .topLeading) {{
                 {}
                 {}
             }}.fillWidth().fillHeight()"#, boxed(r#"Rect().fill("blue").frame(width: 40, height: 24).id("twin")"#), boxed(r#"Media("probe").frame(width: 40, height: 24)"#));
         let pages = [test_page(&source), hosted(host::tests::hosted_document(&test_document(&source), 1))];
-        for page in pages { change(page, 0.5, false); }
+        for page in pages {
+            super::find::<super::PageHandle>(page).unwrap().lock().unwrap().as_mut().unwrap().surface.right_to_left = right_to_left;
+            change(page, 0.5, false);
+        }
         for time in [1., 1.1, 1.2, 1.3, 1.5] {
             for page in pages { change(page, time, true); }
             let ends = time == 1.5;
             if ends && scale.starts_with(".scale(0") { continue }
             for (page, query, controls) in [(pages[0], "mediaUpdates", true), (pages[0], "mediaSlots", false), (pages[1], "mediaSlots", false)] {
                 if page == pages[1] && !ends { continue }
-                assert_corners_near(played_corners(page, query, controls), drawn_twin_corners(page), &format!("{keys} {around} at {time}, {query}"));
+                assert_corners_near(played_corners(page, query, controls), drawn_twin_corners(page), &format!("{keys} {around} at {time}, {query}, {right_to_left}{page_scale}"));
             }
         }
         for page in pages { assert!(crate::free(page)); }
     }
+}
+
+#[test]
+fn keyframes_scale_a_hosted_view_around_the_place_where_its_moving_box_comes_to_rest() {
+    use super::{host, motion_tests::{change, hosted, test_document}};
+    for scale in ["", ".scale(2)"] {
+        let boxed = |content: &str| format!(r#"ZStack {{ Group {{ ZStack {{ {content} }}.frame(width: 60, height: 40){scale}.keyframes(scale: on ? [1, 3] : [], duration: 0.4, curve: "linear", copies: 2) }}.offset(x: 6) }}.frame(width: 80, height: 50).margin(leading: on ? 30 : 0).animation(duration: 0.4, curve: "linear")"#);
+        let source = format!(r#"state on = false
+            ZStack(alignment: .topLeading) {{
+                {}
+                {}
+            }}.fillWidth().fillHeight()"#, boxed(r#"Rect().fill("blue").frame(width: 40, height: 24).id("twin")"#), boxed(r#"Media("probe").frame(width: 40, height: 24)"#));
+        let page = hosted(host::tests::hosted_document(&test_document(&source), 1));
+        change(page, 0.5, false);
+        for time in [1., 1.1, 1.2, 1.5] {
+            change(page, time, true);
+            assert_corners_near(played_corners(page, "mediaUpdates", true), drawn_twin_corners(page), &format!("{scale} at {time}"));
+        }
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
+fn keyframes_do_not_move_a_hosted_view_by_the_offset_that_its_host_animates() {
+    use super::motion_tests::{change, test_page};
+    let boxed = |content: &str| format!(r#"ZStack {{ {content} }}.frame(width: 60, height: 40).scale(2).keyframes(x: on ? [0, 20] : [], duration: 0.4, curve: "linear")"#);
+    let page = test_page(&format!(r#"state on = false
+        ZStack(alignment: .topLeading) {{
+            {}
+            {}
+        }}.fillWidth().fillHeight()"#, boxed(r#"Rect().fill("blue").frame(width: 40, height: 24).offset(x: 30).id("twin")"#),
+        boxed(r#"Media("probe").frame(width: 40, height: 24).offset(x: on ? 30 : 0).transition("none|none").animation(duration: 0.4, curve: "linear")"#)));
+    change(page, 0.5, false);
+    for time in [1., 1.2, 1.5] {
+        change(page, time, true);
+        assert_corners_near(played_corners(page, "mediaUpdates", true), drawn_twin_corners(page), &format!("at {time}"));
+    }
+    assert!(crate::free(page));
 }
 
 #[test]

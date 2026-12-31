@@ -2934,10 +2934,18 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn resting_frame_in(&mut self, instance: u32, container: Option<u32>) -> Result<Frame> {
+        self.at_rest(|view| view.inspected_frame_in(instance, container))
+    }
+
+    pub fn resting_unposed_frame(&mut self, instance: u32) -> Result<Frame> {
+        self.at_rest(|view| view.unposed_frame(instance))
+    }
+
+    fn at_rest(&mut self, frame: impl FnOnce(&crate::controls::page::ControlPage) -> Option<Frame>) -> Result<Frame> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
         view.restore_projected();
-        let frame = view.inspected_frame_in(instance, container).ok_or(Error::PageFault);
+        let frame = frame(view).ok_or(Error::PageFault);
         view.project_motion(&self.layout);
         frame
     }

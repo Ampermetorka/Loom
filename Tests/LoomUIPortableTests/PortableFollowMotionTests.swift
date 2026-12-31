@@ -18,7 +18,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
 
     private func card(_ modifiers: String, media: String = "", page: String = "") -> String {
         """
-        state run = 1
         state other = 0
         state top = 100
         state far = 1.0
@@ -61,26 +60,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
             pass(2)
             view.removeFromSuperview()
         }
-    }
-
-    func testKeyframesAreMeasuredFromTheRestOfTheirElement() throws {
-        _ = try screen(card(".scale(2).offset(x: 6).keyframes(scaleX: [1, 2], x: [0, 6], duration: 1, curve: \"linear\")"))
-        XCTAssertEqual(field.frame, CGRect(x: -54, y: 70, width: 160, height: 80))
-        assertShown(CGRect(x: 30, y: 70, width: 80, height: 80))
-        pass(0.5)
-        assertShown(CGRect(x: -12, y: 70, width: 120, height: 80))
-    }
-
-    func testKeyframesAreMirroredInARightToLeftDocument() throws {
-        let view = try screen(card(".offset(x: 6).keyframes(x: [0, 6], duration: 1, curve: \"linear\", restart: run)"))
-        view.userInterfaceLayoutDirection = .rightToLeft
-        set("run", 2, in: view)
-        XCTAssertEqual(field.frame, CGRect(x: 184, y: 110, width: 80, height: 40))
-        assertShown(field.frame.offsetBy(dx: 6, dy: 0))
-        pass(0.5)
-        assertShown(field.frame.offsetBy(dx: 3, dy: 0))
-        pass(0.6)
-        XCTAssertEqual(field.shownFrame, field.frame)
     }
 
     func testRepeatedKeyframesAreFollowedOnlyOnTheMediaItself() throws {
