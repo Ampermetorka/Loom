@@ -3664,6 +3664,15 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.foreground_hit(point)))
     }
 
+    /// Whether one of the `raised` views, or something in it, is painted at the point.
+    pub fn foreground_hit_among(&mut self, point: Point, raised: &crate::hashing::Set<u32>) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .is_some_and(|state| state.view.foreground_hit_where(point, |at| raised.contains(&at))))
+    }
+
     pub fn presentation_hit(&mut self, owner: u32, local: Point) -> Result<Option<bool>> {
         if self.anchor(owner, None)?.is_none() {
             return Ok(None);

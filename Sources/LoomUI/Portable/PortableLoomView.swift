@@ -1595,8 +1595,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let raisesAtRoot = { (element: Element) in self.raisedSpace(of: element).map { $0.host == nil } == true }
         let part = viewsInRaisedParts.first { hit.isDescendant(of: $0.view) }?.part
         lazy var ranks = HostedPaintOrder(from: runtime.root, hosts: raisesAtRoot, isDrawn: { _ in true }).ranks
-        return LoomStillPoses.foregroundHit(runtime.root, local, shape: inHitShape, isRaised: raisesAtRoot) { element in
-            guard part.map({ element !== $0 && !element.isDescendant(of: $0) }) != false else { return false }
+        return raisedContentHit(at: local) { element in
+            guard raisesAtRoot(element), part.map({ element !== $0 && !element.isDescendant(of: $0) }) != false else { return false }
             return part.map { ranks[ObjectIdentifier(element), default: 0] > ranks[ObjectIdentifier($0), default: -1] } ?? true
         }
     }
@@ -1652,12 +1652,10 @@ private extension LoomView {
     }
 }
 
-struct LoomStillPoses: LoomHitWalkHost, LoomPaintedHitHost {
+struct LoomStillPoses: LoomHitWalkHost {
     let surface: LoomViewSurface
 
     func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? { surface.hit(p, match) }
-
-    static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { e.inHitShape(p) }
 
     static func isPosed(_ e: Element) -> Bool {
         let s = e.style
