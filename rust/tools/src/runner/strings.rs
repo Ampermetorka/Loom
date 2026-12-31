@@ -11,7 +11,9 @@ pub fn telegram(repo: &Path) -> HashMap<String, String> {
     load(&path).unwrap_or_default()
 }
 pub fn load(path: &Path) -> Result<HashMap<String, String>, String> {
-    decode(&files::bytes(path, 16 << 20, false)?)
+    let bytes = files::bytes(path, 16 << 20, false)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    decode(&bytes)
         .ok_or_else(|| format!("{}: invalid strings", path.display()))
 }
 

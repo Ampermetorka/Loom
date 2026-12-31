@@ -881,3 +881,21 @@ fn a_mistyped_repository_is_named() {
     let answer = loomc(&folder, &["check", "screens/page.loom", "--repo", "."]);
     assert_eq!(answer.code, Some(0), "{}{}", answer.stdout, answer.stderr);
 }
+
+#[test]
+fn an_unreadable_input_is_named() {
+    let folder = Folder::new();
+    write(&folder, "a.loom", "Text(\"a\")\n");
+    write(&folder, "a.test.loom", "test \"a\" {\n    tap(\"a\")\n}\n");
+    write(&folder, "tree.json", "[]");
+    for args in [
+        &["diff", "gone.file", "tree.json"][..],
+        &["diff", "tree.json", "gone.file"],
+        &["test", "a.loom", "--strings", "gone.file"],
+    ] {
+        let answer = loomc(&folder, args);
+        assert_eq!(answer.code, Some(1), "{args:?} {}", answer.stdout);
+        let text = answer.stdout + &answer.stderr;
+        assert!(text.contains("gone.file: "), "{args:?} {text}");
+    }
+}

@@ -13,7 +13,10 @@ pub mod query;
 fn read(path: &Path) -> Result<Value, String> {
     const EXPECTED: &str = "Expected an element tree";
     let bytes = files::bytes(path, 4 << 20, true)
-        .map_err(|e| if path.is_file() { EXPECTED.into() } else { e })?;
+        .map_err(|e| match path.is_file() {
+            true => EXPECTED.into(),
+            false => format!("{}: {e}", path.display()),
+        })?;
     let value = json::read(&bytes, 200000, 32, false).ok_or(EXPECTED)?;
     let rows = if value.as_record().is_some() {
         value.field("elements").clone()
