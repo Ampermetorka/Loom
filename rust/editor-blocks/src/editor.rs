@@ -107,6 +107,12 @@ pub enum Command {
         backwards: bool,
     },
     Vertical(Vertical),
+    /// To the start or the end of the caret's line.
+    LineKey {
+        forward: bool,
+        extending: bool,
+        starts: Vec<usize>,
+    },
     SelectWord {
         at: usize,
     },
@@ -305,6 +311,7 @@ impl Editor {
             Command::DeleteTo { movement, forward } => self.delete_to(movement, forward),
             Command::Tab { backwards } => self.move_to_cell(!backwards),
             Command::Vertical(key) => self.move_vertically(key),
+            Command::LineKey { forward, extending, starts } => self.move_along_line(forward, extending, &starts),
             Command::SelectWord { at } => self.select_word(at),
             Command::SelectParagraph { at } => self.select_paragraph(at),
             Command::SelectAll => self.select_all(),

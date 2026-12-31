@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 1526;
+const REPLAYED: usize = 2772;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 2108;
+const ALONE: usize = 3176;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -433,6 +433,34 @@ fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<S
         "insertTab" => Command::Tab { backwards: false },
         "insertBacktab" => Command::Tab { backwards: true },
         "selectAll" => Command::SelectAll,
+        "moveUp" | "moveDown" | "moveUpAndModifySelection" | "moveDownAndModifySelection" => {
+            // Only the cases of the line keys say what the layout answered.
+            let Some(layout) = optional(given, "vertical") else { return false };
+            let flag = |key| matches!(optional(layout, key), Some(Value::Bool(true)));
+            Command::Vertical(Vertical {
+                down: kind.starts_with("moveDown"),
+                place: integer(field(layout, "place")),
+                first_line: flag("firstLine"),
+                last_line: flag("lastLine"),
+                at_edge: flag("atEdge"),
+                extending: kind.ends_with("AndModifySelection"),
+            })
+        }
+        "moveToBeginningOfLine"
+        | "moveToEndOfLine"
+        | "moveToBeginningOfLineAndModifySelection"
+        | "moveToEndOfLineAndModifySelection" => {
+            let Some(texts) = optional(given, "lines") else { return false };
+            let head = editor.selection().1;
+            let before = list(texts).iter().filter(|text| integer(field(text, "at")) <= head);
+            let text = before.max_by_key(|text| integer(field(text, "at")));
+            let starts = text.map_or_else(Vec::new, |text| list(field(text, "starts")).iter().map(integer).collect());
+            Command::LineKey {
+                forward: kind.starts_with("moveToEnd"),
+                extending: kind.ends_with("AndModifySelection"),
+                starts,
+            }
+        }
         "selectWord" => Command::SelectWord { at: integer(field(given, "at")) },
         "selectParagraph" => Command::SelectParagraph { at: integer(field(given, "at")) },
         "mark" => {
@@ -702,7 +730,8 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 "toggleTableCompact",
                 "tableMenu",
             ]
-            .contains(&kind);
+            .contains(&kind)
+                || optional(given, "lines").is_some();
             let first = first_languages.entry(doc.clone()).or_insert_with(|| languages(&expected));
             let hidden_spaces = kind == "moveToEndOfDocument" && *first != languages(&expected);
             if let Some((blocks, anchor_before, head_before, special_before, table_before)) = states.get(&doc)

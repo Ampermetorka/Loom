@@ -374,7 +374,7 @@ fn a_cancelled_composition_leaves_the_document_as_it_was() {
 fn up_and_down_add_a_paragraph_past_a_block_that_traps_the_caret() {
     let code = block("c", Kind::Code { language: None, runs: run("x") });
     let mut editor = editor(vec![code], 4, 4);
-    let key = Vertical { down: true, place: 4, first_line: true, last_line: true, at_edge: true };
+    let key = Vertical { down: true, place: 4, first_line: true, last_line: true, at_edge: true, extending: false };
     editor.execute(Command::Vertical(key));
     assert_state(&editor, "code::'x' ''", 8);
     editor.execute(Command::Vertical(Vertical { down: false, place: 4, ..key }));
@@ -424,7 +424,7 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(38) {
+            let command = match next(39) {
                 0 | 1 => Command::Select { anchor, head },
                 2 => Command::InsertText("z".into()),
                 3 => Command::InsertNewline,
@@ -460,12 +460,14 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
                     first_line: next(2) == 0,
                     last_line: next(2) == 0,
                     at_edge: next(2) == 0,
+                    extending: next(2) == 0,
                 }),
                 32 => Command::SelectWord { at: anchor },
                 33 => Command::SelectAll,
                 34 => Command::Mark { text: "にほ".into(), selected: (next(3), next(2)) },
                 35 => Command::CancelMarked,
                 36 => Command::Undo,
+                37 => Command::LineKey { forward: next(2) == 0, extending: next(2) == 0, starts: vec![0, next(9), 9] },
                 _ => Command::Redo,
             };
             let shown = format!("{command:?}");
