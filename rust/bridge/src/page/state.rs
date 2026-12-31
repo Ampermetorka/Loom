@@ -483,7 +483,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 [Input::Text("rowIcons"), Input::List(icons)] => super::swipes::give_icons(live, icons)?,
                 [Input::Text("stepRows"), now] => super::swipes::step_rows(live, number(now)?)?,
-                [Input::Text("closeRows"), now, Input::Bool(animated), Input::Bool(drops)] => super::swipes::close_rows(live, number(now)?, animated, drops)?,
+                [Input::Text("closeRows"), now, Input::Bool(animated), Input::Bool(drops)] => verdict = Some(super::swipes::close_rows(live, number(now)?, animated, drops)?),
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => 'press: {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
                     let (parts, missed) = match list(event)? {
@@ -916,11 +916,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.suppress_row_motion(flags & 2 != 0);
                     live.page.hold_row_content(flags & 4 != 0);
                     live.page.follow_row_moves(flags & 1 != 0, backdrop);
-                    return Some(vec![1]);
-                }
-                [Input::Text("swipes"), Input::List(rows)] => {
-                    let rows = rows.iter().map(|&row| super::swipes::read(row)).collect::<Option<Vec<_>>>()?;
-                    live.page.restore_swiped_rows(rows);
                     return Some(vec![1]);
                 }
                 [Input::Text("bindings"), Input::List(entries), ref scope @ ..] => {

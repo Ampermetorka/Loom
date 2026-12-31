@@ -69,6 +69,14 @@ final class SwipeTests: ScreenTestCase {
         stride(from: CGFloat(299), through: 0, by: -1).first { x in screen.hit(CGPoint(x: x + 0.5, y: 25)) { $0.style.id == "row0" } != nil } ?? -1
     }
 
+    private func pageRow(_ screen: Screen) throws -> (offset: Double, isHeld: Bool) {
+        let row = try XCTUnwrap(screen.painter.swipes.open)
+        var reply = screen.hostedPage?.observe([.string("swipes"), .int(row.instance)])
+        return (try XCTUnwrap(reply?.double()), reply?.byte() == 1)
+    }
+
+    private func isHeld(_ screen: Screen) -> Bool { (try? pageRow(screen).isHeld) == true }
+
     private func scrolled(_ screen: Screen) -> CGFloat { screen.hit(CGPoint(x: 150, y: 150)) { $0.kind == .scroll }?.element.scrollOffset.y ?? -1 }
 
     private func swipeInWindow(_ dx: Float, action: String) throws {
@@ -97,9 +105,9 @@ final class SwipeTests: ScreenTestCase {
         stageFrames(size, step: 0)
         _ = Desktop.window.lift()
         stageFrames(size, step: 0.5)
-        let row = try XCTUnwrap((view.surface as? Screen)?.painter.swipes.open)
-        let p = row.motion.parameters, width = 2 * p.edgeInset + Double(p.count) * (p.buttonWidth + p.spacing) - p.spacing
-        XCTAssertEqual(Double(row.layout.header(row.motion).offset), dx > 0 ? width : -width, accuracy: 0.5)
+        let row = try pageRow(XCTUnwrap(view.surface as? Screen))
+        let width = dx > 0 ? 64.0 : 139.5
+        XCTAssertEqual(row.offset, dx > 0 ? width : -width, accuracy: 0.5)
         let x = dx > 0 ? Float(width / 2) : Float(size.width) - Float(width) + 25
         for kind: UInt32 in 0...2 { LoomDesktop.mouse(kind, x, 35, 0, 1, 0) }
         stageFrames(size, step: 0.5)
@@ -149,14 +157,14 @@ final class SwipeTests: ScreenTestCase {
         var reply = screen.hostedPage?.observe([.string("swipes")])
         let page = try XCTUnwrap(reply?.values().flatMap(LoomRustSwipe.read))
         XCTAssertNil(page.held)
-        XCTAssertEqual(page.rows.first?.tracking, false)
+        XCTAssertFalse(try pageRow(screen).isHeld)
     }
 
     func testACancelledButtonCanBePressedAgain() throws {
         let screen = try list()
         reveal(screen, by: -100)
         LoomDesktop.mouse(1, 270, 25, 0, 1, 0)
-        XCTAssertNotNil(screen.painter.swipes.open?.pressed)
+        XCTAssertTrue(isHeld(screen))
         screen.settlePress()
         XCTAssertEqual(events, [])
         for kind: UInt32 in 1...2 { LoomDesktop.mouse(kind, 270, 25, 0, 1, 0) }
@@ -208,7 +216,7 @@ final class SwipeTests: ScreenTestCase {
             }
             reveal(parent)
             LoomDesktop.mouse(1, 25, 25, 0, 1, 0)
-            XCTAssertNotNil(screen.painter.swipes.open?.pressed)
+            XCTAssertTrue(isHeld(screen))
             if menu { for kind: UInt32 in 1...2 { LoomDesktop.mouse(kind, 100, 75, 1, 1, 0) } }
             XCTAssertEqual(parent.openMenu != nil, menu)
             LoomDesktop.mouse(2, 25, 25, 0, 1, 0)
@@ -217,7 +225,7 @@ final class SwipeTests: ScreenTestCase {
                 XCTAssertEqual(events, ["swipe read"])
                 XCTAssertFalse(Screen.pressesRustField)
             }
-            XCTAssertNil(screen.painter.swipes.open?.pressed)
+            XCTAssertFalse(isHeld(screen))
             XCTAssertNil(parent.pressedChild)
             if embedded { XCTAssertEqual(events, []) }
             else { checkCursor(screen) }
@@ -238,7 +246,7 @@ final class SwipeTests: ScreenTestCase {
             if changes { XCTAssertEqual(oldIcon?.isPlaying, true) }
             if phase == .pressed {
                 LoomDesktop.mouse(1, 25, 25, 0, 1, 0)
-                XCTAssertEqual(screen.painter.swipes.open?.pressed, 0)
+                XCTAssertTrue(isHeld(screen))
             }
             screen.runtime.trust = screen.runtime.trust == .app ? .user : .app
             if phase == .pressed || phase == .replaced { screen.runtime.set("choice", .string("pin")) }
@@ -291,8 +299,7 @@ final class SwipeTests: ScreenTestCase {
             pass(screen, 0.016)
             XCTAssertNotNil(try XCTUnwrap(screen.painter.swipes.open).icons[0])
             pass(screen, reduced ? 0 : 1)
-            let row = try XCTUnwrap(screen.painter.swipes.open), p = row.motion.parameters
-            XCTAssertEqual(Double(row.layout.header(row.motion).offset), p.buttonWidth + 2 * p.edgeInset, accuracy: 0.5)
+            XCTAssertEqual(try pageRow(screen).offset, 56, accuracy: 0.5)
         }
     }
 
@@ -339,7 +346,7 @@ final class SwipeTests: ScreenTestCase {
         """, child: child)
         reveal(screen)
         LoomDesktop.mouse(1, 25, 25, 0, 1, 0)
-        XCTAssertNotNil(screen.painter.swipes.open?.pressed)
+        XCTAssertTrue(isHeld(screen))
         LoomDesktop.mouse(1, 25, 100, 1, 1, 0)
         XCTAssertTrue(screen.hoveredChild === child)
         LoomDesktop.mouse(2, 150, 175, 1, 1, 0)
@@ -381,7 +388,7 @@ final class SwipeTests: ScreenTestCase {
         swipe(screen, by: 160, lift: false)
         XCTAssertLessThan(edge(screen), 299)
         XCTAssertEqual(left(screen), 0)
-        XCTAssertEqual(screen.painter.swipes.open?.direction, -1)
+        XCTAssertLessThan(try pageRow(screen).offset, 0)
         let samples = try open("""
         Rect().frame(width: 300, height: 50).id("row0").onSwipeDrag(leading: true, trailing: true) { emit("drag", phase, translation) }
         """)
@@ -628,17 +635,9 @@ final class SwipeTests: ScreenTestCase {
         now += 0.1
         XCTAssertTrue(screen.lift())
         XCTAssertEqual(events, [])
-        let swipe = try XCTUnwrap(screen.painter.swipes.open)
-        for _ in 0..<60 {
-            pass(screen, 1.0 / 120)
-            let header = swipe.layout.header(swipe.motion)
-            let buttons = (0..<2).map { swipe.layout.buttonFrame(swipe.motion, $0, distance: header.distance) }
-            let shared = buttons[0].slot.intersection(buttons[1].slot)
-            guard buttons[0].opacity > 0.1, buttons[0].scale > 0.3, shared.width > 4 else { continue }
-            click(screen, header.strip.minX + shared.midX)
-            return XCTAssertEqual(events, ["swipe 0 archive"])
-        }
-        XCTFail("no button is under the wide one")
+        pass(screen, 1.0 / 120)
+        click(screen, 182.75)
+        XCTAssertEqual(events, ["swipe 0 archive"])
     }
 
     func testAFillingOptionSlidesFromTheMomentOfTheClick() throws {
@@ -649,15 +648,11 @@ final class SwipeTests: ScreenTestCase {
         pass(screen, 3)
         let open = edge(screen)
         XCTAssertTrue((200..<290).contains(open))
-        func pageRow() throws -> LoomRustSwipe {
-            var reply = screen.hostedPage?.observe([.string("swipes")])
-            return try XCTUnwrap(reply?.values().flatMap(LoomRustSwipe.read)?.rows.first)
-        }
         LoomDesktop.mouse(1, 270, 25, 0, 1, 0)
-        XCTAssertEqual(try pageRow().pressed, 0)
+        XCTAssertTrue(try pageRow(screen).isHeld)
         now += 2
         LoomDesktop.mouse(2, 270, 25, 0, 1, 0)
-        XCTAssertNil(try pageRow().pressed)
+        XCTAssertFalse(try pageRow(screen).isHeld)
         pass(screen, 0)
         XCTAssertEqual(events, ["swipe 0 archive"])
         XCTAssertEqual(edge(screen), open)
@@ -892,10 +887,10 @@ final class SwipeTests: ScreenTestCase {
             let window = try open("state gone = false\nMedia(\"screen:child\").frame(width: 300, height: 200).hidden(gone)", child: child)
             swipe(window, by: -100, settle: true)
             window.down(CGPoint(x: 270, y: 25), button: 0, clicks: 1, modifiers: 0)
-            XCTAssertNotNil(child.painter.swipes.open?.pressed)
+            XCTAssertTrue(isHeld(child))
             window.show(["gone": .bool(gone)])
             pass(window, 0.1)
-            XCTAssertEqual(child.painter.swipes.open?.pressed == nil, gone)
+            XCTAssertEqual(!isHeld(child), gone)
             window.up(CGPoint(x: 270, y: 25), button: 0, clicks: 1, modifiers: 0)
             XCTAssertEqual(events, gone ? [] : ["swipe 0 archive"])
         }

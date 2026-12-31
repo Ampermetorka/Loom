@@ -297,7 +297,8 @@ public final class LoomRustSession {
         get { storedTrust }
         set {
             let oldValue = storedTrust
-            let previous = oldValue != newValue && (documentScope != nil || libraries?.documentScope != nil) ? handle : nil
+            let isScoped = documentScope != nil || libraries?.documentScope != nil
+            let previous = oldValue != newValue && (isScoped || document.uses(.reveal)) ? handle : nil
             if oldValue != newValue, let session = pageSession {
                 openingSlots = session.snapshot()
                 suppliedSlots = session.carriedSlots() ?? suppliedSlots
@@ -309,7 +310,7 @@ public final class LoomRustSession {
             else if oldValue == .app { resetSlotLimits() }
             resolveHost()
             if oldValue != newValue {
-                openHost(previous, reopening: true)
+                openHost(previous, reopening: true, isScoped: isScoped)
                 if sourcesStarted { pageSession?.activateSources() }
             }
         }
@@ -1350,10 +1351,10 @@ public final class LoomRustSession {
         DispatchQueue.global(qos: .utility).async { withExtendedLifetime(slots) {} }
     }
 
-    private func openHost(_ previous: LoomBridgeObject? = nil, reopening: Bool = false) {
+    private func openHost(_ previous: LoomBridgeObject? = nil, reopening: Bool = false, isScoped: Bool = true) {
         let platform = opening == .platform
         pageRefused = false
-        guard permitsPageSession, open(nil, [:], scope: reopening ? previous : libraries?.documentScope?.handle, reopening: reopening) else {
+        guard permitsPageSession, open(nil, [:], scope: reopening ? previous : libraries?.documentScope?.handle, reopening: reopening, isScoped: isScoped) else {
             handle = nil
             pageRefused = true
             root = Element(node: document.root, kind: .spacer)
@@ -1373,7 +1374,7 @@ public final class LoomRustSession {
         pending.needsLayout = true
     }
 
-    private func open(_ settings: Value?, _ initialState: [String: Value], scope: LoomBridgeObject?, reopening: Bool = false) -> Bool {
+    private func open(_ settings: Value?, _ initialState: [String: Value], scope: LoomBridgeObject?, reopening: Bool = false, isScoped: Bool = true) -> Bool {
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
         let bytes = settings != nil ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) }
             : (trust == .app ? document.bundledBytes : nil) ?? [UInt8](document.encoded())
@@ -1394,7 +1395,7 @@ public final class LoomRustSession {
         if trust < .app, maximumElements < LoomRuntimeLimits.elements { mode += [.string("elementLimit"), .int(maximumElements)] }
         if !lazyAllowed { mode.append(.string("eagerRows")) }
         if let id = scope.map({ Value.int(Int(truncatingIfNeeded: $0.id)) }) {
-            mode += [.string("documentScope"), reopening ? .list([id]) : id]
+            mode += isScoped ? [.string("documentScope"), reopening ? .list([id]) : id] : [.string("swipedRows"), id]
         }
         if profiler != nil { mode.append(.string("profile")) }
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)

@@ -1605,7 +1605,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         changeRows([.string("closeRows"), .double(frameTime), .bool(animated && !reducesMotion), .bool(drops)])
     }
     private func changeRows(_ command: [Value]) {
-        guard !isWorking, let session = view.runtime.pageSession, session.handle === page, session.accept(command) != nil else { return }
+        guard !isWorking, let session = view.runtime.pageSession, session.handle === page, session.accept(command, reply: { _ in }) != nil else { return }
         surface = nil; noteRows(); view.updateIfPending(); sync(.update)
     }
     /// A press on the open row or its buttons is the page's to take, also while a field has the focus.

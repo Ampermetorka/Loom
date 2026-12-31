@@ -3353,16 +3353,13 @@ impl Controls {
     }
 
     pub(crate) fn held_swipe(&self) -> Option<super::swipe::Held> {
-        use super::swipe::{Held, HeldKind};
-        let samples = self.row_stream.samples.all();
-        Some(match (self.row_swipe, self.view_swipe) {
-            (Some(g), _) if self.streaming_row => {
-                Held { kind: HeldKind::Drag, instance: g.instance, moved: g.translation, samples: samples.to_vec() }
-            }
-            (Some(g), _) => Held { kind: HeldKind::Row, instance: g.instance, moved: g.translation, samples: Vec::new() },
-            (None, Some((instance, moved))) => Held { kind: HeldKind::View, instance, moved, samples: Vec::new() },
-            (None, None) => return None,
-        })
+        use super::swipe::Held;
+        match (self.row_swipe, self.view_swipe) {
+            (Some(_), _) if self.streaming_row => Some(Held::Drag),
+            (Some(_), _) => Some(Held::Row),
+            (None, Some(_)) => Some(Held::View),
+            (None, None) => None,
+        }
     }
 
     fn continue_view_swipe(&mut self, scene: &Scene<'_>, dx: f64, phase: Phase, time: f64) -> bool {

@@ -520,7 +520,6 @@ pub struct RowState {
     pub deadline: Option<f64>,
     pub samples: Vec<(f64, f64)>,
     pub icons: Vec<Option<RowIcon>>,
-    pub needs_icons: bool,
 }
 
 impl Row<loom_motion::SwipeMotion> {
@@ -541,7 +540,6 @@ impl Row<loom_motion::SwipeMotion> {
             deadline: self.close_deadline,
             samples: self.run.samples.all().to_vec(),
             icons: Vec::new(),
-            needs_icons: false,
         }
     }
 

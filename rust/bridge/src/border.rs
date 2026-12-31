@@ -5668,24 +5668,6 @@ control_calls! {
     fn loom_paging_release(id:u64,now:f64,frame:scroll::PagingFrame) -> i64 = frame.selected, scroll::paging_release(id,now,frame);
     fn loom_paging_offset(current:f64,delta:f64,selected:i64,count:i64,width:f64) -> scroll::PagingTravel = scroll::PagingTravel::rest(current), scroll::paging_offset(current,delta,selected,count,width);
     fn loom_paging_target(selected:i64,offset:f64,width:f64,speed:f64) -> i64 = selected, loom_runtime::controls::paging::target(selected,offset,width,speed);
-    fn loom_swipe_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::swipe_open(id);
-    fn loom_swipe_parameters(id:u64) -> scroll::SwipeConfig = Default::default(), scroll::swipe_parameters(id);
-    fn loom_swipe_info(id:u64) -> scroll::SwipeInfo = Default::default(), scroll::swipe_info(id);
-}
-
-impl Number for scroll::SwipeLabel {}
-#[unsafe(no_mangle)]
-extern "C" fn loom_swipe_layout(p:scroll::SwipePlacement,labels:*const scroll::SwipeLabel,count:usize)->LoomBridgeAnswer{
-    guard(FAILED_ANSWER, || {
-        if count>16384{return REFUSED_ANSWER;}
-        lend(labels,count,|rows|rows.map_or(REFUSED_ANSWER,|rows|scroll::swipe_layout(p,rows)))
-    })
-}
-
-control_calls! {
-    fn loom_swipe_header(layout:u64,motion:u64) -> scroll::SwipeHeader = Default::default(), scroll::swipe_header(layout,motion).unwrap_or_default();
-    fn loom_swipe_button(layout:u64,motion:u64,index:usize,distance:f64) -> scroll::SwipeButtonFrame = Default::default(), scroll::swipe_button(layout,motion,index,distance).unwrap_or_default();
-    fn loom_swipe_icon(layout:u64,motion:u64,index:usize,playing:bool) -> bool = false, scroll::swipe_icon(layout,motion,index,playing).unwrap_or(false);
 }
 
 control_calls! {

@@ -6,8 +6,6 @@
 typedef struct { double limit, length; bool top, bottom; } LoomScrollEdges;
 typedef struct { double x, y, offset, limit; uint64_t phase, momentum; bool precise, replayed, present, rendered, horizontal, passes, rtl, pager; } LoomTurnInput;
 typedef struct { bool target, keep, clear, hold, release, reset; } LoomTurnStep;
-typedef struct { double width, button_width, spacing, edge, side; size_t count; bool destructive; double scale; } LoomSwipeConfig;
-typedef struct { uint8_t state; bool armed, rest, open, expanded; size_t count; } LoomSwipeInfo;
 typedef struct { int64_t selected, count; double offset, width; bool disabled, rtl; } LoomPagingFrame;
 typedef struct { double offset; int64_t neighbor; } LoomPagingTravel;
 typedef struct { double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
@@ -18,9 +16,6 @@ int64_t loom_paging_release(uint64_t id, double now, LoomPagingFrame frame);
 LoomPagingTravel loom_paging_offset(double current, double delta, int64_t selected, int64_t count, double width);
 int64_t loom_paging_target(int64_t selected, double offset, double width, double speed);
 
-LoomBridgeAnswer loom_swipe_open(uint64_t id);
-LoomSwipeConfig loom_swipe_parameters(uint64_t id);
-LoomSwipeInfo loom_swipe_info(uint64_t id);
 LoomBridgeAnswer loom_horizontal_open(void);
 bool loom_horizontal_lookup(uint64_t id, uint64_t phase, uint64_t momentum);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
@@ -45,14 +40,6 @@ double loom_bar_strength(double age, double hold, double fade);
 
 typedef struct { double x, y, width, height; } LoomControlRect;
 double loom_scroll_clamped(double offset, double limit);
-typedef struct { double title_w, title_h, icon_w, icon_h, offset; uint8_t icon, fits; } LoomSwipeLabel;
-typedef struct { double scale, shape_w, shape_h, slot, title, icon, radius, expansion, spacing, edge, direction, width, height, pixels; } LoomSwipePlacement;
-typedef struct { double offset; LoomControlRect strip; double distance, opacity; } LoomSwipeHeader;
-typedef struct { LoomControlRect slot; double opacity, scale; LoomControlRect background; double radius; LoomControlRect icon, title; double title_opacity; } LoomSwipePlacedButton;
-LoomBridgeAnswer loom_swipe_layout(LoomSwipePlacement layout, const LoomSwipeLabel *_Nonnull labels, size_t count);
-LoomSwipeHeader loom_swipe_header(uint64_t layout, uint64_t motion);
-LoomSwipePlacedButton loom_swipe_button(uint64_t layout, uint64_t motion, size_t index, double distance);
-bool loom_swipe_icon(uint64_t layout, uint64_t motion, size_t index, bool playing);
 typedef struct { double value, content, length, leading, trailing; bool horizontal; } LoomScrollViewport;
 double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);
 typedef struct { double offset; int8_t bottom; } LoomScrollPlacement;

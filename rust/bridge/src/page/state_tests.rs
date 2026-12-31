@@ -6488,6 +6488,51 @@ Text(received)
 }
 
 #[test]
+fn a_page_opens_without_the_swiped_rows_it_cannot_take() {
+    let doc = loom_compiler::compile(
+        r#"Text("Row").reveal(trailing: [["id": "pin", "title": "Pin"]]) { }"#,
+        &loom_compiler::Options {
+            trust: loom_compiler::Trust::User,
+            prelude: None,
+            libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        },
+    )
+    .unwrap()
+    .document
+    .encoded()
+    .unwrap();
+    let open = |host, previous: Vec<Vec<u8>>| {
+        let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
+        let mut items = vec![surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")];
+        items.extend(previous);
+        let cfg = [b"LPI1".to_vec(), list(&items)].concat();
+        extern "C" fn silent(_: u64, _: u32, _: u64, _: usize) {}
+        let ans = open_hosted(Some(&doc), 1, Some(&cfg), host::Asker::new(host, silent));
+        (ans.state == crate::DONE).then_some(ans.id)
+    };
+    let page = open(0, vec![]).unwrap();
+    let opens = |host| {
+        [vec![text("swipedRows"), int(page as usize)], vec![text("documentScope"), list(&[int(page as usize)])]]
+            .map(|previous| open(host, previous).is_some_and(crate::free))
+    };
+    assert_eq!(opens(0), [true, true]);
+    assert_eq!(opens(1), [true, false]);
+    let handle = crate::find::<super::PageHandle>(page).unwrap();
+    let held = handle.lock().unwrap();
+    assert_eq!(opens(0), [true, false]);
+    drop(held);
+    let closed = handle.lock().unwrap().take();
+    assert_eq!(opens(0), [true, false]);
+    drop(closed);
+    assert!(crate::free(page));
+    assert_eq!(opens(0), [true, false]);
+}
+
+#[test]
 fn document_scope_bridge_refills_using_each_pages_elapsed_clock() {
     let doc = loom_compiler::compile(
         r#"

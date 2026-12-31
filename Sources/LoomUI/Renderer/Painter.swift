@@ -117,7 +117,7 @@ public final class Painter {
         hoverColors = document.uses(.hoverColor)
         hasCharts = document.nodes.contains { $0.kind == .chart || $0.kind == .pieChart }
         stateContent = document.uses(.hoverImage, .pressImage, .hoverTint, .pressTint)
-        swipes = RowSwipes(type: type, images: images, clock: clock)
+        swipes = RowSwipes(clock: clock)
         self.type = type
         self.images = images
         rowPins = document.uses(.rowPin) ? RowPins() : nil

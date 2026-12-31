@@ -1259,9 +1259,9 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn lies_on_open_row(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
-        let row = self.layout.active_row().and_then(|(element, size)| Some((self.layout.instance(element)?, size)));
-        let Some((instance, size)) = row else { return Ok(false) };
-        self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, point))
+        let row = self.layout.active_row().and_then(|(element, size, offset)| Some((self.layout.instance(element)?, size, offset)));
+        let Some((instance, size, offset)) = row else { return Ok(false) };
+        self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, offset, point))
     }
 
     pub fn settling_rows(&self) -> Vec<crate::display::RowSettling> {
@@ -1272,8 +1272,24 @@ impl<'doc> Page<'doc> {
         self.layout.buttons_without_icons()
     }
 
+    pub fn host_swipe_rows(&self) -> Vec<crate::display::RowHostState> {
+        self.layout.host_swipe_rows(&self.session)
+    }
+
+    pub fn play_row_icons(&mut self) {
+        self.layout.play_row_icons();
+    }
+
+    pub fn swiped_place(&self, identity: crate::identity::InstanceId) -> Option<(f64, bool)> {
+        self.layout.swiped_place(identity)
+    }
+
+    pub fn can_close_rows(&self) -> bool {
+        self.layout.can_close_rows()
+    }
+
     pub fn give_row_icons(&mut self, icons: Vec<Option<crate::controls::reveal::RowIcon>>, host: &mut impl TextHost) -> Result<bool> {
-        let changed = self.layout.give_row_icons(icons, &self.session, host)?;
+        let changed = self.layout.give_row_icons(icons, &self.session, host, self.surface.reduces_motion)?;
         self.host_changed |= changed;
         Ok(changed)
     }

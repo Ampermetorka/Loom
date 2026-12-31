@@ -1111,6 +1111,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut looks = Vec::new();
             let mut panels = Vec::new();
             let mut consumed = false;
+            let mut row_took_press = false;
             let mut changed = false;
             live.page.set_keeps_hovered(true);
             live.page.set_looks_again(true);
@@ -1136,7 +1137,8 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
                 live.surface = surface;
                 consumed |= changes.contains(&Change::Consumed);
-                if snap.layout.row_took_click && events.iter().any(|input| matches!(input.event, Control::ClickPress { .. })) {
+                row_took_press = snap.layout.row_took_click && events.iter().any(|input| matches!(input.event, Control::ClickPress { .. }));
+                if row_took_press {
                     live.pressed_search = None;
                 }
                 changed |= prior != snap.revision || !snap.session.effects().is_empty();
@@ -1151,7 +1153,6 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                         Some((target.identity.0, target.node.0))
                     });
                     live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
-                    live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
                 }
                 panels.clear();
                 looks.extend(changes.iter().filter_map(|change| match *change {
@@ -1214,7 +1215,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             }
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;
-            w.byte(consumed as u8)?;
+            w.byte(u8::from(consumed) | u8::from(row_took_press) << 2)?;
             let looks_changed = looks.iter().any(|(tag, _)| *tag == 0);
             w.count(looks.len())?;
             for (tag, instance) in looks {
@@ -2295,29 +2296,15 @@ pub(super) mod tests {
             }
         }
 
-        fn swipes(id: u64, calls: &mut String) -> Option<Vec<(u64, u32, f64)>> {
+        fn swipes(id: u64) -> Option<Vec<(u64, f64)>> {
             let answer = query(id, &[Text("swipes")])?;
             let data = [b"LPI1\x06", &answer[..]].concat();
             packet(&data, |value| {
-                let List([List(rows), List(_), List(sent)]) = value else { return None };
-                for call in *sent {
-                    calls.push(match call {
-                        List([Int(_), Int(_), List([Text("began" | "changed" | "ended"), Double(_), Double(_), Double(_)])]) => 'm',
-                        List([Int(_), Int(_), Int(-1 | 1)]) => 's',
-                        _ => return None,
-                    });
-                }
+                let List([List(rows), _]) = value else { return None };
                 rows.iter().map(|row| {
-                    let List(fields @ [Int(identity), Int(node), Bool(_), Bool(_), Double(direction), Double(_), Int(handle), ..]) = row else {
-                        return None;
-                    };
-                    assert_eq!(fields.len(), 15);
-                    let motion = find::<crate::scroll::SwipeMotionObject>(*handle as u64)?;
-                    assert!(crate::free(*handle as u64));
-                    let motion = motion.motion.lock().unwrap();
-                    let scale = motion.parameters().display_scale;
-                    let offset = direction * (motion.body().value * scale).round() / scale;
-                    Some((*identity as u64, (*node).try_into().ok()?, offset))
+                    let List([Int(identity), Text(_), Bool(_), Bool(_), List(_), List(_)]) = row else { return None };
+                    let place = query(id, &[Text("swipes"), Int(*identity)])?;
+                    Some((*identity as u64, f64::from_le_bytes(place[..8].try_into().ok()?)))
                 }).collect()
             })
         }
@@ -2337,7 +2324,6 @@ pub(super) mod tests {
             let opened = open_hosted(Some(&document), 2, Some(&opening), host::Asker::new(0, measure));
             assert_eq!(opened.state, crate::DONE, "{name}");
             let id = opened.id;
-            let mut calls = String::new();
             for line in steps.lines() {
                 let [action, log, places] = line.split(" | ").collect::<Vec<_>>()[..] else { panic!("{line}") };
                 let words: Vec<_> = action.split_whitespace().collect();
@@ -2365,16 +2351,15 @@ pub(super) mod tests {
                     assert_eq!(reply.len() == 6, changed, "{name}: {line}");
                     assert!(crate::free(answer.id));
                 }
-                let mut rows = swipes(id, &mut calls).unwrap_or_else(|| panic!("{name}: {line}: invalid swipe reply"));
-                assert_eq!(calls, log.chars().filter(|c| matches!(c, 'm' | 's')).collect::<String>(), "{name}: {line}");
+                let mut rows = swipes(id).unwrap_or_else(|| panic!("{name}: {line}: invalid swipe reply"));
                 let offsets: Vec<_> = crate::with_page_snapshot(id, |s| {
                     let actual = s.session.values().text(s.session.state()[0]).unwrap().replace(' ', ",");
                     assert_eq!(actual, log, "{name}: {line}");
                     s.session.instances().iter().filter_map(|row| {
                         let properties = row.properties.slice(s.session.properties()).unwrap();
                         if !properties.iter().any(|p| p.key == 137) { return None; }
-                        let swipe = rows.iter().position(|&(identity, node, _)| identity == row.identity.0 && node == row.node.0);
-                        Some(swipe.map_or(0., |i| rows.swap_remove(i).2))
+                        let swipe = rows.iter().position(|&(identity, _)| identity == row.identity.0);
+                        Some(swipe.map_or(0., |i| rows.swap_remove(i).1))
                     }).collect()
                 }).unwrap();
                 assert!(rows.is_empty(), "{name}: {line}: unmatched rows {rows:?}");
@@ -2435,7 +2420,7 @@ pub(super) mod tests {
                         let bytes = find::<Vec<u8>>(answer.id).unwrap();
                         let reply = bytes.strip_prefix(b"LPU1").unwrap();
                         let changes = u32::from_le_bytes(reply[1..5].try_into().unwrap());
-                        assert!(reply[0] <= 1 && reply[5..].len() / 5 >= changes as usize, "{name}: {step}");
+                        assert!(matches!(reply[0], 0 | 1 | 5) && reply[5..].len() / 5 >= changes as usize, "{name}: {step}");
                         assert!(crate::free(answer.id));
                     };
                     match kind {
@@ -2499,9 +2484,9 @@ pub(super) mod tests {
             hosted_input(id, &surface, 150., 15., &[List(&wheel)]).unwrap();
         }
         let (x, y) = (Int(183), Int(15));
-        for (consumed, expected) in [(1, "cat"), (0, "")] {
+        for (taken, expected) in [(5, "cat"), (0, "")] {
             let down = hosted_input(id, &surface, 183., 15., &[List(&[Int(0), x, y, Int(1)])]).unwrap();
-            assert_eq!(down[4], consumed);
+            assert_eq!(down[4], taken);
             hosted_input(id, &surface, 183., 15., &[List(&[Int(1), x, y, Null, Bool(false)])]).unwrap();
             crate::with_page_snapshot(id, |s| {
                 assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), expected);

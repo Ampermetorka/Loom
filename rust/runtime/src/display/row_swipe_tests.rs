@@ -160,6 +160,35 @@ fn a_page_goes_on_with_a_row_that_another_page_swiped() {
 }
 
 #[test]
+fn a_replaced_page_keeps_a_row_while_it_moves() {
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let open = |host: &mut Host| Page::open_bytes(&document, Trust::App, &[], &[], surface, host).unwrap();
+    let mut pages = [open(&mut host), open(&mut host)];
+    for turn in 0..24 {
+        surface.now += 0.016;
+        if turn < 8 {
+            let phase = if turn == 0 { Phase::Began } else if turn == 7 { Phase::Ended } else { Phase::Changed };
+            let dx = if turn == 7 { 0. } else { -14. };
+            pages[0].step_inputs(&[], &[TimedInput { time: surface.now, event: Input::Wheel {
+                point: Point { x: 200., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+            } }], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+        }
+        pages[0].step(&[], &[], surface, &mut host).unwrap();
+        let replaced = turn == 2;
+        if replaced {
+            pages[1].restore_swiped_rows(pages[0].swiped_rows());
+            pages[1].step(&[], &[], surface, &mut host).unwrap();
+            let moved = state(&pages[1]).1;
+            assert_eq!(moved.len(), 5, "{moved:?}");
+            assert!(moved[0] < -1., "{moved:?}");
+            continue;
+        }
+        pages[1].step(&[], &[], surface, &mut host).unwrap();
+    }
+}
+
+#[test]
 fn a_swiped_row_wears_the_icons_of_its_host() {
     use crate::controls::reveal::RowIcon;
     let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
@@ -171,7 +200,6 @@ fn a_swiped_row_wears_the_icons_of_its_host() {
         page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut host, |_, _, _| unreachable!()).unwrap();
     }
     let mut rows = page.swiped_rows();
-    assert!(!rows[0].needs_icons);
     let size = loom_motion::Size { width: 24., height: 20. };
     rows[0].icons = vec![Some(RowIcon { name: "swipe:7:own".into(), size, offset: 1., flipped: true })];
     page.restore_swiped_rows(rows);
@@ -185,6 +213,35 @@ fn a_swiped_row_wears_the_icons_of_its_host() {
 }
 
 #[test]
+fn changed_row_icons_are_requested_once() {
+    use crate::controls::reveal::RowIcon;
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let wheel = |dx, phase, time| TimedInput {
+        time,
+        event: Input::Wheel {
+            point: Point { x: 200., y: 105. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+        },
+    };
+    page.step_inputs(&[], &[wheel(-60., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    surface.now += 0.016;
+    page.step_inputs(&[], &[wheel(-60., Phase::Changed, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    page.give_row_icons(vec![None], &mut host).unwrap();
+    assert!(page.buttons_without_icons().is_empty());
+    page.with_session(|s| s.step(&[Event::Set(crate::model::SlotId(1), Argument::Bool(true))])).unwrap();
+    surface.now += 0.016;
+    page.step(&[], &[], surface, &mut host).unwrap();
+    assert!(!page.buttons_without_icons().is_empty());
+    let icons = page.buttons_without_icons().into_iter().map(|_| None::<RowIcon>).collect();
+    page.give_row_icons(icons, &mut host).unwrap();
+    assert!(page.buttons_without_icons().is_empty());
+    surface.now += 0.016;
+    page.step(&[], &[], surface, &mut host).unwrap();
+    assert!(page.buttons_without_icons().is_empty());
+}
+
+#[test]
 fn the_first_drag_can_commit_when_the_host_supplies_its_icon() {
     use crate::controls::reveal::RowIcon;
     let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
@@ -192,24 +249,31 @@ fn the_first_drag_can_commit_when_the_host_supplies_its_icon() {
         size.width = 90.;
     }
     let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
-    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
-    let wheel = |dx, phase, time| TimedInput {
-        time,
-        event: Input::Wheel {
-            point: Point { x: 70., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
-        },
-    };
-    page.step_inputs(&[], &[wheel(230., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
-    let mut rows = page.swiped_rows();
-    assert!(rows[0].motion.parameters().confirmation_distance() > 230.);
-    let size = loom_motion::Size { width: 24., height: 20. };
-    rows[0].icons = ["read", "pin"].map(|name| Some(RowIcon { name: name.into(), size, offset: 0., flipped: false })).into();
-    page.restore_swiped_rows(rows);
-    page.step(&[], &[], surface, &mut host).unwrap();
-    assert!(page.swiped_rows()[0].motion.parameters().confirmation_distance() < 230.);
-    surface.now += 0.016;
-    page.step_inputs(&[], &[wheel(0., Phase::Ended, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
-    assert_eq!(state(&page).0, "a0,");
+    for restores in [true, false] {
+        let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let wheel = |dx, phase, time| TimedInput {
+            time,
+            event: Input::Wheel {
+                point: Point { x: 70., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+            },
+        };
+        page.step_inputs(&[], &[wheel(230., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+        let mut rows = page.swiped_rows();
+        assert!(rows[0].motion.parameters().confirmation_distance() > 230.);
+        let size = loom_motion::Size { width: 24., height: 20. };
+        let icons: Vec<_> = ["read", "pin"].map(|name| Some(RowIcon { name: name.into(), size, offset: 0., flipped: false })).into();
+        if restores {
+            rows[0].icons = icons;
+            page.restore_swiped_rows(rows);
+        } else {
+            page.give_row_icons(icons, &mut host).unwrap();
+        }
+        page.step(&[], &[], surface, &mut host).unwrap();
+        assert!(page.swiped_rows()[0].motion.parameters().confirmation_distance() < 230.);
+        surface.now += 0.016;
+        page.step_inputs(&[], &[wheel(0., Phase::Ended, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+        assert_eq!(state(&page).0, "a0,");
+    }
 }
 
 #[test]
@@ -224,13 +288,14 @@ fn a_host_change_above_a_swipe_keeps_the_lift_on_its_row() {
         },
     };
     page.step_inputs(&[], &[wheel(80., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
-    let held = page.held_swipe().unwrap().instance;
+    assert!(page.held_swipe().is_some());
     let id = page.swiped_rows()[0].identity;
+    let held = page.session().instances().iter().position(|row| row.identity == id).unwrap();
     page.with_session(|s| s.step(&[Event::Set(crate::model::SlotId(2), Argument::Bool(true))])).unwrap();
     surface.now += 0.016;
     page.step(&[], &[], surface, &mut host).unwrap();
     let at = page.session().instances().iter().position(|row| row.identity == id).unwrap();
-    assert_ne!(at, held as usize);
+    assert_ne!(at, held);
     page.step_inputs(&[], &[wheel(0., Phase::Ended, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
     assert!(!page.swiped_rows()[0].tracking);
 }

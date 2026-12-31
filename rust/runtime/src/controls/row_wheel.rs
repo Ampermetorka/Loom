@@ -197,9 +197,9 @@ impl Controls {
     }
 
     /// Whether the point lies on the row, with the buttons it has uncovered.
-    pub(crate) fn lies_on_row(&mut self, scene: &Scene<'_>, instance: u32, size: loom_motion::Size, point: Point) -> bool {
+    pub(crate) fn lies_on_row(&mut self, scene: &Scene<'_>, instance: u32, size: loom_motion::Size, offset: f64, point: Point) -> bool {
         self.walk.local_point(&scene.tree, scene.root, instance, point)
-            .is_some_and(|p| (0.0..size.width).contains(&p.x) && (0.0..size.height).contains(&p.y))
+            .is_some_and(|p| super::row_press::covers(size, offset, p))
     }
 
     pub(crate) fn take_row_steps(&mut self) -> Vec<RowStep> {

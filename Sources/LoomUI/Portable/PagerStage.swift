@@ -106,10 +106,9 @@ extension PagerStage {
     }
 
     func revealEdgeClaims(_ row: Element, _ options: LoomRecord, at p: CGPoint) -> Bool {
-        LoomSwipeOptionLists.edgeClaims(options) {
-            let frame = rect(of: row)
-            return (p.x - frame.minX, frame.width)
-        }
+        guard let edge = options["edge"]?.asDouble, edge > 0 else { return true }
+        let frame = rect(of: row)
+        return p.x - frame.minX <= CGFloat(edge) || p.x - frame.minX >= frame.width - CGFloat(edge)
     }
 
     private func revealEdgeBlocksPaging(_ row: Element, at p: CGPoint) -> Bool {

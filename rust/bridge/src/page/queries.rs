@@ -1219,10 +1219,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("swipes")] => {
-            let rows = page.swiped_rows();
-            let held = page.held_swipe();
-            let calls = std::mem::take(&mut live.swipe_calls);
-            super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
+            live.told_swipes = super::swipes::swipes(page);
+            super::swipes::write(&mut w, page.session(), &live.told_swipes)?;
+        }
+        [Input::Text("swipes"), Input::Int(row)] => {
+            let (offset, is_held) = page.swiped_place(loom_runtime::identity::InstanceId(row as u64))?;
+            w.floats(&[offset])?;
+            w.byte(is_held.into())?;
         }
         [Input::Text("rowWheel"), ref event @ .., scroll, distance] => {
             let slide = super::interaction::slide(scroll, distance)?;

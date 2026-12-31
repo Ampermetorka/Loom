@@ -2,7 +2,6 @@
 #define LOOM_FRAME_CLOCK_H
 
 #include "loom_scroll.h"
-#include "loom_swipe_scene.h"
 #include "loom_vectors.h"
 
 typedef struct {

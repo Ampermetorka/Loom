@@ -34,6 +34,11 @@ pub fn hit(layout: &SwipeLayout, motion: &SwipeMotion, point: Point) -> Option<u
     })
 }
 
+pub(super) fn covers(size: loom_motion::Size, offset: f64, point: Point) -> bool {
+    let width = 0.0..size.width;
+    (0.0..size.height).contains(&point.y) && (width.contains(&point.x) || width.contains(&(point.x - offset)))
+}
+
 pub(super) fn route(
     page: &mut PageLayout,
     session: &Session<'_>,
@@ -82,10 +87,7 @@ pub(super) fn route(
             continue;
         }
         let local = point.and_then(|p| walk.local_point(&scene.tree, scene.root, instance, p));
-        let inside = local.is_some_and(|p| {
-            let width = 0.0..size.width;
-            (0.0..size.height).contains(&p.y) && (width.contains(&p.x) || width.contains(&(p.x - offset)))
-        });
+        let inside = local.is_some_and(|p| covers(size, offset, p));
         row.run.catch_up(input.time.max(row.run.time));
         let option = local.and_then(|p| hit(layout, &row.run.motion, p));
         if matches!(input.event, Input::PressHandlerBegin { .. }) {

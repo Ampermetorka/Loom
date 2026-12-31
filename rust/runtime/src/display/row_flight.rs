@@ -88,10 +88,21 @@ pub struct RowSettling {
 }
 
 /// A button that the host may give an icon of its own.
+#[derive(PartialEq)]
 pub struct RowButton {
     pub id: String,
     pub color: Rgba,
     pub icon_side: f64,
+}
+
+#[derive(PartialEq)]
+pub struct RowHostState {
+    pub identity: InstanceId,
+    pub name: String,
+    pub active: bool,
+    pub open: bool,
+    pub asks: Vec<RowButton>,
+    pub plays: Vec<usize>,
 }
 
 struct Look {
@@ -119,7 +130,7 @@ pub(crate) struct RowFlight {
     row: Row<SwipeMotion>,
     layout: SwipeLayout,
     icons: Vec<Option<RowIcon>>,
-    needs_icons: bool,
+    plays: Vec<usize>,
     looks: Vec<Look>,
     surface: Option<(Rgba, f64, f64)>,
     sides: Arc<[Vec<Item>; 2]>,
@@ -301,6 +312,10 @@ impl RowFlight {
 
     fn configure(&mut self, reduces: bool) {
         self.row.configure(|destructive| self.layout.parameters(destructive), !reduces);
+        self.follow_drag(reduces);
+    }
+
+    fn follow_drag(&mut self, reduces: bool) {
         let run = &mut self.row.run;
         if self.row.buttons.tracking && let Some(&(_, moved)) = run.samples.all().last() {
             run.motion.change(moved * run.direction, 0., f64::MAX, reduces);
@@ -368,9 +383,12 @@ impl RowFlight {
         self.active
     }
 
+    pub(crate) fn can_close(&self) -> bool {
+        self.active && !self.row.run.motion.filling() && self.row.run.motion.wants_open()
+    }
+
     pub(crate) fn close(&mut self, now: f64, reduces: bool) -> bool {
-        let motion = &self.row.run.motion;
-        let closes = !motion.filling() && motion.wants_open();
+        let closes = self.can_close();
         if closes {
             self.row.close(now, !reduces);
         }
@@ -557,7 +575,7 @@ impl PageLayout {
             row,
             layout,
             icons,
-            needs_icons: false,
+            plays: Vec::new(),
             looks,
             surface,
             sides: Arc::new(sides),
@@ -582,9 +600,10 @@ impl PageLayout {
     pub(crate) fn row_states(&self) -> Vec<RowState> {
         self.row_flights
             .iter()
-            .map(|flight| RowState {
-                needs_icons: flight.needs_icons,
-                ..flight.row.state(self.identity(flight.element), flight.active, flight.rtl, flight.sides.clone())
+            .map(|flight| {
+                let mut state = flight.row.state(self.identity(flight.element), flight.active, flight.rtl, flight.sides.clone());
+                state.icons = flight.icons.clone();
+                state
             })
             .collect()
     }
@@ -612,7 +631,6 @@ impl PageLayout {
             let flight = match kept {
                 Some(at) => {
                     let mut flight = shown.swap_remove(at);
-                    flight.needs_icons = false;
                     flight.settle = None;
                     if flight.icons != icons
                         && let Some(snapshot) = Snapshot::at(session, instance as u32, state.rtl)?
@@ -709,6 +727,10 @@ impl PageLayout {
         closed
     }
 
+    pub(crate) fn can_close_rows(&self) -> bool {
+        !self.row_flights.iter().any(|r| r.row.buttons.tracking) && self.row_flights.iter().any(RowFlight::can_close)
+    }
+
     pub(crate) fn close_rows(&mut self, now: f64, reduces: bool) -> bool {
         if self.row_flights.iter().any(|r| r.row.buttons.tracking) {
             return false;
@@ -752,8 +774,8 @@ impl PageLayout {
         self.row_flights.iter().any(|r| r.active && r.row.run.motion.wants_open())
     }
 
-    pub(crate) fn active_row(&self) -> Option<(u32, Size)> {
-        self.row_flights.iter().find(|r| r.active).map(|r| (r.element, r.size))
+    pub(crate) fn active_row(&self) -> Option<(u32, Size, f64)> {
+        self.row_flights.iter().find(|r| r.active).map(|r| (r.element, r.size, r.offset()))
     }
 
     pub(crate) fn open_row(&mut self) -> Option<OpenRow> {
@@ -827,7 +849,7 @@ impl PageLayout {
             Update::Replace { close } => {
                 let room = flight.layout.size;
                 flight.icons.clear();
-                flight.needs_icons = true;
+                flight.plays.clear();
                 flight.icons_given = false;
                 flight.has_edge = snapshot.has_edge();
                 flight.layout =
@@ -862,23 +884,51 @@ impl PageLayout {
         }).collect()
     }
 
+    fn row_buttons(row: &RowFlight) -> Vec<RowButton> {
+        let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
+        row.row.options.iter().zip(&row.looks).map(|(item, look)| RowButton { id: item.id.clone(), color: look.color, icon_side }).collect()
+    }
+
     /// The buttons of the open row, the first time they are shown.
     pub fn buttons_without_icons(&self) -> Vec<RowButton> {
         let Some(row) = self.row_flights.iter().find(|r| r.active && !r.icons_given) else {
             return Vec::new();
         };
-        // The height of a line of the titles is all that the side of an icon depends on besides the row.
-        let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
-        row.row.options.iter().zip(&row.looks).map(|(item, look)| RowButton { id: item.id.clone(), color: look.color, icon_side }).collect()
+        Self::row_buttons(row)
+    }
+
+    pub(crate) fn play_row_icons(&mut self) {
+        for RowFlight { icons, plays, row, layout, .. } in &mut self.row_flights {
+            *plays = (0..icons.len())
+                .filter(|&i| icons[i].is_some() && loom_motion::icon_plays_in(&row.run.motion, i, layout, plays.contains(&i)))
+                .collect();
+        }
+    }
+
+    pub(crate) fn host_swipe_rows(&self, session: &Session<'_>) -> Vec<RowHostState> {
+        self.row_flights.iter().map(|row| RowHostState {
+            identity: self.identity(row.element),
+            name: self.id(session, row.element),
+            active: row.active,
+            open: row.row.run.motion.wants_open(),
+            asks: if row.active && !row.icons_given { Self::row_buttons(row) } else { Vec::new() },
+            plays: row.plays.clone(),
+        }).collect()
+    }
+
+    pub(crate) fn swiped_place(&self, identity: InstanceId) -> Option<(f64, bool)> {
+        let row = self.row_flights.iter().find(|r| self.identity(r.element) == identity)?;
+        Some((row.offset(), row.row.buttons.tracking || row.row.buttons.pressed.is_some()))
     }
 
     /// Lays the open row out again around the host's icons, `None` for a button that keeps its own.
-    pub(crate) fn give_row_icons(&mut self, icons: Vec<Option<RowIcon>>, session: &Session<'_>, host: &mut impl TextHost) -> Result<bool> {
+    pub(crate) fn give_row_icons(&mut self, icons: Vec<Option<RowIcon>>, session: &Session<'_>, host: &mut impl TextHost, reduces: bool) -> Result<bool> {
         let Some(at) = self.row_flights.iter().position(|r| r.active) else {
             return Ok(false);
         };
         let mut flight = self.row_flights.swap_remove(at);
         flight.icons_given = true;
+        flight.plays.clear();
         let fits = icons.iter().any(Option::is_some) && icons.len() == flight.row.options.len();
         let instance = self.instance(flight.element);
         let snapshot = match instance {
@@ -894,6 +944,7 @@ impl PageLayout {
             flight.settle = None;
             let layout = &flight.layout;
             flight.row.configure(|destructive| layout.parameters(destructive), false);
+            flight.follow_drag(reduces);
             let element = flight.element;
             self.row_flights.insert(at, flight);
             self.repaint(element);

@@ -30,7 +30,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var rowEditor: UInt32?
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
-    private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
+    private(set) var usesSwipes = false, hasSwipeNews = false
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
     private let clock: Clock
@@ -86,7 +86,25 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     init(_ screen: Screen) {
         (runtime, clock, swipes) = (screen.runtime, screen.clock, screen.painter.swipes)
         generation = runtime.handle?.id
-        swipes.forgetRust()
+        hasSwipeNews = swipes.tracks || !swipes.isEmpty
+        swipes.closeRows = { [weak self] in self?.closeRows() ?? false }
+        swipes.element = { [weak runtime] in runtime?.projectedElement(instance: UInt64(truncatingIfNeeded: $0)) }
+        swipes.place = { [weak self] in
+            var place = self?.observe([.string("swipes"), .int($0)])
+            return CGFloat(place?.double() ?? 0)
+        }
+    }
+
+    func closeRows() -> Bool {
+        guard usesSwipes, let session, session.handle === page else { return false }
+        var closed = false
+        _ = session.accept([.string("closeRows"), .double(clock.now), .bool(!swipes.reducesMotion()), .bool(false)], reply: { closed = $0.byte() == 1 })
+        if closed {
+            (surface, hasSwipeNews) = (nil, true)
+            followSwipes()
+            requestHostFrame(195)
+        }
+        return closed
     }
 
     deinit {
@@ -406,36 +424,27 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return element
     }
 
-    func takeCalls(_ name: String) -> [(Element, Value)] {
+    func takeCalls(_ name: String) -> [Element] {
         clearsTokens = clearsTokens && name != "cleared"
-        return (ask([.string(name)]) ?? []).compactMap(LoomRustSwipe.Call.init).compactMap { call in element(call.id, call.node).map { ($0, call.argument) } }
+        return (ask([.string(name)]) ?? []).compactMap { call in
+            guard let items = call.asList, items.count == 3, let id = items[0].asInt, let node = items[1].asInt else { return nil }
+            return element(id, Int32(truncatingIfNeeded: node))
+        }
     }
 
-    func takeSwipes() {
-        guard usesSwipes, !holdsSwipes else { return }
-        guard isSwiping || !swipes.isEmpty else { holdsSwipes = true; return }
-        guard let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
-        holdsSwipes = true
-        swipes.take(read.rows, held: read.held) { element($0, $1) }
+    func liesOnOpenRow(_ p: CGPoint) -> Bool {
+        var reply = observe([.string("onOpenRow"), .double(p.x), .double(p.y), .null, .double(0)])
+        return reply?.byte() == 1
     }
 
-    func followSwipes(wake: () -> Void) {
-        guard usesSwipes, !holdsSwipes, let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
-        if read.rows.allSatisfy(swipes.holds) {
-            swipes.take(read.rows, held: read.held) { _, _ in nil }
-        } else { wake() }
-    }
-
-    private func giveSwipes() -> Bool {
-        guard usesSwipes, holdsSwipes, let session else { return false }
-        holdsSwipes = false
-        let rows = swipes.given { handles([$0]).first?.id }
-        guard isSwiping || !rows.isEmpty else { return false }
-        return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
+    func followSwipes() {
+        guard hasSwipeNews, let (rows, held) = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
+        hasSwipeNews = false
+        if let icons = swipes.take(rows, held: held) { _ = session?.accept([.string("rowIcons"), .list(icons)]) }
     }
 
     func wake(_ layout: () -> Void) {
-        defer { takeSwipes() }
+        defer { followSwipes() }
         (lastScroll, listsMoved, wheelFrames) = (nil, false, false)
         runtime.restoreDeferredFlush()
         let needsPlaces = holdsLists
@@ -461,22 +470,21 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
-        let gave = giveSwipes()
         if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
            let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {
             (isAwake, element.rendered) = (true, true)
         }
         pinScroll = nil
-        guard isAwake || gave else { return true }
+        guard isAwake else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
-        guard let surface = next ?? currentSurface, gave || !scrolls.isEmpty else { return true }
+        guard let surface = next ?? currentSurface, !scrolls.isEmpty else { return true }
         let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
             if element.kind != .scroll, place.offset != element.scrollOffset, scrollOffsets(of: element)?.shown == element.scrollOffset { return nil }
             (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
             return request
         }
-        if requests.isEmpty, !gave { return true }
+        if requests.isEmpty { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
         return step(surface, [], requests)
     }
@@ -866,7 +874,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             if time == nil, !isPulled { wheelFrames = false }
             (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain, framesCurrent) = (scrollGeneration &+ 1, true, !wheelFrames, true, true, false)
         }
-        (isMoving, isSwiping, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
+        hasSwipeNews = hasSwipeNews || motion.flags & 8 != 0
+        (isMoving, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
         if let time = time ?? (wheeled ? now : nil), let runtime {
             turnedList = moved.flatMap { place($0.1, in: runtime)?.place }
             if let place = turnedList, let e = place.element, let screen = runtime.delegate as? Screen {
@@ -940,15 +949,11 @@ extension Screen {
         held.retireArtworkSlots()
         if held.clearsTokens {
             held.wake { relayout() }
-            type.grown += held.takeCalls("cleared").map { ($0.0, true, $0.0.scrollOffset.y) }
+            type.grown += held.takeCalls("cleared").map { ($0, true, $0.scrollOffset.y) }
             _ = clearQueries()
         }
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
-        if !painter.swipes.isEmpty || held.isSwiping {
-            held.followSwipes { held.wake { relayout() } }
-            if held.holdsSwipes { _ = held.settle() }
-            painter.swipes.playIcons()
-        }
+        held.followSwipes()
         guard held.followPage(self) else { return failure("scroll path of another page") }
         painter.rowMoves.removeSettled(at: time)
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self),

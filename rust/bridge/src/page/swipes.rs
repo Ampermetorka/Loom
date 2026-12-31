@@ -1,42 +1,33 @@
-use super::{find, frame::Writer, input::*, interaction::scalar};
-use crate::scroll::SwipeMotionObject;
+use super::{frame::Writer, input::*, interaction::scalar};
 use loom_runtime::{
     controls::{
         Point,
         actions::Tap,
         batch::{Change, Input as Control, TimedInput},
-        reveal::{RowIcon, RowState},
+        reveal::RowIcon,
         row_wheel::RowWheelEvent,
-        swipe::{Held, HeldKind, Report},
+        swipe::Held,
         swipe_wheel::EventPhase,
     },
+    display::RowHostState,
     identity::InstanceId,
     layout::tree::Kind,
     page::{Page, Scroll, Snapshot},
     session::{Input, Session},
 };
 
-pub(super) struct Call {
-    row: (InstanceId, u32),
-    reply: Reply,
+#[derive(Default, PartialEq)]
+pub(super) struct Swipes {
+    pub rows: Vec<RowHostState>,
+    pub held: Option<Held>,
 }
 
-enum Reply {
-    Drag(Report),
-    Swipe(i32),
+pub(super) fn swipes(page: &Page<'_>) -> Swipes {
+    Swipes { rows: page.host_swipe_rows(), held: page.held_swipe() }
 }
 
 fn place(session: &Session<'_>, instance: u32) -> Option<(InstanceId, u32)> {
     session.instances().get(instance as usize).map(|i| (i.identity, i.node.0))
-}
-
-pub(super) fn call(session: &Session<'_>, change: &Change) -> Option<Call> {
-    let (instance, reply) = match *change {
-        Change::SwipeDrag { instance, report } => (instance, Reply::Drag(report)),
-        Change::Swipe { instance, direction, .. } => (instance, Reply::Swipe(direction)),
-        _ => return None,
-    };
-    Some(Call { row: place(session, instance)?, reply })
 }
 
 pub(super) struct KeyCall {
@@ -102,127 +93,37 @@ impl Writer {
         self.whole(identity.0 as i64)?;
         self.whole(node.into())
     }
-
-    fn samples(&mut self, samples: &[(f64, f64)]) -> Option<()> {
-        self.open(samples.len() * 2)?;
-        samples.iter().try_for_each(|&(time, x)| {
-            self.real(time)?;
-            self.real(x)
-        })
-    }
 }
 
-pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<RowState>, held: Option<Held>, calls: Vec<Call>) -> Option<()> {
-    let rows = rows
-        .into_iter()
-        .filter_map(|row| {
-            let instance = session.instances().iter().find(|i| i.identity == row.identity)?;
-            Some((instance.node.0, row))
-        })
-        .collect::<Vec<_>>();
-    w.count(3)?;
+pub(super) fn write(w: &mut Writer, session: &Session<'_>, Swipes { rows, held }: &Swipes) -> Option<()> {
+    let rows: Vec<_> = rows.iter().filter(|row| session.instances().iter().any(|i| i.identity == row.identity)).collect();
+    w.count(2)?;
     w.open(rows.len())?;
-    for (node, row) in rows {
-        w.open(15)?;
-        w.place((row.identity, node))?;
+    for row in rows {
+        w.open(6)?;
+        w.whole(row.identity.0 as i64)?;
+        w.byte(5)?;
+        w.string(&row.name)?;
         w.flag(row.active)?;
-        w.flag(row.rtl)?;
-        w.real(row.direction)?;
-        w.real(row.time)?;
-        let motion = SwipeMotionObject::keep(row.motion, Some(row.sides));
-        w.whole(motion.id as i64)?;
-        w.flag(row.awaits_update)?;
-        w.flag(row.delivered)?;
-        w.flag(row.tracking)?;
-        w.whole(row.pressed.map_or(-1, |index| index as i64))?;
-        w.flag(row.highlighted)?;
-        match row.deadline {
-            Some(time) => w.real(time)?,
-            None => w.byte(0)?,
+        w.flag(row.open)?;
+        w.open(row.asks.len())?;
+        for button in &row.asks {
+            w.open(3)?;
+            w.byte(5)?;
+            w.string(&button.id)?;
+            w.open(4)?;
+            for component in button.color { w.real(component)?; }
+            w.real(button.icon_side)?;
         }
-        w.samples(&row.samples)?;
-        w.flag(row.needs_icons)?;
+        w.open(row.plays.len())?;
+        for &index in &row.plays { w.whole(index as i64)?; }
     }
-    match held.and_then(|held| Some((place(session, held.instance)?, held))) {
-        Some((at, held)) => {
-            w.open(5)?;
-            w.whole(match held.kind {
-                HeldKind::Row => 0,
-                HeldKind::Drag => 1,
-                HeldKind::View => 2,
-            })?;
-            w.place(at)?;
-            w.real(held.moved)?;
-            w.samples(&held.samples)?;
-        }
-        None => w.open(0)?,
+    match held {
+        Some(Held::Row) => w.whole(0),
+        Some(Held::Drag) => w.whole(1),
+        Some(Held::View) => w.whole(2),
+        None => w.byte(0),
     }
-    w.open(calls.len())?;
-    for Call { row, reply } in calls {
-        w.open(3)?;
-        w.place(row)?;
-        match reply {
-            Reply::Drag(report) => {
-                w.open(4)?;
-                w.byte(5)?;
-                w.string(report.phase)?;
-                w.real(report.progress)?;
-                w.real(report.translation)?;
-                w.real(report.velocity)?;
-            }
-            Reply::Swipe(direction) => w.whole(direction.into())?,
-        }
-    }
-    Some(())
-}
-
-pub(super) fn read(row: Input<'_>) -> Option<RowState> {
-    let &[
-        Input::Int(identity),
-        Input::Int(_),
-        Input::Bool(active),
-        Input::Bool(rtl),
-        direction,
-        time,
-        Input::Int(motion),
-        Input::Bool(awaits_update),
-        Input::Bool(delivered),
-        Input::Bool(tracking),
-        Input::Int(pressed),
-        Input::Bool(highlighted),
-        deadline,
-        Input::List(samples),
-        Input::List(icons),
-    ] = list(row)?
-    else {
-        return None;
-    };
-    let object = find::<SwipeMotionObject>(motion as u64)?;
-    let motion = object.motion.lock().ok()?.clone();
-    Some(RowState {
-        identity: InstanceId(identity as u64),
-        sides: object.sides.clone()?,
-        active,
-        rtl,
-        direction: scalar(direction)?,
-        time: scalar(time)?,
-        motion,
-        awaits_update,
-        delivered,
-        tracking,
-        pressed: usize::try_from(pressed).ok(),
-        highlighted,
-        deadline: match deadline {
-            Input::Null => None,
-            time => Some(scalar(time)?),
-        },
-        samples: samples
-            .chunks_exact(2)
-            .map(|pair| Some((scalar(pair[0])?, scalar(pair[1])?)))
-            .collect::<Option<Vec<_>>>()?,
-        icons: icons.iter().map(|&row| icon(row)).collect::<Option<Vec<_>>>()?,
-        needs_icons: false,
-    })
 }
 
 fn icon(row: Input<'_>) -> Option<Option<RowIcon>> {
@@ -291,6 +192,7 @@ pub(super) fn write_settles(w: &mut Writer, page: Snapshot<'_, '_>, rows: Vec<lo
 pub(super) fn give_icons(live: &mut super::LivePage, icons: &[Input<'_>]) -> Option<()> {
     let icons = icons.iter().map(|&row| icon(row)).collect::<Option<Vec<_>>>()?;
     live.page.give_row_icons(icons, &mut live.metrics).ok()?;
+    live.told_swipes.rows.iter_mut().for_each(|row| row.asks.clear());
     Some(())
 }
 
@@ -300,12 +202,13 @@ pub(super) fn step_rows(live: &mut super::LivePage, now: f64) -> Option<()> {
     step(live, now, &inputs)
 }
 
-pub(super) fn close_rows(live: &mut super::LivePage, now: f64, animated: bool, drops: bool) -> Option<()> {
+pub(super) fn close_rows(live: &mut super::LivePage, now: f64, animated: bool, drops: bool) -> Option<bool> {
+    let closes = live.page.can_close_rows();
     step(live, now, &[TimedInput { time: now, event: Control::CloseRows { animated, drops } }])?;
     if drops {
         live.page.drop_row_wheel();
     }
-    Some(())
+    Some(closes)
 }
 
 fn step(live: &mut super::LivePage, now: f64, inputs: &[TimedInput<'_>]) -> Option<()> {
@@ -609,12 +512,192 @@ mod tests {
     }
 
     #[test]
-    fn closing_from_the_host_ends_the_row() {
+    fn a_row_that_left_the_page_is_skipped() {
         let mut row = Row::open();
         row.swipe(-130.);
+        let mut answer = b"LPI1\x06".to_vec();
+        row.0.page(|live| {
+            let mut told = super::swipes(&live.page);
+            told.rows.extend(super::swipes(&live.page).rows);
+            told.rows[0].identity = super::InstanceId(u64::MAX);
+            let mut writer = super::Writer(Vec::new());
+            super::write(&mut writer, live.page.session(), &told).unwrap();
+            answer.append(&mut writer.0);
+        });
+        super::packet(&answer, |answer| {
+            let List([List([List([Int(_), Text("row"), ..])]), Null]) = answer else { panic!("{answer:?}") };
+            Some(())
+        }).unwrap();
+    }
+
+    fn news(row: &Row) -> Option<(Vec<(bool, bool, usize, Vec<i64>)>, Option<i64>)> {
+        let answer = crate::page::motion(row.0.id);
+        let has_news = crate::find::<Vec<u8>>(answer.id).unwrap()[0] & 8 != 0;
+        assert!(crate::free(answer.id));
+        has_news.then(|| {
+            let answer = [b"LPI1\x06".to_vec(), query(row.0.id, &[Text("swipes")]).unwrap()].concat();
+            super::packet(&answer, |answer| {
+                let List([List(rows), held]) = answer else { panic!("{answer:?}") };
+                let rows = rows.iter().map(|row| {
+                    let List([Int(_), Text("row"), Bool(active), Bool(open), List(asks), List(plays)]) = row else { panic!("{row:?}") };
+                    let plays = plays.iter().map(|index| if let Int(index) = index { *index } else { panic!("{index:?}") }).collect();
+                    (*active, *open, asks.len(), plays)
+                }).collect();
+                Some((rows, if let Int(held) = held { Some(*held) } else { None }))
+            }).unwrap()
+        })
+    }
+
+    #[test]
+    fn the_host_hears_of_a_row_only_when_something_about_it_changes() {
+        let mut row = Row::open();
+        assert!(news(&row).is_none());
+        let mut heard = Vec::new();
+        let mut frames = 0;
+        let mut listen = |row: &mut Row| {
+            frames += 1;
+            if let Some(told) = news(row) {
+                if told.0.iter().any(|row| row.2 > 0) {
+                    let icon = [Text("swipe:1:pin"), Double(24.), Double(24.), Double(0.), Bool(false)];
+                    row.0.ask(&[Text("rowIcons"), List(&[List(&icon), Null])]);
+                }
+                heard.push(told);
+            }
+        };
+        row.wheel(0., 0., BEGAN, 0);
+        for _ in 0..10 {
+            row.0.time += 0.05;
+            row.wheel(-10., 0., CHANGED, 0);
+            listen(&mut row);
+        }
+        row.wheel(0., 0., ENDED, 0);
+        let mut rest = |row: &mut Row| for _ in 0..90 {
+            row.0.time += 1. / 60.;
+            row.0.draw(row.0.time, &[]);
+            listen(row);
+        };
+        rest(&mut row);
         row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]);
-        assert_eq!(row.shown() & 7, 1 | 2);
-        row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(false), Bool(true)]);
-        assert_eq!(row.shown(), 0);
+        rest(&mut row);
+        assert_eq!(frames, 190);
+        let told = |active, open, asks, plays: &[i64]| (vec![(active, open, asks, plays.to_vec())], None);
+        assert_eq!(heard, [
+            told(true, true, 2, &[]),
+            told(true, true, 0, &[0]),
+            told(true, false, 0, &[0]),
+            told(true, false, 0, &[]),
+            (vec![], None),
+        ]);
+    }
+
+    fn place(row: &Row) -> (f64, bool) {
+        let instance = row.0.page(|live| live.page.host_swipe_rows()[0].identity.0) as i64;
+        let place = query(row.0.id, &[Text("swipes"), Int(instance)]).unwrap();
+        (f64::from_le_bytes(place[..8].try_into().unwrap()), place[8] == 1)
+    }
+
+    fn on(row: &Row, x: f64, y: f64) -> bool {
+        query(row.0.id, &[Text("onOpenRow"), Double(x), Double(y), Null, Double(0.)]).unwrap() == [1]
+    }
+
+    #[test]
+    fn a_pressed_button_stays_pressed_and_runs_once() {
+        let mut row = Row::open();
+        row.swipe(-130.);
+        row.0.draw(row.0.time + 2., &[]);
+        assert!(!place(&row).1);
+        assert!(row.0.press([110., 31.]).is_empty());
+        for _ in 0..5 {
+            row.0.draw(row.0.time + 0.1, &[]);
+            assert!(place(&row).1);
+        }
+        assert_eq!(row.0.release([110., 31.]), ["reveal pin"]);
+        assert!(!place(&row).1);
+        assert!(row.0.release([110., 31.]).is_empty());
+    }
+
+    #[test]
+    fn a_wide_button_takes_the_press_over_the_one_it_covers() {
+        for (wide, runs) in [(false, "reveal pin"), (true, "reveal archive")] {
+            let mut row = Row(Stage::open(&PAGE.replace("width: 200, height: 62", "width: 300, height: 62")));
+            row.0.size = [300., 200.];
+            row.0.draw(0., &[]);
+            if wide {
+                row.wheel(0., 0., BEGAN, 0);
+                for dx in [-26.; 10].into_iter().chain([130.]) {
+                    row.0.time += 0.05;
+                    row.wheel(dx, 0., CHANGED, 0);
+                }
+                row.0.time += 0.1;
+                assert!(row.wheel(0., 0., ENDED, 0).1.is_empty());
+                row.0.draw(row.0.time + 1. / 120., &[]);
+            } else {
+                row.swipe(-130.);
+                row.0.draw(row.0.time + 2., &[]);
+            }
+            assert!(on(&row, 183., 31.));
+            assert_eq!(row.0.click([183., 31.]), [runs], "{:?}", place(&row));
+        }
+    }
+
+    #[test]
+    fn an_open_row_takes_a_press_on_itself_on_its_buttons_and_not_beside_it() {
+        let mut row = Row(Stage::ready(&PAGE.replace("width: 200, height: 62", "width: 120, height: 62")));
+        row.swipe(80.);
+        row.0.draw(row.0.time + 2., &[]);
+        let offset = place(&row).0;
+        assert!(offset > 40. && offset < 70., "{offset}");
+        let press = |row: &Row, x: f64, y: f64| row.0.events([x, y], &[&[Int(0), Double(x), Double(y), Int(1)]]).0 & 4 != 0;
+        for (x, y, takes) in [(20., 31., true), (100., 31., true), (120. + offset - 2., 31., true), (120. + offset + 2., 31., false), (100., 70., false)] {
+            let mut row = Row(Stage::ready(&PAGE.replace("width: 200, height: 62", "width: 120, height: 62")));
+            assert!(!on(&row, x, y));
+            row.swipe(80.);
+            row.0.draw(row.0.time + 2., &[]);
+            assert_eq!((on(&row, x, y), press(&row, x, y)), (takes, takes), "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn closing_from_the_host_ends_the_row() {
+        let mut row = Row::open();
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-30., 0., CHANGED, 0);
+        for _ in 0..4 {
+            row.wheel(-25., 0., CHANGED, 0);
+        }
+        row.0.time += 0.2;
+        row.wheel(0., 0., ENDED, 0);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 1);
+        assert_eq!(row.shown() & 4, 0);
+        row.0.time += 1.;
+        row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
+        assert_eq!(row.shown() & 4, 0);
+    }
+
+    #[test]
+    fn closing_rows_reports_false_for_a_closed_or_filling_row() {
+        let mut row = Row::open();
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
+        row.wheel(0., 0., BEGAN, 0);
+        for _ in 0..8 {
+            row.wheel(-30., 0., CHANGED, 0);
+        }
+        row.wheel(0., 0., ENDED, 0);
+        assert_eq!(row.shown() & 16, 16);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
+    }
+
+    #[test]
+    fn closing_rows_reports_false_for_a_tracked_row() {
+        let mut row = Row::open();
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-20., 0., CHANGED, 0);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
     }
 }

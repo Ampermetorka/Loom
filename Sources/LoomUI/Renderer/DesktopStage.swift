@@ -313,7 +313,7 @@ extension Screen: LoomViewSurface {
         requestHostFrame(155)
     }
 
-    public var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, element: $0.element, isOpen: $0.motion.wantsOpen, isTracked: painter.swipes.tracksRow) } }
+    public var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, element: painter.swipes.element($0.instance), isOpen: $0.isOpen, isTracked: painter.swipes.tracksRow) } }
     public var onSwipedRowChange: ((String?) -> Void)? {
         get { painter.swipes.onChange }
         set { painter.swipes.onChange = newValue }
@@ -324,11 +324,9 @@ extension Screen: LoomViewSurface {
         set {
             swipeIcons = newValue
             painter.swipes.makeIcon = newValue.map { make in
-                { [weak self] option, side in
-                    guard let self else { return nil }
-                    let ink = type.palette.ink(option.color, "accent")
-                    guard let made = make(option.id, LoomColor.loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a), side, CGFloat(SimpleLayer.screenScale)) else { return nil }
-                    return SwipeIcon(option.id, made)
+                { action, color, side in
+                    guard let made = make(action, color, side, CGFloat(SimpleLayer.screenScale)) else { return nil }
+                    return SwipeIcon(action, made)
                 }
             }
         }

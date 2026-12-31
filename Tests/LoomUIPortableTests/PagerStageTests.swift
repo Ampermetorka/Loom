@@ -101,6 +101,14 @@ final class PagerStageTests: XCTestCase {
         """, rightToLeft: rightToLeft)
     }
 
+    func testAnEdgeZoneClaimsBothEndsOfTheRow() throws {
+        let stage = try stage(), row = Element(node: 0, kind: .rect)
+        row.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+        func claims(_ options: LoomRecord, _ x: CGFloat) -> Bool { stage.revealEdgeClaims(row, options, at: CGPoint(x: x, y: 25)) }
+        XCTAssertEqual([0, 20, 20.5, 79.5, 80, 100].map { claims(LoomRecord(["edge": 20]), $0) }, [true, true, false, false, true, true])
+        for open in [LoomRecord(), LoomRecord(["edge": 0]), LoomRecord(["edge": -5])] { XCTAssertTrue(claims(open, 50)) }
+    }
+
     private func swipe(_ stage: Stage, _ fingers: [CGFloat], at p: CGPoint = CGPoint(x: 100, y: 50), from time: Double = 0, ends: LoomEventPhase? = .ended) {
         func send(_ finger: CGFloat, _ phase: LoomEventPhase, _ time: Double) {
             _ = stage.pagerScrollWheel(InputEventStub(dx: LoomView.isScrollInverted ? finger : -finger, phase: phase, at: time), at: p)
