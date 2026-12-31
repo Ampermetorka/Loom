@@ -1873,6 +1873,7 @@ fn a_hosted_list_requests_more_when_loading_ends_without_a_scroll() {
 }
 
 #[test]
+#[cfg(target_vendor = "apple")]
 fn the_direct_mac_host_paints_the_bound_search_in_place_of_the_hint() {
     for query in ["", "language"] {
         let page = PointerPage::at_size(&format!(r#"
