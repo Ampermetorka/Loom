@@ -172,6 +172,30 @@ fn the_values_have_the_decimal_point_of_the_host() {
     assert_eq!(beside(&shares().1), ["0", "25", "50", "75", "100"]);
 }
 
+fn told(charts: &mut Charts) -> Vec<String> {
+    charts.hover(MIDDLE.x, MIDDLE.y);
+    charts.part(0, |source, _, frame| {
+        let chart = source.stroke_chart(frame, 1., false).unwrap().unwrap();
+        let rows = chart.overlay.unwrap().tooltip.unwrap().tooltip.rows;
+        rows.into_iter().map(|row| row.value).collect()
+    })
+}
+
+#[test]
+fn the_tooltip_has_the_decimal_point_of_the_host() {
+    let rows: [&[f64]; 2] = [&[0.5, 1234.5, 0.5], &[2., 0.25, 2.]];
+    for (more, expected) in [
+        ("type: .line", vec!["1 234,5", "0,25"]),
+        ("type: .stackedBars", vec!["1 234,5", "0,25", "1 234,75"]),
+        ("type: .pie", vec!["1 235,5"]),
+    ] {
+        assert_eq!(told(&mut open(more, 86_400, &rows).1), expected, "{more}");
+    }
+    let coins = r#"type: .stackedBars, currency: "TON", rate: 2"#;
+    let nano: [&[f64]; 1] = [&[1e9, 1_500_000_000., 1e9]];
+    assert_eq!(told(&mut open(coins, 86_400, &nano).1), ["1,5", "~$3.0"]);
+}
+
 #[test]
 fn a_label_is_asked_for_once() {
     let (calendar, mut charts) = days();

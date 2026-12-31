@@ -455,6 +455,17 @@ impl ChartSource<'_> {
         Date::read(self.values, seconds).map_or_else(String::new, |date| date.format(style))
     }
 
+    fn pointed(&self, mut tooltip: Tooltip, currency: &str) -> Tooltip {
+        if let Some(point) = self.labels.and_then(|labels| labels.point()) {
+            for row in &mut tooltip.rows {
+                if currency.is_empty() || !row.currency.is_empty() {
+                    row.value = row.value.replace('.', point);
+                }
+            }
+        }
+        tooltip
+    }
+
     pub fn stroke_chart(&self, bounds: Frame, scale: f64, dark: bool) -> Result<Option<StepChart>> {
         if bounds.width <= 32. {
             return Ok(None);
@@ -552,7 +563,7 @@ impl ChartSource<'_> {
                     crosshair: None,
                     bullets: Vec::new(),
                     tooltip: Some(ChartTooltipInfo {
-                        tooltip,
+                        tooltip: self.pointed(tooltip, currency),
                         title: String::new(),
                         anchor_x: plot.width / 4.,
                         glass,
@@ -722,7 +733,7 @@ impl ChartSource<'_> {
                 .map(|tip| {
                     let title = tip.title.text(|day, style| self.date(day, style));
                     ChartTooltipInfo {
-                        tooltip: tip,
+                        tooltip: self.pointed(tip, currency),
                         title,
                         anchor_x: local_plot.x + px,
                         glass,
