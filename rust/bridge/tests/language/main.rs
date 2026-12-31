@@ -5,6 +5,7 @@ mod awaits;
 mod components;
 mod diagnostics;
 mod expressions;
+mod forms;
 mod limits;
 mod loops;
 mod modifiers;

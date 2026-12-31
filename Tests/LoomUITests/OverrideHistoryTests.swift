@@ -129,41 +129,6 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertTrue(tools.callJSON("loom_version", "{}").contains("\"ok\" : true"))
     }
 
-    func testStructuralEditing() throws {
-        let source = """
-        state title = "🍓"
-        VStack(spacing: max(4, 8)) {
-            Text(title).id("label").frame(width: 80).opacity(1)
-            Text("title").id("other")
-            Text(title == "" ? title : "none")
-        }.id("group")
-        """
-        func change(_ op: String, _ fields: [String: String], element: String = "label") throws -> String {
-            let result = try LoomElementSource.edit(source, fields.merging(["op": op, "element": element]) { $1 })
-            _ = try LoomCompiler.compile(result)
-            return result
-        }
-        XCTAssertTrue(try change("set", ["parameter": "0", "value": "\"hey\""]).contains("Text(\"hey\")"))
-        XCTAssertTrue(try change("remove", ["parameter": "spacing"], element: "group").contains("VStack()"))
-        XCTAssertTrue(try change("set", ["parameter": "spacing", "value": "2"], element: "group").contains("VStack(spacing: 2)"))
-        XCTAssertTrue(try change("set", ["parameter": "height", "value": "30", "modifier": "frame"]).contains("width: 80, height: 30"))
-        XCTAssertTrue(try change("addModifier", ["value": "padding(8)"]).contains(".opacity(1).padding(8)"))
-        XCTAssertFalse(try change("removeModifier", ["modifier": "frame"]).contains(".frame"))
-        XCTAssertTrue(try change("reorderModifier", ["modifier": "opacity", "index": "0"]).contains(".opacity(1).id("))
-        XCTAssertTrue(try change("wrap", ["container": "HStack"]).contains("HStack {\n        Text(title)"))
-        XCTAssertEqual(try LoomElementSource.edit("VStack { Text(\"hello\") }.id(\"group\")", ["op": "unwrap", "element": "group"]), "Text(\"hello\")")
-        let moved = try change("move", ["before": "label"], element: "other")
-        XCTAssertLessThan(try XCTUnwrap(moved.range(of: "other")).lowerBound, try XCTUnwrap(moved.range(of: "label")).lowerBound)
-        let renamed = try change("rename", ["from": "title", "toName": "caption"])
-        XCTAssertTrue(renamed.contains("Text(caption)"))
-        XCTAssertTrue(renamed.contains("Text(\"title\")"))
-        XCTAssertTrue(renamed.contains("Text(caption == \"\" ? caption : \"none\")"))
-        XCTAssertTrue(try change("extract", ["component": "Heading"], element: "other").contains("component Heading()"))
-        XCTAssertThrowsError(try change("set", ["parameter": "0", "value": "12) {"]))
-        XCTAssertThrowsError(try change("move", ["destination": "label"], element: "group"))
-        XCTAssertThrowsError(try change("wrap", ["container": "HStack"], element: "@Text"))
-    }
-
     func testRenameRefusesOnlyInterpolationsThatUseTheState() throws {
         func rename(_ text: String) throws -> String {
             try LoomElementSource.edit("state n = 1\nstate name = \"a\"\nText(\(text))", ["op": "rename", "from": "n", "toName": "total"])

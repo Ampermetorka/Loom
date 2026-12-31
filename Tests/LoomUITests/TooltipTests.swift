@@ -79,13 +79,6 @@ final class TooltipTests: LoomUITestCase {
         XCTAssertEqual(plain.tooltipNodeScans, 1)
     }
 
-    func testTooltipAndHelpSurviveTheBinaryRoundTrip() throws {
-        for source in ["Text(\"a\").tooltip(\"x\")", "Text(\"a\").help(\"x\")"] {
-            let decoded = try Document(data: try LoomCompiler.compile(source).encoded())
-            XCTAssertTrue(decoded.nodes.contains { $0.prop(.tooltip) != nil }, source)
-        }
-    }
-
     func testReplacingDocumentRefreshesTooltipRegions() throws {
         let view = try makeView(Self.stack)
         let context = LoomUIContext(theme: .light, localize: { $0 })

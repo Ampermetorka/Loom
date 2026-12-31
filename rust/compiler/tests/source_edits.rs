@@ -574,3 +574,44 @@ fn annotated_function_parameter_is_not_turned_into_the_state() {
         "state renamed = 3\nfunc twice(renamed) = renamed * 2\nText(str(twice(4) + renamed))"
     );
 }
+
+#[test]
+fn every_structural_edit_leaves_a_document_that_compiles() {
+    let source = r#"state title = "🍓"
+VStack(spacing: max(4, 8)) {
+    Text(title).id("label").frame(width: 80).opacity(1)
+    Text("title").id("other")
+    Text(title == "" ? title : "none")
+}.id("group")"#;
+    let change = |fields: &[(&str, &str)]| {
+        let result = edit_source(source, fields)?;
+        compiled(&result).map(|_| result)
+    };
+    for (fields, expected) in [
+        (&[("op", "set"), ("element", "label"), ("parameter", "0"), ("value", "\"hey\"")][..], "Text(\"hey\")"),
+        (&[("op", "remove"), ("element", "group"), ("parameter", "spacing")], "VStack()"),
+        (&[("op", "set"), ("element", "group"), ("parameter", "spacing"), ("value", "2")], "VStack(spacing: 2)"),
+        (&[("op", "set"), ("element", "label"), ("parameter", "height"), ("value", "30"), ("modifier", "frame")], "width: 80, height: 30"),
+        (&[("op", "addModifier"), ("element", "label"), ("value", "padding(8)")], ".opacity(1).padding(8)"),
+        (&[("op", "reorderModifier"), ("element", "label"), ("modifier", "opacity"), ("index", "0")], ".opacity(1).id("),
+        (&[("op", "wrap"), ("element", "label"), ("container", "HStack")], "HStack {\n        Text(title)"),
+        (&[("op", "extract"), ("element", "other"), ("component", "Heading")], "component Heading()"),
+        (&[("op", "rename"), ("element", "label"), ("from", "title"), ("toName", "caption")], "Text(caption == \"\" ? caption : \"none\")"),
+    ] {
+        let result = change(fields).unwrap();
+        assert!(result.contains(expected), "{expected}: {result}");
+    }
+    let renamed = change(&[("op", "rename"), ("element", "label"), ("from", "title"), ("toName", "caption")]).unwrap();
+    assert!(renamed.contains("Text(caption)") && renamed.contains("Text(\"title\")"));
+    assert!(!change(&[("op", "removeModifier"), ("element", "label"), ("modifier", "frame")]).unwrap().contains(".frame"));
+    let moved = change(&[("op", "move"), ("element", "other"), ("before", "label")]).unwrap();
+    assert!(moved.find("other") < moved.find("label"));
+    assert_eq!(edit_source("VStack { Text(\"hello\") }.id(\"group\")", &[("op", "unwrap"), ("element", "group")]).unwrap(), "Text(\"hello\")");
+    for refused in [
+        &[("op", "set"), ("element", "label"), ("parameter", "0"), ("value", "12) {")][..],
+        &[("op", "move"), ("element", "group"), ("destination", "label")],
+        &[("op", "wrap"), ("element", "@Text"), ("container", "HStack")],
+    ] {
+        assert!(change(refused).is_err(), "{refused:?}");
+    }
+}

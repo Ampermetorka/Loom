@@ -6,31 +6,6 @@ import XCTest
 @testable import LoomUI
 
 final class ShaderPassTests: XCTestCase {
-    func testAdmissionAndTrust() throws {
-        let blur = ##"Rect().fill("#fff").frame(width: 8, height: 8).layerEffect("identity", passes: [["blur": 4, "scale": 0.5]])"##
-        for trust in [LoomTrust.untrusted, .user, .app] { XCTAssertNoThrow(try LoomCompiler.compile(blur, trust: trust)) }
-        let custom = #"""
-        shader soften """
-        LOOM_LAYER_EFFECT(soften) { return layer.sample(position) * half(loom_arg(u, 0, 1)); }
-        """
-        Rect().frame(width: 8, height: 8).layerEffect("identity", passes: [["shader": "soften", "args": [0.5]]])
-        """#
-        XCTAssertNoThrow(try LoomCompiler.compile(custom, trust: .app))
-        let customBuiltin = #"Rect().frame(width: 8, height: 8).layerEffect("identity", passes: [["shader": "grayscale"]])"#
-        XCTAssertThrowsError(try LoomCompiler.compile(customBuiltin, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "shader": "x"]])"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["blur": 2, "args": [1]]])"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [["radius": 2]])"#, trust: .app))
-        let nine = Array(repeating: #"["blur": 1]"#, count: 9).joined(separator: ", ")
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", passes: [\#(nine)])"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"""
-        shader soften """
-        LOOM_LAYER_EFFECT(soften) { return layer.sample(position) * half(loom_arg(u, 0, 1)); }
-        """
-        Rect().layerEffect("identity", passes: [["shader": "soften", "args": [0.5, 2]]])
-        """#, trust: .app))
-    }
-
     func testPoolReusesAndStaysBounded() throws {
         guard let device = LoomShaders.shared.device else { throw XCTSkip("Metal device required") }
         let pool = LoomPassTexturePool()

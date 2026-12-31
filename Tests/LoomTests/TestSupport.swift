@@ -47,15 +47,6 @@ func texts(_ e: Element) -> [String] {
 
 func texts(_ runtime: LoomRustSession) -> [String] { texts(runtime.root) }
 
-private func compilationFailure(_ source: String) -> Error? {
-    do { _ = try LoomCompiler.compile(source) }
-    catch { return error }
-    return nil
-}
-
-func diagnostic(_ source: String) -> String { compilationFailure(source).map { String(describing: $0) } ?? "compiled" }
-func compileError(_ source: String) -> CompileError? { compilationFailure(source) as? CompileError }
-
 func same(_ a: Value?, _ b: Value?) -> Bool {
     switch (a, b) {
     case (nil, nil): return true

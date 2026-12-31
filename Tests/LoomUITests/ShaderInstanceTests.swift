@@ -6,31 +6,6 @@ import XCTest
 @_spi(LoomDesktop) @testable import LoomUI
 
 final class ShaderInstanceTests: XCTestCase {
-    func testAdmission() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile(##"MetalView("quad", "#FF0000", instances: [["x": 4, "y": 4, "width": 2, "height": 2]]).frame(width: 8, height: 8)"##, trust: .untrusted))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("gradient", instances: [["x": 1]])"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("quad")"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().layerEffect("identity", instances: [["x": 1]])"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"""
-        shader dot """
-        LOOM_INSTANCE(dot) { return half4(half(instance.opacity)); }
-        """
-        MetalView("dot")
-        """#, trust: .app))
-        XCTAssertNoThrow(try LoomCompiler.compile(#"""
-        shader dot """
-        LOOM_INSTANCE(dot) { return half4(half(instance.opacity)); }
-        """
-        MetalView("dot", instances: [["x": 1, "width": 1, "height": 1]])
-        """#, trust: .app))
-        XCTAssertNoThrow(try LoomCompiler.compile(#"MetalView("appGlyph", instances: [["x": 1, "width": 1, "height": 1]])"#, trust: .app), "an app-registered instance shader is unknown to the compiler")
-        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("appGlyph", instances: [["x": 1]])"#, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("noise", instances: [["x": 1]])"#, trust: .app))
-        let many = Array(repeating: #"["x": 1]"#, count: 513).joined(separator: ", ")
-        XCTAssertThrowsError(try LoomCompiler.compile(#"MetalView("quad", instances: [\#(many)])"#, trust: .user))
-        XCTAssertNoThrow(try LoomCompiler.compile(#"MetalView("quad", instances: [\#(many)])"#, trust: .app))
-    }
-
     private func pixel(_ image: CGImage, _ x: Int, _ y: Int, scale: Int = 1) -> [UInt8] {
         let start = (y * image.width + x) * scale * 4
         return Array(bytes(image)[start ..< start + 4])

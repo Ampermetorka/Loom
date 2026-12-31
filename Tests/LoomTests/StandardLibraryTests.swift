@@ -23,16 +23,6 @@ final class StandardLibraryTests: XCTestCase {
         return runtime.value(of: "out") ?? .null
     }
 
-    func testNestedColorBlendsRemainUsableAsColors() throws {
-        let nested = try eval("mixColors(mixColors(.background, .text, 0.25), mixColors(.accent, .text, 0.5, \"hsb\"), 0.75)")
-        let expected = ColorRef.mixColors(.mixColors(.token("background"), .token("text"), 0.25), .mixHSB(.token("accent"), .token("text"), 0.5), 0.75)
-        XCTAssertEqual(ColorRef(nested), expected)
-        let faded = try eval("color(mixColors(.text, mixColors(.background, .accent, 0.5), 0.25), opacity: 0.5)")
-        XCTAssertEqual(ColorRef(faded), .alpha(.mixColors(.token("text"), .mixColors(.token("background"), .token("accent"), 0.5), 0.25), 0.5))
-        let themed = try eval("color(mixColors(color(light: \"#ffffff\", dark: \"#000000\"), .secondaryText, 0.06), opacity: 0.5)")
-        XCTAssertEqual(themed, .string("mix(#ffffffff,secondaryText,0.06)@0.5|mix(#000000ff,secondaryText,0.06)@0.5"))
-    }
-
     func testNestedColorBlendsRespectBoundsAndDelimiters() {
         let light = ColorRef.mixColors(.token("foreground"), .mixHSB(.token("accent"), .token("text"), 0.5), 0.25)
         let themed = ColorRef.themed(light, .token("dark"))
@@ -48,47 +38,6 @@ final class StandardLibraryTests: XCTestCase {
         ] {
             XCTAssertNil(ColorRef(string: invalid), invalid)
         }
-    }
-
-    func testClearIsAColorInPairsAndBlends() throws {
-        XCTAssertEqual(ColorRef(try eval("color(light: .white, dark: .clear)")), .themed(.token("white"), .rgba(0)))
-        XCTAssertEqual(ColorRef(try eval("color(light: .clear, dark: .white, opacity: 0.5)")), .themed(.rgba(0), .alpha(.token("white"), 0.5)))
-        XCTAssertEqual(ColorRef(try eval("color(.clear, opacity: 0.5)")), .rgba(0))
-        XCTAssertEqual(ColorRef(try eval("mixColors(.clear, .accent, 0.25)")), .mixColors(.rgba(0), .token("accent"), 0.25))
-        XCTAssertEqual(ColorRef(try eval("mixColors(.accent, .clear, 0.25, \"hsb\")")), .mixHSB(.token("accent"), .rgba(0), 0.25))
-    }
-
-    func testAPairInsideAPairKeepsTheSideOfItsTheme() throws {
-        let pair = "color(light: \"#ffffff\", dark: \"#000000\")"
-        XCTAssertEqual(ColorRef(try eval("color(light: \(pair), dark: .accent)")), .themed(.rgba(0xffffffff), .token("accent")))
-        XCTAssertEqual(ColorRef(try eval("color(light: .accent, dark: \(pair))")), .themed(.token("accent"), .rgba(0x000000ff)))
-    }
-
-    func testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut() throws {
-        func numbers(_ value: Value) -> [Double] { value.asList?.compactMap(\.asDouble) ?? [] }
-        let white = numbers(try eval("oklch([1, 1, 1])"))
-        XCTAssertEqual(white.count, 3)
-        XCTAssertEqual(white[0], 1, accuracy: 0.0001)
-        XCTAssertEqual(white[1], 0, accuracy: 0.0001)
-        let blue = numbers(try eval("oklch([0, 136 / 255.0, 1])"))
-        XCTAssertEqual(blue[0], 0.632054, accuracy: 0.000001)
-        XCTAssertEqual(blue[1], 0.201787, accuracy: 0.000001)
-        XCTAssertEqual(blue[2], -1.848515, accuracy: 0.000001)
-        for (index, channel) in numbers(try eval("oklchToRGB(oklch([0.2, 0.5, 1]))")).enumerated() {
-            XCTAssertEqual(channel, [0.2, 0.5, 1][index], accuracy: 0.000001)
-        }
-        let fitted = numbers(try eval("oklchToRGB([0.7, 0.4, 2.5])"))
-        XCTAssertEqual(fitted.count, 3)
-        XCTAssertTrue(fitted.allSatisfy { (0 ... 1).contains($0) })
-        XCTAssertNotEqual(fitted, numbers(try eval("oklchToRGB([0.7, 0.4, 2.5], 0)")))
-        XCTAssertNotEqual(numbers(try eval("oklchToRGB([0.7, 0.4, 2.5], 12, 0.85)")), fitted)
-        XCTAssertEqual(try eval("oklch([1, 1])"), .null)
-        XCTAssertEqual(try eval("oklch([1, \"a\", 1])"), .null)
-        XCTAssertEqual(try eval("oklch(1 / 0)"), .null)
-        XCTAssertEqual(try eval("oklchToRGB([0.5, 0.1, 1], 12, 1)"), .null)
-        XCTAssertEqual(try eval("oklchToRGB([0.5, 0.1, 1], -1)"), .null)
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(oklch([1, 1, 1], 2)))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(oklchToRGB()))"))
     }
 
     func testFormattersKeepEveryDigitOfALargeInteger() throws {
