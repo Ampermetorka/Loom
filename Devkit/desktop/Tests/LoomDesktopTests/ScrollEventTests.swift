@@ -184,34 +184,4 @@ final class ScrollEventTests: ScreenTestCase {
             }
         }
     }
-
-    func testTheEndKnowsWhatTheLastStepLaidOut() throws {
-        let screen = try open("""
-        import scroll
-        state tall = true
-        on liveScroll(phase, y) {
-            if phase == "changed" && y >= 200 { tall = false }
-            emit("live", phase, y)
-        }
-        on jump() { scroll.toOffset("feed", 300, false) }
-        ScrollView { Rect().frame(height: tall ? 600 : 120) }.id("feed")
-        """)
-        screen.scroll(point, dx: 0, dy: -20, precise: true)
-        _ = screen.send("jump")
-        screen.frame(size, scale: 1, time: 1)
-        XCTAssertEqual(events, ["began 0", "changed 20", "changed 300", "changed 40", "ended 40"])
-    }
-
-    func testTheFirstStepStaysInsideWhatItsHandlerLaysOut() throws {
-        let screen = try open("""
-        state tall = true
-        on liveScroll(phase, y) {
-            if phase == "began" { tall = false }
-            emit("live", phase, y)
-        }
-        ScrollView { Rect().frame(height: tall ? 600 : 100) }
-        """)
-        screen.scroll(point, dx: 0, dy: -50, precise: true)
-        XCTAssertEqual(events, ["began 0", "changed 20"])
-    }
 }

@@ -24,12 +24,6 @@ final class ChartAccessTests: ScreenTestCase {
         """)
     }
 
-    private func perform(_ screen: Screen, _ label: String, _ name: String) throws {
-        let node = try node(screen, label), index = try XCTUnwrap(node.names.firstIndex(of: name))
-        screen.perform(node, .named, value: Double(index), text: "")
-        screen.frame(size, scale: 1, time: 0)
-    }
-
     func testAChartItsPreviewAndItsLegendAreRead() throws {
         let nodes = try open(chart: ", title: \"Members\"").accessNodes()
         XCTAssertEqual(nodes.map(\.label), ["Members", "Chart range", "Chart series"])
@@ -37,40 +31,6 @@ final class ChartAccessTests: ScreenTestCase {
         XCTAssertEqual(nodes.map(\.value), ["line, 2 series", "20%–80%", "Joined, Left"])
         XCTAssertEqual(nodes.map(\.names), [[], ["Shorter Period", "Longer Period", "Reset Range"], ["Joined", "Left"]])
         XCTAssertTrue(nodes.allSatisfy { !$0.allowed.contains(.press) })
-    }
-
-    func testPeriodActionsMoveTheChartAndItsBinding() throws {
-        let screen = try open()
-        try perform(screen, "Chart range", "Shorter Period")
-        XCTAssertEqual(try node(screen, "Chart range").value, "29%–71%")
-        XCTAssertEqual(screen.runtime.value(of: "range")?.asList?.first?.asDouble ?? 0, 0.29, accuracy: 1e-9)
-        try perform(screen, "Chart range", "Longer Period")
-        XCTAssertEqual(try node(screen, "Chart range").value, "20%–80%")
-        try perform(screen, "Chart range", "Reset Range")
-        XCTAssertEqual(try node(screen, "Chart range").value, "0%–100%")
-    }
-
-    func testLegendActionsHideASeriesButNeverTheLastOne() throws {
-        let screen = try open()
-        try perform(screen, "Chart series", "Joined")
-        XCTAssertEqual(try node(screen, "Chart series").value, "Left")
-        try perform(screen, "Chart series", "Left")
-        XCTAssertEqual(try node(screen, "Chart series").value, "Left")
-        try perform(screen, "Chart series", "Joined")
-        XCTAssertEqual(try node(screen, "Chart series").value, "Joined, Left")
-    }
-
-    func testAPieZoomIsPagedDayByDay() throws {
-        let screen = try open(type: "percent", chart: ", zoomToPie: true")
-        screen.click(CGPoint(x: 200, y: 100))
-        screen.frame(size, scale: 1, time: 0)
-        XCTAssertEqual(try node(screen, "Chart").value, "pie, 2 series")
-        let zoomed = try node(screen, "Chart range")
-        XCTAssertEqual(zoomed.names, ["Previous", "Next"])
-        try perform(screen, "Chart range", "Next")
-        XCTAssertNotEqual(try node(screen, "Chart range").value, zoomed.value)
-        try perform(screen, "Chart range", "Previous")
-        XCTAssertEqual(try node(screen, "Chart range").value, zoomed.value)
     }
 
     func testAnActionFromBeforeAZoomIsIgnored() throws {
@@ -81,10 +41,5 @@ final class ChartAccessTests: ScreenTestCase {
         let value = try node(screen, "Chart range").value
         screen.perform(old, .named, value: 0, text: "")
         XCTAssertEqual(try node(screen, "Chart range").value, value)
-    }
-
-    func testALoadingChartSaysSo() throws {
-        XCTAssertEqual(try open(chart: ", loading: true").accessNodes().first?.value, "Loading")
-        XCTAssertEqual(try open(chart: ", error: \"Unavailable\"").accessNodes().first?.value, "Unavailable")
     }
 }

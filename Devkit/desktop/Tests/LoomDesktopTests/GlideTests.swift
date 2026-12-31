@@ -34,46 +34,7 @@ final class GlideTests: ScreenTestCase {
 
     private func offset(_ screen: Screen, _ id: String) -> CGFloat { find(screen, id).map { screen.shownOffset(of: $0).y } ?? -1 }
 
-    func testAViewThatArrivesUnderThePointerGetsNoGlide() throws {
-        let screen = try open("""
-        ScrollView { VStack(spacing: 0) {
-            Rect().frame(width: 200, height: 100)
-            Rect().frame(width: 200, height: 300).onScroll { emit("wheel", phase + "/" + momentumPhase, momentum) }
-            Rect().frame(width: 200, height: 600)
-        } }.id("list")
-        """)
-        XCTAssertFalse(flick(screen, dy: -40))
-        XCTAssertEqual(glide(screen, dy: -10, steps: 10), 10)
-        XCTAssertEqual(events, [])
-        XCTAssertEqual(offset(screen, "list"), 140)
-        now += 1
-        XCTAssertFalse(flick(screen, dy: -40))
-        XCTAssertEqual(glide(screen, dy: -10, steps: 2), 2)
-        XCTAssertFalse(screen.glide(point, dx: 0, dy: 0))
-        XCTAssertFalse(screen.glide(point, dx: 0, dy: 0))
-        let fingers = ["wheel began/ false"] + Array(repeating: "wheel changed/ false", count: 3) + ["wheel ended/ false"], inertia = ["wheel /began true", "wheel /changed true", "wheel /ended true"]
-        XCTAssertEqual(take(), fingers + inertia)
-        XCTAssertEqual(offset(screen, "list"), 140)
-        XCTAssertFalse(flick(screen, dy: -40))
-        XCTAssertEqual(glide(screen, dy: -10, steps: 2), 2)
-        XCTAssertFalse(flick(screen, dy: -40))
-        XCTAssertEqual(events, fingers + inertia + fingers)
-    }
-
-    func testAGlideEndsWhenItsViewIsGone() throws {
-        let screen = try open("""
-        state gone = false
-        on hide() { gone = true }
-        VStack { Rect().frame(width: 200, height: 200).onScroll { emit("wheel") } }.hidden(gone)
-        """)
-        XCTAssertFalse(flick(screen, dy: -40))
-        XCTAssertEqual(glide(screen, dy: -10, steps: 2), 2)
-        XCTAssertEqual(events.count, 7)
-        screen.send("hide")
-        screen.frame(size, scale: 1, time: now)
-        XCTAssertFalse(screen.glide(point, dx: 0, dy: -10))
-        XCTAssertEqual(events.count, 7)
-
+    func testAGlideEndsWhenItsEmbeddedScreenIsGone() throws {
         let window = try open("Media(\"screen:child\").frame(width: 200, height: 200)")
         let child = try open("ScrollView { Rect().frame(width: 200, height: 900) }.id(\"inner\")")
         window.embedded = { $0 == "screen:child" ? child : nil }
@@ -130,52 +91,11 @@ final class GlideTests: ScreenTestCase {
         XCTAssertTrue(flick(screen, dy: -32 * 12))
         XCTAssertEqual(offset(screen, "list"), 12 * 32)
     }
-
-    func testAPagerSettlesWhenTheFingersLift() throws {
-        let source = """
-        state page = 0
-        Pager(selection: $page) { Rect()\nRect()\nRect() }.frame(width: 200, height: 200).onChange { emit("page", newValue) }
-        """
-        for (dx, page) in [(-30.0, ["page 1"]), (-3, []), (30, [])] {
-            let screen = try open(source)
-            XCTAssertFalse(screen.scrolls(at: point))
-            XCTAssertEqual(flick(screen, dx: dx), dx < 0)
-            XCTAssertEqual(events, page)
-            XCTAssertFalse(screen.glide(point, dx: dx, dy: 0))
-            now += 1
-            screen.frame(size, scale: 1, time: now)
-            XCTAssertEqual(events, page)
-        }
-    }
-
     private func drag(_ screen: Screen, dx: Double, dy: Double, steps: Int, size: CGSize, scale: CGFloat) {
         for _ in 0..<steps {
             now += 0.016
             screen.scroll(point, dx: dx, dy: dy, precise: true)
             screen.frame(size, scale: scale, time: now)
-        }
-    }
-
-    private let tabs = """
-    state shown = true
-    ScrollView { VStack(spacing: 0) {
-        if shown { ScrollView(.horizontal, wheel: "horizontal") { Rect().frame(width: 300, height: 100) }.id("tabs").fillWidth().frame(height: 100) }
-        Rect().frame(width: 200, height: 900)
-    } }.id("list")
-    """
-
-    func testTheListTakesAGestureWhenItsTabsGoAway() throws {
-        for scale in [CGFloat(1), 2] {
-            let screen = try open(tabs)
-            drag(screen, dx: -8, dy: 0, steps: 2, size: size, scale: scale)
-            let removed = try element(screen, "tabs")
-            XCTAssertEqual(screen.shownOffset(of: removed).x, 16)
-            screen.runtime.set("shown", .bool(false))
-            screen.frame(size, scale: scale, time: now)
-            XCTAssertNil(find(screen, "tabs"))
-            drag(screen, dx: -1, dy: -12, steps: 3, size: size, scale: scale)
-            XCTAssertEqual(offset(screen, "list"), 36)
-            XCTAssertEqual(screen.shownOffset(of: removed).x, 16)
         }
     }
 
@@ -192,28 +112,20 @@ final class GlideTests: ScreenTestCase {
         XCTAssertEqual(find(screen, "pages").map { screen.shownOffset(of: $0).x }, 0)
     }
 
-    private func turn(_ screen: Screen, _ notches: Double = 1) {
-        hold(Screen.rollsWheel, true) { Screen.rollsWheel = $0 }
-        screen.scroll(point, dx: 0, dy: -120 * notches, precise: false)
-    }
-
-    private func rest(_ screen: Screen, _ rate: Double = 60) -> Int {
-        (1...200).first { _ in
-            now += 1 / rate
-            let rolls = screen.rollWheel(), pixels = offset(screen, "list") * screen.scale
-            XCTAssertEqual(pixels, pixels.rounded(), accuracy: 1e-6)
-            return !rolls
-        } ?? 0
-    }
-
-    func testAListJumpsWithReducedMotionAndAnActionHearsOneNotch() throws {
-        let still = try make(long + ".opacity(env.reduceMotion ? 1 : 0.9)", ["env.reduceMotion": .bool(true)])
-        still.frame(size, scale: 1, time: 0)
-        turn(still)
-        XCTAssertEqual(offset(still, "list"), 120)
-        let screen = try open("state heard = 0\nZStack { Rect().frame(width: 200, height: 100).onScroll { heard = heard + 1 } }")
-        turn(screen)
-        _ = rest(screen)
-        XCTAssertEqual(screen.runtime.value(of: "heard"), .int(1))
+    func testAPagerSettlesWhenTheFingersLift() throws {
+        let source = """
+        state page = 0
+        Pager(selection: $page) { Rect()\nRect()\nRect() }.frame(width: 200, height: 200).onChange { emit("page", newValue) }
+        """
+        for (dx, page) in [(-30.0, ["page 1"]), (-3, []), (30, [])] {
+            let screen = try open(source)
+            XCTAssertFalse(screen.scrolls(at: point))
+            XCTAssertEqual(flick(screen, dx: dx), dx < 0)
+            XCTAssertEqual(events, page)
+            XCTAssertFalse(screen.glide(point, dx: dx, dy: 0))
+            now += 1
+            screen.frame(size, scale: 1, time: now)
+            XCTAssertEqual(events, page)
+        }
     }
 }

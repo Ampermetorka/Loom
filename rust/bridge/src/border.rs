@@ -1864,6 +1864,50 @@ mod tests {
     }
 
     #[test]
+    fn path_data_keeps_finished_commands_and_reads_numbers_as_their_text() {
+        let mut values = vec![0.; 100_000];
+        let mut parse = |s: &str| {
+            let size = loom_path_data(s.as_ptr(), s.len(), Default::default(), values.as_mut_ptr(), values.len());
+            (size.whole, values[..size.length].to_vec())
+        };
+        for tail in ["!", " L7", " A1 2 0 0", " C1 2 3 4 5", "\0L7 8"] {
+            let (whole, found) = parse(&format!("M-0 1 2 3 A0 5 0 014 5{tail}"));
+            assert!(!whole, "{tail:?}");
+            assert_eq!(found, [0., -0., 1., 1., 2., 3., 1., 4., 5.], "{tail:?}");
+            assert_eq!(found[1].to_bits(), (-0f64).to_bits());
+        }
+        let (whole, found) = parse(&format!("M0 0{}", "h1".repeat(32_766)));
+        assert!(whole && found.len() == 3 * 32_767);
+        assert_eq!(found[found.len() - 2..], [32_766., 0.]);
+        let mut seed = 7u64;
+        let mut next = |limit: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % limit
+        };
+        let mut numbers: Vec<String> = ["0", "-0", "+0", "-0.0", "00012.50", "5.", ".5", "-.25", "+7", "0.1", "53.3888407", "1000000000",
+            "999999999.999999", "123456789.123456", "123456789.1234567", "0.000000000000001", "0.12345678901234567890",
+            "000000000000000000001", "900719.9254740992", "900719.9254740993", "0.9007199254740993", "0.0000000000000000001",
+            "0.00000000000000000001", "1e3", "9E-1", "9.5", "91", "-2.5E-3", "1e-320"].map(String::from).into();
+        for _ in 0..4_000 {
+            let mut number = ["", "-", "+"][next(3) as usize].to_string();
+            for _ in 0..1 + next(9) { number += &next(10).to_string(); }
+            if next(2) == 0 {
+                number.push('.');
+                for _ in 0..next(19) { number += &next(10).to_string(); }
+            }
+            if next(8) == 0 { number += &format!("e-{}", next(100)); }
+            numbers.push(number);
+        }
+        for number in &numbers {
+            let expected: f64 = number.parse().unwrap();
+            assert_eq!(parse(&format!("M{number} 1")).1[1].to_bits(), expected.to_bits(), "{number}");
+        }
+        for number in ["1000000001", "-1000000000.01", "999999999999999", "1e10", "1000000000000000000000", "-", ".", "1e400"] {
+            assert!(!parse(&format!("M{number} 1")).0, "{number}");
+        }
+    }
+
+    #[test]
     fn shader_handles_are_typed_and_a_run_is_bounded_before_execution() {
         const L: u64 = 1 << 32;
         let words = [

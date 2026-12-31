@@ -100,6 +100,12 @@ fn near(a: f64, b: f64) -> bool {
 }
 
 fn chart_with_bound_range() -> Charts {
+    chart_with_range(true)
+}
+
+fn chart_with_range(bound: bool) -> Charts {
+    let binds = if bound { ", range: $range, visible: $visible" } else { "" };
+    let legend = if bound { ", visible: $visible" } else { "" };
     let numbers = |value: fn(i64) -> i64| {
         (0..11)
             .map(|index| format!("{}.0", value(index)))
@@ -126,9 +132,9 @@ on narrow() {{ range = [0.0, 0.5] }}
 on widen() {{ range = [0.0, 1.0] }}
 on trim() {{ range = [0.0, 0.99995] }}
 VStack(spacing: 0) {{
-    Chart(type: .line, series: series, x: days, range: $range, visible: $visible).height(250).fillWidth()
-    ChartPreview(type: .line, series: series, x: days, range: $range, visible: $visible).height(48).fillWidth()
-    ChartLegend(series: series, visible: $visible).fillWidth()
+    Chart(type: .line, series: series, x: days{binds}).height(250).fillWidth()
+    ChartPreview(type: .line, series: series, x: days{binds}).height(48).fillWidth()
+    ChartLegend(series: series{legend}).fillWidth()
 }}"##
     ))
 }
@@ -141,6 +147,45 @@ fn change_range_at_next_frame(charts: &mut Charts, handler: &str) {
         charts.surface,
         &mut Room,
     ).unwrap();
+}
+
+#[test]
+fn a_hidden_series_fades_while_the_scale_moves() {
+    let mut charts = chart_with_bound_range();
+    let marks = |charts: &Charts| plot(charts, 0).vertical.into_iter().map(|(_, label, ..)| label).collect::<Vec<_>>();
+    let (before, labels) = (look(&charts), marks(&charts));
+    charts.surface.now += 1. / 60.;
+    charts.set(3, Input::List(&[Input::Text("y1")]));
+    for _ in 0..3 {
+        charts.wait(1. / 60.);
+    }
+    let middle = look(&charts);
+    assert!(near(middle.weights[0], 0.40656965974059917) && middle.weights[1] == 1., "{middle:?}");
+    assert!((middle.left[1] - 684.0332821433237).abs() < 1e-10 && middle.left[1] < before.left[1], "{middle:?}");
+    assert_ne!(marks(&charts), labels);
+    for _ in 0..90 {
+        charts.wait(1. / 60.);
+    }
+    let after = look(&charts);
+    assert_eq!(after.weights, [0., 1.]);
+    assert!(after.left[1] < middle.left[1] && after.left[1] < 200., "{after:?}");
+}
+
+#[test]
+fn a_drag_on_the_preview_follows_the_pointer_at_once_with_and_without_a_bound_range() {
+    for bound in [true, false] {
+        let mut charts = chart_with_range(bound);
+        charts.down(at(384., 274.));
+        charts.drag(at(200., 274.));
+        charts.wait(1. / 60.);
+        let dragged = look(&charts);
+        assert_eq!((dragged.range, moves(&charts)), ([0., 0.5], false), "{bound}");
+        charts.touch(Touch::Release { point: at(200., 274.), window_local: None, cancelled: false });
+        for _ in 0..30 {
+            charts.wait(1. / 60.);
+        }
+        assert_eq!(look(&charts).left, dragged.left, "{bound}");
+    }
 }
 
 #[test]
@@ -896,6 +941,12 @@ fn the_loading_picture_stands_still_without_motion() {
         );
         if stands {
             lit(&charts, 301., 0.5);
+        } else {
+            for reduced in [true, false] {
+                charts.surface.reduces_motion = reduced;
+                charts.wait(0.1);
+                assert_eq!(moves(&charts), !reduced);
+            }
         }
     }
 }

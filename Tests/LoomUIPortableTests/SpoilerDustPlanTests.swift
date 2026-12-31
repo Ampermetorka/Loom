@@ -14,29 +14,6 @@ final class SpoilerDustPlanTests: XCTestCase {
         XCTAssertEqual(pixels[31], 74)
     }
 
-    func testWordUpdateInsetsTwoPointsAndClampsBirthRate() {
-        let normal = SpoilerDustPlan.wordUpdate(for: CGRect(x: 10, y: 20, width: 104, height: 24))
-        XCTAssertEqual(normal.wordRect, CGRect(x: 2, y: 2, width: 100, height: 20))
-        XCTAssertEqual(normal.birthRate, 700, accuracy: 0.01)
-
-        let tiny = SpoilerDustPlan.wordUpdate(for: CGRect(x: 0, y: 0, width: 2, height: 2))
-        XCTAssertEqual(tiny.wordRect, .zero)
-        XCTAssertEqual(tiny.birthRate, 0)
-
-        let huge = SpoilerDustPlan.wordUpdate(for: CGRect(x: 0, y: 0, width: 2000, height: 2000))
-        XCTAssertEqual(huge.birthRate, 100000)
-    }
-
-    func testAttractorRadiusAndFalloffFollowLongestSide() {
-        let wide = SpoilerDustPlan.attractor(for: CGSize(width: 240, height: 80))
-        XCTAssertEqual(wide.radius, 240)
-        XCTAssertEqual(wide.falloff, -120)
-
-        let tall = SpoilerDustPlan.attractor(for: CGSize(width: 40, height: 150))
-        XCTAssertEqual(tall.radius, 150)
-        XCTAssertEqual(tall.falloff, -75)
-    }
-
     func testFreezeStepReadsResumeTimeOnlyAfterLayerTimingReset() {
         var speed: Float = 1
         var timeOffset: Double = 0

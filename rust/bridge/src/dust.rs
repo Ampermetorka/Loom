@@ -20,3 +20,13 @@ pub fn emitter(width: f64, height: f64) -> Emitter {
         rate,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_word_emitter_takes_the_inset_rect_and_the_attractor_of_its_size() {
+        let e = super::emitter(104., 24.);
+        assert_eq!((e.rect.x, e.rect.y, e.rect.width, e.rect.height, e.rate), (2., 2., 100., 20., 700.));
+        assert_eq!((e.radius, e.falloff), (104., -52.));
+    }
+}

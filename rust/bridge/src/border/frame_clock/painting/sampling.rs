@@ -59,6 +59,19 @@ control_calls! {
 mod tests {
     use loom_vectors::keyframe_mask::Planar;
 
+    #[test]
+    fn a_long_track_finds_the_last_key_before_the_moment_and_a_broken_start_has_no_progress() {
+        let mut keys: Vec<f64> = (0..200).map(|i| f64::from(i / 2 * 2) / 200.).collect();
+        let ordered = super::loom_sampling_keys(keys.as_mut_ptr(), keys.len(), true);
+        for step in -5..=205 {
+            let progress = f64::from(step) / 200.;
+            let part = super::loom_sampling_part(keys.as_ptr(), keys.len(), ordered, [].as_ptr(), 0, [].as_ptr(), 0, progress);
+            assert_eq!(part.from, keys.iter().rposition(|key| *key <= progress).unwrap_or(0), "{progress}");
+        }
+        let clock = super::loom_sampling_clock(f64::NAN, 1., 0., 0., false);
+        assert!(super::loom_sampling_progress(clock, 5.).progress.is_nan());
+    }
+
     fn close(matrix: Planar, expected: [f64; 9]) {
         let found = [
             matrix.m11, matrix.m12, matrix.m14, matrix.m21, matrix.m22, matrix.m24, matrix.m41,
