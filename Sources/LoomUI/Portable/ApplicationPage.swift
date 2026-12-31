@@ -191,6 +191,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeRea
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func attachmentLayer(id: String) -> LoomPlatformLayer?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
+    func snapshotPicture(in region: CGRect) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     var scrollElasticity: LoomScrollElasticity { get set }
     func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void)
