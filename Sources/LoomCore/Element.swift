@@ -384,8 +384,6 @@ public final class Element {
     private var measuredSize = CGSize.zero
     var storedProposal: CGSize { measuredProposal }
     var measured: CGSize { measuredSize }
-    var widthRange: MeasureWidthRange { measuredRange }
-
     @inline(__always)
     func setMeasurement(_ proposal: CGSize, _ answer: CGSize, _ range: MeasureWidthRange) {
         measuredProposal = proposal

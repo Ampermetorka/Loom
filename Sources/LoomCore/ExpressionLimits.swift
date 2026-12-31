@@ -1,6 +1,4 @@
 public enum VM {
-    public static let stackLimit = 256
-    public static let stepLimit = 100_000
     public static let collectionLimit = 100_000
     public static let stringLimit = 1 << 20
 

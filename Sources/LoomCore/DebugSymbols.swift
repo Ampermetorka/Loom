@@ -66,16 +66,6 @@ public final class LoomDebugSymbols: Hashable {
         for i in calls.indices { calls[i].site = fill(calls[i].site) }
         for (key, site) in nodeSites { nodeSites[key] = fill(site) }
     }
-
-    public func componentChain(ofNode node: Int32) -> [LoomSymbol] {
-        var chain: [LoomSymbol] = []
-        var call = nodeCalls[node] ?? -1
-        while call >= 0 && Int(call) < calls.count && chain.count < 64 {
-            chain.append(calls[Int(call)])
-            call = calls[Int(call)].parent
-        }
-        return chain
-    }
 }
 
 struct LoomDebugSymbolSlot: Hashable {

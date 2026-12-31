@@ -39,6 +39,37 @@ public extension LoomImageSource {
     }
 }
 
+public typealias LoomInlineMediaFactory = (_ id: String, _ size: CGSize, _ tint: LoomColor) -> LoomInlineMedia?
+
+public enum LoomNamedPictures {
+    public typealias Deliver = (_ image: LoomPixelImage?, _ final: Bool) -> Void
+    public typealias Loader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ deliver: @escaping Deliver) -> (() -> Void)?
+    public typealias BakingLoader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ options: LoomImageOptions, _ deliver: @escaping Deliver) -> (() -> Void)?
+
+    case plain(_ prefix: String, _ loader: Loader)
+    case baking(_ prefix: String, _ loader: BakingLoader)
+
+    public typealias Host = (_ names: [LoomNamedPictures], _ inlineMedia: LoomInlineMediaFactory?) -> LoomImageSource
+    private static let lock = NSLock()
+    private static var host: Host?
+
+    public static func provide(_ make: @escaping Host) {
+        lock.lock(); defer { lock.unlock() }
+        if host == nil { host = make }
+    }
+
+    static var provided: Host? {
+        lock.lock(); defer { lock.unlock() }
+        return host
+    }
+}
+
+public func loomNamedPictures(_ names: [LoomNamedPictures], inlineMedia: LoomInlineMediaFactory? = nil) -> LoomImageSource {
+    if let make = LoomNamedPictures.provided { return make(names, inlineMedia) }
+    assertionFailure("No pictures: the app host calls LoomImagePipeline.provideNamedPictures() at start")
+    return LoomPickedImages()
+}
+
 public final class LoomPickedImages: LoomImageSource {
     public static let prefix = "picked:"
     private static var serial = 0

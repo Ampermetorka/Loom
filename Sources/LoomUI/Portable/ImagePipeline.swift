@@ -3,9 +3,9 @@ import LoomApp; import LoomCore
 import LoomGeometry
 
 public final class LoomImagePipeline: LoomImageSource {
-    public typealias Deliver = (_ image: LoomPixelImage?, _ final: Bool) -> Void
-    public typealias Loader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ deliver: @escaping Deliver) -> (() -> Void)?
-    public typealias BakingLoader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ options: LoomImageOptions, _ deliver: @escaping Deliver) -> (() -> Void)?
+    public typealias Deliver = LoomNamedPictures.Deliver
+    public typealias Loader = LoomNamedPictures.Loader
+    public typealias BakingLoader = LoomNamedPictures.BakingLoader
 
     #if os(Android)
     private static let readyBytes = 16 << 20
@@ -28,10 +28,24 @@ public final class LoomImagePipeline: LoomImageSource {
                                           queue: LoomImagePipeline.work, deliveries: LoomImagePipeline.deliveries)
 
     public var loads: Int { requests.started }
-    public var inlineMediaFactory: ((_ id: String, _ size: CGSize, _ tint: LoomColor) -> LoomInlineMedia?)?
+    public var inlineMediaFactory: LoomInlineMediaFactory?
     public var activeLoads: Int { requests.active }
 
     public init() {}
+
+    public static func provideNamedPictures() {
+        LoomNamedPictures.provide { names, inlineMedia in
+            let pictures = LoomImagePipeline()
+            pictures.inlineMediaFactory = inlineMedia
+            for name in names {
+                switch name {
+                case let .plain(prefix, loader): pictures.register(prefix, loader: loader)
+                case let .baking(prefix, loader): pictures.register(prefix, baking: loader)
+                }
+            }
+            return pictures
+        }
+    }
 
     public static func background(_ block: @escaping () -> Void) { work.addOperation(block) }
     public static func onMain(_ action: @escaping () -> Void) { actions.add(action) }

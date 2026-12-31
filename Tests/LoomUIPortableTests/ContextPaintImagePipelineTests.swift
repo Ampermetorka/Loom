@@ -59,12 +59,12 @@ final class ContextPaintImagePipelineTests: XCTestCase {
 
     func testCachesPurgeClearsImagePipelineCaches() throws {
         LoomImagePipeline.purge()
-        let pipeline = LoomImagePipeline()
+        LoomImagePipeline.provideNamedPictures()
         let image = try solidImage(width: 16, height: 16)
-        pipeline.register("unit:", baking: { _, _, _, _, deliver in
+        let pipeline = loomNamedPictures([.baking("unit:") { _, _, _, _, deliver in
             deliver(image, true)
             return nil
-        })
+        }])
         let done = expectation(description: "loaded")
         let request = pipeline.loadImage("unit:purge", size: CGSize(width: 16, height: 16), scale: 1, options: LoomImageOptions()) { loaded, _ in
             if loaded != nil { done.fulfill() }

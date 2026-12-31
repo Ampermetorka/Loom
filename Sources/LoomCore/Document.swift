@@ -845,19 +845,11 @@ public struct Document: Hashable {
 
     package var screenNames: [String] { names.screens }
 
-    public var expressionCount: Int { nodeFacts.expressions }
     public var actionCount: Int { nodeFacts.actions }
 
     public var hostCalls: [(function: Int, text: String?)] { names.calls }
 
     public var sourceCalls: [(function: Int, text: String?)] { names.sourceCalls }
-
-    public var fieldNames: [String] { names.fields }
-
-    public func soleEvent(ofAction action: Int32) -> String? {
-        let events = names.soleEvents
-        return events.indices.contains(Int(action)) ? events[Int(action)] : nil
-    }
 
     public func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 

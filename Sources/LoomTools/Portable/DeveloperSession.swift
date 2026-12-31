@@ -47,16 +47,6 @@ public final class LoomDeveloperTools {
         return themes.isEmpty ? Self.standaloneTheme : nil
     }
 
-    /// A screen of a test as the recorder opens it: a module without a view gets an empty one.
-    @_spi(LoomDesktop) public func compileFixtureScreen(_ file: URL, registry: LoomLibraries) throws -> Document {
-        let source = try String(contentsOf: file, encoding: .utf8)
-        do {
-            return try compile(file, source: source, registry: registry)
-        } catch let error as CompileError where error.isViewlessModule {
-            return try compile(file, source: source + "\nSpacer()\n", registry: registry)
-        }
-    }
-
     func compile(_ file: URL, source: String? = nil, registry: LoomLibraries? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
                  warnings: ((CompileError) -> Void)? = nil) throws -> Document {
         try LoomPortableCheck.compileScreen(

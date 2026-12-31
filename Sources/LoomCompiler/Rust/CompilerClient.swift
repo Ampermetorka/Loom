@@ -9,12 +9,12 @@ struct CompilerReply: Decodable {
     let blocks: [FixtureBlock]?, fixtureError: String?
     struct Diagnostic: Decodable {
         struct Edit: Decodable { let offset: Int, old: String, new: String }
-        let message: String, line: Int, column: Int, file: String?, strict: Bool, module: Bool
+        let message: String, line: Int, column: Int, file: String?, strict: Bool
         let edits: [Edit]?
 
         var error: CompileError {
             let fix = edits.map { LoomSourceFix($0.map { .init(offset: $0.offset, old: $0.old, new: $0.new) }) }
-            return CompileError(message: message, line: line, column: column, file: file, strict: strict, fix: fix, isViewlessModule: module)
+            return CompileError(message: message, line: line, column: column, file: file, strict: strict, fix: fix)
         }
     }
 
