@@ -190,7 +190,7 @@ impl Grow {
     fn follow(&mut self, to: f64, animated: bool, now: f64) {
         if self.to != to {
             *self = Self { from: if animated { self.at(now) } else { to }, to, start: now };
-        } else if now >= self.start + FADE {
+        } else if !animated || now >= self.start + FADE {
             self.from = to;
         }
     }
@@ -227,8 +227,16 @@ impl TokenMemory {
         let first = self.width.is_none();
         let animated = time.is_some() && self.width == Some(state.size.width);
         self.width = Some(state.size.width);
-        self.settle(now);
-        self.follow_chips(state, animated, now, reduced);
+        if animated {
+            self.settle(now);
+            self.follow_chips(state, now, reduced);
+        } else {
+            self.leaving.clear();
+            self.chips.clear();
+            self.chips.extend(state.chips.iter().map(|chip| Kept::new(chip, None)));
+            self.hint_travel = None;
+            self.hint_fade = None;
+        }
         if self.failed != state.failed {
             self.failed = state.failed.to_vec();
             let mut shakes = false;
@@ -298,7 +306,7 @@ impl TokenMemory {
         self.flashed = self.flashed.filter(|&start| now < start + FLASH);
     }
 
-    fn follow_chips(&mut self, state: &TokenState<'_>, animated: bool, now: f64, reduced: bool) {
+    fn follow_chips(&mut self, state: &TokenState<'_>, now: f64, reduced: bool) {
         let mut old: Vec<_> = std::mem::take(&mut self.chips).into_iter().map(Some).collect();
         let places: crate::hashing::Map<_, _> = old.iter().enumerate().filter_map(|(at, chip)| {
             chip.as_ref().map(|chip| ((chip.id, chip.part), at))
@@ -307,20 +315,16 @@ impl TokenMemory {
         for chip in &state.chips {
             let kept = places.get(&(chip.id, chip.part)).and_then(|&at| old[at].take());
             let Some(mut kept) = kept else {
-                self.chips.push(Kept::new(chip, animated.then_some(entrance)));
+                self.chips.push(Kept::new(chip, Some(entrance)));
                 continue;
             };
             if (kept.frame.x, kept.frame.y) != (chip.frame.x, chip.frame.y) {
-                kept.travel = animated.then(|| Travel { from: kept.position(now), start: now, reduced });
+                kept.travel = Some(Travel { from: kept.position(now), start: now, reduced });
             }
             kept.frame = chip.frame;
             chip.title.clone_into(&mut kept.title);
             (kept.chosen, kept.failed) = (chip.chosen, chip.failed);
             self.chips.push(kept);
-        }
-        if !animated {
-            self.leaving.clear();
-            return;
         }
         for mut chip in old.into_iter().flatten() {
             let (scale, opacity) = chip.appearance(now);
@@ -406,6 +410,23 @@ mod tests {
         assert_eq!((memory.sample.chips.len(), memory.sample.shakes), (1, 0));
         assert_eq!(memory.update(&state(&[(3, 5.)], &[2], 0., 30., 200.), Some(2.), false), None);
         assert_eq!(memory.sample.chips.len(), 1);
+    }
+
+    #[test]
+    fn a_resize_or_a_draw_without_a_clock_ends_pending_token_motion() {
+        for (width, time) in [(WIDTH + 10., Some(1.05)), (WIDTH, None)] {
+            let mut memory = TokenMemory::default();
+            memory.update(&state(&[], &[], 0., 30., WIDTH), Some(0.), false);
+            let added = state(&[(1, 5.)], &[], 0., 56., WIDTH);
+            assert!(memory.update(&added, Some(1.), false).is_some());
+            let shown = state(&[(1, 5.)], &[], 0., 56., width);
+            assert_eq!(memory.update(&shown, time, false), None);
+            let chip = &memory.sample.chips[0];
+            assert!(chip.pose.is_none() && chip.clear.is_none());
+            assert!(memory.sample.hint_pose.is_none());
+            assert!(memory.sample.grows.iter().all(Option::is_none));
+            assert_eq!(memory.update(&shown, Some(1.06), false), None);
+        }
     }
 
     #[test]
