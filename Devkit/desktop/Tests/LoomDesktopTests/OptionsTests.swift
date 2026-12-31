@@ -87,10 +87,10 @@ final class OptionsTests: XCTestCase {
         try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
         let samples = [Int16](repeating: 8192, count: 1600)
         func bytes(_ values: [Int], _ width: Int) -> Data { Data(values.flatMap { value in (0..<width).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }) }
-        let wave = Data("RIFF".utf8) + bytes([samples.count * 2 + 36], 4) + Data("WAVEfmt ".utf8)
-            + bytes([16], 4) + bytes([1, 1], 2) + bytes([8000, 16000], 4) + bytes([2, 16], 2)
-            + Data("data".utf8) + bytes([samples.count * 2], 4) + bytes(samples.map(Int.init), 2)
-        try wave.write(to: sounds.appendingPathComponent("a.wav"))
+        let wave: [Data] = [Data("RIFF".utf8), bytes([samples.count * 2 + 36], 4), Data("WAVEfmt ".utf8),
+                            bytes([16], 4), bytes([1, 1], 2), bytes([8000, 16000], 4), bytes([2, 16], 2),
+                            Data("data".utf8), bytes([samples.count * 2], 4), bytes(samples.map(Int.init), 2)]
+        try Data(wave.joined()).write(to: sounds.appendingPathComponent("a.wav"))
         try Data(#"{"ding":"a.wav"}"#.utf8).write(to: sounds.appendingPathComponent("sounds.json"))
         let page = folder.appendingPathComponent("screen.loom")
         try Data("import audio\nRect().frame(width: 100, height: 100).onTap { audio.play(\"ding\") }".utf8).write(to: page)
