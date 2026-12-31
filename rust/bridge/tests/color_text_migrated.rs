@@ -44,6 +44,36 @@ fn same_color(a: Option<Color<'_>>, b: Option<Color<'_>>) -> bool {
 }
 
 #[test]
+fn fixed_alpha_color_text_reads_back() {
+    let card = Color::Token("card");
+    let rgba = Color::Rgba(0x11223344);
+    let cases = [
+        (card.clone(), "card@=0.5"),
+        (card.clone().adjust(Adjustment::Opacity, 0.2).unwrap(), "card@=0.5"),
+        (card.clone().adjust(Adjustment::Shade, 0.8).unwrap(), "card*0.8@=0.5"),
+        (rgba.clone(), "#11223344@=0.5"),
+        (
+            Color::Pair(Box::new((card.clone(), Color::Rgba(0x000000ff)))),
+            "card@=0.5|#000000ff@=0.5",
+        ),
+        (
+            Color::Mix(Box::new((card, Color::Token("text"))), Blend::Rgb, 0.3),
+            "mix(card,text,0.3)@=0.5",
+        ),
+    ];
+    for (base, expected) in cases {
+        let color = base.adjust(Adjustment::Fixed, 0.5).unwrap();
+        assert_eq!(color_string(&color), expected);
+        assert!(same_color(Color::parse(expected), Some(color)), "{expected}");
+    }
+    assert_eq!(
+        color_string(&rgba.adjust(Adjustment::Fixed, 0.2).unwrap()),
+        "#11223333"
+    );
+    assert!(Color::parse("card@=x").is_none());
+}
+
+#[test]
 fn packed_colors_keep_eight_lowercase_digits() {
     for value in samples() {
         assert_eq!(color_string(&Color::Rgba(value)), format!("#{value:08x}"));

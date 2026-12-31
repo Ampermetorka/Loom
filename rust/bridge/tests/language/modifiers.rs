@@ -89,6 +89,7 @@ fn a_modifier_with_and_without_labels_sets_what_is_asked() {
         ("Text(\"x\").hitShape(\"square\")", "hitShape takes \"circle\" or \"rect\""),
         ("Text(\"x\").renderingMode(\"mono\")", "renderingMode takes \"original\" or \"template\""),
         ("Text(\"x\").counter(1)", "counter() has one behaviour; it takes count:, kerned: and reversed:"),
+        (r#"Text("").color(color(.card, opacity: 1, setAlpha: 1))"#, "color() takes opacity: or setAlpha:, not both"),
         ("Text(\"x\").noSuchMod()", "unknown modifier .noSuchMod"),
         ("Rect().shadow(action: { })", "shadow takes values, not actions"),
         ("Rect().stroke(start: { })", "stroke takes values, not actions"),

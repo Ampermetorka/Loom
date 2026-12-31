@@ -5,6 +5,12 @@ import XCTest
 @testable import LoomUI
 
 final class FixedAlphaColorTests: XCTestCase {
+    func testTheWrittenFixedAlphaReadsBack() throws {
+        let color = try XCTUnwrap(ColorRef.withAlpha(.themed(.token("card"), .rgba(0x000000ff)), 0.5))
+        XCTAssertEqual(color.string, "card@=0.5|#000000ff@=0.5")
+        XCTAssertEqual(ColorRef(string: color.string), color)
+    }
+
     private func value(_ expression: String) throws -> Value {
         let view = try loomView("import time\nstate amount = 1\nstate c = nil\non run { c = \(expression) }\nText(\"\")", width: 10, height: 10, trust: .app)
         XCTAssertTrue(view.runtime.handle("run", []))
@@ -26,17 +32,6 @@ final class FixedAlphaColorTests: XCTestCase {
                 XCTAssertEqual(try value("color(.\(token), alpha: 0.5)"), try value("color(.\(token), opacity: 0.5)"), "alpha: stays the other name of opacity:")
             }
         }
-    }
-
-    func testTheWrittenFormReadsBack() throws {
-        for (c, s) in [(ColorRef.token("card"), "card@=0.5"), (.alpha(.token("card"), 0.2), "card@=0.5"), (.shade(.token("card"), 0.8), "card*0.8@=0.5"), (.rgba(0x11223344), "#11223344@=0.5"), (.themed(.token("card"), .rgba(0x000000ff)), "card@=0.5|#000000ff@=0.5"), (.mixColors(.token("card"), .token("text"), 0.3), "mix(card,text,0.3)@=0.5")] {
-            let made = try XCTUnwrap(ColorRef.withAlpha(c, 0.5))
-            XCTAssertEqual(made.string, s)
-            XCTAssertEqual(ColorRef(string: s), made)
-        }
-        XCTAssertEqual(ColorRef.withAlpha(.rgba(0x11223344), 0.2)?.string, "#11223333")
-        XCTAssertNil(ColorRef(string: "card@=x"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").color(color(.card, opacity: 1, setAlpha: 1))"))
     }
 
     func testALayerFollowsTheThemeWithASetAlpha() throws {

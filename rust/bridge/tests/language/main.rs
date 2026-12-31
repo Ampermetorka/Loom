@@ -2,6 +2,7 @@
 
 mod assignments;
 mod awaits;
+mod card_flight;
 mod components;
 mod diagnostics;
 mod expressions;
