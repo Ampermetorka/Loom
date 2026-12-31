@@ -17,7 +17,7 @@ use loom_tools::{
     json,
     protocol::Fields,
     runner::{
-        Fonts, budget,
+        Fonts, budget, contracts,
         drive::{query, tree, validate},
         profile, run,
     },
@@ -646,4 +646,19 @@ fn desktop_task_and_record_read_the_host_prelude() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn a_contract_measures_its_sample_with_the_fonts_of_the_host() {
+    let page = Page::new("contracts");
+    fs::write(page.0.join("skin.loom"), r#"component Label(w = 40) { Text("abcd").id("title") }"#).unwrap();
+    let catalog = r#"{"Label":{"family":"test","version":1,"summary":"","parameters":["w = 40"],"sample":"","ids":["title"],"sizes":{"title":{"width":"w"}}}}"#;
+    fs::write(page.0.join("contracts.json"), catalog).unwrap();
+    let words = ["--contracts", "contracts.json", "--prelude", "skin.loom"].map(|word| {
+        if word.starts_with('-') { word.to_owned() } else { page.0.join(word).to_str().unwrap().to_owned() }
+    });
+    let (report, passed) = contracts::command(&words, WIDE).unwrap();
+    assert!(passed, "{report}");
+    let (report, passed) = contracts::command(&words, Fonts::Fixed).unwrap();
+    assert!(!passed && report.contains("size title.width measured 28.0, expected 40.0"), "{report}");
 }

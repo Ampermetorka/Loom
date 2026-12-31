@@ -580,11 +580,11 @@ mod tests {
             fs::read_to_string(&silent).unwrap()
         );
         let mut args = vec!["--profile".into(), out.display().to_string()];
-        let (report, passed) = contracts::command(&args).unwrap();
+        let (report, passed) = contracts::command(&args, crate::runner::Fonts::Fixed).unwrap();
         assert!(passed);
         assert_eq!(json::parse(&report).unwrap().integer("events"), Some(1));
         args.extend(["--prelude".into(), silent.display().to_string()]);
-        let (report, passed) = contracts::command(&args).unwrap();
+        let (report, passed) = contracts::command(&args, crate::runner::Fonts::Fixed).unwrap();
         assert!(passed);
         assert_eq!(
             json::parse(&report)
@@ -594,7 +594,7 @@ mod tests {
             &Value::list(vec![Value::string("event missing open")])
         );
         args.extend(["--reference".into(), active.display().to_string()]);
-        assert!(!contracts::command(&args).unwrap().1);
+        assert!(!contracts::command(&args, crate::runner::Fonts::Fixed).unwrap().1);
         fs::remove_dir_all(root).unwrap()
     }
 }

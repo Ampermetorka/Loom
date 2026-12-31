@@ -122,6 +122,7 @@ fn compile_document(
 fn run<T>(
     source: &str,
     prelude: &Prelude,
+    fonts: Fonts,
     body: impl FnOnce(&mut Screen<'_>) -> Result<T>,
 ) -> Result<T> {
     let env = Environment {
@@ -130,7 +131,7 @@ fn run<T>(
         strings: Default::default(),
         modules: Default::default(),
         prelude: None,
-        fonts: Fonts::Fixed,
+        fonts,
         themes: Default::default(),
     };
     let doc = compile_document(source, Some(prelude), &env.libraries)?;
@@ -150,6 +151,7 @@ fn sizes(
     c: &Value,
     sample: &str,
     prelude: &Prelude,
+    fonts: Fonts,
     screen: &Screen,
     result: &mut Outcome,
 ) -> Result<()> {
@@ -158,7 +160,7 @@ fn sizes(
         return Ok(());
     }
     let source = contract_rules::bounds(c, sample, &rules);
-    run(&source, prelude, |host| {
+    run(&source, prelude, fonts, |host| {
         contract_rules::measure(
             &mut result.failures,
             &rules,
@@ -176,11 +178,11 @@ fn sizes(
     })
 }
 
-fn exercise(c: &Value, prelude: &Prelude) -> Result<Outcome> {
+fn exercise(c: &Value, prelude: &Prelude, fonts: Fonts) -> Result<Outcome> {
     let mut result = Outcome::default();
     for sample in c.string("sample").into_iter().chain(strings(c, "variants")) {
         let (source, slots) = probe(c, sample)?;
-        run(&source, prelude, |screen| {
+        run(&source, prelude, fonts, |screen| {
             let mut emitted = Events::new();
             for a in &screen.doc.actions {
                 events(&a.ops, &mut emitted)
@@ -223,7 +225,7 @@ fn exercise(c: &Value, prelude: &Prelude) -> Result<Outcome> {
                     }
                 }
             }
-            sizes(c, sample, prelude, screen, &mut result)?;
+            sizes(c, sample, prelude, fonts, screen, &mut result)?;
             for name in emitted.into_keys() {
                 result.events.insert(name);
             }
@@ -284,8 +286,9 @@ fn compare(
     c: &Value,
     prelude: &Prelude,
     reference: Option<&Prelude>,
+    fonts: Fonts,
 ) -> Result<(Outcome, Vec<String>)> {
-    let mut current = exercise(c, prelude)?;
+    let mut current = exercise(c, prelude, fonts)?;
     let mut conditional = Vec::new();
     if !current.failures.is_empty()
         && let Some(reference) = reference
@@ -293,7 +296,7 @@ fn compare(
         let base = if std::ptr::eq(prelude, reference) {
             None
         } else {
-            Some(exercise(c, reference)?)
+            Some(exercise(c, reference, fonts)?)
         };
         let empty_fallback = current
             .failures
@@ -317,7 +320,8 @@ fn compare(
     Ok((current, conditional))
 }
 
-pub fn command(args: &[String]) -> Result<(String, bool)> {
+/// The `contract-test` command. `fonts` measure the text of the samples: the desktop tools give the system's.
+pub fn command(args: &[String], fonts: Fonts) -> Result<(String, bool)> {
     let parsed = Arguments::parse(
         "contract-test",
         args,
@@ -381,7 +385,7 @@ pub fn command(args: &[String]) -> Result<(String, bool)> {
     let mut fired = 0;
     let list = |v: Vec<String>| Value::list(v.iter().map(|s| Value::string(s)).collect());
     for (key, c) in &contracts {
-        match compare(c, &prelude, reference) {
+        match compare(c, &prelude, reference, fonts) {
             Ok((outcome, shared)) => {
                 fired += outcome.fired.len();
                 if !outcome.failures.is_empty() {
@@ -421,15 +425,15 @@ mod tests {
     fn variants_check_events_roles_and_sizes() {
         let catalog = catalog::decode(CATALOG.as_bytes()).unwrap();
         let button = Prelude::parse(BUTTON).unwrap();
-        let valid = exercise(&catalog["Action"], &button).unwrap();
+        let valid = exercise(&catalog["Action"], &button, Fonts::Fixed).unwrap();
         assert!(valid.failures.is_empty());
         assert_eq!(valid.fired.len(), 1);
         assert!(valid.fired.contains("open"));
         assert_eq!(
-            exercise(&catalog["Missing"], &button).err().unwrap(),
+            exercise(&catalog["Missing"], &button, Fonts::Fixed).err().unwrap(),
             "2:1: unknown view Missing"
         );
-        let broken = exercise(&catalog["Action"], &Prelude::parse(BROKEN).unwrap()).unwrap();
+        let broken = exercise(&catalog["Action"], &Prelude::parse(BROKEN).unwrap(), Fonts::Fixed).unwrap();
         assert_eq!(
             broken.failures,
             [
@@ -447,10 +451,10 @@ mod tests {
             let catalog = catalog::decode(CATALOG.replace("open", required).as_bytes()).unwrap();
             let contract = &catalog["Action"];
             let reference = Prelude::parse(&BUTTON.replace("open", emitted)).unwrap();
-            let (result, conditional) = compare(contract, &lost, Some(&reference)).unwrap();
+            let (result, conditional) = compare(contract, &lost, Some(&reference), Fonts::Fixed).unwrap();
             assert_eq!(result.failures, [format!("event missing {required}")]);
             assert!(conditional.is_empty());
-            let live = exercise(contract, &reference).unwrap();
+            let live = exercise(contract, &reference, Fonts::Fixed).unwrap();
             assert!(live.failures.is_empty());
             assert_eq!(live.fired.len(), 1);
         }
@@ -462,14 +466,14 @@ mod tests {
         let button = Prelude::parse(BUTTON).unwrap();
         let silent =
             Prelude::parse(BUTTON.replace(".onTap { emit(\"open\") }", "").as_str()).unwrap();
-        let (result, conditional) = compare(&catalog["Action"], &silent, Some(&silent)).unwrap();
+        let (result, conditional) = compare(&catalog["Action"], &silent, Some(&silent), Fonts::Fixed).unwrap();
         assert!(result.failures.is_empty());
         assert_eq!(conditional, ["event missing open"]);
-        let (result, conditional) = compare(&catalog["Action"], &silent, Some(&button)).unwrap();
+        let (result, conditional) = compare(&catalog["Action"], &silent, Some(&button), Fonts::Fixed).unwrap();
         assert!(conditional.is_empty());
         assert_eq!(result.failures, ["event missing open"]);
         let broken = Prelude::parse(BROKEN).unwrap();
-        let (result, conditional) = compare(&catalog["Action"], &broken, Some(&broken)).unwrap();
+        let (result, conditional) = compare(&catalog["Action"], &broken, Some(&broken), Fonts::Fixed).unwrap();
         assert_eq!(conditional, ["event missing open"]);
         assert_eq!(result.failures.len(), 2);
     }
@@ -504,14 +508,14 @@ mod tests {
             (&empty, Some(&visible), false),
             (&invisible_text, Some(&empty), false),
         ] {
-            let (result, conditional) = compare(contract, active, reference).unwrap();
+            let (result, conditional) = compare(contract, active, reference, Fonts::Fixed).unwrap();
             assert_eq!(result.failures.is_empty(), passed, "{:?}", result.failures);
             assert!(conditional.is_empty());
         }
         for value in [Value::Bool(false), Value::Null, Value::string("true")] {
             let mut strict = contract.as_record().unwrap().clone();
             strict.set("allowsEmptyFallback", value);
-            let (result, _) = compare(&Value::Record(strict), &empty, Some(&empty)).unwrap();
+            let (result, _) = compare(&Value::Record(strict), &empty, Some(&empty), Fonts::Fixed).unwrap();
             assert_eq!(result.failures, ["missing role button"]);
         }
         for key in ["parameters", "variants"] {
@@ -524,12 +528,12 @@ mod tests {
                     ""
                 })]),
             );
-            let (result, _) = compare(&Value::Record(strict), &empty, Some(&empty)).unwrap();
+            let (result, _) = compare(&Value::Record(strict), &empty, Some(&empty), Fonts::Fixed).unwrap();
             assert_eq!(result.failures, ["missing role button"]);
         }
         let mut with_id = contract.as_record().unwrap().clone();
         with_id.set("ids", Value::list(vec![Value::string("required")]));
-        let (result, _) = compare(&Value::Record(with_id), &empty, Some(&empty)).unwrap();
+        let (result, _) = compare(&Value::Record(with_id), &empty, Some(&empty), Fonts::Fixed).unwrap();
         assert_eq!(result.failures, ["missing id required"]);
     }
 
@@ -541,7 +545,7 @@ mod tests {
         let prelude = folder.join("prelude.loom");
         fs::write(&prelude, BUTTON).unwrap();
         fs::write(&catalog,r#"{"version":1,"contracts":{"Primary":{"component":"Action","family":"test","version":1,"summary":"","parameters":["h = 32"],"sample":"","events":{"open":[0]}}}}"#).unwrap();
-        let run = |args: &[&str]| command(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let run = |args: &[&str]| command(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Fonts::Fixed);
         let args = &[
             "Primary",
             "--contracts",
@@ -612,7 +616,7 @@ mod tests {
         )
         .unwrap();
         let prelude = Prelude::parse(source).unwrap();
-        let outcome = exercise(&catalog["Mixed"], &prelude).unwrap();
+        let outcome = exercise(&catalog["Mixed"], &prelude, Fonts::Fixed).unwrap();
         assert!(outcome.fired.contains("open"));
         assert!(
             outcome
@@ -641,7 +645,7 @@ mod tests {
         )
         .unwrap();
         let prelude = Prelude::parse(BUTTON).unwrap();
-        let outcome = exercise(&contract, &prelude).unwrap();
+        let outcome = exercise(&contract, &prelude, Fonts::Fixed).unwrap();
         assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     }
 }
@@ -668,7 +672,7 @@ pub fn test(
         .transpose()
         .map_err(|e| e.to_string())?;
     let reference = reference.map(|_| distinct.as_ref().unwrap_or(prelude));
-    let (outcome, conditional) = compare(c, prelude, reference)?;
+    let (outcome, conditional) = compare(c, prelude, reference, Fonts::Fixed)?;
     let list = |v: Vec<String>| Value::list(v.iter().map(|s| Value::string(s)).collect());
     let frames = outcome.frames.iter().map(|(id, f)| {
         let numbers = f.iter().map(|n| Value::Double(*n)).collect();

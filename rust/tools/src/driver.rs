@@ -234,7 +234,7 @@ pub fn run_with_desktop(
             Err(e) => command_result(args, Err(e)),
         },
         [cmd, args @ ..] if cmd == "contract-test" => {
-            verdict(args, crate::runner::contracts::command(args))
+            measured(&|fonts| verdict(args, crate::runner::contracts::command(args, fonts)))
         }
         [cmd, args @ ..] if cmd == "budget" => {
             measured(&|fonts| verdict(args, crate::runner::budget::command(args, fonts)))
