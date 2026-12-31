@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalGlobalShortcutsBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalContrastBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalGlobalShortcutsBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalContrastBus, PortalScreenCastBus, @unchecked Sendable {
     private static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -36,21 +36,6 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
 
     public func onResponse(handle: String, _ handler: @escaping (UInt32) -> Void) -> PlatformObservation {
         events.add { if $0.kind == .answered, $0.string == handle { handler($0.code) } }
-    }
-
-    public func onLocation(session: String, _ handler: @escaping (PortalLocationUpdate) -> Void) -> PlatformObservation {
-        events.add {
-            guard $0.kind == .moved, $0.string == session else { return }
-            let place = $0.place
-            handler(PortalLocationUpdate(latitude: place.latitude, longitude: place.longitude, altitude: place.altitude.known ? place.altitude.value : nil,
-                                         accuracy: place.accuracy, speed: place.speed.known ? place.speed.value : nil,
-                                         heading: place.heading.known ? place.heading.value : nil,
-                                         seconds: place.dated ? place.seconds : nil, microseconds: place.dated ? place.microseconds : nil))
-        }
-    }
-
-    public func onSessionClosed(session: String, _ handler: @escaping () -> Void) -> PlatformObservation {
-        events.add { if $0.kind == .closed, $0.string == session { handler() } }
     }
 
     public func onResponse(handle: String, _ handler: @escaping (PortalShortcutResponse) -> Void) -> PlatformObservation {
@@ -113,8 +98,6 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
         }
     }
 
-    public func createSession(token: String, accuracy: UInt32, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_create_session($0, token, accuracy) } }
-    public func start(session: String, token: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_start_session($0, session, token) } }
     public func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_inhibit($0, token, reason) } }
     public func accessCamera(token: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_access_camera($0, token) } }
     public func makeGlobalShortcuts(sessionEvents: DesktopSessionEvents) -> PortalGlobalShortcuts { PortalGlobalShortcuts(bus: self, sessionEvents: sessionEvents, deliver: HostMainQueue.async) }
@@ -170,13 +153,19 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
         ask({ reply($0.text.map { String(cString: $0) }) }, send)
     }
 
-    private func ask(_ reply: @escaping (LoomPortalEvent) -> Void, _ send: (UInt32) -> Void) {
+    @discardableResult
+    func ask(_ reply: @escaping (LoomPortalEvent) -> Void, _ send: (UInt32) -> Void) -> UInt32? {
         guard let id = lock.withLock({ isConnected ? replies.add(reply) : nil }) else {
             reply(Self.failedEvent())
             HostMainQueue.wake()
-            return
+            return nil
         }
         if let post { post(id) } else { send(id) }
+        return id
+    }
+
+    func cancelReply(_ id: UInt32) -> Bool {
+        replies.remove(id) != nil
     }
 
     func receive(_ event: LoomPortalEvent) {
@@ -195,6 +184,45 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
             if !pending.isEmpty { HostMainQueue.wake() }
         case .lowMemory, .appearanceChanged, .networkChanged, .appearanceLost: settings.notify(event)
         default: events.notify(event)
+        }
+    }
+}
+
+public final class HostLocation: PlatformLocation {
+    private let bus: HostPortalBus
+    private let deliver: (@escaping () -> Void) -> Void
+    private let cancelRequest: (UInt32) -> Void
+
+    init(bus: HostPortalBus, deliver: @escaping (@escaping () -> Void) -> Void = HostMainQueue.async, cancel: @escaping (UInt32) -> Void = loom_portal_cancel) {
+        self.bus = bus
+        self.deliver = deliver
+        self.cancelRequest = cancel
+    }
+
+    public func requestFix(accuracy: PlatformLocationAccuracy, completion: @escaping (Result<PlatformLocationFix, PlatformLocationError>) -> Void) -> PlatformObservation {
+        let pending = PendingLocationRequest<Result<PlatformLocationFix, PlatformLocationError>>(onMain: deliver, completion: completion)
+        let level: UInt32 = accuracy == .street ? 4 : 3
+        let id = bus.ask({ event in pending.finish(Self.result(from: event)) }) { loom_portal_location($0, level) }
+        return PlatformBlockObservation { [weak bus, cancelRequest] in
+            pending.cancel()
+            if let id, bus?.cancelReply(id) == true { cancelRequest(id) }
+        }
+    }
+
+    static func result(from event: LoomPortalEvent) -> Result<PlatformLocationFix, PlatformLocationError> {
+        switch event.code {
+        case 0:
+            let place = event.place
+            let date = place.dated ? Date(timeIntervalSince1970: Double(place.seconds) + Double(min(place.microseconds, 999_999)) / 1_000_000) : Date()
+            return PlatformLocationFix(
+                latitude: place.latitude, longitude: place.longitude, accuracy: place.accuracy,
+                altitude: place.altitude.known ? place.altitude.value : nil,
+                course: place.heading.known ? place.heading.value : nil,
+                speed: place.speed.known ? place.speed.value : nil, date: date
+            ).map(Result.success) ?? .failure(.unavailable)
+        case 1: return .failure(.denied)
+        case 2: return .failure(.disabled)
+        default: return .failure(.unavailable)
         }
     }
 }

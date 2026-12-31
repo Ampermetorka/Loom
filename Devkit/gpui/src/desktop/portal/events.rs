@@ -18,7 +18,6 @@ pub enum LoomPortalEventKind {
     Pressed,
     Released,
     ShortcutsChanged,
-    Moved,
     LowMemory,
     AppearanceChanged,
     ContrastChanged,

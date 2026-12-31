@@ -974,7 +974,7 @@ typedef struct {
 } LoomPortalAppearance;
 typedef enum : uint32_t {
     LoomPortalConnected, LoomPortalReplied, LoomPortalAnswered, LoomPortalChosen, LoomPortalClosed, LoomPortalPressed, LoomPortalReleased,
-    LoomPortalShortcutsChanged, LoomPortalMoved, LoomPortalLowMemory, LoomPortalAppearanceChanged, LoomPortalContrastChanged,
+    LoomPortalShortcutsChanged, LoomPortalLowMemory, LoomPortalAppearanceChanged, LoomPortalContrastChanged,
     LoomPortalNetworkChanged, LoomPortalRestarted, LoomPortalLost, LoomPortalAppearanceLost,
 } __attribute__((enum_extensibility(closed))) LoomPortalEventKind;
 typedef struct { const char *_Nonnull text, *_Nullable trigger; } LoomPortalItem;
@@ -1001,8 +1001,8 @@ static inline void loom_portal_post(uint32_t id, const char *_Nonnull member, co
                                     const LoomPortalOption *_Nonnull options, size_t count) {
     loom_portal_send(id, member, parent, title, (LoomPortalOptions){options, count});
 }
-void loom_portal_create_session(uint32_t id, const char *_Nonnull token, uint32_t accuracy);
-void loom_portal_start_session(uint32_t id, const char *_Nonnull session, const char *_Nonnull token);
+void loom_portal_location(uint32_t id, uint32_t accuracy);
+void loom_portal_cancel(uint32_t id);
 void loom_portal_inhibit(uint32_t id, const char *_Nonnull token, const char *_Nonnull reason);
 void loom_portal_access_camera(uint32_t id, const char *_Nonnull token);
 void loom_portal_appearance(uint32_t id);

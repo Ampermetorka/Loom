@@ -27,7 +27,7 @@ final class HostMainQueueTests: XCTestCase {
 
     func testAnswersOfThePortalAndOfNotificationsWakeTheWindow() {
         let portal = ClosedPortal()
-        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime())
+        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), locationHost: HostLocation(bus: HostPortalBus(connected: false)))
         let camera = PortalCapturePermissions(bus: ClosedPortal())
         assertWakes("file panel") { kept.append(platform.filePanels.open(PlatformOpenPanelRequest(), host: .modal) { _ in }) }
         assertWakes("location") { kept.append(platform.location.requestFix(accuracy: .street) { _ in }) }
@@ -54,11 +54,13 @@ final class HostMainQueueTests: XCTestCase {
         }
         var sent: [UInt32] = []
         let bus = HostPortalBus(connected: true) { sent.append($0) }
+        let location = HostLocation(bus: bus, deliver: { $0() }, cancel: { _ in })
         let answers = Collector()
         let shortcut = try XCTUnwrap(PortalShortcut(id: "talk", description: "Talk", preferredTrigger: nil))
         bus.send(PortalFileChooserRequest(open: PlatformOpenPanelRequest(), host: .modal, token: "open")) { answers.append($0 == nil ? "chooser:nil" : "chooser:ok") }
-        bus.createSession(token: "loc", accuracy: 1) { answers.append($0 == nil ? "loc:nil" : "loc:ok") }
-        bus.start(session: "/s", token: "start") { answers.append($0 == nil ? "start:nil" : "start:ok") }
+        kept.append(location.requestFix(accuracy: .street) {
+            answers.append($0 == .failure(.unavailable) ? "loc:unavailable" : "loc:other")
+        })
         bus.inhibitIdle(token: "idle", reason: "Video") { answers.append($0 == nil ? "inhibit:nil" : "inhibit:ok") }
         bus.accessCamera(token: "cam") { answers.append($0 == nil ? "cam:nil" : "cam:ok") }
         bus.createSession(token: "sc", sessionToken: "ss") { answers.append($0 == nil ? "sc:nil" : "sc:ok") }
@@ -70,8 +72,8 @@ final class HostMainQueueTests: XCTestCase {
         }
         bus.read { answers.append($0 == nil ? "appearance:nil" : "appearance:ok") }
 
-        XCTAssertEqual(sent.count, 11)
-        XCTAssertEqual(bus.pendingReplyCount, 11)
+        XCTAssertEqual(sent.count, 10)
+        XCTAssertEqual(bus.pendingReplyCount, 10)
         XCTAssertTrue(answers.values.isEmpty)
 
         var wakes = 0
@@ -83,7 +85,7 @@ final class HostMainQueueTests: XCTestCase {
         XCTAssertEqual(bus.pendingReplyCount, 0)
         XCTAssertEqual(answers.values.sorted(), [
             "appearance:nil", "bind:nil", "cam:nil", "cast:nil", "chooser:nil",
-            "inhibit:nil", "loc:nil", "net:nil", "proxy:failed", "sc:nil", "start:nil",
+            "inhibit:nil", "loc:unavailable", "net:nil", "proxy:failed", "sc:nil",
         ])
         XCTAssertGreaterThan(wakes, 0)
 
@@ -93,8 +95,71 @@ final class HostMainQueueTests: XCTestCase {
             lateAnswered = true
         }
         XCTAssertTrue(lateAnswered)
-        XCTAssertEqual(sent.count, 11)
+        XCTAssertEqual(sent.count, 10)
         XCTAssertEqual(bus.pendingReplyCount, 0)
+    }
+
+    func testHostLocationMapsRepliesAndCancellation() throws {
+        var sent: [UInt32] = []
+        var cancelled: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { sent.append($0) }
+        let location = HostLocation(bus: bus, deliver: { $0() }, cancel: { cancelled.append($0) })
+        var received: [Result<PlatformLocationFix, PlatformLocationError>] = []
+
+        let okToken = location.requestFix(accuracy: .neighborhood) { received.append($0) }
+        let okID = try XCTUnwrap(sent.last)
+        var okEvent = LoomPortalEvent()
+        okEvent.kind = .replied
+        okEvent.id = okID
+        okEvent.code = 0
+        okEvent.place = LoomLocation(
+            latitude: 50.45, longitude: 30.52, accuracy: 25,
+            altitude: LoomReading(value: 120, known: true),
+            speed: LoomReading(value: 1.5, known: true),
+            heading: LoomReading(value: 90, known: true),
+            seconds: 1_000, microseconds: 500_000, dated: true
+        )
+        bus.receive(okEvent)
+        okToken.cancel()
+        let expectedFix = try XCTUnwrap(PlatformLocationFix(
+            latitude: 50.45, longitude: 30.52, accuracy: 25, altitude: 120, course: 90, speed: 1.5, date: Date(timeIntervalSince1970: 1_000.5)
+        ))
+        XCTAssertEqual(received, [.success(expectedFix)])
+        XCTAssertEqual(cancelled, [])
+
+        for (code, error): (UInt32, PlatformLocationError) in [(1, .denied), (2, .disabled), (.max, .unavailable)] {
+            received = []
+            let token = location.requestFix(accuracy: .street) { received.append($0) }
+            var reply = LoomPortalEvent()
+            reply.kind = .replied
+            reply.id = try XCTUnwrap(sent.last)
+            reply.code = code
+            bus.receive(reply)
+            withExtendedLifetime(token) {}
+            XCTAssertEqual(received, [.failure(error)])
+        }
+
+        received = []
+        let inFlight = location.requestFix(accuracy: .street) { received.append($0) }
+        let cancelID = try XCTUnwrap(sent.last)
+        inFlight.cancel()
+        XCTAssertEqual(cancelled, [cancelID])
+        XCTAssertEqual(bus.pendingReplyCount, 0)
+        XCTAssertEqual(received, [])
+
+        var queued: [() -> Void] = []
+        let deferred = HostLocation(bus: bus, deliver: { queued.append($0) }, cancel: { cancelled.append($0) })
+        let pendingToken = deferred.requestFix(accuracy: .street) { received.append($0) }
+        var lateReply = LoomPortalEvent()
+        lateReply.kind = .replied
+        lateReply.id = try XCTUnwrap(sent.last)
+        lateReply.code = 2
+        bus.receive(lateReply)
+        XCTAssertEqual(queued.count, 1)
+        pendingToken.cancel()
+        queued.forEach { $0() }
+        XCTAssertEqual(received, [])
+        XCTAssertEqual(cancelled, [cancelID])
     }
 
     func testPendingNotificationRepliesAreAnsweredWhenBusDisconnects() {
@@ -242,7 +307,7 @@ final class HostMainQueueTests: XCTestCase {
     }
 }
 
-private final class ClosedPortal: PortalBus, PortalWorkspaceBus, PortalLocationBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, @unchecked Sendable {
+private final class ClosedPortal: PortalBus, PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, @unchecked Sendable {
     let uniqueName = ":1.1"
     private var isDark = false
     private var changed: ((PortalAppearanceSignal) -> Void)?
@@ -258,17 +323,12 @@ private final class ClosedPortal: PortalBus, PortalWorkspaceBus, PortalLocationB
     }
 
     func send(_ request: PortalFileChooserRequest, reply: @escaping (String?) -> Void) { reply(nil) }
-    func createSession(token: String, accuracy: UInt32, reply: @escaping (String?) -> Void) { reply(nil) }
-    func start(session: String, token: String, reply: @escaping (String?) -> Void) { reply(nil) }
     func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) { reply(nil) }
     func accessCamera(token: String, reply: @escaping (String?) -> Void) { reply(nil) }
     func onResponse(handle: String, _ handler: @escaping (PortalFileChooserResponse) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     func onResponse(handle: String, _ handler: @escaping (UInt32) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func onLocation(session: String, _ handler: @escaping (PortalLocationUpdate) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func onSessionClosed(session: String, _ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     func onServiceLoss(_ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     func close(handle: String) {}
-    func close(session: String) {}
     func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     func readNetworkStatus(_ reply: @escaping (PortalNetworkStatus?) -> Void) { reply(nil) }
     func onNetworkChange(_ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }

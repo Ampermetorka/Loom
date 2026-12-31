@@ -10,6 +10,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
+    time::Instant,
 };
 use zbus::{
     blocking::{Connection, fdo::DBusProxy},
@@ -76,30 +77,68 @@ enum Reply {
     Dialog(u32, String),
     Awake(u32, String),
     Appearance(u32),
+    LocationCreate(u32),
+    LocationStart(u32),
+}
+
+enum Timeout {
+    Reply(Reply),
+    Location(Vec<location::Action>),
 }
 
 impl Reply {
     fn id(&self) -> u32 {
         match self {
-            Self::Handle(id, ..) | Self::Dialog(id, _) | Self::Awake(id, _) | Self::Appearance(id) => *id,
+            Self::Handle(id, ..)
+            | Self::Dialog(id, _)
+            | Self::Awake(id, _)
+            | Self::Appearance(id)
+            | Self::LocationCreate(id)
+            | Self::LocationStart(id) => *id,
         }
+    }
+
+    fn is_location(&self) -> bool {
+        matches!(self, Self::LocationCreate(_) | Self::LocationStart(_))
     }
 
     fn request(&self) -> Option<(&'static str, &str)> {
         match self {
             Self::Handle(_, interface, token) => Some((*interface, token)),
             Self::Dialog(_, token) | Self::Awake(_, token) => Some((REQUEST, token)),
-            Self::Appearance(_) => None,
+            Self::Appearance(_) | Self::LocationCreate(_) | Self::LocationStart(_) => None,
+        }
+    }
+
+    fn late_interface(&self) -> Option<&'static str> {
+        match self {
+            Self::LocationCreate(_) => Some(SESSION),
+            Self::LocationStart(_) => None,
+            other => other.request().map(|(interface, _)| interface),
         }
     }
 
     fn timeout(self) {
-        if let Some((interface, token)) = self.request()
-            && let Some(handle) = expected(interface, token)
-        {
-            close(&handle, interface);
+        match self {
+            Self::LocationCreate(id) => {
+                if let Some(actions) = portal(|p| p.location.timeout_create(id)) {
+                    run_location(actions);
+                }
+            }
+            Self::LocationStart(id) => {
+                if let Some(actions) = portal(|p| p.location.timeout_start(id)) {
+                    run_location(actions);
+                }
+            }
+            other => {
+                if let Some((interface, token)) = other.request()
+                    && let Some(handle) = expected(interface, token)
+                {
+                    close(&handle, interface);
+                }
+                other.fail();
+            }
         }
-        self.fail();
     }
 
     fn fail(self) {
@@ -107,6 +146,7 @@ impl Reply {
             Self::Handle(id, ..) => tell(Event::failure(id)),
             Self::Dialog(id, token) => refuse(id, &token),
             Self::Awake(..) | Self::Appearance(_) => self.finish(None),
+            Self::LocationCreate(_) | Self::LocationStart(_) => {}
         }
     }
 
@@ -129,6 +169,26 @@ impl Reply {
                 let appearance = reply.and_then(settings::read);
                 follow_contrast(appearance.is_some_and(|appearance| appearance.high_contrast));
                 return tell(appearance.map_or(Event::failure(id), |appearance| Event { appearance, ..Event::answer(id) }));
+            }
+            Self::LocationCreate(id) => {
+                let (code, path) = handle(message);
+                let session = (code == 1).then_some(path);
+                let actions = portal(|p| {
+                    let name = p.connection.unique_name().map(|name| name.as_str()).unwrap_or_default().to_owned();
+                    p.location.create_replied(id, session, &name, Instant::now())
+                });
+                if let Some(actions) = actions {
+                    run_location(actions);
+                }
+                return;
+            }
+            Self::LocationStart(id) => {
+                let (code, path) = handle(message);
+                let actual = (code == 1).then_some(path);
+                if let Some(actions) = portal(|p| p.location.start_replied(id, actual)) {
+                    run_location(actions);
+                }
+                return;
             }
         };
         tell(if code == 1 { Event { text: Some(handle), ..Event::answer(id) } } else { Event::failure(id) });
@@ -177,6 +237,7 @@ struct Portal {
     high_contrast: bool,
     pending: bus::Calls<Reply>,
     asked: BTreeSet<u32>,
+    location: location::Manager,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -244,7 +305,7 @@ fn receive(message: &Message) {
                 Some(bus::Answer::Late(reply)) if message.message_type() == Type::MethodReturn => {
                     let (code, handle) = handle(Some(message));
                     if code == 1
-                        && let Some((interface, _)) = reply.request()
+                        && let Some(interface) = reply.late_interface()
                     {
                         close(&handle, interface);
                     }
@@ -258,16 +319,28 @@ fn receive(message: &Message) {
                 let parsed = (body.data().len() <= BODY_LIMIT)
                     .then(|| body.deserialize::<(u32, HashMap<String, OwnedValue>)>().ok())
                     .flatten();
-                let answer = parsed.as_ref().filter(|(code, _)| *code == 0).and_then(|(_, results)| shortcuts::answer(results)).unwrap_or_default();
                 let code = parsed.as_ref().map_or(u32::MAX, |(code, _)| *code);
+                if let Some(actions) = portal(|p| p.location.on_response(path, code, Instant::now())).flatten() {
+                    run_location(actions);
+                    return;
+                }
+                let answer = parsed.as_ref().filter(|(code, _)| *code == 0).and_then(|(_, results)| shortcuts::answer(results)).unwrap_or_default();
                 tell(Event { code, session: answer.session, items: answer.shortcuts, ..about(Kind::Answered, path) });
                 let (code, uris) = parsed.map_or((u32::MAX, Vec::new()), |(code, results)| outcome(code, results));
                 tell(Event { code, items: Some(plain(uris)), ..about(Kind::Chosen, path) });
             }
-            (Some(SESSION), Some("Closed")) if genuine => tell(about(Kind::Closed, path)),
+            (Some(SESSION), Some("Closed")) if genuine => {
+                if let Some(actions) = portal(|p| p.location.on_session_closed(path)).flatten() {
+                    run_location(actions);
+                } else {
+                    tell(about(Kind::Closed, path));
+                }
+            }
             (Some(location::INTERFACE), Some("LocationUpdated")) if genuine && path == PATH => {
-                if let Some((session, place)) = location::update(message) {
-                    tell(Event { place, ..about(Kind::Moved, &session) });
+                if let Some((session, place)) = location::update(message)
+                    && let Some(actions) = portal(|p| p.location.on_location(&session, place, location::now_unix()))
+                {
+                    run_location(actions);
                 }
             }
             (Some(shortcuts::INTERFACE), Some(member)) if genuine && path == PATH => match shortcuts::signal(member, message) {
@@ -299,9 +372,13 @@ fn receive(message: &Message) {
                     return;
                 };
                 if name == SERVICE {
-                    let Some((lost, replies, asked)) = portal(|p| {
+                    let Some((lost, replies, asked, location_actions)) = portal(|p| {
                         let lost = owner_changed(&mut p.owner, &old, &new)?;
-                        Some(if lost { (true, p.pending.reset(), std::mem::take(&mut p.asked)) } else { Default::default() })
+                        Some(if lost {
+                            (true, p.pending.reset(), std::mem::take(&mut p.asked), p.location.service_lost())
+                        } else {
+                            Default::default()
+                        })
                     }).flatten() else {
                         return;
                     };
@@ -310,6 +387,7 @@ fn receive(message: &Message) {
                         asked.into_iter().map(Event::failure).for_each(tell);
                         tell(Event::new(Kind::Restarted));
                         replies.into_iter().for_each(Reply::fail);
+                        run_location(location_actions);
                     }
                     if !new.is_empty() {
                         tell(Event::new(Kind::AppearanceChanged));
@@ -370,13 +448,41 @@ fn connect(connection: Connection) -> zbus::Result<()> {
     let network_signals = rule.as_str().try_into().is_ok_and(|rule| bus.add_match_rule(rule).is_ok());
     let owner = bus.get_name_owner(SERVICE.try_into()?).map(|name| name.to_string()).unwrap_or_default();
     let name = connection.unique_name().map(|name| name.to_string()).unwrap_or_default();
-    let entry = Portal { connection, owner, network_signals, high_contrast: false, pending, asked: BTreeSet::new() };
+    let entry = Portal {
+        connection,
+        owner,
+        network_signals,
+        high_contrast: false,
+        pending,
+        asked: BTreeSet::new(),
+        location: location::Manager::default(),
+    };
     let connected = || tell(Event { text: Some(name), ..Event::new(Kind::Connected) });
     let spawn = |task: Box<dyn FnOnce() + Send + 'static>| {
         thread::Builder::new().name("loom-portal".into()).spawn(task).map(|_| ())
     };
     start(&PORTAL, entry, connected, spawn, move || {
-        messages.listen(|| portal(|p| p.pending.next()), receive, Reply::timeout);
+        messages.listen(
+            || {
+                portal(|p| {
+                    let now = Instant::now();
+                    let expired = p.location.expire(now);
+                    if !expired.is_empty() {
+                        return bus::Next::Expired(Timeout::Location(expired));
+                    }
+                    let location_wait = p.location.next_deadline().map(|deadline| deadline.saturating_duration_since(now));
+                    match p.pending.next() {
+                        bus::Next::Expired(reply) => bus::Next::Expired(Timeout::Reply(reply)),
+                        bus::Next::Wait(wait) => bus::Next::Wait(location_wait.map_or(wait, |left| wait.min(left))),
+                    }
+                })
+            },
+            receive,
+            |timeout| match timeout {
+                Timeout::Reply(reply) => reply.timeout(),
+                Timeout::Location(actions) => run_location(actions),
+            },
+        );
         network_changed();
         follow_contrast(false);
         lose();
@@ -389,7 +495,8 @@ fn lose() {
     p.asked.into_iter().map(Event::failure).for_each(tell);
     awake::release_all();
     tell(Event::new(Kind::Lost));
-    p.pending.reset().iter().map(|reply| Event::failure(reply.id())).for_each(tell);
+    p.pending.reset().into_iter().filter(|reply| !reply.is_location()).map(|reply| Event::failure(reply.id())).for_each(tell);
+    run_location(p.location.service_lost());
     tell(Event::new(Kind::AppearanceLost));
 }
 
@@ -459,8 +566,44 @@ fn options<'a>(rows: &[LoomPortalOption<'a>]) -> HashMap<&'a str, Value<'a>> {
 }
 
 fn call(id: u32, interface: &str, member: &str, token: &str, body: &(impl serde::Serialize + DynamicType)) {
-    let kind = if interface == location::INTERFACE && member == "CreateSession" { SESSION } else { REQUEST };
-    request(Reply::Handle(id, kind, token.to_owned()), interface, member, body);
+    request(Reply::Handle(id, REQUEST, token.to_owned()), interface, member, body);
+}
+
+fn send_location(reply: Reply, member: &str, body: &(impl serde::Serialize + DynamicType)) {
+    let failed = portal(|p| {
+        let message = Message::method_call(PATH, member)
+            .and_then(|call| call.destination(SERVICE))
+            .and_then(|call| call.interface(location::INTERFACE))
+            .and_then(|call| call.build(body));
+        let Ok(message) = message else { return Some(reply) };
+        p.pending.send(&p.connection, &message, reply, location::TIMEOUT).err()
+    });
+    if let Some(Some(reply)) = failed {
+        reply.finish(None);
+    }
+}
+
+fn run_location(actions: Vec<location::Action>) {
+    for action in actions {
+        match action {
+            location::Action::CreateSession { id, token, accuracy } => {
+                let options = HashMap::from([("session_handle_token", Value::from(token.as_str())), ("accuracy", Value::from(accuracy))]);
+                send_location(Reply::LocationCreate(id), "CreateSession", &(options,));
+            }
+            location::Action::Start { id, session, token } => {
+                let Ok(session) = ObjectPath::try_from(session.as_str()) else {
+                    if let Some(follow) = portal(|p| p.location.start_replied(id, None)) {
+                        run_location(follow);
+                    }
+                    continue;
+                };
+                let options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
+                send_location(Reply::LocationStart(id), "Start", &(session, parent::or_window(""), options));
+            }
+            location::Action::CloseSession(session) => close(&session, SESSION),
+            location::Action::Finish(outcome) => tell(outcome.into_event()),
+        }
+    }
 }
 
 fn request(reply: Reply, interface: &str, member: &str, body: &(impl serde::Serialize + DynamicType)) {
@@ -540,16 +683,19 @@ pub fn loom_portal_send(id: u32, member: char_p::Ref<'_>, parent: char_p::Ref<'_
 }
 
 #[ffi_export]
-pub fn loom_portal_create_session(id: u32, token: char_p::Ref<'_>, accuracy: u32) {
-    let options = HashMap::from([("session_handle_token", Value::from(token.to_str())), ("accuracy", Value::from(accuracy))]);
-    call(id, location::INTERFACE, "CreateSession", token.to_str(), &(options,));
+pub fn loom_portal_location(id: u32, accuracy: u32) {
+    let actions = portal(|p| p.location.start(id, accuracy, Instant::now()));
+    match actions {
+        Some(actions) => run_location(actions),
+        None => tell(Event::failure(id)),
+    }
 }
 
 #[ffi_export]
-pub fn loom_portal_start_session(id: u32, session: char_p::Ref<'_>, token: char_p::Ref<'_>) {
-    let session = ObjectPath::try_from(session.to_str()).unwrap_or_default();
-    let options = HashMap::from([("handle_token", Value::from(token.to_str()))]);
-    call(id, location::INTERFACE, "Start", token.to_str(), &(session, parent::or_window(""), options));
+pub fn loom_portal_cancel(id: u32) {
+    if let Some(actions) = portal(|p| p.location.cancel(id)) {
+        run_location(actions);
+    }
 }
 
 #[ffi_export]
@@ -778,9 +924,12 @@ mod tests {
         refuse(&desktop.open(2, "two"), "org.freedesktop.portal.Error.NotAllowed");
         assert_eq!(desktop.event(), handle_answer(2, desktop.expected("two")));
         assert_eq!(desktop.event(), failed_dialog(desktop.expected("two")));
-        loom_portal_create_session(3, c"three".into(), 0);
+        loom_portal_location(3, 3);
         refuse(&desktop.call("CreateSession"), "org.freedesktop.portal.Error.NotAllowed");
-        assert_eq!(desktop.event(), Event::failure(3));
+        assert_eq!(desktop.event(), Event { code: location::CODE_DISABLED, ..Event::answer(3) });
+        loom_portal_access_camera(4, c"four".into());
+        refuse(&desktop.call("AccessCamera"), "org.freedesktop.portal.Error.NotAllowed");
+        assert_eq!(desktop.event(), Event::failure(4));
     }
 
     #[test]
@@ -1067,9 +1216,11 @@ mod tests {
     #[test]
     fn pending_session_inhibit_camera_and_shortcut_replies_fail_on_disconnect() {
         let mut desktop = Desktop::new();
-        loom_portal_create_session(10, c"loc".into(), 1);
+        loom_portal_location(10, 3);
         desktop.call("CreateSession");
-        loom_portal_start_session(11, c"/session/1".into(), c"start".into());
+        loom_portal_location(11, 4);
+        let create = desktop.call("CreateSession");
+        desktop.accept(&create, "/org/freedesktop/portal/desktop/session/1_1/loc");
         desktop.call("Start");
         loom_portal_inhibit(12, c"idle".into(), c"Video".into());
         desktop.call("Inhibit");
@@ -1101,12 +1252,68 @@ mod tests {
         assert_eq!(failed_ids, [10, 11, 12, 13, 14, 15]);
         assert!(lock().is_none());
 
-        loom_portal_create_session(20, c"after".into(), 1);
+        loom_portal_location(20, 3);
         loom_portal_inhibit(21, c"after".into(), c"Video".into());
         loom_portal_access_camera(22, c"after".into());
         for id in [20, 21, 22] {
             assert_eq!(desktop.event(), Event::failure(id));
         }
+        assert!(desktop.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn location_request_completes_through_dbus_and_closes_session() {
+        let desktop = Desktop::new();
+        loom_portal_location(1, 4);
+        let create = desktop.call("CreateSession");
+        let (options,): (HashMap<String, OwnedValue>,) = create.body().deserialize().unwrap();
+        assert_eq!(u32::try_from(options.get("accuracy").unwrap().try_clone().unwrap()).unwrap(), 4);
+        let session = "/org/freedesktop/portal/desktop/session/1_1/loc";
+        desktop.accept(&create, session);
+        let start = desktop.call("Start");
+        let (got_session, _, start_options): (OwnedObjectPath, String, HashMap<String, OwnedValue>) = start.body().deserialize().unwrap();
+        assert_eq!(got_session.as_str(), session);
+        let token = String::try_from(start_options.get("handle_token").unwrap().try_clone().unwrap()).unwrap();
+        let expected_handle = desktop.expected(&token).unwrap();
+        desktop.accept(&start, &expected_handle);
+        desktop.signal(&expected_handle, REQUEST, "Response", &(0u32, HashMap::<&str, Value>::new()));
+        let place = HashMap::from([
+            ("Latitude", Value::from(50.45)),
+            ("Longitude", Value::from(30.52)),
+            ("Accuracy", Value::from(25.0)),
+            ("Altitude", Value::from(120.0)),
+            ("Speed", Value::from(1.5)),
+            ("Heading", Value::from(90.0)),
+            ("Timestamp", Value::from((1_000u64, 500_000u64))),
+        ]);
+        desktop.signal(PATH, location::INTERFACE, "LocationUpdated", &(ObjectPath::try_from(session).unwrap(), place));
+        let event = desktop.event();
+        assert_eq!((event.kind, event.id, event.code), (Kind::Replied, 1, location::CODE_OK));
+        let close_call = desktop.call("Close");
+        assert_eq!((close_call.header().path().unwrap().as_str(), close_call.header().interface().unwrap().as_str()), (session, SESSION));
+        assert!(desktop.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn location_cancel_closes_open_and_late_sessions() {
+        let desktop = Desktop::new();
+        loom_portal_location(1, 3);
+        let create = desktop.call("CreateSession");
+        loom_portal_cancel(1);
+        let late = "/org/freedesktop/portal/desktop/session/1_1/late";
+        desktop.accept(&create, late);
+        let close_call = desktop.call("Close");
+        assert_eq!((close_call.header().path().unwrap().as_str(), close_call.header().interface().unwrap().as_str()), (late, SESSION));
+        assert!(desktop.events.try_recv().is_err());
+
+        loom_portal_location(2, 3);
+        let create = desktop.call("CreateSession");
+        let open = "/org/freedesktop/portal/desktop/session/1_1/open";
+        desktop.accept(&create, open);
+        desktop.call("Start");
+        loom_portal_cancel(2);
+        let close_call = desktop.call("Close");
+        assert_eq!((close_call.header().path().unwrap().as_str(), close_call.header().interface().unwrap().as_str()), (open, SESSION));
         assert!(desktop.events.try_recv().is_err());
     }
 }
