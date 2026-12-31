@@ -1,6 +1,7 @@
 #if LOOM_PORTABLE
 import Foundation
 import LoomCore
+import LoomSpelling
 
 extension Screen {
     private static var rustField = (identity: Value?.none, shown: RenderedField(session: .max - 1))
@@ -30,6 +31,12 @@ extension Screen {
               let undo = answer.count(), let frame = answer.rect() else { return }
         let field = RenderedField(session: session, text: text, isSecret: secret != 0, anchor: UInt32(anchor), caret: UInt32(caret),
                                   marked: from == UInt32.max ? nil : UInt32(from)..<UInt32(to), frame: placement.bounds(frame))
+        if let page = hostedPage, page.spelling?.session == session, page.spelling?.revision != nil {
+            let last = Self.rustField.shown
+            if last.anchor != field.anchor || last.caret != field.caret || last.marked != field.marked || !last.text.utf8.elementsEqual(text.utf8) {
+                page.spelling?.revision = nil
+            }
+        }
         Self.rustField = (identity, field)
         RenderWindows.current.publish(field)
         trace(field, undo: undo)
@@ -92,8 +99,6 @@ extension Screen {
         openInput(e) && pressRustField(p, clicks: clicks, modifiers: modifiers) && rustFieldElement === e
     }
 
-    var spelledField: RenderedField? { rustFieldElement != nil && !Self.rustField.shown.isSecret ? Self.rustField.shown : nil }
-
     var typedField: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.typesTime ? Self.rustField.shown : nil }
 
     func offeredEdits(_ e: Element, at p: CGPoint, placing: Bool) -> Set<EditMenu.Command>? {
@@ -117,9 +122,19 @@ extension Screen {
         return true
     }
 
-    func seenSpelling() -> (seen: Range<Int>, isTyping: Bool)? {
-        guard var answer = askRustField([.string("spelling")]), let start = answer.count(), let end = answer.count(), start <= end, let typing = answer.byte() else { return nil }
-        return (start..<end, typing == 1)
+    func checkSpelling(_ page: RustHostedPage) {
+        guard let checker = Self.speller, let handle = page.handle else { return }
+        let session = rustFieldElement.flatMap { Field.multiline($0) && !Field.secret($0) && !Self.rustField.shown.isSecret ? Self.rustField.shown.session : nil }
+        let last = page.spelling, revision = checker.revision
+        if (session != nil || last != nil) && (last?.revision != revision || last?.frame != page.frameRevision || last?.session != session) {
+            let result = checker.check(page: handle, focused: session != nil)
+            page.spelling = result.tracked ? (page.frameRevision, result.pending || !result.settled ? nil : revision, session) : nil
+            if result.pending { painter.again(1.0 / 60) }
+            if result.changed { _ = page.tick() }
+        }
+        if let field = painter.field, field.edit.selection.isEmpty, painter.glass.keyWindow(),
+           var reply = page.observe([.string("fieldWake"), .double(field.since)]), let delay = reply.double() { painter.again(delay) }
+        if let wake = painter.wake { RenderWindows.current.wake(after: wake, reason: 106) }
     }
 
     func answerRustWishes() {

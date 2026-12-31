@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep};
-use loom_spelling::{QuoteMarks, Script, Speller, Surroundings, SystemChecker, Turn};
+use loom_spelling::{Check, QuoteMarks, Script, Speller, Surroundings, SystemChecker, Turn};
 use std::{sync::Arc, thread};
 
 pub fn open_speller(system: Option<Arc<dyn SystemChecker>>) -> u64 {
@@ -17,13 +17,7 @@ pub(crate) fn check(speller: u64, text: Option<&[u16]>, turn: &Turn, waits: bool
     numbers(|| {
         let text = text.filter(|text| u32::try_from(text.len()).is_ok())?;
         let speller = find::<Speller>(speller)?;
-        let found = if waits {
-            let (found, faults) = speller.settled(text, turn);
-            tell(faults);
-            found
-        } else {
-            speller.check(text, turn)
-        };
+        let found = inspect(&speller, text, turn, waits);
         let typed = found.typed.map_or([u32::MAX; 2], |typed| [typed.start as u32, typed.end as u32]);
         let mut out = vec![found.revision as u32, found.is_waiting.into(), found.checked.start as u32, found.checked.end as u32, typed[0], typed[1]];
         out.extend(found.misspellings.iter().flat_map(|range| [range.start as u32, range.end as u32]));
@@ -50,6 +44,13 @@ pub(crate) fn spelling_word(speller: u64, text: Option<&[u16]>, limit: usize, ac
             Some(lines.flat_map(|line| line.into_iter().chain([0x0A])).map(u32::from).collect())
         })
     }
+}
+
+pub(crate) fn inspect(speller: &Speller, text: &[u16], turn: &Turn, waits: bool) -> Check {
+    if !waits { return speller.check(text, turn) }
+    let (found, faults) = speller.settled(text, turn);
+    tell(faults);
+    found
 }
 
 fn tell(faults: Vec<String>) {

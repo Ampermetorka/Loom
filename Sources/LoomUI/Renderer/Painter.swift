@@ -78,9 +78,6 @@ public final class Painter {
     var art: ((String, Canvas, CGRect) -> Bool)?
     var menu: EditMenu? { didSet { if menu == nil, oldValue?.isReady == true { closingMenu = oldValue } } }
     var closingMenu: EditMenu?
-    #if LOOM_PORTABLE
-    var spelled: [SpelledField] = []
-    #endif
     weak var leftPress: Element?
     var hoverColored: Element?
     var hoverContent: Element?

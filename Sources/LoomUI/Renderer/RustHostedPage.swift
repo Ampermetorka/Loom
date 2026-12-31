@@ -48,6 +48,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private(set) var keyTarget: Element?
     func followKeys() { keyTarget = target([.string("keyboardFocus")]) }
     private(set) var frameRevision: UInt64?
+    var spelling: (frame: UInt64?, revision: Int?, session: UInt32?)?
     var isAwake = true, framesCurrent = false, wheelFrames = false
     var pinScroll: (UInt64, CGPoint)?
     private var landing: [ElementLink] = [], skipsEntrances = false

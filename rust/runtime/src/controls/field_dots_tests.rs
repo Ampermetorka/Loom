@@ -85,34 +85,37 @@ fn dots_lie_under_the_word() {
 
 #[test]
 fn every_mark_on_a_visible_line_has_dots_and_no_other() {
-    let part = "hello wrold teh ";
-    let text = part.repeat(40);
-    let edit = TextEdit::new(&text, 0, true);
-    let lines = lines(part.len(), 40);
-    let shape = Monospace(&lines);
-    let words: Vec<_> = (0..40)
-        .flat_map(|i| {
-            [(0, 5), (6, 11), (12, 15)]
-                .map(|(start, end)| i * part.len() + start..i * part.len() + end)
-        })
-        .collect();
-    let mut shown = 0;
-    for step in 0..=((40. * 18. - 90.) / 7.) as usize {
-        let layout = field(&edit, &shape, step as f64 * 7.);
-        for word in &words {
-            let mut visible = false;
-            layout.rects(word.clone(), |frame| {
-                visible |= frame.y + frame.height > 0. && frame.y < 90.
-            });
-            assert_eq!(
-                !dots(&layout, word.clone()).is_empty(),
-                visible,
-                "{word:?} at {step}"
-            );
-            shown += usize::from(visible);
+    for part in ["hello wrold teh ", "שלום wrold עולם ", "hello שלום עולם "] {
+        let text = part.repeat(40);
+        let edit = TextEdit::new(&text, 0, true);
+        let lines = lines(part.len(), 40);
+        let shape = Monospace(&lines);
+        let mut words = Vec::new();
+        let mut start = 0;
+        for word in text.split_terminator(' ') {
+            let end = start + word.encode_utf16().count();
+            words.push(start..end);
+            start = end + 1;
         }
+        assert!(words.len() > 70);
+        let mut shown = 0;
+        for step in 0..=((40. * 18. - 90.) / 7.) as usize {
+            let layout = field(&edit, &shape, step as f64 * 7.);
+            for word in &words {
+                let mut visible = false;
+                layout.rects(word.clone(), |frame| {
+                    visible |= frame.y + frame.height > 0. && frame.y < 90.
+                });
+                assert_eq!(
+                    !dots(&layout, word.clone()).is_empty(),
+                    visible,
+                    "{word:?} at {step}"
+                );
+                shown += usize::from(visible);
+            }
+        }
+        assert!(shown > 100);
     }
-    assert!(shown > 100);
 }
 
 #[test]

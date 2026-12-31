@@ -4785,16 +4785,12 @@ control_calls! {
 use crate::menu;
 mod text_checking {
     use super::{FAILED_ANSWER, LoomBridgeAnswer, guard, lend, lend_optional, lend_written, spelling};
-    use crate::text_editor;
-    use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, DOT, QUOTE, REPLACEMENT, Span};
+    use crate::{page::spelling as field, text_editor};
+    use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, QUOTE, REPLACEMENT, Span};
 
     #[repr(C)]
     #[derive(Default)]
     struct Flags { count: usize, skips: bool, marked: bool, skipped: Span, next: Span }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Dots { y: f64, size: f64, count: usize }
 
     control_calls! {
         fn loom_checking_clamp(range:Span,length:isize) -> Span = Span::default(), range.clamp(length);
@@ -4827,11 +4823,9 @@ mod text_checking {
             });
         fn loom_checking_mark(editor:u64,index:isize) -> text_editor::Mark = text_editor::Mark::default(), text_editor::mark(editor, index);
         fn loom_editor_spelling_frames(editor:u64,x:f64,y:f64) -> LoomBridgeAnswer = FAILED_ANSWER, text_editor::spelling_frames(editor,x,y);
-        fn loom_checking_dots(line_min_y:f64,line_max_y:f64,baseline:f64,min_x:f64,max_x:f64,inset:f64,origin_y:f64,places:*mut f64,count:usize)
-            -> Dots = Dots::default(), lend_written(places, count, |places| {
-                let (y, count) = checking::dots([line_min_y, line_max_y], baseline, [min_x, max_x], inset, origin_y, places.unwrap_or_default());
-                Dots { y, size: DOT, count }
-            });
+        fn loom_page_spell(page:u64,speller:u64,revision:usize,waits:bool,focused:bool,lookup:bool,offset:usize)
+            -> field::Progress = field::Progress::default(),
+            field::check(page, speller, revision, waits, focused, lookup.then_some(offset)).unwrap_or_default();
         fn loom_typing_kinds(quote:bool,separator:bool,quotes:bool,dashes:bool,corrections:bool,replacements:bool) -> u32 = 0, {
             let settings = [(quotes, QUOTE), (dashes, DASH), (corrections, CORRECTION), (replacements, REPLACEMENT)];
             checking::typing_kinds(quote, separator, settings.iter().filter(|kind| kind.0).fold(0, |all, kind| all | kind.1))
@@ -4858,6 +4852,16 @@ mod text_checking {
     }
 
     #[test]
+    fn page_spelling_rejects_invalid_handles() {
+        let empty = loom_page_spell(0, 0, 9, true, true, true, usize::MAX);
+        assert_eq!(empty, field::Progress::default());
+        let speller = spelling::given(b"SET UTF-8\n", b"1\nhello\n");
+        assert_ne!(speller.id, 0);
+        assert_eq!(loom_page_spell(speller.id, speller.id, 1, false, true, false, 0), empty);
+        assert!(crate::free(speller.id));
+    }
+
+    #[test]
     fn rows_are_read_in_place_and_null_buffers_only_count() {
         let mut rows = [1, 0, 2, 3, 2, 10, 1, 2, 1, 0, 30, 4, 7, 7, 7, 7];
         let found = loom_checking_classify(0, Span::default(), rows.as_mut_ptr(), 3, true, 31, 20, Span::default());
@@ -4866,11 +4870,12 @@ mod text_checking {
         assert_eq!(rows[12..], [7, 7, 7, 7]);
         let empty = loom_checking_classify(0, Span::default(), std::ptr::null_mut(), 2, false, 0, 20, Span::default());
         assert_eq!((empty.count, empty.next), (0, Span::default()));
-        let counted = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., std::ptr::null_mut(), 0);
+        let dots = |places: &mut [f64]| checking::dots([10., 30.], 14., [0., 20.], 0., 0., places);
+        let (y, count) = dots(&mut []);
         let mut places = [0.; 6];
-        let filled = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., places.as_mut_ptr(), 6);
-        assert_eq!((counted.count, counted.y, counted.size), (5, 26., 2.5));
-        assert_eq!((filled.count, places), (5, [0., 4., 8., 12., 16., 0.]));
+        let filled = dots(&mut places);
+        assert_eq!((count, y, checking::DOT), (5, 26., 2.5));
+        assert_eq!((filled.1, places), (5, [0., 4., 8., 12., 16., 0.]));
         let mut words = [1, 0, 5, 3, 1, 0, 15, 1];
         let wrap = loom_checking_classify(0, Span::default(), words.as_mut_ptr(), 2, false, 0, 20, Span::new(18, 2));
         assert_eq!(wrap.next, Span::new(5, 3));

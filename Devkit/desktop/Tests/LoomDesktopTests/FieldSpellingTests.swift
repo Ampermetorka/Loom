@@ -60,7 +60,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         draw(screen)
         XCTAssertEqual(screen.text("name"), "wrold ")
         XCTAssertEqual(asked, 0)
-        XCTAssertTrue(screen.painter.spelled.isEmpty)
+        XCTAssertNil(screen.typing?.spelled)
     }
 
     func testAQuietFrameDoesNotAskThePageWhatItShows() throws {
@@ -68,22 +68,22 @@ final class FieldSpellingTests: DesktopTextTestCase {
         screen.paste(String(repeating: "hello wrold ", count: 5_000))
         for _ in 0..<12 { draw(screen) }
         let spelled = try XCTUnwrap(field.spelled), asked = spelled.queries
-        XCTAssertTrue(spelled.spelling.isPending)
+        XCTAssertTrue(spelled.isPending)
         for _ in 0..<12 { draw(screen) }
-        XCTAssertEqual(spelled.queries, asked)
+        XCTAssertEqual(field.spelled?.queries, asked)
     }
 
     func testAWordIsMarkedWhenTheCaretLeavesIt() throws {
         let (screen, field) = try open()
         type("hello wrold", screen, field)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         type(",", screen, field)
-        XCTAssertEqual(field.spelling.marks, [6..<11])
+        XCTAssertEqual(field.marks, [6..<11])
         type(" teh", screen, field)
-        XCTAssertEqual(field.spelling.marks, [6..<11])
+        XCTAssertEqual(field.marks, [6..<11])
         screen.key("home", modifiers: 0)
         draw(screen)
-        XCTAssertEqual(field.spelling.marks, [6..<11, 13..<16])
+        XCTAssertEqual(field.marks, [6..<11, 13..<16])
     }
 
     func testAMarkGoesAwayWhileTheWordIsTypedOnAndMovesWithTheText() throws {
@@ -91,15 +91,15 @@ final class FieldSpellingTests: DesktopTextTestCase {
         type("wrold hello ", screen, field)
         field.select(5..<5)
         type("s", screen, field)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         type(" ", screen, field)
-        XCTAssertEqual(field.spelling.marks, [0..<6])
+        XCTAssertEqual(field.marks, [0..<6])
         field.select(0..<0)
         type("the ", screen, field)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         screen.key("end", modifiers: 0)
         draw(screen)
-        XCTAssertEqual(field.spelling.marks, [4..<10])
+        XCTAssertEqual(field.marks, [4..<10])
     }
 
     func testDeletingChecksAtOnceLikeTheMacEditor() throws {
@@ -109,7 +109,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         for _ in 0..<2 { screen.key("backspace", modifiers: 0) }
         draw(screen)
         XCTAssertEqual(field.edit.text, "worl hello")
-        XCTAssertEqual(field.spelling.marks, [0..<4])
+        XCTAssertEqual(field.marks, [0..<4])
     }
 
     private func layout(_ screen: Screen, _ field: TypedField) throws -> FieldLayout {
@@ -118,10 +118,9 @@ final class FieldSpellingTests: DesktopTextTestCase {
 
     private func assertVisibleWordsAreChecked(_ screen: Screen, _ field: TypedField, _ step: String, wrong most: Int = 2, line: UInt = #line) throws {
         draw(screen)
-        let spelled = try XCTUnwrap(field.spelled, line: line)
-        for _ in 0..<8 where spelled.spelling.waits(in: spelled.seen) { draw(screen) }
-        let seen = spelled.seen, all = try XCTUnwrap(Screen.speller).misspellings(in: field.edit.text).filter { $0.overlaps(seen) }
-        XCTAssertEqual(field.spelling.marks.filter { $0.overlaps(seen) }, all, step, line: line)
+        for _ in 0..<8 where field.spelled?.waits == true { draw(screen) }
+        let seen = try XCTUnwrap(field.spelled, line: line).seen, all = try XCTUnwrap(Screen.speller).misspellings(in: field.edit.text).filter { $0.overlaps(seen) }
+        XCTAssertEqual(field.marks.filter { $0.overlaps(seen) }, all, step, line: line)
         XCTAssertGreaterThan(all.count, most, step, line: line)
         XCTAssertLessThan(seen.count, 2_000, step, line: line)
         XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1, step, line: line)
@@ -139,8 +138,8 @@ final class FieldSpellingTests: DesktopTextTestCase {
                 draw(screen)
                 try assertVisibleWordsAreChecked(screen, field, "scroll to \(share)")
             }
-            XCTAssertLessThan(field.spelling.marks.count, 1_000)
-            XCTAssertTrue(field.spelling.isPending)
+            XCTAssertLessThan(field.marks.count, 1_000)
+            XCTAssertTrue(try XCTUnwrap(field.spelled).isPending)
         }
     }
 
@@ -175,19 +174,19 @@ final class FieldSpellingTests: DesktopTextTestCase {
         speller.ignore("teh")
         draw(screen)
         let seen = try XCTUnwrap(field.spelled).seen
-        XCTAssertEqual(Set(field.spelling.marks.filter { $0.overlaps(seen) }.map { field.edit[$0] }), ["wrold"])
+        XCTAssertEqual(Set(field.marks.filter { $0.overlaps(seen) }.map { field.edit[$0] }), ["wrold"])
         speller.learn("wrold")
         draw(screen)
-        XCTAssertFalse(field.spelling.marks.contains { $0.overlaps(seen) })
+        XCTAssertFalse(field.marks.contains { $0.overlaps(seen) })
     }
 
     func testWithoutADictionaryAPastedTextAsksForNoFrames() throws {
         let (screen, field) = try open(speller: dictionaryChecker(affixes: "SET UTF-8\n", words: "1\nпривет\n", language: "ru_RU"))
         screen.paste(String(repeating: "hello wrold ", count: 5_000))
         for _ in 0..<3 { draw(screen) }
-        XCTAssertFalse(field.spelling.waits(in: try XCTUnwrap(field.spelled).seen))
+        XCTAssertFalse(try XCTUnwrap(field.spelled).waits)
         XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
     }
 
     func testASecretFieldNeverReachesTheChecker() throws {
@@ -207,7 +206,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
             screen.key("home", modifiers: 0)
             draw(screen)
             XCTAssertEqual(asked, reached, modifier)
-            XCTAssertEqual(screen.painter.spelled.flatMap(\.spelling.marks), reached ? [0..<5, 6..<9] : [], modifier)
+            XCTAssertEqual(screen.typing?.marks ?? [], reached ? [0..<5, 6..<9] : [], modifier)
         }
     }
 
@@ -221,13 +220,14 @@ final class FieldSpellingTests: DesktopTextTestCase {
         draw(screen)
         let field = try XCTUnwrap(screen.typing)
         XCTAssertGreaterThan(try layout(screen, field).block.lines, 8)
+        XCTAssertEqual(try XCTUnwrap(field.spelled).seen, 0..<0)
         var frames = 0
         Screen.speller?.onChange = { frames += 1 }
         type("wrold ", screen, field)
         for _ in 0..<2 {
             XCTAssertEqual(frames, 1)
             draw(screen)
-            XCTAssertEqual(field.spelling.marks, [0..<5])
+            XCTAssertEqual(field.marks, [0..<5])
             XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1)
         }
         XCTAssertEqual(frames, 1)
@@ -244,39 +244,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
                 let seen = try XCTUnwrap(field.spelled).seen
                 XCTAssertTrue((0...12).contains(seen.lowerBound) && (0...12).contains(seen.upperBound), "\(seen)")
             }
-            XCTAssertEqual(field.spelling.marks, [6..<11])
-        }
-    }
-
-    func testMarksAreThoseOfTheWholeTextAfterAnyEdits() throws {
-        let checker = try checker(), long = String(repeating: "hello wrold ", count: 90), run = String(repeating: "wrold,", count: 30), pieces = [long, long + "teh", run, run + run, "wrold", " ", "hello", ",", "-", "teh", "@", "\n", "the", "'", ".", "é", "👍", "s"]
-        _ = checker.misspellings(in: "a hello")
-        var state: UInt64 = 0x5EED
-        func random(_ limit: Int) -> Int {
-            state ^= state << 13
-            state ^= state >> 7
-            state ^= state << 17
-            return Int(state % UInt64(max(1, limit)))
-        }
-        for _ in 0..<40 {
-            var edit = LoomTextEdit(multiline: true), spelling = FieldSpelling()
-            for _ in 0..<60 {
-                let start = random(edit.length + 1), length = random(3) == 0 ? random(8) : 0
-                switch random(8) {
-                case 0: edit.place(start)
-                case 1: edit.revert()
-                case 2: edit.redo()
-                default: edit.replace(start..<min(edit.length, start + length), with: pieces[random(pieces.count)], as: random(2) == 0 ? .typing : .other)
-                }
-                if random(3) > 0 {
-                    let from = random(edit.length + 1)
-                    spelling.update(.init(edit), checker, seen: random(2) == 0 ? 0..<Int.max : from..<from + random(400))
-                }
-                if edit.length > 6_000 { edit.replace(0..<random(edit.length), with: "") }
-            }
-            spelling.update(.init(edit), checker, isLeft: true)
-            while spelling.isPending { spelling.update(.init(edit), checker, isLeft: true) }
-            XCTAssertEqual(spelling.marks, checker.misspellings(in: edit.text), edit.text.debugDescription)
+            XCTAssertEqual(field.marks, [6..<11])
         }
     }
 
@@ -287,19 +255,61 @@ final class FieldSpellingTests: DesktopTextTestCase {
         screen.edit(1, session: field.session, range: nil, text: "teh", selected: nil)
         draw(screen)
         XCTAssertEqual(field.edit.marked, 0..<3)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         screen.edit(1, session: field.session, range: nil, text: "teh ", selected: nil)
         draw(screen)
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         screen.edit(0, session: field.session, range: nil, text: "teh", selected: nil)
         draw(screen)
         XCTAssertEqual(field.edit.text, "tehwrold hello ")
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         type(" ", screen, field)
-        XCTAssertEqual(field.spelling.marks, [0..<3])
+        XCTAssertEqual(field.marks, [0..<3])
         screen.key("end", modifiers: 0)
         draw(screen)
-        XCTAssertEqual(field.spelling.marks, [0..<3, 4..<9])
+        XCTAssertEqual(field.marks, [0..<3, 4..<9])
+    }
+
+    func testComposingAfterAnEmojiKeepsTheCandidateAtTheCaretAndDefersSpelling() throws {
+        for (steps, commit) in [(["n", "ni", "nihao"], "你好"), (["に", "にほん", "にほんご", "日本語"], "日本語"), (["ㅎ", "하", "한", "한ㄱ", "한그", "한글"], "한글"), (["´"], "é")] {
+            let (screen, field) = try open()
+            type("wrold 👍 ", screen, field)
+            let start = field.edit.length
+            XCTAssertEqual(field.marks, [0..<5])
+            for text in steps {
+                let length = text.utf16.count, end = start + length
+                screen.edit(1, session: field.session, range: nil, text: text, selected: length..<length)
+                draw(screen)
+                XCTAssertEqual(field.edit.marked, start..<end)
+                XCTAssertEqual(field.edit.selection, end..<end)
+                let caret = try XCTUnwrap(screen.caret(field.session, end..<end))
+                XCTAssertGreaterThan(caret.height, 0)
+                XCTAssertEqual(try XCTUnwrap(screen.activeEditor).frame.minX, caret.minX, accuracy: 1)
+                XCTAssertEqual(field.marks, [0..<5])
+            }
+            screen.edit(0, session: field.session, range: nil, text: commit, selected: nil)
+            draw(screen)
+            XCTAssertNil(field.edit.marked)
+            XCTAssertEqual(field.edit.text, "wrold 👍 " + commit)
+            type(" teh ", screen, field)
+            XCTAssertEqual(field.marks, try XCTUnwrap(Screen.speller).misspellings(in: field.edit.text))
+        }
+    }
+
+    func testDictionaryChangeWaitsForPreeditToBeCleared() throws {
+        let (screen, field) = try open()
+        type("teh wrold ", screen, field)
+        screen.edit(1, session: field.session, range: nil, text: "ni", selected: 2..<2)
+        draw(screen)
+        Screen.speller?.ignore("teh")
+        draw(screen)
+        XCTAssertEqual(field.marks, [0..<3, 4..<9])
+        screen.edit(1, session: field.session, range: nil, text: "", selected: 0..<0)
+        screen.edit(2, session: field.session, range: nil, text: "", selected: nil)
+        draw(screen)
+        XCTAssertNil(field.edit.marked)
+        XCTAssertEqual(field.edit.text, "teh wrold ")
+        XCTAssertEqual(field.marks, [4..<9])
     }
 
     func testOnlyFieldsWithSeveralLinesAndNoSecretAreChecked() throws {
@@ -307,7 +317,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
             var asked = 0
             let (screen, field) = try open(modifiers, speller: checker { asked += 1 })
             type("wrold ", screen, field)
-            XCTAssertEqual(field.spelling.marks, [], modifiers)
+            XCTAssertEqual(field.marks, [], modifiers)
             XCTAssertEqual(asked, 0, modifiers)
             XCTAssertEqual(try menu(screen, field, at: 2).rows.first?.command, .undo, modifiers)
         }
@@ -319,11 +329,11 @@ final class FieldSpellingTests: DesktopTextTestCase {
         XCTAssertTrue(screen.focus(on: "other"))
         draw(screen)
         XCTAssertEqual(field.spelled?.isLeft, true)
-        XCTAssertEqual(field.spelling.marks, [6..<11])
+        XCTAssertEqual(field.marks, [6..<11])
         XCTAssertTrue(screen.focus(on: "name"))
         draw(screen)
         XCTAssertEqual(field.spelled?.isLeft, false)
-        XCTAssertEqual(screen.typing?.spelling.marks, [6..<11])
+        XCTAssertEqual(screen.typing?.marks, [6..<11])
     }
 
     func testMarksStayInEveryFieldThatLostTheFocus() throws {
@@ -332,15 +342,18 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let source = "state one = \"\"\nstate two = \"\"\nstate three = \"\"\nVStack { " + names.map { "TextField(\"Message\", text: $\($0)).id(\"\($0)\").lineLimit(5).frame(width: 400, height: 60)" }.joined(separator: "; ") + " }"
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         draw(screen)
-        for _ in 0..<2 {
+        var fields: [TypedField] = []
+        for round in 0..<2 {
             for name in names {
                 XCTAssertTrue(screen.focus(on: name))
                 draw(screen)
-                try type("wrold ", screen, XCTUnwrap(screen.typing))
+                let field = try XCTUnwrap(screen.typing)
+                if round == 0 { fields.append(field) }
+                type("wrold ", screen, field)
             }
         }
-        XCTAssertEqual(screen.painter.spelled.map(\.spelling.marks), Array(repeating: [0..<5, 6..<11], count: 3))
-        XCTAssertEqual(screen.typing?.spelling.marks, [0..<5, 6..<11])
+        XCTAssertEqual(fields.map(\.marks), Array(repeating: [0..<5, 6..<11], count: 3))
+        XCTAssertEqual(screen.typing?.marks, [0..<5, 6..<11])
     }
 
     func testTheMenuOpensWholeWhenTheGuessesAreFound() throws {
@@ -394,26 +407,12 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let (screen, field) = try open(speller: checker(work: { find, _ in searches.append(find) }))
         type("hello wrold ", screen, field)
         _ = try menu(screen, field, at: 8)
-        XCTAssertEqual(String(decoding: searches[0]().map(UInt16.init), as: UTF16.self), "world\nworld\nworlds\n")
+        let first = try XCTUnwrap(searches.first)
+        XCTAssertEqual(String(decoding: first().map(UInt16.init), as: UTF16.self), "world\nworld\nworlds\n")
         screen.key("escape", modifiers: 0)
         draw(screen)
         _ = try menu(screen, field, at: 8)
         XCTAssertEqual(searches.map { String(decoding: $0().map(UInt16.init), as: UTF16.self) }, ["", "world\nworld\nworlds\n"])
-    }
-
-    func testMarksStayWhileALongTextIsCheckedAgain() throws {
-        let checker = try checker(), text = String(repeating: "hello wrold teh ", count: 800)
-        var edit = LoomTextEdit(multiline: true), spelling = FieldSpelling()
-        edit.replace(with: text)
-        repeat { spelling.update(.init(edit), checker, isLeft: true) } while spelling.isPending
-        XCTAssertEqual(spelling.marks.count, 1_600)
-        checker.ignore("teh")
-        spelling.update(.init(edit), checker, isLeft: true)
-        XCTAssertTrue(spelling.isPending)
-        XCTAssertGreaterThan(spelling.marks.count, 1_200)
-        while spelling.isPending { spelling.update(.init(edit), checker, isLeft: true) }
-        XCTAssertEqual(spelling.marks, checker.misspellings(in: text))
-        XCTAssertEqual(spelling.marks.count, 800)
     }
 
     func testAGuessReplacesTheWordInOneStep() throws {
@@ -427,11 +426,11 @@ final class FieldSpellingTests: DesktopTextTestCase {
         screen.choose(.guess("world"))
         draw(screen)
         XCTAssertEqual(field.edit.text, "hello world ")
-        XCTAssertEqual(field.spelling.marks, [])
+        XCTAssertEqual(field.marks, [])
         screen.key("z", modifiers: 18)
         draw(screen)
         XCTAssertEqual(field.edit.text, "hello wrold ")
-        XCTAssertEqual(field.spelling.marks, [6..<11])
+        XCTAssertEqual(field.marks, [6..<11])
     }
 
     func testTheMenuOfAWrongWordIsInTheLanguageOfTheApp() throws {
@@ -458,7 +457,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
             screen.choose(command)
             draw(screen)
             XCTAssertEqual(field.edit.text, "wrold hello ")
-            XCTAssertEqual(field.spelling.marks, [])
+            XCTAssertEqual(field.marks, [])
         }
     }
 

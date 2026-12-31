@@ -1,6 +1,5 @@
 import CLoomBridge
 import Foundation
-import LoomGeometry
 
 public struct LoomTextCheckingSession: Equatable {
     public enum Mark: Int, Equatable {
@@ -125,20 +124,6 @@ public struct LoomTextCheckingSession: Equatable {
 
     public static func adjustedCaret(from caret: Int, applied: [AppliedSubstitution], finalTextLength: Int) -> Int {
         loom_typing_caret(caret, applied.flatMap { [$0.range.location, $0.range.length, $0.replacementLength] }, applied.count, finalTextLength, 0, 0)
-    }
-
-    public static func underlineDotRects(
-        lineMinY: Double,
-        lineMaxY: Double,
-        baselineOffsetY: Double,
-        boundsMinX: Double,
-        boundsMaxX: Double,
-        insetX: Double,
-        originY: Double
-    ) -> [LoomRect] {
-        var places = [Double](repeating: 0, count: loom_checking_dots(lineMinY, lineMaxY, baselineOffsetY, boundsMinX, boundsMaxX, insetX, originY, nil, 0).count)
-        let dots = loom_checking_dots(lineMinY, lineMaxY, baselineOffsetY, boundsMinX, boundsMaxX, insetX, originY, &places, places.count)
-        return places.map { LoomRect(x: $0, y: dots.y, width: dots.size, height: dots.size) }
     }
 }
 

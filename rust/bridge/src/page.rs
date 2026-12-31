@@ -18,6 +18,7 @@ pub(crate) mod keyframes;
 pub(crate) mod flights;
 mod state;
 mod text_hit;
+pub(crate) mod spelling;
 #[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
@@ -111,6 +112,7 @@ struct LivePage {
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
     editing: (Option<loom_runtime::identity::InstanceId>, u64),
+    spelling: Vec<spelling::Field>,
     pressed_search: Option<loom_runtime::identity::InstanceId>,
     find: find::Find,
     scrolls: ScrollPlaces,
@@ -238,6 +240,7 @@ impl LivePage {
             selection: None,
             drag_revision: None,
             editing: (None, 0),
+            spelling: Vec::new(),
             pressed_search: None,
             find: Default::default(),
             scrolls: ScrollPlaces::default(),

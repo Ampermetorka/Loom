@@ -43,6 +43,18 @@ public final class LoomSpellingChecker {
                                  typed: found[4] < Int(UInt32.max) ? found[4] ..< found[5] : nil)
     }
 
+    package func check(page: UInt64, focused: Bool, at offset: Int? = nil) -> LoomPageSpelling {
+        let result = speller.use { loom_page_spell(page, $0, revision, work == nil, focused, offset != nil, offset ?? 0) }
+        if let work {
+            if result.waiting {
+                work({ @Sendable [speller] in
+                    (try? speller.use { loom_spelling_check($0, [], 0, 0, 0, .max, .max, .max, true, 0) }.numbers()) ?? []
+                }) { [weak self] in self?.follow($0) }
+            }
+        } else { follow([UInt32(result.revision)]) }
+        return result
+    }
+
     public func suggestions(for word: String, limit: Int = 8, isWanted: @escaping @Sendable () -> Bool = { true }, done: @escaping ([String]) -> Void) {
         search(Array(word.utf16), limit, isWanted) { done(Array($0.dropFirst())) }
     }

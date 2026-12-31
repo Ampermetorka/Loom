@@ -37,12 +37,18 @@ final class TypedField {
 }
 
 extension TypedField {
-    var spelled: SpelledField? { screen.painter.spelled.first { $0.element === element } }
-    var spelling: FieldSpelling { spelled?.spelling ?? FieldSpelling() }
-}
+    var spelled: (seen: Range<Int>, queries: Int, isLeft: Bool, isPending: Bool, waits: Bool, marks: [Range<Int>])? {
+        guard let element, let page = screen.hostedPage, let id = page.handles([element]).first?.id, var answer = page.observe([.string("spelling"), .int(id)]),
+              let start = answer.count(), let end = answer.count(), let queries = answer.count(), let left = answer.byte(), let pending = answer.byte(), let waits = answer.byte() else { return nil }
+        var marks: [Range<Int>] = []
+        while !answer.isAtEnd {
+            guard let first = answer.count(), let last = answer.count() else { return nil }
+            marks.append(first..<last)
+        }
+        return (start..<end, queries, left == 1, pending == 1, waits == 1, marks)
+    }
 
-extension FieldSpelling.Typed {
-    init(_ edit: LoomTextEdit) { self.init(text: edit.text, selection: edit.selection, isMarked: edit.marked != nil, isTyping: edit.isTyping) }
+    var marks: [Range<Int>] { spelled?.marks ?? [] }
 }
 
 extension Screen {

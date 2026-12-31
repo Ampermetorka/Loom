@@ -201,15 +201,6 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             Some(vec![allowed.into()])
         }
         [Input::List(_), Input::Text("menu")] => Some(live.page.offered_edits().ok()??.map(u8::from).to_vec()),
-        [Input::List(_), Input::Text("spelling")] if !live.page.types_secret() => {
-            let is_typing = live.page.field_edit()?.is_typing();
-            let seen = seen_units(live)?;
-            let mut w = frame::Writer(Vec::with_capacity(9));
-            w.count(seen.start)?;
-            w.count(seen.end)?;
-            w.byte(is_typing.into())?;
-            Some(w.0)
-        }
         [Input::List(_), Input::Text("owner")] => Some(live.editing.0?.0.to_le_bytes().to_vec()),
         [Input::List(_), Input::Text("bounds")] => {
             let at = live.page.snapshot().ok()?.layout.mounted_instance(live.editing.0?)?;
@@ -240,9 +231,11 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
     }
 }
 
-fn seen_units(live: &super::LivePage) -> Option<std::ops::Range<usize>> {
+pub(super) fn seen_units(live: &super::LivePage) -> Option<std::ops::Range<usize>> {
     const MARGIN: usize = 2;
+    if live.page.types_secret() { return None }
     let length = live.page.field_edit()?.length();
+    if length == 0 { return Some(0..0) }
     let Some(host) = TYPING.get() else { return Some(0..length) };
     let Rows { rows, area } = (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None });
     let is_seen = |row: &loom_runtime::controls::typing::Row| row.y + row.height > area.y && row.y < area.y + area.height;
@@ -7665,6 +7658,39 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn page_spelling_paints_the_live_edit_and_forgets_a_protected_field() {
+        install_field_host();
+        let id = hosted(r#"
+            state hidden = false
+            state name = ""
+            TextField("Name", text: $name).lineLimit(3).secure(hidden).frame(width: 200, height: 50)
+        "#);
+        let checker = crate::spelling::given(b"SET UTF-8\n", b"1\nhello\n");
+        let check = || super::super::spelling::check(id, checker.id, 0, true, true, None).unwrap();
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Paste("hello wrold "));
+        check();
+        let handle = find::<PageHandle>(id).unwrap();
+        let identity = handle.lock().unwrap().as_mut().unwrap().page.focused_identity().unwrap();
+        let marks = || crate::with_page_snapshot(id, |s| {
+            let at = s.layout.mounted_instance(identity)?;
+            let field = s.layout.misspelled(s.layout.element(at as usize)?)?;
+            Some((field.edit.text().to_owned(), field.marks.clone()))
+        }).unwrap();
+        assert_eq!(marks(), Some(("hello wrold ".into(), vec![6..11])));
+        type_field(id, Typed::Select([0, 0]));
+        type_field(id, Typed::Paste("👍 "));
+        check();
+        assert_eq!(marks(), Some(("👍 hello wrold ".into(), vec![9..14])));
+        update_first_slot(id, Input::Bool(true));
+        check();
+        assert_eq!(marks(), None);
+        assert!(handle.lock().unwrap().as_ref().unwrap().spelling.is_empty());
+        assert!(crate::free(checker.id));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn the_spelling_of_a_field_hears_what_is_seen_and_typed_but_never_a_secret() {
         install_field_host();
         let id = open(r#"
@@ -7674,16 +7700,20 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 TextField("Hidden").secretField("hidden").frame(width: 200, height: 50)
             }
         "#);
-        let heard = || ask_editor(id, "spelling");
-        let seen = |end: u8, typing: u8| Some(vec![0, 0, 0, 0, end, 0, 0, 0, typing]);
+        let heard = || {
+            let handle = find::<PageHandle>(id)?;
+            let guard = handle.lock().ok()?;
+            let live = guard.as_ref()?;
+            Some((super::seen_units(live)?, live.page.field_edit()?.is_typing()))
+        };
         type_field(id, Typed::Focus(Some(0), None));
-        assert_eq!(heard(), seen(3, 0));
+        assert_eq!(heard(), Some((0..3, false)));
         type_field(id, Typed::Text(" two"));
-        assert_eq!(heard(), seen(7, 1));
+        assert_eq!(heard(), Some((0..7, true)));
         type_field(id, Typed::Select([2, 2]));
-        assert_eq!(heard(), seen(7, 0));
+        assert_eq!(heard(), Some((0..7, false)));
         type_field(id, Typed::Paste("x"));
-        assert_eq!(heard(), seen(8, 0));
+        assert_eq!(heard(), Some((0..8, false)));
         type_field(id, Typed::Focus(Some(1), None));
         type_field(id, Typed::Text("word"));
         assert_eq!(heard(), None);

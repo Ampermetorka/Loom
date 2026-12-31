@@ -1,11 +1,12 @@
+use crate::Turn;
 use crate::text::{Word, in_turn, typed_at, widened, words};
 use std::{ops::Range, time::Duration};
 
 const MOST_LETTERS: usize = 4096;
 const LONGEST_TURN: Duration = Duration::from_millis(4);
 
-pub struct Edited<'a> {
-    pub letters: &'a [u16],
+pub struct Edited {
+    pub letters: Option<Vec<u16>>,
     pub selection: Range<usize>,
     pub is_typing: bool,
     pub is_composing: bool,
@@ -67,17 +68,17 @@ impl FieldSpelling {
         self.revision != Some(revision) || self.waits_in(seen)
     }
 
-    pub fn update(
-        &mut self,
-        edit: Edited<'_>,
-        revision: usize,
-        seen: Range<usize>,
-        check: impl FnMut(&Word, &mut Vec<Range<usize>>),
-    ) {
-        self.follow(edit.letters);
+    pub fn composing(&self) -> bool {
+        self.was_composing
+    }
+
+    pub fn prepare(&mut self, edit: Edited, revision: usize, seen: Range<usize>) -> Option<Turn> {
+        if let Some(letters) = edit.letters {
+            self.follow(letters);
+        }
         if edit.is_composing {
             self.was_composing = true;
-            return;
+            return None;
         }
         let typed = (edit.is_typing || self.was_composing) && !edit.is_left && edit.selection.is_empty();
         self.was_composing = false;
@@ -95,9 +96,9 @@ impl FieldSpelling {
                 self.add(word);
             }
         }
-        let caret = typed.then_some(edit.selection.start);
+        let caret = if typed { edit.selection.start } else { usize::MAX };
         self.selection = edit.selection;
-        self.check(seen, caret, check);
+        Some(Turn { range: self.pending.first_in(seen)?, caret, most: MOST_LETTERS, longest: self.longest_turn })
     }
 
     fn add(&mut self, range: Range<usize>) {
@@ -105,22 +106,16 @@ impl FieldSpelling {
         self.pending.insert(if range.is_empty() { around } else { range });
     }
 
-    fn follow(&mut self, letters: &[u16]) {
+    fn follow(&mut self, letters: Vec<u16>) {
         if self.letters == letters {
             return;
         }
         let same = |pair: &(&u16, &u16)| pair.0 == pair.1;
-        let start = self.letters.iter().zip(letters).take_while(same).count();
+        let start = self.letters.iter().zip(&letters).take_while(same).count();
         let (old, new) = (&self.letters[start..], &letters[start..]);
         let end = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
         let (last, next) = (start + old.len() - end, start + new.len() - end);
-        if end == 0 && last == self.letters.len() {
-            self.letters.truncate(start);
-            self.letters.extend_from_slice(&letters[start..]);
-        } else {
-            self.letters
-                .splice(start..last, letters[start..next].iter().copied());
-        }
+        self.letters = letters;
         let untouched = |range: Range<usize>| {
             if range.end < start {
                 Some(range)
@@ -146,21 +141,28 @@ impl FieldSpelling {
         }
     }
 
-    fn check(&mut self, seen: Range<usize>, caret: Option<usize>, mut check: impl FnMut(&Word, &mut Vec<Range<usize>>)) {
-        let Some(wanted) = self.pending.first_in(seen) else { return };
-        let after = wanted.start;
-        let mut range = widened(&self.letters, wanted, MOST_LETTERS);
-        let words = words(&self.letters, range.clone());
-        let typed = caret.and_then(|caret| typed_at(&words, caret));
-        let mut found = Vec::new();
-        range.end = in_turn(&words, typed, after, range.end, self.longest_turn, |word| check(word, &mut found));
+    pub fn finish(&mut self, range: Range<usize>, typed: Option<Range<usize>>, found: Vec<Range<usize>>) -> bool {
         self.pending.remove(range.clone());
-        if let Some(typed) = typed {
-            self.skipped = Some(words[typed].range.clone());
+        if typed.is_some() {
+            self.skipped = typed;
         }
-        self.marks.retain(|mark| mark.end <= range.start || range.end <= mark.start);
-        self.marks.append(&mut found);
-        self.marks.sort_by_key(|mark| mark.start);
+        let first = self.marks.partition_point(|r| r.end <= range.start);
+        let last = self.marks.partition_point(|r| r.start < range.end);
+        if self.marks[first..last] == found {
+            return false;
+        }
+        self.marks.splice(first..last, found);
+        true
+    }
+
+    pub fn update(&mut self, edit: Edited, revision: usize, seen: Range<usize>, mut check: impl FnMut(&Word, &mut Vec<Range<usize>>)) {
+        let Some(turn) = self.prepare(edit, revision, seen) else { return };
+        let mut range = widened(&self.letters, turn.range.clone(), turn.most);
+        let words = words(&self.letters, range.clone());
+        let typed = typed_at(&words, turn.caret);
+        let mut found = Vec::new();
+        range.end = in_turn(&words, typed, turn.range.start, range.end, turn.longest, |word| check(word, &mut found));
+        self.finish(range, typed.map(|i| words[i].range.clone()), found);
     }
 }
 
@@ -225,7 +227,7 @@ mod tests {
         }
 
         fn update(&mut self, is_typing: bool, is_left: bool, seen: Range<usize>) {
-            let edit = Edited { letters: &self.letters, selection: self.selection.clone(), is_typing, is_composing: self.is_composing, is_left };
+            let edit = Edited { letters: Some(self.letters.clone()), selection: self.selection.clone(), is_typing, is_composing: self.is_composing, is_left };
             let words = &self.words;
             self.spelling.update(edit, 0, seen, |word, found| wrong(words, word, found));
         }
@@ -310,7 +312,7 @@ mod tests {
         field.letters = "hello wrold ".repeat(20).encode_utf16().collect();
         let (mut turns, mut checked) = (0, 0);
         while field.spelling.needs_update(0, 0..usize::MAX) {
-            let edit = Edited { letters: &field.letters, selection: 0..0, is_typing: false, is_composing: false, is_left: true };
+            let edit = Edited { letters: Some(field.letters.clone()), selection: 0..0, is_typing: false, is_composing: false, is_left: true };
             field.spelling.update(edit, 0, 0..usize::MAX, |word, found| {
                 checked += 1;
                 if checked % 10 == 0 {

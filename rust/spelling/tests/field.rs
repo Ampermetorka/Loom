@@ -20,7 +20,7 @@ fn the_marks_of_a_field_are_those_of_swift_after_any_edits() {
         let [is_typing, is_composing, is_left, is_pending, waits] = flags.chars().map(|flag| flag == '1').collect::<Vec<_>>()[..] else {
             panic!("{line}");
         };
-        let edit = Edited { letters: &letters, selection: range(selection), is_typing, is_composing, is_left };
+        let edit = Edited { letters: Some(letters), selection: range(selection), is_typing, is_composing, is_left };
         let revision = revision.parse().unwrap();
         spelling.update(edit, revision, range(seen), |word, found| {
             if (word.range.len() + revision) % 3 == 1 {

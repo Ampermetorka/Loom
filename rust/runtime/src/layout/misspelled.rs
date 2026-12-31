@@ -70,6 +70,13 @@ impl PageLayout {
     }
 
     fn checked_field(&self, session: &Session<'_>, identity: InstanceId) -> Result<Option<String>> {
+        let Some(element) = self.spelling_element(session, identity)? else { return Ok(None) };
+        let node = &session.instances()[self.instance_of(element) as usize];
+        let props = node.properties.slice(session.properties()).ok_or(crate::values::Error::InvalidReference)?;
+        Ok(Some(field_prefix(session.values(), props, Kind::TextField, true).into_owned()))
+    }
+
+    pub fn spelling_element(&self, session: &Session<'_>, identity: InstanceId) -> Result<Option<u32>> {
         let Some(element) = self.live(identity).filter(|&element| self.layout.tree.n(element).kind == Kind::TextField) else {
             return Ok(None);
         };
@@ -81,6 +88,6 @@ impl PageLayout {
         if has(SECURE, &truth) || has(SECRET_FIELD, &truth) || has(SECRET_TEXT, &truth) || !has(LINE_LIMIT, &|value| values.integer(value).unwrap_or(1) > 1) {
             return Ok(None);
         }
-        Ok(Some(field_prefix(values, props, Kind::TextField, true).into_owned()))
+        Ok(Some(element))
     }
 }
