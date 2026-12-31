@@ -436,6 +436,7 @@ pub(super) enum MacPageException {
     PathText,
     SnapshotFlight,
     SectionControllers,
+    NativePaintOrder,
     RowInteraction,
     BackdropSurface,
     ShaderSource,
@@ -472,10 +473,15 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     if uses(AlongPath) { return Some(PathText); }
     if uses(SnapshotSource) || uses(OnFlight) { return Some(SnapshotFlight); }
     if let Some(Value::Record(id)) = doc.meta
-        && let Some((keys, _)) = doc.constants.record(id)
-        && keys.iter().any(|&key| doc.constants.string(key) == Some("sections"))
+        && let Some((keys, values)) = doc.constants.record(id)
     {
-        return Some(SectionControllers);
+        for (&key, &value) in keys.iter().zip(values) {
+            match doc.constants.string(key) {
+                Some("sections") => return Some(SectionControllers),
+                Some("nativesFollowPaintOrder") if doc.truth(value) => return Some(NativePaintOrder),
+                _ => {}
+            }
+        }
     }
     if uses(OnMove) || uses(RowPin) || uses(Reveal) { return Some(RowInteraction); }
     if uses(Backdrop) || uses(GlassGroup) { return Some(BackdropSurface); }
