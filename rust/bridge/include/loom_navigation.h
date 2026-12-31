@@ -9,8 +9,6 @@ double loom_route_x(double x, double width, double container, bool rtl);
 typedef struct { LoomControlRect frame; double offset; uint32_t node, ordinal; bool found; } LoomRevealLocation;
 LoomRevealLocation loom_reveal_location(uint64_t page, const uint8_t *_Nullable id, size_t count, uint32_t scroll);
 bool loom_reveal_ready(uint64_t page, const uint8_t *_Nullable id, size_t count);
-uint8_t loom_reveal_pending(bool minimal, bool same, bool matching, bool waiting, uint8_t answer);
-bool loom_reveal_due(bool minimal, bool waiting);
 double loom_reveal_center(double viewport, double top, double bottom, double content, double scale, double row, double height);
 typedef struct { double from, to, duration, offset; bool accepted, run, stop; } LoomStageUpdate;
 typedef struct { double travel; uint64_t turn; bool slide, stop; } LoomHeaderDeparture;
@@ -64,14 +62,5 @@ LoomHeaderStep loom_nav_header(double reserved, double bottom, double height, do
 bool loom_nav_moves(double width, double height);
 typedef struct { double duration, fade, span, opacity, scale; bool zoom; } LoomFlightDropLook;
 LoomFlightDropLook loom_flight_drop(double scale, double duration, double fade, bool spring, double elapsed);
-bool loom_flight_visible(LoomControlRect frame);
-double loom_flight_wait(double timeout);
-double loom_flight_end(double since, double hold, double timeout);
-bool loom_flight_poll(bool empty, bool polling);
-bool loom_flight_due(double now, double until);
-bool loom_flight_snapshot(bool snapshot, bool picture);
-bool loom_flight_same(bool id, bool window);
-bool loom_flight_mask(double radius);
-bool loom_flight_release(bool overlay, bool animation);
 
 #endif

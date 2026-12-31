@@ -4928,7 +4928,6 @@ mod text_checking {
     }
 
     control_calls! {
-        fn loom_checking_clamp(range:Span,length:isize) -> Span = Span::default(), range.clamp(length);
         fn loom_checking_record(editor:u64,reset:bool,track:bool,edited:Span,delta:isize,length:isize) -> bool = false, {
             editor != 0 && text_editor::edit(editor, |editor| {
                 if reset {
@@ -5499,7 +5498,6 @@ numbers!(ControlRect DustWord);
 control_calls! {
     fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
     fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> scroll::ScrollPlacement = scroll::ScrollPlacement::UNCHANGED, view.motion(delta);
-    fn loom_scroll_bottom(value:f64,limit:f64) -> bool = false, value>=limit-0.5;
 }
 control_calls! {
     fn loom_wheel_autoscroll(rendered:bool,limit:f64,y:f64,top:f64,height:f64) -> f64 = 0., scroll::autoscroll(rendered,limit,y,top,height);
@@ -5512,7 +5510,6 @@ control_calls! {
             _ => ControlRect::default(),
         }
     };
-    fn loom_scroll_leading(value:f64,limit:f64,horizontal:bool,rtl:bool,pager:bool) -> f64 = value, if horizontal && rtl && !pager {limit-value} else {value};
 }
 
 use loom_motion::menu as placement;
@@ -5541,7 +5538,6 @@ control_calls! {
     fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
     fn loom_scroll_install(ticket:navigation::Ticket,before:f64,placed:f64,limit:f64,scale:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::install(ticket,before,placed,limit,scale,now);
     fn loom_scroll_area(view:scroll::Viewport,scroll:bool,pager:bool) -> scroll::ScrollArea = scroll::ScrollArea::default(), view.area(scroll,pager);
-    fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
 }
 
@@ -5632,8 +5628,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_slide_delta(current:f64,x:f64,y:f64,horizontal:bool,anchor:f64,top:f64,leading:f64) -> f64 = f64::NAN, scroll::slide_delta(current,x,y,horizontal,anchor,top,leading);
-    fn loom_slide_request(distance:f64,bounce:f64) -> f64 = 0., scroll::slide_request(distance,bounce);
     fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., scroll::slide_adopt(offset,overscroll,vertical);
 }
 
@@ -5659,15 +5653,6 @@ control_calls! {
 
 control_calls! {
     fn loom_flight_drop(scale:f64,duration:f64,fade:f64,spring:bool,elapsed:f64) -> flight::DropLook = flight::DropLook::default(), flight::drop_look(scale,duration,fade,spring,elapsed);
-    fn loom_flight_visible(frame:ControlRect) -> bool = false, flight::visible(frame);
-    fn loom_flight_wait(timeout:f64) -> f64 = 0.05, timeout.max(0.05);
-    fn loom_flight_end(since:f64,hold:f64,timeout:f64) -> f64 = since, since+hold+timeout;
-    fn loom_flight_poll(empty:bool,polling:bool) -> bool = false, !empty && !polling;
-    fn loom_flight_due(now:f64,until:f64) -> bool = false, now>=until;
-    fn loom_flight_snapshot(snapshot:bool,picture:bool) -> bool = false, snapshot || picture;
-    fn loom_flight_same(id:bool,window:bool) -> bool = false, id && window;
-    fn loom_flight_mask(radius:f64) -> bool = false, radius>0.;
-    fn loom_flight_release(overlay:bool,animation:bool) -> bool = false, !overlay && !animation;
 }
 
 control_calls! {
@@ -5696,11 +5681,6 @@ extern "C" fn loom_reveal_location(page:u64, id:*const u8, count:usize, scroll:u
 #[unsafe(no_mangle)]
 extern "C" fn loom_reveal_ready(page:u64,id:*const u8,count:usize)->bool{
     guard(false, || shown_string(id,count,|name|crate::page::reveal_ready(page,name)).unwrap_or(false))
-}
-
-control_calls! {
-    fn loom_reveal_pending(minimal:bool,same:bool,matching:bool,waiting:bool,answer:u8) -> u8 = 0, nav::pending(minimal,same,matching,waiting,answer);
-    fn loom_reveal_due(minimal:bool,waiting:bool) -> bool = false, minimal && !waiting;
 }
 
 numbers!(scroll::PathFrame);

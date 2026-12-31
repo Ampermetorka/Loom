@@ -505,31 +505,6 @@ fn swipe_queries_observe_the_stage_after_callbacks() {
     assert_eq!(steps(4, &[]), [4, 12]);
 }
 
-pub fn pending(minimal: bool, same: bool, matching: bool, waiting: bool, answer: u8) -> u8 {
-    if !matching || minimal && !same {
-        return 0;
-    }
-    if !minimal {
-        return 1;
-    }
-    match answer {
-        0 => 2,
-        1 if !waiting => 3,
-        4 => 4,
-        _ => 5,
-    }
-}
-
-#[test]
-fn pending_reveals_do_not_retry_missing_rows_or_confuse_replacements() {
-    assert_eq!(pending(false, false, true, false, 0), 1);
-    assert_eq!(pending(true, false, true, false, 0), 0);
-    assert_eq!(pending(true, true, true, false, 0), 2);
-    assert_eq!(pending(true, true, true, false, 1), 3);
-    assert_eq!(pending(true, true, true, true, 1), 5);
-    assert_eq!(pending(true, true, true, true, 4), 4);
-}
-
 #[test]
 fn a_locked_route_consumes_and_an_index_below_the_depth_is_a_screen() {
     let locked = key_route(true, true, 2);

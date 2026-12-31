@@ -39,10 +39,8 @@ typedef struct { double value, content, length, leading, trailing; bool horizont
 double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);
 typedef struct { double offset; int8_t bottom; } LoomScrollPlacement;
 LoomScrollPlacement loom_scroll_move(LoomScrollViewport view, double delta);
-bool loom_scroll_bottom(double value, double limit);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 LoomControlRect loom_scroll_spring(double duration);
-double loom_scroll_leading(double value, double limit, bool horizontal, bool rtl, bool pager);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
@@ -59,7 +57,6 @@ LoomScrollFrame loom_scroll_install(LoomScrollTicket ticket, double before, doub
 LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double current, double limit);
 typedef struct { double limit, fraction; bool accessible; } LoomScrollArea;
 LoomScrollArea loom_scroll_area(LoomScrollViewport view, bool scroll, bool pager);
-double loom_scroll_elastic(double value, double limit);
 int8_t loom_scroll_settle(LoomScrollViewport view);
 typedef struct { bool consumed, changed, hold, release, first; } LoomSegmentStep;
 typedef struct { double distance; uint32_t instance; } LoomPageSlide;
@@ -80,8 +77,6 @@ typedef struct { size_t count; bool scales, fades; } LoomPathRun;
 LoomPathFrame loom_path_at(const double *_Nonnull stops, size_t length, double at);
 LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
-double loom_slide_delta(double current, double x, double y, bool horizontal, double anchor, double top, double leading);
-double loom_slide_request(double distance, double bounce);
 double loom_slide_adopt(double offset, double overscroll, bool vertical);
 uint8_t loom_scroll_event(uint8_t phase, bool vertical, bool follows, bool current, double offset, double previous);
 typedef struct { double value, remaining; bool active; } LoomLiveFlight;

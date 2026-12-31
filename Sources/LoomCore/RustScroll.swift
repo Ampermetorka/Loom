@@ -76,14 +76,14 @@ package struct LoomRustPlace {
         guard let element, element.rendered || element.scrollPosition != 0 else { return nil }
         if !deferred, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
             let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
-            return loom_slide_delta(element.scrollPosition, offset.x, offset.y, false, row.place, top, place.top)
+            return row.place.isFinite ? row.place - (top + place.top - element.scrollPosition) : element.scrollPosition - offset.y
         }
-        return loom_slide_delta(element.scrollPosition, offset.x, offset.y, element.kind == .hscroll, .nan, 0, 0)
+        return element.scrollPosition - (element.kind == .hscroll ? offset.x : offset.y)
     }
 
     package func request(deferred: Bool, holdsPull: Bool = false) -> Value? {
         let bounce = holdsPull ? 0 : bounce
-        guard let distance = distance(deferred: deferred).map({ CGFloat(loom_slide_request($0, bounce)) }), distance != 0 else { return nil }
+        guard let distance = distance(deferred: deferred).map({ $0 - bounce }), abs(distance) > 0.01 else { return nil }
         return .list([.int(instance), .double(Double(distance))] + (holdsPull && element?.kind == .scroll ? [.double(Double(offset.y))] : []))
     }
 
