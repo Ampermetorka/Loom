@@ -1107,6 +1107,21 @@ fn strip_pixels(strip: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
 }
 
 impl Item {
+    fn fade_mask<'a>(&self, clip: Bounds<Pixels>, stops: &'a [Stop], window: &Window) -> Option<(Bounds<Pixels>, &'a [Stop])> {
+        let Shape::Quad(bounds, radii, Fill::Gradient { angle: 90., start, len }, edges, _) = &self.shape else { return None };
+        if *radii != Corners::default() || *edges != Edges::default() || window.effect_opacity() != 1.
+            || !(2..=32).contains(len) || clip.left() != bounds.left() || clip.right() != bounds.right() { return None; }
+        let scale = window.scale_factor();
+        if !layer::is_on_grid(bounds, scale) || !layer::is_on_grid(&clip, scale) { return None; }
+        let stops = &stops[*start as usize..][..usize::from(*len)];
+        let width = f32::from(bounds.size.width) * scale;
+        if stops[0].0 != 0. || stops.last()?.0 != 1. || stops.windows(2).any(|pair| {
+            let at = pair[0].0 * width;
+            pair[0].0 > pair[1].0 || (at.round() - at).abs() > GPUI_TOLERANCE || (pair[0].1.a == 0. && pair[1].1.a == 0.)
+        }) { return None; }
+        Some((*bounds, stops))
+    }
+
     fn round_mask(&self, by: Point<Pixels>, clip: Bounds<Pixels>, window: &Window) -> Option<(Bounds<Pixels>, Pixels)> {
         let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = &self.shape else { return None };
         if self.curve != CornerCurve::Circular || color.a != 1. || *edges != Edges::default()
@@ -1308,11 +1323,14 @@ impl Scene {
             let end = clip_run_end(items, i);
             let clip = items[i].clip;
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-                let (run, round) = match &items[i..end] {
+                let (run, round, fade) = match &items[i..end] {
                     [body @ .., Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. }, quad,
                         Item { shape: Shape::Group(Group::Mask, masked), .. }] if *kept == clip && *masked == clip
-                            && let Some(round) = quad.round_mask(Point::default(), clip, window) => (body, Some(round)),
-                    run => (run, None),
+                            && let Some(round) = quad.round_mask(Point::default(), clip, window) => (body, Some(round), None),
+                    [body @ .., Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. }, quad,
+                        Item { shape: Shape::Group(Group::Mask, masked), .. }] if *kept == clip && *masked == clip
+                            && let Some(fade) = quad.fade_mask(clip, stops, window) => (body, None, Some(fade)),
+                    run => (run, None, None),
                 };
                 for (at, item) in (i..).zip(run).filter(|(_, item)| !item.is_outside()) {
                     painted += item.drawings();
@@ -1339,6 +1357,10 @@ impl Scene {
                 }
                 if let Some((bounds, radius)) = round {
                     group::round(clip, bounds, radius, window);
+                    painted += 1;
+                }
+                if let Some((bounds, stops)) = fade {
+                    group::fade(clip, bounds, stops, window);
                     painted += 1;
                 }
             });

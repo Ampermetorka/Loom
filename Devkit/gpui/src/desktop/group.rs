@@ -64,7 +64,7 @@ impl Group {
 }
 
 pub fn prepare(mut prepare: impl FnMut(EffectShader, EffectEntryPoints)) {
-    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "round_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
+    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "round_frag", "fade_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
         prepare(SHADER, EffectEntryPoints::Draw { vertex: "group_vert", fragment });
     }
     prepare(SHADER, EffectEntryPoints::Draw { vertex: "keep_vert", fragment: "keep_frag" });
@@ -197,12 +197,31 @@ pub fn round(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, radius: Pixels, windo
     let scale = window.scale_factor();
     let Some(quad) = area(bounds, scale) else { return };
     let Some(area) = (if bounds == clip { Some(quad) } else { area(clip, scale) }) else { return };
-    let Some(below) = KEPT.with_borrow_mut(|kept| kept.stack.pop()) else { return };
     let [x, y, w, h, left, top] = [area.origin.x, area.origin.y, quad.size.width, quad.size.height, quad.origin.x, quad.origin.y].map(ScaledPixels::as_f32);
     let metal = cfg!(target_os = "macos") as u8 as f32;
     let params = Rc::from([x, y, w, h, f32::from(radius) * scale, metal, left, top]);
+    composite(area, "round_frag", params, window);
+}
+
+pub fn fade(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, stops: &[(f32, gpui::Hsla)], window: &mut Window) {
+    let scale = window.scale_factor();
+    let Some(quad) = area(bounds, scale) else { return };
+    let Some(area) = area(clip, scale) else { return };
+    let mut values = [0.; 8 + 32 * 4];
+    let metal = cfg!(target_os = "macos") as u8 as f32;
+    values[..4].copy_from_slice(&[area.origin.x.as_f32(), area.origin.y.as_f32(), quad.size.width.as_f32(), (stops.len() - 1) as f32]);
+    values[4..8].copy_from_slice(&[quad.top().as_f32(), quad.bottom().as_f32(), metal, 0.]);
+    for (stop, &(at, color)) in values[8..].chunks_exact_mut(4).zip(stops) {
+        stop[0] = at;
+        stop[1] = color.a;
+    }
+    composite(area, "fade_frag", Rc::from(values), window);
+}
+
+fn composite(area: Bounds<ScaledPixels>, fragment: &'static str, params: Rc<[f32]>, window: &mut Window) {
+    let Some(below) = KEPT.with_borrow_mut(|kept| kept.stack.pop()) else { return };
     let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(below)];
-    let step = draw((SHADER, "group_vert"), "round_frag", bindings, EffectTarget::Frame, Some(area));
+    let step = draw((SHADER, "group_vert"), fragment, bindings, EffectTarget::Frame, Some(area));
     window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds: area, textures: Vec::new(), steps: vec![step] }));
 }
 

@@ -5,6 +5,7 @@ struct Params {
 
 @group(0) @binding(0) var frame: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> P: Params;
+@group(0) @binding(1) var<uniform> fade: array<vec4f, 34>;
 @group(0) @binding(2) var first: texture_2d<f32>;
 @group(0) @binding(3) var second: texture_2d<f32>;
 
@@ -48,6 +49,38 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     }
     let alpha = round(saturate(0.5 - distance / edge) * 255.0) / 255.0;
     return mix(kept(first, pos), drawn(pos), alpha);
+}
+
+@fragment fn fade_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let below = textureLoad(first, vec2i(pos.xy - fade[0].xy), 0);
+    if pos.y < fade[1].x || pos.y >= fade[1].y { return below; }
+    let origin = fade[0].x;
+    let width = fade[0].z;
+    var lo = 2u;
+    var hi = 2u + u32(fade[0].w);
+    while hi > lo + 1u {
+        let mid = (lo + hi) >> 1u;
+        if pos.x < origin + width * fade[mid].x { hi = mid; } else { lo = mid; }
+    }
+    let a = fade[lo].xy;
+    let b = fade[hi].xy;
+    if fade[1].z == 0.0 && min(a.y, b.y) >= 1.0 { return drawn(pos); }
+    let center = origin + width * 0.5;
+    var t: f32;
+    if fade[1].z != 0.0 {
+        t = (0.5 + (pos.x - center) / width - a.x) / (b.x - a.x);
+    } else {
+        let left = center + (a.x - 0.5) * width;
+        let right = center + (b.x - 0.5) * width;
+        let axis = vec2f(1., -left) / (right - left);
+        t = pos.x * axis.x + axis.y;
+    }
+    let cell = vec2u(pos.xy) & vec2u(3u);
+    let z = cell.x ^ cell.y;
+    let rank = ((z & 1u) << 3u) | ((cell.y & 1u) << 2u) | (z & 2u) | ((cell.y & 2u) >> 1u);
+    let dither = (f32(rank) + 0.5) * 0.125 - 1.;
+    let alpha = mix(a.y, b.y, saturate(t)) + dither * (1.5 / 255.);
+    return mix(below, drawn(pos), round(saturate(alpha) * 255.) / 255.);
 }
 
 @fragment fn over_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {

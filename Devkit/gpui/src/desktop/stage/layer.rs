@@ -1404,6 +1404,30 @@ mod shots {
     }
 
     #[test]
+    fn a_horizontal_mask_preserves_coverage_at_each_dither_position() {
+        fn draw(inset: f32) {
+            quad(0., 0., 80., 0x000000ff);
+            assert!(loom_group_begin(8. - inset, 8., 64. + inset * 2., 64., false));
+            quad(0., 0., 80., 0xffffffff);
+            loom_group_next();
+            super::super::loom_gradient(90.);
+            for (at, alpha) in [(0., 0), (0.125, 5), (0.25, 129), (0.25, 129), (0.375, 255), (0.75, 255), (1., 0)] {
+                super::super::loom_gradient_stop(at, 0xffffff00 | alpha);
+            }
+            loom_quad(8., 10., 64., 100., 0., 0., 0., 0., 0, 0., 0);
+            assert!(loom_group_end(0, 1.));
+        }
+        for scale in [1., 1.5, 2.] {
+            let reference = shot_at("fade-inset", 80., scale, || draw(1.));
+            let direct = shot_at("fade-direct", 80., scale, || draw(0.));
+            assert!(reference.get_pixel((40. * scale) as u32, (40. * scale) as u32)[0] >= 253);
+            for (x, y, pixel) in reference.enumerate_pixels() {
+                assert_eq!(pixel, direct.get_pixel(x, y), "scale {scale} at ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
     fn a_round_mask_matches_the_same_mask_inside_a_larger_group() {
         fn draw(inset: f32, parts: usize) {
             quad(0., 0., 80., 0x124c82ff);
