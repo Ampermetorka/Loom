@@ -878,7 +878,7 @@ fn read_properties_iter<'a>(
     }
     control.mirrored = target.rtl
         && (control.mirrored
-            || matches!(control.kind, Kind::Toggle | Kind::StepSlider)
+            || matches!(kind, Element::Toggle | Element::StepSlider | Element::Progress)
             || control.kind == Kind::Slider && !control.vertical);
     target.press_feedback |= dims && !target.hover_color;
     focus.kind = control.kind;

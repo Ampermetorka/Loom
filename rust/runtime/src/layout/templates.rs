@@ -556,7 +556,7 @@ fn build_template(
                     dyn_indices.truncate(dyn_start);
                     return Ok(None);
                 }
-                if prop.key == FLIPS && matches!(kind, Kind::Toggle | Kind::StepSlider | Kind::Slider) {
+                if prop.key == FLIPS && matches!(kind, Kind::Toggle | Kind::StepSlider | Kind::Slider | Kind::Progress) {
                     dyn_indices.truncate(dyn_start);
                     return Ok(None);
                 }
@@ -630,7 +630,7 @@ fn build_template(
     }
 
     pose.flips |=
-        matches!(kind, Kind::Toggle | Kind::StepSlider) || kind == Kind::Slider && !is_vertical;
+        matches!(kind, Kind::Toggle | Kind::StepSlider | Kind::Progress) || kind == Kind::Slider && !is_vertical;
     paint.insets = match kind {
         Kind::Image => style.padding != Insets::default(),
         Kind::Divider
@@ -1218,7 +1218,7 @@ mod tests {
                 flipped.push(kind);
             }
         }
-        for kind in [Kind::Toggle, Kind::StepSlider, Kind::Slider] {
+        for kind in [Kind::Toggle, Kind::StepSlider, Kind::Slider, Kind::Progress] {
             assert!(flipped.contains(&kind), "{kind:?}");
         }
     }

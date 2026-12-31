@@ -163,6 +163,29 @@ fn a_vertical_slider_is_not_mirrored() {
 }
 
 #[test]
+fn a_progress_bar_fills_from_the_leading_end_of_the_reading_direction() {
+    let shots = |view: String, right_to_left| {
+        let source = format!("state v = 0.25\nVStack {{ {view} }}.margin(10)");
+        let mut screen = Screen::open(&source, Surface { right_to_left, ..surface(140., 30.) });
+        [0.25, 0.5].map(|value| {
+            screen.set("v", Input::Double(value));
+            screen.picture()
+        })
+    };
+    let bar = |color, width| format!("Rect().background({color}).cornerRadius(3).frame(width: {width}, height: 6).offset(x: 40, y: 4)");
+    let bars = format!("ZStack(alignment: .topLeading) {{ {}; {} }}", bar(".blue", "80"), bar(".red", "80 * v"));
+    let progress = "Progress(v).tint(.red).background(.blue).padding(leading: 40, top: 4)";
+    let ltr = ".layoutDirection(.leftToRight)";
+    for right_to_left in [false, true] {
+        for (modifier, same) in [("", ""), (".flipsForRightToLeft()", ""), (ltr, ltr)] {
+            let [shown, expected] = [progress.to_owned() + modifier, bars.clone() + same]
+                .map(|view| shots(view + ".frame(width: 120, height: 10)", right_to_left));
+            assert_eq!(shown, expected, "{modifier} {right_to_left}");
+        }
+    }
+}
+
+#[test]
 fn a_mirrored_slider_leaves_clicks_beside_its_frame_to_the_next_view() {
     let source = r#"state v = 50.0
         HStack(spacing: 0) {

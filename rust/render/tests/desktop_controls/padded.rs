@@ -36,9 +36,21 @@ impl Screen {
 
 #[test]
 fn a_mirrored_view_takes_clicks_in_its_own_frame() {
-    let mut screen = page(r#"Image("").frame(width: 80, height: 40).padding(leading: 40).flipsForRightToLeft().onTap { emit("tap") }"#, true);
-    for (x, heard) in [(145., "back"), (170., "back"), (185., "tap"), (215., "tap"), (255., "tap")] {
-        assert_eq!(screen.hears_click(x, 20.), [heard], "{x}");
+    for (view, modifier) in [("Image(\"\")", ".flipsForRightToLeft()"), ("Progress(0.5)", "")] {
+        let mut screen = page(&format!(r#"{view}.frame(width: 80, height: 40).padding(leading: 40){modifier}.onTap {{ emit("tap") }}"#), true);
+        for (x, heard) in [(145., "back"), (170., "back"), (185., "tap"), (215., "tap"), (255., "tap")] {
+            assert_eq!(screen.hears_click(x, 20.), [heard], "{view} {x}");
+        }
+    }
+}
+
+#[test]
+fn a_press_on_a_progress_bar_counts_from_the_end_where_its_fill_starts() {
+    for (right_to_left, x) in [(false, 20.), (true, 240.)] {
+        let mut screen = page(r#"Progress(0.5).frame(width: 80, height: 40).onPress { emit("press", x) }"#, right_to_left);
+        screen.take();
+        screen.down(x, 20.);
+        assert_eq!(screen.take(), ["press 20"], "{right_to_left}");
     }
 }
 

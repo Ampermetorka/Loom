@@ -960,7 +960,7 @@ pub(super) fn describe(
             }
         }
     }
-    pose.flips |= matches!(kind, Kind::Toggle | Kind::StepSlider) || kind == Kind::Slider && !is_vertical;
+    pose.flips |= matches!(kind, Kind::Toggle | Kind::StepSlider | Kind::Progress) || kind == Kind::Slider && !is_vertical;
     paint.insets = match kind {
         Kind::Image => style.padding != Insets::default(),
         Kind::Divider

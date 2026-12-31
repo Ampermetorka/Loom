@@ -633,7 +633,7 @@ impl<'a> PagePaint<'a> {
         let values = self.values;
         let node = layout.layout.tree.n(layer.element);
         let flip = layout.pose(layer.element).flips
-            || matches!(node.kind, Kind::Toggle | Kind::StepSlider)
+            || matches!(node.kind, Kind::Toggle | Kind::StepSlider | Kind::Progress)
             || (node.kind == Kind::Slider
                 && !values.truth(last(props, 188)).map_err(|_| Error::Index)?);
         let mirrored = node.has(bit::RTL) && !flip;

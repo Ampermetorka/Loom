@@ -219,7 +219,7 @@ pub(crate) fn kind_flags(id: u8) -> u16 {
         | u16::from(kind.needs_layer(|| true)) << 4
         | u16::from(insets) << 5
         | u16::from(rounds) << 6
-        | u16::from(matches!(kind, Toggle | StepSlider)) << 7
+        | u16::from(matches!(kind, Toggle | StepSlider | Progress)) << 7
         | u16::from(matches!(kind, TimePicker | CodeField | KeyEntry)) << 8
         | u16::from(kind.row() || kind == HScroll) << 9
         | u16::from(kind == Fits) << 10
@@ -514,6 +514,7 @@ fn the_flags_of_kinds_and_properties_match_the_language() {
     assert_eq!(kinds(0), [Conditional, ForEach, Group, Bind]);
     assert_eq!(kinds(1), [SearchField, TokenField, TimePicker, CodeField, KeyEntry]);
     assert_eq!(kinds(2), [Scroll, Hscroll]);
+    assert_eq!(kinds(7), [Toggle, Progress, StepSlider]);
     let keys = PropKey::ALL.iter().map(|&key| key as u16).filter(|&key| key < 1024);
     assert_eq!(keys.filter(|&key| property_flags(key) & 4 == 0).count(), 182);
     assert_eq!(node("Text\0x"), u8::MAX);
