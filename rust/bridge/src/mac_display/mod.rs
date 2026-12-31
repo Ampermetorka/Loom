@@ -827,7 +827,6 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
 
 const RESIZE_FROM_BOTTOM: u32 = 1 << 10;
 const BOTTOM_CONTENT: u32 = 1 << 12;
-const RICH_TEXT: u32 = 1 << 6;
 const SHAPED_TEXT: u32 = 1 << 7;
 const ANIMATED_TEXT: u32 = 1 << 11;
 const TEXT_EDITS: u32 = 12;
@@ -2898,14 +2897,9 @@ impl Presenter {
                             {
                                 style.rect(text_frame(Frame { y: lines.top(frame, line.height, 0.), height: line.height, ..frame }));
                             }
-                            if spans != Value::Null || !matches!(last(67), Value::Null | Value::Bool(false)) {
-                                style.flags |= RICH_TEXT;
-                                node.resource = s.layout.theme.generation();
-                                if labels.as_ref().is_some_and(|host| host.direct) {
-                                    shaped = true;
-                                    node.look = self.looks.of(&s, cmd.element, cmd.instance);
-                                }
-                            }
+                            let direct = item.kind == Kind::Text as u8 && labels.as_ref().is_some_and(|host| host.direct);
+                            let rich = spans != Value::Null || !matches!(last(67), Value::Null | Value::Bool(false));
+                            if rich { node.resource = s.layout.theme.generation(); }
                             apply_uniform_span(style, spans, values, &s.layout.theme);
                             if let Some((_, reveal, timing)) = text_reveal.filter(|(id, ..)| *id == cmd.instance) {
                                 let count = node.name.encode_utf16().count();
@@ -2938,10 +2932,7 @@ impl Presenter {
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
                             let counter = !rolls && last(131) != Value::Null && values.truth(last(131)).ok()?;
                             let text_path = s.layout.text_path(cmd.element);
-                            if text_path.is_some()
-                                && labels.as_ref().is_some_and(|host| host.direct)
-                                && item.kind == Kind::Text as u8
-                            {
+                            if direct && text_path.is_some() {
                                 style.flags |= SHAPED_TEXT;
                                 node.resource = s.layout.theme.generation();
                                 if labels.as_ref().is_some_and(|host| host.reduces_motion) {
@@ -2949,9 +2940,9 @@ impl Presenter {
                                 }
                             } else if counter || rolls || shown_letters.is_some() {
                                 style.flags |= ANIMATED_TEXT;
-                            } else if shaped && labels.as_ref().is_some_and(|host| host.direct)
-                                && item.kind == Kind::Text as u8 && style.flags & (1 << 14) == 0
-                            {
+                            }
+                            let still = style.flags & ANIMATED_TEXT == 0 && (rich || shaped && style.flags & (1 << 14) == 0);
+                            if direct && (spans != Value::Null || still) {
                                 style.flags |= SHAPED_TEXT;
                                 node.resource = s.layout.theme.generation();
                             }
@@ -4244,11 +4235,17 @@ fn only_rich_labels_request_their_runs() {
         Text("Plain")
         Text("[Open](target)").markdown()
         Text(spans: [["text": "Label", "bold": true]])
+        Text { Span("+5").badge(.accent); Span(" points") }
+        Text { Span("+5").badge(.separator); Span(" points") }
+        Text(spans: [["text": "7"]]).counter()
     }"#), 1);
-    let tree = crate::page::with_display(page, |s, labels| Presenter::default().collect_frame(s, 2., &mut None, Some(labels)))
-        .flatten().unwrap();
-    let flags = tree.nodes.iter().filter(|(_, n)| n.style.kind == 9).map(|(_, n)| n.style.flags & RICH_TEXT != 0);
-    assert!(flags.eq([false, true, true]));
+    let tree = crate::page::with_display(page, |s, labels| {
+        labels.direct = true;
+        Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
+    }).flatten().unwrap();
+    let texts: Vec<_> = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.style.kind == 9).collect();
+    assert!(texts.iter().map(|n| n.style.flags & SHAPED_TEXT != 0).eq([false, true, true, true, true, true]));
+    assert!(texts[3].look != 0 && texts[4].look != 0 && texts[3].look != texts[4].look);
     assert!(crate::free(page));
 }
 

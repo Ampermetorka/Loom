@@ -204,13 +204,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                     return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size,
                                                    textFlags, slides: loom_page_text_slides(page.id, instance), always: true)
                 }
-                let label = CATextLayer()
-                guard let leaf = reader.hostedLeaf() else { return label }
-                let runs = leaf.textRuns
-                guard !runs.hasSpoiler else { return label }
-                label.string = LoomSpanShaper.attributed(runs.rich, font: leaf.style.font, color: leaf.style.foreground,
-                                                        theme: text.theme, resolvesInk: true)?.text
-                return label
+                return nil
             }
             if resource == .media, let element = slots.mounts[identity]?.element {
                 let previous = element.renderObject as? LoomHostedLayer
