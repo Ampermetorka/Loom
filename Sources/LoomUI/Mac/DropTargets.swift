@@ -30,13 +30,6 @@ extension LoomDropContents {
     }
 }
 
-public protocol LoomHostDropTarget: AnyObject {
-    var dropTypes: [NSPasteboard.PasteboardType] { get }
-    func update(_ sender: NSDraggingInfo) -> NSDragOperation
-    func perform(_ sender: NSDraggingInfo) -> Bool
-    func exit()
-}
-
 final class LoomDropShieldView: NSView {
     weak var owner: LoomView?
     var kinds: UInt8 = 0
@@ -54,11 +47,6 @@ final class LoomDropShieldView: NSView {
 }
 
 extension LoomView {
-    func hostDropTarget(for board: NSPasteboard) -> LoomHostDropTarget? {
-        guard let hostDrop, board.availableType(from: hostDrop.dropTypes) != nil else { return nil }
-        return hostDrop
-    }
-
     func syncDropShield() {
         guard let plan = rustPage?.shield(in: bounds), let area = plan.area(in: bounds) else {
             if let shield = dropShield {
@@ -110,11 +98,8 @@ extension LoomView: LoomDropReceiver {
     }
     func dropContents(_ drag: NSDraggingInfo) -> LoomDropContents { LoomDropContents(drag.draggingPasteboard) }
     func dropElement(under drag: NSDraggingInfo, where accepts: (Element) -> Bool) -> Element? { hit(runtime.root, point(of: drag), accepts)?.0 }
-    func hostDropOperation(_ drag: NSDraggingInfo) -> NSDragOperation? { hostDropTarget(for: drag.draggingPasteboard)?.update(drag) }
-    func performHostDrop(_ drag: NSDraggingInfo) -> Bool? { hostDropTarget(for: drag.draggingPasteboard)?.perform(drag) }
     func inputDropOperation(_ drag: NSDraggingInfo) -> NSDragOperation? { documentTextInput?.dragOperation(drag, at: point(of: drag)) }
     func performInputDrop(_ drag: NSDraggingInfo) -> Bool? { documentTextInput?.performDrop(drag, at: point(of: drag)) }
-    func endHostDrop() { hostDrop?.exit() }
     func endInputDrop() { documentTextInput?.endDrag() }
     func relayoutDrop() { updateNow() }
 }

@@ -370,7 +370,3 @@ Only the chosen `ViewThatFits` alternative and `Pager` page have stops; switchin
 
 `onDrop { actions }` runs on the innermost accepting view under the pointer with `kinds`, `files` (paths), `text` and `pasteboard` (the drag pasteboard's name, for a library).
 Native text fields take drags over themselves unless an accepting `.aboveNatives()` view covers them. Its frame takes every drag of an accepted kind, as a screen-wide drop overlay would. Other drags reach the fields. Put drop cards inside the overlay so it stays targeted as the pointer crosses them.
-
-### Host drop targets
-
-To accept a host pasteboard type, such as a chat dragged onto a folder tab, assign a `LoomHostDropTarget` to `LoomView.hostDrop` without wrapping the view in an `NSView` subclass. The view registers `dropTypes`, sends matching drags to `update`, `perform` and `exit`, and routes other drags to the document. It holds the target weakly.
