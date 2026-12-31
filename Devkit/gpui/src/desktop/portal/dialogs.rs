@@ -1,6 +1,6 @@
 use super::{
     COUNT_LIMIT, URI_LIMIT,
-    events::{Event, plain},
+    events::Event,
     location::request_handle,
 };
 use icu_segmenter::GraphemeClusterSegmenter;
@@ -215,7 +215,7 @@ pub enum Outcome {
 impl Outcome {
     pub fn into_event(self) -> Event {
         match self {
-            Self::Chosen { id, paths } => Event { code: CODE_OK, items: Some(plain(paths)), ..Event::answer(id) },
+            Self::Chosen { id, paths } => Event { code: CODE_OK, items: Some(paths), ..Event::answer(id) },
             Self::Cancelled(id) => Event { code: CODE_CANCELLED, ..Event::answer(id) },
             Self::Failed(id) => Event::failure(id),
         }

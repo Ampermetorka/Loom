@@ -1,7 +1,6 @@
 use super::{activation, awake, bus, parent};
-use events::{Event, LoomPortalEvent, LoomPortalEventKind as Kind, LoomPortalNetwork, listen, plain, tell};
+use events::{Event, LoomPortalEvent, LoomPortalEventKind as Kind, LoomPortalNetwork, listen, tell};
 use safer_ffi::prelude::*;
-use shortcuts::Signal;
 use std::{
     collections::{BTreeSet, HashMap},
     ffi::OsStr,
@@ -32,7 +31,6 @@ mod network;
 mod proxy;
 mod screencast;
 mod settings;
-mod shortcuts;
 
 const BUS: &str = "org.freedesktop.DBus";
 const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
@@ -297,8 +295,7 @@ fn receive(message: &Message) {
                     run_dialogs(actions);
                     return;
                 }
-                let answer = parsed.as_ref().filter(|(code, _)| *code == 0).and_then(|(_, results)| shortcuts::answer(results)).unwrap_or_default();
-                tell(Event { code, session: answer.session, items: answer.shortcuts, ..about(Kind::Answered, path) });
+                tell(Event { code, ..about(Kind::Answered, path) });
             }
             (Some(SESSION), Some("Closed")) if genuine => {
                 if let Some(actions) = portal(|p| p.location.on_session_closed(path)).flatten() {
@@ -314,17 +311,6 @@ fn receive(message: &Message) {
                     run_location(actions);
                 }
             }
-            (Some(shortcuts::INTERFACE), Some(member)) if genuine && path == PATH => match shortcuts::signal(member, message) {
-                Some(Signal::Activated(session, id, token)) => {
-                    if let Some(token) = token {
-                        activation::clicked(&token);
-                    }
-                    tell(Event { session: Some(session), ..about(Kind::Pressed, &id) });
-                }
-                Some(Signal::Deactivated(session, id)) => tell(Event { session: Some(session), ..about(Kind::Released, &id) }),
-                Some(Signal::Changed(session, shortcuts)) => tell(Event { items: Some(shortcuts), ..about(Kind::ShortcutsChanged, &session) }),
-                None => {}
-            },
             (Some(settings::INTERFACE), Some("SettingChanged")) if genuine && path == PATH => {
                 if settings::changed(message) {
                     refresh_appearance();
@@ -420,7 +406,6 @@ fn connect(connection: Connection) -> zbus::Result<()> {
             settings::INTERFACE,
             settings::GNOME
         ),
-        format!("type='signal',sender='{SERVICE}',path='{PATH}',interface='{}'", shortcuts::INTERFACE),
         format!("type='signal',sender='{SERVICE}',path='{PATH}',interface='{MEMORY}',member='LowMemoryWarning'"),
         format!("type='signal',sender='{BUS}',interface='{BUS}',member='NameOwnerChanged',arg0='{SERVICE}'"),
     ];
@@ -658,7 +643,7 @@ pub fn loom_portal_proxies(id: u32, uri: char_p::Ref<'_>) {
             Err(_) => None,
         };
         let (code, proxies) = proxy::outcome(message.as_ref().filter(|message| genuine(message)));
-        Event { code, items: (code == 0).then(|| plain(proxies)), ..Event::answer(id) }
+        Event { code, items: (code == 0).then_some(proxies), ..Event::answer(id) }
     });
 }
 
@@ -740,31 +725,6 @@ pub(super) fn camera_remote() -> Option<std::os::fd::OwnedFd> {
 pub fn loom_portal_access_camera(id: u32, token: char_p::Ref<'_>) {
     let options = HashMap::from([("handle_token", Value::from(token.to_str()))]);
     call(id, CAMERA, "AccessCamera", token.to_str(), &(options,));
-}
-
-#[ffi_export]
-pub fn loom_portal_create_shortcuts(id: u32, token: char_p::Ref<'_>, session: char_p::Ref<'_>) {
-    let options = HashMap::from([("handle_token", Value::from(token.to_str())), ("session_handle_token", Value::from(session.to_str()))]);
-    call(id, shortcuts::INTERFACE, "CreateSession", token.to_str(), &(options,));
-}
-
-#[ffi_export]
-pub fn loom_portal_bind_shortcut(
-    id: u32,
-    session: char_p::Ref<'_>,
-    shortcut: char_p::Ref<'_>,
-    description: char_p::Ref<'_>,
-    trigger: char_p::Ref<'_>,
-    parent: char_p::Ref<'_>,
-    token: char_p::Ref<'_>,
-) {
-    let session = ObjectPath::try_from(session.to_str()).unwrap_or_default();
-    let mut details = HashMap::from([("description", Value::from(description.to_str()))]);
-    if !trigger.to_str().is_empty() {
-        details.insert("preferred_trigger", Value::from(trigger.to_str()));
-    }
-    let options = HashMap::from([("handle_token", Value::from(token.to_str()))]);
-    call(id, shortcuts::INTERFACE, "BindShortcuts", token.to_str(), &(session, [(shortcut.to_str(), details)].as_slice(), parent::or_window(parent.to_str()), options));
 }
 
 fn close(handle: &str, interface: &str) {
@@ -957,7 +917,7 @@ mod tests {
         let refuse = |call: &Message, name: &str| desktop.service.reply_error(&call.header(), name, &("no",)).unwrap();
         let (one, _) = desktop.open(1);
         refuse(&one, "org.freedesktop.DBus.Error.UnknownMethod");
-        assert_eq!(desktop.event(), Event { items: Some(plain(vec!["/tmp/from-fallback.txt".into()])), ..Event::answer(1) });
+        assert_eq!(desktop.event(), Event { items: Some(vec!["/tmp/from-fallback.txt".into()]), ..Event::answer(1) });
         let (two, _) = desktop.open(2);
         refuse(&two, "org.freedesktop.portal.Error.NotAllowed");
         assert_eq!(desktop.event(), Event::failure(2));
@@ -998,7 +958,7 @@ mod tests {
         assert!(loom_portal_appearance().high_contrast);
         loom_portal_proxies(7, c"https://example.org".into());
         desktop.answer(&desktop.call("Lookup"), &["direct://"].as_slice());
-        assert_eq!(desktop.event(), Event { items: Some(plain(vec!["direct://".into()])), ..Event::answer(7) });
+        assert_eq!(desktop.event(), Event { items: Some(vec!["direct://".into()]), ..Event::answer(7) });
     }
 
     #[test]
@@ -1071,10 +1031,6 @@ mod tests {
     #[test]
     fn an_event_carries_everything_the_portal_sent() {
         let desktop = Desktop::new();
-        let shortcut = |id: &str, trigger: Option<&str>| shortcuts::Shortcut { id: id.into(), trigger: trigger.map(str::to_owned) };
-        let session = ObjectPath::try_from("/session/1").unwrap();
-        let triggers = [("talk", HashMap::from([("trigger_description", Value::from("F9"))])), ("mute", HashMap::new())];
-        let listed = Some(vec![shortcut("talk", Some("F9")), shortcut("mute", None)]);
         let about = |kind, text: &str| Event { text: Some(text.into()), ..Event::new(kind) };
 
         loom_portal_dialog(
@@ -1094,19 +1050,10 @@ mod tests {
         desktop.accept(&call, "/request/dialog");
         let uris = vec!["file:///b", "file:///a"];
         desktop.signal("/request/dialog", REQUEST, "Response", &(0u32, HashMap::from([("uris", Value::from(uris))])));
-        assert_eq!(desktop.event(), Event { items: Some(plain(vec!["/b".into(), "/a".into()])), ..Event::answer(1) });
+        assert_eq!(desktop.event(), Event { items: Some(vec!["/b".into(), "/a".into()]), ..Event::answer(1) });
 
-        let results = HashMap::from([("session_handle", Value::from("/session/1")), ("shortcuts", Value::from(triggers.to_vec()))]);
-        desktop.signal("/request/1", REQUEST, "Response", &(0u32, results));
-        let answered = Event { session: Some("/session/1".into()), items: listed.clone(), ..about(Kind::Answered, "/request/1") };
-        assert_eq!(desktop.event(), answered);
-
-        desktop.signal(PATH, shortcuts::INTERFACE, "ShortcutsChanged", &(&session, triggers.as_slice()));
-        assert_eq!(desktop.event(), Event { items: listed, ..about(Kind::ShortcutsChanged, "/session/1") });
-        for (member, kind) in [("Activated", Kind::Pressed), ("Deactivated", Kind::Released)] {
-            desktop.signal(PATH, shortcuts::INTERFACE, member, &(&session, "talk", 7u64, HashMap::<&str, Value>::new()));
-            assert_eq!(desktop.event(), Event { session: Some("/session/1".into()), ..about(kind, "talk") });
-        }
+        desktop.signal("/request/1", REQUEST, "Response", &(0u32, HashMap::<&str, Value>::new()));
+        assert_eq!(desktop.event(), about(Kind::Answered, "/request/1"));
         desktop.signal("/session/1", SESSION, "Closed", &());
         assert_eq!(desktop.event(), about(Kind::Closed, "/session/1"));
         desktop.signal(PATH, MEMORY, "LowMemoryWarning", &200u8);
@@ -1288,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_session_inhibit_camera_and_shortcut_replies_fail_on_disconnect() {
+    fn pending_session_inhibit_and_camera_replies_fail_on_disconnect() {
         let mut desktop = Desktop::new();
         loom_portal_location(10, 3);
         desktop.call("CreateSession");
@@ -1300,15 +1247,11 @@ mod tests {
         desktop.call("Inhibit");
         loom_portal_access_camera(13, c"cam".into());
         desktop.call("AccessCamera");
-        loom_portal_create_shortcuts(14, c"sc".into(), c"ss".into());
-        desktop.call("CreateSession");
-        loom_portal_bind_shortcut(15, c"/session/2".into(), c"talk".into(), c"Talk".into(), c"F9".into(), c"".into(), c"bind".into());
-        desktop.call("BindShortcuts");
 
         desktop.daemon.0.kill().unwrap();
         let mut failed_ids = Vec::new();
         let mut saw_lost = false;
-        while failed_ids.len() < 6 || !saw_lost {
+        while failed_ids.len() < 4 || !saw_lost {
             let event = desktop.event();
             match event.kind {
                 Kind::Replied => {
@@ -1321,7 +1264,7 @@ mod tests {
         }
         failed_ids.sort_unstable();
         assert!(saw_lost);
-        assert_eq!(failed_ids, [10, 11, 12, 13, 14, 15]);
+        assert_eq!(failed_ids, [10, 11, 12, 13]);
         assert!(lock().is_none());
 
         loom_portal_location(20, 3);

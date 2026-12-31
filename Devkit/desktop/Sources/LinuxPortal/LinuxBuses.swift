@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalGlobalShortcutsBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
     static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -32,32 +32,6 @@ public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCa
         events.add { if $0.kind == .answered, $0.string == handle { handler($0.code) } }
     }
 
-    public func onResponse(handle: String, _ handler: @escaping (PortalShortcutResponse) -> Void) -> PlatformObservation {
-        events.add {
-            if $0.kind == .answered, $0.string == handle {
-                handler(PortalShortcutResponse(code: $0.code, session: $0.session.map { String(cString: $0) }, shortcuts: $0.shortcuts))
-            }
-        }
-    }
-
-    public func onSignal(_ handler: @escaping (PortalShortcutSignal) -> Void) -> PlatformObservation {
-        guard let observation = lock.withLock({ isConnected ? events.add { event in
-            let session = event.session.map { String(cString: $0) } ?? ""
-            switch event.kind {
-            case .closed: handler(.closed(session: event.string))
-            case .pressed: handler(.activated(session: session, id: event.string))
-            case .released: handler(.deactivated(session: session, id: event.string))
-            case .shortcutsChanged: handler(.changed(session: event.string, shortcuts: event.shortcuts ?? []))
-            case .restarted, .lost: handler(.serviceLost)
-            default: break
-            }
-        } : nil }) else {
-            handler(.serviceLost)
-            return PlatformBlockObservation {}
-        }
-        return observation
-    }
-
     public func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
         settings.add { if $0.kind == .lowMemory { handler(UInt8(clamping: $0.code)) } }
     }
@@ -72,12 +46,6 @@ public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCa
 
     public func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_inhibit($0, token, reason) } }
     public func accessCamera(token: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_access_camera($0, token) } }
-    public func makeGlobalShortcuts(sessionEvents: DesktopSessionEvents) -> PortalGlobalShortcuts { PortalGlobalShortcuts(bus: self, sessionEvents: sessionEvents, deliver: HostMainQueue.async) }
-    public func createSession(token: String, sessionToken: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_create_shortcuts($0, token, sessionToken) } }
-    public func bind(session: String, shortcut: PortalShortcut, parent: String, token: String, reply: @escaping (String?) -> Void) {
-        askHandle(reply) { loom_portal_bind_shortcut($0, session, shortcut.id, shortcut.description, shortcut.preferredTrigger ?? "", parent, token) }
-    }
-
     public func readNetworkStatus(_ reply: @escaping (PortalNetworkStatus?) -> Void) {
         ask({
             reply($0.code == 0 ? PortalNetworkStatus(isAvailable: $0.network.available, isMetered: $0.network.metered, connectivity: $0.network.connectivity) : nil)
@@ -99,8 +67,6 @@ public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCa
     }
 
     public func close(handle: String) { loom_portal_close(handle) }
-    public func close(request: String) { loom_portal_close(request) }
-    public func close(session: String) { loom_portal_close(session) }
     public func openURI(_ uri: String) -> Bool { loom_portal_open_uri(uri) }
     public func openFile(_ path: String) -> Bool { loom_portal_open_file(path, false) }
     public func openDirectory(containing path: String) { _ = loom_portal_open_file(path, true) }
@@ -269,13 +235,7 @@ enum HostFilePanels {
 
 private extension LoomPortalEvent {
     var string: String { text.map { String(cString: $0) } ?? "" }
-    var shortcuts: [PortalBoundShortcut]? {
-        items.data == nil ? nil : (0..<items.length).map {
-            let item = loom_portal_item(items, $0)
-            return PortalBoundShortcut(id: String(cString: item.text), triggerDescription: item.trigger.map { String(cString: $0) })
-        }
-    }
-    var texts: [String] { shortcuts?.map(\.id) ?? [] }
+    var texts: [String] { items.data == nil ? [] : (0..<items.length).map { String(cString: loom_portal_item(items, $0).text) } }
 }
 
 public final class HostStatusItem: PlatformStatusItem {

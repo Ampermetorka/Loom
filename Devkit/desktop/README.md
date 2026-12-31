@@ -891,7 +891,7 @@ Each alert names the desktop file of the app in the `desktop-entry` hint. After 
 
 ## Linux window activation
 
-Tokens also come from the status icon (`ProvideXdgActivationToken`) and from the GlobalShortcuts portal (`activation_token`). GNOME Shell sends none to a search provider. A token of more than 1,024 bytes or with control characters is dropped.
+Tokens also come from the status icon (`ProvideXdgActivationToken`). GNOME Shell sends none to a search provider. A token of more than 1,024 bytes or with control characters is dropped.
 
 An app that runs as one program hands the running copy the token a second start came with (`XDG_ACTIVATION_TOKEN` or `DESKTOP_STARTUP_ID` of the second process): it calls `loom_host_activation_token` and then `activate()`.
 
@@ -1002,10 +1002,6 @@ An open window follows them as described for [Windows](#windows-appearance), and
 In an X11 session `Platform.current.input.monitorGlobalShortcuts` hears the keys and the middle and side mouse buttons while another app has focus, by the same rules as on [Windows](#windows-global-shortcuts). The first listener starts a thread that asks the X server for raw XInput 2 events on a connection of its own, and the last one ends it. Without a listener there is no connection and no key is read. While somebody listens, the listener gets the place of every key pressed in any program, as on Windows, because `monitorGlobalShortcuts` takes no list of shortcuts. These events stay inside the process. No typed text is stored and nothing is logged; only the keys that are down are remembered, until they are released or listening ends. Every event still reaches the program it was meant for. A key is known by its place on the keyboard, so the layout doesn't matter. Without XInput 2.1 or with keys that aren't numbered like `evdev` there is no monitor. If the connection is lost, listening ends. In a Wayland session there is no monitor and `hasMonitoringPermission` is false, because Xwayland only gets the keys pressed in its own windows. No screen of LoomDesktop uses it yet.
 
 With `LOOM_KEYBOARD_SMOKE=1`, `swift test --filter GlobalShortcutTests` presses keys and mouse buttons on the display with `xdotool` while `xclock` has focus. It also needs `setxkbmap`, so run it under `xvfb-run`.
-
-`HostPortalBus.makeGlobalShortcuts` also works in a Wayland session. It returns `PortalGlobalShortcuts`, which binds one shortcut that works while another app has focus, through the GlobalShortcuts portal and over the connection of the file panels. Most desktops ask the user first and may bind another key than the preferred one, or none yet. Portals since 1.21 refuse an app without an app ID, such as one started from a terminal outside Flatpak. The host takes presses, releases and changed triggers only from the portal's owner. A list holds at most 64 shortcuts, and a broken list counts as no answer. When the portal goes away, a held shortcut is released. No screen uses it yet: the call screen has to pass the sleep and lock events of the session.
-
-`LOOM_SHORTCUT_SMOKE` names a program that plays the portal on a disposable session bus for the native test. It receives the step name.
 
 ## Linux tray icon
 

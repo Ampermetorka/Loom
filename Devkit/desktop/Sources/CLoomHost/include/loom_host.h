@@ -971,17 +971,17 @@ typedef struct {
     bool has_accent, reduced_motion, high_contrast;
 } LoomPortalAppearance;
 typedef enum : uint32_t {
-    LoomPortalConnected, LoomPortalReplied, LoomPortalAnswered, LoomPortalClosed, LoomPortalPressed, LoomPortalReleased,
-    LoomPortalShortcutsChanged, LoomPortalLowMemory, LoomPortalAppearanceChanged,
+    LoomPortalConnected, LoomPortalReplied, LoomPortalAnswered, LoomPortalClosed, LoomPortalLowMemory,
+    LoomPortalAppearanceChanged,
     LoomPortalNetworkChanged, LoomPortalRestarted, LoomPortalLost,
 } __attribute__((enum_extensibility(closed))) LoomPortalEventKind;
-typedef struct { const char *_Nonnull text, *_Nullable trigger; } LoomPortalItem;
+typedef struct { const char *_Nonnull text; } LoomPortalItem;
 typedef struct { const LoomPortalItem *_Nullable data; size_t length; } LoomPortalItems;
 typedef struct { bool available, metered; uint32_t connectivity; } LoomPortalNetwork;
 typedef struct {
     LoomPortalEventKind kind;
     uint32_t id, code, value;
-    const char *_Nullable text, *_Nullable session;
+    const char *_Nullable text;
     LoomPortalItems items;
     LoomPortalNetwork network;
     LoomLocation place;
@@ -998,9 +998,6 @@ LoomPortalAppearance loom_portal_appearance(void);
 void loom_portal_network(uint32_t id);
 void loom_portal_screencast(uint32_t id);
 void loom_portal_proxies(uint32_t id, const char *_Nonnull uri);
-void loom_portal_create_shortcuts(uint32_t id, const char *_Nonnull token, const char *_Nonnull session);
-void loom_portal_bind_shortcut(uint32_t id, const char *_Nonnull session, const char *_Nonnull shortcut, const char *_Nonnull description,
-                               const char *_Nonnull trigger, const char *_Nonnull parent, const char *_Nonnull token);
 void loom_portal_close(const char *_Nonnull handle);
 bool loom_portal_open_uri(const char *_Nonnull uri);
 bool loom_portal_open_file(const char *_Nonnull path, bool reveal);

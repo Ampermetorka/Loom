@@ -1,4 +1,4 @@
-use super::{location::LoomLocation, shortcuts::Shortcut};
+use super::location::LoomLocation;
 use safer_ffi::prelude::*;
 use std::{
     ptr,
@@ -14,9 +14,6 @@ pub enum LoomPortalEventKind {
     Replied,
     Answered,
     Closed,
-    Pressed,
-    Released,
-    ShortcutsChanged,
     LowMemory,
     AppearanceChanged,
     NetworkChanged,
@@ -28,7 +25,6 @@ pub enum LoomPortalEventKind {
 #[repr(C)]
 pub struct LoomPortalItem {
     text: char_p::Raw,
-    trigger: Option<char_p::Raw>,
 }
 
 #[derive_ReprC]
@@ -55,7 +51,6 @@ pub struct LoomPortalEvent {
     code: u32,
     value: u32,
     text: Option<char_p::Raw>,
-    session: Option<char_p::Raw>,
     items: LoomPortalItems,
     network: LoomPortalNetwork,
     place: LoomLocation,
@@ -68,8 +63,7 @@ pub struct Event {
     pub code: u32,
     pub value: u32,
     pub text: Option<String>,
-    pub session: Option<String>,
-    pub items: Option<Vec<Shortcut>>,
+    pub items: Option<Vec<String>>,
     pub network: LoomPortalNetwork,
     pub place: LoomLocation,
 }
@@ -89,20 +83,16 @@ impl Event {
 
     pub fn send(self, receive: extern "C" fn(LoomPortalEvent)) {
         let string = |text: String| char_p::Box::try_from(text).ok();
-        let (text, session) = (self.text.and_then(string), self.session.and_then(string));
-        let items: Option<Vec<_>> =
-            self.items.map(|items| items.into_iter().filter_map(|item| Some((string(item.id)?, item.trigger.and_then(string)))).collect());
-        let rows: Option<Vec<_>> = items.as_ref().map(|items| {
-            let row = |(text, trigger): &(char_p::Box, Option<char_p::Box>)| LoomPortalItem { text: text.as_ref().into(), trigger: raw(trigger) };
-            items.iter().map(row).collect()
-        });
+        let text = self.text.and_then(string);
+        let items: Option<Vec<_>> = self.items.map(|items| items.into_iter().filter_map(string).collect());
+        let rows: Option<Vec<_>> =
+            items.as_ref().map(|items| items.iter().map(|text| LoomPortalItem { text: text.as_ref().into() }).collect());
         receive(LoomPortalEvent {
             kind: self.kind,
             id: self.id,
             code: self.code,
             value: self.value,
             text: raw(&text),
-            session: raw(&session),
             items: LoomPortalItems { data: rows.as_ref().map_or(ptr::null(), Vec::as_ptr), length: rows.as_ref().map_or(0, Vec::len) },
             network: self.network,
             place: self.place,
@@ -112,10 +102,6 @@ impl Event {
 
 fn raw(text: &Option<char_p::Box>) -> Option<char_p::Raw> {
     text.as_ref().map(|text| text.as_ref().into())
-}
-
-pub fn plain(texts: Vec<String>) -> Vec<Shortcut> {
-    texts.into_iter().map(|id| Shortcut { id, trigger: None }).collect()
 }
 
 type Listener = Arc<dyn Fn(Event) + Send + Sync>;
@@ -139,16 +125,16 @@ mod tests {
 
     #[test]
     fn a_missing_part_is_null_and_an_empty_list_is_not() {
-        type Parts = (u32, bool, bool, bool);
+        type Parts = (u32, bool, bool);
         static PARTS: Mutex<Vec<Parts>> = Mutex::new(Vec::new());
         extern "C" fn record(event: LoomPortalEvent) {
-            PARTS.lock().unwrap().push((event.id, event.text.is_some(), event.session.is_some(), !event.items.data.is_null()));
+            PARTS.lock().unwrap().push((event.id, event.text.is_some(), !event.items.data.is_null()));
         }
 
         Event::answer(1).send(record);
         Event { text: Some(String::new()), items: Some(Vec::new()), ..Event::answer(2) }.send(record);
-        Event { text: Some("a\0b".into()), session: Some("s".into()), ..Event::answer(3) }.send(record);
-        let expected = [(1, false, false, false), (2, true, false, true), (3, false, true, false)];
+        Event { text: Some("a\0b".into()), ..Event::answer(3) }.send(record);
+        let expected = [(1, false, false), (2, true, true), (3, false, false)];
         assert_eq!(*PARTS.lock().unwrap(), expected);
     }
 }

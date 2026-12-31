@@ -46,7 +46,7 @@ final class HostMainQueueTests: XCTestCase {
         assertWakes("media seek") { player.receive(LoomPlayerEvent(kind: .seek, connection: 0, seconds: 12)) }
     }
 
-    func testPendingPortalRepliesAreAnsweredWhenBusDisconnects() throws {
+    func testPendingPortalRepliesAreAnsweredWhenBusDisconnects() {
         final class Collector: @unchecked Sendable {
             private let lock = NSLock()
             var values: [String] = []
@@ -57,7 +57,6 @@ final class HostMainQueueTests: XCTestCase {
         let filePanels = HostFilePanels.make(bus: bus, deliver: { $0() }, cancel: { _ in })
         let location = HostLocation(bus: bus, deliver: { $0() }, cancel: { _ in })
         let answers = Collector()
-        let shortcut = try XCTUnwrap(PortalShortcut(id: "talk", description: "Talk", preferredTrigger: nil))
         kept.append(filePanels.open(PlatformOpenPanelRequest(), host: .modal) {
             if case .failed = $0 { answers.append("chooser:failed") } else { answers.append("chooser:other") }
         })
@@ -66,16 +65,14 @@ final class HostMainQueueTests: XCTestCase {
         })
         bus.inhibitIdle(token: "idle", reason: "Video") { answers.append($0 == nil ? "inhibit:nil" : "inhibit:ok") }
         bus.accessCamera(token: "cam") { answers.append($0 == nil ? "cam:nil" : "cam:ok") }
-        bus.createSession(token: "sc", sessionToken: "ss") { answers.append($0 == nil ? "sc:nil" : "sc:ok") }
-        bus.bind(session: "/s", shortcut: shortcut, parent: "", token: "bind") { answers.append($0 == nil ? "bind:nil" : "bind:ok") }
         bus.readNetworkStatus { answers.append($0 == nil ? "net:nil" : "net:ok") }
         bus.availableSourceTypes { answers.append($0 == nil ? "cast:nil" : "cast:ok") }
         bus.lookUpProxies(for: "https://example.org") {
             if case .failed = $0 { answers.append("proxy:failed") } else { answers.append("proxy:other") }
         }
 
-        XCTAssertEqual(sent.count, 9)
-        XCTAssertEqual(bus.pendingReplyCount, 9)
+        XCTAssertEqual(sent.count, 7)
+        XCTAssertEqual(bus.pendingReplyCount, 7)
         XCTAssertTrue(answers.values.isEmpty)
 
         var wakes = 0
@@ -86,8 +83,8 @@ final class HostMainQueueTests: XCTestCase {
 
         XCTAssertEqual(bus.pendingReplyCount, 0)
         XCTAssertEqual(answers.values.sorted(), [
-            "bind:nil", "cam:nil", "cast:nil", "chooser:failed",
-            "inhibit:nil", "loc:unavailable", "net:nil", "proxy:failed", "sc:nil",
+            "cam:nil", "cast:nil", "chooser:failed",
+            "inhibit:nil", "loc:unavailable", "net:nil", "proxy:failed",
         ])
         XCTAssertGreaterThan(wakes, 0)
 
@@ -97,7 +94,7 @@ final class HostMainQueueTests: XCTestCase {
             lateAnswered = true
         }
         XCTAssertTrue(lateAnswered)
-        XCTAssertEqual(sent.count, 9)
+        XCTAssertEqual(sent.count, 7)
         XCTAssertEqual(bus.pendingReplyCount, 0)
     }
 
