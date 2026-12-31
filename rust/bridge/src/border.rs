@@ -4691,8 +4691,6 @@ use loom_runtime::span_storage::{SpanFields, span_plan};
 numbers!(SpanFields);
 
 control_calls! {
-    fn loom_span_clip(from:isize,count:isize,location:isize,length:isize) -> loom_runtime::span_storage::SpanPart = loom_runtime::span_storage::SpanPart::default(),
-        loom_runtime::span_storage::SpanPart { start: from, length: count }.clipped(location, length);
     fn loom_span_region(start:isize,length:isize,end:isize,limit:isize) -> u8 = 0,
         loom_runtime::span_storage::SpanPart { start, length }.action(end, limit);
     fn loom_markdown_marker(byte:u8) -> bool = false, loom_runtime::span_storage::marker(byte);
@@ -4864,10 +4862,6 @@ mod segment_size_tests {
 }
 
 use crate::{page::navigation, scroll::ControlRect};
-
-control_calls! {
-    fn loom_scroll_clamped(offset:f64,limit:f64) -> f64 = 0., loom_motion::clamped(offset,limit);
-}
 
 use crate::menu;
 mod text_checking {
@@ -5111,21 +5105,13 @@ mod menu_exports {
 
 mod token_input {
     use super::{ControlRect, guard};
-    use loom_runtime::controls::{Point, tokens::{self, Caret}};
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Position { x: f64, y: f64, height: f64 }
+    use loom_runtime::controls::tokens::Caret;
 
     #[repr(C)]
     #[derive(Default)]
     struct Character { location: usize, length: usize }
 
     control_calls! {
-        fn loom_token_advance(x:f64,y:f64,item:f64,next:f64,more:bool,width:f64) -> Position = Position::default(), {
-            let end = tokens::advance(Point { x, y }, item, more.then_some(next), width);
-            Position { x: end.x, y: end.y, height: tokens::content_height(end) }
-        };
         fn loom_token_forward(previous:isize,start:usize) -> bool = false, {
             let mut caret = Caret::default();
             caret.moved(usize::try_from(previous).ok().map(|p| p..p), start..start);
@@ -5235,7 +5221,6 @@ fn apart(inputs: &[std::ops::Range<usize>], outputs: &[std::ops::Range<usize>]) 
 }
 
 control_calls! {
-    fn loom_glyph_plain(unit:u16) -> bool = false, glyph_reuse::plain(unit);
     fn loom_glyph_reuse(text:*const u8, length:usize, borders:*const isize, count:usize) -> bool = false,
         lend(text, length, |bytes| lend(borders, count, |edges| {
             bytes.zip(edges).is_some_and(|(bytes, edges)| glyph_reuse::keeps_glyphs(bytes, edges))
@@ -5402,7 +5387,6 @@ use crate::navigation as nav;
 use loom_runtime::controls::text_drop::{self, Transfer};
 
 control_calls! {
-    fn loom_drag_offer(within:bool,editable:bool) -> text_drop::DragOffer = Default::default(), text_drop::offer(within,editable);
     fn loom_drop_hover(index:usize,start:isize,count:usize,same:bool,offer:text_drop::Offer,local:bool,flags:u32) -> text_drop::Hover = Default::default(), {
         let offer = if local { text_drop::Offer::local(flags) } else { offer };
         offer.hover(index, text_tools::dragged(start,count).as_ref(), same)
@@ -5416,10 +5400,6 @@ control_calls! {
     fn loom_drop_reply(step:Transfer,accepted:bool) -> Transfer = Transfer{finished:true,..Default::default()}, step.reply(accepted);
     fn loom_text_service(sends:bool,send_ok:bool,returns:bool,return_ok:bool,selected:bool,editable:bool) -> bool = false,
         text_drop::service(sends.then_some(send_ok),returns.then_some(return_ok),selected,editable);
-}
-
-control_calls! {
-    fn loom_reveal_center(viewport:f64,top:f64,bottom:f64,content:f64,scale:f64,row:f64,height:f64) -> f64 = f64::NAN, nav::center(viewport,top,bottom,content,scale,row,height);
 }
 
 use loom_render::text::line_fit;
@@ -5454,11 +5434,6 @@ control_calls! {
 
 use crate::find_text;
 
-control_calls! {
-    fn loom_shown_unit(clicks:isize,whole:bool) -> u8 = 0, find_text::unit(clicks,whole);
-    fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
-}
-
 use crate::flight;
 
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
@@ -5473,24 +5448,10 @@ control_calls! {
     fn loom_wheel_autoscroll(rendered:bool,limit:f64,y:f64,top:f64,height:f64) -> f64 = 0., scroll::autoscroll(rendered,limit,y,top,height);
 }
 
-control_calls! {
-    fn loom_scroll_spring(duration:f64) -> ControlRect = ControlRect::default(), {
-        match loom_motion::NavigationPlan::spring(duration).kind {
-            loom_motion::CurveKind::Spring { stiffness, damping, .. } => ControlRect { x: stiffness, y: damping, ..Default::default() },
-            _ => ControlRect::default(),
-        }
-    };
-}
-
 use loom_motion::menu as placement;
 
 control_calls! {
-    fn loom_menu_fit(at:f64,length:f64,limit:f64,margin:f64) -> f64 = at, placement::fit(at,length,limit,margin);
     fn loom_menu_place(place:placement::Place) -> placement::Placed = placement::Placed::default(), place.placed();
-}
-
-control_calls! {
-    fn loom_menu_width(screen:f64,minimum:f64) -> f64 = f64::NAN, loom_runtime::controls::submenu::width_limit(screen,minimum).unwrap_or(f64::NAN);
 }
 
 #[unsafe(no_mangle)]
@@ -5556,11 +5517,6 @@ extern "C" fn loom_selection_marks(rects:*const ControlRect,count:usize,outer:f6
     })
 }
 
-control_calls! {
-    fn loom_selection_radius(height:f64) -> f64 = 0., loom_render::selection_shape::radius(height);
-    fn loom_selection_band(baseline:f64,height:f64,descent:f64,leading:f64) -> ControlRect = ControlRect::default(), find_text::selection_band(baseline,height,descent,leading);
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usize,origin:f64,kinks:*const f64,length:usize)->LoomBridgeAnswer{
     guard(FAILED_ANSWER,||{
@@ -5584,10 +5540,6 @@ control_calls! {
     fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
 }
 
-control_calls! {
-    fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., scroll::slide_adopt(offset,overscroll,vertical);
-}
-
 use crate::editor_history::{self, State as HistoryState};
 use loom_runtime::controls::field::{EditRun, EditStep};
 
@@ -5602,10 +5554,6 @@ control_calls! {
         }));
     fn loom_history_remove(id:u64,owner:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.remove(owner));
     fn loom_history_next(id:u64,undo:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.next(undo));
-}
-
-control_calls! {
-    fn loom_text_menu_kind(text:bool,hidden:bool,local:bool,parent:bool,selectable:bool) -> u8 = 0, find_text::menu_kind(text,hidden,local,parent,selectable);
 }
 
 control_calls! {
@@ -5651,10 +5599,6 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
         });
         if status==DONE {run} else {scroll::PathRun::default()}
     })
-}
-
-control_calls! {
-    fn loom_scroll_event(phase:u8,vertical:bool,follows:bool,current:bool,offset:f64,previous:f64) -> u8 = 0, scroll::live_event(phase,vertical,follows,current,offset,previous);
 }
 
 control_calls! {
@@ -5722,11 +5666,6 @@ struct EditorSelection {
     start: usize,
     end: usize,
     update_typing: bool,
-}
-
-control_calls! {
-    fn loom_editor_guess_count(count:usize) -> usize = 0, count.min(editor_menu::MAX_GUESSES);
-    fn loom_editor_run_end(start:usize,prefix:usize) -> usize = start, editor_menu::mapped_run(start,prefix).end;
 }
 
 #[unsafe(no_mangle)]

@@ -32,13 +32,11 @@ bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offse
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 
 typedef struct { double x, y, width, height; } LoomControlRect;
-double loom_scroll_clamped(double offset, double limit);
 typedef struct { double value, content, length, leading, trailing; bool horizontal; } LoomScrollViewport;
 double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);
 typedef struct { double offset; int8_t bottom; } LoomScrollPlacement;
 LoomScrollPlacement loom_scroll_move(LoomScrollViewport view, double delta);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
-LoomControlRect loom_scroll_spring(double duration);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
@@ -70,8 +68,6 @@ typedef struct { size_t count; bool scales, fades; } LoomPathRun;
 LoomPathFrame loom_path_at(const double *_Nonnull stops, size_t length, double at);
 LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
-double loom_slide_adopt(double offset, double overscroll, bool vertical);
-uint8_t loom_scroll_event(uint8_t phase, bool vertical, bool follows, bool current, double offset, double previous);
 typedef struct { double value, remaining; bool active; } LoomLiveFlight;
 LoomLiveFlight loom_scroll_displayed(double old, double residual, double start, double duration, double now);
 typedef struct { double edge; intptr_t scroll; uint64_t identity; double offset; bool sticks_to_bottom, taken; } LoomScrollJump;
