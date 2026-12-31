@@ -644,6 +644,11 @@ fn the_caret_the_pointer_and_marked_text_follow_a_search_text_to_the_right() {
     });
     assert!((seat.x(0) - left).abs() <= 3., "{}", seat.x(0));
     seat.press(BACKSPACE);
+    assert_eq!(seat.edit().marked(), None);
+    assert_eq!(seat.edit().text(), "של");
+    assert_eq!(seat.selection(), 0..2);
+    assert!((seat.text_ends()[1] - right).abs() <= 3.);
+    seat.press(BACKSPACE);
     assert_eq!(seat.edit().text(), "");
     let long = "של".to_owned() + &" שלום".repeat(20);
     seat.type_text(&long);
