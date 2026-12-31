@@ -10,7 +10,7 @@ public struct LoomDeveloperCommand {
     public static func usage(_ program: String = "loomc") -> String {
         let usage = LoomToolRequest.usage(program, ["--host-prelude"], developer: true)
         return program == "loom" ? usage : usage.replacingOccurrences(
-            of: "(?m)^  \(NSRegularExpression.escapedPattern(for: program)) (test|tree|run|budget|profile|validate|query|record) ", with: "  loom-tools $1 ", options: .regularExpression)
+            of: "(?m)^  \(NSRegularExpression.escapedPattern(for: program)) (test|tree|run|budget|profile|validate|query|record|shot|bench) ", with: "  loom-tools $1 ", options: .regularExpression)
     }
 
     private let currentDirectory: URL
@@ -37,7 +37,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         switch command {
-        case "test", "tree", "run", "budget", "profile", "validate", "query", "record":
+        case "test", "tree", "run", "budget", "profile", "validate", "query", "record", "shot", "bench":
             let message = "Run this command with loom-tools \(command)"
             return Result(ok: false, message: message, payload: ["error": message], exitCode: 2, isStderr: true)
         default:
@@ -57,10 +57,7 @@ public struct LoomDeveloperCommand {
         let env = try LoomPortableCommandLine.resolveEnvironment(parsed, host: .current, currentDirectory: currentDirectory)
         let positionals = parsed.positionals
         let values = parsed.values
-        let dark = parsed.flags.contains("--dark")
-        let rightToLeft = parsed.flags.contains("--rtl")
         lazy var tools = LoomDeveloperTools(root: env.root, libraries: env.libraries, profile: env.profile, trust: env.trust)
-        let scenario = values["--scenario"]
         func result(_ message: String, _ payload: [String: Any], ok: Bool = true) -> Result {
             Result(ok: ok, message: message, payload: payload)
         }
@@ -68,14 +65,6 @@ public struct LoomDeveloperCommand {
             try LoomPortableCheck.resolveScreen(value, root: env.root, currentDirectory: currentDirectory)
         }
         switch command {
-        case "shot":
-            if let allDir = values["--all"] {
-                guard scenario == nil, !dark else { throw LoomToolError("--all renders every scenario in both themes; leave out --scenario and --dark") }
-                return try runShotAll(try screen(positionals[0]), folder: local(allDir), rightToLeft: rightToLeft, tools: tools)
-            }
-            let output = local(positionals[1])
-            let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
-            return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
         case "previews":
             let key = positionals[0]
             let component = key.hasPrefix("@") ? String(key.dropFirst()) : nil
@@ -106,38 +95,6 @@ public struct LoomDeveloperCommand {
             let report = LoomAgentTools(host: host).call("loom_task", args)
             let success = ["satisfied", "success"].contains(report["stop"] as? String ?? "")
             return result(LoomPortableCommandLine.jsonString(report), report, ok: success)
-        case "bench":
-            struct Target: Decodable { let file: String, scenario: String?, id: String }
-            var request = try LoomToolRequest.environment(tools.registry, prelude: tools.profile.prelude)
-            request["trust"] = tools.trust.name
-            request["strings"] = tools.strings
-            request["targets"] = positionals
-            request["directory"] = currentDirectory.path
-            request["root"] = env.root?.path
-            request["runs"] = values["--runs"]
-            let fixture = values["--fixture"].map(local)
-            request["fixture"] = fixture?.path
-            let before = LoomProcessLoad.sample()
-            let data = try LoomToolRequest.run("benchTargets", request)
-            let after = LoomProcessLoad.sample()
-            guard var report = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let screens = report["screens"] as? [String: Any], let failed = report["failed"] as? [String: String],
-                  let targets = report.removeValue(forKey: "targets") else { throw LoomToolError("invalid benchmark report") }
-            if let before, let after { report["processSamples"] = [before, after] }
-            if let directory = values["--snapshots"].map(local) {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                for target in try JSONDecoder().decode([Target].self, from: JSONSerialization.data(withJSONObject: targets)) {
-                    let file = URL(fileURLWithPath: target.file)
-                    let beside = fixture.map { $0.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom") } ?? file
-                    let scenario = try LoomScenarioFile.load(beside: beside).resolve(target.scenario)
-                    try tools.benchSnapshots(tools.compile(file), scenario: scenario, id: target.id, into: directory)
-                }
-            }
-            if let output = values["--output"] {
-                try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: local(output), options: .atomic)
-            }
-            let failures = failed.keys.sorted().map { "\($0): \(failed[$0] ?? "")" }
-            return result((["\(screens.count) screens, \(failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? report : ["screens": screens.count, "failed": failed])
         default:
             throw LoomToolError("unknown command \(command)")
         }
@@ -152,37 +109,5 @@ public struct LoomDeveloperCommand {
 
     private func local(_ path: String) -> URL {
         URL(fileURLWithPath: path, relativeTo: currentDirectory).standardizedFileURL
-    }
-
-    private func runShotAll(_ file: URL, folder: URL, rightToLeft: Bool, tools: LoomDeveloperTools) throws -> Result {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stem = file.deletingPathExtension().lastPathComponent
-        let caseSensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames != false
-        let locale = Locale(identifier: "en_US_POSIX")
-        let scenarios = try LoomScenarioFile.load(beside: file)
-        var outputs: [(name: String, scenario: LoomScenario, dark: Bool, url: URL)] = []
-        var owners: [String: String] = [:]
-        for name in scenarios.names {
-            var scenario = try scenarios.resolve(name)
-            if rightToLeft { scenario.direction = "rtl" }
-            for dark in scenario.theme == nil ? [false, true] : [false] {
-                let output = folder.appendingPathComponent("\(stem)-\(name)\(dark ? "-dark" : "")\(rightToLeft ? "-rtl" : "").png")
-                let path = output.standardizedFileURL.path
-                let key = caseSensitive ? path : path.folding(options: [.caseInsensitive], locale: locale)
-                let owner = "scenario \(String(reflecting: name)) (\(dark ? "dark" : scenario.theme ?? "light"))"
-                if let previous = owners.updateValue(owner, forKey: key) {
-                    throw LoomToolError("shot --all would write \(output.lastPathComponent) for both \(previous) and \(owner). Rename one of the scenarios.")
-                }
-                outputs.append((name, scenario, dark, output))
-            }
-        }
-        let document = try tools.compile(file)
-        let written = try outputs.map { output in
-            _ = try tools.shotSummary(document, scenario: output.scenario, name: output.name, dark: output.dark, to: output.url)
-            return output.url.path
-        }
-        return Result(ok: true,
-                      message: "Rendered \(written.count) shots into \(folder.path):\n" + written.map { "  " + ($0 as NSString).lastPathComponent }.joined(separator: "\n"),
-                      payload: ["png": written])
     }
 }

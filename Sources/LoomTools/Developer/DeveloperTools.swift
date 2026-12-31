@@ -16,57 +16,6 @@ extension LoomDeveloperTools {
         return try body()
     }
 
-    struct ShotSummary {
-        let png: String
-        let width: Int
-        let height: Int
-        let scenario: String
-        let theme: String
-        let layers: Int
-
-        var dictionary: [String: Any] {
-            ["png": png, "width": width, "height": height, "scenario": scenario, "theme": theme, "layers": layers]
-        }
-    }
-
-    public func shot(_ screen: URL, scenario name: String? = nil, dark: Bool = false, to output: URL) throws -> [String: Any] {
-        try shotSummary(screen, scenario: name, dark: dark, to: output).dictionary
-    }
-
-    func shotSummary(_ screen: URL, scenario name: String? = nil, dark: Bool = false, rightToLeft: Bool = false, to output: URL) throws -> ShotSummary {
-        var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
-        if rightToLeft { scenario.direction = "rtl" }
-        let document = try compile(screen)
-        return try shotSummary(document, scenario: scenario, name: name ?? "default", dark: dark, to: output)
-    }
-
-    func shotSummary(_ document: Document, scenario: LoomScenario, name: String, dark: Bool, to output: URL) throws -> ShotSummary {
-        var scenario = scenario
-        if dark { scenario.theme = "dark" }
-        return try LoomView.withSoftwareSnapshot {
-            let session = try makeSession(document, scenario: scenario)
-            try session.playScenario()
-            let view = session.view
-            guard let data = view.snapshotPNG(scale: 2, drawsNativeControls: true) else { throw LoomToolError("failed to capture PNG") }
-            try data.write(to: output, options: .atomic)
-            if ProcessInfo.processInfo.environment["LOOM_SHOT_TREE"] == "1" {
-                let rows = view.inspectionRows()
-                let tree = LoomElementDiff.snapshot(rows)
-                let issues = LoomElementIndex(rows).validate(safeArea: view.bounds, dark: view.theme.isDark)
-                try JSONSerialization.data(withJSONObject: issues, options: [.sortedKeys]).write(to: output.appendingPathExtension("layout"), options: .atomic)
-                try JSONSerialization.data(withJSONObject: tree, options: [.sortedKeys]).write(to: output.appendingPathExtension("json"), options: .atomic)
-            }
-            return ShotSummary(
-                png: output.path,
-                width: Int(view.bounds.width * 2),
-                height: Int(view.bounds.height * 2),
-                scenario: name,
-                theme: scenario.theme ?? "light",
-                layers: view.metrics.liveLayers
-            )
-        }
-    }
-
     public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil) throws -> [[String: Any]] {
         var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
         try LoomTestState.validateWidth(width)

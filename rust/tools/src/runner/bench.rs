@@ -326,32 +326,6 @@ fn screen_runner<'a>(runner: &Runner<'a>, file: &Path) -> Result<Runner<'a>, Str
     }
 }
 
-pub fn hosted(
-    env: &crate::check::Environment,
-    targets: &[(PathBuf, Option<&str>)],
-    fixture: Option<&Path>,
-    runs: i64,
-) -> Result<Value, String> {
-    validate_keys(targets)?;
-    let report = measure(targets, fixture, &Runner::new(env)?, runs);
-    let snapshots = targets.iter().filter_map(|(path, scenario)| {
-        let id = screen_id(path, *scenario);
-        report.screens.contains_key(&id).then(|| {
-            object([
-                ("id", Value::string(&id)),
-                ("file", Value::string(&path.to_string_lossy())),
-                (
-                    "scenario",
-                    scenario.map(Value::string).unwrap_or(Value::Null),
-                ),
-            ])
-        })
-    });
-    let mut fields = report.fields();
-    fields.set("targets", Value::list(snapshots.collect()));
-    Ok(Value::Record(fields))
-}
-
 fn measure(
     targets: &[(PathBuf, Option<&str>)],
     fixture: Option<&Path>,

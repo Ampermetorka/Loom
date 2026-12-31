@@ -141,7 +141,7 @@ final class ImageSizeTests: XCTestCase {
         XCTAssertEqual(view.element(id: "late")?.frame.size, CGSize(width: 10, height: 5))
     }
 
-    func testAnswersFromTheExportedThemeInLoomTestAndLoomShot() throws {
+    func testAnswersFromTheExportedThemeInLoomTestAndTheTree() throws {
         let folder = try temporaryFolder()
         LoomTheme.exportThemes([("day", theme(image(30, 42), imageScale: nil))], to: folder.appendingPathComponent("theme"), imageNames: ["icon.probe"])
         try source.write(to: folder.appendingPathComponent("probe.loom"), atomically: true, encoding: .utf8)
@@ -161,6 +161,5 @@ final class ImageSizeTests: XCTestCase {
         XCTAssertEqual(report.passed, 1)
         let tree = try tools.tree(folder.appendingPathComponent("probe.loom"))
         XCTAssertTrue("\(tree)".contains("15x21"))
-        XCTAssertGreaterThan(try tools.shot(folder.appendingPathComponent("probe.loom"), to: folder.appendingPathComponent("probe.png"))["width"] as? Int ?? 0, 0)
     }
 }

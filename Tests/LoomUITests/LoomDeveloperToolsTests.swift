@@ -182,37 +182,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(entries.first?.value, .record(["count": .int(2)]))
     }
 
-    func testShotKeepsContentAroundGlassSegments() throws {
-        let folder = try workspace()
-        let screen = try write("segments.loom", """
-        VStack {
-            Text("Above the tabs")
-            Segments(titles: ["One", "Two"], selected: 0).fillWidth()
-            Text("Below the tabs")
-        }
-        """, to: folder)
-        let png = folder.appendingPathComponent("segments.png")
-        _ = try LoomDeveloperTools().shot(screen, to: png)
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: png)))
-        let background = try XCTUnwrap(bitmap.colorAt(x: 1, y: 1))
-        XCTAssertEqual(background.alphaComponent, 1, accuracy: 0.001)
-    }
-
-    func testBenchSnapshotsShowADarkScenarioInBothThemes() throws {
-        let folder = try workspace()
-        let tools = LoomDeveloperTools()
-        let document = try tools.compile(try write("card.loom", "Rect().fill(.background).frame(width: 40, height: 40)", to: folder))
-        var scenario = LoomScenario()
-        scenario.theme = "dark"
-        try tools.benchSnapshots(document, scenario: scenario, id: "card", into: folder)
-        func brightness(_ name: String) throws -> CGFloat {
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: folder.appendingPathComponent(name))))
-            return try XCTUnwrap(bitmap.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)).brightnessComponent
-        }
-        XCTAssertGreaterThan(try brightness("card-day.png"), 0.6)
-        XCTAssertLessThan(try brightness("card-night.png"), 0.4)
-    }
-
     func testRecordingReleasesTheSessionRuntimeAndDiagnostics() throws {
         let folder = try workspace()
         let file = try write("release.loom", """
@@ -245,11 +214,7 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertTrue(cli.run(["check", "sample.loom", "--json"]).ok)
         let tested = try LoomDeveloperTools().test(folder.appendingPathComponent("sample.test.loom"))
         XCTAssertEqual(tested.passed, 1, tested.summary)
-        XCTAssertTrue(cli.run(["shot", "sample.loom", "--scenario", "default", "sample.png", "--json"]).ok)
-        let png = try Data(contentsOf: folder.appendingPathComponent("sample.png"))
-        XCTAssertEqual(Array(png.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
         XCTAssertFalse(cli.run(["new", "component", "sample", "--json"]).ok)
-        XCTAssertFalse(cli.run(["shot", "missing", "missing.png", "--json"]).ok)
         XCTAssertNotNil(cli.run(["docs", "language", "--json"]).payload["text"])
 
         let loom = folder.appendingPathComponent("packages/Lookup/Sources/Lookup/Loom")
@@ -413,8 +378,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         _ = try write("badge.loom", "import host\nVStack { Badge(label: \"New\"); Button(\"Ping\") { host.ping() } }\n", to: folder)
         XCTAssertFalse(cli.run(["check", "badge.loom", "--json"]).ok)
         XCTAssertTrue(cli.run(["check", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertTrue(cli.run(["shot", "badge.loom", "badge.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertFalse(cli.run(["shot", "closed.loom", "closed.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
     }
 
     func testFindKeepsPackageReferencesScopedAndAppendsHostReferencesInOrder() throws {
@@ -530,25 +493,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(secondScenario.state["count"], .int(2))
         let demoDoc = try LoomDeveloperTools().compile(demoScreen)
         XCTAssertNoThrow(try darkScenario.validate(document: demoDoc, registry: LoomLibraries.standard))
-
-        let shotSingle = cli.run(["shot", "demo.loom", "single.png", "--json"])
-        XCTAssertTrue(shotSingle.ok)
-        XCTAssertEqual(shotSingle.payload["scenario"] as? String, "default")
-        XCTAssertEqual(shotSingle.payload["theme"] as? String, "light")
-        let singleWidth = try XCTUnwrap(shotSingle.payload["width"] as? Int)
-        let singleHeight = try XCTUnwrap(shotSingle.payload["height"] as? Int)
-        XCTAssertTrue(shotSingle.message.contains("(\(singleWidth)×\(singleHeight), scenario default, theme light)"))
-
-        let shotAll = cli.run(["shot", "demo.loom", "--all", "shots", "--json"])
-        XCTAssertTrue(shotAll.ok)
-        let pngs = try XCTUnwrap(shotAll.payload["png"] as? [String])
-        XCTAssertEqual(pngs.map { ($0 as NSString).lastPathComponent }, [
-            "demo-default.png",
-            "demo-default-dark.png",
-            "demo-darkOnly.png",
-            "demo-second.png",
-            "demo-second-dark.png"
-        ])
 
         let repo = try workspace().resolvingSymlinksInPath()
         let loomDir = repo.appendingPathComponent("packages/Demo/Sources/Demo/Loom")
