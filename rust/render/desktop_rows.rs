@@ -595,7 +595,7 @@ pub(super) fn rows(
     let mut rows = Vec::new();
     let mut cut_width = None;
     let mut narrowest = 0_f64;
-    let mut joined_width = 0_f64;
+    let mut lines = Vec::new();
     let mut token_color = spans.first().map_or(face.color, |span| span.face.color);
     let mut start = 0;
     while start < cs.len() {
@@ -693,19 +693,10 @@ pub(super) fn rows(
             let line = &cs[start..shown.min(visible)];
             let kept = if page && line.iter().all(|c| c.whitespace() || c.advance == 0.) { 0. } else { held(line, rtl) };
             let actual = if page && !shows_rest { ink.unwrap_or(kept) } else { kept };
-            if page && !shows_rest && (actual < kept || cut == Cut::Balance && offered > width && kept > 0.) {
-                let room = line_fit::widths(&cs, start, &[end as isize], width);
-                if let Some(room) = room {
-                    narrowest = narrowest.max((inset + room.lower).min(offered));
-                } else if !tabs && end > start + 1 {
-                    joined_width = joined_width.max(inset + kept);
-                } else if !tabs && kept > width && next(&cs, start, (inset + kept).ceil() - inset, rtl) != end {
-                    narrowest = offered;
-                }
-                narrowest = narrowest.max((inset + actual).min(offered));
-            } else {
-                narrowest = narrowest.max((inset + kept.max(actual)).min(offered));
+            if page && !shows_rest && (actual < kept || end < cs.len()) {
+                lines.push((start, end, inset));
             }
+            narrowest = narrowest.max((inset + if page { actual } else { kept.max(actual) }).min(offered));
         }
         rows.push(row);
         start = end;
@@ -717,8 +708,10 @@ pub(super) fn rows(
         if page && let Inset::First(indent) = inset { narrowest = indent; }
         rows.push(Row { bytes: range(0, 0), cut: None });
     }
-    if joined_width > narrowest.max(cut_width.unwrap_or(0.)).ceil() && offered.is_finite() {
-        narrowest = offered;
+    let size = narrowest.max(cut_width.unwrap_or(0.)).ceil().min(offered);
+    let own = own_width(cache, text, spans, face, &cs, &lines, size, [offered, width], flow, rtl)?;
+    if own > size {
+        narrowest = own;
     }
     Ok((rows, token_color, cut_width, narrowest, byte(start)))
 }
@@ -1312,6 +1305,46 @@ pub(super) fn advances(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>) -> R
     Ok(advances)
 }
 
+fn own_width(
+    cache: &mut Paragraphs,
+    text: &str,
+    spans: &[Span<'_>],
+    face: Face<'_>,
+    cs: &[Cluster],
+    lines: &[(usize, usize, f64)],
+    mut size: f64,
+    [offered, broken]: [f64; 2],
+    flow: Flow<'_>,
+    rtl: bool,
+) -> Result<f64, Error> {
+    if size <= 0. || lines.is_empty() {
+        return Ok(size);
+    }
+    let widest = if text.contains('\t') || offered >= f64::MAX { size } else { offered };
+    let mut wider = Vec::new();
+    for &(start, end, inset) in lines {
+        let kept = line_fit::widths(cs, start, &[end as isize], (broken.min(f64::MAX) - inset).max(f64::from_bits(1)));
+        let needed = kept.map(|kept| offered.min((kept.lower + inset).ceil()));
+        if needed.unwrap_or(f64::INFINITY) > size {
+            wider.push((start, end, inset, needed.unwrap_or(widest)));
+        }
+    }
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for &(start, end, inset, needed) in &wider {
+            if needed > size {
+                let room = size - inset;
+                let fitted = wrapped(cs, start, room, flow, rtl);
+                if fit_joined(cache, text, spans, face, cs, start, fitted, room, flow, rtl)?.0 != end {
+                    (size, grew) = (needed, true);
+                }
+            }
+        }
+    }
+    Ok(size)
+}
+
 pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: Room<'_, '_>, advances: &[[f64; 2]]) -> Result<Reach, Error> {
     let cs = clusters(cache, text, &laid.spans, false)?;
     let index = |byte: u32| cs.partition_point(|c| c.end <= byte);
@@ -1339,36 +1372,12 @@ pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: R
         }
     }
     let mut size = laid.quotes.as_ref().map_or(size.ceil(), |quotes| quotes.size.width);
-    let widest = if text.contains('\t') || room.width >= f64::MAX { size } else { room.width };
-    let least = |width: f64| width.clamp(f64::from_bits(1), f64::MAX);
-    if size > 0. {
-        let mut wider = Vec::new();
-        for &(start, end, inset) in &lines {
-            let kept = line_fit::widths(&cs, start, &[end as isize], least(break_width.min(f64::MAX) - inset));
-            let needed = kept.map(|kept| room.width.min((kept.lower + inset).ceil()));
-            if needed.unwrap_or(f64::INFINITY) > size {
-                wider.push((start, end, inset, needed.unwrap_or(widest)));
-            }
-        }
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for &(start, end, inset, needed) in &wider {
-                if needed > size {
-                    let room = size - inset;
-                    let fitted = next(&cs, start, room, rtl);
-                    if fit_joined(cache, text, &laid.spans, laid.font, &cs, start, fitted, room, Flow::Page(None), rtl)?.0 != end {
-                        (size, grew) = (needed, true);
-                    }
-                }
-            }
-        }
-    }
+    size = own_width(cache, text, &laid.spans, laid.font, &cs, &lines, size, [room.width, break_width], Flow::Page(None), rtl)?;
     let keeps = laid.quotes.is_none() && room.cut != Cut::Balance && !laid.truncated(text) && !splits;
     let served = (keeps && ink <= room.width)
         .then(|| {
             let ends: Vec<_> = laid.rows.iter().skip(1).map(|row| row.bytes.start).chain([laid.end]).map(|byte| index(byte) as isize).collect();
-            line_fit::widths(&cs, 0, &ends, least(room.width))
+            line_fit::widths(&cs, 0, &ends, room.width.clamp(f64::from_bits(1), f64::MAX))
         })
         .flatten()
         .map(|kept| [ink.max(kept.lower), kept.upper])
@@ -2073,6 +2082,38 @@ mod tests {
         }
         assert_eq!(starts(&left[8])[0], 59.);
         assert_eq!(left[8].1, Some([-2., 64.]));
+    }
+
+    #[test]
+    fn a_page_text_breaks_the_same_at_its_own_width() {
+        crate::desktop::text::tests::install_bundled();
+        let words = ["office", "Привет", "мир", "שלום", "עולם", "محمد", "عبد", "漢字", "日本語", "测试", "👨\u{200d}👩\u{200d}👧", "😀", "ete", "cafe\u{301}", "12:45", "...", "supercalifragilistic", "\n"];
+        let mut cache = Paragraphs::default();
+        let mut dice = 7_u64;
+        let mut roll = |most: usize| {
+            dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (dice >> 33) as usize % most
+        };
+        let mut wrong = Vec::new();
+        for _ in 0..6000 {
+            let text = (0..=roll(8)).map(|_| words[roll(words.len())]).collect::<Vec<_>>().join([" ", " ", ""][roll(3)]);
+            let face = |weight| Face { family: ".SystemUIFont", size: 14., weight, flags: 0, color: 255 };
+            let middle = text.char_indices().nth(roll(text.chars().count())).unwrap().0;
+            let span = |start: usize, end: usize, weight| Span { bytes: range(start as u32, end as u32), face: face(weight), gap: 0., kern: 0., attachment: None };
+            let mut spans = vec![span(0, middle, 700.), span(middle, text.len(), 400.)];
+            if roll(2) == 0 { spans = vec![span(0, text.len(), 700.)]; }
+            spans.retain(|span| span.bytes.count > 0);
+            let width = 30. + roll(200) as f64;
+            let limit = [usize::MAX, 2][roll(2)];
+            let mut plan = |width| {
+                let (lines, _, cut, narrowest, _) = rows(&mut cache, &text, &spans, spans[0].face, width, Inset::First(0.), limit, Cut::End, Flow::Page(None)).unwrap();
+                (lines.iter().map(|row| row.bytes).collect::<Vec<_>>(), narrowest.max(cut.unwrap_or(0.)).ceil())
+            };
+            let (lines, own) = plan(width);
+            assert!(own <= width);
+            if own > 0. && plan(own).0 != lines { wrong.push((text.clone(), width, own, spans.len(), limit)); }
+        }
+        assert!(wrong.is_empty(), "{} {:?}", wrong.len(), &wrong[..wrong.len().min(8)]);
     }
 
     #[test]
