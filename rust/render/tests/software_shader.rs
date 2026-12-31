@@ -104,6 +104,35 @@ fn a_view_filled_by_a_shader_shows_the_picture_of_the_shader() {
 }
 
 #[test]
+fn a_flipped_layer_keeps_its_blur_pass() {
+    let halves = r##"VStack(spacing: 0) {
+        Rect().fill("#ff0000").frame(width: 40, height: 10)
+        Rect().fill("#0000ff").frame(width: 40, height: 10)
+    }.frame(width: 40, height: 20)"##;
+    for scale in [1usize, 2] {
+        let sample = |flip: &str, y: usize| {
+            let bytes = compiled(&format!(
+                r#"{halves}.layerEffect("identity", passes: [["blur": [11, 7], "edge": "extend"]]){flip}"#
+            ));
+            let surface = PageSurface {
+                viewport: SIZE,
+                grid: Grid { backing: scale as f64, ..Grid::default() },
+                ..PageSurface::default()
+            };
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+            let shot = page.snapshot().unwrap();
+            let mut scenes = ScenePictures::default();
+            scenes.prepare_frame(&shot, scale as f64, true).unwrap();
+            let image = painted(&shot, &scenes, scale as f32).unwrap();
+            image.bgra().as_chunks::<4>().0[y * 80 * scale + 40 * scale]
+        };
+        let above = sample("", 20 * scale - 1);
+        assert!(above[0] > 0 && above[2] > above[0]);
+        assert_eq!(sample(".scale(x: 1, y: -1)", 20 * scale), above, "{scale}x");
+    }
+}
+
+#[test]
 fn builtin_shader_fills_and_blur_passes_render_at_both_scales() {
     for scale in [1f32, 2.] {
         let waves_plain = compiled(r##"MetalView("waves", 0.5).frame(width: 60, height: 30)"##);

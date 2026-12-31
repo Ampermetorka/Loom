@@ -1342,7 +1342,7 @@ impl<'a> Painter<'a> {
         if children.is_empty() || !clip.positive() {
             return self.draw(image, children, Edges::default());
         }
-        if self.transformed || bounds.width <= 0. || bounds.height <= 0. {
+        if self.projected || bounds.width <= 0. || bounds.height <= 0. {
             return self.draw(image, children, clip);
         }
         let effect = &self.list.shaders[shader as usize];
