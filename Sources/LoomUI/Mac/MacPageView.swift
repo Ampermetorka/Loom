@@ -175,13 +175,23 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         return (id, frame)
     }
 
-    func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage? {
-        let scale = scale ?? text.scale
-        guard !id.isEmpty, self.page?.closed == false, let page = session.handle, let layer, let frame = pageRect(id: id, skipHidden: true),
-              LoomElementPicturePlan.fits(frame.size, scale: scale), page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true,
+    private func namedLayers(id: String) -> [LoomPlatformLayer]? {
+        guard !id.isEmpty, self.page?.closed == false, let page = session.handle,
+              page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true,
               var target = page.observe([.string("namedLayer"), .string(id)]), target.integer(8) != nil,
               let node = target.integer(4), let ordinal = target.integer(4) else { return nil }
-        let layers = display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
+        return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
+    }
+
+    func attachmentLayer(id: String) -> LoomPlatformLayer? {
+        guard let layers = namedLayers(id: id), layers.count == 1 else { return nil }
+        return layers.first
+    }
+
+    func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage? {
+        let scale = scale ?? text.scale
+        guard let layer, let frame = pageRect(id: id, skipHidden: true), LoomElementPicturePlan.fits(frame.size, scale: scale),
+              let layers = namedLayers(id: id) else { return nil }
         return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
     }
 

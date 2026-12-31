@@ -137,6 +137,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     func invalidateMedia(_ matching: (String) -> Bool)
     func releaseNative(id: String) -> LoomPlatformView?
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
+    func attachmentLayer(id: String) -> LoomPlatformLayer?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     var selectedPageText: (id: String, range: NSRange, text: String)? { get }
