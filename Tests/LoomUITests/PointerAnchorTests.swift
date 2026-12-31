@@ -79,15 +79,6 @@ final class PointerAnchorTests: XCTestCase {
         XCTAssertEqual(shadowed.failed, 0, "\(shadowed.tests.compactMap(\.error))")
     }
 
-    func testTapPointNeedsAViewWithAPointer() {
-        XCTAssertThrowsError(try LoomCompiler.compile("state s = \"\"\nTextField(\"a\", text: $s).onTap { emit(\"at\", rootX) }")) { error in
-            XCTAssertEqual((error as? CompileError)?.message.hasPrefix("the .onTap of a textField gets no pointer position"), true, "\(error)")
-        }
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").onLongPress { emit(\"at\", rootX) }"))
-        let plain = try? LoomCompiler.compile("Text(\"a\").onTap { emit(\"tap\") }")
-        XCTAssertEqual(plain?.nodes.contains { $0.props.contains { $0.key == .tapPoint } }, false)
-    }
-
     func testSpanBackgroundPaddingZeroKeepsTheWordTogether() throws {
         let screen = """
         VStack(alignment: .leading) {

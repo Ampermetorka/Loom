@@ -170,13 +170,6 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         XCTAssertEqual(v.runtime.value(of: "px")?.asDouble ?? -1, 30, accuracy: 0.5)
     }
 
-    func testOnTapStillHasNoSegmentLocal() {
-        XCTAssertThrowsError(try LoomCompiler.compile("""
-        state picked = 0
-        VStack { Rect().frame(width: 10, height: 10).onTap { picked = segment } }
-        """))
-    }
-
     func testOverflowingSegmentsOwnHorizontalSwipes() throws {
         let source = """
         VStack(alignment: .leading) {

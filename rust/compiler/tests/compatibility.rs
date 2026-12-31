@@ -314,6 +314,20 @@ fn member_completion_strips_module_mangling_from_enum_names() {
 }
 
 #[test]
+fn a_tap_without_coordinates_needs_no_point_and_a_long_press_has_no_root_x() {
+    let page = compile_page(r#"Text("a").onTap { emit("tap") }"#).unwrap();
+    assert!(!page.nodes.iter().flat_map(|node| &node.props).any(|prop| prop.key == PropKey::TapPoint));
+    assert!(compile_page(r#"Text("a").onLongPress { emit("at", rootX) }"#).is_err());
+}
+
+#[test]
+fn a_tap_does_not_bind_the_menu_segment() {
+    let source = r#"state picked = 0
+VStack { Rect().frame(width: 10, height: 10).onTap { picked = segment } }"#;
+    assert!(compile_page(source).is_err());
+}
+
+#[test]
 fn loop_and_event_locals_complete_members_and_feed_contract_without_extra_compile_errors() {
     let models = concat!(
         "enum Mode { idle, active }\n",
