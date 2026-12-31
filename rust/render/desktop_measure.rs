@@ -46,9 +46,18 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
     measuring(|paragraphs, theme| {
         requested(session, instance, props, text, spans, place(width), |request| {
             let unknown = |_: &str, _: &str| Err(super::Error::Resource);
-            let laid = desktop_rows::lay(paragraphs, Flow::Drawn, &request, theme, None, |_| Err(super::Error::Resource), unknown);
+            let laid = desktop_rows::lay(paragraphs, Flow::Page, &request, theme, None, |_| Err(super::Error::Resource), unknown);
             let laid = laid.ok()?;
-            let (size, shape) = sized(&laid, &request.text, width)?;
+            let size = if let Some(quotes) = &laid.quotes {
+                quotes.size
+            } else {
+                let room = if laid.counts { f64::INFINITY } else { width };
+                Size {
+                    width: laid.narrowest.max(laid.cut_width.unwrap_or(0.)).min(room).ceil(),
+                    height: laid.rows.len().max(1) as f64 * laid.grid.advance(),
+                }
+            };
+            let shape = shape(&laid, &request.text);
             Some(PageText { size, broke: shape.broke.filter(|_| laid.indent.width() == 0.), baseline: shape.baseline })
         })
         .ok()?
@@ -62,7 +71,8 @@ pub(super) fn page_title(title: &str, size: f32, weight: Option<&str>, design: O
         let family = super::desktop_text::family(design, weight);
         let face = resources::Face { family, size, weight, flags: 0, color: 255 };
         let laid = desktop_rows::plain(paragraphs, text, face, f64::INFINITY, 1).ok()?;
-        let (size, shape) = sized(&laid, text, f64::INFINITY)?;
+        let size = laid.measured(&mut Vec::new(), f64::INFINITY).ok()?.answer(true).size;
+        let shape = shape(&laid, text);
         Some(PageText { size, broke: shape.broke, baseline: shape.baseline })
     })
 }
@@ -84,8 +94,7 @@ fn measuring<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> 
     measured
 }
 
-fn sized(laid: &desktop_rows::Laid<'_>, text: &str, width: f64) -> Option<(Size, Shape)> {
-    let size = laid.measured(&mut Vec::new(), width).ok()?.answer(true).size;
+fn shape(laid: &desktop_rows::Laid<'_>, text: &str) -> Shape {
     let cut = laid.rows.last().is_some_and(|row| {
         let end = (row.bytes.start + row.bytes.count) as usize;
         row.cut.is_some() || text.get(end..).is_some_and(|rest| !rest.is_empty() && rest != "\n")
@@ -93,7 +102,7 @@ fn sized(laid: &desktop_rows::Laid<'_>, text: &str, width: f64) -> Option<(Size,
     let broke = (!text.is_empty()).then_some(cut || laid.rows.len() > 1);
     let baseline = laid.quotes.as_ref().and_then(|quotes| quotes.bands.first())
         .map_or_else(|| laid.grid.baseline(0), |band| band.origin[1]);
-    Some((size, Shape { broke, baseline }))
+    Shape { broke, baseline }
 }
 
 impl DesktopMeasurer {
@@ -162,7 +171,8 @@ impl DesktopMeasurer {
                 baseline: laid.grid.baseline(0),
             }));
         }
-        sized(&laid, &request.text, width)
+        let size = laid.measured(&mut Vec::new(), width).ok()?.answer(true).size;
+        Some((size, shape(&laid, &request.text)))
     }
 
     fn face<T>(

@@ -125,6 +125,38 @@ final class FirstLineIndentTests: DesktopTextTestCase {
         XCTAssertEqual(opened, ["open open"])
     }
 
+    func testPageBreaksJoinedWordsAndEmojiAtTheWidthsOfTheirLines() throws {
+        let source = """
+        VStack(alignment: .leading) {
+            Text("لايستطيعالإنسانأنيعيشبلاهواء ولا ماء").id("joined")
+            Text("السلام عليكم ورحمة الله وبركاته").lineBreak(.balance).id("balanced")
+            Text("🙂\\n🙂🙂\\n").id("emoji")
+        }
+        """
+        for room: CGFloat in [16, 28, 42, 65, 115] {
+            let screen = try open(source, size: CGSize(width: room, height: 2000))
+            for name in ["joined", "balanced", "emoji"] {
+                let label = try XCTUnwrap(screen.element(withId: name))
+                let block = screen.type.block(label, width: room)
+                XCTAssertEqual(label.frame.size, block.size, "\(name) at \(room)")
+            }
+        }
+    }
+
+    func testFirstBaselineUsesTheFirstLineInsideTheQuote() throws {
+        let screen = try open("""
+        HStack(alignment: .firstBaseline) {
+            Text("A").font(size: 34).id("letter")
+            Text(spans: [["text": "quoted", "quote": ["id": "q", "space": 4, "header": "Swift", "code": true]]]).id("quote")
+        }
+        """)
+        func baseline(_ name: String) throws -> Double {
+            let label = try XCTUnwrap(screen.element(withId: name))
+            return label.frame.minY + (try XCTUnwrap(screen.type.placed(label).block.baselines.first))
+        }
+        XCTAssertEqual(try baseline("letter"), try baseline("quote"), accuracy: 0.5)
+    }
+
     func testAStreamedTextUncoversFromItsDrawnEdge() throws {
         for rightToLeft in [false, true] {
             let stage = try PaintStage("""

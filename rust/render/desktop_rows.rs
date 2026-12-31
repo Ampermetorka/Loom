@@ -83,6 +83,7 @@ impl Cut {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Flow {
+    Page,
     Drawn,
     Contained,
     Shaped,
@@ -401,6 +402,7 @@ fn wrapped(cs: &[Cluster], start: usize, width: f64, flow: Flow) -> usize {
 }
 
 fn fit_joined(
+    cache: &mut Paragraphs,
     text: &str,
     spans: &[Span<'_>],
     face: Face<'_>,
@@ -409,30 +411,31 @@ fn fit_joined(
     mut end: usize,
     width: f64,
     flow: Flow,
-) -> Result<usize, Error> {
-    if end <= start
-        || !width.is_finite()
-        || !(splits_run(cs, start, spans) || splits_run(cs, end, spans))
-    {
-        return Ok(end);
-    }
+) -> Result<(usize, Option<f64>), Error> {
     let byte = |index: usize| if index == 0 { 0 } else { cs[index - 1].end };
+    if end <= start || !width.is_finite() || !(splits_run(cs, start, spans) || splits_run(cs, end, spans)) {
+        return Ok((end, None));
+    }
     while end > start {
-        let block = resources::ShapedText::prepare(
-            text,
-            face,
-            spans,
-            &[Row { bytes: range(byte(start), byte(end)), cut: None }],
-        )?;
-        if block.measured_line(0, false)?.width <= width
-            || end == start + 1
-            || flow != Flow::Drawn && cs[start + 1..end].iter().all(|c| c.whitespace())
+        let bytes = range(byte(start), byte(end));
+        let ink = if flow == Flow::Page && let [span] = spans && span.gap == 0.
+            && let Some(row) = text.get(byte(start) as usize..byte(end) as usize).map(str::trim_end)
+            && !row.contains('\t')
         {
-            return Ok(end);
+            cache.clusters(row, span.face, span.kern, true)?
+                .iter().map(|c| f64::from(c.advance)).sum()
+        } else {
+            resources::ShapedText::prepare(text, face, spans, &[Row { bytes, cut: None }])?
+                .measured_line(0, false)?.width
+        };
+        if ink <= width || end == start + 1
+            || !matches!(flow, Flow::Drawn | Flow::Page) && cs[start + 1..end].iter().all(|c| c.whitespace())
+        {
+            return Ok((end, Some(ink)));
         }
         end = line_fit::retreat(cs, start, end);
     }
-    Ok(end)
+    Ok((end, None))
 }
 
 // Match Swift's ink correction only when a candidate boundary splits one shaped run.
@@ -490,18 +493,21 @@ pub(super) enum Inset<'q, 'a> {
     Quotes(super::desktop_quotes::Quotes<'q, 'a>),
 }
 
-fn balanced(cs: &[Cluster], width: f64) -> f64 {
-    let lines = |w, limit| {
+fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'_>, cs: &[Cluster], width: f64, flow: Flow) -> Result<f64, Error> {
+    let mut lines = |w, limit| {
         let (mut start, mut count) = (0, 0usize);
         while start < cs.len() && count <= limit {
-            start = next(cs, start, w);
+            let end = next(cs, start, w);
+            start = if flow == Flow::Page {
+                fit_joined(cache, text, spans, face, cs, start, end, w, flow)?.0
+            } else { end };
             count += 1;
         }
-        count
+        Ok::<_, Error>(count)
     };
-    let target = lines(width, usize::MAX);
+    let target = lines(width, usize::MAX)?;
     if target <= 1 || !width.is_finite() {
-        return width;
+        return Ok(width);
     }
     let (mut low, mut high) = (1., width);
     while high - low > 1. {
@@ -509,13 +515,13 @@ fn balanced(cs: &[Cluster], width: f64) -> f64 {
         if mid <= low || mid >= high {
             break;
         }
-        if lines(mid, target) > target {
+        if lines(mid, target)? > target {
             low = mid;
         } else {
             high = mid;
         }
     }
-    high
+    Ok(high)
 }
 
 pub(super) fn rows(
@@ -543,19 +549,24 @@ pub(super) fn rows(
             Cluster { advance: part.len() as f64 * kern.max(0.), ..*c }
         }).collect();
     }
+    let page = flow == Flow::Page;
+    let drawn = page || flow == Flow::Drawn;
     let cut = match cut {
-        Cut::Clip | Cut::Balance if flow != Flow::Drawn => Cut::End,
+        Cut::Clip | Cut::Balance if !drawn => Cut::End,
         cut => cut,
     };
     let byte = |i: usize| if i == 0 { 0 } else { cs[i - 1].end };
+    let offered = width;
+    let tabs = page && text.contains('\t');
     let width = if cut == Cut::Balance && limit == usize::MAX && matches!(inset, Inset::First(_)) {
-        balanced(&cs, width)
+        balanced(cache, text, spans, face, &cs, width, flow)?
     } else {
         width
     };
     let mut rows = Vec::new();
     let mut cut_width = None;
     let mut narrowest = 0_f64;
+    let mut joined_width = 0_f64;
     let mut token_color = spans.first().map_or(face.color, |span| span.face.color);
     let mut start = 0;
     while start < cs.len() {
@@ -568,10 +579,10 @@ pub(super) fn rows(
             },
         };
         let width = width - inset;
-        let end = fit_joined(text, spans, face, &cs, start, wrapped(&cs, start, width, flow), width, flow)?;
+        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow), width, flow)?;
         let is_last = rows.len() + 1 == limit && cut != Cut::Clip;
         let rest = if is_last { held(&resolved(&cs, start)[start..]) } else { 0. };
-        let is_cut = is_last && (end < cs.len() || flow != Flow::Drawn && rest > width);
+        let is_cut = is_last && (end < cs.len() || !drawn && rest > width);
         let shows_rest = is_cut
             && match flow {
                 Flow::Measured => rest <= width,
@@ -587,7 +598,7 @@ pub(super) fn rows(
             cut_width = Some(rest);
         }
         if is_cut && !shows_rest {
-            let kern = spans.first().map_or(0., |span| if flow == Flow::Drawn { 0. } else { span.kern });
+            let kern = spans.first().map_or(0., |span| if drawn { 0. } else { span.kern });
             let token: f64 = cache
                 .clusters("…", face, kern, true)?
                 .iter()
@@ -602,7 +613,7 @@ pub(super) fn rows(
             } else {
                 None
             };
-            if token <= width || paragraph.is_some() || flow != Flow::Drawn {
+            if token <= width || paragraph.is_some() || !drawn {
                 let cs = resolved(&cs, start);
                 let fitted = cs[line_fit::fitting(&cs, start, width) - 1].end;
                 if let Some(span) = spans.iter().find(|span| {
@@ -617,22 +628,36 @@ pub(super) fn rows(
                     Cut::Middle => stack::Cut::Middle,
                     _ => stack::Cut::End,
                 };
-                let (head, tail) = stack::edges(&cs[start..stop], width - token, side);
-                let (head, tail) = (start + head, start + tail);
-                let shown = cs[tail..stop].iter().rposition(|c| !c.blank()).map_or(tail, |i| tail + i + 1);
-                row = Row {
-                    bytes: range(byte(start), byte(stop)),
-                    cut: Some(range(byte(head), byte(tail))),
+                let bytes = range(byte(start), byte(stop));
+                let shaped;
+                let (line, offset) = if page && let [span] = spans && splits_run(&cs, start, spans) {
+                    let piece = text.get(byte(start) as usize..byte(stop) as usize).ok_or(Error::Index)?;
+                    shaped = clusters(cache, piece, &[Span { bytes: range(0, bytes.count), ..*span }])?;
+                    (&*shaped, bytes.start)
+                } else {
+                    (&cs[start..stop], 0)
                 };
-                cut_width = Some(inset + if tail < shown {
+                let (head, tail) = stack::edges(line, width - token, side);
+                let at = |i: usize| if i == 0 { bytes.start } else { offset + line[i - 1].end };
+                row = Row { bytes, cut: Some(range(at(head), at(tail))) };
+                cut_width = Some(inset + if !page && line[tail..].iter().any(|c| !c.blank()) {
                     resources::ShapedText::prepare(text, face, spans, &[row])?.measured_line(0, false)?.width
                 } else {
-                    cs[start..head].iter().fold(0., advance) + token
+                    line[..head].iter().fold(0., advance) + token + held(&line[tail..])
                 });
             }
         }
         if row.cut.is_none() {
-            narrowest = narrowest.max(inset + held(&cs[start..shown]).min(width));
+            let kept = held(&cs[start..shown]);
+            let actual = if page && !shows_rest { ink.unwrap_or(kept) } else { kept };
+            if page && ink.is_some() && !shows_rest && (tabs || splits_run(&cs, end, spans)) {
+                if !tabs && end > start + 1 {
+                    joined_width = joined_width.max(inset + kept);
+                }
+                narrowest = narrowest.max((inset + actual).min(offered));
+            } else {
+                narrowest = narrowest.max((inset + kept.max(actual)).min(offered));
+            }
         }
         rows.push(row);
         start = end;
@@ -641,7 +666,11 @@ pub(super) fn rows(
         }
     }
     if rows.is_empty() {
+        if page && let Inset::First(indent) = inset { narrowest = indent; }
         rows.push(Row { bytes: range(0, 0), cut: None });
+    }
+    if joined_width > narrowest.max(cut_width.unwrap_or(0.)).ceil() && offered.is_finite() {
+        narrowest = offered;
     }
     Ok((rows, token_color, cut_width, narrowest, byte(start)))
 }
@@ -662,9 +691,9 @@ pub(super) struct Laid<'a> {
     pictured: Vec<TableRange>,
     links: Vec<super::desktop_highlights::Link<'a>>,
     pub quotes: Option<super::desktop_quotes::Layout<'a>>,
-    counts: bool,
+    pub(super) counts: bool,
     pub cut_width: Option<f64>,
-    narrowest: f64,
+    pub(super) narrowest: f64,
     height: f64,
     descent: f64,
 }
@@ -977,7 +1006,7 @@ pub(super) fn lay<'a>(
         }
     }
     if limit == 0 {
-        limit = if flow == Flow::Drawn && matches!(cut, Cut::Middle | Cut::Start) {
+        limit = if matches!(flow, Flow::Drawn | Flow::Page) && matches!(cut, Cut::Middle | Cut::Start) {
             1
         } else {
             usize::MAX
@@ -1455,7 +1484,7 @@ mod tests {
                 let width = (ink.max(advance) + advance) / 2.;
                 let expected = if ink > advance { end - 1 } else { end };
                 assert_eq!(next(&cs, 0, width), end);
-                assert_eq!(fit_joined(text, &spans, face, &cs, 0, end, width, Flow::Drawn).unwrap(), expected);
+                assert_eq!(fit_joined(&mut cache, text, &spans, face, &cs, 0, end, width, Flow::Drawn).unwrap().0, expected);
                 let (lines, ..) = rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
                 assert_eq!(lines[0].bytes.count, cs[expected - 1].end);
                 if ink > advance {
