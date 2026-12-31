@@ -20,7 +20,6 @@ typedef struct {
     LoomCheckingRange marked, saved, dragged, pending, replacement;
 } LoomEditorPositions;
 LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, intptr_t delta, intptr_t length, intptr_t original, bool external);
-bool loom_text_service(bool sends, bool send_ok, bool returns, bool return_ok, bool selected, bool editable);
 
 typedef struct { uint32_t value; bool opens, closes; } LoomBreakScalar;
 typedef struct { double lower, upper; } LoomClusterWidths;

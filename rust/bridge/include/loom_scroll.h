@@ -29,10 +29,6 @@ bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offse
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 
 typedef struct { double x, y, width, height; } LoomControlRect;
-typedef struct { double value, content, length, leading, trailing; bool horizontal; } LoomScrollViewport;
-double loom_scroll_turn(LoomScrollViewport view, uint8_t direction);
-typedef struct { double offset; int8_t bottom; } LoomScrollPlacement;
-LoomScrollPlacement loom_scroll_move(LoomScrollViewport view, double delta);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
@@ -48,9 +44,6 @@ typedef struct { double offset, goal, displacement, end, delay; bool active, lan
 LoomScrollDecision loom_scroll_decision(LoomScrollOrder order, const uint8_t *_Nonnull key, size_t count);
 LoomScrollFrame loom_scroll_install(LoomScrollTicket ticket, double before, double placed, double limit, double scale, double now);
 LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double current, double limit);
-typedef struct { double limit, fraction; bool accessible; } LoomScrollArea;
-LoomScrollArea loom_scroll_area(LoomScrollViewport view, bool scroll, bool pager);
-int8_t loom_scroll_settle(LoomScrollViewport view);
 typedef struct { bool consumed, changed, hold, release, first; } LoomSegmentStep;
 typedef struct { double distance; uint32_t instance; } LoomPageSlide;
 LoomSegmentStep loom_segment_turn(uint64_t page, double x, double y, LoomPageSlide slide, uint64_t phase, uint64_t momentum, double dx, double dy, bool shift, bool continuing);

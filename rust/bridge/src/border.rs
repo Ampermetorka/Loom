@@ -4236,11 +4236,9 @@ control_calls! {
     fn loom_mock_cancel(id:u64,token:u64) -> () = (), mock_clock::cancel(id, token);
     fn loom_mock_pick(id:u64,key:*const u8,length:usize,count:usize,repeat:u8) -> usize = 0,
         code_text(key, length, 0, |key| mock_clock::pick(id, key, count, repeat != 0));
-    fn loom_mock_empty(key:*const u8,length:usize) -> u8 = 0, code_text(key, length, 0, mock_clock::empty);
     fn loom_mock_reset(id:u64,scripts:u8) -> () = (), mock_clock::reset(id, scripts != 0);
     fn loom_mock_report(id:u64,key:*const u8,length:usize) -> u8 = 0,
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
-    fn loom_mock_sleep(millis:f64) -> f64 = 0., mock_clock::sleep(millis);
     fn loom_mock_next(id:u64,start:f64,millis:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, start, millis, delivered);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
     fn loom_code_format_hex(r:f64,g:f64,b:f64,alpha:f64) -> LoomBridgeAnswer = FAILED_ANSWER, code::format_hex(r,g,b,alpha);
@@ -4590,13 +4588,6 @@ use loom_runtime::span_storage::{SpanFields, span_plan};
 numbers!(SpanFields);
 
 control_calls! {
-    fn loom_span_region(start:isize,length:isize,end:isize,limit:isize) -> u8 = 0,
-        loom_runtime::span_storage::SpanPart { start, length }.action(end, limit);
-    fn loom_markdown_marker(byte:u8) -> bool = false, loom_runtime::span_storage::marker(byte);
-    fn loom_markdown_needs(text:*const u8,length:usize,bold:bool) -> bool = false,
-        code_text(text,length,false,|text| loom_text_tools::needs_parsing(text, bold));
-    fn loom_markdown_may_hold(text:*const u8,length:usize,rich:bool,bold:bool) -> bool = false,
-        lend(text,length,|bytes| bytes.is_some_and(|bytes| crate::markdown::may_hold(bytes,rich,bold)));
     fn loom_span_plan(length:isize, marks:*const SpanFields, count:usize, output:*mut SpanFields, capacity:usize) -> usize = 0, {
         let mut written = None;
         let status = fill(marks, count, output, capacity, |marks, output| {
@@ -4649,79 +4640,6 @@ mod glide;
 mod press_rules;
 #[cfg(test)]
 mod scroller;
-
-mod glass_touch {
-    use super::guard;
-    use loom_runtime::controls::{Point, tab_feedback::Stretch};
-
-    #[repr(C)]
-    struct Pull {
-        scale_x: f64,
-        scale_y: f64,
-        tx: f64,
-        ty: f64,
-    }
-
-    const REST: Pull = Pull { scale_x: 1., scale_y: 1., tx: 0., ty: 0. };
-
-    fn pull(stretch: Stretch) -> Pull {
-        Pull {
-            scale_x: stretch.scale.x,
-            scale_y: stretch.scale.y,
-            tx: stretch.translation.x,
-            ty: stretch.translation.y,
-        }
-    }
-
-    control_calls! {
-        fn loom_glass_touch_stretch(width:f64, height:f64, x:f64, y:f64, lift:f64) -> Pull = REST,
-            pull(Stretch::tracking(Point { x: width, y: height }, Point { x, y }, lift));
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::loom_glass_touch_stretch;
-
-        #[test]
-        fn a_still_touch_lifts_evenly_and_a_sideways_drag_widens() {
-            let still = loom_glass_touch_stretch(200., 50., 0., 0., 4.);
-            assert_eq!([still.scale_x, still.scale_y, still.tx, still.ty], [1.02, 1.02, 0., 0.]);
-            let right = loom_glass_touch_stretch(200., 50., 40., 0., 4.);
-            assert!(right.scale_x > 1.02 && right.scale_y < 1.02 && right.tx > 0. && right.ty == 0.);
-            let down = loom_glass_touch_stretch(200., 50., 0., 40., 4.);
-            assert!(down.scale_x < 1.02 && down.scale_y > 1.02 && down.tx == 0. && down.ty > 0.);
-        }
-
-        #[test]
-        fn stretch_has_uniform_scale_at_zero_delta() {
-            let still = loom_glass_touch_stretch(200., 40., 0., 0., 4.);
-            assert!((still.scale_x - 1.02).abs() <= 0.0001);
-            assert!((still.scale_y - 1.02).abs() <= 0.0001);
-            assert!(still.tx.abs() <= 0.0001);
-            assert!(still.ty.abs() <= 0.0001);
-        }
-
-        #[test]
-        fn stretch_follows_horizontal_and_vertical_drags() {
-            let right = loom_glass_touch_stretch(100., 50., 40., 0., 4.);
-            assert!(right.scale_x > right.scale_y);
-            assert!(right.tx > 0.);
-            assert!(right.ty.abs() <= 0.0001);
-
-            let down = loom_glass_touch_stretch(100., 50., 0., 40., 4.);
-            assert!(down.scale_y > down.scale_x);
-            assert!(down.tx.abs() <= 0.0001);
-            assert!(down.ty > 0.);
-        }
-
-        #[test]
-        fn stretch_clamps_zero_size() {
-            let still = loom_glass_touch_stretch(0., 0., 0., 0., 4.);
-            assert!((still.scale_x - 5.).abs() <= 0.0001);
-            assert!((still.scale_y - 5.).abs() <= 0.0001);
-        }
-    }
-}
 
 use loom_glass::{
     Size as GlassSize,
@@ -5234,13 +5152,9 @@ fn loom_label_open_refuses_missing_storage() {
 
 use crate::navigation as nav;
 
-use loom_runtime::controls::text_drop;
-
 control_calls! {
     fn loom_editor_follow(positions:text_tools::EditorPositions,delta:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
         positions.follow(delta,length,original,external);
-    fn loom_text_service(sends:bool,send_ok:bool,returns:bool,return_ok:bool,selected:bool,editable:bool) -> bool = false,
-        text_drop::service(sends.then_some(send_ok),returns.then_some(return_ok),selected,editable);
 }
 
 use loom_render::text::line_fit;
@@ -5276,10 +5190,6 @@ const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
 numbers!(ControlRect DustWord);
 
 control_calls! {
-    fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
-    fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> scroll::ScrollPlacement = scroll::ScrollPlacement::UNCHANGED, view.motion(delta);
-}
-control_calls! {
     fn loom_wheel_autoscroll(rendered:bool,limit:f64,y:f64,top:f64,height:f64) -> f64 = 0., scroll::autoscroll(rendered,limit,y,top,height);
 }
 
@@ -5303,8 +5213,6 @@ control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
     fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
     fn loom_scroll_install(ticket:navigation::Ticket,before:f64,placed:f64,limit:f64,scale:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::install(ticket,before,placed,limit,scale,now);
-    fn loom_scroll_area(view:scroll::Viewport,scroll:bool,pager:bool) -> scroll::ScrollArea = scroll::ScrollArea::default(), view.area(scroll,pager);
-    fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
 }
 
 control_calls! {
@@ -5370,9 +5278,6 @@ control_calls! {
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
     guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
-}
-control_calls! {
-    fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
 }
 
 use crate::editor_history::{self, State as HistoryState};

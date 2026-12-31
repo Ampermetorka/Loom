@@ -1,4 +1,4 @@
-use super::{loom_editor_follow, loom_text_service};
+use super::loom_editor_follow;
 use loom_runtime::controls::text_drop::{self, Action, DragOffer, Offer, Transfer};
 use loom_runtime::controls::text_checking::{NOT_FOUND, Span};
 use crate::text_tools::{self, EditorPositions};
@@ -114,12 +114,12 @@ fn composition_keeps_edits_on_both_sides_and_discards_an_interior_insertion() {
 
 #[test]
 fn a_service_needs_a_selection_to_send_and_an_editor_to_return() {
-    assert!(!loom_text_service(false, false, false, false, true, true));
-    assert!(loom_text_service(true, true, false, false, true, false));
-    assert!(!loom_text_service(true, true, false, false, false, true));
-    assert!(!loom_text_service(true, false, false, false, true, true));
-    assert!(loom_text_service(false, false, true, true, false, true));
-    assert!(!loom_text_service(false, false, true, true, true, false));
-    assert!(!loom_text_service(true, true, true, false, true, true));
-    assert!(loom_text_service(true, true, true, true, true, true));
+    assert!(!text_drop::service(None, None, true, true));
+    assert!(text_drop::service(Some(true), None, true, false));
+    assert!(!text_drop::service(Some(true), None, false, true));
+    assert!(!text_drop::service(Some(false), None, true, true));
+    assert!(text_drop::service(None, Some(true), false, true));
+    assert!(!text_drop::service(None, Some(true), true, false));
+    assert!(!text_drop::service(Some(true), Some(false), true, true));
+    assert!(text_drop::service(Some(true), Some(true), true, true));
 }
