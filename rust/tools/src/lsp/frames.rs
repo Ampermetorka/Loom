@@ -87,7 +87,10 @@ impl Frames {
                 }
                 continue;
             }
-            if end.is_some() || self.header.len() > HEADER_LIMIT {
+            let excess = self.header.len().saturating_sub(HEADER_LIMIT);
+            if end.is_some()
+                || excess > 0 && !(excess..4).any(|n| self.header.ends_with(&b"\r\n\r\n"[..n]))
+            {
                 self.broken = true;
                 self.header.clear();
                 receive(Item::Broken);

@@ -258,6 +258,29 @@ fn messages_are_cut_from_the_stream_wherever_it_is_split() {
 }
 
 #[test]
+fn a_split_terminator_does_not_count_toward_the_header_limit() {
+    let prefix = "Content-Length: 2\r\nX-Padding: ";
+    for size in frames::HEADER_LIMIT - 2..=frames::HEADER_LIMIT {
+        let mut bytes = prefix.as_bytes().to_vec();
+        bytes.resize(size, b'x');
+        bytes.extend_from_slice(b"\r\n\r\n{}");
+        for cut in size + 1..size + 4 {
+            let mut frames = Frames::default();
+            assert!(append(&mut frames, &bytes[..cut]).is_empty());
+            assert_eq!(
+                append(&mut frames, &bytes[cut..]),
+                [Item::Message(b"{}".to_vec())]
+            );
+        }
+    }
+    let mut frames = Frames::default();
+    assert_eq!(
+        append(&mut frames, &vec![b'x'; frames::HEADER_LIMIT + 1]),
+        [Item::Broken]
+    );
+}
+
+#[test]
 fn edits_as_ranges_give_the_same_text_as_the_whole_text() {
     let mut state = 2861u64;
     let mut next = |limit: usize| {
