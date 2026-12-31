@@ -3,7 +3,7 @@ use super::{
     line_geometry::{self, Laid, Paragraph, Placed, Question},
     stack::{self, Stack},
 };
-use loom_text_tools::composed_sequence;
+use loom_text_tools::composed_starts;
 use std::{
     collections::HashMap,
     ops::Range,
@@ -161,12 +161,25 @@ struct Progress {
     checked: usize,
 }
 
+const WHITE: u8 = 1;
+const TAB: u8 = 2;
+const COMPOSED: u8 = 4;
+
 fn whitespace(unit: u16) -> bool {
     char::from_u32(unit.into()).is_some_and(char::is_whitespace)
 }
 
+fn starts(class: &u8) -> bool {
+    class & COMPOSED != 0
+}
+
+fn class(unit: u16) -> u8 {
+    u8::from(whitespace(unit)) * WHITE + u8::from(unit == 9) * TAB
+}
+
 pub struct Label {
-    units: Vec<u16>,
+    classes: Vec<u8>,
+    unlike: Vec<(usize, usize)>,
     spans: Vec<Span>,
     looks: Vec<Look>,
     clusters: Vec<Shaped>,
@@ -191,14 +204,17 @@ impl Label {
     pub fn open(earlier: Option<&Label>, source: Source) -> Option<(Self, Opened)> {
         let Source { offset, units, letters, spans, looks, breaks, fallback, readings } = source;
         let held = usize::try_from(offset).ok()?;
-        let mut text = match earlier {
-            Some(earlier) => earlier.units.get(..held)?.to_vec(),
-            None if held == 0 => Vec::new(),
-            None => return None,
-        };
-        text.extend_from_slice(units);
+        if held > earlier.map_or(0, |earlier| earlier.classes.len()) {
+            return None;
+        }
+        let mut classes: Vec<u8> = units.iter().map(|&unit| class(unit)).collect();
+        let mut unlike = Vec::new();
+        composed_starts(units, |start| classes[start] |= COMPOSED, |at, length| unlike.push((at, length)));
+        unlike.sort_unstable();
+        let units = units.get(held..)?;
         let mut label = Self {
-            units: text,
+            classes,
+            unlike,
             spans: spans.to_vec(),
             looks: looks.to_vec(),
             clusters: Vec::new(),
@@ -227,11 +243,11 @@ impl Label {
     }
 
     pub fn len(&self) -> isize {
-        self.units.len() as isize
+        self.classes.len() as isize
     }
 
     pub fn is_empty(&self) -> bool {
-        self.units.is_empty()
+        self.classes.is_empty()
     }
 
     pub fn tabs(&self) -> bool {
@@ -259,8 +275,8 @@ impl Label {
                 .ok()
                 .zip(usize::try_from(letter.length).ok())
                 .filter(|&(_, length)| length > 0)
-                .and_then(|(start, length)| Some((start, self.units.get(start..start.checked_add(length)?)?)));
-            let Some((start, units)) = place else { continue };
+                .and_then(|(start, length)| self.classes.get(start..start.checked_add(length)?));
+            let Some(classes) = place else { continue };
             if self.spans.get(span).is_none_or(|run| run.end <= letter.location)
                 || span > 0 && self.spans[span - 1].end > letter.location
             {
@@ -268,7 +284,7 @@ impl Label {
             }
             let Some(run) = self.spans.get(span) else { continue };
             let look = self.look(run.style);
-            let is_tab = self.units[start] == 9;
+            let is_tab = classes[0] & TAB != 0;
             let mut advance = if is_tab && !look.attached { 0. } else { letter.advance };
             if look.attached || letter.location + letter.length >= run.end {
                 advance += look.gap;
@@ -281,8 +297,8 @@ impl Label {
                 length: letter.length,
                 style: run.style,
                 advance,
-                whitespace: units.iter().all(|&unit| whitespace(unit)).into(),
-                tab: (units == [9]).into(),
+                whitespace: classes.iter().all(|&class| class & WHITE != 0).into(),
+                tab: (is_tab && classes.len() == 1).into(),
                 token: look.token.into(),
                 color: letter.color.into(),
                 ..Shaped::default()
@@ -413,7 +429,14 @@ impl Label {
     }
 
     fn composed(&self, start: isize) -> isize {
-        composed_sequence(&self.units, start as usize).len() as isize
+        let at = (start as usize).min(self.classes.len().saturating_sub(1));
+        if let Ok(found) = self.unlike.binary_search_by_key(&at, |&(at, _)| at) {
+            return self.unlike[found].1 as isize;
+        }
+        let first = self.classes.get(..=at).and_then(|before| before.iter().rposition(starts)).unwrap_or(0);
+        let after = self.classes.get(at + 1..).unwrap_or_default();
+        let end = after.iter().position(starts).map_or(self.classes.len(), |next| at + 1 + next);
+        (end - first) as isize
     }
 
     pub fn cut(&self, line: &Line, width: f64, mark: &Mark, truncation: u8) -> Line {

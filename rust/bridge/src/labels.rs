@@ -3,7 +3,6 @@
 use crate::{find, keep};
 use loom_render::text::{
     label::{Ask, Label, Letter, Line, Mark, Missing, Opened, Row, Source, Wanted},
-    line_fit::Widths,
     line_geometry::{self, Found, Laid, Placed, Question, Run},
 };
 

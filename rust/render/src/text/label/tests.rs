@@ -1,4 +1,5 @@
 use super::*;
+use loom_text_tools::composed_sequence;
 
 fn held(advances: &[f64], parts: &[Reading]) -> Label {
     let units = vec![97; advances.len()];
@@ -159,4 +160,101 @@ fn a_stack_that_asks_for_letters_and_a_mark_goes_on_where_it_stopped() {
     assert_eq!(rows(&stacked), rows(&again));
     assert_eq!((stacked.width, stacked.height, stacked.truncated), (again.width, again.height, again.truncated));
     assert_eq!((stacked.lines.len(), wanted.len(), asked), (9, 10, 11));
+}
+
+fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
+    let text = |units: &[u16]| {
+        let letters: Vec<_> = (0..units.len() as isize)
+            .map(|location| Letter { location, length: 1, advance: 1., color: false })
+            .collect();
+        (letters, [Span { end: units.len() as isize, style: 0 }])
+    };
+    let looks = [Look { attached: true, ..Look::default() }];
+    let (letters, spans) = text(old);
+    let earlier = open(old, &letters, &spans, &looks, &[], &[]);
+    let (letters, spans) = text(new);
+    let source = Source {
+        offset: offset as isize,
+        units: new,
+        letters: &letters[offset..],
+        spans: &spans,
+        looks: &looks,
+        breaks: &[],
+        fallback: &[],
+        readings: &[],
+    };
+    (Label::open(Some(&earlier), source).unwrap().0, open(new, &letters, &spans, &looks, &[], &[]))
+}
+
+fn composed_as_apple(label: &Label, units: &[u16]) {
+    for at in 0..units.len() {
+        let expected = composed_sequence(units, at).len() as isize;
+        assert_eq!(label.composed(at as isize), expected, "{units:04x?} at {at}");
+    }
+}
+
+#[test]
+fn appended_marks_joiners_and_flags_extend_the_last_letter_of_the_earlier_part() {
+    let cases = [
+        ("a e", "\u{301} b", 2),
+        ("x \u{1F468}", "\u{200D}\u{1F469}\u{200D}\u{1F467} y", 8),
+        ("x \u{1F468}\u{200D}", "\u{1F469}", 5),
+        ("x \u{1F1E6}", "\u{1F1EA}\u{1F1FA}", 4),
+        ("\u{1F1E6}\u{1F1EA}\u{1F1FA}", "\u{1F1E6}z", 4),
+        ("1", "\u{FE0F}\u{20E3}", 3),
+    ];
+    for (before, added, letter) in cases {
+        let old: Vec<u16> = before.encode_utf16().collect();
+        let new: Vec<u16> = before.encode_utf16().chain(added.encode_utf16()).collect();
+        let (grown, whole) = grown(&old, &new, old.len());
+        assert_eq!(grown.classes, whole.classes, "{before:?} {added:?}");
+        assert_eq!(grown.composed(old.len() as isize - 1), letter, "{before:?} {added:?}");
+        composed_as_apple(&grown, &new);
+    }
+}
+
+#[test]
+fn composed_letters_match_the_ones_of_the_whole_text_at_every_unit_and_split() {
+    let alphabet: [&[u16]; 27] = [
+        &[0x61], &[0x20], &[0x09], &[0x0D], &[0x0A], &[0x31], &[0xA9], &[0x301], &[0x200D], &[0xFE0F], &[0x20E3],
+        &[0xD83D, 0xDC68], &[0xD83D, 0xDC69], &[0xD83C, 0xDDE6], &[0xD83C, 0xDDEA], &[0xD83C, 0xDFFD],
+        &[0x1100], &[0x1161], &[0x915], &[0x94D], &[0x600], &[0xD800], &[0xF862], &[0xAC00], &[0x430], &[0x4E00], &[0x3042],
+    ];
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let mut random = move |limit: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % limit as u64) as usize
+    };
+    for _ in 0..20_000 {
+        let pieces: Vec<_> = (0..1 + random(9)).map(|_| random(alphabet.len())).collect();
+        let new: Vec<u16> = pieces.iter().flat_map(|&piece| alphabet[piece].iter().copied()).collect();
+        let split = 1 + random(pieces.len());
+        let offset = pieces[..split].iter().map(|&piece| alphabet[piece].len()).sum::<usize>();
+        let mut old = new[..offset].to_vec();
+        old.extend((0..random(3)).flat_map(|_| alphabet[random(alphabet.len())].iter().copied()));
+        let (grown, whole) = grown(&old, &new, offset);
+        assert_eq!((&grown.classes, &grown.unlike), (&whole.classes, &whole.unlike), "{old:04x?} then {new:04x?} at {offset}");
+        composed_as_apple(&grown, &new);
+    }
+}
+
+#[test]
+fn a_held_label_keeps_no_characters() {
+    let secret = |text: &str| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let letters: Vec<_> = (0..units.len() as isize)
+            .map(|location| Letter { location, length: 1, advance: 5., color: false })
+            .collect();
+        open(&units, &letters, &[Span { end: units.len() as isize, style: 0 }], &[Look::default()], &[4], &[])
+    };
+    let Label { classes, unlike, spans, looks, clusters, readings, tabs, reshaped, progress } = secret("open sesame 42");
+    let other = secret("mina turtle 17");
+    assert_eq!((classes, unlike, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.spans, other.looks, other.tabs, 0));
+    let held = |clusters: &[Shaped]| {
+        clusters.iter().map(|c| (c.location, c.length, c.style, c.advance, c.whitespace, c.tab, c.allowed, c.hard)).collect::<Vec<_>>()
+    };
+    assert_eq!(held(&clusters), held(&other.clusters));
+    assert!(reshaped.into_inner().unwrap().is_empty() && progress.into_inner().unwrap().is_none());
 }

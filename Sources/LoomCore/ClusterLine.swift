@@ -292,7 +292,7 @@ public struct LoomClusterBreaker {
         let source = text.string as NSString
         length = source.length
         let start = lineBreaks == nil ? 0 : earlier.map { text.unchangedLength(since: $0.text) } ?? 0
-        let units = Array(start == 0 ? text.string.utf16 : source.substring(from: start).utf16)
+        let units = Array(text.string.utf16)
         let letters = text.letters(in: NSRange(location: start, length: source.length - start), source: source)
         let fallback: [LoomBreakScalar] = lineBreaks == nil ? letters.map { letter in
             let scalar = Self.scalar(in: units, at: letter.location + letter.length - 1)

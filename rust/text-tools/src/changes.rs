@@ -124,6 +124,33 @@ pub fn composed_sequence(text: &[u16], at: usize) -> Range<usize> {
     Letters::new(text).at(at)
 }
 
+fn alone(unit: u16) -> bool {
+    matches!(unit, 0..0x300 | 0x400..0x483 | 0x48A..0x530 | 0x3041..0x3097 | 0x30A1..0x30FB | 0x4E00..0xA000)
+}
+
+pub fn composed_starts(text: &[u16], mut start: impl FnMut(usize), mut unlike: impl FnMut(usize, usize)) {
+    let letters = Letters::new(text);
+    let mut at = 0;
+    while at < text.len() {
+        start(at);
+        if text[at.saturating_sub(5)..text.len().min(at + 2)].iter().all(|&unit| alone(unit)) {
+            at += 1;
+            continue;
+        }
+        let found = letters.at(at);
+        for inside in at + 1..found.end {
+            let other = letters.at(inside);
+            if other.len() != found.end - at {
+                unlike(inside, other.len());
+            }
+        }
+        if found.len() != found.end.saturating_sub(at) {
+            unlike(at, found.len());
+        }
+        at = found.end.max(at + 1);
+    }
+}
+
 pub fn is_space_unit(text: &[u16], at: usize) -> bool {
     kind_at(&Letters::new(text), at) == Kind::Space
 }
@@ -470,5 +497,21 @@ fn add_letters(a: &Side, b: &Side, tokens_a: Range<usize>, tokens_b: Range<usize
     let matched = matching(&texts_a, &texts_b);
     if matched.len() * 2 >= longest {
         matched.iter().for_each(|&(i, j)| found.push(a.parts[x[i]].range.start, b.parts[y[j]].range.start));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_that_stand_alone_are_letters_of_their_own_beside_each_other() {
+        for unit in (0..=u16::MAX).filter(|&unit| alone(unit)) {
+            for text in [[unit, unit, unit], [0x61, unit, 0x4E00], [0x430, unit, 0x3042]] {
+                for at in 0..text.len() {
+                    assert_eq!(composed_sequence(&text, at), at..at + 1, "{text:04x?}");
+                }
+            }
+        }
     }
 }
