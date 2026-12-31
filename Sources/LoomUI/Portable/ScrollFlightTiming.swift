@@ -1,6 +1,5 @@
 import CLoomBridge
 import Foundation
-import LoomCore
 
 enum LoomScrollFlightTiming {
     struct CriticalSpring: Equatable {
@@ -14,10 +13,8 @@ enum LoomScrollFlightTiming {
         return (times, times.map { CGFloat(loom_pin_offset(from, progress($0 - begin))) })
     }
 
-    static func criticalSpring(duration: Double, settle: Double = LoomLayerScrolling.scrollSettle) -> CriticalSpring {
-        guard case let .spring(mass, stiffness, damping, _) = LoomScrollNavigationPlan.spring(duration: duration, settle: settle).kind else {
-            return CriticalSpring(mass: 1, stiffness: 0, damping: 0, initialVelocity: 0)
-        }
-        return CriticalSpring(mass: CGFloat(mass), stiffness: CGFloat(stiffness), damping: CGFloat(damping), initialVelocity: 0)
+    static func criticalSpring(duration: Double) -> CriticalSpring {
+        let spring = loom_scroll_spring(duration)
+        return CriticalSpring(mass: 1, stiffness: spring.x, damping: spring.y, initialVelocity: 0)
     }
 }

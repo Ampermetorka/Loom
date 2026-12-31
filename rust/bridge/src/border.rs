@@ -5545,7 +5545,12 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_scroll_spring(duration:f64,settle:f64) -> ControlRect = ControlRect::default(), scroll::spring_parameters(duration,settle);
+    fn loom_scroll_spring(duration:f64) -> ControlRect = ControlRect::default(), {
+        match loom_motion::NavigationPlan::spring(duration).kind {
+            loom_motion::CurveKind::Spring { stiffness, damping, .. } => ControlRect { x: stiffness, y: damping, ..Default::default() },
+            _ => ControlRect::default(),
+        }
+    };
     fn loom_scroll_leading(value:f64,limit:f64,horizontal:bool,rtl:bool,pager:bool) -> f64 = value, if horizontal && rtl && !pager {limit-value} else {value};
 }
 

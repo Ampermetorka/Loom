@@ -78,7 +78,7 @@ bool loom_wheel_direct(double period, double divisor, double elapsed);
 uint8_t loom_wheel_frame_end(bool active, bool queued, bool dirty, bool tracking, bool gliding, bool rendered, double elapsed, double gesture, double idle);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 uint8_t loom_wheel_sync(bool dirty, bool rendered);
-LoomControlRect loom_scroll_spring(double duration, double settle);
+LoomControlRect loom_scroll_spring(double duration);
 double loom_scroll_leading(double value, double limit, bool horizontal, bool rtl, bool pager);
 typedef struct { double width, expanded, inset, radius, top, bottom; bool styled; } LoomIndicatorStyle;
 typedef struct { double top, length, start, track; bool needed; } LoomIndicatorTrack;

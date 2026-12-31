@@ -10,7 +10,6 @@ public enum LoomScrollElasticity { case automatic, none }
 
 public enum LoomLayerScrolling {
     static let liveEndDelay: Double = 0.05
-    static let scrollSettle = LoomScrollNavigationPlan.settle
     static let logsMomentum = ProcessInfo.processInfo.environment["LOOM_MOMENTUM_LOG"] == "1"
 
     @_spi(LoomTools) public static func wheelDistance(_ event: LoomInputEvent, strip: Element? = nil) -> CGFloat {

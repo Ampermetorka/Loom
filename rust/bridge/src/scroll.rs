@@ -934,14 +934,6 @@ pub fn wheel_queue(queued: f64, dy: f64, offset: f64, limit: f64) -> f64 {
 pub fn reversed(queued: f64, dy: f64) -> bool {
     (queued < 0. && dy > 0.) || (queued > 0. && dy < 0.)
 }
-pub fn spring_parameters(duration: f64, settle: f64) -> ControlRect {
-    let omega = settle / duration.max(0.05);
-    ControlRect {
-        x: omega * omega,
-        y: 2. * omega,
-        ..Default::default()
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
