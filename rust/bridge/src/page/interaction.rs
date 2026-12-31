@@ -261,7 +261,7 @@ pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
     let rows = mac_rows(live)?;
     let identity = live.page.focused_identity()?;
     let instance = live.page.snapshot().ok()?.layout.mounted_instance(identity)?;
-    let origin = live.page.visible_frame(instance, None, 0.).ok()??;
+    let origin = live.page.visible_frame(instance, None, Some(0.)).ok()??;
     let edit = live.page.field_edit()?;
     let selection = edit.selection();
     let mut rects = Vec::new();
@@ -295,7 +295,7 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     if !live.display_link || live.page.types_secret() { return None }
     let focused = live.page.focused_identity()?;
     let instance = live.page.snapshot().ok()?.layout.mounted_instance(focused)?;
-    let frame = live.page.visible_frame(instance, None, 0.).ok()??;
+    let frame = live.page.visible_frame(instance, None, Some(0.)).ok()??;
     let snap = live.page.snapshot().ok()?;
     let element = snap.layout.element(instance as usize)?;
     let layer = DisplayLayer { instance, element, frame, clip: frame, opacity: 1., ops: 0 };
