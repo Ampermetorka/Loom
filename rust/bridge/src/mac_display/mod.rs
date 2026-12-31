@@ -823,6 +823,7 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
 const RESIZE_FROM_BOTTOM: u32 = 1 << 10;
 const BOTTOM_CONTENT: u32 = 1 << 12;
 const RICH_TEXT: u32 = 1 << 6;
+const SHAPED_TEXT: u32 = 1 << 7;
 const ANIMATED_TEXT: u32 = 1 << 11;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
@@ -2852,24 +2853,23 @@ impl Presenter {
                                 None => s.layout.content_into(s.session, cmd.instance, &mut node.name).ok()?,
                             };
                             let values = s.session.values();
-                            let text = |key| match last(key) {
-                                Value::String(i) => values.string(i).unwrap_or(""),
-                                _ => "",
-                            };
-                            let single_line = values.integer(last(27)) == Some(1)
-                                && !node.name.contains(['\r', '\n'])
-                                && props.iter().all(|p| {
-                                    p.action.is_some()
-                                        || matches!(p.key, 0..=28 | 38..=48 | 57 | 111)
-                                        || p.key == 145
-                                            && matches!(p.value, Value::Null | Value::Bool(false))
-                                });
+                            let mut font = [Value::Null; 4];
+                            let (mut shaped, mut simple) = (false, true);
+                            for p in props.iter().filter(|p| p.action.is_none()) {
+                                if (24..=27).contains(&p.key) { font[usize::from(p.key - 24)] = p.value; }
+                                shaped |= matches!(p.key, 26..=28 | 54..=56 | 107 | 108 | 139 | 172 | 271)
+                                    || p.key == 145 && p.value == Value::Bool(true);
+                                simple &= matches!(p.key, 0..=28 | 38..=48 | 57 | 111)
+                                    || p.key == 145 && matches!(p.value, Value::Null | Value::Bool(false));
+                            }
+                            let [role, size, weight_name, limit] = font;
+                            let single_line = simple && values.integer(limit) == Some(1) && !node.name.contains(['\r', '\n']);
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
-                            let role = text(24);
-                            let (base, weight) = match labels.as_ref().and_then(|l| l.fonts).and_then(|fonts| fonts.base(role)) {
+                            let name = |v| if let Value::String(i) = v { values.string(i).unwrap_or("") } else { "" };
+                            let (base, weight) = match labels.as_ref().and_then(|l| l.fonts).and_then(|fonts| fonts.base(name(role))) {
                                 Some(font) => (font.size, mac_weight(font.weight)),
-                                None => match role {
+                                None => match name(role) {
                                     "largeTitle" => (26., 0.4),
                                     "title" => (20., 0.3),
                                     "title2" => (17., 0.3),
@@ -2881,12 +2881,12 @@ impl Presenter {
                                 },
                             };
                             style.args[0] = values
-                                .double(last(25))
-                                .or_else(|| values.double(last(24)))
+                                .double(size)
+                                .or_else(|| values.double(role))
                                 .filter(|v| v.is_finite())
                                 .unwrap_or(base)
                                 .clamp(1., 200.);
-                            style.args[1] = font_weight(text(26), weight);
+                            style.args[1] = font_weight(name(weight_name), weight);
                             if let Some(lines) = field_lines.filter(|lines| !lines.wraps())
                                 && let Some(line) = labels.as_deref_mut()?.measure("A", style.args[0] as f32, None, None)
                                 && line.height > 0. && line.height < frame.height
@@ -2928,7 +2928,14 @@ impl Presenter {
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
                             let counter = !rolls && last(131) != Value::Null && values.truth(last(131)).ok()?;
-                            if counter || rolls || shown_letters.is_some() { style.flags |= ANIMATED_TEXT; }
+                            if counter || rolls || shown_letters.is_some() {
+                                style.flags |= ANIMATED_TEXT;
+                            } else if shaped && labels.as_ref().is_some_and(|host| host.direct)
+                                && item.kind == Kind::Text as u8 && style.flags & (1 << 14) == 0
+                            {
+                                style.flags |= SHAPED_TEXT;
+                                node.resource = s.layout.theme.generation();
+                            }
                             if (counter || roll.is_some())
                                 && shown_letters.is_none() && spans == Value::Null
                                 && [244, 265, 272].into_iter().all(|key| last(key) == Value::Null)
@@ -2937,7 +2944,7 @@ impl Presenter {
                             {
                                 let count = || match last(132) {
                                     Value::Int(n) => n.to_string(),
-                                    Value::String(_) => text(132).to_owned(),
+                                    v @ Value::String(_) => name(v).to_owned(),
                                     _ => node.name.clone(),
                                 };
                                 let look = self.looks.of(&s, cmd.element, cmd.instance);
@@ -4121,6 +4128,25 @@ fn scrolling_a_whole_pixel_picture_across_zero_keeps_its_size() {
             }
         }
     }
+}
+
+#[test]
+fn direct_labels_request_the_measured_layout_only_for_styled_text() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    let page = hosted_document(&test_document(r#"VStack {
+        Text("Plain")
+        Text("Heavy").fontWeight(.bold)
+        Text("Aligned").textAlign(.center)
+        Text("Wrapped").lineLimit(2)
+        Text("Marked").markdown().selectable()
+    }"#), 1);
+    let tree = crate::page::with_display(page, |s, labels| {
+        labels.direct = true;
+        Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
+    }).flatten().unwrap();
+    let flags = tree.nodes.iter().filter(|(_, n)| n.style.kind == 9).map(|(_, n)| n.style.flags & SHAPED_TEXT != 0);
+    assert!(flags.eq([false, true, true, true, true]));
+    assert!(crate::free(page));
 }
 
 #[test]

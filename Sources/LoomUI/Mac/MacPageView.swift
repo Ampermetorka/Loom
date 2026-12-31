@@ -57,15 +57,21 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, checkmark in
+        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint in
             guard let self else { return nil }
-            if resource == .text || checkmark {
+            if resource == .text || paint {
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
-                if checkmark {
+                if paint {
                     var style = Style()
                     guard let leaf = reader.readLeaf(into: &style) else { return nil }
+                    if resource == .text {
+                        let box = text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: frame.width)
+                        let image = TextRasterizer.raster(box, color: text.theme.color(leaf.foreground, default: "text"), size: frame.size,
+                                                         scale: text.scale, inset: Insets(), align: style.pageTextFlow.align, space: LoomRasterSpace.of(window), direct: true)
+                        return LoomMacPaintImage(image, text.scale, .center, false, ImageLayer.fullCenter, true)
+                    }
                     return ImageLayer.checkboxPaint(style, leaf.font, leaf.foreground, frame.size, text.theme, text.scale)
                 }
                 let label = CATextLayer()
