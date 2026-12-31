@@ -58,7 +58,7 @@ enum SystemLocale {
     }
 
     private static func locale(_ fields: [Substring]) -> Locale? {
-        guard let language = fields.first, Locale.LanguageCode(String(language)).isISOLanguage,
+        guard let language = fields.first, Locale.isoLanguageCodes.contains(language.lowercased()),
               fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
         return Locale(identifier: fields.joined(separator: "-"))
     }
