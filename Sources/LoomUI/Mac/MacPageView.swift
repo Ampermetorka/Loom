@@ -49,6 +49,12 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
         }
+        display.wallpaperImage = { [weak self] name, _, _, use in
+            guard let theme = self?.text.theme else { return nil }
+            if name.isEmpty, case let .pattern(image, _, _, _, _)? = theme.wallpaper { use(image) }
+            else if let image = theme.images?(name) { use(image) }
+            return nil
+        }
         display.resourceLayer = { [weak self] resource, _, instance, name, frame in
             guard let self else { return nil }
             if resource == .text {

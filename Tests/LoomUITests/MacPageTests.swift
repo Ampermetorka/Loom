@@ -188,6 +188,24 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectPageTilesTheThemePattern() throws {
+        let document = try LoomCompiler.compile(#"Rect().gradient(type: "wallpaper", phase: 0).fillWidth().fillHeight()"#)
+        let pattern = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "pattern"
+        context.theme.wallpaper = .pattern(pattern, size: CGSize(width: 32, height: 32), colors: [.white], intensity: 50, rotation: 0)
+        let app = LoomApplicationPage(id: "pattern", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 240, height: 100), trust: .app)
+        app.startSources()
+        var layers = [try XCTUnwrap(app.platformView.layer)]
+        while let layer = layers.popLast() {
+            if layer.contents as AnyObject? === pattern { return }
+            layers += layer.sublayers ?? []
+        }
+        XCTFail("Missing theme pattern")
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageUsesTheStyledLettersOfMarkdownAndSpans() throws {
         let document = try LoomCompiler.compile("""
             VStack {
