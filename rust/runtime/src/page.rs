@@ -1272,6 +1272,22 @@ impl<'doc> Page<'doc> {
         self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, offset, point))
     }
 
+    pub fn element_point(&mut self, identity: InstanceId, point: Point) -> Result<Option<Point>> {
+        self.ask_of_element(identity, |walk, scene, at| walk.point_inside(&scene.tree, scene.root, at, point))
+    }
+
+    pub fn element_place(&mut self, identity: InstanceId) -> Result<Option<crate::display::Affine>> {
+        let rows: Vec<_> = self.layout.row_flights.iter().map(|row| (self.layout.instance_of(row.element()), row.offset())).collect();
+        self.ask_of_element(identity, |walk, scene, at| walk.place(&scene.tree, scene.root, at, |id| rows.iter().find(|row| row.0 == id).map_or(0., |row| row.1)))
+    }
+
+    fn ask_of_element<T>(&mut self, identity: InstanceId, ask: impl FnOnce(&mut crate::controls::hit::HitWalk, &crate::controls::batch::Scene<'_>, u32) -> Option<T>) -> Result<Option<T>> {
+        self.sync_controls()?;
+        let Some(at) = self.session.instances().iter().position(|item| item.identity == identity) else { return Ok(None) };
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.with_hit_poses(&self.layout, &[], |scene| ask(&mut Default::default(), scene, at as u32)).ok_or(Error::PageFault)
+    }
+
     pub fn settling_rows(&self) -> Vec<crate::display::RowSettling> {
         self.layout.settling_rows()
     }

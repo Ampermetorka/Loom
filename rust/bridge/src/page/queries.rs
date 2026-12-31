@@ -1251,6 +1251,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[offset])?;
             w.byte(is_held.into())?;
         }
+        [Input::Text("elementPoint"), way, x, y] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            if let Some(point) = page.element_point(id, loom_runtime::controls::Point { x: number(x)?, y: number(y)? }).ok()? {
+                w.floats(&[point.x, point.y])?;
+            }
+        }
+        [Input::Text("elementPlace"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            if let Some(place) = page.element_place(id).ok()? {
+                w.floats(&[place.a, place.b, place.c, place.d, place.tx, place.ty])?;
+            }
+        }
         [Input::Text("rowWheel"), ref event @ .., scroll, distance] => {
             let slide = super::interaction::slide(scroll, distance)?;
             w.byte(super::swipes::wheel(page, event, slide)?)?;

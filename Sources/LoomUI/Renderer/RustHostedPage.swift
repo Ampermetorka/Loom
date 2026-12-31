@@ -89,10 +89,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         hasSwipeNews = swipes.tracks || !swipes.isEmpty
         swipes.closeRows = { [weak self] in self?.closeRows() ?? false }
         swipes.element = { [weak runtime] in runtime?.projectedElement(instance: UInt64(truncatingIfNeeded: $0)) }
-        swipes.place = { [weak self] in
-            var place = self?.observe([.string("swipes"), .int($0)])
-            return CGFloat(place?.double() ?? 0)
-        }
     }
 
     func closeRows() -> Bool {

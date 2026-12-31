@@ -406,6 +406,78 @@ mod tests {
         }
     }
 
+    fn asked(row: &Row, name: &str, question: &'static str, values: &[f64]) -> Vec<f64> {
+        let at = row.0.instance(name) as usize;
+        let steps = row.0.page(|live| {
+            let instances = live.page.session().instances();
+            let mut steps = Vec::new();
+            let mut next = Some(at);
+            while let Some(at) = next {
+                let (node, parent) = (instances[at].node.0, instances[at].parent);
+                let nth = instances[..at].iter().filter(|item| item.parent == parent && item.node.0 == node).count();
+                steps.push([i64::from(node), nth as i64]);
+                next = parent.map(|parent| parent as usize);
+            }
+            steps
+        });
+        let way: Vec<_> = steps.iter().rev().flat_map(|&[node, nth]| [Int(node), Int(nth), Null]).collect();
+        let request: Vec<_> = [Text(question), List(&way)].into_iter().chain(values.iter().map(|&value| Double(value))).collect();
+        let answer = query(row.0.id, &request).unwrap();
+        answer.chunks_exact(8).map(|bytes| f64::from_le_bytes(bytes.try_into().unwrap())).collect()
+    }
+
+    #[test]
+    fn the_place_of_a_view_in_a_scrolled_list_of_a_swiped_row_leads_back_to_its_point() {
+        let listed = PAGE.replace("Rect().fill(.card)", r#"ZStack { ScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 40); Rect().frame(width: 40, height: 20).id("deep"); Rect().frame(width: 40, height: 80) } }.frame(width: 100, height: 62).id("list") }"#);
+        let mut row = Row(Stage::ready(&listed));
+        let unscrolled = asked(&row, "deep", "elementPlace", &[]);
+        let list = row.0.instance("list");
+        row.0.page(|live| { live.page.step(&[], &[loom_runtime::page::Scroll { instance: list, distance: 30. }], live.surface, &mut live.metrics).unwrap(); });
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-40., 0., CHANGED, 0);
+        row.wheel(-40., 0., CHANGED, 0);
+        let identity = loom_runtime::identity::InstanceId(row.0.identity("row"));
+        let offset = row.0.page(|live| live.page.swiped_place(identity).unwrap().0);
+        let place = asked(&row, "deep", "elementPlace", &[]);
+        assert!(offset != 0. && (place[4] - unscrolled[4] - offset).abs() < 1e-9 && (place[5] - unscrolled[5] + 30.).abs() < 1e-9, "{offset} {unscrolled:?} {place:?}");
+        let screen = [place[0] * 7. + place[2] * 9. + place[4], place[1] * 7. + place[3] * 9. + place[5]];
+        let back = asked(&row, "deep", "elementPoint", &screen);
+        assert!((back[0] - 7.).abs() < 1e-9 && (back[1] - 9.).abs() < 1e-9, "{back:?}");
+    }
+
+    #[test]
+    fn a_point_is_told_inside_a_swiped_row_and_beside_it() {
+        let two = PAGE.replace("ZStack(alignment: .topLeading) {", "ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 0) {")
+            .replace("Rect().fill(.card)", r#"ZStack { Rect().frame(width: 40, height: 20).id("leaf") }"#)
+            .replace(r#".id("row")"#, r#".id("row")
+            Rect().fill(.card).frame(width: 200, height: 62).id("still") }"#);
+        let mut row = Row(Stage::ready(&two));
+        let local = |row: &Row, name: &str, point: [f64; 2]| asked(row, name, "elementPoint", &point);
+        let identity = loom_runtime::identity::InstanceId(row.0.identity("row"));
+        let moved = |row: &Row| row.0.page(|live| live.page.swiped_place(identity).unwrap().0);
+        let shown = |row: &Row| [("row", [50., 20.]), ("leaf", [90., 30.]), ("still", [50., 80.])].map(|(name, point)| local(row, name, point));
+        let resting = shown(&row);
+        let after = |offset: f64| [[resting[0][0] - offset, resting[0][1]], [resting[1][0] - offset, resting[1][1]], [resting[2][0], resting[2][1]]];
+        let same = |row: &Row, offset: f64| {
+            for (got, wanted) in shown(row).iter().zip(after(offset)) {
+                assert!((got[0] - wanted[0]).abs() < 1e-9 && (got[1] - wanted[1]).abs() < 1e-9, "{offset}: {got:?} {wanted:?}");
+            }
+        };
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-40., 0., CHANGED, 0);
+        row.wheel(-40., 0., CHANGED, 0);
+        let held = moved(&row);
+        assert!(held != 0.);
+        same(&row, held);
+        row.0.time += 0.2;
+        row.wheel(0., 0., ENDED, 0);
+        row.0.time += 1. / 60.;
+        row.0.draw(row.0.time, &[]);
+        let returning = moved(&row);
+        assert!(returning != 0. && returning != held, "{held} {returning}");
+        same(&row, returning);
+    }
+
     #[test]
     fn a_click_on_a_button_of_the_open_row_runs_it() {
         let mut row = Row::open();
