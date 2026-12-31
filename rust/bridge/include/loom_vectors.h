@@ -12,7 +12,6 @@ LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, LoomPathTa
 typedef struct { size_t verb, count, point; double start, end, phase, scale; } LoomStrokePart;
 typedef struct { size_t verbs, points, cached; bool complete; } LoomStrokeSize;
 LoomBridgeAnswer loom_stroke_outlines(void);
-size_t loom_stroke_box(uint64_t id, LoomVectorRect rect, double inset, double tl, double tr, double br, double bl, uint8_t *_Nonnull verbs, size_t n, float *_Nonnull points, size_t m);
 bool loom_stroke_shifted(const double *_Nonnull dash, size_t count, double phase, double scale);
 LoomStrokeSize loom_stroke_trace(uint64_t id, LoomStrokePart part, const uint8_t *_Nonnull verbs, size_t n, const float *_Nonnull points, size_t m, const double *_Nonnull dash, size_t count, uint8_t *_Nonnull commands, size_t v, float *_Nonnull coordinates, size_t p);
 
