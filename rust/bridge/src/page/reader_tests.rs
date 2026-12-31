@@ -351,6 +351,40 @@ fn a_part_offers_the_menu_around_it() {
 }
 
 #[test]
+fn an_empty_menu_is_not_offered_and_still_hides_the_menu_around_it() {
+    let page = Reader::open(r#"
+        VStack(spacing: 0) {
+            Button { Text("Chats") }.frame(height: 20).onTap { emit("chats") }.onMenu {}
+            Button { Text("Calls") }.frame(height: 20).onTap { emit("calls") }
+        }.onMenu { emit("around") }
+    "#);
+    assert_eq!(page.all(|row| (row.has(Allowed::MENU), row.label)), [(false, "Chats".to_owned()), (true, "Calls".to_owned())]);
+}
+
+#[test]
+fn each_row_offers_and_opens_only_its_own_menu() {
+    let mut page = Reader::open(r#"
+        VStack(spacing: 0) {
+            Button { Text("Tap") }.frame(height: 20).onTap { emit("tap") }
+            Button { Text("Menu") }.frame(height: 20).onMenu { emit("menu", 1) }
+            Button { Text("Both") }.frame(height: 20).onTap { emit("both") }.onMenu { emit("menu", 2) }
+            Button { Text("Off") }.frame(height: 20).onTap { emit("off") }.onMenu { emit("menu", 3) }.disabled(true)
+            HStack(spacing: 0) {
+                Button { Text("Inner") }.frame(width: 50, height: 20).onTap { emit("inner") }.onMenu { emit("menu", 5) }
+                Button { Text("Plain") }.frame(width: 50, height: 20).onTap { emit("plain") }
+            }.onMenu { emit("menu", 4) }
+        }
+    "#);
+    let rights = page.all(|row| (row.label.clone(), row.has(Allowed::PRESS), row.has(Allowed::MENU)));
+    let expected = [("Tap", true, false), ("Menu", true, true), ("Both", true, true), ("Off", false, false), ("Inner", true, true), ("Plain", true, true)];
+    assert_eq!(rights, expected.map(|(label, press, menu)| (label.to_owned(), press, menu)));
+    for (label, _, menu) in expected {
+        assert_eq!(page.act(label, MENU), menu, "{label}");
+    }
+    assert_eq!(page.events, ["menu 1", "menu 2", "menu 5", "menu 4"]);
+}
+
+#[test]
 fn a_key_entry_is_described_by_its_given_value() {
     let page = Reader::open(r#"
         state name = "Ann"

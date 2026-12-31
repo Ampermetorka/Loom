@@ -42,7 +42,16 @@ fn menu_owner(session: &Session<'_>, instance: u32) -> Result<Option<u32>> {
         }
         at = session.instances()[instance as usize].parent;
     }
-    Ok(at)
+    Ok(match at {
+        Some(owner) if is_empty_menu(session, owner)? => None,
+        found => found,
+    })
+}
+
+fn is_empty_menu(session: &Session<'_>, instance: u32) -> Result<bool> {
+    let menu = last(properties(session, instance)?, key::ON_MENU).and_then(|property| property.action);
+    let actions = &session.document().program.actions;
+    Ok(menu.and_then(|id| actions.get(id.0 as usize)).is_some_and(|action| action.ops.count == 0))
 }
 
 fn takes_press(session: &Session<'_>, instance: u32, kind: Kind, disabled: bool) -> Result<bool> {
