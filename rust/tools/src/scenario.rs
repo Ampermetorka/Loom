@@ -524,7 +524,7 @@ impl Scenarios {
                 parse(source.trim_start_matches('\u{feff}'))
             }
         });
-        loaded.map_err(|message| format!("{}: {message}", crate::files::readable(&file.to_string_lossy())))
+        loaded.map_err(|message| format!("{}: {message}", super::files::readable(&file.to_string_lossy())))
     }
 
     pub fn json(bytes: &[u8]) -> Result<Self, String> {
