@@ -1,0 +1,10 @@
+state count = 4000
+state step = 0
+
+ScrollView {
+    List {
+        for i in range(count) key i {
+            if step > 0 && i % step == 0 { Rect().frame(height: 20) }
+        }
+    }
+}

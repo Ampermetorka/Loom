@@ -1,5 +1,6 @@
 use super::box_model::Size;
 use super::page::{PageLayout, TextHost};
+use super::rows::{DEFAULT_ROW, Rows};
 use super::style::flag;
 use super::tree::{EMPTY_REVEAL, Kind, NIL, Tree, bit};
 use crate::hashing::{Map, Set};
@@ -319,6 +320,17 @@ fn wanted_step(tree: &Tree, rows: u32, seen: &Window, now: &Range<u32>, ahead: f
     let end = offsets.partition_point(|&o| o <= seen.top + seen.length * (1.0 + ahead)) as u32;
     let start = first.max(now.start.saturating_sub(SETTLED_STEP));
     start.min(now.start)..end.min(now.end + SETTLED_STEP).max(now.end)
+}
+
+fn widened(rows: &Rows, now: &Range<u32>, next: Range<u32>) -> Range<u32> {
+    let top = |row: u32| rows.offsets.get(row as usize).copied().unwrap_or(rows.total);
+    let lines = now.len() / rows.cells.as_ref().map_or(1, |cells| cells.columns.max(1));
+    if lines == 0 || top(now.end) - top(now.start) >= lines as f64 * DEFAULT_ROW / 8.0 { return next; }
+    let more = now.len() / 8;
+    let line = |row: usize| rows.row_start(row) as u32;
+    let start = if next.start < now.start { next.start.min(line((now.start as usize).saturating_sub(more))) } else { next.start };
+    let end = if next.end > now.end { next.end.max(line(rows.count().min(now.end as usize + more))) } else { next.end };
+    start..end
 }
 
 pub(super) struct Asked {
@@ -902,6 +914,9 @@ impl PageLayout {
                 let end = tree.rows(rows).offsets.partition_point(|&y| y < seen.top + seen.length + below) as u32;
                 fill.slice(&now, &mut next, first..end.min(count));
             }
+            if super::refill::Refill::current().is_none_or(|fill| fill.spent()) {
+                next = widened(tree.rows(rows), &now, next);
+            }
             let low = match (retained.first().copied(), (!now.is_empty()).then_some(now.start)) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
@@ -1204,3 +1219,6 @@ impl PageLayout {
 
 #[cfg(test)]
 mod pin_tests;
+
+#[cfg(test)]
+mod round_tests;
