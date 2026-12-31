@@ -351,6 +351,13 @@ impl WordMap {
             }
             return end;
         }
+        if windows {
+            let end = self.clusters.partition_point(|c| c.start < offset);
+            return self.clusters[..end]
+                .iter()
+                .rposition(|c| !matches!(c.kind, WordKind::Newline | WordKind::Space))
+                .map_or(0, |i| self.dictionary_word(self.unit(i)).start);
+        }
         let snapped = edit.snapped(offset);
         let edge = self.move_word(snapped, forward);
         if edge == snapped

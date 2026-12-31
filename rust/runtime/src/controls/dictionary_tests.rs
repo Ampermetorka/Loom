@@ -233,6 +233,35 @@ fn windows_forward_stops_at_the_next_start() {
 }
 
 #[test]
+fn windows_backward_stops_where_forward_stops() {
+    for text in [
+        "one, (two)",
+        "wait... a.b",
+        "  one\tx  ",
+        "don't stop.",
+        "今天 明天散步。 ok",
+    ] {
+        assert_eq!(
+            steps(text, false, true, false),
+            steps(text, true, true, false),
+            "{text:?}"
+        );
+    }
+    for (text, from, to) in [
+        ("hello, world", 7, 5),
+        ("one.\n\ntwo", 6, 3),
+        ("one two\n\nthree", 9, 4),
+    ] {
+        let edit = TextEdit::new(text, 0, true);
+        assert_eq!(
+            map(text).dictionary_step(&edit, from, false, true),
+            to,
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn caret_inside_a_word_or_letter() {
     let edit = TextEdit::new("我们周末去", 0, false);
     let m = map(edit.text());
