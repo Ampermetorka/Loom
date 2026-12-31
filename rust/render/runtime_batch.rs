@@ -926,6 +926,14 @@ pub(super) fn draw(
                 Some(origin),
             )
         };
+        let answer = answer.and_then(|()| {
+            if !raised {
+                for &picture in page.resources.departing_pictures() {
+                    batch.picture(picture.transformed(origin), opacity)?;
+                }
+            }
+            Ok(())
+        });
         if let Some(parent) = page_of_parent { parent.leave(batch); }
         batch.bending = bending;
         batch.viewport = viewport;
