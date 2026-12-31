@@ -1,3 +1,5 @@
+import CLoomBridge
+import LoomBridge
 import LoomCore
 import XCTest
 @testable import LoomUI
@@ -27,7 +29,7 @@ final class PortablePNGTests: XCTestCase {
         let center = (60 * w + 128) * 4
         XCTAssertEqual(Array(pixels[center ..< center + 4]), [0x1a, 0x23, 0x33, 255])
 
-        let png = try XCTUnwrap(LoomPortablePNG.encodeRGBA(width: w, height: h, pixels: pixels))
+        let png = try loom_picture_png(LoomPictureRows(width: w, height: h, stride: 0), true, pixels, pixels.count).bytes()
         let idatLen = Int(readBE32(png, at: 33))
         let rawBytes = (w * 4 + 1) * h
         XCTAssertLessThan(idatLen, rawBytes / 20)

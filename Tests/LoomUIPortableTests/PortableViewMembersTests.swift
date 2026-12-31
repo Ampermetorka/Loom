@@ -1,5 +1,7 @@
 #if LOOM_PORTABLE
+import CLoomBridge
 import Foundation
+import LoomBridge
 import LoomApp; import LoomCompiler
 import LoomCore
 @testable import LoomNavigation
@@ -180,7 +182,7 @@ final class PortableViewMembersTests: XCTestCase {
         LoomView.makeSurface = { Surface(plain: $0) }
         let view = try view(at: CGRect(x: 0, y: 0, width: 2, height: 2)), png = LoomView.withSoftwareSnapshot { view.snapshotPNG(scale: 1) }
         let pixels: [UInt8] = [30, 20, 10, 255, 100, 50, 25, 51, 0, 0, 0, 0, 3, 2, 1, 255]
-        XCTAssertEqual(png, LoomPortablePNG.encodeRGBA(width: 2, height: 2, pixels: pixels).map { Data($0) })
+        XCTAssertEqual(png, Data(try loom_picture_png(LoomPictureRows(width: 2, height: 2, stride: 0), true, pixels, pixels.count).bytes()))
     }
 
     func testAViewReadsTheEnvironmentItIsGiven() throws {
