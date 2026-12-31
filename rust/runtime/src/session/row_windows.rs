@@ -224,8 +224,19 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
     if buf.slide(prefix_dst, tail, new_len) {
         return;
     }
-    let (buf, scratch) = buf.packed_with_scratch();
+    let (items, scratch) = buf.for_reorder(new_len);
+    reorder_spans(items, scratch, prefix_dst, tail, new_len);
     scratch.clear();
+    buf.truncate(new_len);
+}
+
+fn reorder_spans<T: Copy>(
+    buf: &mut [T],
+    scratch: &mut Vec<T>,
+    prefix_dst: usize,
+    tail: &[(u32, u32)],
+    new_len: usize,
+) {
     let mut left_count = 0;
     let mut dst_after_left = prefix_dst;
     let mut prev_end = 0u32;
@@ -258,13 +269,8 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
             dst += len;
         }
         if !scratch.is_empty() {
-            if new_len > buf.len() {
-                buf.resize(new_len, scratch[0]);
-            }
             buf[dst_after_left..new_len].copy_from_slice(scratch);
         }
-        buf.truncate(new_len);
-        scratch.clear();
         return;
     }
 
@@ -304,10 +310,6 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
         for &(start, end) in &tail[mid_end..] {
             scratch.extend_from_slice(&buf[start as usize..end as usize]);
         }
-        if new_len > buf.len() {
-            let fill = buf[0];
-            buf.resize(new_len, fill);
-        }
         let mut cur_dst = mid_dst;
         for &(start, end) in tail[head_end..mid_end].iter().rev() {
             let len = (end - start) as usize;
@@ -322,8 +324,6 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
         if saved_back_len > 0 {
             buf[mid_dst..new_len].copy_from_slice(&scratch[saved_head_len..]);
         }
-        buf.truncate(new_len);
-        scratch.clear();
         return;
     }
 
@@ -356,10 +356,6 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
         for &(start, end) in &tail[left_end..] {
             scratch.extend_from_slice(&buf[start as usize..end as usize]);
         }
-        if new_len > buf.len() {
-            let fill = buf[0];
-            buf.resize(new_len, fill);
-        }
         let mut cur_dst = dst;
         for &(start, end) in &tail[head_end..left_end] {
             let len = (end - start) as usize;
@@ -374,8 +370,6 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
         if saved_back_len > 0 {
             buf[left_dst..new_len].copy_from_slice(&scratch[saved_head_len..]);
         }
-        buf.truncate(new_len);
-        scratch.clear();
         return;
     }
 
@@ -387,12 +381,7 @@ fn compact_spans<T: Copy>(buf: &mut WindowTable<T>, spans: &[(u32, u32)], new_le
     for &(start, end) in tail {
         scratch.extend_from_slice(&buf[start as usize..end as usize]);
     }
-    if new_len > buf.len() {
-        buf.resize(new_len, scratch[0]);
-    }
     buf[prefix_dst..new_len].copy_from_slice(scratch);
-    buf.truncate(new_len);
-    scratch.clear();
 }
 
 struct RangeMove {
@@ -836,6 +825,36 @@ impl Session<'_> {
         self.row_resource_base = resources;
         Ok(())
     }
+}
+
+#[test]
+fn reordering_keeps_the_window_offset_until_an_append_needs_it() {
+    let mut table = WindowTable::default();
+    let values: Vec<u32> = (0..128).collect();
+    table.extend_from_slice(&values);
+    compact_spans(&mut table, &[(24, 128)], 104);
+    let start = table.as_ptr();
+    compact_spans(&mut table, &[(0, 6), (63, 100), (6, 63), (100, 104)], 104);
+    let expected = [&values[24..30], &values[87..124], &values[30..87], &values[124..]].concat();
+    assert_eq!(&*table, expected);
+    assert_eq!(table.as_ptr(), start);
+
+    table.extend_from_within(0..24);
+    let all = [&expected[..], &expected[..24]].concat();
+    assert_eq!(&*table, all);
+    compact_spans(&mut table, &[(0, 40), (0, 128)], 168);
+    assert_eq!(&*table, [&all[..40], &all[..]].concat());
+}
+
+#[test]
+fn making_front_room_keeps_the_prefix_and_suffix_after_a_slide() {
+    let mut table = WindowTable::default();
+    table.reserve(128);
+    let values: Vec<u32> = (0..100).collect();
+    table.extend_from_slice(&values);
+    assert!(table.slide(3, &[(90, 100), (3, 70), (80, 90)], 90));
+    let expected = [&values[..3], &values[90..], &values[3..70], &values[80..90]].concat();
+    assert_eq!(&*table, expected);
 }
 
 #[test]
