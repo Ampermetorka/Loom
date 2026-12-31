@@ -2164,6 +2164,7 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
     bytes(|| Some(scratch))
 }
 
+#[cfg(test)]
 pub use loom_runtime::controls::segments_wheel::SegmentStep;
 
 #[derive(Clone, Copy, Default)]
@@ -2180,6 +2181,7 @@ impl Slide {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn turn_segments(
     id: u64,
     x: f64,
@@ -2982,6 +2984,18 @@ pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
 }
 
 pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
+    if let Some(bytes) = request
+        && bytes.len() <= 32
+        && (bytes.get(14..23) == Some(b"pageAudio") || bytes.get(11..20) == Some(b"pageAudio"))
+        && let Some(kept) = packet(bytes, |input| match *list(input)? {
+            [Input::Text("pageAudio"), Input::Bool(changed), Input::Bool(allowed), Input::Bool(visible)] => {
+                Some(crate::sounds::watch(id, changed, allowed, visible))
+            }
+            _ => None,
+        })
+    {
+        return crate::bytes(|| Some(vec![u8::from(kept)]));
+    }
     let Some(handle) = find::<PageHandle>(id) else {
         if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {
             return state::scope_observe(&scope, request);
@@ -2990,8 +3004,32 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     };
     reply_handle(&handle, |guard, reason| {
         let live = guard.as_mut()?;
-        packet(request?, |input| {
+        let bytes = request?;
+        let (header, attachment) = if let Some(rest) = bytes.strip_prefix(b"LPB1") {
+            let length = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+            let body = rest.get(4..)?;
+            if length > body.len() { return None; }
+            (&body[..length], Some(&body[length..]))
+        } else {
+            (bytes, None)
+        };
+        packet(header, |input| {
             let request = list(input)?;
+            if let Some(payload) = attachment {
+                return match *request {
+                    [Input::Text("modelPixels"), w, h, width, height] => {
+                        let _fonts = live.library.lend_fonts();
+                        let snapshot = live.page.snapshot().ok()?;
+                        loom_render::scene_pictures::model_pixels(
+                            &snapshot,
+                            [number(w)? as f32, number(h)? as f32],
+                            [integer::<usize>(width)?, integer::<usize>(height)?],
+                            payload,
+                        )
+                    }
+                    _ => None,
+                };
+            }
             let &[Input::Bool(metadata), slots] = request else {
                 return queries::answer(id, live, request, reason);
             };

@@ -38,7 +38,7 @@ final class SoundCardTests: XCTestCase {
         var heard: (mix: [Float], room: [Float]) = ([0, 0], [0, 0]), mix = [Float](repeating: 0, count: 960)
         for _ in 0..<Int(seconds * 100) {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-            _ = loom_page_audio(session, false, true, true)
+            _ = LoomRustReader.observe(session, [.string("pageAudio"), .bool(false), .bool(true), .bool(true)])
             _ = loom_mixer_render(0, &mix, mix.count)
             for (index, sample) in mix.enumerated() { heard.mix[index % 2] += sample * sample }
             let count = loom_mixer_sources(&places, places.count)

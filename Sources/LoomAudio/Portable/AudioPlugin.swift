@@ -56,25 +56,18 @@ private final class AudioFollower: LoomStepFollower {
     private var timer: DispatchSourceTimer?
     private(set) var isAllowed = false
 
-    private init(_ session: UInt64, _ view: LoomAudioHost) {
-        (self.session, self.view) = (session, view)
-        _ = look()
-    }
-
+    private init(_ session: UInt64, _ view: LoomAudioHost) { (self.session, self.view) = (session, view); _ = look() }
     deinit { timer?.cancel() }
 
     static func of(_ session: UInt64, _ view: LoomAudioHost) -> AudioFollower {
-        let known = (view.runtime.stepFollower as? AudioFollower).flatMap { $0.session == session ? $0 : nil }
-        let follower = known ?? AudioFollower(session, view)
+        let follower = (view.runtime.stepFollower as? AudioFollower).flatMap { $0.session == session ? $0 : nil } ?? AudioFollower(session, view)
         view.runtime.stepFollower = follower
         follower.willStep()
         follower.start()
         return follower
     }
 
-    func willStep() {
-        if look() { _ = tell(isChanged: true) }
-    }
+    func willStep() { if look() { _ = tell(isChanged: true) } }
 
     private func look() -> Bool {
         guard let view else { return false }
@@ -85,7 +78,7 @@ private final class AudioFollower: LoomStepFollower {
     }
 
     private func tell(isChanged: Bool) -> Bool {
-        loom_page_audio(session, isChanged, isAllowed, view?.loomIsVisible ?? false)
+        LoomRustReader.observe(session, [.string("pageAudio"), .bool(isChanged), .bool(isAllowed), .bool(view?.loomIsVisible ?? false)])?.firstFlag == true
     }
 
     private func start() {
@@ -93,14 +86,11 @@ private final class AudioFollower: LoomStepFollower {
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.setEventHandler { [weak self] in self?.check() }
         timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(25))
-        timer.resume()
-        self.timer = timer
+        timer.resume(); self.timer = timer
     }
 
     private func check() {
-        let isKept = tell(isChanged: look())
-        if isKept, view != nil { return LoomAudio.wakeCard() }
-        timer?.cancel()
-        timer = nil
+        if tell(isChanged: look()), view != nil { return LoomAudio.wakeCard() }
+        timer?.cancel(); timer = nil
     }
 }

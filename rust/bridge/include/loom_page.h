@@ -4,7 +4,6 @@
 #include "loom_bridge.h"
 #include "loom_vectors.h"
 
-LoomBridgeAnswer loom_page_model_pixels(uint64_t page, float w, float h, size_t width, size_t height, const uint8_t *_Nonnull data, size_t length);
 LoomBridgeAnswer loom_page_fill(uint64_t arguments, const uint8_t *_Nonnull strings, size_t length);
 LoomBridgeAnswer loom_page_compile_plan(uint64_t name_length, const uint8_t *_Nonnull plan, size_t length);
 typedef void (*LoomPageAsk)(uint64_t host, uint32_t kind, uint64_t request, size_t length);

@@ -434,11 +434,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         out.u32(at)?;
         return Some(out.0);
     }
+    if let [Input::Text("pageSpell"), Input::Int(speller), Input::Int(revision), Input::Bool(waits), Input::Bool(focused), offset] = *request {
+        let lookup = match offset {
+            Input::Null => None,
+            _ => Some(integer::<usize>(offset)?),
+        };
+        let speller = super::find::<loom_spelling::Speller>(speller as u64)?;
+        let _fonts = live.library.lend_fonts();
+        let result = live.spell(&speller, usize::try_from(revision).ok()?, waits, focused, lookup)?;
+        let mut w = Writer(Vec::new());
+        result.write(&mut w)?;
+        return Some(w.0);
+    }
     if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
-    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "scrollEnqueue" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen" | "physicsBudget")))
+    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "scrollEnqueue" | "segmentTurn" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen" | "physicsBudget")))
         && let Some(end) = page.motion_end()
         && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         && (live.surface.now..=end).contains(&time.as_secs_f64())
@@ -2773,6 +2785,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.byte(to.sticks_to_bottom.into())?;
                 }
             }
+        }
+        [Input::Text("segmentTurn"), x, y, scroll, distance, Input::Int(phase), Input::Int(momentum), dx, dy, Input::Bool(shift), Input::Bool(continuing)] => {
+            use loom_runtime::controls::{Point, segments_wheel::WheelEvent, swipe_wheel::EventPhase};
+            let event = WheelEvent {
+                token: 1,
+                phase: EventPhase(phase as u64),
+                momentum: EventPhase(momentum as u64),
+                delta: Point { x: number(dx)?, y: number(dy)? },
+                shift,
+            };
+            let step = page.route_segment_wheel(Point { x: number(x)?, y: number(y)? }, slide(scroll, distance)?, event, continuing).ok()?;
+            let bits = u8::from(step.consumed)
+                | (u8::from(step.changed) << 1)
+                | (u8::from(step.hold) << 2)
+                | (u8::from(step.release) << 3)
+                | (u8::from(step.first) << 4);
+            w.byte(bits)?;
         }
         [Input::Text("scrollInstance"), name] => {
             let at = page.scroll_instance(match name {
@@ -7002,4 +7031,67 @@ fn physics_budget_and_scroll_enqueue_round_trip_through_observe() {
     assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("target"), Input::Int(6), Input::Text("first"), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), Some(Vec::new()));
     assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(99), Input::Text(""), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), None);
     assert!(crate::free(id));
+}
+
+#[test]
+fn segment_spell_audio_and_model_pixels_round_trip_through_observe() {
+    let (id, (x, y)) = super::host::tests::wheel_page();
+    let step = query(id, &[
+        Input::Text("segmentTurn"), Input::Double(x), Input::Double(y), Input::Null, Input::Double(0.),
+        Input::Int(0), Input::Int(0), Input::Double(-15.), Input::Double(0.), Input::Bool(false), Input::Bool(true),
+    ]).unwrap();
+    assert_eq!(step.len(), 1);
+    assert_eq!(step[0] & 3, 3);
+    assert_eq!(query(id, &[Input::Text("segmentTurn"), Input::Text("bad")]), None);
+
+    let speller = crate::spelling::given(b"SET UTF-8\n", b"1\nhello\n");
+    assert_ne!(speller.id, 0);
+    let spelled = query(id, &[
+        Input::Text("pageSpell"), Input::Int(speller.id as i64), Input::Int(0),
+        Input::Bool(true), Input::Bool(false), Input::Null,
+    ]).unwrap();
+    assert_eq!(spelled.len(), 33);
+    assert_eq!(spelled[24] & 4, 0);
+    assert_eq!(u64::from_le_bytes(spelled[25..33].try_into().unwrap()), 0);
+    assert_eq!(query(id, &[
+        Input::Text("pageSpell"), Input::Int(0), Input::Int(0),
+        Input::Bool(true), Input::Bool(false), Input::Null,
+    ]), None);
+    assert!(crate::free(speller.id));
+
+    let mut audio_req = Writer(b"LPI1".to_vec());
+    audio_req.byte(6).unwrap();
+    audio_req.count(4).unwrap();
+    for value in [Input::Text("pageAudio"), Input::Bool(false), Input::Bool(true), Input::Bool(true)] {
+        super::library::input(&mut audio_req, value).unwrap();
+    }
+    let audio_answer = super::observe(0, Some(&audio_req.0));
+    assert_eq!(audio_answer.state, 0);
+    assert_eq!(audio_answer.length, 1);
+    assert!(crate::free(audio_answer.id));
+
+    let mut model_head = Writer(b"LPI1".to_vec());
+    model_head.byte(6).unwrap();
+    model_head.count(5).unwrap();
+    for value in [Input::Text("modelPixels"), Input::Double(120.), Input::Double(120.), Input::Int(240), Input::Int(240)] {
+        super::library::input(&mut model_head, value).unwrap();
+    }
+    let mut model_req = b"LPB1".to_vec();
+    model_req.extend((model_head.0.len() as u32).to_le_bytes());
+    model_req.extend(&model_head.0);
+    assert_eq!(super::observe(id, Some(&model_req)).state, crate::REFUSED_ANSWER.state);
+    assert!(crate::free(id));
+
+    let scene = super::motion_tests::test_page(r#"Scene3D(camera: .perspective(position: [0, 0, 2], target: [0, 0, 0])) {
+        Model("demo.glb")
+    }.frame(width: 120, height: 120)"#);
+    let mut valid_req = b"LPB1".to_vec();
+    valid_req.extend((model_head.0.len() as u32).to_le_bytes());
+    valid_req.extend(&model_head.0);
+    valid_req.extend(loom_render::scene_pictures::demo_model(false));
+    let pixels = super::observe(scene, Some(&valid_req));
+    assert_eq!(pixels.state, 0);
+    assert_eq!(pixels.length, 240 * 240 * 4);
+    assert!(crate::free(pixels.id));
+    assert!(crate::free(scene));
 }

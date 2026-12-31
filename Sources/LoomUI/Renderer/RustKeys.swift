@@ -123,15 +123,15 @@ extension Screen {
     }
 
     func checkSpelling(_ page: RustHostedPage) {
-        guard let checker = Self.speller, let handle = page.handle else { return }
+        guard let checker = Self.speller else { return }
         page.guessing?()
         let session = rustFieldElement.flatMap { Field.multiline($0) && !Field.secret($0) && !Self.rustField.shown.isSecret ? Self.rustField.shown.session : nil }
         let last = page.spelling, revision = checker.revision
         if (session != nil || last != nil) && (last?.revision != revision || last?.frame != page.frameRevision || last?.session != session) {
-            let result = checker.check(page: handle, focused: session != nil)
-            page.spelling = result.tracked ? (page.frameRevision, result.pending || !result.settled ? nil : revision, session) : nil
-            if result.pending { painter.again(1.0 / 60) }
-            if result.changed { _ = page.tick() }
+            let result = spell(checker, page, focused: session != nil)
+            page.spelling = result.flags & 4 != 0 ? (page.frameRevision, result.flags & 2 != 0 || result.flags & 8 == 0 ? nil : revision, session) : nil
+            if result.flags & 2 != 0 { painter.again(1.0 / 60) }
+            if result.flags & 1 != 0 { _ = page.tick() }
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake, reason: 106) }
     }

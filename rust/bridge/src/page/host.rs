@@ -1543,7 +1543,7 @@ pub(crate) mod tests {
         assert!(crate::free(id));
     }
 
-    fn wheel_page() -> (u64, (f64, f64)) {
+    pub(crate) fn wheel_page() -> (u64, (f64, f64)) {
         let doc = super::super::motion_tests::test_document(
             r#"Segments(titles: ["A", "B", "C", "D", "E", "F", "G"], selected: 0, fit: true).frame(width: 112, height: 40)"#,
         );

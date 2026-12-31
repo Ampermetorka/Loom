@@ -1160,15 +1160,6 @@ extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_model_pixels(id: u64, w: f32, h: f32, width: usize, height: usize, data: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(data, length, |payload| crate::bytes(|| {
-        crate::page::with_page_snapshot(id, |s| {
-            loom_render::scene_pictures::model_pixels(&s, [w, h], [width, height], payload?)
-        })?
-    })))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_page_scene_call(id: u64, data: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend_short(data, length, |b| crate::page::scene_call(id, b)))
 }
@@ -1192,11 +1183,6 @@ extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
             s.session.scene_clock(tick)
         }
     }).flatten().unwrap_or(0.))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_audio(session: u64, changed: bool, allowed: bool, visible: bool) -> bool {
-    guard(false, || crate::sounds::watch(session, changed, allowed, visible))
 }
 
 #[unsafe(no_mangle)]
@@ -4573,43 +4559,6 @@ mod press_rules;
 #[cfg(test)]
 mod scroller;
 
-use loom_glass::{
-    Size as GlassSize,
-    segments::{SegmentSize, SegmentedLayout},
-};
-
-fn segment_named(bytes: &[u8]) -> Option<SegmentSize> {
-    std::str::from_utf8(bytes).ok().and_then(SegmentSize::from_name)
-}
-
-control_calls! {
-    fn loom_glass_segment_control(name:*const u8, length:usize, advances:*const f64, count:usize) -> GlassSize = GlassSize::default(), lend(name, length, |name| lend_optional(advances, count, |advances| {
-        match (name.and_then(segment_named), advances) {
-            (Some(size), Some(advances)) => SegmentedLayout::new(advances, size).control_size,
-            _ => GlassSize::default(),
-        }
-    }));
-}
-
-#[cfg(test)]
-mod segment_size_tests {
-    use super::loom_glass_segment_control;
-
-    fn height(name: &str) -> f64 {
-        loom_glass_segment_control(name.as_ptr(), name.len(), std::ptr::null(), 0).height
-    }
-
-    #[test]
-    fn a_control_without_labels_has_a_height_only_for_a_known_size() {
-        for name in ["xl", "extraLarge", "x-large", "unified", "l", "large", "expanded", "r", "Regular", "compact", "unifiedCompact"] {
-            assert!(height(name) > 0.0, "{name}");
-        }
-        for name in ["", "small", "mini", "xxl"] {
-            assert_eq!(height(name), 0.0, "{name}");
-        }
-    }
-}
-
 use crate::{page::navigation, scroll::ControlRect};
 
 use crate::menu;
@@ -4680,9 +4629,6 @@ mod text_checking {
         fn loom_editor_spelling_frames(editor:u64,x:f64,y:f64) -> LoomBridgeAnswer = FAILED_ANSWER, text_editor::spelling_frames(editor,x,y);
         fn loom_spelling_accept(speller:u64,word:*const u16,length:usize,keeps:bool) -> usize = 0,
             lend(word, length, |word| word.and_then(|word| spelling::accept(speller, word, keeps)).unwrap_or_default());
-        fn loom_page_spell(page:u64,speller:u64,revision:usize,waits:bool,focused:bool,lookup:bool,offset:usize)
-            -> field::Progress = field::Progress::default(),
-            field::check(page, speller, revision, waits, focused, lookup.then_some(offset)).unwrap_or_default();
         fn loom_typing_kinds(editor:u64,caret:usize,quote:bool,separator:bool,quotes:bool,dashes:bool,corrections:bool,replacements:bool) -> TypingRequest = TypingRequest::default(), {
             let settings = [(quotes, QUOTE), (dashes, DASH), (corrections, CORRECTION), (replacements, REPLACEMENT)];
             let kinds = checking::typing_kinds(quote, separator, settings.iter().filter(|kind| kind.0).fold(0, |all, kind| all | kind.1));
@@ -4708,11 +4654,10 @@ mod text_checking {
 
     #[test]
     fn page_spelling_rejects_invalid_handles() {
-        let empty = loom_page_spell(0, 0, 9, true, true, true, usize::MAX);
-        assert_eq!(empty, field::Progress::default());
+        assert_eq!(field::check(0, 0, 9, true, true, Some(usize::MAX)), None);
         let speller = spelling::given(b"SET UTF-8\n", b"1\nhello\n");
         assert_ne!(speller.id, 0);
-        assert_eq!(loom_page_spell(speller.id, speller.id, 1, false, true, false, 0), empty);
+        assert_eq!(field::check(speller.id, speller.id, 1, false, true, None), None);
         assert!(crate::free(speller.id));
     }
 
@@ -5237,11 +5182,6 @@ control_calls! {
     fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64) -> bool = false, scroll::lookup(id,phase,momentum).unwrap_or(false);
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
 }
-
-control_calls! {
-    fn loom_segment_turn(page:u64,x:f64,y:f64,slide:crate::page::Slide,phase:u64,momentum:u64,dx:f64,dy:f64,shift:bool,continuing:bool) -> crate::page::SegmentStep = Default::default(), crate::page::turn_segments(page,x,y,slide,phase,momentum,dx,dy,shift,continuing).unwrap_or_default();
-}
-
 
 control_calls! {
     fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);

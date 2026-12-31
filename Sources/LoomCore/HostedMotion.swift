@@ -15,9 +15,7 @@ package struct LoomNativeMotion: StylePart {
     package var glide: LoomCurve? { plainGlide ?? move }
 
     private func asked(_ isEntering: Bool) -> [LoomSlotTrack] {
-        guard let exit else { return [] }
-        let command = LoomRustPacket(.list([.string("hostedExit"), .int(Int(truncatingIfNeeded: exit[1])), .bool(isEntering)])).bytes
-        var reader = LoomRustReader((try? loom_page_observe(exit[0], command, command.count).bytes()) ?? [])
+        guard let exit, var reader = LoomRustReader.observe(exit[0], [.string("hostedExit"), .int(Int(truncatingIfNeeded: exit[1])), .bool(isEntering)]) else { return [] }
         return reader.items { LoomSlotTrack(&$0) } ?? []
     }
 
@@ -43,6 +41,7 @@ extension LoomCurve {
 }
 
 extension LoomRustReader {
+    package static func observe(_ id: UInt64, _ command: [Value]) -> Self? { let b = LoomRustPacket(.list(command)).bytes; return try? Self(loom_page_observe(id, b, b.count).bytes()) }
     mutating func hostedMotion() -> LoomNativeMotion? {
         fields(LoomNativeMotion()) { motion, name, reader in
             switch name {

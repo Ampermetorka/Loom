@@ -14,7 +14,6 @@ pub(super) struct Field {
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-#[repr(C)]
 pub(crate) struct Progress {
     revision: usize,
     start: usize,
@@ -24,6 +23,21 @@ pub(crate) struct Progress {
     tracked: bool,
     settled: bool,
     pub(crate) word: crate::LoomBridgeAnswer,
+}
+
+impl Progress {
+    pub(super) fn write(&self, out: &mut Writer) -> Option<()> {
+        out.u64(self.revision as u64)?;
+        out.u64(self.start as u64)?;
+        out.u64(self.end as u64)?;
+        let flags = u8::from(self.changed)
+            | (u8::from(self.pending) << 1)
+            | (u8::from(self.tracked) << 2)
+            | (u8::from(self.settled) << 3);
+        out.byte(flags)?;
+        let word = if self.word.state == 0 { self.word.id } else { 0 };
+        out.u64(word)
+    }
 }
 
 impl Field {
@@ -78,7 +92,7 @@ impl Field {
 }
 
 impl LivePage {
-    fn spell(&mut self, speller: &Arc<Speller>, revision: usize, waits: bool, focused: bool, lookup: Option<usize>) -> Option<Progress> {
+    pub(super) fn spell(&mut self, speller: &Arc<Speller>, revision: usize, waits: bool, focused: bool, lookup: Option<usize>) -> Option<Progress> {
         let revision = if waits { revision } else { speller.news().0 };
         let mut result = Progress { revision, settled: true, ..Progress::default() };
         let active = if focused && !self.page.types_secret() { self.page.focused_identity() } else { None };

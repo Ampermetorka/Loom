@@ -15,9 +15,7 @@ public final class LoomSpellingChecker {
     }
 
     public func ignore(_ word: String) { accept(word, keeps: false) }
-
     public func learn(_ word: String) { accept(word, keeps: true) }
-
     private func accept(_ word: String, keeps: Bool) {
         let letters = Array(word.utf16)
         heard?(letters)
@@ -28,10 +26,7 @@ public final class LoomSpellingChecker {
         if let heard { heard(letters()) }
         return try? speller.use { id in
             var answer = call(id)
-            while answersAtOnce, isPending(answer) {
-                Thread.sleep(forTimeInterval: 0.001)
-                answer = call(id)
-            }
+            while answersAtOnce, isPending(answer) { Thread.sleep(forTimeInterval: 0.001); answer = call(id) }
             return answer
         }
     }
@@ -42,16 +37,11 @@ public final class LoomSpellingChecker {
         return String(decoding: found.dropFirst().map { UInt16(truncatingIfNeeded: $0) }, as: UTF16.self).split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
     }
 
-    package func check(page: UInt64, focused: Bool, at offset: Int? = nil) -> LoomPageSpelling {
+    package func spell<R>(_ call: (UInt64, Int, Bool) -> (Int, R)) -> R {
         heard?([])
-        let result = speller.use { loom_page_spell(page, $0, revision, answersAtOnce, focused, offset != nil, offset ?? 0) }
-        follow(result.revision)
-        return result
+        let (next, value) = speller.use { call($0, revision, answersAtOnce) }
+        follow(next); return value
     }
 
-    package func follow(_ new: Int) {
-        guard new > revision else { return }
-        revision = new
-        onChange?()
-    }
+    package func follow(_ new: Int) { guard new > revision else { return }; revision = new; onChange?() }
 }

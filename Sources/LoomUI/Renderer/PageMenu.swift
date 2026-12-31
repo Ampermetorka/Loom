@@ -161,12 +161,20 @@ extension Screen {
 
 #if LOOM_PORTABLE
 extension Screen {
+    func spell(_ checker: LoomSpellingChecker, _ page: RustHostedPage, focused: Bool, at offset: Int? = nil) -> (start: Int, end: Int, flags: UInt8, word: LoomBridgeObject?) {
+        checker.spell { speller, rev, waits in
+            guard var r = page.observe([.string("pageSpell"), .int(Int(truncatingIfNeeded: speller)), .int(rev), .bool(waits), .bool(focused), offset.map(Value.int) ?? .null]),
+                  let next = r.integer(8), let start = r.integer(8), let end = r.integer(8), let flags = r.byte(), let word = r.integer(8) else { return (0, (0, 0, 0, nil)) }
+            return (Int(next), (Int(start), Int(end), flags, word != 0 ? try? LoomBridgeObject(LoomBridgeAnswer(id: word, length: 0, state: LOOM_BRIDGE_DONE)) : nil))
+        }
+    }
+
     func spellingMenu(_ e: Element, over offset: Int?, at p: CGPoint) -> Bool {
-        guard let speller = Self.speller, let page = hostedPage, let handle = page.handle, rustFieldElement === e, let shown = activeEditor else { return false }
-        let result = speller.check(page: handle, focused: true, at: offset ?? Int(max(shown.anchor, shown.caret)))
-        if result.pending { page.spelling?.revision = nil }
-        if result.changed { _ = page.tick() }
-        guard result.start < result.end, result.end <= shown.text.utf16.count, let proposal = try? LoomBridgeObject(result.word) else { return false }
+        guard let speller = Self.speller, let page = hostedPage, rustFieldElement === e, let shown = activeEditor else { return false }
+        let result = spell(speller, page, focused: true, at: offset ?? Int(max(shown.anchor, shown.caret)))
+        if result.flags & 2 != 0 { page.spelling?.revision = nil }
+        if result.flags & 1 != 0 { _ = page.tick() }
+        guard result.start < result.end, result.end <= shown.text.utf16.count, let proposal = result.word else { return false }
         let range = result.start..<result.end, word = (shown.text as NSString).substring(with: NSRange(range))
         let menu = PageMenu(typed: menuField)
         let ask = { (guesses: Value) -> Value in .list([.string(word), .int(range.lowerBound), .int(range.upperBound), guesses]) }
