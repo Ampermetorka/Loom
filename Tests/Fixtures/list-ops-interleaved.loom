@@ -1,8 +1,0 @@
-state rows = []
-ScrollView {
-    List(spacing: 0) {
-        for row in rows key row.id {
-            Text(row.title).frame(height: 40).fillWidth().id(row.id)
-        }
-    }
-}.fillHeight()

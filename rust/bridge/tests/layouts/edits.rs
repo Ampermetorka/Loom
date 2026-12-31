@@ -1,0 +1,354 @@
+use crate::{
+    language::{input, list, read, record},
+    view::*,
+};
+use loom_compiler::{PropKey, Value};
+use loom_runtime::{
+    layout::tree::Kind,
+    session::ListOp,
+};
+
+#[derive(Clone)]
+enum Edit {
+    Insert(usize, Value),
+    Remove(Value, Option<usize>),
+    Move(Value, usize, Option<usize>),
+    Patch(Value, &'static str, Value, Option<usize>),
+    Update(Value, Value, Option<usize>),
+}
+
+fn field(row: &Value, name: &str) -> Value {
+    row.as_record().map_or(row.clone(), |fields| fields.get(name).cloned().unwrap_or_default())
+}
+
+fn changed(row: &Value, name: &str, value: Value) -> Value {
+    let mut fields = row.as_record().unwrap().clone();
+    fields.set(name, value);
+    Value::Record(fields)
+}
+
+fn place(rows: &[Value], key: &Value, hint: Option<usize>) -> usize {
+    let found = rows.iter().position(|row| field(row, "id") == *key).unwrap();
+    assert!(hint.is_none_or(|hint| hint == found));
+    found
+}
+
+fn applied(rows: &[Value], edits: &[Edit]) -> Vec<Value> {
+    let mut rows = rows.to_vec();
+    for edit in edits {
+        match edit.clone() {
+            Edit::Insert(at, row) => rows.insert(at, row),
+            Edit::Remove(key, at) => drop(rows.remove(place(&rows, &key, at))),
+            Edit::Move(key, to, from) => {
+                let row = rows.remove(place(&rows, &key, from));
+                rows.insert(to, row);
+            }
+            Edit::Patch(key, name, value, at) => {
+                let at = place(&rows, &key, at);
+                rows[at] = changed(&rows[at], name, value);
+            }
+            Edit::Update(key, row, at) => {
+                let at = place(&rows, &key, at);
+                rows[at] = row;
+            }
+        }
+    }
+    rows
+}
+
+fn send(view: &mut View, slot: &str, inside: Option<&str>, edits: &[Edit]) {
+    let fields: Vec<_> = edits.iter().map(|edit| if let Edit::Patch(_, name, value, _) = edit { vec![(*name, input(value))] } else { vec![] }).collect();
+    let ops = edits.iter().zip(&fields).map(|(edit, fields)| match edit {
+        Edit::Insert(at, row) => ListOp::Insert { at: *at as i64, record: input(row) },
+        Edit::Remove(key, at) => ListOp::Remove { key: input(key), at: *at },
+        Edit::Move(key, to, from) => ListOp::Move { key: input(key), to: *to as i64, from: *from },
+        Edit::Patch(key, _, _, at) => ListOp::Patch { key: input(key), fields, at: *at },
+        Edit::Update(key, row, at) => ListOp::Update { key: input(key), record: input(row), at: *at },
+    });
+    view.edit_field(slot, inside, &ops.collect::<Vec<_>>());
+}
+
+type Shown = (u32, u8, [f64; 4], Vec<(u16, Option<Value>)>);
+
+fn shown(view: &View) -> Vec<Shown> {
+    let (session, values) = (view.session(), view.session().values());
+    let instances = session.instances().iter().enumerate();
+    instances
+        .map(|(at, instance)| {
+            let properties = instance.properties.slice(session.properties()).unwrap().iter();
+            let properties = properties.map(|property| (property.key, property.action.is_none().then(|| read(values, property.value))));
+            (instance.node.0, instance.kind, view.frame(view.element(at)), properties.collect())
+        })
+        .collect()
+}
+
+#[track_caller]
+fn check_same(edited: &mut View, whole: &mut View, slot: &str) {
+    assert_eq!(edited.value(slot), whole.value(slot));
+    let [a, b] = [&*edited, whole].map(|view| view.first(Kind::Scroll));
+    assert_eq!((edited.offset(a), edited.tree().content(a)), (whole.offset(b), whole.tree().content(b)));
+    assert!(shown(edited) == shown(whole));
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % limit
+    }
+
+    fn row(&mut self, id: usize, is_sticky: bool) -> Value {
+        let badge = if self.below(5) < 2 { self.below(20).to_string() } else { String::new() };
+        record([
+            ("id", format!("k{id}").as_str().into()),
+            ("title", format!("Row {id}").as_str().into()),
+            ("badge", badge.as_str().into()),
+            ("height", [36, 44, 60, 70, 92][self.below(5)].into()),
+            ("sticky", (is_sticky && self.below(10) == 0).into()),
+        ])
+    }
+
+    fn edits(&mut self, rows: &[Value], next: &mut usize, step: usize, is_sticky: bool) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        let kind = self.below(6);
+        for _ in 0..if kind == 4 { 7 } else { 1 } {
+            let now = applied(rows, &edits);
+            let at = self.below(now.len());
+            let key = field(&now[at], "id");
+            let hint = (self.below(4) > 0).then_some(at);
+            match if kind == 4 { usize::from(edits.len() < 4) } else { kind } {
+                0 => {
+                    *next += 1;
+                    edits.push(Edit::Insert(self.below(now.len() + 1), self.row(*next, is_sticky)));
+                }
+                1 => edits.push(Edit::Remove(key, hint)),
+                2 => {
+                    edits.push(Edit::Patch(key.clone(), "badge", if self.below(2) == 0 { "".into() } else { step.to_string().as_str().into() }, hint));
+                    edits.push(Edit::Patch(key, "height", [44, 70, 96][self.below(3)].into(), hint));
+                }
+                3 => {
+                    let to = self.below(now.len());
+                    edits.push(Edit::Move(key.clone(), to, hint));
+                    edits.push(Edit::Patch(key, "badge", step.to_string().as_str().into(), Some(to)));
+                }
+                _ => edits.push(Edit::Update(key, changed(&now[at], "title", format!("Edited {step}").as_str().into()), hint)),
+            }
+        }
+        edits
+    }
+}
+
+#[test]
+fn an_edited_list_shows_the_rows_of_one_that_was_set_as_a_whole() {
+    for (anchor, spacing) in [("", 0), ("", 4), (".anchor(.bottom)", 0)] {
+        let source = format!(
+            "state items = []
+ScrollView {{ List(spacing: {spacing}) {{ for row in items key row.id {{
+    HStack(spacing: 4) {{
+        Text(row.title)
+        if row.badge != \"\" {{ Text(row.badge) }}
+    }}.frame(height: row.height).fillWidth().id(row.id).sticky(row.sticky)
+}} }} }}{anchor}.fillHeight()"
+        );
+        let is_sticky = anchor.is_empty();
+        let mut random = Random(0x1234_abcd ^ (spacing * 17 + anchor.len()) as u64);
+        let mut rows: Vec<_> = (0..80).map(|id| random.row(id, is_sticky)).collect();
+        let mut next = rows.len();
+        let state = [("items", Value::list(rows.clone()))];
+        let opening = Opening { size: [400., 600.], ..CHAT };
+        let [mut edited, mut whole] = [0, 1].map(|_| View::new(&source, &state, opening));
+        for step in 0..180 {
+            if random.below(3) == 0 {
+                let delta = random.below(600) as f64 - 250.;
+                for view in [&mut edited, &mut whole] {
+                    let scroll = view.first(Kind::Scroll);
+                    let y = (view.offset(scroll)[1] + delta).clamp(0., view.furthest(scroll));
+                    view.scroll(scroll, [0., y], false);
+                }
+            }
+            let edits = random.edits(&rows, &mut next, step, is_sticky);
+            rows = applied(&rows, &edits);
+            send(&mut edited, "items", None, &edits);
+            edited.layout();
+            whole.change("items", Value::list(rows.clone()));
+            assert_eq!(edited.tops(), whole.tops(), "{step} {anchor}");
+            assert_eq!([edited.value("items"), whole.value("items")], [0, 1].map(|_| Value::list(rows.clone())));
+            let sticky: Vec<_> = (0..rows.len()).filter(|&at| field(&rows[at], "sticky") == true.into()).collect();
+            for view in [&mut edited, &mut whole] {
+                let facts = view.facts();
+                assert_eq!((&facts.sticky, &facts.sections), (&sticky, &sticky), "{step}");
+            }
+        }
+    }
+}
+
+const ROWS: &str = "state rows = []
+ScrollView { List(spacing: 0) { for row in rows key row.id { Text(row.title + \":\" + row.badge).frame(height: 44).fillWidth().id(row.id) } } }.fillHeight()";
+
+fn titled(id: &str, title: &str, badge: &str) -> Value {
+    record([("id", id.into()), ("title", title.into()), ("badge", badge.into())])
+}
+
+#[test]
+fn edits_without_a_place_find_their_rows_in_a_long_list() {
+    let rows: Vec<_> = (0..5_000).map(|id| titled(&format!("u{id}"), &format!("User {id}"), "")).collect();
+    let mut view = View::new(ROWS, &[("rows", Value::list(rows.clone()))], CHAT);
+    let edits = [
+        Edit::Patch("u3456".into(), "badge", "9".into(), None),
+        Edit::Remove("u1234".into(), None),
+        Edit::Move("u4999".into(), 0, None),
+        Edit::Insert(2_500, titled("uNew", "New", "1")),
+        Edit::Update("u2".into(), titled("u2", "Changed 2", "8"), None),
+        Edit::Remove("uNew".into(), None),
+    ];
+    send(&mut view, "rows", None, &edits);
+    view.layout();
+    let expected = applied(&rows, &edits);
+    assert_eq!(expected.len(), 4_999);
+    assert_eq!(view.value("rows"), Value::list(expected));
+    assert_eq!(view.geometry().count(), 4_999);
+    assert_eq!([view.property_of("u4999"), view.property_of("u2")], ["User 4999:", "Changed 2:8"]);
+}
+
+#[test]
+fn edits_and_whole_lists_before_one_layout_are_taken_in_their_order() {
+    let row = |id: &str, title: &str| titled(id, title, "");
+    let mut view = View::new(ROWS, &[("rows", list([row("r0", "a"), row("r1", "b"), row("r2", "c")]))], CHAT);
+    send(&mut view, "rows", None, &[Edit::Patch("r0".into(), "title", "a1".into(), Some(0))]);
+    view.change("rows", list([row("r1", "b2"), row("r3", "d")]));
+    assert_eq!(view.value("rows"), list([row("r1", "b2"), row("r3", "d")]));
+    assert_eq!(view.tops().into_keys().collect::<Vec<_>>(), ["r1", "r3"]);
+    view.set("rows", list([row("r1", "b3"), row("r3", "d")]));
+    send(&mut view, "rows", None, &[Edit::Patch("r3".into(), "title", "d2".into(), Some(1))]);
+    view.layout();
+    assert_eq!([view.property_of("r1"), view.property_of("r3")], ["b3:", "d2:"]);
+}
+
+#[test]
+fn rows_keep_their_identity_over_many_edits_side_by_side() {
+    let source = "state rows = []
+ScrollView { List(spacing: 0) { for row, i in rows key row { Text(\"\\(row):\\(i)\").frame(height: 44) } } }";
+    let rows: Vec<Value> = (0..1_000).map(Value::Int).collect();
+    let mut view = View::new(source, &[("rows", Value::list(rows.clone()))], Opening { size: [400., 600.], ..CHAT });
+    let row = |view: &View, key: i64| {
+        let session = view.session();
+        let found = session.instances().iter().find(|row| row.row_key.is_some_and(|value| read(session.values(), value) == key.into())).unwrap();
+        (found.identity, found.row_index)
+    };
+    let (first, sixth) = (row(&view, 0).0, row(&view, 5).0);
+    let mut edits: Vec<_> = (0..100).map(|n| Edit::Insert(0, (-1 - n).into())).collect();
+    edits.extend((0..100).map(|n| Edit::Insert(n as usize, (-101 - n).into())));
+    edits.extend((0..100).rev().map(|n| Edit::Remove((-101 - n).into(), Some(n as usize))));
+    edits.extend((0..100).rev().map(|n| Edit::Remove((-1 - n).into(), Some(0))));
+    edits.extend([Edit::Remove(0.into(), Some(0)), Edit::Insert(1, 0.into()), Edit::Insert(2, (-201).into())]);
+    send(&mut view, "rows", None, &edits);
+    view.layout();
+    let expected: Vec<_> = [1, 0, -201].into_iter().chain(2..1_000).map(Value::Int).collect();
+    assert_eq!(view.value("rows"), Value::list(expected));
+    assert_eq!((row(&view, 0), row(&view, 5)), ((first, Some(1)), (sixth, Some(6))));
+    assert_eq!(view.geometry().offsets[6], 6. * 44.);
+}
+
+#[test]
+fn a_row_that_leaves_and_returns_in_one_step_has_its_new_place() {
+    let source = "state rows = []
+state tapped = -1
+ScrollView { List(spacing: 0) { for row, i in rows key row.id {
+    Text(row.title + \"#\" + str(i)).frame(height: 40).fillWidth().id(row.id).onTap { tapped = i }
+} } }.fillHeight()";
+    let rows = [titled("a", "A", ""), titled("b", "B", ""), titled("c", "C", "")];
+    let [mut edited, mut whole] = [0, 1].map(|_| View::new(source, &[("rows", list(rows.clone()))], CHAT));
+    let edits = [Edit::Remove("c".into(), Some(2)), Edit::Insert(0, titled("c", "C2", ""))];
+    send(&mut edited, "rows", None, &edits);
+    edited.layout();
+    whole.change("rows", Value::list(applied(&rows, &edits)));
+    check_same(&mut edited, &mut whole, "rows");
+    assert_eq!(["c", "a", "b"].map(|id| edited.property_of(id)), ["C2#0", "A#1", "B#2"]);
+    edited.tap("c");
+    assert_eq!(edited.value("tapped"), 0.into());
+}
+
+#[test]
+fn a_patched_field_is_read_only_where_it_is_shown() {
+    let source = "state rows = []
+state tapped = \"\"
+ScrollView { List(spacing: 0) { for row in rows key row.id {
+    let muted = row.muted
+    let dim = muted ? 0.5 : 1.0
+    HStack(spacing: 4) {
+        Text(row.title) Text(row.date) Text(row.preview) Text(row.sender) Text(row.badge) Text(row.extra1) Text(row.extra2) Text(row.extra3)
+    }.opacity(dim).frame(height: 50).fillWidth().id(row.id).onTap { tapped = row.badge }
+} } }.fillHeight()";
+    let row = |id: i64| {
+        let names = ["title", "date", "preview", "sender", "badge", "extra1", "extra2", "extra3"];
+        let row = names.iter().fold(record([("id", format!("r{id}").as_str().into())]), |row, name| changed(&row, name, format!("{name} {id}").as_str().into()));
+        changed(&row, "muted", false.into())
+    };
+    let mut view = View::new(source, &[("rows", list((0..20).map(row)))], CHAT);
+    let before = view.session().evaluations();
+    send(&mut view, "rows", None, &[Edit::Patch("r0".into(), "badge", "42".into(), Some(0))]);
+    let after = view.session().evaluations();
+    assert!(after - before <= 3, "{}", after - before);
+    view.tap("r0");
+    assert_eq!(view.value("tapped"), "42".into());
+    let before = view.session().evaluations();
+    send(&mut view, "rows", None, &[Edit::Patch("r0".into(), "muted", true.into(), Some(0))]);
+    let after = view.session().evaluations();
+    assert!(after - before <= 5, "{}", after - before);
+    assert_eq!(view.value_of("r0", PropKey::Opacity), Some(0.5.into()));
+}
+
+#[test]
+fn lists_inside_a_record_are_edited_one_by_one() {
+    let source = "state rows = [\"head\": [], \"pinned\": [], \"rest\": []]
+state selected = \"\"
+component Row(row, active) {
+    HStack(spacing: 4) {
+        Text(row.title)
+        if row.badge != \"\" { Text(row.badge) }
+        Text(active ? \"*\" : row.next)
+    }.frame(height: 70).fillWidth().id(row.id)
+}
+ScrollView { List(spacing: 0) {
+    for row in rows.head key row.id { Text(row.title + \":\" + row.next).frame(height: 50).fillWidth().id(row.id) }
+    if count(rows.pinned) > 0 {
+        VStack(spacing: 0) { for row in rows.pinned key row.id { Row(row: row, active: row.id == selected) } }.fillWidth()
+    }
+    for row in rows.rest key row.id { Row(row: row, active: row.id == selected) }
+} }.fillHeight()";
+    let row = |id: &str, badge: &str, next: &str| changed(&titled(id, &format!("Chat {id}"), badge), "next", next.into());
+    let rest = (0..40).map(|id| {
+        let next = if id < 39 { format!("r{}", id + 1) } else { String::new() };
+        row(&format!("r{id}"), &if id % 3 == 0 { id.to_string() } else { String::new() }, &next)
+    });
+    let mut parts = [("head", vec![row("h0", "", "p0")]), ("pinned", vec![row("p0", "1", "p1"), row("p1", "", "r0")]), ("rest", rest.collect())];
+    fn packed(parts: &[(&str, Vec<Value>); 3]) -> Value {
+        record(parts.clone().map(|(name, rows)| (name, Value::list(rows))))
+    }
+    let state = [("rows", packed(&parts)), ("selected", "p0".into())];
+    let [mut edited, mut whole] = [0, 1].map(|_| View::new(source, &state, Opening { size: [400., 600.], ..CHAT }));
+    let next = |id: &str, next: &str, at| Edit::Patch(id.into(), "next", next.into(), Some(at));
+    let steps: [&[(usize, Vec<Edit>)]; 7] = [
+        &[(1, vec![Edit::Patch("p0".into(), "badge", "9".into(), Some(0))])],
+        &[(2, vec![Edit::Remove("r2".into(), Some(2)), next("r1", "r3", 1)])],
+        &[(2, vec![Edit::Insert(2, row("r2", "5", "r3")), next("r1", "r2", 1)])],
+        &[
+            (1, vec![next("p1", "r4", 1)]),
+            (2, vec![Edit::Move("r4".into(), 0, Some(4)), Edit::Patch("r4".into(), "badge", "77".into(), Some(0)), next("r4", "r0", 0), next("r3", "r5", 4)]),
+        ],
+        &[(1, vec![Edit::Remove("p1".into(), Some(1)), Edit::Remove("p0".into(), Some(0))])],
+        &[(1, vec![Edit::Insert(0, row("p9", "3", "r4"))])],
+        &[(0, vec![Edit::Remove("h0".into(), Some(0))])],
+    ];
+    for step in steps {
+        for (part, edits) in step {
+            parts[*part].1 = applied(&parts[*part].1, edits);
+            send(&mut edited, "rows", Some(parts[*part].0), edits);
+        }
+        edited.layout();
+        whole.change("rows", packed(&parts));
+        check_same(&mut edited, &mut whole, "rows");
+        assert_eq!(edited.value("rows"), packed(&parts));
+    }
+}

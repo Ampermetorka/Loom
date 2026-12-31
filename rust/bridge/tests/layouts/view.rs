@@ -189,13 +189,26 @@ impl View {
     }
 
     pub fn edit(&mut self, name: &str, ops: &[ListOp<'_>]) {
-        self.edit_paint(name, ops);
+        self.edit_field(name, None, ops);
+    }
+
+    pub fn edit_field(&mut self, name: &str, field: Option<&str>, ops: &[ListOp<'_>]) {
+        self.edit_paint(name, field, ops);
         self.hold_grids();
     }
 
-    pub fn edit_paint(&mut self, name: &str, ops: &[ListOp<'_>]) {
+    pub fn edit_paint(&mut self, name: &str, field: Option<&str>, ops: &[ListOp<'_>]) {
         let slot = self.slot(name);
-        self.page.with_session(|session| session.step(&[Event::ListOps { slot, field: None, generation: None, ops }])).unwrap();
+        self.page.with_session(|session| session.step(&[Event::ListOps { slot, field, generation: None, ops }])).unwrap();
+    }
+
+    pub fn tap(&mut self, id: &str) {
+        let instance = self.at(id) as u32;
+        self.page.with_session(|session| session.step(&[Event::Activate { instance, property: PropKey::OnTap as u16 }])).unwrap();
+    }
+
+    pub fn value_of(&self, id: &str, key: PropKey) -> Option<Value> {
+        self.property(self.at(id), key)
     }
 
     fn hold_grids(&mut self) {

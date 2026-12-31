@@ -428,7 +428,7 @@ ScrollView {
     let scroll = view.first(Kind::Scroll);
     let left = |view: &View, index: usize| view.geometry().offsets[index] - view.offset(scroll)[1];
     let paint = |view: &mut View, is_head: bool, next: usize| {
-        view.edit_paint("items", &[ListOp::Patch { key: Input::Int(20), fields: &[("head", Input::Bool(is_head))], at: None }]);
+        view.edit_paint("items", None, &[ListOp::Patch { key: Input::Int(20), fields: &[("head", Input::Bool(is_head))], at: None }]);
         view.scroll(scroll, [0., view.geometry().offsets[next] + 7.], false);
     };
     view.scroll(scroll, [0., view.geometry().offsets[20] + 7.], false);

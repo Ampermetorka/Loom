@@ -102,32 +102,6 @@ final class ListOpsTests: XCTestCase {
         return view
     }
 
-    func testContiguousSplicesKeepRetainedRowsAndSequentialIndices() throws {
-        let initial = (0..<1_000).map(Value.int)
-        let view = try makeView(Self.fixture("list-ops-contiguous"), initial: ["rows": .list(initial)])
-        XCTAssertTrue(adoptPlacedRows(view))
-        let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let retained = try XCTUnwrap(fe.lazyRows?[5])
-        let reinserted = try XCTUnwrap(fe.lazyRows?[0])
-        let repeated = (0..<100).map { LoomListOp.insert(at: 0, record: .int(-1 - $0)) }
-        let ascending = (0..<100).map { LoomListOp.insert(at: $0, record: .int(-101 - $0)) }
-        let descendingRemoval = (0..<100).reversed().map { LoomListOp.remove(key: .int(-101 - $0), at: $0) }
-        let repeatedRemoval = (0..<100).reversed().map { LoomListOp.remove(key: .int(-1 - $0), at: 0) }
-        let ops = repeated + ascending + descendingRemoval + repeatedRemoval + [
-            .remove(key: .int(0), at: 0),
-            .insert(at: 1, record: .int(0)),
-            .insert(at: 2, record: .int(-201))
-        ]
-        XCTAssertTrue(view.runtime.applyListOps("rows", ops))
-        view.updateNow(); XCTAssertTrue(adoptPlacedRows(view))
-        let expected: [Value] = [.int(1), .int(0), .int(-201)] + Array(initial.dropFirst(2))
-        XCTAssertEqual(view.runtime.value(of: "rows"), .list(expected))
-        XCTAssertTrue(fe.lazyRows?[1] === reinserted)
-        XCTAssertTrue(fe.lazyRows?[6] === retained)
-        XCTAssertEqual(retained.locals.last, .int(6))
-        XCTAssertEqual(fe.rowOffsets[6], 6 * 44)
-    }
-
     func testMergeSortedAndKeyedFuzz() {
         var rng = SimpleRNG(state: 0xC0FFEE123456789A)
         var nextId = 1
@@ -267,91 +241,6 @@ final class ListOpsTests: XCTestCase {
         }
     }
 
-    func testOpsVsFullSetRecordFieldAndEager() throws {
-        let src = try Self.fixture("list-ops-record-field")
-
-        func makeRec(_ id: String, title: String, badge: String, next: String) -> Value {
-            .record(["id": .string(id), "title": .string(title), "badge": .string(badge), "next": .string(next)])
-        }
-
-        var head: [Value] = [makeRec("h0", title: "Archive", badge: "", next: "p0")]
-        var pinned: [Value] = [
-            makeRec("p0", title: "Pin 0", badge: "1", next: "p1"),
-            makeRec("p1", title: "Pin 1", badge: "", next: "r0"),
-        ]
-        var rest: [Value] = (0..<40).map { i in
-            makeRec("r\(i)", title: "Chat \(i)", badge: i % 3 == 0 ? "\(i)" : "", next: i + 1 < 40 ? "r\(i + 1)" : "")
-        }
-
-        func pack() -> Value { .record(["head": .list(head), "pinned": .list(pinned), "rest": .list(rest)]) }
-        let opsView = try makeView(src, initial: ["rows": pack(), "selected": .string("p0")])
-        let fullView = try makeView(src, initial: ["rows": pack(), "selected": .string("p0")])
-
-        func syncAndVerify(_ label: String) {
-            fullView.runtime.set("rows", pack())
-            opsView.updateNow()
-            fullView.updateNow()
-            XCTAssertEqual(opsView.runtime.value(of: "rows"), fullView.runtime.value(of: "rows"), label)
-            XCTAssertEqual(snapshot(opsView.runtime.root), snapshot(fullView.runtime.root), label)
-        }
-
-        pinned[0] = makeRec("p0", title: "Pin 0", badge: "9", next: "p1")
-        opsView.runtime.applyListOps("rows", field: "pinned", [.patch(key: .string("p0"), fields: ["badge": .string("9")], at: 0)])
-        syncAndVerify("patch pinned[0]")
-
-        rest.remove(at: 2)
-        rest[1] = makeRec("r1", title: "Chat 1", badge: "", next: "r3")
-        opsView.runtime.applyListOps("rows", field: "rest", [
-            .remove(key: .string("r2"), at: 2),
-            .patch(key: .string("r1"), fields: ["next": .string("r3")], at: 1),
-        ])
-        syncAndVerify("remove rest[2]")
-
-        rest.insert(makeRec("r2", title: "Chat 2", badge: "5", next: "r3"), at: 2)
-        rest[1] = makeRec("r1", title: "Chat 1", badge: "", next: "r2")
-        opsView.runtime.applyListOps("rows", field: "rest", [
-            .insert(at: 2, record: makeRec("r2", title: "Chat 2", badge: "5", next: "r3")),
-            .patch(key: .string("r1"), fields: ["next": .string("r2")], at: 1),
-        ])
-        syncAndVerify("insert rest[2]")
-
-        let moved = rest.remove(at: 4)
-        var movedUpdated = moved
-        if case var .record(r) = movedUpdated {
-            r["badge"] = .string("77")
-            r["next"] = .string("r0")
-            movedUpdated = .record(r)
-        }
-        rest.insert(movedUpdated, at: 0)
-        if case var .record(r) = pinned[1] {
-            r["next"] = .string("r4")
-            pinned[1] = .record(r)
-        }
-        if case var .record(r) = rest[4] {
-            r["next"] = .string("r5")
-            rest[4] = .record(r)
-        }
-        opsView.runtime.applyListOps("rows", field: "pinned", [.patch(key: .string("p1"), fields: ["next": .string("r4")], at: 1)])
-        opsView.runtime.applyListOps("rows", field: "rest", [
-            .move(key: .string("r4"), to: 0, from: 4),
-            .patch(key: .string("r4"), fields: ["badge": .string("77"), "next": .string("r0")], at: 0),
-            .patch(key: .string("r3"), fields: ["next": .string("r5")], at: 4),
-        ])
-        syncAndVerify("move rest[4]->rest[0]")
-
-        pinned.removeAll()
-        opsView.runtime.applyListOps("rows", field: "pinned", [.remove(key: .string("p1"), at: 1), .remove(key: .string("p0"), at: 0)])
-        syncAndVerify("pinned -> empty")
-
-        pinned = [makeRec("p9", title: "New Pin", badge: "3", next: "r4")]
-        opsView.runtime.applyListOps("rows", field: "pinned", [.insert(at: 0, record: pinned[0])])
-        syncAndVerify("pinned -> non-empty")
-
-        head.removeAll()
-        opsView.runtime.applyListOps("rows", field: "head", [.remove(key: .string("h0"), at: 0)])
-        syncAndVerify("head -> empty")
-    }
-
     func testFieldLevelLocalDirtinessE208() throws {
         let src = try Self.fixture("list-ops-local-field")
         let initial: [Value] = (0..<20).map { i in
@@ -387,54 +276,6 @@ final class ListOpsTests: XCTestCase {
         let evalsAfterMuted = view.runtime.stats.evaluations - evalsBeforeMuted
         XCTAssertLessThanOrEqual(evalsAfterMuted, 5, "bind cascade evaluated too many expressions: \(evalsAfterMuted)")
         view.updateNow(); XCTAssertEqual(try XCTUnwrap(view.element(id: "r0")).style.opacity, 0.5, accuracy: 0.001)
-    }
-
-    func testUnhintedKeyedOpsAt5000() throws {
-        let src = try Self.fixture("list-ops-unhinted")
-        var expected: [Value] = (0..<5000).map { i in
-            .record(["id": .string("u\(i)"), "title": .string("User \(i)"), "badge": .string("")])
-        }
-        let view = try makeView(src, initial: ["rows": .list(expected)])
-
-        let ops: [LoomListOp] = [
-            .patch(key: .string("u3456"), fields: ["badge": .string("9")]),
-            .remove(key: .string("u1234")),
-            .move(key: .string("u4999"), to: 0),
-            .insert(at: 2500, record: .record(["id": .string("uNew"), "title": .string("New"), "badge": .string("1")])),
-            .update(key: .string("u2"), record: .record(["id": .string("u2"), "title": .string("Changed 2"), "badge": .string("8")])),
-            .remove(key: .string("uNew")),
-        ]
-        XCTAssertTrue(view.runtime.applyListOps("rows", ops))
-        view.updateNow()
-
-        expected = applyLocally(expected, ops)
-        XCTAssertEqual(view.runtime.value(of: "rows"), .list(expected)); XCTAssertTrue(adoptPlacedRows(view))
-        let fe = try XCTUnwrap(first(.forEach, in: view.runtime.root))
-        XCTAssertEqual(fe.rowCount, expected.count)
-        XCTAssertEqual(view.element(id: "u4999")?.style.text, "User 4999:")
-        XCTAssertEqual(view.element(id: "u2")?.style.text, "Changed 2:8")
-    }
-
-    func testInterleavedOpsAndFullSetBeforeFlush() throws {
-        let src = try Self.fixture("list-ops-interleaved")
-        func rec(_ i: Int, _ t: String) -> Value { .record(["id": .string("r\(i)"), "title": .string(t)]) }
-        let initial = [rec(0, "a"), rec(1, "b"), rec(2, "c")]
-        let view = try makeView(src, initial: ["rows": .list(initial)])
-
-        view.runtime.applyListOps("rows", [.patch(key: .string("r0"), fields: ["title": .string("a1")], at: 0)])
-        let overrideList = [rec(1, "b2"), rec(3, "d")]
-        view.runtime.set("rows", .list(overrideList))
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "rows"), .list(overrideList))
-        XCTAssertEqual(view.element(id: "r1")?.style.text, "b2")
-        XCTAssertEqual(view.element(id: "r3")?.style.text, "d")
-        XCTAssertNil(view.element(id: "r0"))
-
-        view.runtime.set("rows", .list([rec(1, "b3"), rec(3, "d")]))
-        view.runtime.applyListOps("rows", [.patch(key: .string("r3"), fields: ["title": .string("d2")], at: 1)])
-        view.updateNow()
-        XCTAssertEqual(view.element(id: "r1")?.style.text, "b3")
-        XCTAssertEqual(view.element(id: "r3")?.style.text, "d2")
     }
 
     func testScrollBetweenOpsAndFlushRealizesConsistentRows() throws {
@@ -818,43 +659,6 @@ final class ListOpsTests: XCTestCase {
         fullView.updateNow()
         XCTAssertEqual(opsView.runtime.value(of: "rows"), fullView.runtime.value(of: "rows"))
         XCTAssertEqual(snapshot(opsView.runtime.root), snapshot(fullView.runtime.root))
-    }
-
-    func testRemovedStashReinsertSyncsIndex() throws {
-        let src = """
-        state rows = []
-        state tapped = -1
-        ScrollView {
-            List(spacing: 0) {
-                for row, i in rows key row.id {
-                    Text(row.title + "#" + str(i)).frame(height: 40).fillWidth().id(row.id).onTap { tapped = i }
-                }
-            }
-        }.fillHeight()
-        """
-        func rec(_ id: String, _ title: String) -> Value {
-            .record(["id": .string(id), "title": .string(title)])
-        }
-        let initial = [rec("a", "A"), rec("b", "B"), rec("c", "C")]
-        let opsView = try makeView(src, initial: ["rows": .list(initial)])
-        let fullView = try makeView(src, initial: ["rows": .list(initial)])
-
-        let next = [rec("c", "C2"), rec("a", "A"), rec("b", "B")]
-        XCTAssertTrue(opsView.runtime.applyListOps("rows", [
-            .remove(key: .string("c"), at: 2),
-            .insert(at: 0, record: rec("c", "C2")),
-        ]))
-        fullView.runtime.set("rows", .list(next))
-        opsView.updateNow()
-        fullView.updateNow()
-
-        XCTAssertEqual(opsView.element(id: "c")?.style.text, "C2#0")
-        XCTAssertEqual(opsView.element(id: "a")?.style.text, "A#1")
-        XCTAssertEqual(opsView.element(id: "b")?.style.text, "B#2")
-        XCTAssertEqual(snapshot(opsView.runtime.root), snapshot(fullView.runtime.root))
-        let cEl = try XCTUnwrap(opsView.element(id: "c"))
-        opsView.runtime.perform(action: try XCTUnwrap(cEl.style.onTap), on: cEl)
-        XCTAssertEqual(opsView.runtime.value(of: "tapped"), .int(0))
     }
 
     func testGenericOffMain5000RowSinglePatchMainWork() throws {
