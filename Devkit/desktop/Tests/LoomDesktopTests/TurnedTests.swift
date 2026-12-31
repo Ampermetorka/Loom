@@ -167,16 +167,6 @@ final class TurnedTests: XCTestCase {
         XCTAssertGreaterThan(abs(heights.left - heights.right), 4)
     }
 
-    func testAPictureThatComesNearIsDrawnLarger() {
-        var bend = Homography(), size = 0.0
-        bend.p = -0.006
-        _ = Canvas().tilted(Area(left: 0, top: 0, right: 600, bottom: 400), CGRect(x: 0, y: 0, width: 100, height: 60), bend) { canvas, _ in
-            size = canvas.t.a
-            return true
-        }
-        XCTAssertGreaterThan(size, 5)
-    }
-
     func testAChildNearTheEyeLeavesItsParentATrapezoid() throws {
         let child = "Rect().fill(\"#0000ff\").frame(width: 80, height: 10).rotation3D(80, axis: \"y\", perspective: 30)"
         let parent = "ZStack { Rect().fill(\"#ff0000\").frame(width: 80, height: 60) \(child) }.frame(width: 80, height: 60).rotation3D(45, axis: \"y\", perspective: 120)"
@@ -184,59 +174,16 @@ final class TurnedTests: XCTestCase {
         XCTAssertGreaterThan(try color(parent, 106, 60)[1], 200)
     }
 
-    func testAFarPartOfALongViewIsDrawn() {
-        var canvas = Canvas(), seen = Area.nowhere, bend = Homography()
-        canvas.t = .translation(0, -120_000)
-        bend.q = 1e-7
-        _ = canvas.tilted(Area(left: 0, top: 0, right: 160, bottom: 120), CGRect(x: 0, y: 0, width: 100, height: 150_000), bend) { canvas, visible in
-            seen = canvas.t.inverse!.area(visible.rect)
-            return true
-        }
-        XCTAssertGreaterThan(seen.bottom, 119_000)
-    }
-
     func testAWideViewKeepsItsDepth() throws {
         let views = "Rect().fill(\"#ff0000\").frame(width: 3400, height: 60).rotation3D(1, axis: \"y\", perspective: 1000)"
         let flat = "Rect().fill(\"#ff0000\").frame(width: 3400, height: 60)"
         XCTAssertNotEqual(try shot(views), try shot(flat))
-        var canvas = Canvas(), side = 0.0
-        canvas.t = .translation(-1620, 30)
-        let spin = Homography(Affine.translation(-1700, -30)).then(Homography(Affine.translation(1700, 30)))
-        var deep = spin
-        deep.p = 1e-5
-        XCTAssertFalse(canvas.tilted(Area(left: 0, top: 0, right: 160, bottom: 120), CGRect(x: 0, y: 0, width: 5000, height: 60), Homography(Affine(a: .nan, b: 0, c: 0, d: 1, tx: 0, ty: 0))) { _, _ in true })
-        _ = canvas.tilted(Area(left: 0, top: 0, right: 160, bottom: 120), CGRect(x: 0, y: 0, width: 5000, height: 60), deep) { canvas, _ in
-            side = canvas.t.a * 5000 * canvas.scale
-            return true
-        }
-        XCTAssertGreaterThan(side, 0)
-        XCTAssertLessThanOrEqual(side, 4096)
     }
 
     func testATextWithAnEmojiIsBlurredRecoloredAndCastsItsOwnShadow() throws {
         let text = "Text(\"Hi 👋\").font(24).color(\"white\")"
         let shots = try [".blur(3)", ".colorEffect(\"tint\", \"#0000FF\")", ".shadow(color: \"black\", radius: 3, opacity: 0.8, path: false)", ""].map { try shot(text + $0) }
         XCTAssertEqual(Set(shots).count, 4)
-    }
-
-    func testAScaledViewKeepsTheSizeOfItsContentWhileItMoves() throws {
-        func steady(_ scale: Double) throws -> (size: Double, move: Affine) {
-            var c = Canvas()
-            c.t = Affine.scale(scale, scale).then(.translation(40 * scale, -7))
-            let (size, move) = try XCTUnwrap(c.steady), place = Affine.scale(size, size).then(move)
-            XCTAssertEqual(place.a, c.t.a, accuracy: 1e-12)
-            XCTAssertEqual([place.tx, place.ty], [c.t.tx, c.t.ty])
-            XCTAssertTrue((0.7...1.04).contains(move.a), "\(scale)")
-            return (size, move)
-        }
-        XCTAssertEqual(try [1, 1.03, 0.97, 0.9, 0.8].map { try steady($0).size }, [1, 1, 1, 1, 1])
-        XCTAssertEqual(try [2, 1.9, 1.5].map { try steady($0).size }, [2, 2, 2])
-        _ = try [0.1, 0.33, 0.7, 1.2, 3, 17].map(steady)
-        for t in [Affine.scale(1, 1.2), .rotation(0.1), .scale(-1, 1), .scale(0, 0)] {
-            var c = Canvas()
-            c.t = t
-            XCTAssertNil(c.steady)
-        }
     }
 
     func testAnAreaWidensToWholeSteps() {
@@ -298,20 +245,6 @@ final class TurnedTests: XCTestCase {
         XCTAssertNotEqual(try shot("VStack { \(label) \(mixed) }.rotation(180)"), try shot("VStack { \(mixed) \(label) }"))
     }
 
-    func testASqueezedViewKeepsItsDetailInFewSizes() {
-        func size(_ t: Affine) -> Double {
-            var canvas = Canvas(), size = 0.0
-            canvas.t = t
-            _ = canvas.turned(Area(left: 0, top: 0, right: 100, bottom: 100)) { inner, _ in size = inner.t.a }
-            return size
-        }
-        for (across, down, expected) in [(1.0, 0.3, 1.0), (1.02, 0.2, 1), (0.1, 0.5, 0.5), (0.3, 0.7, 11 / 16), (4, 1, 2), (1e-3, 2e-3, 1 / 16)] {
-            XCTAssertEqual(size(.scale(across, down)), expected)
-            XCTAssertEqual(size(Affine.scale(across, down).then(.rotation(1))), expected)
-        }
-        XCTAssertEqual(size(Affine.scale(0.3, 0.3).then(.rotation(1))), 0.3, accuracy: 1 / 4096)
-    }
-
     func testAPartAboveHostViewsStaysInItsTurnedView() throws {
         DesktopStage.install()
         defer { Desktop.leaveStage() }
@@ -370,29 +303,5 @@ final class TurnedTests: XCTestCase {
                 XCTAssertNil(wake, view)
             }
         }
-    }
-
-    func testAPlaceIsKeptInTheWindowThroughTurns() {
-        var canvas = Canvas()
-        canvas.t = Affine.rotation(.pi / 2).then(.translation(50, 10))
-        let window = canvas.t.apply(7, 3)
-        var seen: [(x: Double, y: Double)] = []
-        _ = canvas.turned(Area(left: 0, top: 0, right: 100, bottom: 100)) { inner, visible in
-            XCTAssertTrue(inner.t.isStraight)
-            XCTAssertEqual(visible.left, -10, accuracy: 1e-6)
-            XCTAssertEqual(visible.top, -50, accuracy: 1e-6)
-            seen.append(inner.place.apply(7, 3))
-            var nested = inner
-            nested.t = Affine.scale(-1, 1).then(inner.t)
-            _ = nested.turned(visible) { deepest, _ in seen.append(deepest.place.apply(-7, 3)) }
-            seen.append(inner.unturned.t.apply(7, 3))
-        }
-        XCTAssertNil(canvas.unturned.frame)
-        for point in seen {
-            XCTAssertEqual(point.x, window.x, accuracy: 1e-6)
-            XCTAssertEqual(point.y, window.y, accuracy: 1e-6)
-        }
-        XCTAssertEqual(seen.count, 3)
-        XCTAssertFalse(Canvas().turned(Area(left: 0, top: 0, right: 1, bottom: 1)) { _, _ in XCTFail() })
     }
 }

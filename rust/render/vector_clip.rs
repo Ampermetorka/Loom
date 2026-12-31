@@ -13,7 +13,7 @@ use loom_render::{
     vector::{
         VectorDrawing, VectorEffectBudget, VectorGradient, VectorLimits, VectorNode, VectorPaint,
         VectorPicture, VectorStroke, affine, effect_pixels, fit, effect_transform, node_verbs_points,
-        painted_area, path_bounds, union_frame,
+        effect_margin, painted_area, path_bounds, union_frame,
     },
 };
 use std::hash::{Hash, Hasher};
@@ -69,124 +69,6 @@ fn has_non_uniform_stroke(source: &VectorPicture<'_>, root: Affine) -> bool {
         }
     }
     false
-}
-
-fn effect_reach(source: &VectorPicture<'_>, index: usize, t: Affine, depth: usize) -> Result<f64, Error> {
-    if depth > MAX_GROUP_DEPTH {
-        return Err(Error::Limit);
-    }
-    let n = source.nodes.get(index).ok_or(Error::Index)?;
-    if !n.is_group {
-        return Ok(0.);
-    }
-    let mut inner = 0.0_f64;
-    let mut child = index + 1;
-    let end = (n.end as usize).min(source.nodes.len());
-    while child < end {
-        let next = source.nodes[child];
-        let local = affine(source, next.transform).then(t);
-        inner = inner.max(effect_reach(source, child, local, depth + 1)?);
-        child = (child + 1).max(next.end as usize);
-    }
-    let own = if n.effect >= 0 {
-        f64::from(source.effects.get(n.effect as usize).ok_or(Error::Index)?.reach(&effect_transform(t)))
-    } else {
-        0.
-    };
-    Ok(inner + own)
-}
-
-fn clamp_margin(wanted: f64, width: u32, height: u32) -> u32 {
-    let w = f64::from(width);
-    let h = f64::from(height);
-    let longer = w.max(h);
-    let half = (w + h) / 2.;
-    let room = VectorEffectBudget::LARGEST_GROUP as f64 - w * h;
-    if wanted <= 0. || room <= 0. || !wanted.is_finite() {
-        return 0;
-    }
-    let fitting = ((half * half + room).sqrt() - half) / 2.;
-    wanted
-        .ceil()
-        .min(longer.max(64.))
-        .min(fitting)
-        .min((4096. - longer) / 2.)
-        .max(0.) as u32
-}
-
-fn effect_margin(
-    source: &VectorPicture<'_>,
-    points: &[f32],
-    width: u32,
-    height: u32,
-    inside: Affine,
-) -> Result<u32, Error> {
-    if source.effects.is_empty() {
-        return Ok(0);
-    }
-    let frame_w = f64::from(width);
-    let frame_h = f64::from(height);
-    let mut margin = 0.0_f64;
-    fn visit(
-        source: &VectorPicture<'_>,
-        points: &[f32],
-        index: usize,
-        at: Affine,
-        frame_w: f64,
-        frame_h: f64,
-        margin: &mut f64,
-        depth: usize,
-    ) -> Result<(), Error> {
-        if depth > MAX_GROUP_DEPTH {
-            return Err(Error::Limit);
-        }
-        let n = source.nodes.get(index).ok_or(Error::Index)?;
-        if !n.is_group {
-            return Ok(());
-        }
-        if n.effect >= 0 {
-            if let Some(area) = painted_area(source, points, index, at, None, 1., depth)? {
-                let across = (-area.x).max(area.x + area.width - frame_w);
-                let down = (-area.y).max(area.y + area.height - frame_h);
-                let reach = effect_reach(source, index, at, depth)?;
-                *margin = margin.max(reach.min(across.max(down)));
-            }
-            return Ok(());
-        }
-        let mut child = index + 1;
-        let end = (n.end as usize).min(source.nodes.len());
-        while child < end {
-            let next = source.nodes[child];
-            visit(
-                source,
-                points,
-                child,
-                affine(source, next.transform).then(at),
-                frame_w,
-                frame_h,
-                margin,
-                depth + 1,
-            )?;
-            child = (child + 1).max(next.end as usize);
-        }
-        Ok(())
-    }
-    let mut child = 0;
-    while child < source.nodes.len() {
-        let next = source.nodes[child];
-        visit(
-            source,
-            points,
-            child,
-            affine(source, next.transform).then(inside),
-            frame_w,
-            frame_h,
-            &mut margin,
-            0,
-        )?;
-        child = (child + 1).max(next.end as usize);
-    }
-    Ok(clamp_margin(margin, width, height))
 }
 
 struct PictureDrawer<'a, 'b> {
@@ -446,7 +328,7 @@ impl<'a, 'b> PictureDrawer<'a, 'b> {
     fn draw_effect(&mut self, index: usize, t: Affine, depth: usize) -> Result<(), Error> {
         let n = self.source.nodes[index];
         let effect = self.source.effects.get(n.effect as usize).ok_or(Error::Index)?;
-        let Some(area) = painted_area(self.source, self.points, index, t, Some(self.stroke), self.unit, depth)? else {
+        let Some(area) = painted_area(self.source, index, t, Some(self.stroke), self.unit, depth)? else {
             return Ok(());
         };
         let min_x = (area.x - 1.).floor().max(0.);
@@ -568,7 +450,6 @@ pub(super) fn prepare<'a>(
     };
     let placed = fit(source, frame).then(outer);
     let inside = placed.then(frame_place);
-    let mut points_cache: Option<Vec<f32>> = None;
     let margin = if source.effects.is_empty() {
         0
     } else {
@@ -578,10 +459,7 @@ pub(super) fn prepare<'a>(
                 loom_render::list::Trust::User | loom_render::list::Trust::App => &VectorLimits::APP,
             })
             .map_err(|_| Error::Geometry)?;
-        let pts: Vec<f32> = source.points.iter().collect();
-        let m = effect_margin(source, &pts, base_width, base_height, inside)?;
-        points_cache = Some(pts);
-        m
+        effect_margin(source, base_width, base_height, inside)?
     };
     let shift = Affine {
         tx: f64::from(margin),
@@ -668,7 +546,7 @@ pub(super) fn prepare<'a>(
         loom_drawing_clip(false);
         loom_drawing_open_group(1., true);
     }
-    let points = points_cache.unwrap_or_else(|| source.points.iter().collect());
+    let points: Vec<f32> = source.points.iter().collect();
     let mut drawer = PictureDrawer {
         batch,
         source,

@@ -6,7 +6,6 @@ LoomBridgeAnswer loom_picture_quote_slice(size_t width, size_t height, double w,
 typedef struct { double x, y, width, height; } LoomPictureRect;
 typedef struct {
     double sx, sy, tx, ty;
-    size_t margin;
     LoomPictureRect plate;
     double radius;
     uint32_t color;

@@ -46,14 +46,14 @@ final class SystemDisplayTests: XCTestCase {
 
     func testGlassIsAFlatPanelWhileTheSystemReducesTransparency() throws {
         let screen = try screen("ZStack {}.frame(width: 60, height: 40).glass(radius: 10)")
-        XCTAssertEqual(screen.painter.flatPanels, 0)
+        XCTAssertEqual(screen.rustFlags & 32, 0)
         change(true)
         XCTAssertEqual(GlassSetting.summary, "glass: flat, the system reduces transparency")
         screen.frame(CGSize(width: 100, height: 60), scale: 1, time: 1)
-        XCTAssertEqual(screen.painter.flatPanels, 1)
+        XCTAssertNotEqual(screen.rustFlags & 32, 0)
         change(false)
         screen.frame(CGSize(width: 100, height: 60), scale: 1, time: 2)
-        XCTAssertEqual(screen.painter.flatPanels, 0)
+        XCTAssertEqual(screen.rustFlags & 32, 0)
     }
 
     func testAnOpenScreenFollowsBothSettings() throws {
@@ -77,7 +77,7 @@ final class SystemDisplayTests: XCTestCase {
         let screen = try screen("ZStack { Text(env.reduceTransparency ? \"opaque\" : \"clear\") }.frame(width: 60, height: 40).glass(radius: 10)")
         for (step, software) in [false, true, false, true].enumerated() {
             draw(software, screen, at: Double(step + 1))
-            XCTAssertEqual(screen.painter.flatPanels, software ? 1 : 0)
+            XCTAssertEqual(screen.rustFlags & 32 != 0, software)
             XCTAssertEqual(text(screen), software ? "opaque" : "clear")
             XCTAssertEqual(GlassSetting.summary, software ? "glass: flat, the processor draws the window" : "glass: gpui")
         }

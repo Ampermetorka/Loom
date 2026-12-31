@@ -105,7 +105,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if frameRoot === self { painter.editMenus() }
         let edits = frameRoot === self ? painter.menuRows : (menus: [], rows: [], titles: [])
         guard loom_host_page_place_with_menus(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
-                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0,
+                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), false, paintsBackground ? background.packed : 0,
                                     tip?.text ?? "", Double(tip?.at.x ?? 0), Double(tip?.at.y ?? 0),
                                     tip?.palette.ink(.token("tooltipText"), "text").packed ?? 0,
                                     tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
@@ -121,7 +121,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }
         (drawsRustPage, leafPage, rustPageTime) = (false, false, nil)
         guard permitsRustDisplay else { return decline("protected surface") }
-        guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
+        guard canvas.t.isEven else { return decline("canvas transform") }
         guard let page = prepareRustPage(size, scale, time) else { return false }
         (painter.time, rustPageTime) = (time, (time, clock.uptime()))
         if rustWheelMoves {
@@ -771,7 +771,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         environment.sizes = { images.size($0) }
         environment.symbols = { images.drawsSymbol($0) }
         (painter.nativeControls, painter.isFixture, type.hostsTextFields) = (parts.nativeControls, parts.isFixture, parts.nativeControls.contains(.textField))
-        painter.swappingNodes = document.containerTransitionNodes
         dress(nil)
     }
 

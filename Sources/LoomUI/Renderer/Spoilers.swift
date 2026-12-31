@@ -101,25 +101,4 @@ struct Dust {
             }
         }
     }
-
-    let patches: [Patch]
-
-    init(_ rects: [CGRect], on canvas: Canvas, in window: CGRect) {
-        let inset = SpoilerDustPlan.wordInset
-        let rects = rects.filter { canvas.place.bounds($0).intersects(window) }.map { $0.insetBy(dx: inset, dy: inset) }.filter { !$0.isNull && $0.width > 0 && $0.height > 0 }
-        let rate = min(SpoilerDustPlan.wordDensity, Self.most / max(1, rects.reduce(0) { $0 + Double($1.width * $1.height) }))
-        patches = rects.enumerated().map { Patch(rect: $1, bounds: $1.insetBy(dx: -inset, dy: -inset), births: Double($1.width * $1.height) * rate, seed: $0 + 1) }
-    }
-
-    init(_ patches: [Patch], at time: Double, on canvas: Canvas, in window: CGRect) {
-        self.patches = patches.filter { $0.until > time - 1 && canvas.place.bounds($0.rect).intersects(window) }
-    }
-
-    func paint(_ c: Canvas, _ ink: Ink, time: Double) {
-        for patch in patches {
-            var specks = Specks(c, ink, within: Area(patch.bounds))
-            patch.specks(at: time) { specks.add(x: $0.minX, y: $0.minY, side: $0.width, $1) }
-            specks.paint()
-        }
-    }
 }

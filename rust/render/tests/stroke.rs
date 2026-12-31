@@ -342,3 +342,43 @@ fn a_trim_uses_distance_along_curves_and_closing_edges() {
     assert_eq!(tail.verbs, [0, 1]);
     assert_eq!(tail.points, [30., 0., 72., 0.]);
 }
+
+#[test]
+fn dense_dashes_keep_the_trim_when_switching_to_native_stroking() {
+    let trim = Trim { start: 0.2, end: 0.8, ..Trim::default() };
+    let dense = Trim { dash: &[0.01, 0.01], phase: 0.005, ..trim };
+    assert!(dense.is_shifted());
+    let mut cache = StrokeOutlines::default();
+    let mut out = Stroke::default();
+    let points = [0., 0., 1000., 0.];
+    assert!(!cache.trace(&[0, 1], &points, dense, &mut out).unwrap());
+    assert!(cache.trace(&[0, 1], &points, trim, &mut out).unwrap());
+    assert_eq!(out.points, [200., 0., 800., 0.]);
+}
+
+#[test]
+fn the_dash_phase_starts_at_the_trimmed_curve() {
+    let trim = Trim { start: 0.25, end: 0.6, dash: &[10.], phase: -5., ..Trim::default() };
+    assert!(trim.is_shifted());
+    let line = outline(&[0, 3], &[0., 0., 0., 0., 0., 0., 100., 0.], trim);
+    assert_eq!(line.verbs, [0, 3, 0, 3]);
+    for (index, x) in [(0, 30.), (6, 40.), (8, 50.), (14, 60.)] {
+        assert!((line.points[index] - x).abs() <= 0.001);
+    }
+    for (dash, phase) in [(&[0., 0.][..], 1.), (&[5., 5.], 20.), (&[1.], f64::INFINITY)] {
+        assert!(!Trim { dash, phase, ..Trim::default() }.is_shifted());
+    }
+}
+
+#[test]
+fn only_drawn_edges_count_towards_the_trim() {
+    let verbs = [0, 1, 0, 1, 1, 0];
+    let points = [0., 0., 0., 0., 10., 10., 90., 10., 90., 30., 100., 100.];
+    let part = |start, end| outline(&verbs, &points, Trim { start, end, ..Trim::default() });
+    let cut = part(0.25, 0.9);
+    assert_eq!(cut.verbs, [0, 1, 1]);
+    assert_eq!(cut.points, [35., 10., 90., 10., 90., 20.]);
+    assert!(part(0., 0.).verbs.is_empty());
+    assert!(part(0.6, 0.4).verbs.is_empty());
+    assert_eq!(part(-1., 2.), part(0., 1.));
+}

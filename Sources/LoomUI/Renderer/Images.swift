@@ -105,8 +105,6 @@ public final class Images {
     private var themePictures: [String: (picture: OwnedDerivedImage, scale: Double)?] = [:]
     private var named: ((String) -> NamedPicture?)?
     private var namedArts: [String: (art: Art, picture: OwnedDerivedImage?)?] = [:]
-    private let grays = GrayImages()
-    let samples = SampledImages()
     let bitmapScale = 2.0
     public var probe: (UInt32) -> (state: UInt32, size: CGSize) = { (loom_image_state($0), CGSize(width: Double(loom_image_width($0)), height: Double(loom_image_height($0)))) }
     var close: (UInt32) -> Void = loom_image_close
@@ -158,8 +156,8 @@ public final class Images {
                   let element = screen.runtime.projectedElement(instance: owner), element.kind == .text, !element.style.spans.isNull else { return }
             if index == 0 { screen.emojiItems.removeAll(keepingCapacity: true) }
             screen.emojiItems.append((CGRect(x: x, y: y, width: width, height: height), String(cString: name), hidden))
-            guard index + 1 == count else { return }
-            for (i, picture) in screen.painter.emoji(screen.emojiItems, of: element, at: .zero, tint: Ink(rgba: tint)).enumerated() {
+            guard index + 1 == count, let pictures = screen.painter.mountEmoji?(screen.emojiItems, element, .zero, Ink(rgba: tint)) else { return }
+            for (i, picture) in pictures.enumerated() {
                 if let p = picture { loom_host_page_inline_reply(UInt32(i), p.id, p.frame.minX, p.frame.minY, p.frame.width, p.frame.height) }
             }
         }
@@ -189,7 +187,6 @@ public final class Images {
 
     private func closeRegisteredImage(_ id: String) {
         guard let item = registeredImages.removeValue(forKey: id) else { return }
-        samples.discard(item.image.id)
         loom_image_close_lottie(item.image)
     }
 
@@ -259,7 +256,6 @@ public final class Images {
             wear(icons: iconSet, pictures: themed, named: named)
         }
         for name in leaving where !mayShow(name) || isWatched(name) { drop(name) }
-        samples.beginFrame()
         frame &+= 1
         isPainting = true
     }
@@ -287,7 +283,6 @@ public final class Images {
     func letGoUnlessDrawn() {
         guard !isDrawn() else { return }
         leaving.forEach(drop)
-        samples.beginFrame()
     }
 
     private func mayShow(_ name: String) -> Bool { notes[name].map { isPainting || $0.frame == frame || $0.isShown } ?? (arts[name] != nil) }
@@ -297,10 +292,6 @@ public final class Images {
         notes.removeValue(forKey: name)
         let theme = themePictures.removeValue(forKey: name), art = namedArts.removeValue(forKey: name)
         if theme != nil || art != nil { asking(name, false) }
-        for case let id? in [theme??.picture.id, art??.picture?.id] {
-            samples.discard(id)
-            if let gray = grays.discard(id) { samples.discard(gray) }
-        }
     }
 
     private func packed(_ name: String) -> LoomVector? { lookup(name) == nil ? iconSet?.vector(named: name) : nil }
@@ -331,7 +322,6 @@ public final class Images {
     func wear(icons: LoomIconCatalog?, pictures: ((String) -> ThemePicture?)?, named: ((String) -> NamedPicture?)? = nil) {
         Set(themePictures.keys).union(namedArts.keys).forEach(drop)
         registrationsChanged()
-        grays.discardVectors()
         (iconSet, themed, self.named, arts, notes, leaving) = (icons, pictures, named, [:], [:], [])
         generation += 1
     }
@@ -352,14 +342,6 @@ public final class Images {
         guard themePictures[name] != nil else { return nil }
         themePictures[name] = .some(result)
         return result.map { .bitmap($0.0.id, scale: $0.1) }
-    }
-
-    func gray(_ name: String) -> Art? {
-        switch art(name) {
-        case let .vector(vector, icon)?: return .vector(grays.vector(name, vector), icon)
-        case let .bitmap(id, scale)?: return .bitmap(grays.picture(id) ?? id, scale: scale)
-        case nil: return nil
-        }
     }
 
     static func isSymbol(_ name: String) -> Bool { !name.isEmpty && name.utf8.allSatisfy { 97...122 ~= $0 || 48...57 ~= $0 || $0 == 46 } }
@@ -536,10 +518,5 @@ public final class Images {
         if held?(name) == true { return true }
         guard case let .bitmap(id, _)? = art(name) else { return false }
         return probe(id).state == 0
-    }
-
-    static func compilePath(_ data: String) -> LoomVector? {
-        let clean = data.filter { $0 != "\"" && $0 != "<" && $0 != "&" }
-        return try? LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\" viewBox=\"0 0 100 100\"><path d=\"\(clean)\"/></svg>").vector
     }
 }

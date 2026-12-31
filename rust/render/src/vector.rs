@@ -77,7 +77,7 @@ fn unit(transform: Affine) -> f64 {
 }
 
 mod area;
-pub use area::{effect_transform, node_verbs_points, painted_area, union_frame};
+pub use area::{effect_margin, effect_transform, node_verbs_points, painted_area, union_frame};
 mod brush;
 pub(crate) use brush::{Shade, Shades};
 mod clip;
@@ -278,7 +278,6 @@ impl<'a> VectorDrawing<'a> {
                 && shades.as_deref_mut().ok_or(Error::Effect)?.effect(
                     result.layers.len() as u32,
                     source,
-                    &result.coordinates,
                     i,
                     transform,
                     own,

@@ -68,7 +68,6 @@ impl<'a> Shades<'a> {
         &mut self,
         layer: u32,
         source: &'a VectorPicture<'_>,
-        points: &[f32],
         index: usize,
         transform: Affine,
         stroke: VectorStroke<'_>,
@@ -78,7 +77,7 @@ impl<'a> Shades<'a> {
         }
         let filter = source.effects.get(source.nodes[index].effect as usize).ok_or(Error::Index)?;
         let placed = transform.then(Affine { a: self.scale, d: self.scale, ..Affine::IDENTITY });
-        let Some(frame) = painted_area(source, points, index, placed, Some(stroke), self.scale, 0)? else {
+        let Some(frame) = painted_area(source, index, placed, Some(stroke), self.scale, 0)? else {
             return Ok(false);
         };
         let bounds = Edges {

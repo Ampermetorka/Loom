@@ -23,27 +23,7 @@ struct Homography: Equatable {
         self.init(m)
     }
 
-    static func bend(_ flat: Affine, _ whole: Homography?, before t: Affine, _ bend: Homography? = nil) -> Homography? {
-        guard let whole, let back = flat.then(t).inverse else { return bend }
-        let placed = Homography(back).then(whole).then(Homography(t))
-        return bend.map { placed.then($0) } ?? placed
-    }
-
-    var affine: Affine? {
-        guard p == 0, q == 0, r > 0 else { return nil }
-        return r == 1 ? Affine(a: a, b: b, c: c, d: d, tx: tx, ty: ty) : Affine(a: a / r, b: b / r, c: c / r, d: d / r, tx: tx / r, ty: ty / r)
-    }
-
-    var isFinite: Bool { [a, b, p, c, d, q, tx, ty, r].allSatisfy { Float($0).isFinite } }
-
     var determinant: Double { a * (d * r - q * ty) - b * (c * r - q * tx) + p * (c * ty - d * tx) }
-
-    func nearsEye(_ part: Area) -> Bool {
-        let depths = [depth(part.left, part.top), depth(part.right, part.top), depth(part.right, part.bottom), depth(part.left, part.bottom)]
-        return depths.min()! < 0.05 * depths.max()!
-    }
-
-    var facesAway: Bool { determinant < 0 }
 
     func then(_ o: Homography) -> Homography {
         var out = Homography()
@@ -76,60 +56,5 @@ struct Homography: Equatable {
         let w = inverse.depth(x, y)
         guard w > 0, w <= 1 / Self.near else { return nil }
         return ((x * inverse.a + y * inverse.c + inverse.tx) / w, (x * inverse.b + y * inverse.d + inverse.ty) / w)
-    }
-
-    func area(_ part: Area) -> Area {
-        guard !part.isEmpty else { return .nowhere }
-        let corners = [(part.left, part.top), (part.right, part.top), (part.right, part.bottom), (part.left, part.bottom)].compactMap { apply($0.0, $0.1) }
-        guard corners.count == 4 else { return .everywhere }
-        let x = corners.map(\.x), y = corners.map(\.y)
-        return Area(left: x.min()!, top: y.min()!, right: x.max()!, bottom: y.max()!)
-    }
-
-    func seen(_ part: Area, in window: Area) -> (part: Area, shown: Area)? {
-        guard !part.isEmpty, !window.isEmpty else { return nil }
-        var corners = [(part.left, part.top), (part.right, part.top), (part.right, part.bottom), (part.left, part.bottom)]
-        func cut(_ x: Double, _ y: Double, _ one: Double) {
-            func side(_ point: (Double, Double)) -> Double { point.0 * x + point.1 * y + one }
-            var kept: [(Double, Double)] = []
-            for i in corners.indices {
-                let from = corners[i], to = corners[(i + 1) % corners.count], start = side(from), end = side(to)
-                if start >= 0 { kept.append(from) }
-                if start >= 0 && end < 0 || start < 0 && end >= 0 {
-                    let t = start / (start - end)
-                    kept.append((from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t))
-                }
-            }
-            corners = kept
-        }
-        cut(p, q, r - Self.near)
-        if window.left.isFinite { cut(a - window.left * p, c - window.left * q, tx - window.left * r) }
-        if window.right.isFinite { cut(window.right * p - a, window.right * q - c, window.right * r - tx) }
-        if window.top.isFinite { cut(b - window.top * p, d - window.top * q, ty - window.top * r) }
-        if window.bottom.isFinite { cut(window.bottom * p - b, window.bottom * q - d, window.bottom * r - ty) }
-        guard corners.count > 2 else { return nil }
-        var inner = Area.nowhere, outer = Area.nowhere
-        for (x, y) in corners {
-            let w = max(Self.near, depth(x, y))
-            inner.reach(x, y)
-            outer.reach((x * a + y * c + tx) / w, (x * b + y * d + ty) / w)
-        }
-        inner = inner.shared(part)
-        outer = outer.shared(window)
-        return inner.isEmpty || outer.isEmpty ? nil : (inner, outer)
-    }
-
-    func stretch(_ part: Area) -> Double {
-        [(part.left, part.top), (part.right, part.top), (part.right, part.bottom), (part.left, part.bottom)].reduce(0) { most, corner in
-            let w = max(Self.near, depth(corner.0, corner.1))
-            let x = (corner.0 * a + corner.1 * c + tx) / w, y = (corner.0 * b + corner.1 * d + ty) / w
-            return max(most, hypot(a - x * p, b - y * p) / w, hypot(c - x * q, d - y * q) / w)
-        }
-    }
-}
-
-extension Area {
-    fileprivate mutating func reach(_ x: Double, _ y: Double) {
-        self = Area(left: min(left, x), top: min(top, y), right: max(right, x), bottom: max(bottom, y))
     }
 }

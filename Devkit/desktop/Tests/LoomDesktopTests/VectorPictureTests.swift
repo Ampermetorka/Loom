@@ -83,20 +83,6 @@ final class VectorPictureTests: XCTestCase {
         XCTAssertEqual(pixel(both, 99, 700), pixel(first, 99, 700))
     }
 
-    func testTheMarginLeavesRoomForTheEffect() {
-        XCTAssertEqual(PictureFrame.margin(1024, around: CGSize(width: 40, height: 40)), 64)
-        XCTAssertEqual(PictureFrame.margin(130.2, around: CGSize(width: 192, height: 177)), 131)
-        XCTAssertEqual(PictureFrame.margin(0, around: CGSize(width: 40, height: 40)), 0)
-        XCTAssertEqual(PictureFrame.margin(9, around: CGSize(width: 2900, height: 2900)), 0)
-        for (width, height) in [(1500, 1500), (1700, 1700), (2000, 2000), (4000, 900), (4096, 10), (2048, 2047)] {
-            let margin = PictureFrame.margin(1024, around: CGSize(width: width, height: height))
-            XCTAssertGreaterThanOrEqual(margin, 0)
-            XCTAssertLessThanOrEqual((width + 2 * margin) * (height + 2 * margin), max(VectorEffectBudget.largestGroup, width * height))
-            if width * height > VectorEffectBudget.largestGroup { XCTAssertEqual(margin, 0) }
-            XCTAssertLessThanOrEqual(max(width, height) + 2 * margin, 4096)
-        }
-    }
-
     func testABlurInsideOfABlurReachesTheFrame() throws {
         let wide = "<rect x='-80' y='-80' width='260' height='260' fill='red'"
         XCTAssertEqual(try shot("<g filter='blur(6px)'>\(wide) filter='blur(8px)'/></g>"), try shot("\(wide)/>"))

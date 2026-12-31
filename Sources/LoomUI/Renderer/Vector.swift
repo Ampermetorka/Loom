@@ -7,7 +7,3 @@ extension Affine {
         self.init(a: Double(t.a), b: Double(t.b), c: Double(t.c), d: Double(t.d), tx: Double(t.tx), ty: Double(t.ty))
     }
 }
-
-extension VectorContent {
-    func affine(_ index: Int32) -> Affine { Affine(transform(index)) }
-}

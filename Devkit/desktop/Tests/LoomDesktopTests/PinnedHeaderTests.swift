@@ -200,7 +200,6 @@ final class PinnedHeaderTests: XCTestCase {
                 for e in conditionals {
                     let holds = e.children.contains { $0.style.id.hasPrefix("head-") }
                     XCTAssertEqual(e.mayHoldHeader, holds, "\(offset)")
-                    if !holds { XCTAssertTrue(screen.painter.showsPlainly(e), "\(offset)") }
                 }
             }
         }

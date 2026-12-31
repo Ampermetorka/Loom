@@ -62,17 +62,6 @@ final class ClipTests: XCTestCase {
         XCTAssertLessThan(try ink(divider + ".cornerRadius(topLeading: 15).clip()").count, try ink(divider).count)
     }
 
-    func testClipOnGlassLeavesItsChildrenWhole() throws {
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-        for (modifiers, clips) in [(".clip()", true), (".glass(radius: 14)", false), (".glass(radius: 14).clip()", false), (".glass(radius: 14, look: \"baked\").clip()", false)] {
-            let document = try LoomCompiler.compile("ZStack { ZStack { Circle().frame(width: 24, height: 24).offset(x: 45, y: -30) }.frame(width: 100, height: 60)\(modifiers).id(\"card\") }")
-            let session = LoomLayoutSession(document: document, measurer: type), painter = Painter(type: type, images: images, document: document)
-            func find(_ e: Element) -> Element? { e.style.id == "card" ? e : e.children.lazy.compactMap(find).first }
-            let card = try XCTUnwrap(find(session.layout(in: CGSize(width: 200, height: 160))))
-            XCTAssertEqual(painter.look(card).clips, clips, modifiers)
-        }
-    }
-
     func testAGradientKeepsItsPlaceWhenItsViewIsCut() {
         let g = Gradient(stops: [(0, Ink(1, 0, 0)), (1, Ink(0, 0, 1))], angle: 180)
         let cut = g.moved(from: CGRect(x: 0, y: 0, width: 30, height: 200), to: CGRect(x: 10, y: 50, width: 20, height: 100))

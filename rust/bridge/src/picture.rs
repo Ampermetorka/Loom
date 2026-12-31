@@ -101,7 +101,6 @@ pub(crate) struct VectorPlacement {
     sy: f64,
     tx: f64,
     ty: f64,
-    margin: usize,
     plate: crate::picture_layer::Rect,
     radius: f64,
     color: u32,
@@ -116,22 +115,27 @@ impl VectorPlacement {
             software,
             vector::{VectorLimits, VectorPicture},
         };
-        let padding = self.margin.checked_mul(2)?;
-        let columns = width.checked_add(padding)?;
-        let rows = height.checked_add(padding)?;
         let placed = self.sx != 0. || self.sy != 0.;
-        if width == 0 || height == 0 || placed && (self.sx == 0. || self.sy == 0. || columns.max(rows) > 4096 || columns.checked_mul(rows)? > 1 << 23) {
+        if width == 0 || height == 0 || placed && (self.sx == 0. || self.sy == 0. || width.max(height) > 4096 || width.checked_mul(height)? > 1 << 23) {
             return None;
         }
+        let mut vector = VectorPicture::decode(source, &VectorLimits::APP).ok()?;
+        let margin = if placed && !vector.effects.is_empty() {
+            let inside = Affine { a: self.sx, d: self.sy, tx: self.tx, ty: self.ty, ..Affine::IDENTITY };
+            loom_render::vector::effect_margin(&vector, width as u32, height as u32, inside).ok()? as usize
+        } else {
+            0
+        };
+        let columns = width.checked_add(2 * margin)?;
+        let rows = height.checked_add(2 * margin)?;
         let surface = Surface { width: columns as f32, height: rows as f32, scale: 1., effects: true };
         surface.validate().ok()?;
         let bounds = Frame { width: width as f64, height: height as f64, ..Default::default() };
-        let mut vector = VectorPicture::decode(source, &VectorLimits::APP).ok()?;
         let frame = if placed {
             let [x, y, w, h] = vector.view_box.map(f64::from);
             let offset = |start: f64, scale: f64, shift: f64, extent: f64| {
                 let at = start * scale + shift;
-                self.margin as f64 + if scale < 0. { extent - at } else { at }
+                margin as f64 + if scale < 0. { extent - at } else { at }
             };
             vector.align = 0;
             Frame {
@@ -147,9 +151,9 @@ impl VectorPlacement {
         let tint = u32::try_from(tint).ok();
         let paint = if placed { None } else { tint.map(rgba) };
         let mut pixels = software::vector_pixels(surface, &vector, frame, rgba(current), paint, Trust::App).ok()?;
-        if self.margin > 0 {
+        if margin > 0 {
             for row in 0..height {
-                let start = ((row + self.margin) * columns + self.margin) * 4;
+                let start = ((row + margin) * columns + margin) * 4;
                 pixels.copy_within(start..start + width * 4, row * width * 4);
             }
             pixels.truncate(width * height * 4);
@@ -306,7 +310,7 @@ mod tests {
         for (sx, tx, x) in [(2., 0., 2), (-2., 12., 9)] {
             for (sy, ty, y) in [(1., 0., 2), (-1., 8., 5)] {
                 let placement = VectorPlacement {
-                    sx, sy, tx, ty, margin: 3,
+                    sx, sy, tx, ty,
                     plate: crate::picture_layer::Rect { x: 0.6, y: 0.6, width: 10.8, height: 6.8 },
                     radius: 1.,
                     color: 0x00ff00ff,
@@ -326,15 +330,13 @@ mod tests {
     fn a_placed_vector_blurs_outside_ink_before_cropping_the_margin() {
         let svg = r#"<svg viewBox="10 10 20 20"><filter id="f" filterUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200"><feGaussianBlur stdDeviation="3"/></filter><rect x="-20" y="-20" width="80" height="80" fill="red" filter="url(#f)"/></svg>"#;
         let source = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
-        let mut placement = VectorPlacement { sx: 2., sy: 2., tx: -20., ty: -20., margin: 40, ..Default::default() };
+        let placement = VectorPlacement { sx: 2., sy: 2., tx: -20., ty: -20., ..Default::default() };
         let pixels = placement.vector(40, 40, 0, u64::MAX, &source).unwrap();
         assert_eq!(pixels.len(), 40 * 40 * 4);
         assert!(pixels.chunks_exact(4).all(|p| p == [0, 0, 255, 255]));
         assert!(placement.vector(3000, 2800, 0, u64::MAX, &source).is_none());
-        placement.margin = 2048;
-        assert!(placement.vector(40, 40, 0, u64::MAX, &source).is_none());
-        placement.margin = usize::MAX;
-        assert!(placement.vector(40, 40, 0, u64::MAX, &source).is_none());
+        assert!(placement.vector(4097, 40, 0, u64::MAX, &source).is_none());
+        assert!(placement.vector(40, usize::MAX, 0, u64::MAX, &source).is_none());
     }
 
     #[test]

@@ -1,6 +1,5 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-import CLoomHost
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -60,63 +59,6 @@ final class ImageSamplingTests: XCTestCase {
                 found.insert(rgba)
             }
             XCTAssertEqual(found, item.3)
-        }
-    }
-}
-
-final class DerivedImageLifetimeTests: XCTestCase {
-    private let original: [UInt8] = [0, 255, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 255, 0, 255]
-
-    private func read(_ id: UInt32, byteCount: Int) -> [UInt8]? {
-        var pixels = [UInt8](repeating: 0, count: byteCount)
-        return loom_image_copy(id, &pixels, byteCount) ? pixels : nil
-    }
-
-    private func verifyCopies<Owner: AnyObject>(_ makeOwner: () -> Owner, byteCount: Int, picture: (Owner, UInt32) throws -> UInt32) throws {
-        let source = loom_image_create()
-        defer { loom_image_close(source) }
-        XCTAssertTrue(loom_image_show(source, 2, 2, original, original.count))
-
-        let survivingCopy: UInt32
-        do {
-            let survivor = makeOwner()
-            survivingCopy = try picture(survivor, source)
-            XCTAssertNotEqual(survivingCopy, source)
-            let survivingPixels = try XCTUnwrap(read(survivingCopy, byteCount: byteCount))
-
-            let releasedCopy: UInt32
-            do {
-                let owner = makeOwner()
-                releasedCopy = try picture(owner, source)
-                XCTAssertNotEqual(releasedCopy, source)
-                XCTAssertNotEqual(releasedCopy, survivingCopy)
-                XCTAssertEqual(try picture(owner, source), releasedCopy)
-                XCTAssertEqual(read(releasedCopy, byteCount: byteCount), survivingPixels)
-                withExtendedLifetime(owner) {}
-            }
-
-            XCTAssertNil(read(releasedCopy, byteCount: byteCount))
-            XCTAssertEqual(read(survivingCopy, byteCount: byteCount), survivingPixels)
-            XCTAssertEqual(try picture(survivor, source), survivingCopy)
-            withExtendedLifetime(survivor) {}
-        }
-        XCTAssertNil(read(survivingCopy, byteCount: byteCount))
-        XCTAssertEqual(read(source, byteCount: original.count), original)
-    }
-
-    func testGrayCopiesFollowTheirOwnersLifetime() throws {
-        try verifyCopies(GrayImages.init, byteCount: original.count) { try XCTUnwrap($0.picture($1)) }
-    }
-
-    func testNearestCopiesFollowTheirOwnersLifetime() throws {
-        try verifyCopies(SampledImages.init, byteCount: 7 * 5 * 4) {
-            $0.picture($1, .nearest, shown: CGSize(width: 7, height: 5))
-        }
-    }
-
-    func testTrilinearCopiesFollowTheirOwnersLifetime() throws {
-        try verifyCopies(SampledImages.init, byteCount: 4) {
-            $0.picture($1, .trilinear, shown: CGSize(width: 1, height: 1))
         }
     }
 }

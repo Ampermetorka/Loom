@@ -11,7 +11,6 @@ public enum SpoilerDustPlan {
 
     public static let maxBirthRate = 100000.0
     public static let wordDensity = 0.35
-    public static let wordInset: CGFloat = 2
     public static let fadeDuration = 0.2
 
     public static let shimmerFromLocations: [Double] = [-0.6, -0.3, 0.0]

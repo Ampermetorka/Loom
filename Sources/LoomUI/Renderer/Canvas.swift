@@ -69,19 +69,7 @@ public struct Canvas {
     var alpha = 1.0
     var scale = 1.0
     var clips: [RoundedClip] = []
-    var blend: Blend?
-    var frame: Affine?
-    var isFlat = false
-    var isBetween = false
-    var isShifted = false
     public var fade = 1.0
-    var isExact = false
-    var mixing: Element?
-    var viewport: Affine?
-    var supportsBlendCapture = true
-
-    private(set) var isInlineImage = false
-    private(set) var inlineRGBA: UInt32 = 0
 
     func moved(_ place: Affine) -> Canvas {
         var canvas = self
@@ -93,13 +81,6 @@ public struct Canvas {
         var canvas = self
         canvas.t = t.moved(x, y)
         canvas.alpha *= opacity
-        return canvas
-    }
-
-    func posed(_ pose: LoomContentPose, around center: CGPoint) -> Canvas {
-        var canvas = moved(0, pose.offset, opacity: pose.opacity)
-        let x = Double(center.x), y = Double(center.y)
-        canvas.t = Affine.translation(-x, -y).then(.scale(pose.scale, pose.scale)).then(.translation(x, y)).then(canvas.t)
         return canvas
     }
 
@@ -128,7 +109,6 @@ public struct Canvas {
         func round(_ v: Double) -> Double { (abs(abs(v) - Self.tolerance) - 0.5).rounded(.up) * (v < 0 ? -1 : 1) }
         func edges(_ low: Double, _ high: Double) -> (Double, Double) {
             let low = Double(Float(low) * Float(scale)), high = Double(Float(high) * Float(scale)), from = round(low), to = round(high)
-            if isExact { return (low, max(low, high)) }
             return from == to && (0.49..<1).contains(high - low) ? (low.rounded(.down), low.rounded(.down) + 1) : (from, max(from, to))
         }
         let (left, right) = edges(area.left, area.right), (top, bottom) = edges(area.top, area.bottom)
@@ -193,30 +173,8 @@ public struct Canvas {
 
     func fill(_ rect: CGRect, _ ink: Ink?) { fill(rect, Radii(), ink) }
 
-    func fill(_ rects: [CGRect], _ ink: Ink) {
-        guard rects.count > 1, clips.isEmpty, blend == nil else { return rects.forEach { fill($0, ink) } }
-        guard alpha > 0, ink.a > 0 else { return }
-        loom_path_begin()
-        for rect in rects where !rect.isEmpty { contour(rect, Radii()) }
-        loom_path_fill(ink.faded(alpha).packed, false)
-    }
-
-    func fill(_ polygon: [CGPoint], _ ink: Ink) {
-        guard let first = polygon.first, alpha > 0, ink.a > 0 else { return }
-        loom_path_begin()
-        move(Double(first.x), Double(first.y))
-        for point in polygon.dropFirst() { line(Double(point.x), Double(point.y)) }
-        loom_path_close()
-        loom_path_fill(ink.faded(alpha).packed, false)
-    }
-
     func fill(_ rect: CGRect, _ radii: Radii, _ ink: Ink?, gradient g: Gradient? = nil, border: Double = 0, borderInk: Ink = .clear, dash: [Double] = []) {
         guard rect.width > 0, rect.height > 0, alpha > 0, ink != nil || g != nil || border > 0 else { return }
-        guard blend == nil || border == 0 else {
-            var plain = self
-            plain.blend = nil
-            return plain.fill(rect, radii, ink, gradient: g, border: border, borderInk: borderInk, dash: dash)
-        }
         if let g, let center = g.conic {
             guard let drawn = picture(rect, radii, g, center: center) else { return }
             if !drawn || border > 0 { fill(rect, radii, drawn ? nil : g.stops.last?.ink, border: border, borderInk: borderInk, dash: dash) }
@@ -229,7 +187,7 @@ public struct Canvas {
         }
         let ink = (ink ?? .clear).faded(alpha)
         let dashed = border > 0 && dash.contains { $0 > 0 }
-        guard t.isStraight && !dashed && !isExact && !isBetween && !radii.isWide else {
+        guard t.isStraight && !dashed && !radii.isWide else {
             outline(rect, radii)
             if ink.a > 0 || g != nil {
                 if let g { gradient(g) }
@@ -309,7 +267,6 @@ public struct Canvas {
 
     private func quad(_ r: Area, _ c: Radii, _ ink: Ink, _ g: Gradient? = nil, _ border: Double = 0, _ borderInk: Ink = .clear) {
         if let g { gradient(g) }
-        blend?.apply()
         if c.isSmooth { loom_smooth_corners(true) }
         loom_quad(Float(r.left), Float(r.top), Float(r.width), Float(r.height), Float(c.tl), Float(c.tr), Float(c.br), Float(c.bl), ink.packed, Float(border), border > 0 ? borderInk.packed : 0)
     }
@@ -343,61 +300,6 @@ public struct Canvas {
             masked(area) { cut(clip.rect, clip.radii, ink, g?.moved(from: view, to: clip.rect), by: rest) }
             for edge in edges { masked(edge.intersection(area)) { cut(clip.rect, clip.radii, borderInk, by: rest) } }
         }
-    }
-
-    func backgrounds(of placed: Typesetter.Placed) {
-        let canvas = moved(Double(placed.origin.x), Double(placed.origin.y), opacity: 1)
-        for (figure, ink) in placed.backgrounds {
-            switch figure {
-            case let .rounded(rect, radius): canvas.fill(rect, Radii(Double(radius)), ink)
-            case let .pill(rect): canvas.fill(rect, Radii(Double(rect.height / 2)), ink)
-            case let .block(rects): canvas.fill(block: rects, ink)
-            }
-        }
-    }
-
-    func fill(selection rects: [CGRect], radius: Double, _ ink: Ink) {
-        guard alpha > 0, ink.a > 0 else { return }
-        let steps = LoomSelectionShapeModel.steps(rects, radius: CGFloat(radius))
-        guard !steps.isEmpty else { return }
-        loom_path_begin()
-        for step in steps {
-            switch step {
-            case let .move(point): move(Double(point.x), Double(point.y))
-            case let .line(point): line(Double(point.x), Double(point.y))
-            case let .curve(first, second, end):
-                cubic(Double(first.x), Double(first.y), Double(second.x), Double(second.y), Double(end.x), Double(end.y))
-            case .close: loom_path_close()
-            }
-        }
-        loom_path_fill(ink.faded(alpha).packed, false)
-    }
-
-    private func fill(block rects: [CGRect], _ ink: Ink) {
-        guard rects.count > 1 else { return rects.forEach { fill($0, Radii(Double($0.height / 2)), ink) } }
-        guard ink.a * alpha > 0 else { return }
-        let corners = LoomBlockCorner.all(rects, outerRadius: LoomBackgroundFigure.blockOuterRadius(rects), innerRadius: LoomBackgroundFigure.blockInnerRadius)
-        let bounds = rects.dropFirst().reduce(rects[0]) { $0.union($1) }
-        var radii = [Radii](repeating: Radii(), count: rects.count)
-        loom_path_begin()
-        for corner in corners {
-            let radius = Double(corner.radius)
-            guard corner.isInner else {
-                let edge: WritableKeyPath<Radii, Double> = corner.isTop ? corner.isLeft ? \.tl : \.tr : corner.isLeft ? \.bl : \.br
-                radii[corner.line][keyPath: edge] = radius
-                continue
-            }
-            guard corner.center.x >= bounds.minX, corner.center.x <= bounds.maxX else { continue }
-            let px = Double(corner.point.x), py = Double(corner.point.y), cx = Double(corner.center.x), cy = Double(corner.center.y)
-            var bend = [(px, cy), (px, cy + (py - cy) * Self.arc), (cx + (px - cx) * Self.arc, py), (cx, py)]
-            if corner.isLeft != corner.isTop { bend.reverse() }
-            move(px, py)
-            line(bend[0].0, bend[0].1)
-            cubic(bend[1].0, bend[1].1, bend[2].0, bend[2].1, bend[3].0, bend[3].1)
-            loom_path_close()
-        }
-        for (rect, radii) in zip(rects, radii) { contour(rect, radii) }
-        loom_path_fill(ink.faded(alpha).packed, false)
     }
 
     enum Rings {
@@ -528,13 +430,6 @@ public struct Canvas {
         return loom_fade_end(body(canvas) ? Float(alpha) : 0)
     }
 
-    func mixed(_ e: Element?, _ blend: Blend, _ body: (Canvas) -> Bool) -> Bool {
-        guard supportsBlendCapture, loom_fade_begin() else { return false }
-        var canvas = self
-        (canvas.alpha, canvas.fade, canvas.mixing) = (1, fade * alpha, e)
-        return loom_mix_end(blend.mode, blend.linear, body(canvas) ? Float(alpha) : 0)
-    }
-
     public func text(_ block: TextBlock, x: Double, y: Double, width: Double, align: Align, tint: Ink? = nil, lines: Range<Int>? = nil) {
         let ink = (tint ?? .clear).packed, rise = (block.ascent - block.descent) / 2
         for line in lines ?? 0..<block.lines {
@@ -563,31 +458,16 @@ public struct Canvas {
         return drawn || unseen
     }
 
-    func pixels(_ bgra: [UInt8], width: Int, _ rect: CGRect, picture: CGRect, _ radii: Radii) {
-        let whole = t.area(picture)
-        let (r, c) = shaped(rect, radii)
-        guard r.width > 0, r.height > 0, alpha > 0 else { return }
-        _ = loom_pixels_draw(bgra, bgra.count, UInt32(width), Float(r.left), Float(r.top), Float(r.width), Float(r.height),
-                             Float(whole.left), Float(whole.top), Float(whole.width), Float(whole.height),
-                             Float(c.tl), Float(c.tr), Float(c.br), Float(c.bl), Float(alpha))
-    }
-
     func clipped(to area: Area, _ body: (Canvas) -> Void) {
         loom_clip_push(Float(area.left), Float(area.top), Float(area.width), Float(area.height))
         body(self)
         loom_clip_pop()
     }
 
-    func clipping(_ rect: CGRect, _ radii: Radii, mixes: Bool = false, _ body: (Canvas) -> Void) {
+    func clipping(_ rect: CGRect, _ radii: Radii, _ body: (Canvas) -> Void) {
         let area = t.area(rect)
         if !radii.isZero {
             let round = pixels(area)
-            if supportsBlendCapture, mixes || mixing != nil, grouped(area, clears: false, {
-                masked(round) { body(self) }
-                loom_group_next()
-                quad(round, radii.map { $0 * t.magnitude * scale }.clamped(round.size), Ink(0, 0, 0))
-                return finish(.mask)
-            }) { return }
             var inner = self
             inner.clips = rounding(rect, radii)
             return masked(round) {

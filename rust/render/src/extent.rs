@@ -10,12 +10,21 @@ pub fn path_bounds(
     t: Affine,
     moves: bool,
 ) -> Result<Option<Frame>, Error> {
-    if !t.is_finite() {
-        return Err(Error::Geometry);
-    }
     let coordinates = coordinates.chunks_exact(2);
     if !coordinates.remainder().is_empty() {
         return Err(Error::Index);
+    }
+    transformed_bounds(verbs, coordinates.map(|pair| [pair[0], pair[1]]), t, moves)
+}
+
+pub(crate) fn transformed_bounds(
+    verbs: &[u8],
+    coordinates: impl ExactSizeIterator<Item = [f32; 2]>,
+    t: Affine,
+    moves: bool,
+) -> Result<Option<Frame>, Error> {
+    if !t.is_finite() {
+        return Err(Error::Geometry);
     }
     let points = coordinates.map(|pair| {
         let (x, y) = t.apply(pair[0].into(), pair[1].into());

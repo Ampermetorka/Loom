@@ -206,14 +206,6 @@ final class LateImageTests: ScreenTestCase {
         return id
     }
 
-    private func copies(of name: String, in screen: Screen) throws -> [UInt32] {
-        let id = try handle(screen, name)
-        guard case let .bitmap(gray, _)? = screen.images.gray(name) else { throw Failure("\(name) has no grey copy") }
-        let ids = [id, gray] + [id, gray].map { screen.images.samples.picture($0, .nearest, shown: CGSize(width: 13, height: 13)) }
-        XCTAssertEqual(Set(ids).count, 4)
-        return ids
-    }
-
     func testAForgottenPictureStaysUntilNoFrameShowsIt() throws {
         let row = "if shown { Image(\"late:1\").frame(width: 40, height: 40) }"
         for (isWatched, isShown) in [(true, true), (true, false), (false, true), (false, false)] {
@@ -269,35 +261,35 @@ final class LateImageTests: ScreenTestCase {
         }
     }
 
-    func testAViewThatIsNotDrawnLetsGoAtOnceOfAPictureAndItsCopies() throws {
+    func testAViewThatIsNotDrawnLetsGoAtOnceOfAPicture() throws {
         for isWatched in [true, false] {
             for (act, waits) in [("forget", false), ("forget", true), ("invalidate", false)] {
                 (watched, album) = (isWatched ? ["late:1"] : [], ["late:1": sharp])
                 let screen = try screen("Image(\"late:1\").frame(width: 40, height: 40)")
                 screen.frame(size, scale: 2, time: 0)
-                let ids = try copies(of: "late:1", in: screen)
+                let id = try handle(screen, "late:1")
                 if waits { screen.images.forget(["late:1"]) }
-                XCTAssertFalse(ids.map(loom_image_width).contains(0))
+                XCTAssertGreaterThan(loom_image_width(id), 0)
                 screen.images.isDrawn = { false }
                 switch (act, waits) {
                 case (_, true): screen.images.letGoUnlessDrawn()
                 case ("forget", _): screen.images.forget(["late:1"])
                 default: _ = screen.images.invalidate(["late:1"])
                 }
-                XCTAssertEqual(ids.map(loom_image_width), [0, 0, 0, 0], "\(act) \(waits)")
+                XCTAssertEqual(loom_image_width(id), 0, "\(act) \(waits)")
             }
         }
     }
 
-    func testANewThemeLetsGoOfEveryCopyAndForgetsWhatWasForgotten() throws {
+    func testANewThemeLetsGoOfThePictureAndForgetsWhatWasForgotten() throws {
         album = ["late:1": blurred]
         let screen = try screen("Image(\"late:1\").frame(width: 40, height: 40)")
         screen.frame(size, scale: 2, time: 0)
-        let ids = try copies(of: "late:1", in: screen)
+        let id = try handle(screen, "late:1")
         screen.images.forget(["late:1"])
         wear(screen)
         screen.images.beginFrame()
-        XCTAssertEqual(ids.map(loom_image_width), [0, 0, 0, 0])
+        XCTAssertEqual(loom_image_width(id), 0)
         screen.frame(size, scale: 2, time: 0.5)
         screen.images.forget(["late:1"])
         wear(screen)

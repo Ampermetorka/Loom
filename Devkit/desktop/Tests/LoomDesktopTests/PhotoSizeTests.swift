@@ -53,11 +53,7 @@ final class PhotoSizeTests: XCTestCase {
         XCTAssertEqual(try draw(page, scrolled(8, -500) + scrolled(8, 500) + settled), near)
     }
 
-    func testAPhotoIsShownInColorUntilItsGrayPixelsAreThere() throws {
-        let images = try Images(icons: nil, media: folder.appendingPathComponent("media.json"))
-        guard case let .bitmap(colored, _)? = images.art("0") else { return XCTFail("Expected a photo") }
-        guard case let .bitmap(shown, _)? = images.gray("0") else { return XCTFail("Expected the photo in color") }
-        XCTAssertEqual(shown, colored)
+    func testAPhotoChangesWhenGrayscaleIsEnabled() throws {
         let gray = "state gray = false\n" + photo("100", ".grayscale(linear: gray)") + ".onTap { gray = true }"
         XCTAssertNotEqual(try draw(gray, ["--click", "260,200", "--wait", "1"]), try draw(gray, ["--wait", "1"]))
     }

@@ -11,14 +11,12 @@ final class GradientStopTests: XCTestCase {
     }
 
     #if !os(Android)
-    func testLargeStartAngleKeepsItsDirection() throws {
-        let palette = try Palette(file: nil, name: "Day")
+    func testLargeStartAngleKeepsItsDirection() {
         let angle = 1e18
-        let value = Value.record(["type": .string("conic"), "startAngle": .double(angle),
-                                  "colors": .list([.string("#ff0000"), .string("#0000ff")])])
-        let gradient = try XCTUnwrap(Painter.gradient(value, .zero, palette))
-        XCTAssertEqual(cos(gradient.angle), cos(angle), accuracy: 1e-12)
-        XCTAssertEqual(sin(gradient.angle), sin(angle), accuracy: 1e-12)
+        let plan = LoomGradientPlan(["type": .string("conic"), "startAngle": .double(angle)], colorCount: 2)
+        XCTAssertEqual(plan.kind, .conic)
+        XCTAssertEqual(cos(plan.conicAngle), cos(angle), accuracy: 1e-12)
+        XCTAssertEqual(sin(plan.conicAngle), sin(angle), accuracy: 1e-12)
     }
 
     func testARadialGradientStaysInsideTheCornersOfItsView() throws {
@@ -47,13 +45,14 @@ final class GradientStopTests: XCTestCase {
 
     func testConicRejectsNonFiniteCoordinatesAndPreservesTransparentStops() throws {
         let palette = try Palette(file: nil, name: "Day")
+        let colors = ["#ff000000", "#0000ff"].map { palette.ink(ColorRef(.string($0)), "clear") }
         for invalid in [Double.nan, .infinity, .greatestFiniteMagnitude] {
-            let value = Value.record(["type": .string("conic"), "center": .list([.double(invalid), .int(0)]),
-                                      "startAngle": .double(invalid), "colors": .list([.string("#ff000000"), .string("#0000ff")])])
-            let gradient = try XCTUnwrap(Painter.gradient(value, .zero, palette))
-            XCTAssertEqual(gradient.conic, CGPoint(x: 0.5, y: 0.5))
-            XCTAssertTrue(gradient.angle.isFinite)
-            XCTAssertEqual(gradient.stops.first?.ink.packed, 0xff000000)
+            let plan = LoomGradientPlan(["type": .string("conic"), "center": .list([.double(invalid), .int(0)]),
+                                         "startAngle": .double(invalid)], colorCount: colors.count)
+            XCTAssertEqual(plan.kind, .conic)
+            XCTAssertEqual(plan.startPoint, CGPoint(x: 0.5, y: 0.5))
+            XCTAssertTrue(plan.conicAngle.isFinite)
+            XCTAssertEqual(LoomGradientPlan.orderedStops(stops: plan.locations, colors: colors).colors.first?.packed, 0xff000000)
         }
     }
     #endif
