@@ -822,6 +822,7 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
 
 const RESIZE_FROM_BOTTOM: u32 = 1 << 10;
 const BOTTOM_CONTENT: u32 = 1 << 12;
+const RICH_TEXT: u32 = 1 << 6;
 const ANIMATED_TEXT: u32 = 1 << 11;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
@@ -2892,7 +2893,8 @@ impl Presenter {
                             {
                                 style.rect(text_frame(Frame { y: lines.top(frame, line.height, 0.), height: line.height, ..frame }));
                             }
-                            if matches!(spans, Value::List(_)) {
+                            if spans != Value::Null || !matches!(last(67), Value::Null | Value::Bool(false)) {
+                                style.flags |= RICH_TEXT;
                                 node.resource = s.layout.theme.generation();
                             }
                             apply_uniform_span(style, spans, values, &s.layout.theme);
@@ -4116,6 +4118,21 @@ fn scrolling_a_whole_pixel_picture_across_zero_keeps_its_size() {
             }
         }
     }
+}
+
+#[test]
+fn only_rich_labels_request_their_runs() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    let page = hosted_document(&test_document(r#"VStack {
+        Text("Plain")
+        Text("[Open](target)").markdown()
+        Text(spans: [["text": "Label", "bold": true]])
+    }"#), 1);
+    let tree = crate::page::with_display(page, |s, labels| Presenter::default().collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let flags = tree.nodes.iter().filter(|(_, n)| n.style.kind == 9).map(|(_, n)| n.style.flags & RICH_TEXT != 0);
+    assert!(flags.eq([false, true, true]));
+    assert!(crate::free(page));
 }
 
 #[test]

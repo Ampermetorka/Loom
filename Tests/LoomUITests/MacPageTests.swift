@@ -188,6 +188,33 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectPageUsesTheStyledLettersOfMarkdownAndSpans() throws {
+        let document = try LoomCompiler.compile("""
+            VStack {
+                Text("**Open** [the guide](guide)").markdown()
+                Text(spans: [["text": "Prefix "], ["text": "Link", "link": "target"]])
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "links"
+        let app = LoomApplicationPage(id: "links", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 240, height: 100), trust: .app)
+        app.startSources()
+        var layers = [try XCTUnwrap(app.platformView.layer)]
+        var labels: [String] = []
+        while let layer = layers.popLast() {
+            if let label = (layer as? CATextLayer)?.string as? NSAttributedString {
+                labels.append(label.string)
+                let first = label.attribute(.foregroundColor, at: 0, effectiveRange: nil)
+                let last = label.attribute(.foregroundColor, at: label.length - 1, effectiveRange: nil)
+                XCTAssertNotEqual(first as? NSObject, last as? NSObject)
+            }
+            layers += layer.sublayers ?? []
+        }
+        XCTAssertEqual(labels.sorted(), ["Open the guide", "Prefix Link"])
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageUsesTheDocumentBackgroundAndTheCurrentRowFont() throws {
         let document = try LoomCompiler.compile("""
             meta background = "surface"

@@ -2382,7 +2382,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             if (!prepared) {
                 name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
                 BOOL picture = !display.resourceContent && (resource == LoomMacResourcePicture || resource == LoomMacResourceMedia);
-                content = (picture || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer
+                BOOL rich = !display.resourceContent && resource == LoomMacResourceText && (s->flags & 64);
+                content = (picture || rich || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer
                     ? display.resourceLayer(resource,identity,instance,name,frame) : nil;
                 if (!content && (mask || s->kind == LoomMacResourcePicture) && display.decodedPicture) {
                     content = decodedLayer(display.decodedPicture(name),mask ? display->_presentingPage : 0,(uint32_t)s->args[0],s->args[1]);
@@ -3499,15 +3500,17 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 layer.contentsCenter = CGRectMake(0, 0, 1, 1);
             }
             CALayer *content = prepared;
-            if (!content) {
-                CATextLayer *text = CATextLayer.layer;
+            if (!content || [content isKindOfClass:CATextLayer.class]) {
+                CATextLayer *text = (CATextLayer *)content ?: CATextLayer.layer;
                 text.contentsScale = s->args[5];
                 text.allowsFontSubpixelQuantization = YES;
-                text.font = (__bridge CFTypeRef)[NSFont systemFontOfSize:s->args[0] weight:s->args[1]];
-                text.fontSize = s->args[0];
-                text.foregroundColor = srgb(s->color);
-                text.string = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-                text.alignmentMode = s->flags == 2 ? kCAAlignmentRight : s->flags == 1 ? kCAAlignmentCenter : kCAAlignmentLeft;
+                if (!content) {
+                    text.font = (__bridge CFTypeRef)[NSFont systemFontOfSize:s->args[0] weight:s->args[1]];
+                    text.fontSize = s->args[0];
+                    text.foregroundColor = srgb(s->color);
+                    text.string = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+                }
+                text.alignmentMode = (s->flags & 3) == 2 ? kCAAlignmentRight : (s->flags & 3) == 1 ? kCAAlignmentCenter : kCAAlignmentLeft;
                 text.wrapped = s->args[2] <= 0;
                 if (s->args[2] > 0) text.truncationMode = kCATruncationEnd;
                 content = text;

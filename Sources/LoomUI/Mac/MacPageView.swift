@@ -1,6 +1,8 @@
 import AppKit
+import CLoomBridge
 import CLoomMacDisplay
 import LoomApp
+import LoomBridge
 import LoomCore
 import LoomCoreAnimationCA
 
@@ -47,8 +49,21 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
         }
-        display.resourceLayer = { [weak self] resource, _, _, name, frame in
+        display.resourceLayer = { [weak self] resource, _, instance, name, frame in
             guard let self else { return nil }
+            if resource == .text {
+                let label = CATextLayer()
+                var unused: UInt8 = 0
+                guard let page = session.handle,
+                      let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return label }
+                var reader = LoomRustReader(bytes)
+                guard let leaf = reader.hostedLeaf() else { return label }
+                let runs = leaf.textRuns
+                guard !runs.hasSpoiler else { return label }
+                label.string = LoomSpanShaper.attributed(runs.rich, font: leaf.style.font, color: leaf.style.foreground,
+                                                        theme: text.theme, resolvesInk: true)?.text
+                return label
+            }
             let layer = CALayer()
             if resource == .media, self.media != nil { return layer }
             layer.contentsScale = text.scale
