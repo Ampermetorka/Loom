@@ -104,6 +104,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if display.providesTextFields && document.uses(.rich) { makeHostField = context.makeNativeControl }
         (textMenu, copyText, copyAttributedText) = (context.textMenu, context.copyText, context.copyAttributedText)
         super.init(frame: frame)
+        _ = LoomView.installScrollLibrary
         if document.hasRowPins { pins = LoomRowPins(view: self) }
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -556,6 +557,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guard session.handle === handle, let frame = pageRect(id: id, skipHidden: true) else { return false }
         if flash { _ = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(text.theme), delay: 0, in: content) }
         return true
+    }
+
+    func requestScroll(_ request: LoomScrollRequest) {
+        guard page?.closed == false, let handle = session.handle else { return }
+        let taken = request.enqueue { handle.enqueueScroll($0, kind: $1, anchor: $2, value: $3, animated: $4 && !reducedMotion, duration: $5) }
+        if taken { loomRuntimeNeedsFlush(session) }
     }
 
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?

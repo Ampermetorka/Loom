@@ -686,6 +686,43 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesScrollWhereTheirDocumentAsks() throws {
+        let document = try LoomCompiler.compile("""
+            import scroll
+            state open = false
+            state early = ""
+            on early(v) { scroll.to(v, "top", false) }
+            on go(id) { open = true  scroll.to(id, "top", false, 7) }
+            on down() { scroll.by("list", 40, false) }
+            on top() { scroll.to("list", "top", false) }
+            on offset() { scroll.toOffset("list", 300, false) }
+            ScrollView {
+                VStack(spacing: 0) {
+                    for row in range(0, 60) key row { Rect(.accent).frame(height: open && row < 10 ? 60 : 30).id("row_\\(row)") }
+                }
+            }.id("list").fillWidth().fillHeight()
+            """)
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "scroll", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 220, height: 200), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            func top(_ name: String, _ arguments: [LoomApp.Value] = []) throws -> CGFloat {
+                XCTAssertTrue(app.handle(name, arguments), name)
+                drain()
+                host.updateNow()
+                return try XCTUnwrap(host.pageScroll).scrollOffset.y
+            }
+            XCTAssertEqual(try top("early", ["row_20"]), 600, "\(original)")
+            XCTAssertEqual(try top("go", ["row_20"]), 907, "\(original)")
+            XCTAssertEqual(try top("down"), 947, "\(original)")
+            XCTAssertEqual(try top("offset"), 300, "\(original)")
+            XCTAssertEqual(try top("top"), 0, "\(original)")
+        }
+    }
+
     func testBothPagesFindTheSameTextsAndMarkThemInTheSamePlace() throws {
         let document = try LoomCompiler.compile("""
             state title = "needle"

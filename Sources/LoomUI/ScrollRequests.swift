@@ -6,8 +6,11 @@ extension LoomView {
     static let installScrollLibrary: Void = {
         for (name, parse) in LoomScrollRequest.actions {
             LoomStandardLibrary.pluginActions[name] = { args, call in
-                guard let view = call.origin as? LoomView, let request = parse(args) else { return }
-                view.requestScroll(request)
+                guard let request = parse(args) else { return }
+                #if os(macOS)
+                    if let page = call.origin as? LoomMacPageView { return page.requestScroll(request) }
+                #endif
+                (call.origin as? LoomView)?.requestScroll(request)
             }
         }
     }()
