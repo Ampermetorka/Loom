@@ -136,6 +136,10 @@ impl ParticleStep {
         host::rect(x, y, w, h)
     }
 
+    pub(in super::super) fn is_leaf(&self) -> bool {
+        matches!(self.playing, drawing::Playing::Leaf(_))
+    }
+
     pub(in super::super) fn fixed_image(&self) -> bool {
         self.asset.is_some() && matches!(&self.playing, drawing::Playing::Particles(particles) if particles.constant_tint())
     }
