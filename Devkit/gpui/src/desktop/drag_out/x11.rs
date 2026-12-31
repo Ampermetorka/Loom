@@ -287,7 +287,7 @@ impl Source {
         asked.is_ok_and(|asked| asked.check().is_ok())
     }
 
-    fn say(&self, (target, word): (Target, Word), time: u32) {
+    fn say(&self, source: Window, (target, word): (Target, Word), time: u32) {
         let atoms = &self.atoms;
         let (kind, rest) = match word {
             Word::Enter => (atoms.XdndEnter, [target.version << 24, atoms.URI_LIST, NONE, NONE]),
@@ -296,21 +296,32 @@ impl Source {
             Word::Drop => (atoms.XdndDrop, [0, time, 0, 0]),
         };
         let [a, b, c, d] = rest;
-        let message = ClientMessageEvent::new(32, target.window, kind, [self.window, a, b, c, d]);
+        let message = ClientMessageEvent::new(32, target.window, kind, [source, a, b, c, d]);
         if self.connection.send_event(false, target.receiver, EventMask::NO_EVENT, message).is_ok() {
             let _ = self.connection.flush();
         }
     }
 
-    fn own(&self, list: Arc<[u8]>, time: u32) -> Result<Option<Owned>, ReplyError> {
-        self.connection.set_selection_owner(self.window, self.atoms.XdndSelection, time)?.check()?;
-        let owner = self.connection.get_selection_owner(self.atoms.XdndSelection)?.reply()?.owner;
-        Ok((owner == self.window).then(|| Owned { contents: vec![(self.atoms.URI_LIST, list)], time }))
+    fn owns(&self, source: Window) -> bool {
+        self.connection.get_selection_owner(self.atoms.XdndSelection).is_ok_and(|reply| reply.reply().is_ok_and(|owner| owner.owner == source))
+    }
+
+    fn replace_source(&self, source: &mut Window, root: Window, time: u32) -> Option<()> {
+        let next = selection::hidden_window(&self.connection, root).ok()?;
+        let claim = self.connection.set_selection_owner(next, self.atoms.XdndSelection, time);
+        let claimed = claim.is_ok_and(|request| request.check().is_ok()) && self.owns(next);
+        let retired = if claimed { std::mem::replace(source, next) } else { next };
+        if retired != NONE {
+            let _ = self.connection.destroy_window(retired);
+            let _ = self.connection.flush();
+        }
+        claimed.then_some(())
     }
 
     fn follow(&self, mut answers: Answers) {
         let events = EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY;
         let (mut drag, mut watched) = (Drag::default(), HashSet::new());
+        let mut source = NONE;
         let (mut own, mut origin, mut time) = (None::<Owned>, [NONE; 2], CURRENT_TIME);
         while let Ok(event) = self.connection.wait_for_event() {
             match event {
@@ -323,45 +334,61 @@ impl Source {
                         (asked.list.take(), asked.window, asked.step)
                     };
                     time = e.time;
+                    let starting = list.is_some();
                     if let Some(list) = list {
-                        drag.cancelled().into_iter().for_each(|word| self.say(word, time));
-                        own = self.own(list, time).ok().flatten();
+                        drag.cancelled().into_iter().for_each(|word| self.say(source, word, time));
                         origin = [window, self.root(window).unwrap_or(NONE)];
-                        watched.insert(window);
-                        self.watch(window, events);
+                        own = self.replace_source(&mut source, origin[1], time).map(|()| Owned { contents: vec![(self.atoms.URI_LIST, list)], time });
+                        if own.is_some() {
+                            watched.insert(window);
+                            self.watch(window, events);
+                        }
                     }
-                    if own.is_none() {
-                        continue;
+                    if own.is_some() && matches!(step, Step::Released { again: true, .. }) {
+                        drag.cancelled().into_iter().for_each(|word| self.say(source, word, time));
                     }
-                    if let Step::Released { again: true, .. } = step {
-                        drag.cancelled().into_iter().for_each(|word| self.say(word, time));
-                    }
-                    if matches!(step, Step::Moved | Step::Released { .. }) {
+                    if let Some(offered) = own.as_mut().filter(|_| matches!(step, Step::Moved | Step::Released { .. })) {
                         let (target, spot) = self.below(origin, step).unwrap_or_default();
                         let target = target.filter(|target| {
                             target.watch(drag.target, &mut watched, |window| {
                                 self.watch(window, events)
                             })
                         });
-                        drag.moved(target, spot).into_iter().for_each(|word| self.say(word, time));
+                        for word in drag.moved(target, spot) {
+                            if word.1 == Word::Enter && !starting {
+                                if !self.owns(source) || self.replace_source(&mut source, origin[1], time).is_none() {
+                                    drag = Drag::default();
+                                    own = None;
+                                    break;
+                                }
+                                offered.time = time;
+                            }
+                            self.say(source, word, time);
+                        }
                     }
-                    let end = finish_step(&mut drag, &mut own, step, Instant::now());
-                    end.into_iter().for_each(|word| self.say(word, time));
+                    if let Some(word) = finish_step(&mut drag, &mut own, step, Instant::now()) {
+                        self.conclude(source, word, time, &mut drag, &mut own);
+                    }
                 }
                 Event::PropertyNotify(e) if e.state == Property::DELETE => {
                     let _ = answers.proceed(&self.connection, &e);
                 }
-                Event::ClientMessage(e) if e.window == self.window && e.format == 32 => {
+                Event::ClientMessage(e) if e.window == source && e.format == 32 => {
                     let [window, flags, ..] = e.data.as_data32();
                     if e.type_ == self.atoms.XdndStatus {
-                        let answer = drag.answered(window, flags & 1 != 0, Instant::now());
-                        answer.into_iter().for_each(|word| self.say(word, time));
+                        if let Some(word) = drag.answered(window, flags & 1 != 0, Instant::now()) {
+                            self.conclude(source, word, time, &mut drag, &mut own);
+                        }
                     } else if e.type_ == self.atoms.XdndFinished && drag.finished(window) {
                         own = None;
                     }
                 }
+                Event::SelectionClear(e) if e.owner == source && e.selection == self.atoms.XdndSelection => {
+                    own = None;
+                    drag.cancelled().into_iter().for_each(|word| self.say(source, word, time));
+                }
                 Event::SelectionRequest(e) => {
-                    let offered = own.as_ref().filter(|own| self.serves(own, &e));
+                    let offered = own.as_ref().filter(|own| e.owner == source && self.serves(own, &e));
                     let _ = answers.answer(&self.connection, offered, &e);
                 }
                 Event::DestroyNotify(e) => {
@@ -375,9 +402,19 @@ impl Source {
                 }
                 _ => {}
             }
-            if drag.target.is_none() && answers.are_sent() && self.asked().step != Step::Moved {
+            if drag.target.is_none() && answers.are_sent() && (own.is_none() || self.asked().step != Step::Moved) {
                 watched.drain().for_each(|window| _ = self.watch(window, EventMask::NO_EVENT));
             }
+        }
+    }
+
+    fn conclude(&self, source: Window, word: (Target, Word), time: u32, drag: &mut Drag, own: &mut Option<Owned>) {
+        if word.1 == Word::Drop && !self.owns(source) {
+            *own = None;
+            *drag = Drag::default();
+            self.say(source, (word.0, Word::Leave), time);
+        } else {
+            self.say(source, word, time);
         }
     }
 
@@ -450,7 +487,7 @@ mod tests {
     use crate::desktop::{drops, media::tests::exclusive, panes, window::x11_tests::run};
     use safer_ffi::prelude::*;
     use x11rb::protocol::{
-        xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConfigureWindowAux, CreateWindowAux, StackMode, WindowClass},
+        xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConfigureWindowAux, CreateWindowAux, InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, StackMode, WindowClass},
         xtest::ConnectionExt as _,
     };
 
@@ -675,7 +712,18 @@ mod tests {
             self.tell(source, self.atoms.XdndStatus, [window, accepted.into(), 0, 0, self.atoms.XdndActionCopy]);
         }
 
+        fn late_answer(&self, old: Window, page: Window, accepted: bool) {
+            let status = ClientMessageEvent::new(32, old, self.atoms.XdndStatus, [page, u32::from(accepted), 0, 0, self.atoms.XdndActionCopy]);
+            if let Err(error) = self.connection.send_event(false, old, EventMask::NO_EVENT, status).unwrap().check() {
+                assert!(matches!(error, ReplyError::X11Error(e) if e.error_kind == x11rb::protocol::ErrorKind::Window && e.bad_value == old));
+            }
+        }
+
         fn read(&self, time: u32) -> Option<Vec<u8>> {
+            self.read_during(time, || {})
+        }
+
+        fn read_during(&self, time: u32, before_delete: impl FnOnce()) -> Option<Vec<u8>> {
             let (connection, atoms) = (&self.connection, &self.atoms);
             let taken = |window, delete| connection.get_property(delete, window, atoms.LOOM_DRAG, AtomEnum::ANY, 0, u32::MAX / 4).unwrap().reply().unwrap();
             let window = self.window;
@@ -687,6 +735,7 @@ mod tests {
             if property == NONE {
                 return None;
             }
+            before_delete();
             let first = taken(window, true);
             if first.type_ == atoms.URI_LIST {
                 return Some(first.value);
@@ -750,26 +799,77 @@ mod tests {
         let long: Vec<u8> = (0..selection::CHUNK * 5 / 2).map(|index| index as u8).collect();
         taker.point(250);
         source.begin(origin, long.clone());
-        taker.enter(page, spot(250));
-        assert_eq!(taker.read(CURRENT_TIME), Some(long));
-        taker.point(450);
-        source.step(Step::Moved);
-        taker.hears(atoms.XdndLeave, page);
-        taker.point(650);
-        source.step(Step::Moved);
-        taker.enter(root, spot(650));
+        let (old, _) = taker.enter(page, spot(250));
+        let mut from = NONE;
+        let received = taker.read_during(CURRENT_TIME, || {
+            taker.point(450);
+            source.step(Step::Moved);
+            assert_eq!(taker.hears(atoms.XdndLeave, page)[0], old);
+            taker.point(650);
+            source.step(Step::Moved);
+            (from, _) = taker.enter(root, spot(650));
+            assert_ne!(from, old);
+        });
+        assert_eq!(received, Some(long));
         taker.answer(from, root, true);
         source.step(Step::Released { at: (650, 20), again: true });
         taker.hears(atoms.XdndLeave, root);
-        taker.enter(root, spot(650));
+        let (from, _) = taker.enter(root, spot(650));
         taker.answer(from, root, true);
         taker.hears(atoms.XdndDrop, root);
 
         taker.point(250);
         source.begin(origin, list.clone());
-        taker.enter(page, spot(250));
-        source.step(Step::Cancelled);
-        taker.hears(atoms.XdndLeave, page);
+        let (lost, _) = taker.enter(page, spot(250));
+        taker.answer(lost, page, true);
+        taker.connection.set_selection_owner(taker.window, atoms.XdndSelection, CURRENT_TIME).unwrap().check().unwrap();
+        assert_eq!(taker.hears(atoms.XdndLeave, page)[0], lost);
+        source.step(Step::Released { at: (250, 20), again: true });
+        source.connection.get_input_focus().unwrap().reply().unwrap();
+        let barrier = SelectionRequestEvent {
+            response_type: x11rb::protocol::xproto::SELECTION_REQUEST_EVENT,
+            owner: lost,
+            requestor: taker.window,
+            selection: atoms.XdndSelection,
+            target: atoms.URI_LIST,
+            property: atoms.LOOM_DRAG,
+            ..Default::default()
+        };
+        taker.connection.send_event(false, source.window, EventMask::NO_EVENT, barrier).unwrap().check().unwrap();
+        taker.next(|event| match event {
+            Event::SelectionNotify(e) => Some(assert_eq!(e.property, NONE)),
+            Event::ClientMessage(_) => panic!("lost selection reentered the target"),
+            _ => None,
+        });
+        assert_eq!(taker.connection.get_selection_owner(atoms.XdndSelection).unwrap().reply().unwrap().owner, taker.window);
+        assert!(!taker.is_watched(origin) && !taker.is_watched(page));
+
+        let retry = uri_list([Path::new("/tmp/retry.png")]);
+        for (late, accepted) in [(Some(false), true), (Some(true), false), (None, true)] {
+            taker.point(250);
+            source.begin(origin, list.clone());
+            let (old, _) = taker.enter(page, spot(250));
+            source.step(Step::Cancelled);
+            assert_eq!(taker.hears(atoms.XdndLeave, page)[0], old);
+
+            taker.point(260);
+            source.begin(origin, retry.clone());
+            let (current, _) = taker.enter(page, spot(260));
+            source.step(Step::Released { at: (260, 20), again: false });
+            source.connection.get_input_focus().unwrap().reply().unwrap();
+            if let Some(late) = late {
+                taker.late_answer(old, page, late);
+            }
+            taker.answer(current, page, accepted);
+            if accepted {
+                let [sender, _, dropped, ..] = taker.hears(atoms.XdndDrop, page);
+                assert_eq!(sender, current);
+                assert_eq!(taker.read(dropped), Some(retry.clone()));
+                taker.tell(current, atoms.XdndFinished, [page, 1, atoms.XdndActionCopy, 0, 0]);
+            } else {
+                assert_eq!(taker.hears(atoms.XdndLeave, page)[0], current);
+            }
+        }
 
         taker.point(250);
         source.begin(origin, list.clone());
@@ -796,14 +896,27 @@ mod tests {
             taker.set(above, taker.atoms.XdndAware, VERSION);
             let source = Source::connect().unwrap();
             thread::sleep(Duration::from_millis(500));
-            taker.point(200);
-            assert!(!source.covered(window).unwrap());
-            taker.button(BUTTON_PRESS_EVENT);
-            taker.point(150);
-            taker.point(50);
-            let (from, _) = taker.enter(above, spot(50));
-            assert!(source.covered(window).unwrap());
+            taker.connection.set_input_focus(InputFocus::PARENT, window, CURRENT_TIME).unwrap().check().unwrap();
+            let start = || {
+                taker.point(200);
+                assert!(!source.covered(window).unwrap());
+                taker.button(BUTTON_PRESS_EVENT);
+                taker.point(150);
+                taker.point(50);
+                let (from, _) = taker.enter(above, spot(50));
+                assert_ne!(from, window);
+                assert!(source.covered(window).unwrap());
+                from
+            };
+            let old = start();
+            for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+                taker.connection.xtest_fake_input(kind, 9, 0, taker.root, 0, 0, 0).unwrap().check().unwrap();
+            }
+            assert_eq!(taker.hears(taker.atoms.XdndLeave, above)[0], old);
+            taker.button(BUTTON_RELEASE_EVENT);
+            let from = start();
             taker.answer(from, above, true);
+            taker.late_answer(old, above, false);
             taker.button(BUTTON_RELEASE_EVENT);
             taker.hears(taker.atoms.XdndDrop, above);
         });
@@ -855,7 +968,7 @@ mod tests {
                 taker.hears(atoms.XdndLeave, page);
                 until((MOVED, 0));
                 taker.point(860);
-                taker.enter(page, spot(860));
+                let (from, _) = taker.enter(page, spot(860));
                 taker.answer(from, page, true);
                 until((LEFT, 0));
                 taker.point(870);

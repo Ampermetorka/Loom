@@ -49,7 +49,7 @@ pub fn connect() -> Option<(RustConnection, Window)> {
     Some((connection, window))
 }
 
-fn hidden_window(connection: &RustConnection, root: Window) -> Result<Window, ReplyOrIdError> {
+pub(super) fn hidden_window(connection: &RustConnection, root: Window) -> Result<Window, ReplyOrIdError> {
     let window = connection.generate_id()?;
     let events = CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE);
     connection.create_window(0, window, root, -1, -1, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &events)?.check()?;
