@@ -12,7 +12,9 @@ fn stays_bare(key: u16, input: Input<'_>) -> bool {
     let values = Values { constants: &constants, arena: &arena };
     let mut page = PageLayout::default();
     let element = page.layout.tree.create_default(Kind::Rect);
-    page.paints.resize(element as usize + 1, Default::default());
+    for _ in 0..=element {
+        page.paints.push(Default::default());
+    }
     assert!(page.is_bare_fill(element));
     let props = [EvaluatedProperty { key, value, action: None, binding: None }];
     let effects = Effects::read(values, &mut page.theme, Kind::Rect, &props, &page.limits).unwrap();
@@ -96,7 +98,9 @@ fn a_border_or_a_child_ends_a_bare_fill() {
     let mut page = PageLayout::default();
     let element = page.layout.tree.create_default(Kind::Rect);
     let child = page.layout.tree.create_default(Kind::Rect);
-    page.paints.resize(child as usize + 1, Default::default());
+    for _ in 0..=child {
+        page.paints.push(Default::default());
+    }
     page.paints[element as usize].border = 1.;
     assert!(!page.is_bare_fill(element));
     page.paints[element as usize].border = 0.;
