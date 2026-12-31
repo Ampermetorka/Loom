@@ -111,6 +111,7 @@ struct Start {
     word: usize,
     joins_previous: bool,
     is_backwards: bool,
+    single_units: bool,
     ends_with_break: bool,
 }
 
@@ -182,6 +183,9 @@ impl FieldTextRuns {
                 let units = if bytes == 1 { 1 } else { rest[..bytes].encode_utf16().count() };
                 runs.characters.push(bytes as u8);
                 runs.units.push(units as u8);
+                if units != 1 {
+                    run.single_units = false;
+                }
                 run.ends_with_break = is_break;
                 runs.bytes += bytes;
                 offset += units;
@@ -201,6 +205,7 @@ impl FieldTextRuns {
             word: self.words.len(),
             joins_previous,
             is_backwards,
+            single_units: true,
             ends_with_break: false,
         });
     }
@@ -235,8 +240,13 @@ impl FieldTextRuns {
                 run -= 1;
             }
         }
-        let mut end = self.starts[run].offset;
-        let character = self.units[self.starts[run].character..self.end(run)]
+        let start = &self.starts[run];
+        if start.single_units {
+            let character = (offset - start.offset).min(self.end(run) - start.character);
+            return Position { run, character };
+        }
+        let mut end = start.offset;
+        let character = self.units[start.character..self.end(run)]
             .iter()
             .take_while(|&&size| {
                 end += usize::from(size);
@@ -268,7 +278,11 @@ impl FieldTextRuns {
     pub fn offset(&self, position: Position) -> Option<(usize, usize)> {
         let start = self.starts.get(position.run)?;
         let sizes = &self.units[start.character..self.end(position.run)];
-        let units: usize = sizes.iter().take(position.character).map(|&size| usize::from(size)).sum();
+        let units = if start.single_units {
+            position.character.min(sizes.len())
+        } else {
+            sizes.iter().take(position.character).map(|&size| usize::from(size)).sum()
+        };
         Some((start.offset + units, start.line))
     }
 }
