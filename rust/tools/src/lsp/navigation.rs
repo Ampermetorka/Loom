@@ -52,7 +52,7 @@ fn after_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     }
 }
 
-fn resolved(path: &Path) -> PathBuf {
+pub(super) fn resolved(path: &Path) -> PathBuf {
     let of_folder = |folder: &Path| {
         let rest = path.strip_prefix(folder).ok()?;
         Some(folder.canonicalize().ok()?.join(rest))

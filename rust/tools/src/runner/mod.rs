@@ -334,6 +334,10 @@ pub(crate) fn run_as(
 }
 
 pub fn nearby(screen: &Path, name: &str) -> Option<PathBuf> {
+    nearby_with(screen, name, &Path::is_file)
+}
+
+fn nearby_with(screen: &Path, name: &str, exists: &impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let mut screen = std::path::absolute(screen).ok()?;
     if screen.components().any(|part| part == Component::ParentDir) {
         screen = files::entry_path(&screen).ok()?;
@@ -343,14 +347,23 @@ pub fn nearby(screen: &Path, name: &str) -> Option<PathBuf> {
         .skip(1)
         .take(4)
         .flat_map(|folder| [folder.join(name), folder.join("assets").join(name)])
-        .find(|path| path.is_file())
+        .find(|path| exists(path))
 }
 
 pub(crate) fn nearby_prelude(screen: &Path, env: &Environment) -> Option<PathBuf> {
+    nearby_prelude_with(screen, env, Path::is_file)
+}
+
+pub(crate) fn nearby_prelude_with(
+    screen: &Path,
+    env: &Environment,
+    exists: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     if env.trust != loom_compiler::Trust::App || env.prelude.is_some() {
         return None;
     }
-    nearby(screen, "prelude/prelude.loom").or_else(|| nearby(screen, "prelude.loom"))
+    nearby_with(screen, "prelude/prelude.loom", &exists)
+        .or_else(|| nearby_with(screen, "prelude.loom", &exists))
 }
 
 fn screen_inputs(file: &Path, env: &mut Environment) -> Result<(), String> {

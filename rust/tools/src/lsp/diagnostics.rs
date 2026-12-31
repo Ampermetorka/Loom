@@ -136,7 +136,28 @@ pub(super) struct Nearby {
     pub parsed: Result<Prelude, CompileError>,
 }
 
-pub(super) type Preludes = RefCell<HashMap<PathBuf, Rc<Nearby>>>;
+#[derive(Default)]
+pub(super) struct Preludes {
+    // Keep only prelude paths here. Looking up each missing candidate in ByPath
+    // would resolve every open document on each keystroke.
+    pub open: HashMap<String, PathBuf>,
+    pub parsed: RefCell<HashMap<PathBuf, Rc<Nearby>>>,
+}
+
+impl Preludes {
+    fn unsaved(&self, path: &Path) -> bool {
+        if self.open.is_empty() {
+            return false;
+        }
+        let opened = |target: &Path| self.open.values().any(|open| open == target);
+        // A linked assets folder may have a different name in the editor.
+        (opened(path)
+            || (path.parent().is_some_and(Path::is_dir) && opened(&navigation::resolved(path))))
+            && path
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    }
+}
 
 pub(super) fn nearby(
     preludes: &Preludes,
@@ -149,20 +170,17 @@ pub(super) fn nearby(
         return None;
     }
     let page = page?;
-    let path = crate::runner::nearby_prelude(page, env)?;
-    let path = path.canonicalize().unwrap_or(path);
+    let path = crate::runner::nearby_prelude_with(page, env, |path| {
+        path.is_file() || preludes.unsaved(path)
+    })?;
+    let path = navigation::resolved(&path);
     if path == page {
         return None;
     }
-    let open = docs.find(&path);
-    if let Some(known) = preludes.borrow().get(&path)
-        && open.is_none_or(|(uri, doc)| {
-            *uri == known.uri && doc.text.as_str() == known.open.text.as_str()
-        })
-    {
+    if let Some(known) = preludes.parsed.borrow().get(&path) {
         return Some(known.clone());
     }
-    let (uri, open, read) = match open {
+    let (uri, open, read) = match docs.find(&path) {
         Some((uri, doc)) => (uri.clone(), doc.clone(), Ok(())),
         None => {
             let (text, read) = match profile::read_text(&path) {
@@ -179,7 +197,7 @@ pub(super) fn nearby(
             error
         });
     let found = Rc::new(Nearby { uri, open, parsed });
-    preludes.borrow_mut().insert(path, found.clone());
+    preludes.parsed.borrow_mut().insert(path, found.clone());
     Some(found)
 }
 

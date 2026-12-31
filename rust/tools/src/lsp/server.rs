@@ -247,7 +247,8 @@ impl Server {
     }
     fn discard(&mut self, uri: &str) {
         self.docs.remove(uri);
-        self.preludes.get_mut().clear();
+        self.preludes.open.remove(uri);
+        self.preludes.parsed.get_mut().clear();
         self.new_aliases.remove(uri);
         self.prelude_dirty |= self.is_prelude(uri);
         self.revisions.remove(uri);
@@ -292,8 +293,12 @@ impl Server {
                 self.prelude_dirty = true;
                 return;
             }
+            let cached = self.preludes.parsed.get_mut().remove(&path).is_some();
             let is_nearby_prelude = self.host.prelude_path.is_none()
-                && path.file_name().is_some_and(|name| name == "prelude.loom");
+                && (cached || path.file_name().is_some_and(|name| name == "prelude.loom"));
+            if opened && is_nearby_prelude {
+                self.preludes.open.insert(uri.into(), path);
+            }
             for (other, doc) in &self.docs {
                 if other != uri
                     && !self.dirty.contains(other)
@@ -409,7 +414,7 @@ impl Server {
             "textDocument/didSave" | "workspace/didChangeWatchedFiles"
         ) {
             diagnostics::refresh_saved(&mut self.reports);
-            self.preludes.get_mut().clear();
+            self.preludes.parsed.get_mut().clear();
             self.prelude_dirty |= params
                 .field("textDocument")
                 .string("uri")

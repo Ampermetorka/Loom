@@ -695,6 +695,85 @@ fn each_folder_gets_the_names_of_its_own_nearby_prelude() {
 }
 
 #[test]
+fn a_new_prelude_is_visible_before_its_first_save_and_disappears_on_close() {
+    let folder = Folder::new("new-prelude", &[("page.loom", "Badge()\n")]);
+    let page = navigation::uri(&folder.0.join("page.loom"));
+    let prelude = navigation::uri(&folder.0.join("prelude.loom"));
+    let mut server = started(Default::default(), Default::default());
+    exchange(&mut server, &[open(&page, "Badge()\n")]);
+    let before = published(&mut server, &page);
+    assert!(before.iter().any(|m| m.contains("Badge")), "{before:?}");
+    exchange(&mut server, &[open(&prelude, BADGE)]);
+    assert!(published(&mut server, &page).is_empty());
+    assert!(offers(&mut server, &page, "Badge"));
+    assert_eq!(
+        places(&mut server, "definition", &page, 2),
+        std::slice::from_ref(&prelude)
+    );
+    assert_eq!(
+        places(&mut server, "references", &page, 2),
+        [prelude.clone(), page.clone()]
+    );
+    for (version, text, visible) in [(2, CHIP, false), (3, BADGE, true)] {
+        let change = format!(
+            r#"{{"method":"textDocument/didChange","params":{{
+                "textDocument":{{"uri":{},"version":{version}}},
+                "contentChanges":[{{"text":{}}}]
+            }}}}"#,
+            quote(&prelude),
+            quote(text)
+        );
+        exchange(&mut server, &[change]);
+        assert_eq!(offers(&mut server, &page, "Badge"), visible);
+        assert_eq!(published(&mut server, &page).is_empty(), visible);
+    }
+    let close = format!(
+        r#"{{"method":"textDocument/didClose","params":{{"textDocument":{{"uri":{}}}}}}}"#,
+        quote(&prelude)
+    );
+    exchange(&mut server, &[close]);
+    assert_eq!(published(&mut server, &page), before);
+    assert!(!offers(&mut server, &page, "Badge"));
+}
+
+#[test]
+fn a_new_prelude_and_a_saved_one_follow_the_same_folder_order() {
+    let folder = Folder::new(
+        "new-prelude-order",
+        &[("prelude.loom", CHIP), ("screens/page.loom", "Badge()\n")],
+    );
+    let page = navigation::uri(&folder.0.join("screens/page.loom"));
+    let near = navigation::uri(&folder.0.join("screens/prelude.loom"));
+    let mut server = started(Default::default(), Default::default());
+    exchange(&mut server, &[open(&near, BADGE), open(&page, "Badge()\n")]);
+    assert_eq!(places(&mut server, "definition", &page, 2), [near]);
+    fs::create_dir_all(folder.0.join("assets/prelude")).unwrap();
+    let nested = folder.0.join("assets/prelude/prelude.loom");
+    fs::write(&nested, BADGE).unwrap();
+    assert_eq!(
+        places(&mut server, "definition", &page, 2),
+        [navigation::uri(&nested)]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_prelude_in_linked_assets_keeps_its_editor_uri() {
+    let folder = Folder::new("linked-prelude", &[("page.loom", "Badge()\n")]);
+    let shared = folder.0.join("shared");
+    fs::create_dir(&shared).unwrap();
+    std::os::unix::fs::symlink(shared, folder.0.join("assets")).unwrap();
+    let page = navigation::uri(&folder.0.join("page.loom"));
+    let prelude = navigation::uri(&folder.0.join("assets/prelude.loom"));
+    let mut server = started(Default::default(), Default::default());
+    exchange(
+        &mut server,
+        &[open(&prelude, BADGE), open(&page, "Badge()\n")],
+    );
+    assert_eq!(places(&mut server, "definition", &page, 2), [prelude]);
+}
+
+#[test]
 fn the_nearby_prelude_is_read_again_after_a_change_a_close_and_a_removal() {
     let folder = Folder::new(
         "changed-prelude",
