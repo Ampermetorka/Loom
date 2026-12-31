@@ -31,6 +31,7 @@ use loom_runtime::{
         input_keys::{self, System},
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
+        search::query,
         typing::{Row, Rows, Segmented, Typed, Typing},
     },
     display::{Display, Grid, Stage, Theme},
@@ -63,6 +64,40 @@ pub(super) fn error(doc: &Document, e: loom_runtime::values::Error) -> String {
             format!("{}: {e:?}", doc.functions[i as usize])
         }
         _ => reason(e),
+    }
+}
+
+pub(super) struct TypedField {
+    pub identity: InstanceId,
+    pub multiline: bool,
+    pub limit: usize,
+    pub allow: String,
+    pub search: bool,
+}
+
+impl TypedField {
+    pub fn append(self, current: &str, input: &str) -> Result<String, String> {
+        let mut typing = Typing::new(self.identity, current, self.multiline, self.limit, Keyboard::SYSTEM);
+        typing.is_search = self.search;
+        typing.editor.edit.allow = self.allow;
+        typing
+            .apply(&characters(), &Rows::default(), Keyboard::SYSTEM, Typed::Text(input))
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(typing.editor.edit.text().to_owned())
+    }
+}
+
+fn characters() -> Segmented {
+    Segmented {
+        clusters: |text| {
+            loom_strings::characters(text)
+                .scan(0, |end, c| {
+                    *end += c.len();
+                    Some(*end)
+                })
+                .collect()
+        },
+        words: |_| vec![],
     }
 }
 
@@ -211,6 +246,7 @@ pub(super) struct Screen<'a> {
     pub styles: Option<&'a TextStyles>,
     private_edits: BTreeSet<usize>,
     pub(super) secret_values: std::collections::HashMap<InstanceId, String>,
+    pub(super) search_drafts: std::collections::HashMap<InstanceId, String>,
 }
 
 /// Called at the points where a window would redraw: once the page is open and after every mocked reply.
@@ -428,6 +464,7 @@ impl Screen<'_> {
                 styles,
                 private_edits: BTreeSet::new(),
                 secret_values: std::collections::HashMap::new(),
+                search_drafts: std::collections::HashMap::new(),
             };
             match surface.rows {
                 RowWindow::Standard => {}
@@ -1529,6 +1566,15 @@ impl Screen<'_> {
         Ok(())
     }
 
+    pub(super) fn held_text(&self, index: usize) -> String {
+        let current = self.text(index);
+        self.search_drafts
+            .get(&self.runtime.instances()[index].identity)
+            .filter(|draft| query(draft) == current)
+            .cloned()
+            .unwrap_or(current)
+    }
+
     fn edit_field_key(
         &mut self,
         index: usize,
@@ -1585,7 +1631,8 @@ impl Screen<'_> {
             return Ok(true);
         }
         let limit = number(PropKey::Limit) as usize;
-        let text = self.text(index);
+        let current = self.text(index);
+        let text = self.held_text(index);
         let identity = self.runtime.instances()[index].identity;
         let keyboard = self.keyboard.get_or_insert_with(Default::default);
         let rows = if edge || matches!(key, "home" | "end" | "up" | "down") {
@@ -1601,17 +1648,7 @@ impl Screen<'_> {
         let typing = keyboard.field_editor(identity, &text);
         typing.editor.edit.multiline = field.takes_lines();
         typing.editor.edit.limit = limit;
-        let rules = Segmented {
-            clusters: |text| {
-                loom_strings::characters(text)
-                    .scan(0, |end, c| {
-                        *end += c.len();
-                        Some(*end)
-                    })
-                    .collect()
-            },
-            words: |_| vec![],
-        };
+        let rules = characters();
         let key = Typed::Key {
             code: chord.code,
             letter,
@@ -1620,9 +1657,13 @@ impl Screen<'_> {
         let result = typing
             .apply(&rules, &rows, system, key)
             .map_err(|e| format!("{e:?}"))?;
-        let updated = typing.editor.edit.text();
-        if updated != text {
-            let value = Value::string(updated);
+        let mut updated = typing.editor.edit.text().to_owned();
+        if kind == LayoutKind::SearchField {
+            let value = query(&updated).to_owned();
+            self.search_drafts.insert(identity, std::mem::replace(&mut updated, value));
+        }
+        if updated != current {
+            let value = Value::string(&updated);
             self.enter(index, PropKey::Text, value)?;
         }
         Ok(result.handled)

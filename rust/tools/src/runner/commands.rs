@@ -179,21 +179,63 @@ impl Screen<'_> {
         input: &str,
     ) -> Result<bool, String> {
         use loom_compiler::NodeKind;
+        use loom_runtime::controls::search::query;
         if kind == NodeKind::CodeField as u8 {
             return self.type_code(i, input, secret);
         }
         if secret {
-            return self.type_secret_text(i, input);
+            return self.type_secret_text(i, kind, input);
         }
         if kind == NodeKind::KeyEntry as u8 {
             return self.type_key_entry(i, input);
         }
-        let mut text = self.text(i);
-        text.push_str(input);
+        let search = kind == NodeKind::SearchField as u8;
+        let identity = self.runtime.instances()[i].identity;
+        let current = self.text(i);
+        let held = self.held_text(i);
+        let mut text = self.typed(i, kind, &held, input)?;
+        if search && self.property(i, PropKey::Rich).is_none() {
+            let value = query(&text).to_owned();
+            self.search_drafts.insert(identity, std::mem::replace(&mut text, value));
+        }
+        let listens = [PropKey::Text, PropKey::Binding, PropKey::OnChange]
+            .into_iter()
+            .any(|key| self.prop(i, key).is_some_and(|p| p.binding.is_some() || p.action.is_some()));
+        if listens && text == current && !input.is_empty() {
+            return Ok(true);
+        }
         self.enter(i, PropKey::Text, Value::string(&text))
     }
 
-    fn type_secret_text(&mut self, i: usize, input: &str) -> Result<bool, String> {
+    fn typed(&self, i: usize, kind: u8, current: &str, input: &str) -> Result<String, String> {
+        use loom_compiler::NodeKind;
+        use loom_runtime::controls::editing::FieldActions;
+        if self.property(i, PropKey::Rich).is_some() {
+            return Ok(format!("{current}{input}"));
+        }
+        let number = |key| {
+            self.property(i, key)
+                .and_then(|v| v.as_finite_double())
+                .unwrap_or(0.)
+        };
+        let field = FieldActions {
+            plain: kind == NodeKind::TextField as u8,
+            line_limit: number(PropKey::LineLimit) as i64,
+            secure: self.flag(i, PropKey::Secure),
+            ..Default::default()
+        };
+        let allow = self.property(i, PropKey::Allow);
+        super::screen::TypedField {
+            identity: self.runtime.instances()[i].identity,
+            multiline: field.takes_lines(),
+            limit: number(PropKey::Limit) as usize,
+            allow: allow.and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+            search: kind == NodeKind::SearchField as u8,
+        }
+        .append(current, input)
+    }
+
+    fn type_secret_text(&mut self, i: usize, kind: u8, input: &str) -> Result<bool, String> {
         if self
             .prop(i, PropKey::OnChange)
             .and_then(|p| p.action)
@@ -202,9 +244,13 @@ impl Screen<'_> {
             return Ok(false);
         }
         let identity = self.runtime.instances()[i].identity;
-        let entry = self.secret_values.entry(identity).or_default();
-        entry.push_str(input);
+        let current = self.secret_values.get(&identity).cloned().unwrap_or_default();
+        let entry = self.typed(i, kind, &current, input)?;
+        if entry == current && !input.is_empty() {
+            return Ok(true);
+        }
         let length = entry.encode_utf16().count() as i64;
+        self.secret_values.insert(identity, entry);
         let report = crate::protocol::object([
             ("kind", Value::string("type")),
             ("length", Value::Int(length)),

@@ -1888,3 +1888,134 @@ test "fieldKey hiding the focused field and passing stops editing and blurs once
     assert_eq!(report.summary(), "9 passed, 0 failed", "{}", report.json());
 }
 
+
+#[test]
+fn typed_text_follows_the_rules_of_the_field() {
+    let dir = temp_dir("typed-rules");
+    let path = dir.join("typed.loom");
+    fs::write(
+        &path,
+        r#"state name = ""
+state note = ""
+state query = ""
+state code = ""
+state digits = ""
+state changes = 0
+state length = 0
+state rich = ""
+state short = ""
+state numbers = ""
+state counted = ""
+state searches = 0
+VStack {
+    TextField("Name", text: $name).id("name")
+    TextField("Note", text: $note).id("note").lineLimit(3)
+    SearchField("Search", text: $query).id("search")
+    SearchField("Short", text: $short).id("short").limit(3)
+    SearchField("Numbers", text: $numbers).id("numbers").allow("[0-9]+")
+    SearchField("Counted", text: $counted).id("counted").onChange { searches += 1 }
+    TextField("Code", text: $code).id("code").limit(4)
+    TextField("Digits", text: $digits).id("digits").allow("[0-9]").onChange { changes += 1 }
+    TextField("Pin").secretField("auth.pin").onChange { length = newValue.length }.id("pin")
+    TextField("Rich", text: $rich).id("rich").rich(["transforms": false])
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "one line drops line breaks" {
+    type("name", "a\nb\nc")
+    expect(name == "abc")
+    type("search", "d\ne")
+    expect(query == "d e")
+}
+test "a search field trims its value and keeps the typed text" {
+    type("search", " ")
+    expect(query == "")
+    type("search", " b ")
+    expect(query == "b")
+    type("search", "c\n")
+    expect(query == "b c")
+}
+test "a search field cuts and rejects after joining the lines" {
+    type("short", "a\nbcd")
+    expect(short == "a b")
+    type("numbers", "1\n2")
+    expect(numbers == "")
+}
+test "delete edits the typed text of a search field" {
+    type("counted", "b ")
+    focus("counted")
+    key("delete")
+    expect(counted == "b" && searches == 1)
+}
+test "typing after delete keeps what delete left" {
+    type("counted", "b ")
+    focus("counted")
+    key("delete")
+    type("counted", "c")
+    expect(counted == "bc" && searches == 2)
+}
+test "delete after two types keeps the space" {
+    type("counted", "b ")
+    type("counted", "c")
+    focus("counted")
+    key("delete")
+    expect(counted == "b" && searches == 3)
+    type("counted", "d")
+    expect(counted == "b d")
+}
+test "arrows move over the trailing space" {
+    type("counted", "b ")
+    focus("counted")
+    key("left")
+    key("forwardDelete")
+    expect(counted == "b" && searches == 1)
+    type("counted", "c")
+    expect(counted == "bc")
+}
+test "delete before the trailing space" {
+    type("counted", "b ")
+    focus("counted")
+    key("left")
+    key("delete")
+    expect(counted == "" && searches == 2)
+}
+test "delete in an empty search field does nothing" {
+    focus("counted")
+    key("delete")
+    type("counted", " ")
+    key("delete")
+    expect(counted == "" && searches == 0)
+}
+test "several lines keep one break for each" {
+    type("note", "a\nb\nc")
+    expect(note == "a\nb\nc")
+}
+test "a rich field is left to the host editor" {
+    type("rich", "a\nb")
+    expect(rich == "a\nb")
+}
+test "limit cuts the text" {
+    type("code", "123456")
+    expect(code == "1234")
+    type("code", "7")
+    expect(code == "1234")
+}
+test "rejected text changes nothing" {
+    type("digits", "12")
+    type("digits", "x")
+    expect(digits == "12" && changes == 1)
+}
+test "a secret field counts what the field keeps" {
+    type("pin", "12\n34")
+    expect(length == 4)
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &env_with_ui(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "14 passed, 0 failed", "{}", report.json());
+}

@@ -328,7 +328,7 @@ pub struct Typing {
     pub editor: FieldEditor,
     pub drag: FieldDrag,
     pub(crate) secret: bool,
-    pub(crate) is_search: bool,
+    pub is_search: bool,
     held_text: Option<HeldText>,
     pub synced: SyncedText,
     editing: Editing,
