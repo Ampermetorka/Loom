@@ -264,6 +264,7 @@ impl Data<'_> {
         let items = match context {
             Context::Comment => vec![],
             Context::Text(_) => self.text_completions(&partial),
+            Context::Code if self.is_test() => self.test_completions(from, &partial),
             Context::Code => {
                 let is_after = |c| from > 0 && units.is(from - 1, c);
                 let line = units.line_before(from);
@@ -1403,7 +1404,9 @@ impl Data<'_> {
             })
         });
         let modifier = index.modifier_docs.get(name);
-        let entry: Arc<Entry> = if let Some(entry) = local.flatten() {
+        let entry: Arc<Entry> = if self.is_test() {
+            self.test_form(&call, cursor)?
+        } else if let Some(entry) = local.flatten() {
             entry.into()
         } else if is_field() {
             let parameters = physics::parameters(name);
@@ -1505,6 +1508,9 @@ impl Data<'_> {
         let rest = (range.end..units.len())
             .map(|i| units.text(i..i + 1))
             .find(|s| trim(s) != "");
+        if self.is_test() {
+            return self.test_documentation(range, rest.as_deref());
+        }
         if !has_dot
             && rest.as_deref() == Some(":")
             && let Some(call) = enclosing_call(units, range.start, false)

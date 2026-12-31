@@ -11,6 +11,7 @@ use loom_tools::{
         server::{Hints, Host, Server},
     },
     protocol::{Fields, encode},
+    runner::steps::validate,
 };
 
 fn value(text: &str) -> Value {
@@ -41,11 +42,13 @@ impl Client {
         let position = before.replace("\r\n", "\n").replace('\r', "\n");
         let line = position.rsplit('\n').next().unwrap();
         let text = quote(&format!("{before}{after}"));
-        let document = format!(r#"{{"textDocument":{{"uri":"untitled:a","text":{text}}}}}"#);
+        let is_test = ["test ", "frame.", "‸"].iter().any(|s| source.starts_with(s));
+        let uri = if is_test { "file:///pages/a.test.loom" } else { "untitled:a" };
+        let document = format!(r#"{{"textDocument":{{"uri":"{uri}","text":{text}}}}}"#);
         self.message("", "textDocument/didOpen", &document);
         let (row, column) = (position.matches('\n').count(), line.encode_utf16().count());
         let place = format!(r#"{{"line":{row},"character":{column}}}"#);
-        let params = format!(r#"{{"textDocument":{{"uri":"untitled:a"}},"position":{place}}}"#);
+        let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{place}}}"#);
         self.ask(&format!("textDocument/{method}"), &params)
     }
 
@@ -2202,5 +2205,81 @@ fn hover_follows_argument_labels_across_whitespace_and_comments() {
             "title: string *field · Row*",
             "{call}"
         );
+    }
+}
+
+#[test]
+fn test_files_complete_commands_and_expressions() {
+    let mut client = Client::new(Host::default());
+    let commands = client.labels("test \"a\" {\n    ‸\n}");
+    assert_eq!(commands, loom_compiler::fixture::COMMANDS);
+    for (source, expected) in [
+        ("‸", "test \"name\" {}"),
+        ("frame.‸", ""),
+        ("test \"a\" {\n    tap(\"b\")\n    sc‸\n}", "scroll()"),
+        ("test \"a\" {\n    expect(ele‸)\n}", "element()"),
+        ("test \"a\" {\n    expect([sta‸])\n}", "state() startsWith() padStart()"),
+        ("test \"a\" {\n    expect(element(\"b\").scr‸)\n}", "scrollOffset"),
+        ("test \"a\" {\n    expect(element(\"b\").frame.‸)\n}", "x y width height"),
+        ("test \"a\" {\n    expect(state(\"b\").‸)\n}", ""),
+        ("test \"a\" {\n    expect(random‸)\n}", ""),
+        ("test \"a\" {\n    // ta‸\n}", ""),
+    ] {
+        assert_eq!(client.inserted(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn test_files_explain_commands_and_expressions() {
+    let mut client = Client::new(Host::default());
+    let at = |text: &str| format!("test \"a\" {{\n    {text}\n}}");
+    for (source, expected) in [
+        ("tap(‸)", "tap(\"id\", x: 30, y: 10) #0"),
+        ("tap(\"b\", y: ‸)", "tap(\"id\", x: 30, y: 10) #2"),
+        ("scroll(‸)", "scroll(180, id: \"list\") #0"),
+        ("scroll(to: 1, id: ‸)", "scroll(to: 180, id: \"list\") #1"),
+        ("set(a: 1, b: ‸)", "set(slot: value, …) #0"),
+        ("fixture(‸)", "fixture(\"name\") #0"),
+        ("expect(‸)", "expect(expr) #0"),
+        ("expect(element(‸))", "element(\"id\") #0"),
+        ("expect(tap(‸))", ""),
+        ("expect(badge(‸))", ""),
+        ("expect(Text(‸))", ""),
+        ("expect(count(‸))", "count(collection: list|record|string, predicate?: x => bool) -> int #0"),
+    ] {
+        assert_eq!(client.help(&at(source)), expected, "{source}");
+    }
+    for (source, expected) in [
+        ("sw‸ipe(\"b\", \"c\")", "swipe(\"row-id\", \"option-id\") *action · Test Command*"),
+        ("handle(\"b\", ar‸gs: [])", "handle(\"name\", args: […]) *action · Test Command*"),
+        ("expect(element(\"b\").ex‸ists)", "element(\"id\").exists *field · Test Expression*"),
+        ("expect(a ? ta‸p : b)", ""),
+    ] {
+        assert_eq!(client.hover(&at(source)), expected, "{source}");
+    }
+    assert_eq!(client.help("Text(\"a\").tap(‸)"), "");
+}
+
+#[test]
+fn the_runner_accepts_every_explained_command() {
+    let mut client = Client::new(Host::default());
+    for name in loom_compiler::fixture::COMMANDS {
+        let source = format!("test \"a\" {{ ‸{name}(1) }}");
+        let answer = client.at_mark("hover", &source);
+        let text = answer.field("contents").string("value").unwrap();
+        let forms = text.strip_prefix("```loom\n").unwrap().split("\n```").next().unwrap();
+        for form in forms.lines() {
+            let step = form.replace(", …", "").replace("[…]", "[]");
+            let test = format!("test \"a\" {{ {step} }}");
+            let blocks = loom_compiler::fixture::parse(&test, "test").unwrap();
+            let arguments = &blocks[0].steps[0].arguments;
+            let keys: Vec<_> = arguments.iter().filter_map(|(key, _)| key.as_deref()).collect();
+            let count = arguments.len() - keys.len();
+            if *name == "scenario" {
+                assert_eq!((count, keys.len()), (1, 0));
+            } else {
+                assert_eq!(validate(name, count, &keys, false), Ok(()), "{form}");
+            }
+        }
     }
 }

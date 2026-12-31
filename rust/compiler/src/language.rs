@@ -14,6 +14,8 @@ pub mod entries;
 pub mod physics;
 #[path = "../../tools/src/lsp/symbols.rs"]
 pub mod symbols;
+#[path = "../../tools/src/lsp/test_commands.rs"]
+mod test_commands;
 #[path = "../../tools/src/lsp/units.rs"]
 pub mod units;
 
