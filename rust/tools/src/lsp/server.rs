@@ -265,6 +265,8 @@ impl Server {
         self.changed(uri);
     }
     fn changed(&mut self, uri: &str) {
+        self.outgoing
+            .retain(|message| message.field("params").string("uri") != Some(uri));
         self.revision += 1;
         let opened = self.revisions.insert(uri.into(), self.revision).is_none();
         self.dirty.retain(|s| s != uri);
