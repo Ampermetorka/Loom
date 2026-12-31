@@ -1,6 +1,5 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-import CLoomHost
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -118,64 +117,5 @@ final class GameTests: SteppedScreenTestCase {
         let end = screen.window(ball).apply(CGPoint(x: 10, y: 10))
         XCTAssertEqual(end.x, 60, accuracy: 6)
         screen.up(CGPoint(x: 60, y: 60), button: 0, clicks: 1, modifiers: 0)
-    }
-
-    func testAGameAtRestAsksForNoFrameAndLeavesNothingBehind() throws {
-        let screen = try open(Self.art + """
-        state shown = true
-        state clip = "idle"
-        VStack { if shown { \(world("Tilemap(\"level\", scale: 10); Sprite(\"hero\", clip: clip).offset(x: 60, y: 40)")) } }
-        """)
-        run(screen, 0.2)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.count, 2)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 0)
-        XCTAssertNil(screen.clock.next)
-        set(screen, "clip", .string("walk"))
-        XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 1)
-        run(screen, 0.3)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.count, 3)
-        set(screen, "clip", .string("idle"))
-        run(screen, 0.1)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 0)
-        set(screen, "shown", .bool(false))
-        XCTAssertEqual(screen.hostedPage?.gameStats?.count, 0)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 0)
-    }
-
-    private func pixel(at x: UInt32, _ draw: @escaping () -> Void) throws -> Data {
-        try paintedData(size) { _ in draw(); loom_host_cut(x, 0, 1, 1) }
-    }
-
-    func testNewEditsDoNotStarveADeferredTile() throws {
-        let map = "tilemap wide(tileset: \"tiles\", tile: 1, columns: 4, legend: [\"#\": 0], data: \"\(String(repeating: "#", count: 112))\")\n"
-        let screen = try open(Self.art + map + world("Tilemap(\"wide\")"))
-        func edit(_ count: Int, _ gid: Int) {
-            for chunk in 0..<count { screen.runtime.handle("tile", [.int(16 * chunk), .int(0), .int(gid)]) }
-            run(screen, 1.0 / 60)
-        }
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 7)
-        edit(7, 3)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 13)
-        screen.runtime.handle("checkTile", [.int(96), .int(0)])
-        XCTAssertEqual(screen.runtime.value(of: "picked"), .int(3))
-        var gid = 1
-        let actual = try pixel(at: 96) {
-            let before = screen.hostedPage?.gameStats?.drawn ?? -1
-            edit(6, gid)
-            XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - before, 6)
-            gid = gid == 1 ? 3 : 1
-        }
-        let expected = try pixel(at: 96) { Canvas().fill(CGRect(x: 96, y: 0, width: 1, height: 1), Ink(1, 1, 0)) }
-        XCTAssertEqual(actual, expected)
-        run(screen, 0.1)
-        XCTAssertNil(screen.clock.next)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 0)
-    }
-
-    func testAPageWithoutAGameKeepsNoPictures() throws {
-        XCTAssertNil(try open("Text(\"plain\")").hostedPage?.gameStats)
-        let screen = try open("import p2d\nPhysics { Rect().frame(width: 10, height: 10).body(.dynamic) }")
-        run(screen, 0.1)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.count, 0)
     }
 }

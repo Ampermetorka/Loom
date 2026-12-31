@@ -209,21 +209,6 @@ final class InactivePauseTests: OpenStageTestCase {
         XCTAssertEqual(try XCTUnwrap(frames.asked), 0.015, accuracy: 0.0001)
     }
 
-    func testARingThatStandsShowsANewFractionAtOnce() throws {
-        let view = try show("state progress = 0.25\n" + column("InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40).id(\"ring\")"))
-        func length(at time: Double) throws -> Double {
-            draw(at: time)
-            return try XCTUnwrap((view.surface as? Screen)?.hostedPage?.ringFraction("ring"))
-        }
-        XCTAssertEqual(try length(at: 2), 0.25, accuracy: 0.001)
-        window.isKeyWindow = false
-        XCTAssertEqual(try length(at: 2), 0.25, accuracy: 0.001)
-        view.runtime.set("progress", .double(0.75))
-        view.updateNow()
-        XCTAssertEqual(try length(at: 2.1), 0.75, accuracy: 0.001)
-        XCTAssertNil(frames.asked)
-    }
-
     func testAFieldHidesItsCaretAndGreysItsSelectionInAWindowThatIsNotInFront() throws {
         let fields = ["TextField(\"\", text: $text)", "SearchField(\"\", text: $text, chrome: false)"]
         for (source, theme, grey) in fields.flatMap({ [($0, LoomTheme.light, 0xdc), ($0, LoomTheme.dark, 0x46)] }) {

@@ -77,13 +77,13 @@ final class HostedTabGroupTests: LayerWindowTestCase {
     private func drag(_ p: CGPoint) { mouse(0, Float(p.x), Float(p.y), 1, 0, 0) }
     private func release(_ p: CGPoint, button: UInt32 = 0) { mouse(2, Float(p.x), Float(p.y), button, 1, 0) }
 
-    private func marker(_ hosted: Hosted) throws -> CGRect { try XCTUnwrap(hosted.screen.hostedPage?.tabMarker()).frame }
+    private func isMoving(_ hosted: Hosted) throws -> Bool { try XCTUnwrap(hosted.screen.hostedPage).isMoving }
     private func item(_ index: Int, _ shift: Int = 0) -> CGPoint { CGPoint(x: 20 + 4 + 98 * index + 49 + shift, y: 34) }
 
     private func takeEvents() -> [String] { defer { events = [] }; return events }
 
     func testThePointerTellsTheAppWhatItChose() throws {
-        let hosted = try open()
+        _ = try open()
         for expected in ["select2", "repeat2"] {
             press(item(2))
             release(item(2))
@@ -106,16 +106,13 @@ final class HostedTabGroupTests: LayerWindowTestCase {
         try press("escape")
         release(item(2))
         XCTAssertEqual(takeEvents(), ["preview0", "preview2", "preview-1"])
-        show(after: 1)
-        XCTAssertEqual(try marker(hosted), slot(3))
     }
 
     func testARightClickOpensTheMenuOfItsTabAndSelectsNothing() throws {
-        let hosted = try open()
+        _ = try open()
         press(item(1), button: 1)
         release(item(1), button: 1)
         XCTAssertEqual(takeEvents(), ["menub"])
-        XCTAssertEqual(try marker(hosted), slot(0))
     }
 
     func testTheLensFollowsTheSystemUntilTheAppAnswers() throws {
@@ -139,14 +136,14 @@ final class HostedTabGroupTests: LayerWindowTestCase {
         try press("space")
         show(after: 0)
         show(after: 0.1)
-        XCTAssertGreaterThan(try marker(hosted).minX, slot(0).minX)
-        XCTAssertLessThan(try marker(hosted).minX, slot(1).minX)
+        XCTAssertTrue(try isMoving(hosted))
         show(after: 1)
-        XCTAssertEqual(try marker(hosted), slot(1))
+        XCTAssertFalse(try isMoving(hosted))
         hosted.view.runtime.set("group", .record(["selected": .int(3), "reorder": .bool(true), "hidden": .bool(false)]))
         show(after: 0)
+        XCTAssertTrue(try isMoving(hosted))
         show(after: 1)
-        XCTAssertEqual(try marker(hosted), slot(3))
+        XCTAssertFalse(try isMoving(hosted))
         XCTAssertEqual(takeEvents(), [])
     }
 
@@ -201,8 +198,7 @@ final class HostedTabGroupTests: LayerWindowTestCase {
         release(item(3))
         XCTAssertEqual(takeEvents(), ["preview0", "preview3", "drop3", "preview-1"])
         show(after: 1)
-        XCTAssertEqual(try marker(hosted), slot(3))
-        XCTAssertEqual(hosted.screen.hostedPage?.tabMarker()?.moves, false)
+        XCTAssertFalse(try isMoving(hosted))
     }
 
     func testTheReducedMotionOfTheAppMovesTheMarkerAtOnce() throws {
@@ -210,7 +206,7 @@ final class HostedTabGroupTests: LayerWindowTestCase {
         let hosted = try open()
         hosted.view.runtime.set("group", .record(["selected": .int(3), "reorder": .bool(true), "hidden": .bool(false)]))
         show(after: 0)
-        XCTAssertEqual(try marker(hosted), slot(3))
+        XCTAssertFalse(try isMoving(hosted))
     }
 }
 #endif

@@ -173,6 +173,23 @@ fn editing_earlier_chunks_does_not_starve_the_last_one() {
 }
 
 #[test]
+fn a_game_at_rest_asks_for_no_frame_and_leaves_no_picture_behind() {
+    let map = desktop_world(r#"Tilemap("level", scale: 10); Sprite("hero", clip: clip).offset(x: 60, y: 40)"#, "");
+    let mut page = opened(&format!("{DESKTOP_ART}state shown = true\nstate clip = \"idle\"\nVStack {{ if shown {{ {map} }}; Physics(bounds: false) {{ Rect().frame(width: 1, height: 1) }}.frame(width: 1, height: 1) }}"), 160., 120.);
+    page.run(12, 60.);
+    assert_eq!((pictures(&page), wakes(&page)), (2, false));
+    page.set("clip", Input::Text("walk"));
+    assert!(wakes(&page));
+    page.run(18, 60.);
+    assert_eq!(pictures(&page), 3);
+    page.set("clip", Input::Text("idle"));
+    page.run(6, 60.);
+    assert!(!wakes(&page));
+    page.set("shown", Input::Bool(false));
+    assert_eq!((pictures(&page), wakes(&page)), (0, false));
+}
+
+#[test]
 fn split_chunks_redraw_only_the_visible_changed_parts() {
     let source = format!(r#"{DESKTOP_ART}
         state zoom = 1

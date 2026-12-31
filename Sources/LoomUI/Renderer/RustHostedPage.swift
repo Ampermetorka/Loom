@@ -217,42 +217,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                             reveal: field(), letters: field(), maskEnd: field(), path: path(), mask: path())
     }
 
-    func ringFraction(_ id: String) -> Double? { var reply = observe([.string("ringFraction"), .string(id)]); return reply?.double() }
     var nextWake: Double? { nextWake(includingParts: false) }
     func nextWake(includingParts: Bool) -> Double? {
         var reply = observe([.string(includingParts ? "nextWake" : "frameWake"), .double(now)])
         return reply?.double()
-    }
-
-    func pictureClip(_ name: String, inPage: Bool = false) -> CGRect? { var reply = observe([.string(inPage ? "pictureClipInPage" : "pictureClip"), .string(name)]); return reply?.rect() }
-
-    func tabMarker() -> TabGroup.Marker? {
-        guard var r = observe([.string("tabMarker")]), r.byte() != nil, let frame = r.rect(), let radius = r.double(), let pill = r.double(), let plate = r.double(),
-              let pickup = r.rect(), let corner = r.double(), let opacity = r.double() else { return nil }
-        return .init(frame: frame, pill: pill, plates: [(frame, radius, plate), (pickup, corner, opacity)], moves: isMoving)
-    }
-
-    typealias ParticleFrame = (id: UInt64, runs: Int, sources: Int, cells: [Int], sparks: [Spark], names: [String], sides: [Double], additive: Bool)
-    func particles(_ index: Int = 0) -> ParticleFrame? {
-        guard var reply = observe([.string("particles"), .int(index)]), let id = reply.integer(8), let runs = reply.count(), let sources = reply.count(), let additive = reply.byte(), let count = reply.count() else { return nil }
-        var cells: [Int] = [], sparks: [Spark] = [], names: [String] = [], sides: [Double] = []
-        for _ in 0..<count {
-            guard let name = reply.text(), let side = reply.double() else { return nil }
-            names.append(name)
-            sides.append(side)
-        }
-        while !reply.isAtEnd {
-            guard let cell = reply.double(), let x = reply.double(), let y = reply.double(), let scale = reply.double(), let turn = reply.double(),
-                  let r = reply.double(), let g = reply.double(), let b = reply.double(), let a = reply.double() else { return nil }
-            cells.append(Int(cell))
-            sparks.append(Spark(x: x, y: y, scale: scale, turn: turn, ink: Ink(r, g, b, a)))
-        }
-        return (id, runs, sources, cells, sparks, names, sides, additive != 0)
-    }
-
-    var gameStats: (count: Int, drawn: Int, pending: Bool, requests: Int)? {
-        guard var r = observe([.string("gamePictures")]), let n = r.count(), let draws = r.integer(8), let pending = r.byte(), let requests = r.count() else { return nil }
-        return (n, Int(draws), pending != 0, requests)
     }
 
     func sceneUsage(redraw: Bool) -> (UInt64, Int)? {

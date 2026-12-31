@@ -159,6 +159,39 @@ fn a_moved_row_rounds_the_corners_of_its_new_place_in_time() {
 }
 
 #[test]
+fn a_row_that_turns_back_rounds_its_corners_from_where_they_are() {
+    let mut rows = Rows::lift(&rows("VStack", false, ".clip().cornerRadius(9)").replace("[1, 2]", "[1, 2, 3, 4]"), false);
+    let top = |rows: &Rows| rows.row(1).card.unwrap().0.y - rows.row(1).frame.y;
+    rows.drag(at(50., 60.));
+    rows.view.frame_at(1.);
+    assert!(near(top(&rows), 0.));
+    rows.view.frame_at(1.1);
+    let shown = top(&rows);
+    assert!(shown < -20. && shown > -40., "{shown}");
+    rows.drag(at(50., 140.));
+    for (y, time, wanted) in [(140., 1.1, shown), (140., 1.28, -120.), (20., 1.28, -120.), (20., 1.46, 0.)] {
+        rows.drag(at(50., y));
+        rows.view.frame_at(time);
+        assert!(near(top(&rows), wanted), "{y} {time}: {}", top(&rows));
+    }
+}
+
+#[test]
+fn a_dragged_row_has_the_corners_of_its_card_where_a_path_put_it() {
+    let list = rows("VStack", false, ".offset(y: 200).scrollPath(offset: 0, at: [0, 200], y: [200, 0])");
+    let mut rows = Rows::open(&format!(r#"
+        ScrollView {{ Rect().frame(width: 10, height: 2000) }}.fillWidth().fillHeight()
+        VStack(spacing: 0) {{ {list} }}.clip().cornerRadius(10).offset(x: 50).scrollPath(offset: 0, at: [0, 200], x: [50, 0])
+    "#));
+    rows.view.scroll(at(250., 100.), 0., -200., true);
+    rows.view.frame_at(1.);
+    rows.press(at(50., 10.));
+    rows.drag(at(50., 50.));
+    rows.view.frame_at(3.);
+    assert_eq!(rows.row(1).card, Some((Frame { x: 0., y: 0., width: 100., height: 80. }, [10.; 4])));
+}
+
+#[test]
 fn a_control_that_follows_the_pointer_itself_keeps_the_press() {
     let kept = [
         (Kind::Toggle, "Toggle($on)"),

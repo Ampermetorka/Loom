@@ -185,35 +185,6 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(column(screen), "bcad")
     }
 
-    func testTheCornersOfALiftedRowMoveInStepWithItsPlaceInTheCard() throws {
-        let screen = try open("""
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                for row in ["a", "b", "c", "d"] key row { Image(row).frame(width: 200, height: 40) }.onMove { emit("move", from, to) }
-            }.background(.card).clip().cornerRadius(10)
-            Spacer()
-        }
-        """)
-        func top(at now: Double) throws -> Double {
-            time = now
-            screen.frame(size, scale: 1, time: now)
-            return try XCTUnwrap(screen.hostedPage?.pictureClip("a").map { Double($0.minY) })
-        }
-        press(screen, 100, 20)
-        drag(screen, 100, 60)
-        XCTAssertEqual(try top(at: 0), 0, accuracy: 0.01)
-        XCTAssertEqual(try top(at: 0.09), -40 * LoomCurve(kind: .timing("easeOut"), duration: 0.18, delay: 0).progress(at: 0.09), accuracy: 0.51)
-        let shown = try top(at: 0.1)
-        XCTAssertLessThan(shown, -20)
-        XCTAssertGreaterThan(shown, -40)
-        drag(screen, 100, 140)
-        XCTAssertEqual(try top(at: 0.1), shown, accuracy: 1.01)
-        XCTAssertEqual(try top(at: 0.28), -120, accuracy: 0.51)
-        drag(screen, 100, 20)
-        XCTAssertEqual(try top(at: 0.28), -120, accuracy: 0.51)
-        XCTAssertEqual(try top(at: 0.46), 0, accuracy: 0.51)
-    }
-
     private func color(_ x: Int, _ y: Int, hold: Bool, from start: String, to end: String) throws -> [Int] {
         let screen = try make("""
         VStack(spacing: 0) {

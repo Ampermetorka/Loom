@@ -481,35 +481,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = if name.is_empty() { None } else { Some(unique(&s, name, None, reason)? as usize) };
             w.byte(u8::from(s.allows_picture(at, subtree)))?;
         }
-        [Input::Text(kind @ ("pictureClip" | "pictureClipInPage")), Input::Text(name)] => {
-            use loom_runtime::display::{Effect, Op, Step};
-            let s = page.snapshot().ok()?;
-            let scene = s.display.drawing()?;
-            for (index, command) in scene.commands.iter().enumerate() {
-                let Step::Content(Op::Picture { frame, .. }) = command.step else { continue };
-                let Some(item) = s.session.instances().get(command.instance as usize) else { continue };
-                if item.kind != Kind::Image as u8 || loom_runtime::controls::field_capture::protected_ancestor(s.session, command.instance as usize) {
-                    continue;
-                }
-                let props = item.properties.slice(s.session.properties())?;
-                let Some(source) = props.iter().rev().find(|p| p.key == 29) else { continue };
-                if s.session.values().text(source.value).ok()? != name { continue }
-                for group in scene.commands[..index].iter().rev() {
-                    if let Step::Group { effect: Effect::Clip(shell), end } = group.step
-                        && end as usize > index && shell.radii.iter().any(|&radius| radius > 0.)
-                    {
-                        let mut clip = shell.frame;
-                        if kind == "pictureClip" {
-                            clip.x -= frame.x;
-                            clip.y -= frame.y;
-                        }
-                        w.floats(&[clip.x, clip.y, clip.width, clip.height])?;
-                        break;
-                    }
-                }
-                break;
-            }
-        }
         [Input::Text("effectClockCount")] => w.count(page.snapshot().ok()?.display.drawing()?.effect_clock_count())?,
         [Input::Text("pathCommands"), Input::Text(name)] => {
             use loom_render::list::{Command, PathStyle};
@@ -704,14 +675,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text(kind @ ("shakeOffset" | "ringFraction" | "counterRolling")), Input::Text(name)] => {
+        [Input::Text(kind @ ("shakeOffset" | "counterRolling")), Input::Text(name)] => {
             let at = page.named_instance(name)? as usize;
             let s = page.snapshot().ok()?;
             if loom_runtime::controls::field_capture::protected_ancestor(s.session, at) { return None; }
             let element = s.layout.element(at)?;
             match kind {
                 "shakeOffset" => w.floats(&[s.layout.shake_offset(element)?])?,
-                "ringFraction" => w.floats(&[s.layout.ring_fraction(s.display.drawing()?, element)?])?,
                 _ => w.byte(s.layout.counter_rolling(element).into())?,
             }
         }
@@ -891,25 +861,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 s.layout.element(*at).is_some_and(|e| s.layout.draws_particles(e) && scene.has_particles(s.layout, e))
             })?.1;
             w.u64(item.identity.0)?;
-        }
-        [Input::Text("particles"), index] => {
-            let snapshot = page.snapshot().ok()?;
-            let (at, item) = snapshot.session.instances().iter().enumerate()
-                .filter(|(at, _)| snapshot.layout.element(*at).is_some_and(|e| snapshot.layout.draws_particles(e))).nth(integer(index)?)?;
-            let scene = snapshot.display.drawing()?;
-            let element = snapshot.layout.element(at)?;
-            let (runs, sources, sparks) = scene.particles(snapshot.layout, element)?;
-            let (additive, textures) = scene.particle_textures(snapshot.layout, element)?;
-            w.u64(item.identity.0)?;
-            w.count(runs)?;
-            w.count(sources)?;
-            w.byte(additive.into())?;
-            w.count(textures.len())?;
-            for (name, side) in textures {
-                w.string(name)?;
-                w.floats(&[side])?;
-            }
-            for spark in sparks { w.floats(&spark)?; }
         }
         [Input::Text("needsHostTexts")] => w.byte((!page.needed_host_texts().is_empty()).into())?,
         [Input::Text("neededHostTexts"), ref args @ ..] => {
@@ -2006,16 +1957,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("bodyPose"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
-        }
-        [Input::Text("gamePictures")] => {
-            let s = page.snapshot().ok()?;
-            let scene = s.display.drawing()?;
-            let (count, drawn, pending) = scene.game_picture_stats();
-            if scene.physics_stats()?.0 == 0 && count == 0 && drawn == 0 { return None; }
-            w.count(count)?;
-            w.u64(drawn)?;
-            w.byte(pending.into())?;
-            w.count(scene.next_wake().is_some() as usize)?;
         }
         [Input::Text("gameRunning")] => {
             let snapshot = page.snapshot().ok()?;

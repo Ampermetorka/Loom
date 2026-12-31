@@ -20,11 +20,4 @@ enum TabGroup {
     #else
     static var lensEnabled: () -> Bool = { true }
     #endif
-
-    struct Marker {
-        let frame: CGRect
-        let pill: Double
-        let plates: [(frame: CGRect, radius: CGFloat, opacity: Double)]
-        let moves: Bool
-    }
 }

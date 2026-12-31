@@ -216,20 +216,6 @@ final class ScrollPathTests: XCTestCase {
         XCTAssertTrue(page.isLiftingRow)
     }
 
-    func testADraggedRowHasTheCornersOfItsCardWhereThePathPutIt() throws {
-        let page = try screen("""
-        VStack(spacing: 0) {
-            VStack(spacing: 0) { for row in ["a", "b", "c"] key row { Image(row).frame(width: 100, height: 40) }.onMove { emit("move", from, to) } }
-                .offset(y: 200).scrollPath(offset: 0, at: [0, 200], y: [200, 0])
-        }.background(.card).clip().cornerRadius(10).offset(x: 50).scrollPath(offset: 0, at: [0, 200], x: [50, 0])
-        """)
-        try scroll(page, to: 200)
-        page.down(CGPoint(x: 50, y: 10), button: 0, clicks: 1, modifiers: 0)
-        page.move(CGPoint(x: 50, y: 50), held: true)
-        for time in [1, 2] { page.frame(Self.size, scale: 1, time: Double(time)) }
-        XCTAssertEqual(page.hostedPage?.pictureClip("a", inPage: true), CGRect(x: 0, y: 0, width: 100, height: 120))
-    }
-
     func testAPictureIsAskedForInItsNewSizeOnlyWhereThePathShowsIt() throws {
         let page = try screen("""
         Image("comes").frame(width: turned ? 80 : 40, height: 40).offset(y: 500).scrollPath(offset: 0, at: [0, 200], y: [500, 0])
