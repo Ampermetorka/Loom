@@ -3760,6 +3760,15 @@ fn bundled_layout_plans_open_as_pages() {
 pub(crate) mod motion_tests {
     use super::*;
 
+    pub(crate) fn use_app_fields(id: u64, wanted: bool) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let mut surface = live.surface;
+        surface.fields.aligns_by_writing_direction = wanted;
+        perform(live, surface, &[], &[], Output::Advance).unwrap();
+    }
+
     pub(crate) fn test_document(source: &str) -> Vec<u8> {
         compiled(source).encoded().unwrap()
     }

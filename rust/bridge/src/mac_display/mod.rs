@@ -478,6 +478,12 @@ fn snapped(frame: Frame, scale: f64) -> Frame {
     placed
 }
 
+fn set_hint_beside_caret(label: &mut loom_runtime::controls::field_label::FieldLabel) {
+    if label.hint && label.align == loom_runtime::layout::style::Align::Start && label.lines.is_some_and(|lines| lines.single_line()) {
+        (label.frame.x, label.frame.y, label.frame.width) = (label.frame.x + 1., label.frame.y + 1., (label.frame.width - 1.).max(0.));
+    }
+}
+
 fn snapped_text(frame: Frame, scale: f64) -> Frame {
     let placed = snapped(frame, scale);
     let points = |v: f64| (v + 1e-6).floor();
@@ -1364,7 +1370,8 @@ impl Presenter {
                 use loom_runtime::{controls::field_label::FieldLabel, display::DisplayLayer};
                 let layer = DisplayLayer { instance: cmd.instance, element: cmd.element, frame, clip: canvas, opacity: 1., ops: 0 };
                 let label = if s.layout.hosted_fields.contains(&cmd.element) { None } else { FieldLabel::read(s.layout, s.session, &layer).ok()? };
-                if let Some(label) = label {
+                if let Some(mut label) = label {
+                    if s.layout.fields.aligns_by_writing_direction { set_hint_beside_caret(&mut label); }
                     letters = loom_runtime::display::Command { step: Step::Content(label.text_op()), ..*cmd };
                     field = Some(label);
                     (&letters, None)
@@ -4660,6 +4667,36 @@ fn the_direct_mac_host_centers_a_single_line_in_the_field() {
     assert_eq!(height, 16.);
     assert_eq!(y + height / 2., frame.y + frame.height / 2.);
     assert!(crate::free(page));
+}
+
+#[test]
+fn the_hint_of_an_app_field_leaves_room_for_the_caret_and_typed_text_does_not_move() {
+    use crate::page::{Output, host::tests::hosted_surface, motion_tests, step};
+
+    for (value, moved) in [("", 1.), ("Anna", 0.)] {
+        let doc = motion_tests::test_document(&format!(r#"
+            state name = "{value}"
+            TextField("First", text: $name).frame(width: 240, height: 16)
+        "#));
+        let page = motion_tests::hosted(hosted_surface(&doc, 1, 0));
+        assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+        let mut frames = [false, true].map(|app| {
+            motion_tests::use_app_fields(page, app);
+            let mut presenter = Presenter::default();
+            presenter.direct_controls = true;
+            let tree = crate::page::with_display(page, |s, labels| {
+                labels.direct = true;
+                presenter.collect_frame(s, 2., &mut None, Some(labels))
+            }).flatten().unwrap();
+            let frame = tree.nodes.iter().find(|(_, n)| n.style.kind == 9).unwrap().1.style.frame;
+            frame
+        });
+        frames[0][0] += moved;
+        frames[0][1] += moved;
+        frames[0][2] -= moved;
+        assert_eq!(frames[0], frames[1], "{value}");
+        assert!(crate::free(page));
+    }
 }
 
 #[test]

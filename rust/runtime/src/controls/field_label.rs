@@ -271,6 +271,7 @@ pub struct FieldLabel {
     pub color: Rgba,
     pub suffix: Option<(usize, Rgba)>,
     pub align: Align,
+    pub hint: bool,
 }
 
 impl FieldLabel {
@@ -494,6 +495,7 @@ impl FieldLabel {
                 ..area
             },
             align,
+            hint,
         }))
     }
 }
