@@ -6,7 +6,6 @@ use std::{
     ffi::OsStr,
     future::Future,
     io,
-    path::Path,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -18,7 +17,7 @@ use std::{
 use zbus::{
     blocking::{Connection, fdo::DBusProxy},
     message::{Message, Type},
-    zvariant::{DynamicType, Fd, ObjectPath, OwnedObjectPath, OwnedValue, Value},
+    zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
 mod dialogs;
@@ -32,6 +31,10 @@ mod network;
 mod proxy;
 mod screencast;
 mod settings;
+mod workspace;
+
+#[cfg(test)]
+pub(super) use workspace::{loom_portal_open, loom_portal_reveal};
 
 const BUS: &str = "org.freedesktop.DBus";
 const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
@@ -531,26 +534,6 @@ fn open(member: &str, target: impl serde::Serialize + zbus::zvariant::Type, dire
     }
 }
 
-#[ffi_export]
-pub fn loom_portal_open_uri(uri: char_p::Ref<'_>) -> bool {
-    open("OpenURI", uri.to_str(), handler::link(uri.to_str()))
-}
-
-#[ffi_export]
-pub fn loom_portal_open_file(path: char_p::Ref<'_>, reveal: bool) -> bool {
-    let Ok(file) = std::fs::File::open(path.to_str()) else { return false };
-    open(if reveal { "OpenDirectory" } else { "OpenFile" }, Fd::from(&file), handler::file(Path::new(path.to_str()), reveal))
-}
-
-#[ffi_export]
-pub fn loom_portal_show_items(uris: char_p::Ref<'_>) -> bool {
-    let Some(connection) = portal(|p| p.connection.clone()) else { return false };
-    let items: Vec<_> = uris.to_str().lines().collect();
-    let token = activation::token().unwrap_or_default();
-    connection
-        .call_method(Some(MANAGER), "/org/freedesktop/FileManager1", Some(MANAGER), "ShowItems", &(items, token))
-        .is_ok()
-}
 
 fn call(id: u32, interface: &str, member: &str, token: &str, body: &(impl serde::Serialize + DynamicType)) {
     request(Reply::Handle(id, REQUEST, token.to_owned()), interface, member, body);
@@ -951,7 +934,7 @@ mod tests {
         let folder = crate::desktop::test_folder::TestFolder::new();
         folder.write("zenity", "#!/bin/sh\necho '/tmp/from-fallback.txt'\n");
         std::fs::set_permissions(folder.path("zenity"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        let dir = Path::new(&folder.path("zenity")).parent().unwrap().to_path_buf();
+        let dir = std::path::Path::new(&folder.path("zenity")).parent().unwrap().to_path_buf();
         portal(|p| p.dialogs.set_fallback_folders(Some(vec![dir])));
 
         let refuse = |call: &Message, name: &str| desktop.service.reply_error(&call.header(), name, &("no",)).unwrap();
@@ -1411,5 +1394,42 @@ mod tests {
         let close_call = desktop.call("Close");
         assert_eq!((close_call.header().path().unwrap().as_str(), close_call.header().interface().unwrap().as_str()), (open, REQUEST));
         assert!(desktop.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn open_and_reveal_talk_to_the_desktop_portal_and_file_manager() {
+        let desktop = Desktop::new();
+        let folder = crate::desktop::test_folder::TestFolder::new();
+        folder.write("Отчёт #1%.txt", "one");
+        folder.write("Отчёт #1%.txt.bak", "two");
+        let first_str = folder.path("Отчёт #1%.txt");
+        let second_str = folder.path("Отчёт #1%.txt.bak");
+
+        let handle = thread::spawn(|| loom_portal_open(c"https://example.org/a%20b?q=1#c".into()));
+        let uri_call = desktop.call("OpenURI");
+        let (_, uri, _): (String, String, HashMap<String, OwnedValue>) = uri_call.body().deserialize().unwrap();
+        assert_eq!(uri, "https://example.org/a%20b?q=1#c");
+        desktop.accept(&uri_call, "/request/uri");
+        assert!(handle.join().unwrap());
+
+        let file_arg = first_str.clone();
+        let handle = thread::spawn(move || loom_portal_open(char_p::new(file_arg).as_ref()));
+        let file_call = desktop.call("OpenFile");
+        desktop.accept(&file_call, "/request/file");
+        assert!(handle.join().unwrap());
+
+        let batch = format!("{first_str}\n{second_str}");
+        loom_portal_reveal(char_p::new(batch.as_str()).as_ref());
+        let dir_call = desktop.call("OpenDirectory");
+        desktop.accept(&dir_call, "/request/dir");
+
+        desktop.service.request_name(MANAGER).unwrap();
+        loom_portal_reveal(char_p::new(batch.as_str()).as_ref());
+        let show = desktop.call("ShowItems");
+        let (shown, _): (Vec<String>, String) = show.body().deserialize().unwrap();
+        desktop.answer(&show, &());
+        assert_eq!(shown.len(), 2);
+        assert!(shown[0].contains("%D0%9E%D1%82%D1%87%D1%91%D1%82%20%231%25.txt"));
+        assert!(shown[1].ends_with(".bak"));
     }
 }

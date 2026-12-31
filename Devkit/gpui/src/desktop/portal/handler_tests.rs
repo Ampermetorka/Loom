@@ -1,4 +1,4 @@
-use super::{PATH, SERVICE, handler, loom_portal_connect, loom_portal_open_file, loom_portal_open_uri};
+use super::{PATH, SERVICE, handler, loom_portal_connect, loom_portal_open, loom_portal_reveal};
 use safer_ffi::prelude::char_p;
 use std::{
     env, fs,
@@ -117,11 +117,17 @@ impl Session {
 }
 
 fn open_uri(uri: &str) -> bool {
-    loom_portal_open_uri(char_p::new(uri).as_ref())
+    loom_portal_open(char_p::new(uri).as_ref())
 }
 
 fn open_file(path: impl AsRef<Path>, reveal: bool) -> bool {
-    loom_portal_open_file(char_p::new(path.as_ref().to_str().unwrap()).as_ref(), reveal)
+    let target = char_p::new(path.as_ref().to_str().unwrap());
+    if reveal {
+        loom_portal_reveal(target.as_ref());
+        true
+    } else {
+        loom_portal_open(target.as_ref())
+    }
 }
 
 fn write(path: &Path, mode: u32) {
@@ -193,7 +199,7 @@ fn a_path_that_begins_with_a_dash_is_not_opened() {
     assert!(loom_portal_connect(event));
     write(&session.folder.join("-photo.jpg"), 0o644);
     assert!(!open_file("-photo.jpg", false));
-    assert!(!open_file("-photo.jpg", true));
+    loom_portal_reveal(c"-photo.jpg".into());
     session.nothing_before_the_sentinel();
 }
 

@@ -999,9 +999,9 @@ void loom_portal_network(uint32_t id);
 void loom_portal_screencast(uint32_t id);
 void loom_portal_proxies(uint32_t id, const char *_Nonnull uri);
 void loom_portal_close(const char *_Nonnull handle);
-bool loom_portal_open_uri(const char *_Nonnull uri);
-bool loom_portal_open_file(const char *_Nonnull path, bool reveal);
-bool loom_portal_show_items(const char *_Nonnull uris);
+bool loom_portal_open(const char *_Nonnull target);
+void loom_portal_reveal(const char *_Nonnull paths);
+bool loom_portal_open_settings(uint32_t page);
 typedef enum : uint32_t {
     LoomNotificationConnecting, LoomNotificationReady, LoomNotificationUnavailable, LoomNotificationCompleted,
     LoomNotificationDelivered, LoomNotificationOpened, LoomNotificationDismissed, LoomNotificationReplied,

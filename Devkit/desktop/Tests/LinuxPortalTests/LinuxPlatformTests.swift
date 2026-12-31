@@ -460,6 +460,67 @@ final class LinuxPlatformTests: XCTestCase {
         observations.forEach { $0.cancel() }
     }
 
+    func testHostWorkspaceRoutesOpenRevealSettingsAndSessionEvents() throws {
+        var opened: [String] = []
+        var revealed: [String] = []
+        var settings: [UInt32] = []
+        var accept = true
+        let session = Session()
+        let host = HostWorkspace(
+            base: Platform.headless().workspace,
+            sessionEvents: DesktopSessionEvents(bus: session, deliver: { $0() }),
+            deliver: { $0() },
+            openTarget: { opened.append($0); return accept },
+            revealPaths: { revealed.append($0) },
+            openSettingsPage: { settings.append($0); return $0 < 3 }
+        )
+        let platform = LinuxPlatform(portal: HostPortalBus(connected: true), notifications: nil, monitors: nil, idle: idle(), workspaceHost: host)
+        let workspace = platform.workspace
+        XCTAssertTrue(workspace === host)
+
+        let link = try XCTUnwrap(URL(string: "https://example.org/a%20b?q=1#c"))
+        let file = URL(fileURLWithPath: "/tmp/example.txt")
+        let second = URL(fileURLWithPath: "/tmp/second.txt")
+        XCTAssertTrue(workspace.open(link))
+        XCTAssertTrue(workspace.open(file))
+        XCTAssertTrue(workspace.openFile("/tmp/example.txt"))
+        XCTAssertEqual(opened, [link.absoluteString, "/tmp/example.txt", "/tmp/example.txt"])
+
+        accept = false
+        XCTAssertFalse(workspace.open(link))
+        XCTAssertFalse(workspace.openFile("/tmp/example.txt"))
+
+        opened = []
+        XCTAssertFalse(workspace.openFile(""))
+        XCTAssertFalse(workspace.openFile("a\0b"))
+        for raw in ["javascript:alert(1)", "https:/missing", "file://remote/etc", "file:///etc%00x"] {
+            XCTAssertFalse(workspace.open(try XCTUnwrap(URL(string: raw))), raw)
+        }
+        XCTAssertEqual(opened, [])
+
+        let invalid = try ["javascript:alert(1)", "file://remote/etc", "file:///etc%00x"].map { try XCTUnwrap(URL(string: $0)) }
+        workspace.activateFileViewerSelecting(invalid)
+        XCTAssertEqual(revealed, [])
+        workspace.activateFileViewerSelecting(invalid + [file, second])
+        XCTAssertEqual(revealed, ["/tmp/example.txt\n/tmp/second.txt"])
+
+        let pages: [PlatformSettingsPage] = [.notifications, .microphone, .camera, .speechRecognition, .sharing, .accessibility, .inputMonitoring, .storage]
+        for (index, page) in pages.enumerated() {
+            XCTAssertEqual(workspace.openSettings(page), index < 3)
+        }
+        XCTAssertEqual(settings, [0, 1, 2, 3, 4, 5, 6, 7])
+
+        var events: [PlatformWorkspaceEvent] = []
+        let observation = workspace.observe(.screenDidLock) { events.append(.screenDidLock) }
+        session.send?(.locked(true)) {}
+        XCTAssertEqual(events, [.screenDidLock])
+        XCTAssertEqual(workspace.isScreenLocked, true)
+        observation.cancel()
+
+        let installed = LinuxPlatform(portal: HostPortalBus(connected: true), notifications: nil, monitors: nil, idle: idle())
+        XCTAssertTrue(installed.workspace is HostWorkspace)
+    }
+
     private final class Session: DesktopSessionBus {
         var send: ((DesktopSessionSignal, @escaping () -> Void) -> Void)?
 

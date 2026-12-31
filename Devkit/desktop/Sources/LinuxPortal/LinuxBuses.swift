@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalWorkspaceBus, PortalCameraBus, PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalCameraBus, PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
     static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -77,10 +77,6 @@ public final class HostPortalBus: PortalWorkspaceBus, PortalCameraBus, PortalMem
     }
 
     public func close(handle: String) { loom_portal_close(handle) }
-    public func openURI(_ uri: String) -> Bool { loom_portal_open_uri(uri) }
-    public func openFile(_ path: String) -> Bool { loom_portal_open_file(path, false) }
-    public func openDirectory(containing path: String) { _ = loom_portal_open_file(path, true) }
-    public func showItems(_ uris: [String]) -> Bool { loom_portal_show_items(uris.joined(separator: "\n")) }
 
     private static func failedEvent() -> LoomPortalEvent {
         var event = LoomPortalEvent()

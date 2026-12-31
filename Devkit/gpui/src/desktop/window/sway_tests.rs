@@ -117,7 +117,7 @@ extern "C" fn answered<T>(_: T) {}
 
 extern "C" fn attend() {
     if OPEN.swap(false, Ordering::SeqCst) {
-        assert!(portal::loom_portal_open_uri(c"https://example.org".into()));
+        assert!(portal::loom_portal_open(c"https://example.org".into()));
     }
     if RAISE.swap(false, Ordering::SeqCst) {
         loom_host_activate();
@@ -232,10 +232,14 @@ fn check() {
     let mouse = Connection::connect_to_env().unwrap();
     click(&mouse);
     let link = open();
-    assert!(portal::loom_portal_open_file(c"/dev/null".into(), false));
+    let temp = env::temp_dir().join(format!("loom-sway-token-{}", std::process::id()));
+    std::fs::write(&temp, b"ok").unwrap();
+    let path = char_p::new(temp.to_str().unwrap());
+    assert!(portal::loom_portal_open(path.as_ref()));
     let file = tokens.recv_timeout(PATIENCE).unwrap();
-    assert!(portal::loom_portal_show_items(c"file:///dev/null".into()));
+    portal::loom_portal_reveal(path.as_ref());
     let folder = tokens.recv_timeout(PATIENCE).unwrap();
+    let _ = std::fs::remove_file(&temp);
     assert!(!link.is_empty() && link != file && file != folder && folder != link);
 
     leave();

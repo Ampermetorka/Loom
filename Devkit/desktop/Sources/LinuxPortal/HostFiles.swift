@@ -85,10 +85,16 @@ final class HostThumbnails {
     }
 }
 
-extension HostPortalBus: LinuxFileIconBus, LinuxThumbnailBus {
-    public func mimeType(forFileName name: String) -> String? { HostFiles.mimeType(forFileName: name) }
-    public func icons(named name: String) -> [LinuxThemeIcon] { [LinuxThemeIcon(identifier: name, pixels: 1...Int.max)] }
-    public func loadIcon(_ icon: LinuxThemeIcon, pixels: Int) -> PlatformImage? { HostFiles.icon(named: icon.identifier, pixels: pixels) }
-    public func decodeThumbnail(at path: String, maximumPixels: Int) -> LinuxThumbnailPicture? { HostFiles.picture(at: path, pixels: maximumPixels) }
-    public func createThumbnail(_ request: LinuxThumbnailRequest, finished: @escaping () -> Void) -> PlatformObservation { HostThumbnails.create(request, finished: finished) }
+final class HostFileBus: LinuxFileIconBus, LinuxThumbnailBus {
+    static let shared = HostFileBus()
+
+    func openURI(_ uri: String) -> Bool { false }
+    func openFile(_ path: String) -> Bool { false }
+    func showItems(_ uris: [String]) -> Bool { false }
+    func openDirectory(containing path: String) {}
+    func mimeType(forFileName name: String) -> String? { HostFiles.mimeType(forFileName: name) }
+    func icons(named name: String) -> [LinuxThemeIcon] { [LinuxThemeIcon(identifier: name, pixels: 1...Int.max)] }
+    func loadIcon(_ icon: LinuxThemeIcon, pixels: Int) -> PlatformImage? { HostFiles.icon(named: icon.identifier, pixels: pixels) }
+    func decodeThumbnail(at path: String, maximumPixels: Int) -> LinuxThumbnailPicture? { HostFiles.picture(at: path, pixels: maximumPixels) }
+    func createThumbnail(_ request: LinuxThumbnailRequest, finished: @escaping () -> Void) -> PlatformObservation { HostThumbnails.create(request, finished: finished) }
 }
