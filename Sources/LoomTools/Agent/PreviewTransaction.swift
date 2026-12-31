@@ -3,7 +3,7 @@ import LoomCore
 @_spi(LoomTools) import LoomUI
 
 extension LoomAgentTools {
-    private func previewContext(_ dark: Bool) -> LoomUIContext {
+    func previewContext(_ dark: Bool) -> LoomUIContext {
         let theme = host.themes.first { $0.theme.isDark == dark }?.theme ?? (dark ? .dark : .light)
         return LoomUIContext(theme: theme, localize: host.context.localize)
     }
@@ -20,7 +20,7 @@ extension LoomAgentTools {
         return LoomPreviewCheck(session.view, started: started)
     }
 
-    func transaction(_ id: String, _ before: String, _ after: String, inspect: ((LoomPreviewCheck) -> Void)? = nil) throws -> [String: Any] {
+    func transaction(_ id: String, _ before: String, _ after: String) throws -> [String: Any] {
         let old = try compile(before, id: id, useCurrentSource: true)
         let candidate = try compile(after, id: id, useCurrentSource: false)
         old.symbols?.assignRootFile(id + ".loom")
@@ -36,7 +36,6 @@ extension LoomAgentTools {
             try autoreleasepool {
                 let prior = try preview(old, scenario, dark)
                 let next = try preview(candidate, scenario, dark)
-                inspect?(next)
                 var result = next.compare(with: prior)
                 let name = dark ? "dark" : "light"
                 result["theme"] = name

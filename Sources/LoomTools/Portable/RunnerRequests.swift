@@ -35,6 +35,14 @@ extension LoomDeveloperTools {
         return try JSONDecoder().decode(LoomTestReport.self, from: report)
     }
 
+    /// `loom_task` on `source`. A change that reaches the goal comes back as `accepted`.
+    func runnerTask(_ fields: [String: Any], source: String, registry: LoomLibraries, trust: LoomTrust,
+                    prelude: String?, context: ((Bool) -> LoomUIContext)?) throws -> [String: Any] {
+        let report = try run("task", fields, source: source, registry: registry, trust: trust, prelude: prelude, context: context)
+        guard let result = try JSONSerialization.jsonObject(with: report) as? [String: Any] else { throw LoomToolError("The task report could not be read") }
+        return result
+    }
+
     private func run(_ operation: String, _ fields: [String: Any], source: String?, registry: LoomLibraries,
                      trust: LoomTrust, prelude: String?, context: ((Bool) -> LoomUIContext)?) throws -> Data {
         var request = try LoomToolRequest.environment(registry, prelude: prelude ?? profile.prelude ?? "")

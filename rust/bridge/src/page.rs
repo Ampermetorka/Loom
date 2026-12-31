@@ -1279,6 +1279,15 @@ impl TextHost for Measurements {
         self.dimensions
     }
 
+    /// The width and the line count of a text for a runner's checks, from the sizes its host answers.
+    fn text_lines(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>) -> Option<(f64, usize)> {
+        let host = self.hosted.as_mut()?;
+        let one = host.text(&item, f64::INFINITY, session, None)?.size;
+        let at = host.text(&item, width, session, None)?.size;
+        let lines = if one.height > 0. { (at.height / one.height).round() as usize } else { 0 };
+        Some((at.width.max(if width >= one.width { one.width } else { 0. }), lines))
+    }
+
     fn opening_scene(&mut self, session: &Session<'_>, instance: usize, frame: loom_runtime::model::Frame) -> Option<std::sync::Arc<dyn loom_runtime::host::SceneHost>> {
         loom_render::scene_pictures::opening_scene(session, instance, frame)
     }

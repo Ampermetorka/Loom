@@ -1,4 +1,5 @@
-//! The runner in a host's own process: the tests, component contracts and budgets of a page.
+//! The runner in a host's own process: the tests, component contracts, budgets and layout tasks of
+//! a page.
 
 use loom_compiler::{
     Prelude, Value,
@@ -180,6 +181,7 @@ pub(super) fn call(
         "test" => test(request, questions),
         "contractTest" => contract(request),
         "measureBudget" => budget(request, questions),
+        "task" => task(request, questions),
         _ => return None,
     })
 }
@@ -240,6 +242,30 @@ fn budget(request: &Value, questions: &Sender<Question>) -> Result<String, Strin
         request.string("scenario").unwrap_or("default"),
     )?;
     report.set("passed", Value::Bool(passed));
+    Ok(encode(&Value::Record(report)))
+}
+
+/// `loom_task` on the text of a screen. The host installs `accepted`, the source that reaches the
+/// goal.
+fn task(request: &Value, questions: &Sender<Question>) -> Result<String, String> {
+    let mut env = running(request, questions)?;
+    env.themes = [("light", false), ("dark", true)]
+        .into_iter()
+        .filter_map(|(name, dark)| {
+            let theme = env.themes.iter().find(|(_, theme)| theme.is_dark == dark)?;
+            Some((name.to_owned(), theme.1.clone()))
+        })
+        .collect();
+    let (mut report, accepted) = loom_tools::agent::task::tool_with_source(
+        field(request, "screen")?,
+        Path::new(field(request, "path")?),
+        &env,
+        request,
+        None,
+    )?;
+    if let Some((_, source)) = accepted {
+        report.set("accepted", Value::string(&source));
+    }
     Ok(encode(&Value::Record(report)))
 }
 
@@ -647,5 +673,58 @@ mod tests {
         let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
         let text = String::from_utf8_lossy(&answer[1..]).into_owned();
         assert_eq!(loom_compiler::json::parse(&text).unwrap().field("passed"), &Value::Int(2), "{text}");
+    }
+
+    #[test]
+    fn a_task_changes_the_text_it_was_given_and_hands_it_back() {
+        let folder = super::super::support::Folder::new();
+        let task = |goal: &str, source: &str| {
+            let mut request = loom_compiler::Record::empty();
+            request.set("operation", Value::string("task"));
+            request.set("screen", Value::string("card"));
+            request.set("path", Value::string(folder.join("card.loom").to_str().unwrap()));
+            request.set("source", Value::string(source));
+            request.set("goal", Value::string(goal));
+            request.set("budget", Value::Int(3));
+            request.set("tokens", Value::Int(4000));
+            let answer = call(&Value::Record(request)).unwrap().unwrap();
+            loom_compiler::json::parse(&answer).unwrap()
+        };
+        let cut = r#"VStack { Text("Skin name").frame(width: 12).lineLimit(1).id("title") }"#;
+        let done = task("fix truncation", cut);
+        assert_eq!(done.field("stop"), &Value::string("success"), "{done:?}");
+        let accepted = done.field("accepted").as_str().unwrap();
+        assert!(!accepted.contains("width: 12"), "{accepted}");
+        let held = task("fix truncation", accepted);
+        assert_eq!(held.field("stop"), &Value::string("satisfied"), "{held:?}");
+        assert_eq!(held.field("accepted"), &Value::Null);
+    }
+
+    #[test]
+    fn a_task_finds_a_cut_text_with_the_sizes_of_the_host() {
+        let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
+        let opening = crate::page::host::tests::opening();
+        let asker = crate::page::host::Asker::new(1, wide);
+        let page = crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id;
+
+        let folder = super::super::support::Folder::new();
+        let mut request = loom_compiler::Record::empty();
+        request.set("operation", Value::string("task"));
+        request.set("screen", Value::string("card"));
+        request.set("path", Value::string(folder.join("card.loom").to_str().unwrap()));
+        request.set("source", Value::string(r#"VStack { Text("Skin name").frame(width: 12).lineLimit(1).id("title") }"#));
+        request.set("goal", Value::string("fix truncation"));
+        request.set("budget", Value::Int(3));
+        request.set("tokens", Value::Int(4000));
+        request.set("host", Value::Int(page as i64));
+        request.set("measures", Value::Bool(true));
+        let mut input = String::new();
+        loom_compiler::json::write_value(&Value::Record(request), &mut input);
+        let answer = crate::language_server::request(0, input.as_bytes());
+        let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+        let text = String::from_utf8_lossy(&answer[1..]).into_owned();
+        let report = loom_compiler::json::parse(&text).unwrap();
+        assert_eq!(report.field("before"), &Value::Int(2), "{text}");
+        assert_eq!(report.field("stop"), &Value::string("success"), "{text}");
     }
 }
