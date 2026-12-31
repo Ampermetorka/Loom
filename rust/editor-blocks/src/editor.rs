@@ -11,6 +11,10 @@ const STEPS: usize = 100;
 pub enum Command {
     Select { anchor: usize, head: usize },
     InsertText(String),
+    InsertNewline,
+    Return { leaving_block: bool },
+    DeleteBackward,
+    DeleteForward,
     Undo,
     Redo,
 }
@@ -19,6 +23,7 @@ pub enum Command {
 pub(crate) enum Joins {
     Nothing,
     Typing,
+    Deleting,
 }
 
 struct Before {
@@ -90,6 +95,10 @@ impl Editor {
                 (self.anchor, self.head) = (anchor.min(end), head.min(end));
             }
             Command::InsertText(text) => self.insert_text(&text),
+            Command::InsertNewline => self.insert_newline(),
+            Command::Return { leaving_block } => self.insert_return(leaving_block),
+            Command::DeleteBackward => self.delete_backward(),
+            Command::DeleteForward => self.delete_forward(),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }

@@ -143,6 +143,118 @@ fn a_selection_from_text_into_a_quote_keeps_the_quote() {
     assert_state(&editor, "'a-' quote('d')", 3);
 }
 
+#[test]
+fn a_whole_letter_is_deleted_either_way() {
+    let mut editor = editor(vec![paragraph("p", "a👍e\u{301}")], 6, 6);
+    editor.execute(Command::DeleteBackward);
+    assert_state(&editor, "'a👍'", 4);
+    editor.execute(Command::Select { anchor: 2, head: 2 });
+    editor.execute(Command::DeleteForward);
+    assert_state(&editor, "'a'", 2);
+}
+
+#[test]
+fn delete_forward_at_the_end_joins_the_next_paragraph() {
+    let mut top = editor(vec![paragraph("p", "ab"), paragraph("q", "cd")], 3, 3);
+    top.execute(Command::DeleteForward);
+    assert_state(&top, "'abcd'", 3);
+    let mut inside = editor(vec![quote(vec![paragraph("p", "ab"), paragraph("q", "cd")])], 4, 4);
+    inside.execute(Command::DeleteForward);
+    assert_state(&inside, "quote('abcd')", 4);
+}
+
+#[test]
+fn delete_in_the_first_place_of_a_cell_stays_in_the_table_until_it_is_empty() {
+    let mut full = editor(vec![paragraph("p", "a"), table(["", "b"])], 7, 7);
+    full.execute(Command::DeleteBackward);
+    assert_state(&full, "'a' table(''|'b')", 2);
+    let mut empty = editor(vec![paragraph("p", "a"), table(["", ""]), paragraph("q", "z")], 7, 7);
+    empty.execute(Command::DeleteBackward);
+    assert_state(&empty, "'a' 'z'", 4);
+}
+
+#[test]
+fn return_on_an_empty_list_item_goes_up_a_level_and_then_leaves_the_list() {
+    let mut editor = editor(vec![item("p", "", 1)], 1, 1);
+    let enter = Command::Return { leaving_block: false };
+    editor.execute(enter.clone());
+    assert_state(&editor, "-0", 1);
+    editor.execute(enter.clone());
+    assert_state(&editor, "''", 1);
+    editor.execute(enter);
+    assert_state(&editor, "'/'", 2);
+}
+
+#[test]
+fn return_on_a_blank_last_line_leaves_a_quote_and_a_code_block() {
+    let enter = Command::Return { leaving_block: false };
+    let mut quoted = editor(vec![quote(vec![paragraph("p", "a"), paragraph("q", "")])], 5, 5);
+    quoted.execute(enter.clone());
+    assert_state(&quoted, "quote('a') ''", 6);
+    let mut alone = editor(vec![quote(vec![paragraph("p", "")])], 2, 2);
+    alone.execute(enter.clone());
+    assert_state(&alone, "''", 1);
+    let code = block("code", Kind::Code { language: None, runs: run("a\n") });
+    let mut coded = editor(vec![code], 6, 6);
+    coded.execute(enter);
+    assert_state(&coded, "code::'a' ''", 8);
+}
+
+#[test]
+fn return_with_shift_leaves_a_block_for_a_new_paragraph() {
+    let leave = Command::Return { leaving_block: true };
+    let mut pulled = editor(vec![block("pull", Kind::PullQuote { runs: run("a"), author: run("") })], 1, 1);
+    pulled.execute(leave.clone());
+    assert_state(&pulled, "pull('a','') ''", 6);
+    let mut celled = editor(vec![table(["a", "b"]), paragraph("q", "c")], 4, 4);
+    celled.execute(leave);
+    assert_eq!(shape(&celled.document().blocks), "table('a'|'b') 'c'");
+    assert_eq!(celled.selection(), (15, 15));
+    assert!(!celled.can_undo());
+}
+
+#[test]
+fn delete_at_the_start_of_an_empty_block_turns_it_into_a_paragraph() {
+    let code = block("code", Kind::Code { language: None, runs: Vec::new() });
+    let mut coded = editor(vec![code], 4, 4);
+    coded.execute(Command::DeleteBackward);
+    assert_state(&coded, "''", 1);
+    coded.execute(Command::Undo);
+    assert_state(&coded, "code::''", 4);
+    let pull = block("pull", Kind::PullQuote { runs: Vec::new(), author: run("me") });
+    let mut pulled = editor(vec![pull], 1, 1);
+    pulled.execute(Command::DeleteBackward);
+    assert_state(&pulled, "'' 'me'", 1);
+    let mut quoted = editor(vec![quote(vec![paragraph("p", "a")])], 2, 2);
+    quoted.execute(Command::DeleteBackward);
+    assert_state(&quoted, "'a'", 1);
+}
+
+#[test]
+fn delete_removes_one_button_and_then_the_row() {
+    let row = block("row", Kind::Buttons { buttons: vec![0, 0], alignment: ButtonAlignment::Justify });
+    let mut editor = editor(vec![paragraph("p", "a"), row], 5, 5);
+    editor.execute(Command::DeleteBackward);
+    assert_state(&editor, "'a' buttons1", 5);
+    editor.execute(Command::DeleteBackward);
+    assert_state(&editor, "'a'", 2);
+}
+
+#[test]
+fn an_empty_paragraph_after_media_goes_and_the_caret_steps_into_the_caption() {
+    let media = Media {
+        kind: MediaKind::Image,
+        media_id: "m".into(),
+        display_width: None,
+        height: None,
+        caption: run("cap"),
+        spoiler: false,
+    };
+    let mut editor = editor(vec![block("media", Kind::Media(media)), paragraph("p", "")], 9, 9);
+    editor.execute(Command::DeleteBackward);
+    assert_state(&editor, "media('cap')", 6);
+}
+
 /// Key presses in any order at any place: nothing panics, the selection stays inside, and undo brings back
 /// every document it came from.
 #[test]
@@ -186,12 +298,14 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(8) {
-                0..=2 => Command::Select { anchor, head },
-                3 => Command::InsertText("z".into()),
-                4 => Command::InsertText(String::new()),
-                5 => Command::InsertText("\n".into()),
-                6 => Command::Undo,
+            let command = match next(10) {
+                0 | 1 => Command::Select { anchor, head },
+                2 => Command::InsertText("z".into()),
+                3 => Command::InsertNewline,
+                4 => Command::Return { leaving_block: next(2) == 0 },
+                5 | 6 => Command::DeleteBackward,
+                7 => Command::DeleteForward,
+                8 => Command::Undo,
                 _ => Command::Redo,
             };
             editor.execute(command);

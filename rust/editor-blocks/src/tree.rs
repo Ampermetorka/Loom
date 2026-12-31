@@ -318,6 +318,41 @@ impl Document {
         self.place_of(&text.id).map(|(stack, _)| stack)
     }
 
+    pub(crate) fn enclosing_quote(&self, position: usize) -> Option<(Stack, usize)> {
+        let mut stack = Stack::new();
+        let mut found = None;
+        loop {
+            let (blocks, base) = self.stack(&stack);
+            let Some((index, start, block)) = last_at(blocks, base, position) else { return found };
+            if position <= start || position >= start + block.node_size() {
+                return found;
+            }
+            match &block.kind {
+                Kind::Quote { collapsed, .. } => {
+                    found = Some((stack.clone(), index));
+                    if *collapsed {
+                        return found;
+                    }
+                    stack.push(Step::Quote(index));
+                }
+                Kind::Table(table) => {
+                    let inside = table.rows.iter().enumerate().find_map(|(row, cells)| {
+                        cells.cells.iter().enumerate().find_map(|(column, cell)| {
+                            let base = cell_base(table, start, row, column);
+                            let end = base + cell.blocks.iter().map(Block::node_size).sum::<usize>();
+                            (position > base && position <= end).then_some(Step::Cell(index, row, column))
+                        })
+                    });
+                    match inside {
+                        Some(step) => stack.push(step),
+                        None => return found,
+                    }
+                }
+                _ => return found,
+            }
+        }
+    }
+
     pub(crate) fn button_row(&self, position: usize) -> Option<(Stack, usize, usize)> {
         let mut stack = Stack::new();
         loop {

@@ -9,7 +9,7 @@ impl Editor {
             || self.document.pill(position).is_some()
     }
 
-    fn adjacent(&self, position: usize, forward: bool, snapping: bool) -> Option<usize> {
+    pub(crate) fn adjacent(&self, position: usize, forward: bool, snapping: bool) -> Option<usize> {
         let mut before: Option<usize> = None;
         let mut after: Option<usize> = None;
         let mut visit = |first: usize, last: usize| {

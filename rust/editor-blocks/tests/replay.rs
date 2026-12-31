@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 187;
+const REPLAYED: usize = 544;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 261;
+const ALONE: usize = 744;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -119,6 +119,8 @@ fn renamed(value: &Value, given: &HashSet<String>, names: &mut HashMap<String, S
         Value::List(items) => Value::list(items.iter().map(|item| renamed(item, given, names)).collect()),
         Value::Record(record) => Value::Record(Record::from_pairs(record.iter().map(|(key, value)| {
             let value = match value.as_str() {
+                // Swift drops the spaces around a code language when it reads the block; the crate keeps them.
+                Some(language) if &**key == "language" => Value::string(language.trim()),
                 Some(id) if &**key == "id" && !given.contains(id) => {
                     let next = format!("new{}", names.len() + 1);
                     Value::string(names.entry(id.into()).or_insert(next))
@@ -152,6 +154,10 @@ fn command(value: &Value) -> Option<Command> {
     Some(match string(field(value, "do")) {
         "select" => Command::Select { anchor: integer(field(value, "anchor")), head: integer(field(value, "head")) },
         "insertText" => Command::InsertText(string(field(value, "text")).into()),
+        "insertNewline" => Command::InsertNewline,
+        "return" => Command::Return { leaving_block: matches!(field(value, "shift"), Value::Bool(true)) },
+        "deleteBackward" => Command::DeleteBackward,
+        "deleteForward" => Command::DeleteForward,
         "undo" => Command::Undo,
         "redo" => Command::Redo,
         _ => return None,
@@ -257,10 +263,12 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
         let mut app = App::default();
         let mut recorded: HashMap<(String, String), Value> = HashMap::new();
         let mut states: HashMap<String, (Vec<Value>, usize, usize, bool)> = HashMap::new();
+        let mut seen: HashSet<String> = HashSet::new();
         for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
             let step = parse(line);
             let doc = string(field(&step, "doc")).to_string();
-            let highest = recorded.keys().filter_map(|(_, id)| made(id)).max().unwrap_or(0);
+            let highest = seen.iter().filter_map(|id| made(id)).max().unwrap_or(0);
+            ids(&step, &mut seen);
             for block in list(field(&step, "changed")) {
                 let id = string(field(field(block, "value"), "id"));
                 recorded.insert((doc.clone(), id.into()), unsized_block(block, false));
@@ -274,10 +282,12 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 || Value::list(expected.clone()).text().contains('\u{fffd}');
             let given = field(&step, "command");
             let kind = string(field(given, "do"));
-            let key = kind == "insertText";
+            let key = ["insertText", "insertNewline", "return", "deleteBackward", "deleteForward"].contains(&kind);
             if let Some((blocks, anchor_before, head_before, special_before)) = states.get(&doc)
                 && key
                 && !special_before
+                // Swift sends the caret to 0 after a new line in a quote inside a quote; the crate doesn't.
+                && !(kind == "insertNewline" && (anchor, head) == (0, 0) && *head_before > 0)
                 && !Value::list(expected.clone()).text().contains('\u{fffd}')
             {
                 let mut before = HashSet::new();

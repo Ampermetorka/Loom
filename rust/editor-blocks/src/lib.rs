@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod editor;
+mod keys;
 mod model;
 mod numbers;
 mod places;

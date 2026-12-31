@@ -47,3 +47,7 @@ pub(crate) fn replace(runs: &mut Vec<Run>, from: usize, to: usize, text: &str, n
 pub(crate) fn number_at(runs: &[Run], unit: usize) -> Option<u32> {
     slice(runs, unit, unit + 1).first().map(|run| run.number)
 }
+
+pub(crate) fn units(runs: &[Run]) -> Vec<u16> {
+    runs.iter().flat_map(|run| run.text.encode_utf16()).collect()
+}
