@@ -23,6 +23,10 @@ fn build(source: &str, resolver: Option<Resolver<'_>>) -> Result<Document, Compi
 }
 
 fn query<T>(source: &str, cursor: usize, read: impl FnOnce(&Data<'_>) -> T) -> T {
+    query_with(source, cursor, None, read)
+}
+
+fn query_with<T>(source: &str, cursor: usize, resolver: Option<Resolver<'_>>, read: impl FnOnce(&Data<'_>) -> T) -> T {
     thread_local! {
         static INDEX: Index = catalog::with(|catalog| {
                let libraries = catalog.manifests.iter().map(|m| Arc::new(Library::read(m)));
@@ -44,8 +48,8 @@ fn query<T>(source: &str, cursor: usize, read: impl FnOnce(&Data<'_>) -> T) -> T
             prelude: None,
             libraries: &Libraries::standard(),
             modules: &Default::default(),
-            resolver: &|path, _| Err(path.into()),
-            has_modules: false,
+            resolver: resolver.unwrap_or(&|path, _| Err(path.into())),
+            has_modules: resolver.is_some(),
             source_id: None,
             cursor,
         })
@@ -459,4 +463,285 @@ fn hover_entries_carry_document_declaration_ranges() {
         assert_eq!(entry.signature, expected_sig, "{marker}");
         assert_eq!(entry.declaration, Some(expected_decl), "{marker}");
     }
+}
+
+fn last(source: &str, marker: &str) -> usize {
+    source.rsplit_once(marker).expect(marker).0.encode_utf16().count()
+}
+
+fn found(source: &str, reference: usize, declaration: usize, name: &str) -> String {
+    let (range, entry) = query(source, reference + 1, |data| data.documentation()).expect(name);
+    let length = name.encode_utf16().count();
+    assert_eq!((range, entry.declaration.clone()), (reference..reference + length, Some(declaration..declaration + length)), "{name}");
+    entry.signature.clone()
+}
+
+#[test]
+fn hover_follows_the_nearest_binding_of_a_name() {
+    let shadowed = r#"state title: int = 1
+component Badge(title: string) {
+    VStack {
+        Text(title + "/before")
+        VStack {
+            let title =
+                title + "/initializer"
+            Text(title + "/inside")
+        }
+        Text(title + "/after")
+    }
+}
+VStack {
+    Badge(title: "parameter")
+    VStack {
+        let title = title + 1
+        Text(title)
+    }
+    Text(str(title))
+}"#;
+    let incomplete = "state title: int = 1\nVStack {\n    let title = title +\n    ¿";
+    let default = "state title: int = 1\ncomponent Badge(label: int = max(0, title), suffix) {\n    Text(str(title))\n}";
+    let changed = "state total: int = 1\non increment() {\n    var total = total + 1\n    emit(\"changed\", total)\n}";
+    let functions = "state width: int = 1\nfunc area(width: int, height: int) = width * height\nfunc scaled(height: int) -> int = height * width\nText(str(width))";
+    for (source, name, reference, declaration, signature) in [
+        (shadowed, "title", "title + \"/before\"", "title: string", "let title: string"),
+        (shadowed, "title", "title + \"/initializer\"", "title: string", "let title: string"),
+        (shadowed, "title", "title + \"/inside\"", "title =\n", "let title"),
+        (shadowed, "title", "title + \"/after\"", "title: string", "let title: string"),
+        (shadowed, "title", "title + 1", "title: int", "state title: int"),
+        (shadowed, "title", "title))", "title: int", "state title: int"),
+        (incomplete, "title", "title +", "title: int", "state title: int"),
+        (default, "title", "title))", "title: int", "state title: int"),
+        (changed, "total", "total +", "total: int", "state total: int"),
+        (changed, "total", "total)", "total =", "let total"),
+        (functions, "width", "width * height", "width: int, height", "let width: int"),
+        (functions, "height", "height\nfunc", "height: int) = width", "let height: int"),
+        (functions, "height", "height * width", "height: int) ->", "let height: int"),
+        (functions, "width", "width\nText", "width: int = 1", "state width: int"),
+        (functions, "width", "width))", "width: int = 1", "state width: int"),
+    ] {
+        assert_eq!(found(source, position(source, reference), position(source, declaration), name), signature, "{reference}");
+    }
+    let types = "type Row { title: string }
+enum Style { compact, regular }
+state row: Row?
+VStack {
+    let Row = 1
+    let Style = 2
+    let value: Row? = row
+    let style: Style? = nil
+    Text(str(Row))
+}";
+    for (name, signature) in [("Row", "type Row { title: string }"), ("Style", "enum Style { compact, regular }")] {
+        let (reference, declaration) = (last(types, &format!("{name}? =")), position(types, &format!("{name} {{")));
+        assert_eq!(found(types, reference, declaration, name), signature);
+    }
+    assert_eq!(found(types, position(types, "Row))"), position(types, "Row ="), "Row"), "let Row");
+}
+
+#[test]
+fn a_declaration_on_one_line_completes_like_a_wrapped_one() {
+    for (header, typed, expected) in [
+        ("func toggle(id) {", "selected = contains(selected, id) ? filter(selected, x => x != id) : sel", "selected"),
+        ("func money(n) {", "return \"€\" + (floor(n) == n ? str(n) : fix", "fixed"),
+        ("func width(wide: bool) -> int =", "wide ? 1 : ma", "max"),
+        ("func size(n) =", "[\"width\": n, \"height\": ma", "max"),
+        ("func route(from, to) =", "from + \" -> \" + st", "str"),
+        ("component Day(n, out) {", "Text(out ? \"\" : str(n)).frame(width: ma", "max"),
+        ("component Chosen {", "for id, i in compact ? [] : sel", "selected"),
+        ("component Day(n) {", "let width: int = n > 9 ? 40 : ma", "max"),
+        ("component Day(n) {", "let width: in", "int"),
+        ("component Day(size: [string: int] =", "[\"width\": ma", "max"),
+        ("component Day(n, tint =", "color(.text, opacity: ma", "max"),
+    ] {
+        let [inline, wrapped] = [" ", "\n"].map(|between| labels(&format!("state selected = []\n{header}{between}{typed}"), ""));
+        assert!(inline.iter().any(|label| label == expected), "{header} {typed}");
+        assert_eq!(inline, wrapped, "{header} {typed}");
+    }
+}
+
+#[test]
+fn the_parameters_of_a_function_are_offered_while_its_expression_is_typed() {
+    let typed = [
+        ("", "width"),
+        ("wid", "width"),
+        ("width * ", "height"),
+        ("width * hei", "height"),
+        ("max(width, ", "height"),
+        ("shop.cart.size(width, ", "height"),
+        ("[width, hei", "height"),
+        ("\"\\(wid", "width"),
+        ("map(range(width), row => row * hei", "height"),
+        ("width > 8 ? width : hei", "height"),
+        ("/* 🗺️ */ \"area: \\(hei", "height"),
+    ];
+    for header in ["func area(width, height) = ", "func area(width, height) =\n    ", "func area(width, height) -> [string: int]? = "] {
+        for (code, parameter) in typed {
+            for rest in ["", "\n\nfunc twice(value) = value * 2\nText(str(twice(4)))"] {
+                let start = format!("import shop\n{header}{code}");
+                let items = complete(&start, rest);
+                let offered = items.iter().find(|item| item.label == parameter).map(|item| item.doc.signature.as_str());
+                assert_eq!(offered, Some(&*format!("let {parameter}")), "{start}{rest}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_components_of_a_prelude_are_listed_with_their_parameters() {
+    let lines: String = (1..=11).map(|n| format!("        Text(\"{n}\")\n")).collect();
+    let source = format!(
+        r#"component Empty {{
+    Spacer()
+}}
+
+component Card(
+    title: string,
+    counts: [string: int] = ["a": 1, "b": (2 + 3)],
+    tags: [string]? = [fmt("x", "y"), "z"],
+    flag: bool = false
+) {{
+    VStack {{
+        Text(title)
+{lines}    }}
+}}"#
+    );
+    let entries = loom_compiler::language::entries::prelude(&source, "", "");
+    let [empty, card] = &entries[..] else { panic!("{} entries", entries.len()) };
+    assert_eq!((empty.name.as_str(), empty.signature.as_str(), empty.parameters.len()), ("Empty", "Empty()", 0));
+    assert_eq!(empty.insert.as_deref(), Some("Empty()"));
+    assert_eq!(card.name, "Card");
+    let parameters: Vec<_> = card.parameters.iter().map(|p| (p.name.as_str(), p.ty.as_deref(), p.default.as_deref(), p.is_optional)).collect();
+    let expected = [
+        ("title", Some("string"), None, false),
+        ("counts", Some("[string: int]"), Some("[\"a\": 1, \"b\": (2 + 3)]"), true),
+        ("tags", Some("[string]?"), Some("[fmt(\"x\", \"y\"), \"z\"]"), true),
+        ("flag", Some("bool"), Some("false"), true),
+    ];
+    assert_eq!(parameters, expected);
+}
+
+#[test]
+fn the_body_of_a_function_completes_like_a_handler() {
+    let labels = |declaration: &str, typed: &str| -> Vec<String> {
+        let start = format!("import scroll\nimport time\nstate unread = 3\n{declaration} {{\n    unread = 0\n    {typed}");
+        labels(&start, "\n}\nVStack { Text(str(unread)) }").into_iter().filter(|label| label != "jumpToBottom").collect()
+    };
+    let handler = "on jumpToBottom()";
+    assert_eq!(labels(handler, "scroll.to"), ["to", "toOffset"]);
+    assert_eq!(labels(handler, "await time."), ["sleep"]);
+    let statements = labels(handler, "");
+    for name in ["unread", "scroll", "after", "emit", "withAnimation", "return", "if", "for"] {
+        assert!(statements.iter().any(|label| label == name), "{name}");
+    }
+    for name in ["VStack", "component", "state", "import"] {
+        assert!(!statements.iter().any(|label| label == name), "{name}");
+    }
+    for declaration in ["func jumpToBottom()", "func jumpToBottom() -> bool", "async func jumpToBottom()"] {
+        for typed in ["", "e", "scroll.", "scroll.to", "unread.", "await ", "await time.", "if unread > 0 { scroll."] {
+            assert_eq!(labels(declaration, typed), labels(handler, typed), "{declaration} {{ {typed}");
+        }
+    }
+}
+
+fn labels_with(source: &str, cursor: usize, resolver: Resolver<'_>) -> Vec<String> {
+    query_with(source, cursor, Some(resolver), |data| data.complete().1).into_iter().map(|item| item.label).collect()
+}
+
+#[test]
+fn an_action_is_offered_the_functions_and_constants_of_its_modules() {
+    let modules: Resolver<'_> = &|path, _| {
+        let text = "component Tile { Text(1) }\nlet longest = 3\nfunc shorten(text) = slice(text, 0, longest)";
+        Ok(ModuleSource { id: path.into(), text: text.into() })
+    };
+    for declaration in ["on rename(text)", "func rename(text)"] {
+        let start = format!("import kit from \"./kit.loom\"\nimport \"./parts.loom\"\nstate title = \"\"\n{declaration} {{\n    title = ");
+        let source = format!("{start}shorten(text) + kit.shorten(text) + str(longest)\n}}\nText(title)");
+        assert!(build(&source, Some(modules)).is_ok(), "{declaration}");
+        let labels = labels_with(&source, start.encode_utf16().count(), modules);
+        assert!(["kit", "shorten", "longest"].iter().all(|name| labels.iter().any(|label| label == name)), "{declaration}");
+        assert!(!labels.iter().any(|label| label == "Tile"), "{declaration}");
+    }
+}
+
+#[test]
+fn a_date_offers_its_members_when_only_an_annotation_names_a_type() {
+    for declaration in [
+        "state seed: int = 0",
+        "let seed: int = 0",
+        "var seed: int = 0",
+        "func read(d: date) = d",
+        "func one() -> int = 1",
+        "func identity<T>(a) = a",
+    ] {
+        for rest in [")", "", ")\nText(\""] {
+            assert_eq!(labels(&format!("{declaration}\nText(dateParse(\"type\").se"), rest), ["seconds"], "{declaration}");
+        }
+    }
+}
+
+#[test]
+fn hover_on_an_enum_lists_its_cases_without_their_types() {
+    let source = "type Ticket { title: string }\nenum Selection { empty, ticket(Ticket) }\nstate selection: Selection = Selection.Ticket";
+    let (_, entry) = query(source, position(source, "Selection ="), |data| data.documentation()).unwrap();
+    assert_eq!(entry.summary, "Document enum with cases: empty, ticket.");
+    let payload = query(source, position(source, "Selection.Ticket") + "Selection.Ticke".len(), |data| data.documentation());
+    assert!(payload.is_none_or(|(_, entry)| entry.kind != "enumCase"));
+}
+
+#[test]
+fn an_import_is_read_again_for_each_question() {
+    let source = "import parts from \"./parts.loom\"
+type Item { label: string }
+type Wrapper { item: Item }
+state box: Wrapper = [\"item\": [\"label\": \"Value\"]]
+Text(box.item.";
+    let labels = |module: &'static str| {
+        let resolver: Resolver<'_> = &|path, _| Ok(ModuleSource { id: path.into(), text: module.into() });
+        labels_with(&format!("{source}l)"), source.encode_utf16().count() + 1, resolver)
+    };
+    assert_eq!(labels("component Tile { Text(1) }"), ["label"]);
+    assert!(!labels("component Tile {").iter().any(|label| label == "label"));
+}
+
+#[test]
+fn a_module_is_read_from_its_first_whole_import() {
+    let line = "import parts from \"./one.loom\"\r\n";
+    let next = "import parts from \"./two.loom\"\r\n";
+    let labels = |name: &str, imports: &str| {
+        let resolver: Resolver<'_> = &|path, _| {
+            let component = if path == "./one.loom" { name } else { "Second" };
+            Ok(ModuleSource { id: path.into(), text: format!("component {component} {{ Text(1) }}") })
+        };
+        let text = format!("{imports}parts.");
+        labels_with(&text, text.encode_utf16().count(), resolver)
+    };
+    assert_eq!(labels("First", &format!("{line}{next}")), ["First"]);
+    assert_eq!(labels("Revised", &format!("{line}{next}")), ["Revised"]);
+    assert_eq!(labels("Revised", &format!("{line}¿\r\n{next}")), ["Revised"]);
+    assert!(!labels("First", &format!("¿\r\n{next}")).iter().any(|label| label == "Second"));
+    assert_eq!(labels("First", next), ["Second"]);
+}
+
+#[test]
+fn the_help_of_a_function_follows_the_path_of_its_import() {
+    let prefix = format!("{}\n", " ".repeat(300));
+    let parameters = |code: &str, one: &str| -> Option<(Vec<String>, Vec<String>)> {
+        let resolver: Resolver<'_> = &|path, _| {
+            let field = if path == "./one.loom" { one } else { "other" };
+            Ok(ModuleSource { id: path.into(), text: format!("func captionFor({field}: string) -> string = {field}") })
+        };
+        let cursor = code.encode_utf16().count();
+        let names = |entry: &Entry| entry.parameters.iter().map(|parameter| parameter.name.clone()).collect();
+        let help = query_with(code, cursor, Some(resolver), |data| data.help(cursor).map(|help| names(&help.entry)));
+        let hover = query_with(code, cursor - 2, Some(resolver), |data| data.documentation().map(|(_, entry)| names(&entry)));
+        assert_eq!(help.is_some(), hover.is_some());
+        help.zip(hover)
+    };
+    for one in ["first", "second", "third"] {
+        let code = format!("{prefix}import \"./one.loom\"\nText(captionFor(");
+        assert_eq!(parameters(&code, one), Some((vec![one.into()], vec![one.into()])));
+    }
+    let code = format!("{prefix}import \"./two.loom\"\nText(captionFor(");
+    assert_eq!(parameters(&code, "first").unwrap().0, ["other"]);
+    assert_eq!(parameters(&format!("{prefix}¿\nimport \"./two.loom\"\nText(captionFor("), "first"), None);
 }

@@ -3,6 +3,7 @@
 mod assignments;
 mod awaits;
 mod components;
+mod diagnostics;
 mod expressions;
 mod loops;
 mod page;

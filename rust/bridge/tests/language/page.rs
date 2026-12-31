@@ -1,5 +1,5 @@
 use loom_compiler::{
-    CompileError, Compiled, Document, ModuleSource, NodeKind, Options, Prelude, PropKey, Record, Resolver, SourceMap, Value,
+    CompileError, Compiled, Document, ModuleSource, NodeKind, Options, Prelude, PropKey, Record, Resolver, SourceMap, ThemeVocabulary, Value,
     libraries::{Libraries, Library},
 };
 use loom_runtime::{
@@ -59,6 +59,19 @@ pub fn built_with(source: &str, prelude: Option<&str>, modules: &[(&str, &str)],
     let (with_symbols, map) = loom_compiler::compile_with_source_map(source, &options, None, false)?;
     assert_eq!(compiled.document.nodes.len(), with_symbols.document.nodes.len());
     Ok((Compiled { document: compiled.document, ..with_symbols }, map))
+}
+
+pub fn themed(source: &str, modules: &[(&str, &str)], theme: Option<&ThemeVocabulary>) -> Result<Compiled, CompileError> {
+    let find: Resolver<'_> = &|path, _| {
+        let found = modules.iter().find(|(id, _)| *id == path).ok_or("missing module")?;
+        Ok(ModuleSource { id: path.into(), text: found.1.into() })
+    };
+    let libraries = Libraries::standard();
+    let options = Options { resolver: Some(find), lints: true, ..options(&libraries) };
+    match theme {
+        Some(theme) => loom_compiler::compile_with_theme(source, &options, theme, false),
+        None => loom_compiler::compile(source, &options),
+    }
 }
 
 pub fn list<T: Into<Value>>(items: impl IntoIterator<Item = T>) -> Value {
