@@ -3146,12 +3146,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             };
             let stays = matches!(slide, Some(None));
             let known = live.shown_rects.iter().position(|shown| stays && shown.name == name && shown.skips_hidden == skip_hidden);
-            if slide.is_some() && Some(page.revision().ok()?) != live.presented {
+            let undrawn = slide.is_some() && Some(page.revision().ok()?) != live.presented;
+            if undrawn {
                 *reason = Reason::Pending;
                 live.presented?;
-                let f = live.shown_rects.get(known?)?.frame;
-                w.floats(&[f.x, f.y, f.width, f.height])?;
-                return Some(w.0);
+                if let Some(known) = known {
+                    let f = live.shown_rects.get(known)?.frame;
+                    w.floats(&[f.x, f.y, f.width, f.height])?;
+                    return Some(w.0);
+                }
+                if !stays { return None; }
             }
             if let Some(known) = known { live.shown_rects.remove(known); }
             let at = if slide.is_none() { page.named_instance(name)? } else { unique(&page.snapshot().ok()?, name, None, reason)? };
@@ -3162,7 +3166,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 None => page.inspected_frame(laid).ok()?,
                 Some(slide) => page.scroll_frame(laid, slide).ok()??,
             };
-            if stays {
+            if stays && !undrawn {
                 let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity;
                 if live.shown_rects.len() == SHOWN_RECTS { live.shown_rects.remove(0); }
                 live.shown_rects.push(ShownRect { name: name.to_owned(), skips_hidden: skip_hidden, id, frame: f });
@@ -4820,6 +4824,102 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
                 assert_eq!(path[42 + 5] & 8 != 0, !locked);
             }
         }
+        assert!(crate::free(id));
+    }
+
+    fn anchor_the_app_asks_for(source: &str, name: &str, forget: Option<Input<'static>>) -> Option<[f64; 4]> {
+        use loom_runtime::{model::SlotId, session::Event};
+        let id = test_page(source);
+        let handle = find::<PageHandle>(id).unwrap();
+        let change = |events: &[Event<'static>]| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            super::super::perform(live, surface, events, &[], super::super::Output::Advance).unwrap();
+        };
+        change(&[]);
+        assert!(crate::page_presented(id, crate::with_page_snapshot(id, |s| s.revision).unwrap()));
+        if let Some(value) = forget { change(&[Event::Set(SlotId(0), value)]); }
+        let rect = query(id, &[Input::Text("rect"), Input::Text(name), Input::Bool(false), Input::Null, Input::Double(0.)])
+            .map(|rect| [0, 8, 16, 24].map(|at| f64::from_le_bytes(rect[at..at + 8].try_into().unwrap())));
+        assert!(crate::free(id));
+        rect
+    }
+
+    #[test]
+    fn a_profile_header_shape_is_found_by_the_menu_that_changes_the_page_first() {
+        let rect = anchor_the_app_asks_for(r#"state headerMenu = -1
+            component Action(b) {
+                ZStack(alignment: .topLeading) {
+                    ZStack { Rect().frame(width: 20, height: 20) }.frame(width: 54, height: 54)
+                        .glass(radius: 27, shadow: true, border: true, interactive: true, ancestorPress: true)
+                        .id("peerHeader:action:" + b + ":shape")
+                }.frame(width: 60, height: 80)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                for b in ["2:more"] key b { Action(b: b).tapOnPress().id("peerHeader:action:" + b) }
+                Spacer()
+            }.fillWidth().fillHeight()"#, "peerHeader:action:2:more:shape", Some(Input::Int(0)));
+        assert_eq!(rect.map(|r| [r[2], r[3]]), Some([54., 54.]));
+    }
+
+    #[test]
+    fn a_compose_button_is_found_by_the_menu_that_forgets_it_first() {
+        let rect = anchor_the_app_asks_for(r#"state menuButton = "header-control"
+            VStack { Rect().frame(width: 34, height: 34).id("header-control") }"#, "header-control", Some(Input::Null));
+        assert_eq!(rect.map(|r| [r[2], r[3]]), Some([34., 34.]));
+    }
+
+    #[test]
+    fn a_news_more_button_is_found_by_its_menu() {
+        let rect = anchor_the_app_asks_for(r#"HStack { Rect().frame(width: 32, height: 32).id("more").tapOnPress() }"#, "more", None);
+        assert_eq!(rect.map(|r| [r[2], r[3]]), Some([32., 32.]));
+    }
+
+    #[test]
+    fn a_gift_actions_button_is_found_by_its_menu() {
+        let rect = anchor_the_app_asks_for(r#"state menuMotion = false
+            ZStack { ZStack { Rect().frame(width: 30, height: 30).opacity(menuMotion ? 0 : 1).tapOnPress().id("actionsButton") } }"#, "actionsButton", None);
+        assert_eq!(rect.map(|r| [r[2], r[3]]), Some([30., 30.]));
+    }
+
+    #[test]
+    fn a_community_header_button_is_found_by_its_menu() {
+        let rect = anchor_the_app_asks_for(r#"component Button(id) { Rect().frame(width: 36, height: 36).id(id) }
+            VStack { Button(id: "header-more") }"#, "header-more", None);
+        assert_eq!(rect.map(|r| [r[2], r[3]]), Some([36., 36.]));
+    }
+
+    #[test]
+    fn a_place_read_between_frames_is_not_kept_as_the_shown_one() {
+        use loom_runtime::{model::SlotId, session::Event};
+        let id = test_page(r#"state step = 0
+            VStack(alignment: .leading, spacing: 0) {
+                Rect().frame(width: 10, height: 10 + step * 10)
+                Rect().frame(width: 34, height: 34).id("button")
+                Spacer()
+            }.fillWidth().fillHeight()"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let change = |events: &[Event<'static>]| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            super::super::perform(live, surface, events, &[], super::super::Output::Advance).unwrap();
+        };
+        let step = |to| change(&[Event::Set(SlotId(0), Input::Int(to))]);
+        let top = || query(id, &[Input::Text("rect"), Input::Text("button"), Input::Bool(false), Input::Null, Input::Double(0.)])
+            .map(|rect| f64::from_le_bytes(rect[8..16].try_into().unwrap()));
+        let present = || assert!(crate::page_presented(id, crate::with_page_snapshot(id, |s| s.revision).unwrap()));
+        change(&[]);
+        present();
+        step(1);
+        assert_eq!(top(), Some(20.));
+        step(2);
+        assert_eq!(top(), Some(30.));
+        present();
+        assert_eq!(top(), Some(30.));
+        step(3);
+        assert_eq!(top(), Some(30.));
         assert!(crate::free(id));
     }
 

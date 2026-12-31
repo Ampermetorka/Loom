@@ -8968,7 +8968,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(all(), second);
         present();
         hover(6., 150);
-        assert_eq!(all().0[2], None);
+        assert_eq!(all().0[2], Some([0., 50., 50.]));
         present();
         assert_eq!(all().0[2], Some([0., 50., 50.]));
         assert!(crate::free(id));
