@@ -16,10 +16,10 @@ final class StickyHeaderTests: LoomUITestCase {
     }
     """
 
-    static func rows(sections: Int, fixed: Bool = false) -> Value {
+    static func rows(sections: Int) -> Value {
         var out: [Value] = []
         for s in 0..<sections {
-            out.append(.record(["id": .int(1_000_000 + s), "c": .string("#336699"), "h": .double(30), "header": fixed ? .string("fixed") : .bool(true)]))
+            out.append(.record(["id": .int(1_000_000 + s), "c": .string("#336699"), "h": .double(30), "header": .bool(true)]))
             for r in 0..<5 { out.append(.record(["id": .int(s * 100 + r), "c": .string("#cccccc"), "h": .double(44), "header": .bool(false)])) }
         }
         return .list(out)
@@ -48,65 +48,6 @@ final class StickyHeaderTests: LoomUITestCase {
         return view.attachmentLayers(id: "h\(id)").first
     }
 
-    func testStickyIndexAndPinning() throws {
-        let view = try make(Self.rows(sections: 12))
-        let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        XCTAssertEqual(try view.runtime.headers(fe).sticky, Array(stride(from: 0, to: 72, by: 6)))
-        scroll(view, to: 100)
-        let pinned = try XCTUnwrap(fe.pinnedHeader)
-        XCTAssertTrue(pinned.row === fe.lazyRows?[0])
-        XCTAssertEqual(pinned.dy, 100)
-        let l = try XCTUnwrap(headerLayer(view, row: 0))
-        XCTAssertEqual(l.frame.minY, 100)
-        XCTAssertTrue(raised(l))
-        scroll(view, to: 235)
-        XCTAssertEqual(headerLayer(view, row: 0)?.frame.minY, 220, "pushed off by the next header")
-        scroll(view, to: 260)
-        XCTAssertTrue(fe.pinnedHeader?.row === fe.lazyRows?[6])
-        XCTAssertEqual(headerLayer(view, row: 6)?.frame.minY, 260)
-        XCTAssertFalse(headerLayer(view, row: 0).map(raised) ?? false)
-        scroll(view, to: 0)
-        XCTAssertNil(fe.pinnedHeader)
-        XCTAssertEqual(headerLayer(view, row: 0)?.frame.minY, 0)
-    }
-
-    func testFixedHeadersAreNotPushed() throws {
-        let view = try make(Self.rows(sections: 12, fixed: true))
-        scroll(view, to: 235)
-        XCTAssertEqual(headerLayer(view, row: 0)?.frame.minY, 235)
-    }
-
-    func testFarHeaderIsRealisedAndKept() throws {
-        let view = try make(Self.rows(sections: 2_000))
-        let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        scroll(view, to: try XCTUnwrap(fe.rowOffsets.dropFirst(9_000).first) + 120)
-        scroll(view, to: try XCTUnwrap(fe.rowOffsets.dropFirst(9_000).first) + 120)
-        XCTAssertTrue(fe.pinnedHeader?.row === fe.lazyRows?[9_000])
-        let l = try XCTUnwrap(headerLayer(view, row: 9_000))
-        XCTAssertEqual(l.convert(l.bounds, to: view.layer).minY, 0)
-        XCTAssertNotNil(l.superlayer)
-    }
-
-    func testHitTestingFindsThePinnedHeader() throws {
-        let view = try make(Self.rows(sections: 12))
-        scroll(view, to: 100)
-        let hit = view.hit(view.runtime.root, CGPoint(x: 10, y: 10), { $0.kind == .rect })
-        XCTAssertTrue(hit?.0 === view.runtime.lazyForEaches.first?.lazyRows?[0]?.children.first)
-    }
-
-    func testEditsPatchTheStickyIndex() throws {
-        let view = try make(Self.rows(sections: 12))
-        let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        guard case var .list(items) = Self.rows(sections: 12) else { return XCTFail() }
-        items.insert(.record(["id": .int(-1), "c": .string("#000000"), "h": .double(30), "header": .bool(true)]), at: 3)
-        items.remove(at: 13)
-        view.runtime.set("items", .list(items))
-        view.updateNow(); project(view)
-        var expected: [Int] = []
-        for (i, v) in items.enumerated() { if case let .record(r) = v, r["header"]?.isTruthy == true { expected.append(i) } }
-        XCTAssertEqual(try view.runtime.headers(fe).sticky, expected)
-    }
-
     private static let mixed = """
     state items = []
     ScrollView {
@@ -119,27 +60,14 @@ final class StickyHeaderTests: LoomUITestCase {
     }
     """
 
-    private func views(_ view: LoomView, row: Int) throws -> [(top: CGFloat, raised: Bool, layer: CALayer?)] {
+    private func views(_ view: LoomView, row: Int) throws -> [(top: CGFloat, layer: CALayer?)] {
         let element = try XCTUnwrap(view.runtime.lazyForEaches.first?.lazyRows?[row]), id = try XCTUnwrap(view.runtime.rowKey(of: element)?.asInt)
         return try ["h", "b"].map {
             let name = "\($0)\(id)", layer = view.attachmentLayers(id: name).first
             let rect = try XCTUnwrap(view.rustPage?.rect(of: name, skipHidden: false))
             if let layer { XCTAssertEqual(rect, layer.convert(layer.bounds, to: view.layer)) }
-            return (rect.minY + view.firstScroll()!.scrollOffset.y, layer.map(raised) ?? false, layer)
+            return (rect.minY + view.firstScroll()!.scrollOffset.y, layer)
         }
-    }
-
-    func testOnlyTheHeaderOfAMixedRowIsPinned() throws {
-        let view = try make(Self.rows(sections: 12), source: Self.mixed)
-        for (y, header, row) in [(0, 0, 30), (20, 20, 30), (100, 100, 30), (270, 264, 30), (0, 0, 30)] as [(CGFloat, CGFloat, CGFloat)] {
-            scroll(view, to: y)
-            let layers = try views(view, row: 0)
-            XCTAssertEqual(layers.map(\.top), [header, row], "\(y)")
-            XCTAssertEqual(layers.map(\.raised), [y != 0, false], "\(y)")
-        }
-        scroll(view, to: 300)
-        XCTAssertEqual(try views(view, row: 6).map(\.top), [300, 324])
-        XCTAssertTrue(try views(view, row: 0).allSatisfy { !$0.raised })
     }
 
     func testAnAnimatedUpdateLeavesThePinnedHeaderOfAMixedRowAtRest() throws {

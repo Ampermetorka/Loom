@@ -195,6 +195,7 @@ fn a_strip_scrolled_away_from_its_tab_is_not_pulled_back_by_new_cells() {
         for tab in [12, 21, 39] {
             let mut view = strip(CELLS, is_centred, tab, &uneven());
             let scroll = view.first(Kind::HScroll);
+            assert!(view.offset(scroll)[0] > 0., "{tab}");
             while view.offset(scroll)[0] > 0. {
                 let (before, at) = (view.visible(scroll), view.offset(scroll)[0]);
                 let step = at.min(50.);

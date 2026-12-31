@@ -99,23 +99,6 @@ final class HorizontalListTests: XCTestCase {
         for _ in 0..<20 { try check(50) }
     }
 
-    func testAStripScrollsBackToItsStartAwayFromTheTabItRevealed() throws {
-        for alignment in ["", ", justify: .center"] {
-            for tab in [12, 21, 39] {
-                let view = try rendered("""
-                state widths = [60, 180, 40, 100, 40, 120, 60, 40]
-                ScrollView(.horizontal, reveal: "tab \(tab)"\(alignment)) {
-                    List(.horizontal, spacing: 0) { for i in range(40) key i { Rect().frame(width: widths[i % 8], height: 20).id("tab \\(i)") } }.padding(8)
-                }.frame(width: 200, height: 40)
-                """, width: 200, height: 40)
-                let strip = try strip(view)
-                XCTAssertGreaterThan(strip.scrollOffset.x, 0)
-                for _ in 0..<80 { view.scroll(strip, byX: -50) }
-                XCTAssertEqual(strip.scrollOffset.x, 0, "\(tab)\(alignment)")
-            }
-        }
-    }
-
     func testAScrolledStripKeepsItsColumnsWhenOthersArrive() throws {
         guard case let .list(items) = Self.items(110) else { return XCTFail() }
         for (rightToLeft, animation) in [(false, 0), (false, 0.2), (true, 0), (true, 0.2)] {

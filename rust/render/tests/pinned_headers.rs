@@ -150,6 +150,11 @@ impl<'a> Screen<'a> {
         Some((index as usize, dy))
     }
 
+    fn sticky(&self) -> Vec<usize> {
+        let id = self.session.instances()[self.page.instance(self.rows).unwrap() as usize].identity;
+        self.page.row_facts(id, self.session.revision()).unwrap().sticky.clone()
+    }
+
     fn identity(&self) -> InstanceId {
         let index = self.pin().unwrap().0;
         let row = self.page.layout.tree.rows(self.rows).elements[index];
@@ -166,8 +171,9 @@ impl<'a> Screen<'a> {
 
 #[test]
 fn next_header_pushes_the_previous_one_off() {
-    let bytes = compile(LIST);
+    let bytes = compile(&LIST.replace("Rect()", "Rect().fill(.red)"));
     let mut s = Screen::open(&bytes, &sections(12, 5));
+    assert_eq!(s.sticky(), (0..72).step_by(6).collect::<Vec<_>>());
     assert_eq!(s.pin(), None);
     s.check(&[
         (100, Some((0, 100))),
@@ -178,6 +184,11 @@ fn next_header_pushes_the_previous_one_off() {
         (400, Some((6, 150))),
         (0, None),
     ]);
+    let mut kept = Default::default();
+    for (offset, name, y) in [(100., "row-0", 0.), (235., "row-0", -15.), (260., "row-100", 0.)] {
+        assert_eq!(s.drawn(&mut kept, offset).last(), Some(&(name.to_string(), y)), "{offset}");
+    }
+    assert_eq!(s.drawn(&mut kept, 0.)[0], ("row-0".to_string(), 0.));
 }
 
 #[test]
@@ -225,7 +236,7 @@ fn a_header_below_another_view_waits_for_the_top() {
 #[test]
 fn a_fixed_header_is_not_pushed() {
     let bytes = compile(&LIST.replace(".sticky(item.head)", r#".sticky(item.head ? "fixed" : false)"#));
-    Screen::open(&bytes, &sections(12, 5)).check(&[(245, Some((0, 245)))]);
+    Screen::open(&bytes, &sections(12, 5)).check(&[(235, Some((0, 235))), (245, Some((0, 245)))]);
 }
 
 #[test]
@@ -252,9 +263,7 @@ fn a_far_header_is_realized_and_kept() {
         let tree = &s.page.layout.tree;
         let offsets = &tree.rows(s.rows).offsets;
         assert!((offsets[index] + dy - s.offset()).abs() <= 0.01, "offset {offset}");
-        let id = s.session.instances()[s.page.instance(s.rows).unwrap() as usize].identity;
-        let facts = s.page.row_facts(id, s.session.revision()).unwrap();
-        assert_eq!(facts.sticky.iter().rev().find(|&&i| offsets[i] <= s.offset()), Some(&index));
+        assert_eq!(s.sticky().iter().rev().find(|&&i| offsets[i] <= s.offset()), Some(&index));
         assert!(tree.children(s.rows).len() < 60);
         s.layout();
         assert_eq!(s.identity(), header);
@@ -262,6 +271,15 @@ fn a_far_header_is_realized_and_kept() {
     s.scroll(0.);
     assert_eq!(s.pin(), None);
     assert!(s.page.layout.tree.children(s.rows).len() < 60);
+
+    let bytes = compile(&LIST.replace("Rect()", "Rect().fill(.red)"));
+    let mut s = Screen::open(&bytes, &sections(2_000, 5));
+    let mut kept = Default::default();
+    for _ in 0..2 {
+        let offset = s.page.layout.tree.rows(s.rows).offsets[9_000] + 120.;
+        assert_eq!(s.drawn(&mut kept, offset).last(), Some(&("row-150000".to_string(), 0.)));
+        assert_eq!(s.pin().unwrap().0, 9_000);
+    }
 }
 
 const ROWS: &str =
@@ -337,6 +355,13 @@ fn changed_rows_keep_the_right_header() {
     items.retain(|row| matches!(row[1].1, Input::Bool(false)) || matches!(row[0].1, Input::Int(0)));
     s.set(&items);
     assert_eq!(s.pin().unwrap().0, 0);
+
+    let mut items = sections(12, 5);
+    let mut s = Screen::open(&bytes, &items);
+    items.insert(3, item(-1, true));
+    items.remove(13);
+    s.set(&items);
+    assert_eq!(s.sticky(), [0, 3, 7].into_iter().chain((18..72).step_by(6)).collect::<Vec<_>>());
 }
 
 #[test]
@@ -436,6 +461,7 @@ ScrollView { List(spacing: 0) { for item in items key item.id {
         assert!(s.drawn(&mut kept, offset).contains(&(name.to_string(), y)), "{offset}");
     }
     assert!(s.drawn(&mut kept, 200.).iter().all(|(name, _)| name != "row-0"));
+    assert_eq!(s.drawn(&mut kept, 0.)[..2], [("head-0".to_string(), 0.), ("row-0".to_string(), 30.)]);
 }
 
 #[test]
