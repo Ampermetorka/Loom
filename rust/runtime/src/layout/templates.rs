@@ -50,6 +50,13 @@ struct CachedEffects {
     effects: Option<Arc<Effects>>,
 }
 
+enum EffectCache {
+    Uncached,
+    Pending,
+    Constant(Option<Arc<Effects>>),
+    Dynamic(Vec<CachedEffects>),
+}
+
 pub(super) struct FastDescribed {
     pub(super) transition: Option<StringId>,
     pub(super) matched_id: Option<StringId>,
@@ -94,19 +101,16 @@ struct NodeTemplate {
     value: f64,
     insets: [f64; 2],
     const_has_effects: bool,
-    const_effects_cacheable: bool,
-    const_effects_cached: bool,
-    const_effects: Option<Arc<Effects>>,
+    effects: EffectCache,
     fx_dyn_start: u32,
     fx_dyn_len: u16,
-    fx_dyn_cacheable: bool,
     fx_text_check: bool,
-    dyn_effects_first: Option<CachedEffects>,
-    dyn_effects: Vec<CachedEffects>,
     dyn_start: u32,
     dyn_len: u16,
     dyn_flags: u8,
 }
+
+const _: () = assert!(size_of::<NodeTemplate>() <= 264);
 
 pub(super) struct NodeTemplates {
     slots: Vec<u32>,
@@ -666,8 +670,13 @@ fn build_template(
         && !effects_dynamic
         && !fx_text_check
         && !(special_effects_kind && has_any_dynamic);
-    let fx_dyn_cacheable =
-        !special_effects_kind && !const_effects_cacheable && (fx_dyn_len > 0 || fx_text_check);
+    let effects = if const_effects_cacheable {
+        EffectCache::Pending
+    } else if !special_effects_kind && (fx_dyn_len > 0 || fx_text_check) {
+        EffectCache::Dynamic(Vec::new())
+    } else {
+        EffectCache::Uncached
+    };
     Ok(Some(NodeTemplate {
         prop_count: doc_props.len() as u16,
         kind,
@@ -691,15 +700,10 @@ fn build_template(
         value,
         insets: edges,
         const_has_effects,
-        const_effects_cacheable,
-        const_effects_cached: false,
-        const_effects: None,
+        effects,
         fx_dyn_start: fx_dyn_start as u32,
         fx_dyn_len,
-        fx_dyn_cacheable,
         fx_text_check,
-        dyn_effects_first: None,
-        dyn_effects: Vec::new(),
         dyn_start: dyn_start as u32,
         dyn_len,
         dyn_flags,
@@ -791,18 +795,13 @@ fn props_have_text(values: crate::values::Values<'_>, props: &[EvaluatedProperty
 }
 
 fn reuse_idle_effects(
-    t: &mut NodeTemplate,
+    entries: &mut [CachedEffects],
     fx_keys: &mut [u8],
     needle: &[u8],
     hash: u64,
     next: Effects,
 ) -> Arc<Effects> {
-    for entry in t
-        .dyn_effects
-        .iter_mut()
-        .rev()
-        .chain(&mut t.dyn_effects_first)
-    {
+    for entry in entries.iter_mut().rev() {
         if usize::from(entry.key_len) == needle.len()
             && let Some(own) = entry.effects.as_mut()
             && Arc::strong_count(own) == 1
@@ -832,17 +831,19 @@ fn read_template_effects(
     limits: &MotionLimits,
 ) -> Result<Option<Arc<Effects>>> {
     let values = session.values();
-    if t.const_effects_cacheable {
-        if !t.const_effects_cached {
-            t.const_effects = Effects::read_for(session, theme, t.kind, props, limits)?.map(Arc::new);
-            t.const_effects_cached = true;
+    match &t.effects {
+        EffectCache::Constant(effects) => return Ok(effects.clone()),
+        EffectCache::Pending => {
+            let effects = Effects::read_for(session, theme, t.kind, props, limits)?.map(Arc::new);
+            t.effects = EffectCache::Constant(effects.clone());
+            return Ok(effects);
         }
-        return Ok(t.const_effects.clone());
+        _ => {}
     }
     if !has_effects {
         return Ok(None);
     }
-    if t.fx_dyn_cacheable {
+    if let EffectCache::Dynamic(entries) = &mut t.effects {
         fx_scratch.clear();
         let mut ok = true;
         if t.fx_text_check {
@@ -865,14 +866,7 @@ fn read_template_effects(
             fx_scratch.as_slice().hash(&mut hasher);
             let hash = hasher.finish();
             let needle = fx_scratch.as_slice();
-            if let Some(first) = &t.dyn_effects_first {
-                let s = first.key_start as usize;
-                let e = s + usize::from(first.key_len);
-                if first.hash == hash && &fx_keys[s..e] == needle {
-                    return Ok(first.effects.clone());
-                }
-            }
-            for entry in &t.dyn_effects {
+            for entry in entries.iter() {
                 let s = entry.key_start as usize;
                 let e = s + usize::from(entry.key_len);
                 if entry.hash == hash && &fx_keys[s..e] == needle {
@@ -880,11 +874,10 @@ fn read_template_effects(
                 }
             }
             let effects = Effects::read_for(session, theme, t.kind, props, limits)?;
-            let can_store = (t.dyn_effects_first.is_none()
-                || t.dyn_effects.len() < DYN_EFFECTS_CAP - 1)
+            let can_store = entries.len() < DYN_EFFECTS_CAP
                 && fx_keys.len().saturating_add(needle.len()) <= DYN_EFFECTS_KEY_BUDGET;
             if !can_store {
-                return Ok(effects.map(|next| reuse_idle_effects(t, fx_keys, needle, hash, next)));
+                return Ok(effects.map(|next| reuse_idle_effects(entries, fx_keys, needle, hash, next)));
             }
             let effects = effects.map(Arc::new);
             if let (Ok(key_start), Ok(key_len)) =
@@ -897,11 +890,10 @@ fn read_template_effects(
                     key_len,
                     effects: effects.clone(),
                 };
-                if t.dyn_effects_first.is_none() {
-                    t.dyn_effects_first = Some(entry);
-                } else {
-                    t.dyn_effects.push(entry);
+                if entries.is_empty() {
+                    entries.reserve_exact(1);
                 }
+                entries.push(entry);
             }
             return Ok(effects);
         }
@@ -1451,6 +1443,9 @@ mod tests {
             .describe_fast(&session, &mut theme, &mut inks, &mut tree, NodeId(1), Kind::Rect, &dyn_a, &MotionLimits::TRUSTED)
             .unwrap()
             .unwrap();
+        assert!(matches!(templates.templates[0].effects, EffectCache::Constant(Some(_))));
+        let EffectCache::Dynamic(entries) = &templates.templates[1].effects else { panic!() };
+        assert_eq!(entries.len(), 1);
         let r2 = templates
             .describe_fast(&session, &mut theme, &mut inks, &mut tree, NodeId(1), Kind::Rect, &dyn_b, &MotionLimits::TRUSTED)
             .unwrap()
@@ -1463,6 +1458,8 @@ mod tests {
         assert!(!Arc::ptr_eq(r1.effects.as_ref().unwrap(), r2.effects.as_ref().unwrap()));
         assert_eq!(r1.effects.as_ref().unwrap().blur, 6.0);
         assert_eq!(r2.effects.as_ref().unwrap().blur, 14.0);
+        let EffectCache::Dynamic(entries) = &templates.templates[1].effects else { panic!() };
+        assert_eq!(entries.len(), 2);
         templates.clear(&mut tree);
     }
 
