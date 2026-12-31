@@ -1289,3 +1289,137 @@ VStack {
         }
     }
 }
+
+fn place(sample: &Value, id: &str) -> Option<Vec<f64>> {
+    let place = sample.as_record()?.get(id)?.as_list()?;
+    Some(place.iter().map(|side| side.as_double().unwrap()).collect())
+}
+
+fn places(reply: &Value, id: &str) -> Vec<Option<Vec<f64>>> {
+    let frames = reply.field("frames").as_list().unwrap();
+    frames.iter().map(|frame| place(frame.field("visible"), id)).collect()
+}
+
+const MOVING: &str = r#"state open = false
+VStack {
+    Button("Move") { withAnimation(0.3) { open = !open } }.id("move")
+    Rect().frame(width: open ? 190 : 40, height: 30).background(.accent).opacity(open ? 0.4 : 1).id("tile")
+}.fillWidth()
+"#;
+
+#[test]
+fn motion_samples_follow_an_animation_and_its_interruption() {
+    let press = r#"{"action":"tap","target":"@0.0"}"#;
+    let sample = |count| format!(r#"{{"action":"sample","value":{count}}}"#);
+    let drive = |id, setup: &str, steps: &[&str]| drive(id, MOVING, &[&[setup], steps].concat().join("\n")).unwrap();
+
+    let replies = drive("motion", r#"{"motion":true}"#, &[press, &sample(42)]);
+    let start = place(replies[1].field("sample"), "tile").unwrap();
+    assert_eq!((start[2], start[3], start[4]), (40., 30., 1.));
+    let tiles: Vec<_> = places(&replies[2], "tile").into_iter().map(Option::unwrap).collect();
+    assert_eq!(tiles.len(), 42);
+    assert!(tiles.windows(2).all(|pair| pair[0][2] <= pair[1][2] && pair[0][4] >= pair[1][4]));
+    assert!(tiles[8][2] > 41. && tiles[8][2] < 189., "{:?}", tiles[8]);
+    assert!(tiles[16][2] < 190. && tiles[18][2] == 190., "{tiles:?}");
+    assert_eq!((tiles[41][2], tiles[41][4]), (190., 0.4));
+
+    let replies = drive("interrupted", r#"{"motion":true}"#, &[press, &sample(9), press, &sample(33)]);
+    let before = places(&replies[2], "tile").pop().unwrap().unwrap();
+    let after = places(&replies[4], "tile");
+    let next = after[0].as_ref().unwrap();
+    assert!(before[2] > 41. && (next[2] - before[2]).abs() < 20., "{before:?} {next:?}");
+    assert_eq!(after[32].as_ref().unwrap()[2], 40.);
+
+    let replies = drive("still", "{}", &[press, &sample(3)]);
+    assert!(places(&replies[2], "tile").iter().all(Option::is_none));
+    assert_eq!(replies[1].field("sample"), &json::parse("{}").unwrap());
+}
+
+#[test]
+fn reduced_motion_leaves_the_choice_to_the_page() {
+    let steps = r#"{"motion":true,"reducedMotion":true}
+{"action":"tap","target":"@0.0"}
+{"action":"sample","value":2}
+"#;
+    let first = |id, source: &str| places(&drive(id, source, steps).unwrap()[2], "tile")[0].clone().unwrap()[2];
+    let calm = MOVING.replace("state open", "import motion\nstate reduce = false from motion.reduced()\nstate open")
+        .replace("withAnimation(0.3) { open = !open }", "if reduce { open = !open } else { withAnimation(0.3) { open = !open } }");
+    assert!(first("reduced", MOVING) < 189.);
+    assert_eq!(first("calm", &calm), 190.);
+}
+
+#[test]
+fn motion_samples_show_what_is_on_the_page() {
+    let source = r#"state shown = false
+state far = 0.0
+VStack {
+    Button("Go") { withAnimation(0.3) { shown = true; far = 60.0 } }.id("go")
+    ZStack {}.frame(width: 10, height: 10).offset(x: far, y: 0).scale(2).id("empty")
+    ZStack { Rect().frame(width: 20, height: 10).background(.accent).id("inner") }.frame(width: 40, height: 40).offset(x: far, y: 0).scale(0.5).opacity(0.5).id("outer")
+    if shown { Rect().frame(width: 30, height: 30).transition(.opacity).id("new") }
+    ScrollView { VStack { for n in range(1, 21) { Text("row").frame(height: 40).id("row\(n)") } } }.frame(height: 100).id("list")
+}
+"#;
+    let steps = [
+        r#"{"motion":true,"width":300,"height":600}"#,
+        r#"{"action":"tap","target":"@0.0"}"#,
+        r#"{"action":"sample","value":30}"#,
+        r#"{"action":"scroll","target":"@0.4","value":80}"#,
+        r#"{"action":"sample","value":1}"#,
+    ];
+    let replies = drive("page", source, &steps.join("\n")).unwrap();
+    let start = replies[0].field("sample");
+    let (outer, inner) = (place(start, "outer").unwrap(), place(start, "inner").unwrap());
+    assert_eq!((outer[2], outer[3], outer[4]), (20., 20., 0.5));
+    assert_eq!((inner[2], inner[3], inner[4]), (10., 5., 0.5));
+    assert_eq!(inner[0] + 5., outer[0] + 10.);
+    assert!(place(start, "new").is_none() && place(start, "row1").is_some() && place(start, "row20").is_none());
+    let empty = |reply| places(reply, "empty").pop().unwrap().unwrap();
+    assert_eq!((empty(&replies[2])[2], place(start, "empty").unwrap()[2]), (20., 20.));
+    assert_eq!(empty(&replies[2])[0], place(start, "empty").unwrap()[0] + 60.);
+    let end = places(&replies[2], "inner").pop().unwrap().unwrap();
+    assert_eq!(end[0], inner[0] + 60.);
+    let new: Vec<_> = places(&replies[2], "new").into_iter().flatten().map(|place| place[4]).collect();
+    assert!(new[0] < 0.3 && new.windows(2).all(|pair| pair[0] <= pair[1]) && new.last() == Some(&1.), "{new:?}");
+    let top = |reply: &Value, id| places(reply, id).pop().unwrap().map(|place| place[1]);
+    assert_eq!(top(&replies[4], "row3").unwrap(), top(&replies[2], "row3").unwrap() - 80.);
+    assert!(top(&replies[4], "row1").is_none());
+}
+
+#[test]
+fn motion_samples_follow_what_leaves_the_page() {
+    let source = r#"state open = true
+VStack {
+    Button("Go") { withAnimation(0.3) { open = false } }.id("go")
+    if open { ZStack { Rect().frame(width: 20, height: 20).background(.accent).id("inner") }.frame(width: 40, height: 40).transition("fade|fade").id("gone") }
+}
+"#;
+    let steps = [
+        r#"{"motion":true}"#,
+        r#"{"action":"tap","target":"@0.0"}"#,
+        r#"{"action":"sample","value":40}"#,
+    ];
+    let replies = drive("leaving", source, &steps.join("\n")).unwrap();
+    let start = |id| place(replies[0].field("sample"), id).unwrap();
+    for id in ["gone", "inner"] {
+        let shown = places(&replies[2], id);
+        let seen: Vec<_> = shown.iter().flatten().collect();
+        assert!((8..30).contains(&seen.len()), "{shown:?}");
+        assert!(seen.windows(2).all(|pair| pair[0][4] >= pair[1][4]) && seen.last().unwrap()[4] < 0.3);
+        assert_eq!(seen[0][2..4], start(id)[2..4]);
+        assert!(shown[seen.len()..].iter().all(Option::is_none), "{shown:?}");
+    }
+}
+
+#[test]
+fn motion_samples_do_not_name_an_element_after_a_secret() {
+    let source = r#"state code = "12345"
+VStack {
+    TextField("Code", text: $code).secure(true).id("field")
+    Rect().frame(width: 20, height: 20).background(.accent).id(code)
+}
+"#;
+    let replies = drive("secret-name", source, r#"{"motion":true}"#).unwrap();
+    assert!(place(replies[0].field("sample"), "field").is_some());
+    assert!(!loom_tools::protocol::encode(replies[0].field("sample")).contains("12345"));
+}

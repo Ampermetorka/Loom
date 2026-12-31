@@ -1,6 +1,7 @@
 mod command;
 mod font;
 pub mod inspector;
+mod motion;
 mod query;
 mod record;
 mod report;
@@ -738,12 +739,18 @@ pub(crate) fn serve_desktop(
         .and_then(|s| s.as_record().cloned())
         .unwrap_or_else(Record::empty);
     let Desktop { scale, theme, .. } = desktop;
+    let moves = setup.get("motion").is_some_and(Value::is_truthy);
     open(file, env, case, setup, scale, theme, |screen, scenario| {
         let missing = missing(screen, scenario);
         let mut previous = state(screen)?;
         let mut calls = screen.calls.len();
         let mut events = screen.events.len();
         let mut count: usize = 0;
+        let mut motion = motion::Motion::default();
+        let mut sample = |screen: &mut Screen<'_>| match moves {
+            true => motion.sample(screen),
+            false => Value::Record(Record::empty()),
+        };
         loop {
             screen.advance(0.)?;
             let mut frames = Vec::with_capacity(count);
@@ -751,7 +758,7 @@ pub(crate) fn serve_desktop(
                 screen.advance(1000. / 60.)?;
                 let content = record::snapshot_content(screen)?;
                 frames.push(object([
-                    ("visible", Value::Record(Record::empty())),
+                    ("visible", sample(screen)),
                     ("content", Value::Int(content)),
                 ]));
             }
@@ -777,7 +784,7 @@ pub(crate) fn serve_desktop(
                 ("calls", names(&screen.calls[calls..])),
                 ("events", names(&screen.events[events..])),
                 ("frames", Value::list(frames)),
-                ("sample", Value::Record(Record::empty())),
+                ("sample", sample(screen)),
                 (
                     "findings",
                     Value::list(
