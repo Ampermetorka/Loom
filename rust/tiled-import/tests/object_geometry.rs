@@ -193,6 +193,25 @@ fn legacy_property_types_convert_colour_channel_order() {
 }
 
 #[test]
+fn collision_layer_offsets_move_rotated_shapes_before_clipping() {
+    let map = parse(
+        br#"{"width":1,"height":1,"tilewidth":32,"tileheight":16,
+          "tilesets":[{"firstgid":1,"tilecount":1,"tiles":[{"id":0,"objectgroup":{
+            "offsetx":8,"offsety":-4,"objects":[
+              {"x":0,"y":4,"width":8,"height":4,"rotation":90},
+              {"x":20,"y":12,"width":8,"height":8}
+            ]}}]}]}"#,
+    )
+    .unwrap();
+    let shapes = &map.tilesets[0].tiles[&0].shapes;
+    assert_eq!(shapes.len(), 2);
+    assert!(shapes[0].contains(&[0.125, 0.0]));
+    assert!(shapes[0].contains(&[0.25, 0.5]));
+    assert!(shapes[1].contains(&[0.875, 0.5]));
+    assert!(shapes[1].contains(&[1.0, 1.0]));
+}
+
+#[test]
 fn rotated_rectangle_and_polygon_use_pixel_coordinates() {
     let map = parse(
         br#"{"width":1,"height":1,"tilewidth":32,"tileheight":16,

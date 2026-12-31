@@ -255,9 +255,12 @@ fn info(tile: &Object<'_>, w: usize, h: usize) -> Result<Option<TileInfo>> {
         .map(str::to_owned);
     let mut shapes = Vec::new();
     if let Some(group) = tile.get("objectgroup") {
-        let entries = group
-            .as_object("tile objectgroup must be an object")?
-            .list("objects")?;
+        let group = group.as_object("tile objectgroup must be an object")?;
+        let entries = group.list("objects")?;
+        let offset = [
+            group.float("offsetx", 0.0)? as f64,
+            group.float("offsety", 0.0)? as f64,
+        ];
         if entries.len() > 64 {
             return Err("tile has more than 64 collision objects".into());
         }
@@ -269,7 +272,7 @@ fn info(tile: &Object<'_>, w: usize, h: usize) -> Result<Option<TileInfo>> {
         let mut split = preserve;
         for entry in entries {
             let o = entry.as_object("tile collision object must be an object")?;
-            let pieces = collision::shapes(o, [1.0 / w as f64, 1.0 / h as f64], preserve)?;
+            let pieces = collision::shapes(o, offset, [1.0 / w as f64, 1.0 / h as f64], preserve)?;
             split |= pieces.len() > 1;
             shapes.extend(pieces);
             if split && shapes.len() > 8 {

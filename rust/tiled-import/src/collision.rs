@@ -225,8 +225,14 @@ fn hull(mut points: Vec<Vertex>, max: usize) -> Vec<Vertex> {
 fn point(o: &Object<'_>) -> Result<Point> {
     Ok([o.float("x", 0.0)? as f64, o.float("y", 0.0)? as f64])
 }
-pub(super) fn shapes(o: &Object<'_>, scale: Point, preserve: bool) -> Result<Vec<Vec<Vertex>>> {
-    let origin = point(o)?;
+pub(super) fn shapes(
+    o: &Object<'_>,
+    offset: Point,
+    scale: Point,
+    preserve: bool,
+) -> Result<Vec<Vec<Vertex>>> {
+    let [x, y] = point(o)?;
+    let origin = [x + offset[0], y + offset[1]];
     let is_point = o.boolean("point")?.unwrap_or(false);
     let ellipse = o.boolean("ellipse")?.unwrap_or(false);
     let points = if o.field("polygon").is_some() {
