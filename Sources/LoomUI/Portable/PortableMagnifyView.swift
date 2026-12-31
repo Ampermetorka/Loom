@@ -133,7 +133,6 @@ public final class LoomMagnifyView: LoomPlatformView {
     public func resetMagnify() { ask("reset") }
     public func zoomIn() { ask("step", [.double(0.5)]) }
     public func zoomOut() { ask("step", [.double(-0.5)]) }
-    public func addSmart(for location: CGPoint) { ask("smart", [.bool(false)], at: location) }
     public func add(magnify delta: CGFloat, for location: CGPoint, animated: Bool = false) { ask("add", [.double(delta), .bool(animated)], at: location) }
     public func updateLayout(size: CGSize, animated: Bool) { ask("layout", [.double(size.width), .double(size.height), .bool(animated)]) }
 

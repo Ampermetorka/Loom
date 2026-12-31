@@ -472,8 +472,6 @@ extension LoomGlassMemberPress {
 }
 
 extension CALayer {
-    var animatesGlass: Bool { animationKeys()?.isEmpty == false }
-
     func isDescendant(of ancestor: CALayer) -> Bool {
         var c = superlayer
         while let x = c {

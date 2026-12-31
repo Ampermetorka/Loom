@@ -60,7 +60,6 @@ class PaintStage {
         screen.clock.useRecordedTime()
         session = screen.session
         painter = screen.painter
-        if let trust { painter.trusted = trust == .app }
         (self.size, self.paper) = (size, paper)
         if paper == nil { painter.isActive = { true } }
         session.hostRules.buildsRowsAheadLater = visibleRowsOnly ?? follows

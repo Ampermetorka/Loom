@@ -20,14 +20,6 @@ public struct PinnedRow {
         (views, dy) = (loop.stickyViews(in: pin.row), pin.dy)
     }
 
-    func canvas(_ canvas: Canvas, slid: CGFloat) -> Canvas {
-        var shifted = canvas
-        shifted.t = canvas.t.moved(0, Double(dy + slid))
-        return shifted
-    }
-
-    func content(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x, y: p.y - dy) }
-
     func moves(_ child: Element) -> Bool { views.contains { $0 === child } }
 
     static func holding(_ child: Element, in parent: Element) -> PinnedRow? {
@@ -43,33 +35,10 @@ public struct PinnedRow {
         }
         return PinnedRow(loop)
     }
-
-    static func shift(of e: Element) -> CGFloat {
-        var child = e
-        while let parent = child.parent, parent.kind.isTransparent {
-            if let pin = holding(child, in: parent) { return pin.dy }
-            child = parent
-        }
-        return 0
-    }
 }
 
 extension Painter {
-    func pin(of loop: Element) -> PinnedRow? { PinnedRow(loop) }
-
     func pin(around parent: Element) -> PinnedRow? { parent.mayHoldHeader ? PinnedRow.around(parent) : nil }
-
-    func pins(in list: Element) -> [PinnedRow] {
-        guard list.hasPinnedHeaders else { return [] }
-        var found: [PinnedRow] = []
-        func visit(_ e: Element) {
-            for child in e.children where child.kind.isTransparent {
-                if child.kind != .forEach { visit(child) } else if let pin = pin(of: child) { found.append(pin) }
-            }
-        }
-        visit(list)
-        return found
-    }
 
     func paints(_ e: Element, at p: CGPoint, in row: Element) -> Bool {
         let look = look(e)

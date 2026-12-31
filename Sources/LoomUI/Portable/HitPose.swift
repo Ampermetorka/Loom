@@ -44,15 +44,10 @@ extension LoomHitPoseHost {
     static func unpose(_ e: Element, _ p: CGPoint) -> CGPoint? {
         guard let t = localPose(e) else { return p }
         if isTranslation(t) { return CGPoint(x: p.x - t.m41, y: p.y - t.m42) }
-        return localPoint(p, t, about: poseCenter(e), plugin: false)
+        return localPoint(p, t, about: poseCenter(e))
     }
 
-    static func untransform(_ p: CGPoint, _ t: LoomTransform3D, _ frame: CGRect) -> CGPoint {
-        localPoint(p, t, about: CGPoint(x: frame.midX, y: frame.midY), plugin: true)
-            ?? CGPoint(x: -CGFloat.greatestFiniteMagnitude, y: -CGFloat.greatestFiniteMagnitude)
-    }
-
-    private static func localPoint(_ p: CGPoint, _ t: LoomTransform3D, about center: CGPoint, plugin: Bool) -> CGPoint? {
+    private static func localPoint(_ p: CGPoint, _ t: LoomTransform3D, about center: CGPoint) -> CGPoint? {
         let sx = p.x - center.x, sy = p.y - center.y
         let affine = t.m14 == 0 && t.m24 == 0 && t.m44 == 1
         let xx = affine ? t.m11 : t.m11 - sx * t.m14
@@ -60,14 +55,14 @@ extension LoomHitPoseHost {
         let xy = affine ? t.m12 : t.m12 - sy * t.m14
         let yy = affine ? t.m22 : t.m22 - sy * t.m24
         let det = xx * yy - yx * xy
-        guard det != 0, det.isFinite else { return affine && plugin ? p : nil }
+        guard det != 0, det.isFinite else { return nil }
         let vx = sx * t.m44 - t.m41, vy = sy * t.m44 - t.m42
         let x = (vx * yy - yx * vy) / det
         let y = (xx * vy - vx * xy) / det
         let point = CGPoint(x: center.x + x, y: center.y + y)
-        if affine { return plugin || point.x.isFinite && point.y.isFinite ? point : nil }
+        if affine { return point.x.isFinite && point.y.isFinite ? point : nil }
         guard x.isFinite, y.isFinite, x * t.m14 + y * t.m24 + t.m44 > 0 else { return nil }
-        return plugin || point.x != -CGFloat.greatestFiniteMagnitude ? point : nil
+        return point.x != -CGFloat.greatestFiniteMagnitude ? point : nil
     }
 
     static func pose(_ e: Element) -> CGAffineTransform? {

@@ -26,8 +26,6 @@ public enum LoomEffects {
         return layer
     }
 
-    public static func vectorPath(_ data: StaticString) -> CGPath? { LoomPathData.path(data.description) }
-
     public static func polygonPath(_ points: [CGPoint]) -> CGPath {
         let path = CGMutablePath()
         path.addLines(between: points)

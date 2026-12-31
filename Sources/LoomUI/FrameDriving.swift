@@ -47,11 +47,6 @@ extension LoomView: LoomFrameDriver, LoomFramePlayback {
 
     public var frameClockDivisor: Int { LoomFrameDrivingPolicy.resolvedDivisor(frameClock?.rateDivisor) }
 
-    public static var frameRateMode: LoomFrameRateMode {
-        get { LoomFramePacing.mode }
-        set { LoomFramePacing.mode = newValue }
-    }
-
     public var loomIsVisible: Bool {
         LoomFrameDrivingPolicy.isVisible(
             playbackActive: playbackActive,

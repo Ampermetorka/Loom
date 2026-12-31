@@ -16,7 +16,6 @@ extension LoomPausableAnimation {
 }
 
 protocol LoomPausableLayer: LoomAnimatedLayer {
-    var hasParentLayer: Bool { get }
     var holdsAnimations: Bool { get }
     var animationNames: [String] { get }
     func pausableAnimation(named name: String) -> LoomPausableAnimation?

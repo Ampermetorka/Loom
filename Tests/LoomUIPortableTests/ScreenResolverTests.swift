@@ -205,8 +205,6 @@ final class ScreenResolverTests: XCTestCase {
         try Data("let pad = 30".utf8).write(to: XCTUnwrap(resolver.componentsURL))
         XCTAssertNil(resolver.userComponents())
         XCTAssertEqual(resolver.effectivePrelude, "let pad = 8")
-        try resolver.removeComponents()
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: overrides.path), [])
         resolver.directory = nil
         XCTAssertThrowsError(try resolver.writeComponents("let pad = 20"))
     }

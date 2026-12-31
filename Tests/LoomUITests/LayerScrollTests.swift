@@ -224,15 +224,15 @@ final class LayerScrollTests: VisibleWindowTestCase {
         let scroll = try XCTUnwrap(view.firstScroll())
         let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         let thin = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
-        XCTAssertEqual(thin.width, ScrollLayer.knobWidth)
+        XCTAssertEqual(thin.width, LoomScroller.width)
         view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 50))
         XCTAssertTrue(layer.indicatorExpanded)
-        XCTAssertEqual(layer.indicator.frame.width, ScrollLayer.expandedKnobWidth)
+        XCTAssertEqual(layer.indicator.frame.width, LoomScroller.hoverWidth)
         XCTAssertEqual(layer.indicator.frame.maxX, thin.maxX, "it grows inwards from the same edge")
         XCTAssertEqual(layer.indicator.opacity, 1)
         view.layerScrollMotion.hover(at: CGPoint(x: 100, y: 50))
         XCTAssertFalse(layer.indicatorExpanded)
-        XCTAssertEqual(layer.indicator.frame.width, ScrollLayer.knobWidth)
+        XCTAssertEqual(layer.indicator.frame.width, LoomScroller.width)
     }
 
     func testScrollStepsHoldOneKnobFlashThatFadesAfterTheLastStep() throws {
@@ -261,7 +261,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         advance(to: 101.2)
         XCTAssertEqual(layer.indicator.opacity, 1, "the hold restarts at the last step")
         XCTAssertEqual(scheduled.count, 1)
-        advance(to: 100.7 + ScrollLayer.indicatorHold)
+        advance(to: 100.7 + LoomScroller.hold)
         XCTAssertEqual(layer.indicator.opacity, 0)
         XCTAssertNotNil(layer.indicator.animation(forKey: "flash"), "it fades out")
         XCTAssertTrue(scheduled.isEmpty)
@@ -299,7 +299,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         ScrollLayer.indicatorClock = { now }
         ScrollLayer.scheduleIndicatorWork = { _, work in scheduled.append(work) }
         func endHold() {
-            now += ScrollLayer.indicatorHold
+            now += LoomScroller.hold
             let due = scheduled
             scheduled = []
             for work in due { work() }
@@ -327,7 +327,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         let rest = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
         let stretched = layer.knobRect(offset: -20, contentSize: scroll.contentSize)
-        XCTAssertEqual(stretched.height, max(ScrollLayer.squeezedKnob, rest.height - 20), accuracy: 0.5)
+        XCTAssertEqual(stretched.height, max(LoomScroller.squeezed, rest.height - 20), accuracy: 0.5)
         XCTAssertEqual(stretched.minY, 0)
     }
 

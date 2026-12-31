@@ -482,7 +482,7 @@ public final class Images {
                 (waiting.width, waiting.height, waiting.miss) = (size.width, size.height, UInt8(LoomPictureReserved.rawValue))
                 return loom_page_registered(waiting)
             case .track: image.fallback_tint = painter?.placeholderTrack.packed ?? 0
-            case let .person(gradient, _): (image.fallback_tint, image.fallback_end) = (gradient.stops[0].ink.packed, gradient.stops[1].ink.packed)
+            case let .person(start, end): (image.fallback_tint, image.fallback_end) = (start.packed, end.packed)
             }
             (image.width, image.height, image.has_tint) = (size.width, size.height, true)
             return !media && hostUsesDeclaredNames && hostHandles(name) ? loom_page_registered(image) : image

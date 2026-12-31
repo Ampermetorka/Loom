@@ -44,18 +44,11 @@ public final class Painter {
     }
 
     var themePattern: (image: LoomPixelImage, picture: OwnedDerivedImage, turn: Int)?
-    private(set) var screen = CGSize.zero
     var below: CGFloat = 0
-    let portableFills: PortableFills
     public var hovered: Element?
     var flights: Flights?
     public var pressed: Element?
     var scrub: (element: Element, fraction: Double)?
-    var mediaOffset = 0.0
-    var media: Double {
-        get { time + mediaOffset }
-        set { mediaOffset = newValue - time }
-    }
     public var presses = PressScales()
     var shakes = Shakes()
     let rowMoves = RowMoves()
@@ -75,8 +68,6 @@ public final class Painter {
     var asksFrame: (Double) -> Void = { RenderWindows.current.wake(after: $0) }
     var reusesRows = true
     var reusesChildren = true
-    private(set) var listed = 0
-    private(set) var rested = 0
     public var watch: DrawingWatch?
     var artworks: [String: UInt32] = [:]
     var toggleDrag: LoomToggleDrag.Session?
@@ -100,17 +91,14 @@ public final class Painter {
     let bar = ScrollBar()
     private(set) var strips: [ElementLink] = []
     let swipes: RowSwipes
-    var spaceInks: ((Element, Value, CGFloat, CGFloat) -> [Ink])?
     let rowPins: RowPins?
     let scrollPaths: ScrollPaths?
     private(set) var wake: Double?
-    private(set) var moves = false, scrollPlaces = 0
     private(set) var paced: Double?
     private var stands: [String: Stand] = [:]
     var reducesMotion = false
     var isFixture = false
     var hostsContent: ((Element) -> Bool)?
-    var trusted = true
     var wall: () -> Double = { Shot.wall }
     let mediaPlayers = MediaPlayers()
 
@@ -120,7 +108,6 @@ public final class Painter {
     let glass = GlassRenderer()
     var externalGlassPresses: [ObjectIdentifier: ExternalGlassPress] = [:]
     var glassPressesChanged = false
-    private(set) var showsGuarded = false
     let clock: Clock
     let document: Document
 
@@ -135,7 +122,6 @@ public final class Painter {
         self.images = images
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
-        portableFills = PortableFills(document)
     }
 
     func resetWake() { (wake, paced) = (nil, nil) }
@@ -284,7 +270,6 @@ public final class Painter {
         (nativeControls.contains(e.kind) || e.kind == .searchField || e.kind == .tokenField) && e.kind != .media && hostsContent?(e) == true
     }
 
-
     func selectionInk(of e: Element) -> Ink {
         glass.keyWindow() ? selectionInk?(e) ?? palette.colors["selection"] ?? palette.ink(.token("accent"), "accent").faded(0.3) : Ink(rgb: 0xaaaaaa)
     }
@@ -292,7 +277,7 @@ public final class Painter {
     private static let pairs: [(UInt32, UInt32)] = [(0xff885e, 0xff516a), (0xffcd6a, 0xffa85c), (0x82b1ff, 0x665fff), (0xa0de7e, 0x54cb68), (0x53edd6, 0x28c9b7), (0x72d5fd, 0x2a9ef1), (0xe0a2f3, 0xd669ed)]
 
     enum Stand {
-        case empty, track, person(Gradient, initials: String)
+        case empty, track, person(Ink, Ink)
 
         init(_ name: String) {
             guard name.contains("avatar") || name.contains("photo") || name.contains("peer") else {
@@ -301,9 +286,7 @@ public final class Painter {
             }
             let hash = name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
             let pair = Painter.pairs[Int(hash % UInt32(Painter.pairs.count))]
-            let gradient = Gradient(stops: [(0, Ink(rgb: pair.0)), (1, Ink(rgb: pair.1))], angle: 180)
-            let label = name.hasPrefix("avatar") ? name.split(separator: ":", maxSplits: 1).dropFirst().first : nil
-            self = .person(gradient, initials: (label ?? "").split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+            self = .person(Ink(rgb: pair.0), Ink(rgb: pair.1))
         }
     }
 
@@ -317,6 +300,7 @@ public final class Painter {
         stands[name] = made
         return made
     }
+
     static func source(_ e: Element) -> String { e.style.image.isEmpty ? e.style.text : e.style.image }
 
     func toggleChoice(_ e: Element) -> Bool? {

@@ -47,9 +47,6 @@ public struct LoomEffectBudget: Equatable {
                                  overSeconds: game.overBudgetSecondsToPause, idle: game.idleSeconds,
                                  sprites: game.sprites, pixels: game.spritePixels, frames: game.spriteFrames, games: continuous != nil)
     }
-
-    public var runFrames: Int { Int((runSeconds * framesPerSecond).rounded(.up)) + 2 }
-    public var runSteps: Int { Int((runSeconds * stepHz).rounded(.up)) }
 }
 
 public struct LoomContinuousBudget: Equatable {
@@ -83,8 +80,6 @@ public struct LoomUserActionGate: Equatable {
         self.runsPerAction = runsPerAction
         credits = runsPerAction
     }
-
-    public func isFresh(_ actions: UInt64) -> Bool { actions != seen }
 
     public mutating func take(_ actions: UInt64) -> Bool {
         if actions != seen {

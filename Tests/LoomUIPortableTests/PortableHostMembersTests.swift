@@ -326,13 +326,12 @@ final class PortableHostMembersTests: XCTestCase {
         XCTAssertGreaterThan(text.frame.height, wide)
     }
 
-    func testAttributedTextContentFilterAndMutableAlignment() throws {
+    func testAttributedTextMutableAlignment() throws {
         typealias Label = LoomCoreTextBackend.Label
         let font = LoomFont.systemFont(ofSize: 13), black = LoomColor(red: 0, green: 0, blue: 0, alpha: 1)
         let label = Label("Wide line\nx", font: font, color: black)
         let text = LoomAttributedText(frame: .zero, alignment: .leading, usesNativeFontSmoothing: false)
         window.root.addSubview(text)
-        text.setContentFilter(nil)
         text.update(label, width: 100, lineLimit: 3, alignment: .center)
         let loom = try XCTUnwrap(text.subviews.first as? LoomView)
         let centered = try XCTUnwrap(loom.hostTextRegistry?.entry("text")?.layout)
@@ -347,19 +346,9 @@ final class PortableHostMembersTests: XCTestCase {
         let resized = try XCTUnwrap(loom.hostTextRegistry?.entry("text")?.layout)
         XCTAssertEqual(resized.lines.count, 2)
         XCTAssertGreaterThan(try XCTUnwrap(resized.origins.last?.x), 0)
-        XCTAssertNil(loom.theme.hostTextContentFilter)
-        let hidden = LoomHostTextContentFilter(id: "hide") { pixels, _, _, _ in
-            for index in pixels.indices { pixels[index] = 0 }
-        }
-        text.setContentFilter(hidden)
-        text.update(label, width: 90, lineLimit: 3, alignment: .center)
-        XCTAssertEqual(loom.theme.hostTextContentFilter?.id, AnyHashable("hide"))
-        text.setContentFilter(nil)
-        text.update(label, width: 95, lineLimit: 3, alignment: .center)
-        XCTAssertNil(loom.theme.hostTextContentFilter)
     }
 
-    func testAttributedTextSyncsSmoothingFilterRoleAndBounds() throws {
+    func testAttributedTextSyncsSmoothingRoleAndBounds() throws {
         typealias Label = LoomCoreTextBackend.Label
         let font = LoomFont.systemFont(ofSize: 13), black = LoomColor(red: 0, green: 0, blue: 0, alpha: 1)
         let linked = Label.markdown("Get [Premium](premium) now", font: font, boldFont: font, color: black, linkColor: black)
@@ -394,21 +383,6 @@ final class PortableHostMembersTests: XCTestCase {
         window.backingScaleFactor = 1
         XCTAssertEqual(loom.runtime.value(of: LoomAttributedTextDocument.Slot.smooth), .bool(true))
         XCTAssertTrue(loom.runtime.root.style.smoothFonts)
-
-        var filterCalls = 0
-        let first = LoomHostTextContentFilter(id: "tint") { _, _, _, _ in filterCalls += 1 }
-        let duplicate = LoomHostTextContentFilter(id: "tint") { _, _, _, _ in filterCalls += 10 }
-        let second = LoomHostTextContentFilter(id: "other") { _, _, _, _ in filterCalls += 100 }
-        text.setContentFilter(first)
-        XCTAssertEqual(loom.theme.hostTextContentFilter?.id, AnyHashable("tint"))
-        text.setContentFilter(duplicate)
-        var bytes: [UInt8] = [0, 0, 0, 0]
-        loom.theme.hostTextContentFilter?.applyBGRA(&bytes, 1, 1, 4)
-        XCTAssertEqual(filterCalls, 1)
-        text.setContentFilter(second)
-        XCTAssertEqual(loom.theme.hostTextContentFilter?.id, AnyHashable("other"))
-        text.setContentFilter(nil)
-        XCTAssertNil(loom.theme.hostTextContentFilter)
 
         text.update(plain, width: 180, lineLimit: 1)
         XCTAssertEqual(loom.runtime.value(of: LoomAttributedTextDocument.Slot.role), .string("none"))

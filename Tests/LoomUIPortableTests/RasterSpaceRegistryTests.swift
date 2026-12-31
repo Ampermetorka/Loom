@@ -34,8 +34,6 @@ final class RasterSpaceRegistryTests: XCTestCase {
         XCTAssertFalse(LoomRasterSpacePlan.canSampleChromaticPixels(width: 1025, height: 1024))
         XCTAssertFalse(LoomRasterSpacePlan.canSampleChromaticPixels(width: 0, height: 10))
         XCTAssertEqual(LoomRasterSpacePlan.chromaticRowBytes(width: 32), 128)
-        XCTAssertFalse(LoomRasterSpacePlan.isDeepBitsPerComponent(8))
-        XCTAssertTrue(LoomRasterSpacePlan.isDeepBitsPerComponent(16))
 
         XCTAssertFalse(LoomRasterSpacePlan.isChromaticComponents(nil))
         XCTAssertFalse(LoomRasterSpacePlan.isChromaticComponents([0.5, 0.5]))

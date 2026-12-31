@@ -25,44 +25,10 @@ final class InterfaceScaleModelTests: XCTestCase {
         }
     }
 
-    func testLengthsSnapToDevicePixels() {
+    func testViewportFollowsFactorAndDensity() {
         let scale = LoomInterfaceScale(percent: 125, backing: 2)
         XCTAssertEqual(scale.density, 2.5)
-        XCTAssertEqual(scale.pixel, 0.4)
-        XCTAssertEqual(scale.points(1), 1.5)
         XCTAssertEqual(scale.viewport(CGSize(width: 100, height: 50)), CGSize(width: 80, height: 40))
-        XCTAssertEqual(scale.stroke(0), 0)
-        XCTAssertEqual(scale.stroke(-1), 0)
-        XCTAssertEqual(scale.stroke(0.5), 0.4)
-        XCTAssertEqual(scale.stroke(1), 1.2)
-        XCTAssertEqual(LoomInterfaceScale(factor: 1, density: 2).stroke(0.7), 0.7)
-    }
-
-    func testOnlyHairlineSlotsThinTheDivider() {
-        let scale = LoomInterfaceScale(factor: 2, density: 4)
-        let frame = CGRect(x: 1, y: 2, width: 3, height: 4)
-        let thin = CGSize(width: 0.5, height: 0.5)
-        XCTAssertEqual(scale.divider(frame, slot: thin, vertical: true), CGRect(x: 1, y: 2, width: 0.25, height: 4))
-        XCTAssertEqual(scale.divider(frame, slot: thin, vertical: false), CGRect(x: 1, y: 2, width: 3, height: 0.25))
-        for slot in [CGSize.zero, CGSize(width: 0.6, height: 0.6)] {
-            XCTAssertEqual(scale.divider(frame, slot: slot, vertical: true), frame)
-            XCTAssertEqual(scale.divider(frame, slot: slot, vertical: false), frame)
-        }
-    }
-
-    func testADividerIsEquallyThickOnEveryRow() {
-        for (density, pixels) in [(1, 1), (1.1, 1), (1.25, 1), (1.5, 1), (1.75, 2), (2, 2), (2.25, 2)] as [(CGFloat, CGFloat)] {
-            let scale = LoomInterfaceScale(factor: 1, density: density), slot = CGSize(width: 1, height: 1)
-            XCTAssertEqual(scale.divider(CGRect(x: 21, y: 4, width: 300, height: 0), slot: slot, vertical: false).height, 0)
-            XCTAssertEqual(scale.divider(CGRect(x: 21, y: 4, width: 300, height: 0), slot: CGSize(width: 0.4, height: 0.4), vertical: false).height, 1 / density)
-            for step in 0..<400 {
-                let frame = CGRect(x: 21, y: CGFloat(step) / 4, width: 300, height: 1), ink = scale.divider(frame, slot: slot, vertical: false)
-                XCTAssertEqual(ink.height * density, pixels, accuracy: 1e-9)
-                XCTAssertEqual(ink, CGRect(x: 21, y: frame.minY, width: 300, height: ink.height))
-                let column = CGRect(x: frame.minY, y: 21, width: 1, height: 300)
-                XCTAssertEqual(scale.divider(column, slot: slot, vertical: true), CGRect(x: frame.minY, y: 21, width: ink.height, height: 300))
-            }
-        }
     }
 
     func testFloorToScreenPixelsRoundsDown() {

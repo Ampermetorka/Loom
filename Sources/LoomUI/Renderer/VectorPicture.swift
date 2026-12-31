@@ -4,6 +4,18 @@ import LoomBridge
 import LoomCore
 import LoomGeometry
 
+extension Affine {
+    init(_ t: CGAffineTransform) {
+        self.init(a: Double(t.a), b: Double(t.b), c: Double(t.c), d: Double(t.d), tx: Double(t.tx), ty: Double(t.ty))
+    }
+}
+
+extension VectorContent {
+    func pathBounds(_ n: VectorNode, at transform: Affine, moves: Bool = false) -> CGRect {
+        pathBounds(n, at: transform.cg, moves: moves)
+    }
+}
+
 enum PictureFrame {
     static let side = 4096.0, pixels = Double(1 << 23)
 }

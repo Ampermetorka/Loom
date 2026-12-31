@@ -516,7 +516,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var sceneProjections: [ObjectIdentifier: CALayer] = [:], pointerObservers: [Int: () -> Void] = [:], nextPointerObserver = 0
     private var retiredControls: [AnyObject] = []
     var clipOwners: [ObjectIdentifier: [ObjectIdentifier]] = [:], secretFields: [String: LoomSecretField] = [:], fallbackSecrets: [ObjectIdentifier: LoomFieldSecretInput] = [:]
-    let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets(), viewportFollowers = NSHashTable<AnyObject>.weakObjects()
+    let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:], cubeFollowers: [ObjectIdentifier: LoomNativeControl] = [:], cubeProgress: [UInt64: CGFloat] = [:]
     private(set) var nativeStamps: [ObjectIdentifier: LoomHostedStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:], overlayState: LoomOverlayEffects?
@@ -1395,8 +1395,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func restRows(_ on: Bool) {
         if !on { _ = refuseSwift("draw.rows") }
     }
-    @discardableResult
-    func publishSettlingGeometry() -> Bool { runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)) }
 
     private weak var placedForInput: LoomRustSession?
 

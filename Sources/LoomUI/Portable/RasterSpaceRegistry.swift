@@ -27,7 +27,6 @@ struct LoomRasterSpaceRegistry<Space: AnyObject & Equatable> {
 
 enum LoomRasterSpacePlan {
     static let maxChromaticPixels = 1 << 20
-    static let deepBitsThreshold = 8
 
     static func canSampleChromaticPixels(width: Int, height: Int) -> Bool {
         width > 0 && height > 0 && width <= maxChromaticPixels / height
@@ -35,10 +34,6 @@ enum LoomRasterSpacePlan {
 
     static func chromaticRowBytes(width: Int) -> Int {
         width * 4
-    }
-
-    static func isDeepBitsPerComponent(_ bitsPerComponent: Int) -> Bool {
-        bitsPerComponent > deepBitsThreshold
     }
 
     static func isChromaticComponents(_ components: [CGFloat]?) -> Bool {

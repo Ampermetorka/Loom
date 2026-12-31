@@ -37,7 +37,6 @@ final class DrawerMotionPlanTests: XCTestCase {
         XCTAssertEqual(points(.easeOut), [0, 0, 0.58, 1])
         XCTAssertEqual(points(.easeInOut), [0.42, 0, 0.58, 1])
         XCTAssertEqual(points(.easeOutCirc), [0, 0.55, 0.45, 1])
-        XCTAssertEqual(points(.easeInCirc), [0.55, 0, 1, 0.45])
     }
 
     func testKeyDisposition() {

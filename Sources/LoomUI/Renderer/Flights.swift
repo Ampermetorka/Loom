@@ -278,7 +278,7 @@ extension Screen {
     }
 
     func captureAllowed(_ e: Element, subtree: Bool) -> Bool? {
-        guard permitsCapture, !painter.showsGuarded, !e.style.preventsCapture, !runtime.hasPendingChanges else { return nil }
+        guard permitsCapture, !e.style.preventsCapture, !runtime.hasPendingChanges else { return nil }
         return (runtime.pageSession ?? session.engine.hostedSession)?.handle?.observe([.string("captureAllowed"), .string(e.style.id), .bool(subtree)])?.firstFlag
     }
 

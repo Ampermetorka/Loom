@@ -114,23 +114,6 @@ extension LoomView {
         let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: offset), duration: duration, timing: timing)
         animation.beginTime = layer.convertTime(start, from: nil)
         layer.add(animation, forKey: Self.viewportSlidePrefix + String(start))
-        for case let follower as LoomHost in viewportFollowers.allObjects { copyViewportSlides(to: follower) }
-    }
-
-    public func followViewportSlides(_ follower: LoomHost) {
-        viewportFollowers.add(follower)
-        copyViewportSlides(to: follower)
-    }
-
-    public func stopFollowingViewportSlides(_ follower: LoomHost) { viewportFollowers.remove(follower) }
-
-    private func copyViewportSlides(to follower: LoomHost) {
-        guard let source = layer, let destination = follower.hostLayer else { return }
-        for key in source.animationKeys() ?? [] where key.hasPrefix(Self.viewportSlidePrefix) {
-            guard destination.animation(forKey: key) == nil, let animation = source.animation(forKey: key)?.copy() as? CAAnimation else { continue }
-            animation.beginTime = destination.convertTime(animation.beginTime, from: source)
-            destination.add(animation, forKey: key)
-        }
     }
 }
 

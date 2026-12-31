@@ -83,20 +83,6 @@ final class SystemDisplayTests: XCTestCase {
         }
     }
 
-    func testAPanelOnTheProcessorLetsNothingThrough() throws {
-        (GlassSetting.requested, GlassSetting.environment, GlassSetting.renderer) = (nil, nil, nil)
-        for name in ["Day", "Night"] {
-            let palette = try Palette(file: nil, name: name)
-            for fields: [String: Value] in [[:], ["forceBlur": true], ["tint": "card", "tintAlpha": .double(0)], ["appearance": "dark"], ["look": "baked"]] {
-                let backdrop = Value.record(LoomRecord(["material": "glass"].merging(fields) { $1 }))
-                GlassSetting.isSoftware = { true }
-                XCTAssertEqual(GlassPanel(backdrop, palette).fill.a, 1, "\(name) \(fields)")
-                GlassSetting.isSoftware = { false }
-                XCTAssertLessThan(GlassPanel(backdrop, palette).fill.a, 1, "\(name) \(fields)")
-            }
-        }
-    }
-
     func testAnExplicitChoiceKeepsTheGlassOnTheProcessor() {
         GlassSetting.isSoftware = { true }
         for (requested, environment, renderer, reduces) in [

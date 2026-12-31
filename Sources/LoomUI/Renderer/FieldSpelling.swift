@@ -110,10 +110,6 @@ extension FieldLayout {
     }
 }
 
-extension Painter {
-    static let misspelled = (light: Ink(rgb: 0xFF3B30), dark: Ink(rgb: 0xFF453A))
-}
-
 final class SpelledField {
     private(set) weak var element: Element?
     var spelling = FieldSpelling()

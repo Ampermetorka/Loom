@@ -22,7 +22,6 @@ public enum GlassSetting {
     static var active: GlassBackend { blurs && supported() ? .gpui : .flat }
 
     static var blurs: Bool { wanted == .gpui && !reducesTransparency }
-    static var frosts: Bool { blurs && !supported() }
 
     static var summary: String {
         guard wanted != active else { return "glass: \(active.rawValue)" }

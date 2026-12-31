@@ -64,16 +64,6 @@ final class LayerHelpersTests: XCTestCase {
         }
     }
 
-    func testLoomFloorPixelsHelperEdgeCases() {
-        XCTAssertEqual(loomFloorPixels(10.9, scale: 1), 10)
-        XCTAssertEqual(loomFloorPixels(10.9, scale: 2), 10.5)
-        XCTAssertEqual(loomFloorPixels(10.9, scale: 3), 32.0 / 3.0, accuracy: 1e-12)
-        XCTAssertEqual(loomFloorPixels(-0.1, scale: 2), -0.5)
-        XCTAssertEqual(loomFloorPixels(0, scale: 2), 0)
-        XCTAssertEqual(loomFloorPixels(10.9, scale: 0), 10)
-        XCTAssertEqual(loomFloorPixels(10.9, scale: -2), 10)
-    }
-
     func testMagnifyViewFloorsMagnifiedSizeToBackingPixels() {
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         let magnify = LoomMagnifyView(content, contentSize: NSSize(width: 101.3, height: 79.7))

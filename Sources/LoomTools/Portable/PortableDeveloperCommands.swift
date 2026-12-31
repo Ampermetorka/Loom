@@ -13,7 +13,6 @@ public enum LoomPortableFind {
 
 public enum LoomPortableAST {
     public static let maxDiffLines = 80
-    public static let maxEdits = 64
     static let largeDiff = "the change is too large to diff"
 
     public static func shortDiff(from old: String, to new: String, name: String) -> String {

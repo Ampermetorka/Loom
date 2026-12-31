@@ -3,23 +3,6 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomGeometry
 
-public extension NSColor {
-    static var loomSeparator: NSColor {
-        if #available(macOS 10.14, *) { return separatorColor }
-        return gridColor
-    }
-
-    static var loomIndigo: NSColor {
-        if #available(macOS 10.15, *) { return systemIndigo }
-        return NSColor(srgbRed: 88 / 255, green: 86 / 255, blue: 214 / 255, alpha: 1)
-    }
-
-    static var loomAccent: NSColor {
-        if #available(macOS 10.14, *) { return controlAccentColor }
-        return selectedControlColor
-    }
-}
-
 extension NSColor {
     public var loomSRGBHex: String {
         loomSRGBHex(uppercase: true)
@@ -37,10 +20,6 @@ extension NSColor {
 
     public func loomSRGBHex(uppercase: Bool = true, fallback: String = "#00000000") -> String {
         loomHex(in: .sRGB, uppercase: uppercase) ?? fallback
-    }
-
-    public func loomDeviceRGBHex(uppercase: Bool = true, fallback: String = "#00000000") -> String {
-        loomHex(in: .deviceRGB, uppercase: uppercase) ?? fallback
     }
 }
 

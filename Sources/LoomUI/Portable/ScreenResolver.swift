@@ -288,8 +288,6 @@ public struct LoomScreenResolver {
         _ = try edit("write", id: LoomOverrideHistory.componentsID, ["source": source])
     }
 
-    public func removeComponents() throws { _ = try edit("remove", id: LoomOverrideHistory.componentsID, signs: false) }
-
     public func compile(_ source: String) throws -> Document {
         try LoomCompilation.document(source, prelude: effectivePrelude, libraries: overrideLibraries, trust: documentTrust)
     }

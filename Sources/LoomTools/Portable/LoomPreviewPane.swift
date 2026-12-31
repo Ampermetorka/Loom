@@ -4,12 +4,6 @@ import LoomCore
 import LoomUI
 
 public final class LoomPreviewPane: LoomHostView, LoomConsentSubject {
-    private struct Live {
-        weak var pane: LoomPreviewPane?
-    }
-
-    private static var live: [Live] = []
-    static var livePanes: [LoomPreviewPane] { live.compactMap(\.pane) }
     private static let compileQueue = DispatchQueue(label: "LoomPreviewPane.compile", qos: .userInitiated)
     private static let minimumSide: CGFloat = 120
     private static let gateDocument = Result { try LoomCompiler.compile(EditorChromeDocuments.consentGate, trust: .app) }
@@ -38,8 +32,6 @@ public final class LoomPreviewPane: LoomHostView, LoomConsentSubject {
         self.configuration = configuration
         super.init(frame: frame)
         prepareCanvas()
-        Self.live.removeAll { $0.pane == nil }
-        Self.live.append(Live(pane: self))
     }
 
     public required convenience init(frame: CGRect) {
@@ -189,14 +181,6 @@ public final class LoomPreviewPane: LoomHostView, LoomConsentSubject {
 
     private func stage(_ view: LoomView?) {
         if let view { addSubview(view) } else { preview?.removeFromSuperview() }
-    }
-
-    public static func recheckConsent() {
-        for pane in livePanes {
-            if let pending = pane.session.blockedCompilation ?? pane.session.compilation {
-                pane.apply(.success(pending))
-            }
-        }
     }
 
     public func reviewConsent() {

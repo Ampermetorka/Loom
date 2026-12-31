@@ -69,11 +69,6 @@ public final class LoomAttributedText: LoomPlatformView {
         #endif
     }
 
-    public func setContentFilter(_ filter: LoomHostTextContentFilter?) {
-        guard loom.theme.hostTextContentFilter?.id != filter?.id else { return }
-        loom.theme.hostTextContentFilter = filter
-    }
-
     public func update(_ text: LoomCoreTextBackend.Label, width: CGFloat, lineLimit: Int) {
         update(text, width: width, lineLimit: lineLimit, alignment: alignment)
     }

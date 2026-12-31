@@ -79,7 +79,7 @@ final class Spoilers {
     }
 }
 
-struct Dust {
+enum Dust {
     static let frame = 1.0 / 30
     private static let most = 6000.0
     private static let speck = 10.0 / 9

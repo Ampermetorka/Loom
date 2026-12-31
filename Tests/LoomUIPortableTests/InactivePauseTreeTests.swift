@@ -8,7 +8,6 @@ private class StubPausableLayer: LoomPausableLayer {
     var frame = CGRect.zero
     var bounds = CGRect.zero
     var isHidden = false
-    var hasParentLayer = true
     var holdsAnimations = false
     var pauses = 0
     var visits = 0

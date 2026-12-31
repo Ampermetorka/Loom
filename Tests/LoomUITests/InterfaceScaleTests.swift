@@ -10,10 +10,6 @@ final class InterfaceScaleTests: XCTestCase {
             for percent in stride(from: 50, through: 200, by: 5) {
                 let scale = LoomInterfaceScale(percent: percent, backing: backing)
                 XCTAssertEqual(scale.viewport(CGSize(width: 800, height: 600)).width * scale.factor, 800, accuracy: 0.0001)
-                XCTAssertEqual(scale.pixel * scale.density, 1, accuracy: 0.0001)
-                XCTAssertEqual(scale.points(13) * backing, (13 * backing * CGFloat(percent) / 100).rounded())
-                XCTAssertEqual(scale.stroke(1 / backing) * scale.density, 1, accuracy: 0.0001)
-                XCTAssertEqual(scale.points(-7.5), -scale.points(7.5))
             }
         }
     }
@@ -69,7 +65,6 @@ final class InterfaceScaleTests: XCTestCase {
             XCTAssertEqual(photo.animationKeys() ?? [], [])
             XCTAssertEqual(view.layoutEngine.scale, metrics.density)
             XCTAssertEqual(view.textSystem.scale, metrics.density)
-            XCTAssertEqual(view.renderer.grid.stroke(0.5) * metrics.density, 1, accuracy: 0.001)
             let hairline = try XCTUnwrap(view.element(id: "hairline"))
             XCTAssertEqual(view.element(id: "separator")?.frame.height, 1)
             XCTAssertEqual(hairline.frame.height, 0.5)

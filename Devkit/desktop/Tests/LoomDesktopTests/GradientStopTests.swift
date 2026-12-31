@@ -20,18 +20,6 @@ final class GradientStopTests: XCTestCase {
     }
 
     func testARadialGradientStaysInsideTheCornersOfItsView() throws {
-        func corners(_ size: CGSize, radius: Double, center: CGPoint, _ reach: CGSize, turned: Bool = false) -> Bool {
-            Canvas.leaves(CGRect(origin: .zero, size: size), Radii(radius), (center, reach), turned: turned)
-        }
-        let box = CGSize(width: 120, height: 50)
-        XCTAssertTrue(corners(box, radius: 22, center: .zero, box))
-        XCTAssertTrue(corners(box, radius: 22, center: CGPoint(x: 2, y: 2), CGSize(width: 1, height: 1)))
-        XCTAssertFalse(corners(box, radius: 0, center: .zero, box))
-        XCTAssertTrue(corners(box, radius: 0, center: .zero, box, turned: true))
-        XCTAssertFalse(corners(box, radius: 0, center: CGPoint(x: 60, y: 25), CGSize(width: 60, height: 25), turned: true))
-        XCTAssertFalse(corners(box, radius: 25, center: CGPoint(x: 60, y: 25), CGSize(width: 60, height: 25)))
-        XCTAssertFalse(corners(CGSize(width: 60, height: 60), radius: 30, center: CGPoint(x: 30, y: 30), CGSize(width: 30, height: 30)))
-
         func radial(_ color: String, _ look: String) throws -> Data {
             try shot(source: ##"ZStack { Rect().frame(width: 80, height: 60).gradient(type: "radial", colors: ["\##(color)", "\##(color)"], start: [0.1, 0.1], end: [1, 1])\##(look) }.fillWidth().fillHeight()"##, scale: 2)
         }

@@ -99,9 +99,6 @@ extension Screen: LoomViewSurface {
         pageRules = request.context.pageRules
         painter.nativeControls = request.context.nativeControls
         (startsSourcesOnOpen, paintsBackground, keepsTheme) = (false, false, true)
-        painter.spaceInks = { element, gradient, top, height in
-            request.gradientSpaces.colors(of: element, gradient: gradient, top: top, height: height)?.compactMap(Ink.init) ?? []
-        }
         images.wear(request.context.theme)
         images.asksHost = { [weak self] name in self?.hostingView?.images?.handles(name) == true }
         images.sameContent = { [weak self] one, other in self?.hostingView?.images.flatMap { $0.handles(one) && $0.handles(other) ? $0.contentIdentity(one) == $0.contentIdentity(other) : nil } }

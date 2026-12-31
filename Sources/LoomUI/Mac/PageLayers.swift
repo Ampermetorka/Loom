@@ -22,7 +22,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var scale: CGFloat = 2, interfaceScale: CGFloat = 1
     var fractionalLayerFrameIDs: Set<String> = []
     var fractionalFrames = false
-    var colorPickersCount = 0, timePickersCount = 0, codeFieldsCount = 0, keyEntriesCount = 0
+    var timePickersCount = 0, codeFieldsCount = 0, keyEntriesCount = 0
     var space = LoomRasterSpace.of(nil)
     var createMargin: CGFloat = 200, keepMargin: CGFloat = 520
     var liveLayers = 0, createdLayers = 0
@@ -198,8 +198,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         for s in sublayers where s !== hosted { dismantle(s) }
         layer.sublayers = nil
     }
-
-    var grid: LoomInterfaceScale { LoomInterfaceScale(factor: interfaceScale, density: scale) }
 
     func snap(_ r: CGRect) -> CGRect { loomSnapPixels(r, scale: scale) }
 

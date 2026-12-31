@@ -3,23 +3,6 @@ import Foundation
 import XCTest
 
 final class ImagePlacementTests: XCTestCase {
-    func testFlatImagesUseTheVisibleSourceAndTopDownTarget() throws {
-        let frame = CGRect(x: 4, y: 7, width: 40, height: 40)
-        let natural = CGSize(width: 80, height: 40)
-        let fit = try XCTUnwrap(LoomImageTransform.placement(natural, in: frame, mode: "", radius: 0))
-        XCTAssertEqual(fit.target, CGRect(x: 4, y: 17, width: 40, height: 20))
-        XCTAssertEqual(fit.source, CGRect(x: 0, y: 0, width: 1, height: 1))
-        let fill = try XCTUnwrap(LoomImageTransform.placement(natural, in: frame, mode: "aspectFill", radius: 3))
-        XCTAssertEqual(fill.target, frame)
-        XCTAssertEqual(fill.source, CGRect(x: 0.25, y: 0, width: 0.5, height: 1))
-        let center = try XCTUnwrap(LoomImageTransform.placement(CGSize(width: 20, height: 80), in: frame, mode: "center", radius: 0))
-        XCTAssertEqual(center.target, CGRect(x: 14, y: 7, width: 20, height: 40))
-        XCTAssertEqual(center.source, CGRect(x: 0, y: 0.25, width: 1, height: 0.5))
-        for mode in ["slice 1", "nine 4,3", "fit"] {
-            XCTAssertNil(LoomImageTransform.placement(natural, in: frame, mode: mode, radius: 3))
-        }
-    }
-
     func testAsymmetricSlicesPreserveCornersInOffsetBounds() throws {
         let size = CGSize(width: 40, height: 20)
         let frame = CGRect(x: 10, y: 20, width: 70, height: 40)

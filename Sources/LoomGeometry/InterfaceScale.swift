@@ -4,7 +4,6 @@ public struct LoomInterfaceScale: Equatable {
     public let factor: CGFloat
     public let backing: CGFloat
     public var density: CGFloat { backing * factor }
-    public var pixel: CGFloat { 1 / density }
 
     public init(percent: Int, backing: CGFloat, display: CGSize = .zero) {
         let automatic = min(display.width / 1440, display.height / 900)
@@ -18,24 +17,8 @@ public struct LoomInterfaceScale: Equatable {
         backing = density / factor
     }
 
-    package func stroke(_ width: CGFloat) -> CGFloat {
-        guard width > 0 else { return 0 }
-        if width <= 1 / backing { return pixel }
-        return factor == 1 ? width : (width * density).rounded() / density
-    }
-
-    public func divider(_ frame: CGRect, slot: CGSize, vertical: Bool) -> CGRect {
-        let (length, asked) = vertical ? (frame.width, slot.width) : (frame.height, slot.height)
-        let ink = asked > 0 && (asked * density < 1 || length > 0 && asked <= 1 / backing) ? pixel : length > 0 ? max(1, (length * density - 0.501).rounded(.up)) / density : length
-        return CGRect(x: frame.minX, y: frame.minY, width: vertical ? ink : frame.width, height: vertical ? frame.height : ink)
-    }
-
     public func viewport(_ size: CGSize) -> CGSize {
         CGSize(width: size.width / factor, height: size.height / factor)
-    }
-
-    public func points(_ length: CGFloat) -> CGFloat {
-        (length * density).rounded() / backing
     }
 }
 

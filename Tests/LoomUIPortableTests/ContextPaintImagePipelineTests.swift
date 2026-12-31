@@ -41,18 +41,6 @@ final class ContextPaintImagePipelineTests: XCTestCase {
         XCTAssertNil(LoomContextInk.renderPixels(in: valid, scale: 2, over: mismatched))
     }
 
-    func testCopiedRowsCopiesAndFlipsPaddedBuffersAndRejectsInvalid() {
-        let row0: [UInt8] = [1, 2, 3, 4, 99, 98]
-        let row1: [UInt8] = [5, 6, 7, 8, 97, 96]
-        let source = Data(row0 + row1)
-        XCTAssertEqual(LoomImageTransform.copiedRows(from: source, bytesPerRow: 6, height: 2, flippingRows: false), source)
-        XCTAssertEqual(LoomImageTransform.copiedRows(from: source, bytesPerRow: 6, height: 2, flippingRows: true), Data(row1 + row0))
-        XCTAssertEqual(LoomImageTransform.copiedRows(from: source, bytesPerRow: 6, height: 0, flippingRows: true), Data())
-        XCTAssertNil(LoomImageTransform.copiedRows(from: source, bytesPerRow: 8, height: 2, flippingRows: false))
-        XCTAssertNil(LoomImageTransform.copiedRows(from: source, bytesPerRow: 0, height: 2, flippingRows: false))
-        XCTAssertNil(LoomImageTransform.copiedRows(from: source, bytesPerRow: 6, height: -1, flippingRows: false))
-    }
-
     func testImageTransformApplyHandlesFastPathCombinedEffectsAndInvalidInputs() throws {
         let source = try solidImage(width: 16, height: 16)
         let target = CGSize(width: 12, height: 12)

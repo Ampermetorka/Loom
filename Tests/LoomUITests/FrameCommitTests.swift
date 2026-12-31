@@ -116,33 +116,6 @@ final class FrameCommitTests: XCTestCase {
         XCTAssertNil(held())
     }
 
-    func testARemovedMaskOutlivesTheCommitOfItsFrame() {
-        let owner = LoomLayer()
-        weak var mask: CALayer?
-        LoomFrameCommit.beginFrames()
-        autoreleasepool {
-            let layer = CALayer()
-            owner.mask = layer
-            mask = layer
-        }
-        CATransaction.flush()
-        autoreleasepool { owner.retireMask() }
-        CATransaction.flush()
-        XCTAssertNil(owner.mask)
-        XCTAssertNotNil(mask)
-        LoomFrameCommit.endFrames()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertNil(mask)
-    }
-
-    func testAMaskThatMovedToAnotherLayerLeavesNoTrace() {
-        let first = LoomLayer(), second = LoomLayer(), mask = CALayer()
-        first.mask = mask
-        second.mask = mask
-        first.retireMask()
-        XCTAssertTrue(second.mask === mask)
-    }
-
     func testRemovedLayersLeaveWithoutAClock() {
         LoomFrameCommit.beginFrames()
         defer { LoomFrameCommit.endFrames() }

@@ -25,7 +25,6 @@ struct LoomLensChange {
     let next: LoomLensPlan
 
     var openingFrame: CGRect { previous?.frame ?? next.frame }
-    var openingProgress: CGFloat { previous?.progress ?? 0 }
 }
 
 struct LoomLensStage {

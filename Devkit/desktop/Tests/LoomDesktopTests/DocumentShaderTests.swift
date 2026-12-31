@@ -35,28 +35,6 @@ final class DocumentShaderTests: XCTestCase {
         return out
     }
 
-    private func builtInFills() throws -> [(name: String, source: String)] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../Sources/LoomUI/Shaders/LoomShaders.metal")
-        let text = try String(contentsOf: root, encoding: .utf8).replacingOccurrences(of: "\r\n", with: "\n")
-        var chunks = [""], depth = 0
-        for line in text.components(separatedBy: "\n") where depth > 0 || !line.hasPrefix("#") {
-            chunks[chunks.count - 1] += line + "\n"
-            depth += line.filter { $0 == "{" }.count - line.filter { $0 == "}" }.count
-            if depth == 0, line.contains("}") { chunks.append("") }
-        }
-        chunks = chunks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let helpers = chunks.filter { $0.hasPrefix("static ") || $0.hasPrefix("constant ") }
-        func name(_ helper: String) -> String {
-            helper.prefix { !"([".contains($0) }.split(separator: " ").last.map(String.init) ?? ""
-        }
-        return try ["gradient", "aurora", "meshGradient"].map { fill in
-            let body = try XCTUnwrap(chunks.first { $0.contains("LOOM_FILL(loom_\(fill))") })
-            var used = body
-            for helper in helpers.reversed() where used.contains(name(helper)) { used = helper + "\n" + used }
-            return ("own_\(fill)", used.replacingOccurrences(of: "loom_\(fill))", with: "own_\(fill))"))
-        }
-    }
-
     func testEffectsReadAndMoveTheContent() throws {
         let halves = "HStack(spacing: 0) { Rect().fill(\"#FF0000\").frame(width: 20, height: 40) Rect().fill(\"#0000FF\").frame(width: 20, height: 40) }.frame(width: 40, height: 40)"
         let bytes = try picture("""
@@ -192,24 +170,5 @@ final class DocumentShaderTests: XCTestCase {
         XCTAssertEqual(try frames(block + "MetalView(\"wave\", animated: true).frame(width: 40, height: 40)"), [true, true, true])
         XCTAssertEqual(try frames(block + "MetalView(\"wave\", animated: true).frame(width: 40, height: 40)", reducesMotion: true), [false, false, false])
         XCTAssertEqual(try frames(block + "MetalView(\"wave\").frame(width: 40, height: 40)"), [false, false, false])
-    }
-
-    func testMovingFillsShareTheWorkOfAFrame() throws {
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-        let (_, source) = try builtInFills()[1]
-        let session = LoomLayoutSession(document: try LoomCompiler.compile("shader own_aurora \"\"\"\n\(source)\n\"\"\"\nVStack { MetalView(\"own_aurora\") MetalView(\"own_aurora\") }", trust: .untrusted), measurer: type)
-        _ = session.layout(in: CGSize(width: 400, height: 400))
-        let fills = PortableFills(session.runtime.document), arguments = ShaderArguments([], type.palette)
-        var views: [Element] = []
-        try XCTUnwrap(session.runtime.root).forEachDescendant { if $0.style.shader != .null { views.append($0) } }
-        func width(_ view: Int, _ side: Double, _ time: Float, moving: Bool = true) throws -> Int {
-            try XCTUnwrap(fills.picture("own_aurora", for: views[view], size: CGSize(width: side, height: side), magnitude: 2, arguments: arguments, time: time, moving: moving, turn: 1)).width
-        }
-        XCTAssertEqual(try width(0, 200, 1), 400)
-        XCTAssertLessThan(try width(1, 200, 1), 300)
-        fills.finish(turn: 1)
-        XCTAssertEqual(try width(1, 200, 2), 400)
-        XCTAssertLessThan(try width(0, 400, 2), 800)
-        XCTAssertEqual(try width(0, 400, 2, moving: false), 800)
     }
 }

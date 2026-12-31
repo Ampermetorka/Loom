@@ -40,17 +40,6 @@ public enum LoomImageTransform {
 
     static func clips(_ mode: String) -> Bool { LoomImagePlacement(mode)?.clips == true }
 
-    static func placement(_ natural: CGSize, in rect: CGRect, mode: String, radius: CGFloat) -> (target: CGRect, source: CGRect)? {
-        guard slice(mode) == nil, nine(mode) == nil else { return nil }
-        let bounds = CGRect(origin: .zero, size: rect.size)
-        let full = drawRect(natural, in: bounds, mode: mode.isEmpty ? "fit" : mode)
-        let shown = radius > 0 || clips(mode) ? full.intersection(bounds) : full
-        guard full.width > 0, full.height > 0, !shown.isNull, radius == 0 || shown == bounds else { return nil }
-        let source = CGRect(x: (shown.minX - full.minX) / full.width, y: (full.maxY - shown.maxY) / full.height, width: shown.width / full.width, height: shown.height / full.height)
-        let target = CGRect(x: rect.minX + shown.minX, y: rect.minY + bounds.maxY - shown.maxY, width: shown.width, height: shown.height)
-        return (target, source)
-    }
-
     public static func inverseOrientationTransform(rawValue: UInt32, width: Double, height: Double) -> (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double) {
         switch rawValue {
         case 2: return (-1, 0, 0, 1, width, 0)
@@ -83,16 +72,6 @@ public enum LoomImageTransform {
             LoomPixelEffect.image.draw(&pixels, width: width, height: height, rowBytes: rowBytes,
                                        [scale, options.topLeft, options.topRight, options.bottomLeft, options.bottomRight, CGFloat(kernel ?? 1)])
         }
-    }
-
-    static func copiedRows(from data: Data, bytesPerRow: Int, height: Int, flippingRows: Bool) -> Data? {
-        guard LoomImageTransformOptionsPlan.hasValidPixelBuffer(bytesPerRow: bytesPerRow, dataCount: data.count, height: height) else { return nil }
-        var bytes = Data(capacity: bytesPerRow * height)
-        for y in 0 ..< height {
-            let start = data.startIndex + LoomImageTransformOptionsPlan.copiedRowIndex(y: y, height: height, flippingRows: flippingRows) * bytesPerRow
-            bytes.append(data[start ..< start + bytesPerRow])
-        }
-        return bytes
     }
 }
 

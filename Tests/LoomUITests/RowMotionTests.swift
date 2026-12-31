@@ -221,16 +221,11 @@ final class RowMotionTests: XCTestCase {
         XCTAssertNil(ghost.superlayer)
     }
 
-    func testViewportSlidesReachEveryFollowerWithTheSameStart() throws {
+    func testViewportSlidesAddAnAdditivePositionAnimation() throws {
         let context = LoomUIContext(theme: .light, localize: { $0 })
         let document = try LoomCompiler.compile("Spacer()")
         let frame = NSRect(x: 0, y: 0, width: 100, height: 100)
         let history = LoomView(document: document, context: context, frame: frame, trust: .app)
-        let early = LoomView(document: document, context: context, frame: frame, trust: .app)
-        let late = LoomView(document: document, context: context, frame: frame, trust: .app)
-        early.wantsLayer = true
-        late.wantsLayer = true
-        history.followViewportSlides(early)
         history.slideViewport(by: 0, duration: 0.25, timing: CAMediaTimingFunction(name: .easeOut))
         XCTAssertNil(history.layer?.animationKeys())
 
@@ -241,18 +236,5 @@ final class RowMotionTests: XCTestCase {
         XCTAssertTrue(slide.isAdditive)
         XCTAssertEqual((slide.fromValue as? NSValue)?.pointValue.y, 24)
         XCTAssertEqual(slide.duration, 0.25)
-        let start = layer.convertTime(slide.beginTime, to: nil)
-
-        history.followViewportSlides(late)
-        for follower in [early, late] {
-            let copy = try XCTUnwrap(follower.layer?.animation(forKey: key) as? CABasicAnimation)
-            XCTAssertEqual((copy.fromValue as? NSValue)?.pointValue.y, 24)
-            XCTAssertEqual(try XCTUnwrap(follower.layer).convertTime(copy.beginTime, to: nil), start, accuracy: 0.000_001)
-        }
-
-        history.stopFollowingViewportSlides(late)
-        history.slideViewport(by: -10, duration: 0.25, timing: CAMediaTimingFunction(name: .easeOut))
-        XCTAssertEqual(early.layer?.animationKeys()?.count, 2)
-        XCTAssertEqual(late.layer?.animationKeys()?.count, 1)
     }
 }

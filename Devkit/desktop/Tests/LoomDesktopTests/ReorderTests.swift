@@ -85,15 +85,10 @@ final class ReorderTests: ScreenTestCase {
             Spacer()
         }
         """)
-        var corners: Double?
-        screen.draw { name, canvas, _ in
-            if name == "a" { corners = canvas.clips.last(where: { !$0.radii.isZero }).map { Double($0.rect.minY) - canvas.t.ty } }
-            return true
-        }
         func top(at now: Double) throws -> Double {
             time = now
             screen.frame(size, scale: 1, time: now)
-            return try XCTUnwrap(screen.drawsRustPage ? screen.hostedPage?.pictureClip("a").map { Double($0.minY) } : corners)
+            return try XCTUnwrap(screen.hostedPage?.pictureClip("a").map { Double($0.minY) })
         }
         press(screen, 100, 20)
         drag(screen, 100, 60)

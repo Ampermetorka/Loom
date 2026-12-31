@@ -198,38 +198,10 @@ final class TurnedTests: XCTestCase {
         }
     }
 
-    func testAShadowDrawnWithoutABitmapTurnsWithItsShape() throws {
-        let box = CGRect(x: 0, y: 0, width: 30, height: 20), black = Ink(0, 0, 0)
-        for turn in [Affine.scale(-1, 1).then(.translation(60, 30)), Affine.rotation(.pi / 4).then(.translation(50, 20)), Affine.rotation(.pi).then(.translation(70, 70))] {
-            var c = Canvas()
-            c.t = turn
-            let hard = try capture { c.shadow(box, Radii(4), dx: 12, dy: 6, blur: 0, black) }
-            XCTAssertEqual(hard, try capture { c.moved(12, 6, opacity: 1).fill(box, Radii(4), black) })
-            let soft = try capture { c.shadow(box, Radii(4), dx: 12, dy: 6, blur: 3, black) }
-            XCTAssertNotEqual(soft, hard)
-            XCTAssertNotEqual(soft, try capture {})
-        }
-    }
-
     private func pixels(_ drawing: @escaping () -> Void) throws -> [UInt8] { try pixels(of: capture(drawing), count: 100 * 100) }
 
     private func pixels(of picture: Data, count: Int) throws -> [UInt8] {
         try capturedPixels(picture, byteCount: count * 4) { _ = try capture($0) }
-    }
-
-    func testATurnedShadowIsAsSoftAsAnUprightOne() throws {
-        let box = CGRect(x: 0, y: 0, width: 30, height: 20)
-        func shadow(_ turn: Affine, dx: Double, dy: Double) throws -> [UInt8] {
-            var c = Canvas()
-            c.t = turn
-            return try pixels { c.shadow(box, Radii(4), dx: dx, dy: dy, blur: 3, Ink(0, 0, 0)) }
-        }
-        let pairs = [(try shadow(Affine.rotation(.pi).then(.translation(70, 70)), dx: 12, dy: 6), try shadow(.translation(40, 50), dx: -12, dy: -6)),
-                     (try shadow(Affine.scale(-2, 2).then(.translation(80, 10)), dx: 0, dy: 6), try shadow(Affine.scale(2, 2).then(.translation(20, 10)), dx: 0, dy: 6))]
-        for (turned, upright) in pairs {
-            XCTAssertTrue(upright.contains { $0 > 20 && $0 < 235 })
-            XCTAssertLessThanOrEqual(zip(turned, upright).map { abs(Int($0) - Int($1)) }.max() ?? 255, 32)
-        }
     }
 
     func testARoundedClipTurnsWithItsChildren() throws {

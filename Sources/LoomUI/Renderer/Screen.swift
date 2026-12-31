@@ -99,7 +99,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 if PictureSlot.generation(slot) != nil { loom_host_page_child_ready(child === self ? 0 : handle, id) }
             }
         }
-        guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
         let tip = parent == nil ? tooltip : nil
         if parent == nil { closeStaleMenu() }
         if frameRoot === self { painter.editMenus() }
@@ -488,7 +487,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var drawsRustPage: Bool { false }
     private var raisedScrolls: ArraySlice<ObjectIdentifier> { [] }
     var isRustTyping: Bool { false }
-    func pageClears(_ e: Element) -> Bool { false }
     var rustFieldElement: Element? { nil }
     var activeEditor: RenderedField? { nil }
     var hasMarkedInput: Bool { painter.field?.edit.marked != nil }
@@ -986,7 +984,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var pinsLag: Bool { painter.rowPins?.lags == true || nested.values.contains(where: \.pinsLag) }
 
     var shownDocuments: [String: Screen] { nested.merging(nestedBefore) { now, _ in now } }
-    func shownDocument(_ name: String) -> Screen? { nested[name] ?? nestedBefore[name] }
     var hosting: (parent: Screen, element: Element)? { parent.flatMap { parent in hostElement.map { (parent, $0) } } }
 
     public var showsMenu: Bool { painter.menu != nil || openMenu != nil }
@@ -1012,7 +1009,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var isHeldFromCapture: () -> Bool = { false }
     var showsGuarded: Bool {
-        !permitsCapture || pageGuarded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true
+        !permitsCapture || pageGuarded || nested.values.contains(where: \.showsGuarded) || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true
             || raised.values.contains { layer in layer.presented.map { !$0.isForeground && layer.screen.protects(around: $0.element, subtree: true, upTo: self) } == true }
     }
 
@@ -2812,7 +2809,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    func draw(_ art: @escaping (String, Canvas, CGRect) -> Bool) { painter.art = { art($0, $1.unturned, $2) } }
+    func draw(_ art: @escaping (String, Canvas, CGRect) -> Bool) { painter.art = art }
 
     private func settle(_ field: Field) { if field.edit.marked != nil { edited(field) { $0.unmark() } } }
 

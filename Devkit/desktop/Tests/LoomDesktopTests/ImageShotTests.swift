@@ -81,19 +81,6 @@ final class ImageShotTests: XCTestCase {
         }
     }
 
-    func testSliceEdgesLieOnWholePixelsOfTheScreen() {
-        var canvas = Canvas()
-        canvas.t = .translation(0.25, 0.5)
-        for (scale, x, y) in [(1.0, 3.0, 6.0), (1.5, 5, 8), (2, 7, 11)] {
-            canvas.scale = scale
-            let edge = canvas.snapped(CGPoint(x: 3, y: 5))
-            XCTAssertEqual(edge.x, x / scale - 0.25, accuracy: 1e-9)
-            XCTAssertEqual(edge.y, y / scale - 0.5, accuracy: 1e-9)
-        }
-        canvas.t = .rotation(0.3)
-        XCTAssertEqual(canvas.snapped(CGPoint(x: 3, y: 5)), CGPoint(x: 3, y: 5))
-    }
-
     func testASlicedImageIsCutToItsFrame() throws {
         for name in ["tile", "plate"] {
             let small = "Image(\"\(name)\").contentMode(\"slice 4\").frame(width: 3, height: 3)"

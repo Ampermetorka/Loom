@@ -80,7 +80,7 @@ final class AccessibilityAdjustableTests: LoomUITestCase {
 
     func testTheModifierAddsNoTabStop() throws {
         let view = try makeView(adjustable)
-        XCTAssertTrue(view.focusables().isEmpty)
+        XCTAssertTrue(LoomFocusTraversal.order(in: view.runtime, keeping: nil, isInteractive: view.isInteractive).isEmpty)
     }
 
     func testTheBuiltInSliderStillSteps() throws {

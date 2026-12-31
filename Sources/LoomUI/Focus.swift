@@ -6,8 +6,6 @@ extension LoomView {
         sequence(first: self, next: \.superview).dropFirst().contains { ($0 as? LoomNativeContainerView)?.surface?.passive == true }
     }
 
-    func focusables(keeping kept: Element? = nil) -> [Element] { LoomFocusTraversal.order(in: runtime, keeping: kept, isInteractive: isInteractive) }
-
     func clearFocusOutsideSelection() {
         if let focused, !LoomFocusTraversal.isVisible(focused, in: runtime, forTab: false) { focus(nil) }
     }

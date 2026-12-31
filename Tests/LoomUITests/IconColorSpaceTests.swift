@@ -89,18 +89,4 @@ final class IconColorSpaceTests: XCTestCase {
         XCTAssertTrue(stride(from: 0, to: out.count, by: 4).allSatisfy { out[$0] == 0 })
         XCTAssertEqual(pixels(LoomImageTransform.mappingPixels(source) { _, _, _, _ in }, in: p3), pixels(source, in: p3))
     }
-
-    func testCopiedKeepsTheFormatAndCanFlipRows() {
-        let source = icon(space: p3)
-        let copy = LoomImageTransform.copied(source)!
-        XCTAssertFalse(copy.dataProvider === source.dataProvider)
-        XCTAssertEqual(copy.bitmapInfo, source.bitmapInfo)
-        XCTAssertEqual(pixels(copy, in: p3), pixels(source, in: p3))
-        let flipped = LoomImageTransform.copied(source, flippingRows: true)!
-        let original = pixels(source, in: p3), turned = pixels(flipped, in: p3)
-        let row = source.width * 4
-        for y in 0 ..< source.height {
-            XCTAssertEqual(turned[y * row ..< (y + 1) * row], original[(source.height - 1 - y) * row ..< (source.height - y) * row])
-        }
-    }
 }

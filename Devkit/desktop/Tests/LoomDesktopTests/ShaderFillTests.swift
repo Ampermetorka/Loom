@@ -23,16 +23,6 @@ final class ShaderFillTests: XCTestCase {
 
     private func shot(_ body: String) throws -> Data { try pictureData(body, CGSize(width: 100, height: 100)) }
 
-    func testOnlyBuiltInMetalViewsAreFills() {
-        func fill(_ fields: [String: Value]) -> ShaderFill? { ShaderFill(.record(LoomRecord(fields))) }
-        XCTAssertEqual(fill(["value": .string("blob"), "fill": .bool(true)]), .blob)
-        XCTAssertEqual(fill(["value": .string("aurora"), "fill": .bool(true)]), .aurora)
-        XCTAssertNil(fill(["value": .string("blob")]))
-        XCTAssertNil(fill(["value": .string("glowPulse"), "fill": .bool(true)]))
-        XCTAssertNil(fill(["value": .string("blob"), "fill": .bool(true), "instances": .list([])]))
-        XCTAssertNil(ShaderFill(.null))
-    }
-
     func testOnlyAMovingGridAsksForFrames() throws {
         for (name, moves) in [("gradient", false), ("aurora", true), ("meshGradient", true)] {
             func view(_ animated: Bool) throws -> Stage {
@@ -54,18 +44,6 @@ final class ShaderFillTests: XCTestCase {
             XCTAssertNil(stage.nextFrame(at: 2), name)
             XCTAssertEqual(try stage.seconds("fill"), 0.5, accuracy: 1e-9, name)
         }
-    }
-
-    func testArgumentsArePackedLikeUniforms() throws {
-        let palette = try Palette(file: nil, name: "Day"), accent = try XCTUnwrap(palette.colors["accent"])
-        let packed = ShaderArguments([.double(0.5), .list([.int(1), .int(2)]), .string("accent"), .string("#FF000080"), .double(.nan), .double(1e300)], palette).values
-        XCTAssertEqual(packed[0], [0.5, 0, 0, 0])
-        XCTAssertEqual(packed[1], [1, 2, 0, 0])
-        XCTAssertEqual(packed[2], [Float(accent.r), Float(accent.g), Float(accent.b), 1])
-        XCTAssertEqual(packed[3], [1, 0, 0, Float(128.0 / 255)])
-        XCTAssertEqual(packed[4], .zero)
-        XCTAssertEqual(packed[5], [1e6, 0, 0, 0])
-        XCTAssertEqual(ShaderArguments(Array(repeating: .int(1), count: 20), palette).values.count, 8)
     }
 
     func testOnlyAnAnimatedFillAsksForFrames() throws {

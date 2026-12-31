@@ -857,49 +857,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         XCTAssertEqual(view.textSystem.mainLayouts, shaped)
     }
 
-    func testAPictureThatArrivesAfterItsTextIsGoneIsNotStored() throws {
-        let rasterizer = TextRasterizer(), texts = NSHashTable<TextBox>.weakObjects()
-        try autoreleasepool {
-            let (view, scroll) = try makeHistory(names: false, height: 800)
-            view.scroll(scroll, toOffset: 4000, animated: false)
-            drawAhead(view)
-            var ahead: [(place: TextRasterizer.Place, box: TextBox)] = []
-            view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox { ahead.append((place, box)) } }
-            XCTAssertGreaterThan(ahead.count, 5)
-            ahead.forEach { texts.add($0.box) }
-            rasterizer.drawAhead(ahead)
-        }
-        rasterizer.waitForPending()
-        autoreleasepool { XCTAssertEqual(texts.allObjects.count, 0) }
-        rasterizer.removeOrphans()
-        runMainQueue()
-        XCTAssertGreaterThan(rasterizer.rendered, 5)
-        XCTAssertEqual(rasterizer.cacheBytes, 0)
-    }
-
-    func testTheWorkerSkipsATextThatItsRowDrewFirst() throws {
-        let (view, scroll) = try makeHistory(names: false, height: 800)
-        view.scroll(scroll, toOffset: 4000, animated: false)
-        drawAhead(view)
-        var texts: [(place: TextRasterizer.Place, box: TextBox)] = []
-        view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox { texts.append((place, box)) } }
-        XCTAssertGreaterThan(texts.count, 5)
-        let rasterizer = TextRasterizer()
-        rasterizer.queue.suspend()
-        rasterizer.drawAhead(texts)
-        rasterizer.drawAhead(texts)
-        for (place, box) in texts.prefix(3) {
-            let plan = try XCTUnwrap(place.plan(box))
-            rasterizer.miss(plan, box: box, color: plan.key.color, scale: plan.key.scale, async: false) { XCTAssertNotNil($0) }
-        }
-        XCTAssertEqual(rasterizer.rendered, 3)
-        rasterizer.queue.resume()
-        rasterizer.waitForPending()
-        runMainQueue()
-        XCTAssertEqual(rasterizer.rendered, texts.count)
-        for (place, box) in texts { XCTAssertNotNil(rasterizer.hit(try XCTUnwrap(place.plan(box)?.key), box: box)) }
-    }
-
     private func runMainQueue() {
         var done = false
         DispatchQueue.main.async { done = true }
@@ -977,24 +934,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
             XCTAssertLessThan(Double(drawn), Double(created) * 0.25, "\(speed)")
             XCTAssertLessThan(Double(view.textSystem.mainLayouts - layouts), Double(created) * 0.25, "\(speed)")
             try assertPictures(view, "\(speed)")
-        }
-    }
-
-    func testATextThatHugsItsWidthDoesNotGiveThatWidthToTheNextRows() throws {
-        let source = """
-        VStack(spacing: 4, alignment: .leading) {
-            Text("**Bold** and `code` in a text that wraps onto several lines").markdown(.rich).font(size: 13)
-            Text("**Bold** and `code` in a text of extraordinarily unbreakable words").markdown(.rich).font(size: 13)
-        }.padding(8)
-        """
-        let view = try rendered(source, width: 211, height: 400, trust: .app)
-        drawAhead(view)
-        var texts: [(place: TextRasterizer.Place, box: TextBox, layer: TextLayer)] = []
-        view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox, let layer = $0.renderObject as? TextLayer { texts.append((place, box, layer)) } }
-        XCTAssertEqual(texts.count, 2)
-        XCTAssertNotEqual(texts.first?.box.size.width, texts.last?.box.size.width)
-        for place in texts.map(\.place) {
-            for text in texts { XCTAssertEqual(place.plan(text.box)?.key, text.layer.renderedKey) }
         }
     }
 
@@ -1138,79 +1077,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         XCTAssertNil(released)
     }
 
-    func testASnapshotKeepsThePictureOfATextThatChangesItsColors() throws {
-        let source = """
-        VStack(spacing: 4) {
-            Text("**Bold** `code` ~~gone~~ *italic* [a link](https://t.me) and \u{1F600} in a text that wraps").markdown(.rich).font(size: 14).fillWidth()
-            Text(spans: [["text": "Before\\n"], ["text": "A quote that wraps onto several lines of the text", "quote": ["color": "#00ff00", "bg": "#112233"]]]).font(size: 14).fillWidth()
-            Text("Struck and underlined [link](https://t.me)").markdown().strikethrough().underline().font(size: 14).fillWidth()
-        }
-        """
-        let view = try rendered(source, width: 300, height: 400, trust: .app)
-        var boxes: [TextBox] = []
-        view.runtime.root.forEachDescendant { if let box = $0.textLayout as? TextBox { boxes.append(box) } }
-        XCTAssertEqual(boxes.map(\.quotes.count), [0, 1, 0])
-        func picture(_ box: TextBox) throws -> Data? {
-            let plan = TextRasterizer.plan(box, color: LoomTheme.rgb(0), size: CGSize(width: 300, height: box.size.height), scale: 2, inset: Insets(), align: .start, space: deviceColorSpace)
-            return try XCTUnwrap(TextRasterizer.raster(plan, box: box, color: LoomTheme.rgb(0), scale: 2)).dataProvider?.data as Data?
-        }
-        var changed = 0
-        for box in boxes {
-            let copy = box.snapshot(), before = try picture(box)
-            XCTAssertEqual(try picture(copy), before, box.string as String)
-            box.recolor(.dark)
-            if try picture(box) != before { changed += 1 }
-            XCTAssertEqual(try picture(copy), before, box.string as String)
-        }
-        XCTAssertGreaterThan(changed, 0)
-    }
-
-    func testASnapshotKeepsTheFieldsThatOnlySomeTextsHave() throws {
-        let (view, _) = try makeHistory(names: false, height: 800)
-        drawAhead(view)
-        var found: TextBox?
-        view.runtime.root.forEachDescendant { if let box = $0.textLayout as? TextBox { found = box } }
-        let box = try XCTUnwrap(found)
-        box.inkRanges = [(NSRange(location: 0, length: 4), 1), (NSRange(location: 4, length: 2), 0)]
-        box.legacyStrikes = [LoomLegacyStrike(range: NSRange(location: 1, length: 3), cap: 9, ink: 1, color: nil)]
-        box.piece = TextPieceRange(from: 1, to: 5)
-        box.pieceSource = 7
-        let copy = box.snapshot()
-        XCTAssertEqual(copy.inkRanges.map(\.range), box.inkRanges.map(\.range))
-        XCTAssertEqual(copy.inkRanges.map(\.ink), [1, 0])
-        XCTAssertEqual(copy.legacyStrikes, box.legacyStrikes)
-        XCTAssertEqual(copy.piece.map { [$0.from, $0.to] }, [1, 5])
-        XCTAssertEqual(copy.pieceSource, 7)
-    }
-
-    func testTheWorkerNeverUsesTheTextObjectOfTheRow() throws {
-        let source = """
-        VStack(spacing: 4) {
-            Text("**Bold** and `code` in a text that wraps onto several lines").markdown(.rich).font(size: 13).fillWidth()
-            Text(spans: [["text": "Before\\n"], ["text": "A quote that wraps onto several lines of the text", "quote": ["color": "#00ff00", "bg": "#112233"]]]).font(size: 13).fillWidth()
-            Text("[link](https://t.me) in a struck text that wraps onto several lines").markdown().strikethrough().underline().font(size: 13).fillWidth()
-        }
-        """
-        let view = try rendered(source, width: 211, height: 400, trust: .app)
-        let rasterizer = TextRasterizer()
-        var texts: [(place: TextRasterizer.Place, box: TextBox)] = []
-        view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox { texts.append((place, box.snapshot())) } }
-        XCTAssertEqual(texts.count, 3)
-        var attributes: Set<String> = []
-        rasterizer.drawAhead(texts)
-        rasterizer.waitForPending()
-        runMainQueue()
-        for (place, box) in texts {
-            let plan = try XCTUnwrap(place.plan(box)), label = box.string as String
-            XCTAssertNotNil(rasterizer.hit(plan.key, box: box), label)
-            XCTAssertNil(box.cachedOutset, label)
-            _ = TextRasterizer.raster(plan, box: box, color: place.color, scale: place.scale)
-            XCTAssertNotNil(box.cachedOutset, label)
-            for run in (box.lines + box.quotes.compactMap(\.header)).flatMap(\.glyphRuns) { attributes.formUnion(run.attributes.allKeys.compactMap { $0 as? String }) }
-        }
-        XCTAssertEqual(attributes, ["NSFont", "NSColor", "NSKern", "NSStrikethrough", "LoomInk", "LoomUnderline", "CTForegroundColorFromContext"])
-    }
-
     func testTheSameGlideAgainDrawsOnlyTheTextsThatHaveNoPicture() throws {
         let (view, scroll) = try makeHistory(names: false, height: 800)
         var ahead: [Int] = []
@@ -1234,40 +1100,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         XCTAssertGreaterThan(ahead[0], 8)
         XCTAssertGreaterThan(ahead[1], 8)
         XCTAssertEqual(ahead[2], 0)
-    }
-
-    func testAPictureDrawnAheadIsTheOneThatItsRowAsksFor() throws {
-        let source = """
-        VStack(spacing: 3.3, alignment: .leading) {
-            Text("**Bold** and `code` in a text that wraps onto several lines").markdown(.rich).font(size: 13).fillWidth()
-            Text("**Bold** and `code` in a text that is only as wide as its longest line").markdown(.rich).font(size: 13).padding(5.3)
-            Text("A text in one color that wraps onto several lines").font(size: 13)
-        }.padding(7.3)
-        """
-        let view = try rendered(source, width: 211, height: 400, trust: .app)
-        drawAhead(view)
-        let rasterizer = TextRasterizer()
-        var texts: [(place: TextRasterizer.Place, box: TextBox, layer: TextLayer)] = []
-        view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox, let layer = $0.renderObject as? TextLayer { texts.append((place, box, layer)) } }
-        XCTAssertEqual(texts.count, 3)
-        for text in texts {
-            let key = text.place.plan(text.box)?.key
-            XCTAssertEqual(key, text.layer.renderedKey, text.box.string as String)
-            rasterizer.drawAhead([(text.place, text.box), (text.place, text.box)])
-            rasterizer.waitForPending()
-            guard let key else { continue }
-            XCTAssertNil(rasterizer.hit(key, box: text.box))
-            runMainQueue()
-            XCTAssertNotNil(rasterizer.hit(key, box: text.box))
-            rasterizer.drawAhead([(text.place, text.box)])
-        }
-        XCTAssertEqual(rasterizer.rendered, 2)
-        var key = texts[0].box.key
-        key.host = HostTextIdentity(id: "body", generation: 1, paletteIdentity: 0, filterID: nil, smooth: key.smooth, font: key.font)
-        let hosted = TextBox(key: key, width: texts[0].box.width, lines: texts[0].box.lines, origins: texts[0].box.origins, size: texts[0].box.size)
-        hosted.backgrounds = texts[0].box.backgrounds
-        XCTAssertFalse(TextLayer.storable(hosted))
-        XCTAssertNil(texts[0].place.plan(hosted))
     }
 
     func testAGlideFindsThePicturesOfRowsThatExistButWereNeverDrawn() throws {
@@ -1294,39 +1126,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
             XCTAssertGreaterThan(shown, 15, "\(speed)")
             XCTAssertLessThan(drawn, 5, "\(speed)")
         }
-    }
-
-    func testATextThatFillsItsLineDoesNotDecideTheWidthOfTheNextRows() throws {
-        func text(_ width: CGFloat) throws -> (element: Element, box: TextBox) {
-            let source = "VStack { Text(\"**Bold** and `code` in a text that wraps onto several lines\").markdown(.rich).font(size: 13).fillWidth() }"
-            let view = try rendered(source, width: width, height: 400, trust: .app)
-            var found: (Element, TextBox)?
-            view.runtime.root.forEachDescendant { if let box = $0.textLayout as? TextBox { found = ($0, box) } }
-            return try XCTUnwrap(found)
-        }
-        let loose = try text(211), full = try text(ceil(loose.box.size.width))
-        XCTAssertEqual(try XCTUnwrap(TextRasterizer.Place(loose.element)).width, 211)
-        XCTAssertEqual(full.box.size.width, full.box.width, accuracy: 0.5)
-        XCTAssertNil(TextRasterizer.Place(full.element))
-    }
-
-    func testATextThatChangesItsColorsIsStillDrawnAheadInTheColorsOfItsKey() throws {
-        let long = String(repeating: "**bold** and [a link](https://t.me) ", count: 30)
-        let source = "VStack { for i in range(40) key i { Text(\"\\(i) \(long)\").markdown(.rich).font(size: 13).fillWidth() } }"
-        let view = try rendered(source, width: 400, height: 400, trust: .app)
-        drawAhead(view)
-        var texts: [(place: TextRasterizer.Place, box: TextBox)] = []
-        view.runtime.root.forEachDescendant { if let place = TextRasterizer.Place($0), let box = $0.textLayout as? TextBox { texts.append((place, box)) } }
-        XCTAssertGreaterThan(texts.count, 20)
-        let last = try XCTUnwrap(texts.last), plan = try XCTUnwrap(last.place.plan(last.box)), rasterizer = TextRasterizer()
-        let expected = try XCTUnwrap(TextRasterizer.raster(plan, box: last.box, color: plan.key.color, scale: plan.key.scale)).dataProvider?.data as Data?
-        rasterizer.drawAhead(texts)
-        last.box.recolor(.dark)
-        rasterizer.waitForPending()
-        runMainQueue()
-        XCTAssertNotEqual(last.place.plan(last.box)?.key, plan.key)
-        XCTAssertEqual(try XCTUnwrap(rasterizer.hit(plan.key, box: last.box)).dataProvider?.data as Data?, expected)
-        XCTAssertNil(rasterizer.hit(try XCTUnwrap(last.place.plan(last.box)).key, box: last.box))
     }
 
     private static let photoGrid = """

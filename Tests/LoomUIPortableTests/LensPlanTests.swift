@@ -30,10 +30,8 @@ final class LensPlanTests: XCTestCase {
         var stage = LoomLensStage()
         let first = try XCTUnwrap(stage.advance(to: plan(progress: 0.25)))
         XCTAssertEqual(first.openingFrame, lens)
-        XCTAssertEqual(first.openingProgress, 0)
         let second = try XCTUnwrap(stage.advance(to: plan(moved, progress: 1)))
         XCTAssertEqual(second.openingFrame, lens)
-        XCTAssertEqual(second.openingProgress, 0.25)
     }
 
     func testAThumbNodeCarriesItsPlan() throws {

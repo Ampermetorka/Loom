@@ -30,7 +30,7 @@ final class DocumentScrollStateTests: XCTestCase {
             RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
             view.updateNow()
         }
-        XCTAssertFalse(view.publishSettlingGeometry())
+        XCTAssertFalse(view.runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)))
         XCTAssertFalse(view.runtime.hasPendingChanges)
     }
 

@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-import LoomCoreAnimation
 import LoomGeometry
 
 extension ElementStyle {
@@ -52,7 +51,7 @@ public final class Look {
         self.palette = generation
         hidden = s.hidden
         draws = Self.draws(e.kind)
-        surface = Self.surface(e, LoomShadowPlan(s), palette)
+        surface = Self.surface(e, palette)
         hasMatrix = LoomTransform3D(e) != nil
         scrollPath = LoomScrollPath(e)
         hasStateColor = s.pressColor != nil || s.hoverColor != nil
@@ -67,10 +66,11 @@ public final class Look {
         }
     }
 
-    private static func surface(_ e: Element, _ shadow: LoomShadowPlan?, _ palette: Palette) -> Surface {
-        let s = e.style, isPlain = shadow == nil && s.gradient.isNull && s.borderSides.isNull && s.dash.isNull
+    private static func surface(_ e: Element, _ palette: Palette) -> Surface {
+        let s = e.style, isPlain = LoomShadowPlan(s) == nil && s.gradient.isNull && s.borderSides.isNull && s.dash.isNull
+        let maskAbsent = s.mask.isNull || s.mask.asString?.isEmpty == true
         guard isPlain, s.ripple == nil, ![.textField, .searchField, .segments].contains(e.kind),
-              s.pathData.isEmpty, s.backdrop.isNull, ElementMask.isAbsent(e), s.shader.isNull, s.alphaMorphology.isNull else { return .custom }
+              s.pathData.isEmpty, s.backdrop.isNull, maskAbsent, s.shader.isNull, s.alphaMorphology.isNull else { return .custom }
         let ink: Ink?
         switch e.kind {
         case .circle, .rect: ink = palette.ink(s.background ?? s.foreground)

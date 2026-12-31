@@ -205,10 +205,10 @@ final class DesktopMotionTests: LoomUITestCase {
     }
 
     func testSectionMotionMovesTheUnderPageByItsShiftOnItsCurve() throws {
-        LoomNavigationStage.sectionMotion = LoomSectionMotion(duration: 0.24, timing: LoomEasing.easeOutCirc, shift: 100)
+        LoomNavigationStage.sectionMotion = LoomSectionMotion(duration: 0.24, timing: LoomTiming.easeOutCirc.stageTiming, shift: 100)
         let page = NSView(frame: NSRect(x: 600, y: 0, width: 600, height: 400))
         page.wantsLayer = true
-        LoomNavigationStage.move(page, to: 0, duration: 0.24, timing: LoomEasing.easeOutCirc)
+        LoomNavigationStage.move(page, to: 0, duration: 0.24, timing: LoomTiming.easeOutCirc.stageTiming)
         let key = try XCTUnwrap(page.layer?.animationKeys()?.first)
         let move = try XCTUnwrap(page.layer?.animation(forKey: key) as? CABasicAnimation)
         XCTAssertFalse(move is CASpringAnimation)

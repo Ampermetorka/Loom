@@ -32,15 +32,6 @@ extension LoomImageTransform {
         return LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: drawn.bytesPerRow, space: space) ?? image
     }
 
-    public static func copied(_ image: CGImage, flippingRows: Bool = false) -> CGImage? {
-        guard let data = image.dataProvider?.data as Data?, let space = image.colorSpace,
-              let bytes = copiedRows(from: data, bytesPerRow: image.bytesPerRow, height: image.height, flippingRows: flippingRows),
-              let provider = CGDataProvider(data: bytes as CFData) else { return nil }
-        return CGImage(width: image.width, height: image.height, bitsPerComponent: image.bitsPerComponent, bitsPerPixel: image.bitsPerPixel,
-                       bytesPerRow: image.bytesPerRow, space: space, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
-                       shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent)
-    }
-
     public static func tinted(_ image: CGImage, color: CGColor, space: CGColorSpace) -> CGImage {
         ImageLayer.tinted(image, color, space: space) ?? image
     }

@@ -177,17 +177,8 @@ public extension LoomView {
 
     func slideViewport(by offset: CGFloat, duration: Double, timing: LoomTiming) {
         guard offset != 0 else { return }
-        viewportSlide = (LoomHostMotion.now() + duration, timing)
-        ([self] + viewportFollowers.live).forEach { $0.slideOn(by: offset, duration, timing) }
+        slideOn(by: offset, duration, timing)
     }
-
-    func followViewportSlides(_ follower: LoomHostView) {
-        viewportFollowers.insert(follower)
-        guard let slide = viewportSlide, slide.end > LoomHostMotion.now() else { return }
-        follower.slideOn(by: shownFrame.minY - frame.minY, slide.end - LoomHostMotion.now(), slide.timing)
-    }
-
-    func stopFollowingViewportSlides(_ follower: LoomHostView) { viewportFollowers.remove(follower) }
 }
 
 private extension LoomHostView {
