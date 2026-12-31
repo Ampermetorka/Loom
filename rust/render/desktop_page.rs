@@ -1379,7 +1379,7 @@ impl DesktopPages {
         if let Some(i) = prior {
             let (key, _, page) = &mut self.asked.children[i];
             if !page.media_only {
-                let origin = [origin[0] - at[0], origin[1] - at[1]];
+                let origin = if page.presentation.is_some() { origin } else { [origin[0] - at[0], origin[1] - at[1]] };
                 if page.projections.len() < 29 && !name.is_empty() && name.len() <= 4096 && origin.into_iter().all(f64::is_finite) {
                     let index = page.projections.partition_point(|p| p.name.as_str() < name);
                     page.projections.insert(index, Projection { name: name.to_owned(), root, origin, foreground });
@@ -2040,7 +2040,8 @@ impl DesktopPage {
                 let (layer, slot) = entry?;
                 if self.root.attached.contains(&snapshot.layout.identity(layer.element).0) { continue; }
                 if let Some(index) = keys.iter().position(|key| *key == (handle, slot.source.as_ref())) {
-                    if !self.children[index].2.media_only { slots.push((layer.instance, index, 0, [0.; 2])); }
+                    let page = &self.children[index].2;
+                    if !page.media_only { slots.push((layer.instance, index, 0, page.presentation.map_or([0.; 2], |p| p.origin))); }
                     active.insert(index);
                 } else if let Some(&(_, index, part, origin)) = raised.iter().find(|s| s.0 == slot.source.as_ref()) {
                     slots.push((layer.instance, index, part, origin));
@@ -2919,6 +2920,41 @@ mod tests {
                     assert_eq!(u32::from_be_bytes(pixel), u32::from_str_radix(expected, 16).unwrap() << 8 | 255, "{x} {expected}");
                 }
             }
+        }
+
+        #[cfg(feature = "capture")]
+        #[test]
+        fn a_part_of_a_hidden_page_keeps_its_front_over_the_content_between_them() {
+            use super::super::super::{Capture, DisplayList};
+            let _guard = exclusive();
+            let host = Hosted::open(r##"ZStack(alignment: .topLeading) {
+                Rect().fill("#ffffff").fillWidth().fillHeight()
+                Media("back").frame(width: 60, height: 40).margin(leading: 20, top: 30)
+                Rect().fill("#0000ff").frame(width: 20, height: 40).margin(leading: 60, top: 30)
+                Media("front").frame(width: 60, height: 40).margin(leading: 20, top: 30)
+            }.fillWidth().fillHeight()"##);
+            let child = Hosted::open(r##"ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Rect().fill("#00ff00").frame(width: 80, height: 40)
+                    Rect().fill("#ff0000").frame(width: 70, height: 10).aboveNatives()
+                }.frame(width: 80, height: 40).margin(leading: 15, top: 25)
+            }.fillWidth().fillHeight()"##);
+            child.present_paper();
+            let root = loom_bridge::with_page_snapshot(child.0, |s| s.session.instances()[1].identity.0).unwrap();
+            let mut pages = DesktopPages::default();
+            pages.frame();
+            pages.begin_at(0.);
+            for (name, foreground) in [("back", false), ("front", true)] {
+                pages.presented_scene(name, child.0, root, [-20., 0.], [15., 25.], foreground);
+            }
+            pages.draw(host.0, Surface { width: 120., height: 100., scale: 1., effects: false }).unwrap();
+            let (scene, _) = pages.finish_frame(Scene::default(), |_| None);
+            let mut capture = Capture::open(120., 100., 1.).unwrap();
+            capture.render(Revision { session: 1, display: 1, resources: 1 }, DisplayList::default()).unwrap();
+            let image = capture.present(scene).unwrap();
+            let points = [(10, 35), (25, 35), (65, 35), (75, 35), (25, 55), (65, 55), (25, 75)];
+            assert_eq!(points.map(|(x, y)| u32::from_be_bytes(image.get_pixel(x, y).0) >> 8),
+                [0xffffff, 0xff0000, 0xff0000, 0x0000ff, 0x00ff00, 0x0000ff, 0xffffff]);
         }
 
         #[test]

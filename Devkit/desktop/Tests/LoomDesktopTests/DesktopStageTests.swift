@@ -3550,13 +3550,12 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAHostBelowItsViewAndAHostWhoseViewIsHiddenAreDrawnToo() throws {
-        try XCTSkipIf(true, "Flaky: https://github.com/TelegramMessenger/Loom/pull/3473#issuecomment-8226640579")
         let (view, _, part) = try presented()
         try present(part, in: view, .below)
-        let points = [(x: 105, y: 240), (x: 105, y: 215), (x: 130, y: 240)]
-        XCTAssertEqual(try colors(points), ["green", "red", "blue"])
+        let points = [(x: 105, y: 240), (x: 105, y: 215), (x: 130, y: 240), (x: 130, y: 215)]
+        XCTAssertEqual(try colors(points), ["green", "red", "blue", "red"])
         view.isHidden = true
-        XCTAssertEqual(try colors(points), ["green", "red", "blue"])
+        for _ in 0 ..< 8 { XCTAssertEqual(try colors(points), ["green", "red", "blue", "red"]) }
     }
 
     private func presentedCounter(_ text: String, _ order: LoomHostView.Order) throws -> (view: LoomView, screen: Screen, word: Element) {

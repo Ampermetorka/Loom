@@ -279,7 +279,7 @@ impl Runs {
                 targets[index][usize::from(foreground)] = plane;
             } else {
                 routes.push(root);
-                targets.push([plane; 2]);
+                targets.push([if foreground { CONTENT } else { plane }, plane]);
             }
         }
         let (mut planes, mut path) = (Planes::new(routes, Raised::default()), Vec::new());
