@@ -21,29 +21,42 @@ const WEIGHTS: [u16; 256] = {
     weights
 };
 
-fn digits(text: &str, start: usize) -> &str {
-    let rest = &text[start..];
-    &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()]
-}
-
-fn number(digits: &str) -> u64 {
-    digits.bytes().fold(0, |number, c| number.wrapping_mul(10).wrapping_add(u64::from(c - b'0')))
+fn number(text: &[u8]) -> (u64, usize) {
+    let mut value = 0u64;
+    let mut length = 0;
+    for &digit in text {
+        if !digit.is_ascii_digit() {
+            break;
+        }
+        value = value.wrapping_mul(10).wrapping_add(u64::from(digit - b'0'));
+        length += 1;
+    }
+    (value, length)
 }
 
 pub fn key_order(a: &str, b: &str) -> Ordering {
     let (x, y) = (a.as_bytes(), b.as_bytes());
-    let (mut i, mut j) = (0, 0);
+    let mut common = 0;
+    if x.len().min(y.len()) >= 8 && !x[0].is_ascii_digit() && x[..4] == y[..4] {
+        common = crate::difference(a, b).unwrap_or(x.len().min(y.len()));
+        if x.get(common).is_some_and(u8::is_ascii_digit) || y.get(common).is_some_and(u8::is_ascii_digit) {
+            while common > 0 && x[common - 1].is_ascii_digit() {
+                common -= 1;
+            }
+        }
+    }
+    let (mut i, mut j) = (common, common);
     let mut tie = Ordering::Equal;
     while i < x.len() && j < y.len() {
         if x[i].is_ascii_digit() && y[j].is_ascii_digit() {
-            let (m, n) = (digits(a, i), digits(b, j));
-            let order = number(m).cmp(&number(n));
+            let ((left, m), (right, n)) = (number(&x[i..]), number(&y[j..]));
+            let order = left.cmp(&right);
             if order.is_ne() {
                 return order;
             }
-            tie = tie.then(m.len().cmp(&n.len()));
-            i += m.len();
-            j += n.len();
+            tie = tie.then(m.cmp(&n));
+            i += m;
+            j += n;
         } else {
             let order = WEIGHTS[x[i] as usize].cmp(&WEIGHTS[y[j] as usize]);
             if order.is_ne() {
