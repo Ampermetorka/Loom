@@ -139,6 +139,23 @@ fn names_keep_their_place_and_empty_ones_are_left_out() {
 }
 
 #[test]
+fn a_blank_action_cannot_be_chosen_by_a_screen_reader() {
+    let data = document(NAMES);
+    let page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut Host).unwrap();
+    let mut screen = Screen(page);
+    screen.set(1, Input::Bool(false));
+    for blank in [" ", "\u{200b}", "\t\u{200b}\n"] {
+        screen.set(2, Input::Text(blank));
+        assert_eq!(screen.offers("card"), offered(&[(0, "Install")]));
+        assert!(!screen.act("card", AccessAction::Named(1)));
+    }
+    screen.set(2, Input::Text(" Ann "));
+    assert_eq!(screen.offers("card"), offered(&[(0, "Install"), (1, " Ann ")]));
+    assert!(screen.act("card", AccessAction::Named(1)));
+    assert_eq!(screen.chosen(), "card 1");
+}
+
+#[test]
 fn a_name_that_changed_a_disabled_view_and_a_waiting_one_do_nothing() {
     let data = document(NAMES);
     let page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut Host).unwrap();

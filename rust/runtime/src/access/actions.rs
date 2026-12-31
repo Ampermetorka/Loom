@@ -1,4 +1,4 @@
-use super::key;
+use super::{key, trim};
 use crate::controls::scroll::{PageDirection, ScrollPosition};
 use crate::controls::{reorder, reveal};
 use crate::layout::page::PageLayout;
@@ -71,7 +71,7 @@ fn named(session: &Session<'_>, instance: u32) -> Result<Vec<OfferedAction>> {
     let mut offered = Vec::new();
     for (index, &name) in (0..).zip(names) {
         let name = values.text(name)?;
-        if !name.is_empty() {
+        if !trim(&name).is_empty() {
             offered.push(OfferedAction { action: AccessAction::Named(index), name });
         }
     }
@@ -93,7 +93,7 @@ fn swipe(session: &Session<'_>, instance: u32, named: &[OfferedAction]) -> Resul
     for entries in [offer.leading, offer.trailing].into_iter().filter_map(|side| side.entries) {
         for &entry in values.list(entries)? {
             if let Some(item) = reveal::Item::read(values, entry)?
-                && !item.title.is_empty()
+                && !trim(&item.title).is_empty()
                 && !named.iter().any(|action| action.name == item.title)
             {
                 options.push((place, item));
