@@ -4748,6 +4748,43 @@ fn software_backdrops_do_not_reuse_pixels_from_before_a_scroll() {
 }
 
 #[test]
+fn a_video_picture_paints_only_itself_beside_a_still_page() {
+    extern "C" fn draw(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time)));
+    }
+    let _guard = exclusive();
+    PARTS.take();
+    SPINS.set(Some(((PAGE.open)(PAGE.document, 2., 0), Page { at: [300., 0., 1., 1.], ..PAGE })));
+    let mut stand = PageStand(Stand::of(draw, 2.));
+    let handle = media::loom_image_create();
+    assert!(media::show_snapshot(handle, 4, 4, vec![255; 64]));
+    let blocks: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let page = [&blocks[..30], &[Part::Picture(handle, [30., 30., 20., 20.])], &blocks[30..]].concat();
+    stand.0.change(&page);
+    let staged = STAGED.get();
+    let mut painted = Vec::new();
+    let mut pictures = Vec::new();
+    for tick in 1..=8 {
+        let before = painted_items();
+        let pixels = [tick * 20, 30, 220 - tick, 255].repeat(16);
+        assert!(media::push_rows(handle, 4, 4, 16, Some(pixels.as_slice().into()), true, 0., 0., 0., 0.));
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        stand.0.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+        painted.push(painted_items() - before);
+        pictures.push(stand.0.pixels());
+    }
+    assert_eq!(STAGED.get(), staged);
+    assert!(painted[1..].iter().all(|items| *items == 1), "{painted:?}");
+    assert!(pictures.windows(2).all(|pair| pair[0] != pair[1]));
+    stand.0.repaint();
+    assert!(stand.0.pixels() == pictures[7]);
+    drop(stand);
+    PARTS.take();
+    media::loom_image_close(handle);
+}
+
+#[test]
 fn a_replacement_strip_reuses_the_lines_of_its_moving_rows() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
     let _guard = exclusive();

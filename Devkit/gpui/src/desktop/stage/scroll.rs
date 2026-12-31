@@ -219,7 +219,7 @@ impl Scene {
 
     pub(in crate::desktop) fn shares_strip(&self, other: &Self) -> bool {
         self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
-            && self.frame.as_ref().zip(other.frame.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
+            && self.shares_items(other)
             && self.parts.len() == other.parts.len()
             && self.parts.iter().zip(&other.parts).all(|(a, b)| a.items == b.items && a.shown.is_some() == b.shown.is_some())
     }

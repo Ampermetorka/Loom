@@ -1363,6 +1363,10 @@ impl Steps {
         self.is_whole
     }
 
+    pub fn plays(&self, scene: &Scene) -> bool {
+        scene.visible_parts().all(|part| self.pieces.iter().all(|piece| piece.view.is_none() || piece.items.end <= part.items.start || piece.items.start >= part.items.end))
+    }
+
     #[cfg(test)]
     pub fn shows_like_a_whole_frame(&self, scene: &Scene, scale: f32) -> bool {
         let shown = self.pieces.iter().flat_map(Piece::visible);

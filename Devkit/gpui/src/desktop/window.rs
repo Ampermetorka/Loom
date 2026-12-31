@@ -1256,7 +1256,7 @@ pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Ar
     let Some(mut shown) = queued.or_else(|| SHOWN.with(|slot| slot.try_borrow().ok()?.clone())) else { return false };
     if shown.private_scene || shown.private_page.is_some() || shown.paint != PaintState::Current { return false; }
     let Some((inside, visible)) = shown.scene.replace_picture(old, image, change.unwrap_or_default()) else { return false };
-    if !inside { shown.steps = None; }
+    if visible && !inside && !shown.steps.as_ref().is_some_and(|steps| steps.plays(&shown.scene)) { shown.steps = None; }
     shown.source = None;
     frame_log::count(frame_log::Work::Replaced);
     if (!visible || contact::flight::FLIGHT.get().is_some()) && !NEXT.with_borrow(Option::is_some) {
@@ -1654,8 +1654,14 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if pending.quit {
         cx.quit();
     }
-    if pending.picture && let Some(view) = NEXT.with_borrow(|s| s.as_ref().map(|s| s.view)) {
-        cx.notify(view);
+    if pending.picture && let Some(mut next) = NEXT.take() {
+        if next.steps.is_none() && !next.scene.keeps_overlays() && !next.scene.handing_over()
+            && let Some(shown) = SHOWN.with_borrow(Option::clone).filter(|s| s.paint == PaintState::Current && !s.is_marked && s.scene.shares_items(&next.scene))
+        {
+            next.steps = stage::Steps::between(&shown.scene, &next.scene, shown.steps.as_deref(), next.scale, cx).map(Rc::new);
+        }
+        cx.notify(next.view);
+        NEXT.set(Some(next));
     }
     let urgent = pending.redraw || pending.redraw_alone;
     if (urgent || pending.feedback || pending.updates) && surface::request_redraw() {

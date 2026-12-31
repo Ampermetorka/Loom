@@ -685,6 +685,10 @@ impl Scene {
         }
     }
 
+    pub(super) fn shares_items(&self, other: &Self) -> bool {
+        self.frame.as_ref().zip(other.frame.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
+    }
+
     pub(super) fn cursor_differs(&self, other: &Self) -> bool {
         self.cursor != other.cursor
     }
