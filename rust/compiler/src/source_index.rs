@@ -48,9 +48,15 @@ pub fn scan(
             opens += 1;
             args = &args[1..];
         }
-        let Some((literal, rest)) = args.split_first() else { continue };
-        let TokenKind::String(key) = &literal.kind else { continue };
-        if opens == 0 || key.contains('\u{1}') || rest.len() < opens
+        let Some((literal, rest)) = args.split_first() else {
+            continue;
+        };
+        let TokenKind::String(key) = &literal.kind else {
+            continue;
+        };
+        if opens == 0
+            || key.contains('\u{1}')
+            || rest.len() < opens
             || !rest[..opens - 1].iter().all(|t| t.kind == TokenKind::Symbol(")"))
             || !matches!(rest[opens - 1].kind, TokenKind::Symbol(")" | ","))
         {
