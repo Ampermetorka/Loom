@@ -46,19 +46,10 @@ final class EffectPlansTests: XCTestCase {
         XCTAssertEqual(thick.fittedBorderRects(in: .zero), [])
     }
 
-    func testCornerUniformStrokeBorderAndDashIntervalRules() {
+    func testUniformCornerRadius() {
         XCTAssertEqual(LoomCornerGeometry(topLeading: 0, topTrailing: 0, bottomLeading: 0, bottomTrailing: 0).uniform, 0)
         XCTAssertEqual(LoomCornerGeometry(topLeading: 8, topTrailing: 0, bottomLeading: 8, bottomTrailing: 0).uniform, 8)
         XCTAssertNil(LoomCornerGeometry(topLeading: 8, topTrailing: 4, bottomLeading: 0, bottomTrailing: 0).uniform)
-
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([]), [])
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 4]), [6, 4])
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 0, 4, 8]), [10, 8])
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 4, 0, 4]), [6, 8])
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 0]), [])
-        XCTAssertNil(LoomStrokeDash.borderIntervals([0, 4]))
-        XCTAssertNil(LoomStrokeDash.borderIntervals([0, 2, 0, 4]))
-        XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 0, 4]), [10, 10])
     }
 
     func testPathPlacementAndMaskPlansHandleBoundsAndInvalidInputs() {

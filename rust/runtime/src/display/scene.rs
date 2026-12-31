@@ -6437,6 +6437,18 @@ mod effect_table;
 pub(crate) use effect_table::EffectTable;
 
 #[test]
+fn border_dash_intervals_keep_the_parity_of_gaps_and_solid_edges() {
+    assert_eq!(intervals(&[]), Some(vec![]));
+    assert_eq!(intervals(&[6., 4.]), Some(vec![6., 4.]));
+    assert_eq!(intervals(&[6., 0., 4., 8.]), Some(vec![10., 8.]));
+    assert_eq!(intervals(&[6., 4., 0., 4.]), Some(vec![6., 8.]));
+    assert_eq!(intervals(&[6., 0.]), Some(vec![]));
+    assert_eq!(intervals(&[0., 4.]), None);
+    assert_eq!(intervals(&[0., 2., 0., 4.]), None);
+    assert_eq!(intervals(&[6., 0., 4.]), Some(vec![10., 10.]));
+}
+
+#[test]
 fn baked_glass_limits_the_radius_before_rounding_and_clamps_the_outline() {
     for (width, radius, radii, outline, rim) in [
         (15., Some(100.), [0.; 4], 7.5, 8.),

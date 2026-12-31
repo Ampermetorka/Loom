@@ -196,7 +196,7 @@ fn sides_dashes_and_trims_preserve_border_coverage() {
 }
 
 #[test]
-#[ignore = "requires Swift BoxEdge shots from proof/border"]
+#[ignore = "requires Swift BoxEdge shots from rust/render/proof/border at b55b8e119"]
 fn swift_borders_match_rust() {
     let _guard = media::tests::exclusive();
     let dir = PathBuf::from(std::env::var_os("LOOM_SWIFT_RENDER_SHOTS").unwrap());

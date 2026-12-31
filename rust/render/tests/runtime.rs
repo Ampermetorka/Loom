@@ -2,6 +2,7 @@
 use loom_render::{Frame, list::Error, runtime::*};
 use loom_runtime::{
     binary::DecodeProfile,
+    display::VectorStroke,
     document::decode,
     layout::{
         box_model::Size,
@@ -2291,6 +2292,118 @@ VStack(alignment: .leading, spacing: 10) {
     assert_eq!(xs(&page), (20, 50));
     page.step(&[], &[], surface(5.4, false), &mut Lines).unwrap();
     assert_eq!(xs(&page), (40, 70));
+}
+
+fn check_svg_stroke(modifiers: &str, expected: VectorStroke<'_>) {
+    let bytes = compiled(&format!(
+        r#"Svg("""<svg viewBox='0 0 16 16'><path d='M1 4H12V12' fill='none' stroke='black'/></svg>""").frame(width: 16, height: 16){modifiers}"#
+    ));
+    let surface = PageSurface {
+        viewport: Size {
+            width: 16.,
+            height: 16.,
+        },
+        ..Default::default()
+    };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let view = page.snapshot().unwrap();
+    let layer = view
+        .display
+        .layers
+        .iter()
+        .enumerate()
+        .find_map(|(i, layer)| {
+            view.display
+                .ops(i)
+                .iter()
+                .any(|op| matches!(op, Op::Vector { .. }))
+                .then_some(layer)
+        })
+        .expect("SVG display operation");
+    assert_eq!(
+        view.layout.vector_stroke(layer.element),
+        expected,
+        "{modifiers}"
+    );
+}
+
+#[test]
+fn svg_stroke_modifiers_change_only_the_parts_they_name() {
+    use loom_runtime::display::{Cap, Join};
+
+    for modifiers in ["", ".opacity(0.5)"] {
+        check_svg_stroke(modifiers, VectorStroke::default());
+    }
+    check_svg_stroke(
+        r#".dash([2, 1]).lineCap("round").lineJoin("bevel")"#,
+        VectorStroke {
+            dash: &[2., 1.],
+            cap: Some(Cap::Round),
+            join: Some(Join::Bevel),
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn svg_stroke_trim_reads_numbers_and_records_and_clamps_both_ends() {
+    check_svg_stroke(".stroke(nil)", VectorStroke::default());
+    for (modifiers, trim) in [
+        (".stroke(0.4)", [0., 0.4]),
+        (".stroke(0)", [0., 0.]),
+        (".stroke(0.25)", [0., 0.25]),
+        (r#".stroke(true ? "0.25" : nil)"#, [0., 0.25]),
+        (r#".stroke(true ? "half" : nil)"#, [0., 1.]),
+        (".stroke(start: 0.25, end: 0.5)", [0.25, 0.5]),
+        (".stroke(start: 0.25, end: 0.75)", [0.25, 0.75]),
+        (".stroke([start: 0.2, end: 0.7])", [0.2, 0.7]),
+        (".stroke([start: 0.2])", [0.2, 1.]),
+        (".stroke(end: 0.5)", [0., 0.5]),
+        (".stroke([value: 0.6])", [0., 0.6]),
+        (".stroke(0.6, end: 0.3)", [0., 0.3]),
+        (".stroke(0.6, end: nil)", [0., 0.6]),
+        (".stroke([:])", [0., 1.]),
+        (".stroke(1.5)", [0., 1.]),
+        (".stroke(-0.5)", [0., 0.]),
+        (".stroke(start: -1, end: 3)", [0., 1.]),
+        (".stroke(start: 2, end: -2)", [1., 0.]),
+    ] {
+        check_svg_stroke(
+            modifiers,
+            VectorStroke {
+                trim: Some(trim),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+#[test]
+fn svg_stroke_dashes_read_lists_and_records() {
+    for (modifiers, dash, phase) in [
+        (".dash(nil)", &[][..], 0.),
+        (".dash(4)", &[][..], 0.),
+        (".dash([])", &[][..], 0.),
+        (".dash([phase: 7])", &[][..], 0.),
+        (".dash([pattern: nil, value: [3]])", &[][..], 0.),
+        (".dash([4, 1])", &[4., 1.][..], 0.),
+        (".dash([pattern: [-1, nil, 2.5]])", &[0., 0., 2.5][..], 0.),
+        (".dash([value: [3], phase: 1.5])", &[3.][..], 1.5),
+        (
+            r#".dash([pattern: [2], value: [3], phase: "bad"])"#,
+            &[2.][..],
+            0.,
+        ),
+    ] {
+        check_svg_stroke(
+            modifiers,
+            VectorStroke {
+                dash,
+                phase,
+                ..Default::default()
+            },
+        );
+    }
 }
 
 #[test]

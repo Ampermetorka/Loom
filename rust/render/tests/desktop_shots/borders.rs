@@ -102,6 +102,7 @@ fn zero_length_intervals_preserve_dash_and_gap_parity() {
     assert_eq!(rounded("[6, 4, 0, 4]"), rounded("[6, 8]"));
     assert_eq!(rounded("[6, 0]"), shot(&format!(r##"{whole}.border("#000000", 1.5)"##)));
     assert_eq!(rounded("[0, 4]"), shot(&whole));
+    assert_eq!(rounded("[0, 2, 0, 4]"), shot(&whole));
     assert_eq!(rounded("[6, 0, 4]"), rounded("[10, 10]"));
     assert_ne!(rounded("[10, 8]"), rounded("[6, 4, 8]"));
 }

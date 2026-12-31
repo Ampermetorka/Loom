@@ -570,3 +570,32 @@ pub(super) fn prepare<'a>(
         plan.map(Some)
     }
 }
+
+#[test]
+fn uniform_scale_handles_rotation_reflection_and_tolerance() {
+    let affine = |a, b, c, d| Affine {
+        a,
+        b,
+        c,
+        d,
+        ..Affine::IDENTITY
+    };
+    let (sin, cos) = 0.5_f64.sin_cos();
+    let reflected_rotation = affine(cos, sin, -sin, cos).then(affine(-3., 0., 0., 3.));
+    for (transform, expected, tolerance) in [
+        (affine(2., 0., 0., 2.), 2., 1e-12),
+        (reflected_rotation, 3., 1e-9),
+    ] {
+        assert!(is_uniform(transform), "{transform:?}");
+        let magnitude = transform.magnitude();
+        assert!(
+            (magnitude - expected).abs() <= tolerance,
+            "{magnitude} != {expected}"
+        );
+    }
+
+    assert!(is_uniform(affine(1., 0., 0., 1.00005)));
+    assert!(!is_uniform(affine(1., 0., 0., 1.001)));
+    assert!(!is_uniform(affine(1., 0., 0.6, 0.8)));
+    assert!(!is_uniform(affine(0., 0., 0., 0.)));
+}

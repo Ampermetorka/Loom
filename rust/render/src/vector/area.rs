@@ -237,3 +237,25 @@ fn effect_margin_fits_the_picture_and_group_limits() {
         assert!(w.max(h) + 2 * m <= 4096);
     }
 }
+
+#[test]
+fn stroke_reach_uses_miter_limit_and_diagonal_minimum() {
+    use crate::vector::VectorPaint;
+
+    let diagonal = 2.0_f64.sqrt();
+    for (stroke_width, miter, join, expected) in [
+        (6., 5., Join::Miter, 15.),
+        (6., 5., Join::Round, 3. * diagonal),
+        (4., 1., Join::Miter, 2. * diagonal),
+    ] {
+        let node = VectorNode {
+            stroke: VectorPaint::Current,
+            stroke_width,
+            join: join as u8,
+            miter,
+            ..VectorNode::default()
+        };
+        let reach = stroke_reach(&node, Affine::IDENTITY, None, 1.);
+        assert!((reach - expected).abs() <= 1e-12, "{reach} != {expected}");
+    }
+}
