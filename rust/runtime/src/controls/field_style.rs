@@ -57,7 +57,9 @@ impl FieldStyle {
     }
 
     pub fn plain_area(self, size: Size, host: FieldHost) -> Frame {
-        let hosted = self.kind == Kind::TextField && host.hosts_text_fields;
+        let bare = self.multiline() && host.text_field_inset <= -2.0;
+        let hosted = bare || self.kind == Kind::TextField && host.hosts_text_fields;
+        let margin = if bare { 5.0 } else { 0.0 };
         let edge = if self.kind == Kind::TextField && !self.multiline() {
             host.text_field_inset + 2.0
         } else {
@@ -67,9 +69,9 @@ impl FieldStyle {
         let trailing = if hosted { 8.0 } else { edge };
         Frame {
             x: if self.rtl { trailing } else { leading },
-            y: 0.0,
+            y: -margin,
             width: super::swift_max(0.0, size.width - leading - trailing),
-            height: size.height,
+            height: size.height + 2.0 * margin,
         }
     }
 
