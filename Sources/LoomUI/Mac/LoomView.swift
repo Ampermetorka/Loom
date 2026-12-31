@@ -1559,9 +1559,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if !retained, let exit, LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill).leaves(isShown: leavesVisibly(n.view)) {
                 exit.leave(n.view, live: { [weak self] view in self?.natives.values.contains { $0.view === view } ?? false })
             } else {
+                if retained { n.view.isHidden = true } else { n.view.removeFromSuperview() }
                 followedOpacity.reset(n.view)
                 dropFollowMirrors(n.view, live: liveNative)
-                if retained { n.view.isHidden = true } else { n.view.removeFromSuperview() }
             }
         }
         lastLiveNatives = liveNative
