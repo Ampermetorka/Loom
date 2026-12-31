@@ -55,12 +55,13 @@ impl BoxCast {
     }
 
     fn sinks_onto(&self, normal: V2, bounds: Aabb, radius: f32) -> bool {
-        let half = self.half_size.x;
+        let x = self.from.x as f64;
+        let half = self.half_size.x as f64;
         normal.y <= -0.5
             && dot(self.translation, normal) < 0.0
             && self.from.y + self.reach().y <= bounds.lower.y
-            && self.from.x + half > bounds.lower.x + radius
-            && self.from.x - half < bounds.upper.x - radius
+            && x + half > (bounds.lower.x + radius) as f64
+            && x - half < (bounds.upper.x - radius) as f64
     }
 
     fn slope(&self, corners: &Vertices, count: usize, position: V2, radius: f32) -> Option<V2> {

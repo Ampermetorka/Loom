@@ -722,6 +722,18 @@ fn a_box_beside_the_corner_of_a_one_way_platform_passes() {
 }
 
 #[test]
+fn one_way_support_starts_one_float_past_the_platform_edge() {
+    let mut w = flat();
+    let mut hit = |x| w.cast_box(&platform_cast(at(0.25, 0.5), at(x, 0.5), at(0., 0.1)));
+    let edge = 0.75_f32;
+    assert!(hit(edge.next_down()).is_none());
+    assert!(hit(edge).is_none());
+    let landing = hit(edge.next_up()).unwrap();
+    assert_eq!(landing.fraction, 0.);
+    assert_eq!(landing.normal, at(0., -1.));
+}
+
+#[test]
 fn a_box_beside_the_rounded_end_of_a_one_way_platform_passes() {
     let mut w = World::new(WorldDef::default());
     let shape = Geometry::Capsule {
