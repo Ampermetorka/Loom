@@ -204,6 +204,13 @@ public final class LoomApplicationPage: PageEvents {
         return view?.handle(name, arguments) ?? false
     }
 
+    public func setScrollInsets(top: CGFloat, bottom: CGFloat) {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let host = platformView as? LoomMacPageView { host.scrollInsets = (top, bottom); return }
+        #endif
+        view?.setScrollInsets(top: top, bottom: bottom)
+    }
+
     public func update(context: LoomUIContext, themeOnly: Bool = false) {
         let apply = { [self] in
             #if os(macOS) && !LOOM_PORTABLE

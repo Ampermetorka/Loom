@@ -518,7 +518,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => point,
                     };
                     let (route, hit) = match probe {
-                        Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer")?,
+                        Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer" && !live.display_link)?,
                         None => (PointerRoute::Page, None),
                     };
                     if route == PointerRoute::Platform && point.is_some() {

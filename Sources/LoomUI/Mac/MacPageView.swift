@@ -69,6 +69,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     var loomCallOrigin: AnyObject { self }
     func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [LoomApp.Value]) { page?.emit(name, args) }
     func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) { needsLayout = true }
@@ -98,13 +99,17 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
     override func layout() { super.layout(); present() }
 
+    var scrollInsets: (top: CGFloat, bottom: CGFloat)? { didSet { needsLayout = true } }
+
     private var surface: [LoomApp.Value] {
         var flags = 16 | 16777216 | (1 << 25) | LoomView.buttonFeedbackFlags
         if text.theme.isDark { flags |= 1 }
         if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
         if reducedMotion { flags |= 4 }
-        return [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
-                .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
+        var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
+                                       .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
+        if let scrollInsets { values += [.double(scrollInsets.top), .double(scrollInsets.bottom)] }
+        return values
     }
 
     private func present(appearance: Bool = false) {

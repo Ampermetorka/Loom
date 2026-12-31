@@ -188,6 +188,49 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testInsetPageTakesRowPressAndSearchInputAtItsSpokenFrames() throws {
+        let document = try LoomCompiler.compile("""
+            state query = ""
+            state enabled = false
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack { Text("Notifications") }.fillWidth().frame(height: 40).ripple(.accent)
+                        .onTap { enabled = !enabled }.accessibility("Notifications", role: "button")
+                    SearchField("Search", text: $query).id("search").fillWidth().frame(height: 30)
+                    Rect().frame(height: 300)
+                }.fillWidth()
+            }.fillWidth().fillHeight()
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "options"
+        let app = LoomApplicationPage(id: "options", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 300, height: 220), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        app.setScrollInsets(top: 50, bottom: 12)
+        for label in ["Notifications", "Search"] {
+            host.layoutSubtreeIfNeeded()
+            var items = host.accessibilityChildren() as? [LoomAccessibilityElement] ?? []
+            for item in items { items += item.accessibilityChildren() as? [LoomAccessibilityElement] ?? [] }
+            let item = try XCTUnwrap(items.first { $0.accessibilityLabel() == label }, label)
+            let rect = window.convertFromScreen(item.accessibilityFrame())
+            XCTAssertGreaterThanOrEqual(host.convert(rect, from: nil).minY, 50)
+            let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: rect.midX, y: rect.midY),
+                modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            XCTAssertTrue(host.acceptsFirstMouse(for: click))
+            host.mouseDown(with: click)
+            host.mouseUp(with: click)
+        }
+        XCTAssertEqual(host.session.value(of: "enabled"), .bool(true))
+        host.insertText("language", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(host.session.value(of: "query"), .string("language"))
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageInputClientRangesCommandsAndGeometry() throws {
         let document = try LoomCompiler.compile("""
             state name = ""
