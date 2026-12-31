@@ -121,6 +121,10 @@ impl Segments {
         self.curves[index.min(self.curves.len() - 1)]
     }
 
+    pub fn stays_between(&self) -> bool {
+        self.curves.iter().flatten().all(|&[_, from, _, to]| (0. ..=1.).contains(&from) && (0. ..=1.).contains(&to))
+    }
+
     pub fn covers_all(&self) -> bool {
         self.is_ordered && self.keys.first() == Some(&0.0) && self.keys.last() == Some(&1.0)
     }

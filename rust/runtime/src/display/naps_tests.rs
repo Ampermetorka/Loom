@@ -151,7 +151,7 @@ impl<'a> Pair<'a> {
         }
         let (skips, never) = (&self.skips, &self.never);
         assert_eq!(skips.drawn(), never.drawn(), "{act:?} at {}", self.time);
-        assert_eq!(skips.scene.wake, never.scene.wake, "{act:?} at {}", self.time);
+        assert_eq!(skips.scene.frame_wake(), never.scene.frame_wake(), "{act:?} at {}", self.time);
         assert_eq!(skips.known(), never.known(), "{act:?} at {}", self.time);
         assert_eq!(skips.page.movers.lending, never.page.movers.lending, "{act:?} at {}", self.time);
         assert_eq!(never.page.movers.naps.skipped, 0);
@@ -213,7 +213,7 @@ fn repeaters(count: usize) -> PageLayout {
 
 fn requested_frames(page: &mut PageLayout, scene: &mut Scene, size: Size, seconds: usize) -> usize {
     for tick in 0..60 * seconds {
-        if scene.wake.is_none() {
+        if scene.frame_wake().is_none() {
             return tick;
         }
         page.scene_at(Stage::at((tick + 1) as f64 * FRAME), size, Grid::default(), scene);
@@ -243,25 +243,25 @@ fn constant_repeating_keyframes_apply_their_value_and_request_no_frames() {
     animate(&mut page, dot, &[("opacity", half), ("duration", Input::Double(0.7)), repeat, auto]);
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     assert!(scene.commands.iter().any(|c| matches!(c.step, Step::Group { effect: Effect::Opacity(v), .. } if (v - 0.5).abs() < 1e-6)));
     let zeros = Input::List(&[Input::Int(0), Input::Int(0)]);
     animate(&mut page, dot, &[("x", zeros), ("duration", Input::Double(1.0)), repeat]);
     scene = Scene::default();
     page.scene_at(Stage::at(0.1), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     let pulse = Input::List(&[Input::Double(1.0), Input::Double(0.45)]);
     animate(&mut page, dot, &[("opacity", pulse), ("duration", Input::Double(0.7)), repeat, auto]);
     scene = Scene::default();
     page.scene_at(Stage::at(0.2), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, Some(FRAME));
+    assert_eq!(scene.frame_wake(), Some(FRAME));
     let finite_half = Input::List(&[Input::Double(0.5), Input::Double(0.5)]);
     animate(&mut page, dot, &[("opacity", finite_half), ("duration", Input::Double(1.0))]);
     scene = Scene::default();
     page.scene_at(Stage::at(1.0), size, Grid::default(), &mut scene);
-    assert!(scene.wake.is_some_and(|w| w >= 0.99));
+    assert!(scene.frame_wake().is_some_and(|w| w >= 0.99));
     page.scene_at(Stage::at(2.1), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     assert!(!scene.commands.iter().any(|c| matches!(c.step, Step::Group { effect: Effect::Opacity(v), .. } if (v - 0.5).abs() < 1e-6)));
 }
 
@@ -286,10 +286,10 @@ fn culled_clipped_container_does_not_wake_forever_for_child_repeats() {
     page.layout.tree.forget_reach(clipper);
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 420., height: 100. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 0., height: 0. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn offscreen_clipped_container_visited_for_spread_does_not_wake_for_child_repeat
     page.layout.tree.forget_reach(clipper);
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 420., height: 100. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn culled_non_leaf_container_does_not_wake_for_repeats_outside_the_window() {
     page.layout.tree.forget_reach(holder);
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 420., height: 100. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 #[test]
@@ -370,7 +370,7 @@ fn native_pulses_keep_only_the_named_rect_at_zero_opacity() {
         let keeps = |c: &Command| c.element == named && matches!(c.step, Step::Group { effect: Effect::Opacity(0.), .. });
         assert_eq!(scene.commands.iter().any(keeps), native);
         assert!(!scene.commands.iter().any(|c| c.element == other));
-        assert!(scene.wake.is_none());
+        assert!(scene.frame_wake().is_none());
     }
 }
 
@@ -482,7 +482,7 @@ fn empty_or_invisible_leaf_does_not_wake_forever_for_repeats() {
 
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 420., height: 100. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 #[test]
@@ -524,9 +524,9 @@ fn empty_repeating_container_with_offset_offscreen_scene3d_child_does_not_wake()
 
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.), Size { width: 60., height: 80. }, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     page.scene_at(Stage::at(0.1), Size { width: 200., height: 80. }, Grid::default(), &mut scene);
-    assert!(scene.wake.is_some());
+    assert!(scene.frame_wake().is_some());
 }
 
 #[test]
@@ -552,14 +552,14 @@ fn future_since_keyframes_sleep_until_start_instead_of_waking_at_frame_rate() {
     let size = Size { width: 420., height: 100. };
     page.scene_at(Stage::at(10.0), size, Grid::default(), &mut scene);
     assert!(
-        scene.wake.is_some_and(|w| (w - 90.0).abs() < 1e-6),
+        scene.frame_wake().is_some_and(|w| (w - 90.0).abs() < 1e-6),
         "expected wake near 90.0s, got {:?}",
-        scene.wake
+        scene.frame_wake()
     );
     page.scene_at(Stage::at(100.05), size, Grid::default(), &mut scene);
-    assert!(scene.wake.is_some_and(|w| w <= FRAME + 1e-6));
+    assert!(scene.frame_wake().is_some_and(|w| w <= FRAME + 1e-6));
     page.scene_at(Stage::at(100.2), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 fn animate(page: &mut PageLayout, e: u32, fields: &[(&str, Input<'_>)]) {
@@ -615,9 +615,9 @@ fn keyframes_mix_the_straight_colors_of_a_gradient_and_give_them_back() {
     assert_eq!(shown_stops(&mut page, &mut scene, 0.), [(0., RED), (1., BLUE)]);
     assert!(scene.missing.is_empty());
     assert_eq!(shown_stops(&mut page, &mut scene, 0.5), [(0., [0.5, 0.5, 0., 0.5]), (1., [0.5, 0., 0.5, 1.])]);
-    assert!(scene.wake.is_some_and(|wake| wake <= FRAME));
+    assert!(scene.frame_wake().is_some_and(|wake| wake <= FRAME));
     assert_eq!(shown_stops(&mut page, &mut scene, 1.), [(0., BLUE), (1., BLUE)]);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
 }
 
 #[test]
@@ -658,12 +658,12 @@ fn a_still_repeating_gradient_requests_no_frames_and_the_mac_plays_its_own() {
     let mut scene = Scene::default();
     let (mut quiet, _) = page(&still);
     assert_eq!(shown_stops(&mut quiet, &mut scene, 0.5), [(0., CLEAR_GREEN), (1., RED)]);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.frame_wake(), None);
     let (mut native, dot) = page(&moving);
     native.set_native_loops(true);
     let mut scene = Scene::default();
     assert_eq!(shown_stops(&mut native, &mut scene, 0.5), [(0., RED), (1., BLUE)]);
-    assert_eq!((scene.wake, &scene.missing[..]), (None, &[(dot, crate::display::effects::key::KEYFRAMES)][..]));
+    assert_eq!((scene.frame_wake(), &scene.missing[..]), (None, &[(dot, crate::display::effects::key::KEYFRAMES)][..]));
 }
 
 #[test]
@@ -769,7 +769,7 @@ fn either_the_parent_or_the_dot_can_move_into_view() {
         let size = Size { width: 420., height: 100. };
         for time in [0., 0.001, 0.002, 0.5] {
             page.scene_at(Stage::at(time), size, Grid::default(), &mut scene);
-            assert_eq!(scene.wake, Some(FRAME));
+            assert_eq!(scene.frame_wake(), Some(FRAME));
             assert_eq!(scene.commands.iter().any(|c| c.element == dot), time == 0.5);
             if parent && time == 0.002 {
                 assert_eq!(page.movers.naps.skipped, 1);
@@ -796,7 +796,7 @@ fn distant_keyframes_keep_waking_for_visible_extremes_and_page_work() {
         animate(&mut page, dot, fields);
         let mut scene = Scene::default();
         page.scene_at(Stage::at(0.), size, Grid::default(), &mut scene);
-        assert_eq!(scene.wake, Some(FRAME), "{fields:?}");
+        assert_eq!(scene.frame_wake(), Some(FRAME), "{fields:?}");
     }
     let mut scene = Scene::default();
     page.scene_at(Stage::at(0.8), size, Grid::default(), &mut scene);
@@ -805,7 +805,7 @@ fn distant_keyframes_keep_waking_for_visible_extremes_and_page_work() {
     page.layout.tree.put(dot, Frame { width: 260., ..frame });
     animate(&mut page, dot, &[("rotation", Input::List(&[Input::Int(0), Input::Int(90)])), repeat]);
     page.scene_at(Stage::at(1.), size, Grid::default(), &mut scene);
-    assert_eq!(scene.wake, Some(FRAME));
+    assert_eq!(scene.frame_wake(), Some(FRAME));
 }
 
 #[test]
@@ -820,7 +820,7 @@ fn repeats_cannot_hide_a_transition_on_the_same_dot() {
         page.paints[dot as usize].opacity = opacity;
         let mut scene = Scene::default();
         page.scene_at(Stage::at(time), size, Grid::default(), &mut scene);
-        assert_eq!(scene.wake, wake);
+        assert_eq!(scene.frame_wake(), wake);
     }
 }
 
@@ -848,7 +848,7 @@ fn random_windows_match_a_scene_that_always_wakes() {
             reach.still = EVERYWHERE;
         }
         assert_eq!(scene.commands, always.commands, "tick {tick}");
-        rested += usize::from(scene.wake.is_none() && always.wake.is_some());
+        rested += usize::from(scene.frame_wake().is_none() && always.frame_wake().is_some());
     }
     assert!(rested > 0);
 }
@@ -1866,7 +1866,7 @@ fn a_ring_keeps_time_while_its_frame_is_empty() {
         for tick in 0..3 {
             arc_at(tick, &mut reference, &mut always);
             assert!(arc_at(tick, &mut page, &mut scene).is_none());
-            assert_eq!(scene.wake, None);
+            assert_eq!(scene.frame_wake(), None);
         }
         page.layout.tree.put(ring, frame);
         let expected = arc_at(3, &mut reference, &mut always);

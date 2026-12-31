@@ -242,8 +242,7 @@ pub(in crate::desktop::stage) fn split_fade(s: &mut Stage, start: usize) -> bool
             return false;
         }
     }
-    let blank = || Item { clip: Bounds::default(), shape: Shape::Quad(Bounds::default(), Corners::default(), Fill::Solid(Hsla::transparent_black()), Edges::default(), Hsla::transparent_black()), curve: CornerCurve::Circular };
-    let tops: Vec<_> = tops.into_iter().rev().map(|top| (top, replace(&mut s.frame.items[top], blank()))).collect();
+    let tops: Vec<_> = tops.into_iter().rev().map(|top| (top, replace(&mut s.frame.items[top], Item::blank()))).collect();
     let pictures: Option<Vec<_>> = pieces.into_iter().map(|(place, items)| {
         let items = if place.is_contained_within(&full) { items } else { start..s.frame.items.len() };
         let mut group = Group::gather_within(&place, &s.frame.items[items.clone()], items.start, &s.frame.stops, &s.layers.drawn).filter(|_| is_drawable(&place, scale))?;

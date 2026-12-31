@@ -152,6 +152,8 @@ mod shader;
 mod shader_glide;
 mod shimmer;
 pub use shimmer::ShimmerLoop;
+mod leaf;
+pub use leaf::{Leaf, LeafLoop};
 mod space;
 mod theme;
 mod defaults;

@@ -1107,6 +1107,11 @@ fn strip_pixels(strip: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
 }
 
 impl Item {
+    fn blank() -> Self {
+        let shape = Shape::Quad(Bounds::default(), Corners::default(), Fill::Solid(Hsla::transparent_black()), Edges::default(), Hsla::transparent_black());
+        Self { clip: Bounds::default(), shape, curve: CornerCurve::Circular }
+    }
+
     fn fade_mask<'a>(&self, clip: Bounds<Pixels>, stops: &'a [Stop], window: &Window) -> Option<(Bounds<Pixels>, &'a [Stop])> {
         let Shape::Quad(bounds, radii, Fill::Gradient { angle: 90., start, len }, edges, _) = &self.shape else { return None };
         if *radii != Corners::default() || *edges != Edges::default() || window.effect_opacity() != 1.

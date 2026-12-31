@@ -102,7 +102,7 @@ pub struct Shell {
 }
 
 impl Shell {
-    fn new(kind: Kind, frame: Frame, corners: Radii) -> Self {
+    pub(super) fn new(kind: Kind, frame: Frame, corners: Radii) -> Self {
         let Radii { values, smooth } = corners;
         let radii = if values == [0.0; 4] {
             [crate::controls::field_display::default_radius(kind, frame); 4]
@@ -124,6 +124,7 @@ pub enum GradientShape {
 pub enum Playing {
     Particles(Arc<super::ParticleLoop>),
     Shimmer(super::ShimmerLoop),
+    Leaf(Arc<super::LeafLoop>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3411,7 +3412,7 @@ impl Traversal<'_> {
         }
         if leaf && matches!(kind, Kind::Image | Kind::Rect | Kind::Circle) && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
             && self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).is_some_and(|motion| {
-                motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.plays_in_window(kind))
+                motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.plays_in_window(kind) || keys.plays_apart(kind))
             })
         {
             let mut wake = None;
@@ -3436,6 +3437,14 @@ impl Traversal<'_> {
                         into.breaks += 1;
                         return;
                     }
+                }
+                if let Some(leaf) = shown.and_then(|shown| self.leaf_loop(e, shown, scope, into.commands.last()?.step))
+                    && leaf.shows(&into.commands[start..], &into.paths)
+                {
+                    into.playing.push((start, into.commands.len(), Playing::Leaf(Arc::new(leaf))));
+                    into.turns_at = Some(into.turns_at.map_or(wait, |at| at.min(wait)));
+                    into.breaks += 1;
+                    return;
                 }
                 into.wake = Some(into.wake.map_or(wait, |old| old.min(wait)));
             }
@@ -3600,6 +3609,26 @@ impl Traversal<'_> {
     }
 
     #[inline(never)]
+    fn leaf_loop(&self, e: u32, shown: Shown, scope: &Scope<'_>, step: Step) -> Option<super::LeafLoop> {
+        let node = self.layout.tree.n(e);
+        let now = scope.stage().filter(|_| self.movers.lag == 0. && self.movers.tail == 0.)?.time;
+        let motion = self.movers.motions.get(&e).filter(|m| !m.has_running_tracks() && !self.movers.clocks.above(&self.layout.tree, e))?;
+        let track = motion.playing().filter(|t| !t.is_paused() && t.source.plays_apart(node.kind))?;
+        let anchor = self.effects.get(&e).and_then(|effects| effects.anchor);
+        Some(super::LeafLoop {
+            track: track.clone(),
+            kind: node.kind,
+            rest: node.frame,
+            origin: scope.origin,
+            anchor: anchor.map_or([0.5; 2], |anchor| anchor.unit(node.has(bit::RTL))),
+            moves_anchor: anchor.is_none(),
+            is_mirrored: node.has(bit::MIRRORED),
+            shown,
+            now,
+            step,
+        })
+    }
+
     fn compose_layer_slow(&mut self, e: u32, scope: &Scope<'_>, is_alone: bool, has_effects: bool, pre_moved: PreMoved, into: &mut Scene) {
         if scope.pass.includes.is_some_and(|includes| !includes(self.instance_of(e))) { return; }
         let grid = scope.grid();

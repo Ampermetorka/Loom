@@ -2536,7 +2536,7 @@ impl Traits<'_> {
     }
 }
 
-fn held(origin: f64, length: f64, shown: Option<f64>, anchor: f64, moves_anchor: bool) -> (f64, f64) {
+pub(super) fn held(origin: f64, length: f64, shown: Option<f64>, anchor: f64, moves_anchor: bool) -> (f64, f64) {
     let Some(shown) = shown else { return (origin, length) };
     let shown = shown.max(0.0);
     let shift = if moves_anchor { (shown - length) * anchor } else { 0.0 };

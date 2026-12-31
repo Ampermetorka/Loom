@@ -4000,6 +4000,71 @@ fn an_element_that_leaves_during_an_endless_movement_goes_from_the_place_it_show
 }
 
 #[test]
+fn a_mark_that_plays_on_its_own_shows_what_a_page_drawn_at_that_moment_shows() {
+    use loom_runtime::display::{Affine, Effect, Leaf, Playing, Scene, Step};
+    use loom_runtime::page::Page;
+
+    let drawn = |scene: &Scene, first: usize| {
+        let (last, groups) = scene.commands[first..].split_last().unwrap();
+        let mut leaf = Leaf { offset: [0.; 2], opacity: 1., step: last.step, path: None, wait: 0. };
+        for command in groups {
+            match command.step {
+                Step::Group { effect: Effect::Transform(Affine { tx, ty, .. }), .. } => leaf.offset = [tx, ty],
+                Step::Group { effect: Effect::Opacity(by), .. } => leaf.opacity = by,
+                other => panic!("{other:?}"),
+            }
+        }
+        if let Step::Path { path, .. } = &mut leaf.step {
+            leaf.path = scene.paths[std::mem::take(path) as usize].text().cloned();
+        }
+        leaf
+    };
+    let arc = r##"Path("M8 11 C9 12 9 13 8 14").contentMode("original").border("#ff0000", 3).lineCap("round").frame(width: 26, height: 20)
+        .keyframes(path: ["M4 13 C4 13 4 13 4 13", "M8 11 C9 12 9 13 8 14"], opacity: [0.2, 0.9, 0.4], duration: 0.7, repeat: true, curve: "linear")"##;
+    let bar = r##"Rect().fill("#ff0000").cornerRadius(2).frame(width: 13, height: 5).margin(leading: 4)
+        .keyframes(x: [0, 25.7524], duration: 1.75, repeat: true, curve: "linear")"##;
+    let jump = r##"Rect().fill("#ff0000").offset(x: 3).frame(width: 13, height: 5).opacity(0.5)
+        .keyframes(y: [0, -4, 2], duration: 1.1, repeat: true, autoreverse: true)"##;
+    let level = r##"Rect().fill("#ff0000").cornerRadius(1).frame(width: 2, height: 4).margin(leading: 5, top: 8)ANCHOR
+        .keyframes(height: [6, 2, 10, 2, 6], duration: 3.2, repeat: true, curve: "easeOut")"##;
+    let light = r##"Rect().fill("#ff0000").frame(width: 20, height: 20).keyframes(opacity: [1, 0.2], duration: 0.8, repeat: true, autoreverse: true)"##;
+    let marks = [arc, bar, jump, &level.replace("ANCHOR", ".anchor(.center)"), &level.replace("ANCHOR", ""), light];
+    for (mark, is_mirrored) in marks.into_iter().flat_map(|mark| [(mark, false), (mark, true)]) {
+        let source = format!("ZStack(alignment: .topLeading) {{ {mark} }}.fillWidth().fillHeight()");
+        let bytes = compiled(&source);
+        let surface = |now| loom_runtime::page::Surface { right_to_left: is_mirrored, ..beat(now) };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.), &mut Room).unwrap();
+        let shot = page.step(&[], &[], surface(1.2), &mut Room).unwrap();
+        let scene = shot.display.drawing().unwrap();
+        assert_eq!((scene.wake, scene.next_wake()), (None, Some(1. / 60.)), "{source}");
+        let (at, (end, start, playing)) = (0..scene.commands.len()).find_map(|at| Some((at, scene.playing_at(at)?))).expect(&source);
+        let Playing::Leaf(leaf) = playing.clone() else { panic!("{source}") };
+        assert_eq!((start, end), (1.2, scene.commands.len()));
+        let reach = leaf.reach();
+        let mut looks = Vec::new();
+        for step in 0..160 {
+            let now = 1.2 + f64::from(step) / 41.;
+            let shot = page.step(&[], &[], surface(now), &mut Room).unwrap();
+            let expected = drawn(shot.display.drawing().unwrap(), at);
+            let mut shown = leaf.sample(now - start).unwrap();
+            if let Step::Path { path, .. } = &mut shown.step { *path = 0; }
+            let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+            assert!(near(shown.offset, expected.offset) && (shown.opacity - expected.opacity).abs() < 1e-9, "{source} at {now}: {shown:?} {expected:?}");
+            assert_eq!((&shown.step, &shown.path), (&expected.step, &expected.path), "{source} at {now}");
+            let (Step::Fill { shell: loom_runtime::display::Shell { frame, .. }, .. } | Step::Path { frame, .. }) = shown.step else { panic!() };
+            if shown.path.is_none() {
+                let [x, y] = [frame.x + shown.offset[0], frame.y + shown.offset[1]];
+                assert!(x >= reach.x - 1e-9 && y >= reach.y - 1e-9 && x + frame.width <= reach.x + reach.width + 1e-9
+                    && y + frame.height <= reach.y + reach.height + 1e-9, "{source}: {frame:?} {:?} {reach:?}", shown.offset);
+            }
+            looks.push((shown.offset, shown.opacity, frame, shown.path));
+        }
+        looks.dedup();
+        assert!(looks.len() > 100, "{source}: {}", looks.len());
+    }
+}
+
+#[test]
 fn a_shimmer_draws_the_band_before_the_outside_and_rests_between_sweeps() {
     use loom_render::{
         list::{Command, PathStyle},

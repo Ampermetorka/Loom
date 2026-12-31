@@ -128,10 +128,10 @@ fn replay_recording(text: &str, differences: &str) -> usize {
                 if let Some(wake) = line.strip_prefix("wake ") {
                     match wake.parse::<f64>() {
                         Ok(wake) => {
-                            let ours = scene.wake.unwrap_or(f64::NAN);
+                            let ours = scene.frame_wake().unwrap_or(f64::NAN);
                             assert!((ours - wake).abs() < 1e-6, "{step}\nwake {ours} for {wake}");
                         }
-                        Err(_) => assert_eq!(scene.wake, None, "{step}"),
+                        Err(_) => assert_eq!(scene.frame_wake(), None, "{step}"),
                     }
                     break;
                 }
@@ -238,7 +238,7 @@ fn a_clock_elsewhere_on_the_page_asks_for_no_frames_of_a_view_that_waits_or_is_n
             page.scene_at(Stage::at(1. + at as f64 * 0.1), VIEWPORT, Grid::default(), &mut scene);
         }
         page.scene_at(Stage::at(2.), VIEWPORT, Grid::default(), &mut scene);
-        scene.wake
+        scene.frame_wake()
     };
     assert!(wake(&["wait"]).is_some_and(|wake| wake > 3.));
     assert_eq!(wake(&["clock", "wait"]), wake(&["rest", "wait"]));
@@ -307,7 +307,7 @@ fn a_repeat_under_a_clock_is_not_left_to_the_host() {
     for step in 0..40 {
         page.scene_at(Stage::at(1. + f64::from(step) * 0.1), VIEWPORT, Grid::default(), &mut scene);
     }
-    assert!(scene.wake.is_some());
+    assert!(scene.frame_wake().is_some());
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn the_scene_shows_the_moving_values_and_rests_after_them() {
                 && matches!(command.step, Step::Group { effect: Effect::Opacity(by), .. } if by > 0.4 && by < 1.0)
         });
         assert_eq!((shell.frame, shell.radii, Some(color)), (shown.frame, shown.radii, shown.fill.color));
-        (changed, scene.wake, shell.frame.width, faded)
+        (changed, scene.frame_wake(), shell.frame.width, faded)
     };
     assert_eq!(draw(&mut page, &mut session, 1.0), (true, None, 40.0, false));
     assert_eq!(draw(&mut page, &mut session, 1.1), (false, None, 40.0, false));
@@ -985,7 +985,7 @@ fn a_view_at_rest_is_drawn_as_the_model_and_not_as_a_frame_of_its_keyframes() {
         let mut scene = Scene::default();
         page.scene_at(Stage { rests, ..Stage::at(time) }, VIEWPORT, Grid::default(), &mut scene);
         assert_eq!(format!("{:?}", scene.commands) == format!("{:?}", model.commands), rests, "{time}");
-        assert_eq!(scene.wake.is_none(), rests, "{time}");
+        assert_eq!(scene.frame_wake().is_none(), rests, "{time}");
     }
 }
 

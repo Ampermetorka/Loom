@@ -225,6 +225,7 @@ impl Stage {
             }
             let at = self.parts.drawn.partition_point(|p| p.items.end <= range.start);
             self.add_part(draw, clip, range, part.wait);
+            if let Some(added) = self.parts.drawn.last_mut() { added.recorded = part.recorded; }
             self.parts.drawn[at..].rotate_right(1);
         }
     }
@@ -373,6 +374,7 @@ pub(super) struct Part {
     pub(super) due: f64,
     follows: bool,
     pub(super) sampled: f64,
+    recorded: f64,
 }
 
 #[derive(Default)]
@@ -441,7 +443,7 @@ impl Stage {
         self.parts.last = self.parts.last.checked_add(1).unwrap_or(1);
         let sampled = staged_at();
         let (due, follows) = due(sampled, wait);
-        self.parts.drawn.push(Part { number: self.parts.last, draw, clip, rounds: Vec::new(), room: None, above: Vec::new(), items, shown: None, wait, due, follows, sampled });
+        self.parts.drawn.push(Part { number: self.parts.last, draw, clip, rounds: Vec::new(), room: None, above: Vec::new(), items, shown: None, wait, due, follows, sampled, recorded: sampled });
         self.parts.last
     }
 
@@ -517,6 +519,24 @@ impl Item {
     }
 }
 
+#[cfg(feature = "desktop")]
+pub(in crate::desktop) fn carried(by: gpui::Point<Pixels>, draw: impl FnOnce() -> f64) -> f64 {
+    let (outer, start) = stage(|s| {
+        let outer = s.clips.last().copied().unwrap_or_default();
+        s.clips.push(outer + gpui::point(-by.x, -by.y));
+        (outer, s.frame.items.len())
+    });
+    let wait = draw();
+    stage(|s| {
+        s.clips.pop();
+        for item in &mut s.frame.items[start..] {
+            let Some(shape) = super::replay::moved(&item.shape, by, |start, _| start) else { return -1. };
+            *item = Item { shape, clip: (item.clip + by).intersect(&outer), curve: item.curve };
+        }
+        wait
+    })
+}
+
 impl Part {
     #[cfg(feature = "desktop")]
     fn hosted_dust(&self) -> bool {
@@ -546,6 +566,12 @@ impl Part {
         #[cfg(feature = "desktop")]
         if matches!(self.draw, Draw::Particles(..)) { return true; }
         false
+    }
+
+    #[cfg(feature = "desktop")]
+    fn plays_like(&self, other: &Self) -> bool {
+        matches!((&self.draw, &other.draw), (Draw::Particles(own, by), Draw::Particles(step, to)) if Rc::ptr_eq(own, step) && by == to)
+            && self.clip == other.clip && self.recorded == other.recorded
     }
 
     fn suspended(&self) -> bool {
@@ -907,7 +933,7 @@ impl Scene {
             let page = DustPage { handle, hides, surface, by: Default::default(), opacity: 1., index, parts };
             Part {
                 number, draw: Draw::DustPage(page), clip, rounds: Vec::new(), room: None,
-                above: Vec::new(), items, shown: None, wait, due, follows, sampled: staged_at(),
+                above: Vec::new(), items, shown: None, wait, due, follows, sampled: staged_at(), recorded: staged_at(),
             }
         };
         for (index, part) in kept.into_iter().enumerate() {
@@ -1015,7 +1041,7 @@ impl Scene {
         } else {
             self.parts.insert(at, Part {
                 draw: Draw::Replacement, items: index..index + 1, clip, shown: Some(shown), number: 0,
-                rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false, sampled: self.time,
+                rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false, sampled: self.time, recorded: self.time,
             });
         }
         Some((moving.is_some(), visible))
@@ -1206,6 +1232,25 @@ impl Scene {
         let Draw::Quad(TimedQuad { clock: QuadClock::Blink(clock), .. }) = &part.draw else { return false };
         let visible = !self.look(part).0.is_empty();
         clock.sample(time - staged_at()).0 != visible
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(in crate::desktop) fn catch_up(&mut self, shown: Option<&Self>) {
+        for at in 0..self.parts.len() {
+            let part = &self.parts[at];
+            if part.recorded >= self.time || !part.is_particle() || part.suspended() || !self.shows_part(part) { continue; }
+            let last = shown.and_then(|scene| scene.parts.iter().find(|last| last.plays_like(part)));
+            let part = &mut self.parts[at];
+            if let Some(last) = last {
+                part.shown = last.shown.clone();
+                (part.wait, part.due, part.follows, part.sampled) = (last.wait, last.due, last.follows, last.sampled);
+                if part.due > self.time { continue; }
+            }
+            if !part.play(self.time, &Self::default()) {
+                part.shown = None;
+                part.retry();
+            }
+        }
     }
 
     pub fn step(&self, time: f64) -> Option<Self> {

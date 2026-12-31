@@ -16,7 +16,7 @@ final class InactivePauseTests: OpenStageTestCase {
     }
 
     private let size = CGSize(width: 200, height: 160), frame = 1.0 / 60
-    private let dot = "Rect().fill(\"#ff0000\").frame(width: 10, height: 10).keyframes(x: [0, 100], duration: 2, curve: \"linear\", repeat: true)"
+    private let dot = "Rect().fill(\"#ff0000\").frame(width: 10, height: 10).keyframes(x: [0, 100], width: [10, 10], duration: 2, curve: \"linear\", repeat: true)"
     private let frames = Frames()
     private var start = 0.0, time = 0.0, asks = 0
 
@@ -172,6 +172,7 @@ final class InactivePauseTests: OpenStageTestCase {
             ring,
             "RadialProgress(\"fetching\", progress: 0.3)",
             "Rect().gradient(type: \"shimmer\", colors: [\"#dddddd\", \"#ff0000\"])",
+            "Rect().fill(\"#ff0000\").frame(width: 10, height: 10).keyframes(x: [0, 30], duration: 2, curve: \"linear\", repeat: true)",
         ]
         for (mark, inactive) in marks.map({ ($0, false) }) + [(ring, true)] {
             let view = try show(column("ZStack { \(mark).frame(width: 40, height: 40) }.frame(width: 40, height: 40).background(\"#202020\").id(\"mark\")"), inactive: inactive)

@@ -291,6 +291,17 @@ impl Keyframes {
             && self.options.repeat_count == f32::INFINITY && self.is_only_numbers() && self.plays_plainly()
     }
 
+    pub(super) fn plays_apart(&self, kind: Kind) -> bool {
+        let places = Channel::X.bit() | Channel::Y.bit();
+        let sizes = Channel::Width.bit() | Channel::Height.bit();
+        let moves = self.channel_mask & !Channel::Opacity.bit();
+        let goes_one_way = if self.path.is_some() { moves == 0 } else { moves & !places == 0 || moves & !sizes == 0 };
+        matches!(kind, Kind::Rect | Kind::Circle) && goes_one_way && self.loops_forever() && self.plays_plainly()
+            && self.colors.is_empty() && self.gradients.is_none() && self.letters.is_none() && self.reveal.is_none()
+            && !self.is_partial && !self.follows_timeline() && self.timeline.is_none() && !self.turns() && !self.masks()
+            && self.numbers.iter().map(|numbers| &numbers.segments).chain(self.path.iter().map(|path| &path.segments)).all(Segments::stays_between)
+    }
+
     pub(super) fn loops_forever(&self) -> bool {
         !self.is_sampled && repeats_forever(self.options.repeat_count, 0.0)
     }
