@@ -147,7 +147,8 @@ impl FramePacer {
         let missed = gap > period * MISSED_GAP;
         let overrun = work > period;
         let overdue = end > timestamp + period;
-        let is_late = missed | overrun | overdue;
+        let late_delivery = missed | overdue;
+        let is_late = late_delivery | overrun;
         let is_hot = work > period * HOT_LOAD;
         let pressure = (self.late | self.hot != 0) | is_late | is_hot;
         if pressure {
@@ -207,7 +208,7 @@ impl FramePacer {
                 return self.step(target, timestamp, why);
             }
         }
-        if self.divisor > 1 { self.recover(timestamp, missed, work, native_period) } else { false }
+        if self.divisor > 1 { self.recover(timestamp, late_delivery, work, native_period) } else { false }
     }
 
     pub fn fitting(&self, demand: f64, native_period: f64) -> i64 {
@@ -218,9 +219,9 @@ impl FramePacer {
         k
     }
 
-    fn recover(&mut self, timestamp: f64, missed: bool, work: f64, native_period: f64) -> bool {
+    fn recover(&mut self, timestamp: f64, late_delivery: bool, work: f64, native_period: f64) -> bool {
         let budget = (self.divisor - 1) as f64 * native_period;
-        if missed || work > budget {
+        if late_delivery || work > budget {
             self.restart_recovery(timestamp);
             return false;
         }

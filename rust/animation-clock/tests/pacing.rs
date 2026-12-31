@@ -341,3 +341,32 @@ fn recovery_climbs_one_level_at_a_time() {
         assert!(pair[1] - pair[0] >= recovery_seconds() - 1e-6);
     }
 }
+
+#[test]
+fn an_overdue_light_frame_restarts_recovery() {
+    let mut sim = Sim::new();
+    sim.halve();
+    assert_eq!(sim.pacer.divisor, 2);
+    sim.run(1.9, |_| 0.002);
+    let period = 2.0 * NATIVE;
+    assert!(!sim.pacer.frame(sim.now, period, sim.now + period + 0.001, 0.002, NATIVE));
+    assert_eq!(sim.pacer.overdue_frames(), 1);
+    sim.now += period;
+    sim.run(0.4, |_| 0.002);
+    assert_eq!(sim.pacer.divisor, 2, "an overdue frame is not recovery headroom");
+    sim.run(2.0, |_| 0.002);
+    assert_eq!(sim.pacer.divisor, 1);
+}
+
+#[test]
+fn a_light_frame_finishing_at_the_deadline_keeps_recovery_progress() {
+    let mut sim = Sim::new();
+    sim.halve();
+    sim.run(1.9, |_| 0.002);
+    let period = 2.0 * NATIVE;
+    assert!(!sim.pacer.frame(sim.now, period, sim.now + period, 0.002, NATIVE));
+    assert_eq!(sim.pacer.overdue_frames(), 0);
+    sim.now += period;
+    sim.run(0.4, |_| 0.002);
+    assert_eq!(sim.pacer.divisor, 1);
+}
