@@ -2,21 +2,26 @@ use crate::model::{PropertyValue, SlotId};
 use std::borrow::Cow;
 
 pub(crate) enum Reads {
-    One(SlotId),
+    Inline([SlotId; 2]),
     Other(Box<[SlotId]>),
 }
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<Reads>() <= 16);
 
 impl Reads {
     fn new(slots: &[SlotId]) -> Self {
         match slots {
-            &[slot] => Self::One(slot),
+            &[slot] => Self::Inline([slot, slot]),
+            &[a, b] if a != b => Self::Inline([a, b]),
             slots => Self::Other(slots.into()),
         }
     }
 
     fn slots(&self) -> &[SlotId] {
         match self {
-            Self::One(slot) => std::slice::from_ref(slot),
+            Self::Inline(pair) if pair[0] == pair[1] => &pair[..1],
+            Self::Inline(pair) => pair,
             Self::Other(slots) => slots,
         }
     }
@@ -480,6 +485,29 @@ mod tests {
     fn redraws(left: &[u32], right: &[u32]) -> usize {
         let union: BTreeSet<_> = left.iter().chain(right).collect();
         3 * union.len() - usize::from(!union.is_empty())
+    }
+
+    #[test]
+    fn slot_pairs_stay_inline_across_copy_and_replacement() {
+        let mut deps = reading(&[7, 2, 7]);
+        assert!(matches!(deps.consumer(0).reads, Reads::Inline(_)));
+        assert_eq!(deps.consumer(0).slots(), slots(&[2, 7]));
+        deps.copy_within(0..1, 1, 1);
+        assert!(matches!(deps.consumer(1).reads, Reads::Inline(_)));
+        assert_eq!(&*deps.affected_by(&slots(&[2, 7])), &[0, 1]);
+
+        for next in [&[7][..], &[], &[2, 7], &[1, 2, 7], &[1, 2]] {
+            let updated = deps.consumer(0).updated_reads(&mut slots(next)).unwrap();
+            deps.replace(0, updated);
+            assert_eq!(deps.consumer(0).slots(), slots(next));
+            for slot in [1, 2, 7] {
+                let found = deps.affected_by(&[SlotId(slot)]).into_owned();
+                assert_eq!(found.contains(&0), next.contains(&slot));
+                assert_eq!(found.contains(&1), slot != 1);
+            }
+        }
+        let high = Reads::new(&[SlotId(0), SlotId(u32::MAX)]);
+        assert_eq!(high.slots(), slots(&[0, u32::MAX]));
     }
 
     #[test]
