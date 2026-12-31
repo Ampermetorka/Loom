@@ -90,7 +90,7 @@ pub fn symbols(query: &str) -> Vec<String> {
         s.trim_matches(|c| "`'\"()[]{}:;?!".contains(c))
     }
     query
-        .split([' ', ',', '\n'])
+        .split(|c: char| c == ',' || c.is_whitespace())
         .filter_map(|piece| {
             let mut name = trim(piece);
             while let Some(rest) = name.strip_suffix('.') {
@@ -488,6 +488,23 @@ mod tests {
             keywords: String::new(),
             text: s.into(),
             prior: 1.,
+        }
+    }
+
+    #[test]
+    fn pasted_whitespace_preserves_exact_symbol_scores() {
+        let index = Index::new(vec![section("lineLimit"), section("frame")]);
+        let scores = |query: &str| {
+            index
+                .rank(query, None, 2)
+                .into_iter()
+                .map(|hit| (hit.position, hit.score))
+                .collect::<Vec<_>>()
+        };
+        let expected = scores("lineLimit frame");
+        assert_eq!(expected.len(), 2);
+        for separator in ["\t", "\r\n", "\u{a0}", ","] {
+            assert_eq!(scores(&format!("lineLimit{separator}frame")), expected);
         }
     }
 
