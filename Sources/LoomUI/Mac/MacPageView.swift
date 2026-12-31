@@ -63,6 +63,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
     private var makeHostField: LoomNativeControlFactory?
     private var focusWatch: NSKeyValueObservation?
+    private let releasedNatives = NSHashTable<Element>.weakObjects()
     private var tracking: [NSTrackingArea] = [], hovers = false
     private var reducedMotion = false
     private lazy var frameClock = LoomFrameClock(view: self)
@@ -789,6 +790,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
               let control = element.renderObject as? LoomNativeControl else { return nil }
         element.renderObject = nil
         undress(control.view)
+        releasedNatives.add(element)
         return control.view
     }
 
@@ -811,6 +813,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             let isField = element.kind == .textField
             guard let factory = isField ? makeHostField : media else { continue }
             let existing = element.renderObject as? LoomNativeControl
+            if existing == nil, releasedNatives.contains(element) { continue }
             guard let control = existing ?? factory(element, { [weak self, weak element] value in
                 guard let self, let element, element.renderObject != nil else { return }
                 if element.kind == .textField {

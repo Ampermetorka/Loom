@@ -1087,6 +1087,36 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testAReleasedNativeIsNotMadeAgain() throws {
+        final class Box: LoomNativeControl {
+            let view = NSView()
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let document = try LoomCompiler.compile("""
+            state width = 80
+            on grow { width = 60 }
+            Media("native").id("native").frame(width: width, height: 40)
+            """)
+        for choice in ["off", "released"] {
+            var made = 0
+            let app = LoomApplicationPage(id: "released", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40),
+                                          media: { _, _ in made += 1; return Box() }, trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            let window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            let view = try XCTUnwrap(host.releaseNative(id: "native"))
+            view.removeFromSuperview()
+            _ = host.handleTaking("grow", [], directInput: false)
+            host.updateNow()
+            XCTAssertEqual(made, 1, choice)
+            XCTAssertNil(host.releaseNative(id: "native"), choice)
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false
