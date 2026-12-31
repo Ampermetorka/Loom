@@ -335,6 +335,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
             [Input::Text("selectionMenu")] => return live.selection_menu(),
+            [Input::Text("textMenuAt"), x, y] => return live.text_menu(Point { x: number(*x)?, y: number(*y)? }),
             _ => {}
         }
     }

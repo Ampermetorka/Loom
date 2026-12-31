@@ -69,6 +69,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private lazy var frameClock = LoomFrameClock(view: self)
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
+    private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
          media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
@@ -101,6 +102,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.glassGroupFactory = context.makeGlassGroup
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
         if display.providesTextFields && document.uses(.rich) { makeHostField = context.makeNativeControl }
+        (textMenu, copyText, copyAttributedText) = (context.textMenu, context.copyText, context.copyAttributedText)
         super.init(frame: frame)
         if document.hasRowPins { pins = LoomRowPins(view: self) }
         wantsLayer = true
@@ -342,6 +344,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             dress(context.theme)
             renderer.glassFactory = context.makeGlass
             renderer.glassGroupFactory = context.makeGlassGroup
+            (textMenu, copyText, copyAttributedText) = (context.textMenu, context.copyText, context.copyAttributedText)
             (session.environment as? ContextEnvironment)?.refresh(context)
             session.refreshEnvironment()
         }
@@ -995,7 +998,26 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if onHostSecondaryPointer?(event, convert(event.locationInWindow, from: nil)) == true { return }
         menuEvent = event
         defer { menuEvent = nil }
-        if !pointer(15, event, []) { super.rightMouseDown(with: event) }
+        if !opensTextMenu(event), !pointer(15, event, []) { super.rightMouseDown(with: event) }
+    }
+    private func shownText(_ instance: Int) -> TextBox? {
+        var unused: UInt8 = 0, style = Style()
+        guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, UInt32(instance), &unused, 0).bytes() else { return nil }
+        var reader = LoomRustReader(bytes)
+        guard let leaf = reader.readLeaf(into: &style) else { return nil }
+        return text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
+    }
+    private func opensTextMenu(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let textMenu, var menu = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y)]),
+              let instance = menu.count(), let linked = menu.byte(), let target = menu.text(), let copied = menu.counts(), let styled = menu.counts(),
+              let flags = menu.byte(), let part = menu.text(), let name = menu.text(), let shown = shownText(instance) else { return false }
+        func range(_ ends: [Int]) -> NSRange? { ends.count == 2 ? NSRange(location: ends[0], length: ends[1]) : nil }
+        if flags & 1 != 0 { needsLayout = true }
+        textMenu(self, LoomTextMenu(event: event, text: part, link: linked == 0 ? nil : target, attributedText: session.resolvingLinks(range(styled).flatMap(shown.attributed), spans: shown.key.spans),
+                                    linkValue: linked == 0 ? nil : session.linkValue(target, spans: shown.key.spans),
+                                    linkText: flags & 2 != 0 ? name : nil, selectionRange: range(copied)))
+        return true
     }
     package override func menu(for event: NSEvent) -> NSMenu? {
         guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
@@ -1204,8 +1226,10 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     @discardableResult private func command(_ selector: Selector) -> Bool {
         guard let edit = editing else {
             guard selector == #selector(copy(_:)), var reply = session.handle?.observe([.string("selectionCopy")]),
-                  let text = reply.text() else { return false }
-            LoomHostPasteboard.copy(text)
+                  let text = reply.text(), let instance = reply.count(), let start = reply.count() else { return false }
+            if let copyAttributedText, let shown = shownText(instance),
+               let part = session.resolvingLinks(shown.attributed(NSRange(location: start, length: text.utf16.count)), spans: shown.key.spans), copyAttributedText(part) { return true }
+            if copyText?(text) != true { LoomHostPasteboard.copy(text) }
             return true
         }
         let name = NSStringFromSelector(selector)

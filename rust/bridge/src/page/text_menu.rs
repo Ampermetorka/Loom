@@ -24,7 +24,7 @@ pub(super) fn answer(request: &[Input<'_>]) -> Option<Option<Vec<u8>>> {
     }
 }
 
-fn menu(args: &[Input<'_>]) -> Option<Vec<u8>> {
+pub(super) fn menu(args: &[Input<'_>]) -> Option<Vec<u8>> {
     let &[Input::Text(text), Input::Bool(anywhere), selected, link, word, Input::Bool(selection_only), Input::Bool(paragraph), Input::Bool(disabled), Input::Bool(selectable)] = args else {
         return None;
     };

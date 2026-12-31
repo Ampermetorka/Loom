@@ -817,6 +817,61 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesOpenTheSameTextMenuAndCopyTheSameText() throws {
+        let document = try LoomCompiler.compile("""
+            state link = ""
+            VStack(alignment: .leading, spacing: 0) {
+                Text(spans: [["text": "Read "], ["text": "the guide", "link": "guide"], ["text": " now", "weight": "bold"]]).onLink { link = url }.selectable().id("spans")
+                Text("Open **this** [page](page)").markdown().selectable().id("mark")
+                Text("Plain words").onLink { link = url }.id("plain")
+                Text("Nothing here").id("none")
+            }.fillWidth().fillHeight()
+            """)
+        var told: [[String]] = []
+        for original in [true, false] {
+            var seen: [String] = [], context = context(.light, original ? "off" : nil)
+            context.textMenu = { view, menu in
+                seen.append("\(menu.text)|\(menu.link ?? "-")|\(menu.linkValue.map { "\($0)" } ?? "-")|\(menu.linkText ?? "-")|\(menu.selectionRange.map { "\($0)" } ?? "-")|\(menu.attributedText?.string ?? "-")|\(view.selectedPageText?.text ?? "-")")
+            }
+            context.copyAttributedText = { text in
+                var links: [String] = []
+                text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in if let value { links.append("\(value)") } }
+                seen.append("copy \(text.string) \(links)")
+                return true
+            }
+            let app = LoomApplicationPage(id: "menus", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 300, height: 80), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            host.updateNow()
+            func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: host.convert(CGPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: 1,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+            }
+            for (id, x) in [("spans", 10), ("spans", 60), ("mark", 10), ("mark", 75), ("plain", 20), ("none", 20)] as [(String, CGFloat)] {
+                host.mouseDown(with: try mouse(.leftMouseDown, 250, 75))
+                host.mouseUp(with: try mouse(.leftMouseUp, 250, 75))
+                host.updateNow()
+                seen.append("\(id) \(x)")
+                let row = try XCTUnwrap(host.pageRect(id: id, skipHidden: true))
+                host.rightMouseDown(with: try mouse(.rightMouseDown, row.minX + x, row.midY))
+                host.updateNow()
+            }
+            let row = try XCTUnwrap(host.pageRect(id: "spans", skipHidden: true))
+            host.mouseDown(with: try mouse(.leftMouseDown, 60, row.midY, clicks: 2))
+            host.mouseUp(with: try mouse(.leftMouseUp, 60, row.midY, clicks: 2))
+            host.updateNow()
+            XCTAssertTrue(host.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+            told.append(seen)
+        }
+        XCTAssertEqual(told[0], told[1], "\n\(told[0])\n\(told[1])")
+        XCTAssertTrue(told[1].contains { $0.hasPrefix("the guide|guide|guide|the guide") }, "\(told[1])")
+        XCTAssertEqual(told[1].last, "copy the guide [\"guide\"]")
+    }
+
+    @available(macOS 14.0, *)
     func testAPageTellsItsChangesOutsideAWindow() throws {
         let document = try LoomCompiler.compile("""
             state shown = 0

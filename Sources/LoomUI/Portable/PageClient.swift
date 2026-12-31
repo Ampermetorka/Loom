@@ -352,6 +352,7 @@ public extension LoomPageView {
     func hitsHorizontalScroll(at point: CGPoint) -> Bool { hitQuery("hitStrip", point)?.firstFlag == true }
     var pageEnvironment: LoomEnvironment? { rowSession?.environment }
     func publish(_ name: String, _ value: Value) { rowSession?.publish(name, value) }
+    func pageValue(_ name: String) -> Value? { rowSession?.value(of: name) }
     var isHandlingDirectInput: Bool { rowSession?.isHandlingDirectInput == true }
     func stopSources() { rowSession?.stopSources() }
     func cancelScheduledActions() { rowSession?.cancelScheduledActions() }

@@ -3347,6 +3347,7 @@ fn app_texts(live: &mut LivePage, nodes: &[loom_runtime::access::AccessNode]) ->
         let Some(host) = live.metrics.hosted.as_ref() else { break };
         let Some(mut shown) = host.asker.ask_with(host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| shown_text(list(value)?))) else { continue };
         shown.0 = shown.0 && live.page.text_action_handler(identity).ok()?.is_some();
+        if !shown.0 && shown.2.is_empty() { continue }
         texts.insert(node.instance, shown);
     }
     Some(texts)

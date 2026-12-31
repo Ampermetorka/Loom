@@ -26,6 +26,10 @@ pub(crate) fn hit(x: f64, y: f64, width: f64, height: f64) -> bool {
     x >= 0. && y >= 0. && x <= width && y <= height
 }
 
+fn hit_line(line: &Line, p: Point, top: f64, height: f64) -> bool {
+    hit(p.x - line.left, p.y - top, line.width, height)
+}
+
 #[derive(PartialEq)]
 struct Glyph {
     bytes: Range<usize>,
@@ -65,6 +69,8 @@ impl Line {
 pub(super) struct Selection {
     spot: TextSpot,
     direct: bool,
+    source: String,
+    links: Vec<Range<usize>>,
     pub(super) identity: InstanceId,
     resources: u64,
     cached: Vec<u8>,
@@ -86,6 +92,22 @@ fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, bool)>
 }
 
 impl Selection {
+    fn new(mut spot: TextSpot, unit: u8, direct: bool, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<Self> {
+        let identity = snap.session.instances().get(spot.instance as usize)?.identity;
+        let (source, mut links) = (spot.text.clone(), Vec::new());
+        if direct && let Some((text, ranges)) = shown_words(snap, metrics, spot.instance) {
+            (spot.text, links) = (text, ranges);
+        }
+        Some(Self {
+            spot, direct, source, links, identity, resources: snap.resources, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
+            unit, anchor: 0..0, range: 0..0, press: None, dragged: false,
+        })
+    }
+
+    fn link_range(&self, snap: &Snapshot<'_, '_>, at: usize) -> Option<Range<usize>> {
+        if self.direct { self.links.iter().find(|link| link.contains(&at)).cloned() } else { self.spot.link_range(snap.session.values(), at) }
+    }
+
     fn place(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<(f64, f64)> {
         if self.direct {
             let spot = &self.spot;
@@ -207,8 +229,9 @@ impl Selection {
         let instance = snap.layout.mounted_instance(self.identity)?;
         selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
-        let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
-        if spot.text != self.spot.text { return None }
+        let mut spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
+        if spot.text != self.source { return None }
+        spot.text.clone_from(&self.spot.text);
         if instance != self.spot.instance { self.cached.clear(); }
         if spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
             self.spot = spot;
@@ -291,6 +314,19 @@ impl Selection {
     }
 }
 
+fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -> Option<(String, Vec<Range<usize>>)> {
+    if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
+    let mut request = Vec::new();
+    super::host::append_text_measure(snap.session, instance, &mut request)?;
+    let (_, text, links) = metrics.hosted.as_ref()?.asker.ask_with(super::host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| super::shown_text(list(value)?)))?;
+    let byte = |unit: usize| {
+        let mut units = 0;
+        text.char_indices().find(|(_, c)| { units += c.len_utf16(); units > unit }).map_or(text.len(), |(at, _)| at)
+    };
+    let links = links.iter().map(|(units, _)| byte(units.start)..byte(units.end)).collect();
+    Some((text, links))
+}
+
 pub(super) fn check(selection: &mut Option<Selection>, snap: &Snapshot<'_, '_>, metrics: &Measurements) {
     if let Some(selected) = selection && selected.refresh(snap, metrics).is_none() {
         *selection = None;
@@ -318,6 +354,60 @@ impl LivePage {
         Some(w.0)
     }
 
+    pub(super) fn text_menu(&mut self, point: Point) -> Option<Vec<u8>> {
+        use loom_compiler::PropKey::{OnLink, OnMenu};
+        let (Some(hit), _) = self.page.menu_hits(point, None).ok()? else { return None };
+        let snap = self.page.snapshot().ok()?;
+        let instances = snap.session.instances();
+        let acts = |at: u32, key: loom_compiler::PropKey| {
+            let props = instances.get(at as usize).and_then(|item| item.properties.slice(snap.session.properties()));
+            props.is_some_and(|props| props.iter().any(|p| p.key == key as u16 && p.action.is_some()))
+        };
+        let above = |at: &u32| instances.get(*at as usize)?.parent;
+        let spot = snap.layout.text_spot(snap.session, hit.instance, hit.point).ok()??;
+        let identity = instances.get(hit.instance as usize)?.identity;
+        let is_selectable = selectable(&snap, hit.instance).is_some();
+        let target = match self.metrics.text_hit(&spot, snap.session)?.press {
+            Some(super::TextPress::Link(target)) => Some(target),
+            Some(_) => return None,
+            None => None,
+        };
+        let mut place = Selection::new(spot, WORD, true, &snap, &self.metrics)?;
+        let is_anywhere = acts(hit.instance, OnLink)
+            || !place.links.is_empty() && std::iter::successors(above(&hit.instance), above).any(|at| acts(at, OnLink));
+        if acts(hit.instance, OnMenu) || !is_anywhere && !is_selectable { return None }
+        let (top, height) = place.place(&snap, &self.metrics)?;
+        let p = place.spot.point;
+        let line = place.line(p)?;
+        let is_inside = hit_line(line, p, top, height);
+        let at = line.offset(&place.glyphs, p.x, true);
+        let link = target.as_ref().and_then(|_| place.link_range(&snap, at));
+        let word = if is_inside { shown_word(&place.spot.text, at, false) } else { None };
+        let text = place.spot.text.clone();
+        let units = |range: &Range<usize>| -> Option<[Input<'static>; 2]> {
+            Some([text.get(..range.start)?, text.get(range.clone())?].map(|part| Input::Int(part.encode_utf16().count() as i64)))
+        };
+        let held = self.selected().filter(|(held, _)| held.identity == identity).and_then(|(held, _)| units(&held.range));
+        if !is_anywhere && target.is_none() && held.is_none() { return None }
+        let [chosen, linked] = [&word, &link].map(|range| range.as_ref().and_then(units));
+        fn list<'a>(range: &'a Option<[Input<'static>; 2]>) -> Input<'a> { range.as_ref().map_or(Input::Null, |range| Input::List(range)) }
+        let parts = [list(&linked), Input::Null];
+        let reply = super::text_menu::menu(&[
+            Input::Text(&text), Input::Bool(is_anywhere), list(&held), if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),
+            Input::Bool(false), Input::Bool(false), Input::Bool(false), Input::Bool(is_selectable),
+        ])?;
+        if is_selectable && held.is_none() && let Some(range) = if target.is_some() { link } else { word } {
+            (place.anchor, place.range) = (range.clone(), range);
+            self.selection = Some(place);
+        }
+        let mut w = Writer(Vec::new());
+        w.u32(self.page.snapshot().ok()?.layout.mounted_instance(identity)?)?;
+        w.byte(target.is_some().into())?;
+        w.string(target.as_deref().unwrap_or(""))?;
+        w.put(&reply)?;
+        Some(w.0)
+    }
+
     fn press_text(&mut self, index: usize, point: Point, clicks: u32, shift: bool) -> Option<Selection> {
         let spot = if self.display_link {
             self.page.selectable_text_at(point).ok().flatten().and_then(|target| {
@@ -338,19 +428,16 @@ impl LivePage {
         }
         let spot = spot?;
         let snap = self.page.snapshot().ok()?;
-        let (identity, whole) = selectable(&snap, spot.instance)?;
+        let (_, whole) = selectable(&snap, spot.instance)?;
         let unit = find_text::unit(clicks as isize, whole);
         let p = spot.point;
-        let mut selection = Selection {
-            spot, identity, resources: snap.resources, cached: Vec::new(), unit, direct: self.display_link,
-            lines: Vec::new(), glyphs: Vec::new(), anchor: 0..0, range: 0..0, press: Some(point), dragged: false,
-        };
+        let mut selection = Selection { press: Some(point), ..Selection::new(spot, unit, self.display_link, &snap, &self.metrics)? };
         let (top, height) = selection.place(&snap, &self.metrics)?;
         let line = selection.line(p)?;
-        if !hit(p.x - line.left, p.y - top, line.width, height) { return None }
+        if !hit_line(line, p, top, height) { return None }
         let at = line.offset(&selection.glyphs, p.x, unit != CHARACTER);
         let link = if unit == WORD {
-            selection.spot.link_range(snap.session.values(), at)
+            selection.link_range(&snap, at)
         } else { None };
         selection.anchor = link.unwrap_or_else(|| selection.span(at));
         selection.range = selection.anchor.clone();
@@ -401,6 +488,10 @@ impl LivePage {
             }
         }
         w.string(s.spot.text.get(s.range.clone())?)?;
+        if args.is_empty() {
+            w.u32(s.spot.instance)?;
+            w.count(s.spot.text.get(..s.range.start)?.encode_utf16().count())?;
+        }
         Some(w.0)
     }
 
@@ -463,7 +554,7 @@ fn selection_copy_scopes_utf16_and_clear_to_the_owning_text() {
         let spot = snap.layout.text_spot(snap.session, at, Point::default()).unwrap().unwrap();
         let identity = selectable(&snap, at).unwrap().0;
         live.selection = Some(Selection {
-            spot, identity, resources: snap.resources, direct: true, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
+            source: spot.text.clone(), links: Vec::new(), spot, identity, resources: snap.resources, direct: true, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
             unit: 1, anchor: 5..9, range: 5..9, press: None, dragged: false,
         });
     });

@@ -71,7 +71,6 @@ extension TextSystem: LoomRustMeasurer {
             var style = Style()
             guard let leaf = request.readLeaf(into: &style) else { return nil }
             let box = self.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
-            guard box.key.host != nil, !box.links.isEmpty || !box.actions.isEmpty else { return nil }
             return LoomRustPacket(.list([.bool(!box.actions.isEmpty), .string(box.string as String), box.spokenLinks])).bytes
         case 31:
             var style = Style()
