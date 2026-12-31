@@ -249,3 +249,25 @@ fn a_single_value_respects_the_space_left_in_the_run() {
     let text = format!("{}**{marker}**", "x".repeat(399_999));
     assert_eq!(template.plain_runs(&text, false)[1], ("\u{FFFD}".to_owned(), true));
 }
+
+#[test]
+fn repeated_values_keep_joined_markers_and_expand_later_values() {
+    let mut template = Template::new("x");
+    let first = template.insert("LMMDVALUExN1END");
+    let second = template.insert("🎁");
+    let text = format!("{first}{first}\u{301}{first} {second}");
+    assert_eq!(template.substituted(&text), format!("🎁{first}\u{301}🎁 🎁"));
+    assert_eq!(template.substituted(&first.repeat(1024)), "🎁".repeat(1024));
+}
+
+#[test]
+fn repeated_values_use_the_remaining_utf16_budget_from_the_right() {
+    let mut template = Template::new("x");
+    let value = "abcde!".repeat(20);
+    let marker = template.insert(&value);
+    let prefix = "a".repeat(399_900);
+    let text = format!("{prefix}{marker}{marker}");
+    let left = &value[..marker.len()];
+    let right = &value[..100 - marker.len()];
+    assert_eq!(template.substituted(&text), format!("{prefix}{left}{right}"));
+}
