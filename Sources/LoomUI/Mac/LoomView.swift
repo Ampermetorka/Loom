@@ -3652,20 +3652,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    private func isCoveredByViewAbove(at windowPoint: CGPoint) -> Bool {
-        let content = window?.contentView
-        var child: NSView = self
-        while child !== content, let parent = child.superview {
-            let siblings = parent.subviews
-            if let index = siblings.lastIndex(where: { $0 === child }), index + 1 < siblings.count {
-                let pointInParent = parent.convert(windowPoint, from: nil)
-                for sibling in siblings[(index + 1)...] where sibling.hitTest(pointInParent) != nil { return true }
-            }
-            child = parent
-        }
-        return false
-    }
-
     private var lastPointerMove: (timestamp: TimeInterval, location: CGPoint, number: Int, renders: Int)?
 
     private func isRepeatedPointerMove(_ event: NSEvent) -> Bool {

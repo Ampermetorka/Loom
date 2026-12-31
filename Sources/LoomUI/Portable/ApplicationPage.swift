@@ -160,7 +160,18 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var passesThroughUnpainted: Bool { get set }
     var theme: LoomTheme { get }
     var backgroundToken: String { get set }
+    var aboveNativesInScrolls: Bool { get set }
     var tracksPointerInActiveApp: Bool { get set }
+    var tracksPointerDuringDrag: Bool { get set }
+    var pointerTrackingRects: [CGRect]? { get set }
+    var pausesWhenInactive: Bool { get set }
+    var menuEvent: LoomPlatformEvent? { get }
+    var onHostPointerMove: ((CGPoint?) -> Void)? { get set }
+    var onHostPrimaryPointer: ((LoomPlatformEvent, CGPoint) -> Bool)? { get set }
+    var onHostSecondaryPointer: ((LoomPlatformEvent, CGPoint) -> Bool)? { get set }
+    var hostHitTest: ((CGPoint, () -> LoomPlatformView?) -> LoomPlatformView?)? { get set }
+    var horizontalScrollClaim: ((CGPoint) -> Bool)? { get set }
+    var dragThreshold: CGFloat { get set }
     var onHostLayout: (() -> Void)? { get set }
     var onHostScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
     var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }

@@ -99,7 +99,7 @@ public extension LoomLayerHost {
     func attachmentLayer(id: String) -> LoomHostLayer? { element(id: id)?.appKitLayer }
 }
 
-public protocol LoomScrollMetrics {
+public protocol LoomScrollMetrics: AnyObject {
     var frame: CGRect { get }
     var contentSize: CGSize { get }
     var scrollOffset: CGPoint { get }
@@ -109,7 +109,7 @@ public protocol LoomScrollMetrics {
 
 extension Element: LoomScrollMetrics {}
 
-struct LoomPageScroll: LoomScrollMetrics {
+final class LoomPageScroll: LoomScrollMetrics {
     let identity: UInt64, scrollOffset: CGPoint, contentSize: CGSize, frame: CGRect, contentInsetTop: CGFloat, contentInsetBottom: CGFloat
     init?(_ page: LoomBridgeObject?, named name: String = "") {
         guard var reply = page?.observe([.string("scrollView"), name.isEmpty ? .null : .string(name)]), let id = reply.integer(8),

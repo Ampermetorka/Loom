@@ -3,6 +3,7 @@ import XCTest
 import LoomApp
 import LoomCompiler
 import LoomCore
+import LoomNavigation
 @testable import LoomUI
 
 final class MacPageTests: XCTestCase, PageEvents {
@@ -532,6 +533,15 @@ final class MacPageTests: XCTestCase, PageEvents {
         view.layoutSubtreeIfNeeded()
         window.makeFirstResponder(view)
 
+        func shaken() -> Int {
+            var layers = view.layer.map { [$0] } ?? [], count = 0
+            while let layer = layers.popLast() {
+                if layer.animation(forKey: "position") != nil { count += 1; layer.removeAllAnimations() }
+                layers += layer.sublayers ?? []
+            }
+            return count
+        }
+        XCTAssertNotNil(view.attachmentLayer(id: "box"))
         XCTAssertTrue(view.handleTaking("key", [.string("up")]))
         XCTAssertFalse(view.handleTaking("key", [.string("left")]))
         XCTAssertFalse(view.handleTaking("missing"))
@@ -550,12 +560,9 @@ final class MacPageTests: XCTestCase, PageEvents {
         view.shake(id: "missing", silent: true)
         view.shake(id: "box", silent: true)
         XCTAssertEqual(beeps, 0)
-        view.updateNow()
-        let box = try XCTUnwrap(view.attachmentLayer(id: "box"))
-        XCTAssertNotNil(box.animation(forKey: "position"))
-        box.removeAllAnimations()
+        XCTAssertGreaterThan(shaken(), 0)
         view.shakeWhole(id: "box")
-        XCTAssertNotNil(box.animation(forKey: "position"))
+        XCTAssertGreaterThan(shaken(), 0)
         XCTAssertEqual(beeps, 1)
         XCTAssertNil(view.focusedFieldId)
         view.shake(id: "search", silent: false)
@@ -682,6 +689,182 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         XCTAssertEqual(answers[0], answers[1])
         XCTAssertEqual(Set(answers[0]), ["page", "below", "native"])
+    }
+
+    @available(macOS 14.0, *)
+    func testContentAboveNativesStaysAboveTheMediaOfBothPages() throws {
+        final class Box: LoomNativeControl {
+            let view = NSView()
+            init() { view.wantsLayer = true; view.layer?.backgroundColor = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1) }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            ZStack(alignment: .topLeading) {
+                Media("native").frame(width: 80, height: 40)
+                Rect().fill("#ff0000").frame(width: 40, height: 40).onTap { taps += 1 }.aboveNatives()
+            }.frame(width: 80, height: 40, alignment: .topLeading)
+            """)
+        for choice in ["off", "above"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "above", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40),
+                                          media: { _, _ in Box() }, trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            let root = NSView(frame: host.frame)
+            root.addSubview(host)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = root
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            app.view?.rustPage?.prepareSnapshot()
+            window.displayIfNeeded()
+            let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(host.layer), native: (1, LoomRasterSpace.sRGB)))
+            let bytes = try XCTUnwrap(image.dataProvider?.data as Data?), middle = image.bytesPerRow * 20
+            XCTAssertEqual(Array(bytes[(middle + 80)..<(middle + 83)]), [0, 0, 255], choice)
+            XCTAssertEqual(Array(bytes[(middle + 240)..<(middle + 243)]), [0, 255, 0], choice)
+            XCTAssertTrue(root.hitTest(CGPoint(x: 20, y: 20)).map { $0.isDescendant(of: host) && !($0.superview === host && $0.layer?.backgroundColor?.components?[1] == 1) } == true, choice)
+            XCTAssertTrue(root.hitTest(CGPoint(x: 60, y: 20))?.superview === host, choice)
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testAPageUnderAnotherViewDoesNotHover() throws {
+        let document = try LoomCompiler.compile("""
+            state hovered = false
+            Rect().fill(.accent).frame(width: 80, height: 40).onHover { hovered = hovering }
+            """)
+        for choice in ["off", "hover"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "hover", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            let host = try XCTUnwrap(app.platformView), root = NSView(frame: host.frame), cover = NSView(frame: host.frame)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            root.addSubview(host)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = root
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            var seen: [LoomApp.Value?] = []
+            for (covered, time) in [(false, 1.0), (true, 2), (false, 3)] {
+                if covered { root.addSubview(cover) } else { cover.removeFromSuperview() }
+                host.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 40, y: 20), modifierFlags: [], timestamp: time,
+                                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
+                host.updateNow()
+                seen.append(app.value(of: "hovered"))
+            }
+            XCTAssertEqual(seen, [.bool(true), .bool(false), .bool(true)], choice)
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testAnInactiveWindowPausesTheDirectPageAndAMenuKnowsItsEvent() throws {
+        let host = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("menu", [], kind: .action, summary: "")])
+        let libraries = LoomLibraries.standard.merged(with: LoomLibraries([host]))
+        let document = try LoomCompiler.compile("""
+            import host
+            HStack(spacing: 0) {
+                Circle().fill(.accent).frame(width: 40, height: 40).keyframes(scale: [1, 0.5], duration: 1, repeat: true).id("dot")
+                Rect().fill(.accent).frame(width: 40, height: 40).onMenu { host.menu() }
+            }
+            """, libraries: libraries)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.libraries = libraries
+        context.platform.directPage = "pause"
+        let app = LoomApplicationPage(id: "pause", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        var events: [NSEvent?] = []
+        libraries.implementAction("host.menu") { _, call in events.append((call.origin as? any LoomPageView)?.menuEvent) }
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        view.updateNow()
+        func held() -> Bool {
+            var layers = [view.layer], paused = false
+            while let layer = layers.popLast() as? CALayer { paused = paused || layer.speed == 0; layers += layer.sublayers ?? [] }
+            return paused
+        }
+        XCTAssertFalse(window.isKeyWindow)
+        XCTAssertFalse(held())
+        view.pausesWhenInactive = true
+        XCTAssertTrue(held())
+        view.pausesWhenInactive = false
+        XCTAssertFalse(held())
+        let press = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 60, y: 20), modifierFlags: [], timestamp: 1,
+                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        view.rightMouseDown(with: press)
+        XCTAssertEqual(events, [press])
+        XCTAssertNil(view.menuEvent)
+    }
+
+    @available(macOS 14.0, *)
+    func testHostsTakePressesFromBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            state moved = 0.0
+            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.onDrag { moved = dx }
+            """)
+        var answers: [[LoomApp.Value?]] = []
+        for choice in ["off", "presses"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "presses", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            let host = try XCTUnwrap(app.platformView), root = NSView(frame: host.frame)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            root.addSubview(host)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = root
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            var time = 1.0, taken: [NSEvent.EventType] = []
+            func send(_ kind: NSEvent.EventType, _ x: CGFloat) throws {
+                time += 0.02
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: x, y: 20), modifierFlags: [], timestamp: time,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                switch kind {
+                case .leftMouseDown: host.mouseDown(with: event)
+                case .leftMouseDragged: host.mouseDragged(with: event)
+                case .leftMouseUp: host.mouseUp(with: event)
+                default: host.rightMouseDown(with: event)
+                }
+                host.updateNow()
+            }
+            func press(to x: CGFloat) throws {
+                try send(.leftMouseDown, 20)
+                try send(.leftMouseDragged, x)
+                try send(.leftMouseUp, x)
+            }
+            (host.onHostPrimaryPointer, host.onHostSecondaryPointer) = ({ event, _ in taken.append(event.type); return true }, { event, _ in taken.append(event.type); return true })
+            try press(to: 60)
+            try send(.rightMouseDown, 20)
+            XCTAssertEqual(taken, [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown], choice)
+            var answer = [app.value(of: "taps"), app.value(of: "moved")]
+            (host.onHostPrimaryPointer, host.onHostSecondaryPointer) = (nil, nil)
+            host.dragThreshold = 30
+            try press(to: 30)
+            answer += [app.value(of: "taps"), app.value(of: "moved")]
+            host.dragThreshold = 2
+            try press(to: 60)
+            answer += [app.value(of: "taps"), app.value(of: "moved")]
+            answers.append(answer)
+            XCTAssertTrue(root.hitTest(CGPoint(x: 20, y: 20)) === host, choice)
+            host.hostHitTest = { point, usual in point.x < 40 ? usual() : nil }
+            XCTAssertTrue(root.hitTest(CGPoint(x: 20, y: 20)) === host, choice)
+            XCTAssertTrue(root.hitTest(CGPoint(x: 60, y: 20)) === root, choice)
+            host.horizontalScrollClaim = { $0.x < 40 }
+            XCTAssertEqual([20.0, 60].map { (host as? any LoomHorizontalScrollConsumer)?.consumesHorizontalScroll(atWindowPoint: CGPoint(x: $0, y: 20)) }, [true, false], choice)
+        }
+        XCTAssertEqual(answers[0], answers[1])
+        XCTAssertEqual(Array(answers[0].prefix(2)), [.int(0), .double(0)])
     }
 
     @available(macOS 14.0, *)

@@ -205,3 +205,19 @@ extension LoomView {
         }
     }
 }
+
+extension LoomPlatformView {
+    func isCoveredByViewAbove(at windowPoint: CGPoint) -> Bool {
+        let content = window?.contentView
+        var child: LoomPlatformView = self
+        while child !== content, let parent = child.superview {
+            let siblings = parent.subviews
+            if let index = siblings.lastIndex(where: { $0 === child }), index + 1 < siblings.count {
+                let pointInParent = parent.convert(windowPoint, from: nil)
+                for sibling in siblings[(index + 1)...] where sibling.hitTest(pointInParent) != nil { return true }
+            }
+            child = parent
+        }
+        return false
+    }
+}

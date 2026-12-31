@@ -397,10 +397,14 @@ extension LoomView {
 }
 
 enum LoomWindowActivity {
-    static let shared = LoomWindowActivityObserver<AnyObject, LoomView>(
+    static let shared = LoomWindowActivityObserver<AnyObject, LoomPlatformView>(
         windowOfView: { $0.loomHostWindow },
         changes: LoomNativeWindowChanges.names(key: .key, main: .main, application: .application, display: .display, occlusion: .occlusion)
-    ) { view, change in
+    ) { host, change in
+        guard let view = host as? LoomView else {
+            if change == .key { (host as? LoomMacPageView)?.syncInactivePause() }
+            return
+        }
         switch change {
         case .key:
             view.windowKeyChanged()

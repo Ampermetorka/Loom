@@ -18,7 +18,9 @@ public extension LoomPageView {
         return isDescendant(of: top.rootView.view) || top.content.map { isDescendant(of: $0.view) } == true
     }
 
-    func keyFieldTakes(_ keyCode: UInt16) -> Bool { LoomView.keyFieldKeyCodes.contains(keyCode) && (self as? LoomView)?.focusesKeyField == true }
+    func keyFieldTakes(_ keyCode: UInt16) -> Bool {
+        LoomView.keyFieldKeyCodes.contains(keyCode) && ((self as? LoomView)?.focusesKeyField ?? (window?.focusTarget === self && rowSession?.document.has(.keyEntry) == true))
+    }
 
     func reservesNavigationKey(_ name: String) -> Bool {
         guard window?.focusTarget === self, allowsKeys else { return false }
