@@ -2,42 +2,11 @@
 import CLoomBridge
 import Foundation
 import LoomBridge
-import LoomCompiler
 import LoomCore
 import LoomUI
 
 public final class LoomLiveRegistry {
     public static var shared: LoomLiveRegistry?
-
-    public typealias CheckoutCompiler = ([UInt8]) -> [UInt8]?
-    private let checkoutCompiler: CheckoutCompiler?
-    private var compilerRevision: Int?
-
-    private func compileCheckout(_ compile: CheckoutCompiler, libraries: LoomLibraries, revision: Int, modules: LoomModuleResolver) throws -> Document {
-        if compilerRevision != revision {
-            var setup = Data()
-            for library in libraries.libraries.values {
-                setup.append(try LoomLibraryManifest.data(library))
-                setup.append(0)
-            }
-            let length = setup.count
-            setup.append(contentsOf: bundledPrelude.utf8)
-            _ = try rules.input("declarations", ["length": length], bytes: setup)
-            compilerRevision = revision
-        }
-        var request = try rules.input("compile", [:])
-        for _ in 0 ... 256 {
-            guard let answer = compile(request), let status = answer.first else { break }
-            if status == 1 { return try Document(data: Data(answer.dropFirst()), limits: .bundled) }
-            if status == 0 { throw LoomOverrideError(String(decoding: answer.dropFirst(), as: UTF8.self)) }
-            let pair = answer.dropFirst().split(separator: 0, omittingEmptySubsequences: false)
-            guard status == 2, pair.count == 2 else { break }
-            let path = String(decoding: pair[0], as: UTF8.self), importer = String(decoding: pair[1], as: UTF8.self)
-            let module = try LoomBuiltinModules.text(path).map { LoomModuleSource(id: path, text: $0) } ?? modules(path, importer.isEmpty ? nil : importer)
-            request += try rules.input("include", ["path": path, "importer": importer, "id": module.id], bytes: Data(module.text.utf8))
-        }
-        throw LoomOverrideError("Invalid checkout compiler response")
-    }
 
     public let revisions = LoomLiveRevisions()
     public let root: URL
@@ -70,9 +39,8 @@ public final class LoomLiveRegistry {
     public var prelude: String { locked { currentPrelude } }
     private let bundledLibraries: LoomLibraries
     private var currentLibraries: LoomLibraries
-    private var librariesRevision = 0
     private var librariesAreBundled = true
-    private var serviceRefused = false
+    private var declaredModules: String?
     private let readLibraries: () -> LoomLibraries?
 
     public var libraries: LoomLibraries { locked { currentLibraries } }
@@ -90,33 +58,10 @@ public final class LoomLiveRegistry {
     private var events: LoomSourceEvents?
     private var pendingFlush: DispatchWorkItem?
 
-    private static let compileStackSize = 16 << 20
-
-    private final class CompileOutcome<Value> {
-        var result: Result<Value, Error>?
-    }
-
-    private static func onCompileThread<Value>(_ compile: @escaping () throws -> Value) throws -> Value {
-        let outcome = CompileOutcome<Value>()
-        let done = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            outcome.result = autoreleasepool { Result(catching: compile) }
-            done.signal()
-        }
-        thread.name = "loom.checkout.compile"
-        thread.stackSize = compileStackSize
-        thread.qualityOfService = .userInitiated
-        thread.start()
-        done.wait()
-        guard let result = outcome.result else { throw LoomCompilation.Failure(message: "the compile thread returned nothing", transient: true) }
-        return try result.get()
-    }
-
     public init(root: URL, prelude: String, preludePath: String? = nil, preludeFamiliesPath: String? = nil, libraries: LoomLibraries, readPrelude: @escaping () -> String? = { nil },
                 librariesPath: String? = nil, readLibraries: @escaping () -> LoomLibraries? = { nil },
                 readStrings: @escaping () -> [String: [String: String]]? = { nil }, tooling: LoomHostTooling = LoomHostProfile.current.tooling,
-                debounce: TimeInterval = 0.15, longestDelay: TimeInterval = 1, checkoutCompiler: CheckoutCompiler? = nil) {
-        self.checkoutCompiler = checkoutCompiler
+                debounce: TimeInterval = 0.15, longestDelay: TimeInterval = 1) {
         let bytes = try? LoomToolRequest.run("live", ["action": "root", "root": root.path])
         self.root = bytes.map { URL(fileURLWithPath: String(decoding: $0, as: UTF8.self)) } ?? root.standardizedFileURL
         self.tooling = tooling
@@ -271,11 +216,23 @@ public final class LoomLiveRegistry {
         if changed {
             librariesAreBundled = next.libraries == bundledLibraries.libraries
             currentLibraries = librariesAreBundled ? bundledLibraries : next
-            librariesRevision += 1
         }
         lock.unlock()
-        if changed { revisions.notify(id: librariesId) }
+        if changed {
+            declareLibraries()
+            revisions.notify(id: librariesId)
+        }
         return changed
+    }
+
+    private func declareLibraries() {
+        declaredModules = LoomHostModules.source
+        do {
+            let host = try LoomToolRequest.environment(libraries, prelude: nil)
+            _ = try rules.read(Bool.self, "declare", ["host": host, "bundledPrelude": bundledPrelude])
+        } catch {
+            NSLog("Loom checkout libraries: %@", String(describing: error))
+        }
     }
 
     private func flushPending() {
@@ -296,65 +253,19 @@ public final class LoomLiveRegistry {
 
     private func reload(_ ids: Set<String>, retryingFailures: Set<String> = []) {
         guard !ids.isEmpty else { return }
-        let prelude = self.prelude
-        let (libraries, librariesRevision, compilesInProcess) = locked {
-            (currentLibraries, self.librariesRevision, !librariesAreBundled || serviceRefused)
-        }
+        if declaredModules != LoomHostModules.source { declareLibraries() }
         let observed = revisions.observedIDs
         for id in ids.intersection(observed).sorted() + ids.subtracting(observed).sorted() {
             let bundled = locked { registered[id] }
             let snapshot = revisions.snapshot(for: id)
             guard bundled != nil || snapshot != nil || observed.contains(id) else { continue }
-            var fields: [String: Any] = ["root": root.path, "id": id, "retry": retryingFailures.contains(id), "revision": librariesRevision, "checkout": checkoutCompiler != nil]
+            var fields: [String: Any] = ["root": root.path, "id": id, "retry": retryingFailures.contains(id)]
             fields["bundled"] = bundled?.path
-            guard let input = try? rules.input("prepare", fields), let action = input.first else { continue }
-            if action == 1 {
-                if snapshot?.hasDocument == true { revisions.publish(id: id, document: nil) }
-                continue
-            }
-            guard let path = sourceURL(for: id), let separator = input.firstIndex(of: 0) else { continue }
-            let sourceID = String(decoding: input[1 ..< separator], as: UTF8.self)
-            let source = String(decoding: input[(separator + 1)...], as: UTF8.self)
-            let modules = LoomModules.fileResolver(root: path.deletingLastPathComponent(), validate: { [rules] file, bytes in
-                _ = try rules.input("module", ["path": file.path], bytes: bytes)
-            })
-            do {
-                if action == 3 {
-                    let loaded = try? Self.onCompileThread { try LoomCompiler.loadsOnlyModules(source, sourceID: sourceID, resolver: modules) }
-                    if try rules.input("bundle", ["loaded": loaded == true]).first == 1 {
-                        if snapshot?.hasDocument == true { revisions.publish(id: id, document: nil) }
-                        continue
-                    }
-                }
-                let inProcess = {
-                    try Self.onCompileThread { try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID).document }
-                }
-                let document: Document
-                if let checkoutCompiler {
-                    document = try Self.onCompileThread {
-                        try self.compileCheckout(checkoutCompiler, libraries: libraries, revision: librariesRevision, modules: modules)
-                    }
-                } else if compilesInProcess {
-                    document = try inProcess()
-                } else {
-                    do {
-                        document = try Self.onCompileThread { try LoomCompilation.document(source, prelude: prelude, libraries: libraries, trust: .app, modules: modules, sourceID: sourceID) }
-                    } catch let failure as LoomCompilation.Failure where failure.transient {
-                        locked { serviceRefused = true }
-                        NSLog("Loom checkout %@: compiling in-process, the compile service failed: %@", id, failure.message)
-                        document = try inProcess()
-                    }
-                }
-                var result: [String: Any] = ["failed": false]
-                if let bundled {
-                    result = ["id": id, "bundled": bundled.path, "state": document.state.map(\.name), "sensitive": document.meta["sensitive"]?.isTruthy == true]
-                }
-                let issue = try rules.input("finish", result)
-                if !issue.isEmpty { throw LoomOverrideError(String(decoding: issue, as: UTF8.self)) }
-                revisions.publish(id: id, compiled: document.encoded())
-            } catch {
-                NSLog("Loom checkout %@: %@", id, String(describing: error))
-                _ = try? rules.input("finish", ["failed": true, "transient": (error as? LoomCompilation.Failure)?.transient == true])
+            guard let answer = try? rules.input("reload", fields), let status = answer.first else { continue }
+            switch status {
+            case 0: NSLog("Loom checkout %@: %@", id, String(decoding: answer.dropFirst(), as: UTF8.self))
+            case 1: if snapshot?.hasDocument == true { revisions.publish(id: id, document: nil) }
+            default: revisions.publish(id: id, compiled: Data(answer.dropFirst()))
             }
         }
     }

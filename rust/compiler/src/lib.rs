@@ -55,7 +55,7 @@ pub mod syntax;
 mod text;
 
 pub use codegen::{
-    Compiled, ComponentCall, DebugSymbols, DocumentFunction, ExpressionSymbol, ModuleSource, Prelude, Resolver, SourceSite, builtin_module,
+    Compiled, ComponentCall, DebugSymbols, DocumentFunction, ExpressionSymbol, ModuleSource, Prelude, Resolver, SourceSite, builtin_module, loads_only_modules,
 };
 pub use error::{CompileError, Edit, Fix, TypeCompletion, excerpt};
 pub use lexer::{Lexer, SyntaxScan, Token, TokenKind};

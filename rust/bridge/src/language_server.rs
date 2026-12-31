@@ -48,7 +48,14 @@ pub(crate) mod clock;
 #[path = "../../tools/src/runner/deliveries.rs"]
 mod deliveries;
 mod scenarios;
+#[cfg(feature = "page-tests")]
 pub(crate) mod live;
+#[cfg(not(feature = "page-tests"))]
+pub(crate) mod live {
+    pub(crate) fn open(_: f64, _: f64) -> crate::LoomBridgeAnswer {
+        crate::FAILED_ANSWER
+    }
+}
 mod mockups;
 mod manifest;
 mod sheets;
@@ -163,6 +170,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             let (path, bytes) = body.split_at_checked(body.iter().position(|b| *b == 0)?)?;
             return transfer.lock().ok()?.next(std::str::from_utf8(path).ok()?, &bytes[1..]);
         }
+        #[cfg(feature = "page-tests")]
         if kind == 4 {
             return live::input(input);
         }
@@ -178,6 +186,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
             match request.string("operation")? {
                 "toolSpecs" => tool_catalog::bind(&request),
+                #[cfg(feature = "page-tests")]
                 "live" => live::call(&request),
                 "mockup" => mockups::call(&request),
                 "step" => fixtures::call(&request),

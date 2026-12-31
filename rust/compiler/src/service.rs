@@ -308,11 +308,6 @@ impl Output {
                 self.fields.push(("result", codegen::is_module(&crate::parse(source)?).into()));
                 return Ok(());
             }
-            "loadsOnlyModules" => {
-                let allowed = codegen::loads_only_modules(source, &resolver, id)?;
-                self.fields.push(("result", allowed.into()));
-                return Ok(());
-            }
             "compile" => {}
             _ => return Err(input()),
         }

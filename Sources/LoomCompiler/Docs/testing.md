@@ -185,7 +185,7 @@ scenario "dark" {
 
 A Debug host with live reload can serve the same `"libraries"` mocks to a running screen, so a screen that calls a host function nobody has implemented yet can be built before the host code exists.
 
-- **Declarations.** The host gives `LoomLiveRegistry` the path of its declarations file (`librariesPath`, `readLibraries`). A save republishes the declarations, and the registry recompiles the open documents against them. While the declarations differ from the ones the host was built with, documents compile in-process.
+- **Declarations.** The host gives `LoomLiveRegistry` the path of its declarations file (`librariesPath`, `readLibraries`). A save republishes the declarations, and the registry recompiles the open documents against them.
 - **Stubs.** `LoomLiveStubs` builds an implementation for every declared host function, and the host sets `libraries.stubs = { stubs.libraries }`. The runtime uses a stub only when nothing implements the function, and only at `app` trust; `granted(_:)` drops stubs. A real implementation always wins.
 - **Data.** A stub reads the calling screen's mock file. Its `default` scenario is used, with the same response forms as a test:
   - a source gets the value and then each `publish` entry;

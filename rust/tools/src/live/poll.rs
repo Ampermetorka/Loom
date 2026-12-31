@@ -37,7 +37,6 @@ pub struct Watch {
     pending_paths: BTreeSet<String>,
     pending_rescan: bool,
     pending_since: Option<Duration>,
-    pub flush_at: Option<Duration>,
 }
 
 impl Watch {
@@ -139,16 +138,14 @@ impl Watch {
         self.pending_paths.extend(relevant);
         self.pending_rescan |= rescan;
         let first = *self.pending_since.get_or_insert(now);
-        self.flush_at = Some(
+        Some(
             now.saturating_add(debounce)
                 .min(first.saturating_add(longest.max(debounce))),
-        );
-        self.flush_at
+        )
     }
 
     pub fn take(&mut self) -> (BTreeSet<String>, bool) {
         self.pending_since = None;
-        self.flush_at = None;
         (
             std::mem::take(&mut self.pending_paths),
             std::mem::take(&mut self.pending_rescan),
@@ -173,10 +170,8 @@ mod tests {
         assert_eq!(deliver(&mut watch, "b.loom", false, 60), Some(ms(110)));
         assert_eq!(deliver(&mut watch, "a.txt", true, 80), Some(ms(120)));
         assert_eq!(deliver(&mut watch, "a.txt", false, 90), None);
-        assert_eq!(watch.flush_at, Some(ms(120)));
         let paths = BTreeSet::from(["a.loom".to_string(), "b.loom".to_string()]);
         assert_eq!(watch.take(), (paths, true));
-        assert_eq!(watch.flush_at, None);
         assert_eq!(deliver(&mut watch, "c.loom", false, 200), Some(ms(250)));
         assert_eq!(watch.take(), (BTreeSet::from(["c.loom".to_string()]), false));
     }

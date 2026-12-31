@@ -51,7 +51,7 @@ use modules::PRELUDE_MODULE;
 
 pub(crate) type Result<T> = std::result::Result<T, CompileError>;
 
-pub(crate) fn loads_only_modules(source: &str, resolver: Resolver, id: Option<&str>) -> Result<bool> {
+pub fn loads_only_modules(source: &str, resolver: Resolver, id: Option<&str>) -> Result<bool> {
     let (file, ..) = crate::parser::document(source, false, false)?;
     if !file.game_assets.is_empty() {
         return Ok(false);

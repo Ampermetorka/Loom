@@ -90,10 +90,6 @@ extension LoomCompiler {
         (try? CompilerReply.request(["operation": "isModule", "source": source]).result) == true
     }
 
-    public static func loadsOnlyModules(_ source: String, sourceID: String?, resolver: @escaping LoomModuleResolver) throws -> Bool {
-        try CompilerReply.request(["operation": "loadsOnlyModules", "source": source, "id": sourceID as Any], modules: resolver).result == true
-    }
-
     static func declarations(_ libraries: LoomLibraries) -> [[String: Any]] {
         libraries.libraries.values.map { library in
             let functions: [[String: Any]] = library.functions.map { f in

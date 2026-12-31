@@ -1,13 +1,21 @@
-use super::paths::{native, path_text, resolved_file};
+use super::baseline::Baselines;
+use super::paths::{native, path_text};
 use super::rules::LiveChange;
+use crate::files::{module_file, module_text, openable, text_resource};
+use loom_compiler::{
+    Document, ModuleSource, Options, Prelude, Trust, Value, compile_with_assets, libraries::Libraries,
+    loads_only_modules,
+};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(crate) const MEBIBYTE: u64 = 1_048_576;
+const MEBIBYTE: u64 = 1_048_576;
 
-pub fn canonical(path: &Path) -> PathBuf {
+fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).map(native).unwrap_or_else(|_| {
         let mut normal = PathBuf::new();
         for part in path.components() {
@@ -45,110 +53,66 @@ pub struct Inputs {
     previous: BTreeMap<String, Input>,
     notified: BTreeMap<String, Vec<u8>>,
     compilations: BTreeMap<String, u64>,
+    baselines: Baselines,
+    libraries: Libraries,
+    modules: BTreeMap<String, String>,
+    declarations: u64,
+    bundled_prelude: String,
     pub prelude: Option<Arc<str>>,
 }
 
 struct Input {
     bytes: Vec<u8>,
     prelude: Option<Arc<str>>,
-    libraries: u64,
-    modules: BTreeMap<String, Vec<u8>>,
+    declarations: u64,
+    modules: BTreeMap<PathBuf, Vec<u8>>,
     imports: bool,
     failed: bool,
+}
+
+pub struct Screen<'a> {
+    pub root: &'a Path,
+    pub id: &'a str,
+    pub path: Option<&'a Path>,
+    pub bundled: Option<&'a Path>,
+    pub retry: bool,
 }
 
 pub enum Reload {
     Keep,
     Revert,
-    Prepare(Pending),
+    Publish(Vec<u8>),
+    Failed(String),
 }
 
-pub struct Pending {
-    id: String,
-    input: Input,
-    pub path: PathBuf,
-    pub source: String,
-    pub check_bundle: Option<PathBuf>,
+struct Reader<'a> {
+    directory: &'a Path,
+    host: &'a BTreeMap<String, String>,
+    read: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
 }
 
-#[derive(Default)]
-pub struct CompilerRequest {
-    libraries: Vec<u8>,
-    bundled: Vec<u8>,
-}
+impl Reader<'_> {
+    fn file(&self, name: &str, importer: Option<&str>) -> Result<(PathBuf, Vec<u8>), String> {
+        let (path, bytes) = module_file(self.directory, name, importer)?;
+        self.read.borrow_mut().insert(path.clone(), bytes.clone());
+        Ok((path, bytes))
+    }
 
-fn append(out: &mut Vec<u8>, field: &[u8]) -> Option<()> {
-    out.extend_from_slice(&u32::try_from(field.len()).ok()?.to_le_bytes());
-    out.extend_from_slice(field);
-    Some(())
-}
-
-impl CompilerRequest {
-    pub fn declarations(&mut self, manifests: &[u8], bundled: &[u8]) -> Option<()> {
-        let mut libraries = Vec::with_capacity(manifests.len());
-        for manifest in manifests.split(|b| *b == 0).filter(|item| !item.is_empty()) {
-            append(&mut libraries, manifest)?;
+    fn module(&self, name: &str, importer: Option<&str>) -> Result<ModuleSource, String> {
+        if let Some(text) = self.host.get(name) {
+            return Ok(ModuleSource { id: name.into(), text: text.clone() });
         }
-        append(&mut libraries, &[])?;
-        self.libraries = libraries;
-        self.bundled = bundled.to_vec();
-        Some(())
+        let (path, bytes) = self.file(name, importer)?;
+        Ok(ModuleSource { id: path_text(&path), text: module_text(bytes)? })
     }
 
-    pub fn start(&self, pending: &Pending) -> Option<Vec<u8>> {
-        let prelude = pending
-            .input
-            .prelude
-            .as_deref()
-            .map_or(self.bundled.as_slice(), str::as_bytes);
-        let id = pending.source_id();
-        let mut out = Vec::with_capacity(
-            self.libraries.len() + pending.source.len() + id.len() + prelude.len() + 12,
-        );
-        out.extend_from_slice(&self.libraries);
-        append(&mut out, pending.source.as_bytes())?;
-        append(&mut out, id.as_bytes())?;
-        append(&mut out, prelude)?;
-        Some(out)
-    }
-
-    pub fn module(path: &str, importer: &str, id: &str, content: &[u8]) -> Option<Vec<u8>> {
-        let mut out =
-            Vec::with_capacity(path.len() + importer.len() + id.len() + content.len() + 16);
-        for part in [path.as_bytes(), importer.as_bytes(), id.as_bytes(), content] {
-            append(&mut out, part)?;
-        }
-        Some(out)
-    }
-}
-
-impl Pending {
-    pub fn parts(&mut self) -> (&str, &mut BTreeMap<String, Vec<u8>>) {
-        (&self.source, &mut self.input.modules)
-    }
-
-    pub fn modules(&mut self) -> &mut BTreeMap<String, Vec<u8>> {
-        &mut self.input.modules
-    }
-
-    pub fn source_id(&self) -> String {
-        path_text(&canonical(&self.path))
-    }
-
-    pub fn matches_bundle(&self) -> bool {
-        let Some(built) = self.check_bundle.as_deref().and_then(Path::parent) else {
+    fn matches_bundle(&self, bundled: &Path) -> bool {
+        let (Ok(root), Some(built)) = (self.directory.canonicalize(), bundled.parent()) else {
             return false;
         };
-        let Some(root) = self.path.parent().map(resolved_file) else {
-            return false;
-        };
-        self.input.modules.iter().all(|(file, bytes)| {
-            resolved_file(Path::new(file))
-                .strip_prefix(&root)
-                .ok()
-                .and_then(|relative| fs::read(built.join(relative)).ok())
-                .as_ref()
-                == Some(bytes)
+        self.read.borrow().iter().all(|(file, bytes)| {
+            file.strip_prefix(&root)
+                .is_ok_and(|name| fs::read(built.join(name)).ok().as_ref() == Some(bytes))
         })
     }
 }
@@ -202,27 +166,31 @@ impl Inputs {
             .collect()
     }
 
-    pub fn prepare(
+    pub fn declare(
         &mut self,
-        root: &Path,
-        id: &str,
-        path: Option<&Path>,
-        bundled: Option<&Path>,
-        libraries: u64,
-        retry: bool,
-    ) -> Reload {
-        let Some(path) = path.filter(|path| path.exists()) else {
-            self.previous.remove(id);
+        libraries: Libraries,
+        modules: BTreeMap<String, String>,
+        prelude: &str,
+    ) {
+        self.libraries = libraries;
+        self.modules = modules;
+        self.bundled_prelude = prelude.to_owned();
+        self.declarations += 1;
+    }
+
+    pub fn reload(&mut self, screen: &Screen<'_>) -> Reload {
+        let Some(path) = screen.path.filter(|path| path.exists()) else {
+            self.previous.remove(screen.id);
             return Reload::Revert;
         };
-        let Some(bytes) = read_source(root, path) else {
+        let Some(bytes) = read_source(screen.root, path) else {
             return Reload::Keep;
         };
-        if let Some(previous) = self.previous.get(id)
+        if let Some(previous) = self.previous.get(screen.id)
             && previous.bytes == bytes
             && previous.prelude == self.prelude
-            && previous.libraries == libraries
-            && !(previous.failed && retry)
+            && previous.declarations == self.declarations
+            && !(previous.failed && screen.retry)
             && previous
                 .modules
                 .iter()
@@ -231,65 +199,72 @@ impl Inputs {
             return Reload::Keep;
         }
         let source = String::from_utf8_lossy(&bytes).into_owned();
+        let source_id = path_text(&canonical(path));
         let imports = source.contains(".loom") && source.contains("import");
-        let check_bundle = bundled
-            .filter(|file| self.prelude.is_none() && fs::read(file).ok().as_ref() == Some(&bytes));
+        let reader = Reader {
+            directory: path.parent().unwrap_or(screen.root),
+            host: &self.modules,
+            read: RefCell::default(),
+        };
+        let is_bundled = screen.bundled.is_some_and(|bundled| {
+            self.prelude.is_none()
+                && fs::read(bundled).ok().as_ref() == Some(&bytes)
+                && (!imports
+                    || loads_only_modules(&source, &|name, from| reader.module(name, from), Some(&source_id)) == Ok(true)
+                        && reader.matches_bundle(bundled))
+        });
+        let result = if is_bundled {
+            Reload::Revert
+        } else {
+            reader.read.borrow_mut().clear();
+            *self.compilations.entry(screen.id.to_owned()).or_default() += 1;
+            catch_unwind(AssertUnwindSafe(|| self.compile(path, &source, &source_id, &reader)))
+                .unwrap_or_else(|_| Err("the compiler stopped".into()))
+                .and_then(|document| {
+                    let slots = document.state.iter().map(|slot| &*slot.name);
+                    let sensitive = document.meta.get("sensitive").is_some_and(Value::is_truthy);
+                    let problem = screen.bundled.and_then(|bundled| {
+                        self.baselines.problem(screen.id, bundled, slots, sensitive)
+                    });
+                    problem.map_or_else(|| document.encoded().map_err(str::to_owned), Err)
+                })
+                .map_or_else(Reload::Failed, Reload::Publish)
+        };
         let input = Input {
             bytes,
             prelude: self.prelude.clone(),
-            libraries,
-            modules: BTreeMap::new(),
+            declarations: self.declarations,
+            modules: reader.read.into_inner(),
             imports,
-            failed: false,
+            failed: matches!(result, Reload::Failed(_)),
         };
-        if check_bundle.is_some() && !imports {
-            self.previous.insert(id.to_owned(), input);
-            return Reload::Revert;
-        }
-        let mut pending = Pending {
-            id: id.to_owned(),
-            input,
-            path: path.to_owned(),
-            source,
-            check_bundle: check_bundle.map(Path::to_owned),
+        self.previous.insert(screen.id.to_owned(), input);
+        result
+    }
+
+    fn compile(
+        &self,
+        path: &Path,
+        source: &str,
+        source_id: &str,
+        reader: &Reader<'_>,
+    ) -> Result<Document, String> {
+        let prelude = self.prelude.as_deref().unwrap_or(&self.bundled_prelude);
+        let prelude = Prelude::parse(prelude).map_err(|error| error.to_string())?;
+        let options = Options {
+            trust: Trust::App,
+            prelude: Some(&prelude),
+            libraries: &self.libraries,
+            resolver: Some(&|name, importer| reader.module(name, importer)),
+            source_id: Some(source_id),
+            lints: false,
+            pixels: false,
         };
-        if check_bundle.is_none() {
-            self.compile(&mut pending);
-        }
-        Reload::Prepare(pending)
-    }
-
-    pub fn compile(&mut self, pending: &mut Pending) {
-        pending.modules().clear();
-        pending.check_bundle = None;
-        *self.compilations.entry(pending.id.clone()).or_default() += 1;
-    }
-
-    pub fn finish(&mut self, mut pending: Pending, failed: bool, transient: bool) {
-        if transient {
-            self.previous.remove(&pending.id);
-        } else {
-            pending.input.failed = failed;
-            self.previous.insert(pending.id, pending.input);
-        }
-    }
-}
-
-#[cfg(test)]
-mod request_tests {
-    use super::*;
-
-    #[test]
-    fn checkout_frames_count_utf8_bytes_and_end_libraries_with_empty_data() {
-        let mut compiler = CompilerRequest::default();
-        compiler.declarations(b"{}\0[]\0", b"prelude").unwrap();
-        assert_eq!(compiler.libraries, b"\x02\0\0\0{}\x02\0\0\0[]\0\0\0\0");
-        let module = CompilerRequest::module("a", "", "b", "🌳".as_bytes()).unwrap();
-        assert_eq!(
-            module,
-            b"\x01\0\0\0a\0\0\0\0\x01\0\0\0b\x04\0\0\0\xf0\x9f\x8c\xb3"
-        );
-        compiler.declarations(&[], b"new").unwrap();
-        assert_eq!(compiler.libraries, [0; 4]);
+        let resource = |name: &str| text_resource(path, name);
+        let binary = |name: &str, importer: Option<&str>| Ok(reader.file(name, importer)?.1);
+        compile_with_assets(source, &options, &resource, &binary, None, false)
+            .and_then(|compiled| openable(compiled, Trust::App))
+            .map(|compiled| compiled.document)
+            .map_err(|error| format!("{}:{error}", error.file.as_deref().unwrap_or(source_id)))
     }
 }

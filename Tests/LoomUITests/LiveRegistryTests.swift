@@ -203,28 +203,6 @@ final class LiveRegistryTests: XCTestCase {
         XCTAssertEqual(registry.compilations(of: "screen"), 1)
     }
 
-    func testCheckoutEditsCompileInProcessWhenTheCompileServiceRefusesToRun() throws {
-        LoomCompilation.compile = { _, _, _, _ in
-            throw LoomCompilation.Failure(message: "the Loom compiler service is unavailable", transient: true)
-        }
-        LoomCompilation.compileWithModules = { _, _, _, _, _, _ in
-            throw LoomCompilation.Failure(message: "the Loom compiler service is unavailable", transient: true)
-        }
-        try write("let label = \"one\"", "parts.loom")
-        let source = """
-        import "./parts.loom"
-        Text(label)
-        """
-        let (registry, publishes) = try start("screen", source: source)
-        try next(publishes) { try write("let label = \"two\"", "parts.loom") }
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 2)
-        LoomCompilation.compileWithModules = { source, prelude, libraries, trust, modules, sourceID in
-            try LoomCompilation.inProcess(source, prelude: prelude, libraries: libraries, trust: trust, modules: modules, sourceID: sourceID)
-        }
-        XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
-    }
-
     func testFailedCompileRetriesWhenAMissingModuleAppears() throws {
         let source = """
         import parts from "./parts.loom"
@@ -275,6 +253,48 @@ final class LiveRegistryTests: XCTestCase {
         XCTAssertEqual(registry.compilations(of: "screen"), 2)
         XCTAssertNil(registry.sourceURL(for: "chat"))
         XCTAssertNil(registry.sourceURL(for: "prelude"))
+    }
+
+    func testSharedInputsAreHeardOnlyWhenTheyChange() throws {
+        let folder = root.appendingPathComponent("packages/Host/ru.lproj")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let read = { (name: String) in try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) }
+        let shared = "packages/Host/ru.lproj/"
+        let registry = LoomLiveRegistry(root: root, prelude: "", preludePath: shared + "prelude.loom", libraries: .standard, readPrelude: { read("prelude.loom") },
+                                        librariesPath: shared + "libraries.json", readLibraries: {
+            let added = LoomLibraries()
+            if let name = read("libraries.json") { added.declare(LoomLibrary(name: name, summary: "", functions: [])) }
+            return LoomLibraries.standard.merged(with: added)
+        }, readStrings: { read("Localizable.strings").map { ["ru": ["word": $0]] } }, tooling: LoomHostTooling(sourceDirectories: ["packages"]), debounce: 0.01)
+        self.registry = registry
+        XCTAssertEqual(registry.compilations(of: "screen"), 0)
+        var heard: [String] = []
+        subscriptions = [(".appearance", "strings"), (".libraries", "libraries"), (".prelude", "prelude")].map { id, name in
+            registry.revisions.subscribe(id: id) { heard.append(name) }
+        }
+        func save(_ name: String, _ text: String, tells id: String?) throws {
+            heard = []
+            try write(text, name, in: folder)
+            registry.deliver([checkoutPath(registry, shared + name)], rescan: false)
+            let end = Date().addingTimeInterval(id == nil ? 0.4 : 10)
+            while heard.isEmpty, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+            XCTAssertEqual(heard, id.map { [$0] } ?? [], "\(name) \(text)")
+        }
+        for (name, id) in [("Localizable.strings", "strings"), ("libraries.json", "libraries"), ("prelude.loom", "prelude")] {
+            try save(name, "one", tells: id)
+            try save(name, "one", tells: nil)
+            try save(name, "two", tells: id)
+        }
+        XCTAssertEqual(registry.localized("word", language: "ru"), "two")
+        XCTAssertTrue(registry.declarationsChanged)
+    }
+
+    func testAHostModuleRegisteredLaterReachesTheScreen() throws {
+        let (registry, publishes) = try start("screen", source: "Text(\"one\")")
+        LoomHostModules.register("late:kit", text: "let word = \"late\"")
+        let source = "import \"late:kit\"\nText(word)"
+        try next(publishes) { try write(source, "screen.loom") }
+        XCTAssertEqual(document(registry, "screen"), try expected(registry, "Text(\"late\")", "screen"))
     }
 
     func testBuildProductsAreIgnored() throws {

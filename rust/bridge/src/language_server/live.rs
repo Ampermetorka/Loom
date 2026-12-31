@@ -1,35 +1,10 @@
 use loom_compiler::{Record, Value, json, language::Fields};
-#[cfg(feature = "language-server")]
-use loom_tools::live::{Appearance, LiveChange, LiveRules, Watch, baseline, inputs};
+use loom_tools::live::{
+    Appearance, LiveChange, LiveRules, Watch,
+    inputs::{self, Inputs, Reload, Screen},
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-#[cfg(not(feature = "language-server"))]
-#[allow(dead_code)]
-#[path = "../../../tools/src/live/paths.rs"]
-mod paths;
-#[cfg(not(feature = "language-server"))]
-#[path = "../../../tools/src/live/rules.rs"]
-mod rules;
-#[cfg(not(feature = "language-server"))]
-use rules::{LiveChange, LiveRules};
-
-#[cfg(not(feature = "language-server"))]
-#[path = "../../../tools/src/live/poll.rs"]
-mod poll;
-#[cfg(not(feature = "language-server"))]
-use poll::Watch;
-#[cfg(not(feature = "language-server"))]
-#[path = "../../../tools/src/live/appearance.rs"]
-mod appearance;
-#[cfg(not(feature = "language-server"))]
-#[path = "../../../tools/src/live/baseline.rs"]
-mod baseline;
-#[cfg(not(feature = "language-server"))]
-#[path = "../../../tools/src/live/inputs.rs"]
-mod inputs;
-#[cfg(not(feature = "language-server"))]
-use appearance::Appearance;
-use inputs::{CompilerRequest, Inputs, Pending, Reload};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -38,9 +13,6 @@ struct Checkout {
     watch: Watch,
     appearance: Appearance,
     inputs: Inputs,
-    baselines: baseline::Baselines,
-    compiler: CompilerRequest,
-    pending: Option<Pending>,
     paths: BTreeMap<String, String>,
     batch: Option<LiveChange>,
     debounce: Duration,
@@ -221,11 +193,24 @@ fn response(request: &Value) -> Option<Value> {
     Some(Value::Record(result))
 }
 
+fn declare(request: &Value) -> Result<String, String> {
+    let declared = super::runs::environment(request.field("host"))?;
+    let prelude = request.string("bundledPrelude").ok_or("missing prelude")?;
+    let watch = request.integer("watch").and_then(|id| id.try_into().ok());
+    let handle = watch.and_then(crate::find::<Mutex<Checkout>>).ok_or("missing watch")?;
+    let mut checkout = handle.lock().unwrap_or_else(PoisonError::into_inner);
+    checkout.inputs.declare(declared.libraries, declared.modules, prelude);
+    Ok("true".into())
+}
+
 pub(super) fn call(request: &Value) -> Result<String, String> {
-    if request.string("action") == Some("root") {
-        return Ok(inputs::root_path(Path::new(
-            request.string("root").ok_or("missing root")?,
-        )));
+    match request.string("action") {
+        Some("root") => {
+            let root = request.string("root").ok_or("missing root")?;
+            return Ok(inputs::root_path(Path::new(root)));
+        }
+        Some("declare") => return declare(request),
+        _ => {}
     }
     let mut text = String::new();
     json::write_value(&response(request).ok_or("invalid live request")?, &mut text);
@@ -245,88 +230,37 @@ pub(super) fn input(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
     let checkout = &mut *guard;
     let flag = |key| matches!(request.field(key), Value::Bool(true));
-    match action {
-        "declarations" => {
-            let n = request.integer("length")?.try_into().ok()?;
-            let (libraries, bundled) = payload.split_at_checked(n)?;
-            checkout.compiler.declarations(libraries, bundled)?;
-        }
-        "compile" => return checkout.compiler.start(checkout.pending.as_ref()?),
-        "include" => {
-            return CompilerRequest::module(
-                request.string("path")?,
-                request.string("importer")?,
-                request.string("id")?,
-                payload,
-            );
-        }
-        "prelude" => {
-            checkout.inputs.prelude = if flag("bundled") {
-                None
-            } else {
-                Some(std::str::from_utf8(payload).ok()?.into())
-            };
-        }
-        "prepare" => {
-            let id = request.string("id")?;
-            let reload = checkout.inputs.prepare(
-                path("root")?,
-                id,
-                checkout.paths.get(id).map(Path::new),
-                path("bundled"),
-                request.integer("revision")?.try_into().ok()?,
-                flag("retry"),
-            );
-            match reload {
-                Reload::Keep => return Some(Vec::new()),
-                Reload::Revert => return Some(vec![1]),
-                Reload::Prepare(mut pending) => {
-                    let mut response = vec![if pending.check_bundle.is_some() { 3 } else { 2 }];
-                    let custom = flag("checkout");
-                    if custom && pending.check_bundle.is_none() {
-                        response.push(0);
-                    } else {
-                        response.extend_from_slice(pending.source_id().as_bytes());
-                        response.push(0);
-                        response.extend_from_slice(pending.source.as_bytes());
-                    }
-                    if !custom {
-                        pending.source = String::new();
-                    }
-                    checkout.pending = Some(pending);
-                    return Some(response);
-                }
-            }
-        }
-        "module" => {
-            checkout
-                .pending
-                .as_mut()?
-                .modules()
-                .insert(request.string("path")?.to_owned(), payload.to_vec());
-        }
-        "bundle" => {
-            let mut pending = checkout.pending.take()?;
-            if flag("loaded") && pending.matches_bundle() {
-                checkout.inputs.finish(pending, false, false);
-                return Some(vec![1]);
-            }
-            checkout.inputs.compile(&mut pending);
-            checkout.pending = Some(pending);
-            return Some(vec![0]);
-        }
-        "finish" => {
-            if let Some(bundled) = path("bundled") {
-                let names = request.field("state").as_list()?.iter().filter_map(Value::as_str);
-                if let Some(message) = checkout.baselines.problem(request.string("id")?, bundled, names, flag("sensitive")) {
-                    return Some(message.into_bytes());
-                }
-            }
-            checkout
-                .inputs
-                .finish(checkout.pending.take()?, flag("failed"), flag("transient"));
-        }
-        _ => return None,
+    if action == "prelude" {
+        checkout.inputs.prelude = if flag("bundled") {
+            None
+        } else {
+            Some(std::str::from_utf8(payload).ok()?.into())
+        };
+        return Some(Vec::new());
     }
-    Some(Vec::new())
+    if action != "reload" {
+        return None;
+    }
+    let id = request.string("id")?;
+    let screen = Screen {
+        root: path("root")?,
+        id,
+        path: checkout.paths.get(id).map(Path::new),
+        bundled: path("bundled"),
+        retry: flag("retry"),
+    };
+    let inputs = &mut checkout.inputs;
+    let result = std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new().stack_size(16 << 20);
+        worker.spawn_scoped(scope, || inputs.reload(&screen)).ok()?.join().ok()
+    })?;
+    Some(match result {
+        Reload::Keep => Vec::new(),
+        Reload::Revert => vec![1],
+        Reload::Publish(document) => [&[2], &*document].concat(),
+        Reload::Failed(message) => [&[0], message.as_bytes()].concat(),
+    })
 }
+
+#[cfg(test)]
+mod tests;

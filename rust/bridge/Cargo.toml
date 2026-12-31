@@ -10,7 +10,7 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 language-server = ["page-tests"]
-# The runner of tests, component contracts and budgets alone, for a host's own process.
+# The runner of tests, component contracts and budgets and the live reload alone, for a host's own process.
 page-tests = ["dep:loom-tools"]
 
 [dependencies]
