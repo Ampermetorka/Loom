@@ -94,7 +94,7 @@ enum LoomPixelEffect: Double {
     func draw(_ pixels: inout [UInt8], width: Int, height: Int, rowBytes: Int, _ parameters: [CGFloat], source: [UInt8] = []) -> Bool {
         let w = Double(width), h = Double(height)
         let program = [w, h, Double(rowBytes), 0, 0, w, 0, h, 0, 0, rawValue] + parameters.map { Double($0) }
-        let result = loom_pixels_draw(program, program.count, source, source.count, [], 0, &pixels, pixels.count)
+        let result = loom_pixels_draw(program, program.count, source, source.count, &pixels, pixels.count)
         LoomSoftwarePasses.report(result)
         return result == LOOM_BRIDGE_DONE
     }

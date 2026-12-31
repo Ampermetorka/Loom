@@ -99,8 +99,7 @@ fn malformed_effects_never_touch_the_destination() {
     multiply(&bitmap(2, 2, 0), &mut pixels, 0, 2, &[0; 3]);
     let header = [2., 2., 8., 0., 0., 2., 0., 2., 0., 0.];
     let command = [&header[..], &[IMAGE, 1., 1., 1., 1., 1., 1.]].concat();
-    assert!(!crate::pixels::draw(&command, &[], &[1.; 4], &mut pixels));
-    assert!(!crate::pixels::draw(&command[..15], &[], &[], &mut pixels));
+    assert!(!crate::pixels::draw(&command[..15], &[], &mut pixels));
     assert!(
         apply(
             &bitmap(2, 2, 0),
@@ -143,7 +142,7 @@ fn image_blurs_three_times_before_masking_and_keeps_row_padding() {
     let program = [
         7., 7., 31., 0., 0., 7., 0., 7., 0., 0., IMAGE, 2., 2., 0., 0., 0., 3.,
     ];
-    assert!(crate::pixels::draw(&program, &[], &[], &mut pixels));
+    assert!(crate::pixels::draw(&program, &[], &mut pixels));
     assert_eq!(&pixels[..4], &[0; 4]);
     for row in pixels.chunks_exact(31) {
         assert_eq!(&row[28..], &[123; 3]);

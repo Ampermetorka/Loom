@@ -1317,17 +1317,15 @@ extern "C" fn loom_pixels_draw(
     count: usize,
     images: *const u8,
     image_length: usize,
-    mask: *const f32,
-    mask_count: usize,
     pixels: *mut u8,
     length: usize,
 ) -> u32 {
     change(
         (program, count),
         (images, image_length),
-        (mask, mask_count),
+        (no_input(), 0),
         (pixels, length),
-        pixels::draw,
+        |program, images, _, pixels| pixels::draw(program, images, pixels),
     )
 }
 
@@ -3616,7 +3614,7 @@ mod picture_tests {
         let bgra = [3, 2, 1, 4, 9, 9, 7, 6, 5, 8, 9, 9];
         let mut bytes = vec![0; 8];
         let program = [1., 2., 4., 0., 0., 1., 0., 2., 0., 0., 5., 6.];
-        assert!(pixels::draw(&program, &bgra, &[], &mut bytes));
+        assert!(pixels::draw(&program, &bgra, &mut bytes));
         let length = |bitmap: &PictureBitmap| bitmap.bgra().len();
         let image = crate::keep(length, || PictureBitmap::from_bgra(1, 2, 4, bytes).ok());
         assert_eq!((image.state, image.length), (DONE, 8));

@@ -58,14 +58,13 @@ mod tests {
         ] {
             let mut program = [2., 2., row, 0., 0., 2., 0., 2., 0., 0., format, 10.];
             let mut bytes = vec![0; expected.len()];
-            assert!(draw(&program, &source, &[], &mut bytes));
+            assert!(draw(&program, &source, &mut bytes));
             assert_eq!(bytes, expected);
-            assert!(!draw(&program, &source[..19], &[], &mut bytes));
-            assert!(!draw(&program, &source, &[], &mut bytes[1..]));
-            assert!(!draw(&program, &source, &[1.], &mut bytes));
+            assert!(!draw(&program, &source[..19], &mut bytes));
+            assert!(!draw(&program, &source, &mut bytes[1..]));
             for stride in [0., 7., 8.5, f64::NAN, f64::INFINITY] {
                 program[11] = stride;
-                assert!(!draw(&program, &source, &[], &mut bytes));
+                assert!(!draw(&program, &source, &mut bytes));
             }
             assert_eq!(bytes, expected);
         }

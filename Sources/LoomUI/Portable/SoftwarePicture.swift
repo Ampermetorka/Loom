@@ -27,11 +27,10 @@ struct LoomPixelProgram {
         case roundedRect(CGRect, CGFloat)
         case path([Double])
 
-        init?(_ data: String, box: CGSize, in rect: CGRect, evenOdd: Bool = false) {
+        init?(_ data: String, box: CGSize, in rect: CGRect) {
             let target = LoomPathTarget(kind: UInt32(LOOM_PATH_MASK), x: rect.minX, y: rect.maxY, width: rect.width, height: rect.height, box_width: box.width, box_height: box.height)
-            var result = LoomPathData.read(data, target: target)
+            let result = LoomPathData.read(data, target: target)
             guard result.whole else { return nil }
-            if evenOdd { result.values[0] = 1 }
             self = .path(result.values)
         }
 
@@ -53,12 +52,12 @@ struct LoomPixelProgram {
 
     init(_ numbers: [Double]) { self.numbers = numbers }
 
-    consuming func draw(into pixels: inout [UInt8], mask: [Float] = []) -> Bool {
+    consuming func draw(into pixels: inout [UInt8]) -> Bool {
         if numbers.count == 10 && numbers[3] != 2 { return true }
         numbers[9] = Double(images.count)
         for (_, grid) in images { numbers += [Double(grid.width), Double(grid.height), Double(grid.bytesPerRow), Double(grid.pixels.count)] }
         let bytes = images.count == 1 ? images[0].grid.pixels : images.reduce(into: []) { $0 += $1.grid.pixels }
-        return loom_pixels_draw(numbers, numbers.count, bytes, bytes.count, mask, mask.count, &pixels, pixels.count) == LOOM_BRIDGE_DONE
+        return loom_pixels_draw(numbers, numbers.count, bytes, bytes.count, &pixels, pixels.count) == LOOM_BRIDGE_DONE
     }
 
     func holdsAnotherImage(than step: LoomPictureDrawing.Step) -> Bool {
@@ -185,13 +184,6 @@ private extension LoomPictureDrawing.Step {
 }
 
 struct LoomSoftwarePicture {
-    struct Clip {
-        let columns: Range<Int>
-        let rows: Range<Int>
-        let mask: [Float]?
-        let isCrisp: Bool
-    }
-
     let width: Int
     let height: Int
     let bytesPerRow: Int
@@ -222,19 +214,8 @@ struct LoomSoftwarePicture {
         }
     }
 
-    @discardableResult
-    mutating func paint(_ content: LoomPictureDrawing.Content, blend: LoomPictureDrawing.Blend, transform: CGAffineTransform, clip: Clip, grid: (LoomPixelImage) -> LoomPixelGrid?) -> Bool {
-        let step = LoomPictureDrawing.Step(content: content, blend: blend, opacity: 1, transform: transform, masks: [])
-        guard let step = step.withPicture(transform) else { return true }
-        var program = start(clip)
-        program.add(step, transform, base: .identity, width: width, height: height, grid: grid)
-        return program.draw(into: &pixels, mask: clip.mask ?? [])
-    }
-
-    private func start(_ clip: Clip? = nil, clear: Bool = false) -> LoomPixelProgram {
-        let columns = clip?.columns ?? 0 ..< width, rows = clip?.rows ?? 0 ..< height
-        return LoomPixelProgram([Double(width), Double(height), Double(bytesPerRow), isOpaque ? (clear ? 2 : 1) : 0,
-                                 Double(columns.lowerBound), Double(columns.upperBound), Double(rows.lowerBound), Double(rows.upperBound), clip?.isCrisp == true ? 1 : 0, 0])
+    private func start(clear: Bool = false) -> LoomPixelProgram {
+        LoomPixelProgram([Double(width), Double(height), Double(bytesPerRow), isOpaque ? (clear ? 2 : 1) : 0, 0, Double(width), 0, Double(height), 0, 0])
     }
 
     var grid: LoomPixelGrid { LoomPixelGrid(width: width, height: height, bytesPerRow: bytesPerRow, pixels: pixels) }

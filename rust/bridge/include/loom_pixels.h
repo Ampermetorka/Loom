@@ -4,7 +4,7 @@
 #include "loom_bridge.h"
 
 uint32_t loom_pixels_draw(const double *_Nonnull program, size_t count, const uint8_t *_Nonnull images, size_t image_length,
-                          const float *_Nonnull mask, size_t mask_count, uint8_t *_Nonnull pixels, size_t length);
+                          uint8_t *_Nonnull pixels, size_t length);
 
 typedef struct {
     float radius, radius_y, within[4];
