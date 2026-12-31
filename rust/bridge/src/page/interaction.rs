@@ -7434,6 +7434,36 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_composition_longer_than_the_limit_is_shown_as_it_is_typed() {
+        install_field_host();
+        let id = hosted(
+            r#"
+            state sign = ""
+            state told = ""
+            state other = ""
+            TextField("Sign", text: $sign).limit(2).frame(width: 200, height: 40).onChange { told = told + "[" + sign + "]" }
+        "#,
+        );
+        let shown = || {
+            let marked = crate::with_page_snapshot(id, |s| s.layout.active_field(0).unwrap().edit.marked()).unwrap();
+            (edited(id).unwrap(), marked, slot_text(id, 0))
+        };
+        type_field(id, Typed::Focus(Some(0), None));
+        for (text, kept) in [("z", "z"), ("zh", "zh"), ("zha", "zh"), ("zhan", "zh"), ("zhang", "zh")] {
+            let end = text.len();
+            type_field(id, Typed::Marked { text, start: end, end });
+            let expected = ((text.to_owned(), end..end), Some(0..end), kept.to_owned());
+            assert_eq!(shown(), expected);
+            write_state(id, 2, Input::Text(text));
+            assert_eq!(shown(), expected, "the next frame");
+        }
+        type_field(id, Typed::Text("张"));
+        assert_eq!(shown(), (("张".into(), 1..1), None, "张".into()));
+        assert_eq!(slot_text(id, 1), "[z][zh][张]");
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_change_from_outside_takes_the_place_of_a_composition() {
         install_field_host();
         let id = hosted(
