@@ -1,6 +1,6 @@
 import Foundation
 import LoomCore
-
+@_exported import struct LoomCore.LoomCall
 public typealias DocumentID = String
 public typealias RowID = String
 public typealias Value = LoomCore.Value

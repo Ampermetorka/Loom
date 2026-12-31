@@ -218,7 +218,7 @@ final class PageTests: XCTestCase, PageEvents {
     func testTypedHostRetainsBindings() throws {
         let bindings = library
         var stopped = 0
-        bindings.implementSource("api.observe") { args, _, publish in
+        bindings.implementSource("api.observe") { (args, _: LoomApp.LoomCall, publish) in
             publish(args[0])
             return { stopped += 1 }
         }
