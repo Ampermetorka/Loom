@@ -259,6 +259,7 @@ pub struct Page<'doc> {
     effects: effects::Effects,
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
+    hosted_pagers: Vec<pager_wheel::HostedDrag>,
     segment_wheel: Option<Box<SegmentsWheel>>,
     navigation: navigation::Navigations,
     host_focus: Option<InstanceId>,
@@ -663,6 +664,7 @@ impl<'doc> Page<'doc> {
             media: reads_media.then(MediaTime::default),
             interaction: None,
             pager_turns: Vec::new(),
+            hosted_pagers: Vec::new(),
             segment_wheel: None,
             navigation: Default::default(),
             host_focus: None,
@@ -1846,6 +1848,7 @@ impl<'doc> Page<'doc> {
             self.interaction.as_ref().and_then(|i| i.drops.due()),
             self.document_events_due(),
             self.effects.due(),
+            self.hosted_pager_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -2106,6 +2109,9 @@ impl<'doc> Page<'doc> {
                 self.failed = true;
                 return Err(Error::PageFault);
             }
+        }
+        if !surface.layout_only && !defer_bar_page && self.hosted_pager_deadline().is_some_and(|due| due <= surface.now) {
+            self.finish_hosted_pagers(None, surface, host)?;
         }
         if self.layout.charts.waits() || self.interaction.as_ref().is_some_and(|i| i.controls.follows_frames()) {
             let report = TimedInput {
@@ -2488,7 +2494,14 @@ impl<'doc> Page<'doc> {
             .step_events(events, &[], surface, host, true, wheel_repaint)
             .and_then(|()| {
                 Session::project_with(self, |page| &mut page.session, |page| {
-                    page.step_window_inputs(inputs, surface, host, tap)?;
+                    // A standalone lift is the host's finger-up notification. A wheel's
+                    // LiftSpeed prelude still belongs to the native wheel path.
+                    let lifts = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::LiftSpeed { .. }, .. }])
+                        && !page.hosted_pagers.is_empty();
+                    if lifts || !page.hosted_pagers.is_empty() && inputs.iter().any(|i| matches!(i.event, crate::controls::batch::Input::CancelScroll)) {
+                        page.finish_hosted_pagers(Some(!lifts), surface, host)?;
+                    }
+                    if !lifts { page.step_window_inputs(inputs, surface, host, tap)?; }
                     use crate::controls::batch::Input;
                     let tap = page.interaction.as_mut().and_then(|s| s.controls.take_text_action());
                     let hover = inputs.iter().any(|i| matches!(i.event, Input::Hover { .. } | Input::LeaveLook | Input::HoverAction { point: None, .. }));

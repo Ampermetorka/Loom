@@ -499,6 +499,16 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     *reason = Reason::Stale;
                     super::interaction::focus_key(live, identity, key, repeats)?;
                 }
+                [Input::Text("turnPagers"), now, timeout, Input::List(chain)] => {
+                    let surface = Surface { now: number(now).filter(|t| t.is_finite())?, ..live.surface };
+                    let timeout = number(timeout).filter(|t| t.is_finite() && *t >= 0.)?;
+                    let steps = chain.iter().map(|&step| {
+                        let &[Input::Int(id), x] = list(step)? else { return None };
+                        Some((loom_runtime::identity::InstanceId(id as u64), number(x).filter(|x| x.is_finite())?))
+                    }).collect::<Option<Vec<_>>>()?;
+                    verdict = Some(live.page.turn_hosted_pagers(&steps, timeout, surface, &mut live.metrics).ok()?);
+                    live.surface = surface;
+                }
                 [Input::Text("rowIcons"), Input::List(icons)] => super::swipes::give_icons(live, icons)?,
                 [Input::Text("stepRows"), now] => super::swipes::step_rows(live, number(now)?)?,
                 [Input::Text("closeRows"), now, Input::Bool(animated), Input::Bool(drops)] => verdict = Some(super::swipes::close_rows(live, number(now)?, animated, drops)?),

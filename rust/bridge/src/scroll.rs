@@ -1436,23 +1436,6 @@ pub fn paging_handle(
     .unwrap_or_default()
 }
 
-pub fn paging_record(id: u64, now: f64, selected: i64, previous: f64, offset: f64) -> i64 {
-    motion_apply(id, |state: &mut Paging| {
-        state.selected_at_start.get_or_insert(selected);
-        state.record(now, offset - previous);
-        paging::neighbor(selected, offset).unwrap_or(-1)
-    })
-    .unwrap_or(-1)
-}
-
-pub fn paging_release(id: u64, now: f64, frame: PagingFrame) -> i64 {
-    motion_apply(id, |state: &mut Paging| {
-        let speed = state.velocity(now);
-        frame.release(state, speed)
-    })
-    .unwrap_or(frame.selected)
-}
-
 pub fn paging_offset(
     current: f64,
     delta: f64,
@@ -1567,9 +1550,9 @@ fn copied_paging_gestures_can_accept_the_same_move_independently() {
 #[test]
 fn paging_release_checks_the_selection_and_the_remaining_pages() {
     let release = |start, count, disabled| {
-        let id = paging_open(0).id;
+        let mut motion = Paging::default();
         if start >= 0 {
-            assert_eq!(paging_record(id, 1., start, 0., -80.), start + 1);
+            assert_eq!(motion.record_offset(1., start, 0., -80.), start + 1);
         }
         let frame = PagingFrame {
             selected: 1,
@@ -1579,9 +1562,9 @@ fn paging_release_checks_the_selection_and_the_remaining_pages() {
             width: 200.,
             rtl: false,
         };
-        let target = paging_release(id, 2., frame);
-        assert_eq!(paging_release(id, 2., frame), 1);
-        assert!(crate::free(id));
+        let speed = motion.velocity(2.);
+        let target = frame.release(&mut motion, speed);
+        assert_eq!(frame.release(&mut motion, speed), 1);
         target
     };
     assert_eq!(release(1, 3, false), 2);
@@ -1630,9 +1613,9 @@ fn paging_release_uses_the_original_selection_and_the_direction_of_the_page() {
 #[test]
 fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
     for (selected, expected) in [(1, 2), (0, 0)] {
-        let id = paging_open(0).id;
-        assert_eq!(paging_record(id, 1., 1, 0., -8.), 2);
-        assert_eq!(paging_record(id, 1.01, selected, -8., -12.), selected + 1);
+        let mut motion = Paging::default();
+        assert_eq!(motion.record_offset(1., 1, 0., -8.), 2);
+        assert_eq!(motion.record_offset(1.01, selected, -8., -12.), selected + 1);
         let frame = PagingFrame {
             selected,
             count: 3,
@@ -1641,8 +1624,8 @@ fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
             disabled: false,
             rtl: true,
         };
-        assert_eq!(paging_release(id, 1.04, frame), expected);
-        assert!(crate::free(id));
+        let speed = motion.velocity(1.04);
+        assert_eq!(frame.release(&mut motion, speed), expected);
     }
 }
 

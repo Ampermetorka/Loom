@@ -11,8 +11,6 @@ typedef struct { double offset; int64_t neighbor; } LoomPagingTravel;
 typedef struct { double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
 LoomBridgeAnswer loom_paging_open(uint64_t id);
 LoomPagingStep loom_paging_handle(uint64_t id, uint64_t phase, uint64_t momentum, double dx, double dy, double time, bool inverted, uint8_t answer, LoomPagingFrame frame);
-int64_t loom_paging_record(uint64_t id, double now, int64_t selected, double previous, double offset);
-int64_t loom_paging_release(uint64_t id, double now, LoomPagingFrame frame);
 LoomPagingTravel loom_paging_offset(double current, double delta, int64_t selected, int64_t count, double width);
 int64_t loom_paging_target(int64_t selected, double offset, double width, double speed);
 

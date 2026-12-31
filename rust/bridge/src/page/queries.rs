@@ -727,6 +727,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let now = request.get(1).copied().and_then(number);
             let elapsed = now.zip(scene.frame_time()).map_or(0., |(now, at)| (now - at).max(0.));
             let mut wait = wake.map_or(f64::INFINITY, |wake| wake - elapsed);
+            if let Some(due) = page.hosted_pager_deadline() { wait = wait.min(due - now.unwrap_or(live.surface.now)); }
             if let Some(pins) = &live.pins {
                 let (moving, deadline) = pins.schedule();
                 if moving {

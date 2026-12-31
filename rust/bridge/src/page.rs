@@ -2528,6 +2528,12 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             w.u64(instance.identity.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
             w.floats(&[x, offset.y, content.width, content.height, frame.width, frame.height])?;
+            if live.page.holds_hosted_pager(instance.identity) && let Some(state) = layout.tree.scroll(e) {
+                w.u32(u32::MAX - 6)?;
+                w.count(layout.tree.n(e).laid.len())?;
+                w.count((state.pager_shown + 1) as usize)?;
+                w.count((state.pager_keep + 1) as usize)?;
+            }
             let row = snapshot.layout.row_in_view(e);
             let (shift, lead) = layout.tree.scroll(e).map_or((0., 0.), |s| (s.anchor_shift, s.lead));
             if lead != 0. {

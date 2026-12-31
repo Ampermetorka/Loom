@@ -6,16 +6,17 @@ package struct LoomRustScroll {
     package struct Row { package let node: Int32, index: Int, place: CGFloat }
     package let instance: Int, node: Int32, identity: UInt64, offset: CGPoint, content: CGSize, size: CGSize
     package private(set) var row: Row?, lead: CGFloat = 0
+    package private(set) var draggedPage: (count: Int, selected: Int, kept: Int)?
     package var isPulled: Bool {
         func beyond(_ offset: CGFloat, _ content: CGFloat, _ size: CGFloat) -> Bool { offset < 0 || offset > max(0, content - size) }
         return beyond(offset.x, content.width, size.width) || beyond(offset.y, content.height, size.height)
     }
 
-    package typealias Motion = (flags: UInt8, deadline: Double, revision: UInt64, scrolls: [LoomRustScroll], needsHostTexts: Bool, hasLiftedRow: Bool, tab: UInt8)
+    package typealias Motion = (flags: UInt8, deadline: Double, revision: UInt64, scrolls: [LoomRustScroll], needsHostTexts: Bool, hasLiftedRow: Bool, tab: UInt8, holdsPagers: Bool)
     package static func read(motion bytes: [UInt8]) -> Motion? {
         var reader = LoomRustReader(bytes)
         guard let flags = reader.byte(), let deadline = reader.double(), let revision = reader.integer(8) else { return nil }
-        var scrolls: [LoomRustScroll] = [], needsHostTexts = false, hasLiftedRow = false, tab: UInt8 = 0
+        var scrolls: [LoomRustScroll] = [], needsHostTexts = false, hasLiftedRow = false, tab: UInt8 = 0, holdsPagers = false
         while !reader.isAtEnd {
             guard let instance = reader.count() else { return nil }
             if instance == UInt32.max - 3 {
@@ -23,6 +24,12 @@ package struct LoomRustScroll {
                 break
             }
             if instance == UInt32.max - 1 { needsHostTexts = true; continue }
+            if instance == UInt32.max - 6 {
+                guard !scrolls.isEmpty, let count = reader.count(), let shown = reader.count(), let kept = reader.count() else { return nil }
+                scrolls[scrolls.count - 1].draggedPage = (count, shown - 1, kept - 1)
+                holdsPagers = true
+                continue
+            }
             if instance == UInt32.max - 4 { hasLiftedRow = true; continue }
             if instance == UInt32.max - 5 {
                 guard let state = reader.byte(), state <= 3 else { return nil }
@@ -43,7 +50,7 @@ package struct LoomRustScroll {
                 scrolls.append(LoomRustScroll(instance: instance, node: node, identity: identity, offset: CGPoint(x: x, y: y), content: content, size: size))
             }
         }
-        return (flags, deadline, revision, scrolls, needsHostTexts, hasLiftedRow, tab)
+        return (flags, deadline, revision, scrolls, needsHostTexts, hasLiftedRow, tab, holdsPagers)
     }
 }
 
