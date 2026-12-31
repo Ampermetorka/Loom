@@ -132,9 +132,31 @@ impl Text {
         }
     }
 
-    fn boundary(&self, offset: usize, line: Line) -> (usize, bool) {
+    fn boundary(&self, offset: usize, number: usize) -> (usize, bool) {
+        let line = self.lines[number];
+        // A line break takes the same number of bytes and UTF-16 units.
+        let end = self
+            .lines
+            .get(number + 1)
+            .map_or(self.text.len(), |next| next.byte - (next.start - line.end));
+        if offset == line.end {
+            return (end, false);
+        }
+        // Only ASCII can have equal byte and UTF-16 lengths.
+        if end - line.byte == line.end - line.start {
+            return (line.byte + (offset - line.start), false);
+        }
+        if line.end - offset < offset - line.start {
+            let mut units = line.end;
+            for (byte, c) in self.text[line.byte..end].char_indices().rev() {
+                units -= c.len_utf16();
+                if units <= offset {
+                    return (line.byte + byte, units < offset);
+                }
+            }
+        }
         let mut units = line.start;
-        for (byte, c) in self.text[line.byte..].char_indices() {
+        for (byte, c) in self.text[line.byte..end].char_indices() {
             if units == offset {
                 return (line.byte + byte, false);
             }
@@ -143,7 +165,7 @@ impl Text {
                 return (line.byte + byte, true);
             }
         }
-        (self.text.len(), false)
+        (end, false)
     }
 
     fn replace_breaks(
@@ -181,8 +203,12 @@ impl Text {
         }
         let line = self.line(start);
         let last = self.line(end);
-        let (a, split_a) = self.boundary(start, self.lines[line]);
-        let (b, split_b) = self.boundary(end, self.lines[last]);
+        let (a, split_a) = self.boundary(start, line);
+        let (b, split_b) = if start == end {
+            (a, split_a)
+        } else {
+            self.boundary(end, last)
+        };
         let after = if split_b {
             b + self.text[b..].chars().next().unwrap().len_utf8()
         } else {

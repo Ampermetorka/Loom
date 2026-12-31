@@ -359,6 +359,30 @@ fn edits_as_ranges_give_the_same_text_as_the_whole_text() {
 }
 
 #[test]
+fn ranged_edits_use_utf16_from_either_end_of_a_line() {
+    for ending in ["", "\n", "\r\n", "\r"] {
+        for line in ["plain", "🙂aé👩‍👧b🙂", "e\u{301}👋"] {
+            let prefix = "🦀\r\n";
+            let source = format!("{prefix}{line}{ending}");
+            let original = Text::new(source.clone());
+            let pos = |character| Position { line: 1, character };
+            let start = prefix.encode_utf16().count();
+            let len = line.encode_utf16().count();
+            for a in 0..=len + 1 {
+                for b in a..=len + 1 {
+                    let mut expected = source.encode_utf16().collect::<Vec<_>>();
+                    expected.splice(start + a.min(len)..start + b.min(len), "é".encode_utf16());
+                    let mut edited = original.clone();
+                    assert!(edited.replace(pos(a), pos(b), "é"));
+                    assert_eq!(edited.as_str(), String::from_utf16_lossy(&expected));
+                    check_positions(&edited);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn inserting_and_joining_lines_keeps_the_surrounding_positions() {
     for text in ["α🙂\na\r\n\n👩‍👧", "\r🙂\nα\r\nb\r", "a\nb\nc\n"] {
         let original = Text::new(text.into());
