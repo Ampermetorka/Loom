@@ -1,3 +1,6 @@
+#[path = "navigation_events.rs"]
+mod navigation_events;
+
 use super::super::{
     queries::query,
     stage::{Reply, Stage, packet},
@@ -18,11 +21,16 @@ fn advance(stage: &Stage, data: &[u8]) -> u32 {
     answer.state
 }
 
-fn open(width: f64, rtl: bool, reduced: bool) -> Stage {
+fn navigation_stage(width: f64, rtl: bool) -> Stage {
     let mut stage = Stage::open(include_str!("../../../../compiler/plans/NavigationLayout.loom"));
     stage.size = [width, 600.];
     stage.right_to_left = rtl;
     stage.draw(0., &[]);
+    stage
+}
+
+fn open(width: f64, rtl: bool, reduced: bool) -> Stage {
+    let mut stage = navigation_stage(width, rtl);
     ask(&stage, &[Text("open"), Int(1), Int('A' as i64), Int(1), Double(0.4), Bool(reduced)]);
     stage.draw(0., &[]);
     stage

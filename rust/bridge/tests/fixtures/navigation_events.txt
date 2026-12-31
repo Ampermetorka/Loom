@@ -1,0 +1,951 @@
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+back still | B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus
+finish |
+window | A.willAppear A.didAppear
+push B slow | A.detach B.ready?
+ready B | A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+window | A.willAppear A.didAppear
+push B slow | A.detach B.ready?
+wait 250 | A.willDisappear+ B.willAppear+ B.display
+ready B |
+finish | A.didDisappear+ B.didAppear+ B.focus
+window | A.willAppear A.didAppear
+push B slow | A.detach B.ready?
+push C slow | A.detach C.ready?
+ready B |
+ready C | A.willDisappear+ C.willAppear+ C.display
+finish | A.didDisappear+ C.didAppear+ C.focus
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push B | B.detach B.ready? B.willDisappear B.didDisappear B.willAppear B.didAppear
+push C identical |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+push D clear | C.detach D.ready? B.removed C.removed C.willDisappear+ D.willAppear+ D.display
+finish | C.didDisappear+ D.didAppear+ D.focus
+main | A.willAppear A.didAppear
+push P | A.detach A.allow P.ready? A.willDisappear P.display P.willAppear A.didDisappear P.didAppear P.focus
+finish |
+push B | P.detach P.allow B.ready? P.willDisappear+ B.willAppear+ B.display
+finish | P.didDisappear+ B.didAppear+ B.focus
+push C denied | B.detach B.allow
+push P | B.detach B.allow P.ready? B.removed B.willDisappear+ P.willAppear+ P.display
+finish | B.didDisappear+ P.didAppear+ P.focus
+window | A.willAppear A.didAppear
+push B take | B.intercept
+push C pass | C.intercept A.detach C.ready? A.willDisappear+ C.willAppear+ C.display
+finish | A.didDisappear+ C.didAppear+ C.focus
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+back deny | B.back?
+back | B.back? B.removed B.willDisappear+ A.willAppear+ A.display
+back |
+finish | B.didDisappear+ A.didAppear+ A.focus
+back | A.back? A.empty
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display
+finish | C.didDisappear+ D.didAppear+ D.focus
+to 1 | C.removed D.removed D.willDisappear B.display B.willAppear D.didDisappear B.didAppear B.focus
+to 1 | B.willDisappear B.didDisappear B.willAppear B.didAppear
+to 6 |
+to -1 | B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+empty | C.removed B.removed C.willDisappear+ A.willAppear+ A.display
+finish | C.didDisappear+ A.didAppear+ A.focus
+empty |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+close |
+finish | A.didDisappear+ B.didAppear+ B.focus
+close | B.removed B.willDisappear+ A.willAppear+ A.display
+finish | B.didDisappear+ A.didAppear+ A.focus
+close |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+remove B | B.removed
+remove C | C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus C.removed
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display
+finish | C.didDisappear+ D.didAppear+ D.focus
+until B | D.removed C.removed D.willDisappear B.display B.willAppear D.didDisappear B.didAppear B.focus
+all |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 100 | B.swipe2 A.swipe2
+move 120 | B.swipe2 A.swipe2
+end | B.swipe3 A.swipe3 B.back? B.removed B.willDisappear+ A.willAppear+ A.display
+finish | B.didDisappear+ A.didAppear+ A.focus
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 20 | B.swipe2 A.swipe2
+move 20 | B.swipe2 A.swipe2
+end | B.swipe4 A.swipe4
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 100 | B.swipe2 A.swipe2
+cancel | B.swipe4 A.swipe4
+finish |
+window | A.willAppear A.didAppear
+push B disabled | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+end |
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 120 | B.swipe2 A.swipe2
+move 120 | B.swipe2 A.swipe2
+veto |
+end | B.swipe3 A.swipe3 B.back? B.swipe4 A.swipe4
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 120 | B.swipe2 A.swipe2
+move 120 | B.swipe2 A.swipe2
+sheet |
+end | B.swipe3 A.swipe3 B.swipe4 A.swipe4
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+shutdown |
+finish | A.didDisappear+ B.didAppear+ B.focus
+main | A.willAppear A.didAppear
+backKey rejected | A.back A.back? A.empty A.rejected
+escape rejected | A.escape A.back? A.empty A.rejected
+next rejected | A.next A.rejected
+return rejected | A.return A.rejected
+main | A.willAppear A.didAppear
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display
+backKey rejected | B.invoked
+escape rejected | B.invoked
+next invoked | B.invoked
+return invoked | B.return B.invoked
+finish | A.didDisappear+ B.didAppear+ B.focus
+sheet |
+backKey rejected | B.invokeNext
+escape rejected | B.invokeNext
+next invoked | B.invokeNext
+return next | B.return B.invokeNext
+main | A.willAppear A.didAppear
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+backKey invoked | B.back B.invoked
+escape next | B.escape B.invokeNext
+next next | B.next B.invokeNext
+next invoked | B.next B.invoked
+return invoked | B.return B.invoked
+backKey rejected | B.back B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus B.invoked
+finish |
+main | A.willAppear A.didAppear
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+escape rejected | B.escape B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus B.invoked
+finish |
+window | A.willAppear A.didAppear
+embedded rejected | A.escape A.rejected
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+embedded invoked | B.escape B.invoked
+embedded next | B.escape B.invokeNext
+embedded rejected | B.escape B.back? B.removed B.willDisappear+ A.willAppear+ A.display B.invoked
+finish | B.didDisappear+ A.didAppear+ A.focus
+window | A.willAppear A.didAppear
+focus | A.focused
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.blur A.didDisappear+ B.didAppear+ B.focus
+back | B.back? B.removed B.willDisappear+ A.willAppear+ A.display
+finish | B.didDisappear+ A.didAppear+ A.focus A.focused
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | A.didDisappear+ B.didDisappear+ C.didAppear+ C.focus
+back | C.back? C.removed C.willDisappear+ B.willAppear+ B.display
+finish | C.didDisappear+ B.didAppear+ B.focus
+main | A.willAppear A.didAppear
+push B slow | A.detach A.allow B.ready?
+push C denied | A.detach A.allow
+ready B | A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+window | A.willAppear A.didAppear
+push B slow | A.detach B.ready?
+push C take | C.intercept
+ready B | A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+main | A.willAppear A.didAppear
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+veto |
+escape rejected | B.escape B.back? B.invoked
+backKey rejected | B.back B.back? B.invoked
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+to 0 | B.removed C.removed C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus
+finish |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+sheet |
+finish | A.didDisappear+ B.didAppear+
+window | A.willAppear A.didAppear
+push B bypass | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 120 | B.swipe2 A.swipe2
+move 120 | B.swipe2 A.swipe2
+veto |
+end | B.swipe3 A.swipe3 B.removed B.willDisappear+ A.willAppear+ A.display
+finish | B.didDisappear+ A.didAppear+ A.focus
+window | A.willAppear A.didAppear
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | B.didAppear+ B.focus
+back | B.back? B.removed B.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus
+finish | B.didDisappear+
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+begin 10 | B.swipe1 A.swipe1
+move 60 | B.swipe2 A.swipe2
+push C | B.detach C.ready? B.swipe4 B.swipe4 B.willDisappear+ C.willAppear+ C.display
+finish | B.didDisappear+ C.didAppear+ C.focus
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C slow | B.detach C.ready?
+back | B.back? B.removed B.willDisappear+ A.willAppear+ A.display
+ready C | A.willDisappear+ C.willAppear+ C.display A.didDisappear+
+finish | B.didDisappear+ C.didAppear+ C.focus
+window | A.willAppear A.didAppear
+push B slow | A.detach B.ready?
+withdraw B |
+ready B |
+wait 250 |
+window | A.willAppear A.didAppear
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display
+finish | A.didDisappear+ B.didAppear+ B.focus
+push C slow | B.detach C.ready?
+push D | B.detach D.ready? B.willDisappear+ D.willAppear+ D.display
+ready C |
+finish | B.didDisappear+ D.didAppear+ D.focus
+main 320 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C keeps | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display B.didDisappear+ | C AC -
+finish | C.didAppear+ C.focus | C AC B
+root D | | C DC A
+back | C.back? C.removed C.willDisappear+ D.willAppear+ D.display D.didAppear+ D.focus | D D C
+finish | C.didDisappear+ | D D -
+push E slow | D.detach D.allow E.ready? | D D -
+ready E | D.willDisappear+ E.willAppear+ E.display | E DE -
+back | | E DE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E DE -
+main 1100 | A.willAppear A.didAppear | A A -
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+begin 10 | C.swipe1 B.swipe1 | C ABC -
+move 130 | C.swipe2 B.swipe2 | C ABC -
+cancel | C.swipe4 B.swipe4 | C ABC -
+finish | | C ABC -
+push D slow | C.detach C.allow D.ready? | C ABC -
+ready D | C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ABCDE -
+to 0 | B.removed C.removed D.didDisappear+ D.removed E.didAppear+ E.focus E.removed E.willDisappear A.display A.willAppear E.didDisappear A.didAppear A.focus | A A BCDE
+empty | | A A -
+finish | | A A -
+window 1100 | A.willAppear A.didAppear | A A -
+push B primary | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C slow | B.detach C.ready? | B AB -
+ready C | B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D slow | C.detach D.ready? | C ABC -
+ready D | C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+push E keeps | D.detach E.ready? D.willDisappear+ E.willAppear+ E.display | E ABCDE -
+finish | E.didAppear+ E.focus | E ABCDE -
+root A | | E ABCDE -
+empty | E.removed D.removed C.removed B.removed E.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus | A A BCDE
+finish | E.didDisappear+ | A A -
+back deny | A.back? | A A -
+width 340 | | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+window 320 | A.willAppear A.didAppear | A A -
+push B clear | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+to 0 | B.didDisappear+ B.removed C.didAppear+ C.focus C.removed C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus | A A BC
+push D | A.detach D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+finish | A.didDisappear+ D.didAppear+ D.focus | D AD -
+width 340 | | D AD -
+frame | | D AD -
+width 980 | | D AD -
+frame | | D AD -
+close | D.removed D.willDisappear+ A.willAppear+ A.display | A A -
+finish | D.didDisappear+ A.didAppear+ A.focus | A A D
+width 340 | | A A -
+width 340 | | A A -
+frame | | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+window 1100 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C slow | B.detach C.ready? | B AB -
+ready C | B.willDisappear+ C.willAppear+ C.display | C AC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C AC B
+root A | | C AC -
+empty | C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+push D | A.detach D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+finish | A.didDisappear+ D.didAppear+ D.focus | D AD -
+begin 10 | D.swipe1 A.swipe1 | D AD -
+move 40 | D.swipe2 A.swipe2 | D AD -
+end | D.swipe4 A.swipe4 | D AD -
+finish | | D AD -
+close | D.removed D.willDisappear+ A.willAppear+ A.display | A A -
+finish | D.didDisappear+ A.didAppear+ A.focus | A A D
+width 340 | | A A -
+shutdown | | A A -
+finish | | A A -
+main 375 | A.willAppear A.didAppear | A A -
+push B primary | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C slow | B.detach B.allow C.ready? | B AB -
+ready C | B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D primary | C.detach C.allow D.ready? B.removed C.removed C.willDisappear+ D.willAppear+ D.display | D AD B
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+width 980 | | D AD -
+frame | | D AD -
+width 340 | | D AD -
+empty | D.removed D.willDisappear+ A.willAppear+ A.display | A A -
+finish | D.didDisappear+ A.didAppear+ A.focus | A A D
+window 320 | A.willAppear A.didAppear | A A -
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+back deny | B.back? | B AB -
+finish | | B AB -
+back still | B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus | A A B
+finish | | A A -
+push C clear | A.detach C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+back | C.back? C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+back deny | A.back? | A A -
+width 340 | | A A -
+back deny | A.back? | A A -
+width 340 | | A A -
+width 980 | | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+window 860 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C primary | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C AC B
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ACD -
+begin 10 | D.swipe1 C.swipe1 | D ACD -
+move 40 | D.swipe2 C.swipe2 | D ACD -
+cancel | D.swipe4 C.swipe4 | D ACD -
+finish | | D ACD -
+push E | D.detach E.ready? D.willDisappear+ E.willAppear+ E.display | E ACDE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ACDE -
+begin 10 | E.swipe1 D.swipe1 | E ACDE -
+move 440 | E.swipe2 D.swipe2 | E ACDE -
+end | E.swipe4 D.swipe4 | E ACDE -
+push F | E.detach F.ready? E.willDisappear+ F.willAppear+ F.display | F ACDEF -
+shutdown | | F ACDEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F ACDEF -
+main 375 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+to 0 | C.didAppear+ C.focus C.removed C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus | A A BC
+push D | A.detach A.allow D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+finish | B.didDisappear+ A.didDisappear+ D.didAppear+ D.focus | D AD -
+back | D.back? D.removed D.willDisappear A.display A.willAppear D.didDisappear A.didAppear A.focus | A A D
+finish | | A A -
+push E primary | A.detach A.allow E.ready? A.willDisappear E.display E.willAppear A.didDisappear E.didAppear E.focus | E AE -
+finish | | E AE -
+push F slow | E.detach E.allow F.ready? | E AE -
+wait 250 | E.willDisappear+ F.willAppear+ F.display | F AEF -
+ready F | | F AEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F AEF -
+width 340 | | F AEF -
+back deny | F.back? | F AEF -
+width 980 | | F AEF -
+back | F.back? F.removed F.willDisappear+ E.willAppear+ E.display | E AE -
+finish | F.didDisappear+ E.didAppear+ E.focus | E AE F
+main 320 | A.willAppear A.didAppear | A A -
+push B clear | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C purpose | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D slow | C.detach C.allow D.ready? | C ABC -
+wait 250 | C.willDisappear+ D.willAppear+ D.display | D ABD -
+ready D | | D ABD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABD C
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ABDE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ABDE -
+remove E stay | E.removed | E ABD -
+empty | D.removed B.removed E.willDisappear+ A.willAppear+ A.display | A A BD
+close | | A A -
+finish | E.didDisappear+ A.didAppear+ A.focus | A A E
+main 1100 | A.willAppear A.didAppear | A A -
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+close | B.removed B.willDisappear+ A.willAppear+ A.display | A A -
+finish | B.didDisappear+ A.didAppear+ A.focus | A A B
+push C | A.detach A.allow C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+push D clear | C.detach C.allow D.ready? C.removed C.willDisappear D.display D.willAppear C.didDisappear D.didAppear D.focus | D AD C
+finish | A.didDisappear+ | D AD -
+width 980 | | D AD -
+frame | | D AD -
+back | D.back? D.removed D.willDisappear A.display A.willAppear D.didDisappear A.didAppear A.focus | A A D
+finish | | A A -
+frame | | A A -
+frame | | A A -
+frame | | A A -
+width 340 | | A A -
+width 980 | | A A -
+back deny | A.back? | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+main 860 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C AC B
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+frame | | D ACD -
+remove C | C.didDisappear+ C.removed | D AD C
+finish | D.didAppear+ D.focus | D AD -
+width 340 | | D AD -
+frame | | D AD -
+push E clear | D.detach D.allow E.ready? D.removed D.willDisappear E.display E.willAppear D.didDisappear E.didAppear E.focus | E AE D
+finish | | E AE -
+push F slow | E.detach E.allow F.ready? | E AE -
+wait 250 | E.willDisappear+ F.willAppear+ F.display | F AEF -
+ready F | | F AEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F AEF -
+back | F.back? F.removed F.willDisappear+ E.willAppear+ E.display | E AE -
+finish | F.didDisappear+ E.didAppear+ E.focus | E AE F
+window 860 | A.willAppear A.didAppear | A A -
+push B clear | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+root A | | B AB -
+empty | B.removed B.willDisappear+ A.willAppear+ A.display | A A -
+finish | B.didDisappear+ A.didAppear+ A.focus | A A B
+width 980 | | A A -
+frame | | A A -
+push C primary | A.detach C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+close | | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+window 375 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C keeps | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display B.didDisappear+ | C AC -
+finish | C.didAppear+ C.focus | C AC B
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D AD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+begin 10 | D.swipe1 A.swipe1 | D AD -
+move 270 | D.swipe2 A.swipe2 | D AD -
+end | D.swipe4 A.swipe4 | D AD -
+finish | | D AD -
+push E slow | D.detach E.ready? | D AD -
+ready E | D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+frame | | E ADE -
+finish | | E ADE -
+window 320 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+root A | | B AB -
+empty | B.removed B.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus | A A B
+finish | B.didDisappear+ | A A -
+width 340 | | A A -
+frame | | A A -
+root A | A.willDisappear A.didDisappear A.willAppear A.didAppear | A A -
+empty | | A A -
+finish | | A A -
+push C | A.detach C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+remove C stay | C.removed | C A -
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D AD -
+back | | D AD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+window 375 | A.willAppear A.didAppear | A A -
+push B primary | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+back still | B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus | A A B
+finish | | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+push C | A.detach C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+remove C stay | C.removed | C A -
+back | A.back? A.empty | C A -
+finish | | C A -
+back still | A.back? A.empty | C A -
+finish | | C A -
+width 340 | | C A -
+frame | | C A -
+width 340 | | C A -
+back deny | A.back? | C A -
+finish | | C A -
+window 1100 | A.willAppear A.didAppear | A A -
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | B.didDisappear+ C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+push E primary | D.detach E.ready? D.willDisappear+ E.willAppear+ E.display | E ABCDE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ABCDE -
+width 980 | | E ABCDE -
+frame | | E ABCDE -
+empty | E.removed D.removed C.removed B.removed E.willDisappear+ A.willAppear+ A.display | A A BCD
+finish | E.didDisappear+ A.didAppear+ A.focus | A A E
+frame | | A A -
+width 340 | | A A -
+width 980 | | A A -
+push F | A.detach F.ready? A.willDisappear+ F.willAppear+ F.display | F AF -
+shutdown | | F AF -
+finish | A.didDisappear+ F.didAppear+ F.focus | F AF -
+main 320 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C primary | B.detach B.allow C.ready? B.removed B.willDisappear C.display C.willAppear B.didDisappear C.didAppear C.focus | C AC B
+finish | | C AC -
+close | C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+push D slow | A.detach A.allow D.ready? | A A -
+ready D | A.willDisappear+ D.willAppear+ D.display | D AD -
+finish | A.didDisappear+ D.didAppear+ D.focus | D AD -
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+begin 10 | E.swipe1 D.swipe1 | E ADE -
+move 270 | E.swipe2 D.swipe2 | E ADE -
+cancel | E.swipe4 D.swipe4 | E ADE -
+finish | | E ADE -
+back deny | E.back? | E ADE -
+width 980 | | E ADE -
+frame | | E ADE -
+finish | | E ADE -
+window 375 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+push D keeps | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD B
+finish | B.didDisappear+ D.didAppear+ D.focus | D ACD -
+push E slow | D.detach E.ready? | D ACD -
+wait 250 | D.willDisappear+ E.willAppear+ E.display | E ACE -
+ready E | | E ACE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ACE D
+push F | E.detach F.ready? E.willDisappear+ F.willAppear+ F.display | F ACEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F ACEF -
+begin 10 | F.swipe1 E.swipe1 | F ACEF -
+move 270 | F.swipe2 E.swipe2 | F ACEF -
+cancel | F.swipe4 E.swipe4 | F ACEF -
+finish | | F ACEF -
+push G clear | F.detach G.ready? C.removed E.removed F.removed F.willDisappear+ G.willAppear+ G.display | G AG CE
+close | | G AG -
+finish | F.didDisappear+ G.didAppear+ G.focus | G AG F
+window 860 | A.willAppear A.didAppear | A A -
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C purpose | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ABD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABD C
+begin 10 | D.swipe1 B.swipe1 | D ABD -
+move 40 | D.swipe2 B.swipe2 | D ABD -
+cancel | D.swipe4 B.swipe4 | D ABD -
+finish | | D ABD -
+push E clear | D.detach E.ready? B.removed D.removed D.willDisappear+ E.willAppear+ E.display | E AE B
+finish | D.didDisappear+ E.didAppear+ E.focus | E AE D
+close | E.removed E.willDisappear+ A.willAppear+ A.display | A A -
+finish | E.didDisappear+ A.didAppear+ A.focus | A A E
+back deny | A.back? | A A -
+back deny | A.back? | A A -
+width 340 | | A A -
+close | | A A -
+finish | | A A -
+main 860 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+back still | B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus | A A B
+finish | | A A -
+push C | A.detach A.allow C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+to 0 | C.didAppear+ C.focus C.removed A.didDisappear+ C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus | A A C
+push D | A.detach A.allow D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+empty | D.removed A.didDisappear+ D.willDisappear+ A.willAppear+ A.display D.didDisappear+ | A A -
+finish | A.didAppear+ A.focus | A A D
+window 860 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+push D clear | C.detach D.ready? C.removed C.willDisappear D.display D.willAppear C.didDisappear D.didAppear D.focus | D AD BC
+finish | B.didDisappear+ | D AD -
+push E | D.detach E.ready? D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+push F | E.detach F.ready? E.willDisappear+ F.willAppear+ F.display | F ADEF -
+to 0 | D.removed E.didDisappear+ E.removed F.didAppear+ F.focus F.removed F.willDisappear A.display A.willAppear F.didDisappear A.didAppear A.focus | A A DEF
+push G | A.detach G.ready? A.willDisappear+ G.willAppear+ G.display | G AG -
+finish | A.didDisappear+ G.didAppear+ G.focus | G AG -
+push H purpose | G.detach H.ready? G.willDisappear+ H.willAppear+ H.display | H AGH -
+finish | G.didDisappear+ H.didAppear+ H.focus | H AGH -
+frame | | H AGH -
+width 980 | | H AGH -
+back | H.back? H.removed H.willDisappear+ G.willAppear+ G.display | G AG -
+finish | H.didDisappear+ G.didAppear+ G.focus | G AG H
+main 320 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+push C slow | B.detach B.allow C.ready? | B AB -
+ready C | B.willDisappear+ C.willAppear+ C.display | C AC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C AC B
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+push E keeps | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ACDE -
+finish | C.didDisappear+ E.didAppear+ E.focus | E ACDE -
+close | E.removed D.removed C.removed E.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus | A A CDE
+finish | E.didDisappear+ | A A -
+push F primary | A.detach A.allow F.ready? A.willDisappear F.display F.willAppear A.didDisappear F.didAppear F.focus | F AF -
+finish | | F AF -
+frame | | F AF -
+frame | | F AF -
+back deny | F.back? | F AF -
+width 340 | | F AF -
+frame | | F AF -
+back deny | F.back? | F AF -
+finish | | F AF -
+window 375 | A.willAppear A.didAppear | A A -
+push B clear | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+push D clear | C.detach D.ready? B.didDisappear+ B.removed C.removed C.willDisappear+ D.willAppear+ D.display | D AD B
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+root E | | D ED A
+back deny | D.back? | D ED -
+finish | | D ED -
+push F purpose | D.detach F.ready? D.willDisappear+ F.willAppear+ F.display | F EDF -
+empty | F.removed D.didDisappear+ D.removed F.willDisappear+ E.willAppear+ E.display F.didDisappear+ | E E D
+finish | E.didAppear+ E.focus | E E F
+main 1100 | A.willAppear A.didAppear | A A -
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C slow | B.detach B.allow C.ready? | B AB -
+ready C | B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D clear | C.detach C.allow D.ready? B.removed C.removed C.willDisappear+ D.willAppear+ D.display | D AD B
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+remove E | E.willDisappear D.display D.willAppear E.didDisappear D.didAppear D.focus E.removed | D AD E
+finish | | D AD -
+push F | D.detach D.allow F.ready? D.willDisappear+ F.willAppear+ F.display | F ADF -
+finish | D.didDisappear+ F.didAppear+ F.focus | F ADF -
+width 980 | | F ADF -
+frame | | F ADF -
+frame | | F ADF -
+back deny | F.back? | F ADF -
+close | F.removed D.removed F.willDisappear+ A.willAppear+ A.display | A A D
+finish | F.didDisappear+ A.didAppear+ A.focus | A A F
+window 320 | A.willAppear A.didAppear | A A -
+push B primary | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+root C | | B CB A
+back deny | B.back? | B CB -
+finish | | B CB -
+width 340 | | B CB -
+frame | | B CB -
+push D slow | B.detach D.ready? | B CB -
+wait 250 | B.willDisappear+ D.willAppear+ D.display | D CBD -
+ready D | | D CBD -
+finish | B.didDisappear+ D.didAppear+ D.focus | D CBD -
+push E | D.detach E.ready? D.willDisappear+ E.willAppear+ E.display | E CBDE -
+to 0 | B.removed D.didDisappear+ D.removed E.didAppear+ E.focus E.removed E.willDisappear C.display C.willAppear E.didDisappear C.didAppear C.focus | C C BDE
+push F | C.detach F.ready? C.willDisappear+ F.willAppear+ F.display | F CF -
+finish | C.didDisappear+ F.didAppear+ F.focus | F CF -
+width 980 | | F CF -
+frame | | F CF -
+empty | F.removed F.willDisappear+ C.willAppear+ C.display | C C -
+finish | F.didDisappear+ C.didAppear+ C.focus | C C F
+window 320 | A.willAppear A.didAppear | A A -
+push B keeps | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | B.didAppear+ B.focus | B AB -
+back | B.back? B.removed B.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus | A A B
+finish | B.didDisappear+ | A A -
+back | A.back? A.empty | A A -
+finish | | A A -
+root C | A.willDisappear C.display C.willAppear A.didDisappear C.didAppear C.focus | C C A
+empty | | C C -
+finish | | C C -
+push D purpose | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D CD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D CD -
+width 340 | | D CD -
+width 340 | | D CD -
+width 980 | | D CD -
+back deny | D.back? | D CD -
+back deny | D.back? | D CD -
+frame | | D CD -
+back | D.back? D.removed D.willDisappear+ C.willAppear+ C.display | C C -
+finish | D.didDisappear+ C.didAppear+ C.focus | C C D
+main 320 | A.willAppear A.didAppear | A A -
+push B primary | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+to 0 | B.didDisappear+ B.removed C.didAppear+ C.focus C.removed C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus | A A BC
+push D | A.detach A.allow D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+finish | A.didDisappear+ D.didAppear+ D.focus | D AD -
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+begin 10 | E.swipe1 D.swipe1 | E ADE -
+move 270 | E.swipe2 D.swipe2 | E ADE -
+end | E.swipe4 D.swipe4 | E ADE -
+finish | | E ADE -
+push F | E.detach E.allow F.ready? E.willDisappear+ F.willAppear+ F.display | F ADEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F ADEF -
+begin 10 | F.swipe1 E.swipe1 | F ADEF -
+move 130 | F.swipe2 E.swipe2 | F ADEF -
+end | F.swipe4 E.swipe4 | F ADEF -
+close | F.removed E.removed D.removed F.willDisappear+ A.willAppear+ A.display | A A DE
+finish | F.didDisappear+ A.didAppear+ A.focus | A A F
+main 1100 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+width 980 | | B AB -
+frame | | B AB -
+push C clear | B.detach B.allow C.ready? B.removed B.willDisappear C.display C.willAppear B.didDisappear C.didAppear C.focus | C AC B
+finish | | C AC -
+width 340 | | C AC -
+frame | | C AC -
+empty | C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+width 980 | | A A -
+width 980 | | A A -
+width 340 | | A A -
+frame | | A A -
+finish | | A A -
+main 860 | A.willAppear A.didAppear | A A -
+push B primary | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+empty | B.removed B.willDisappear+ A.willAppear+ A.display | A A -
+finish | B.didDisappear+ A.didAppear+ A.focus | A A B
+push C slow | A.detach A.allow C.ready? | A A -
+wait 250 | A.willDisappear+ C.willAppear+ C.display | C AC -
+ready C | | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+width 340 | | C AC -
+frame | | C AC -
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ACD -
+remove D | D.willDisappear C.display C.willAppear D.didDisappear C.didAppear C.focus D.removed | C AC D
+close | C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+main 1100 | A.willAppear A.didAppear | A A -
+push B primary | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+remove C stay | C.removed | C AB -
+empty | B.removed C.willDisappear+ A.willAppear+ A.display | A A B
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+push E clear | A.detach A.allow E.ready? A.willDisappear E.display E.willAppear A.didDisappear E.didAppear E.focus | E AE -
+finish | | E AE -
+push F primary | E.detach E.allow F.ready? E.removed E.willDisappear F.display F.willAppear E.didDisappear F.didAppear F.focus | F AF E
+finish | | F AF -
+root G | | F GF A
+back | F.back? F.removed F.willDisappear+ G.willAppear+ G.display | G G -
+back deny | | G G -
+finish | F.didDisappear+ G.didAppear+ G.focus | G G F
+window 320 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C AC B
+begin 10 | C.swipe1 A.swipe1 | C AC -
+move 130 | C.swipe2 A.swipe2 | C AC -
+end | C.swipe4 A.swipe4 | C AC -
+finish | | C AC -
+root A | | C AC -
+empty | C.removed C.willDisappear+ A.willAppear+ A.display | A A -
+finish | C.didDisappear+ A.didAppear+ A.focus | A A C
+push D | A.detach D.ready? A.willDisappear+ D.willAppear+ D.display | D AD -
+to 0 | D.didAppear+ D.focus D.removed A.didDisappear+ D.willDisappear A.display A.willAppear D.didDisappear A.didAppear A.focus | A A D
+push E | A.detach E.ready? A.willDisappear+ E.willAppear+ E.display | E AE -
+finish | A.didDisappear+ E.didAppear+ E.focus | E AE -
+push F slow | E.detach F.ready? | E AE -
+wait 250 | E.willDisappear+ F.willAppear+ F.display | F AEF -
+shutdown | | F AEF -
+finish | E.didDisappear+ F.didAppear+ F.focus | F AEF -
+main 375 | A.willAppear A.didAppear | A A -
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C primary | B.detach B.allow C.ready? B.removed B.willDisappear C.display C.willAppear B.didDisappear C.didAppear C.focus | C AC B
+finish | | C AC -
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ACD -
+begin 10 | D.swipe1 C.swipe1 | D ACD -
+empty | D.removed C.removed D.willDisappear+ A.willAppear+ A.display A.didAppear+ A.focus | A A CD
+finish | D.didDisappear+ | A A -
+main 1100 | A.willAppear A.didAppear | A A -
+push B clear | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C slow | B.detach B.allow C.ready? | B AB -
+wait 250 | B.willDisappear+ C.willAppear+ C.display | C ABC -
+ready C | | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ABCDE -
+push F clear | E.detach E.allow F.ready? B.removed C.removed D.didDisappear+ D.removed E.removed E.willDisappear+ F.willAppear+ F.display | F AF BCD
+finish | E.didDisappear+ F.didAppear+ F.focus | F AF E
+back deny | F.back? | F AF -
+finish | | F AF -
+width 980 | | F AF -
+empty | F.removed F.willDisappear+ A.willAppear+ A.display | A A -
+finish | F.didDisappear+ A.didAppear+ A.focus | A A F
+window 860 | A.willAppear A.didAppear | A A -
+push B primary | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C primary | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+begin 10 | D.swipe1 C.swipe1 | D ABCD -
+move 440 | D.swipe2 C.swipe2 | D ABCD -
+cancel | D.swipe4 C.swipe4 | D ABCD -
+finish | | D ABCD -
+empty | D.removed C.removed B.removed D.willDisappear+ A.willAppear+ A.display | A A BC
+finish | D.didDisappear+ A.didAppear+ A.focus | A A D
+push E | A.detach E.ready? A.willDisappear+ E.willAppear+ E.display | E AE -
+finish | A.didDisappear+ E.didAppear+ E.focus | E AE -
+begin 10 | E.swipe1 A.swipe1 | E AE -
+move 40 | E.swipe2 A.swipe2 | E AE -
+back deny | | E AE -
+finish | | E AE -
+main 860 | A.willAppear A.didAppear | A A -
+push B | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+remove C stay | C.removed | C AB -
+back | B.back? B.removed C.willDisappear A.display A.willAppear C.didDisappear A.didAppear A.focus | A A BC
+finish | | A A -
+push E | A.detach A.allow E.ready? A.willDisappear+ E.willAppear+ E.display | E AE -
+push F keeps | E.detach E.allow F.ready? E.willDisappear+ F.willAppear+ F.display | F AEF -
+finish | A.didDisappear+ F.didAppear+ F.focus | F AEF -
+push G | F.detach F.allow G.ready? F.willDisappear+ G.willAppear+ G.display | G AEG -
+to 0 | E.removed G.didAppear+ G.focus G.removed G.willDisappear A.display A.willAppear G.didDisappear A.didAppear A.focus | A A EFG
+push H | A.detach A.allow H.ready? A.willDisappear+ H.willAppear+ H.display | H AH -
+close | | H AH -
+finish | F.didDisappear+ A.didDisappear+ H.didAppear+ H.focus | H AH -
+window 375 | A.willAppear A.didAppear | A A -
+push B | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+width 980 | | B AB -
+frame | | B AB -
+push C | B.detach C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+begin 10 | C.swipe1 B.swipe1 | C ABC -
+move 40 | C.swipe2 B.swipe2 | C ABC -
+end | C.swipe4 B.swipe4 | C ABC -
+finish | | C ABC -
+push D | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ABCD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ABCD -
+begin 10 | D.swipe1 C.swipe1 | D ABCD -
+move 270 | D.swipe2 C.swipe2 | D ABCD -
+close | | D ABCD -
+finish | | D ABCD -
+main 375 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach A.allow B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C AC -
+push D | C.detach C.allow D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD B
+finish | B.didDisappear+ C.didDisappear+ D.didAppear+ D.focus | D ACD -
+root E | | D ECD A
+back deny | D.back? | D ECD -
+finish | | D ECD -
+push F | D.detach D.allow F.ready? D.willDisappear+ F.willAppear+ F.display | F ECDF -
+push G clear | F.detach F.allow G.ready? C.removed D.didDisappear+ D.removed F.removed F.willDisappear+ G.willAppear+ G.display | G EG CD
+finish | F.didDisappear+ G.didAppear+ G.focus | G EG F
+close | G.removed G.willDisappear+ E.willAppear+ E.display | E E -
+empty | | E E -
+finish | G.didDisappear+ E.didAppear+ E.focus | E E G
+window 1100 | A.willAppear A.didAppear | A A -
+push B purpose | A.detach B.ready? A.willDisappear+ B.willAppear+ B.display | B AB -
+finish | A.didDisappear+ B.didAppear+ B.focus | B AB -
+back still | B.back? B.removed B.willDisappear A.display A.willAppear B.didDisappear A.didAppear A.focus | A A B
+finish | | A A -
+push C clear | A.detach C.ready? A.willDisappear+ C.willAppear+ C.display | C AC -
+finish | A.didDisappear+ C.didAppear+ C.focus | C AC -
+width 340 | | C AC -
+frame | | C AC -
+push D purpose | C.detach D.ready? C.willDisappear+ D.willAppear+ D.display | D ACD -
+finish | C.didDisappear+ D.didAppear+ D.focus | D ACD -
+back deny | D.back? | D ACD -
+back deny | D.back? | D ACD -
+empty | D.removed C.removed D.willDisappear+ A.willAppear+ A.display | A A C
+finish | D.didDisappear+ A.didAppear+ A.focus | A A D
+main 375 | A.willAppear A.didAppear | A A -
+push B clear | A.detach A.allow B.ready? A.willDisappear B.display B.willAppear A.didDisappear B.didAppear B.focus | B AB -
+finish | | B AB -
+push C | B.detach B.allow C.ready? B.willDisappear+ C.willAppear+ C.display | C ABC -
+finish | B.didDisappear+ C.didAppear+ C.focus | C ABC -
+begin 10 | C.swipe1 B.swipe1 | C ABC -
+move 40 | C.swipe2 B.swipe2 | C ABC -
+end | C.swipe4 B.swipe4 | C ABC -
+finish | | C ABC -
+push D primary | C.detach C.allow D.ready? B.removed C.removed C.willDisappear+ D.willAppear+ D.display | D AD B
+finish | C.didDisappear+ D.didAppear+ D.focus | D AD C
+push E | D.detach D.allow E.ready? D.willDisappear+ E.willAppear+ E.display | E ADE -
+finish | D.didDisappear+ E.didAppear+ E.focus | E ADE -
+remove E | E.willDisappear D.display D.willAppear E.didDisappear D.didAppear D.focus E.removed | D AD E
+finish | | D AD -
+root F | | D FD A
+empty | D.removed D.willDisappear+ F.willAppear+ F.display | F F -
+back | | F F -
+finish | D.didDisappear+ F.didAppear+ F.focus | F F D
