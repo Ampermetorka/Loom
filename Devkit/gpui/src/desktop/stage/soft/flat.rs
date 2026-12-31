@@ -156,6 +156,9 @@ pub(in crate::desktop::stage) fn flatten(s: &mut Stage, start: usize, turn: Opti
             None => place,
         };
         group.is_sharp = true;
+        if turn.is_none() && !is_drawable(&place, scale) {
+            return flatten_columns(s, start, place, clips, opacity);
+        }
         if !is_drawable(&place, scale) {
             return false;
         }
@@ -165,6 +168,33 @@ pub(in crate::desktop::stage) fn flatten(s: &mut Stage, start: usize, turn: Opti
         return true;
     }
     s.drop_items(start);
+    true
+}
+
+fn flatten_columns(s: &mut Stage, start: usize, place: Bounds<Pixels>, clips: &[RoundedArea], opacity: f32) -> bool {
+    let scale = s.scale;
+    let [left, top, right, bottom] = edges(&place);
+    let [width, height] = [right - left, bottom - top].map(|side| side * scale);
+    if height > MAX_TURNED_SIDE || width * height > STILL_AREA {
+        return false;
+    }
+    let step = (MAX_TURNED_SIDE - 2.) / scale;
+    let mut pictures = Vec::new();
+    for column in 0..(right - left).div_euclid(step) as usize + 1 {
+        let from = left + step * column as f32;
+        let tile = rect(from, top, (right - from).min(step), bottom - top);
+        if tile.is_empty() {
+            continue;
+        }
+        let Some(mut group) = Group::gather(&s.frame.items[start..], start, &s.frame.stops, &s.layers.drawn) else { return false };
+        (group.bounds, group.is_sharp) = (tile, true);
+        let Some(data) = picture(s, &mut group, tile, None, clips) else { return false };
+        pictures.push((tile, data));
+    }
+    s.drop_items(start);
+    for (tile, data) in pictures {
+        s.push(Some(tile), Shape::Image(media::Draw { opacity, ..media::Draw::whole(tile, data) }));
+    }
     true
 }
 
@@ -413,6 +443,28 @@ mod tests {
             loom_path_stroke(RED, 3., 1, 1);
             loom_round_end([0., 0., 100., height], [10.; 4], false);
             assert_eq!(STAGE.with_borrow_mut(|s| s.end_cycles()).is_some(), is_held, "{y} of {height}");
+        }
+    }
+
+    #[test]
+    fn a_mask_wider_than_one_picture_still_draws() {
+        let _guard = exclusive();
+        for scale in [1.5, 2.] {
+            reset();
+            begin(rect(0., 0., 3000., 40.), scale);
+            set_window_effects(false);
+            assert!(loom_group_begin(0., 0., 3000., 40., false));
+            quad(0., 0., 3000., 40., RED);
+            loom_group_next();
+            quad(10., 0., 2980., 40., 0x000000ff);
+            assert!(loom_group_end(0, 1.));
+            let pictures = pictures();
+            let at = |x: f32| pictures.iter().filter(|draw| edges(&draw.image)[0] <= x && x < edges(&draw.image)[2]).map(|draw| color(draw, x, 20.)).collect::<Vec<_>>();
+            let step = 4094. / scale;
+            for x in [20., step - 0.25, step + 0.25, 2900.] {
+                assert_eq!(at(x), [[255, 0, 0, 255]], "{x} at {scale}");
+            }
+            assert_eq!([at(5.), at(2995.)], [[[0; 4]], [[0; 4]]]);
         }
     }
 
