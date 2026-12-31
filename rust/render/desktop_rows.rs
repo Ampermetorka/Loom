@@ -236,6 +236,13 @@ thread_local! {
     static CLUSTERS: RefCell<ClusterCache> = RefCell::new(ClusterCache::default());
 }
 
+#[cfg(all(test, feature = "capture"))]
+fn cluster_keys_hold(part: &str) -> bool {
+    CLUSTERS.with_borrow(|table| {
+        [&table.key_bytes, &table.scratch].into_iter().any(|bytes| bytes.windows(part.len()).any(|found| found == part.as_bytes()))
+    })
+}
+
 fn range(start: u32, end: u32) -> TableRange {
     TableRange {
         start,
@@ -1557,6 +1564,28 @@ pub(super) fn shape<'a>(
 #[cfg(all(test, feature = "capture"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_text_is_laid_out_and_kept_in_no_cache() {
+        use crate::desktop::text::tests::{assert_private, install_bundled};
+        install_bundled();
+        let mut cache = Paragraphs::default();
+        let text = "zebra quartz 7319 vault\tseal";
+        let parts = ["zebra", "quartz", "7319", "vault", "seal"];
+        let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
+        for (index, cut) in [Cut::Clip, Cut::Start, Cut::Middle, Cut::End, Cut::Balance].into_iter().enumerate() {
+            let (laid, ..) = rows(&mut cache, text, &spans, face, 22., Inset::First(0.), 3, cut, Flow::Private).unwrap();
+            let block = resources::ShapedText::shape(text, face, &spans, &laid, true).unwrap();
+            assert!(block.measured_line(0, false).unwrap().width > 0.);
+            for part in parts {
+                assert!(!cluster_keys_hold(part) && !cache.holds(part), "{index}: {part}");
+                assert_private(part);
+            }
+        }
+        rows(&mut cache, text, &spans, face, 200., Inset::First(0.), 3, Cut::End, Flow::Page(None)).unwrap();
+        assert!(cluster_keys_hold("zebra") && cache.holds("zebra"));
+    }
 
     #[test]
     fn only_the_last_quote_on_a_line_has_a_header_link_frame() {

@@ -213,6 +213,18 @@ impl Default for Paragraphs {
 }
 
 impl Paragraphs {
+    #[cfg(test)]
+    pub fn holds(&self, part: &str) -> bool {
+        [&self.known, &self.kept]
+            .into_iter()
+            .flat_map(|generation| generation.entries.values())
+            .flat_map(|bucket| match bucket {
+                Bucket::One(entry) => std::slice::from_ref(entry),
+                Bucket::Many(entries) => entries,
+            })
+            .any(|entry| entry.source.contains(part))
+    }
+
     fn lookup_bytes(
         &mut self,
         source: &str,
