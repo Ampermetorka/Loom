@@ -69,7 +69,7 @@ package.targets = [
         .target(name: "LoomAssetClient", dependencies: ["LoomAssetWire", "LoomCore"]),
         .target(name: "LoomAssetCore", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
         .target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
-        .target(name: "LoomModelPayload", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes"]),
+        .target(name: "LoomModelPayload", dependencies: ["CLoomBridge", "LoomBridge"]),
         .target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"]),
         .target(name: "LoomGLTF", dependencies: ["CLoomBridge", "LoomBridge", "LoomModelPayload"]),
         .target(name: "LoomAudioPayload", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes"]),
@@ -86,7 +86,7 @@ package.targets = [
         .testTarget(name: "LoomAudioTests", dependencies: ["CLoomBridge", "LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler", "LoomUI"]),
         .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"]),
         .testTarget(name: "LoomGameTests", dependencies: ["LoomWireBytes"]),
-        .testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools", "LoomModelPayload"]),
+        .testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools"]),
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
         .testTarget(name: "LoomUIPortableTests", dependencies: ["CLoomBridge", "LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomSpelling", "LoomTools"]),
@@ -107,7 +107,7 @@ if portableOnly {
     package.targets.append(.target(name: "LoomUI", dependencies: ["LoomApp", "CLoomBridge", "LoomBridge", "LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomNavigation", "LoomSpelling", "LoomWireBytes"], path: "Sources/LoomUI/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
     package.targets.append(.target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI"], path: "Sources/LoomTools/Portable", swiftSettings: rendererSettings + [.define("LOOM_PORTABLE")]))
     package.targets.append(.target(name: "LoomAudio", dependencies: ["CLoomBridge", "LoomCore", "LoomUI"], path: "Sources/LoomAudio/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
-    package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomModelPayload"],
+    package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry"],
                                        exclude: ["CommandCheckLocalizationTests.swift", "CommandCheckModuleTests.swift", "CommandComponentScaffoldTests.swift", "CommandFindTests.swift", "CommandModuleFolderTests.swift", "CommandShotAllTests.swift", "EmbeddedDocPagesTests.swift", "FixtureLibraryIsolationTests.swift", "MockupImageAdmissionTests.swift", "ScenarioExpectationTests.swift", "TextMeasureDocumentTests.swift"]))
     package.products = package.products.filter { portableTargets.contains($0.name) || ["LoomAudio", "LoomCoreShared", "LoomTools", "LoomUI", "LoomUIShared", "Loom3D"].contains($0.name) }
     package.targets.append(.target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"], path: "Sources/Loom3D/Portable"))

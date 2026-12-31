@@ -4030,61 +4030,11 @@ extern "C" fn loom_gltf_read(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_model_walk(
-    id: u64,
-    window: *const u8,
-    length: usize,
-    base: u64,
-    total: usize,
-    numbers: *const u64,
-    count: usize,
-) -> gltf::LoomModelStep {
-    guard(gltf::WALK_FAILED, || {
-        lend_optional(window, length, |window| {
-            lend(numbers, count, |numbers| gltf::walk(id, window, base, total, numbers))
+extern "C" fn loom_model_summary(payload: *const u8, length: usize, numbers: *const u64, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(payload, length, |payload| {
+            lend(numbers, count, |numbers| gltf::summary(payload, numbers))
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_model_holds(
-    id: u64,
-    block: usize,
-    values: *const u8,
-    length: usize,
-    count: usize,
-) -> bool {
-    guard(false, || {
-        gltf::lent(id, block, count, length)
-            .is_some_and(|lent| lend(values, lent.bytes, |values| lent.holds(values)))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_floats(id: u64, index: usize, output: *mut f32, length: usize) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::floats(id, index, output))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_indices(id: u64, index: usize, output: *mut u32, length: usize) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::indices(id, index, output))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_joints(id: u64, index: usize, output: *mut u16, length: usize) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::joints(id, index, output))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_gltf_colors(id: u64, index: usize, output: *mut u8, length: usize) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::colors(id, index, output))
     })
 }
 

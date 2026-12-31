@@ -731,214 +731,6 @@ fn name(bytes: &mut Vec<u8>, text: &str) {
 fn floats(bytes: &mut Vec<u8>, values: &[f32]) {
     bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()))
 }
-pub use loom_model_payload::Block;
-
-struct Parts {
-    bytes: usize,
-    is_apart: bool,
-}
-
-impl Parts {
-    fn floats(&mut self, out: &mut Vec<u8>, values: &[f32]) {
-        if self.is_apart {
-            self.bytes += size_of_val(values);
-        } else {
-            floats(out, values)
-        }
-    }
-
-    fn indices(&mut self, out: &mut Vec<u8>, values: &[u32]) {
-        if self.is_apart {
-            self.bytes += size_of_val(values);
-        } else {
-            out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
-        }
-    }
-
-    fn joints(&mut self, out: &mut Vec<u8>, values: &[u16]) {
-        if self.is_apart {
-            self.bytes += size_of_val(values);
-        } else {
-            out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
-        }
-    }
-
-    fn colors(&mut self, out: &mut Vec<u8>, values: &[u8]) {
-        if self.is_apart {
-            self.bytes += values.len();
-        } else {
-            out.extend_from_slice(values);
-        }
-    }
-}
-
-fn taken(
-    meshes: &mut [Mesh],
-    clips: &mut [animation::Clip],
-    morphs: &mut [morph::MorphClip],
-) -> Vec<Block> {
-    fn floats(blocks: &mut Vec<Block>, values: Vec<f32>) {
-        if !values.is_empty() {
-            blocks.push(Block::F32(values));
-        }
-    }
-    let mut blocks = Vec::new();
-    for m in meshes {
-        floats(&mut blocks, std::mem::take(&mut m.positions));
-        floats(&mut blocks, std::mem::take(&mut m.normals));
-        floats(&mut blocks, std::mem::take(&mut m.uvs));
-        if !m.weights.joints.is_empty() {
-            blocks.push(Block::U16(std::mem::take(&mut m.weights.joints)));
-        }
-        floats(&mut blocks, std::mem::take(&mut m.weights.values));
-        floats(&mut blocks, std::mem::take(&mut m.cards));
-        if !m.colors.is_empty() {
-            blocks.push(Block::U8(std::mem::take(&mut m.colors)));
-        }
-        if !m.targets.deltas.is_empty() {
-            floats(&mut blocks, std::mem::take(&mut m.targets.weights));
-            for [p, n] in std::mem::take(&mut m.targets.deltas) {
-                floats(&mut blocks, p);
-                floats(&mut blocks, n);
-            }
-        }
-        if !m.indices.is_empty() {
-            blocks.push(Block::U32(std::mem::take(&mut m.indices)));
-        }
-    }
-    for clip in clips {
-        for (_, t) in &mut clip.tracks {
-            floats(&mut blocks, t.times.to_vec());
-            if let Some(track) = std::sync::Arc::get_mut(t) {
-                for v in &mut track.values {
-                    floats(&mut blocks, std::mem::take(v));
-                }
-            } else {
-                for v in &t.values {
-                    floats(&mut blocks, v.clone());
-                }
-            }
-        }
-    }
-    for clip in morphs {
-        for (_, track) in &mut clip.tracks {
-            floats(&mut blocks, track.times.to_vec());
-            if let Some(inner) = std::sync::Arc::get_mut(track) {
-                floats(&mut blocks, std::mem::take(&mut inner.weights));
-            } else {
-                floats(&mut blocks, track.weights.clone());
-            }
-        }
-    }
-    blocks
-}
-
-fn table(
-    materials: &[Material],
-    meshes: &[Mesh],
-    textures: &[image::Image],
-    scene: &Scene,
-    skeleton: &skin::Skeleton,
-    clips: &[animation::Clip],
-    morphs: &[morph::MorphClip],
-) -> Vec<u8> {
-    let has_targets = meshes.iter().any(|m| !m.targets.deltas.is_empty());
-    let morphs = if has_targets { morphs } else { &[] };
-    let mut out = loom_model_payload::Table::default();
-    for count in [
-        materials.len(),
-        textures.len(),
-        meshes.len(),
-        skeleton.joints.len(),
-        clips.len(),
-        morphs.len(),
-    ] {
-        out.count(count)
-    }
-    for m in materials {
-        for value in m.color.iter().chain(&[m.metal, m.rough]) {
-            out.float(*value)
-        }
-        out.index(m.texture);
-        out.word(m.lighting);
-        out.word(u32::from(m.double_sided));
-        out.name(&m.name);
-        out.word(m.surface.coverage);
-        out.float(m.surface.cutoff);
-        out.word(m.surface.wrap);
-        for value in m.surface.emission {
-            out.float(value)
-        }
-        out.index(m.surface.emission_texture);
-        out.word(m.surface.emission_wrap);
-        out.index(m.normal.max(-1));
-        out.float(if m.normal >= 0 { m.scale } else { 1.0 });
-        out.index(m.finish.max(-1));
-    }
-    for image in textures {
-        out.count(image.width);
-        out.count(image.height);
-        out.count(image.pixels.len());
-    }
-    for m in meshes {
-        out.word(m.material.map_or(u32::MAX, |n| n as u32));
-        out.name(&m.name);
-        for count in [
-            m.positions.len(),
-            m.normals.len(),
-            m.uvs.len(),
-            m.weights.joints.len(),
-            m.weights.values.len(),
-            m.cards.len(),
-            m.colors.len(),
-            m.targets.deltas.len(),
-        ] {
-            out.count(count)
-        }
-        if !m.targets.deltas.is_empty() {
-            out.count(m.targets.weights.len())
-        }
-        for [p, n] in &m.targets.deltas {
-            out.count(p.len());
-            out.count(n.len());
-        }
-        out.count(m.indices.len());
-    }
-    for j in &skeleton.joints {
-        let n = &scene.nodes[j.node];
-        out.name(&j.name);
-        out.word(j.parent.map_or(u32::MAX, |i| i as u32));
-        let bind = n.translation.iter().chain(&n.rotation).chain(&n.scale);
-        for value in bind.chain(j.inverse.as_flattened()) {
-            out.float(*value)
-        }
-    }
-    for clip in clips {
-        out.name(&clip.name);
-        out.float(clip.duration);
-        out.count(clip.tracks.len());
-        out.count(0);
-        for (j, t) in &clip.tracks {
-            out.count(*j);
-            out.count(t.times.len());
-            for v in &t.values {
-                out.count(v.len())
-            }
-        }
-    }
-    for clip in morphs {
-        out.name(&clip.name);
-        out.float(clip.duration);
-        out.count(clip.tracks.len());
-        for (mesh, track) in &clip.tracks {
-            out.count(*mesh);
-            out.count(track.times.len());
-            out.count(track.weights.len());
-        }
-    }
-    out.0.into_iter().flat_map(u32::to_le_bytes).collect()
-}
-
 fn encode(
     materials: &[Material],
     meshes: &[Mesh],
@@ -948,16 +740,23 @@ fn encode(
     clips: &[animation::Clip],
     morphs: &[morph::MorphClip],
     limits: Limits,
-    is_apart: bool,
 ) -> Result<Vec<u8>> {
-    let mut parts = Parts { bytes: 0, is_apart };
     let has_targets = meshes.iter().any(|m| !m.targets.deltas.is_empty());
     let extended = has_targets
         || materials
             .iter()
             .any(|m| m.surface != Surface::default() || m.normal >= 0 || m.finish >= 0)
         || meshes.iter().any(|m| !m.colors.is_empty());
-    let version = if extended { 3 } else { 2 };
+    let named = !skeleton.joints.is_empty()
+        || materials.iter().any(|m| !m.name.is_empty())
+        || meshes
+            .iter()
+            .any(|m| !m.name.is_empty() || !m.cards.is_empty());
+    let version = match (extended, named) {
+        (true, _) => 3,
+        (false, true) => 2,
+        (false, false) => 1,
+    };
     let mut out = Vec::new();
     for n in [
         0x334d4754,
@@ -965,11 +764,13 @@ fn encode(
         materials.len() as u32,
         textures.len() as u32,
         meshes.len() as u32,
-        skeleton.joints.len() as u32,
-        clips.len() as u32,
-        0,
     ] {
         word(&mut out, n)
+    }
+    if version > 1 {
+        for n in [skeleton.joints.len() as u32, clips.len() as u32, 0] {
+            word(&mut out, n)
+        }
     }
     for m in materials {
         floats(&mut out, &m.color);
@@ -1005,25 +806,10 @@ fn encode(
             word(&mut out, m.finish as u32)
         }
     }
-    let mut apart = 0;
     for image in textures {
-        if is_apart {
-            let side = 1..=limits.texture_dimension;
-            if !side.contains(&image.width) || !side.contains(&image.height) {
-                return Err(size_error());
-            }
-            apart += image.pixels.len();
-            for n in [1, 1] {
-                word(&mut out, n)
-            }
-        } else {
-            word(&mut out, image.width as u32);
-            word(&mut out, image.height as u32);
-            out.extend_from_slice(&image.pixels);
-        }
-    }
-    if apart > limits.texture_bytes {
-        return Err(size_error());
+        word(&mut out, image.width as u32);
+        word(&mut out, image.height as u32);
+        out.extend_from_slice(&image.pixels);
     }
     for m in meshes {
         let flags = u32::from(!m.normals.is_empty())
@@ -1042,7 +828,7 @@ fn encode(
         }
         let mut remaining = limits
             .payload_bytes
-            .checked_sub(out.len() + apart + parts.bytes)
+            .checked_sub(out.len())
             .ok_or_else(size_error)?;
         for count in [
             m.positions.len(),
@@ -1060,33 +846,31 @@ fn encode(
         if m.colors.len() > remaining {
             return Err(size_error());
         }
-        if !is_apart {
-            out.try_reserve(limits.payload_bytes - remaining + m.colors.len() - out.len())
-                .map_err(|_| size_error())?;
-        }
+        out.try_reserve(limits.payload_bytes - remaining + m.colors.len() - out.len())
+            .map_err(|_| size_error())?;
         for v in [&m.positions, &m.normals, &m.uvs] {
-            parts.floats(&mut out, v)
+            floats(&mut out, v)
         }
-        parts.joints(&mut out, &m.weights.joints);
-        parts.floats(&mut out, &m.weights.values);
-        parts.floats(&mut out, &m.cards);
-        parts.colors(&mut out, &m.colors);
+        out.extend(m.weights.joints.iter().flat_map(|v| v.to_le_bytes()));
+        floats(&mut out, &m.weights.values);
+        floats(&mut out, &m.cards);
+        out.extend_from_slice(&m.colors);
         if !m.targets.deltas.is_empty() {
             word(&mut out, m.targets.deltas.len() as u32);
-            parts.floats(&mut out, &m.targets.weights);
+            floats(&mut out, &m.targets.weights);
             for [p, n] in &m.targets.deltas {
                 word(
                     &mut out,
                     u32::from(!p.is_empty()) | u32::from(!n.is_empty()) << 1,
                 );
-                parts.floats(&mut out, p);
-                parts.floats(&mut out, n);
-                if out.len() + apart + parts.bytes > limits.payload_bytes {
+                floats(&mut out, p);
+                floats(&mut out, n);
+                if out.len() > limits.payload_bytes {
                     return Err(size_error());
                 }
             }
         }
-        parts.indices(&mut out, &m.indices);
+        out.extend(m.indices.iter().flat_map(|v| v.to_le_bytes()));
     }
     for j in &skeleton.joints {
         let n = &scene.nodes[j.node];
@@ -1112,9 +896,9 @@ fn encode(
                 }
             }
             word(&mut out, flags);
-            parts.floats(&mut out, &t.times);
+            floats(&mut out, &t.times);
             for v in &t.values {
-                parts.floats(&mut out, v)
+                floats(&mut out, v)
             }
         }
     }
@@ -1127,15 +911,15 @@ fn encode(
             for (mesh, track) in &clip.tracks {
                 word(&mut out, *mesh as u32);
                 word(&mut out, track.times.len() as u32);
-                parts.floats(&mut out, &track.times);
-                parts.floats(&mut out, &track.weights);
-                if out.len() + apart + parts.bytes > limits.payload_bytes {
+                floats(&mut out, &track.times);
+                floats(&mut out, &track.weights);
+                if out.len() > limits.payload_bytes {
                     return Err(size_error());
                 }
             }
         }
     }
-    if out.len() + apart + parts.bytes > limits.payload_bytes {
+    if out.len() > limits.payload_bytes {
         return Err(size_error());
     }
     Ok(out)
@@ -1145,21 +929,7 @@ pub fn encoded_payload(
     options: Options,
     resolve: Option<&Resolver<'_>>,
 ) -> Result<Vec<u8>> {
-    build_payload(data, options, resolve.map(ResourceSource::Local), false).map(|(out, ..)| out)
-}
-
-pub struct Picture {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<u8>,
-}
-
-pub fn payload_with_pictures_apart(
-    data: &[u8],
-    options: Options,
-    resolve: Option<&Resolver<'_>>,
-) -> Result<(Vec<u8>, Vec<Picture>, Vec<Block>)> {
-    build_payload(data, options, resolve.map(ResourceSource::Local), true)
+    build_payload(data, options, resolve.map(ResourceSource::Local))
 }
 
 pub fn encoded_payload_with_budget(
@@ -1167,15 +937,14 @@ pub fn encoded_payload_with_budget(
     options: Options,
     resolve: &BoundedResolver<'_>,
 ) -> Result<Vec<u8>> {
-    build_payload(data, options, Some(ResourceSource::Bounded(resolve)), false).map(|(out, ..)| out)
+    build_payload(data, options, Some(ResourceSource::Bounded(resolve)))
 }
 
 fn build_payload(
     data: &[u8],
     options: Options,
     resolve: Option<ResourceSource<'_>>,
-    is_apart: bool,
-) -> Result<(Vec<u8>, Vec<Picture>, Vec<Block>)> {
+) -> Result<Vec<u8>> {
     let Container { root, bin } = container(data, options)?;
     let mut store = Store::new(&root, bin, options, resolve)?;
     let scene = Scene::new(&root, &mut store, options)?;
@@ -1282,8 +1051,8 @@ fn build_payload(
     if meshes.is_empty() {
         return Err(Malformed("model has no triangle meshes".into()));
     }
-    let mut clips = animations.clips(&mut builder.store, &skeleton, limits)?;
-    let mut morphs = bindings.clips(
+    let clips = animations.clips(&mut builder.store, &skeleton, limits)?;
+    let morphs = bindings.clips(
         &animations,
         &clips,
         &mut builder.store,
@@ -1308,7 +1077,7 @@ fn build_payload(
     textures.finish_glass();
     let pack = |materials: &[Material], meshes: &[Mesh], textures: &[image::Image]| {
         encode(
-            materials, meshes, textures, &scene, &skeleton, &clips, &morphs, limits, is_apart,
+            materials, meshes, textures, &scene, &skeleton, &clips, &morphs, limits,
         )
     };
     let mut alphas = Vec::new();
@@ -1386,43 +1155,10 @@ fn build_payload(
         return Err(invalid());
     }
     use loom_model_payload::Error as ModelError;
-    if !is_apart {
-        loom_model_payload::decode(&out, limits).map_err(|e| match e {
-            ModelError::LimitExceeded => size_error(),
-            ModelError::Empty => Malformed("model has no triangle meshes".into()),
-            ModelError::Malformed => invalid(),
-        })?;
-    }
-    let out = if is_apart {
-        table(
-            &materials,
-            &meshes,
-            &textures.decoded,
-            &scene,
-            &skeleton,
-            &clips,
-            &morphs,
-        )
-    } else {
-        out
-    };
-    let blocks = if is_apart {
-        taken(&mut meshes, &mut clips, &mut morphs)
-    } else {
-        Vec::new()
-    };
-    let pictures = if is_apart {
-        textures
-            .decoded
-            .into_iter()
-            .map(|image| Picture {
-                width: image.width,
-                height: image.height,
-                pixels: image.pixels,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Ok((out, pictures, blocks))
+    loom_model_payload::decode(&out, limits).map_err(|e| match e {
+        ModelError::LimitExceeded => size_error(),
+        ModelError::Empty => Malformed("model has no triangle meshes".into()),
+        ModelError::Malformed => invalid(),
+    })?;
+    Ok(out)
 }

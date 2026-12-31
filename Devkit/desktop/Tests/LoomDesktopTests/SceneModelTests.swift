@@ -8,7 +8,7 @@ import XCTest
 final class SceneModelTests: XCTestCase {
     private final class Models: LoomModelAssetSource {
         let modelAssetScope = UUID().uuidString
-        let payload = DemoCharacter3D.payload().encoded()
+        let payload = DemoCharacter3D.payload()
 
         func modelPayloadData(named name: String) -> Data? {
             name == "hero.glb" ? payload : nil
@@ -47,7 +47,7 @@ final class SceneModelTests: XCTestCase {
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: false)
         let manifest = assets.appendingPathComponent("models.json")
         try #"{"hero.glb":"./hero.tgm3"}"#.write(to: manifest, atomically: true, encoding: .utf8)
-        try DemoCharacter3D.payload().encoded().write(to: assets.appendingPathComponent("hero.tgm3"))
+        try DemoCharacter3D.payload().write(to: assets.appendingPathComponent("hero.tgm3"))
         let screen = try Screen(Options([file.path, "--models", manifest.path]))
         screen.clock.uptime = { 0 }
         screen.frame(size, scale: 1, time: 0)
@@ -71,7 +71,7 @@ final class SceneModelTests: XCTestCase {
         let entries = Dictionary(uniqueKeysWithValues: (1...65).map { ("asset\($0)", "hero.glb") })
         try JSONEncoder().encode(entries).write(to: manifest)
         XCTAssertThrowsError(try Options(options)) { XCTAssertTrue(String(describing: $0).contains("64")) }
-        let payload = DemoCharacter3D.payload().encoded()
+        let payload = DemoCharacter3D.payload()
         try payload.write(to: folder.appendingPathComponent("hero.tgm3"))
         for (length, isTaken) in [(0, false), (1, true), (200, true), (201, false)] {
             try JSONEncoder().encode([String(repeating: "a", count: length): "hero.tgm3"]).write(to: manifest)

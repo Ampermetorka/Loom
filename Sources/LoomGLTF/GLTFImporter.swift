@@ -43,7 +43,7 @@ public struct GLTFImportOptions {
         maxAnimations = max(1, limits.maxAnimationClips)
         maxChannels = min(65_536, max(256, limits.maxJoints * limits.maxAnimationClips * 3))
         maxNodeDepth = 256
-        maxMorphTargets = ModelPreviewPayload.maxMorphTargets
+        maxMorphTargets = 64
         maxMorphBytes = limits.maxPayloadBytes / 2
         maxBufferBytes = max(4096, file * 2)
         maxImageBytes = max(4096, file)
@@ -73,27 +73,7 @@ public enum GLTFImporter {
         data.count >= 12 && data.prefix(4).elementsEqual([0x67, 0x6C, 0x54, 0x46])
     }
 
-    public static func payload(from data: Data, options: GLTFImportOptions = .standard) throws -> ModelPreviewPayload {
-        var buffer = GLTFReadBuffer.shared.take()
-        defer { GLTFReadBuffer.shared.give(buffer) }
-        let length = try read(data, options: options, into: &buffer)
-        let kept = try LoomBridgeObject(LoomBridgeAnswer(id: number(buffer[(length - 8)..<length]), length: 0, state: LOOM_BRIDGE_DONE))
-        let count = Int(number(buffer[(length - 16)..<(length - 8)]))
-        if buffer.count > GLTFReadBuffer.largestKept { buffer = [] }
-        do {
-            let payload = try ModelPreviewPayload(table: count, from: kept)
-            try payload.validate(limits: options.limits)
-            return payload
-        } catch ModelPreviewPayloadError.limitExceeded {
-            throw GLTFError.limitExceeded("model exceeds the payload limits")
-        } catch ModelPreviewPayloadError.empty {
-            throw GLTFError.malformed("model has no triangle meshes")
-        } catch {
-            throw GLTFError.malformed("model does not form a valid payload")
-        }
-    }
-
-    private static func read(_ data: Data, options: GLTFImportOptions, into buffer: inout [UInt8]) throws -> Int {
+    public static func payload(from data: Data, options: GLTFImportOptions = .standard) throws -> Data {
         guard Int64(data.count) <= options.limits.maxFileSize else {
             throw GLTFError.limitExceeded("file is larger than \(options.limits.maxFileSize) bytes")
         }
@@ -102,21 +82,25 @@ public enum GLTFImporter {
         var files: [UInt8] = []
         var given: Set<[UInt8]> = []
         while true {
-            let count = try answer(&model, words: words, files: files, isLast: options.resolveURI == nil, into: &buffer)
-            let tag = buffer[count - 1]
-            if tag == 0 {
-                let end = count - 9
-                let start = end - Int(number(buffer[end..<(end + 8)]))
-                for name in names(buffer[start..<end]) { _ = options.resolveURI?(name) }
-                return start
+            let answer = loom_gltf_read(model, model.count, words, words.count, files, files.count)
+            if options.resolveURI == nil { model = [] }
+            guard let bytes = try? answer.bytes(), let tag = bytes.last else {
+                throw GLTFError.malformed("model cannot be read")
             }
-            let text = tag < 5 ? String(decoding: buffer[..<(count - 1)], as: UTF8.self) : ""
+            let rest = bytes.dropLast()
+            if tag == 0 {
+                let end = rest.count - 8
+                let start = end - Int(number(rest[end...]))
+                for name in names(rest[start..<end]) { _ = options.resolveURI?(name) }
+                return Data(rest[..<start])
+            }
+            let text = tag < 5 ? String(decoding: rest, as: UTF8.self) : ""
             switch tag {
             case 1: throw GLTFError.notGLTF
             case 2: throw GLTFError.malformed(text)
             case 3: throw GLTFError.limitExceeded(text)
             case 4: throw GLTFError.unsupported(text)
-            default: try load(buffer[..<(count - 1)], with: options, into: &files, given: &given)
+            default: try load(rest, with: options, into: &files, given: &given)
             }
         }
     }
@@ -153,43 +137,7 @@ public enum GLTFImporter {
         }
     }
 
-    private static func answer(_ model: inout [UInt8], words: [UInt64], files: [UInt8], isLast: Bool, into buffer: inout [UInt8]) throws -> Int {
-        let answer = loom_gltf_read(model, model.count, words, words.count, files, files.count)
-        if isLast { model = [] }
-        guard answer.state == LOOM_BRIDGE_DONE, let kept = try? LoomBridgeObject(answer), answer.length > 0 else {
-            throw GLTFError.malformed("model cannot be read")
-        }
-        let count = answer.length
-        if buffer.count < count {
-            buffer = []
-            buffer = [UInt8](repeating: 0, count: count)
-        }
-        guard kept.use({ loom_bridge_read($0, &buffer, count) }) else { throw GLTFError.malformed("model cannot be read") }
-        return count
-    }
-
     private static func append(_ value: UInt64, to bytes: inout [UInt8]) {
         for shift in stride(from: 0, to: 64, by: 8) { bytes.append(UInt8(truncatingIfNeeded: value >> shift)) }
-    }
-}
-
-private final class GLTFReadBuffer: @unchecked Sendable {
-    static let shared = GLTFReadBuffer()
-    static let largestKept = 16 << 20
-    private let lock = NSLock()
-    private var buffer: [UInt8] = []
-
-    func take() -> [UInt8] {
-        lock.lock()
-        defer { lock.unlock() }
-        defer { buffer = [] }
-        return buffer
-    }
-
-    func give(_ returned: [UInt8]) {
-        guard returned.count <= Self.largestKept else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        if returned.count > buffer.count { buffer = returned }
     }
 }

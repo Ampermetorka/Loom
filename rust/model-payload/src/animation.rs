@@ -96,7 +96,7 @@ pub(super) fn joints<'a>(
         if !valid_index(parent, count) {
             return Err(Malformed);
         }
-        let transform = reader.row(26)?;
+        let transform = reader.words(26, 4)?;
         *valid &= valid_name(name) && transform.finite() && quaternion(&transform.0[3..7]);
         joints.push(Joint {
             name,

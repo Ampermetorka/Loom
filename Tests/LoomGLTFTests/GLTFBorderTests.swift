@@ -88,9 +88,9 @@ final class GLTFBorderTests: XCTestCase {
 
     func testThreadsReadAtOnceThroughTheKeptBuffer() throws {
         let models = [model(depth: 0), model(depth: 3)]
-        let expected = try models.map { try GLTFImporter.payload(from: $0).encoded() }
+        let expected = try models.map { try GLTFImporter.payload(from: $0) }
         DispatchQueue.concurrentPerform(iterations: 200) { i in
-            XCTAssertEqual(try? GLTFImporter.payload(from: models[i % 2]).encoded(), expected[i % 2])
+            XCTAssertEqual(try? GLTFImporter.payload(from: models[i % 2]), expected[i % 2])
         }
     }
 

@@ -1,5 +1,5 @@
 use super::testing::{Accessor, Writer, base64, standard};
-use super::{Block, Error, Options, Result, encoded_payload, payload_with_pictures_apart};
+use super::{Error, Options, Result, encoded_payload};
 use loom_model_payload::{Limits, Mesh, Model, Words, decode};
 use loom_wire_bytes::encode_png_rows;
 
@@ -52,16 +52,6 @@ pub fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     encode_png_rows(width, height, 0, rgba, true).unwrap()
 }
 
-fn sized(block: &Block) -> (usize, Vec<u8>) {
-    match block {
-        Block::F32(values) => (4, values.iter().flat_map(|v| v.to_le_bytes()).collect()),
-        Block::U32(values) => (4, values.iter().flat_map(|v| v.to_le_bytes()).collect()),
-        Block::U16(values) => (2, values.iter().flat_map(|v| v.to_le_bytes()).collect()),
-        Block::U8(values) => (1, values.clone()),
-        Block::Lent { .. } => panic!("the reader copies every block"),
-    }
-}
-
 pub fn on_a_small_stack(body: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(512 << 10)
@@ -71,23 +61,8 @@ pub fn on_a_small_stack(body: impl FnOnce() + Send + 'static) {
         .unwrap();
 }
 
-#[track_caller]
 pub fn read(data: &[u8], options: Options) -> Result<Vec<u8>> {
-    let whole = encoded_payload(data, options, None);
-    let apart = payload_with_pictures_apart(data, options, None);
-    match (&whole, apart) {
-        (Ok(bytes), Ok((table, pictures, blocks))) => {
-            let (words, expected) = decode(bytes, options.limits).unwrap().handed();
-            let words: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            assert_eq!(table, words);
-            let pictures = pictures.into_iter().map(|p| (1, p.pixels));
-            let found: Vec<_> = pictures.chain(blocks.iter().map(sized)).collect();
-            assert_eq!(found, expected.iter().map(sized).collect::<Vec<_>>());
-        }
-        (Err(error), Err(same)) => assert_eq!(*error, same),
-        (whole, apart) => panic!("{:?} {:?}", whole.as_ref().err(), apart.err()),
-    }
-    whole
+    encoded_payload(data, options, None)
 }
 
 pub fn model(bytes: &[u8]) -> Model<'_> {

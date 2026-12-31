@@ -158,10 +158,6 @@ fn a_material_name_respects_the_boundaries() {
         let bytes = painted(good);
         let model = decode(&bytes, Limits::PLUGIN).unwrap();
         assert_eq!(model.materials()[0].name, good);
-        assert_eq!(
-            model.handed().0[16..][..good.len()],
-            good.bytes().map(u32::from).collect::<Vec<_>>()
-        );
         assert_eq!(model.encoded(), bytes);
     }
 }
@@ -256,4 +252,46 @@ fn four_thousand_single_byte_changes_never_break_the_reader() {
         }
     }
     assert!(accepted > 0);
+}
+
+fn jointed(parents: &[i32]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    words(
+        &mut bytes,
+        &[0x334d4754, 2, 0, 0, 1, parents.len() as u32, 0, 0],
+    );
+    words(&mut bytes, &[1, 1, 0, u32::MAX, 0, 0, 0, 0, 0, 0]);
+    let mut joint = [0.0f32; 26];
+    for i in [6, 7, 8, 9, 10, 15, 20, 25] {
+        joint[i] = 1.0
+    }
+    for (i, parent) in parents.iter().enumerate() {
+        name(&mut bytes, &format!("j{i}"));
+        words(&mut bytes, &[*parent as u32]);
+        words(&mut bytes, &joint.map(f32::to_bits));
+    }
+    bytes
+}
+
+#[test]
+fn skeletons_with_a_cycle_or_a_missing_parent_are_refused() {
+    let good = jointed(&[-1, 0, 1]);
+    assert_eq!(decode(&good, Limits::STANDARD).unwrap().joints().len(), 3);
+    let bad: [&[i32]; 5] = [&[0], &[1, 0], &[-1, 5], &[-2], &[1, 2, 0]];
+    for parents in bad {
+        let error = decode(&jointed(parents), Limits::STANDARD).unwrap_err();
+        assert_eq!(error, Error::Malformed, "{parents:?}");
+    }
+}
+
+#[test]
+fn more_than_65535_joints_are_refused_even_with_a_raised_limit() {
+    let most = usize::from(u16::MAX);
+    let limits = Limits {
+        joints: most + 1,
+        ..Limits::STANDARD
+    };
+    assert!(decode(&jointed(&vec![-1; most]), limits).is_ok());
+    let many = jointed(&vec![-1; most + 1]);
+    assert_eq!(decode(&many, limits).unwrap_err(), Error::LimitExceeded);
 }

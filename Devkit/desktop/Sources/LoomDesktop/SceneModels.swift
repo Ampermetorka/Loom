@@ -16,7 +16,7 @@ final class SceneModels: LoomModelAssetSource {
             guard (1...200).contains(name.utf8.count) else { throw Failure("--models requires names of 1 to 200 bytes") }
             let file = URL(fileURLWithPath: path, relativeTo: manifest.deletingLastPathComponent())
             let payload = try Self.read(file, limit: remaining)
-            guard (try? ModelPreviewPayload.decode(payload, limits: .standard)) != nil else {
+            guard (try? ModelPreviewSummary(payload, limits: .standard)) != nil else {
                 throw Failure("--models expected a LoomModelPayload for \(name)")
             }
             payloads[name] = payload

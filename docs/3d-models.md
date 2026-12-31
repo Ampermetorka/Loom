@@ -46,7 +46,7 @@ LoomModelPayload bytes (v1 static, v2 skinned and animated, v3 with cut-outs, bl
 model in the page's Rust library (shared, cached) ──▶ player (per node) ──▶ Metal GPU skinning
 ```
 
-- For models, `Loom3D` depends only on the `LoomModelPayload` module, which decodes payloads through the bounds-checked byte readers of the `LoomWireBytes` module. It never links SceneKit, ModelIO or `LoomGLTF`, so untrusted model files never reach a parser in the process that renders them.
+- For models, `Loom3D` depends only on the `LoomModelPayload` module, which leaves the bytes to the bounds-checked reader in `rust/model-payload`. It never links SceneKit, ModelIO or `LoomGLTF`, so untrusted model files never reach a parser in the process that renders them.
 - `rust/scene-3d` and `rust/model-poses` hold the model, clip playback, character rigs and mesh builders. On the Swift side, `Sources/Loom3D/Portable` keeps the registered payloads and the demo models. Both build on Linux and Windows too.
 - Payloads contain only flat numeric geometry buffers, RGBA8 pixel arrays, joint matrices, TRS keyframe arrays and UTF-8 names. There is no executable content.
 - `LoomGLTF` is pure Swift and runs wherever the host puts it; a host should run it, and any USD/OBJ extraction, in a sandboxed process with no network or file access and send back only the payload.
@@ -66,7 +66,7 @@ Without `LoomView`, set `Options.models` in LoomDesktop. The [desktop CLI](../De
 
 ## Payload format (`LoomModelPayload`)
 
-`ModelPreviewPayload` uses the little-endian magic `0x334D4754` (`TGM3`) for every version; the next 32-bit field is the version.
+A payload stays bytes (`Data`) from the importer to the page. It uses the little-endian magic `0x334D4754` (`TGM3`) for every version; the next 32-bit field is the version.
 
 | Version | Contents |
 |---|---|
@@ -74,7 +74,7 @@ Without `LoomView`, set `Options.models` in LoomDesktop. The [desktop CLI](../De
 | v2 | All v1 data plus optional per-mesh skinning (`4 × UInt16` joint indices and `4 × Float` normalised weights per vertex), an optional `Skeleton` (joint names, parent indices, local bind transforms, inverse bind matrices) and an `AnimationClip` list (name, duration, per-joint T/R/S keyframe tracks, keyframe event markers). |
 | v3 | All v2 data plus optional fields. Bit 4 in the flags of a material adds 32 bytes after its name: alpha mode (0 opaque, 1 mask, 2 blend), cutoff, wrap modes, emissive colour, emissive texture and its wrap modes. Wrap modes are one `UInt32`: U in bits 0 and 1, V in bits 2 and 3, each 0 repeat, 1 clamp or 2 mirror. Bit 32 in the flags of a mesh adds vertex colours, 4 bytes per vertex, before the indices. Bit 64 in the flags of a mesh adds morph targets after them: a count, a `Float` rest weight per target, then for each target its flags (`1` positions, `2` normals) and those deltas. A file with morph targets ends with a list of morph clips: name, duration and, for each moving mesh, key times and one weight per target and key. Bit 256 in the flags of a material adds a normal map after that (texture index and `Float` scale), bit 512 the index of a texture with occlusion in red, roughness in green and metalness in blue. |
 
-`ModelPreviewPayload.encoded()` selects v3 when a model uses one of these fields, v1 when it has no skeleton, skin weights or animation clips, and v2 otherwise. A reader refuses a version or a flag that it doesn't know.
+The importer writes v3 when a model uses one of these fields, v2 for a skeleton, names or cards, and v1 otherwise. A reader refuses a version or a flag that it doesn't know. `ModelPreviewSummary(_:limits:)` checks a payload and gives its number of joint clips, meshes, vertices and triangles and the bounds of its positions, or throws `ModelPreviewPayloadError`.
 
 ### Limits (`ModelPreviewLimits`)
 
@@ -115,7 +115,7 @@ Every decode rejects:
 
 ## glTF 2.0 (`LoomGLTF`)
 
-`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into a `ModelPreviewPayload`, so everything after import (validation, playback, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload` and `LoomWireBytes`. PNG, JPEG, WebP, KTX2 and DDS textures are decoded in Swift on every platform. Embedded colour profiles are ignored.
+`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into the bytes of a payload, so everything after import (validation, playback, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload`. PNG, JPEG, WebP, KTX2 and DDS textures are decoded in Swift on every platform. Embedded colour profiles are ignored.
 
 | glTF | Payload and engine |
 |---|---|
