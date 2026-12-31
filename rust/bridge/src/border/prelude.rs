@@ -60,47 +60,37 @@ control_calls! {
             None if count == 0 => retention(&[], previous, cost, max_count, max_cost, evicting),
             None => Retention::default(),
         });
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_prelude_cache_open(
-    previous: u64,
-    request: *const u8,
-    length: usize,
-    own_key: *const u8,
-    own_length: usize,
-    bundled_key: *const u8,
-    bundled_length: usize,
-) -> LoomPreludeCacheOpening {
-    guard(
+    fn loom_prelude_cache_open(
+        previous: u64,
+        request: *const u8,
+        length: usize,
+        own_key: *const u8,
+        own_length: usize,
+        bundled_key: *const u8,
+        bundled_length: usize
+    ) -> LoomPreludeCacheOpening =
         LoomPreludeCacheOpening::without_cache(FAILED_ANSWER),
-        || {
-            lend_short(request, length, |request| {
-                lend_short(own_key, own_length, |own_key| {
-                    lend_short(bundled_key, bundled_length, |bundled_key| {
-                        let (Some(request), Some(own_key), Some(bundled_key)) =
-                            (request, own_key, bundled_key)
-                        else {
-                            return LoomPreludeCacheOpening::without_cache(REFUSED_ANSWER);
-                        };
-                        prelude_cache::open(previous, request, own_key, bundled_key)
-                    })
+        lend_short(request, length, |request| {
+            lend_short(own_key, own_length, |own_key| {
+                lend_short(bundled_key, bundled_length, |bundled_key| {
+                    let (Some(request), Some(own_key), Some(bundled_key)) =
+                        (request, own_key, bundled_key)
+                    else {
+                        return LoomPreludeCacheOpening::without_cache(REFUSED_ANSWER);
+                    };
+                    prelude_cache::open(previous, request, own_key, bundled_key)
                 })
             })
-        },
-    )
-}
+        });
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_prelude_cache_read(
-    cache: u64,
-    id: *const u8,
-    id_length: usize,
-    key: *const u8,
-    key_length: usize,
-    with_document: bool,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
+    fn loom_prelude_cache_read(
+        cache: u64,
+        id: *const u8,
+        id_length: usize,
+        key: *const u8,
+        key_length: usize,
+        with_document: bool
+    ) -> LoomBridgeAnswer = FAILED_ANSWER,
         lend_short(id, id_length, |id| {
             lend_short(key, key_length, |key| {
                 let text = |bytes: Option<_>| bytes.and_then(|bytes| from_utf8(bytes).ok());
@@ -109,19 +99,15 @@ extern "C" fn loom_prelude_cache_read(
                 };
                 prelude_cache::read(cache, id, key, with_document)
             })
-        })
-    })
-}
+        });
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_prelude_cache_store(
-    cache: u64,
-    request: *const u8,
-    length: usize,
-    document: *const u8,
-    document_length: usize,
-) -> bool {
-    guard(false, || {
+    fn loom_prelude_cache_store(
+        cache: u64,
+        request: *const u8,
+        length: usize,
+        document: *const u8,
+        document_length: usize
+    ) -> bool = false,
         lend_short(request, length, |request| {
             lend_short(document, document_length, |document| {
                 let (Some(request), Some(document)) = (request, document) else {
@@ -129,17 +115,12 @@ extern "C" fn loom_prelude_cache_store(
                 };
                 prelude_cache::store(cache, request, document)
             })
-        })
-    })
-}
+        });
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_prelude_cache_settle(cache: u64, request: *const u8, length: usize) -> bool {
-    guard(false, || {
+    fn loom_prelude_cache_settle(cache: u64, request: *const u8, length: usize) -> bool = false,
         lend_short(request, length, |request| {
             request.is_some_and(|request| prelude_cache::settle(cache, request))
-        })
-    })
+        });
 }
 
 #[cfg(test)]
