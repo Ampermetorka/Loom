@@ -34,6 +34,14 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(Platform.current.mediaControls === media)
     }
 
+    private final class CountingIcon: PlatformImageStorage {
+        var reads = 0
+        func pixels() -> PlatformPixels? {
+            reads += 1
+            return PlatformPixels(premultipliedRGBA: Data([1, 2, 3, 255]))
+        }
+    }
+
     private static func checkIndexAccess() {
         let read = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
@@ -53,6 +61,18 @@ final class SearchTests: XCTestCase {
             PlatformSearchEntry(id: "1\0hidden", title: "Alice", detail: "", kind: "Contact"),
             PlatformSearchEntry(id: String(repeating: "x", count: 1025), title: "Alice", detail: "", kind: "Contact"),
         ])
+        let p3 = try XCTUnwrap(PlatformImage(width: 2, height: 1, pixels: PlatformPixels(premultipliedRGBA: Data([70, 130, 196, 255, 36, 72, 108, 144]), colorSpace: .displayP3)))
+        let horizontal = try XCTUnwrap(PlatformImage(width: 2, height: 1, pixels: PlatformPixels(premultipliedRGBA: Data([255, 0, 0, 255, 0, 0, 255, 255]))))
+        let vertical = PlatformImage(width: 1, height: 2, storage: horizontal.storage)
+        let large = try XCTUnwrap(PlatformImage(width: 256, height: 128, pixels: PlatformPixels(premultipliedRGBA: Data(repeating: 255, count: 256 * 128 * 4))))
+        let rgba = try XCTUnwrap(PlatformImage(width: 3, height: 1, pixels: PlatformPixels(premultipliedRGBA: Data([255, 0, 0, 255, 64, 32, 0, 128, 0, 0, 0, 0]))))
+        let counted = CountingIcon()
+        let countedImage = PlatformImage(width: 1, height: 1, storage: counted)
+        index.update([("thumb-p3", p3), ("thumb-h", horizontal), ("thumb-v", vertical), ("thumb-large", large), ("thumb-rgba", rgba),
+                      ("thumb-count-a", countedImage), ("thumb-count-b", countedImage)].map {
+            PlatformSearchEntry(id: $0.0, title: "Thumbnail", detail: "", thumbnail: $0.1, kind: "Contact")
+        })
+        XCTAssertEqual(counted.reads, 1)
         let delivered = DispatchSemaphore(value: 0)
         var requests: [PlatformSearchRequest] = []
         index.onRequest = { request in
@@ -70,7 +90,6 @@ final class SearchTests: XCTestCase {
                 try self.drive(driver, "search")
                 guard delivered.wait(timeout: .now() + 5) == .success else { return XCTFail("Missing search requests") }
                 HostMainQueue.async {
-                    // Block attend until D-Bus accepts the activation, then remove Bob before delivery.
                     XCTAssertTrue(Thread.isMainThread)
                     do { try self.drive(driver, "stale") } catch { XCTFail(String(describing: error)) }
                     Platform.current.searchIndex.remove(ids: ["2"])
@@ -81,6 +100,7 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(LinuxPlatform.run {
             loom_host_run("Loom search", 480, 320, { _, _, _, _ in }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in })
         })
+        XCTAssertEqual(counted.reads, 1, "queries must not read the thumbnail again")
         XCTAssertEqual(requests, [.open(id: "1", terms: ["ali", "fr"]), .search(terms: ["alice"]), .search(terms: ["work", "group"]),
                                   .search(terms: ["bob"])])
     }

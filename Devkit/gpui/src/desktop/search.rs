@@ -46,8 +46,6 @@ fn enqueue(activation: Activation) {
     }
 }
 
-// Called on the foreground thread, after the existing host has processed updates.
-// Recheck each request after the previous callback, which may itself remove a record.
 pub(super) fn attend() {
     if !ACTIVATION_PENDING.load(Ordering::Acquire) { return }
     let pending = {
@@ -133,7 +131,6 @@ impl Index {
     }
 }
 
-// Updates can arrive before the serial connection queue reaches connect().
 fn with_index<T: Default>(token: u64, read: impl FnOnce(&Index) -> T) -> T {
     let active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
     active.as_ref().filter(|(id, _)| *id == token).map(|(_, index)| read(index)).unwrap_or_default()
@@ -206,7 +203,6 @@ impl Search {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<Vec<String>> {
-        // A refinement may find records outside the previous top 100.
         drop(previous_results);
         self.get_initial_result_set(terms, connection, header).await
     }
@@ -252,7 +248,6 @@ impl Search {
 
 #[ffi_export]
 pub fn loom_search_connect(name: char_p::Ref<'_>, path: char_p::Ref<'_>, token: u64, call: extern "C" fn(u64, c_slice::Raw<u8>, c_slice::Raw<u8>)) {
-    // The empty index must still accept launch-search; preserve any early publisher updates.
     update(&mut ACTIVE.lock().unwrap_or_else(PoisonError::into_inner), token, Vec::new());
     let connect = || {
         Builder::session()?
@@ -267,7 +262,6 @@ pub fn loom_search_connect(name: char_p::Ref<'_>, path: char_p::Ref<'_>, token: 
 
 #[ffi_export]
 pub fn loom_search_disconnect(token: u64) {
-    // Invalidate even late updates that started before this provider was retired.
     let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
     if active.as_ref().is_none_or(|(id, _)| *id <= token) {
         *active = Some((token.saturating_add(1), Index::default()));
@@ -497,12 +491,10 @@ mod tests {
             token: 19, call: record_activation, id: Some("1".into()), terms: b"alice\0".to_vec(),
         };
         assert!(queue_activation(request()));
-        // Simulate the foreground queue blocked after acceptance; the entry disappears before delivery.
         assert!(DELIVERED.lock().unwrap().is_empty());
         ACTIVE.lock().unwrap().as_mut().unwrap().1.0.remove("1");
         attend();
         assert_eq!(*DELIVERED.lock().unwrap(), [(19, 0, 6)]);
-        // The old generation cannot deliver into a replacement provider.
         assert!(queue_activation(request()));
         *ACTIVE.lock().unwrap() = Some((20, Index::default()));
         attend();
@@ -542,5 +534,90 @@ mod tests {
         assert!(index.search("anna").is_empty());
         assert_eq!(index.search("ber"), ["e\u{301}"]);
         assert_eq!(index.metas("é")[0]["name"], Value::from("Berta"));
+    }
+
+    #[test]
+    fn former_provider_queries_limits_and_incremental_updates() {
+        let mut index = Index::default();
+        for (id, title) in [("1", "Anna Smith → home"), ("2", "Anna Jones → home"), ("3", "Joanna Smith → work")] {
+            put(&mut index, id, title, "Popular contact");
+        }
+        for (query, expected) in [
+            ("anna", vec!["2", "1"]), ("smi\0ann", vec!["1"]), ("smith home", vec!["1"]),
+            ("anna\0pop", vec!["2", "1"]), ("nna", vec![]), ("anna\0x", vec![]),
+        ] {
+            assert_eq!(index.search(query), expected);
+        }
+        index.0.clear();
+        assert!(index.search("an").is_empty());
+        put(&mut index, "1", "Anna", "");
+        put(&mut index, "2", "Anton", "");
+        assert_eq!(index.search("an"), ["1", "2"]);
+        index.0.remove("2");
+        assert_eq!(index.search("an"), ["1"]);
+        assert!(index.search("ant").is_empty());
+        assert_eq!(index.metas("1\02").len(), 1);
+        put(&mut index, "2", "Anton", "");
+        assert_eq!(index.search("ant"), ["2"]);
+        put(&mut index, "1", "Berta", "");
+        assert!(index.search("anna").is_empty());
+        assert_eq!(index.search("berta"), ["1"]);
+        index.0.clear();
+        put(&mut index, "1", "a b", "");
+        assert!(index.search("").is_empty());
+        assert!(index.search("\0 \0→").is_empty());
+        assert_eq!(index.search("a\0→"), ["1"]);
+        index.0.clear();
+        let titles = [("1", "News of the day"), ("2", "Daily news"), ("3", "Alice"), ("4", "Daily news"), ("5", "Bob")];
+        for shift in 0..10 {
+            index.0.clear();
+            for (id, title) in titles.iter().cycle().skip(shift).take(titles.len()) {
+                put(&mut index, id, title, "news");
+            }
+            assert_eq!(index.search("news"), ["1", "2", "4", "3", "5"]);
+        }
+        index.0.clear();
+        let ids = (1000..1105).map(|i| i.to_string()).collect::<Vec<_>>();
+        for id in &ids { put(&mut index, id, &format!("Chat {id}"), ""); }
+        assert_eq!(index.search("chat"), ids[..100]);
+        assert_eq!(index.search("chat\01104"), ["1104"]);
+        assert_eq!(index.metas(&ids.join("\0")).len(), 100);
+    }
+
+    #[test]
+    fn concurrent_batches_and_reads_keep_the_index_consistent() {
+        let _state = STATE_TEST.lock().unwrap();
+        *ACTIVE.lock().unwrap() = None;
+        let mut bytes = Vec::new();
+        let mut rows = Vec::new();
+        for i in 0..20 {
+            let id = i.to_string();
+            let title = format!("Chat {id}");
+            let start = bytes.len();
+            bytes.extend(id.as_bytes());
+            bytes.extend(title.as_bytes());
+            rows.push(LoomSearchRow { id: range(start, id.len()), name: range(start + id.len(), title.len()), ..Default::default() });
+        }
+        let removals = rows.iter().map(|r| LoomSearchRow { remove: true, ..*r }).collect::<Vec<_>>();
+        std::thread::scope(|scope| {
+            for mode in 0..4 {
+                let bytes = &bytes;
+                let rows = &rows;
+                let removals = &removals;
+                scope.spawn(move || {
+                    for _ in 0..50 {
+                        match mode {
+                            0 => loom_search_update(99, rows.as_slice().into(), bytes.as_slice().into()),
+                            1 => loom_search_update(99, removals.as_slice().into(), bytes.as_slice().into()),
+                            2 => assert!([0, 20].contains(&with_index(99, |i| i.search("chat")).len())),
+                            _ => assert!([0, 2].contains(&with_index(99, |i| i.metas("1\02")).len())),
+                        }
+                    }
+                });
+            }
+        });
+        loom_search_update(99, removals.as_slice().into(), bytes.as_slice().into());
+        assert!(with_index(99, |i| i.search("chat")).is_empty());
+        loom_search_disconnect(99);
     }
 }
