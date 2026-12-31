@@ -1843,6 +1843,51 @@ fn a_local_library_changed_by_a_watcher_refreshes_language_features() {
 }
 
 #[test]
+fn losing_a_module_edit_rechecks_its_callers_against_the_saved_file() {
+    let root = Folder::new(&[("parts.loom", "component Tile() { Text(\"ready\") }")]);
+    let parts = root.uri("parts.loom");
+    let page = root.uri("page.loom");
+    let other = root.uri("other.loom");
+    let edited = "component Tile(title) { Text(title) }";
+    let mut c = Client::new();
+    c.open(&parts, edited);
+    c.open(&page, "import \"./parts.loom\"\nTile()");
+    c.open(&other, "import \"./parts.loom\"\nTile(title: \"hi\")");
+    c.open("untitled:unrelated", "Text(\"ok\")");
+    let issues = c.issues();
+    let missing = &issues[&page];
+    assert_eq!(
+        missing[0].string("message"),
+        Some("missing argument title for Tile")
+    );
+    assert!(issues[&other].is_empty());
+
+    c.change(
+        &parts,
+        r#"{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":4}},"text":""}"#,
+    );
+    let issues = c.issues();
+    assert!(
+        issues[&parts][0]
+            .string("message")
+            .unwrap()
+            .contains("lost an edit")
+    );
+    assert!(issues[&page].is_empty());
+    assert_eq!(
+        issues[&other][0].string("message"),
+        Some("unknown parameter title for Tile")
+    );
+    assert!(!issues.contains_key("untitled:unrelated"));
+
+    c.change(&parts, &format!(r#"{{"text":{}}}"#, quote(edited)));
+    let issues = c.issues();
+    assert!(issues[&parts].is_empty());
+    assert_eq!(&issues[&page], missing);
+    assert!(issues[&other].is_empty());
+}
+
+#[test]
 fn lost_edits_suspend_a_document_until_full_text_arrives() {
     let mut c = Client::new();
     let u = "untitled:a";
