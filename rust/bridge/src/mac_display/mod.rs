@@ -3602,7 +3602,6 @@ impl Presenter {
                     let mut operands = tree.take_operands();
                     if let Some([start, duration]) = clock {
                         style.flags |= 512 | 64;
-                        style.args[1..3].copy_from_slice(&[1., start]);
                         operands.extend([7., 0., 2., start, duration, 0., 1.,
                                          8., 0., 1., 0., 0., 1., 1.,
                                          8., 1., 0., 0., 0., 1., 1.]);

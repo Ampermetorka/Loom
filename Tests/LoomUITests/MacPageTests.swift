@@ -406,7 +406,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         app.startSources()
         host.updateNow()
         let turn = try XCTUnwrap(host.session.pointer([3, 30, 40, 0, -60, 0, 0, true, 0, false, 0, -60, 0, 1],
-                                                    window: .zero, flags: 0, time: CACurrentMediaTime()))
+                                                    window: .zero, flags: 0, time: Date().timeIntervalSince1970))
         XCTAssertTrue(turn.changed)
         host.needsLayout = true
         host.updateNow()
@@ -417,11 +417,61 @@ final class MacPageTests: XCTestCase, PageEvents {
                 XCTAssertGreaterThan(layer.frame.minY, 0)
                 XCTAssertEqual(fade.values as? [Double], [1, 0])
                 XCTAssertEqual(fade.duration, LoomScrollIndicator.fadeTime(style: LoomScrollIndicator.style))
+                XCTAssertEqual(fade.beginTime - layer.convertTime(CACurrentMediaTime(), from: nil), LoomScrollIndicator.holdTime(style: LoomScrollIndicator.style), accuracy: 0.5)
                 return
             }
             layers += layer.sublayers ?? []
         }
         XCTFail("Missing scroll thumb")
+    }
+
+    func testTheScrollBarOfBothPagesStaysAndThenFadesAlsoAfterASecondScroll() throws {
+        let saved = LoomScrollIndicator.style
+        defer { LoomScrollIndicator.style = saved }
+        LoomScrollIndicator.style = .init(width: 4, radius: 2, inset: 2, day: nil, night: nil, hold: 0.4, fade: 0.6)
+        let document = try LoomCompiler.compile(#"ScrollView { List(spacing: 0) { for i in range(60) key i { Rect().fill(.accent).frame(width: 90, height: 40) }.rowHeight(40) } }.fillWidth().fillHeight()"#)
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "bar", document: document, context: context(.light, original ? "off" : "bar"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 220), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            window.orderFrontRegardless()
+            app.startSources()
+            host.updateNow()
+            func scroll() throws -> CFTimeInterval {
+                let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0))
+                wheel.location = CGPoint(x: -500, y: -500)
+                let event = try XCTUnwrap(NSEvent(cgEvent: wheel))
+                if let view = app.view { view.scrollWheel(with: event, scrolling: try XCTUnwrap(view.firstScroll())) } else { host.scrollWheel(with: event) }
+                host.updateNow()
+                return CACurrentMediaTime()
+            }
+            func bar() -> CALayer? {
+                if let view = app.view { return view.firstScroll().flatMap(view.scrollBar)?.indicator }
+                var layers = [host.layer].compactMap { $0 }
+                while let layer = layers.popLast() {
+                    if layer.bounds.width == 4 { return layer }
+                    layers += layer.sublayers ?? []
+                }
+                return nil
+            }
+            func strength() -> Float {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                return bar()?.presentation()?.opacity ?? 0
+            }
+            func fades(from start: CFTimeInterval, to level: Float) {
+                var shown = strength()
+                XCTAssertEqual(shown, 1, "\(original)")
+                while shown == 1, CACurrentMediaTime() < start + 3 { shown = strength() }
+                XCTAssertGreaterThan(CACurrentMediaTime() - start, 0.35, "\(original)")
+                while shown > level, CACurrentMediaTime() < start + 3 { shown = strength() }
+                XCTAssertLessThanOrEqual(shown, level, "\(original)")
+                XCTAssertLessThan(CACurrentMediaTime() - start, 2, "\(original)")
+            }
+            fades(from: try scroll(), to: 0.7)
+            fades(from: try scroll(), to: 0)
+        }
     }
 
     func testNamedTrackPlaysOnceOnEitherMount() throws {
