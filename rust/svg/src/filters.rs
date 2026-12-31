@@ -172,9 +172,11 @@ fn attribute<'e>(attrs: &'e Attributes, name: &str) -> Option<&'e str> {
 struct Reader<'e, 'a> {
     builder: &'e mut Builder<'a>,
     filter: Rc<Attributes<'a>>,
+    filter_node: usize,
     results: HashMap<String, Image>,
     last: Image,
     blurs_in_linear: bool,
+    inherited_linear: Option<bool>,
 }
 
 impl Reader<'_, '_> {
@@ -188,13 +190,26 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn is_linear(&self, step: &Attributes) -> bool {
-        [step, &self.filter]
-            .into_iter()
-            .find_map(|attrs| {
-                linear_interpolation(attribute(attrs, "color-interpolation-filters")?)
-            })
-            .unwrap_or(true)
+    fn is_linear(&mut self, step: &Attributes) -> bool {
+        let declared = |attrs: &Attributes| {
+            linear_interpolation(attribute(attrs, "color-interpolation-filters")?)
+        };
+        if let Some(value) = declared(step) {
+            return value;
+        }
+        if let Some(value) = self.inherited_linear {
+            return value;
+        }
+        let mut resolved = declared(&self.filter);
+        let mut ancestor = self.builder.tree[self.filter_node].parent;
+        while resolved.is_none() {
+            let Some(parent) = ancestor else { break };
+            resolved = declared(&self.builder.ancestor_filter_props(parent));
+            ancestor = self.builder.tree[parent].parent;
+        }
+        let value = resolved.unwrap_or(true);
+        self.inherited_linear = Some(value);
+        value
     }
 
     fn current_color(&mut self, node: usize, step: &Attributes) -> Option<u32> {
@@ -346,7 +361,7 @@ impl Reader<'_, '_> {
             .unwrap_or(fallback)
     }
 
-    fn recolored(&self, step: &Attributes) -> Option<Image> {
+    fn recolored(&mut self, step: &Attributes) -> Option<Image> {
         let source = self.input(step, "in");
         if source.is_empty() {
             return Some(Image::Flood(0));
@@ -624,6 +639,18 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn ancestor_filter_props(&self, node: usize) -> Rc<Attributes<'a>> {
+        let attrs = self.tree[node].attrs.clone();
+        if attrs.get(Name::Style).is_none_or(str::is_empty) {
+            return attrs;
+        }
+        let mut out = (*attrs).clone();
+        if let Some(style) = attrs.text(Name::Style) {
+            crate::stylesheet::apply_inline_style(style, &mut out, &mut Vec::new());
+        }
+        Rc::new(out)
+    }
+
     fn read_filter(&mut self, target: usize) -> Option<Filter> {
         let chain = self.filter_chain(target);
         if self.chained(&chain, "primitiveUnits") == Some("objectBoundingBox") {
@@ -645,10 +672,12 @@ impl<'a> Builder<'a> {
         };
         let mut reader = Reader {
             filter: self.filter_props(steps),
+            filter_node: steps,
             builder: self,
             results: HashMap::new(),
             last: Image::source(),
             blurs_in_linear: false,
+            inherited_linear: None,
         };
         let image = reader.read(steps)?;
         let mut effect = image.effect()?;

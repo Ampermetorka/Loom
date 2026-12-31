@@ -217,3 +217,131 @@ fn stylesheet_and_inline_unset_override_filter_declarations() {
     );
     assert!(!srgb.linear);
 }
+
+#[test]
+fn filter_inherits_color_interpolation_filters_from_ancestors() {
+    let cases = [
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' style='color-interpolation-filters:sRGB'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100'><style>svg{color-interpolation-filters:sRGB}</style>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100'><defs color-interpolation-filters='sRGB'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter></defs>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100'><g style='color-interpolation-filters:sRGB'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter></g>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <defs color-interpolation-filters='linearRGB'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter></defs>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            true,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <defs color-interpolation-filters='inherit'>
+             <filter id='f' color-interpolation-filters='unset'>
+             <feGaussianBlur stdDeviation='2' color-interpolation-filters='inherit'/>
+             </filter></defs>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <defs color-interpolation-filters='unset'>
+             <filter id='f' color-interpolation-filters='inherit'>
+             <feGaussianBlur stdDeviation='2' color-interpolation-filters='unset'/>
+             </filter></defs>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <defs color-interpolation-filters='initial'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter></defs>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            true,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <filter id='f' color-interpolation-filters='initial'>
+             <feGaussianBlur stdDeviation='2'/></filter>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            true,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <filter id='f'>
+             <feGaussianBlur stdDeviation='2' color-interpolation-filters='initial'/></filter>
+             <rect width='40' height='40' filter='url(#f)'/></svg>",
+            true,
+        ),
+        (
+            "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+             <defs>
+             <filter id='base'><feGaussianBlur stdDeviation='2'/></filter>
+             <filter id='derived' href='#base' color-interpolation-filters='linearRGB'/>
+             </defs>
+             <rect width='40' height='40' filter='url(#derived)'/></svg>",
+            false,
+        ),
+        (
+            "<svg viewBox='0 0 100 100'>
+             <filter id='f'><feGaussianBlur stdDeviation='2'/></filter>
+             <rect width='40' height='40' color-interpolation-filters='sRGB' filter='url(#f)'/></svg>",
+            true,
+        ),
+    ];
+    for (svg, expected) in cases {
+        let compiled = compile(svg, &Limits::APP).unwrap();
+        assert!(compiled.warnings.is_empty(), "{svg}: {:?}", compiled.warnings);
+        assert_eq!(compiled.vector.effects[0].linear, expected, "{svg}");
+    }
+    let matrix = "<svg viewBox='0 0 100 100' color-interpolation-filters='sRGB'>
+        <filter id='f'><feColorMatrix in='SourceAlpha' type='matrix'
+         values='0 0 0 0 0.5 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/></filter>
+        <rect width='40' height='40' filter='url(#f)'/></svg>";
+    let compiled = compile(matrix, &Limits::APP).unwrap();
+    assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+    assert_eq!(compiled.vector.effects[0].shadows[0].color >> 24, 128);
+}
+
+#[test]
+fn ancestor_interpolation_lookup_does_not_drop_mask_on_invalid_ancestor_style() {
+    let svg = "<svg viewBox='0 0 100 100' style='fill:bogus;color-interpolation-filters:sRGB'>
+        <defs>
+        <filter id='empty'><feGaussianBlur stdDeviation='2'/><feFlood flood-opacity='0'/></filter>
+        <filter id='blur'><feGaussianBlur stdDeviation='2'/></filter>
+        <mask id='m'><rect width='20' height='40' fill='white'/><rect width='40' height='40' fill='white' filter='url(#empty)'/></mask>
+        </defs>
+        <rect width='40' height='40' fill='red' mask='url(#m)'/>
+        <rect width='40' height='40' fill='blue' filter='url(#blur)'/></svg>";
+    let compiled = compile(svg, &Limits::APP).unwrap();
+    assert_eq!(compiled.vector.effects.first().map(|e| e.linear), Some(false));
+    assert_eq!(compiled.warnings.len(), 1, "{:?}", compiled.warnings);
+    assert!(
+        !compiled.vector.clips.is_empty(),
+        "mask should clip the rect instead of being dropped due to ancestor style warning"
+    );
+}
