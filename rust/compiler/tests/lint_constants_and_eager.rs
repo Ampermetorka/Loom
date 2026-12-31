@@ -38,6 +38,9 @@ fn unknown_constant_names_report_exact_locations_and_messages() {
         (".font(size: 12, weight: \"extraordinary\")", 26, ".font doesn't know the weight \"extraordinary\" and shows regular text; it knows ultraLight, thin, light, regular, medium, semibold, bold, heavy, black"),
         (".textAlign(\"right\")", 21, ".textAlign doesn't know the alignment \"right\" and aligns to the leading edge (did you mean trailing?)"),
         (".textAlign(.justified)", 21, ".textAlign doesn't know the alignment \"justified\" and aligns to the leading edge; it knows leading, center, trailing, natural"),
+        (".transition(.fadeIn)", 22, ".transition doesn't know the name \"fadeIn\" and only fades (did you mean fade?)"),
+        (".transition(\"grow|shrnk\")", 22, ".transition doesn't know the name \"shrnk\" and only fades (did you mean shrink?)"),
+        (".transition(wide ? \"slideTrailing/0.2\" : \"fade\")", 22, ".transition doesn't know the name \"slideTrailing\" and only fades (did you mean slideLeading?)"),
 
     ] {
         let found = constant_warnings(&format!("Text(\"a\"){modifier}"));
@@ -68,6 +71,20 @@ fn supported_and_dynamic_constant_names_do_not_warn() {
         ".textAlign(.natural)",
         ".textAlign(\"end\")",
         ".textAlign(name)",
+        ".transition(.pop)",
+        ".transition(.slideLeading)",
+        ".transition(\"opacity\")",
+        ".transition(\"none|none\")",
+        ".transition(\"|shrink@0.01+x20\")",
+        ".transition(\"springGrow@0.1/0.2|\")",
+        ".transition(\"slideBottomFade@12/0.15/easeOut|slideTopFade\")",
+        ".transition(\"softGrowHold|nativeSoftShrink\")",
+        ".transition(\"nativeSoftGrow|softShrink/0.2+below\")",
+        ".transition(\"springGrow|springShrink+lift\")",
+        ".transition(\"slideRight|slideLeftFade\")",
+        ".transition(\"scale|bounce\")",
+        ".transition(\"\\(name)|fade\")",
+        ".transition(name)",
 
     ] {
         assert!(constant_warnings(&format!("Text(\"a\"){modifier}")).is_empty(), "{modifier}");

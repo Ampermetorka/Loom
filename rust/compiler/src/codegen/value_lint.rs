@@ -13,6 +13,7 @@ enum Usage {
     Blend,
     Truncation,
     Design,
+    Transition,
 }
 
 const TIMINGS: &[&str] = &["linear", "easeIn", "easeOut", "easeInOut", "default"];
@@ -67,6 +68,26 @@ pub(crate) const BLEND_MODES: &[&str] = &[
 ];
 pub(crate) const TRUNCATIONS: &[&str] = &["tail", "middle", "head", "balance", "clip"];
 pub(crate) const FONT_DESIGNS: &[&str] = &["default", "rounded", "serif", "monospaced", "app"];
+
+const TRANSITIONS: &[&str] = &[
+    "fade",
+    "pop",
+    "scale",
+    "bounce",
+    "slide",
+    "slideLeading",
+    "slideLeft",
+    "slideRight",
+    "slideTop",
+    "slideBottom",
+    "grow",
+    "shrink",
+    "springGrow",
+    "springShrink",
+    "softGrow",
+    "softShrink",
+    "none",
+];
 
 fn bezier(text: &str) -> bool {
     let Some((name, rest)) = text.split_once('(') else { return false };
@@ -150,6 +171,23 @@ impl Usage {
         Some(format!("doesn't know the {noun} \"{text}\" and {effect}{}", advice(text, names)))
     }
 
+    fn unknown_transition(text: &str) -> Option<String> {
+        let others = [
+            "opacity",
+            "softGrowHold",
+            "nativeSoftGrow",
+            "nativeSoftShrink",
+            "slideLeftFade",
+            "slideRightFade",
+            "slideTopFade",
+            "slideBottomFade",
+        ];
+        let name = text.split('|').map(|side| side.split(['+', '/', '@']).next().unwrap_or_default()).find(|name| {
+            !(name.is_empty() || TRANSITIONS.contains(name) || others.contains(name) || parse_double(name).is_some())
+        })?;
+        Some(format!("doesn't know the name \"{name}\" and only fades{}", advice(name, TRANSITIONS)))
+    }
+
     fn problem(self, text: &str) -> Option<String> {
         if text.is_empty() {
             return None;
@@ -199,6 +237,7 @@ impl Usage {
                 Some(format!("doesn't know the curve \"{text}\" and runs with \"linear\"{}", advice(text, TIMINGS)))
             }
             Self::Cursor | Self::Blend | Self::Truncation | Self::Design => self.unknown(text),
+            Self::Transition => Self::unknown_transition(text),
         }
     }
 }
@@ -294,6 +333,7 @@ impl Codegen<'_> {
             PropKey::Blend => Some(Usage::Blend),
             PropKey::Truncation => Some(Usage::Truncation),
             PropKey::FontDesign => Some(Usage::Design),
+            PropKey::Transition => Some(Usage::Transition),
             _ => None,
         };
         if let Some(usage) = usage {
