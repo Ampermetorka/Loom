@@ -4151,6 +4151,7 @@ VStack(spacing: 0) {
 
     #[test]
     fn popover_anchor_follows_the_visible_slice_during_scroll() {
+        use crate::page::stage::Reply;
         let id = test_page(r#"ScrollView {
             VStack(spacing: 0) {
                 Rect().frame(width: 20, height: 20).id("target")
@@ -4159,8 +4160,9 @@ VStack(spacing: 0) {
         }.frame(width: 100, height: 80).id("list")"#);
         let handle = find::<PageHandle>(id).unwrap();
         let list = handle.lock().unwrap().as_ref().unwrap().page.named_instance("list").unwrap();
-        let anchor = |distance| query(id, &[Input::Text("popoverAnchor"), Input::Text("target"), Input::Int(list as i64), Input::Double(distance)])
-            .map(|rect| f64::from_le_bytes(rect[24..].try_into().unwrap()));
+        let anchor = |distance, receipt| query(id, &[
+            Input::Text("popoverAnchor"), Input::Text("target"), Input::Int(list as i64), Input::Double(distance), receipt,
+        ]);
         let presented = |distance| query(id, &[Input::Text("rect"), Input::Text("target"), Input::Bool(true), Input::Int(list as i64), Input::Double(distance)])
             .map(|rect| f64::from_le_bytes(rect[8..16].try_into().unwrap()));
         let revision = || query(id, &[Input::Text("revision")]).unwrap();
@@ -4172,9 +4174,16 @@ VStack(spacing: 0) {
         assert_eq!(presented(25.), Some(top - 25.));
         assert_eq!(presented(0.), Some(top));
         assert_eq!(revision(), before);
-        assert_eq!(anchor(0.), Some(20.));
-        assert_eq!(anchor(10.), Some(10.));
-        assert_eq!(anchor(25.), None);
+        let initial = anchor(0., Input::Null).unwrap();
+        let identity = i64::from_le_bytes(initial[8..16].try_into().unwrap());
+        let receipt = [Input::Int(id as i64), Input::Int(identity)];
+        let held = Input::List(&receipt);
+        let [x, y, width, _] = Reply(&initial[16..]).numbers::<4>();
+        assert_eq!(Reply(&anchor(0., held).unwrap()[16..]).numbers::<4>(), [x, top, width, 20.]);
+        assert_eq!(Reply(&anchor(10., held).unwrap()[16..]).numbers::<4>(), [x, y, width, 10.]);
+        assert_eq!(anchor(25., held), None);
+        assert_eq!(anchor(25., Input::Null), None);
+        assert_eq!(anchor(0., Input::Null), Some(initial));
         assert!(crate::free(id));
     }
 
