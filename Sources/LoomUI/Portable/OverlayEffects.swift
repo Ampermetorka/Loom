@@ -53,17 +53,30 @@ final class LoomOverlayEffects {
     }
 }
 
-extension LoomView {
+protocol LoomOverlayEffectHost: LoomPageView {
+    var trust: LoomTrust { get }
+    var overlayState: LoomOverlayEffects? { get set }
+    var effectsHost: LoomPlatformLayer? { get }
+    func finishOverlay(after duration: Double, _ work: @escaping () -> Void)
+}
+
+extension LoomView: LoomOverlayEffectHost {
     static let installEffectsLibrary: Void = {
         LoomStandardLibrary.pluginActions["effects.play"] = { args, call in
-            guard let view = call.origin as? LoomView, args.count >= 2, let name = args[0].asString, let at = args[1].asString else { return }
+            guard let view = call.origin as? any LoomOverlayEffectHost, args.count >= 2, let name = args[0].asString, let at = args[1].asString else { return }
             view.playOverlayEffect(name, at: at, options: args.count > 2 ? args[2] : .null, call: call)
         }
         LoomStandardLibrary.pluginActions["effects.fly"] = { args, call in
-            guard let view = call.origin as? LoomView, args.count >= 3, let to = args[2].asString else { return }
+            guard let view = call.origin as? any LoomOverlayEffectHost, args.count >= 3, let to = args[2].asString else { return }
             view.flyOverlayEffect(args[0].asString ?? "", from: args[1], to: to, options: args.count > 3 ? args[3] : .null, call: call)
         }
     }()
+}
+
+extension LoomOverlayEffectHost {
+    func finishOverlay(after duration: Double, _ work: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+    }
 
     private var overlayLayer: LoomOverlayEffects? {
         if let overlayState { return overlayState }
@@ -98,15 +111,15 @@ extension LoomView {
 
     func playOverlayEffect(_ name: String, at id: String, options: Value, call: LoomCall) {
         let options = LoomOverlayOptions(options)
-        let then = LoomView.handler(options, call: call)
+        let then = Self.handler(options, call: call)
         updateNow()
-        guard let target = overlayRect(.string(id)), let plan = OverlayEffectPlan.play(at: target, options, rightToLeft: isRightToLeftLayout),
+        guard let target = overlayRect(.string(id)), let plan = OverlayEffectPlan.play(at: target, options, rightToLeft: userInterfaceLayoutDirection == .rightToLeft),
               runOverlayEffect(name, plan, then: then) else { then(); return }
     }
 
     func flyOverlayEffect(_ name: String, from: Value, to id: String, options: Value, call: LoomCall) {
         let options = LoomOverlayOptions(options)
-        let then = LoomView.handler(options, call: call)
+        let then = Self.handler(options, call: call)
         updateNow()
         guard !(LoomStandardLibrary.reduceMotionOverride ?? LoomView.input.reducesMotion), let start = overlayRect(from), let target = overlayRect(.string(id)),
               let plan = OverlayEffectPlan.fly(from: start, to: target, options), runOverlayEffect(name, plan, then: then) else { then(); return }

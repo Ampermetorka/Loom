@@ -74,6 +74,55 @@ final class OverlayEffectTests: XCTestCase {
         }
     }
 
+    func testBothPagesPlayAndFlyTheirEffects() throws {
+        LoomStandardLibrary.reduceMotionOverride = false
+        defer { LoomStandardLibrary.reduceMotionOverride = nil }
+        let document = try LoomCompiler.compile("""
+        import effects
+        state done = 0
+        on play() { effects.play("effect:9", "row", ["size": 80, "anchor": "trailing", "inset": 14, "then": "finished"]) }
+        on fly() { effects.fly("sticker:1", [20, 260, 20, 20], "row", ["then": "finished", "size": 26, "duration": 0.05]) }
+        on finished() { done += 1 }
+        ZStack(alignment: .topLeading) {
+            Rect().fill("blue").frame(width: 200, height: 30).offset(x: 10, y: 100).id("row")
+        }.frame(width: 300, height: 300)
+        """, trust: .app)
+        for original in [true, false] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = original ? "off" : nil
+            let app = LoomApplicationPage(id: "effects", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 300, height: 300), trust: .app)
+            defer { app.page?.close() }
+            XCTAssertEqual(app.view != nil, original)
+            let host = try XCTUnwrap(app.platformView as? any LoomOverlayEffectHost)
+            var effects: [(name: String, size: CGSize, effect: TestOverlayEffect)] = []
+            host.overlayEffects = { effects.append(($0, $1, TestOverlayEffect())); return effects.last?.effect }
+            app.startSources()
+            host.updateNow()
+            app.handle("play")
+            let row = try XCTUnwrap(host.pageRect(id: "row")), played = try XCTUnwrap(effects.last?.effect)
+            XCTAssertEqual(played.layer.frame, CGRect(x: row.maxX - 14 - 40, y: row.midY - 40, width: 80, height: 80), "\(original)")
+            XCTAssertEqual(played.played, 1)
+            XCTAssertEqual(host.overlayEffectCount, 1)
+            played.finish?()
+            drain()
+            XCTAssertEqual(host.overlayEffectCount, 0)
+            XCTAssertEqual(app.value(of: "done"), 1, "\(original)")
+            app.handle("fly")
+            let flown = try XCTUnwrap(effects.last)
+            XCTAssertEqual(flown.name, "sticker:1")
+            XCTAssertEqual(flown.size, CGSize(width: 26, height: 26))
+            XCTAssertEqual((flown.effect.layer.animation(forKey: "position") as? CAKeyframeAnimation)?.values?.last as? CGPoint, CGPoint(x: row.midX, y: row.midY), "\(original)")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            XCTAssertEqual(host.overlayEffectCount, 0)
+            XCTAssertNil(flown.effect.layer.superlayer)
+            XCTAssertEqual(app.value(of: "done"), 2, "\(original)")
+            host.overlayEffects = nil
+            app.handle("play")
+            drain()
+            XCTAssertEqual(app.value(of: "done"), 3, "\(original)")
+        }
+    }
+
     func testEffectsLibraryCompiles() throws {
         XCTAssertNoThrow(try LoomCompiler.compile("""
         import effects

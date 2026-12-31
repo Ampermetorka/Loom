@@ -182,6 +182,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeRea
     func revealWhenReady(id: String, flash: Bool)
     var windowAttachment: UInt64 { get }
     var windowOverlays: [LoomWindowOverlay] { get set }
+    var overlayEffects: LoomOverlayEffectFactory? { get set }
     var hasTextInput: Bool { get }
     func firstTextInputResponder() -> LoomPlatformResponder?
     var hasPendingUpdate: Bool { get }

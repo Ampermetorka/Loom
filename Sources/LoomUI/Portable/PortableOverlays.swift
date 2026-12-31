@@ -31,10 +31,6 @@ extension LoomView {
         return host.layer
     }
 
-    func finishOverlay(after duration: Double, _ work: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
-    }
-
 }
 
 public extension LoomView {

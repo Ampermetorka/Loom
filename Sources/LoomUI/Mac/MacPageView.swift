@@ -63,6 +63,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var reusableMedia: [String: [LoomNativeControl]] = [:]
     private let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets()
     private let mediaPlaces = NSMapTable<NSNumber, CALayer>.strongToWeakObjects()
+    package var overlayEffects: LoomOverlayEffectFactory?
+    var overlayState: LoomOverlayEffects?
+    var effectsHost: CALayer? { layer }
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
     private var makeHostField: LoomNativeControlFactory?
     private var focusWatch: NSKeyValueObservation?
@@ -98,7 +101,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.images = source
         renderer.hostedLayers = layers
         super.init(frame: frame)
-        _ = LoomView.installScrollLibrary
+        _ = (LoomView.installScrollLibrary, LoomView.installEffectsLibrary)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         for plane in planes {
@@ -1168,7 +1171,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
 }
 
-extension LoomMacPageView: LoomHitRoutingHost {
+extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost {
     var ownHit: LoomPlatformView { self }
     var isHosted: Bool { superview != nil }
     func takesClick(at p: CGPoint) -> Bool {
