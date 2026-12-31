@@ -76,6 +76,7 @@ public protocol LoomViewSurface: AnyObject {
     func glideOffset(of element: Element) -> CGFloat?
     func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)?
     func isScrollTouched(_ element: Element) -> Bool
+    func preparePage(scale: CGFloat) -> Bool
     func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool
     func wakeForReading()
     func stopGlide(of element: Element)
@@ -245,6 +246,7 @@ public extension LoomViewSurface {
     func glideOffset(of element: Element) -> CGFloat? { isGliding(element) ? element.scrollOffset.y : nil }
     func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)? { nil }
     func isScrollTouched(_ element: Element) -> Bool { false }
+    func preparePage(scale: CGFloat) -> Bool { false }
     func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool { false }
     func wakeForReading() {}
     func stopGlide(of element: Element) {}
