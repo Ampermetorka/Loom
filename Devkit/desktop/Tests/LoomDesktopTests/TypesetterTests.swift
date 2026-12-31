@@ -55,8 +55,10 @@ private final class MeasuredShaper: LoomTextShaper {
 final class TypesetterTests: TypesetterTestCase {
     private let face = Face(family: Palette.system, size: 14, weight: 400)
 
-    private func block(_ text: String, width: Double = .infinity, limit: Int = 0, _ truncation: Typesetter.Truncation = .end, editing: Bool = false) -> TextBlock {
-        type.block(.init(spans: [Span(text: text, face: face)], width: width, limit: limit, truncation: truncation, editing: editing))
+    private let walked = [Quoted(range: NSRange(), quote: LoomQuote(id: "q", color: .token("accent")), title: nil)]
+
+    private func block(_ text: String, width: Double = .infinity, limit: Int = 0, _ truncation: Typesetter.Truncation = .end, editing: Bool = false, quotes: [Quoted] = []) -> TextBlock {
+        type.block(.init(spans: [Span(text: text, face: face)], quotes: quotes, width: width, limit: limit, truncation: truncation, editing: editing))
     }
 
     private func lines(_ block: TextBlock, _ text: String) -> [String] {
@@ -366,7 +368,7 @@ final class TypesetterTests: TypesetterTestCase {
                      Span(text: "\u{fffc}", face: face, attachment: 17), Span(text: " 日本語のテキスト 👩‍👩‍👧", face: face, gap: 3)]
         for (limit, truncation) in [(0, Typesetter.Truncation.end), (2, .end), (1, .middle)] {
             for width in stride(from: 20.0, through: 340, by: 40) {
-                let key = Typesetter.Key(spans: spans, width: width, limit: limit, truncation: truncation, editing: true)
+                let key = Typesetter.Key(spans: spans, quotes: walked, width: width, limit: limit, truncation: truncation)
                 let made = type.block(key), alone = try Typesetter(palette: type.palette, images: type.images).block(key)
                 XCTAssertEqual(made.size, alone.size)
                 XCTAssertEqual(made.truncated, alone.truncated)
@@ -379,20 +381,20 @@ final class TypesetterTests: TypesetterTestCase {
     }
 
     func testASplitTextIsForgottenAfterAFewFrames() throws {
-        _ = block("some words", width: 60, editing: true)
+        _ = block("some words", width: 60, quotes: walked)
         let first = try XCTUnwrap(type.splits.values.first?.first)
         for _ in 0..<8 { type.sweep() }
         XCTAssertTrue(type.splits.isEmpty)
-        _ = block("some words", width: 50, editing: true)
+        _ = block("some words", width: 50, quotes: walked)
         XCTAssertTrue(type.splits.values.first?.first === first)
         for _ in 0..<16 { type.sweep() }
-        _ = block("some words", width: 40, editing: true)
+        _ = block("some words", width: 40, quotes: walked)
         XCTAssertFalse(type.splits.values.first?.first === first)
     }
 
     func testAStreamedTextDoesNotShapeItsOldRunsAgain() {
         let bold = Face(family: Palette.system, size: 14, weight: 700), old = "The part that is there"
-        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: old, face: face), Span(text: end, face: bold)], width: 200, editing: true)) }
+        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: old, face: face), Span(text: end, face: bold)], quotes: walked, width: 200)) }
         stream(" and")
         for _ in 0..<8 { type.sweep() }
         #if LOOM_CAPTURE
@@ -408,7 +410,7 @@ final class TypesetterTests: TypesetterTestCase {
     }
 
     func testAStreamedTextIsForgottenWhenItIsGone() {
-        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: "one ", face: face), Span(text: end, face: face, kern: 1)], width: 60, editing: true)) }
+        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: "one ", face: face), Span(text: end, face: face, kern: 1)], quotes: walked, width: 60)) }
         stream("two")
         weak var first = type.splits.values.first?.first
         XCTAssertNotNil(first)
@@ -423,9 +425,9 @@ final class TypesetterTests: TypesetterTestCase {
 
     func testOnlySoMuchSplitTextIsKept() {
         let part = String(repeating: "word ", count: 1000)
-        for index in 0..<10 { _ = block("\(index)" + part, limit: 1, editing: true) }
+        for index in 0..<10 { _ = block("\(index)" + part, limit: 1, quotes: walked) }
         XCTAssertEqual(type.splits.values.joined().count, Typesetter.splitCapacity / 5001)
-        XCTAssertEqual(block("9" + part, limit: 1, editing: true).end(0), 5001)
+        XCTAssertEqual(block("9" + part, limit: 1, quotes: walked).end(0), 5001)
     }
 
     func testShapingIsSharedBetweenColorsAndForgetsOldText() {

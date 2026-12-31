@@ -157,7 +157,7 @@ final class TextLayout {
         let face = key.base ?? key.spans.first?.face ?? Face(family: "", size: 13, weight: 400)
         self.face = face
         let ask = LoomLayAsk(width: key.width, indent: key.indent, line_height: key.lineHeight ?? -1, limit: UInt32(clamping: max(0, key.limit)),
-                             cut: UInt8(key.truncation.rawValue), indents_from_right: key.indentsFromRight)
+                             cut: UInt8(key.truncation.rawValue), indents_from_right: key.indentsFromRight, editing: key.editing, in_field: key.inField)
         let borrowed = loom_ink_begin()
         defer { if borrowed { loom_ink_end() } }
         for span in key.spans where span.face.features != 0 { _ = shaper.metrics(span.face) }
@@ -178,10 +178,10 @@ final class TextLayout {
         insets = lines.map(\.x)
         let middle = (lines.first?.baseline ?? 0) - answer.advance / 2
         middles = lines.map { $0.baseline - middle }
-        rightToLeft = key.natural ? lines.map(\.right_to_left) : []
-        runsRightToLeft = lines.contains(where: \.right_to_left)
+        rightToLeft = key.editing || key.natural ? lines.map(\.right_to_left) : []
+        runsRightToLeft = lines.contains(where: \.flows_right_to_left)
         ellipsisAt = answer.ellipsis == UInt32.max ? nil : Int(answer.ellipsis)
-        (fillsWidth, boxes) = (false, [])
+        (fillsWidth, boxes) = (key.editing, [])
         indent = LoomFirstLineIndent(CGFloat(key.indent), in: CGFloat(key.width), fromRight: key.indentsFromRight)
         servedWidths = answer.lower < answer.upper ? CGFloat(answer.lower)..<CGFloat(answer.upper) : nil
     }
@@ -551,7 +551,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     private func layout(_ key: Key, _ headerWidths: [CGFloat?]) -> TextLayout {
         if let known = layouts[key] { return known }
-        let made = key.quotes.isEmpty && !key.editing && !key.inField
+        let made = key.quotes.isEmpty
             ? TextLayout(laid: key, shaper: shaper, rows: &laidRows)
             : TextLayout(key, headerWidths: headerWidths, type: self)
         layouts[key] = made

@@ -112,6 +112,8 @@ typedef struct {
     uint32_t limit;
     uint8_t cut;
     bool indents_from_right;
+    bool editing;
+    bool in_field;
 } LoomLayAsk;
 typedef struct {
     uint32_t start;
@@ -120,6 +122,7 @@ typedef struct {
     uint32_t tail;
     bool cut;
     bool right_to_left;
+    bool flows_right_to_left;
     double x;
     double baseline;
     double advance;

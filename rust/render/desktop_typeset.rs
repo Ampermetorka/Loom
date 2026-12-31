@@ -1,6 +1,9 @@
 use super::{Error, TableRange, desktop_rows, resources};
 use crate::desktop::text::{self, Typed};
-use loom_render::text::{FirstLineIndent, LineGrid};
+use loom_render::{
+    page_text::{FieldLines, LINE_BREAKS},
+    text::{FirstLineIndent, LineGrid},
+};
 use safer_ffi::prelude::*;
 use std::cell::RefCell;
 
@@ -14,6 +17,8 @@ pub struct LoomLayAsk {
     pub limit: u32,
     pub cut: u8,
     pub indents_from_right: bool,
+    pub editing: bool,
+    pub in_field: bool,
 }
 
 #[derive_ReprC]
@@ -26,6 +31,7 @@ pub struct LoomLaidLine {
     pub tail: u32,
     pub cut: bool,
     pub right_to_left: bool,
+    pub flows_right_to_left: bool,
     pub x: f64,
     pub baseline: f64,
     pub advance: f64,
@@ -100,16 +106,20 @@ fn lay<'a>(
     let mut laid = desktop_rows::faces(cache, text, spans, base, width, indent, limit, cut, Flow::Page(None))?;
     let metrics = base.metrics()?;
     let (ascent, descent) = (f64::from(metrics.ascent), f64::from(metrics.descent));
-    let height = (ascent + descent).floor();
-    let line_height = if ask.line_height >= 0. {
+    let line_height = if ask.in_field {
+        laid.grid = FieldLines::grid(ascent, descent);
+        laid.grid.advance()
+    } else if ask.line_height >= 0. {
         laid.grid = LineGrid::fixed_height(ascent, descent, ask.line_height);
         ask.line_height
     } else {
-        height
+        (ascent + descent).floor()
     };
     let rows = if text.is_empty() { 0 } else { laid.rows.len() };
+    let opens_line = ask.editing && text.ends_with(LINE_BREAKS) && !laid.truncated(text) && rows < limit;
+    let count = rows + usize::from(opens_line);
     let mut answer = LoomLaidText {
-        lines: rows as u32,
+        lines: count as u32,
         line_height,
         advance: laid.grid.advance(),
         ascent,
@@ -119,13 +129,13 @@ fn lay<'a>(
         truncated: laid.truncated(text),
         ..Default::default()
     };
-    let Some(lines) = lines.get_mut(..rows) else { return Ok(answer) };
+    let Some(lines) = lines.get_mut(..count) else { return Ok(answer) };
     let room = desktop_rows::Room { width, indent: indent.width(), limit, cut };
     let reach = desktop_rows::reach(cache, text, &laid, room)?;
     answer.width = reach.width;
     answer.ellipsis = reach.ellipsis.unwrap_or(u32::MAX);
-    answer.height = answer.advance * rows.max(1) as f64;
-    if let Some([lower, upper]) = reach.served.filter(|_| ask.indent == 0.) {
+    answer.height = answer.advance * count.max(1) as f64;
+    if let Some([lower, upper]) = reach.served.filter(|_| ask.indent == 0. && !ask.editing) {
         (answer.lower, answer.upper) = (lower, upper);
     }
     let heights = laid.line_metrics()?;
@@ -138,6 +148,7 @@ fn lay<'a>(
             tail: cut.start + cut.count,
             cut: row.cut.is_some(),
             right_to_left: text::loom_text_right_to_left(laid.block.handle(), index as u32),
+            flows_right_to_left: text::loom_text_right_to_left(laid.block.handle(), index as u32),
             x: if index == 0 && !ask.indents_from_right { indent.width() } else { 0. },
             baseline: laid.grid.baseline(index),
             advance: reach.advances[index][0],
@@ -145,6 +156,16 @@ fn lay<'a>(
             ascent: heights[index].0,
             descent: heights[index].1,
         };
+    }
+    if opens_line && let Some(line) = lines.last_mut() {
+        let (start, end) = (text.len() as u32, text.len() as u32);
+        *line = LoomLaidLine { start, end, baseline: laid.grid.baseline(rows), ascent, descent, ..Default::default() };
+    }
+    if ask.editing {
+        let starts: Vec<_> = lines.iter().map(|line| line.start).collect();
+        for (line, rtl) in lines.iter_mut().zip(FieldLines::paragraph_directions(text, starts.into_iter())) {
+            line.right_to_left = rtl;
+        }
     }
     Ok(answer)
 }
