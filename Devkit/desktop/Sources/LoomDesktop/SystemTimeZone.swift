@@ -9,16 +9,18 @@ import ucrt
 
 enum SystemTimeZone {
     static func use() {
-        guard ProcessInfo.processInfo.environment["TZ"] == nil else { return }
-        loom_time_zone { name in
-            #if LOOM_PLATFORM_SERVICES
-            let name = FoundationTimeZone.usableIdentifier(String(cString: name))
-            #endif
-            guard _putenv_s("TZ", name) == 0 else { return }
-            NSTimeZone.resetSystemTimeZone()
-            NSTimeZone.default = .current
-            _ = _putenv_s("TZ", "")
-        }
+        if let given = ProcessInfo.processInfo.environment["TZ"] { return take(given) }
+        loom_time_zone { SystemTimeZone.take(String(cString: $0)) }
+        _ = _putenv_s("TZ", "")
+    }
+
+    private static func take(_ name: String) {
+        #if LOOM_PLATFORM_SERVICES
+        let name = FoundationTimeZone.usableIdentifier(name)
+        #endif
+        guard _putenv_s("TZ", name) == 0 else { return }
+        NSTimeZone.resetSystemTimeZone()
+        NSTimeZone.default = .current
     }
 
     static func follow() {

@@ -8,6 +8,21 @@ import ucrt
 import XCTest
 
 final class SystemTimeZoneTests: XCTestCase {
+    #if LOOM_PLATFORM_SERVICES
+    func testAGivenNameThatStopsAFormatterIsReplaced() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["TZ"] != nil)
+        defer {
+            _ = _putenv_s("TZ", "")
+            SystemTimeZone.use()
+        }
+        for (given, used) in [("Asia/Kolkata", "Asia/Calcutta"), ("Europe/Berlin", "Europe/Berlin")] {
+            XCTAssertEqual(_putenv_s("TZ", given), 0)
+            SystemTimeZone.use()
+            XCTAssertEqual([TimeZone.current.identifier, NSTimeZone.default.identifier], [used, used])
+        }
+    }
+    #endif
+
     func testTimesFollowTheClockOfWindows() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["TZ"] != nil)
         SystemTimeZone.use()
