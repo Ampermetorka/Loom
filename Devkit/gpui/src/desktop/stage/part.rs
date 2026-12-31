@@ -428,6 +428,15 @@ impl Parts {
 }
 
 impl Stage {
+    fn step_items(&mut self, previous: usize) -> Vec<Item> {
+        if previous <= 1 { return Vec::new(); }
+        let capacity = previous.min(super::MIN_SHRUNK_ITEMS).next_power_of_two();
+        if let Some(index) = self.spares.iter().position(|f| f.items.capacity() == capacity && f.stops.capacity() == 0) {
+            return self.spares.swap_remove(index).items;
+        }
+        Vec::with_capacity(capacity)
+    }
+
     pub(super) fn can_play(&self) -> bool {
         let is_masked = !self.keeps_groups() && matches!(&self.groups[..], [open] if open.kept == 1);
         self.is_painting && !self.parts.is_open() && self.layering.fades.is_empty() && (self.groups.is_empty() || is_masked) && !self.layers.is_open() && self.blend.is_none() && self.stops.is_empty()
@@ -800,7 +809,10 @@ impl Part {
             s.preparing = source.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&self.items.start))
                 .and_then(|_| source.frame.as_ref()?.strip.as_ref()).map(super::scroll::Strip::coverage);
             s.parts.open = Some(0);
-            take(&mut s.frame)
+            let previous = self.shown.as_ref().map_or_else(|| self.items.len(), |last| last.items().len());
+            let kept = take(&mut s.frame);
+            s.frame.items = s.step_items(previous);
+            kept
         });
         self.wait = match &mut self.draw {
             Draw::Replacement | Draw::Arrival(..) => f64::INFINITY,
@@ -1306,6 +1318,57 @@ pub fn loom_part_end(wait: f64, draw: extern "C" fn(u32, f64) -> f64) -> u32 {
         let (Some(start), Some(clip)) = (s.parts.open.take(), clip) else { return 0 };
         s.add_part(Draw::Host(draw), clip, start..s.frame.items.len(), wait)
     })
+}
+
+#[test]
+fn a_step_reuses_a_small_matching_spare_and_leaves_the_page_buffer_alone() {
+    let mut stage = Stage::default();
+    let items = Vec::with_capacity(32);
+    let buffer = items.as_ptr();
+    stage.spares.push(Frame { items, ..Default::default() });
+    stage.spares.push(Frame { items: Vec::with_capacity(1024), ..Default::default() });
+    let next = stage.step_items(30);
+    assert_eq!(next.as_ptr(), buffer);
+    assert!(next.is_empty());
+    assert_eq!(stage.spares.len(), 1);
+    assert_eq!(stage.spares[0].items.capacity(), 1024);
+    assert_eq!(stage.step_items(usize::MAX).capacity(), super::MIN_SHRUNK_ITEMS);
+    assert_eq!(stage.step_items(0).capacity(), 0);
+}
+
+#[test]
+fn a_changing_part_starts_from_its_last_step_and_can_disappear() {
+    use super::{begin, end, loom_quad, rect, reset};
+    thread_local! { static INITIAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn draw(_: u32, elapsed: f64) -> f64 {
+        INITIAL.set(stage(|s| s.frame.items.capacity()));
+        let count = match elapsed.round() as u32 {
+            0 => 30,
+            1 => 12,
+            2 => 0,
+            3 => 80,
+            _ => 1,
+        };
+        for x in 0..count {
+            loom_quad(x as f32, 0., 1., 4., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+        }
+        0.25
+    }
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    reset();
+    begin(rect(0., 0., 100., 10.), 1.);
+    loom_part_begin();
+    assert_ne!(loom_part_end(draw(0, 0.), draw), 0);
+    let original = end();
+    let mut scene = original.clone();
+    for (i, (initial, count)) in [(32, 12), (16, 0), (0, 80), (super::MIN_SHRUNK_ITEMS, 1)].into_iter().enumerate() {
+        scene = scene.step(original.time + (i + 1) as f64).unwrap();
+        assert_eq!(INITIAL.get(), initial);
+        assert_eq!(scene.parts[0].shown.as_ref().unwrap().items().len(), count);
+    }
+    assert_eq!(original.items().len(), 30);
+    reset();
 }
 
 #[test]
