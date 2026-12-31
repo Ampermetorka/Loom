@@ -53,6 +53,8 @@ mod icon_theme;
 #[cfg(all(test, target_os = "linux"))]
 mod test_folder;
 #[cfg(target_os = "linux")]
+mod entries;
+#[cfg(target_os = "linux")]
 mod fprint;
 mod glass;
 mod glide;
