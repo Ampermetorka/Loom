@@ -41,7 +41,9 @@ fn unknown_constant_names_report_exact_locations_and_messages() {
         (".transition(.fadeIn)", 22, ".transition doesn't know the name \"fadeIn\" and only fades (did you mean fade?)"),
         (".transition(\"grow|shrnk\")", 22, ".transition doesn't know the name \"shrnk\" and only fades (did you mean shrink?)"),
         (".transition(wide ? \"slideTrailing/0.2\" : \"fade\")", 22, ".transition doesn't know the name \"slideTrailing\" and only fades (did you mean slideLeading?)"),
-
+        (".justify(.spaceAround)", 19, ".justify doesn't know the justification \"spaceAround\" and centres the content; it knows start, center, end, spaceBetween"),
+        (".justify(\"spacebetween\")", 19, ".justify doesn't know the justification \"spacebetween\" and centres the content (did you mean spaceBetween?)"),
+        (".justify(wide ? .start : .cemter)", 19, ".justify doesn't know the justification \"cemter\" and centres the content (did you mean center?)"),
     ] {
         let found = constant_warnings(&format!("Text(\"a\"){modifier}"));
         assert_eq!(found.iter().map(ToString::to_string).collect::<Vec<_>>(), [format!("3:{column}: {message}")], "{modifier}");
@@ -85,7 +87,17 @@ fn supported_and_dynamic_constant_names_do_not_warn() {
         ".transition(\"scale|bounce\")",
         ".transition(\"\\(name)|fade\")",
         ".transition(name)",
-
+        ".justify(.start)",
+        ".justify(.center)",
+        ".justify(.end)",
+        ".justify(.spaceBetween)",
+        ".justify(.top)",
+        ".justify(.bottom)",
+        ".justify(\"leading\")",
+        ".justify(\"trailing\")",
+        ".justify(.middle)",
+        ".justify(wide ? .center : nil)",
+        ".justify(name)",
     ] {
         assert!(constant_warnings(&format!("Text(\"a\"){modifier}")).is_empty(), "{modifier}");
     }
