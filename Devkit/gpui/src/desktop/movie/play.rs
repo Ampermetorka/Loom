@@ -30,6 +30,11 @@ const READY: u32 = 0;
 const ENDED: u32 = 1;
 const FAILED: u32 = 2;
 const SOUGHT: u32 = 3;
+pub(super) const PLAY: u32 = 0;
+const PAUSE: u32 = 1;
+pub(super) const SEEK: u32 = 2;
+pub(super) const VOLUME: u32 = 3;
+pub(super) const TIME: u32 = 4;
 const LARGEST_SIDE: f64 = 1280.;
 const FRAME_AFTER_SEEK: Duration = Duration::from_millis(100);
 const STEPS: u32 = 3;
@@ -439,27 +444,19 @@ fn send(id: u32, step: Step) {
 }
 
 #[ffi_export]
-pub fn loom_film_play(id: u32) {
-    send(id, Step::Play);
+pub fn loom_film_ask(id: u32, kind: u32, value: f64) -> f64 {
+    match kind {
+        PLAY => send(id, Step::Play),
+        PAUSE => send(id, Step::Pause),
+        SEEK => send(id, Step::Seek((value.min(FARTHEST) * SECOND as f64).round() as i64)),
+        VOLUME => send(id, Step::Volume(value as f32)),
+        TIME => return time(id),
+        _ => {}
+    }
+    0.
 }
 
-#[ffi_export]
-pub fn loom_film_pause(id: u32) {
-    send(id, Step::Pause);
-}
-
-#[ffi_export]
-pub fn loom_film_seek(id: u32, time: f64) {
-    send(id, Step::Seek((time.min(FARTHEST) * SECOND as f64).round() as i64));
-}
-
-#[ffi_export]
-pub fn loom_film_volume(id: u32, volume: f32) {
-    send(id, Step::Volume(volume));
-}
-
-#[ffi_export]
-pub fn loom_film_time(id: u32) -> f64 {
+fn time(id: u32) -> f64 {
     let session = films().get(&id).and_then(|film| film.session.clone());
     let time = session.as_ref().and_then(|session| session.Position().ok());
     seconds(films().get(&id).map_or(0, |film| time.filter(|_| film.session == session).map_or(film.time, |time| time.Duration)))
@@ -477,5 +474,37 @@ pub fn loom_film_read(id: u32, mut planes: c_slice::Mut<'_, u8>) -> bool {
 pub fn loom_film_close(id: u32) {
     if let Some(film) = films().remove(&id) {
         let _ = film.steps.send(Step::Close);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_of_ask_does_what_its_function_did() {
+        let (steps, received) = channel();
+        let id = u32::MAX;
+        films().insert(id, Film { steps, session: None, time: 3 * SECOND, planes: Vec::new() });
+        let ask = |kind, value| {
+            assert_eq!(loom_film_ask(id, kind, value), 0.);
+            received.try_recv()
+        };
+        assert!(matches!(ask(PLAY, 9.), Ok(Step::Play)));
+        assert!(matches!(ask(PAUSE, 9.), Ok(Step::Pause)));
+        assert!(matches!(ask(SEEK, 1.5), Ok(Step::Seek(time)) if time == 3 * SECOND / 2));
+        assert!(matches!(ask(SEEK, f64::MAX), Ok(Step::Seek(time)) if time == FARTHEST as i64 * SECOND));
+        assert!(matches!(ask(VOLUME, 0.25), Ok(Step::Volume(volume)) if volume == 0.25));
+        assert!(ask(TIME + 1, 1.).is_err());
+        assert_eq!(loom_film_ask(id, TIME, 9.), 3.);
+        assert!(received.try_recv().is_err());
+        films().remove(&id);
+    }
+
+    #[test]
+    fn an_unknown_film_is_harmless() {
+        for kind in [PLAY, PAUSE, SEEK, VOLUME, TIME, u32::MAX] {
+            assert_eq!(loom_film_ask(u32::MAX - 1, kind, 1.), 0.);
+        }
     }
 }

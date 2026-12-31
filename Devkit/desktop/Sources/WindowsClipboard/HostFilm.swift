@@ -30,14 +30,14 @@ final class HostFilm: PlatformMoviePlayback {
         }
     }
 
-    var time: Double { loom_film_time(id) }
-    func play() { loom_film_play(id) }
-    func pause() { loom_film_pause(id) }
-    func setVolume(_ volume: Float) { loom_film_volume(id, volume) }
+    var time: Double { loom_film_ask(id, .time, 0) }
+    func play() { loom_film_ask(id, .play, 0) }
+    func pause() { loom_film_ask(id, .pause, 0) }
+    func setVolume(_ volume: Float) { loom_film_ask(id, .volume, Double(volume)) }
 
     func seek(to seconds: Double, tolerance: Double, completion: @escaping (Bool) -> Void) {
         sought = completion
-        loom_film_seek(id, seconds)
+        loom_film_ask(id, .seek, seconds)
     }
 
     func close() {

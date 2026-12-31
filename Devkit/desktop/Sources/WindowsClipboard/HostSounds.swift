@@ -5,12 +5,9 @@ import PlatformServices
 import PlatformWindows
 
 final class HostSounds: WindowsSoundHost {
-    private static let names = ["Glass": "Windows Notify System Generic"]
-    private let media: URL
+    private let media: String
 
-    init(media: URL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows").appendingPathComponent("Media")) {
-        self.media = media
-    }
+    init(media: URL? = nil) { self.media = media?.path ?? "" }
 
     func isAudible(_ output: PlatformSoundOutput) -> Bool { output == .system || loom_sound_audible() }
 
@@ -19,8 +16,8 @@ final class HostSounds: WindowsSoundHost {
     func playSystemSound(fileURL: URL) -> Bool { makeSound(fileURL: fileURL, byReference: true)?.play() ?? false }
 
     func makeSound(named name: String) -> WindowsSoundPlayback? {
-        guard name.rangeOfCharacter(from: CharacterSet(charactersIn: "\\/:")) == nil else { return nil }
-        return makeSound(fileURL: media.appendingPathComponent((Self.names[name] ?? name) + ".wav"), byReference: true)
+        var file = [UInt8](repeating: 0, count: loom_sound_open(name, media))
+        return loom_file_picture_copy(&file, file.count) ? HostSound(Data(file)) : nil
     }
 
     func makeSound(fileURL: URL, byReference: Bool) -> WindowsSoundPlayback? { read(fileURL).flatMap(makeSound(data:)) }

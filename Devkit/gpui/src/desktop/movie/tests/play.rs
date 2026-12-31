@@ -31,11 +31,11 @@ fn ticks(seconds: f64) -> i64 {
 }
 
 fn seek(id: u32, time: i64) {
-    loom_film_seek(id, time as f64 / SECOND as f64);
+    loom_film_ask(id, SEEK, time as f64 / SECOND as f64);
 }
 
 fn clock(id: u32) -> i64 {
-    ticks(loom_film_time(id))
+    ticks(loom_film_ask(id, TIME, 0.))
 }
 
 struct Player(u32, Arc<Mutex<Seen>>);
@@ -45,7 +45,7 @@ impl Player {
         let player = Self(LAST.fetch_add(1, Ordering::Relaxed), Arc::default());
         SEEN.lock().unwrap().insert(player.0, Arc::clone(&player.1));
         assert!(loom_film_open(player.0, char_p::new(path.to_str().unwrap()).as_ref(), on_picture, on_event));
-        loom_film_volume(player.0, 0.);
+        loom_film_ask(player.0, VOLUME, 0.);
         player
     }
 
@@ -137,7 +137,7 @@ fn a_seek_ends_with_its_own_picture_on_the_screen() {
         assert!((found - wanted).abs() < 1.5, "{index}: {found}, not {wanted}");
     }
     *player.1.lock().unwrap() = Seen::default();
-    loom_film_seek(player.0, f64::MAX);
+    loom_film_ask(player.0, SEEK, f64::MAX);
     player.event(3);
     assert!((clock(player.0) - 2 * SECOND).abs() < SECOND / 10);
 }
@@ -151,7 +151,7 @@ fn a_film_plays_in_real_time_to_its_end_and_a_closed_one_is_silent() {
     let player = Player::new(&film.path);
     player.event(0);
     let start = std::time::Instant::now();
-    loom_film_play(player.0);
+    loom_film_ask(player.0, PLAY, 0.);
     player.event(1);
     let length = start.elapsed().as_secs_f64();
     assert!(length > 1.8, "{length}");
@@ -159,7 +159,7 @@ fn a_film_plays_in_real_time_to_its_end_and_a_closed_one_is_silent() {
     thread::sleep(Duration::from_millis(100));
     let count = player.1.lock().unwrap().pictures.len();
     assert!(count > 20, "{count}");
-    loom_film_play(player.0);
+    loom_film_ask(player.0, PLAY, 0.);
     seek(player.0, 0);
     assert_eq!(clock(player.0), 0);
     assert!(!loom_film_read(player.0, vec![0; 135_000].as_mut_slice().into()));
@@ -242,7 +242,7 @@ fn films_go_on_after_their_graphics_device_was_lost() {
     let players = [Player::new(&film.path), Player::new(&film.path)];
     for player in &players {
         player.event(0);
-        loom_film_play(player.0);
+        loom_film_ask(player.0, PLAY, 0.);
     }
     thread::sleep(Duration::from_secs(1));
     if lose_devices() == 0 {
@@ -289,7 +289,7 @@ fn a_paused_film_seeks_and_plays_after_its_graphics_device_was_lost() {
     }
     player.seek(SECOND / 2);
     lose_devices();
-    loom_film_play(player.0);
+    loom_film_ask(player.0, PLAY, 0.);
     player.wait("later picture", |seen| seen.pictures.iter().map(place).find(|place| *place > 40.));
     assert!(clock(player.0) > SECOND);
 }
@@ -303,7 +303,7 @@ fn a_film_that_closes_after_its_graphics_device_was_lost_is_silent() {
     for wait in (0..800).step_by(80) {
         let player = Player::new(&film.path);
         player.event(0);
-        loom_film_play(player.0);
+        loom_film_ask(player.0, PLAY, 0.);
         player.wait("picture", |seen| seen.pictures.last().cloned());
         if lose_devices() == 0 {
             return;
@@ -326,7 +326,7 @@ fn a_film_that_loses_its_graphics_device_again_and_again_fails() {
     let film = brighter(150);
     let player = Player::new(&film.path);
     player.event(0);
-    loom_film_play(player.0);
+    loom_film_ask(player.0, PLAY, 0.);
     let has_failed = || player.1.lock().unwrap().events.iter().any(|event| event.0 == 2);
     let (start, mut losses) = (Instant::now(), 0);
     while !has_failed() {
@@ -356,7 +356,7 @@ fn a_film_that_cannot_be_opened_again_fails() {
     let film = brighter(60);
     let player = Player::new(&film.path);
     player.event(0);
-    loom_film_play(player.0);
+    loom_film_ask(player.0, PLAY, 0.);
     player.wait("picture", |seen| seen.pictures.last().cloned());
     if lose_devices() == 0 {
         return;

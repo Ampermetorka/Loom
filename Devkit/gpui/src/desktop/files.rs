@@ -1,4 +1,6 @@
+pub(super) use super::answer::opened;
 use super::{
+    answer::OPENED,
     file_types::FileTypes,
     icon_theme::{Icon, IconTheme, icon_folders},
 };
@@ -9,7 +11,6 @@ use resvg::{
 };
 use safer_ffi::prelude::*;
 use std::{
-    cell::RefCell,
     fs::File,
     io::{BufReader, Read, Seek},
     path::Path,
@@ -46,10 +47,6 @@ struct Picture {
     pixels: Vec<u8>,
     uri: String,
     modified: String,
-}
-
-thread_local! {
-    static OPENED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 fn premultiplied(pixel: [u8; 4]) -> [u8; 4] {
@@ -150,22 +147,6 @@ fn kept(picture: Option<Picture>) -> LoomFilePicture {
 #[ffi_export]
 pub fn loom_file_picture(path: char_p::Ref<'_>, pixels: u32) -> LoomFilePicture {
     kept(picture(Path::new(path.to_str()), pixels))
-}
-
-#[ffi_export]
-pub fn loom_file_picture_read(mut buffer: c_slice::Mut<'_, u8>) -> bool {
-    let opened = OPENED.take();
-    let fits = !opened.is_empty() && opened.len() == buffer.len();
-    if fits {
-        buffer.copy_from_slice(&opened);
-    }
-    fits
-}
-
-pub(super) fn opened(bytes: Vec<u8>) -> usize {
-    let length = bytes.len();
-    OPENED.set(bytes);
-    length
 }
 
 fn icon_theme() -> Option<String> {
@@ -278,18 +259,6 @@ mod tests {
         let icon = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><image href="{}" width="4" height="4"/></svg>"#, path.display());
         assert!(svg(icon.as_bytes(), 4).unwrap().pixels.iter().all(|byte| *byte == 0));
         std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn a_picture_is_read_once_into_a_buffer_of_its_size() {
-        OPENED.set(vec![7, 9]);
-        let mut small = [0u8; 1];
-        assert!(!loom_file_picture_read((&mut small[..]).into()));
-        OPENED.set(vec![7, 9]);
-        let mut exact = [0u8; 2];
-        assert!(loom_file_picture_read((&mut exact[..]).into()));
-        assert_eq!(exact, [7, 9]);
-        assert!(!loom_file_picture_read((&mut exact[..]).into()));
     }
 
     #[test]

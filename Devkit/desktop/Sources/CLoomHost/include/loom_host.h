@@ -595,8 +595,13 @@ static inline ptrdiff_t loom_microphone_copy(uint32_t id, uint8_t *_Nonnull data
     return length > 0 ? loom_microphone_read(id, (LoomMaskBuffer){data, length}) : 0;
 }
 void loom_microphone_close(uint32_t id);
-size_t loom_sound_open(const char *_Nonnull name, const char *_Nonnull data_folders);
 #endif
+size_t loom_sound_open(const char *_Nonnull name, const char *_Nonnull data_folders);
+typedef struct { uint8_t *_Nonnull data; size_t length; } LoomFileBuffer;
+bool loom_file_picture_read(LoomFileBuffer buffer);
+static inline bool loom_file_picture_copy(uint8_t *_Nonnull data, size_t length) {
+    return length > 0 && loom_file_picture_read((LoomFileBuffer){data, length});
+}
 #endif
 
 void loom_host_attend(void (*_Nonnull work)(void));
@@ -839,11 +844,8 @@ static inline uint32_t loom_movie_add_sound(uint32_t id, const uint8_t *_Nonnull
     return length > 0 ? loom_movie_sound(id, (LoomVideoPixels){data, length}) : 2;
 }
 bool loom_film_open(uint32_t id, const char *_Nonnull path, void (*_Nonnull picture)(uint32_t id, uint32_t width, uint32_t height), void (*_Nonnull event)(uint32_t id, uint32_t kind, double value));
-void loom_film_play(uint32_t id);
-void loom_film_pause(uint32_t id);
-void loom_film_seek(uint32_t id, double time);
-void loom_film_volume(uint32_t id, float volume);
-double loom_film_time(uint32_t id);
+typedef enum : uint32_t { LoomFilmPlay, LoomFilmPause, LoomFilmSeek, LoomFilmVolume, LoomFilmTime } __attribute__((enum_extensibility(closed))) LoomFilmAsk;
+double loom_film_ask(uint32_t id, LoomFilmAsk kind, double value);
 bool loom_film_read(uint32_t id, LoomMaskBuffer planes);
 void loom_film_close(uint32_t id);
 static inline bool loom_film_copy(uint32_t id, uint8_t *_Nonnull planes, size_t length) {
@@ -1064,12 +1066,7 @@ void loom_tray_withdraw(uint32_t connection);
 bool loom_launcher_connect(void (*_Nonnull restarted)(void));
 bool loom_launcher_update(const char *_Nonnull uri, int64_t count);
 typedef struct { uint32_t width, height, uri, modified; } LoomFilePicture;
-typedef struct { uint8_t *_Nonnull data; size_t length; } LoomFileBuffer;
 LoomFilePicture loom_file_picture(const char *_Nonnull path, uint32_t pixels);
-bool loom_file_picture_read(LoomFileBuffer buffer);
-static inline bool loom_file_picture_copy(uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_file_picture_read((LoomFileBuffer){data, length});
-}
 size_t loom_file_type(const char *_Nonnull file_name, const char *_Nonnull data_folders);
 LoomFilePicture loom_file_icon(const char *_Nonnull icon_name, uint32_t pixels, const char *_Nonnull data_folders, const char *_Nonnull home);
 size_t loom_device_model(void);

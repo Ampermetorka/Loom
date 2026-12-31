@@ -1,4 +1,5 @@
 use super::{
+    answer::opened,
     audio::lock,
     kept_sounds::{Decoded, Kept, decoded, known},
     speaker::{Frames, Speaker},
@@ -6,6 +7,10 @@ use super::{
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
+    env,
+    fs::File,
+    io::Read,
+    path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
         atomic::{AtomicU32, Ordering},
@@ -25,6 +30,7 @@ use windows::{
 use winsafe::{MessageBeep, co};
 
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
+const MOST_FILE_BYTES: u64 = 16 << 20;
 
 enum Step {
     Play(Vec<u8>, f32),
@@ -112,6 +118,28 @@ fn frames(samples: &[f32], channels: usize) -> Option<Frames> {
     (!left.is_empty()).then(|| left.iter().zip(right).map(|(left, right)| [*left, *right]).collect())
 }
 
+fn named(name: &str, folder: &str) -> Option<Vec<u8>> {
+    if name.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let name = match name {
+        "Glass" => "Windows Notify System Generic",
+        name => name,
+    };
+    let folder = match folder {
+        "" => PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("Media"),
+        folder => folder.into(),
+    };
+    let mut file = Vec::new();
+    File::open(folder.join(format!("{name}.wav"))).ok()?.take(MOST_FILE_BYTES + 1).read_to_end(&mut file).ok()?;
+    (1..=MOST_FILE_BYTES).contains(&(file.len() as u64)).then_some(file)
+}
+
+#[ffi_export]
+pub fn loom_sound_open(name: char_p::Ref<'_>, data_folders: char_p::Ref<'_>) -> usize {
+    opened(named(name.to_str(), data_folders.to_str()).unwrap_or_default())
+}
+
 #[ffi_export]
 pub fn loom_sound_audible() -> bool {
     loom_win32_shell::audible().unwrap_or(false)
@@ -181,7 +209,8 @@ pub fn loom_sound_stop(id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use crate::desktop::answer::loom_file_picture_read;
+    use std::{ffi::CString, fs, path::Path, time::Duration};
     use winsafe::{EnumThreadWindows, GetCurrentThreadId};
 
     fn silence(samples: u32) -> Vec<u8> {
@@ -195,6 +224,55 @@ mod tests {
         wave.extend(size.to_le_bytes());
         wave.resize(wave.len() + size as usize, 0);
         wave
+    }
+
+    fn media(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("loom-media-{name}-{}", std::process::id()));
+        fs::create_dir_all(folder.join("Media")).unwrap();
+        folder
+    }
+
+    fn sound(name: &str, folder: &Path) -> Option<Vec<u8>> {
+        let (name, folder) = (CString::new(name).unwrap(), CString::new(folder.to_str().unwrap()).unwrap());
+        let mut file = vec![0; loom_sound_open(name.as_c_str().into(), folder.as_c_str().into())];
+        loom_file_picture_read(file.as_mut_slice().into()).then_some(file)
+    }
+
+    #[test]
+    fn names_stay_in_the_media_folder() {
+        let root = media("names");
+        let media = root.join("Media");
+        for file in ["Media/Ding.wav", "Media/Windows Notify System Generic.wav", "Outside.wav"] {
+            fs::write(root.join(file), file).unwrap();
+        }
+        assert_eq!(sound("Ding", &media).unwrap(), b"Media/Ding.wav");
+        assert_eq!(sound("Glass", &media).unwrap(), b"Media/Windows Notify System Generic.wav");
+        let drive = format!("{}Ding", &media.to_str().unwrap()[..2]);
+        for name in ["Missing", "../Outside", "..\\Outside", "Media/Ding", drive.as_str()] {
+            assert_eq!(sound(name, &media), None, "{name}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_missing_empty_or_large_file_makes_no_sound() {
+        let root = media("sizes");
+        let media = root.join("Media");
+        fs::write(media.join("Empty.wav"), "").unwrap();
+        fs::create_dir(media.join("Folder.wav")).unwrap();
+        for (name, size) in [("Most", MOST_FILE_BYTES), ("More", MOST_FILE_BYTES + 1)] {
+            File::create(media.join(format!("{name}.wav"))).unwrap().set_len(size).unwrap();
+        }
+        assert_eq!(sound("Most", &media).map(|file| file.len() as u64), Some(MOST_FILE_BYTES));
+        for name in ["Missing", "Empty", "Folder", "More"] {
+            assert_eq!(sound(name, &media), None, "{name}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn without_a_folder_a_name_is_a_sound_of_windows() {
+        assert!(sound("Glass", Path::new("")).is_some_and(|file| file.starts_with(b"RIFF")));
     }
 
     #[test]
