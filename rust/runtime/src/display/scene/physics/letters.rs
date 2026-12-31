@@ -128,6 +128,11 @@ impl PageLayout {
                 while units.peek().is_some_and(|(at, _)| *at < letter.units.start) { units.next(); }
                 units.peek().is_some_and(|&(_, u)| !char::from_u32(u.into()).is_some_and(char::is_whitespace))
             });
+            shown.letters.dedup_by(|next, kept| {
+                let shares_a_glyph = next.line == kept.line && next.frame == kept.frame && next.units.start == kept.units.end;
+                if shares_a_glyph { kept.units.end = next.units.end; }
+                shares_a_glyph
+            });
             if shown.letters.is_empty() || shown.letters.len() > 4000 {
                 *slot = None;
             } else if slot.as_deref() != Some(&shown) {

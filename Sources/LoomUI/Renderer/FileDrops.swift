@@ -25,8 +25,8 @@ public struct DraggedContent: Equatable {
 
 extension Screen {
     public var files: [String] {
-        get { drops.contents.files }
-        set { drops.contents = LoomDropContents(kinds: DropKinds.files, files: newValue, board: Self.dragBoard?.name ?? "") }
+        get { carried.files }
+        set { carried = LoomDropContents(kinds: DropKinds.files, files: newValue, board: Self.dragBoard?.name ?? "") }
     }
     public static var dragBoard: (name: String, write: ([String], DraggedContent?) -> Void)?
     private static weak var boardOwner: Screen?
@@ -50,7 +50,7 @@ extension Screen {
 
     private func acceptsFieldText(at p: CGPoint, contents: LoomDropContents) -> Bool {
         guard Self.isPlainText(contents), isReached?(p) != false, let (e, _) = fieldDrop(at: p) else { return false }
-        return !LoomDropTargets.accepts(e, kinds: contents.kinds)
+        return !e.takesDrop(of: contents.kinds)
     }
 
     private func takesDrop(_ e: Element) -> Bool {
@@ -64,7 +64,7 @@ extension Screen {
 
     private func takesDrops(at p: CGPoint, contents: LoomDropContents) -> Bool {
         acceptsFieldText(at: p, contents: contents) ||
-            (passesThroughNonInteractive ? hit(p, { LoomDropTargets.accepts($0, kinds: contents.kinds) }) != nil : runtime.dropTargets) ||
+            (passesThroughNonInteractive ? hit(p, { $0.takesDrop(of: contents.kinds) }) != nil : runtime.dropTargets) ||
             dropChild(at: p, contents: contents) != nil
     }
 
@@ -88,7 +88,7 @@ extension Screen {
     }
 
     public func carry(_ content: DraggedContent) {
-        drops.contents = LoomDropContents(files: [], hasImage: content.picture != nil, text: content.text, board: Self.dragBoard?.name ?? "")
+        carried = LoomDropContents(files: [], hasImage: content.picture != nil, text: content.text, board: Self.dragBoard?.name ?? "")
         (Self.boardOwner, Self.boardFiles) = (self, [])
         Self.dragBoard?.write([], content)
     }
@@ -107,37 +107,41 @@ extension Screen {
         (rustDropPage, rustDropContents) = (nil, nil)
     }
 
+    private func hoverRustDrop(_ page: RustHostedPage, _ contents: LoomDropContents, at p: CGPoint) -> Bool {
+        if rustDropPage !== page || rustDropContents != contents { leaveRustDrop() }
+        (rustDropPage, rustDropContents) = (page, contents)
+        return page.drop(contents, phase: "over", at: p)
+    }
+
     public func dragFiles(to p: CGPoint?) {
-        if p != nil, drops.contents.kinds != DropKinds.app { fillBoard() }
-        let contents = drops.contents
+        if p != nil, carried.kinds != DropKinds.app { fillBoard() }
+        let contents = carried
         let shielded = p.map { shieldsDrops(at: $0, contents: contents) || dropChild(at: $0, contents: contents, raisedOnly: true) != nil } ?? false
-        if let p, !shielded, drawsRustPage, let page = hostedPage, page.takesDrops() {
-            if rustDropPage !== page || rustDropContents != contents { leaveRustDrop() }
-            (rustDropPage, rustDropContents) = (page, contents)
-            if !page.drop(contents, phase: "over", at: p), acceptsFieldText(at: p, contents: contents) { leaveRustDrop() }
+        let page = p == nil ? nil : hostedPage.flatMap { $0.takesDrops() ? $0 : nil }
+        if let p, !shielded, drawsRustPage, let page {
+            if !hoverRustDrop(page, contents, at: p), acceptsFieldText(at: p, contents: contents) { leaveRustDrop() }
             return requestHostFrame(167)
         }
-        leaveRustDrop()
+        if page == nil { leaveRustDrop() }
         let takesEditor = !shielded && Self.isPlainText(contents) && (p.map { dropInput?($0, nil) == true } ?? false)
         if !takesEditor { _ = dropInput?(nil, nil) }
         let under = takesEditor ? nil : p.flatMap { dropChild(at: $0, contents: contents) }
         if draggedChild !== under { draggedChild?.dragFiles(to: nil) }
         draggedChild = under
         if let under, let p {
-            under.drops.contents = contents
+            under.carried = contents
             under.dragFiles(to: under.local(p))
         }
         let takesField = !takesEditor && under == nil && !shielded && (p.map { acceptsFieldText(at: $0, contents: contents) } ?? false)
-        if let p, !takesEditor, !takesField {
-            _ = drops.hover(in: runtime, over: { hit(p, drops.accepts)?.element }, relayout: layoutChanges)
-        } else { drops.move(over: nil, in: runtime) }
+        if let p, let page, !takesEditor, !takesField { _ = hoverRustDrop(page, contents, at: p) }
+        else { leaveRustDrop() }
         if p == nil { letGoOfFiles() }
         requestHostFrame(168)
     }
 
     @discardableResult
     public func dragApp(_ token: String, to p: CGPoint?, lands: Bool) -> Bool {
-        drops.contents = LoomDropContents(kinds: DropKinds.app, text: token)
+        carried = LoomDropContents(kinds: DropKinds.app, text: token)
         if lands, let p { return dropFiles(at: p) }
         dragFiles(to: p)
         return false
@@ -147,15 +151,15 @@ extension Screen {
     public func dropFiles(at p: CGPoint) -> Bool {
         dragFiles(to: p)
         defer { dragFiles(to: nil) }
-        let contents = drops.contents
-        if let page = rustDropPage { return page.drop(contents, phase: "land", at: p) }
+        let contents = carried
         let shielded = shieldsDrops(at: p, contents: contents) || dropChild(at: p, contents: contents, raisedOnly: true) != nil
+        if !shielded, drawsRustPage, let page = rustDropPage { return page.drop(contents, phase: "land", at: p) }
         if !shielded, Self.isPlainText(contents), dropInput?(p, contents.text) == true { return true }
         if let under = draggedChild {
             if under.dropFiles(at: under.local(p)) { return true }
         } else if !shielded, acceptsFieldText(at: p, contents: contents), let (e, _) = fieldDrop(at: p) {
             if landText(contents.text, on: e, at: p) { return true }
         }
-        return drops.drop(on: hit(p, drops.lands)?.element, in: runtime)
+        return hostedPage?.drop(contents, phase: "land", at: p) ?? false
     }
 }

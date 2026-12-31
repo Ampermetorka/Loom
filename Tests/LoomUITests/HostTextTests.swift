@@ -1360,16 +1360,6 @@ final class HostTextTests: HostTextTestCase {
             }
             XCTAssertEqual(try pixels(actual), try pixels(expected), "Live at \(scale)x")
         }
-
-        let letters = try XCTUnwrap(view.beginLetters(element))
-        let layers = try XCTUnwrap(letters.container.sublayers)
-        XCTAssertEqual(layers.count, host.backgroundFills.count + letters.count + host.fills.count)
-        XCTAssertEqual(layers.first?.frame, host.backgroundFills.first?.rect.offsetBy(dx: at.x, dy: at.y))
-        XCTAssertEqual(layers.last?.frame, host.fills.last?.rect.offsetBy(dx: at.x, dy: at.y))
-        XCTAssertTrue(layers.dropFirst(host.backgroundFills.count).first === letters.layers.first)
-        XCTAssertEqual(layers.last?.backgroundColor, host.fills.last?.color)
-        letters.end()
-        XCTAssertFalse(live.isHidden)
     }
 
     func testHostedRasterMatchesLegacyAtOneAndTwoXWithEmojiFilterAndFills() throws {

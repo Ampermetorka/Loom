@@ -179,13 +179,3 @@ extension LoomView: LoomHitPoseHost {
 
     func pluginPose(_ e: Element) -> LoomTransform3D? { hitTransforms ? composer?.hitTransform(e) : nil }
 }
-
-public extension LoomLetters {
-    func setTransform(_ i: Int, _ t: LoomPluginTransform) {
-        layers[i].transform = t
-    }
-
-    func setTransform(_ i: Int, _ t: LoomTransform3D) {
-        setTransform(i, LoomPluginTransform(t))
-    }
-}

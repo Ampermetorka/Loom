@@ -2969,7 +2969,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(drag(offered, 30), ["page image true [image, text] "])
         XCTAssertEqual(drag(offered, 50), ["page image false [image, text] ", "page text true [image, text] "])
         XCTAssertEqual(hear { screen.dragFiles(to: nil) }, ["page text false [image, text] "])
-        XCTAssertFalse(screen.drops.isTaken)
+        XCTAssertNil(screen.rustDropPage)
         XCTAssertEqual(written.last, .some(nil))
 
         for (y, name) in [(CGFloat(30), "image"), (50, "text")] {

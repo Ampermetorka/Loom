@@ -1212,46 +1212,10 @@ final class TextLayer: LoomLayer {
     private var tiles: [CALayer] = []
     var hasTiles: Bool { !tiles.isEmpty }
     private(set) var bands: [CALayer] = []
-    private(set) var letters: LoomLetters?
-    private var lettersSaved: Any?
     private var stream: TextStream?
     private var shown: (size: CGSize, origin: CGPoint)?
 
     static var reducesMotion: () -> Bool = { LoomMotionPreferences.reduceMotion }
-
-    func beginLetters() -> LoomLetters? {
-        if let l = letters { return l }
-        guard let box, bounds.width > 0, bounds.height > 0, !hasTiles, selection == nil, !holdsEmoji, dust.isEmpty, revealing == nil, shader == nil else { return nil }
-        showsWhole()
-        guard let l = LoomLetters(box: box, color: color, bounds: bounds, scale: contentsScale, inset: inset, align: align, space: rasterSpace) else { return nil }
-        LoomLayerTransaction.begin(animated: false)
-        generation += 1
-        lettersSaved = contents
-        contents = nil
-        live?.isHidden = true
-        glyphs?.isHidden = true
-        addSublayer(l.container)
-        LoomLayerTransaction.commit()
-        l.host = self
-        letters = l
-        return l
-    }
-
-    func endLetters() {
-        guard let l = letters else { return }
-        letters = nil
-        LoomLayerTransaction.begin(animated: false)
-        l.finish()
-        live?.isHidden = false
-        glyphs?.isHidden = false
-        if let saved = lettersSaved {
-            if contents == nil { contents = saved }
-        } else if live == nil, image == nil {
-            refreshSynchronously()
-        }
-        lettersSaved = nil
-        LoomLayerTransaction.commit()
-    }
 
     static func drawsLive(_ box: TextBox, color: CGColor, space: CGColorSpace) -> Bool {
         guard space !== LoomRasterSpace.sRGB || !box.emojis.isEmpty, box.spoilers.isEmpty, box.images.isEmpty, box.backgrounds.isEmpty, box.quotes.isEmpty, LoomRasterSpace.isChromatic(color), let ink = box.singleInk else { return false }
@@ -1363,7 +1327,6 @@ final class TextLayer: LoomLayer {
     func reset() {
         endTextTrack()
         sampledContents = false
-        endLetters()
         dropStream()
         dropLive()
         dropTiles()
@@ -1517,7 +1480,7 @@ final class TextLayer: LoomLayer {
         let interrupted = stream?.visiblePrefix
         dropStream()
         guard !TextLayer.reducesMotion(), let old, let new, let shown, let parent = superlayer, mask == nil,
-              !hasTiles, selection == nil, shader == nil, letters == nil, !revealed else { return }
+              !hasTiles, selection == nil, shader == nil, !revealed else { return }
         if interrupted == nil, LoomStreamedText.isNumericUpdate(old.string as String, new.string as String) {
             if let fade = LoomContentTransition.text("stream", from: old.string as String, to: new.string as String, reducesMotion: false) { add(CATransition(fade), forKey: kCATransition) }
             return
@@ -1566,12 +1529,6 @@ final class TextLayer: LoomLayer {
         for band in bands { band.removeFromSuperlayer() }
         bands.removeAll()
         setDisplayedBox(nil, force: true)
-    }
-
-    private func showsWhole() {
-        guard !bands.isEmpty else { return }
-        dropBands()
-        refreshSynchronously()
     }
 
     private func bandOrigin(_ box: TextBox, _ plan: TextRasterizer.Plan) -> CGPoint? {
@@ -1655,10 +1612,6 @@ final class TextLayer: LoomLayer {
     }
 
     func refresh() {
-        if let l = letters {
-            if let box, l.matches(box, color, bounds.size, contentsScale, inset, align) { return }
-            endLetters()
-        }
         let sync = syncOnce
         syncOnce = false
         if displayedBox == nil || displayedBox !== box {

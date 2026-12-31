@@ -329,8 +329,6 @@ final class HostTextRichTests: HostTextTestCase {
         let decoratedBox = try textBox(try view("rich/decorated", text: "Decorated only"))
         XCTAssertTrue(decoratedBox.spoilers.isEmpty)
         XCTAssertNotNil(decoratedBox.hostDecoration)
-        XCTAssertNil(LoomLetters(box: decoratedBox, color: CGColor(gray: 0, alpha: 1), bounds: CGRect(origin: .zero, size: decorated.size), scale: 2,
-                                 inset: Insets(), align: .start, space: space))
     }
 
     func testDecoratedBoxesRasterOnTheCallingThreadEvenWhenAsyncIsRequested() throws {

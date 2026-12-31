@@ -56,39 +56,7 @@ final class LettersTests: Loom2DTestCase {
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
         XCTAssertFalse(try p.solver().running)
         XCTAssertEqual(try p.letters().sets, 0)
-        XCTAssertNil(v.activeLetters(try text(v)))
         XCTAssertEqual(try p.solver().bodies, 1, "only the walls")
-        #if DEBUG
-        XCTAssertEqual(LoomLetters.live, 0)
-        #endif
-    }
-
-    func testLettersAtIdentityMatchTheStaticText() throws {
-        let v = try view(bubble("Kerning AV To fi, café 👍🏽 שלום"))
-        let before = pixels(v)
-        let letters = try XCTUnwrap(v.beginLetters(try text(v)))
-        XCTAssertGreaterThan(letters.count, 20)
-        let lettered = pixels(v)
-        XCTAssertEqual(differing(before, lettered), 0, "letters at rest cover the static text's pixels (only overlapping antialiased edges may differ)")
-        letters.setTransform(0, CATransform3DMakeTranslation(0, -40, 0))
-        XCTAssertGreaterThan(differing(before, pixels(v)), 20, "a moved letter shows")
-        letters.end()
-        XCTAssertFalse(letters.isActive)
-        XCTAssertEqual(differing(before, pixels(v), over: 0), 0, "the static text is back, byte for byte")
-    }
-
-    func testClustersStayWhole() throws {
-        let v = try view(bubble("e\u{301}👍🏽👨‍👩‍👧"))
-        let letters = try XCTUnwrap(v.beginLetters(try text(v)))
-        XCTAssertEqual(letters.count, 3, "a combining mark, a skin-tone emoji and a ZWJ family are one letter each")
-        letters.end()
-    }
-
-    func testSpacesMakeNoLetters() throws {
-        let v = try view(bubble("a b  c"))
-        let letters = try XCTUnwrap(v.beginLetters(try text(v)))
-        XCTAssertEqual(letters.count, 3)
-        letters.end()
     }
 
     func testJumpSettlesBackPixelExactAndStops() throws {
@@ -112,7 +80,6 @@ final class LettersTests: Loom2DTestCase {
         XCTAssertEqual(try p.letters().sets, 0)
         XCTAssertEqual(try p.letters().bodies, 0)
         XCTAssertEqual(try p.solver().bodies, restBodies + 1, "only the static ground body the springs used stays")
-        XCTAssertNil(v.activeLetters(try text(v)))
         XCTAssertEqual(v.runtime.value(of: "settled")?.asDouble, 1)
         v.updateNow()
         XCTAssertEqual(differing(before, pixels(v), over: 0), 0, "0 px against the static text at rest")

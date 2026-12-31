@@ -220,7 +220,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var keyEntryTracking: KeyEntryLayer?
     var lineFieldControls = 0
     private(set) weak var hovered: Element?
-    var dropSession: LoomDropSession?, dropRegistered = false
+    var carriedDrop: LoomDropContents?, dropRegistered = false
     var dropShield: LoomDropShieldView?
     let scrollReplies = LoomScrollReplies()
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }

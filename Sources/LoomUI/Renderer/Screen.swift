@@ -496,7 +496,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var awaitsFrame = false
     private weak var pressedSpoiler: Element?
     private var pressedLink: (Element, String)?, pressedTextAction: LoomTextActionHit?
-    let drops = LoomDropSession(LoomDropContents(kinds: DropKinds.files))
+    var carried = LoomDropContents(kinds: DropKinds.files)
     private var pressStart = CGPoint.zero
     private(set) var pointerPress: LoomPointerPress?
     private var buttonPressCancelled = false
@@ -958,7 +958,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
         session.keptElements = [hostRow, pressedChild?.hostElement, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held].compactMap { $0 }
-            + drops.elements + painter.swipes.elements
+            + painter.swipes.elements
     }
 
     private func hosts(_ child: Screen) -> Bool {

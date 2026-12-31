@@ -8,7 +8,6 @@ extension CGRect {
 
 public enum LoomTextPathLayout {
     public static let maxClusters = 2000
-    public static let maxPhysicsLetters = 4000
     public static let animationKey = "loom.alongPath"
     public static let rotationAnimationKey = "loom.alongPath.rotation"
 

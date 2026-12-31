@@ -104,13 +104,11 @@ extension LoomView: LoomDropReceiver {
 
     private func point(of drag: NSDraggingInfo) -> CGPoint { convert(drag.draggingLocation, from: nil) }
 
-    func pageDrop(_ contents: LoomDropContents, phase: String, drag: NSDraggingInfo?) -> Bool? {
-        rustPage?.drop(contents, phase: phase, at: drag.map { projectedPoint(fromView: point(of: $0)) } ?? .zero)
+    func pageDrop(_ contents: LoomDropContents, phase: String, drag: NSDraggingInfo?) -> Bool {
+        rustPage?.drop(contents, phase: phase, at: drag.map { projectedPoint(fromView: point(of: $0)) } ?? .zero) ?? false
     }
     func dropContents(_ drag: NSDraggingInfo) -> LoomDropContents { LoomDropContents(drag) }
-    func dropElement(under drag: NSDraggingInfo, where accepts: (Element) -> Bool) -> Element? { hit(runtime.root, point(of: drag), accepts)?.0 }
     func inputDropOperation(_ drag: NSDraggingInfo) -> NSDragOperation? { documentTextInput?.dragOperation(drag, at: point(of: drag)) }
     func performInputDrop(_ drag: NSDraggingInfo) -> Bool? { documentTextInput?.performDrop(drag, at: point(of: drag)) }
     func endInputDrop() { documentTextInput?.endDrag() }
-    func relayoutDrop() { updateNow() }
 }
