@@ -279,14 +279,15 @@ fn limit_reason(error: loom_runtime::values::Error, action: bool, reason: &mut R
     }
 }
 
-fn scope_create(data: &[u8]) -> LoomBridgeAnswer {
-    match packet(data, |root| match list(root)? {
-        [Input::Text("documentScope")] => Some(()),
+fn root_command(data: &[u8]) -> LoomBridgeAnswer {
+    packet(data, |root| match list(root)? {
+        [Input::Text("documentScope")] => Some(keep(|_| 0, || Some(loom_runtime::DocumentScope::new()))),
+        [Input::Text("send"), Input::Null, Input::List([Input::Int(10)])] => {
+            loom_runtime::environment::SystemFacts::forget_all();
+            Some(LoomBridgeAnswer::empty(crate::DONE))
+        }
         _ => None,
-    }) {
-        Some(()) => keep(|_| 0, || Some(loom_runtime::DocumentScope::new())),
-        None => Reason::Invalid.refused(),
-    }
+    }).unwrap_or_else(|| Reason::Invalid.refused())
 }
 
 fn scope_command(scope: &loom_runtime::DocumentScope, data: &[u8]) -> LoomBridgeAnswer {
@@ -343,7 +344,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
         if let Some(answer) = super::pointer_lock::request(data) {
             return answer;
         }
-        return scope_create(data);
+        return root_command(data);
     }
     let Some(handle) = find::<PageHandle>(id) else {
         if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {

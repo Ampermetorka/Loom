@@ -19,7 +19,7 @@ use std::{
     borrow::{Borrow, Cow},
     collections::HashMap,
     hash::Hash,
-    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, atomic::{AtomicU64, Ordering}},
 };
 use words::{Lengths, Sizes, Spans};
 
@@ -124,16 +124,22 @@ fn styles(name: &str) -> Option<[i64; 2]> {
     })
 }
 
+static SYSTEM_REVISION: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Default)]
-pub struct SystemFacts(Mutex<Option<[i64; 6]>>);
+pub struct SystemFacts(Mutex<Option<(u64, [i64; 6])>>);
 
 impl SystemFacts {
-    fn held(&self) -> MutexGuard<'_, Option<[i64; 6]>> {
+    fn held(&self) -> MutexGuard<'_, Option<(u64, [i64; 6])>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn forget(&self) {
         *self.held() = None;
+    }
+
+    pub fn forget_all() {
+        SYSTEM_REVISION.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -161,13 +167,16 @@ fn integer<T: TryFrom<i64>>(value: Input<'_>) -> Option<T> {
 
 impl<'a> System<'a> {
     fn new(host: &'a dyn SystemHost) -> Result<Self> {
-        let known = host.facts().and_then(|facts| *facts.held());
-        if let Some(facts) = known {
+        let revision = SYSTEM_REVISION.load(Ordering::Acquire);
+        let cell = host.facts();
+        if let Some((seen, facts)) = cell.and_then(|facts| *facts.held())
+            && seen == revision
+        {
             return Ok(Self { host, facts });
         }
         let facts = Self { host, facts: [0; 6] }.ask(Question::Place, &[], read_facts)?;
-        if let Some(cell) = host.facts() {
-            *cell.held() = Some(facts);
+        if let Some(cell) = cell {
+            *cell.held() = Some((revision, facts));
         }
         Ok(Self { host, facts })
     }

@@ -9,16 +9,22 @@ import XCTest
 
 final class SystemTimeZoneTests: XCTestCase {
     #if LOOM_PLATFORM_SERVICES
-    func testAGivenNameThatStopsAFormatterIsReplaced() throws {
+    func testTheGivenZoneSurvivesACacheResetAndARegionNotice() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["TZ"] != nil)
         defer {
             _ = _putenv_s("TZ", "")
             SystemTimeZone.use()
         }
-        for (given, used) in [("Asia/Kolkata", "Asia/Calcutta"), ("Europe/Berlin", "Europe/Berlin")] {
+        for (given, used) in [("Asia/Kolkata", "Asia/Calcutta"), ("Europe/Berlin", "Europe/Berlin"), ("Asia/Tokyo", "Asia/Tokyo"), ("Europe/Kyiv", "Europe/Kiev")] {
             XCTAssertEqual(_putenv_s("TZ", given), 0)
             SystemTimeZone.use()
             XCTAssertEqual([TimeZone.current.identifier, NSTimeZone.default.identifier], [used, used])
+            XCTAssertEqual(_putenv_s("TZ", "GMT"), 0)
+            NSTimeZone.resetSystemTimeZone()
+            NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+            let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_798_718_640))
+            XCTAssertEqual(LoomEnvironmentDefaults.timeZone.identifier, used)
+            XCTAssertEqual(LoomLibraries.standard.callPure("time.dayStart", [2026, 12, 31]), .int(Int(midnight.timeIntervalSince1970)))
         }
     }
     #endif

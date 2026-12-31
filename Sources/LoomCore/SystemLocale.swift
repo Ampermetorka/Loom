@@ -4,20 +4,18 @@ import WinSDK
 #endif
 
 enum SystemLocale {
-    #if canImport(ObjectiveC)
-    static var dates: Locale { .current }
-    static var numbers: Locale { .current }
-    #else
     enum Category: String {
         case dates = "LC_TIME"
         case numbers = "LC_NUMERIC"
     }
 
-    static let dates = user(.dates)
-    static let numbers = user(.numbers)
+    static var dates: Locale { user(.dates) }
+    static var numbers: Locale { user(.numbers) }
 
     private static func user(_ category: Category) -> Locale {
-        #if os(Windows)
+        #if canImport(ObjectiveC)
+        return .current
+        #elseif os(Windows)
         var name = [WCHAR](repeating: 0, count: Int(LOCALE_NAME_MAX_LENGTH))
         guard GetUserDefaultLocaleName(&name, Int32(name.count)) > 0 else { return .current }
         let text = String(decoding: name.prefix { $0 != 0 }, as: UTF16.self)
@@ -64,5 +62,4 @@ enum SystemLocale {
               fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
         return Locale(identifier: fields.joined(separator: "-"))
     }
-    #endif
 }

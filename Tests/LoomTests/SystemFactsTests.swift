@@ -59,22 +59,26 @@ final class SystemFactsTests: XCTestCase {
 
     func testALanguageAndAZoneThatChangeWhileThePageIsOpenChangeItsTexts() throws {
         let system = FixedEnvironment(locale: "en_US", zone: "UTC")
-        let session = try page(system, "Text(formatNumber(1234567)); Text(formatDate(1700000000, \"MMMMdHm\")); Text(str(dateParts(1700000000).hour))", count: 1)
+        let formats = "[formatNumber(1234567), formatDate(1700000000, \"MMMMdHm\"), str(dateParts(1700000000).hour)]"
+        let session = try page(system, "for label in \(formats) { Text(label) }", count: 1)
+        let document = try LoomCompiler.compile("state result = []\non decide() { result = \(formats) }\nSpacer()", libraries: .standard, trust: .app)
+        let rules = LoomRules(document: document, environment: system, libraries: .standard, trust: .app)
         let size = CGSize(width: 100, height: 100)
-        func shown() -> [String] {
+        func check(_ expected: [String], line: UInt = #line) {
             _ = session.layout(in: size)
-            return texts(session.runtime)
+            XCTAssertEqual(texts(session.runtime), expected, line: line)
+            XCTAssertEqual(rules.run("decide", reading: "result"), .list(expected.map(Value.string)), line: line)
         }
-        XCTAssertEqual(shown(), ["1,234,567", "November 14 at 22:13", "22"])
+        check(["1,234,567", "November 14 at 22:13", "22"])
         for change in LoomFormatters.changes {
             system.loomLocale = Locale(identifier: "de_DE")
             system.loomTimeZone = TimeZone(identifier: "Asia/Tokyo")!
             NotificationCenter.default.post(name: change, object: nil)
-            XCTAssertEqual(shown(), ["1.234.567", "15. November um 07:13", "7"])
+            check(["1.234.567", "15. November um 07:13", "7"])
             system.loomLocale = Locale(identifier: "en_US")
             system.loomTimeZone = LoomDate.utc
-            session.runtime.refreshEnvironment()
-            XCTAssertEqual(shown(), ["1,234,567", "November 14 at 22:13", "22"])
+            NotificationCenter.default.post(name: change, object: nil)
+            check(["1,234,567", "November 14 at 22:13", "22"])
         }
     }
 

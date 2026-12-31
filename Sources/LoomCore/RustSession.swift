@@ -1670,6 +1670,8 @@ public final class LoomRustSession {
     private(set) var formats = false
     private static let systemListeners = LoomFormatters.changes.map {
         NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { _ in
+            let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list([.string("send"), .null, .list([.int(10)])]), compact: true).bytes
+            _ = loom_page_advance(0, packet, packet.count)
             for session in lock.withLock({ hosts.values.compactMap(\.session) }) where session.formats { session.runtime?.refreshEnvironment() }
         }
     }

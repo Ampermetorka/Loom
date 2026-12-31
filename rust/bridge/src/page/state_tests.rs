@@ -1167,6 +1167,100 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
 }
 
 #[test]
+fn a_clock_change_reaches_rules_and_pages() {
+    system_formats_after_change(true);
+}
+
+#[test]
+fn a_region_change_reaches_rules_and_pages() {
+    system_formats_after_change(false);
+}
+
+fn system_formats_after_change(changes_zone: bool) {
+    use std::cell::Cell;
+
+    thread_local! { static SETTINGS: Cell<(bool, bool)> = const { Cell::new((false, false)) }; }
+    extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
+        if kind != host::LOCALE_FIELDS { return }
+        let (tokyo, american) = SETTINGS.get();
+        let region = 800_000 + usize::from(american);
+        let zone = 810_000 + usize::from(tokyo);
+        let fields = super::formats::asked(request, |question, arguments| match (question, arguments) {
+            (16, []) => [region, region, region, region, zone, zone].map(int).to_vec(),
+            (9, [Input::Null | Input::Bool(true), Input::Int(from), _]) => {
+                vec![[&[3][..], &from.to_le_bytes()].concat(), int(if tokyo { 32_400 } else { 7_200 })]
+            }
+            (0, [Input::Int(1250), ..]) => vec![text(if american { "1,250" } else { "1.250" })],
+            (1, [_, _, Input::Int(0), Input::Int(1), ..]) => vec![text(match (tokyo, american) {
+                (false, false) => "12:34",
+                (false, true) => "12:34 PM",
+                (true, false) => "19:34",
+                (true, true) => "7:34 PM",
+            })],
+            (1, [_, _, Input::Int(1), Input::Int(0), ..]) => vec![text(if american { "12/31/26" } else { "31.12.26" })],
+            (3, [Input::Text("j"), Input::Null]) => vec![text(if american { "h a" } else { "HH" })],
+            _ => vec![],
+        });
+        if let Some(fields) = fields {
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&fields)].concat()));
+        }
+    }
+
+    let source = r#"
+        import format
+        import time
+        state decision = ""
+        func formats(ts) = "\(dateParts(ts).hour)|\(time.dateParts(ts).hour)|\(time.dayStart(2026, 12, 31))|\(format.time(ts))|\(formatNumber(1250))|\(formatDate(ts, "short"))|\(uses12HourClock())|\(dateParts(1798642800).day)"
+        on decide() { decision = formats(1798713240) }
+        Text(formats(1798713240))
+    "#;
+    let document = motion_tests::test_document(source);
+    let open = |rules| {
+        let mut fields = vec![list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")];
+        if rules { fields.push(text("rule")); }
+        let page = open_hosted(Some(&document), 2, Some(&commands(&fields)), host::Asker::new(0, locale));
+        assert_eq!(page.state, crate::DONE);
+        page.id
+    };
+    SETTINGS.set((false, false));
+    let rules = open(true);
+    let page = open(false);
+    let run = |expected: &str| {
+        let result = ask(rules, &[text("rule"), int(1), text("decide"), list(&[]), int(0)]).unwrap();
+        let actual = std::str::from_utf8(&result[13..]).unwrap();
+        assert_eq!(actual, expected, "rule output");
+    };
+    let shown = |page, expected| {
+        let actual = super::with_page_snapshot(page, |snapshot| {
+            let label = snapshot.session.properties().iter().find(|property| property.key == 0).unwrap();
+            snapshot.session.values().text(label.value).unwrap()
+        }).unwrap();
+        assert_eq!(actual, expected, "page text");
+    };
+    let before = "12|12|1798668000|12:34|1.250|31.12.26|false|30";
+    run(before);
+    shown(page, before);
+    let after = if changes_zone { "19|19|1798642800|19:34|1.250|31.12.26|false|31" }
+        else { "12|12|1798668000|12:34 PM|1,250|12/31/26|true|30" };
+    SETTINGS.set((changes_zone, !changes_zone));
+    let refresh = [text("send"), vec![0], list(&[int(10)])];
+    let handle = crate::find::<super::PageHandle>(rules).unwrap();
+    let notice = {
+        let _busy = handle.lock().unwrap();
+        step(0, Some(&[b"LPS1LPI1".to_vec(), list(&refresh)].concat()), Output::Advance)
+    };
+    ask(page, &refresh).unwrap();
+    shown(page, after);
+    assert!(crate::free(page));
+    let reopened = open(false);
+    shown(reopened, after);
+    run(after);
+    assert_eq!(notice.state, crate::DONE);
+    assert!(crate::free(reopened));
+    assert!(crate::free(rules));
+}
+
+#[test]
 fn raw_currency_percent_sizes_and_days_use_fields_on_open_and_update() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
