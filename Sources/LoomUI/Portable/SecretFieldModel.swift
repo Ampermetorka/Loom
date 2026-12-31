@@ -39,6 +39,12 @@ public final class LoomSecretField {
 
     func isAttached(_ holder: LoomSecretHolder) -> Bool { self.holder === holder }
 
+    func follow(_ next: LoomSecretHolder?, focus: @escaping () -> Bool = { false }) {
+        guard next !== holder else { return }
+        if let holder { detach(holder) }
+        if let next { attach(next, focus: focus) }
+    }
+
     @_spi(LoomDesktop) public func detach(_ holder: LoomSecretHolder) {
         guard isAttached(holder) else { return }
         self.holder = nil
@@ -47,19 +53,22 @@ public final class LoomSecretField {
 }
 
 final class LoomFieldSecretInput: LoomSecretHolder {
-    let field: LoomSecretTextHost
-    private let submit: (String) -> Void
+    let field: LoomSecretTextHost?
+    private let read: () -> String, write: (String) -> Void, submit: (String) -> Void
 
-    init(field: LoomSecretTextHost, submit: @escaping (String) -> Void) {
-        self.field = field
-        self.submit = submit
+    init(field: LoomSecretTextHost? = nil, read: @escaping () -> String, write: @escaping (String) -> Void, submit: @escaping (String) -> Void) {
+        (self.field, self.read, self.write, self.submit) = (field, read, write, submit)
     }
 
-    var secretText: String { field.stringValue }
+    convenience init(field: LoomSecretTextHost, submit: @escaping (String) -> Void) {
+        self.init(field: field, read: { field.stringValue }, write: { field.stringValue = $0 }, submit: submit)
+    }
 
-    func setSecretText(_ text: String) { field.stringValue = text }
+    var secretText: String { read() }
 
-    func submitSecretText() { submit(field.stringValue) }
+    func setSecretText(_ text: String) { write(text) }
+
+    func submitSecretText() { submit(secretText) }
 }
 
 enum LoomSecretText {

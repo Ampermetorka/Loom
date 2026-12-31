@@ -25,8 +25,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
     private var held: (work: DispatchWorkItem, point: CGPoint)?, windowPress: CGPoint?
     static var switchSecureEntry: (Bool) -> Void = { _ = $0 ? EnableSecureEventInput() : DisableSecureEventInput() }
+    static var readsSensitive: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
     private var guardsTyping = false
     private(set) var holdsSecureEntry = false
+    var secretInputs: [String: (field: LoomSecretField, input: LoomFieldSecretInput)] = [:]
     private var base: LoomTheme, tokens: LoomDocumentTokenState
     package var makeRevealIcon: LoomRevealIconFactory?
     package var allowsRevealDirection: ((CGFloat) -> Bool)?
@@ -336,6 +338,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             self?.releaseSlots()
             self?.releaseShaders()
             self?.guardTyping(focused: false)
+            self?.secretInputs.values.forEach { $0.field.follow(nil) }
             page?.close()
         }
         if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) } else { unregisterDraggedTypes() }
@@ -531,6 +534,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             if !asked, !session.hasPendingChanges { break }
         }
         guardTyping()
+        if !secretInputs.isEmpty { followSecretFields() }
         onHostLayout?()
         guard asked else { return }
         asked = false
@@ -1041,7 +1045,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             if existing == nil, let input = control as? LoomNativeTextInput {
                 input.onSubmit = { [weak self, weak element] text in
                     guard let self, let element, element.renderObject != nil else { return }
-                    LoomNativeControlChange.submit(text, of: element, in: session, field: nil)
+                    LoomNativeControlChange.submit(text, of: element, in: session, field: secretInputs[element.style.secretField]?.field)
                 }
             }
             made = control
@@ -1354,7 +1358,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     }
 
     @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
-        guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor),
+        guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor, telling: secretInputs.isEmpty ? nil : tellSecrets),
               let flags = reply.byte() else { return false }
         needsLayout = true
         guardTyping()
@@ -1386,7 +1390,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return moved
     }
 
-    private var editing: (id: LoomApp.Value, field: UInt64, body: LoomRustReader)? {
+    var editing: (id: LoomApp.Value, field: UInt64, body: LoomRustReader)? {
         guard page?.closed == false, let handle = session.handle, var reply = handle.observe([.string("editing")]),
               let lease = reply.integer(8), let size = reply.count(), size > 48, let field = reply.integer(8) else { return nil }
         return (.list([handle.id, field, lease].map { .int(Int(truncatingIfNeeded: $0)) }), field, reply)

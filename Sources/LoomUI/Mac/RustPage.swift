@@ -76,7 +76,7 @@ struct LoomSpokenSegment {
 struct LoomSpokenItem {
     let page: UInt64, identity: UInt64, revision: UInt64, instance: UInt32
     let frame: CGRect?, clip: CGRect?
-    let focused: Bool, shown: Bool, sensitive: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
+    let focused: Bool, shown: Bool, sensitive: Bool, secret: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
     var sized: Bool { frame.map { $0.width > 0 && $0.height > 0 } == true }
 
     func rect(clipped: Bool, in bounds: CGRect, part: CGRect? = nil) -> CGRect? {
@@ -143,7 +143,7 @@ struct LoomSpokenItem {
                 tabs.append(.init(title: title, frame: frame, present: true, hit: state & 1 != 0, selected: state & 2 != 0, press: state & 4 != 0, menu: state & 8 != 0))
             } else { return nil }
         }
-        return (node, parent, info, .init(page: page, identity: identity, revision: revision, instance: UInt32(index), frame: frame, clip: clip, focused: focused != 0, shown: kinds & 4 != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links)
+        return (node, parent, info, .init(page: page, identity: identity, revision: revision, instance: UInt32(index), frame: frame, clip: clip, focused: focused != 0, shown: kinds & 4 != 0, sensitive: sensitive, secret: kinds & 32 != 0, rights: rights, commands: commands), tabs, links)
     }
 }
 
@@ -213,12 +213,13 @@ private final class PaintedText {
 extension LoomRustSession {
     static var pages: [LoomRustPage] { owners.compactMap { $0 as? LoomRustPage } }
 
-    func input(_ event: [Value], surface: [Value], editor: Value?, documentAsked: Bool = false) -> LoomRustReader? {
+    func input(_ event: [Value], surface: [Value], editor: Value?, documentAsked: Bool = false, telling: ((LoomRustReader) -> Void)? = nil) -> LoomRustReader? {
         guard let handle else { return nil }
         let place: [Value] = [.double(0), .double(0), .int(documentAsked ? 1 << 30 : 0), .bool(true)] + (editor.map { [$0] } ?? [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(place), .list([.list(event)])])).bytes
         guard var data = try? handle.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
         if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }
+        telling?(LoomRustReader(data, start: 4))
         return acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
     }
 

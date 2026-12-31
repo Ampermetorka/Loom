@@ -24,7 +24,7 @@ pub(crate) fn has_secret_name(session: &Session<'_>, instance: u32) -> Result<bo
     Ok(!name.is_empty())
 }
 
-pub(crate) fn is_secret(session: &Session<'_>, instance: u32) -> Result<bool> {
+pub fn is_secret(session: &Session<'_>, instance: u32) -> Result<bool> {
     Ok(has_secret_name(session, instance)? || is_masked(session, instance)?)
 }
 

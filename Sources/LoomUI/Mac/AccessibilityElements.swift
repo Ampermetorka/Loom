@@ -23,8 +23,8 @@ extension LoomMacPageView {
 
     private func spoken(at point: CGPoint?) -> [Any] {
         guard !isHiddenOrHasHiddenAncestor, let page = session.handle?.id else { return [] }
-        let told = LoomRustPacket(.list([])).bytes
-        guard let data = try? loom_access_tree(page, false, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), .max, [], 0, told, told.count).bytes() else { return [] }
+        let told = LoomRustPacket(.list([])).bytes, sensitive = Self.readsSensitive()
+        guard let data = try? loom_access_tree(page, sensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), .max, [], 0, told, told.count).bytes() else { return [] }
         var reader = LoomRustReader(data)
         guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return [] }
         let recital = LoomRecital()
@@ -36,7 +36,7 @@ extension LoomMacPageView {
             return part
         }
         for _ in 0..<count {
-            guard let (_, parent, info, item, tabs, links) = LoomSpokenItem.read(&reader, page, revision, false, recital) else { return [] }
+            guard let (_, parent, info, item, tabs, links) = LoomSpokenItem.read(&reader, page, revision, sensitive, recital) else { return [] }
             let child = part(item, 0, info), group = nodes.indices.contains(parent) ? nodes[parent] : nil
             var parts: [LoomAccessibilityElement] = []
             for (index, link) in links.enumerated() {
@@ -172,7 +172,8 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     private var spokenItem: LoomSpokenItem? {
         direct?.refreshSpoken()
-        return direct?.session.handle?.id == rustItem?.page ? rustItem : nil
+        guard let rustItem, direct?.session.handle?.id == rustItem.page, !rustItem.sensitive || LoomMacPageView.readsSensitive() else { return nil }
+        return rustItem
     }
 
     private var info: LoomAccessibilityInfo? {
@@ -203,7 +204,10 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         guard let view, let element else { return value?.native }
         return view.valueWhileBusy(value, of: element, loading: LoomView.busyLoadingText)?.native
     }
-    override func accessibilitySubrole() -> NSAccessibility.Subrole? { element?.kind == .searchField ? .searchField : super.accessibilitySubrole() }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? {
+        if direct != nil, info?.role == .textField, spokenItem?.secret == true { return .secureTextField }
+        return element?.kind == .searchField ? .searchField : super.accessibilitySubrole()
+    }
     override func accessibilityHelp() -> String? { info?.help }
     override func isAccessibilityEnabled() -> Bool { info?.enabled ?? false }
 

@@ -298,6 +298,7 @@ pub enum Report<'a> {
     Entry(Action<'a>),
     Submit(String),
     Finished(String),
+    Secret(String, String),
     Remove,
     Code(String, &'static str),
 }

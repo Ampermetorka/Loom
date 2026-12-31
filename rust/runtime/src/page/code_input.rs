@@ -346,6 +346,24 @@ impl Page<'_> {
         Ok(())
     }
 
+    pub fn submit_fields(&mut self, outcome: &mut Outcome<'_>, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        let mut submitted = None;
+        if let Some(index) = outcome.reports.iter().position(|(_, report)| matches!(report, Report::Finished(_))) {
+            if let (at, Report::Finished(code)) = outcome.reports.remove(index) { submitted = Some((at as u32, code)); }
+        } else if let Some(at) = self.focus().filter(|&at| outcome.returned && self.secret_name(at as usize).is_some()) {
+            outcome.returned = false;
+            let target = self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize));
+            if target.is_some_and(|target| !target.control.disabled && !target.control.busy) {
+                submitted = Some((at, self.layout.content(&self.session, at)?.0));
+            }
+        }
+        let Some((at, text)) = submitted else { return Ok(()) };
+        let secret = self.secret_name(at as usize);
+        self.run_field(at, &[(ON_TAP, if secret.is_some() { Input::Null } else { Input::Text(&text) })], None, surface, host)?;
+        outcome.reports.extend(secret.map(|name| (at as usize, Report::Secret(name, text))));
+        Ok(())
+    }
+
     fn rebind_code_reports(
         &self,
         current: Option<u32>,

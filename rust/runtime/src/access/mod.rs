@@ -18,7 +18,8 @@ pub use actions::{OfferedAction, RowMoveRange, row_ranges, identified_actions, o
 pub use allowed::{Allowed, allowed};
 pub use code_cells::{CodeCell, CodeCells, code_cells};
 pub(crate) use code_cells::entry as code_entry;
-pub(crate) use fields::{has_secret_name, is_masked, is_secret};
+pub use fields::is_secret;
+pub(crate) use fields::{has_secret_name, is_masked};
 pub use fields::{SpokenField, spoken_field};
 pub use hosted::{HostedPart, HostedTold, HostedValue};
 pub use links::{TextLink, is_shown_link, shown_rows, text_links};

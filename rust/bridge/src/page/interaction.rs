@@ -770,9 +770,10 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     track_editor(live);
     if report {
         live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
+        if live.display_link { live.page.submit_fields(&mut outcome, surface, &mut live.metrics).ok()?; }
         let tells_time = live.page.host_holds_focus();
         outcome.reports.retain(|(at, report)| match report {
-            Report::Finished(_) => true,
+            Report::Finished(_) | Report::Secret(..) => true,
             Report::Submit(_) => live.page.secret_name(*at).is_some(),
             Report::Time(_) => tells_time,
             _ => false,
@@ -820,11 +821,13 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
                 Report::Entry(Action::Focus(_)) => 2,
                 Report::Code(..) => 3,
                 Report::Remove => 4,
+                Report::Secret(..) => 5,
                 _ => 0,
             })?;
             match report {
                 Report::Time(time) => time.with_record(|value| library::input(&mut w, value))?,
                 Report::Submit(text) | Report::Finished(text) => library::input(&mut w, Input::Text(&text))?,
+                Report::Secret(name, text) => library::input(&mut w, Input::Record(&[("name", Input::Text(&name)), ("text", Input::Text(&text))]))?,
                 Report::Remove => library::input(&mut w, Input::Null)?,
                 Report::Code(code, kind) => library::input(&mut w, Input::Record(&[("code", Input::Text(&code)), ("kind", Input::Text(kind))]))?,
                 Report::Entry(action) => action.with_record(|value| library::input(&mut w, value)).unwrap_or_else(|| w.byte(0))?,

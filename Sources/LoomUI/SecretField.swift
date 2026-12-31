@@ -1,3 +1,4 @@
+import LoomBridge
 import LoomCore
 
 extension CodeFieldLayer: LoomSecretHolder {
@@ -81,5 +82,60 @@ extension LoomView {
         holder.setSecretText(holder.secretText + input)
         performSecretEdit(element, .string(holder.secretText))
         return true
+    }
+}
+
+extension LoomMacPageView: LoomSecretFieldHost {
+    package func secretField(_ name: String) -> LoomSecretField {
+        if let bound = secretInputs[name] { return bound.field }
+        let field = LoomSecretField()
+        bindSecretField(name, field)
+        return field
+    }
+
+    package func bindSecretField(_ name: String, _ field: LoomSecretField) {
+        guard !name.isEmpty, secretInputs[name]?.field !== field else { return }
+        secretInputs[name]?.field.follow(nil)
+        secretInputs[name] = (field, LoomFieldSecretInput(read: { [weak self] in self?.typedSecret(name) ?? "" }, write: { [weak self] text in
+            guard let self, session.handle?.observe([.string("secretField"), .string(name), .string(text)])?.firstFlag == true else { return }
+            needsLayout = true
+        }, submit: { [weak self] _ in
+            guard let self, focusSecret(name) else { return }
+            send([.int(11), .int(36), .null, .int(0)], editor: editing?.id)
+        }))
+        followSecretFields()
+    }
+
+    private func focusSecret(_ name: String) -> Bool {
+        guard var found = session.handle?.observe([.string("fieldOrder"), .string(name), .bool(true)]), let id = found.integer(8),
+              send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) else { return false }
+        return window?.makeFirstResponder(self) != false
+    }
+
+    private func typedSecret(_ name: String) -> String? {
+        var reply = session.handle?.observe([.string("secretField"), .string(name)])
+        return reply?.text()
+    }
+
+    func followSecretFields() {
+        for (name, bound) in secretInputs {
+            let hosted = slots.mounts.values.lazy.filter { $0.element.style.secretField == name }.compactMap { $0.element.renderObject as? LoomSecretInput }.first
+            bound.field.follow(hosted ?? (typedSecret(name) == nil ? nil : bound.input)) { [weak self, weak hosted] in
+                guard let self, let window else { return false }
+                return hosted.map { window.makeFirstResponder($0.responder) } ?? focusSecret(name)
+            }
+        }
+    }
+
+    func tellSecrets(_ reply: LoomRustReader) {
+        var reply = reply
+        guard let flags = reply.byte(), flags & 32 != 0 else { return }
+        if flags & 2 != 0 { _ = reply.text() }
+        if flags & 4 != 0 { _ = (reply.count(), reply.text()) }
+        if flags & 128 != 0 { _ = (reply.text(), reply.text()) }
+        for _ in 0..<(reply.count() ?? 0) {
+            guard reply.count() != nil, let kind = reply.byte(), let value = reply.value() else { return }
+            if kind == 5, case let .record(told) = value, let name = told["name"]?.asString { secretInputs[name]?.field.onSubmit?(told["text"]?.asString ?? "") }
+        }
     }
 }
