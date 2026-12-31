@@ -660,3 +660,91 @@ fn a_screenshot_stands_on_the_window_color_of_its_theme() {
     }
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_protected_field_with_text_is_pictured_like_an_empty_one() {
+    use loom_render::{Frame, list::Surface, runtime::Display, scene_drawing::SceneDrawing, software::paint};
+    use loom_runtime::{
+        controls::field_capture::Blanked,
+        layout::{
+            box_model::Size,
+            engine::TextAnswer,
+            page::{TextHost, TextItem},
+        },
+    };
+
+    struct Host;
+    impl TextHost for Host {
+        fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
+            TextAnswer {
+                size: Size {
+                    width: item.text.len() as f64 * 8.,
+                    height: 16.,
+                },
+                reusable: true,
+            }
+        }
+
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+
+    let folder = std::env::temp_dir().join(format!("loom-shot-blank-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let source = folder.join("page.loom");
+    let output = folder.join("page.png");
+    let taken = |field: &str, value: &str| {
+        fs::write(
+            &source,
+            format!(
+                r##"state code = "{value}"
+VStack(spacing: 4) {{
+    HStack {{ {field}.id("secret"); Rect().fill("#3060c0").frame(width: 10, height: 10).id("next") }}
+    Rect().fill("#dc4242").frame(width: 10, height: 10)
+}}
+"##
+            ),
+        )
+        .unwrap();
+        let args = [
+            source.display().to_string(),
+            output.display().to_string(),
+            "--tree".into(),
+        ];
+        let message = loom_tools::runner::shot::command_with_host(&args, |shot| {
+            assert!(shot.blanks_protected());
+            shot.capture(&mut Host, |surface, snapshot| {
+                let blanked = Blanked::of(&snapshot)?.ok_or("nothing was withheld")?;
+                let shown = blanked.over(&snapshot);
+                let frame = Frame {
+                    width: surface.width.into(),
+                    height: surface.height.into(),
+                    ..Frame::default()
+                };
+                let scene = shown.display.drawing().ok_or("no scene")?;
+                let drawing = SceneDrawing::new(scene, frame, &(), &Display::default())
+                    .map_err(|error| format!("{error:?}"))?;
+                paint(surface, drawing.list(), &drawing.content).map_err(|error| format!("{error:?}"))
+            })
+        })
+        .unwrap();
+        let tree = fs::read_to_string(folder.join("page.png.json")).unwrap();
+        let layout = fs::read_to_string(folder.join("page.png.layout")).unwrap();
+        (message, fs::read(&output).unwrap(), tree, layout)
+    };
+    for field in [
+        r#"TextField("Password", text: $code).secure().frame(width: 100, height: 24)"#,
+        r#"TextField("Password", text: $code).preventsCapture().frame(width: 100, height: 24)"#,
+        r#"TextField(code).secretField("demo").frame(width: 100, height: 24)"#,
+        // The place itself doesn't tell the length either.
+        r#"TextField("Password", text: $code).secure()"#,
+        r#"TextField(code).secretField("demo")"#,
+    ] {
+        let empty = taken(field, "");
+        let filled = taken(field, "correct horse");
+        assert!(empty == filled, "{field}: {} / {}", empty.2, filled.2);
+        assert!(!filled.2.contains("correct") && !filled.2.contains("Password"), "{}", filled.2);
+    }
+    fs::remove_dir_all(folder).unwrap();
+}

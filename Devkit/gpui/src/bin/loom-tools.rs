@@ -2,6 +2,7 @@
 
 use loom_gpui::runtime_render::{DesktopMeasurer, DesktopPictures, NativePage, with_glyphs};
 use loom_render::{
+    runtime::Blanked,
     Frame, TableRange,
     list::{Command, DisplayList, Surface},
     picture_layer::PictureLayer,
@@ -31,7 +32,7 @@ fn run() -> ExitCode {
                 command(
                     Fonts::Host(fonts),
                     Some(&|surface, snapshot, background| {
-                        paint_page(&mut page.borrow_mut(), surface, snapshot, glyphs, background)
+                        paint_page(&mut page.borrow_mut(), surface, snapshot, glyphs, background, false)
                     }),
                 )
             })
@@ -40,8 +41,9 @@ fn run() -> ExitCode {
             shot::command_with_host(args, |shot| {
                 hosted(shot, |shot, host, glyphs| {
                     let background = shot.background();
+                    let blank = shot.blanks_protected();
                     shot.capture(host, |surface, snapshot| {
-                        paint(surface, snapshot, glyphs, background)
+                        paint(surface, snapshot, glyphs, background, blank)
                     })
                 })
             })
@@ -51,7 +53,7 @@ fn run() -> ExitCode {
                 hosted(shot, |shot, host, glyphs| {
                     let background = shot.background();
                     shot.preview_raster(host, |surface, snapshot| {
-                        paint(surface, snapshot, glyphs, background)
+                        paint(surface, snapshot, glyphs, background, false)
                     })
                 })
             })
@@ -84,8 +86,9 @@ fn paint(
     snapshot: PageSnapshot<'_, '_>,
     glyphs: &dyn GlyphSource,
     background: Option<[f32; 4]>,
+    blank: bool,
 ) -> Result<PictureLayer, String> {
-    paint_page(&mut NativePage::default(), surface, snapshot, glyphs, background)
+    paint_page(&mut NativePage::default(), surface, snapshot, glyphs, background, blank)
 }
 
 fn paint_page(
@@ -94,8 +97,17 @@ fn paint_page(
     snapshot: PageSnapshot<'_, '_>,
     glyphs: &dyn GlyphSource,
     background: Option<[f32; 4]>,
+    blank: bool,
 ) -> Result<PictureLayer, String> {
-    let prepared = native.shot_scene(&snapshot)?;
+    let blanked = if blank { Blanked::of(&snapshot)? } else { None };
+    let snapshot = match &blanked {
+        Some(blanked) => blanked.over(&snapshot),
+        None => snapshot,
+    };
+    let prepared = match &blanked {
+        Some(blanked) => native.blanked_scene(&snapshot, blanked)?,
+        None => native.shot_scene(&snapshot)?,
+    };
     let runtime = prepared.frame();
     let (width, height) = if background.is_some() {
         (snapshot.viewport.width, snapshot.viewport.height)
@@ -164,4 +176,41 @@ fn native_metrics_truncate_eighteen_wide_letters_in_both_themes_and_the_tree() {
         .map(|row| (row.string("element").unwrap(), row.string("theme").unwrap()))
         .collect::<Vec<_>>();
     assert_eq!(themes, [("wide", "light"), ("wide", "dark")]);
+}
+
+#[test]
+fn only_a_tool_shot_leaves_a_protected_place_empty() {
+    use std::fs;
+
+    let folder = std::env::temp_dir().join(format!("loom-blank-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let source = folder.join("page.loom");
+    let output = folder.join("page.png");
+    let args = [source.display().to_string(), output.display().to_string()];
+    let taken = |field: &str, value: &str| {
+        fs::write(&source, format!("state code = \"{value}\"\nVStack {{\n    Text(\"Sign in\")\n    {field}.frame(width: 200, height: 24)\n}}\n")).unwrap();
+        shot::command_with_host(&args, |shot| {
+            hosted(shot, |shot, host, glyphs| {
+                let background = shot.background();
+                let blank = shot.blanks_protected();
+                shot.capture(host, |surface, snapshot| {
+                    let mut native = NativePage::default();
+                    let strict = native.shot_scene(&snapshot).is_err();
+                    assert_eq!(strict, field.contains("preventsCapture"), "{field}");
+                    let blanked = Blanked::of(&snapshot)?.ok_or("nothing was withheld")?;
+                    native.blanked_scene(&snapshot, &blanked)?;
+                    assert_eq!(native.shot_scene(&snapshot).is_err(), strict, "{field}");
+                    assert_eq!(NativePage::default().shot_scene(&snapshot).is_err(), strict, "{field}");
+                    paint_page(&mut native, surface, snapshot, glyphs, background, blank)
+                })
+            })
+        })
+        .unwrap();
+        fs::read(&output).unwrap()
+    };
+    for field in ["TextField(\"Password\", text: $code).secure()", "TextField(\"Password\", text: $code).preventsCapture()"] {
+        assert!(taken(field, "") == taken(field, "correct horse"), "{field}");
+    }
+    taken("TextField(code).secretField(\"demo\")", "");
+    fs::remove_dir_all(folder).unwrap();
 }

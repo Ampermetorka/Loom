@@ -241,6 +241,9 @@ pub(super) struct Row {
     pub fields: Value,
 }
 impl Row {
+    pub fn index(&self) -> usize {
+        self.index
+    }
     pub fn is(&self, name: &str) -> bool {
         self.fields.field(name).is_truthy()
     }

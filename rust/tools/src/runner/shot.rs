@@ -20,7 +20,7 @@ use loom_render::{
     software::{PaintError, paint},
 };
 pub use loom_runtime::page::Snapshot as PageSnapshot;
-use loom_runtime::{display::Scene, layout::page::TextHost};
+use loom_runtime::{controls::field_capture::withheld, display::Scene, layout::page::TextHost};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -506,8 +506,29 @@ pub(crate) fn render_preview(request: PreviewRequest<'_>) -> Result<PreviewRende
 
 fn inspect(screen: &mut Screen<'_>) -> Result<Inspection, String> {
     let rows = everything(screen, true)?;
-    let layout = validation::validate(screen, &rows, bounds(screen));
-    let tree = rows.into_iter().map(|row| snapshot_row(&row.fields));
+    let hidden: Vec<bool> = rows
+        .iter()
+        .map(|row| withheld(&screen.runtime, row.index()))
+        .collect();
+    let mut layout = validation::validate(screen, &rows, bounds(screen));
+    layout.retain(|issue| {
+        !rows
+            .iter()
+            .zip(&hidden)
+            .any(|(row, &hidden)| hidden && row.name() == issue.element)
+    });
+    let tree = rows.iter().zip(&hidden).map(|(row, &hidden)| {
+        let mut row = snapshot_row(&row.fields);
+        if hidden && let Value::Record(fields) = &row {
+            row = Value::Record(Record::from_pairs(
+                fields
+                    .iter()
+                    .filter(|(name, _)| !matches!(name.as_ref(), "text" | "label" | "more"))
+                    .map(|(name, value)| (name.clone(), value.clone())),
+            ));
+        }
+        row
+    });
     Ok(Inspection {
         tree: printed(&Value::list(tree.collect())),
         layout: printed(&Value::list(
@@ -570,6 +591,7 @@ pub fn command_with_host(
             palette: None,
             rows: super::screen::RowWindow::Standard,
             pictures: None,
+            blanks_protected: true,
         })
     })
 }
@@ -598,6 +620,7 @@ pub struct HostedShot<'a> {
     palette: Option<Vec<(String, loom_runtime::display::Rgba)>>,
     rows: super::screen::RowWindow,
     pub(super) pictures: Option<super::screen::Pictures>,
+    blanks_protected: bool,
 }
 
 pub struct PreviewRaster {
@@ -629,7 +652,12 @@ impl<'a> HostedShot<'a> {
             palette,
             rows: super::screen::RowWindow::Deferred,
             pictures: None,
+            blanks_protected: false,
         }
+    }
+
+    pub fn blanks_protected(&self) -> bool {
+        self.blanks_protected
     }
 
     pub fn backing(&self) -> f64 {

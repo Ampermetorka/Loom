@@ -1,3 +1,4 @@
+use crate::display::Display;
 use crate::layout::tree::Kind;
 use crate::model::Value;
 use crate::session::{EvaluatedProperty, Session};
@@ -59,6 +60,44 @@ fn protected_here(session: &Session<'_>, i: usize) -> bool {
     let Some(props) = item.properties.slice(session.properties()) else { return true };
     let (secret, capture) = classification(item.kind, props, session.values(), false);
     secret || capture
+}
+
+fn withheld_here(session: &Session<'_>, i: usize) -> bool {
+    if protected_here(session, i) { return true }
+    let Some(props) = session.instances()[i].properties.slice(session.properties()) else { return true };
+    props.iter().any(|p| {
+        matches!(p.key, 63 | 241 | 244)
+            && p.action.is_none()
+            && match p.value {
+                Value::Bool(enabled) => enabled,
+                Value::Null => false,
+                Value::String(_) => true,
+                value => session.values().truth(value).unwrap_or(true),
+            }
+    })
+}
+
+pub fn withheld(session: &Session<'_>, instance: usize) -> bool {
+    blocked_ancestor(session, instance, |at| withheld_here(session, at))
+}
+
+pub struct Blanked {
+    display: Display,
+}
+
+impl Blanked {
+    pub fn of(s: &crate::page::Snapshot<'_, '_>) -> std::result::Result<Option<Self>, &'static str> {
+        let places: Vec<bool> = (0..s.session.instances().len()).map(|at| withheld(s.session, at)).collect();
+        if !places.contains(&true) { return Ok(None) }
+        Display::picture(s)
+            .and_then(|whole| whole.project(s.layout, None, |at| places.get(at as usize) != Some(&true)))
+            .map(|display| Some(Self { display }))
+            .ok_or("cannot draw the page without its protected places")
+    }
+
+    pub fn over<'s, 'd>(&'s self, s: &crate::page::Snapshot<'s, 'd>) -> crate::page::Snapshot<'s, 'd> {
+        crate::page::Snapshot { display: &self.display, tooltip: None, edit_menus: [None, None], effects: &[], ..*s }
+    }
 }
 
 pub fn protected_page(session: &Session<'_>) -> bool {

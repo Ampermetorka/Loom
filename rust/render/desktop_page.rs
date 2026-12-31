@@ -50,6 +50,7 @@ mod desktop_tokens;
 pub(super) mod desktop_steps;
 
 use loom_render::recovery::{Change, Failures, Scope};
+use loom_render::runtime::Blanked;
 use crate::desktop::window::log_page_failure;
 
 #[derive(Clone, Copy, Default)]
@@ -81,6 +82,8 @@ pub struct NativePage {
     redacting: bool,
     detached: Option<f64>,
     shielded: bool,
+    blanked: bool,
+    prepared_blank: bool,
     attached: std::collections::HashSet<u64>,
     coverage: protection::Coverage,
     unprotected: Option<(u64, u64)>,
@@ -591,11 +594,26 @@ impl NativePage {
         self.proof_scene_with_slots(snapshot, |_| Ok(()))
     }
 
+    pub fn blanked_scene<'a>(&'a mut self, snapshot: &Snapshot<'a, '_>, blanked: &'a Blanked) -> Result<PageScene<'a>, String> {
+        self.pictures.stands_in.get_or_insert_default();
+        self.proof(&blanked.over(snapshot), |_| Ok(()), true)
+    }
+
     pub fn proof_scene_with_slots<'a>(
         &'a mut self,
         snapshot: &Snapshot<'a, '_>,
         missing: impl FnMut(&str) -> Result<(), String>,
     ) -> Result<PageScene<'a>, String> {
+        self.proof(snapshot, missing, false)
+    }
+
+    fn proof<'a>(
+        &'a mut self,
+        snapshot: &Snapshot<'a, '_>,
+        missing: impl FnMut(&str) -> Result<(), String>,
+        blanked: bool,
+    ) -> Result<PageScene<'a>, String> {
+        self.blanked = blanked;
         let active = window_active(snapshot, true);
         self.prepare_resources(snapshot, active, true, Some(TextureHosts::default()))
             .map_err(|(kind, error)| format!("{kind}: {error:?}"))?;
@@ -696,6 +714,7 @@ impl NativePage {
                 detached: self.detached,
                 shielded: self.shielded,
                 presentation: self.presentation,
+                blanked: self.blanked,
                 projections: std::mem::take(&mut self.projections),
                 media_only: self.media_only,
                 background: self.background,
@@ -704,6 +723,11 @@ impl NativePage {
                 ..Self::default()
             };
             self.pictures.stands_in = stands_in;
+        }
+        let blank = strict && self.blanked;
+        if self.prepared_blank != blank {
+            (self.prepared_blank, self.public, self.unprotected) = (blank, None, None);
+            self.resources.text.forget();
         }
         self.reported.begin(snapshot);
         self.pictures.proof_appearance = strict.then_some(snapshot.layout.theme.dark);
@@ -715,7 +739,9 @@ impl NativePage {
             let session_key = (snapshot.session_id, snapshot.session.revision());
             let was_filtered = self.public.is_some() && self.resources.text.revision().is_some_and(|r| r.session == snapshot.session_id);
             let element_picture = self.redacting && self.presentation.is_some();
-            if element_picture || self.unprotected == Some(session_key) {
+            if blank {
+                (self.public, self.guarded, self.unprotected) = (None, false, None);
+            } else if element_picture || self.unprotected == Some(session_key) {
                 if !snapshot.display.is_complete() {
                     return Err(("capture protection".into(), Error::Limit));
                 }
