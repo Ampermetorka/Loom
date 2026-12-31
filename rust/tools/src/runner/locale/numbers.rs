@@ -43,6 +43,8 @@ pub(super) struct NumberSeparators {
     pub(super) grouping: &'static str,
     min_grouped_digits: i32,
     percent_suffix: &'static str,
+    minus: &'static str,
+    digits: &'static [char; 10],
 }
 
 impl NumberSeparators {
@@ -51,12 +53,14 @@ impl NumberSeparators {
         grouping: ",",
         min_grouped_digits: 4,
         percent_suffix: "%",
+        minus: "-",
+        digits: &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
     };
     const DOT_GROUPING: Self = Self {
         decimal: ",",
         grouping: ".",
         min_grouped_digits: 4,
-        percent_suffix: "%",
+        ..Self::ENGLISH
     };
     const DOT_GROUPING_FROM_FIVE: Self = Self {
         min_grouped_digits: 5,
@@ -66,7 +70,7 @@ impl NumberSeparators {
         decimal: ",",
         grouping: "\u{a0}",
         min_grouped_digits: 4,
-        percent_suffix: "%",
+        ..Self::ENGLISH
     };
     const NONBREAKING_SPACE_GROUPING_FROM_FIVE: Self = Self {
         min_grouped_digits: 5,
@@ -76,7 +80,7 @@ impl NumberSeparators {
         decimal: ",",
         grouping: "\u{202f}",
         min_grouped_digits: 4,
-        percent_suffix: "%",
+        ..Self::ENGLISH
     };
 
     const fn with_percent_suffix(self, percent_suffix: &'static str) -> Self {
@@ -92,6 +96,31 @@ impl NumberSeparators {
             .or_else(|| name.strip_suffix(".utf8"))
             .unwrap_or(name);
         match identifier {
+            "ar" => Some(Self {
+                minus: "\u{200e}-",
+                percent_suffix: "\u{200e}%\u{200e}",
+                ..Self::ENGLISH
+            }),
+            "ar_EG" | "ar-EG" => Some(Self {
+                decimal: "٫",
+                grouping: "٬",
+                minus: "\u{61c}-",
+                percent_suffix: "٪\u{61c}",
+                digits: &['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'],
+                ..Self::ENGLISH
+            }),
+            "fa" | "fa_IR" | "fa-IR" => Some(Self {
+                decimal: "٫",
+                grouping: "٬",
+                minus: "\u{200e}−",
+                percent_suffix: "٪",
+                digits: &['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'],
+                ..Self::ENGLISH
+            }),
+            "he" | "he_IL" | "he-IL" => Some(Self {
+                minus: "\u{200e}-",
+                ..Self::ENGLISH
+            }),
             "de" | "de_DE" | "de-DE" => Some(Self::DOT_GROUPING.with_percent_suffix("\u{a0}%")),
             "nl" | "nl_NL" | "nl-NL" | "pt" | "pt_BR" | "pt-BR" => Some(Self::DOT_GROUPING),
             "es" | "es_ES" | "es-ES" => {
@@ -177,11 +206,11 @@ impl Decimal {
         self.point += 1;
     }
 
-    fn at(&self, index: i32) -> char {
+    fn at(&self, index: i32) -> usize {
         usize::try_from(index)
             .ok()
             .and_then(|index| self.digits.get(index))
-            .map_or('0', |&digit| char::from(digit))
+            .map_or(0, |&digit| usize::from(digit - b'0'))
     }
 
     pub(super) fn write(self, least: i32, most: i32, before: &str, after: &str) -> String {
@@ -204,21 +233,21 @@ impl Decimal {
         } else {
             ""
         };
-        let mut text = String::from(if self.negative { "-" } else { "" });
+        let mut text = String::from(if self.negative { separators.minus } else { "" });
         text.push_str(before);
         for left in (0..whole).rev() {
-            text.push(self.at(self.point - 1 - left));
+            text.push(separators.digits[self.at(self.point - 1 - left)]);
             if left > 0 && left % 3 == 0 {
                 text.push_str(grouping);
             }
         }
         let mut shown = most;
-        while shown > least && self.at(self.point + shown - 1) == '0' {
+        while shown > least && self.at(self.point + shown - 1) == 0 {
             shown -= 1;
         }
         if shown > 0 {
             text.push_str(separators.decimal);
-            text.extend((0..shown).map(|i| self.at(self.point + i)));
+            text.extend((0..shown).map(|i| separators.digits[self.at(self.point + i)]));
         }
         text.push_str(after);
         text

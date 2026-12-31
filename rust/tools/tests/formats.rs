@@ -462,3 +462,38 @@ test "no color" {
     fs::remove_dir_all(folder).unwrap();
     assert!(output.contains("2 passed, 0 failed"), "{output}");
 }
+
+#[test]
+fn right_to_left_numbers_keep_their_digits_and_direction_marks() {
+    let folder = folder("locale-rtl-numbers");
+    let page = r#"import format
+VStack {
+    Text(formatNumber(-1234.5)).id("number")
+    Text(formatPercent(-0.12)).id("percent")
+    Text(formatUnits(12345, 1)).id("units")
+}
+"#;
+    for (locale, number, percent, units) in [
+        ("ar_EG", "\u{61c}-١٬٢٣٤٫٥", "\u{61c}-١٢٪\u{61c}", "1٬234٫5"),
+        ("fa-IR", "\u{200e}−۱٬۲۳۴٫۵", "\u{200e}−۱۲٪", "1٬234٫5"),
+        ("he_IL.UTF-8", "\u{200e}-1,234.5", "\u{200e}-12%", "1,234.5"),
+        (
+            "ar",
+            "\u{200e}-1,234.5",
+            "\u{200e}-12\u{200e}%\u{200e}",
+            "1,234.5",
+        ),
+    ] {
+        let test = format!(
+            r#"test "numbers" {{
+    expect(element("number").text == "{number}")
+    expect(element("percent").text == "{percent}")
+    expect(element("units").text == "{units}")
+}}
+"#
+        );
+        let output = shown(&folder, page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
