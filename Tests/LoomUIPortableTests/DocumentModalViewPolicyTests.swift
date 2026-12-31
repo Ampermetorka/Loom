@@ -46,16 +46,7 @@ final class DocumentModalViewPolicyTests: XCTestCase {
         XCTAssertTrue(root.containerHost.superview === root.loomView)
 
         let parent = LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-        let first = LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-        let second = LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-        let third = LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-        let parentSurface = ModalViewSurface.of(parent)
-        parentSurface.insert(.of(first), below: nil)
-        parentSurface.insert(.of(second), below: .of(first))
-        parentSurface.insert(.of(third), above: .of(second))
-        XCTAssertEqual(parentSurface.children.compactMap(\.view).map(ObjectIdentifier.init), [second, third, first].map(ObjectIdentifier.init))
-        XCTAssertTrue(ModalViewSurface.of(first).parent === parentSurface)
-
+        parent.addSubview(LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 20, height: 20)))
         let anchor = InteractionContentAnchor(host: parent)
         XCTAssertFalse(anchor.isAttached)
         XCTAssertNotNil(anchor.child(0))
@@ -66,7 +57,7 @@ final class DocumentModalViewPolicyTests: XCTestCase {
             XCTAssertTrue(LoomModalMorphContext.current?() === parent)
         }
 
-        let control = LoomDocumentModalView.HostedControl(view: first)
+        let control = LoomDocumentModalView.HostedControl(view: LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 20, height: 20)))
         let wrapped = LoomNativeContainer.wrapping(control)
         XCTAssertTrue(wrapped.control === control)
         XCTAssertTrue(wrapped.mountHost.appKitView === wrapped.view)

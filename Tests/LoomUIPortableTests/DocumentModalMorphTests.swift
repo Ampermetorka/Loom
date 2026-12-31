@@ -228,6 +228,25 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
         XCTAssertNil(modal.rootView.window)
     }
 
+    func testMenuSnapshotMorphsTheNextModalOnce() throws {
+        defer { LoomModalMorphContext.clear() }
+        let shot = try XCTUnwrap(LoomPixelImage.bgra(width: 4, height: 4, bytesPerRow: 16, pixels: [UInt8](repeating: 255, count: 64), space: LoomRasterSpace.sRGB))
+        LoomModalMorphContext.register(image: shot, screenRect: CGRect(x: 10, y: 15, width: 40, height: 20))
+        let first = LoomDocumentModal(content: content, window: window, animated: false)
+        first.show()
+        XCTAssertTrue(LoomModalMorphContext.hasSnapshot)
+        first.dismiss(.noneDelayed(duration: 0))
+        pass(0.1)
+        let second = present()
+        XCTAssertEqual(bubble(of: second)?.frame, CGRect(x: 10, y: 15, width: 40, height: 20))
+        XCTAssertFalse(LoomModalMorphContext.hasSnapshot)
+        let owner = LoomPresentationHost(frame: CGRect(x: 30, y: 40, width: 70, height: 28))
+        window.root.addSubview(owner)
+        LoomModalMorphContext.registerOwner(owner)
+        XCTAssertTrue(LoomModalMorphContext.consumeOwner() === owner)
+        XCTAssertNil(LoomModalMorphContext.consumeOwner())
+    }
+
     func testAMotionThatCannotStartEndsAtOnce() throws {
         recordMorphs()
         let modal = present(source: { [source] in source })

@@ -9,7 +9,6 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     private let request: LoomDocumentModal.MorphRequest
     private let player: LoomBridgeObject
     private let content: LoomHostView
-    private weak var realView: LoomHostView?
     private let hostDim: LoomColor?
     private let bubble = LoomNativeContainerView(nil, takesHits: true)
     private let lens = LoomHostView(frame: .zero)
@@ -21,7 +20,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     private var opens: Bool
     private var shown = CGRect.zero
 
-    init?(_ request: LoomDocumentModal.MorphRequest, realView: LoomHostView? = nil, reducesMotion: Bool = LoomDocumentModal.host.reduceMotion()) {
+    init?(_ request: LoomDocumentModal.MorphRequest, reducesMotion: Bool = LoomDocumentModal.host.reduceMotion()) {
         let host = request.host, live = request.liveControl
         let style = ModalMorphStyle(cornerRadius: request.cornerRadius, controlCornerRadius: request.controlCornerRadius, controlCorners: request.controlCorners.rawValue,
                                     borderWidth: request.borderWidth, backgroundAlpha: request.background?.alpha, hasControl: request.image != nil)
@@ -30,7 +29,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         let answer = loom_modal_player(style, .init(request.control), .init(request.modal), request.opening, .init(request.startingFrame ?? .zero),
             request.startingFrame != nil, .init(width: size.width, height: size.height), .init(x: 0.5, y: 0.5), landing ?? .init(), reducesMotion)
         guard let player = try? LoomBridgeObject(answer) else { return nil }
-        (self.request, self.player, content, self.realView, landingPlace) = (request, player, request.liveContent, realView, live?.layer.position)
+        (self.request, self.player, content, landingPlace) = (request, player, request.liveContent, live?.layer.position)
         opens = request.opening
         hostDim = live != nil && host.backgroundColor.alpha > 0 ? host.backgroundColor : nil
         shadow = Self.box(over: host)
@@ -46,7 +45,6 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         lens.takeSubview(content)
         content.frame = CGRect(origin: .zero, size: content.frame.size)
         live?.layer.isHidden = false
-        realView?.isHidden = true
         show(player.use { loom_modal_advance($0, 0, false, NavigationLayout.shadowOpacity) }.frame)
         LoomHostMotion.play(self)
     }
@@ -119,7 +117,6 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     private func finish(_ ending: LoomModalEnding) {
         guard ending.restore else { return }
         if let landingPlace { request.liveControl?.layer.position = landingPlace }
-        if ending.show { realView?.isHidden = false }
         request.restore(content)
         if ending.remove { views.forEach { $0.removeFromSuperview() } }
     }

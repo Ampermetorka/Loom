@@ -212,3 +212,24 @@ public final class LoomMagnifyView: LoomPlatformView {
     public override func mouseDown(with event: NSEvent) { ask("press", at: point(event)) }
     #endif
 }
+
+#if LOOM_PORTABLE
+final class LoomFrameMotion: LoomHostMotionPlayer {
+    let target: CGRect, offset: CGFloat
+    var movesIn: LoomHostWindow? { view?.window }
+    private weak var view: LoomHostView?
+    private let start: CGRect
+    private let begin = LoomHostMotion.now()
+    private let curve: LoomCurve
+    private let show: (CGRect, CGFloat, Bool) -> Void
+
+    init(_ view: LoomHostView, from start: CGRect, to target: CGRect, offset: CGFloat = 0, curve: LoomCurve, _ show: @escaping (CGRect, CGFloat, Bool) -> Void) { (self.view, self.start, self.target, self.offset, self.curve, self.show) = (view, start, target, offset, curve, show) }
+
+    func advance(to time: TimeInterval) -> Bool {
+        let part = min(1, max(0, (time - begin) / curve.duration)), along = CGFloat(curve.progress(at: part * curve.duration))
+        func mix(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * along }
+        show(part < 1 ? CGRect(x: mix(start.minX, target.minX), y: mix(start.minY, target.minY), width: mix(start.width, target.width), height: mix(start.height, target.height)) : target, along, part >= 1)
+        return part < 1
+    }
+}
+#endif

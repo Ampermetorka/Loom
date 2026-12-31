@@ -8,24 +8,19 @@ final class ModalStackTests: XCTestCase {
     func testAnOverlaySkipsSubviewLookup() {
         let anchor = modalInsertionAnchor(
             isOverlay: true, subviews: { XCTFail(); return [1] },
-            isOverlayRoot: { _ in true }, isExternalOverlayRoot: { _ in true }, floatsAbove: { _ in true }
+            isOverlayRoot: { _ in true }, floatsAbove: { _ in true }
         )
         XCTAssertNil(anchor)
     }
 
-    func testFirstOverlayOfEitherKindTakesPriorityOverFloatingViews() {
-        for local in [2, 3] {
-            var checks: [String] = []
-            let anchor = modalInsertionAnchor(
-                isOverlay: false, subviews: { [1, 2, 3] },
-                isOverlayRoot: { checks.append("local \($0)"); return $0 == local },
-                isExternalOverlayRoot: { checks.append("external \($0)"); return $0 >= 2 },
-                floatsAbove: { _ in XCTFail(); return true }
-            )
-            XCTAssertEqual(anchor, 2)
-            let expected = ["local 1", "external 1", "local 2"]
-            XCTAssertEqual(checks, local == 2 ? expected : expected + ["external 2"])
-        }
+    func testTheFirstOverlayTakesPriorityOverFloatingViews() {
+        var checks: [Int] = []
+        let anchor = modalInsertionAnchor(
+            isOverlay: false, subviews: { [1, 2, 3] },
+            isOverlayRoot: { checks.append($0); return $0 >= 2 }, floatsAbove: { _ in XCTFail(); return true }
+        )
+        XCTAssertEqual(anchor, 2)
+        XCTAssertEqual(checks, [1, 2])
     }
 
     func testFloatingFallbackReadsSubviewsAgainAndStopsAtTheFirstMatch() {
@@ -39,7 +34,7 @@ final class ModalStackTests: XCTestCase {
                 floats = { checked.append($0); return $0 > 2 }
                 return [2, 3, 4]
             },
-            isOverlayRoot: { _ in false }, isExternalOverlayRoot: { _ in false }, floatsAbove: floats
+            isOverlayRoot: { _ in false }, floatsAbove: floats
         )
         XCTAssertEqual(anchor, 3)
         XCTAssertEqual(reads, 2)
@@ -49,7 +44,7 @@ final class ModalStackTests: XCTestCase {
     func testOrdinarySiblingsLeaveTheNewModalOnTop() {
         let anchor = modalInsertionAnchor(
             isOverlay: false, subviews: { [1, 2] },
-            isOverlayRoot: { _ in false }, isExternalOverlayRoot: { _ in false }, floatsAbove: { _ in false }
+            isOverlayRoot: { _ in false }, floatsAbove: { _ in false }
         )
         XCTAssertNil(anchor)
     }
@@ -72,29 +67,6 @@ final class ModalStackTests: XCTestCase {
         stack.remove(first)
         stack.remove(last)
         XCTAssertTrue(stack.presented.isEmpty)
-    }
-
-    func testBothDimsTogetherKeepTheOpacityOfTheLowerSheet() {
-        for showing in [false, true] {
-            let handover = ModalDimHandover(of: 0.6, against: 0.5, showing: showing)
-            XCTAssertEqual(handover.times, [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1])
-            XCTAssertEqual(handover.alphas.count, 11)
-            for (time, alpha) in zip(handover.times, handover.alphas) {
-                let upper = 0.5 * CGFloat(showing ? 1 - time : time)
-                XCTAssertEqual(1 - (1 - alpha) * (1 - upper), 0.6, accuracy: 1e-12)
-            }
-            XCTAssertEqual(showing ? handover.alphas.last ?? 0 : handover.alphas[0], 0.6, accuracy: 1e-12)
-        }
-    }
-
-    func testALowerDimLighterThanTheUpperOneEndsTransparent() {
-        let hiding = ModalDimHandover(of: 0.2, against: 0.8, showing: false)
-        XCTAssertEqual(hiding.alphas[0], 0.2, accuracy: 1e-12)
-        XCTAssertEqual(hiding.alphas[1], 1 - 0.8 / 0.92, accuracy: 1e-12)
-        XCTAssertEqual(hiding.alphas[3...], ArraySlice(repeating: 0, count: 8))
-        for (shown, hidden) in zip(ModalDimHandover(of: 0.2, against: 0.8, showing: true).alphas, hiding.alphas.reversed()) {
-            XCTAssertEqual(shown, hidden, accuracy: 1e-12)
-        }
     }
 
     func testAModalCoversTheStackUnderItButNotTheOneInsideIt() {

@@ -42,7 +42,7 @@ final class LoomModalStage {
     func insertionAnchor(in root: LoomHost, isOverlay: Bool) -> LoomHost? {
         modalInsertionAnchor(
             isOverlay: isOverlay, subviews: { root.appKitView?.subviews ?? [] },
-            isOverlayRoot: LoomDocumentModal.isOverlayRoot, isExternalOverlayRoot: { LoomDocumentModal.host.overlayRoot($0) },
+            isOverlayRoot: LoomDocumentModal.isOverlayRoot,
             floatsAbove: LoomDocumentModal.host.floatsAbove
         )
     }

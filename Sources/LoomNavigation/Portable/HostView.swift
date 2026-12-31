@@ -240,7 +240,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
 
     public func isDescendant(of view: LoomHostView) -> Bool { isInside(view) }
 
-    package var backing: AnyObject?, modalSurface: AnyObject?, layerSlotPlace: AnyObject?
+    package var backing: AnyObject?, layerSlotPlace: AnyObject?
     package var contextProvider: (() -> AnyObject?)?
     package var windowChanged: (() -> Void)?, sizeChanged: ((CGSize) -> Void)?
     package var pose: (() -> LoomHostViewPose?)?

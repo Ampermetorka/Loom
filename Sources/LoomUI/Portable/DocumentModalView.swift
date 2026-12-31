@@ -31,11 +31,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     public let contentView: LoomPlatformView
     let contentControl: LoomViewSlot
     public var isOverlay = false
-    private var input = loom_modal_presentation(false, false, false, false, false, false, LoomModalEntrance())
-    public var redirectsMouse: Bool {
-        get { input.redirectsMouse }
-        set { input = loom_modal_presentation(false, false, newValue, false, false, false, LoomModalEntrance()) }
-    }
+    public var redirectsMouse = false
     var isPassivePreview = false
     public var isMorphing = false
     public var onEvent: ((String, [Value]) -> Void)?
@@ -99,7 +95,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     #else
     public override var retainWhilePresented: Bool { true }
     public override var passive: Bool { isPassivePreview }
-    public override var blocksScroll: Bool { input.blocksScroll }
+    public override var blocksScroll: Bool { !redirectsMouse }
 
     public override func resize(from previous: CGSize) {
         parentDidResize()
@@ -111,7 +107,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         return LoomWindowCover.hides(loomView.bounds, by: loomView.runtime.root, frame: { loomView.rect(of: $0) }, alpha: { loomView.theme.color($0, default: "clear").alpha })
     }
 
-    func passesThrough(hit: LoomPlatformView?) -> Bool { !input.acceptsChrome && (hit === view || hit === loomView) }
+    func passesThrough(hit: LoomPlatformView?) -> Bool { redirectsMouse && (hit === view || hit === loomView) }
 
     private func parentDidResize() {
         let newSize = bounds.size

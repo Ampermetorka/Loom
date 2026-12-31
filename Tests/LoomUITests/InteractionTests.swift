@@ -805,6 +805,7 @@ final class InteractionTests: LoomUITestCase {
             defer { window.close() }
             let view = try makeView(Self.fixture("interaction-modal-morph-holds-and-restores-a-drawn-row-after-its-layout-changes"), window: window)
             let parent = NSView(frame: view.frame)
+            parent.wantsLayer = true
             window.contentView = parent
             parent.addSubview(view)
             view.updateNow()
@@ -814,8 +815,7 @@ final class InteractionTests: LoomUITestCase {
             XCTAssertEqual(source()?.layer?.cornerRadius, 20)
             let initialFrame = try XCTUnwrap(source()?.frame)
 
-            let modal = LoomModalView.present(NSView(), size: NSSize(width: 180, height: 120), in: parent, morphFrom: source)
-            XCTAssertTrue(modal.view.subviews.contains { $0.layer?.animation(forKey: "modalMorph.position") != nil })
+            let release = LoomDocumentModal.hideSource(try XCTUnwrap(source()))
             XCTAssertEqual(hidden(), [[true, true], [false, false]])
 
             view.runtime.set("offset", .int(offset))
@@ -836,21 +836,20 @@ final class InteractionTests: LoomUITestCase {
                 XCTAssertTrue(view.interactionProxies["row"]?.superview === view)
             }
 
-            modal.close()
             if remainsVisible {
-                let morphLayer = try XCTUnwrap(modal.view.subviews.first { $0.layer?.animation(forKey: "modalMorph.position") != nil }?.layer)
+                let target = parent.convert(updatedFrame, from: view), modal = NSRect(x: 60, y: 140, width: 180, height: 120)
+                let morph = try XCTUnwrap(LoomModalMorph.start(.init(opening: false, host: parent, liveContent: NSView(frame: modal), restore: { _ in }, borderWidth: 0,
+                                                                     cornerRadius: 12, controlCornerRadius: 20, controlCorners: LoomModalMorph.allCorners,
+                                                                     control: target, modal: modal, completion: {})))
+                let morphLayer = try XCTUnwrap(parent.subviews.first { $0.layer?.animation(forKey: "modalMorph.position") != nil }?.layer)
                 let position = morphLayer.animation(forKey: "modalMorph.position") as? CAKeyframeAnimation
-                let target = modal.view.convert(updatedFrame, from: view)
                 XCTAssertEqual((position?.values?.last as? NSValue)?.pointValue, NSPoint(
                     x: target.minX + target.width * morphLayer.anchorPoint.x,
                     y: target.minY + target.height * morphLayer.anchorPoint.y
                 ))
+                morph.cancel()
             }
-            let deadline = Date().addingTimeInterval(5)
-            while modal.view.superview != nil, Date() < deadline {
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
-            }
-            XCTAssertNil(modal.view.superview)
+            release()
             XCTAssertFalse(view.interactionHidden.contains("row"))
 
             view.runtime.set("offset", .int(0))

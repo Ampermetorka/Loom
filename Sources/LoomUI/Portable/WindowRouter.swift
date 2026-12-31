@@ -82,10 +82,6 @@ extension LoomViewWindow: LoomRoutedWindow {
             return held.takesPointer(event)
         }
         let path = sequence(first: receiver, next: { $0?.superview })
-        if let modal = path.first(where: { $0 is LoomModalView || $0 is LoomView || $0 is LoomMagnifyView }) as? LoomModalView {
-            modal.deliver(event)
-            return event.eventKind != .exited && (event.eventKind != .scroll || modal.traits.blocksScroll)
-        }
         if event.eventKind == .secondaryDown { return receiver?.responderChain.lazy.compactMap { $0 as? LoomView }.first?.takesOffered(event) == true }
         let hit = chain(from: receiver).first { ($0 as? LoomView)?.takesOffered(event) == true }
         if event.eventKind == .primaryDown { LoomPortableInput.shared.pressedText = (hit as? LoomView).flatMap { $0.documentTextInput == nil ? nil : $0 } }

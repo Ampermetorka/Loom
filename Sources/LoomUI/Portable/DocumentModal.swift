@@ -161,7 +161,6 @@ extension LoomDocumentModal {
         public var controlShape: (LoomPlatformView) -> (radius: CGFloat, corners: LoomPlatformCorners)
         public var hold: (LoomPlatformView) -> () -> Void
         public var snapshot: () -> (image: LoomPixelImage, screenRect: CGRect)?
-        public var overlayRoot: (LoomPlatformView) -> Bool
         public var floatsAbove: (LoomPlatformView) -> Bool
         public var arrowCursor: () -> Void
         public var prepare: ([LoomPlatformView], () -> Void) -> () -> Void
@@ -175,13 +174,12 @@ extension LoomDocumentModal {
             (morph, hold, arrowCursor, prepare, controlShape) = (platform.morph, platform.hold, platform.arrowCursor, platform.prepare, platform.controlShape)
             controlImage = { view, rect in rect.map { LoomModalMorph.controlImage(view, rect: $0) } ?? LoomModalMorph.controlImage(view) }
             displayedBounds = { LoomModalMorph.displayedBounds($0) }
-            overlayRoot = LoomModalView.isOverlayRoot
-            floatsAbove = { LoomModalView.floatsAboveModals($0) }
+            floatsAbove = { _ in false }
             snapshot = { LoomModalMorphContext.consumeSnapshot().map { ($0.image, $0.screenRect) } }
         }
     }
 
-    public convenience init(content: LoomDocumentModalContent, window: LoomPlatformWindow, animated: Bool = true, isOverlay: Bool = false, appear: LoomModalView.Appear = .bottomToCenter, parentView: LoomPlatformView? = nil, morphSource: (() -> LoomPlatformView?)? = nil, morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)? = nil, morphRegion: (() -> Region?)? = nil, hostState: AnyObject? = nil) {
+    public convenience init(content: LoomDocumentModalContent, window: LoomPlatformWindow, animated: Bool = true, isOverlay: Bool = false, appear: LoomModalAppear = .bottomToCenter, parentView: LoomPlatformView? = nil, morphSource: (() -> LoomPlatformView?)? = nil, morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)? = nil, morphRegion: (() -> Region?)? = nil, hostState: AnyObject? = nil) {
         self.init(content: content, stage: LoomModalStage(window: window, parentView: parentView, source: morphSource, region: morphRegion),
                   animated: animated, isOverlay: isOverlay, appear: appear, morphSnapshot: morphSnapshot, hostState: hostState)
     }
@@ -216,6 +214,17 @@ extension LoomDocumentModal {
     }
 }
 
+public protocol LoomMorphHoldObserving: AnyObject {
+    func morphHoldDidChange(_ isHeld: Bool)
+}
+
+public protocol LoomDocumentModalMorphing: AnyObject {
+    var isOpening: Bool { get }
+    var presentedOpeningFrame: CGRect? { get }
+    func retarget(to modal: CGRect, contentSize: CGSize)
+    func cancel()
+}
+
 public final class LoomDocumentModal: NSObject {
     public static var host = Host()
     public static let stackDidChange = Notification.Name("ModalStackDidChange")
@@ -238,7 +247,7 @@ public final class LoomDocumentModal: NSObject {
     public var attachment: AnyObject?
     public var hostState: AnyObject?
 
-    private let appear: LoomModalView.Appear
+    private let appear: LoomModalAppear
     private let morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)?
     private var morph: LoomDocumentModalMorphing?
     private var releaseHold: (() -> Void)?
@@ -251,7 +260,7 @@ public final class LoomDocumentModal: NSObject {
 
     public var size: CGSize { contentSize }
 
-    init(content: LoomDocumentModalContent, stage: LoomModalStage, animated: Bool, isOverlay: Bool, appear: LoomModalView.Appear, morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)?, hostState: AnyObject?) {
+    init(content: LoomDocumentModalContent, stage: LoomModalStage, animated: Bool, isOverlay: Bool, appear: LoomModalAppear, morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)?, hostState: AnyObject?) {
         (self.stage, self.hostState, self.content) = (stage, hostState, content)
         (self.appear, self.morphSnapshot) = (appear, morphSnapshot)
         (self.animated, self.isOverlay) = (animated, isOverlay)

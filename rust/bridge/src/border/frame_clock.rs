@@ -245,20 +245,15 @@ impl From<Option<modal::Finish>> for Ending {
 use modal::{order, presentation, resize};
 
 control_calls! {
-    fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool,sheet:bool,entrance:presentation::Entrance) -> presentation::Presentation = Default::default(),
-        presentation::presentation(effect, below, redirects, passive, full, sheet, entrance);
     fn loom_modal_flight(started:bool,view:bool,region:bool,live:bool) -> presentation::Flight = Default::default(),
         presentation::flight(started, view, region, live);
     fn loom_modal_resize(size:Size, animated:bool, opening:bool, place:resize::Place) -> resize::Resize = Default::default(),
         resize::resize(size, animated, opening, place);
     fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
         super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
-    fn loom_modal_overlay(overlays:*const order::Overlay, count:usize, request:order::Request) -> order::Choice = order::Choice::NONE,
-        super::lend(overlays, count, |overlays| overlays.map_or(order::Choice::NONE, |overlays| order::overlay(overlays, request)));
 }
 
 impl Number for order::Member {}
-impl Number for order::Overlay {}
 
 #[repr(C)]
 #[derive(Default)]

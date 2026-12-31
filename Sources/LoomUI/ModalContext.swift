@@ -13,7 +13,7 @@ extension LoomModalMorph {
         durationScale: { LoomModalMorph.durationScale() },
         snapshot: snapshotImage,
         configureMask: { $0.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()] },
-        prepareViews: { LoomModalView.prepare($0.compactMap(\.appKitView), attach: $1) },
+        prepareViews: { LoomDocumentModal.prepare($0.compactMap(\.appKitView), attach: $1) },
         makeDelegate: LoomAnimationCompletion.init
     )
 

@@ -468,7 +468,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(pane.places.suffix(2), ["20,20 200x160 in 20,40 200x100", "gone"])
     }
 
-    func testAPageIsCutWhereAMenuOrANoticeIsDrawnOverIt() throws {
+    func testAPageIsCutWhereAMenuIsDrawnOverIt() throws {
         size = CGSize(width: 200, height: 100)
         let pane = Pane(frame: CGRect(origin: .zero, size: size)), upper = Pane(frame: pane.frame)
         let panel = LoomMenuPanel(content: LoomHostView(frame: CGRect(x: 0, y: 0, width: 30, height: 20)), backdrop: .veil, fill: .white)
@@ -480,16 +480,14 @@ final class DesktopStageTests: LayerWindowTestCase {
         try openWindow("Panes", with: pane, panel, upper)
         XCTAssertEqual(cuts(), [CGRect(x: 0, y: 0, width: 60, height: 40)])
         XCTAssertEqual(upper.coverage.areas, [], "what lies under the page")
-        let notice = LoomModalView.present(LoomHostView(frame: .zero), size: CGSize(width: 60, height: 40), in: window.root, animated: false), menu = EditMenu(at: .zero, enabled: [], in: size)
-        XCTAssertEqual(cuts(), [CGRect(x: 0, y: 0, width: 60, height: 40), CGRect(x: 140, y: 60, width: 120, height: 80)])
+        let menu = EditMenu(at: .zero, enabled: [], in: size)
         XCTAssertTrue(pane.coverage.isReachable)
-        XCTAssertEqual(cuts(by: menu), [CGRect(x: 0, y: 0, width: 60, height: 40), CGRect(x: 140, y: 60, width: 120, height: 80), menu.frame.applying(.init(scaleX: 2, y: 2))])
+        XCTAssertEqual(cuts(by: menu), [CGRect(x: 0, y: 0, width: 60, height: 40), menu.frame.applying(.init(scaleX: 2, y: 2))])
         XCTAssertFalse(pane.coverage.isReachable)
         press(CGPoint(x: 190, y: 90))
         XCTAssertNil(stage.screen.painter.menu)
         XCTAssertTrue(pane.coverage.isReachable)
         panel.removeFromSuperview()
-        notice.close(.noneDelayed(0))
         XCTAssertEqual(cuts(), [])
     }
 

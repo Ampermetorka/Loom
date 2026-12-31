@@ -41,19 +41,7 @@ Skip explicit transitions. An empty batch does nothing. Omit the closure to prep
 Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`.
 On release call `ending(width:at:cancelled:flings:)` with a positive stage width and read its `phase`. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
 
-### Sheets
-
-Present a sheet with `LoomModalView.present(body, size: desired, in: parent, style: .init(sheet: .bottom), appear: .alpha)`. Choose `.top`, `.bottom` or `.center`. A sheet shrinks to fit its parent and restores its requested size when there is room. Call `modal.resize(_:animated:)` when the content's preferred size changes.
-
-Escape goes to `onEscape` first. If it returns false or isn't set, a closable modal closes. Other keys pass through to the responder chain, except with `.redirectMouseAfterClosing`, where any key closes the modal. While an input method is composing text, all keys go to it.
-
 ### Noninteractive previews
-
-Use `LoomModalView.present(preview, size: size, for: window, style: .init(dim: nil), options: .preserveFocus)` to preview while someone keeps typing. It attaches directly to the requested window without activating it or consuming the next implicit morph. All hits, including on the preview, pass through.
-While attached, the preview's body returns nil from `firstTextInputResponder()` and `textInputResponder(id:)`. Bound secret fields also decline focus. While attached, `KeyEntry`, `TimePicker` and `CodeField` decline accessibility focus and reject focus through previously obtained responders.
-Removing the preview restores normal focus handling. It installs no key handlers and leaves `hasModals(in:)` and Escape routing to the interactive presentation below it.
-
-Close the returned handle explicitly when the preview ends. Window closure still removes it. This option keeps content inside the preview and disables the separate visual effect view, `.contentBelowBackground` and `.redirectMouseAfterClosing`, which would intercept input.
 
 For a `LoomDocumentModal` preview that can be cancelled with Escape, set `traits.focus = nil` and `traits.handlesAllEvents = false`. Keep the defaults for `handlesEvents`, `redirectsMouse` and `contentBelow`.
 The preview reserves Escape alone. Pointer events, Return, typing and accessibility navigation remain available to the window underneath. A regular sheet with `focus = nil` and the default `handlesAllEvents = true` still blocks interaction behind it.

@@ -8,33 +8,20 @@ final class FloatingLayoutTests: XCTestCase {
         LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 320, height: 240), trust: .app)
     }
 
+    private func preview(_ body: LoomView, over source: LoomView) throws -> LoomDocumentModalView {
+        let document = try LoomCompiler.compile(#"Media("modal:content").fillWidth().fillHeight().id("modal.content")"#)
+        let root = LoomDocumentModalView(frame: source.bounds, chrome: .init(document: document, state: [:], context: .init(theme: .light, localize: { $0 })))
+        root.isPassivePreview = true
+        source.addSubview(root.view)
+        root.contentView.addSubview(body)
+        return root
+    }
+
     private func host(_ page: LoomView) -> NSWindow {
         let window = makeWindow(page, frame: page.bounds)
         page.updateNow()
         addTeardownBlock { window.close() }
         return window
-    }
-
-    func testSheetGrowsBackAndKeepsItsScrollInsets() throws {
-        let parent = try page()
-        let body = try page("ScrollView { Rect().fill(.background).frame(width: 120, height: 400) }.fillWidth().fillHeight()")
-        body.updateNow()
-        body.setScrollInsets(top: 8, bottom: 5)
-        let modal = LoomModalView.present(body, size: CGSize(width: 400, height: 200), in: parent, style: .init(sheet: .bottom), animated: false)
-        defer { modal.close(.noneDelayed(0)) }
-        XCTAssertEqual(modal.containerFrame, CGRect(x: 0, y: 40, width: 320, height: 200))
-        XCTAssertEqual(body.frame, CGRect(x: 0, y: 0, width: 320, height: 200))
-        XCTAssertEqual(body.firstScroll()?.contentInsetTop, 8)
-        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 5)
-        modal.view.setFrameSize(CGSize(width: 500, height: 160))
-        XCTAssertEqual(modal.containerFrame, CGRect(x: 50, y: 0, width: 400, height: 160))
-        modal.resize(CGSize(width: 240, height: 120), animated: false)
-        XCTAssertEqual(modal.containerFrame, CGRect(x: 130, y: 40, width: 240, height: 120))
-        body.setScrollInsets(top: 7, bottom: 11)
-        XCTAssertEqual(body.firstScroll()?.contentInsetTop, 7)
-        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 11)
-        modal.close(.noneDelayed(0))
-        XCTAssertEqual(body.firstScroll()?.contentInsetBottom, 11)
     }
 
     func testAPopoverLocationFollowsItsElementAndEndsWithIt() throws {
@@ -110,7 +97,7 @@ final class FloatingLayoutTests: XCTestCase {
             (try XCTUnwrap(code.accessibilityCells.first), code.responder)
         ]
         XCTAssertTrue(fields.allSatisfy { $0.1.acceptsFirstResponder })
-        let preview = LoomModalView.present(body, size: source.bounds.size, in: source, animated: false, options: .preserveFocus)
+        let preview = try preview(body, over: source)
         for (field, responder) in fields {
             XCTAssertTrue(window.makeFirstResponder(source))
             XCTAssertFalse(responder.acceptsFirstResponder, String(describing: field))
@@ -118,7 +105,7 @@ final class FloatingLayoutTests: XCTestCase {
             field.setAccessibilityFocused(true)
             XCTAssertTrue(window.firstResponder === source)
         }
-        preview.close(.noneDelayed(0))
+        preview.view.removeFromSuperview()
         source.addSubview(body)
         for (field, responder) in fields {
             field.setAccessibilityFocused(true)
@@ -130,23 +117,11 @@ final class FloatingLayoutTests: XCTestCase {
         let source = try page()
         let window = host(source)
         XCTAssertTrue(window.makeFirstResponder(source))
-        let previousTarget = LoomModalView.resolveWindowTarget
-        let previousEscape = LoomModalView.installWindowEscapeHandler
-        defer {
-            LoomModalView.resolveWindowTarget = previousTarget
-            LoomModalView.installWindowEscapeHandler = previousEscape
-        }
-        LoomModalView.resolveWindowTarget = { _ in XCTFail("A preview cannot activate an overlay window"); return nil }
-        LoomModalView.installWindowEscapeHandler = { _, _ in XCTFail("Unexpected Escape binding"); return nil }
         let body = try page(#"TextField("Name").secretField("name").id("name")"#)
         let nested = try page(#"CodeField(count: 4).secretField("code").id("code")"#)
-        let preview = try XCTUnwrap(LoomModalView.present(body, size: CGSize(width: 100, height: 80), for: window,
-                                                         style: .init(dim: nil, visualEffect: true), animated: false,
-                                                         options: [.preserveFocus, .contentBelowBackground, .redirectMouseAfterClosing]))
-        defer { preview.close(.noneDelayed(0)) }
-        XCTAssertTrue(preview.isPresented)
-        XCTAssertFalse(LoomModalView.hasModals(in: window))
-        XCTAssertFalse(preview.routeKey(53))
+        weak var mounted: LoomDocumentModalView?
+        try autoreleasepool { mounted = try preview(body, over: source) }
+        XCTAssertNotNil(mounted)
         XCTAssertFalse(body.acceptsFirstResponder)
         body.addSubview(nested)
         for (page, id) in [(body, "name"), (nested, "code")] {
@@ -161,34 +136,15 @@ final class FloatingLayoutTests: XCTestCase {
             XCTAssertTrue(window.firstResponder === source)
         }
         for point in [CGPoint(x: 12, y: 10), CGPoint(x: 160, y: 120)] {
-            XCTAssertNil(preview.view.hitTest(point))
             XCTAssertTrue(source.hitTest(point) === source)
         }
-        XCTAssertTrue(preview.isPresented)
-        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
-        XCTAssertFalse(preview.isPresented)
+        mounted?.view.removeFromSuperview()
+        XCTAssertNil(mounted)
+        body.removeFromSuperview()
         XCTAssertTrue(body.acceptsFirstResponder)
         XCTAssertNotNil(body.firstTextInputResponder())
         XCTAssertNotNil(nested.textInputResponder(id: "code"))
         XCTAssertTrue(window.firstResponder === source)
-        let document = try LoomCompiler.compile(#"Media("modal:content").fillWidth().fillHeight().id("modal.content")"#)
-        let chrome = LoomDocumentModal.Chrome(document: document, state: [:], context: .init(theme: .light, localize: { $0 }))
-        weak var mounted: LoomDocumentModalView?
-        autoreleasepool {
-            let root = LoomDocumentModalView(frame: source.bounds, chrome: chrome)
-            mounted = root
-            root.isPassivePreview = true
-            source.addSubview(root.view)
-            root.contentView.addSubview(body)
-        }
-        XCTAssertNotNil(mounted)
-        XCTAssertTrue(body.window === window)
-        XCTAssertNil(body.firstTextInputResponder())
-        XCTAssertFalse(body.secretField("name").focus())
-        XCTAssertTrue(source.hitTest(CGPoint(x: 160, y: 120)) === source)
-        XCTAssertTrue(window.firstResponder === source)
-        mounted?.view.removeFromSuperview()
-        XCTAssertNil(mounted)
     }
 
     func testATitleMovesWithTheTrackOfItsCarrier() throws {

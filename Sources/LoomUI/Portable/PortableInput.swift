@@ -54,7 +54,7 @@ public final class LoomPortableInput: LoomInputHost {
         let size = window.root.frame.size
         return observe(LoomHostView.frameDidChangeNotification, of: window.root) { [weak window] in if window?.root.frame.size != size { action() } }
     }
-    public func hasModal(over window: LoomHostWindow) -> Bool { LoomDocumentModal.presented.contains { $0.presentingWindow === window } || (window as? LoomViewWindow).map(LoomModalView.hasModals) == true }
+    public func hasModal(over window: LoomHostWindow) -> Bool { LoomDocumentModal.presented.contains { $0.presentingWindow === window } }
     public func capturePointer(in window: LoomHostWindow, lost: @escaping () -> Void) -> LoomEventMonitor { onKeyLoss(of: window, lost) }
 
     public func monitor(_ kinds: Set<LoomEventKind>, _ consumes: @escaping (LoomInputEvent) -> Bool) -> LoomEventMonitor {

@@ -531,10 +531,8 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
     }
 
     func testAModalOpensBelowAnOverlayOfItsWindow() {
-        let overlay = LoomModalView.present(LoomHostView(frame: .zero), size: CGSize(width: 100, height: 50), in: window.root, animated: false, options: [.overlay])
-        let modal = present(animated: false), order = window.root.subviews
-        XCTAssertTrue(order.last === overlay && order.contains { $0 === modal.rootView })
-        overlay.removeFromSuperview()
+        let overlay = present(animated: false, isOverlay: true), modal = present(animated: false)
+        XCTAssertTrue(window.root.subviews.last === overlay.rootView && window.root.subviews.contains { $0 === modal.rootView })
     }
 
     private final class Flight: LoomDocumentModalMorphing {

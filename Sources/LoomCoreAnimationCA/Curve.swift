@@ -139,29 +139,6 @@ public extension CATransform3D {
     }
 }
 
-public enum LoomBlobLayers {
-    public static func settlingDuration(mass: CGFloat, stiffness: CGFloat, damping: CGFloat) -> Double {
-        LoomCurve.settlingDuration(mass: Double(mass), stiffness: Double(stiffness), damping: Double(damping))
-    }
-
-    public static func animateSpring(
-        on layer: CALayer,
-        mass: CGFloat,
-        stiffness: CGFloat,
-        damping: CGFloat,
-        duration: Double,
-        playback: Double,
-        from: LoomTransform3D,
-        to: LoomTransform3D,
-        removeOnCompletion: Bool
-    ) {
-        let a = CASpringAnimation("transform", mass: mass, stiffness: stiffness, damping: damping, from: NSValue(caTransform3D: CATransform3D(from)), to: NSValue(caTransform3D: CATransform3D(to)), seconds: duration, playedIn: playback)
-        a.isRemovedOnCompletion = removeOnCompletion
-        a.fillMode = .forwards
-        layer.add(a, forKey: "transform")
-    }
-}
-
 extension LoomRowMotion {
     package static func installVerticalKeyframes(on object: AnyObject?, values: [CGFloat], progress: [CGFloat], duration: Double, timing: CAMediaTimingFunction, key: @autoclosure () -> String) {
         guard let layer = object as? CALayer else { return }
