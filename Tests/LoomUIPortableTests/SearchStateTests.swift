@@ -1,5 +1,5 @@
 import XCTest
-@testable import LoomUI
+import LoomApp; @testable import LoomUI
 
 final class SearchStateTests: XCTestCase {
     func testSearchStateNormalizesNilRequestAndComparesByValue() {

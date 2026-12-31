@@ -1,4 +1,4 @@
-@testable import LoomDesktop
+import LoomApp; @testable import LoomDesktop
 @_spi(PixelProof) @_spi(LoomDesktop) @testable import LoomRenderer
 import CLoomHost
 import LoomCompiler

@@ -1,6 +1,6 @@
 import Dispatch
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomThemeImages {
     private static let queue = DispatchQueue(label: "loom.themeImages", qos: .userInitiated)

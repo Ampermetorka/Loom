@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomPickedImages: LoomImageSource {
     public static let prefix = "picked:"

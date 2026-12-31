@@ -1,4 +1,4 @@
-import LoomCore
+import LoomApp; import LoomCore
 import LoomUI
 #if canImport(CoreText)
 import CoreText

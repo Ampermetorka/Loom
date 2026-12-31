@@ -1,4 +1,4 @@
-import LoomCore
+import LoomApp; import LoomCore
 import XCTest
 
 final class ScrollStateTests: XCTestCase {

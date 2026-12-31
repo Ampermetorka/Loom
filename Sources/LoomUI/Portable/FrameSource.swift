@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public struct LoomFrameInfo: Sendable {
     public let width, height, frames, rate: Int

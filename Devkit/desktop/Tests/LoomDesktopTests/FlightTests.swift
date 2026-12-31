@@ -2,7 +2,7 @@
 @testable import LoomRenderer
 import CLoomHost
 import LoomCompiler
-import LoomCore
+import LoomCore; import LoomUI
 @testable import LoomNavigation
 import XCTest
 #if os(Windows)

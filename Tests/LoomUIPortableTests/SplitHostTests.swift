@@ -1,5 +1,5 @@
 #if LOOM_PORTABLE
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomCore
 import LoomNavigation
 @testable import LoomUI

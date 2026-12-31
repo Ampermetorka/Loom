@@ -1,6 +1,6 @@
 import CLoomBridge
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 private extension LoomControlRect {
     var inlineFrame: CGRect { CGRect(x: x, y: y, width: width, height: height) }

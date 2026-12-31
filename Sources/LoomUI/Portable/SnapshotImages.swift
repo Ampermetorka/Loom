@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomSnapshotImages: LoomImageSource {
     private var images: [String: LoomPixelImage] = [:]

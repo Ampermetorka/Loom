@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomGeometry
 
 public func floorToScreenPixels(_ value: CGFloat) -> CGFloat {

@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 import LoomAssetClient
 import LoomAssetWire
-import LoomCore
+import LoomApp; import LoomCore
 #if LOOM_PORTABLE
 import LoomTools
 #endif

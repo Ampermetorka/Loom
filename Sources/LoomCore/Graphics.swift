@@ -3,7 +3,6 @@ import LoomGeometry
 #if canImport(CoreGraphics)
 
 public typealias LoomColor = CGColor
-public typealias LoomPixelImage = CGImage
 public typealias LoomColorSpace = CGColorSpace
 
 public extension LoomColor {
@@ -23,10 +22,6 @@ public extension LoomColor {
         default: return nil
         }
     }
-}
-
-package extension LoomPixelImage {
-    static let packsBGRARows = true
 }
 #else
 public final class LoomColor: LoomAttributeValue {
@@ -76,57 +71,7 @@ public final class LoomColorSpace: Hashable {
 
     public func hash(into hasher: inout Hasher) { hasher.combine(name) }
 }
-
-public final class LoomPixelImage: Equatable {
-    public static func == (a: LoomPixelImage, b: LoomPixelImage) -> Bool { a === b }
-
-    public let width: Int
-    public let height: Int
-    public let bytesPerRow: Int
-    public let pixels: [UInt8]
-
-    public init?(width: Int, height: Int, bytesPerRow: Int, pixels: [UInt8]) {
-        guard width > 0, height > 0, bytesPerRow / 4 >= width, pixels.count / bytesPerRow >= height else { return nil }
-        self.width = width
-        self.height = height
-        self.bytesPerRow = bytesPerRow
-        self.pixels = pixels
-    }
-
-    package static let packsBGRARows = false
-
-    package static func bgra(width: Int, height: Int, bytesPerRow: Int, pixels: [UInt8], space: LoomColorSpace) -> LoomPixelImage? {
-        LoomPixelImage(width: width, height: height, bytesPerRow: bytesPerRow, pixels: pixels)
-    }
-
-    package func bgraPixels(space: LoomColorSpace) -> (bytesPerRow: Int, pixels: [UInt8])? {
-        (bytesPerRow, pixels)
-    }
-
-    public func cropping(to rect: CGRect) -> LoomPixelImage? {
-        guard !rect.isNull, rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite else { return nil }
-        let left = Int(max(0, min(CGFloat(width), rect.minX.rounded(.down)))), right = Int(max(0, min(CGFloat(width), rect.maxX.rounded(.up))))
-        let top = Int(max(0, min(CGFloat(height), rect.minY.rounded(.down)))), bottom = Int(max(0, min(CGFloat(height), rect.maxY.rounded(.up))))
-        guard right > left, bottom > top else { return nil }
-        var cropped: [UInt8] = []
-        cropped.reserveCapacity((right - left) * (bottom - top) * 4)
-        for row in top ..< bottom { cropped.append(contentsOf: pixels[row * bytesPerRow + left * 4 ..< row * bytesPerRow + right * 4]) }
-        return LoomPixelImage(width: right - left, height: bottom - top, bytesPerRow: (right - left) * 4, pixels: cropped)
-    }
-}
 #endif
-
-public extension LoomPixelImage {
-    var pixelSize: CGSize { CGSize(width: CGFloat(width), height: CGFloat(height)) }
-    func pointSize(scale: CGFloat) -> CGSize {
-        let divisor = scale > 0 ? scale : 1
-        return CGSize(width: CGFloat(width) / divisor, height: CGFloat(height) / divisor)
-    }
-}
-
-package extension LoomPixelImage {
-    var rasterByteCount: Int { bytesPerRow * height }
-}
 
 extension LoomColor {
     #if canImport(AppKit) || !canImport(CoreGraphics)

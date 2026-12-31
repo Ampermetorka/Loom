@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 extension Painter {
     private func picture(of image: LoomPixelImage) -> (id: UInt32?, size: CGSize)? {

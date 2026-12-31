@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomCoreAnimationCA
 
 final class LoomFlightLanding: LoomFlightLandingEntry {

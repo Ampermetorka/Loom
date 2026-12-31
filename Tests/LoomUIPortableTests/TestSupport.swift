@@ -1,5 +1,5 @@
 import Foundation
-import LoomBridge
+import LoomApp; import LoomBridge
 import LoomCompiler
 import LoomGeometry
 import XCTest

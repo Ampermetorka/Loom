@@ -1,6 +1,6 @@
 import AppKit
 import CLoomBridge
-import LoomCore
+import LoomApp; import LoomCore
 import LoomNavigation
 @_exported import struct LoomNavigation.LoomSwipeTracker
 

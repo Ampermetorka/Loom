@@ -1,5 +1,5 @@
 import Foundation
-import LoomGeometry
+import LoomApp; import LoomGeometry
 import LoomCore
 
 struct TextInk: Equatable {

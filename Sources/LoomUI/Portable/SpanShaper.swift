@@ -234,7 +234,7 @@ enum LoomSpanShaper {
                 emojis.append((run.range, id))
                 if resolvesInk { mark.ink = slot(LoomTextInk.value(.clear)) }
             } else {
-                if let target = run.link { LoomMarkdown.appendLink(target, range: run.range, to: &links) }
+                if let target = run.link { LoomRichMarkdown.appendLink(target, range: run.range, to: &links) }
                 if resolvesInk, let ref = run.color ?? (run.link == nil ? nil : .token("link")) {
                     let ink = nativeFaces?.ink(ref) ?? theme.color(ref, default: run.link == nil ? "text" : "accent")
                     mark.ink = slot(LoomTextInk.value(ink))

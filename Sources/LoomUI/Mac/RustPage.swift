@@ -1,7 +1,7 @@
 import AppKit
 import CLoomMacDisplay
 import CLoomBridge
-import LoomBridge
+import LoomApp; import LoomBridge
 import LoomCore
 import LoomCoreAnimation
 

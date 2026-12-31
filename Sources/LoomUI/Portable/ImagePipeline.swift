@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomGeometry
 
 public final class LoomImagePipeline: LoomImageSource {
@@ -139,22 +139,6 @@ public final class ImageDataTransformation {
         self.data = data
         self.prepare = prepare
         self.execute = execute
-    }
-}
-
-public final class ImageRenderData {
-    public let thumbnailData: Data?
-    public let fullSizeData: Data?
-    public let fullSizeComplete: Bool
-    public let thumbnailIdentity: String?
-    public let fullSizeIdentity: String?
-
-    public init(_ thumbnailData: Data?, _ fullSizeData: Data?, _ fullSizeComplete: Bool, thumbnailIdentity: String? = nil, fullSizeIdentity: String? = nil) {
-        self.thumbnailData = thumbnailData
-        self.fullSizeData = fullSizeData
-        self.fullSizeComplete = fullSizeComplete
-        self.thumbnailIdentity = thumbnailData == nil ? nil : thumbnailIdentity
-        self.fullSizeIdentity = fullSizeData == nil || !fullSizeComplete ? nil : fullSizeIdentity
     }
 }
 

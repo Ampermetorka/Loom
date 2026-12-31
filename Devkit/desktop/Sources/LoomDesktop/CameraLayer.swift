@@ -2,7 +2,7 @@
 import CLoomHost
 import Foundation
 import HostInput
-import LoomCore
+import LoomApp; import LoomCore
 import LoomRenderer
 import LoomUI
 import PlatformServices

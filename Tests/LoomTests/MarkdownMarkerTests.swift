@@ -1,12 +1,12 @@
 import XCTest
-@testable import LoomCore
+import LoomApp; @testable import LoomCore
 
 final class MarkdownMarkerTests: XCTestCase {
     private let markers = ["*", "[", "`", "~~", "||", "\\"]
 
     private func assertScanCovers(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
         if markers.contains(where: { text.contains($0) }) {
-            XCTAssertTrue(LoomMarkdown.mayHoldMarkers(text, rich: true), text.debugDescription, file: file, line: line)
+            XCTAssertTrue(LoomRichMarkdown.mayHoldMarkers(text, rich: true), text.debugDescription, file: file, line: line)
         }
         for bold in [false, true] {
             XCTAssertEqual(LoomMarkdown.needsParsing(text, bold: bold), text.utf8.contains(UInt8(ascii: "[")) || (bold && text.contains("**")), text.debugDescription, file: file, line: line)
@@ -20,7 +20,7 @@ final class MarkdownMarkerTests: XCTestCase {
             let text = String(Character(scalar))
             let found = ["*", "[", "`", "~", "|", "\\"].contains { text.contains($0) }
             if found { alike.append(value) }
-            if found != LoomMarkdown.mayHoldMarkers(text, rich: true) { XCTFail(String(value, radix: 16)) }
+            if found != LoomRichMarkdown.mayHoldMarkers(text, rich: true) { XCTFail(String(value, radix: 16)) }
         }
         XCTAssertTrue(Set("*[`~|\\".unicodeScalars.map(\.value)).isSubset(of: alike))
     }

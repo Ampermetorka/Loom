@@ -1,5 +1,5 @@
 import CLoomBridge
-import LoomBridge
+import LoomApp; import LoomBridge
 import LoomCore
 import LoomGeometry
 

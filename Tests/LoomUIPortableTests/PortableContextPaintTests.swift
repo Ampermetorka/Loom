@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE && !canImport(CoreGraphics)
 import Foundation
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomCore
 import LoomGeometry
 @testable import LoomNavigation

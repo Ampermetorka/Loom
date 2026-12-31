@@ -1,7 +1,7 @@
 #if LOOM_PORTABLE
 import CLoomBridge
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomNavigation
 import LoomSpelling
 

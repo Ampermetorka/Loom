@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import LoomCompiler
+import LoomApp; @testable import LoomCompiler
 @testable import LoomUI
 
 final class SplitTestPane: LoomSplitPane {

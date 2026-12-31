@@ -1,4 +1,4 @@
-import LoomCore
+import LoomApp; import LoomCore
 
 protocol LoomImageLoadDisplay: AnyObject {
     var displayLayer: LoomPlatformLayer { get }

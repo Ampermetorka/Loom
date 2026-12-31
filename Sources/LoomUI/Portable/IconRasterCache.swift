@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public struct LoomIconRasterStatistics: Equatable {
     public var hits: Int

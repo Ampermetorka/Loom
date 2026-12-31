@@ -1,5 +1,5 @@
 #if os(Linux) || os(Windows)
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomCore
 @testable import LoomDesktop
 @testable import LoomRenderer

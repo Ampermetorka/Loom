@@ -1,7 +1,7 @@
 import CLoomBridge
 import CLoomHost
 import Foundation
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomGeometry
 @_exported import XCTest
 @testable import LoomCore

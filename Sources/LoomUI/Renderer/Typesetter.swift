@@ -766,7 +766,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
         guard content.hasLinks else { return [] }
         var links: [(range: NSRange, target: String)] = []
         for mark in content.marks {
-            if let target = mark.link { LoomMarkdown.appendLink(target, range: NSRange(mark.start..<mark.end), to: &links) }
+            if let target = mark.link { LoomRichMarkdown.appendLink(target, range: NSRange(mark.start..<mark.end), to: &links) }
         }
         let layout = placed(e, text), bytes = Array(layout.text.utf8)
         return layout.headers + links.compactMap { range, target in

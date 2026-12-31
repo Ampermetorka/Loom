@@ -1,6 +1,6 @@
 import CLoomHost
 import Foundation
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomCore
 #if LOOM_PORTABLE
 import LoomGeometry

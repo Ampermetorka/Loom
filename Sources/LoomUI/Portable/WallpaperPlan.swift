@@ -1,4 +1,4 @@
-import Foundation
+import Foundation; import LoomApp; import LoomCore
 
 public enum LoomWallpaperMode: Equatable {
     case color(LoomColor)

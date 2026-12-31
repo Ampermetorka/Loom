@@ -1,7 +1,7 @@
 #if LOOM_PORTABLE
 import CLoomHost
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomUI
 
 extension LoomFrames {

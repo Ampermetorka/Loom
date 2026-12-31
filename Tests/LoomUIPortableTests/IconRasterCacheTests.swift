@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-import LoomCore
+import LoomApp; import LoomCore
 @testable import LoomUI
 
 final class IconRasterCacheTests: XCTestCase {

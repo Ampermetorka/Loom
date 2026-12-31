@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomTextInlineAttachment: LoomAttributeValue {
     public let identifier: String

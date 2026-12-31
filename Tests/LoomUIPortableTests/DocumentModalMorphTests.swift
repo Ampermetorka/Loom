@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE
 import CLoomBridge
-import LoomBridge
+import LoomApp; import LoomBridge
 import LoomCompiler
 import LoomCore
 import LoomCoreAnimation

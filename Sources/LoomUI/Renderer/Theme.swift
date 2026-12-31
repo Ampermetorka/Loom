@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomCore; import LoomUI
 #if os(Windows)
 import WinSDK
 #endif

@@ -1,4 +1,4 @@
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomImageCache<Key: Hashable> {
     private struct Entry {

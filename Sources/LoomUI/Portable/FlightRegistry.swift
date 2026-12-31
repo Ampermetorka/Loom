@@ -1,5 +1,5 @@
 import CLoomBridge
-import Foundation
+import Foundation; import LoomApp; import LoomCore
 
 public final class LoomFlightRecord {
     public static let ghostPrefix = "loom.flight:"

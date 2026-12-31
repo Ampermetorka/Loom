@@ -1,6 +1,6 @@
 import CLoomBridge
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 import LoomNavigation
 
 public func delay(_ delay: Double, onQueue queue: DispatchQueue = .main, closure: @escaping () -> Void) {

@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public protocol LoomNativeControl: LoomControlPlacement, LoomSlotViewProvider {
     var mountHost: LoomHost { get }

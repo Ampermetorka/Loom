@@ -577,7 +577,7 @@ public enum LoomTextMeasure {
     }
 
     static func markdownSpans(_ text: String, key: FontKey) -> [Value] {
-        let options = LoomMarkdown.search | (key.markdown == LoomMarkdown.linksOnly ? 0 : UInt64(LOOM_MARKDOWN_BOLD))
+        let options = LoomRichMarkdown.search | (key.markdown == LoomRichMarkdown.linksOnly ? 0 : UInt64(LOOM_MARKDOWN_BOLD))
         var input = LoomRustReader((try? loom_text_weights(options, text, text.utf8.count).bytes()) ?? [])
         return input.items(minimum: 5) { row -> Value? in
             guard let bold = row.byte(), let part = row.utf8() else { return nil }

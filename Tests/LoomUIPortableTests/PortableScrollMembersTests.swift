@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
-import LoomCompiler
+import LoomApp; import LoomCompiler
 import LoomCore
 @testable import LoomNavigation
 @testable import LoomUI

@@ -1,7 +1,7 @@
 import CLoomBridge
 import CLoomHost
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore; import LoomUI
 import LoomGeometry
 
 public final class Painter {

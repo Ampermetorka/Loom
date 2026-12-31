@@ -405,7 +405,7 @@ public struct LoomRichText: Hashable {
         for run in runs {
             guard let target = run.link else { continue }
             if links.isEmpty { links.reserveCapacity(min(32, runs.count)) }
-            LoomMarkdown.appendLink(target, range: run.range, to: &links, limit: length)
+            LoomRichMarkdown.appendLink(target, range: run.range, to: &links, limit: length)
         }
         return links
     }
@@ -631,7 +631,7 @@ public enum LoomSpans {
     }
 
     public static func parse(_ spans: Value, markdown: String, boldInk: ColorRef?, linkWeight: String = "") -> LoomRichText {
-        if case let .spans(parsed) = spans, markdown.isEmpty || !LoomMarkdown.mayHoldMarkers(parsed.string, rich: markdown == LoomRichMarkdown.mode, bold: markdown != LoomMarkdown.linksOnly) { return parsed.rich }
+        if case let .spans(parsed) = spans, markdown.isEmpty || !LoomRichMarkdown.mayHoldMarkers(parsed.string, rich: markdown == LoomRichMarkdown.mode, bold: markdown != LoomRichMarkdown.linksOnly) { return parsed.rich }
         let input = LoomRustPacket(.list([spans, .string(markdown), boldInk.map { .string($0.string) } ?? .null, .string(linkWeight)]), compact: true).bytes
         if let answer = try? loom_spans_parse(0, input, input.count).bytes() {
             var reader = LoomRustReader(answer)

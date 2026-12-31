@@ -1,5 +1,5 @@
 import XCTest
-@testable import LoomCore
+import LoomApp; @testable import LoomCore
 
 final class MarkdownLabelTests: XCTestCase {
     func testAdjacentLinksKeepDistinctTargetSpellings() {

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LoomCore
+import LoomApp; @testable import LoomCore
 @testable import LoomUI
 
 final class LinearGrayPixelTests: XCTestCase {

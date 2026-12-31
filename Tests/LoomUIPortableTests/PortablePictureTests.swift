@@ -1,5 +1,5 @@
 #if !canImport(CoreGraphics)
-import LoomCore
+import LoomApp; import LoomCore
 import LoomGeometry
 @testable import LoomUI
 import XCTest

@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public enum LoomBitmap {
     public static func rowBytes(_ width: Int, bytesPerPixel: Int = 4) -> Int { LoomBitmapPlan.rowBytes(width, bytesPerPixel: bytesPerPixel) }

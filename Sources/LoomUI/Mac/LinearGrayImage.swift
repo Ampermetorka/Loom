@@ -1,4 +1,4 @@
-import LoomGeometry
+import LoomApp; import LoomGeometry
 import Foundation
 import LoomCore
 

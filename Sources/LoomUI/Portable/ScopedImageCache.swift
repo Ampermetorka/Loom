@@ -1,6 +1,6 @@
 import CLoomBridge
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public final class LoomImageDisplayScope {
     public let id: Int

@@ -1,6 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 extension LoomHostTextLayout {
     var plan: LoomHostTextPlan {

@@ -1,5 +1,5 @@
 import Foundation
-import LoomBridge
+import LoomApp; import LoomBridge
 import LoomCore
 
 final class LoomRenderedTextState {

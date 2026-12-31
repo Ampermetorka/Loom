@@ -1,4 +1,4 @@
-import LoomCore
+import LoomApp; import LoomCore
 import LoomGeometry
 
 public final class LoomElementBacking {

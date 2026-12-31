@@ -1,6 +1,5 @@
 import Foundation
-import LoomCore
-@_exported import enum LoomCore.LoomWallpaperMode
+import LoomApp; import LoomCore
 import LoomGeometry
 
 extension LoomColorFilter {

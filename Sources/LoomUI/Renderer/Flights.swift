@@ -1,6 +1,6 @@
 import CLoomHost
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 #if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
 #endif

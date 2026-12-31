@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+import LoomApp; import LoomCore
 
 public enum EmptyAvatartType {
     case peer(colors: (top: LoomColor, bottom: LoomColor), letter: [String], font: LoomFont, cornerRadius: CGFloat?)
