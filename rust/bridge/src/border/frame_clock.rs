@@ -5,7 +5,7 @@ mod text_path;
 
 use super::{Number, guard, lend, lend_mut, lend_written};
 use loom_animation_clock::{
-    self as clock, display, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
+    self as clock, display, FramePacer, RatePreference, ResidualMotion,
 };
 use loom_motion::{Rect, modal};
 
@@ -37,15 +37,6 @@ struct Schedule {
     native_rate: f32,
     pace: bool,
     shared: f64,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct SpringResponse {
-    duration: f64,
-    delay: f64,
-    stiffness: f64,
-    damping: f64,
 }
 
 control_calls! {
@@ -135,29 +126,9 @@ control_calls! {
         motion.folded(side, first, second, left);
     fn loom_residual_elapsed(begin:f64, now:f64) -> f64 = 0., ResidualMotion::elapsed(begin, now);
     fn loom_residual_disturbs(path:*const u8, length:usize) -> bool = false, lend(path, length, ResidualMotion::disturbs);
-    fn loom_clock_spring(response:f64, bounce:f64, delay:f64) -> SpringResponse = SpringResponse::default(), {
-        let timing = Timing::spring(response, bounce, delay);
-        let Kind::Spring { stiffness, damping, .. } = timing.kind else { return SpringResponse::default() };
-        SpringResponse { duration: timing.duration, delay: timing.delay, stiffness, damping }
-    };
-    fn loom_clock_settling(mass:f64, stiffness:f64, damping:f64) -> f64 = 0., Timing::settling(mass, stiffness, damping);
-    fn loom_clock_settling_duration(mass:f64, stiffness:f64, damping:f64) -> f64 = 0.,
-        Timing::settling_duration(mass, stiffness, damping);
     fn loom_clock_bezier(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::bezier(a, b, c, d, progress);
     fn loom_clock_residual(mass:f64, stiffness:f64, damping:f64, velocity:f64, time:f64) -> f64 = 0.,
         clock::residual_spring(mass, stiffness, damping, velocity, time);
-    fn loom_clock_spring_progress(mass:f64, stiffness:f64, damping:f64, span:f64, duration:f64, time:f64) -> f64 = 0.,
-        Timing::new(Kind::Spring { mass, stiffness, damping, spring_duration: span }, duration, 0.).progress(time);
-    fn loom_clock_preset(preset:u8, duration:f64, time:f64) -> f64 = 0., {
-        let kind = match preset {
-            0 => Preset::Linear,
-            1 => Preset::EaseIn,
-            2 => Preset::EaseOut,
-            3 => Preset::EaseInOut,
-            _ => Preset::Default,
-        };
-        Timing::new(Kind::Timing(kind), duration, 0.).progress(time)
-    };
 }
 
 use loom_motion::{Point, Size, modal::{Corners, Landing, ModalMorphFrame, ModalMorphPlayer, ModalMorphStyle, PlayerConfig}};

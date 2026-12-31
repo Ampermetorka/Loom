@@ -41,19 +41,13 @@ typedef struct { float minimum, maximum, preferred; double made, last, target, t
 typedef struct { double wait, grace, patience; bool changed; } LoomClockFrame;
 LoomClockFrame loom_clock_window(LoomClockWindow *_Nonnull state, LoomClockLink *_Nonnull links, size_t count, double time, double refresh, bool drawn);
 
-typedef struct { double duration, delay, stiffness, damping; } LoomSpringResponse;
-LoomSpringResponse loom_clock_spring(double response, double bounce, double delay);
-double loom_clock_settling(double mass, double stiffness, double damping);
-double loom_clock_settling_duration(double mass, double stiffness, double damping);
 double loom_clock_bezier(double a, double b, double c, double d, double progress);
 double loom_clock_residual(double mass, double stiffness, double damping, double velocity, double time);
-double loom_clock_spring_progress(double mass, double stiffness, double damping, double span, double duration, double time);
 typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth; } LoomResidualShift;
 LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double ty, double ow, double oh, double nw, double nh);
 LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, double first, double second, double left);
 double loom_residual_elapsed(double begin, double now);
 bool loom_residual_disturbs(const uint8_t *path, size_t length);
-double loom_clock_preset(uint8_t preset, double duration, double time);
 
 typedef struct { LoomControlRect screen; intptr_t width, height; } LoomModalCapture;
 LoomModalCapture loom_modal_capture(LoomControlRect rect, bool known, double height, double scale);
