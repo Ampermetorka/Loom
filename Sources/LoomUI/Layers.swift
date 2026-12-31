@@ -146,14 +146,12 @@ extension CALayer: LoomPausableLayer {
 
 extension LoomLayer: LoomPauseMarkedLayer {}
 
-class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
+class LoomLayer: LoomMotionLayer {
     private final var ownerLink: ElementLink?
     final var owner: Element? {
         get { ownerLink?.element }
         set { ownerLink = newValue?.link }
     }
-    final var themeSlot: Int32 = -1
-    final var themeBits: ThemeBits = []
     final var surface: LoomSurface?
     final var isDisplacementMap = false {
         didSet {

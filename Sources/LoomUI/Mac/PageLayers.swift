@@ -11,8 +11,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     private(set) lazy var screenWallpapers = NSHashTable<Element>.weakObjects()
     var materialTint: (value: Value, generation: Int, color: CGColor)?
     private(set) var themeGeneration = 0
-    let boundLayers = LoomThemeBindings<LoomLayer>()
-    var themeBindings: [LoomLayer?] { boundLayers.slots }
     var readsThemeWallpaper = false
     var suppliedWallpaper: (mode: LoomWallpaperMode?, phase: Int)?
     var detaches = 0, renders = 0, placements = 0
