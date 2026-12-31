@@ -181,7 +181,7 @@ pub(super) struct Motion {
     value: f64,
     target: f64,
     since: f64,
-    spring: Option<f64>,
+    spring: Option<(f64, f64)>,
     moving: bool,
 }
 
@@ -244,8 +244,8 @@ impl Motion {
                     changing_level: self.moving && self.value != self.target && scale[0] != scale[1],
                 }
             }),
-            spring: self.spring.filter(|start| start.is_finite()).map(|start| {
-                (start, self.curve(), self.spread(1.))
+            spring: self.spring.filter(|(start, _)| start.is_finite()).map(|(start, _)| {
+                (start, self.curve(), self.target_spread())
             }),
         })
     }
@@ -268,12 +268,13 @@ impl Motion {
         )
     }
 
-    fn spread(&self, t: f64) -> f64 {
-        if self.moving {
-            mix(0.1, 1., t)
-        } else {
-            mix(1., 0.1, t)
-        }
+    fn target_spread(&self) -> f64 {
+        if self.moving { 1. } else { 0.1 }
+    }
+
+    fn spread(&self, now: f64) -> f64 {
+        let Some((start, from)) = self.spring else { return 1. };
+        mix(from, self.target_spread(), self.curve().progress(now - start))
     }
 
     pub(super) fn sample(&mut self, voice: Voice, frame: Frame, now: f64, still: bool) -> Sample {
@@ -301,14 +302,15 @@ impl Motion {
             }
         }
         if changed {
-            self.spring = Some(now);
+            let from = if self.spring.is_some() { self.spread(now) } else { 0.1 };
+            self.spring = Some((now, from));
             self.moving = moves;
             self.value = self.level(now);
             self.target = if moves { self.heard } else { self.value };
             self.since = now;
         }
         if still {
-            self.spring = (!voice.animated).then_some(f64::NEG_INFINITY);
+            self.spring = (!voice.animated).then_some((f64::NEG_INFINITY, 1.));
         }
         for (i, w) in self.waves.iter_mut().enumerate() {
             let [low, high] = voice.ranges[CIRCLE - i];
@@ -341,12 +343,12 @@ impl Motion {
             }
         }
         let level = if still { 0. } else { self.level(now) };
-        let spread = self.spring.map_or(1., |start| self.spread(self.curve().progress(now - start)));
+        let spread = self.spread(now);
         let delta = (self.value - self.target).abs();
         let settling = moves
             && delta > 0.0005
             && now < self.since + (0.001 / delta).ln() / (60. * 0.9f64.ln());
-        let bouncing = self.spring.is_some_and(|s| now < s + 0.6);
+        let bouncing = self.spring.is_some_and(|(start, _)| now < start + 0.6);
         let mut moving = false;
         let shapes = std::array::from_fn(|i| {
             let [low, high] = voice.ranges[CIRCLE - i];
@@ -717,6 +719,21 @@ mod tests {
             last = next;
         }
         assert_ne!(first, last);
+    }
+
+    #[test]
+    fn a_brief_pause_reverses_both_rings_at_their_shown_scale() {
+        let mut blob = Blob::new(7);
+        blob.update(0., QUIET);
+        let growing = blob.scales(0.05);
+        assert!(growing[0] > 0.08 && growing[0] < 0.8);
+        blob.update(0.05, Input { animated: false, ..QUIET });
+        near(&blob.scales(0.05), &growing, 1e-9);
+        let shrinking = blob.scales(0.2);
+        assert!(shrinking[0] > 0.08 && shrinking[0] < growing[0]);
+        blob.update(0.2, QUIET);
+        near(&blob.scales(0.2), &shrinking, 1e-9);
+        near(&blob.scales(1.), &[0.8, 0.7], 1e-9);
     }
 
     #[test]
