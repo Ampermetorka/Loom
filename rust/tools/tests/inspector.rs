@@ -16,6 +16,7 @@ use std::{
     io::{Read, Write},
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
+    process::{Command as Process, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -75,6 +76,43 @@ fn the_socket_and_the_info_file_are_private() {
     );
     assert_eq!(fs::read_dir(info.parent().unwrap()).unwrap().count(), 1);
     drop(server);
+    assert!(!socket.exists() && !info.exists());
+}
+
+#[test]
+fn closing_inspector_stdin_removes_its_socket_and_info_file() {
+    let directory = Folder::new();
+    let screen = directory.join("main.loom");
+    let socket = directory.join("inspect.sock");
+    let info = directory.join("info.json");
+    fs::write(&screen, "Text(\"Proof\")\n").unwrap();
+    let mut child = Process::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .arg("inspect")
+        .arg(&screen)
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--info")
+        .arg(&info)
+        .arg("--exit-on-stdin-close")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdin.take());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the inspector stayed open after stdin closed");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.stdout.starts_with(b"inspector "));
     assert!(!socket.exists() && !info.exists());
 }
 
