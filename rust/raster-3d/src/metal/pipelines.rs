@@ -231,7 +231,7 @@ mod tests {
 
     fn arguments(text: &str, name: &str) -> ([usize; 5], [u32; 2]) {
         let start = text.find(&format!(" {name}(")).unwrap_or_else(|| panic!("{name} is missing"));
-        let head = &text[start..start + text[start..].find(" {\n").unwrap()];
+        let head = &text[start..start + text[start..].find(" {").unwrap()];
         let number = |part: &str| part[..part.find(')').unwrap()].parse::<usize>().unwrap();
         let mut records = [0; 5];
         let parts: Vec<_> = head.split("[[buffer(").collect();
