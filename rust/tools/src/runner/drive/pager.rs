@@ -45,11 +45,15 @@ impl Screen<'_> {
         };
         let delta = if place.mirrored { distance } else { -distance };
         let offset = paging::offset(place.offset, delta, place.selected as i64, count as i64, place.width);
+        let pager = self.runtime.instances()[i].identity;
         self.viewport.scroll(i, place.distance(offset));
         self.layout()?;
+        let Some(i) = self.follow(i, pager) else {
+            return Ok(());
+        };
         self.turn = Some(Turn {
             at: i,
-            pager: self.runtime.instances()[i].identity,
+            pager,
             due: self.seconds() * 1000. + REST_MILLIS,
         });
         let position = Place { offset, ..place }.position();

@@ -89,7 +89,7 @@ pub fn command_with_host(
     check_output(&output, &inputs)?;
     let candidates = candidates(&variants, &source, scenarios.as_ref(), &[], input::edit)?;
     let env = &configured.env;
-    let named = target.as_deref().map(|file| super::screen_check::Named::beside(file, None, None)).transpose()?;
+    let named = target.as_deref().map(super::screen_check::Named::for_preview).transpose()?;
     let named = named.map(Rc::new);
     let libraries = match target {
         Some(ref file) => super::registry(file, env)?,
@@ -155,6 +155,9 @@ pub fn command_with_host(
     }
     let layout = SheetLayout::new(&tiles).ok_or("Empty sheet")?;
     let labels = raster_labels(&entries, &layout, &mut capture)?;
+    if let Some(named) = named {
+        check_output(&output, &named.preview_inputs())?;
+    }
     write_png(&output, &sheet::compose(&layout, &pictures, &labels)?)?;
     let entries: Vec<_> = entries
         .iter()

@@ -21,6 +21,8 @@ use loom_tools::{
 };
 use std::{fs, io::Write, path::Path};
 
+mod support;
+
 fn expand(input: &str, scenarios: Option<&Scenarios>) -> Result<Vec<Candidate>, String> {
     candidates(
         &decode_variants(input)?,
@@ -725,7 +727,6 @@ impl TextHost for Host {
 }
 
 fn preview(folder: &Path, source: &str, mut drawn: impl FnMut(PageSnapshot<'_, '_>)) -> Host {
-    fs::create_dir_all(folder).unwrap();
     let [page, sheet] = ["card.loom", "sheet.png"].map(|name| folder.join(name));
     fs::write(&page, source).unwrap();
     let args = [&*page.to_string_lossy(), r#"[{"label":"One"}]"#, &*sheet.to_string_lossy()].map(str::to_owned);
@@ -737,24 +738,25 @@ fn preview(folder: &Path, source: &str, mut drawn: impl FnMut(PageSnapshot<'_, '
         })
     })
     .unwrap();
-    fs::remove_dir_all(folder).unwrap();
     host
 }
 
 #[test]
 fn previews_find_the_pictures_beside_the_page() {
-    let folder = std::env::temp_dir().join(format!("loom-previews-media-{}", std::process::id()));
-    fs::create_dir_all(folder.join("media")).unwrap();
+    let folder = support::Folder::new();
+    fs::create_dir(folder.join("media")).unwrap();
     fs::write(folder.join("media/media.json"), r#"{"photo":"photo.png"}"#).unwrap();
+    let file = folder.join("media/photo.png");
+    fs::write(&file, "picture fixture").unwrap();
     let find = preview(&folder, r#"Image("photo")"#, |_| {}).0.expect("the page has no pictures");
     let Some(NamedPicture::File { path, scale }) = find("photo") else { panic!("the photo is not found") };
-    assert_eq!((path, scale), (folder.join("media/photo.png"), 1.));
+    assert_eq!((path, scale), (file.canonicalize().unwrap(), 1.));
     assert!(find("other").is_none());
 }
 
 #[test]
 fn previews_show_animated_views_at_rest() {
-    let folder = std::env::temp_dir().join(format!("loom-previews-rest-{}", std::process::id()));
+    let folder = support::Folder::new();
     let mut drawn = vec![];
     preview(
         &folder,

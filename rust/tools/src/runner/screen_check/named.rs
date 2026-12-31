@@ -4,7 +4,7 @@ use loom_runtime::host::{NamedPicture, PictureSource};
 use loom_vectors::table::Table;
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -19,6 +19,7 @@ pub(in crate::runner) struct Named {
     files: Vec<(String, String)>,
     icons: Icons,
     found: RefCell<HashMap<String, Option<NamedPicture>>>,
+    preview_inputs: Option<RefCell<HashSet<PathBuf>>>,
 }
 
 #[derive(Default)]
@@ -31,12 +32,46 @@ enum Icons {
 
 impl Named {
     pub(in crate::runner) fn beside(screen: &Path, media: Option<&str>, icons: Option<&str>) -> Result<Self, String> {
+        let (media, icons) = Self::paths_beside(screen, media, icons);
+        Self::load(media.as_deref(), icons.as_deref())
+    }
+
+    pub(in crate::runner) fn for_preview(screen: &Path) -> Result<Self, String> {
+        let (media, icons) = Self::paths_beside(screen, None, None);
+        let local = |path: PathBuf| {
+            let base = screen.ancestors().skip(1).find(|base| path.starts_with(base)).ok_or("Asset location is unavailable")?;
+            let relative = path.strip_prefix(base).ok().and_then(Path::to_str).ok_or("Asset path is invalid")?;
+            let base = if base.as_os_str().is_empty() { Path::new(".") } else { base };
+            files::profile_path(base, relative)
+        };
+        let media = media.map(local).transpose()?;
+        let icons = icons.map(local).transpose()?;
+        let icon_index = icons.as_ref().map(|path| {
+            if !path.is_dir() {
+                return Ok(Some(path.clone()));
+            }
+            let index = path.join("icons.json");
+            if index.symlink_metadata().is_ok() {
+                return files::profile_path(path, "icons.json").map(Some);
+            }
+            Ok(None)
+        }).transpose()?.flatten();
+        let mut named = Self::load(media.as_deref(), icons.as_deref())?;
+        named.preview_inputs = Some(RefCell::new(media.into_iter().chain(icon_index).collect()));
+        Ok(named)
+    }
+
+    pub(in crate::runner) fn preview_inputs(&self) -> Vec<PathBuf> {
+        self.preview_inputs.as_ref().map_or_else(Vec::new, |paths| paths.borrow().iter().cloned().collect())
+    }
+
+    fn paths_beside(screen: &Path, media: Option<&str>, icons: Option<&str>) -> (Option<PathBuf>, Option<PathBuf>) {
         let media = media.map(PathBuf::from).or_else(|| nearby(screen, "media/media.json"));
         let icons = icons.map(PathBuf::from).or_else(|| {
             let folders = screen.ancestors().skip(1).take(4).flat_map(|folder| [folder.join("icons"), folder.join("assets/icons")]);
             folders.into_iter().find(|folder| folder.is_dir()).or_else(|| nearby(screen, "icons.lvt"))
         });
-        Self::load(media.as_deref(), icons.as_deref())
+        (media, icons)
     }
 
     pub(super) fn load(media: Option<&Path>, icons: Option<&Path>) -> Result<Self, String> {
@@ -65,7 +100,17 @@ impl Named {
             let starts = |key: &str| key.strip_suffix('*').is_some_and(|start| name.starts_with(start));
             self.files.iter().filter(|(key, _)| starts(key)).max_by_key(|(key, _)| key.len())
         };
-        exact.or_else(family).map(|(_, file)| self.folder.join(file))
+        let (_, file) = exact.or_else(family)?;
+        if self.preview_inputs.is_some() {
+            return files::profile_path(&self.folder, file).ok().filter(|path| path.is_file());
+        }
+        Some(self.folder.join(file))
+    }
+
+    fn note_input(&self, path: &Path) {
+        if let Some(inputs) = &self.preview_inputs {
+            inputs.borrow_mut().insert(path.to_owned());
+        }
     }
 
     pub(in crate::runner) fn find(&self, name: &str) -> Option<NamedPicture> {
@@ -80,6 +125,7 @@ impl Named {
     fn search(&self, name: &str) -> Option<NamedPicture> {
         let source = || MediaSource::read(name).and_then(|source| self.file(&source.identity()));
         if let Some(path) = self.file(name).or_else(source) {
+            self.note_input(&path);
             return Some(NamedPicture::File { path, scale: 1. });
         }
         match &self.icons {
@@ -89,6 +135,7 @@ impl Named {
                 let usual = || format!("{}.svg", name.strip_prefix("icon.").unwrap_or(name));
                 let file = index.get(name).cloned().unwrap_or_else(usual);
                 let path = folder.join(file).canonicalize().ok().filter(|path| path.starts_with(folder))?;
+                self.note_input(&path);
                 if !path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("svg")) {
                     return Some(NamedPicture::File { path, scale: ICON_SCALE });
                 }
