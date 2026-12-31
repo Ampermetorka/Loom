@@ -50,6 +50,33 @@ impl Seat {
 }
 
 #[test]
+fn a_letter_has_one_place_for_the_caret_and_the_screen_reader() {
+    let _guard = exclusive();
+    for text in ["ab שלום 12", "שלום ab 12", "plain text"] {
+        let seat = Seat::open("TextField", "", 300., text, false);
+        let layout = seat.page.snapshot().unwrap().layout;
+        let speech = drawn(layout, seat.edit(), |field| field.speech(true)).unwrap().unwrap();
+        let rows = seat.rows();
+        let mut at = 0;
+        for (run, line) in speech.runs.runs().zip(&speech.lines) {
+            let line = line.as_ref().unwrap();
+            for letter in &line.characters {
+                let frame = rows.frame(at..at + 1, false);
+                let x = if run.is_backwards {
+                    line.frame.x + line.frame.width - letter.x - letter.width
+                } else {
+                    line.frame.x + letter.x
+                };
+                assert!((frame.x - x).abs() < 0.6, "{text} {at}: {frame:?} {x}");
+                assert!((frame.width - letter.width).abs() < 0.6, "{text} {at}: {frame:?} {letter:?}");
+                at += 1;
+            }
+        }
+        assert_eq!(at, units(text));
+    }
+}
+
+#[test]
 fn a_growing_field_is_as_tall_as_the_lines_it_draws() {
     let _guard = exclusive();
     let mut wrong = Vec::new();
