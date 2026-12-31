@@ -145,6 +145,21 @@ fn a_malformed_interpolation_points_inside_the_string() {
 }
 
 #[test]
+fn an_unknown_field_in_brackets_is_reported_at_its_value() {
+    for (view, expected) in [
+        (r#"Text(point["y"])"#, 10),
+        (r#"Text(str(points[0]["y"]))"#, 14),
+        (r#"Text("\(point["y"])")"#, 13),
+        (r#"Text("a").opacity(point["y"])"#, 23),
+    ] {
+        let error = diagnostic(&format!(
+            "type Point {{ x: int }}\nstate point: Point = [x: 1]\nstate points: [Point] = [[x: 1]]\nVStack {{\n    {view}\n}}"
+        ));
+        assert_eq!((message(&error), line(&error), column(&error)), ("unknown field y on Point", 5, expected), "{view}");
+    }
+}
+
+#[test]
 fn a_method_call_error_points_at_the_method_name() {
     let error = diagnostic("state items = [1, 2]\nVStack {\n    let rest = items.removeAt()\n    Text(\"x\")\n}");
     assert_eq!(message(&error), "removeAt takes a list and an index");

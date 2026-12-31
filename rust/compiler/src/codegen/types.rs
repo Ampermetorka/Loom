@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{BinaryOp, Builtin, EachOp, TypeCompletion, UnaryOp, Value};
 
+use super::exprs::location_of;
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
 use crate::contract::{Call, merged};
@@ -900,6 +901,7 @@ impl Codegen<'_> {
             return Ok(Some(field.to_owned()));
         }
         let ty = self.type_of(base, scope, 0);
+        let loc = loc.or_else(|| location_of(base));
         if let Some(TypeShape::Record(fields)) = self.declaration(&ty) {
             if field == TypeCompletion::MARKER {
                 let members = fields.into_iter().map(|(key, ty)| (key, ty.to_string())).collect();
