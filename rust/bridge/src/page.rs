@@ -2120,16 +2120,6 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
     bytes(|| Some(scratch))
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct RevealLocation {
-    pub frame: crate::scroll::ControlRect,
-    offset: f64,
-    node: u32,
-    ordinal: u32,
-    found: bool,
-}
-
 pub use loom_runtime::controls::segments_wheel::SegmentStep;
 
 #[derive(Clone, Copy, Default)]
@@ -2179,7 +2169,13 @@ pub(crate) fn swipe_target(id: u64, x: f64, y: f64, row: bool, slide: Slide) -> 
     wheel_target(id, x, y, Some(row), slide)
 }
 
-pub(crate) fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>, slide: Slide) -> Option<u64> {
+fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>, slide: Slide) -> Option<u64> {
+    #[cfg(test)]
+    if swipe.is_none() {
+        let (scroll, distance) = slide.query_args();
+        let bytes = queries::query(id, &[Input::Text("wheelHandler"), Input::Double(x), Input::Double(y), scroll, Input::Double(distance)])?;
+        return Some(u64::from_le_bytes(bytes.try_into().ok()?));
+    }
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let page = &mut guard.as_mut()?.page;
@@ -2191,16 +2187,25 @@ pub(crate) fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>, slide: 
     element_name(page, index)
 }
 
-pub(crate) fn pinch_handler(id: u64, x: f64, y: f64, rotate: bool, slide: Slide) -> Option<u64> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    let page = &mut guard.as_mut()?.page;
-    let kind = if rotate { loom_runtime::controls::batch::Pinch::Rotate } else { loom_runtime::controls::batch::Pinch::Magnify };
-    let index = page.pinch_handler(kind, loom_runtime::controls::Point { x, y }, slide.scroll()).ok()??;
-    element_name(page, index)
+#[cfg(test)]
+impl Slide {
+    fn query_args(self) -> (Input<'static>, f64) {
+        if self.distance != 0. && self.distance.is_finite() {
+            (Input::Int(i64::from(self.instance)), self.distance)
+        } else {
+            (Input::Null, 0.)
+        }
+    }
 }
 
-fn element_name(page: &loom_runtime::page::Page<'_>, index: u32) -> Option<u64> {
+#[cfg(test)]
+fn pinch_handler(id: u64, x: f64, y: f64, rotate: bool, slide: Slide) -> Option<u64> {
+    let (scroll, distance) = slide.query_args();
+    let bytes = queries::query(id, &[Input::Text("pinchHandler"), Input::Double(x), Input::Double(y), Input::Bool(rotate), scroll, Input::Double(distance)])?;
+    Some(u64::from_le_bytes(bytes.try_into().ok()?))
+}
+
+pub(super) fn element_name(page: &loom_runtime::page::Page<'_>, index: u32) -> Option<u64> {
     let index = index as usize;
     let instances = page.snapshot().ok()?.session.instances();
     let node = instances.get(index)?.node.0;
@@ -2375,10 +2380,11 @@ fn a_scroll_view_is_where_a_slid_page_shows_it() {
     assert!(crate::free(id));
 }
 
-pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide) -> Option<bool> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    guard.as_mut()?.page.wheel_blocked(loom_runtime::controls::Point { x, y }, paging, slide.scroll()).ok()
+#[cfg(test)]
+fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide) -> Option<bool> {
+    let (scroll, distance) = slide.query_args();
+    let bytes = queries::query(id, &[Input::Text("wheelBlocked"), Input::Double(x), Input::Double(y), Input::Bool(paging), scroll, Input::Double(distance)])?;
+    Some(bytes.first() == Some(&1))
 }
 
 pub(crate) fn slide_due(id: u64, now: f64) -> Option<(bool, u64)> {
@@ -2389,25 +2395,29 @@ pub(crate) fn slide_due(id: u64, now: f64) -> Option<(bool, u64)> {
     Some((moving || crate::split::moves(live.split) || due.is_finite() && due <= now, live.page.revision().ok()?))
 }
 
-pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool, slide: Slide) -> Option<isize> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    let point = (x.is_finite() && y.is_finite()).then_some(loom_runtime::controls::Point { x, y });
-    let found = guard.as_mut()?.page.wheel_hit(point, horizontal, bounce, slide.scroll()).ok()?;
-    Some(found.map_or(-1, |index| index as isize))
+#[cfg(test)]
+pub(super) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool, slide: Slide) -> Option<isize> {
+    let (scroll, distance) = slide.query_args();
+    let point = (x.is_finite() && y.is_finite()).then_some((x, y));
+    let (px, py) = point.map_or((Input::Null, Input::Null), |(x, y)| (Input::Double(x), Input::Double(y)));
+    match queries::query(id, &[Input::Text("wheelHit"), px, py, Input::Bool(horizontal), Input::Bool(bounce), scroll, Input::Double(distance)]) {
+        Some(bytes) => Some(u32::from_le_bytes(bytes.try_into().ok()?) as isize),
+        None => find::<PageHandle>(id).map(|_| -1),
+    }
 }
 
+#[cfg(test)]
 pub(crate) fn scroll_frame(id: u64, scroll: u32, slide: Slide) -> Option<crate::scroll::ControlRect> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    let f = guard.as_mut()?.page.scroll_frame(scroll, slide.scroll()).ok()??;
-    Some(crate::scroll::ControlRect { x: f.x, y: f.y, width: f.width, height: f.height })
+    let (slid, distance) = slide.query_args();
+    let bytes = queries::query(id, &[Input::Text("scrollFrame"), Input::Int(i64::from(scroll)), slid, Input::Double(distance)])?;
+    let f = |i: usize| Some(f64::from_le_bytes(bytes.get(i..i + 8)?.try_into().ok()?));
+    Some(crate::scroll::ControlRect { x: f(0)?, y: f(8)?, width: f(16)?, height: f(24)? })
 }
 
-pub(crate) fn scroll_instance(id: u64, name: Option<&str>) -> Option<isize> {
-    let handle = find::<PageHandle>(id)?;
-    let guard = handle.try_lock().ok()?;
-    guard.as_ref()?.page.scroll_instance(name).map(|i| i as isize)
+#[cfg(test)]
+pub(super) fn scroll_instance(id: u64, name: Option<&str>) -> Option<isize> {
+    let bytes = queries::query(id, &[Input::Text("scrollInstance"), name.map_or(Input::Null, Input::Text)])?;
+    Some(u32::from_le_bytes(bytes.try_into().ok()?) as isize)
 }
 
 pub(crate) fn menu_rows(id: u64, entries: &[loom_runtime::controls::submenu::Entry], point: loom_runtime::controls::Point, highlight: bool) -> Option<loom_runtime::controls::submenu::Rows> {
@@ -2416,27 +2426,14 @@ pub(crate) fn menu_rows(id: u64, entries: &[loom_runtime::controls::submenu::Ent
     guard.as_mut()?.page.menu_rows(entries, point, highlight).ok()
 }
 
-pub(crate) fn reveal_ready(id: u64, name: &str) -> Option<bool> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    Some(guard.as_mut()?.page.reveal_ready(name))
-}
-
-pub(crate) fn reveal_location(id: u64, name: &str, scroll: u32) -> Option<RevealLocation> {
+pub(crate) fn reveal_height(id: u64, name: &str) -> Option<f64> {
     if name.is_empty() { return None; }
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;
     let page = &guard.as_ref()?.page;
     let instance = page.named_instance(name)?;
-    let snapshot = page.snapshot().ok()?;
-    let (frame, offset) = snapshot.layout.reveal_location(instance, scroll)?;
-    let instances = snapshot.session.instances();
-    let node = instances.get(instance as usize)?.node.0;
-    let ordinal = crate::mac_display::name(instances, instance as usize);
-    Some(RevealLocation {
-        frame: crate::scroll::ControlRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
-        node, ordinal, offset, found: true,
-    })
+    let (frame, _) = page.snapshot().ok()?.layout.reveal_location(instance, u32::MAX)?;
+    Some(frame.height)
 }
 
 #[repr(C)]

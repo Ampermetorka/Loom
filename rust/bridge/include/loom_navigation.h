@@ -6,9 +6,6 @@ typedef struct { double width, exitX, leading, trailing, depth; } LoomStageInput
 typedef struct { double keep, inset; bool full; } LoomRouteInput;
 double loom_route_duration(LoomStageInput stage, double base);
 double loom_route_x(double x, double width, double container, bool rtl);
-typedef struct { LoomControlRect frame; double offset; uint32_t node, ordinal; bool found; } LoomRevealLocation;
-LoomRevealLocation loom_reveal_location(uint64_t page, const uint8_t *_Nullable id, size_t count, uint32_t scroll);
-bool loom_reveal_ready(uint64_t page, const uint8_t *_Nullable id, size_t count);
 double loom_reveal_center(double viewport, double top, double bottom, double content, double scale, double row, double height);
 typedef struct { double from, to, duration, offset; bool accepted, run, stop; } LoomStageUpdate;
 typedef struct { double travel; uint64_t turn; bool slide, stop; } LoomHeaderDeparture;

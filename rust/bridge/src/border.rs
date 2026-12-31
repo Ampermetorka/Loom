@@ -5664,23 +5664,13 @@ control_calls! {
 extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool, duration:f64, queues:bool)->crate::page::ScrollJump{
     guard(crate::page::ScrollJump::default(), || shown_string(id,count,|name|shown_string(anchor,length,|a|{
         let (number, previous) = if matches!(kind, 5 | 6) {
-            match crate::page::reveal_location(page, a, u32::MAX) {
-                Some(row) => (row.frame.height, None),
+            match crate::page::reveal_height(page, a) {
+                Some(height) => (height, None),
                 None => (0., (!a.is_empty()).then_some(a)),
             }
         } else { (value, None) };
         crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated,duration)?,previous,queues)
     })).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_reveal_location(page:u64, id:*const u8, count:usize, scroll:u32)->crate::page::RevealLocation{
-    guard(crate::page::RevealLocation::default(), || shown_string(id,count,|name|crate::page::reveal_location(page,name,scroll)).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_reveal_ready(page:u64,id:*const u8,count:usize)->bool{
-    guard(false, || shown_string(id,count,|name|crate::page::reveal_ready(page,name)).unwrap_or(false))
 }
 
 numbers!(scroll::PathFrame);
@@ -5704,17 +5694,6 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
         });
         if status==DONE {run} else {scroll::PathRun::default()}
     })
-}
-
-control_calls! {
-    fn loom_wheel_blocked(page:u64,x:f64,y:f64,paging:bool,slide:crate::page::Slide) -> bool = false, crate::page::wheel_blocked(page,x,y,paging,slide).unwrap_or(false);
-    fn loom_scroll_frame(page:u64,scroll:u32,slide:crate::page::Slide) -> ControlRect = ControlRect{x:f64::NAN,..Default::default()}, crate::page::scroll_frame(page,scroll,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
-    fn loom_wheel_hit(page:u64,x:f64,y:f64,horizontal:bool,bounce:bool,slide:crate::page::Slide) -> isize = -1, crate::page::wheel_hit(page,x,y,horizontal,bounce,slide).unwrap_or(-1);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_scroll_instance(page:u64,id:*const u8,count:usize,named:bool)->isize{
-    guard(-1, || shown_string(id,count,|name|crate::page::scroll_instance(page,named.then_some(name))).unwrap_or(-1))
 }
 
 control_calls! {
@@ -5742,8 +5721,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_wheel_handler(page:u64,x:f64,y:f64,slide:crate::page::Slide) -> u64 = u64::MAX, crate::page::wheel_target(page,x,y,None,slide).unwrap_or(u64::MAX);
-    fn loom_pinch_handler(page:u64,x:f64,y:f64,rotate:bool,slide:crate::page::Slide) -> u64 = u64::MAX, crate::page::pinch_handler(page,x,y,rotate,slide).unwrap_or(u64::MAX);
     fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool,slide:crate::page::Slide) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row,slide).unwrap_or(u64::MAX);
 }
 
