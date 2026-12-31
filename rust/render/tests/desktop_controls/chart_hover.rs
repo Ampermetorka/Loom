@@ -53,3 +53,13 @@ fn a_zero_opacity_chart_does_not_mask_the_visible_chart_beneath_it() {
     }
     assert_eq!(observed, [true, true]);
 }
+
+#[test]
+fn a_click_that_the_chart_does_not_take_runs_its_tap() {
+    for (option, heard) in [(", zoomable: true)", "zoom"), (")", "tapped")] {
+        let chart = CHART.replace("1704240000.0])", &format!("1704240000.0]{option}"));
+        let mut view = Screen::open(&format!("{chart}.onZoom {{ emit(\"zoom\") }}.onTap {{ emit(\"tapped\") }}"), surface(200., 200.));
+        view.click(100., 100.);
+        assert_eq!(view.take(), [heard], "{option}");
+    }
+}

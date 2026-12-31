@@ -7,6 +7,8 @@ use loom_render::runtime::{Grid, Page, PageEvent, PageSurface, Size, StateInput}
 mod bands;
 #[path = "window_shots/bend.rs"]
 mod bend;
+#[path = "window_shots/charts.rs"]
+mod charts;
 #[path = "window_shots/effects.rs"]
 mod effects;
 #[path = "window_shots/fills.rs"]
