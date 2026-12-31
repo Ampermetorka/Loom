@@ -1,5 +1,6 @@
 use super::linux::PATIENCE;
 use std::{
+    collections::VecDeque,
     sync::{
         Arc, LazyLock, Mutex, MutexGuard, PoisonError,
         mpsc::{Sender, channel},
@@ -31,6 +32,7 @@ enum Input {
 struct Watcher {
     input: Arc<Mutex<Input>>,
     seat: Option<(u32, WlSeat)>,
+    waiting: VecDeque<(u32, u32)>,
     notifier: Option<(u32, ExtIdleNotifierV1)>,
     notification: Option<ExtIdleNotificationV1>,
 }
@@ -53,7 +55,7 @@ fn lock(input: &Mutex<Input>) -> MutexGuard<'_, Input> {
 
 impl Watcher {
     fn new(input: Arc<Mutex<Input>>) -> Self {
-        Self { input, seat: None, notifier: None, notification: None }
+        Self { input, seat: None, waiting: VecDeque::new(), notifier: None, notification: None }
     }
 
     fn set_input(&self, input: Input) {
@@ -100,9 +102,8 @@ delegate_noop!(Watcher: ExtIdleNotifierV1);
 impl Dispatch<WlRegistry, ()> for Watcher {
     fn event(watcher: &mut Self, registry: &WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, queue: &QueueHandle<Self>) {
         match event {
-            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name && watcher.seat.is_none() => {
-                watcher.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
-                watcher.sync_notification(queue);
+            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name => {
+                watcher.waiting.push_back((name, version));
             }
             wl_registry::Event::Global { name, interface, version } if interface == ExtIdleNotifierV1::interface().name => {
                 watcher.drop_notification();
@@ -110,9 +111,9 @@ impl Dispatch<WlRegistry, ()> for Watcher {
                     old.destroy();
                 }
                 watcher.notifier = Some((name, registry.bind(name, version.min(2), queue, ())));
-                watcher.sync_notification(queue);
             }
             wl_registry::Event::GlobalRemove { name } => {
+                watcher.waiting.retain(|(id, _)| *id != name);
                 if let Some((_, seat)) = watcher.seat.take_if(|(id, _)| *id == name) {
                     watcher.drop_notification();
                     if seat.version() >= wl_seat::REQ_RELEASE_SINCE {
@@ -125,6 +126,10 @@ impl Dispatch<WlRegistry, ()> for Watcher {
             }
             _ => {}
         }
+        if watcher.seat.is_none() && let Some((name, version)) = watcher.waiting.pop_front() {
+            watcher.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
+        }
+        watcher.sync_notification(queue);
     }
 }
 
@@ -311,12 +316,24 @@ mod tests {
 
         registry_event(&mut watcher, wl_registry::Event::GlobalRemove { name: 1 });
         let after_remove_seat_v5 = drain(&mut server);
-        assert!(watcher.seat.is_none());
-        assert!(watcher.notification.is_none());
+        assert_eq!(watcher.seat.as_ref().map(|(id, _)| *id), Some(10));
+        let replacement = watcher.notification.as_ref().unwrap().clone();
+        assert!(sent_to(&after_remove_seat_v5, third_notifier.id().protocol_id(), ext_idle_notifier_v1::REQ_GET_IDLE_NOTIFICATION_OPCODE));
         assert!(!third_notification.is_alive());
         assert!(!first_seat.is_alive());
         assert!(sent_to(&after_remove_seat_v5, third_notification.id().protocol_id(), ext_idle_notification_v1::REQ_DESTROY_OPCODE));
         assert!(sent_to(&after_remove_seat_v5, first_seat.id().protocol_id(), wl_seat::REQ_RELEASE_OPCODE));
+        notification_event(&mut watcher, &third_notification, ext_idle_notification_v1::Event::Idled);
+        assert_eq!(current_ms(), Some(0));
+        notification_event(&mut watcher, &replacement, ext_idle_notification_v1::Event::Idled);
+        assert!(current_ms().is_some_and(|ms| ms >= 5000));
+        notification_event(&mut watcher, &replacement, ext_idle_notification_v1::Event::Resumed);
+        assert_eq!(current_ms(), Some(0));
+
+        registry_event(&mut watcher, wl_registry::Event::GlobalRemove { name: 10 });
+        assert!(watcher.seat.is_none());
+        assert!(watcher.notification.is_none());
+        assert!(!replacement.is_alive());
         assert_eq!(current_ms(), None);
 
         registry_event(&mut watcher, wl_registry::Event::Global { name: 5, interface: "wl_seat".into(), version: 4 });
@@ -324,6 +341,9 @@ mod tests {
         let fourth_notification = watcher.notification.as_ref().unwrap().clone();
         assert_eq!(current_ms(), Some(0));
 
+        registry_event(&mut watcher, wl_registry::Event::Global { name: 6, interface: "wl_seat".into(), version: 5 });
+        registry_event(&mut watcher, wl_registry::Event::GlobalRemove { name: 6 });
+        assert!(fourth_notification.is_alive());
         registry_event(&mut watcher, wl_registry::Event::GlobalRemove { name: 5 });
         let after_remove_seat_v4 = drain(&mut server);
         assert!(watcher.seat.is_none());
