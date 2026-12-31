@@ -29,6 +29,17 @@ static STAYS: [u8; 256] = {
     stays
 };
 
+static ESCAPED: [[u8; 3]; 256] = {
+    let digits = b"0123456789ABCDEF";
+    let mut triples = [[0; 3]; 256];
+    let mut i = 0;
+    while i < triples.len() {
+        triples[i] = [b'%', digits[i >> 4], digits[i & 15]];
+        i += 1;
+    }
+    triples
+};
+
 pub fn percent_encoded<'a>(text: &'a str, part: &str) -> Option<Cow<'a, str>> {
     let is_framed = part == "host" && text.starts_with('[') && text.ends_with(']');
     let place = PARTS[..6].iter().position(|&(name, _)| name == part)?;
@@ -47,14 +58,18 @@ fn encode(text: &str, stays: impl Fn(usize, u8) -> bool) -> Option<Cow<'_, str>>
     if changed == 0 {
         return Some(Cow::Borrowed(text));
     }
-    let digit = |half: u8| b"0123456789ABCDEF"[usize::from(half)];
-    let mut out = Vec::with_capacity(text.len() + 2 * changed);
-    for (i, b) in text.bytes().enumerate() {
-        if stays(i, b) {
-            out.push(b);
-        } else {
-            out.extend_from_slice(&[b'%', digit(b >> 4), digit(b & 15)]);
+    let out = if changed == text.len() {
+        text.bytes().map(|b| ESCAPED[usize::from(b)]).collect::<Vec<_>>().into_flattened()
+    } else {
+        let mut out = Vec::with_capacity(text.len() + 2 * changed);
+        for (i, b) in text.bytes().enumerate() {
+            if stays(i, b) {
+                out.push(b);
+            } else {
+                out.extend_from_slice(&ESCAPED[usize::from(b)]);
+            }
         }
-    }
+        out
+    };
     String::from_utf8(out).ok().map(Cow::Owned)
 }
