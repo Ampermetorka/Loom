@@ -90,6 +90,18 @@ fn preedit_then_commit_is_one_undo_step() {
     assert_eq!(edit.selection(), 1..1);
 }
 #[test]
+fn a_marked_selection_follows_the_text_across_normalized_line_breaks() {
+    for (multiline, expected) in [(true, "xA\n!Cy"), (false, "xA!Cy")] {
+        let mut edit = TextEdit::new("xy", 0, multiline);
+        edit.select(1, 1);
+        edit.mark("A\r\nBC", Some(3..4));
+        edit.unmark(&FixtureCharacters).unwrap();
+        replace(&mut edit, None, "!");
+        assert_eq!(edit.text(), expected);
+    }
+}
+
+#[test]
 fn composition_over_selection() {
     let mut edit = TextEdit::new("hello world", 0, false);
     edit.select(5, 0);

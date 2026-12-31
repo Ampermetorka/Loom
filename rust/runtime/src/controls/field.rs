@@ -99,19 +99,21 @@ pub fn clean(raw: &str, multiline: bool) -> Cow<'_, str> {
         return Cow::Borrowed(raw);
     }
     let mut result = String::with_capacity(raw.len());
+    result.extend(cleaned_chars(raw, multiline));
+    Cow::Owned(result)
+}
+
+fn cleaned_chars(raw: &str, multiline: bool) -> impl Iterator<Item = char> {
     let mut returned = false;
-    for c in raw.chars() {
+    raw.chars().filter_map(move |c| {
         let line = super::field_label::LINE_BREAKS.contains(&c) && !(c == '\n' && returned);
         returned = c == '\r';
         if line {
-            if multiline {
-                result.push('\n');
-            }
-        } else if c == '\t' || c >= ' ' && c != '\u{7f}' {
-            result.push(c);
+            multiline.then_some('\n')
+        } else {
+            (c == '\t' || c >= ' ' && c != '\u{7f}').then_some(c)
         }
-    }
-    Cow::Owned(result)
+    })
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -542,9 +544,17 @@ impl TextEdit {
         let end = start + insert.encode_utf16().count();
         self.marked = Some(start..end);
         if let Some(relative) = selected {
-            let anchor = start + position(&insert, relative.start).1;
+            let at = |offset| {
+                let (byte, unit) = position(raw, offset);
+                if raw.len() == insert.len() {
+                    start + unit
+                } else {
+                    start + cleaned_chars(&raw[..byte], self.multiline).map(char::len_utf16).sum::<usize>()
+                }
+            };
+            let anchor = at(relative.start);
             self.state.anchor = anchor;
-            self.state.caret = if relative.end <= relative.start { anchor } else { start + position(&insert, relative.end).1 };
+            self.state.caret = if relative.end <= relative.start { anchor } else { at(relative.end) };
         } else {
             self.state.anchor = end;
             self.state.caret = end;
