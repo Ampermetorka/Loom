@@ -292,7 +292,14 @@ impl<'a, 'b> Suggester<'a, 'b> {
         result: &mut Vec<Vec<u16>>,
     ) {
         let rules = &self.reader.dictionary.rules;
-        let cased_word = cased(rules, candidate, shape);
+        let mut cased_word = cased(rules, candidate, shape);
+        if rules.keeps_case != 0
+            && cased_word.as_ref() != candidate
+            && !candidate.contains(&0x20)
+            && !self.works(|reader| reader.accepts(&cased_word))
+        {
+            cased_word = Cow::Borrowed(candidate);
+        }
         let shown = if rules.output.may_change(&cased_word) {
             rules.output.apply(&cased_word)
         } else {
@@ -848,7 +855,7 @@ fn dedup_in_place(slice: &mut [u16]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::{borrow::Cow, collections::HashSet};
 
     use super::{
         ALPHABET, EFFORT, JOINED_WORDS, LONGEST, MOST_PIECES, MOST_RELATIONS, MOST_TURNS, RESERVE,
@@ -963,7 +970,15 @@ mod tests {
                 if result.len() >= limit {
                     break;
                 }
-                let shown = rules.output.apply(&cased(rules, candidate, shape));
+                let mut cased_word = cased(rules, candidate, shape);
+                if rules.keeps_case != 0
+                    && cased_word.as_ref() != candidate
+                    && !candidate.contains(&0x20)
+                    && !self.works(|r| r.accepts(&cased_word))
+                {
+                    cased_word = Cow::Borrowed(candidate);
+                }
+                let shown = rules.output.apply(&cased_word);
                 if shown != source
                     && shown != word
                     && !result.contains(&shown)

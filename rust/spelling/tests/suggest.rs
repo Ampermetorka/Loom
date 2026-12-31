@@ -369,3 +369,13 @@ fn doubts_suggest_findings_and_utf16_seam() {
     let stripped = format!("{}ct{}", "~".repeat(200), ".".repeat(200));
     assert_eq!(expand.suggestions(&stripped, 8), ["cat"]);
 }
+
+#[test]
+fn suggested_units_keep_a_spelling_the_dictionary_accepts() {
+    let units = dictionary("SET UTF-8\nTRY gmk\nKEEPCASE K\n", "3\nkg/K\nmm/K\nworld\n");
+    for (typed, meant) in [("Kgg", "kg"), ("KGG", "kg"), ("Mmm", "mm"), ("Wrold", "World")] {
+        let found = units.suggestions(typed, 8);
+        assert_eq!(found, [meant], "{typed}");
+        assert!(found.iter().all(|word| units.accepts(word)), "{typed}");
+    }
+}
