@@ -87,6 +87,14 @@ fn measures_and_hebrew_abbreviations_stay() {
 }
 
 #[test]
+fn measurement_marks_stay_straight_after_localized_digits() {
+    for text in ["٦'٢\" tall", "۲۷\" screen", "２７\" screen", "𝟮𝟳\" screen"] {
+        assert_eq!(applied(text, "en", true, false), text);
+    }
+    assert_eq!(applied("\"since ۱۹۹۹\"", "en", true, false), "“since ۱۹۹۹”");
+}
+
+#[test]
 fn places_count_utf16_units_after_emoji_and_composed_letters() {
     let letters = units("👍🏽 e\u{301} \"x\"");
     let found = changed(&letters, "en", true, false);

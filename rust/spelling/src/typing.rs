@@ -73,7 +73,9 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
             continue;
         }
         let before = at.checked_sub(1).map(|before| letters[before]);
-        let after_digit = before.is_some_and(|before| (0x30..=0x39).contains(&before));
+        let after_number = char::decode_utf16(letters[at.saturating_sub(2)..at].iter().copied())
+            .last()
+            .is_some_and(|value| value.is_ok_and(char::is_numeric));
         let mut add = |replacement: &'a [u16]| found.push(Substitution { is_dash: false, location: at, length: 1, replacement });
         if before.is_none_or(|before| marks.opens_after(before)) {
             let is_inner = letter == QUOTE || marks.nests_doubles() && !opened.is_empty();
@@ -86,10 +88,10 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
             add(if inner { pair.inner_close } else { pair.close });
             opened.truncate(place);
         } else if letter == QUOTE {
-            if !after_digit {
+            if !after_number {
                 add(&APOSTROPHE);
             }
-        } else if !after_digit && script != Some(Script::Hebrew) {
+        } else if !after_number && script != Some(Script::Hebrew) {
             add(marks.close);
         }
     }
