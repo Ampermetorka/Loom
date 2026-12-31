@@ -64,7 +64,7 @@ impl Group {
 }
 
 pub fn prepare(mut prepare: impl FnMut(EffectShader, EffectEntryPoints)) {
-    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
+    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "round_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
         prepare(SHADER, EffectEntryPoints::Draw { vertex: "group_vert", fragment });
     }
     prepare(SHADER, EffectEntryPoints::Draw { vertex: "keep_vert", fragment: "keep_frag" });
@@ -191,6 +191,18 @@ pub fn full([w, h]: [u32; 2]) -> Bounds<ScaledPixels> {
 
 fn clear(area: Bounds<ScaledPixels>) -> EffectStep {
     draw((SHADER, "group_vert"), "clear_frag", Vec::new(), EffectTarget::Frame, Some(area))
+}
+
+pub fn round(bounds: Bounds<Pixels>, radius: Pixels, window: &mut Window) {
+    let scale = window.scale_factor();
+    let Some(area) = area(bounds, scale) else { return };
+    let Some(below) = KEPT.with_borrow_mut(|kept| kept.stack.pop()) else { return };
+    let [x, y, w, h] = [area.origin.x, area.origin.y, area.size.width, area.size.height].map(ScaledPixels::as_f32);
+    let metal = cfg!(target_os = "macos") as u8 as f32;
+    let params = Rc::from([x, y, w, h, f32::from(radius) * scale, metal, 0., 0.]);
+    let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(below)];
+    let step = draw((SHADER, "group_vert"), "round_frag", bindings, EffectTarget::Frame, Some(area));
+    window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds: area, textures: Vec::new(), steps: vec![step] }));
 }
 
 pub fn erase(size: [u32; 2], window: &mut Window) {

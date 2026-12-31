@@ -37,6 +37,19 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     return mix(kept(first, pos), kept(second, pos), drawn(pos).a);
 }
 
+@fragment fn round_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let half_size = P.area.zw * 0.5;
+    let d = abs(pos.xy - P.area.xy - half_size) - half_size + P.look.x;
+    let distance = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - P.look.x;
+    var edge = 1.0;
+    if P.look.y != 0.0 && all(d > vec2f(0.0)) {
+        let normal = normalize(d);
+        edge = normal.x + normal.y;
+    }
+    let alpha = round(saturate(0.5 - distance / edge) * 255.0) / 255.0;
+    return mix(kept(first, pos), drawn(pos), alpha);
+}
+
 @fragment fn over_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let top = drawn(pos) * P.look.x;
     return top + kept(first, pos) * (1.0 - top.a);

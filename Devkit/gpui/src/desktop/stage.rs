@@ -1297,8 +1297,16 @@ impl Scene {
         while i < range.end {
             let end = clip_run_end(items, i);
             let clip = items[i].clip;
-            let run = &items[i..end];
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                let (run, round) = match &items[i..end] {
+                    [body @ .., Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. },
+                        Item { shape: Shape::Quad(bounds, radii, Fill::Solid(color), edges, _), curve: CornerCurve::Circular, .. },
+                        Item { shape: Shape::Group(Group::Mask, masked), .. }]
+                        if *kept == clip && *masked == clip && *bounds == clip && color.a == 1. && *edges == Edges::default()
+                            && *radii == Corners::all(radii.top_left) && layer::is_on_grid(bounds, window.scale_factor()) && window.effect_opacity() == 1. =>
+                        (body, Some(radii.clamp_radii_for_quad_size(bounds.size).top_left)),
+                    run => (run, None),
+                };
                 for (at, item) in (i..).zip(run).filter(|(_, item)| !item.is_outside()) {
                     painted += item.drawings();
                     let turned = turning.next_if(|cycling| cycling.item == at).map(|cycling| cycling.color(self.colors(), self.time));
@@ -1321,6 +1329,10 @@ impl Scene {
                         Some(hidden) => hidden::around(clip, hidden).for_each(|bounds| window.with_content_mask(Some(ContentMask { bounds }), &mut paint)),
                         None => paint(window),
                     }
+                }
+                if let Some(radius) = round {
+                    group::round(clip, radius, window);
+                    painted += 1;
                 }
             });
             i = end;
