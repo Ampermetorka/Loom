@@ -1,5 +1,8 @@
 use super::*;
-use loom_runtime::controls::keyboard::{COMMAND, SHIFT};
+use loom_runtime::controls::keyboard::{COMMAND, OPTION, SHIFT};
+
+/// The key that works by words.
+const WORD: u32 = if cfg!(target_os = "macos") { OPTION } else { COMMAND };
 
 fn page(source: &str) -> u64 {
     install_field_host();
@@ -43,12 +46,12 @@ fn a_word_goes_with_the_space_behind_it_on_windows_only() {
     );
     let is_windows = cfg!(windows);
     type_field(id, Typed::Select([0, 0]));
-    key(id, 124, None, COMMAND);
+    key(id, 124, None, WORD);
     assert_eq!(shown(id).1.end, if is_windows { 4 } else { 3 });
-    key(id, 124, None, COMMAND | SHIFT);
+    key(id, 124, None, WORD | SHIFT);
     assert_eq!(shown(id).2, if is_windows { "two " } else { " two" });
     type_field(id, Typed::Select([0, 0]));
-    key(id, 117, None, COMMAND);
+    key(id, 117, None, WORD);
     assert_eq!(
         shown(id).0,
         if is_windows {
