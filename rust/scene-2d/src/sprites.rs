@@ -293,7 +293,7 @@ impl Sprites {
                     } {
                         slot.explicit = clip.map(str::to_owned);
                         if let Some(k) = clip.and_then(|n| sheet.clip_index(n)) {
-                            slot.animator.play(k as i64, false);
+                            slot.animator.play(k as i64, slot.animator.finished());
                             slot.animator.start(sheet, |c, n| note(public, c, Some(n)));
                         }
                     }

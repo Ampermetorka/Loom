@@ -469,3 +469,24 @@ fn testSpatialAudioPositionsAreSeenThroughTheCamera() {
 fn testASoundIsHeardWhereTheCameraShowsItsBody() {
     check_spatial_projection([23., 11.]);
 }
+#[test]
+fn testAFinishedOneShotClipPlaysAgainWhenItIsNamedAgain() {
+    let mut s = Sprites::default();
+    let mut attack = SpriteClip::new("attack", &[0, 1], 10.);
+    attack.repeats = false;
+    let k = s.sheet(SpriteSheet::new("s", [1, 1], 2, vec![attack]), [2, 1]);
+    let id = s.insert(k).unwrap();
+    let c = |clip| SpriteCommand::Configure {
+        id,
+        clip,
+        playing: true,
+        flip: None,
+        speed: 1.,
+    };
+    s.frame(&[c(Some("attack"))], 0., false, false);
+    s.frame(&[], 1., false, false);
+    assert_eq!(s.picture(id).unwrap().part.x, 1);
+    s.frame(&[c(None)], 0., false, false);
+    s.frame(&[c(Some("attack"))], 0., false, false);
+    assert_eq!(s.picture(id).unwrap().part.x, 0);
+}
