@@ -524,18 +524,19 @@ impl Label {
 
     fn fit(&self, start: isize, width: f64, wraps: bool) -> Result<line_geometry::Found, Missing> {
         let mut question = Question { start, width, wraps, ..Default::default() };
-        let mut shaped: Arc<[Shaped]> = [].into();
+        let mut shaped: Option<Arc<[Shaped]>> = None;
         loop {
-            let found = self.found(question, &shaped);
+            let found = self.found(question, shaped.as_deref().unwrap_or_default());
             if !found.reshape {
                 return Ok(found);
             }
             let wanted = Wanted { start, length: found.length };
-            shaped = self
-                .reshaped()
-                .get(&(start, found.length))
-                .cloned()
-                .ok_or(Missing::Letters(wanted))?;
+            shaped = Some(
+                self.reshaped()
+                    .get(&(start, found.length))
+                    .cloned()
+                    .ok_or(Missing::Letters(wanted))?,
+            );
             (question.reshaped, question.covered, question.limit) = (true, found.length, found.end);
         }
     }
