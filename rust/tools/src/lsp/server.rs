@@ -63,9 +63,10 @@ fn position(v: &Value) -> Option<Position> {
     })
 }
 pub(super) fn range(text: &Text, a: usize, b: usize) -> Value {
+    let prefix = text.bom_units();
     object([
-        ("start", pos(text.position(a))),
-        ("end", pos(text.position(b))),
+        ("start", pos(text.position(prefix + a))),
+        ("end", pos(text.position(prefix + b))),
     ])
 }
 fn capabilities() -> Value {
@@ -129,9 +130,12 @@ pub(super) struct Local {
     pub(super) manifest: Value,
 }
 impl Open {
-    pub(super) fn new(source: String, version: Option<i64>) -> Self {
+    pub(super) fn saved(source: String) -> Self {
+        Self::new(Text::new(source), None)
+    }
+    fn new(text: Text, version: Option<i64>) -> Self {
         Self {
-            text: Text::new(source),
+            text,
             version,
             names: OnceCell::new(),
             symbols: OnceCell::new(),
@@ -140,12 +144,12 @@ impl Open {
     }
     pub(super) fn names(&self) -> &Names {
         self.names
-            .get_or_init(|| Rc::new(Names::new(self.text.as_str())))
+            .get_or_init(|| Rc::new(Names::new(self.text.source())))
     }
     fn symbols(&self) -> &(Units, Symbols) {
         self.symbols.get_or_init(|| {
-            let units = Units::new(self.text.as_str());
-            let symbols = Symbols::new(self.text.as_str(), &units);
+            let units = Units::new(self.text.source());
+            let symbols = Symbols::new(self.text.source(), &units);
             Rc::new((units, symbols))
         })
     }
@@ -262,8 +266,8 @@ impl Server {
             return;
         }
         self.suspended.remove(uri);
-        self.docs
-            .insert(uri.into(), Rc::new(Open::new(text.into(), version)));
+        let doc = Open::new(Text::from_editor(text.into()), version);
+        self.docs.insert(uri.into(), Rc::new(doc));
         self.changed(uri);
     }
     fn changed(&mut self, uri: &str) {
@@ -295,10 +299,7 @@ impl Server {
     pub fn bind_prelude(&mut self, source: String, path: &std::path::Path) {
         self.host.prelude_path = Some(path.to_owned());
         self.host.prelude = Some(source.clone());
-        self.prelude = Some((
-            super::navigation::uri(path),
-            Rc::new(Open::new(source, None)),
-        ));
+        self.prelude = Some((super::navigation::uri(path), Rc::new(Open::saved(source))));
         self.parse_prelude();
     }
 
@@ -347,11 +348,11 @@ impl Server {
                 crate::files::bytes(path, super::frames::MESSAGE_LIMIT, true)
                     .ok()
                     .and_then(|bytes| crate::files::module_text(bytes).ok())
-                    .map(|text| (super::navigation::uri(path), Rc::new(Open::new(text, None))))
+                    .map(|text| (super::navigation::uri(path), Rc::new(Open::saved(text))))
             }
             None => None,
         };
-        let text = self.prelude.as_ref().map(|(_, doc)| doc.text.as_str());
+        let text = self.prelude.as_ref().map(|(_, doc)| doc.text.source());
         let had_error = self.prelude_error.is_some();
         if !had_error && text == self.host.prelude.as_deref() {
             return;
@@ -471,7 +472,7 @@ impl Server {
                             return;
                         }
                     } else {
-                        editing.text = Text::new(text.into())
+                        editing.text = Text::from_editor(text.into())
                     }
                     if !self.fits(editing.text.units()) {
                         self.suspend(uri, SIZE);
@@ -568,7 +569,7 @@ impl Server {
                     let Some(pos) = position(params.field("position")) else {
                         return Some(error(id, -32602, "Expected a position"));
                     };
-                    let offset = doc.text.offset(pos);
+                    let offset = doc.text.offset(pos).saturating_sub(doc.text.bom_units());
                     match method {
                         "textDocument/completion" => self.complete(uri, offset),
                         "textDocument/signatureHelp" => self
@@ -622,11 +623,14 @@ impl Server {
                 } else {
                     " ".repeat(opts.integer("tabSize").unwrap_or(4).clamp(1, 16) as usize)
                 };
-                let source = doc.text.as_str();
+                let source = doc.text.source();
                 match formatter::format_closed(source, &indent) {
                     Some(text) if text != source => array([object([
                         ("newText", string(&text)),
-                        ("range", range(&doc.text, 0, doc.text.units())),
+                        (
+                            "range",
+                            range(&doc.text, 0, doc.text.units() - doc.text.bom_units()),
+                        ),
                     ])]),
                     _ => Value::list(vec![]),
                 }
@@ -700,11 +704,12 @@ impl Server {
                 from,
             )
         };
+        let source = doc.text.source();
         let has_modules =
-            super::diagnostics::has_modules(file.as_deref(), doc.text.as_str(), &self.environment);
+            super::diagnostics::has_modules(file.as_deref(), source, &self.environment);
         let (units, symbols) = doc.symbols();
         answer(&Data {
-            source: doc.text.as_str(),
+            source,
             units,
             symbols,
             index: &index,

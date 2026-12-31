@@ -114,7 +114,7 @@ pub(super) fn resolve(
     match env.resolve(root, name, from) {
         Ok(mut module) => {
             if let Some((_, open)) = docs.find(Path::new(&module.id)) {
-                module.text = open.text.as_str().into();
+                module.text = open.text.source().into();
             }
             Ok(module)
         }
@@ -124,7 +124,7 @@ pub(super) fn resolve(
                 .ok_or(error)?;
             Ok(loom_compiler::ModuleSource {
                 id: path.to_string_lossy().into_owned(),
-                text: open.text.as_str().into(),
+                text: open.text.source().into(),
             })
         }
     }
@@ -154,7 +154,7 @@ pub(super) fn check(
         .and_then(Path::file_name)
         .and_then(|n| n.to_str())
         .unwrap_or("");
-    let source = doc.text.as_str();
+    let source = doc.text.source();
     let mut errors = Vec::new();
     let mut stops = false;
     let (local, manifest_error) = match file.as_deref().map(|f| local(f, env)) {
