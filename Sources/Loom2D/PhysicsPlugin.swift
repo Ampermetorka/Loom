@@ -109,8 +109,6 @@ public final class LoomPhysicsPlugin: LoomPage2D {
     public func mouseDragged(_ view: LoomView, at p: CGPoint) -> Bool { view.scenePointer(5, p) != nil }
     public func mouseUp(_ view: LoomView, at p: CGPoint) -> Bool { view.scenePointer(6, p) != nil }
 
-    static func keyName(_ event: LoomInputEvent) -> String { LoomPlugins.keyName(event) }
-
     public func keyDown(_ view: LoomView, event: LoomInputEvent) -> Bool {
         guard var stats = view.runtime.handle?.observe([.string("physicsStats")]), let worlds = stats.count(), worlds > 0 else { return false }
         return view.sceneKey("p2d.keys", event, down: true)

@@ -21,7 +21,7 @@ public final class PictureSheet {
         loom_panel_begin(Float(size.width), Float(size.height))
         var canvas = Canvas()
         canvas.scale = scale
-        if let painter { _ = painter.glass.capture { paint(canvas) } } else { paint(canvas) }
+        paint(canvas)
         let made = loom_panel_end(id, Float(scale))
         guard made.state != 0 else { return .failed }
         guard made.state == 2 else { return .unchanged }

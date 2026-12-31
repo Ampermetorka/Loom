@@ -15,10 +15,6 @@ struct QuoteBox {
     var header: CGRect? { TextQuoteMetrics.headerFrame(in: frame, hasHeader: title != nil) }
 }
 
-extension LoomRun {
-    var opensHeader: Bool { quote.map { TextQuoteMetrics.opensHeader(link: $0.link, header: $0.header) } ?? false }
-}
-
 extension TextBlock {
     func shift(width: Double, align: Align) -> Double {
         let free = max(0, width - Double(size.width))

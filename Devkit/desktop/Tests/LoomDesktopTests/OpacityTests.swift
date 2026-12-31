@@ -14,24 +14,4 @@ final class OpacityTests: PictureTestCase {
         XCTAssertEqual(try shot("ZStack { ZStack { \(covered) }.opacity(0.5) \(top) }.rotation(20)"), try shot("ZStack { ZStack { \(same) }.opacity(0.5) \(top) }.rotation(20)"))
         XCTAssertNotEqual(try shot("ZStack { \(square("#ff0000")).opacity(0.5) \(top).opacity(0.5) }"), try shot("ZStack { \(covered) }.opacity(0.5)"))
     }
-
-    func testGlassRefusesToBeCaptured() {
-        let glass = GlassRenderer()
-        var sent = 0
-        glass.send = { _ in
-            sent += 1
-            return true
-        }
-        let id = GlassCacheID(element: ObjectIdentifier(self), part: 0), key = GlassKey(numbers: [1], text: [])
-        XCTAssertFalse(glass.capture {
-            XCTAssertTrue(glass.capture {})
-            XCTAssertFalse(glass.draw(id, key) { [1] })
-            XCTAssertTrue(glass.capture {})
-        })
-        XCTAssertFalse(glass.capture { XCTAssertFalse(glass.capture { XCTAssertFalse(glass.draw(id, key) { [1] }) }) })
-        XCTAssertTrue(glass.capture {})
-        XCTAssertEqual(sent, 0)
-        XCTAssertTrue(glass.draw(id, key) { [1] })
-        XCTAssertEqual(sent, 1)
-    }
 }

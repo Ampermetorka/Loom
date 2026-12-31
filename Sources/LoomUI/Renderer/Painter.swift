@@ -178,10 +178,6 @@ public final class Painter {
         return pose
     }
 
-    static func content(_ e: Element, _ bodies: ElementBodies?, _ paths: ScrollPaths?) -> Affine {
-        Affine().inside(e, bodies).then(window(e, bodies, paths))
-    }
-
     func pose(_ e: Element) -> Affine { shifted(e, Self.pose(e, bodies), in: e.frame) }
 
     func layer(_ e: Element) -> Affine {

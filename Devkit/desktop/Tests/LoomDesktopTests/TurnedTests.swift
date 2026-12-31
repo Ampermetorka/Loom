@@ -186,11 +186,6 @@ final class TurnedTests: XCTestCase {
         XCTAssertEqual(Set(shots).count, 4)
     }
 
-    func testAnAreaWidensToWholeSteps() {
-        let area = Area(left: -1, top: 64, right: 65, bottom: 127.5).widened(to: 64)
-        XCTAssertEqual([area.left, area.top, area.right, area.bottom], [-64, 64, 128, 128])
-    }
-
     private func capture(_ drawing: @escaping () -> Void) throws -> Data {
         try paintedData(CGSize(width: 100, height: 100)) { _ in
             Canvas().fill(CGRect(x: 0, y: 0, width: 100, height: 100), Ink(1, 1, 1))

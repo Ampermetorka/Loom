@@ -221,7 +221,6 @@ final class FieldSpellingTests: DesktopTextTestCase {
         draw(screen)
         let field = try XCTUnwrap(screen.typing)
         XCTAssertGreaterThan(try layout(screen, field).block.lines, 8)
-        XCTAssertEqual(try layout(screen, field).visible, 0..<0)
         var frames = 0
         Screen.speller?.onChange = { frames += 1 }
         type("wrold ", screen, field)
@@ -342,42 +341,6 @@ final class FieldSpellingTests: DesktopTextTestCase {
         }
         XCTAssertEqual(screen.painter.spelled.map(\.spelling.marks), Array(repeating: [0..<5, 6..<11], count: 3))
         XCTAssertEqual(screen.typing?.spelling.marks, [0..<5, 6..<11])
-    }
-
-    func testDotsLieUnderTheWord() throws {
-        let (screen, field) = try open()
-        type("hello wrold hello", screen, field)
-        let e = try XCTUnwrap(field.element), layout = FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts)
-        let word = try XCTUnwrap(layout.rects(6..<11).first), dots = layout.dots(under: [6..<11])
-        XCTAssertGreaterThan(dots.count, 3)
-        for dot in dots {
-            XCTAssertGreaterThanOrEqual(dot.minX, word.minX)
-            XCTAssertLessThanOrEqual(dot.maxX, word.maxX + 0.01)
-            XCTAssertGreaterThan(dot.minY, word.minY + CGFloat(layout.block.ascent) - 1)
-            XCTAssertLessThanOrEqual(dot.maxY, word.maxY + 0.01)
-        }
-    }
-
-    func testEveryMarkOnAVisibleLineHasDotsAndNoOther() throws {
-        for part in ["hello wrold teh ", "\u{5E9}\u{5DC}\u{5D5}\u{5DD} wrold \u{5E2}\u{5D5}\u{5DC}\u{5DD} ", "hello \u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{5E2}\u{5D5}\u{5DC}\u{5DD} "] {
-            let (screen, field) = try open()
-            screen.paste(String(repeating: part, count: 40))
-            draw(screen)
-            let e = try XCTUnwrap(field.element), drawn = Field(e, texts: screen.painter.texts, session: 0, since: 0), text = Array(field.edit.text.utf16)
-            let words = text.split(separator: 0x20).map { $0.startIndex ..< $0.endIndex }
-            XCTAssertGreaterThan(words.count, 70)
-            var shown = 0
-            for scroll in stride(from: 0.0, through: FieldLayout(e, screen.type, field: drawn, texts: screen.painter.texts).overflow, by: 7) {
-                drawn.scroll = scroll
-                let layout = FieldLayout(e, screen.type, field: drawn, texts: screen.painter.texts)
-                for word in words {
-                    let isVisible = layout.rects(word).contains { $0.maxY > layout.area.minY && $0.minY < layout.area.maxY }
-                    XCTAssertEqual(!layout.dots(under: [word]).isEmpty, isVisible, "\(word) at \(scroll)")
-                    shown += isVisible ? 1 : 0
-                }
-            }
-            XCTAssertGreaterThan(shown, 100)
-        }
     }
 
     func testTheMenuOpensWholeWhenTheGuessesAreFound() throws {

@@ -90,26 +90,6 @@ extension Field {
     static func checksSpelling(_ e: Element) -> Bool { multiline(e) && !secret(e) }
 }
 
-extension FieldLayout {
-    var visible: Range<Int> {
-        guard !edit.text.isEmpty else { return 0..<0 }
-        let text = edit.text, bytes = text.utf8.count
-        let row = max(1, block.height), last = block.lines - 1
-        func line(_ y: CGFloat, _ more: Double) -> Int { Int(max(0, min(Double(last), (Double(y) - top) / row + more))) }
-        func offset(_ byte: Int) -> Int { text.utf8.index(text.startIndex, offsetBy: max(0, min(bytes, byte - prefix))).utf16Offset(in: text) }
-        let first = line(area.minY, -2), end = line(area.maxY, 2)
-        return (first == 0 ? 0 : offset(block.start(first)))..<(end >= last ? edit.length : offset(block.end(end)))
-    }
-
-    func dots(under marks: [Range<Int>]) -> [CGRect] {
-        let visible = visible
-        return marks.filter { $0.overlaps(visible) }.flatMap(rects).filter { $0.maxY > area.minY && $0.minY < area.maxY }.flatMap { line in
-            LoomTextCheckingSession.underlineDotRects(lineMinY: Double(line.minY), lineMaxY: Double(line.maxY), baselineOffsetY: block.ascent, boundsMinX: Double(line.minX),
-                                                      boundsMaxX: Double(line.maxX), insetX: 0, originY: 0).map { CGRect(x: $0.origin.x, y: $0.origin.y, width: $0.size.width, height: $0.size.height) }
-        }
-    }
-}
-
 final class SpelledField {
     private(set) weak var element: Element?
     var spelling = FieldSpelling()

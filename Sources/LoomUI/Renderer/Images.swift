@@ -14,8 +14,6 @@ public struct HostPicture {
     public init(id: UInt32, next: Double? = nil, scale: Double = 1.0) {
         (self.id, self.next, self.scale) = (id, next, scale)
     }
-
-    var size: CGSize { CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale) }
 }
 
 public final class Images {

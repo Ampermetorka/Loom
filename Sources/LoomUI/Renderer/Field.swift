@@ -87,7 +87,6 @@ public final class Field {
     var scroll = 0.0
     var revealed: [CGSize] = []
     var since: Double
-    var blinks = true
 
     init(_ element: Element, texts: FieldTexts = FieldTexts(), session: UInt32, since: Double) {
         self.element = element

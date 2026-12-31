@@ -2,7 +2,6 @@ import Foundation
 import LoomGeometry
 
 public struct Area: Equatable {
-    static let nowhere = Area(left: .infinity, top: .infinity, right: -.infinity, bottom: -.infinity)
     static let everywhere = Area(left: -.infinity, top: -.infinity, right: .infinity, bottom: .infinity)
 
     var left: Double, top: Double, right: Double, bottom: Double
@@ -19,27 +18,7 @@ public struct Area: Equatable {
 
     var width: Double { right - left }
     var height: Double { bottom - top }
-    var isEmpty: Bool { !(width > 0 && height > 0) }
     var rect: CGRect { CGRect(x: left, y: top, width: width, height: height) }
-
-    func moved(_ dx: Double, _ dy: Double) -> Area { Area(left: left + dx, top: top + dy, right: right + dx, bottom: bottom + dy) }
-
-    func touches(_ o: Area, within margin: Double = 0) -> Bool {
-        left - margin <= o.right && right + margin >= o.left && top - margin <= o.bottom && bottom + margin >= o.top
-    }
-
-    func widened(to step: Double) -> Area {
-        Area(left: (left / step).rounded(.down) * step, top: (top / step).rounded(.down) * step, right: (right / step).rounded(.up) * step, bottom: (bottom / step).rounded(.up) * step)
-    }
-
-    func wider(_ margin: Double) -> Area {
-        Area(left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin)
-    }
-
-    func shared(_ o: Area) -> Area {
-        guard touches(o) else { return .nowhere }
-        return Area(left: max(left, o.left), top: max(top, o.top), right: min(right, o.right), bottom: min(bottom, o.bottom))
-    }
 }
 
 public struct Affine: Equatable {
@@ -87,12 +66,6 @@ public struct Affine: Equatable {
         return Affine(a: d / k, b: -b / k, c: -c / k, d: a / k, tx: (c * ty - d * tx) / k, ty: (b * tx - a * ty) / k)
     }
 
-    func moved(_ x: Double, _ y: Double) -> Affine {
-        var t = self
-        (t.tx, t.ty) = (x * a + y * c + tx, x * b + y * d + ty)
-        return t
-    }
-
     func area(_ r: CGRect) -> Area {
         let r = Area(r)
         if b == 0, c == 0, a >= 0, d >= 0 { return Area(left: a * r.left + tx, top: d * r.top + ty, right: a * r.right + tx, bottom: d * r.bottom + ty) }
@@ -101,7 +74,6 @@ public struct Affine: Equatable {
     }
 
     public func bounds(_ r: CGRect) -> CGRect { area(r).rect }
-    var cg: CGAffineTransform { CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d), tx: CGFloat(tx), ty: CGFloat(ty)) }
 }
 
 extension Affine {

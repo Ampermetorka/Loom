@@ -32,8 +32,6 @@ public struct Ink: Hashable {
     func faded(_ k: Double) -> Ink { Ink(r, g, b, a * k) }
     public func opaque(_ alpha: Double) -> Ink { Ink(r, g, b, alpha) }
 
-    func mixed(_ o: Ink, _ t: Double) -> Ink { Ink(r + (o.r - r) * t, g + (o.g - g) * t, b + (o.b - b) * t, a + (o.a - a) * t) }
-
     public init(h: Double, s: Double, v: Double, a: Double) {
         let c = LoomHSBColor(hue: h, saturation: s, brightness: v).rgb
         self.init(c.red, c.green, c.blue, a)
