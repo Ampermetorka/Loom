@@ -28,7 +28,7 @@ public final class LinuxPlatform: HostServices {
     public let systemProxy: PlatformSystemProxy
     public var application: PlatformApplication { linux }
     public let capturePermissions: PlatformCapturePermissions
-    private let devices: LinuxCaptureDevices
+    private let devices: PlatformCaptureDevices
     private let camera: (String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?
     public var captureDevices: PlatformCaptureDevices { devices }
     public let accessibility: PlatformAccessibility
@@ -45,7 +45,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: (PortalMemoryBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, pasteboard: PlatformPasteboard? = nil, workspaceHost: PlatformWorkspace? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
+    init(portal: (PortalMemoryBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, pasteboard: PlatformPasteboard? = nil, workspaceHost: PlatformWorkspace? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: PlatformCaptureDevices = HostCaptureDevices(), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }

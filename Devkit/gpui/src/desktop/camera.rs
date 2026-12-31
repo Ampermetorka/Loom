@@ -60,6 +60,11 @@ struct Camera {
     epoch: Instant,
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn cameras(root: &std::path::Path) -> Vec<(String, String)> {
+    nodes::list(root).into_iter().map(|(_, device, name)| (device, name)).collect()
+}
+
 const ACCESS: u32 = 1;
 const REMOVED: u32 = 2;
 const FAILED: u32 = 3;

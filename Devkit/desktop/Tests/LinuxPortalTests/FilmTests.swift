@@ -27,23 +27,8 @@ final class FilmTests: XCTestCase {
         func unplug() { lock.withLock { receive }?(.failed(.deviceRemoved)) }
     }
 
-    private final class Microphone: LinuxMicrophoneBus {
-        private let lock = NSLock()
-        private var handler: ((PlatformMicrophoneEvent) -> Void)?
-        private var openings = 0
-        var isOpen: Bool { lock.withLock { handler != nil } }
-        var openCount: Int { lock.withLock { openings } }
-
-        func record(device: UInt32?, _ handler: @escaping (PlatformMicrophoneEvent) -> Void) throws -> PlatformObservation {
-            lock.withLock { (self.handler, openings) = (handler, openings + 1) }
-            return PlatformBlockObservation { [weak self] in self?.lock.withLock { self?.handler = nil } }
-        }
-
-        func hear() { lock.withLock { handler }?(.sound([UInt8](repeating: 10, count: 3200))) }
-    }
-
     private let queue = DispatchQueue(label: "film-tests")
-    private let camera = Camera(), microphone = Microphone(), program = FilmProgram()
+    private let camera = Camera(), microphone = HeadlessCaptureDevices(microphones: [HeadlessMicrophoneInput(uniqueID: "microphone")]), program = FilmProgram()
     private var folder = URL(fileURLWithPath: "/")
     private var before: PlatformServicing?
 
@@ -62,14 +47,9 @@ final class FilmTests: XCTestCase {
     }
 
     private func platform(hasCamera: Bool = true) throws -> LinuxPlatform {
-        let root = folder.appendingPathComponent("root"), node = root.appendingPathComponent("sys/class/video4linux/video0")
-        if hasCamera {
-            try FileManager.default.createDirectory(at: node, withIntermediateDirectories: true)
-            try Data("Camera\n".utf8).write(to: node.appendingPathComponent("name"))
-            try Data("0\n".utf8).write(to: node.appendingPathComponent("index"))
-        }
+        microphone.cameras = hasCamera ? [HeadlessMicrophoneInput(uniqueID: "camera")] : []
         let idle = { TimeInterval(0) }
-        return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, devices: LinuxCaptureDevices(root: root, microphone: microphone), camera: camera.open)
+        return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, devices: microphone, camera: camera.open)
     }
 
     private func frame(_ level: UInt8, width: Int = 64, height: Int = 48, turn: PlatformVideoFrame.Turn = .none) throws -> PlatformVideoFrame {
@@ -81,7 +61,7 @@ final class FilmTests: XCTestCase {
     private func roll(_ count: Int, _ frame: PlatformVideoFrame) {
         for _ in 0 ..< count {
             camera.show(frame)
-            microphone.hear()
+            queue.sync { microphone.opened.last?.playTone(seconds: 1.0 / 30) }
             Thread.sleep(forTimeInterval: 0.02)
             queue.sync {}
         }
@@ -252,16 +232,16 @@ final class FilmTests: XCTestCase {
 
     func testAStoryIsRecordedAndTheDevicesCloseWithIt() throws {
         let story = try story(platform())
-        XCTAssertEqual([camera.openCount, microphone.openCount], [0, 0])
+        XCTAssertEqual([camera.openCount, microphone.opened.count], [0, 0])
         XCTAssertTrue(queue.sync(execute: story.start))
-        XCTAssertTrue(camera.isOpen && microphone.isOpen)
+        XCTAssertTrue(camera.isOpen && microphone.opened.last?.isStopped == false)
         roll(5, try frame(90))
         queue.sync { story.recorder.record(maximumDuration: 60) }
         roll(25, try frame(90))
         queue.sync(execute: story.recorder.stop)
         XCTAssertTrue(until { !story.films.isEmpty })
         queue.sync(execute: story.camera.stopRunning)
-        XCTAssertFalse(camera.isOpen || microphone.isOpen)
+        XCTAssertFalse(camera.isOpen || microphone.opened.last?.isStopped == false)
         let (url, seconds) = try XCTUnwrap(story.films.first), written = try XCTUnwrap(url)
         defer { try? FileManager.default.removeItem(at: written) }
         let film = try XCTUnwrap(Film(written))
@@ -270,7 +250,7 @@ final class FilmTests: XCTestCase {
         XCTAssertEqual(film.seconds, seconds, accuracy: 0.001)
         XCTAssertEqual(Double(film.sound.count) / 48_000, seconds, accuracy: 0.03)
         roll(3, try frame(90))
-        XCTAssertEqual([camera.openCount, microphone.openCount], [1, 1])
+        XCTAssertEqual([camera.openCount, microphone.opened.count], [1, 1])
     }
 
     func testAMicrophoneThatMayNotBeUsedStaysClosed() throws {
@@ -285,7 +265,7 @@ final class FilmTests: XCTestCase {
         let url = try XCTUnwrap(story.films.first?.url)
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertEqual(Film(url)?.trackCount, 1)
-        XCTAssertEqual(microphone.openCount, 0)
+        XCTAssertEqual(microphone.opened.count, 0)
     }
 
     func testAnUnpluggedCameraKeepsTheFilmSoFar() throws {
@@ -296,7 +276,7 @@ final class FilmTests: XCTestCase {
         camera.unplug()
         XCTAssertTrue(until { !story.films.isEmpty })
         XCTAssertEqual(story.errors, 1)
-        XCTAssertFalse(story.camera.isRunning || camera.isOpen || microphone.isOpen)
+        XCTAssertFalse(story.camera.isRunning || camera.isOpen || microphone.opened.last?.isStopped == false)
         let url = try XCTUnwrap(story.films.first?.url)
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertGreaterThan(try XCTUnwrap(Film(url)).pictures.count, 1)
@@ -327,7 +307,7 @@ final class FilmTests: XCTestCase {
         let movies = try XCTUnwrap(platform().videoMessageMovies), parts = ["first.mp4", "second.mp4"].map(folder.appendingPathComponent)
         var events: [PlatformVideoMessageEvent] = []
         let capture = movies.capture(videoKilobits: 1000, audioKilobits: 64, on: queue, decoration: { nil }, notify: { events.append($0) })
-        XCTAssertEqual([camera.openCount, microphone.openCount], [0, 0])
+        XCTAssertEqual([camera.openCount, microphone.opened.count], [0, 0])
         queue.sync(execute: capture.start)
         let picture = try frame(90, width: 640, height: 480)
         for _ in 0 ..< 100 where queue.sync(execute: { !events.contains(.ready) }) { roll(1, picture) }
@@ -340,7 +320,7 @@ final class FilmTests: XCTestCase {
             roll(3, picture)
         }
         queue.sync(execute: capture.stop)
-        XCTAssertFalse(camera.isOpen || microphone.isOpen)
+        XCTAssertFalse(camera.isOpen || microphone.opened.last?.isStopped == false)
         let films = parts.compactMap(Film.init), whole = try join(parts, to: "whole.mp4")
         XCTAssertEqual(films.map { [$0.width, $0.height, $0.trackCount] }, [[300, 300, 2], [300, 300, 2]])
         for (film, seconds) in zip(films, lengths) { XCTAssertEqual(film.seconds, seconds, accuracy: 0.001) }
@@ -355,7 +335,7 @@ final class FilmTests: XCTestCase {
         camera.unplug()
         XCTAssertTrue(until { events == [.failed(.deviceRemoved)] })
         queue.sync(execute: capture.stop)
-        XCTAssertFalse(camera.isOpen || microphone.isOpen)
+        XCTAssertFalse(camera.isOpen || microphone.opened.last?.isStopped == false)
     }
 
     func testWithoutACameraNothingOpens() throws {
@@ -365,7 +345,7 @@ final class FilmTests: XCTestCase {
         let capture = try XCTUnwrap(platform.videoMessageMovies).capture(videoKilobits: 1000, audioKilobits: 64, on: queue, decoration: { nil }, notify: { events.append($0) })
         queue.sync(execute: capture.start)
         XCTAssertTrue(until { events == [.failed(.unavailable)] })
-        XCTAssertEqual([camera.openCount, microphone.openCount], [0, 0])
+        XCTAssertEqual([camera.openCount, microphone.opened.count], [0, 0])
     }
 
     func testWithoutEncodersTheCameraOpensForPhotos() throws {
@@ -384,7 +364,7 @@ final class FilmTests: XCTestCase {
         wait(for: [taken], timeout: 60)
         story.stopRunning()
         XCTAssertFalse(camera.isOpen)
-        XCTAssertEqual(microphone.openCount, 0)
+        XCTAssertEqual(microphone.opened.count, 0)
     }
 
     func testARecorderIsConnectedAsSoonAsItIsInstalled() throws {
@@ -396,7 +376,7 @@ final class FilmTests: XCTestCase {
                 XCTAssertTrue(story.recorder.hasVideoConnection)
             }
         }
-        XCTAssertEqual([camera.openCount, microphone.openCount], [0, 0])
+        XCTAssertEqual([camera.openCount, microphone.opened.count], [0, 0])
     }
 
     func testPartsNeedFilmEditing() throws {

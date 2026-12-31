@@ -1,3 +1,4 @@
+use super::capture_devices;
 use alsa::{
     Direction, PCM, ValueOr,
     pcm::{Access, Format, HwParams},
@@ -130,8 +131,8 @@ fn open_server(connection: UnixStream, number: Option<u32>) -> Result<Input, Pro
     Ok(Input::Server(server, channel, source))
 }
 
-fn open(number: Option<u32>) -> Result<Input, ProtocolError> {
-    match connect(&addresses(|name| env::var(name).ok())) {
+fn open(addresses: &[PathBuf], number: Option<u32>) -> Result<Input, ProtocolError> {
+    match connect(addresses) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Input::Card(open_card(&card(number)).map_err(failed)?)),
         connection => open_server(connection?, number),
     }
@@ -166,7 +167,7 @@ fn replace(id: u32, microphone: Arc<Microphone>) {
 }
 
 fn start(id: u32, number: Option<u32>, changed: Changed) -> Result<(), ProtocolError> {
-    let input = open(number)?;
+    let input = open(&addresses(|name| env::var(name).ok()), number)?;
     let connection = if let Input::Server(server, ..) = &input { Some(server.connection.get_ref().try_clone()?) } else { None };
     let microphone = Arc::new(Microphone { id, changed, recording: Mutex::new(Recording { connection, ..Default::default() }) });
     replace(id, microphone.clone());
@@ -268,9 +269,16 @@ impl Server {
     }
 }
 
+fn chosen(root: &Path, device: &str) -> Result<Option<u32>, ProtocolError> {
+    if device.is_empty() {
+        return Ok(None);
+    }
+    capture_devices::microphone(root, device).map(Some).ok_or(ProtocolError::ServerError(PulseError::NoEntity))
+}
+
 #[ffi_export]
-pub fn loom_microphone_open(id: u32, number: i32, changed: Changed) -> i32 {
-    match start(id, u32::try_from(number).ok(), changed) {
+pub fn loom_microphone_open(id: u32, device: char_p::Ref<'_>, changed: Changed) -> i32 {
+    match chosen(Path::new("/"), device.to_str()).and_then(|number| start(id, number, changed)) {
         Ok(()) => 0,
         Err(error) if is_denied(&error) => DENIED,
         Err(_) => UNAVAILABLE,
@@ -283,7 +291,18 @@ pub fn loom_microphone_read(id: u32, mut samples: slice::Mut<'_, u8>) -> isize {
     let mut recording = lock(&microphone.recording);
     let count = samples.len().min(recording.samples.len());
     samples.iter_mut().zip(recording.samples.drain(..count)).for_each(|(to, from)| *to = from);
-    if count == 0 && recording.lost { -1 } else { count as isize }
+    let ended = count == 0 && recording.lost;
+    drop(recording);
+    if !ended {
+        return count as isize;
+    }
+    let mut open = lock(&OPEN);
+    if open.get(&id).is_some_and(|current| Arc::ptr_eq(current, &microphone)) {
+        open.remove(&id);
+    }
+    drop(open);
+    close_recording(microphone);
+    -1
 }
 
 #[ffi_export]
@@ -295,6 +314,7 @@ pub fn loom_microphone_close(id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::test_folder::TestFolder;
     use std::{
         os::unix::net::UnixListener,
         sync::atomic::{AtomicUsize, Ordering},
@@ -412,9 +432,81 @@ mod tests {
         lock(&OPEN).insert(0, Arc::new(Microphone { id: 0, changed: ignore, recording: Mutex::new(recording) }));
         let mut samples = [0; 4];
         let mut read = || (loom_microphone_read(0, (&mut samples[..]).into()), samples);
-        assert_eq!([read(), read(), read()], [(4, [1, 2, 3, 4]), (2, [5, 6, 3, 4]), (-1, [5, 6, 3, 4])]);
+        assert_eq!([read(), read(), read(), read()], [(4, [1, 2, 3, 4]), (2, [5, 6, 3, 4]), (-1, [5, 6, 3, 4]), (0, [5, 6, 3, 4])]);
+        assert!(find(0).is_none());
         loom_microphone_close(0);
         assert_eq!(loom_microphone_read(0, (&mut samples[..]).into()), 0);
+    }
+
+    #[test]
+    fn a_microphone_lost_while_it_starts_is_closed_by_the_read_that_tells_it() {
+        let (connection, peer) = UnixStream::pair().unwrap();
+        let recording = Recording { connection: Some(connection.try_clone().unwrap()), ..Default::default() };
+        let microphone = Arc::new(Microphone { id: 4243, changed: ignore, recording: Mutex::new(recording) });
+        replace(microphone.id, microphone.clone());
+        assert!(microphone.hear([1, 0].into_iter()));
+        drop(peer);
+        microphone.run(Input::Server(Server { connection: BufReader::new(connection), version: protocol::MAX_VERSION }, 5, 7));
+        let mut samples = [0; 4];
+        let mut read = || loom_microphone_read(4243, (&mut samples[..]).into());
+        assert_eq!([read(), read(), read()], [2, -1, 0]);
+        assert!(find(4243).is_none());
+        assert!(lock(&microphone.recording).closed && lock(&microphone.recording).connection.is_none());
+    }
+
+    #[test]
+    fn a_stop_between_two_reads_drops_the_sound_that_still_waits_and_a_second_stop_does_nothing() {
+        let microphone = Arc::new(Microphone { id: 4244, changed: ignore, recording: Mutex::default() });
+        replace(microphone.id, microphone.clone());
+        assert!(microphone.hear([1, 2, 3, 4, 5, 6].into_iter()));
+        let mut samples = [0; 2];
+        assert_eq!(loom_microphone_read(4244, (&mut samples[..]).into()), 2);
+        loom_microphone_close(4244);
+        loom_microphone_close(4244);
+        assert_eq!((loom_microphone_read(4244, (&mut samples[..]).into()), samples), (0, [1, 2]));
+        assert!(!microphone.hear([7, 8].into_iter()));
+        assert_eq!(lock(&microphone.recording).samples, [3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn sound_is_read_in_the_order_it_was_heard_and_every_block_wakes_the_reader_once() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn count(_: u32) {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        }
+        let microphone = Arc::new(Microphone { id: 4245, changed: count, recording: Mutex::default() });
+        replace(microphone.id, microphone.clone());
+        let blocks: Vec<u8> = (0..500u16).flat_map(u16::to_le_bytes).collect();
+        assert!(blocks.as_chunks::<2>().0.iter().all(|block| microphone.hear(block.iter().copied())));
+        assert_eq!(CALLS.load(Ordering::Relaxed), 500);
+        let mut samples = [0; 600];
+        let mut read = || (loom_microphone_read(4245, (&mut samples[..]).into()), samples.to_vec());
+        assert_eq!([read(), read()], [(600, blocks[..600].to_vec()), (400, [&blocks[600..], &blocks[400..600]].concat())]);
+        loom_microphone_close(4245);
+    }
+
+    #[test]
+    fn a_chosen_microphone_is_found_in_either_listing_and_an_unknown_one_opens_nothing() {
+        let listings: [&[(&str, &str)]; 2] = [
+            &[("proc/asound/cards", " 2 [C920           ]: USB-Audio - HD Pro Webcam C920\n"), ("proc/asound/pcm", "02-03: USB Audio : USB Audio : capture 1\n")],
+            &[("sys/class/sound/card2/id", "C920\n"), ("sys/class/sound/pcmC2D3c/dev", "116:3\n")],
+        ];
+        for files in listings {
+            let root = TestFolder::new();
+            files.iter().for_each(|(file, text)| root.write(file, text));
+            let chosen = |device: &str| chosen(Path::new(&root.path("")), device);
+            assert!(matches!(chosen("hw:CARD=C920,DEV=3"), Ok(Some(number)) if number == 2 << 8 | 3));
+            assert!(matches!(chosen(""), Ok(None)));
+            assert!(chosen("hw:CARD=PCH,DEV=0").is_err_and(|error| !is_denied(&error)));
+        }
+        assert_eq!(loom_microphone_open(4246, c"hw:CARD=Nowhere,DEV=0".into(), ignore), UNAVAILABLE);
+        assert!(find(4246).is_none());
+    }
+
+    #[test]
+    fn a_card_records_at_the_rate_the_host_is_told() {
+        let card = open_card("null").unwrap();
+        assert_eq!(card.hw_params_current().unwrap().get_rate().unwrap(), RATE);
     }
 
     #[test]
@@ -437,6 +529,38 @@ mod tests {
         assert_eq!(connect(&[none, gone]).unwrap_err().kind(), ErrorKind::NotFound);
         assert_eq!(connect(&[here.join("inside"), here]).unwrap_err().kind(), ErrorKind::NotADirectory);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_server_in_a_folder_that_may_not_be_read_is_a_refusal() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = env::temp_dir().join(format!("microphone-closed-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0)).unwrap();
+        let may_read = std::fs::read_dir(&folder).is_ok();
+        let refusal = open(&[folder.join("native")], None).err();
+        std::fs::remove_dir(folder).unwrap();
+        assert!(may_read || refusal.is_some_and(|refusal| is_denied(&refusal)));
+    }
+
+    #[test]
+    #[ignore]
+    fn the_microphone_on_the_device_is_heard_for_ten_seconds() {
+        let file = env::var("LOOM_MICROPHONE_SMOKE").expect("LOOM_MICROPHONE_SMOKE names a file for the recording");
+        let device = CString::new(env::var("LOOM_MICROPHONE_DEVICE").unwrap_or_default()).unwrap();
+        let (started, mut sound, mut samples) = (Instant::now(), Vec::new(), [0; 9600]);
+        assert_eq!(loom_microphone_open(4247, device.as_c_str().into(), ignore), 0);
+        while sound.len() < 960_000 {
+            match loom_microphone_read(4247, (&mut samples[..]).into()) {
+                0 => thread::sleep(Duration::from_millis(10)),
+                count => sound.extend_from_slice(&samples[..usize::try_from(count).expect("the microphone is lost")]),
+            }
+        }
+        loom_microphone_close(4247);
+        let seconds = started.elapsed().as_secs_f64();
+        std::fs::write(file, &sound).unwrap();
+        assert!((9.5..=10.5).contains(&seconds), "{seconds}");
+        assert!(sound.as_chunks::<2>().0.iter().any(|sample| (sample[1] as i8).unsigned_abs() > 1));
     }
 
     #[test]

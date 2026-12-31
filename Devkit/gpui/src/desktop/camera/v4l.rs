@@ -15,16 +15,20 @@ use std::{
     time::Instant,
 };
 
+pub(super) fn packing(format: &[u8; 4]) -> Option<Packing> {
+    match format {
+        b"YUYV" => Some(Packing::Yuyv),
+        b"NV12" => Some(Packing::Nv12),
+        b"YU12" => Some(Packing::I420),
+        _ => None,
+    }
+}
+
 pub(super) fn run(camera: Camera) -> io::Result<()> {
     let device = Device::open(format!("/dev/video{}", camera.node))?;
     let capture = device.video_capture(PixFormat::new(640, 480, PixelFormat::YUYV))?;
     let format = capture.format();
-    let packing = match &format.pixel_format().as_fourcc() {
-        b"YUYV" => Packing::Yuyv,
-        b"NV12" => Packing::Nv12,
-        b"YU12" => Packing::I420,
-        _ => return Err(ErrorKind::Unsupported.into()),
-    };
+    let packing = packing(&format.pixel_format().as_fourcc()).ok_or(ErrorKind::Unsupported)?;
     let layout = Layout {
         width: format.width() as usize,
         height: format.height() as usize,

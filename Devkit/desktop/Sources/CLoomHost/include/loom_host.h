@@ -596,7 +596,10 @@ void loom_shortcuts_stop(uint32_t id);
 uint32_t loom_shortcuts_scan_code(uint32_t key);
 bool loom_shortcuts_key_down(uint32_t key);
 #ifndef _WIN32
-int32_t loom_microphone_open(uint32_t id, int32_t number, void (*_Nonnull changed)(uint32_t id));
+size_t loom_capture_devices(void);
+typedef struct { size_t length; bool changed; } LoomSoundRates;
+LoomSoundRates loom_sound_rates(const char *_Nonnull outputs, const char *_Nonnull known);
+int32_t loom_microphone_open(uint32_t id, const char *_Nonnull device, void (*_Nonnull changed)(uint32_t id));
 ptrdiff_t loom_microphone_read(uint32_t id, LoomMaskBuffer samples);
 static inline ptrdiff_t loom_microphone_copy(uint32_t id, uint8_t *_Nonnull data, size_t length) {
     return length > 0 ? loom_microphone_read(id, (LoomMaskBuffer){data, length}) : 0;

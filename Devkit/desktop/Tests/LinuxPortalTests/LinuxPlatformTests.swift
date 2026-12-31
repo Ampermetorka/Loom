@@ -92,7 +92,7 @@ final class LinuxPlatformTests: XCTestCase {
         var sent: [UInt32] = []
         let bus = HostPortalBus(connected: true) { sent.append($0) }
         let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
-        XCTAssertTrue(platform.captureDevices is LinuxCaptureDevices)
+        XCTAssertTrue(platform.captureDevices is HostCaptureDevices)
         let session = try XCTUnwrap(platform.makeCameraSession(uniqueID: "missing"))
         var events: [PlatformCameraEvent] = []
         let denied = expectation(description: "permission denied")

@@ -961,7 +961,7 @@ While something plays, the host also asks the Inhibit portal to keep the compute
 
 `Platform.current.captureDevices.startMicrophone` records 16-bit mono sound at 48 kHz through the PulseAudio protocol, which PipeWire answers too (`pipewire-pulse`). Only without such a server is the ALSA device opened directly. A server that refuses the program counts as a denial. The monitor of the speakers is never taken for a microphone, and a recording ends when its device goes away or the server moves it to another one. `PULSE_SERVER` may name local sockets, other addresses are skipped.
 
-With `LOOM_MICROPHONE_SMOKE=/tmp/recording.raw` `MicrophoneTests` records ten seconds from the default microphone into that file.
+With `LOOM_MICROPHONE_SMOKE=/tmp/recording.raw`, `cargo test --features capture the_microphone_on_the_device -- --ignored` in `Devkit/gpui` records ten seconds from the default microphone into that file.
 
 ## Windows camera
 
