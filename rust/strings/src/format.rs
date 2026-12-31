@@ -57,14 +57,28 @@ pub fn fill(format: &str, values: &[String]) -> Option<String> {
             replacement = Some((&values[n], end + 1));
         }
         let Some((text, end)) = replacement else {
-            i += 1;
+            if i.is_multiple_of(16)
+                && (literal_start == 0 || i - literal_start >= 16)
+                && let Some(chunk) = bytes[i..].first_chunk::<16>()
+                && !chunk.iter().fold(false, |found, &b| found | matches!(b, b'%' | b'{'))
+            {
+                i += 16;
+            } else {
+                i += 1;
+            }
             continue;
         };
         let literal = &format[literal_start..i];
-        if out.len() + literal.len() + text.len() > STRING_BYTES {
+        let added = literal.len() + text.len();
+        if out.len() + added > STRING_BYTES {
             return None;
         }
-        out.reserve(literal.len() + text.len());
+        if out.capacity() == 0 && added > 0 {
+            let remaining = (bytes.len() - end).min(4096);
+            out.reserve((added + remaining).min(STRING_BYTES));
+        } else {
+            out.reserve(added);
+        }
         out.push_str(literal);
         out.push_str(text);
         i = end;
@@ -79,4 +93,27 @@ pub fn fill(format: &str, values: &[String]) -> Option<String> {
     }
     out.push_str(tail);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scans_literals_up_to_both_markers_at_block_edges() {
+        let args = ["李".to_string(), "42".to_string()];
+        for len in 0..=48 {
+            let prefix = "x".repeat(len);
+            let template = format!("{prefix}%@{prefix}{{1}}🦀%q{prefix}%2$lld%%");
+            assert_eq!(fill(&template, &args).unwrap(), format!("{prefix}李{prefix}42🦀%q{prefix}42%"));
+        }
+    }
+
+    #[test]
+    fn shrinking_replacements_can_follow_a_full_output() {
+        let args = ["x".repeat(STRING_BYTES), String::new()];
+        assert_eq!(fill("%@{1}", &args).unwrap().len(), STRING_BYTES);
+        assert_eq!(fill("%@{1}!", &args), None);
+        assert_eq!(fill(&"x".repeat(STRING_BYTES + 1), &[]), None);
+    }
 }
