@@ -4109,6 +4109,47 @@ VStack(spacing: 0) {
     }
 
     #[test]
+    fn a_popover_points_at_the_part_that_every_clip_and_the_window_leave() {
+        use crate::page::stage::{Reply, Stage};
+        let mut stage = Stage::open(r#"
+            state targetHidden = false
+            state scrollHidden = false
+            state clipWidth = 50
+            ZStack(alignment: .topLeading) {
+                ScrollView {
+                    Group {
+                        if true {
+                            ZStack(alignment: .topLeading) {
+                                Rect().frame(width: 60, height: 60).offset(x: 10, y: 10).hidden(targetHidden).id("target")
+                            }.frame(width: clipWidth, height: 90).clip().offset(x: -20)
+                        }
+                    }
+                }.frame(width: 90, height: 40).offset(x: 20).hidden(scrollHidden)
+            }.fillWidth().fillHeight()
+        "#);
+        let mut time = 0.;
+        let mut anchor = |size, values: &[(&str, Input<'_>)]| {
+            stage.size = size;
+            time += 1.;
+            stage.draw(time, values);
+            let revision = stage.page(|live| live.page.snapshot().unwrap().revision);
+            assert!(crate::page::page_presented(stage.id, revision));
+            query(stage.id, &[Input::Text("popoverAnchor"), Input::Text("target"), Input::Null, Input::Int(0)])
+                .map(|rect| Reply(&rect).numbers::<4>())
+        };
+        let window = [200., 200.];
+        let whole = Some([20., 10., 30., 30.]);
+        assert_eq!(anchor(window, &[]), whole);
+        assert_eq!(anchor([25., 15.], &[]), Some([20., 10., 5., 5.]));
+        assert_eq!(anchor(window, &[("clipWidth", Input::Int(20))]), None);
+        assert_eq!(anchor(window, &[("clipWidth", Input::Int(50))]), whole);
+        for state in ["targetHidden", "scrollHidden"] {
+            assert_eq!(anchor(window, &[(state, Input::Bool(true))]), None, "{state}");
+            assert_eq!(anchor(window, &[(state, Input::Bool(false))]), whole, "{state}");
+        }
+    }
+
+    #[test]
     fn popover_anchor_follows_the_visible_slice_during_scroll() {
         let id = test_page(r#"ScrollView {
             VStack(spacing: 0) {
