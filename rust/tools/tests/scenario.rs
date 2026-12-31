@@ -62,14 +62,13 @@ fn invalid_fields_are_refused() {
         assert_eq!(Scenarios::json(input.as_bytes()).unwrap_err(), msg)
     }
 }
-#[test]
-fn validation_checks_slots_actions_and_mocked_libraries() {
-    let libraries = Libraries::standard();
-    let doc = compile(
-        "Text(\"OK\")",
+
+fn scenario_document(source: &str, libraries: &Libraries) -> loom_compiler::Document {
+    compile(
+        source,
         &Options {
             trust: Trust::App,
-            libraries: &libraries,
+            libraries,
             prelude: None,
             resolver: None,
             source_id: None,
@@ -78,7 +77,13 @@ fn validation_checks_slots_actions_and_mocked_libraries() {
         },
     )
     .unwrap()
-    .document;
+    .document
+}
+
+#[test]
+fn validation_checks_slots_actions_and_mocked_libraries() {
+    let libraries = Libraries::standard();
+    let doc = scenario_document("Text(\"OK\")", &libraries);
     let validate = |input: &str| {
         Scenarios::json(input.as_bytes())
             .unwrap()
@@ -146,6 +151,57 @@ fn validation_checks_slots_actions_and_mocked_libraries() {
             .unwrap_err()
             .contains("unexpected token after test expression")
     );
+}
+
+#[test]
+fn mock_set_requires_a_nonempty_record_of_known_state_slots() {
+    let libraries = Libraries::standard();
+    let doc = scenario_document(
+        "state count = 0\nstate café = 0\nText(count > café ? \"first\" : \"second\")",
+        &libraries,
+    );
+    for (json, loom, expected) in [
+        (
+            r#"{"actions":[{"set":{}}]}"#,
+            r#"actions([["set": [:]]])"#,
+            Err("set needs at least one state slot"),
+        ),
+        (
+            r#"{"actions":[{"set":{"missing":1}}]}"#,
+            r#"actions([["set": ["missing": 1]]])"#,
+            Err("unknown scenario state slot missing"),
+        ),
+        (
+            r#"{"actions":[{"set":{"count":2,"other":3,"missing":1}}]}"#,
+            r#"actions([["set": ["count": 2, "other": 3, "missing": 1]]])"#,
+            Err("unknown scenario state slot missing"),
+        ),
+        (
+            r#"{"actions":[{"set":0}]}"#,
+            r#"actions([["set": 0]])"#,
+            Err(r#"scenario action set has the wrong form; write {"set": {"slot": value}}"#),
+        ),
+        (
+            r#"{"actions":[{"set":{"count":2,"cafe\u0301":1}}]}"#,
+            "actions([[\"set\": [\"count\": 2, \"cafe\u{301}\": 1]]])",
+            Ok(()),
+        ),
+        (
+            r#"{"state":{},"update":{}}"#,
+            "state([:]) update([:])",
+            Ok(()),
+        ),
+    ] {
+        let loom = format!(r#"scenario "default" {{ {loom} }}"#);
+        for (source, parsed) in [
+            (json, Scenarios::json(json.as_bytes())),
+            (loom.as_str(), Scenarios::loom(&loom)),
+        ] {
+            let mocks = parsed.unwrap_or_else(|error| panic!("{source}: {error}"));
+            let result = mocks.resolve("default").unwrap().validate(&doc, &libraries);
+            assert_eq!(result, expected.map_err(str::to_owned), "{source}");
+        }
+    }
 }
 
 #[test]

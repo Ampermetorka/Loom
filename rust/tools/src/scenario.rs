@@ -89,7 +89,17 @@ fn merge_slots(fields: &mut BTreeMap<String, Value>, additions: &Record) {
     }
 }
 
-fn action(v: &Value) -> Result<(), String> {
+fn validate_slots<'a>(
+    names: impl Iterator<Item = &'a str>,
+    has_slot: &impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    if let Some(slot) = names.filter(|name| !has_slot(name)).min() {
+        return Err(format!("unknown scenario state slot {slot}"));
+    }
+    Ok(())
+}
+
+fn action(v: &Value, has_slot: &impl Fn(&str) -> bool) -> Result<(), String> {
     let options = || {
         let mut names = fixture::COMMANDS[1..].to_vec();
         names.sort();
@@ -113,7 +123,16 @@ fn action(v: &Value) -> Result<(), String> {
         ));
     }
     let valid = match key {
-        "set" => value.as_record().is_some(),
+        "set" => match value.as_record() {
+            Some(fields) => {
+                if fields.is_empty() {
+                    return Err("set needs at least one state slot".into());
+                }
+                let names = fields.iter().map(|(name, _)| name.as_ref());
+                return validate_slots(names, has_slot);
+            }
+            None => false,
+        },
         "handle" => {
             value.as_str().is_some()
                 || value.string("name").is_some()
@@ -265,17 +284,10 @@ impl Scenario {
         has_slot: impl Fn(&str) -> bool,
         has_function: impl Fn(&str) -> bool,
     ) -> Result<(), String> {
-        if let Some(slot) = self
-            .state
-            .keys()
-            .chain(self.update.keys())
-            .filter(|name| !has_slot(name))
-            .min()
-        {
-            return Err(format!("unknown scenario state slot {slot}"));
-        }
+        let names = self.state.keys().chain(self.update.keys());
+        validate_slots(names.map(String::as_str), &has_slot)?;
         for item in &self.actions {
-            action(item)?
+            action(item, &has_slot)?
         }
         for (name, v) in &self.libraries {
             if !has_function(name) {
