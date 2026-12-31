@@ -203,11 +203,7 @@ fn plan(stack: u64, screen: u64, input: ChangeInput) -> PlanOutput {
         input.outgoing.into(),
     );
     PlanOutput {
-        turn: with(stack, |stack| {
-            let turn = stack.begin(screen);
-            stack.commit(turn);
-            turn
-        }),
+        turn: with(stack, |stack| stack.transition(screen)),
         incoming_from: plan.incoming_from,
         incoming_to: plan.incoming_to,
         outgoing_from: plan.outgoing_from,
@@ -276,6 +272,24 @@ control_calls! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_plan_commits_the_turn_finished_by_the_host() {
+        let stack = u64::MAX - 1;
+        insert(stack, 1, 0, None);
+        insert(stack, 2, 1, None);
+        let page = || PageInput { keep: 0., inset: 0., full: false };
+        let plan = loom_stack_plan(stack, 2, ChangeInput {
+            stage: StageInput { width: 400., exit_x: 400., leading: 0., trailing: 0., depth: 4. },
+            incoming: page(), outgoing: page(), base: 0.4, section: f64::NAN, shift: f64::NAN,
+            from: 0., finger: f64::NAN, push: true, attached: false,
+        });
+        assert_eq!((plan.incoming_from, plan.outgoing_to, plan.duration), (400., -100., 0.4));
+        assert_eq!(with(stack, |s| (s.displayed(), s.locked())), (2, true));
+        assert!(loom_stack_finish(stack, plan.turn, true, false, false).current);
+        assert!(!loom_stack_unlock(stack, plan.turn));
+        loom_stack_free(stack);
+    }
 
     #[test]
     fn every_command_answers_with_the_screens_it_left() {

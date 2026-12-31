@@ -1,9 +1,35 @@
 state tokens = nil
 state plan = nil
+state navigation = ["pages": [], "height": 0, "rtl": false, "reduced": false]
+state reserved = 0
+
+func slide(seconds) = ["duration": seconds, "mass": 3, "stiffness": 1000, "damping": 500, "springDuration": 0.5]
+func headerMotion(reduced) = ["duration": reduced ? 0 : 0.2, "curve": "easeOut"]
 
 on metrics() {
-    plan = ["depth": tokens.navigationDepth ?? 3, "header": 0.2, "headerCurve": "easeOut", "springCurve": "linear", "stiffness": 1000, "damping": 500, "duration": 0.5,
+    let spring = slide(0)
+    let row = headerMotion(false)
+    plan = ["depth": tokens.navigationDepth ?? 3, "header": row.duration, "headerCurve": row.curve, "springCurve": "linear", "stiffness": spring.stiffness, "damping": spring.damping, "duration": spring.springDuration,
         "shadow": (tokens.modalShadowOpacity ?? 26) / 100, "radius": tokens.modalShadowRadius ?? 20]
 }
 
-Spacer()
+ZStack(alignment: .topLeading) {
+    ZStack(alignment: .topLeading) {
+        for page in navigation.pages key page.slot {
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Media(page.backdrop).fillWidth().fillHeight().opacity(page.opacity == 0 ? 1 : page.alpha)
+                        .animation(curve: slide(page.shade)).id(page.backdrop)
+                    Media(page.slot).fillWidth().fillHeight().id(page.slot)
+                    Media(page.bar).fillWidth().frame(height: tokens.navigationBarHeight ?? 64).id(page.bar)
+                }.fillWidth().fillHeight().opacity(page.opacity)
+                    .animation(duration: page.fade, curve: "easeOut")
+            }.fillWidth().fillHeight().offset(x: navigation.rtl ? -page.x : page.x)
+                .animation(curve: slide(page.slide))
+        }
+        if navigation.height > 0 || reserved > 0 {
+            Media(navigation.header).fillWidth().frame(height: navigation.extent).offset(y: -navigation.extent).id(navigation.header)
+        }
+    }.fillWidth().fillHeight().padding(bottom: reserved).offset(y: navigation.height)
+        .animation(curve: headerMotion(navigation.reduced)).id("rows")
+}.fillWidth().fillHeight().layoutDirection(.leftToRight)

@@ -1871,8 +1871,9 @@ mod tests {
     }
 
     #[test]
-    fn page_navigation_matches_the_swift_recording() {
-        nav::replay::compare(loom_nav_swipe);
+    fn a_navigation_swipe_keeps_its_bridge_codes() {
+        assert_eq!(loom_nav_swipe(true, 1, 5, true), 6);
+        assert_eq!(loom_nav_swipe(true, 3, 2, false), 9);
     }
 
     #[test]

@@ -2856,6 +2856,23 @@ fn is_hollow_of(
 
 impl PageLayout {
 
+    fn painted_motion(&self, element: u32) -> Option<&Motion> {
+        self.movers.motions.get(&element).filter(|m| m.paint == self.movers.paint)
+    }
+
+    pub fn implicit_motion(&self, element: u32) -> bool {
+        self.painted_motion(element).is_some_and(|m| {
+            m.opacity.runs() || m.dress.as_deref().is_some_and(|dress| dress.turn.runs())
+        })
+    }
+
+    pub fn implicit_offset_at(&self, element: u32, now: f64) -> [f64; 2] {
+        match self.painted_motion(element).and_then(|m| m.dress.as_deref()) {
+            Some(dress) => dress.turn.value(now).offset,
+            None => self.pose(element).offset,
+        }
+    }
+
     pub fn letters(&self, e: u32) -> Option<&ShownLetters> {
         self.movers.letters(e)
     }

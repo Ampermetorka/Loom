@@ -930,7 +930,9 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         None => Vec::new(),
                     };
                     fit_surface(live, &mut surface, reason)?;
-                    if let Some(split) = crate::split::show(live.split, id, Some(surface.now)) {
+                    if live.screen_stack.is_some() {
+                        perform(live, surface, &events, &scrolls, Output::Advance)?;
+                    } else if let Some(split) = crate::split::show(live.split, id, Some(surface.now)) {
                         let slot = crate::split::view_slot(live.page.session().document());
                         split.tell(slot, |told| {
                             let events: Vec<_> = events.iter().cloned().chain(told).collect();
@@ -1114,6 +1116,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         .ok()?;
                     return deadline(live);
                 }
+                [Input::Text("navigation"), ref args @ ..] => return screen_stack::request(live, args),
                 [Input::Text("flight"), ref args @ ..] => flights::deliver(live, args, &mut flights)?,
                 [Input::Text("rule"), time, name, args, slot] => {
                     let slot = integer::<usize>(slot).filter(|&i| i < session.state().len())?;

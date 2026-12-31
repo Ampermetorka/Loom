@@ -1,6 +1,9 @@
 use crate::pages::{Page, PageMetrics, ScreenNavigation, StageGeometry, Staging, Turn};
 use std::collections::VecDeque;
 
+mod presentation;
+pub use presentation::{Layer, ScreenStack};
+
 /// A page that left is taken out when its transition ends and asks with its turn. A forgotten turn keeps the
 /// page, so there has to be room for every page that can be shown before the first transition ends.
 const REMEMBERED_TURNS: usize = 4096;
@@ -91,6 +94,10 @@ impl Stack {
         self.screens.displayed
     }
 
+    pub fn previous(&self) -> Option<u64> {
+        self.screens.previous()
+    }
+
     pub fn locked(&self) -> bool {
         self.screens.locked
     }
@@ -107,7 +114,7 @@ impl Stack {
         Outcome { show, style, ..Outcome::default() }
     }
 
-    fn to_root(&mut self, empty: u64) -> Outcome {
+    pub fn to_root(&mut self, empty: u64) -> Outcome {
         if self.screens().first() != Some(&empty) {
             self.screens.insert(empty, 0);
         }
@@ -199,6 +206,12 @@ impl Stack {
         }
     }
 
+    pub fn transition(&mut self, screen: u64) -> u64 {
+        let turn = self.begin(screen);
+        self.commit(turn);
+        turn
+    }
+
     pub fn is_current(&self, turn: u64) -> bool {
         self.turn(turn).is_some_and(|turn| self.screens.is_current(turn))
     }
@@ -227,7 +240,7 @@ impl Stack {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Change {
     pub push: bool,
     pub interactive: bool,

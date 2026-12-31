@@ -62,6 +62,7 @@ mod pointer;
 pub(crate) mod pointer_lock;
 mod row_ways;
 pub(crate) mod navigation;
+mod screen_stack;
 mod offscreen;
 pub(crate) mod program;
 mod scene_keys;
@@ -146,6 +147,7 @@ struct LivePage {
     library: std::sync::Arc<library::Library>,
     page: Page<'static>,
     split: u64,
+    screen_stack: Option<Box<screen_stack::Navigation>>,
     surface: Surface,
     shown: (f64, f64),
 }
@@ -279,6 +281,7 @@ impl LivePage {
             page: *page,
             surface,
             split: 0,
+            screen_stack: None,
             shown: (f64::NAN, 0.),
         })
     }
@@ -3614,6 +3617,21 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
 }
 
 fn perform(
+    live: &mut LivePage,
+    surface: Surface,
+    events: &[Event<'_>],
+    scrolls: &[Scroll],
+    output: Output,
+) -> Option<Option<Vec<u8>>> {
+    let Some(mut nav) = live.screen_stack.take() else {
+        return perform_frame(live, surface, events, scrolls, output);
+    };
+    let result = screen_stack::render(&mut nav, live, surface, events, scrolls, output);
+    live.screen_stack = Some(nav);
+    result
+}
+
+fn perform_frame(
     live: &mut LivePage,
     surface: Surface,
     events: &[Event<'_>],

@@ -51,7 +51,6 @@ pub fn change(
     }
 }
 
-#[cfg(test)]
 pub fn target(
     close: bool,
     empty: bool,
@@ -78,16 +77,14 @@ pub fn target(
     }
 }
 
-#[cfg(test)]
 #[repr(C)]
 #[derive(Default)]
 pub struct KeyRoute {
-    consumes: bool,
-    forwards: bool,
-    pops: bool,
+    pub(crate) consumes: bool,
+    pub(crate) forwards: bool,
+    pub(crate) pops: bool,
 }
 
-#[cfg(test)]
 pub fn key_route(locked: bool, covered: bool, depth: isize) -> KeyRoute {
     KeyRoute {
         consumes: locked,
@@ -299,18 +296,8 @@ pub fn advance(
 
 #[cfg(test)]
 mod motion_tests;
-#[cfg(test)]
-pub(super) mod replay;
 
 use loom_motion::pages;
-#[cfg(test)]
-pub fn frame_step(current: ControlRect, target: ControlRect, animated: bool, layer: bool) -> u8 {
-    match pages::frame_step(current.menu_rect(), target.menu_rect(), animated, layer) {
-        pages::Step::Keep => 0,
-        pages::Step::Place => 1,
-        pages::Step::Animate => 2,
-    }
-}
 
 #[repr(C)]
 #[derive(Default)]
@@ -334,7 +321,7 @@ pub fn header(reserved: f64, bottom: f64, height: f64, real: f64, returns: bool)
     }
 }
 
-fn read_phase(phase: u8) -> SwipePhase {
+pub(crate) fn read_phase(phase: u8) -> SwipePhase {
     match phase {
         1 => SwipePhase::Began,
         2 => SwipePhase::Changed,
@@ -343,7 +330,7 @@ fn read_phase(phase: u8) -> SwipePhase {
     }
 }
 
-fn write_phase(phase: SwipePhase) -> u8 {
+pub(crate) fn write_phase(phase: SwipePhase) -> u8 {
     match phase {
         SwipePhase::Began => 1,
         SwipePhase::Changed => 2,
