@@ -3,10 +3,8 @@ import LoomBridge
 public struct LoomTextEdit: Equatable, Sendable {
     public enum EditKind: Sendable { case typing, deleting, other }
 
-    public enum Action: UInt32 {
+    enum Action: UInt32 {
         case select = 1, reset, type, erase, replace, drop, mark, compose, unmark, cancel, delete, undo, redo
-        case beginSession, beginBatch, endBatch, resetText, setSelection, setComposingText, commitText, setRegion, replaceText
-        case deleteAroundComposition, deleteAroundSelection, deleteCodePoints, finishComposition, endSession, revertEdit, redoEdit
     }
 
     public private(set) var text: String
@@ -19,37 +17,19 @@ public struct LoomTextEdit: Equatable, Sendable {
     private var editor: LoomBridgeObject?
     private(set) var state = LoomFieldOutput()
 
-    public static func == (lhs: Self, rhs: Self) -> Bool { equal(lhs, rhs, full: false) }
-
-    static func equal(_ lhs: Self, _ rhs: Self, full: Bool) -> Bool {
-        if full && (lhs.state.session != rhs.state.session || lhs.state.commits != rhs.state.commits || lhs.state.batch != rhs.state.batch) { return false }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
         guard lhs.limit == rhs.limit, lhs.allow == rhs.allow, lhs.multiline == rhs.multiline,
               lhs.anchor == rhs.anchor, lhs.caret == rhs.caret, lhs.text.utf8.elementsEqual(rhs.text.utf8) else { return false }
         guard let a = lhs.editor, let b = rhs.editor else {
             let held = lhs.editor == nil ? rhs : lhs
-            return !held.revertible && !held.canRedo && !held.isTyping && !held.isDeleting && held.state.batch == 0
+            return !held.revertible && !held.canRedo && !held.isTyping && !held.isDeleting
         }
-        return a === b || a.use { first in b.use { loom_field_edit_equal(first, $0, full) } }
+        return a === b || a.use { first in b.use { loom_field_edit_equal(first, $0) } }
     }
 
     package func withEditor<T>(_ run: (UInt64, [UInt8]) -> T) -> T {
         guard let editor else { return run(0, Array(text.utf8)) }
         return editor.use { run($0, []) }
-    }
-
-    mutating func attach(_ session: UInt64) { state.session = session }
-
-    mutating func assign(_ value: Self) {
-        if editor === value.editor && state.session == value.state.session { self = value; return }
-        let bytes = value.editor == nil ? Array(value.text.utf8) : []
-        let opened = withExtendedLifetime((self, value)) {
-            loom_field_edit_open(value.editor?.id ?? 0, bytes, bytes.count, state.session, editor?.id ?? 0)
-        }
-        guard let copy = try? LoomBridgeObject(opened) else { return }
-        var replacement = value
-        replacement.editor = copy
-        (replacement.state.session, replacement.state.commits, replacement.state.batch) = (state.session, state.commits, state.batch)
-        self = replacement
     }
 
     public init(_ text: String = "", limit: Int = 0, multiline: Bool = false) {
@@ -109,32 +89,26 @@ public struct LoomTextEdit: Equatable, Sendable {
     public func word(at offset: Int) -> Range<Int> { boundary(.word, offset) ?? 0..<0 }
 
     @discardableResult
-    mutating func send(_ action: Action, _ raw: String = "", start: Int = 0, end: Int = -1, position: Int = 0, count: Int = -1, pairs: [Int] = [], session: UInt64? = nil) -> LoomFieldOutput {
+    mutating func send(_ action: Action, _ raw: String = "", start: Int = 0, end: Int = -1, position: Int = 0, count: Int = -1, pairs: [Int] = []) -> LoomFieldOutput {
         if editor == nil || !isKnownUniquelyReferenced(&editor) {
             let initial = editor == nil ? Array(text.utf8) : []
-            let opened = loom_field_edit_open(editor?.id ?? 0, initial, initial.count, state.session, .max)
-            guard let copy = try? LoomBridgeObject(opened) else { return Self.failure }
+            let opened = loom_field_edit_open(editor?.id ?? 0, initial, initial.count)
+            guard let copy = try? LoomBridgeObject(opened) else { return LoomFieldOutput() }
             editor = copy
         }
-        guard let editor else { return Self.failure }
-        let input = LoomFieldInput(action: action.rawValue, multiline: multiline, checked: session != nil, session: session ?? 0, limit: max(0, limit),
+        guard let editor else { return LoomFieldOutput() }
+        let input = LoomFieldInput(action: action.rawValue, multiline: multiline, limit: max(0, limit),
                                    start: Int64(start), end: Int64(end), position: Int64(position), count: Int64(count))
         let bytes = Array(raw.utf8), rules = Array(allow.utf8)
         var next = editor.use { loom_field_edit($0, input, bytes, bytes.count, rules, rules.count, pairs, pairs.count) }
-        guard next.text.state == LOOM_BRIDGE_DONE else { return Self.failure }
+        guard next.text.state == LOOM_BRIDGE_DONE else { return LoomFieldOutput() }
         if next.text.id != 0 {
-            guard let bytes = try? next.text.bytes() else { return Self.failure }
+            guard let bytes = try? next.text.bytes() else { return LoomFieldOutput() }
             text = String(decoding: bytes, as: UTF8.self)
             next.text = LoomBridgeAnswer()
         }
         (state, anchor, caret, marked) = (next, next.anchor, next.caret, next.start < 0 ? nil : next.start..<next.end)
         return next
-    }
-
-    private static var failure: LoomFieldOutput {
-        var result = LoomFieldOutput()
-        result.rejected = true
-        return result
     }
 
     public mutating func place(_ offset: Int, extending: Bool = false) {

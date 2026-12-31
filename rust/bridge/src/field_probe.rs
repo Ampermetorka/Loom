@@ -5,7 +5,7 @@ fn with_text<T: Copy>(id: u64, text: *const u8, size: usize, missing: T, action:
     if id == 0 {
         return code_text(text, size, missing, |text| action(&TextEdit::new(text, 0, false)).unwrap_or(missing));
     }
-    super::saved(id).and_then(|editor| action(&editor.edit)).unwrap_or(missing)
+    super::saved(id).and_then(|editor| action(&editor)).unwrap_or(missing)
 }
 
 fn unit(edit: &TextEdit, cuts: &[usize], offset: usize, action: u32, forward: bool, windows: bool) -> Option<ShownRange> {
@@ -46,14 +46,14 @@ control_calls! {
 
 #[test]
 fn field_measurement_can_read_the_same_editor_again() {
-    let id = super::open(0, "first", 1, u64::MAX).id;
+    let id = super::open(0, "first").id;
     let read = with_text(id, b"".as_ptr(), 0, false, |edit| {
         let object = crate::find::<super::Editor>(id)?;
         let mut state = object.try_lock().ok()?;
-        std::sync::Arc::make_mut(&mut state).edit.reset("next");
+        std::sync::Arc::make_mut(&mut state).reset("next");
         Some(edit.text() == "first")
     });
     assert!(read);
-    assert_eq!(super::saved(id).unwrap().edit.text(), "next");
+    assert_eq!(super::saved(id).unwrap().text(), "next");
     assert!(crate::free(id));
 }

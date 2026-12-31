@@ -3,7 +3,7 @@ import LoomBridge
 import XCTest
 
 final class LoomBridgeTests: XCTestCase {
-    private func copied(_ input: [UInt8]) -> LoomBridgeAnswer { let id = loom_field_edit_open(0, input, input.count, 0, .max).id; defer { _ = loom_bridge_free(id) }; return loom_field_edit_committed(id) }
+    private func copied(_ input: [UInt8]) -> LoomBridgeAnswer { let id = loom_field_edit_open(0, input, input.count).id; defer { _ = loom_bridge_free(id) }; return loom_field_edit_committed(id) }
 
     func testAnAnswerIsReadWholeAndFreedOnce() throws {
         let input: [UInt8] = [0, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0]

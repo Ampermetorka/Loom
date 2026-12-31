@@ -2,15 +2,14 @@ import XCTest
 import LoomCore
 
 final class FieldEditModelTests: XCTestCase {
-    func testReplacingTheContentsKeepsTheSessionAndACopyKeepsItsOwnUndo() {
-        var field = LoomFieldEditor(text: "A", sessionID: 41)
-        XCTAssertTrue(field.event(.commitText, "B", cursor: 1, session: 41).committed)
+    func testACopyKeepsItsOwnUndo() {
+        var field = LoomTextEdit("A")
+        XCTAssertTrue(field.replace(with: "B"))
         var copy = field
-        field.edit = LoomTextEdit("C")
-        XCTAssertTrue(copy.event(.revertEdit).committed)
+        field.reset("C")
+        copy.revert()
         XCTAssertEqual(copy.text, "A")
-        XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 99).rejected)
-        XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 41).committed)
+        XCTAssertTrue(field.replace(with: "D"))
         XCTAssertEqual(field.text, "CD")
     }
 }

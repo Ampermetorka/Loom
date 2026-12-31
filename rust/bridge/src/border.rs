@@ -4302,12 +4302,12 @@ mod field_edit {
     mod geometry { include!("field_probe.rs"); }
     use super::{code_text, find, guard, lend, LoomBridgeAnswer, FAILED_ANSWER};
     use crate::page::interaction::field_rules;
-    use loom_runtime::controls::field::{EditKind, EditResult, FieldEditor, FieldInput};
+    use loom_runtime::controls::field::{EditKind, TextEdit};
     use std::sync::{Arc, Mutex};
 
-    type Editor = Mutex<Arc<FieldEditor>>;
+    type Editor = Mutex<Arc<TextEdit>>;
 
-    fn saved(id: u64) -> Option<Arc<FieldEditor>> {
+    fn saved(id: u64) -> Option<Arc<TextEdit>> {
         Some(find::<Editor>(id)?.lock().ok()?.clone())
     }
 
@@ -4316,8 +4316,6 @@ mod field_edit {
     struct Input {
         action: u32,
         multiline: bool,
-        checked: bool,
-        session: u64,
         limit: usize,
         start: i64,
         end: i64,
@@ -4334,98 +4332,57 @@ mod field_edit {
         start: usize,
         end: usize,
         undo: usize,
-        commits: u64,
-        batch: usize,
-        session: u64,
         typing: bool,
         deleting: bool,
         redo: bool,
         revertible: bool,
         accepted: bool,
-        changed: bool,
-        selected: bool,
-        marked: bool,
-        committed: bool,
-        rejected: bool,
     }
 
     const FAILED: Output = Output {
-        text: FAILED_ANSWER, anchor: 0, caret: 0, start: 0, end: 0, undo: 0, commits: 0, batch: 0, session: 0,
+        text: FAILED_ANSWER, anchor: 0, caret: 0, start: 0, end: 0, undo: 0,
         typing: false, deleting: false, redo: false, revertible: false, accepted: false,
-        changed: false, selected: false, marked: false, committed: false, rejected: true,
     };
 
-    fn open(id: u64, text: &str, session: u64, context: u64) -> LoomBridgeAnswer {
+    fn open(id: u64, text: &str) -> LoomBridgeAnswer {
         crate::keep(|_| 0, || {
-            let load = |key, value: &str| {
-                if key == 0 { Some(Arc::new(FieldEditor::new(value, false, 0, session))) }
-                else { saved(key) }
-            };
-            let mut editor = load(id, text)?;
-            if context != u64::MAX {
-                let mut base = load(context, "")?;
-                Arc::make_mut(&mut base).edit = Arc::unwrap_or_clone(editor).edit;
-                editor = base;
-            }
-            Some(Mutex::new(editor))
+            Some(Mutex::new(if id == 0 { Arc::new(TextEdit::new(text, 0, false)) } else { saved(id)? }))
         })
     }
 
     fn command(id: u64, input: Input, text: &str, allowed: &str, pairs: &[usize]) -> Option<Output> {
         let object = find::<Editor>(id)?;
         let mut state = object.lock().ok()?;
-        let editor = Arc::make_mut(&mut state);
+        let edit = Arc::make_mut(&mut state);
         let rules = field_rules(None);
-        editor.edit.limit = input.limit;
-        editor.edit.multiline = input.multiline;
-        if editor.edit.allow != allowed {
-            allowed.clone_into(&mut editor.edit.allow);
+        edit.limit = input.limit;
+        edit.multiline = input.multiline;
+        if edit.allow != allowed {
+            allowed.clone_into(&mut edit.allow);
         }
-        let previous = editor.edit.shared_text();
-        let Input { start, end, position, count, session, action, .. } = input;
+        let previous = edit.shared_text();
+        let Input { start, end, position, count, action, .. } = input;
         let index = |x: i64| x.max(0) as usize;
         let range = || index(start)..index(end);
         let target = || (end >= 0).then(range);
         let mut accepted = true;
-        let mut result = EditResult::default();
         match action {
-            1 => editor.edit.select(index(start), index(end)),
-            2 => editor.edit.reset(text),
+            1 => edit.select(index(start), index(end)),
+            2 => edit.reset(text),
             3..=5 => {
                 let kind = [EditKind::Typing, EditKind::Deleting, EditKind::Other][(action - 3) as usize];
-                accepted = editor.edit.replace_range(&rules, target(), text, kind).ok()?;
+                accepted = edit.replace_range(&rules, target(), text, kind).ok()?;
             }
-            6 => accepted = editor.edit.drop_text(&rules, text, index(position), target()).ok()?,
-            7 => editor.edit.mark_range(target(), text, (count >= 0).then(|| index(position)..index(count))),
-            8 => editor.edit.compose(&rules, range()).ok()?,
-            9 => editor.edit.unmark(&rules).ok()?,
-            10 => editor.edit.cancel(),
-            11 => editor.edit.delete(&pairs.chunks_exact(2).map(|p| p[0]..p[1]).collect::<Vec<_>>()),
-            12 => editor.edit.undo(),
-            13 => editor.edit.redo(),
-            14 => editor.begin_session(&rules, session).ok()?,
-            _ => {
-                let event = match action {
-                    15 => FieldInput::BeginBatch,
-                    16 => FieldInput::EndBatch,
-                    17 => FieldInput::Reset(text),
-                    18 => FieldInput::Select { start, end },
-                    19 => FieldInput::Compose { text, cursor: position },
-                    20 => FieldInput::Commit { text, cursor: position },
-                    21 => FieldInput::ComposeRegion { start, end },
-                    22 => FieldInput::Replace { start, end, text, cursor: position },
-                    23 | 24 => FieldInput::DeleteSurrounding { before: start, after: end, keeping_composition: action == 23 },
-                    25 => FieldInput::DeleteCodePoints { before: start, after: end },
-                    26 => FieldInput::FinishComposition,
-                    27 => FieldInput::EndSession,
-                    28 => FieldInput::Undo,
-                    29 => FieldInput::Redo,
-                    _ => return None,
-                };
-                result = editor.event(&rules, input.checked.then_some(session), event).ok()?;
-            }
+            6 => accepted = edit.drop_text(&rules, text, index(position), target()).ok()?,
+            7 => edit.mark_range(target(), text, (count >= 0).then(|| index(position)..index(count))),
+            8 => edit.compose(&rules, range()).ok()?,
+            9 => edit.unmark(&rules).ok()?,
+            10 => edit.cancel(),
+            11 => edit.delete(&pairs.chunks_exact(2).map(|p| p[0]..p[1]).collect::<Vec<_>>()),
+            12 => edit.undo(),
+            13 => edit.redo(),
+            _ => return None,
         }
-        let edit = &editor.edit;
         let text = if previous.as_ref() == edit.text() {
             LoomBridgeAnswer::empty(crate::DONE)
         } else {
@@ -4434,24 +4391,19 @@ mod field_edit {
         let mark = edit.marked().unwrap_or(usize::MAX..usize::MAX);
         Some(Output {
             text, anchor: edit.anchor(), caret: edit.caret(), start: mark.start, end: mark.end,
-            undo: edit.undo_depth(), commits: editor.commit_count, batch: editor.batch_depth(), session: editor.session,
-            typing: edit.is_typing(), deleting: edit.is_deleting(), redo: edit.can_redo(), revertible: edit.revertible(),
-            accepted, changed: result.text_changed, selected: result.selection_changed, marked: result.marked_changed,
-            committed: result.committed, rejected: result.rejected,
+            undo: edit.undo_depth(), typing: edit.is_typing(), deleting: edit.is_deleting(), redo: edit.can_redo(), revertible: edit.revertible(),
+            accepted,
         })
     }
 
-    fn equal(a: u64, b: u64, full: bool) -> Option<bool> {
-        let (first, second) = (saved(a)?, saved(b)?);
-        Some(if full { first == second } else { first.edit == second.edit })
-    }
+    fn equal(a: u64, b: u64) -> Option<bool> { Some(saved(a)? == saved(b)?) }
 
     control_calls! {
-        fn loom_field_edit_open(id: u64, text: *const u8, len: usize, session: u64, context: u64) -> LoomBridgeAnswer = FAILED_ANSWER,
-            code_text(text, len, FAILED_ANSWER, |s| open(id, s, session, context));
-        fn loom_field_edit_equal(a: u64, b: u64, full: bool) -> bool = false, a == b || equal(a, b, full).unwrap_or(false);
+        fn loom_field_edit_open(id: u64, text: *const u8, len: usize) -> LoomBridgeAnswer = FAILED_ANSWER,
+            code_text(text, len, FAILED_ANSWER, |s| open(id, s));
+        fn loom_field_edit_equal(a: u64, b: u64) -> bool = false, a == b || equal(a, b).unwrap_or(false);
         fn loom_field_edit_committed(id: u64) -> LoomBridgeAnswer = FAILED_ANSWER,
-            crate::bytes(|| Some(saved(id)?.edit.committed_text().as_bytes().to_vec()));
+            crate::bytes(|| Some(saved(id)?.committed_text().as_bytes().to_vec()));
         fn loom_field_edit(id: u64, request: Input, text: *const u8, len: usize, allow: *const u8, size: usize, pairs: *const usize, count: usize) -> Output = FAILED,
             code_text(text, len, FAILED, |s| code_text(allow, size, FAILED, |a| lend(pairs, count, |p|
                 p.and_then(|p| command(id, request, s, a, p)).unwrap_or(FAILED))));
