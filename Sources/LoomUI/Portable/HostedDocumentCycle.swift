@@ -2,11 +2,8 @@ import Foundation
 
 struct LoomHostedDocumentCycle {
     struct Pass: Equatable {
-        let resized: Bool
         let laysOut: Bool
         let renders: Bool
-        let animation: Double
-        let isExplicit: Bool
     }
 
     private(set) var isCommitted = false
@@ -41,12 +38,10 @@ struct LoomHostedDocumentCycle {
         return changed || measuredWidth != width
     }
 
-    mutating func pass(force: Bool, needsLayout: Bool, removes: Bool, size: CGSize, contentFrame: CGRect, animation: Double, structuralAnimation: Double) -> Pass {
-        let resized = laidOutSize != size || contentFrame != CGRect(origin: .zero, size: size)
-        let laysOut = force || resized || needsLayout
+    mutating func pass(force: Bool, needsLayout: Bool, removes: Bool, size: CGSize, contentFrame: CGRect, animation: Double) -> Pass {
+        let laysOut = force || needsLayout || laidOutSize != size || contentFrame != CGRect(origin: .zero, size: size)
         if laysOut { laidOutSize = size }
-        let duration = force ? 0 : animation > 0 ? animation : removes ? structuralAnimation : 0
-        return Pass(resized: resized, laysOut: laysOut, renders: laysOut || removes || duration > 0, animation: duration, isExplicit: !force && animation > 0)
+        return Pass(laysOut: laysOut, renders: laysOut || removes || animation > 0)
     }
 
     mutating func commit(measured: CGSize) -> Bool {

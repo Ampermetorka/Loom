@@ -11,10 +11,9 @@ final class GlassGroupLifecyclePolicyTests: XCTestCase {
         }
         XCTAssertFalse(update(nil, 4).recycle)
         XCTAssertFalse(update(4, 4).recycle)
-        XCTAssertTrue(update(0, 4).hostChanged)
-        XCTAssertTrue(update(4, 0).hostChanged)
-        XCTAssertTrue(update(4, -1).hostChanged)
-        XCTAssertFalse(update(0, 4, host: false).hostChanged)
+        XCTAssertTrue(update(0, 4).recycle)
+        XCTAssertTrue(update(4, 0).recycle)
+        XCTAssertTrue(update(4, -1).recycle)
         XCTAssertTrue(update(0, 4, host: false).recycle)
         XCTAssertFalse(update(4, 4, factory: false).enabled)
         var count = 1

@@ -21,10 +21,9 @@ enum LoomNativeControlChange {
         if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [LoomSecretEdit.report(value)]) }
     }
 
-    static func submit(_ text: String, of e: Element, in runtime: @autoclosure () -> LoomRustSession, field: LoomSecretField?, willPerform: () -> Void = {}) {
+    static func submit(_ text: String, of e: Element, in runtime: @autoclosure () -> LoomRustSession, field: LoomSecretField?) {
         guard e.style.secretField.isEmpty else { return submitSecret(text, of: e, in: runtime(), field: field) }
         guard let action = e.style.onTap else { return }
-        willPerform()
         runtime().perform(action: action, on: e, arguments: [.string(text)])
     }
 

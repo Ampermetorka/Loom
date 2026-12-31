@@ -12,6 +12,10 @@ final class FocusTraversalTests: XCTestCase {
         return session
     }
 
+    private func button(in root: Element) -> Element? {
+        root.kind == .button ? root : root.children.lazy.compactMap { self.button(in: $0) }.first
+    }
+
     func testPagerUsesTheSelectedPageEvenThroughARepeatingGroup() throws {
         let session = try session("""
         state page = 0
@@ -65,7 +69,7 @@ final class FocusTraversalTests: XCTestCase {
     func testTheRingFollowsTheFramesAHostDraws() throws {
         let session = try session("ScrollView { VStack(spacing: 0) { Button(\"Close\") {}.frame(width: 40, height: 20) } }")
         let runtime = session.runtime
-        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
+        let button = try XCTUnwrap(button(in: runtime.root))
         let moved = { (e: Element) in LoomFocusTraversal.absoluteFrame(e).offsetBy(dx: 10, dy: 30) }
         let ring = try XCTUnwrap(LoomFocusTraversal.ring(around: button, in: runtime, drawn: moved))
         XCTAssertEqual(ring.frame, moved(button).insetBy(dx: -3, dy: -3).intersection(moved(runtime.root).insetBy(dx: -3, dy: -3)))
@@ -81,7 +85,7 @@ final class FocusTraversalTests: XCTestCase {
         ScrollView { VStack(spacing: 0) { if shown { HStack { Button("Close") {}.hidden(own) }.hidden(outer) } } }
         """)
         let runtime = session.runtime
-        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
+        let button = try XCTUnwrap(button(in: runtime.root))
         func ring() -> CGRect? {
             _ = session.layout(in: size)
             return LoomFocusTraversal.ring(around: button, in: runtime)?.frame
@@ -114,7 +118,7 @@ final class FocusTraversalTests: XCTestCase {
         }.id("outer")
         """)
         let runtime = session.runtime
-        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
+        let button = try XCTUnwrap(button(in: runtime.root))
         XCTAssertNil(LoomFocusTraversal.ring(around: button, in: runtime))
         var moved: [String] = []
         LoomFocusTraversal.reveal(button) { parent, delta in

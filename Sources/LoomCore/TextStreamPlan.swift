@@ -30,12 +30,10 @@ public struct LoomTextStreamPlan: Equatable {
     public let duration: Double
     public let cover: CGRect
     public let outset: CGFloat
-    private let interrupted: Bool
 
     public init(size: CGSize, outset: CGSize, start: CGFloat, interrupted: Bool) {
         self.start = start
         self.outset = outset.width
-        self.interrupted = interrupted
         end = size.width + outset.width + Self.edgeWidth
         wait = interrupted ? 0 : 0.13
         duration = min(0.5, max(0.22, Double(end - start) / 420))

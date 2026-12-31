@@ -17,9 +17,9 @@ final class HostedDocumentCycleTests: XCTestCase {
     }
 
     private func pass(_ cycle: inout Cycle, force: Bool = false, needsLayout: Bool = false, removes: Bool = false, size: CGSize = CGSize(width: 40, height: 20),
-                      contentFrame: CGRect? = nil, animation: Double = 0, structural: Double = 0) -> Cycle.Pass {
+                      contentFrame: CGRect? = nil, animation: Double = 0) -> Cycle.Pass {
         cycle.pass(force: force, needsLayout: needsLayout, removes: removes, size: size, contentFrame: contentFrame ?? CGRect(origin: .zero, size: size),
-                   animation: animation, structuralAnimation: structural)
+                   animation: animation)
     }
 
     func testTheFirstUpdateIsComplete() {
@@ -82,24 +82,21 @@ final class HostedDocumentCycleTests: XCTestCase {
 
     func testOnlyWhatChangedIsLaidOutAndDrawn() {
         var cycle = committed()
-        XCTAssertEqual(pass(&cycle), .init(resized: false, laysOut: false, renders: false, animation: 0, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, needsLayout: true), .init(resized: false, laysOut: true, renders: true, animation: 0, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, force: true), .init(resized: false, laysOut: true, renders: true, animation: 0, isExplicit: false))
+        XCTAssertEqual(pass(&cycle), .init(laysOut: false, renders: false))
+        XCTAssertEqual(pass(&cycle, needsLayout: true), .init(laysOut: true, renders: true))
+        XCTAssertEqual(pass(&cycle, force: true), .init(laysOut: true, renders: true))
         let size = CGSize(width: 50, height: 20)
-        XCTAssertEqual(pass(&cycle, size: size), .init(resized: true, laysOut: true, renders: true, animation: 0, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, size: size), .init(resized: false, laysOut: false, renders: false, animation: 0, isExplicit: false))
+        XCTAssertEqual(pass(&cycle, size: size), .init(laysOut: true, renders: true))
+        XCTAssertEqual(pass(&cycle, size: size), .init(laysOut: false, renders: false))
         XCTAssertEqual(pass(&cycle, size: size, contentFrame: CGRect(x: 1, y: 0, width: 50, height: 20)),
-                       .init(resized: true, laysOut: true, renders: true, animation: 0, isExplicit: false))
+                       .init(laysOut: true, renders: true))
     }
 
-    func testAnimationsComeFromTheChangeOrTheHost() {
+    func testAnAnimatedOrRemovingChangeIsDrawn() {
         var cycle = committed()
-        XCTAssertEqual(pass(&cycle, animation: 0.3), .init(resized: false, laysOut: false, renders: true, animation: 0.3, isExplicit: true))
-        XCTAssertEqual(pass(&cycle, removes: true, animation: 0.3, structural: 0.2), .init(resized: false, laysOut: false, renders: true, animation: 0.3, isExplicit: true))
-        XCTAssertEqual(pass(&cycle, removes: true, structural: 0.2), .init(resized: false, laysOut: false, renders: true, animation: 0.2, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, removes: true), .init(resized: false, laysOut: false, renders: true, animation: 0, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, structural: 0.2), .init(resized: false, laysOut: false, renders: false, animation: 0, isExplicit: false))
-        XCTAssertEqual(pass(&cycle, force: true, removes: true, animation: 0.3, structural: 0.2), .init(resized: false, laysOut: true, renders: true, animation: 0, isExplicit: false))
+        XCTAssertEqual(pass(&cycle, animation: 0.3), .init(laysOut: false, renders: true))
+        XCTAssertEqual(pass(&cycle, removes: true), .init(laysOut: false, renders: true))
+        XCTAssertEqual(pass(&cycle, force: true, removes: true, animation: 0.3), .init(laysOut: true, renders: true))
     }
 
     private final class Host: LoomRuntimeDelegate, TextMeasurer {
@@ -127,7 +124,7 @@ final class HostedDocumentCycleTests: XCTestCase {
             let measures = cycle.measures(width: nil, changed: force || result.needsLayout)
             let measured = measures ? Cycle.fitted(engine.measurePage(runtime, CGSize(width: CGFloat.infinity, height: .infinity))) : cycle.intrinsicSize
             let pass = cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: measured,
-                                  contentFrame: runtime.root.frame, animation: result.animation, structuralAnimation: 0)
+                                  contentFrame: runtime.root.frame, animation: result.animation)
             if pass.laysOut {
                 engine.placePage(runtime, in: measured)
                 layouts += 1

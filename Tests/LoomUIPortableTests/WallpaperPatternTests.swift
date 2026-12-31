@@ -26,7 +26,6 @@ final class WallpaperPatternTests: XCTestCase {
     }
 
     private let size = CGSize(width: 100, height: 200)
-    private let args = LoomWallpaperPatternArgs(size: nil, tiled: true, blend: true, opacity: 0.5, fromBottom: true)
 
     func testAReadyPatternIsReturnedAtOnceAndLoadedOnce() throws {
         let source = Source(), pattern = LoomWallpaperPattern(), dots = try image()
@@ -44,9 +43,7 @@ final class WallpaperPatternTests: XCTestCase {
         let source = Source(), pattern = LoomWallpaperPattern(), dots = try image(), waves = try image()
         var arrivals: [String] = []
         XCTAssertNil(pattern.load("dots", from: source, size: size, scale: 2) { arrivals.append("dots") })
-        pattern.args = args
         XCTAssertNil(pattern.load("waves", from: source, size: size, scale: 2) { arrivals.append("waves") })
-        XCTAssertNil(pattern.args)
         XCTAssertEqual(source.cancelled, [0])
         source.loads[0].deliver(dots, false)
         XCTAssertNil(pattern.image)
@@ -64,12 +61,10 @@ final class WallpaperPatternTests: XCTestCase {
         XCTAssertEqual(source.cancelled, [0])
         guard source.loads.count == 2 else { return XCTFail("a bigger size loaded nothing") }
         source.loads[1].deliver(dots, false)
-        pattern.args = args
         XCTAssertTrue(load(CGSize(width: 90, height: 200), 1) === dots)
         XCTAssertEqual(source.loads.count, 2)
         XCTAssertTrue(load(size, 2) === dots)
         XCTAssertEqual(source.loads.last?.scale, 2)
-        XCTAssertEqual(pattern.args, args)
         source.loads[1].deliver(nil, false)
         source.loads[2].deliver(nil, false)
         XCTAssertTrue(pattern.image === dots)
@@ -80,14 +75,12 @@ final class WallpaperPatternTests: XCTestCase {
         XCTAssertEqual(source.loads.last?.size, CGSize(width: 101, height: 10))
     }
 
-    func testDroppingAPatternCancelsItAndForgetsHowItWasDrawn() throws {
+    func testDroppingAPatternCancelsItsRequest() throws {
         let source = Source(), pattern = LoomWallpaperPattern(), dots = try image()
         pattern.drop()
         XCTAssertNil(pattern.load("dots", from: source, size: size, scale: 2) { XCTFail() })
-        pattern.args = args
         pattern.drop()
         XCTAssertEqual(pattern.name, "")
-        XCTAssertNil(pattern.args)
         XCTAssertEqual(source.cancelled, [0])
         source.loads[0].deliver(dots, false)
         XCTAssertNil(pattern.image)

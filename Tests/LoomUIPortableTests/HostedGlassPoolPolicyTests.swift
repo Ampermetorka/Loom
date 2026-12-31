@@ -44,16 +44,8 @@ final class HostedGlassPoolPolicyTests: XCTestCase {
         }
     }
 
-    func testHeldBoundsSettlementAndClip() {
+    func testClipRadiusFitsTheSmallerSide() {
         let target = CGSize(width: 20, height: 40)
-        let held = Policy.heldSize(current: CGSize(width: 30, height: 10), target: target)
-        XCTAssertEqual(held, CGSize(width: 30, height: 40))
-        XCTAssertEqual(Policy.heldSize(current: .zero, target: target), target)
-        var generation = Int.max
-        let pending = Policy.advanceSettlement(&generation)
-        XCTAssertEqual(pending, Int.min)
-        Policy.advanceSettlement(&generation)
-        XCTAssertNotEqual(generation, pending)
         XCTAssertEqual(Policy.clipRadius(18, size: target, clip: true), 10)
         XCTAssertEqual(Policy.clipRadius(3, size: target, clip: true), 3)
         XCTAssertEqual(Policy.clipRadius(18, size: target, clip: false), 0)
@@ -66,21 +58,10 @@ final class HostedGlassPoolPolicyTests: XCTestCase {
               case .none = Policy.mask(.null, images: { $0 }, hasPath: false) else { return XCTFail() }
     }
 
-    func testOutlineShiftAndCompatiblePaths() {
+    func testOutlineShift() {
         let normal = Policy.shift(offset: 3, flipped: false, height: 20)
         let flipped = Policy.shift(offset: 3, flipped: true, height: 20)
         XCTAssertEqual([normal.scaleY, normal.x, normal.y], [1, 3, 3])
         XCTAssertEqual([flipped.scaleY, flipped.x, flipped.y], [-1, 3, 17])
-        func previous(_ old: String?, animating: Bool = true, geometryOnly: Bool = false, curve: Int? = 1) -> String? {
-            Policy.outlineAnimation(animating: animating, geometryOnly: geometryOnly, curve: curve,
-                                    previous: old, path: "ab", elementCount: { $0.count })?.1
-        }
-        XCTAssertEqual(previous("cd"), "cd")
-        XCTAssertNil(previous("cd", animating: false))
-        XCTAssertNil(previous("cd", geometryOnly: true))
-        XCTAssertNil(previous("cd", curve: nil))
-        XCTAssertNil(previous(nil))
-        XCTAssertNil(previous("ab"))
-        XCTAssertNil(previous("abc"))
     }
 }

@@ -72,8 +72,7 @@ extension TextSystem: LoomContextTextSystem {}
 extension LoomPlatformContext {
     static func textSystem(theme: LoomTheme) -> LoomContextTextSystem? { TextSystem(theme: theme, hostTextRegistry: nil) }
 }
-final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout, LoomSeedObserver {
-    var onSeed: ((Int) -> Void)?
+final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout {
     var theme: LoomTheme {
         didSet {
             if detachedTextSystem?.theme.sameFonts(theme) == false { detachedTextSystem = nil }

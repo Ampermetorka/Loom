@@ -109,7 +109,6 @@ public final class TextBlock {
     let widths: [Double]
     let quotes: [QuoteBox]
     let mirrored: [Bool]
-    var speech: (text: String, turned: Bool, runs: LoomFieldTextRuns)?
     var stamp = 0 { didSet { layout.stamp = stamp } }
 
     var lines: Int { bounds.count }

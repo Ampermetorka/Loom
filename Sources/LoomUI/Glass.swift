@@ -37,7 +37,6 @@ final class LoomGlass {
 
     private func setSurface(_ next: LoomGlassTemplatePlan.Surface, tint: CGColor?) {
         if fallback && next == .template {
-            root.removeAnimation(forKey: "cornerRadius")
             root.cornerRadius = 0
         }
         surface = next
@@ -75,40 +74,16 @@ final class LoomGlass {
         }
     }
 
-    func layout(size: CGSize, radius: CGFloat, curve: LoomCurve?) {
-        guard let update = layerLayout.update(size: size, radius: radius, animated: curve != nil, includesBackdrop: !fallback && backdrop != nil) else { return }
-        let animationCurve = update.animationStartRadius == nil ? nil : curve
+    func layout(size: CGSize, radius: CGFloat) {
+        guard let update = layerLayout.update(size: size, radius: radius, includesBackdrop: !fallback && backdrop != nil) else { return }
         root.frame = update.frame
         if fallback {
-            if let c = animationCurve, let start = update.animationStartRadius {
-                root.add(c.animation(keyPath: "cornerRadius", from: start), forKey: "cornerRadius")
-            }
             root.cornerRadius = update.radius
             return
         }
-        for l in sized {
-            if let c = animationCurve {
-                let from = l.presentation() ?? l
-                l.add(c.animation(keyPath: "bounds", from: NSValue(rect: from.bounds)), forKey: "bounds")
-                l.add(c.animation(keyPath: "position", from: NSValue(point: from.position)), forKey: "position")
-            }
-            l.frame = update.frame
-        }
-        for l in rounded {
-            if let c = animationCurve {
-                l.add(c.animation(keyPath: "cornerRadius", from: (l.presentation() ?? l).cornerRadius), forKey: "cornerRadius")
-            }
-            l.cornerRadius = update.radius
-        }
-        if let b = backdrop, let parameters = update.backdrop {
-            parameters.forEachParameter { name, value, start in
-                let path = "filters.glassBackground.\(name)"
-                if let c = animationCurve, let start {
-                    b.add(c.animation(keyPath: path, from: start), forKey: path)
-                }
-                b.setValue(value, forKeyPath: path)
-            }
-        }
+        for l in sized { l.frame = update.frame }
+        for l in rounded { l.cornerRadius = update.radius }
+        for (name, value) in update.backdrop { backdrop?.setValue(value, forKeyPath: "filters.glassBackground.\(name)") }
     }
 
     func outline(_ path: CGPath?, tint: CGColor?) {
@@ -233,14 +208,6 @@ protocol LoomGlassHost: LoomEffectHost {
 }
 
 extension LoomGlassHost {
-    static func glassTransition(_ curve: LoomCurve) -> LoomGlassTransition {
-        switch curve.kind {
-        case let .timing(name): return LoomGlassTransition(duration: curve.duration, timingFunction: curve.timingFunction(name))
-        case let .bezier(a, b, c, d): return LoomGlassTransition(duration: curve.duration, timingFunction: CAMediaTimingFunction(controlPoints: Float(a), Float(b), Float(c), Float(d)))
-        case .spring: return LoomGlassTransition(duration: curve.duration, timingFunction: CAMediaTimingFunction(name: .easeOut))
-        }
-    }
-
     func applyHostedGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ v: Value, factory: LoomGlassFactory) {
         guard hostView?.hostLayer is LoomRootLayer else { return }
         let size = l.bounds.size
@@ -304,16 +271,7 @@ extension LoomGlassHost {
         if resized { slot.resizeWrapper(size) }
         if LoomHostedGlassPoolPolicy.needsUpdate(blends: false, resized: resized, specChanged: slot.spec != spec,
                                                  generationChanged: slot.generation != themeGeneration) {
-            let morphs = resized && slot.size != .zero && l.animating
-            if morphs, !s.pathData.isEmpty, let curve = l.curve {
-                let held = LoomHostedGlassPoolPolicy.heldSize(current: slot.heldSize ?? slot.size, target: size)
-                slot.glass.update(spec, size: held, transition: nil)
-                slot.heldSize = held == size ? nil : held
-                if held != size { settleHeldGlass(slot, owner: l, after: curve.delay + curve.duration) }
-            } else {
-                slot.glass.update(spec, size: size, transition: morphs ? l.curve.map(Self.glassTransition) : nil)
-                slot.heldSize = nil
-            }
+            slot.glass.update(spec, size: size, transition: nil)
             slot.spec = spec
             slot.size = size
             slot.generation = themeGeneration
@@ -331,15 +289,6 @@ extension LoomGlassHost {
         }
     }
 
-    private func settleHeldGlass(_ slot: LoomHostedGlassSlot, owner l: LoomLayer, after delay: Double) {
-        let generation = LoomHostedGlassPoolPolicy.advanceSettlement(&slot.settleGeneration)
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) { [weak slot, weak l] in
-            guard let slot, let l, slot.settleGeneration == generation, slot.owner === l, slot.heldSize != nil, let spec = slot.spec else { return }
-            slot.heldSize = nil
-            LoomLayerTransaction.still { slot.glass.update(spec, size: slot.size, transition: nil) }
-        }
-    }
-
     func shapeGlass(_ target: CALayer, _ l: LoomLayer, _ data: String, offset: CGFloat = 0) {
         guard let outline = glassOutline(l, data) else {
             if target.mask is LoomGlassOutlineMask { target.mask = nil }
@@ -351,12 +300,6 @@ extension LoomGlassHost {
         let mask = target.mask as? LoomGlassOutlineMask ?? LoomGlassOutlineMask()
         let frame = CGRect(origin: .zero, size: target.bounds.size)
         if mask.frame != frame { mask.frame = frame }
-        if let (curve, old) = LoomHostedGlassPoolPolicy.outlineAnimation(
-            animating: l.animating, geometryOnly: l.geometryOnly, curve: l.curve,
-            previous: (mask.presentation() ?? mask).path, path: path, elementCount: LoomSurfaceValues.elementCount
-        ) {
-            mask.add(curve.animation(keyPath: "path", from: old), forKey: "path")
-        }
         if mask.path != path { mask.path = path }
         if target.mask !== mask { target.mask = mask }
     }
@@ -370,8 +313,6 @@ extension LoomGlassHost {
         slot.unmount(from: hostView?.hostLayer as? LoomRootLayer)
         slot.size = .zero
         slot.generation = -1
-        slot.heldSize = nil
-        LoomHostedGlassPoolPolicy.advanceSettlement(&slot.settleGeneration)
         hostedGlassPool.recycle(slot, backdrop: slot.backdrop)
     }
 
@@ -417,7 +358,7 @@ extension LoomGlassHost {
         }
         if g.root.superlayer !== l { l.insertSublayer(g.root, at: 0) }
         g.configure(key: key, tint: tint, border: border)
-        g.layout(size: l.bounds.size, radius: spec.radius, curve: l.animating ? l.curve : nil)
+        g.layout(size: l.bounds.size, radius: spec.radius)
         shapeGlass(g.root, l, s.pathData)
         g.outline((g.root.mask as? LoomGlassOutlineMask)?.path, tint: tint)
     }

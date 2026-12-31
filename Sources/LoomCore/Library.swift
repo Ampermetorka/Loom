@@ -179,7 +179,6 @@ public final class LoomCallToken {
     private var cancelled = false
     private var cancelHandlers: [() -> Void] = []
     private var timeoutWaived = false
-    weak var timeoutOwner: LoomCallToken?
     private let deliver: (Result<Value, LoomCallError>) -> Void
 
     public init(deliver: @escaping (Result<Value, LoomCallError>) -> Void) {
@@ -207,7 +206,6 @@ public final class LoomCallToken {
     }
 
     public func waiveTimeout() {
-        if let timeoutOwner { return timeoutOwner.waiveTimeout() }
         lock.lock()
         timeoutWaived = true
         lock.unlock()

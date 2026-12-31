@@ -17,35 +17,10 @@ public enum LoomMaterialKind: String, CaseIterable, Equatable, Sendable {
         case .window, .hudWindow, .titlebar, .popover: return false
         }
     }
-
-    public var isDarkMaterial: Bool {
-        self == .dark || self == .ultraDark
-    }
-}
-
-public struct LoomMaterialBackdrop: Equatable, Sendable {
-    public let blur: Double
-    public let saturation: Double
-    public let toneRGB: UInt32?
-    public let toneAlpha: Double
-    public let darkenRGB: UInt32?
-    public let plainAlpha: Double
-    public let solidRGB: UInt32?
-
-    public init(blur: Double, saturation: Double, toneRGB: UInt32? = nil, toneAlpha: Double = 0, darkenRGB: UInt32? = nil, plainAlpha: Double = 0, solidRGB: UInt32? = nil) {
-        self.blur = blur
-        self.saturation = saturation
-        self.toneRGB = toneRGB
-        self.toneAlpha = toneAlpha
-        self.darkenRGB = darkenRGB
-        self.plainAlpha = plainAlpha
-        self.solidRGB = solidRGB
-    }
 }
 
 public enum LoomMaterialRule {
     public static let standardTintAlpha: CGFloat = 0.2
-    public static let materialBlurRadius: Double = 30
     public static let maxBlurRadius: Double = 200
 
     public static func isDark(_ appearance: String?, themeDark: Bool) -> Bool {
@@ -58,27 +33,6 @@ public enum LoomMaterialRule {
 
     public static func clampedBlur(_ value: Double?, fallback: Double, limit: Double = maxBlurRadius) -> Double {
         min(limit, max(0, value ?? fallback))
-    }
-
-    public static func blurSaturation(for material: LoomMaterialKind, isDark: Bool) -> Double {
-        isDark || material.isDarkMaterial ? 2.4 : 2.2
-    }
-
-    public static func backdrop(for material: LoomMaterialKind, isDark: Bool) -> LoomMaterialBackdrop {
-        let saturation = blurSaturation(for: material, isDark: isDark)
-        switch material {
-        case .window, .hudWindow, .titlebar, .popover:
-            return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, plainAlpha: Double(standardTintAlpha))
-        case .light:
-            return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, toneRGB: 0xffffff, toneAlpha: 0.3, darkenRGB: 0xf0f0f0, solidRGB: 0xf0f0f0)
-        case .dark:
-            return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, toneRGB: 0x1e1e1e, toneAlpha: 0.6, solidRGB: 0x1e1e1e)
-        case .ultraDark:
-            return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, toneRGB: 0x0d0d0d, toneAlpha: 0.7, solidRGB: 0x0d0d0d)
-        case .menu, .selection:
-            let solid: UInt32 = isDark ? 0x282828 : 0xf6f6f6
-            return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, toneRGB: solid, toneAlpha: 0.6, solidRGB: solid)
-        }
     }
 }
 

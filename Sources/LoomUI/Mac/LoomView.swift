@@ -44,7 +44,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private static let runtimeLock = NSLock()
     private var publishedRuntime: LoomRustSession
     public let textSystem: TextSystem
-    private let startsWithColdTextCache: Bool
     public let layoutEngine: LoomHostLayout
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
@@ -58,9 +57,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var concealedInteractionLayers: [String: Set<CALayer>] = [:]
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
     var raisedView: LoomRaisedView?, belowView: LoomRaisedView?
-    @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)? {
-        didSet { (runtime.environment as? ContextEnvironment)?.onSeed = traceFrame == nil ? nil : { [weak self] in self?.runtime.traceInput?("seed", "random", [.int($0)]) } }
-    }
+    @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)?
     var plugins: [LoomViewPlugin] = []
     var rowPinFollowers: [LoomRowPinFollower] = [], composer: LoomTransformComposer?, hitTransforms = false
     public var onEmit: ((String, [Value]) -> Void)?
@@ -70,7 +67,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var storedOnUpdate: ((LoomMetrics) -> Void)?
     public var onUpdate: ((LoomMetrics) -> Void)? { get { storedOnUpdate } set { var v = newValue; swap(&v, &storedOnUpdate) } }
     public var onSegmentPick: ((Element, Int) -> Void)?
-    @_spi(LoomTools) public var onFieldSubmit: ((Element) -> Void)?
     public weak var segmentAccessibilityParent: NSView?
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var structuralAnimation = 0.0 { didSet { if structuralAnimation != oldValue { runtime.pageSession?.setStructuralAnimation(structuralAnimation) } } }
@@ -854,7 +850,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             environment.theme = tokenTheme
             environment.textSystem = pipeline.textSystem
         }
-        self.startsWithColdTextCache = pipeline.textSystem.sharedBoxes?.count == 0
         pipeline.renderer.pagers = initialRuntime.hasPagers
         pipeline.layoutEngine.holdsHiddenPages = initialRuntime.hasPagers && !initialRuntime.hasGeometryBindings
         super.init(frame: frame)
@@ -1267,12 +1262,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let groupsControls = !natives.isEmpty
         if groupsControls { LoomLayerTransaction.joinRunLoopCommit() }
         if groupsControls { LoomLayerTransaction.begin() }
-        renderer.slideCurve = holdsStill ? nil : curve
         renderer.resizeRoot(contentFrame)
         heldRows.finishUpdate()
         if runtime.dropTargets, !dropRegistered { registerDropTypesIfNeeded() }
         if !interactionHidden.isEmpty { applyInteractionHidden() }
-        renderer.slideCurve = nil
         if !plugins.isEmpty { for p in plugins where !presentsPageScenes || (p as? LoomPageScene)?.usesPageScene != true { p.didRender(self) } }
         if !rowPinFollowers.isEmpty { notePinnedRowsRendered() }
         if hasTooltips, !isLiveResizing { syncTooltips() }
@@ -1857,7 +1850,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             (n as? LoomLineFieldControl)?.onCommand = takesCommand
             input.onSubmit = { [weak self, weak e] text in
                 guard let self = self, let e = e else { return }
-                LoomNativeControlChange.submit(text, of: e, in: self.runtime, field: self.secretFields[e.style.secretField]) { self.onFieldSubmit?(e) }
+                LoomNativeControlChange.submit(text, of: e, in: self.runtime, field: self.secretFields[e.style.secretField])
             }
             attachSecretField(e, n)
         }
@@ -2224,7 +2217,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         case .submitSecret:
             performSecretSubmit(e, (control as? NSTextField)?.stringValue ?? "")
         case let .submit(a):
-            onFieldSubmit?(e)
             refreshingEditor(id, e, control, textView) {
                 runtime.perform(action: a, on: e, arguments: [.string((control as? NSTextField)?.stringValue ?? "")],
                                 directInput: event.map { !$0.isARepeat } == true)
@@ -3374,8 +3366,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func navigateScroll(_ e: Element, by dy: CGFloat) {
-        renderer.navigating = true
-        defer { renderer.navigating = false }
         moveScroll(e, by: dy)
     }
 

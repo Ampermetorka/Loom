@@ -17,7 +17,5 @@ final class VariableBlurPlanTests: XCTestCase {
         XCTAssertFalse(LoomVariableBlurPlan.isVariableBlur(material: "glass"))
         XCTAssertTrue(LoomVariableBlurPlan.isTopFade(fade: "top"))
         XCTAssertFalse(LoomVariableBlurPlan.isTopFade(fade: "bottom"))
-        XCTAssertTrue(LoomVariableBlurPlan.shouldAnimateBounds(hasCurve: true, currentSize: CGSize(width: 10, height: 10)))
-        XCTAssertFalse(LoomVariableBlurPlan.shouldAnimateBounds(hasCurve: true, currentSize: .zero))
     }
 }

@@ -43,24 +43,6 @@ final class FieldSpeechTests: DesktopTextTestCase {
         }
     }
 
-    func testTheRunsOfAnUnchangedTextAreKept() throws {
-        let screen = try note("ab שלום 12"), text = "ab שלום 12"
-        func block() throws -> TextBlock {
-            let e = try XCTUnwrap(node(screen).element), field = screen.painter.field
-            return FieldLayout(e, screen.type, field: field, texts: screen.painter.texts).block
-        }
-        XCTAssertEqual(try speech(screen).runs, LoomFieldTextRuns(text, lineStarts: [0]))
-        XCTAssertEqual(try block().speech?.runs, try speech(screen).runs)
-        try select(screen, "0 0 0 0")
-        XCTAssertTrue(try speech(screen).runs.runs.contains(where: \.isBackwards))
-        XCTAssertEqual(try block().speech?.turned, true)
-        try block().speech?.runs = LoomFieldTextRuns("kept", lineStarts: [0])
-        XCTAssertEqual(try speech(screen).runs, LoomFieldTextRuns("kept", lineStarts: [0]))
-        screen.type("x")
-        screen.frame(size, scale: 1, time: 0)
-        XCTAssertEqual(texts(try speech(screen), "x" + text).joined(), "x" + text)
-    }
-
     func testNothingIsDescribedWithoutAScreenReader() throws {
         let screen = try note("one two")
         try select(screen, "0 0 0 0")

@@ -154,10 +154,7 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     }
     final var themeSlot: Int32 = -1
     final var themeBits: ThemeBits = []
-    final var animating = false
-    final var geometryOnly = false
     final var surface: LoomSurface?
-    final var curve: LoomCurve?
     final var isDisplacementMap = false {
         didSet {
             name = isDisplacementMap ? LoomBackdropDisplacement.mapName : nil
@@ -180,7 +177,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     var playingHostIndex: Int?
     static var geometryGeneration = 0
 
-    var hasEffectSublayers = false
     var mayMove = false
     var hasFilters = false
     var pressTransform: CATransform3D?
@@ -1070,12 +1066,10 @@ final class TextLayer: LoomLayer {
     var box: TextBox?
     private static let black = LoomTheme.rgb(0)
     var color: CGColor = TextLayer.black
-    var stateColor: CGColor?
     var inset = Insets()
     var align: Align = .start
     var renderedKey: TextRasterizer.Key?
     var generation = 0
-    var placedAlone = false
     var selection: (range: NSRange, color: CGColor)? {
         didSet {
             if tileWork != nil, let box, box.key.host == nil, renderedKey?.box == box.serial { return }
@@ -1169,7 +1163,7 @@ final class TextLayer: LoomLayer {
             if let layer = rectangularSelectionLayer {
                 rectangularSelectionLayer = nil
                 layer.removeFromSuperlayer()
-                liftGlyphs(hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+                liftGlyphs(false)
             }
             return
         }
@@ -1386,7 +1380,6 @@ final class TextLayer: LoomLayer {
         textChanges = 0
         configured = false
         syncOnce = false
-        placedAlone = false
         rectangularSelectionLayer?.removeFromSuperlayer()
         rectangularSelectionLayer = nil
         glyphs?.removeFromSuperlayer()
@@ -1422,9 +1415,9 @@ final class TextLayer: LoomLayer {
 
     override func configure(_ e: Element, theme: LoomTheme) {
         let newBox = (e.textLayout as? TextBox)?.piece(for: e.style.glyphRange, keeping: box)
-        let keepsColor = configured && stateColor == nil && newBox === box && newBox?.ownsEveryColor == true && configuredInk == newBox?.inkVersion
+        let keepsColor = configured && newBox === box && newBox?.ownsEveryColor == true && configuredInk == newBox?.inkVersion
         configuredInk = newBox?.inkVersion ?? 0
-        let c = keepsColor ? color : stateColor ?? theme.color(e.effectiveForeground, default: "text")
+        let c = keepsColor ? color : theme.color(e.effectiveForeground, default: "text")
         if selection != nil, newBox?.string != box?.string { selection = nil }
         if revealed, !keepsReveal(newBox) {
             revealed = false
@@ -1453,7 +1446,7 @@ final class TextLayer: LoomLayer {
         align = style.textAlign
         pathSpec = LoomTextPathSpec(style.alongPath)
         updatePathLetters()
-        liftGlyphs(pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        liftGlyphs(pathLetters != nil)
         glyphs?.opacity = pathLetters == nil ? 1 : 0
         updateRectangularSelection()
         refresh()
@@ -1488,7 +1481,7 @@ final class TextLayer: LoomLayer {
         textTrack = nil
         track?.removeFromSuperlayer()
         glyphs?.removeAnimation(forKey: TextLayer.textTrackKey)
-        liftGlyphs(pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        liftGlyphs(pathLetters != nil)
     }
 
     private(set) var pathLetters: TextPathLetters?
@@ -1817,8 +1810,6 @@ final class TextLayer: LoomLayer {
 
     private var holdsEmoji: Bool { emoji?.isEmpty == false }
 
-    func rehostEmoji(in view: LoomHost?) { emoji?.rehost(in: view) }
-
     private func removeDust() {
         while let layer = dust.popLast() { layer.retireFromSuperlayer() }
     }
@@ -2141,7 +2132,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         fixed = nil
         plainKey = nil
         if !keepContents, contents != nil { contents = nil }
-        bakesTransforms = false
         stateImage = nil
         stateTint = nil
         shownTint = nil
@@ -2195,8 +2185,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         layer.sublayers?.forEach { endRequests(under: $0) }
     }
 
-    var bakesTransforms = false
-
     static func gravity(_ mode: String) -> CALayerContentsGravity {
         if mode.hasPrefix("slice") || mode.hasPrefix("nine") || mode.hasPrefix("viewport") { return .resize }
         return ordinaryGravity(mode)
@@ -2234,7 +2222,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         if appliedGravity != gravity { contentsGravity = gravity }
         if !transforms, ImageLayer.clips(mode), !modelMasksToBounds { masksToBounds = true }
         let options = transforms ? ImageLayer.options(e) : LoomImageOptions()
-        bakesTransforms = transforms
         if transforms {
             if modelCornerRadius != 0 { cornerRadius = 0 }
             if hasFilters || filters != nil { filters = nil }
@@ -2324,8 +2311,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
             if let renderer = imageRenderer, renderer.imagesReleased { (renderer.hostView as? LoomView)?.rearmImageRelease() }
             if let fade { crossfade(fade) }
         }
-        if animating { LoomLayerTransaction.still { contents = image } }
-        else { contents = image }
+        contents = image
         if LoomShaders.live > 0 { LoomShaders.contentsChanged() }
         LoomNativeSnapshotState.contentsChanged()
     }
@@ -2420,7 +2406,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
             if !e.style.holdsFirst, let held = picture.letGo() { applyLoaded(held.image, animated: false) }
             return
         }
-        bakesTransforms = false
         if isSourceBacked || request != nil {
             removeAnimation(forKey: "contents")
             reset()
@@ -2706,19 +2691,12 @@ final class LetterLayer: LoomActionlessCALayer {}
 final class LoomBakedGlassLayer: LoomActionlessCALayer {}
 
 open class SimpleLayer: CALayer {
-    public var didEnterHierarchy: (() -> Void)?
     public var didExitHierarchy: (() -> Void)?
     public var isInHierarchy: Bool = false {
         didSet {
-            if isInHierarchy {
-                didEnterHierarchy?()
-            } else {
-                didExitHierarchy?()
-            }
+            if !isInHierarchy { didExitHierarchy?() }
         }
     }
-
-    public var onDraw: ((CALayer, CGContext) -> Void)?
 
     override open func action(forKey event: String) -> CAAction? {
         if event == kCAOnOrderIn {
@@ -2746,11 +2724,6 @@ open class SimpleLayer: CALayer {
 
     required public convenience init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    open override func draw(in ctx: CGContext) {
-        super.draw(in: ctx)
-        onDraw?(self, ctx)
     }
 }
 

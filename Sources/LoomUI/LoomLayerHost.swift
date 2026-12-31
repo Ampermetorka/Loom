@@ -17,7 +17,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     public var onIntrinsicSizeChange: ((CGSize) -> Void)?
     public var intrinsicSize: CGSize { cycle.intrinsicSize }
     public private(set) var renderPasses = 0
-    public var structuralAnimation: Double = 0
 
     let pipeline: LoomPipeline
     let content = LoomPlaneLayer.make()
@@ -193,7 +192,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         let size = sizesToFit ? measured : layer.bounds.size
         if size != layer.bounds.size { setBounds(size) }
         let pass = cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: size, contentFrame: content.frame,
-                              animation: result.animation, structuralAnimation: structuralAnimation)
+                              animation: result.animation)
         guard page.present(size, layout: pass.laysOut) else { return }
         if pass.renders || !result.changed.isEmpty { renderPasses += 1 }
         foregroundSlot?.align()

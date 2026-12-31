@@ -5,7 +5,6 @@ public struct LoomControlKeyframeStep: Equatable {
 
 public struct LoomControlKeyframeTimeline {
     public let keyframes: LoomKeyframes
-    public let start: Double
     private let clock: LoomKeyframeClock
     private let tracks: [String: LoomKeyframeTrack]
     private var fired = 0
@@ -14,7 +13,6 @@ public struct LoomControlKeyframeTimeline {
 
     public init(_ k: LoomKeyframes, start: Double) {
         keyframes = k
-        self.start = start
         clock = LoomKeyframeClock(k, start: start)
         tracks = k.params.mapValues { LoomKeyframeTrack($0, in: k) }
     }

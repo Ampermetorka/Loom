@@ -28,10 +28,6 @@ enum LoomVariableBlurPlan {
     static func isTopFade(fade: String?) -> Bool {
         fade == "top"
     }
-
-    static func shouldAnimateBounds(hasCurve: Bool, currentSize: CGSize) -> Bool {
-        hasCurve && currentSize != .zero
-    }
 }
 
 struct LoomDisplacementPlan: Equatable {

@@ -31,7 +31,7 @@ extension LoomVariableBlur {
         self.init(radius: radius, delegate: LoomActionlessDelegate.shared)
     }
 
-    func update(size: CGSize, edgeSize: CGFloat, fade: Fade, scale: CGFloat, curve: LoomCurve?) {
+    func update(size: CGSize, edgeSize: CGFloat, fade: Fade, scale: CGFloat) {
         let backdropScale = LoomVariableBlurPlan.backdropScale(captureDensity: LoomVariableBlurMask.captureDensity, scale: scale)
         if (layer.value(forKey: "scale") as? CGFloat) != backdropScale {
             layer.setValue(backdropScale, forKey: "scale")
@@ -42,9 +42,6 @@ extension LoomVariableBlur {
         }
         let rect = CGRect(origin: .zero, size: size)
         for l in [layer, maskSource].compactMap({ $0 }) where l.bounds != rect {
-            if LoomVariableBlurPlan.shouldAnimateBounds(hasCurve: curve != nil, currentSize: l.bounds.size), let curve {
-                l.add(curve.animation(keyPath: "bounds", from: NSValue(rect: (l.presentation() ?? l).bounds)), forKey: "bounds")
-            }
             l.bounds = rect
         }
         if layer.position != .zero { layer.position = .zero }
@@ -74,7 +71,7 @@ extension LoomEffectHost {
         }
         let fade: LoomVariableBlur.Fade = LoomVariableBlurPlan.isTopFade(fade: LoomSurfaceValues.field(v, "fade")?.text) ? .top : .bottom
         let edgeSize = LoomSurfaceValues.number(v, "edgeSize", default: l.bounds.height)
-        blur.update(size: l.bounds.size, edgeSize: edgeSize, fade: fade, scale: scale, curve: l.animating ? l.curve : nil)
+        blur.update(size: l.bounds.size, edgeSize: edgeSize, fade: fade, scale: scale)
     }
 
     func applyDisplacement(_ l: LoomLayer, _ backdrop: Value) {

@@ -14,29 +14,12 @@ final class LinearProgressTests: XCTestCase {
         return g
     }
 
-    func testOptionsKeepDefaultsAndSkipMalformedRanges() {
+    func testOptionsKeepDefaults() {
         XCTAssertEqual(LoomLinearOptions(.string("x")), LoomLinearOptions(.null))
-        let o = LoomLinearOptions(.record(["align": "center", "round": true, "radius": 3, "fetching": 0.5, "live": false,
-                                           "ranges": .list([.list([0.1, 0.2]), .list([0.4, 0.3]), .list([0.5]), 7])]))
+        let o = LoomLinearOptions(.record(["align": "center", "round": true, "live": false]))
         XCTAssertEqual(o.align, .center)
-        XCTAssertTrue(o.round)
         XCTAssertFalse(o.live)
-        XCTAssertEqual(o.radius, 3)
-        XCTAssertEqual(o.fetching, 0.5)
-        XCTAssertEqual(o.ranges, [0.1..<0.2])
-        XCTAssertNil(o.preview)
-    }
-
-    func testRangeOptionsClampInfiniteEndsAndDiscardNaN() {
-        let g = geometry(["ranges": .list([.list(["-inf", "inf"]), .list(["nan", 1]), .list([0, .double(.nan)])])])
-        XCTAssertEqual(g.options.ranges, [-1e7..<1e7])
-    }
-
-    func testPlaybackNeedsADurationAndTruncatesTheSeek() {
-        XCTAssertNil(LoomLinearOptions.playback(.record(["begin": 1])))
-        let p = LoomLinearOptions.playback(.record(["duration": 10, "seek": 2.9]))
-        XCTAssertEqual(p, LoomLinearOptions.Playback(duration: 10, begin: nil, offset: 0, speed: 1, seek: 2))
-        XCTAssertNil(LoomLinearOptions.playback(.record(["duration": 10, "seek": .double(1e300)]))?.seek)
+        XCTAssertFalse(o.scrubUsesControlWidth)
     }
 
     func testContainerFollowsAlignmentInsetsAndPixels() {

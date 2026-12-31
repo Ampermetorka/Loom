@@ -4,33 +4,8 @@ public struct LoomLinearOptions: Equatable {
     public enum Align { case bottom, center, top }
 
     public var align: Align = .bottom
-    public var round = false
-    public var radius: CGFloat?
-    public var minimum = false
-    public var fetching: CGFloat = 0
-    public var fetchingColor: Value = .null
-    public var ranges: [Range<CGFloat>] = []
-    public var preview: CGFloat?
-    public var previewColor: Value = .null
-    public var scrubber = ""
     public var live = true
     public var scrubUsesControlWidth = false
-
-    public struct Playback: Equatable {
-        public var duration: Double
-        public var begin: Double?
-        public var offset: Double
-        public var speed: Float
-        public var seek: Int?
-
-        public init(duration: Double, begin: Double?, offset: Double, speed: Float, seek: Int?) {
-            self.duration = duration
-            self.begin = begin
-            self.offset = offset
-            self.speed = speed
-            self.seek = seek
-        }
-    }
 
     public init(_ v: Value) {
         guard case let .record(r) = v else { return }
@@ -42,36 +17,11 @@ public struct LoomLinearOptions: Equatable {
                 case "top": align = .top
                 default: align = .bottom
                 }
-            case "round": round = value.isTruthy
-            case "radius": radius = value.asDouble.map { CGFloat($0) }
-            case "minimum": minimum = value.isTruthy
-            case "fetching": fetching = value.asDouble.map { CGFloat($0) } ?? 0
-            case "fetchingColor": fetchingColor = value
-            case "preview": preview = value.asDouble.map { CGFloat($0) }
-            case "previewColor": previewColor = value
-            case "scrubber": scrubber = value.text
             case "live": live = value.isTruthy
             case "scrubUsesControlWidth": scrubUsesControlWidth = value.isTruthy
-            case "ranges":
-                ranges = (value.asList ?? []).compactMap { item in
-                    guard let pair = item.asList, pair.count == 2, let a = pair[0].asCoordinate, let b = pair[1].asCoordinate, a <= b else { return nil }
-                    return a..<b
-                }
             default: break
             }
         }
-    }
-
-    private static let playbackShape = LoomShape.of(sorted: ["begin", "duration", "offset", "seek", "speed"])
-
-    public static func playback(_ v: Value) -> Playback? {
-        guard case let .record(p) = v else { return nil }
-        let regular = p.shape === playbackShape
-        func number(_ index: Int) -> Double? {
-            regular ? p.values[index].asDouble : p[playbackShape.keys[index]]?.asDouble
-        }
-        guard let duration = number(1) else { return nil }
-        return Playback(duration: duration, begin: number(0), offset: number(2) ?? 0, speed: Float(number(4) ?? 1), seek: number(3).flatMap { Int(exactly: $0.rounded(.towardZero)) })
     }
 }
 

@@ -20,7 +20,7 @@ final class SurfaceAndMaterialRulesTests: XCTestCase {
         XCTAssertEqual(LoomBlendMode.desktopLayerFilter("softLightBlendMode")?.index, 8)
     }
 
-    func testMaterialKindsAndBackdrops() {
+    func testMaterialKindsAndBlurLimits() {
         XCTAssertEqual(LoomMaterialKind.allCases.count, 9)
         XCTAssertTrue(LoomMaterialKind.light.isFull)
         XCTAssertTrue(LoomMaterialKind.dark.isFull)
@@ -34,19 +34,5 @@ final class SurfaceAndMaterialRulesTests: XCTestCase {
         XCTAssertEqual(LoomMaterialRule.clampedBlur(nil, fallback: 20), 20)
         XCTAssertEqual(LoomMaterialRule.clampedBlur(-5, fallback: 20), 0)
         XCTAssertEqual(LoomMaterialRule.clampedBlur(999, fallback: 20), 200)
-        XCTAssertEqual(LoomMaterialRule.blurSaturation(for: .window, isDark: false), 2.2)
-        XCTAssertEqual(LoomMaterialRule.blurSaturation(for: .window, isDark: true), 2.4)
-        XCTAssertEqual(LoomMaterialRule.blurSaturation(for: .dark, isDark: false), 2.4)
-        let standard = LoomMaterialRule.backdrop(for: .popover, isDark: false)
-        XCTAssertEqual(standard.blur, 30)
-        XCTAssertEqual(standard.plainAlpha, Double(LoomMaterialRule.standardTintAlpha))
-        XCTAssertNil(standard.solidRGB)
-        let light = LoomMaterialRule.backdrop(for: .light, isDark: true)
-        XCTAssertEqual(light.darkenRGB, 0xf0f0f0)
-        XCTAssertEqual(light.toneAlpha, 0.3)
-        let darkMenu = LoomMaterialRule.backdrop(for: .menu, isDark: true)
-        XCTAssertEqual(darkMenu.solidRGB, 0x282828)
-        let lightMenu = LoomMaterialRule.backdrop(for: .selection, isDark: false)
-        XCTAssertEqual(lightMenu.solidRGB, 0xf6f6f6)
     }
 }

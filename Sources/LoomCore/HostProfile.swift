@@ -42,16 +42,6 @@ public struct LoomCompletionHints: Equatable {
     public static let engine = LoomCompletionHints(engineOrder: ["format", "text", "time", "motion", "p2d", "g3d", "audio"])
 }
 
-public struct LoomSectionIcon {
-    public var match: String
-    public var symbol: String
-
-    public init(_ match: String, symbol: String) {
-        self.match = match.lowercased()
-        self.symbol = symbol
-    }
-}
-
 public struct LoomHostTooling {
     public var sourceDirectories: [String]
     public var localizationDirectory: String?
@@ -66,13 +56,12 @@ public struct LoomHostTooling {
     public var cliGuidePaths: [String]
     public var docSearchPaths: [String]
     public var exampleScreenID: String
-    public var browserSectionIcons: [LoomSectionIcon]
     public var completion: LoomCompletionHints
 
     public init(sourceDirectories: [String] = ["packages"], localizationDirectory: String? = nil, stringsPath: String? = nil, themeOverridePath: String? = nil,
                 hostSourceDirectories: [String] = [], assistantTooltip: String = LoomHostTooling.engine.assistantTooltip, galleryMessages: LoomLibrary = LoomHostTooling.engine.galleryMessages,
                 repositoryMarker: String? = nil, themeDirectory: String? = nil, fuzzCorpusDirectory: String? = nil, cliGuidePaths: [String] = LoomHostTooling.engine.cliGuidePaths,
-                docSearchPaths: [String] = [], exampleScreenID: String = LoomHostTooling.engine.exampleScreenID, browserSectionIcons: [LoomSectionIcon] = [], completion: LoomCompletionHints = .engine) {
+                docSearchPaths: [String] = [], exampleScreenID: String = LoomHostTooling.engine.exampleScreenID, completion: LoomCompletionHints = .engine) {
         self.sourceDirectories = sourceDirectories
         self.localizationDirectory = localizationDirectory
         self.stringsPath = stringsPath
@@ -86,7 +75,6 @@ public struct LoomHostTooling {
         self.cliGuidePaths = cliGuidePaths
         self.docSearchPaths = docSearchPaths
         self.exampleScreenID = exampleScreenID
-        self.browserSectionIcons = browserSectionIcons
         self.completion = completion
     }
 
@@ -104,7 +92,6 @@ public struct LoomHostTooling {
         self.cliGuidePaths = cliGuidePaths
         self.docSearchPaths = []
         self.exampleScreenID = exampleScreenID
-        self.browserSectionIcons = []
         self.completion = .engine
     }
 

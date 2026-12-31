@@ -192,7 +192,9 @@ final class EffectMotionTests: LoomUITestCase {
     }
 
     private func corners(_ path: Any?) throws -> Int {
-        LoomSurfaceValues.elementCount((try XCTUnwrap(path) as! CGPath))
+        var count = 0
+        (try XCTUnwrap(path) as! CGPath).applyWithBlock { _ in count += 1 }
+        return count
     }
 
     func testAShadowGrowsTogetherWithItsView() throws {

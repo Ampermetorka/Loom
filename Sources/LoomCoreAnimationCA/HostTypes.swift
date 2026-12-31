@@ -84,9 +84,6 @@ package final class LoomNativeContainerView: NSView {
     package override func mouseDown(with event: NSEvent) {
         if let press { press(event) } else { super.mouseDown(with: event) }
     }
-    package override func mouseUp(with event: NSEvent) {
-        if let release = surface?.release { release(event) } else { super.mouseUp(with: event) }
-    }
     package override func scrollWheel(with event: NSEvent) {
         if surface?.blocksScroll != true { super.scrollWheel(with: event) }
     }
@@ -201,7 +198,6 @@ open class LoomPresentationSlot: LoomLayerSlot {
     public var moved: ((NSEvent) -> Void)?
     public var exited: ((NSEvent) -> Void)?
     public var cursor: (() -> Void)?
-    public var release: ((NSEvent) -> Void)?
     public var frame: CGRect {
         get { view.frame }
         set { view.frame = newValue }
@@ -353,15 +349,13 @@ package final class LoomSingleLineEditor {
 
     package var onBecome: (() -> Void)?
     package var onResign: (() -> Void)?
-    package var onWindowWillChange: ((NSWindow?) -> Void)?
     private var attachment: NSKeyValueObservation?
     private var focus: NSKeyValueObservation?
     private var active = false
 
     package func bind(_ input: NSTextView) {
-        attachment = input.observe(\.window, options: [.initial, .old]) { [weak self] editor, change in
+        attachment = input.observe(\.window, options: [.initial]) { [weak self] editor, _ in
             guard let self else { return }
-            if let old = change.oldValue ?? nil, old !== editor.window { onWindowWillChange?(editor.window) }
             focus = editor.window?.observe(\.firstResponder, options: [.initial]) { [weak self, weak editor] window, _ in
                 self?.setActive(window.firstResponder === editor)
             }

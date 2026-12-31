@@ -45,7 +45,6 @@ extension LoomGlassHost {
         let update = GlassGroupLifecyclePolicy.Update(existing: l.surface?.glassGroup?.spacing, spacing: spacing,
                                                       hasFactory: glassGroupFactory != nil, hasHost: hostView != nil)
         if update.recycle, let existing = l.surface?.glassGroup {
-            if update.hostChanged { l.surface?.hostChanged = true }
             recycleGlassGroup(existing)
             l.surface?.glassGroup = nil
         }

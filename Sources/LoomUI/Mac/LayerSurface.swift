@@ -11,7 +11,6 @@ final class LoomSurface {
     var material: LoomMaterial?
     var variableBlur: LoomVariableBlur?
     var displacement: LoomBackdropDisplacement?
-    var hostChanged = false
     weak var page: LoomPageLayers?
 
     deinit {
@@ -35,12 +34,6 @@ extension LoomSurfaceValues {
 
     static func lineCap(_ s: String) -> CAShapeLayerLineCap { LoomStrokeCap(named: s).layerCap }
     static func lineJoin(_ s: String) -> CAShapeLayerLineJoin { LoomStrokeJoin(named: s).layerJoin }
-
-    static func elementCount(_ path: CGPath?) -> Int {
-        var n = 0
-        path?.applyWithBlock { _ in n += 1 }
-        return n
-    }
 }
 
 enum LoomLayerOrder {

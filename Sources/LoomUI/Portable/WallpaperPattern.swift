@@ -1,21 +1,8 @@
 import Foundation; import LoomApp
 
-public struct LoomWallpaperPatternArgs: Equatable {
-    public var size: CGSize?
-    public var tiled: Bool
-    public var blend: Bool
-    public var opacity: Float
-    public var fromBottom: Bool
-
-    public init(size: CGSize? = nil, tiled: Bool, blend: Bool, opacity: Float, fromBottom: Bool) {
-        (self.size, self.tiled, self.blend, self.opacity, self.fromBottom) = (size, tiled, blend, opacity, fromBottom)
-    }
-}
-
 public final class LoomWallpaperPattern {
     public private(set) var name = ""
     public private(set) var image: LoomPixelImage?
-    public var args: LoomWallpaperPatternArgs?
     private var asked = CGSize.zero
     private var cancel: (() -> Void)?
     private var generation = 0
@@ -55,7 +42,6 @@ public final class LoomWallpaperPattern {
         cancel = nil
         name = ""
         image = nil
-        args = nil
         generation += 1
     }
 }
