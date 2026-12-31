@@ -234,8 +234,9 @@ impl Layout {
         if character >= length {
             return length;
         }
-        if self.text().units()[character] == 0x0a {
-            return character;
+        let ending = self.text().break_length(character + 1);
+        if ending > 0 {
+            return character + 1 - ending;
         }
         let row = self.line(character);
         let edges = |layout: &mut Self, letter: &Range<usize>| {

@@ -178,6 +178,15 @@ fn page_selection_returns_to_the_same_side_of_a_wrap() {
 }
 
 #[test]
+fn a_click_past_the_text_stays_before_the_whole_line_break() {
+    for ending in ["\n", "\r", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+        let mut layout = plain(&format!("ab{ending}cd"), 200.);
+        let point = Point { x: 180., y: 1. };
+        assert_eq!(layout.index_at(point), 2, "{ending:?}");
+    }
+}
+
+#[test]
 fn the_end_of_a_wrapped_line_is_upstream() {
     let mut grid = grid("abcdefgh", 4);
     grid.select(1);
