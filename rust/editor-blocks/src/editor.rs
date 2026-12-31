@@ -3,7 +3,7 @@
 
 use loom_runtime::controls::history::{History, Phase};
 
-use crate::{Block, BlockId, Document, Marker, Numbers, Style, Target};
+use crate::{Block, BlockId, ButtonAlignment, Document, GroupKind, Marker, MediaKind, Numbers, Style, Target};
 
 const STEPS: usize = 100;
 
@@ -27,6 +27,23 @@ pub enum Command {
     PullQuote,
     CodeBlock,
     SetCodeLanguage(String),
+    InsertMedia { kind: MediaKind, media_id: String },
+    InsertGroup { kind: GroupKind, media_ids: Vec<String> },
+    AddToGroup { block: BlockId, media_ids: Vec<String> },
+    SetGroupKind { block: BlockId, kind: GroupKind },
+    GroupFromMedia { block: BlockId, kind: GroupKind, adding: Vec<String> },
+    SelectTile { block: BlockId, tile: usize },
+    RemoveTile { block: BlockId, tile: usize },
+    ReplaceMedia { block: BlockId, tile: Option<usize>, media_id: String },
+    SetMediaSpoiler { block: BlockId, tile: Option<usize>, spoiler: bool },
+    RemoveMedia(BlockId),
+    InsertButtonRow(u32),
+    AppendButton { row: BlockId, button: u32 },
+    AlignButtons { row: BlockId, alignment: ButtonAlignment },
+    DeleteButtonRow(BlockId),
+    InsertAtom { number: Option<u32>, replacing: Option<usize> },
+    InsertInlineButton(u32),
+    ReplaceAtom { at: usize, number: Option<u32> },
     Undo,
     Redo,
 }
@@ -62,6 +79,7 @@ pub struct Editor {
     run: Option<(Joins, usize)>,
     made: u64,
     pub(crate) typed_as: Option<u32>,
+    pub(crate) tile: Option<(BlockId, usize)>,
 }
 
 fn change(before: Before, after: &[Block]) -> Change {
@@ -88,6 +106,7 @@ impl Editor {
             run: None,
             made,
             typed_as: None,
+            tile: None,
         }
     }
 
@@ -135,6 +154,23 @@ impl Editor {
             Command::PullQuote => self.make_pull_quote(),
             Command::CodeBlock => self.make_code_block(),
             Command::SetCodeLanguage(language) => self.set_code_language(&language),
+            Command::InsertMedia { kind, media_id } => self.insert_media(kind, media_id),
+            Command::InsertGroup { kind, media_ids } => self.insert_group(kind, media_ids),
+            Command::AddToGroup { block, media_ids } => self.add_to_group(&block, media_ids),
+            Command::SetGroupKind { block, kind } => self.set_group_kind(&block, kind),
+            Command::GroupFromMedia { block, kind, adding } => self.group_from_media(&block, kind, adding),
+            Command::SelectTile { block, tile } => self.select_tile(block, tile),
+            Command::RemoveTile { block, tile } => self.remove_tile(&block, tile),
+            Command::ReplaceMedia { block, tile, media_id } => self.replace_media(&block, tile, media_id),
+            Command::SetMediaSpoiler { block, tile, spoiler } => self.set_media_spoiler(&block, tile, spoiler),
+            Command::RemoveMedia(block) => self.remove_media(&block),
+            Command::InsertButtonRow(button) => self.insert_button_row(button),
+            Command::AppendButton { row, button } => self.append_button(&row, button),
+            Command::AlignButtons { row, alignment } => self.align_buttons(&row, alignment),
+            Command::DeleteButtonRow(row) => self.delete_button_row(&row),
+            Command::InsertAtom { number, replacing } => self.insert_atom(number, replacing),
+            Command::InsertInlineButton(number) => self.insert_inline_button(number),
+            Command::ReplaceAtom { at, number } => self.replace_atom(at, number),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }

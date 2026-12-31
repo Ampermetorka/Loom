@@ -281,6 +281,50 @@ fn a_selection_with_media_is_not_quoted() {
     assert!(!editor.can_undo());
 }
 
+#[test]
+fn a_button_row_is_appended_aligned_and_deleted() {
+    let row = block("row", Kind::Buttons { buttons: vec![0], alignment: ButtonAlignment::Justify });
+    let mut editor = editor(vec![paragraph("p", "a"), row], 1, 1);
+    let id = BlockId("row".into());
+    editor.execute(Command::AppendButton { row: id.clone(), button: 1 });
+    assert_state(&editor, "'a' buttons2", 6);
+    editor.execute(Command::AlignButtons { row: id.clone(), alignment: ButtonAlignment::Right });
+    let Kind::Buttons { alignment, .. } = editor.document().blocks[1].kind else { panic!("a row") };
+    assert_eq!(alignment, ButtonAlignment::Right);
+    editor.execute(Command::DeleteButtonRow(id));
+    assert_state(&editor, "'a'", 2);
+}
+
+#[test]
+fn a_selected_tile_is_what_delete_takes() {
+    let group = Group {
+        kind: GroupKind::Collage,
+        media_ids: vec!["m".into(), "n".into()],
+        caption: run("c"),
+        spoilers: vec![false, true],
+    };
+    let mut editor = editor(vec![block("g", Kind::Group(group))], 0, 0);
+    let id = BlockId("g".into());
+    editor.execute(Command::ReplaceMedia { block: id.clone(), tile: Some(1), media_id: "o".into() });
+    editor.execute(Command::SelectTile { block: id, tile: 0 });
+    editor.execute(Command::DeleteBackward);
+    let Kind::Group(group) = &editor.document().blocks[0].kind else { panic!("a group") };
+    assert_eq!((group.media_ids.as_slice(), group.spoilers.as_slice()), (&["o".to_string()][..], &[true][..]));
+}
+
+#[test]
+fn an_indivisible_thing_is_replaced_or_deleted_in_its_place() {
+    let mut editor = editor(vec![paragraph("p", "ab")], 2, 2);
+    let atom = Attribute { indivisible: true, next: 0, without_link: 7, ..Attribute::default() };
+    editor.numbers_mut().register(7, atom);
+    editor.execute(Command::InsertAtom { number: Some(7), replacing: None });
+    assert_eq!(editor.number_at(2), Some(7));
+    editor.execute(Command::ReplaceAtom { at: 2, number: None });
+    assert_state(&editor, "'ab'", 2);
+    editor.execute(Command::ReplaceAtom { at: 1, number: None });
+    assert_state(&editor, "'ab'", 2);
+}
+
 /// Key presses in any order at any place: nothing panics, the selection stays inside, and undo brings back
 /// every document it came from.
 #[test]
@@ -324,7 +368,7 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(21) {
+            let command = match next(30) {
                 0 | 1 => Command::Select { anchor, head },
                 2 => Command::InsertText("z".into()),
                 3 => Command::InsertNewline,
@@ -342,7 +386,16 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
                 16 => Command::CodeBlock,
                 17 => Command::SetCodeLanguage(["", "swift"][next(2)].into()),
                 18 => Command::Restyle(editor.selection_targets()),
-                19 => Command::Undo,
+                19 => Command::InsertMedia { kind: MediaKind::Image, media_id: "m".into() },
+                20 => Command::InsertGroup { kind: GroupKind::Collage, media_ids: vec!["a".into(), "b".into()] },
+                21 => Command::RemoveMedia(BlockId(["media", "new1"][next(2)].into())),
+                22 => Command::InsertButtonRow(0),
+                23 => Command::DeleteButtonRow(BlockId("row".into())),
+                24 => Command::InsertAtom { number: Some(1), replacing: None },
+                25 => Command::InsertInlineButton(1),
+                26 => Command::ReplaceAtom { at: anchor, number: None },
+                27 => Command::SelectTile { block: BlockId("new1".into()), tile: next(2) },
+                28 => Command::Undo,
                 _ => Command::Redo,
             };
             editor.execute(command);

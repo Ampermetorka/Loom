@@ -14,6 +14,7 @@ impl Editor {
     }
 
     pub(crate) fn commit(&mut self, text: &str) {
+        self.tile = None;
         let joins = if text == "\n" { Joins::Nothing } else { Joins::Typing };
         let mut in_leaf = false;
         if self.has_selection() {
@@ -48,7 +49,7 @@ impl Editor {
         })
     }
 
-    fn paragraph_insertion_index(&self) -> Option<usize> {
+    pub(crate) fn paragraph_insertion_index(&self) -> Option<usize> {
         if self.document.is_media_gap(self.head) {
             return self.document.top(self.head).map(|(index, ..)| index);
         }

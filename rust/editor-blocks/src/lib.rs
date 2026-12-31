@@ -5,6 +5,7 @@
 mod editor;
 mod format;
 mod keys;
+mod media;
 mod model;
 mod numbers;
 mod places;

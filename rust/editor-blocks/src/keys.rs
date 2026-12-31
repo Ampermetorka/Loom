@@ -51,7 +51,7 @@ impl Editor {
         self.editing(Joins::Deleting, false, |editor| editor.replace_text(from, to, in_leaf, ""));
     }
 
-    fn remove_block(&mut self, stack: &Stack, index: usize) {
+    pub(crate) fn remove_block(&mut self, stack: &Stack, index: usize) {
         self.document.stack_mut(stack).remove(index);
         if self.document.stack(stack).0.is_empty() {
             let body = self.body_paragraph("");
@@ -59,7 +59,7 @@ impl Editor {
         }
     }
 
-    fn delete_media(&mut self, index: usize) {
+    pub(crate) fn delete_media(&mut self, index: usize) {
         self.remove_block(&Stack::new(), index);
         let before = index.checked_sub(1).and_then(|previous| self.document.node_starts().nth(previous));
         let caret = match before {
@@ -139,6 +139,9 @@ impl Editor {
     pub(crate) fn delete_backward(&mut self) {
         if self.document.blocks.is_empty() {
             return;
+        }
+        if let Some((group, tile)) = self.tile.clone() {
+            return self.remove_tile(&group, tile);
         }
         if let Some(index) = self.selected_media() {
             return self.editing(Joins::Nothing, false, |editor| editor.delete_media(index));

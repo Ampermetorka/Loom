@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 784;
+const REPLAYED: usize = 830;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 1397;
+const ALONE: usize = 1487;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -37,6 +37,31 @@ impl App {
             "caption" => Style::Caption,
             "pullQuote" => Style::PullQuote,
             _ => Style::Body,
+        }
+    }
+
+    /// The number of an emoji, a formula or a button the app puts into the text.
+    fn atom(&mut self, editor: &Editor, key: &str, thing: &Value) -> u32 {
+        let spoiler = key == "emoji"
+            && editor.typing_number().is_some_and(|number| {
+                matches!(optional(&self.format.value_of(number), "spoiler"), Some(Value::Bool(true)))
+            });
+        let value = parse(&PLAIN.replace(r#""spoiler":false"#, &format!(r#""spoiler":{spoiler}"#)));
+        let record = value.as_record().expect("attributes");
+        let mut pairs: Vec<_> = record.iter().map(|(key, value)| (key.clone(), value.clone())).collect();
+        pairs.push((key.into(), thing.clone()));
+        self.format.number_of(&Value::Record(Record::from_pairs(pairs)))
+    }
+
+    fn formula_at_selection(&self, editor: &Editor) -> Option<usize> {
+        let (anchor, head) = editor.selection();
+        let formula = |at: usize| {
+            editor.number_at(at).is_some_and(|number| optional(&self.format.value_of(number), "formula").is_some())
+        };
+        match () {
+            _ if anchor.abs_diff(head) > 1 => None,
+            _ if anchor == head && head > 0 && formula(head - 1) => Some(head - 1),
+            _ => Some(anchor.min(head)).filter(|at| formula(*at)),
         }
     }
 
@@ -188,7 +213,7 @@ fn renamed(value: &Value, given: &HashSet<String>, names: &mut HashMap<String, S
             let value = match value.as_str() {
                 // Swift drops the spaces around a code language when it reads the block; the crate keeps them.
                 Some(language) if &**key == "language" => Value::string(language.trim()),
-                Some(id) if &**key == "id" && !given.contains(id) => {
+                Some(id) if &**key == "id" && id.starts_with("new") && !given.contains(id) => {
                     let next = format!("new{}", names.len() + 1);
                     Value::string(names.entry(id.into()).or_insert(next))
                 }
@@ -260,12 +285,21 @@ fn loses_media(kind: &str, before: &[Value], after: &[Value]) -> bool {
 }
 
 /// Does what a case names; `false` for a command the crate doesn't have yet.
-fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &HashMap<String, String>) -> bool {
+fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<String, String>) -> bool {
     let kind = string(field(given, "do"));
-    let id = || {
-        let recorded = string(field(given, "block"));
-        let made = names.iter().find(|(_, name)| *name == recorded).map(|(made, _)| made.as_str());
+    let id = {
+        let recorded = optional(given, "block").map_or("", string);
+        let made = names
+            .iter()
+            .find(|(made, name)| *name == recorded && made.starts_with("new"))
+            .map(|(made, _)| made.as_str());
         BlockId(made.unwrap_or(recorded).into())
+    };
+    let strings = |key| list(field(given, key)).iter().map(|id| string(id).to_string()).collect();
+    let tile = || optional(given, "tile").filter(|tile| !tile.is_null()).map(integer);
+    let group = |name: &str| match name {
+        "slideshow" => GroupKind::Slideshow,
+        _ => GroupKind::Collage,
     };
     let command = match kind {
         "select" => Command::Select { anchor: integer(field(given, "anchor")), head: integer(field(given, "head")) },
@@ -282,14 +316,59 @@ fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &HashMap<Strin
                 _ => Marker::Checklist,
             }
         })),
-        "toggleChecklist" => Command::ToggleChecklist(id()),
+        "toggleChecklist" => Command::ToggleChecklist(id),
         "indent" => Command::Indent,
         "outdent" => Command::Outdent,
-        "toggleCollapsed" => Command::ToggleCollapsed(id()),
+        "toggleCollapsed" => Command::ToggleCollapsed(id),
         "quote" => Command::Quote,
         "pullQuote" => Command::PullQuote,
         "codeBlock" => Command::CodeBlock,
         "setCodeBlockLanguage" => Command::SetCodeLanguage(string(field(given, "language")).into()),
+        "insertMedia" => Command::InsertMedia {
+            kind: match string(field(given, "kind")) {
+                "video" => MediaKind::Video,
+                "audio" => MediaKind::Audio,
+                "file" => MediaKind::File,
+                "map" => MediaKind::Map,
+                _ => MediaKind::Image,
+            },
+            media_id: string(field(given, "mediaID")).into(),
+        },
+        "insertMediaGroup" => {
+            Command::InsertGroup { kind: group(string(field(given, "kind"))), media_ids: strings("mediaIDs") }
+        }
+        "addMediaToGroup" => Command::AddToGroup { block: id, media_ids: strings("mediaIDs") },
+        "setMediaGroupKind" => Command::SetGroupKind { block: id, kind: group(string(field(given, "kind"))) },
+        "convertMediaToGroup" => {
+            let kind = group(optional(given, "kind").map_or("collage", string));
+            Command::GroupFromMedia { block: id, kind, adding: strings("mediaIDs") }
+        }
+        "removeCollageTile" => Command::RemoveTile { block: id, tile: integer(field(given, "index")) },
+        "setMediaSpoiler" => Command::SetMediaSpoiler {
+            block: id,
+            tile: tile(),
+            spoiler: matches!(field(given, "spoiler"), Value::Bool(true)),
+        },
+        "removeMedia" => Command::RemoveMedia(id),
+        "insertButtonRow" => Command::InsertButtonRow(app.format.number_of(field(given, "button"))),
+        "insertInlineButton" => Command::InsertInlineButton(app.atom(editor, "button", field(given, "button"))),
+        "insertEmoji" => {
+            // The app makes the instance id, which the recorder names like the ids of blocks.
+            let instance = format!("new{}", names.len() + 1);
+            names.insert(format!("emoji{}", names.len()), instance.clone());
+            let emoji = Record::from_pairs([
+                ("altText".into(), field(given, "altText").clone()),
+                ("id".into(), field(given, "id").clone()),
+                ("instanceID".into(), Value::string(&instance)),
+            ]);
+            let number = Some(app.atom(editor, "emoji", &Value::Record(emoji)));
+            Command::InsertAtom { number, replacing: None }
+        }
+        "insertFormula" => {
+            let latex = string(field(given, "latex")).trim().to_string();
+            let number = (!latex.is_empty()).then(|| app.atom(editor, "formula", &Value::string(&latex)));
+            Command::InsertAtom { number, replacing: app.formula_at_selection(editor) }
+        }
         "undo" => Command::Undo,
         "redo" => Command::Redo,
         "toggle" | "setLink" | "removeLink" => {
@@ -298,6 +377,7 @@ fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &HashMap<Strin
         }
         _ => return false,
     };
+    *editor.numbers_mut() = app.numbers();
     editor.execute(command);
     true
 }
@@ -338,7 +418,16 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
             if loses_media(string(field(given, "do")), &previous[&doc], &expected) {
                 return Ok(number);
             }
-            if !play(editor, &mut app, given, &names) {
+            // The caret Swift sends to 0 after a new line in a quote inside a quote: the case stops there.
+            let zero = |key| integer(field(&step, key)) == 0;
+            if string(field(given, "do")) == "insertNewline"
+                && editor.selection().1 > 0
+                && zero("anchor")
+                && zero("head")
+            {
+                return Ok(number);
+            }
+            if !play(editor, &mut app, given, &mut names) {
                 return Ok(number);
             }
         }
@@ -446,6 +535,18 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 "pullQuote",
                 "codeBlock",
                 "setCodeBlockLanguage",
+                "insertMedia",
+                "insertMediaGroup",
+                "addMediaToGroup",
+                "setMediaGroupKind",
+                "convertMediaToGroup",
+                "removeCollageTile",
+                "setMediaSpoiler",
+                "removeMedia",
+                "insertButtonRow",
+                "insertInlineButton",
+                "insertEmoji",
+                "insertFormula",
             ]
             .contains(&kind);
             if let Some((blocks, anchor_before, head_before, special_before)) = states.get(&doc)
@@ -461,9 +562,9 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 let blocks = app.read_blocks(blocks);
                 let mut editor = Editor::new(app.numbers(), Document { blocks, direction: Direction::Auto });
                 editor.execute(Command::Select { anchor: *anchor_before, head: *head_before });
-                assert!(play(&mut editor, &mut app, given, &HashMap::new()));
                 let mut names: HashMap<String, String> =
                     (1..=highest).map(|n| (format!("earlier{n}"), format!("new{n}"))).collect();
+                assert!(play(&mut editor, &mut app, given, &mut names));
                 let written: Vec<Value> = editor
                     .document()
                     .blocks
