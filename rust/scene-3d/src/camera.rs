@@ -12,10 +12,12 @@ pub fn look_at(eye: V, target: V, up: V) -> Matrix {
     } else {
         [0., 0., -1.]
     };
-    let u = if dot(f, up).abs() > 0.999 {
-        [0., 0., -1.]
-    } else {
+    let u = if dot(f, up).abs() <= 0.999 {
         up
+    } else if f[2].abs() > 0.999 {
+        [0., 1., 0.]
+    } else {
+        [0., 0., -1.]
     };
     let s = normalized(cross(f, u));
     let t = cross(s, f);
@@ -225,6 +227,20 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_camera_looking_along_its_z_up_axis_can_still_pick_the_target() {
+        for z in [-5., 5.] {
+            let view = Camera {
+                position: [0., 0., z],
+                up: [0., 0., 1.],
+                ..Camera::default()
+            }
+            .project([800., 600.]);
+            let (_, direction) = view.ray([400., 300.], [800., 600.]).unwrap();
+            assert!(direction[2] * z.signum() < -0.999);
+        }
+    }
 
     #[test]
     fn the_planes_of_a_view_bound_what_it_shows() {
