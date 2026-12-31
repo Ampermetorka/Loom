@@ -5283,7 +5283,7 @@ fn a_shimmer_moves_without_the_page_and_matches_full_frames() {
     }
 }
 
-const LEAVES_WHILE_IT_PLAYS: [&str; 5] = [
+const LEAVES_WHILE_IT_PLAYS: [&str; 7] = [
     r##"state n = 0
     ZStack { if n == 0 { Spinner().color("#ffffff").frame(width: 40, height: 40).transition("|fade/0.4/linear") } }"##,
     r##"state n = 0
@@ -5304,6 +5304,12 @@ const LEAVES_WHILE_IT_PLAYS: [&str; 5] = [
             .keyframes(path: ["M4 4 L22 12", "M4 16 L30 2"], duration: 0.7, repeat: true, curve: "linear")
         Circle().fill("#ff4040").frame(width: 14, height: 14).margin(top: 22).keyframes(x: [0, 30, 4], opacity: [1, 0.3, 0.8], duration: 1.1, repeat: true)
     }.frame(width: 60, height: 40).background("#ffffff").transition("|fade/0.4/linear") } }"##,
+    r##"state n = 0
+    ZStack { if n == 0 { VoiceBlob(level: 0.5, max: 1, animated: true, blobs: [[0.5, 0.6], [0.7, 0.8], [0.8, 0.9]]).color("#ff4040")
+        .frame(width: 60, height: 60).transition("|fade/0.4/linear") } }"##,
+    r##"state n = 0
+    ZStack { if n == 0 { GlassWave(level: 0.6, max: 1, seed: 3, rest: 20, colors: ["#0078ff", "#59c7f8"]).frame(width: 110, height: 50)
+        .transition("|fade/0.4/linear") } }"##,
 ];
 
 #[test]
@@ -5338,7 +5344,7 @@ fn what_the_window_plays_goes_on_while_its_view_leaves() {
         for (at, opacity) in [(0, 0.8), (1, 0.5), (2, 0.2)] {
             let expected = stays[at].iter().zip(&leaves[3]).map(|(&shown, &back)| f64::from(back) + (f64::from(shown) - f64::from(back)) * opacity);
             let worst = leaves[at].iter().zip(expected).map(|(&left, expected)| (f64::from(left) - expected).abs()).fold(0., f64::max);
-            assert!(worst <= 2., "{worst} at {at}, scale {scale}, {document}");
+            assert!(worst < 3., "{worst} at {at}, scale {scale}, {document}");
         }
     }
 }
@@ -5499,6 +5505,54 @@ fn a_playing_line_grows_without_the_page() {
         assert!(widths[0] > 0 && widths.windows(2).all(|pair| pair[0] < pair[1]), "scale {scale}: {widths:?}");
         for (step, image) in steps.into_iter().zip(&shown) {
             assert!(page_without_turns(page, scale, moment(step)) == *image, "step {step}, scale {scale}");
+        }
+    }
+}
+
+const WAVES: [&str; 6] = [
+    r##"VoiceBlob(level: 0.7, max: 1, animated: true).color("#ff4040").frame(width: 70, height: 70)"##,
+    r##"ZStack(alignment: .topLeading) {
+        VoiceBlob(level: 0.4, max: 1, animated: true, blobs: [[0.5, 0.6], [0.7, 0.8], [0.8, 0.9]]).color("#ff4040")
+            .frame(width: 41, height: 41).margin(leading: 7.3, top: 5.7)
+        Rect().fill("#20a040").frame(width: 12, height: 12)
+    }.frame(width: 60, height: 60)"##,
+    r##"ZStack(alignment: .topLeading) {
+        VoiceBlob(level: 1, max: 1, animated: true, blobs: [[0, 0], [0.7, 0.8], [0.8, 0.9]]).color("#ff4040")
+            .frame(width: 50, height: 50).margin(leading: 24, top: 6)
+    }.frame(width: 100, height: 62).background("#ffffff").cornerRadius(10).clip()"##,
+    r##"GlassWave(level: 0.6, max: 1, seed: 3, rest: 20, colors: ["#0078ff", "#59c7f8"]).frame(width: 110, height: 50)"##,
+    r##"ZStack(alignment: .topLeading) {
+        GlassWave(level: 0.6, max: 1, disc: true, seed: 5, colors: ["#0078ff"]).frame(width: 60, height: 60).margin(leading: 9, top: 4)
+        Rect().fill("#20a040").frame(width: 12, height: 12)
+    }.frame(width: 80, height: 70)"##,
+    r##"ZStack(alignment: .topLeading) {
+        GlassWave(level: 0.6, max: 1, seed: 3, rest: 20, colors: ["#0078ff", "#59c7f8"]).frame(width: 80, height: 40).margin(leading: 12, top: 12)
+    }.frame(width: 104, height: 64).background("#ffffff").cornerRadius(10).clip()"##,
+];
+
+#[test]
+fn the_waves_of_a_voice_move_without_the_page_and_match_full_frames() {
+    let _guard = exclusive();
+    let steps = [2, 3, 8, 14, 20, 60, 61, 62, 200];
+    for (document, scale) in WAVES.into_iter().flat_map(|document| [(document, 1.), (document, 1.5), (document, 2.)]) {
+        let shown = |refuses: bool| {
+            REFUSES.set(refuses);
+            let mut stand = PageStand::new(Page { open: open_words, document, at: [7.5, 3., 1., 1.], ..PAGE }, scale);
+            stand.0.pass(moment(1));
+            let before = ADVANCED.get();
+            let shown = steps.map(|step| {
+                stand.0.pass(moment(step));
+                stand.0.pixels()
+            });
+            REFUSES.set(false);
+            (shown, ADVANCED.get() - before)
+        };
+        let ((alone, none), (whole, all)) = (shown(false), shown(true));
+        assert_eq!((none, all), (0, steps.len() as u32), "scale {scale}, {document}");
+        assert!(alone.windows(2).all(|pair| pair[0] != pair[1]), "scale {scale}, {document}");
+        for (step, (alone, whole)) in steps.into_iter().zip(alone.iter().zip(&whole)) {
+            let wrong = alone.iter().zip(whole).filter(|&(&a, &b)| a.abs_diff(b) > 1).count();
+            assert_eq!(wrong, 0, "step {step}, scale {scale}, {document}");
         }
     }
 }

@@ -603,9 +603,13 @@ pub(in crate::desktop) fn carried(by: gpui::Point<Pixels>, draw: impl FnOnce() -
     let wait = draw();
     stage(|s| {
         s.clips.pop();
-        for item in &mut s.frame.items[start..] {
-            let Some(shape) = super::replay::moved(&item.shape, by, |start, _| start) else { return -1. };
-            *item = Item { shape, clip: (item.clip + by).intersect(&outer), curve: item.curve };
+        for item in s.frame.items.split_off(start) {
+            let shape = match &item.shape {
+                Shape::Path(path, fill) if by != Default::default() => s.outline_at(path, by).map(|path| Shape::Path(path, *fill)),
+                shape => super::replay::moved(shape, by, |start, _| start),
+            };
+            let Some(shape) = shape else { return -1. };
+            s.frame.items.push(Item { shape, clip: (item.clip + by).intersect(&outer), curve: item.curve });
         }
         wait
     })
@@ -1168,6 +1172,11 @@ impl Scene {
         }
         scene.frame = self.frame.clone();
         Some(scene)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn plays(&self, item: usize) -> bool {
+        self.parts.iter().any(|part| part.items.contains(&item))
     }
 
     #[cfg(feature = "desktop")]
