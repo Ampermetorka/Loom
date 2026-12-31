@@ -376,6 +376,36 @@ fn diagnostics_use_the_same_text_as_the_imported_module() {
 }
 
 #[test]
+fn the_editor_shows_the_warnings_of_loomc_check() {
+    let chip = "Text(l10n(\"Count\")).frame(width: 24, height: 24)";
+    let allowed = "// loom check: allow";
+    let parts = format!(
+        "component Badge() {{\n    {chip} {allowed} fixed-text: a badge\n}}\ncomponent Chip() {{\n    {chip}\n}}"
+    );
+    let root = Folder::new(&[("parts.loom", &parts)]);
+    let page = root.uri("page.loom");
+    let module = root.uri("parts.loom");
+    let mut c = Client::new();
+    let mut lines = |text: &str, uri: &str| {
+        c.open(&page, text);
+        let issues = c.issues().remove(uri).unwrap_or_default();
+        let line = |issue: &Value| issue.field("range").field("start").integer("line");
+        issues.iter().map(|issue| line(issue).unwrap()).collect::<Vec<_>>()
+    };
+    let escape = "Text(\"a\\qb\")";
+    assert_eq!(lines(&format!("VStack {{\n    {escape}\n}}"), &page), [1]);
+    let exempted = format!("VStack {{\n    {escape} {allowed} string-escape: a path\n}}");
+    assert!(lines(&exempted, &page).is_empty());
+    assert_eq!(lines(&exempted.replace(": a path", ""), &page), [1, 1]);
+    assert_eq!(lines(&format!("VStack {{\n    {chip}\n}}"), &page), [1]);
+    let above = format!("VStack {{\n    {allowed} fixed-text: a badge\n    {chip}\n}}");
+    assert!(lines(&above, &page).is_empty());
+    let import = "import parts from \"./parts.loom\"\n";
+    assert!(lines(&format!("{import}VStack {{ parts.Badge() }}"), &module).is_empty());
+    assert_eq!(lines(&format!("{import}VStack {{ parts.Chip() }}"), &module), [4]);
+}
+
+#[test]
 fn saving_an_incomplete_page_keeps_only_current_module_errors() {
     let bad = "component Tile() { Text(missing) }";
     let root = Folder::new(&[("parts.loom", bad)]);
