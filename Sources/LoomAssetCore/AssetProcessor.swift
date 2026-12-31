@@ -1,5 +1,7 @@
+import CLoomBridge
 import Foundation
 import LoomAssetWire
+import LoomBridge
 
 public final class LoomAssetProcessor {
     public typealias Status = LoomAssetServiceInterface.Status
@@ -95,7 +97,9 @@ public final class LoomAssetProcessor {
                                                           uniqueKeys: operation == .pluginMetadata))
         case .storeRegistry, .storeBlob:
             guard let limits = operation.valueLimits else { throw LoomAssetValuePayload.Failure.malformed }
-            return .value(try LoomAssetLegacyStoreParser.payload(input, blob: operation == .storeBlob, limits: limits))
+            let bytes = [UInt8](input)
+            let payload = try loom_asset_values_store(bytes, bytes.count, limits.bridged, operation == .storeBlob).bytes()
+            return .value(Data(payload))
         case .localization:
             return .value(try localization(input))
         }
