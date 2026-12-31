@@ -1,7 +1,7 @@
 use super::{
     lines::{Edges, Edit, Given, Height, Line, Paragraph, Window, common, union},
     selection::Typing,
-    source::{Edge, Font, ParagraphStyle, Styled, Text, breaks_line},
+    source::{Edge, Font, ParagraphStyle, Style, Styled, Text, breaks_line},
 };
 use crate::text::line_geometry::Caret;
 use loom_runtime::{
@@ -187,6 +187,7 @@ impl Segment {
 #[derive(Default)]
 pub struct Layout {
     text: Text,
+    empty_style: Option<Arc<Style>>,
     settings: Settings,
     entries: Vec<Entry>,
     starts: Vec<usize>,
@@ -311,10 +312,16 @@ impl Layout {
         units: &[u16],
         styles: impl IntoIterator<Item = Styled>,
     ) {
+        self.empty_style = None;
         let last = self.text.len();
         let region = self.paragraphs(range.start.saturating_sub(1), last.min(range.end));
         self.text.replace(range.clone(), units, styles);
         self.split(region, range, units.len());
+    }
+
+    pub(in crate::text) fn clear_paragraph(&mut self, style: Arc<Style>) {
+        self.replace(0..self.text.len(), &[], []);
+        self.empty_style = Some(style);
     }
 
     fn paragraphs(&self, first: usize, last: usize) -> Range<usize> {
@@ -522,22 +529,20 @@ impl Layout {
         if length > 0 && (self.settings.one_line || !breaks_line(self.text.units()[length - 1])) {
             return None;
         }
-        let last = length
-            .checked_sub(1)
-            .and_then(|last| self.text.style(last))
-            .cloned();
-        let style = last
-            .as_ref()
-            .map(|style| style.paragraph)
-            .unwrap_or_default();
-        let height = Height::of(
-            last.as_ref()
-                .map_or(&self.settings.plain, |style| &style.font),
-        )
-        .ending(&style);
+        let last = match length.checked_sub(1) {
+            Some(last) => self.text.style(last),
+            None => self.empty_style.as_ref(),
+        };
+        let mut style = last.map(|style| style.paragraph).unwrap_or_default();
+        let height =
+            Height::of(last.map_or(&self.settings.plain, |style| &style.font)).ending(&style);
         let before = self.settings.before(&style, length == 0, length);
         let top = self.top(self.entries.len());
         let rect = self.settings.rect(before + height, length);
+        if self.empty_style.is_some() {
+            let width = (rect.width - self.settings.padding * 2.).max(0.);
+            style.first_indent = style.first_indent.clamp(0., width);
+        }
         let edges = self.settings.edges(&rect, &style, true);
         let x = match style.edge() {
             Edge::Right => edges.right,

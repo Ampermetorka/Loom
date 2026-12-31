@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 loom-ascii-3d = { path = "../ascii-3d" }
+loom-editor-blocks = { path = "../editor-blocks" }
 loom-glass = { path = "../glass" }
 loom-model-poses = { path = "../model-poses" }
 loom-scene-3d = { path = "../scene-3d" }
@@ -21,5 +22,4 @@ loom-vectors = { path = "../vectors" }
 
 [dev-dependencies]
 loom-compiler = { path = "../compiler" }
-loom-editor-blocks = { path = "../editor-blocks" }
 loom-shader-program = { path = "../shader-program" }

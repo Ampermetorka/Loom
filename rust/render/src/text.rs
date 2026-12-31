@@ -1,4 +1,5 @@
 pub mod block_layout;
+pub mod blocks;
 pub mod editor;
 pub mod glyph_reuse;
 pub mod label;
