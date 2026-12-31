@@ -781,7 +781,11 @@ impl Parser {
                 Ok(())
             }
             Err(failure) => {
-                Err(furthest(action_failure.into_iter().chain(Some(pure_failure)).chain(Some(failure)).collect()))
+                let assigns = ["=", "+=", "-=", "*="].iter().any(|operator| self.is_symbol(operator));
+                Err(match action_failure {
+                    Some(action_failure) if assigns => action_failure,
+                    other => furthest(other.into_iter().chain([pure_failure, failure]).collect()),
+                })
             }
         }
     }
