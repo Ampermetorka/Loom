@@ -1,4 +1,4 @@
-use super::super::desktop_field::{drawn, laid_room, laid_spot};
+use super::super::desktop_field::{drawn, laid_room, laid_spot, words};
 use super::field_arrow_tests::{BACKSPACE, END, HOME, Seat, exclusive, units};
 
 use super::*;
@@ -55,7 +55,7 @@ fn a_letter_has_one_place_for_the_caret_and_the_screen_reader() {
     for text in ["ab שלום 12", "שלום ab 12", "plain text"] {
         let seat = Seat::open("TextField", "", 300., text, false);
         let layout = seat.page.snapshot().unwrap().layout;
-        let speech = drawn(layout, seat.edit(), |field| field.speech(true)).unwrap().unwrap();
+        let speech = drawn(layout, seat.edit(), |field| field.speech(true, words)).unwrap().unwrap();
         let rows = seat.rows();
         let mut at = 0;
         for (run, line) in speech.runs.runs().zip(&speech.lines) {
