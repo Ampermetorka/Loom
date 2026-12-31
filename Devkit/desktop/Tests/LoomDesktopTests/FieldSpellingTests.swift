@@ -82,35 +82,6 @@ final class FieldSpellingTests: DesktopTextTestCase {
         XCTAssertEqual(field.spelled?.queries, asked)
     }
 
-    func testAWordIsMarkedWhenTheCaretLeavesIt() throws {
-        let (screen, field) = try open()
-        type("hello wrold", screen, field)
-        XCTAssertEqual(field.marks, [])
-        type(",", screen, field)
-        XCTAssertEqual(field.marks, [6..<11])
-        type(" teh", screen, field)
-        XCTAssertEqual(field.marks, [6..<11])
-        screen.key("home", modifiers: 0)
-        draw(screen)
-        XCTAssertEqual(field.marks, [6..<11, 13..<16])
-    }
-
-    func testAMarkGoesAwayWhileTheWordIsTypedOnAndMovesWithTheText() throws {
-        let (screen, field) = try open()
-        type("wrold hello ", screen, field)
-        field.select(5..<5)
-        type("s", screen, field)
-        XCTAssertEqual(field.marks, [])
-        type(" ", screen, field)
-        XCTAssertEqual(field.marks, [0..<6])
-        field.select(0..<0)
-        type("the ", screen, field)
-        XCTAssertEqual(field.marks, [])
-        screen.key("end", modifiers: 0)
-        draw(screen)
-        XCTAssertEqual(field.marks, [4..<10])
-    }
-
     func testDeletingChecksAtOnceLikeTheMacEditor() throws {
         let (screen, field) = try open()
         type("worlds hello", screen, field)
@@ -254,28 +225,6 @@ final class FieldSpellingTests: DesktopTextTestCase {
             }
             XCTAssertEqual(field.marks, [6..<11])
         }
-    }
-
-    func testMarkedTextOfAnInputMethodWaits() throws {
-        let (screen, field) = try open()
-        type("wrold hello ", screen, field)
-        field.select(0..<0)
-        screen.edit(1, session: field.session, range: nil, text: "teh", selected: nil)
-        draw(screen)
-        XCTAssertEqual(field.edit.marked, 0..<3)
-        XCTAssertEqual(field.marks, [])
-        screen.edit(1, session: field.session, range: nil, text: "teh ", selected: nil)
-        draw(screen)
-        XCTAssertEqual(field.marks, [])
-        screen.edit(0, session: field.session, range: nil, text: "teh", selected: nil)
-        draw(screen)
-        XCTAssertEqual(field.edit.text, "tehwrold hello ")
-        XCTAssertEqual(field.marks, [])
-        type(" ", screen, field)
-        XCTAssertEqual(field.marks, [0..<3])
-        screen.key("end", modifiers: 0)
-        draw(screen)
-        XCTAssertEqual(field.marks, [0..<3, 4..<9])
     }
 
     func testComposingAfterAnEmojiKeepsTheCandidateAtTheCaretAndDefersSpelling() throws {

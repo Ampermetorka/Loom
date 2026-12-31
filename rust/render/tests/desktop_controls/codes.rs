@@ -348,3 +348,107 @@ fn a_removed_code_cell_does_not_take_focus_from_another_field() {
     assert!(screen.page.focus_spoken(field, remaining[2].part, screen.surface, &mut Host).unwrap());
     assert_eq!(screen.focused_name(), "code");
 }
+
+#[test]
+fn only_digits_are_typed_and_each_edit_is_told_once_with_its_binding() {
+    let mut screen = Screen::open(
+        r#"state code = ""
+        VStack { CodeField(count: 4, code: $code).id("code").onChange { emit("changed", code, newValue.code, newValue.kind) } }"#,
+        surface(300., 120.),
+    );
+    screen.focus_code();
+    screen.enter("a");
+    assert!(screen.events.is_empty());
+    for (text, code) in [("7", "7"), ("8b", "78")] {
+        screen.enter(text);
+        assert_eq!(screen.take(), [format!("changed {code} {code} type")]);
+    }
+    for _ in 0..4 {
+        screen.code_key("backspace", 0);
+        screen.frame();
+    }
+    assert_eq!(screen.take(), ["changed 7 7 delete", "changed   delete"]);
+}
+
+#[test]
+fn return_submits_only_a_complete_code() {
+    let mut screen = open("");
+    screen.focus_code();
+    screen.write("12");
+    screen.code_key("enter", 0);
+    assert_eq!(screen.take(), ["edit type 1", "edit type 12"]);
+    screen.write("34");
+    assert_eq!(screen.take(), ["edit type 123", "edit type 1234", "submit 1234"]);
+    screen.code_key("enter", 0);
+    assert_eq!(screen.take(), ["submit 1234"]);
+}
+
+#[test]
+fn a_paste_of_another_length_keeps_the_code_and_its_cell() {
+    let mut screen = open("98");
+    screen.focus_code();
+    screen.code_keys(&["left", "left"]);
+    for text in ["", "abc", "123", "12345", "12⑩3"] {
+        screen.give_code(Typed::Paste(text));
+    }
+    assert!(screen.events.is_empty());
+    screen.enter("7");
+    assert_eq!(screen.events, ["edit type 78"]);
+    for text in ["56-78", "５６-٧٨"] {
+        screen.take();
+        screen.give_code(Typed::Paste(text));
+        assert_eq!(screen.events, ["edit paste 5678", "submit 5678"], "{text}");
+    }
+}
+
+#[test]
+fn an_input_method_composes_nothing_in_a_code() {
+    for text in ["1", ""] {
+        let mut screen = open("");
+        screen.focus_code();
+        screen.give_code(Typed::Marked { text: "1", start: 1, end: 1 });
+        assert_eq!(screen.cells(), "____");
+        screen.enter(text);
+        assert_eq!(screen.cells(), format!("{text:_<4}"));
+    }
+}
+
+#[test]
+fn digits_of_every_script_fill_the_focused_cell() {
+    let mut screen = open("");
+    screen.focus_code();
+    screen.write("1٢");
+    assert_eq!(screen.take(), ["edit type 1", "edit type 12"]);
+    screen.code_keys(&["left"]);
+    screen.write("3");
+    assert_eq!(screen.take(), ["edit type 13"]);
+    screen.write("45");
+    assert_eq!(screen.take(), ["edit type 134", "edit type 1345", "submit 1345"]);
+    screen.code_keys(&["left"]);
+    screen.write("6");
+    assert_eq!(screen.take(), ["edit type 1365"]);
+    screen.write("7");
+    assert_eq!(screen.take(), ["edit type 1367", "submit 1367"]);
+    screen.click_code(STEP + SIDE / 2.);
+    screen.write("8");
+    assert_eq!(screen.take(), ["edit type 1867"]);
+    screen.code_keys(&["backspace"]);
+    screen.write("9");
+    assert_eq!(screen.take(), ["edit delete 187", "edit type 197"]);
+    screen.code_key("a", COMMAND);
+    screen.enter("x");
+    assert!(screen.events.is_empty());
+    screen.write("2");
+    assert_eq!(screen.take(), ["edit type 1927"]);
+}
+
+#[test]
+fn a_secret_code_tells_only_its_length() {
+    let mut screen = Screen::open(
+        r#"VStack { CodeField(count: 4).secretField("input").id("code").onChange { emit("changed", newValue.kind, newValue.length, newValue.code == nil) } }"#,
+        surface(300., 120.),
+    );
+    screen.focus_code();
+    screen.give_code(Typed::Paste("12 34"));
+    assert_eq!(screen.take(), ["changed paste 4 true"]);
+}

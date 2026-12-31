@@ -571,3 +571,15 @@ fn hiding_a_dragged_switch_does_not_change_its_value() {
     }).collect();
     assert_eq!(results, vec![((Value::Bool(false), vec![]), Value::Bool(true)); 3]);
 }
+
+#[test]
+fn a_bound_switch_takes_both_clicks_of_one_frame() {
+    let mut screen = Screen::open(
+        r#"state enabled = false
+        Toggle(isOn: $enabled).frame(width: 200, height: 100).onChange { emit("changed", enabled) }"#,
+        surface(200., 100.),
+    );
+    screen.click(50., 50.);
+    screen.click(50., 50.);
+    assert_eq!(screen.take(), ["changed true", "changed false"]);
+}

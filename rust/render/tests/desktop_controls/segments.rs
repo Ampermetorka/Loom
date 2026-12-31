@@ -754,3 +754,16 @@ fn the_tint_of_the_glass_wins_over_its_appearance_and_both_over_the_theme() {
     assert_eq!(inks(Record(&[tint])), (true, [0.15, 0.15]));
     assert_eq!(inks(Record(&[tint, dark])), (true, [0.15, 0.15]));
 }
+
+#[test]
+fn a_bound_segment_is_told_once_before_the_tap() {
+    let mut screen = Screen::open(
+        r#"state tab = 1
+        Segments(titles: ["A", "B"], binding: $tab).frame(width: 200, height: 100)
+            .onChange { emit("changed", tab, newValue) }.onTap { emit("tap") }"#,
+        surface(200., 100.),
+    );
+    screen.click(50., 50.);
+    screen.click(50., 50.);
+    assert_eq!(screen.take(), ["changed 0 0", "tap", "tap"]);
+}

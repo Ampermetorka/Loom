@@ -558,3 +558,17 @@ fn vertical_drags_use_the_padded_knob_limits_or_the_whole_short_track() {
         assert_eq!(volumes(&mut screen), [3.]);
     }
 }
+
+#[test]
+fn a_right_click_during_a_drag_keeps_the_drag() {
+    let mut screen = Screen::open(
+        r#"state volume = 0
+        Slider(value: $volume, min: 0, max: 4, step: 1).frame(width: 200, height: 100).onChange { emit("changed", newValue) }"#,
+        surface(200., 100.),
+    );
+    screen.down(8., 50.);
+    screen.right_click(8., 50.);
+    screen.drag_to(150., 50.);
+    screen.up(150., 50.);
+    assert_eq!(screen.take(), ["changed 0.16", "changed 3"]);
+}

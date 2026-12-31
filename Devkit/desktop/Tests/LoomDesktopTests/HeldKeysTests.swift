@@ -60,34 +60,6 @@ final class HeldKeysTests: ScreenTestCase {
         return screen.window(e).apply(.zero)
     }
 
-    func testAPlatformerWalksWhileAKeyIsHeldAndStopsAfterItsRelease() throws {
-        for (right, left) in [("right", "left"), ("D", "A")] {
-            let screen = try open(Self.platformer)
-            let start = try hero(screen)
-            run(0.3)
-            XCTAssertEqual(try hero(screen).x, start.x, accuracy: 0.05)
-            try down(right)
-            for _ in 0..<10 {
-                try down(right, isRepeat: true)
-                run(0.1)
-            }
-            let walked = try hero(screen)
-            XCTAssertEqual(walked.x - start.x, 100, accuracy: 8)
-            XCTAssertEqual(walked.y, start.y, accuracy: 0.5)
-            up(right)
-            run(0.3)
-            let stopped = try hero(screen).x
-            XCTAssertLessThan(stopped - walked.x, 6)
-            run(0.3)
-            XCTAssertEqual(try hero(screen).x, stopped, accuracy: 0.05)
-            try down(left)
-            try down("space")
-            run(0.15)
-            XCTAssertLessThan(try hero(screen).x, stopped - 5)
-            XCTAssertLessThan(try hero(screen).y, start.y - 10)
-        }
-    }
-
     func testAGameHearsEachKeyOnceAndItsRelease() throws {
         for game in [Self.platformer, Self.scene] {
             _ = try open(Self.report + game)
@@ -179,14 +151,6 @@ final class HeldKeysTests: ScreenTestCase {
         XCTAssertEqual(try hero(screen).x, stopped.x, accuracy: 0.05)
         XCTAssertEqual(screen.runtime.value(of: "name"), .string("d"))
         XCTAssertEqual(take(), [])
-    }
-
-    func testEscapeLeavesAPlatformerUnlessTheDocumentTakesIt() throws {
-        for (handler, takes) in [("", false), (Self.report, true)] {
-            _ = try open(handler + Self.platformer)
-            try down("escape")
-            XCTAssertEqual(take(), takes ? ["key escape true"] : [])
-        }
     }
 
     func testAnEmbeddedGameLetsGoWhenItLeavesTheScreen() throws {

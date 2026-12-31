@@ -520,3 +520,129 @@ fn only_shift_return_adds_a_line_to_a_tall_field() {
     );
     assert_eq!(text(&mut screen).matches('\n').count(), 1);
 }
+
+#[test]
+fn every_key_starts_from_the_text_that_the_handler_of_the_one_before_left() {
+    let mut cleared = show(
+        r#"state name = ""
+        TextField("Name", text: $name).id("input").onChange { emit("edit", name); name = "" }"#,
+    );
+    focus(&mut cleared, "input", Found::Caret);
+    cleared.enter("a");
+    cleared.enter("a");
+    frame(&mut cleared);
+    cleared.enter("a");
+    assert_eq!(cleared.take(), ["edit a", "edit a", "edit a"]);
+
+    let mut replaced = show(
+        r#"state name = ""
+        TextField("Name", text: $name).id("input").onChange { emit("edit", name); name = "x" }"#,
+    );
+    focus(&mut replaced, "input", Found::Caret);
+    replaced.enter("日本");
+    replaced.enter("!");
+    assert_eq!(replaced.take(), ["edit 日本", "edit x!"]);
+}
+
+#[test]
+fn typing_starts_from_the_text_that_return_and_backspace_leave() {
+    let mut screen = show(
+        r#"state draft = ""
+        TextField("Message", text: $draft).id("input").onTap { emit("send", draft); draft = "" }.onRemove { draft = "bob" }"#,
+    );
+    focus(&mut screen, "input", Found::Caret);
+    for text in ["hi", "a"] {
+        screen.enter(text);
+        key(&mut screen, "enter", 0);
+    }
+    key(&mut screen, "backspace", 0);
+    screen.enter("!");
+    key(&mut screen, "enter", 0);
+    screen.enter("b");
+    key(&mut screen, "enter", 0);
+    assert_eq!(screen.take(), ["send hi", "send a", "send bob!", "send b"]);
+}
+
+#[test]
+fn backspace_at_the_start_runs_on_remove_only_where_nothing_is_left_to_erase() {
+    for (field, text, count) in [
+        (r#"TokenField("Add", text: $query, tokens: [])"#, "", 2),
+        (r#"TokenField("Add", text: $query, tokens: [])"#, "ab", 2),
+        (r#"TokenField("Add", text: $query, tokens: [["id": 1, "title": "Ann"]])"#, "", 0),
+        (r#"TextField("Add", text: $query)"#, "", 2),
+        (r#"TextField("Add", text: $query)"#, "ab", 0),
+    ] {
+        let mut screen = show(&format!(
+            r#"state query = "{text}"
+            VStack {{ {field}.id("input").onRemove {{ if id == nil {{ emit("remove") }} }} }}"#
+        ));
+        focus(&mut screen, "input", Found::Caret);
+        key(&mut screen, "home", 0);
+        for _ in 0..2 {
+            key(&mut screen, "backspace", 0);
+        }
+        assert_eq!(screen.take().len(), count, "{field} {text}");
+    }
+}
+
+#[test]
+fn typing_inside_a_text_in_capitals_keeps_the_caret() {
+    let mut screen = show(
+        r#"state code = "ABCD"
+        TextField("Code", text: $code).id("input").onChange { code = upper(newValue) }.onTap { emit("code", code) }"#,
+    );
+    focus(&mut screen, "input", Found::Caret);
+    screen.typed(Typed::Select([1, 1]));
+    screen.enter("x");
+    frame(&mut screen);
+    screen.enter("y");
+    key(&mut screen, "enter", 0);
+    assert_eq!(screen.take(), ["code AXYBCD"]);
+}
+
+#[test]
+fn a_field_that_is_the_whole_page_takes_clicks_tab_and_its_name_until_it_is_locked() {
+    let mut screen = show(
+        r#"state locked = false
+        TextField("Name").id("name").disabled(locked).frame(width: 200, height: 100)"#,
+    );
+    screen.tap(50., 50.);
+    assert!(screen.edits());
+    for letter in ["a", "b"] {
+        frame(&mut screen);
+        screen.enter(letter);
+    }
+    assert_eq!(text(&mut screen), "ab");
+    screen.input(&[Touch::Focus(None)]);
+    assert!(!screen.edits());
+    screen.traverse(true);
+    assert!(screen.edits());
+    key(&mut screen, "escape", 0);
+    assert!(!screen.edits());
+    focus(&mut screen, "name", Found::Caret);
+    assert!(screen.edits());
+    screen.set("locked", Input::Bool(true));
+    frame(&mut screen);
+    assert!(!screen.edits());
+    focus(&mut screen, "name", Found::Caret);
+    assert!(!screen.edits());
+    screen.traverse(true);
+    assert!(!screen.edits());
+}
+
+#[test]
+fn tab_scrolls_the_focused_field_into_view() {
+    let mut screen = Screen::open(
+        r#"ScrollView { VStack { TextField("First").id("first"); Rect().frame(height: 300); TextField("Last").id("last") } }.fillWidth().fillHeight().id("page")"#,
+        surface(200., 100.),
+    );
+    screen.traverse(true);
+    screen.traverse(true);
+    frame(&mut screen);
+    let last = screen.page.focused_identity();
+    assert!(screen.offset("page").y > 200.);
+    screen.traverse(false);
+    frame(&mut screen);
+    assert_eq!(screen.offset("page").y, 0.);
+    assert!(screen.edits() && screen.page.focused_identity() != last);
+}
