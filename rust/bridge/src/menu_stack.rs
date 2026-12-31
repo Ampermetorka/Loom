@@ -166,7 +166,7 @@ pub fn rows(id: u64, opening: Opening, rows: &[RowText], mut text: &str) -> Step
 
 pub fn select(id: u64, level: usize, row: isize, reveals: bool) -> Step {
     on(id, |stack| {
-        let change = stack.select(level, index(row), reveals);
+        let change = stack.light(level, index(row), reveals);
         Step::changed(stack, change)
     })
 }

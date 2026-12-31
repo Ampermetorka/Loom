@@ -628,6 +628,22 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
         XCTAssertEqual(delivered(), ["more root"])
     }
 
+    func testASubmenuOpensAtItsRowInAMenuThatIsScrolled() throws {
+        try open(page("map(range(40), i => [\"title\": \"Row \" + str(i), \"id\": i, \"items\": [\"Inner\"]])"), showingMenu: true)
+        for (row, lines) in [(5, -76), (20, -400)] as [(Int, Float)] {
+            let whole = try box()
+            scroll(Float(whole.midX), Float(whole.midY), 0, lines, true)
+            draw()
+            let shown = try place(0, "menu.\(row)")
+            XCTAssertTrue(whole.contains(shown))
+            move(to: CGPoint(x: shown.midX, y: shown.midY))
+            for _ in 0..<5 { rest(0.1) }
+            XCTAssertEqual(selected(), [row, nil])
+            XCTAssertEqual(try place(0, "menu.\(row)"), shown)
+            XCTAssertEqual(try place(1, "menu.0").minY, shown.minY, accuracy: 0.5)
+        }
+    }
+
     func testTitlesDetailsBadgesAndSpans() throws {
         let long = "This is a deliberately long menu item title that exceeds thirty characters"
         try open(page("[[\"title\": \"\(long)\", \"id\": \"a\"]]"), showingMenu: true)

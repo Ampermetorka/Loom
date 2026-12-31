@@ -305,6 +305,22 @@ fn a_submenu_row_opens_when_its_time_is_up_and_the_pointer_is_still_there() {
 }
 
 #[test]
+fn a_submenu_row_under_the_pointer_is_lit_where_it_is() {
+    for (pointed, reveals) in [(Some(0), false), (Some(1), true), (None, true)] {
+        let mut stack = two();
+        stack.dismiss(1, &mut Change::default());
+        if let Some(row) = pointed {
+            stack.pointer(0, over(row, 0., 0.), 0.);
+        }
+        let lit = stack.light(0, Some(0), true);
+        assert_eq!((lit.selected, lit.reveal), (Some(Some(0)), reveals), "{pointed:?}");
+    }
+    let mut stack = two();
+    stack.pointer(0, over(0, 0., 0.), 0.);
+    assert!(press(&mut stack, "down", "", 0.).change.reveal);
+}
+
+#[test]
 fn a_hovering_row_is_told_after_half_a_second_and_leaving_forgets_it() {
     let mut stack = parent();
     stack.pointer(0, over(1, 10., 40.), 1.);

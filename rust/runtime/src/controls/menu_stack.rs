@@ -262,6 +262,10 @@ impl MenuStack {
         change
     }
 
+    pub fn light(&mut self, level: usize, row: Option<usize>, reveals: bool) -> Change {
+        self.select(level, row, reveals && self.hovered(level) != row)
+    }
+
     fn hover(&mut self, level: usize, row: Option<usize>) -> Option<Option<usize>> {
         let l = self.levels.get_mut(level)?;
         (l.hovered != row).then(|| {
