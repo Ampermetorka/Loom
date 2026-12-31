@@ -40,7 +40,6 @@ final class RustHostedPageTests: XCTestCase {
     override func setUp() {
         super.setUp()
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
     }
 
     private func open(_ source: String, _ size: CGSize, _ parts: [String: Screen] = [:], libraries: LoomLibraries = .standard) throws -> Screen {

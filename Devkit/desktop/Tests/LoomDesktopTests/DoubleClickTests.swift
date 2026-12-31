@@ -20,7 +20,7 @@ final class DoubleClickTests: XCTestCase {
                 return step == 0
             }
             #if os(Linux) || os(Windows)
-            XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn && Screen.rustKeys)
+            XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn)
             #endif
             for point in points(FieldLayout(field, screen.type, field: nil, texts: screen.painter.texts)) {
                 screen.click(screen.window(field).apply(point), clicks: 2)

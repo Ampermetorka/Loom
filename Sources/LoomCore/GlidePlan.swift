@@ -3,7 +3,7 @@ import LoomBridge
 import Foundation
 import LoomGeometry
 
-package let loomRustControls = loomRustGeometry
+package let loomRustControls = true
 
 package struct LoomGlidePlan {
     package static let replayFramePeriod: TimeInterval = 1.0 / 120

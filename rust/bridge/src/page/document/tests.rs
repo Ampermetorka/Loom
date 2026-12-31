@@ -55,7 +55,6 @@ fn node(kind: NodeKind, props: Vec<Prop>, children: &[i32]) -> Node {
 
 struct Answers {
     tooltips: BTreeSet<usize>,
-    handles: Vec<bool>,
 }
 
 fn counted(nodes: &[Node], root: i32) -> Vec<u32> {
@@ -75,7 +74,6 @@ fn answers(nodes: &[Node], root: i32) -> Answers {
     let flags = counted(nodes, root);
     Answers {
         tooltips: (0..flags.len()).filter(|&at| flags[at] & super::node_facts::HOLDS_TOOLTIP != 0).collect(),
-        handles: flags.iter().map(|flag| flag & super::node_facts::HOLDS_APPEARANCE != 0).collect(),
     }
 }
 
@@ -149,16 +147,11 @@ fn a_secure_field_marks_the_slot_it_writes() {
 }
 
 #[test]
-fn appearance_and_tooltip_answers_match_a_walk() {
-    use PropKey::{OnAppear, OnDisappear, Tooltip};
+fn tooltip_answers_match_a_walk() {
+    use PropKey::{OnAppear, Tooltip};
     let assert_walked = |nodes: &[Node], root: i32| {
         let found = answers(nodes, root);
-        for (at, node) in nodes.iter().enumerate() {
-            let under = node
-                .children
-                .iter()
-                .any(|&child| holds(nodes, child as usize, &[OnAppear, OnDisappear]));
-            assert_eq!(found.handles[at], under, "{at}");
+        for at in 0..nodes.len() {
             assert_eq!(
                 found.tooltips.contains(&at),
                 holds(nodes, at, &[Tooltip]),
@@ -168,14 +161,7 @@ fn appearance_and_tooltip_answers_match_a_walk() {
         found
     };
     let source = compiled(HANDLED);
-    let found = assert_walked(&source.nodes, source.root);
-    let lists = source
-        .nodes
-        .iter()
-        .zip(&found.handles)
-        .filter(|(node, _)| node.kind == NodeKind::List);
-    let handled: Vec<bool> = lists.map(|(_, &handles)| handles).collect();
-    assert_eq!(handled, [true, false, true]);
+    assert_walked(&source.nodes, source.root);
     let mut edited = source.nodes;
     for node in &mut edited {
         node.props
@@ -183,21 +169,6 @@ fn appearance_and_tooltip_answers_match_a_walk() {
     }
     let found = assert_walked(&edited, source.root);
     assert!(found.tooltips.is_empty());
-    assert!(found.handles.contains(&true));
-}
-
-#[test]
-fn a_modifier_of_appearance_marks_the_page_and_a_tap_does_not() {
-    for (modifier, expected) in [("onAppear", true), ("onDisappear", true), ("onTap", false)] {
-        let source = compiled(&format!(
-            "state n = 0\nVStack {{ Text(\"a\").{modifier} {{ n = 1 }} }}"
-        ));
-        assert_eq!(
-            answers(&source.nodes, source.root).handles[source.root as usize],
-            expected,
-            "{modifier}"
-        );
-    }
 }
 
 #[test]

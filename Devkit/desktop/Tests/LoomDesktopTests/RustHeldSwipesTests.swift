@@ -99,7 +99,6 @@ final class RustHeldSwipesTests: XCTestCase {
         let open = side(75, -14) + [lift] + rests(30)
         try compare(rows(), open + [press(270, 75), rest, move(100, 75), rest, move(270, 75), rest, release(270, 75)] + rests(30) + [press(270, 75), release(270, 75), rest], pictures: [40, 42, 44, 46, 50], directions: [false, true])
         try compare(rows(), open + [press(270, 75), move(100, 75), release(100, 75)] + rests(4) + [press(270, 75), release(270, 75)] + rests(20), pictures: [42, 46, 52])
-        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
         let withField = rows(footer: #"TextField("Note", text: $log).frame(width: 300, height: 36)"#)
         try compare(withField, open + [press(270, 75), release(270, 75)] + rests(30), pictures: [40, 42])
     }
@@ -136,7 +135,6 @@ final class RustHeldSwipesTests: XCTestCase {
     }
 
     func testKeysPressTheOutermostViewInRustAsInSwift() throws {
-        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
         let field = "state log = \"\"\nVStack { TextField(\"Note\", text: $log).frame(width: 200, height: 36) }.frame(width: 300, height: 300).onTap { log = log + \"tap,\" }"
         try compare(field, [press(150, 150), release(150, 150)] + ["tab", "space", "enter"].map { name in { $0.key(name, modifiers: 0) } } + [rest], pictures: [])
     }

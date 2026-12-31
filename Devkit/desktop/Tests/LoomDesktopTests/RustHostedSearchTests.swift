@@ -13,7 +13,6 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
         super.setUp()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
     }
 
     private func open(_ source: String, _ read: (LoomView, Screen) throws -> Void) throws {

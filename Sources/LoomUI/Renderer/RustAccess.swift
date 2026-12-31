@@ -10,7 +10,7 @@ extension Screen {
     #if LOOM_PORTABLE
     func finishRustPage(at time: Double) {
         answerRustWishes()
-        if LoomSwiftTrial.rustOnly, Self.rustTypist == nil { publish() } else { publishRustField() }
+        if Self.rustTypist == nil { publish() } else { publishRustField() }
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
         renderPageMedia { screen in
             if screen.hostedPage?.sendMediaEvents() == true { redraw(196) }

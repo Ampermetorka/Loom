@@ -135,17 +135,12 @@ final class UsedModifiersTests: XCTestCase {
 
     private func assertWalkedAnswers(_ document: Document, line: UInt = #line) {
         for index in document.nodes.indices {
-            let under = document.nodes[index].children.contains { walked(document, from: $0, [.onAppear, .onDisappear]) }
-            XCTAssertEqual(document.handlesAppearance(under: Int32(index)), under, "\(index)", line: line)
             XCTAssertEqual(document.tooltipNodes?.contains(Int32(index)) ?? false, walked(document, from: Int32(index), [.tooltip]), "\(index)", line: line)
         }
     }
 
-    func testAppearanceAndTooltipAnswersMatchAWalk() throws {
+    func testTooltipAnswersMatchAWalk() throws {
         let document = try LoomCompiler.compile(Self.handled)
-        let lists = document.nodes.indices.filter { document.nodes[$0].kind == .list }.map { document.handlesAppearance(under: Int32($0)) }
-        XCTAssertEqual(lists.filter { $0 }.count, 2)
-        XCTAssertEqual(lists.count, 3)
         assertWalkedAnswers(document)
         var edited = document
         for index in edited.nodes.indices { edited.nodes[index].props.removeAll { [.onAppear, .tooltip].contains($0.key) } }
@@ -163,7 +158,7 @@ final class UsedModifiersTests: XCTestCase {
     }
 
     func testNoAnswerWaitsForAnother() throws {
-        let questions: [(Document) -> Void] = [{ _ = $0.tooltipNodes }, { _ = $0.hasAppearanceHandlers }, { _ = $0.uses(.tooltip) }, { _ = $0.handlesAppearance(under: 0) }]
+        let questions: [(Document) -> Void] = [{ _ = $0.tooltipNodes }, { _ = $0.hasAppearanceHandlers }, { _ = $0.uses(.tooltip) }]
         for question in questions {
             let document = try LoomCompiler.compile(Self.handled), answered = expectation(description: "answered")
             DispatchQueue.global().async {
@@ -174,14 +169,14 @@ final class UsedModifiersTests: XCTestCase {
         }
     }
 
-    func testAppearanceAndTooltipAnswersAgreeOnSeveralThreads() throws {
-        let expected = try LoomCompiler.compile(Self.handled), indices = expected.nodes.indices.map(Int32.init)
-        let tooltips = expected.tooltipNodes, handled = indices.map(expected.handlesAppearance(under:))
+    func testTooltipAnswersAgreeOnSeveralThreads() throws {
+        let expected = try LoomCompiler.compile(Self.handled)
+        let tooltips = expected.tooltipNodes
         for _ in 0..<20 {
             let document = try LoomCompiler.compile(Self.handled), lock = NSLock()
             var wrong = 0
             DispatchQueue.concurrentPerform(iterations: 32) { _ in
-                let right = document.tooltipNodes == tooltips && indices.map(document.handlesAppearance(under:)) == handled
+                let right = document.tooltipNodes == tooltips
                 if !right { lock.lock(); wrong += 1; lock.unlock() }
             }
             XCTAssertEqual(wrong, 0)
@@ -202,7 +197,6 @@ final class UsedModifiersTests: XCTestCase {
             _ = session.layout(in: size)
             session.runtime.set("n", .int(n))
             let root = session.layout(in: size)
-            _ = session.runAppearanceHandlers()
             var heights: [CGFloat] = []
             root.forEachDescendant { if $0.kind == .rect { heights.append($0.frame.height) } }
             return (heights, session.runtime.value(of: "shown")?.asInt)

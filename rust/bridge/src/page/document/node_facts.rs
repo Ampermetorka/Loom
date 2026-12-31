@@ -9,7 +9,6 @@ use loom_runtime::{
 };
 
 pub(crate) const HOLDS_TOOLTIP: u32 = 1 << 0;
-pub(crate) const HOLDS_APPEARANCE: u32 = 1 << 1;
 pub(crate) const CHANGES_CONTENT: u32 = 1 << 2;
 pub(crate) const SWAPS_CONTENT: u32 = 1 << 3;
 pub(crate) const ANIMATES: u32 = 1 << 4;
@@ -25,7 +24,6 @@ pub(crate) const STYLED_TEXT: u32 = 1 << 13;
 pub(crate) const HOLDS_MODEL: u32 = 1 << 15;
 
 /// What the properties of one node say, before the kind of the node is looked at.
-const APPEARS: u32 = 1 << 16;
 const TIP: u32 = 1 << 17;
 const CONTENT: u32 = 1 << 18;
 const CHANGING: u32 = 1 << 19;
@@ -36,8 +34,6 @@ const NODE3D: u32 = 1 << 23;
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
 static BY_KEY: [u32; 512] = {
     let mut facts = [0; 512];
-    facts[PropKey::OnAppear as usize] = APPEARS;
-    facts[PropKey::OnDisappear as usize] = APPEARS;
     facts[PropKey::Tooltip as usize] = TIP;
     facts[PropKey::ContentTransition as usize] = CONTENT | CHANGING;
     facts[PropKey::Counter as usize] = CHANGING;
@@ -147,8 +143,8 @@ fn holds_model(document: &Document<'_>, node: &Node) -> bool {
         })
 }
 
-/// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_APPEARANCE`
-/// and `HOLDS_SCROLLS` only the nodes above.
+/// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_SCROLLS`
+/// only the nodes above.
 pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
     let mut marked = 0;
     let mut facts: Vec<u32> = document
@@ -164,7 +160,7 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
             let shape = rows_and_scrolling(document, node);
             marked |= found | shape;
             let mut facts = shape
-                | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
+                | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | TIP);
             if found & FONT != 0 && Kind::from_code(node.kind) == Some(Kind::Text) {
                 facts |= STYLED_TEXT;
             }
@@ -190,11 +186,11 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
             facts
         })
         .collect();
-    if marked & (APPEARS | TIP | SCROLLS) != 0 {
+    if marked & (TIP | SCROLLS) != 0 {
         mark_above(document, &mut facts);
     }
     for fact in &mut facts {
-        *fact &= !(APPEARS | TIP | SCROLLS);
+        *fact &= !(TIP | SCROLLS);
     }
     facts
 }
@@ -220,15 +216,6 @@ fn mark_above(document: &Document<'_>, facts: &mut [u32]) {
             .map(|parent| parent as usize)
     };
     for i in 0..facts.len() {
-        if facts[i] & APPEARS != 0 {
-            let mut at = i;
-            while let Some(parent) =
-                above(at).filter(|&parent| facts[parent] & HOLDS_APPEARANCE == 0)
-            {
-                facts[parent] |= HOLDS_APPEARANCE;
-                at = parent;
-            }
-        }
         if facts[i] & SCROLLS != 0 {
             let mut at = i;
             while let Some(parent) =

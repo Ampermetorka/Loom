@@ -37,14 +37,8 @@ extension LoomView {
     static var typesetsElements: Bool { true }
     var findRevealScale: CGFloat { layoutEngine.scale }
 
-    private var standalonePage: (LoomRustSession, [Value])? {
-        guard let page = runtime.pageSession, !runtime.rustOnly, layoutEngine.hostedSession == nil else { return nil }
-        return (page, [.double(bounds.width), .double(bounds.height), .double(LoomHostClock.now), .double(layoutEngine.interfaceScale), .double(layoutEngine.scale), .int(layoutEngine.rightToLeft ? 2 : 0), .null, .int(0)])
-    }
-
     func pageToFind() -> LoomBridgeObject? {
         surface.wakeForReading()
-        if let (page, settings) = standalonePage, !page.render(settings, []) { return nil }
         return runtime.pageSession?.handle
     }
 
@@ -80,7 +74,6 @@ extension LoomView {
         while !steps.isAtEnd {
             guard let at = steps.count(), let across = steps.byte(), let target = steps.double(), let owner = scrolls.next(), owner.kind == (across == 0 ? .scroll : .hscroll) else { return false }
             if across != 0 { scroll(owner, byX: target); continue }
-            if let (page, settings) = standalonePage, !page.render(settings, [.list([.int(at), .double(target - owner.scrollOffset.y)])]) { return false }
             scroll(owner, toOffset: target, animated: false)
             hasMoved = true
         }

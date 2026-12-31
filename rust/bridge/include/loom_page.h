@@ -29,7 +29,6 @@ LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t leng
  * their number: for each the first version that has it and its name, each text as its length and four bytes to a word. */
 enum {
     LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
-    LOOM_NODE_HOLDS_APPEARANCE = 1u << 1,
     LOOM_NODE_CHANGES_CONTENT = 1u << 2,
     LOOM_NODE_SWAPS_CONTENT = 1u << 3,
     LOOM_NODE_ANIMATES = 1u << 4,

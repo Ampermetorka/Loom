@@ -19,10 +19,8 @@ final class LazyAppearanceTests: LoomUITestCase {
         let grid = try XCTUnwrap(view.runtime.lazyForEaches.first)
         let count = ints(view, "appeared").count
         view.runtime.unrealize(grid, row: 0)
-        view.flushLazyAppearances()
         XCTAssertEqual(ints(view, "disappeared"), [0])
         view.runtime.realize(grid, row: 0)
-        view.flushLazyAppearances()
         XCTAssertEqual(ints(view, "appeared").count, count + 1)
         XCTAssertEqual(ints(view, "appeared").last, 0)
     }
@@ -39,19 +37,17 @@ final class LazyAppearanceTests: LoomUITestCase {
 }
 
 final class ViewAppearanceTests: XCTestCase {
-    func testAppearanceHandlersAreFoundOncePerDocument() throws {
+    func testAppearanceHandlersRunOncePerView() throws {
         let plain = try LoomCompiler.compile("state rows = []\nVStack { for r in rows key r { Text(\"\\(r)\") } }")
         for _ in 0..<3 {
             let view = LoomView(document: plain, frame: NSRect(x: 0, y: 0, width: 200, height: 200))
             view.updateNow()
-            XCTAssertNil(view.activeLazyAppearances)
         }
 
         let watched = try LoomCompiler.compile("state log = []\nVStack { Text(\"a\").onAppear { log = log + [\"in\"] }.id(\"a\") }")
         for _ in 0..<2 {
             let view = LoomView(document: watched, frame: NSRect(x: 0, y: 0, width: 200, height: 200))
             view.updateNow()
-            XCTAssertNotNil(view.activeLazyAppearances)
             XCTAssertEqual((view.runtime.value(of: "log")?.asList ?? []).map { $0.text }, ["in"])
         }
     }

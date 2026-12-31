@@ -3,7 +3,6 @@ import Foundation
 import LoomCore
 
 extension Screen {
-    static var rustKeys = LoomSwiftTrial.rustOnly || ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
     private static var rustField = (identity: Value?.none, shown: RenderedField(session: .max - 1))
     private static var typesTime = false, typesEntry = false, typesCode = false
     private(set) static var pressesRustField = false
@@ -52,7 +51,7 @@ extension Screen {
         return answer.count()
     }
 
-    var asksRust: Bool { drawsRustPage && Self.rustKeys && hostedPage != nil && painter.field == nil && hostFocusTarget == nil }
+    var asksRust: Bool { drawsRustPage && hostedPage != nil && painter.field == nil && hostFocusTarget == nil }
 
     @discardableResult
     func findRustField(_ target: Value, _ found: Int, reveals: Bool = true) -> Bool {
@@ -193,7 +192,7 @@ extension Screen {
 
     func pressRustField(_ p: CGPoint, clicks: Int, modifiers: UInt32, enabled: Bool = true) -> Bool {
         Self.pressesRustField = false
-        guard enabled, Self.rustKeys, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
+        guard enabled, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
         takeRustKeys(except: self)
         guard drawsRustPage, hostedPage != nil, painter.field == nil else { return false }
         Self.rustTypingScreen = self

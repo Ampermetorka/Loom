@@ -22,7 +22,6 @@ public final class LoomLayoutSession {
     public var followsLists = false, listsChanged = false
     private let visibleRowsOnly: Bool
     private var margins: LoomRowMargins
-    private lazy var appearances = runtime.document.hasAppearanceHandlers ? LoomAppearanceTracker() : nil
     private var layoutScale: CGFloat?
     private var fonts = LoomTextShapers.revision
     public var awaitsRows: Bool { engine.awaitsRows }
@@ -37,7 +36,7 @@ public final class LoomLayoutSession {
         structuralAnimation = document.meta["structuralAnimation"]?.asFiniteDouble ?? 0
         runtime = LoomRustSession(document: document, environment: environment, initialState: state,
                               lazy: visibleRowsOnly, libraries: libraries ?? .standard, trust: trust, maximumElements: maximumElements, profiler: profiler,
-                              spanTextLayout: measurer as? LoomSpanTextLayout, imageSizes: imageSizes, text: measurer, drawsPins: true, windowClock: windowClock, pageRules: pageRules, mode: LoomSwiftTrial.rustOnly ? .platform : .hosted)
+                              spanTextLayout: measurer as? LoomSpanTextLayout, imageSizes: imageSizes, text: measurer, drawsPins: true, windowClock: windowClock, pageRules: pageRules, mode: .platform)
         engine = LoomHostLayout(measurer: measurer)
         engine.fractionalFrames = document.usesFractionalFrames
     }
@@ -61,8 +60,6 @@ public final class LoomLayoutSession {
 
     private var holdsRowMotionForUpdate = false
     public var lazyMargin: CGFloat? { get { margins.list } set { margins.list = newValue } }
-
-    public func runAppearanceHandlers() -> Bool { appearances?.update(runtime, switches: engine.alternativeSwitchCount) ?? false }
 
     public func size(maxWidth: CGFloat) -> CGSize {
         prepareLayout()

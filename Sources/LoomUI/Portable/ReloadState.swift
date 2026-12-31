@@ -10,11 +10,9 @@ import LoomCore
     public init(_ runtime: LoomRustSession) {
         slots = Self.slots(of: runtime)
         let list = runtime.root.scroll { $0.kind == .scroll }
-        if runtime.rustOnly {
-            var r = runtime.pageSession?.handle?.observe([.string("heldRow"), .int(-1), .double(0)])
-            let offset = r?.double()
-            row = offset.flatMap { y in r?.value().map { LoomHeldRow(key: $0, offset: y) } }
-        } else { row = list.flatMap { LoomHeldRow(firstShownIn: $0, of: runtime) } }
+        var r = runtime.pageSession?.handle?.observe([.string("heldRow"), .int(-1), .double(0)])
+        let offset = r?.double()
+        row = offset.flatMap { y in r?.value().map { LoomHeldRow(key: $0, offset: y) } }
         first = list?.scrollPosition
         runtime.root.forEachDescendant { e in
             guard e.kind.isScroll, e !== list, !e.isPager, !e.style.id.isEmpty, !e.isInactiveAlternative else { return }

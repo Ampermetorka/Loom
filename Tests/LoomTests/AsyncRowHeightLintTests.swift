@@ -42,7 +42,6 @@ final class AsyncRowHeightLintTests: XCTestCase {
         _ = session.layout(in: viewport)
         let rows = try XCTUnwrap(session.runtime.lazyForEaches.first)
         XCTAssertEqual(rows.rowHeightList, [24, 24])
-        _ = session.runAppearanceHandlers()
         XCTAssertEqual(Set(requests.keys), [1, 2])
         try XCTUnwrap(requests[2]).reply(.string("second"))
         let deadline = Date().addingTimeInterval(1)
@@ -73,7 +72,6 @@ final class AsyncRowHeightLintTests: XCTestCase {
             _ = session.layout(in: viewport)
             let rows = try XCTUnwrap(session.runtime.lazyForEaches.first)
             XCTAssertEqual(rows.rowHeightList, [CGFloat(initial), CGFloat(initial)])
-            _ = session.runAppearanceHandlers()
             XCTAssertFalse(requests.isEmpty)
             XCTAssertEqual(session.runtime.value(of: "result"), .null)
             for call in requests { call.reply(.string("ready")) }

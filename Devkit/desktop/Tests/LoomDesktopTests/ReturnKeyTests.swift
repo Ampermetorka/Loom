@@ -22,7 +22,7 @@ final class ReturnKeyTests: XCTestCase {
                 return true
             }
             #if os(Linux) || os(Windows)
-            XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn && Screen.rustKeys)
+            XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn)
             #endif
             do {
                 try type("one", into: "note")

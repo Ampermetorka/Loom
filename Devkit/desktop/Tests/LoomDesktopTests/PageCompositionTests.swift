@@ -73,7 +73,7 @@ final class PageCompositionTests: XCTestCase {
         ]
         _ = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: 0) } }, step: { step in
             #if os(Linux) || os(Windows)
-            if step > 0 { XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn && Screen.rustKeys) }
+            if step > 0 { XCTAssertEqual(screen.drawsRustPage, RustHostedPage.isOn) }
             #endif
             do { try window.perform(steps[step]) } catch { XCTFail("step \(step): \(error)") }
             return step + 1 < steps.count

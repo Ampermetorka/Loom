@@ -831,8 +831,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func settleLayout() {
-        for _ in 0 ..< LoomLazyAppearanceCoordinator.maximumFlushPasses {
-            guard runtime.publishGeometry(feedback: .heldUntilSettled) || surface.session.runAppearanceHandlers() else { return }
+        for _ in 0 ..< 4 {
+            guard runtime.publishGeometry(feedback: .heldUntilSettled) else { return }
             layOut()
         }
     }

@@ -206,7 +206,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var windowInputMonitor: Any?
     public weak var documentLiveScroll: Element?
     public var documentLiveScrollOffset: CGFloat = 0
-    var lazyAppearances: LoomLazyAppearances?
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     var keyframeMirrors: [LoomKeyframeMirror] = []
     var pendingChildViews = LoomPendingChildren<LoomChildDocumentControl>()
@@ -1241,7 +1240,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustDeferredLayout = rustOwns
         let first = !committed, wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
-        defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
         updating = true
         defer {
             updating = wasUpdating
