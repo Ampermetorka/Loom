@@ -670,15 +670,16 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_is_gone_as_soon_as_its_download_is_cancelled() {
+    fn a_cancelled_download_fades_the_ring_that_was_drawn() {
         let mut motion = Motion::default();
         assert_eq!(strokes(&mut motion, download(), 0.), 2);
         for time in [1., 1.2, 2.] {
             strokes(&mut motion, loading(0.5), time);
         }
         assert_eq!(strokes(&mut motion, loading(0.5), 2.5), 3);
-        assert_eq!(strokes(&mut motion, download(), 3.), 2);
-        assert_eq!(strokes(&mut motion, download(), 3.1), 3);
+        assert_eq!(strokes(&mut motion, download(), 3.), 3);
+        // The arrow comes back in three strokes, and the ring is still fading behind it.
+        assert_eq!(strokes(&mut motion, download(), 3.1), 4);
         assert_eq!(strokes(&mut motion, download(), 4.), 2);
     }
 
