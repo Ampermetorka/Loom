@@ -334,6 +334,17 @@ fn a_shortcut_the_editor_does_not_know_passes_on() {
 }
 
 #[test]
+fn the_padding_above_the_first_line_does_not_activate_its_diagnostic() {
+    let mut page = Page::new("one\ntwo", 7, "loom");
+    let problem = record(&[("line", Value::Int(1)), ("column", Value::Int(1)), ("message", word("Unknown name"))]);
+    page.send("diagnosed", &[Value::list(vec![problem])]);
+    page.send("gutter", &[Value::Double(7.5)]);
+    assert_eq!((page.selection(), page.names()), ([7, 7], vec![]));
+    page.send("gutter", &[Value::Double(8.)]);
+    assert_eq!((page.selection(), page.names()), ([0, 0], vec!["focus"]));
+}
+
+#[test]
 fn a_diagnostic_shows_until_the_next_edit_and_its_line_can_be_clicked() {
     let mut page = Page::new("one\ntwo", 0, "loom");
     let problem = record(&[
