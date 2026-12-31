@@ -340,6 +340,7 @@ impl Server {
             return;
         };
         let open = super::navigation::ByPath::new(&self.docs).find(path);
+        let previous = self.prelude.take().map(|(uri, _)| uri);
         self.prelude = match open {
             Some((u, doc)) => Some((u.clone(), doc.clone())),
             None if path.canonicalize().ok().as_deref() == Some(path) => {
@@ -355,7 +356,11 @@ impl Server {
         if !had_error && text == self.host.prelude.as_deref() {
             return;
         }
-        let closed = open.is_none().then(|| super::navigation::uri(path));
+        let closed = match open {
+            None => Some(super::navigation::uri(path)),
+            Some(_) if had_error => previous.filter(|uri| !self.docs.contains_key(uri)),
+            _ => None,
+        };
         self.host.prelude = text.map(str::to_owned);
         self.parse_prelude();
         self.dirty = self.docs.keys().cloned().collect();

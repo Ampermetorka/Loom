@@ -1343,6 +1343,39 @@ fn a_broken_prelude_on_disk_reports_its_own_location() {
 }
 
 #[test]
+fn prelude_errors_follow_the_uri_open_in_the_editor() {
+    let broken = "component GlassTile(text) { Text( }";
+    let (dir, mut c) = with_prelude(broken);
+    let saved = dir.uri("host views.loom");
+    let opened = saved.replacen("file://", "file://localhost", 1);
+    let original = &c.issues()[&saved];
+    assert_eq!(
+        original[0].string("message"),
+        Some("expected an expression")
+    );
+
+    c.open(&opened, broken);
+    let issues = c.issues();
+    assert_eq!(&issues[&opened], original);
+    assert!(issues[&saved].is_empty());
+    c.change(&opened, &format!(r#"{{"text":{}}}"#, quote(HOST_VIEWS)));
+    assert!(c.issues()[&opened].is_empty());
+    c.tell("textDocument/didClose", &at(&opened, 0, 0));
+    let issues = c.issues();
+    assert!(issues[&opened].is_empty());
+    assert_eq!(&issues[&saved], original);
+
+    c.open(&opened, HOST_VIEWS);
+    let issues = c.issues();
+    assert!(issues[&saved].is_empty());
+    assert!(issues[&opened].is_empty());
+    fs::write(dir.0.join("host views.loom"), HOST_VIEWS).unwrap();
+    c.tell("textDocument/didSave", &at(&opened, 0, 0));
+    c.tell("textDocument/didClose", &at(&opened, 0, 0));
+    assert!(c.issues().values().all(Vec::is_empty));
+}
+
+#[test]
 fn closing_a_saved_prelude_keeps_the_file_and_watches_it_until_reopened() {
     let (dir, mut c) = with_prelude(HOST_VIEWS);
     let prelude = dir.uri("host views.loom");
