@@ -291,7 +291,7 @@ fn a_scroll_raises_its_content_only_when_the_host_allows_it() {
                 let page = live.page.snapshot().unwrap();
                 wanted(&page, &page.session.values(), at, host, &Set::default())
             };
-            let kept = unraised(&mut live.page, &live.raised, host).unwrap();
+            let kept = hosted(&mut live.page, &mut live.raised, host, &[], &[]).unwrap().unraised;
             assert_eq!(kept.len(), usize::from(found.is_none()), "{source} {host}");
             named(live, found)
         });

@@ -1436,9 +1436,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             lift(page)?;
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
-        [Input::Text("unraised"), Input::Int(host)] => {
-            for id in super::raised::unraised(page, &live.raised, host as u64)? { w.u64(id.0)?; }
-        }
         [Input::Text("hostedPlanes"), Input::Int(host), Input::List(media), Input::List(slots)] => {
             let (media, slots) = (super::interaction::missed_layers(media)?, super::interaction::missed_layers(slots)?);
             let found = super::raised::hosted(page, &mut live.raised, host as u64, &media, &slots)?;
@@ -1453,6 +1450,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(view.0)?;
                 w.u64(part.0)?;
             }
+            w.count(found.unraised.len())?;
+            for view in found.unraised { w.u64(view.0)?; }
         }
         // A press over the host's native views. The answer is 0, 1, or 2 and a slot: the slot's host layer
         // has a shape of its own that the outcome depends on, so the host asks it and asks here again.
@@ -6372,7 +6371,7 @@ fn press(id: u64, x: f64, y: f64, press: Press<'_>) -> Vec<u8> {
 }
 
 #[cfg(test)]
-type Planes = (Vec<(i64, Vec<i64>)>, Vec<(i64, i64)>);
+type Planes = (Vec<(i64, Vec<i64>)>, Vec<(i64, i64)>, Vec<i64>);
 
 #[cfg(test)]
 fn planes(id: u64, host: i64, media: &[i64], views: &[i64]) -> Planes {
@@ -6391,7 +6390,8 @@ fn planes(id: u64, host: i64, media: &[i64], views: &[i64]) -> Planes {
         (scroll, (0..take(4)).map(|_| take(8)).collect())
     }).collect();
     let parts = (0..take(4)).map(|_| (take(8), take(8))).collect();
-    (scrolls, parts)
+    let unraised = (0..take(4)).map(|_| take(8)).collect();
+    (scrolls, parts, unraised)
 }
 
 #[test]
@@ -6466,19 +6466,19 @@ fn a_host_hears_which_part_each_of_its_views_is_in_and_which_scroll_view_raises_
     }).unwrap();
     let (moving, inside) = (media("moving"), media("inside"));
     let (scroll, panel, heading) = (called(id, "scroll"), called(id, "panel"), called(id, "heading"));
-    let (scrolls, parts) = planes(id, 1 | 4, &[moving, inside], &[moving, inside]);
+    let (scrolls, parts, unraised) = planes(id, 1 | 4, &[moving, inside], &[moving, inside]);
     assert_eq!(scrolls, [(scroll, vec![moving])], "the media view moves with its scroll view");
     assert_eq!(parts, [(inside, panel)]);
+    assert!(unraised.is_empty(), "its heading is raised over the media view");
     assert_eq!(press(id, 10., 10., Press { scroll: Some(scroll), ..Press::default() }), [1]);
     assert_eq!(press(id, 10., 10., Press::default()), [0], "it moves with the scroll view, not with the root");
     assert_eq!(press(id, 10., 150., Press { scroll: Some(scroll), ..Press::default() }), [0], "outside the scroll view");
-    let (scrolls, _) = planes(id, 1 | 8, &[], &[inside]);
+    let (scrolls, ..) = planes(id, 1 | 8, &[], &[inside]);
     assert_eq!(scrolls, [(scroll, vec![inside])], "a view drawn behind the raising scroll view goes under its content");
-    let (scrolls, parts) = planes(id, 0, &[moving], &[moving, inside]);
+    let (scrolls, parts, unraised) = planes(id, 0, &[moving], &[moving, inside]);
     assert!(scrolls.is_empty(), "a host that raises nothing in scroll views");
     assert_eq!(parts, [(inside, panel)]);
-    let unraised = query(id, &[Input::Text("unraised"), Input::Int(0)]).unwrap();
-    assert_eq!(unraised, heading.to_le_bytes(), "its heading then stays where it is");
+    assert_eq!(unraised, [heading], "its heading then stays where it is");
     let over = |planes: &[Input<'_>]| query(id, &[Input::Text("raiseInScrolls"), Input::List(planes), Input::List(&[])]).unwrap();
     planes(id, 1 | 4, &[moving], &[moving]);
     assert_eq!(over(&[Input::Int(0), Input::Int(scroll)]), [1]);

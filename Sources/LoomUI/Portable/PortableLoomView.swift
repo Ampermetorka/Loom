@@ -512,7 +512,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var aboveNativesInScrolls = false { didSet { if aboveNativesInScrolls != oldValue { raisesAgain() } } }
     public var mediaFollowsScroll = false { didSet { if mediaFollowsScroll != oldValue { raisesAgain() } } }
     public var liftsContentOverMedia = false { didSet { if liftsContentOverMedia != oldValue { raisesAgain() } } }
-    var asksRaised = false
+    var asksRaised = false, unraised: Set<ObjectIdentifier> = []
     @_spi(LoomDesktop) public internal(set) var scrollRaises: [LoomScrollRaise] = []
     @_spi(LoomDesktop) public internal(set) var viewsInRaisedParts: [(part: Int, view: LoomHostView)] = []
     public var copyText: LoomTextCopier? { didSet { surface.textRules.copies = copyText } }
@@ -1173,7 +1173,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     func regain(_ element: Element) { released[ObjectIdentifier(element)] = nil }
 
     package func mountMedia(collecting: Bool = false) {
-        guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil, let page = presentedPage else { return }
+        guard committed, surface.session.lastUpdate > 0, let page = presentedPage else { return }
+        guard slots != nil || hostedLayers != nil else { return syncRaisedContent(media: [], hosted: []) }
         let moving = collecting && mountedHierarchy == hierarchy && mounted.isEmpty && !mountedLayers.isEmpty && mountedLayers.count == pageSlots.mounts.count
             && presentationRoutes.isEmpty && released.isEmpty && hostedLayers != nil && hostedLayerFilter == nil
         mountedHierarchy = hierarchy

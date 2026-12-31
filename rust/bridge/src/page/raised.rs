@@ -318,6 +318,7 @@ fn container(page: &Snapshot<'_, '_>, at: u32, host: u64) -> Option<u32> {
 pub(super) struct Hosted {
     pub scrolls: Vec<(InstanceId, Vec<InstanceId>)>,
     pub parts: Vec<(InstanceId, InstanceId)>,
+    pub unraised: Vec<InstanceId>,
 }
 
 pub(super) fn hosted(page: &mut Page<'_>, state: &mut State, host: u64, media: &[InstanceId], slots: &[InstanceId]) -> Option<Hosted> {
@@ -360,19 +361,23 @@ pub(super) fn hosted(page: &mut Page<'_>, state: &mut State, host: u64, media: &
         }
     }
     parts.sort_by_key(|&(at, _)| order.get(&at).copied().unwrap_or(0));
-    if host & IN_SCROLLS != 0 {
-        for at in 0..page.session.instances().len() as u32 {
-            if !above(&page, &values, at)?.raised { continue }
-            let Some(Plane::Scroll(scroll)) = wanted(&page, &values, at, host, &marked) else { continue };
-            if scrolls.iter().any(|(known, _)| *known == scroll) { continue }
-            let Some(over) = order.get(&scroll) else { continue };
-            let behind: Vec<u32> = hosted.iter().copied().filter(|view| order.get(view).is_some_and(|rank| rank < over)).collect();
-            if !behind.is_empty() { scrolls.push((scroll, behind)); }
-        }
+    let mut unraised = Vec::new();
+    for at in 0..page.session.instances().len() as u32 {
+        if !above(&page, &values, at)?.raised { continue }
+        let scroll = match wanted(&page, &values, at, host, &marked) {
+            None => { unraised.extend(identity(at)); continue }
+            Some(Plane::Scroll(scroll)) if host & IN_SCROLLS != 0 => scroll,
+            Some(_) => continue,
+        };
+        if scrolls.iter().any(|(known, _)| *known == scroll) { continue }
+        let Some(over) = order.get(&scroll) else { continue };
+        let behind: Vec<u32> = hosted.iter().copied().filter(|view| order.get(view).is_some_and(|rank| rank < over)).collect();
+        if !behind.is_empty() { scrolls.push((scroll, behind)); }
     }
     Some(Hosted {
         scrolls: scrolls.into_iter().filter_map(|(scroll, views)| Some((identity(scroll)?, views.into_iter().filter_map(identity).collect()))).collect(),
         parts: parts.into_iter().filter_map(|(view, part)| Some((identity(view)?, identity(part)?))).collect(),
+        unraised,
     })
 }
 
@@ -427,16 +432,6 @@ pub(super) fn draw_in(page: &mut Page<'_>, state: &State, planes: &[Over], prese
         parts
     };
     Some(page.raise_in_scrolls(parts))
-}
-
-pub(super) fn unraised(page: &mut Page<'_>, state: &State, host: u64) -> Option<Vec<InstanceId>> {
-    let page = page.snapshot().ok()?;
-    let values = page.session.values();
-    let marked = marked(&page, &values, state);
-    Some(page.session.instances().iter().enumerate().filter_map(|(at, item)| {
-        let at = at as u32;
-        (above(&page, &values, at)?.raised && wanted(&page, &values, at, host, &marked).is_none()).then_some(item.identity)
-    }).collect())
 }
 
 #[cfg(test)]
