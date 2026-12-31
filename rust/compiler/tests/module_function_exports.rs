@@ -295,3 +295,35 @@ Text("\(localWrap(3)):\(Mid.wrap(3)):\(Leaf.formatted("a")):\(Mid.idWrap(5)):\(M
     assert_eq!(missing.message, "unknown type MissingType");
     assert_eq!(missing.file.as_deref(), Some("./bad.loom"));
 }
+
+#[test]
+fn missing_module_constants_name_the_module_and_the_constant() {
+    let theme = "let accent = \"red\"\nfunc twice(x: int) -> int = x * 2\nlet size = [width: 4]";
+    let card = "import theme from \"./theme.loom\"\ncomponent Card() {\n  Text(theme.zz)\n}";
+    let modules = [("./theme.loom", theme), ("./card.loom", card)];
+    let import = "import theme from \"./theme.loom\"\n";
+    for (body, member, line) in [
+        ("Text(theme.zz)", "zz", 2),
+        ("Text(\"\\(theme.zz)\")", "zz", 2),
+        ("Text(\"a\")\n  .color(theme.acent)", "acent", 3),
+        ("state x = 0\non tap() { x = theme.zz }\nText(str(x))", "zz", 3),
+        ("func f() -> int = theme.zz + 1\nText(str(f()))", "zz", 2),
+        ("Text(str(theme.zz.width))", "zz", 2),
+        ("Text(str(theme.twice))", "twice", 2),
+    ] {
+        let source = format!("{import}{body}");
+        let error = compile_with_modules(&source, &modules).unwrap_err();
+        assert_eq!(error.message, format!("theme exports no constant {member}"), "{source}");
+        assert_eq!(error.line, line, "{source}");
+    }
+    let error = compile_with_modules("import \"./card.loom\"\nCard()", &modules).unwrap_err();
+    assert!(error.message.contains("theme exports no constant zz"), "{}", error.message);
+    for body in [
+        "Text(theme.accent + str(theme.size.width) + str(theme.twice(2)))",
+        "state theme = [zz: 1]\nText(str(theme.zz))",
+        "component C(theme) { Text(theme.zz) }\nC(theme: [zz: \"a\"])",
+    ] {
+        let source = format!("{import}{body}");
+        assert!(compile_with_modules(&source, &modules).is_ok(), "{source}");
+    }
+}

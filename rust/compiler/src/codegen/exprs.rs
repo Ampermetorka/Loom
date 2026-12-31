@@ -416,13 +416,17 @@ impl Codegen<'_> {
         code: &mut Vec<Instr>,
     ) -> Result<()> {
         if self.modules.is_some()
-            && let Ast::Ident(prefix, _) = base
+            && let Ast::Ident(prefix, at) = base
             && scope.lookup_local(prefix).is_none()
             && scope.lookup_param(prefix).is_none()
-            && (scope.module() != 0 || !self.slots.contains_key(prefix))
-            && self.emit_module_constant(&format!("{prefix}.{name}"), scope, code)?
+            && (scope.module() != 0 || !self.slots.contains_key(prefix) && !self.pixel_lets.contains_key(prefix))
         {
-            return Ok(());
+            if self.emit_module_constant(&format!("{prefix}.{name}"), scope, code)? {
+                return Ok(());
+            }
+            if self.is_module_alias(prefix, scope.module()) {
+                return Err(error(format!("{prefix} exports no constant {name}"), loc.or(Some(*at))));
+            }
         }
         if name == "allCases"
             && let Some(enum_name) = self.enum_reference(base, scope)
