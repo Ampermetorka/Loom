@@ -111,6 +111,7 @@ pub(crate) struct Answers {
     interrupted: Option<(u32, PressFade)>,
     scales: Vec<Scale>,
     ripples: Vec<Ripple>,
+    ripple_theme: u64,
     pulls: GlassPulls,
     pub is_due: bool,
     pub is_paused: bool,
@@ -513,6 +514,14 @@ impl PageLayout {
     }
 
     pub(crate) fn follow_press(&mut self, session: &Session<'_>, time: f64) -> Result<()> {
+        let theme = self.theme.generation();
+        if self.answers.ripple_theme != theme {
+            for index in 0..self.answers.ripples.len() {
+                let element = self.answers.ripples[index].element;
+                self.answers.ripples[index].ink = self.answer_style(session, element)?.ripple;
+            }
+            self.answers.ripple_theme = theme;
+        }
         let Some((e, old)) = self.answers.press else { return Ok(()) };
         let style = self.answer_style(session, e)?;
         if style.is_blocked {
