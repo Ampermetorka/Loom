@@ -2,7 +2,11 @@ use super::*;
 use crate::desktop::window::loom_host_capture;
 use loom_render::{TableRange, geometry::Affine};
 use safer_ffi::prelude::char_p;
-use std::{cell::RefCell, path::PathBuf};
+use std::{
+    cell::RefCell,
+    hash::{BuildHasher, RandomState},
+    path::PathBuf,
+};
 
 #[path = "runtime_tests.rs"]
 mod runtime_tests;
@@ -418,7 +422,15 @@ impl SwiftShots {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers were drawn with Vulkan on Linux")]
 fn swift_canvas_and_rust_batch_draw_the_same() {
-    let out = std::env::temp_dir().join(format!("loom-swift-canvas-{}", std::process::id()));
+    let suffix = RandomState::new().hash_one(());
+    let out = std::env::temp_dir().join(format!("loom-swift-canvas-{suffix:016x}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&out).unwrap();
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir(&out).unwrap();
     let shots = [1., 1.5, 2.].map(|scale| SwiftShots::read("pixels", scale));
     let mut failures = Vec::new();
     captures(&out, |index, name, _, scale, candidate| {
