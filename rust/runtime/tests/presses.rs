@@ -29,6 +29,7 @@ const LAYERS: &str = include_str!("fixtures/press-layers.txt");
 const LAYERS_SWIFT: &str = include_str!("fixtures/press-layers-swift.txt");
 const GONE: &str = include_str!("fixtures/press-gone.txt");
 const GONE_SWIFT: &str = include_str!("fixtures/press-gone-swift.txt");
+const ORDER: &str = include_str!("fixtures/press-order.txt");
 const BARS: &str = include_str!("fixtures/press-bars.txt");
 const BARS_SWIFT: &str = include_str!("fixtures/press-bars-swift.txt");
 const ID: u16 = 48;
@@ -217,6 +218,29 @@ fn a_held_button_moves_the_hover_color_only_with_a_pressed_view() {
 fn a_view_that_goes_away_hears_that_the_pointer_left() {
     let different = differences(GONE, GONE_SWIFT);
     assert!(different.is_empty(), "{different:#?}");
+}
+
+#[test]
+fn a_move_tells_the_old_view_before_the_new_one() {
+    let data = bytes(ORDER);
+    let mut pointer = Pointer::open(&data);
+    for event in ["move 1 2", "move 1 2", "move 3 44", "move 5 84", "move 7 86", "move 9 130", "move 9 250"] {
+        pointer.play(event);
+    }
+    assert_eq!(pointer.log(), " a(true,1,2) a(true,1,2) a(false,3,44) b(true,3,4) b(false,5,44) plain(true) plain(false)");
+}
+
+#[test]
+fn content_under_a_resting_pointer_repeats_only_a_moved_point() {
+    let data = bytes(ORDER);
+    let mut pointer = Pointer::open(&data);
+    pointer.play("move 1 2");
+    pointer.send(&[pointer.hover(true)]);
+    pointer.send(&[pointer.hover(true)]);
+    assert_eq!(pointer.log(), " a(true,1,2)");
+    pointer.at.y = 3.;
+    pointer.send(&[pointer.hover(true)]);
+    assert_eq!(pointer.log(), " a(true,1,2) a(true,1,3)");
 }
 
 #[test]

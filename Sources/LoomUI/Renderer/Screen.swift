@@ -569,7 +569,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var previousLayers: Value?
     public private(set) var size: CGSize
     private var pointer: CGPoint?, drawnPointer: PointerLook?, drawnDue: Double?
-    private let hoverHandler = LoomHoverHandler(keepsElement: true)
     private var cursorChecks = CursorChecks()
     var shownCursor: UInt32??
     private var heldCursor: UInt32??
@@ -1080,7 +1079,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func keepElements() {
         gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
-        session.keptElements = [hostRow, pressedChild?.hostElement, painter.field?.element, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held, hoverHandler.element].compactMap { $0 }
+        session.keptElements = [hostRow, pressedChild?.hostElement, painter.field?.element, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held].compactMap { $0 }
             + drops.elements + painter.swipes.elements
     }
 
@@ -1261,7 +1260,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             forget(gone)
             gone.forEach { $0.exit() }
             hoverAfterScroll(childPointer)
-        } else if let pointer, rowsChanged || hoverHandler.element.map({ $0.style.disabled || !fieldIsVisible($0) }) == true { hoverAfterScroll(pointer) }
+        } else if let pointer, rowsChanged { hoverAfterScroll(pointer) }
         let looksAgain = movesUnderPointer && pressedChild == nil
         if looksAgain { movesUnderPointer = false }
         let followersMoved = painter.scrollPaths?.moved == true || nested.values.contains { $0.painter.rowPins?.moved == true || $0.painter.scrollPaths?.moved == true }
@@ -1310,6 +1309,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var questions = LoomHoverTargets.Questions(in: runtime, color: relights && painter.hoverColors, content: relights && painter.stateContent,
                                                   segments: false, chart: painter.hasCharts)
         questions.remove(.scrub)
+        questions.remove(.action)
         var found = LoomHoverTargets(questions)
         let showsTooltip = self.showsTooltip
         if let point, !painter.bar.isPressed {
@@ -1330,10 +1330,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if relights { (painter.hoverColored, painter.hoverContent) = (found.color?.element, found.content?.element) }
         if let cause {
             if scenes?.hover(p) == true { acted = true }
-            if !runtime.rustOnly, !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in
-                guard let point = p ?? leavingAt, LoomLazyAnchor.isAttached(old, in: runtime) else { return nil }
-                return inside(point, of: old)
-            }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if point != nil { hover(point) } }) { acted = true }
         }
         if !awaitsFrame { awaitsFrame = acted || pointerChangesPicture }
         if awaitsFrame { RenderWindows.current.redraw(55) }

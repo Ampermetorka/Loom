@@ -1,0 +1,10 @@
+state log = ""
+
+VStack(spacing: 0, alignment: .leading) {
+    Rect().frame(width: 100, height: 40).id("a").onHover { log = log + " a(\(hovering),\(x),\(y))" }
+    Rect().frame(width: 100, height: 40).id("b").onHover { log = log + " b(\(hovering),\(x),\(y))" }
+    Rect().frame(width: 100, height: 40).id("plain").onHover { log = log + " plain(\(hovering))" }
+    Rect().frame(width: 100, height: 40).id("quiet")
+    Spacer()
+}
+.frame(width: 300, height: 300, alignment: .topLeading)
