@@ -131,6 +131,93 @@ impl<'a> PagePaint<'a> {
         self.text(last(self.properties(layer)?, layout.state_image(layer.element).unwrap_or(29)))
     }
 
+    pub(crate) fn image_with_checkmark(
+        &self,
+        layout: &PageLayout,
+        layer: &DisplayLayer,
+        op: crate::runtime::Op,
+        defaults: (u32, u32),
+    ) -> Result<(ImageRequest<'a>, Option<(&'a str, bool, bool)>), Error> {
+        let crate::runtime::Op::Picture { frame, .. } = op else {
+            return Err(Error::Resource);
+        };
+        let instance = self
+            .instances
+            .get(layer.instance as usize)
+            .ok_or(Error::Index)?;
+        if layout.element(layer.instance as usize) != Some(layer.element)
+            || instance.kind != Kind::Image as u8
+        {
+            return Err(Error::Index);
+        }
+        let props = self.properties(layer)?;
+        let name_key = layout.state_image(layer.element).unwrap_or(29);
+        let [name, mode, clip, sampling, tint, symbol, gray, colors, first, radius, corners, mark_name, mark_selected] =
+            image_all_properties(props, name_key);
+        let name = self.text(name)?;
+        let mode = self.text(mode)?;
+        let placement = crate::placement::Placement::parse(&mode).unwrap_or_default();
+        let paint = layout.paint(layer.element);
+        let foreground = foreground(layout, layer.element);
+        let packed = |color| crate::runtime::packed(color, 1.);
+        let clip_flag = self.values.truth(clip).map_err(|_| Error::Index)?;
+        let shape = if clip_flag || placement.clips() {
+            if let Some((radii, smooth)) = layout.moving_corners(layer.element) {
+                fitted(frame, radii, if smooth { "continuous" } else { "" })?
+            } else {
+                let node = layout.layout.tree.n(layer.element);
+                let flip = layout.pose(layer.element).flips;
+                let mirrored = node.has(bit::RTL) && !flip;
+                self.corners_from_values(frame, mirrored, radius, corners)?
+            }
+        } else {
+            BoxShape {
+                frame,
+                ..Default::default()
+            }
+        };
+        let sampling = crate::sampling::Sampling::from(self.text(sampling)?.as_ref());
+        let (accent_rgba, current_rgba) = match foreground.shown() {
+            Some(ink) => {
+                let c = packed(layout.theme.rgba(ink));
+                (c, c)
+            }
+            None => defaults,
+        };
+        let request = ImageRequest {
+            identity: instance.identity,
+            name,
+            shape,
+            placement,
+            sampling,
+            mode,
+            tint_rgba: paint.tint.shown().map(|ink| packed(layout.theme.rgba(ink))),
+            accent_rgba,
+            current_rgba,
+            tint,
+            symbol,
+            grayscale: self.values.truth(gray).map_err(|_| Error::Index)?,
+            inline_emoji: false,
+            original_colors: self.text(colors)? == "original",
+            asked: layout.asked_size(layer.element),
+            optional: false,
+            bitmap: false,
+            placeholder_gradient: None,
+            first: self.values.truth(first).map_err(|_| Error::Index)?.then_some(First::Shown),
+        };
+        let mark = match mark_name {
+            Value::String(id) => match self.values.string(id).ok().filter(|n| !n.is_empty()) {
+                Some(name) => {
+                    let selected = self.values.double(mark_selected).unwrap_or_default() != 0.;
+                    Some((name, selected, clip_flag))
+                }
+                None => None,
+            },
+            _ => None,
+        };
+        Ok((request, mark))
+    }
+
     pub fn image(
         &self,
         layout: &PageLayout,
@@ -550,13 +637,24 @@ impl<'a> PagePaint<'a> {
             || (node.kind == Kind::Slider
                 && !values.truth(last(props, 188)).map_err(|_| Error::Index)?);
         let mirrored = node.has(bit::RTL) && !flip;
+        self.corners_from_values(layer.frame, mirrored, last(props, 19), last(props, 109))
+    }
+
+    fn corners_from_values(
+        &self,
+        frame: Frame,
+        mirrored: bool,
+        radius: Value,
+        corners: Value,
+    ) -> Result<BoxShape, Error> {
+        let values = self.values;
         let mut all = values
-            .double(last(props, 19))
+            .double(radius)
             .filter(|n| n.is_finite())
             .unwrap_or(0.);
         let mut radii = [None; 4];
         let mut curve = "";
-        if let Value::Record(id) = last(props, 109) {
+        if let Value::Record(id) = corners {
             let (keys, items) = values.record(id).map_err(|_| Error::Index)?;
             for (&key, &value) in keys.iter().zip(items) {
                 let name = values.string(key).map_err(|_| Error::Index)?;
@@ -584,7 +682,7 @@ impl<'a> PagePaint<'a> {
             radii.swap(0, 1);
             radii.swap(2, 3);
         }
-        fitted(layer.frame, radii, curve)
+        fitted(frame, radii, curve)
     }
 }
 
@@ -593,6 +691,35 @@ pub fn checkmark_name<'a>(values: Values<'a>, props: &[EvaluatedProperty]) -> Op
         return None;
     };
     values.string(id).ok().filter(|name| !name.is_empty())
+}
+
+fn image_all_properties(props: &[EvaluatedProperty], name_key: u16) -> [Value; 13] {
+    let mut values = [Value::Null; 13];
+    for property in props {
+        if property.action.is_some() {
+            continue;
+        }
+        if property.key == name_key {
+            values[0] = property.value;
+        }
+        let index = match property.key {
+            126 => 1,
+            42 => 2,
+            251 => 3,
+            50 => 4,
+            270 => 5,
+            281 => 6,
+            282 => 7,
+            280 => 8,
+            19 => 9,
+            109 => 10,
+            140 => 11,
+            30 => 12,
+            _ => continue,
+        };
+        values[index] = property.value;
+    }
+    values
 }
 
 fn image_properties(props: &[EvaluatedProperty], name_key: u16) -> [Value; 9] {

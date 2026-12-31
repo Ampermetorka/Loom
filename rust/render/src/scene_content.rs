@@ -16,6 +16,9 @@ pub struct FieldLabels {
 
 impl FieldLabels {
     pub fn read(scene: &Scene, display: &Display) -> Result<Self, Error> {
+        if display.layers.is_empty() && display.picture_labels.is_empty() {
+            return Ok(Self::default());
+        }
         let mut instances = Vec::new();
         for cmd in &scene.commands {
             if matches!(
@@ -102,7 +105,8 @@ pub(crate) fn visit_text(
     if scene.commands.len() > crate::list::MAX_COMMANDS {
         return Err(Error::Limit);
     }
-    let fields = FieldLabels::read(scene, display)?;
+    let mut fields: Option<FieldLabels> = None;
+    let mut fields_loaded = display.layers.is_empty() && display.picture_labels.is_empty();
     let mut kept = KeptCommands::new(kept);
     let mut end_of_copy = 0;
     let mut copied = None;
@@ -124,10 +128,16 @@ pub(crate) fn visit_text(
             Step::Control {
                 kind: Kind::TextField | Kind::SearchField | Kind::TokenField,
                 frame,
-            } => match fields.at(instance, frame) {
-                Some(op) => (frame, op),
-                None => continue,
-            },
+            } => {
+                if !fields_loaded {
+                    fields = Some(FieldLabels::read(scene, display)?);
+                    fields_loaded = true;
+                }
+                match fields.as_ref().and_then(|fields| fields.at(instance, frame)) {
+                    Some(op) => (frame, op),
+                    None => continue,
+                }
+            }
             _ => continue,
         };
         if at < end_of_copy && !copied.get_or_insert_with(std::collections::HashSet::new).insert((instance, element)) {

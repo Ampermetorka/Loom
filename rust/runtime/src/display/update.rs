@@ -399,9 +399,32 @@ impl PageLayout {
 
     fn shift_scrolls(&mut self, is_animated: bool) {
         let offsets = std::mem::take(&mut self.layout.left_offsets);
+        let use_sets = offsets.len() > 8;
+        let mut seen = if use_sets {
+            crate::hashing::Set::with_capacity_and_hasher(offsets.len(), Default::default())
+        } else {
+            crate::hashing::Set::default()
+        };
+        let pinned_map = if use_sets && self.pinned.len() > 8 {
+            let mut map = crate::hashing::Map::with_capacity_and_hasher(self.pinned.len(), Default::default());
+            for (index, pinned) in self.pinned.iter().enumerate() {
+                map.entry(pinned.0).or_insert(index);
+            }
+            Some(map)
+        } else {
+            None
+        };
         for (at, &(scroll, old)) in offsets.iter().enumerate() {
             let tree = &self.layout.tree;
-            if !tree.is_live(scroll) || offsets[..at].iter().any(|known| known.0 == scroll) {
+            if !tree.is_live(scroll) {
+                continue;
+            }
+            let duplicate = if use_sets {
+                !seen.insert(scroll)
+            } else {
+                offsets[..at].iter().any(|known| known.0 == scroll)
+            };
+            if duplicate {
                 continue;
             }
             let now = tree.offset(scroll);
@@ -411,7 +434,10 @@ impl PageLayout {
             }
             let slides = is_animated && tree.n(scroll).kind != Kind::HScroll;
             let at_bottom = slides && tree.sticks_to_bottom(scroll);
-            let pinned = self.pinned.iter().find(|pinned| pinned.0 == scroll);
+            let pinned = match &pinned_map {
+                Some(map) => map.get(&scroll).map(|&index| &self.pinned[index]),
+                None => self.pinned.iter().find(|pinned| pinned.0 == scroll),
+            };
             let (drift, keeps_rows) = pinned.map_or((None, false), |(_, _, rows)| self.drift(scroll, rows, at_bottom.then_some(by[1])));
             if !is_animated && (drift.is_none() || pinned.is_some_and(|pin| pin.1)) {
                 continue;
