@@ -45,6 +45,8 @@ mod shapes;
 mod strokes;
 #[path = "window_shots/swaps.rs"]
 mod swaps;
+#[path = "window_shots/symbols.rs"]
+mod symbols;
 #[path = "window_shots/tab_lens.rs"]
 mod tab_lens;
 #[path = "window_shots/textures.rs"]
@@ -55,6 +57,8 @@ mod turned;
 mod vector;
 #[path = "window_shots/words.rs"]
 mod words;
+#[path = "window_shots/worlds.rs"]
+mod worlds;
 
 #[derive(PartialEq)]
 pub(super) struct Shot {

@@ -21,15 +21,6 @@ final class IconSetTests: XCTestCase {
         return try Data(contentsOf: file)
     }
 
-    func testAnIconOfASetHasItsSizeAndTheInkOfTheView() throws {
-        let set = ["--icons", folder.appendingPathComponent("icons.lvt").path]
-        func rect(_ color: String) throws -> Data { try shot("Rect().fill(\(color)).frame(width: 20, height: 10)") }
-        XCTAssertEqual(try shot("Image(\"card\")", set), try rect(".accent"))
-        XCTAssertEqual(try shot("Image(\"card\").color(\"#00ff00\")", set), try rect("\"#00ff00\""))
-        XCTAssertEqual(try shot("Image(\"card\").tint(\"#0000ff\")", set), try rect("\"#0000ff\""))
-        XCTAssertEqual(try shot("Image(\"card\").renderingMode(\"original\")", set), try rect("\"#ff0000\""))
-    }
-
     func testACheckmarkOfASetFillsItsFrame() throws {
         let set = ["--icons", folder.appendingPathComponent("icons.lvt").path], frame = ".frame(width: 40, height: 40)"
         XCTAssertEqual(try shot("Image(\"card\").checkmark(\"card\").selected(true)" + frame, set), try shot("Image(\"card\")" + frame, set))

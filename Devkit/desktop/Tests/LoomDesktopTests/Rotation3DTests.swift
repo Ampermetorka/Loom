@@ -6,34 +6,6 @@ import LoomGeometry
 import XCTest
 
 final class Rotation3DTests: ScreenTestCase {
-    override var holdsClock: Bool { true }
-
-    private func drawn(_ screen: Screen, at time: Double = 0) -> [String: Affine] {
-        screen.frame(size, scale: 1, time: time)
-        guard let art = screen.hostedPage?.presentedArt() else { XCTFail("Missing Rust drawing"); return [:] }
-        return art.reduce(into: [:]) { $0[$1.name] = $1.place }
-    }
-
-    private func picture(_ modifiers: String, state: String = "") -> String {
-        "\(state)\nZStack { ZStack { Media(\"face\").frame(width: 100, height: 40) }.frame(width: 100, height: 40)\(modifiers) }.frame(width: 200, height: 200)"
-    }
-
-    private func assertEqual(_ a: Affine?, _ b: Affine, accuracy: Double = 1e-9, _ message: String = "", line: UInt = #line) {
-        guard let a else { return XCTFail("nothing drawn \(message)", line: line) }
-        for (x, y) in [(a.a, b.a), (a.b, b.b), (a.c, b.c), (a.d, b.d), (a.tx, b.tx), (a.ty, b.ty)] { XCTAssertEqual(x, y, accuracy: accuracy, message, line: line) }
-    }
-
-    func testPerspectiveMovesTheFarEdgeCloserToTheAnchor() throws {
-        let near = try XCTUnwrap(drawn(make(picture(".anchor(\"leading\").rotation3D(60, perspective: 100)")))["face"])
-        let far = try XCTUnwrap(drawn(make(picture(".anchor(\"leading\").rotation3D(60, perspective: 0)")))["face"])
-        assertEqual(far, Affine(a: 0.5, tx: 50, ty: 80))
-        XCTAssertNotEqual(near.a, far.a, accuracy: 0.01)
-        let turned = try XCTUnwrap(LoomRotation3D(.record(["value": .double(60), "perspective": .double(100)]))).transform
-        let center = near.apply(50, 20), w = 1 + 50 * Double(turned.m14)
-        XCTAssertEqual(center.x, 50 + 25 / w, accuracy: 1e-9)
-        XCTAssertEqual(center.y, 100, accuracy: 1e-9)
-    }
-
     func testALineOfTextStaysInTheMiddleOfATurnedView() {
         func line(_ t: Affine) -> [Double] {
             let p = t.line(20, 30, width: 60, rise: 4)
@@ -47,26 +19,5 @@ final class Rotation3DTests: ScreenTestCase {
         XCTAssertEqual(line(Affine(a: -0.5, tx: 100)), [60, 28, 0.5])
         XCTAssertEqual(line(Affine(d: 0.5, ty: 10)), [35, 25, 0.5])
         XCTAssertEqual(line(Affine(a: 0, tx: 50))[2], 0)
-    }
-
-    func testAFlippedCardShowsAndClicksOneSide() throws {
-        let screen = try make("""
-        state angle = 0
-        ZStack {
-            Media("front").frame(width: 100, height: 40).rotation3D(angle).backface(false).onTap { emit("front") }
-            Media("back").frame(width: 100, height: 40).rotation3D(angle + 180).backface(false).onTap { emit("back") }
-        }.frame(width: 200, height: 200)
-        """)
-        var events: [String] = []
-        screen.hear { name, _ in events.append(name) }
-        for (angle, side) in [(0.0, "front"), (180, "back"), (300, "front")] {
-            screen.show(["angle": .double(angle)])
-            XCTAssertEqual(Array(drawn(screen, at: angle).keys), [side])
-            screen.click(CGPoint(x: 100, y: 100))
-            XCTAssertEqual(events, [side])
-            events = []
-        }
-        XCTAssertNil(screen.hit(CGPoint(x: 55, y: 100)) { $0.style.onTap != nil })
-        XCTAssertNotNil(screen.hit(CGPoint(x: 80, y: 100)) { $0.style.onTap != nil })
     }
 }
