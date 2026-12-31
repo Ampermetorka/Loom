@@ -53,7 +53,6 @@ let package = Package(
     targets: [
         .target(name: "WindowsClipboard", dependencies: [cHost]),
         .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: secondTestLink),
-        .testTarget(name: "SurfaceLifecycleTests", dependencies: [cHost], linkerSettings: secondTestLink),
         .testTarget(name: "LoomDesktopTests", dependencies: ["LoomDesktop", cHost, renderer, documentHost, .product(name: "LoomTools", package: "Loom"), .product(name: "LoomWireBytes", package: "Loom"), .product(name: "LoomSpelling", package: "Loom")], exclude: ["CheckScreens", "SpokenRuleAnswers.json"], swiftSettings: capture + portable, linkerSettings: hostLink),
         .executableTarget(name: "LoomDesktopMain", dependencies: ["LoomDesktop"], linkerSettings: rpaths),
         .target(

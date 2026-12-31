@@ -2,7 +2,6 @@ use super::{surface, window};
 use gpui::{
     AppContext, TestAppContext, WindowVisibility, px, size,
 };
-use safer_ffi::prelude::*;
 use std::{
     cell::Cell,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -347,11 +346,6 @@ fn lost_surface_recycles() {
 
 pub fn check() -> bool {
     catch_unwind(AssertUnwindSafe(run)).is_ok()
-}
-
-#[ffi_export]
-pub fn loom_host_lifecycle() -> bool {
-    check()
 }
 
 #[cfg(test)]

@@ -1278,7 +1278,6 @@ void loom_host_select(const char *_Nonnull text);
 void loom_host_paste_selection(void);
 void loom_host_open_url(const char *_Nonnull url);
 void loom_host_quit(void);
-bool loom_host_lifecycle(void);
 
 typedef struct {
     uint32_t kind;

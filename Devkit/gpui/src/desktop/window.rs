@@ -3336,12 +3336,6 @@ pub fn loom_host_refresh() -> f64 {
     REFRESH.get()
 }
 
-#[cfg(not(feature = "capture"))]
-#[ffi_export]
-pub fn loom_host_lifecycle() -> bool {
-    false
-}
-
 #[ffi_export]
 pub fn loom_host_active() -> bool {
     ACTIVE.get()

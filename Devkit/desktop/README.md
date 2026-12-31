@@ -513,7 +513,6 @@ Surface lifetime is covered without a desktop session. Resize updates the surfac
 ```sh
 cargo test --manifest-path ../gpui/Cargo.toml --features capture --locked
 cargo test --manifest-path Tests/lifecycle/Cargo.toml
-swift test --filter SurfaceLifecycleTests
 swift test --filter LoomDesktopTests
 ```
 
