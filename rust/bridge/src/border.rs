@@ -1,6 +1,5 @@
 #![allow(unsafe_code)]
 
-use crate::audio;
 use crate::mac_display::fits::{self, BitmapInfo, Placement};
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::geometry::Rect as LoomVectorRect;
@@ -385,27 +384,6 @@ extern "C" fn loom_wire_sha256_hmac(
         (output, length),
         |key, bytes, output| wire_bytes::write_digest(output, || sha256::hmac(key, bytes)),
     )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_audio_files_open(
-    path: *const u8,
-    length: usize,
-    is_found: bool,
-    starts: bool,
-    most_bytes: usize,
-    advice: *const u8,
-    advice_length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(path, length, |path| {
-            lend(advice, advice_length, |advice| {
-                path.map_or(REFUSED_ANSWER, |path| {
-                    audio::open(path, is_found, starts, most_bytes, advice.unwrap_or_default())
-                })
-            })
-        })
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -4457,7 +4435,6 @@ control_calls! {
     fn loom_style_short_choice(id:u16,head:u64,tail:u64,len:usize) -> u8 = 0, crate::page::style::short_text(head,tail,len,|name|crate::page::style::choice(id,name));
     fn loom_style_invalidate(subtree:bool,root:bool) -> crate::page::style::Invalidation = crate::page::style::invalidate(true,true), crate::page::style::invalidate(subtree,root);
     fn loom_style_place_child(kind:u8,hidden:bool) -> u8 = 0, crate::page::style::place_child(kind,hidden);
-    fn loom_style_page_distance(height:f64,top:f64,bottom:f64) -> f64 = 1.0, (height-top-bottom-24.0).max(1.0);
     fn loom_style_scrolls(kind:u8,pager:bool,disabled:bool,width:f64,height:f64,content_width:f64,content_height:f64) -> bool = false, crate::page::style::scrolls(kind,pager,disabled,width,height,content_width,content_height);
     fn loom_style_page_index(value:f64,count:usize) -> usize = 0, loom_runtime::layout::tree::Tree::page_index(value,count);
     fn loom_style_order_rows(indices:*const i64,count:usize,order:*mut usize) -> bool = false, {
@@ -5633,22 +5610,11 @@ extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,
 
 control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
-    fn loom_wheel_delta_x(x:f64,rtl:bool) -> f64 = x, if rtl {-x} else {x};
     fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
     fn loom_scroll_install(ticket:navigation::Ticket,before:f64,placed:f64,limit:f64,scale:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::install(ticket,before,placed,limit,scale,now);
-    fn loom_scroll_rate(rate:isize,present:bool) -> isize = 60, if present {rate} else {60};
     fn loom_scroll_area(view:scroll::Viewport,scroll:bool,pager:bool) -> scroll::ScrollArea = scroll::ScrollArea::default(), view.area(scroll,pager);
     fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
-}
-
-control_calls! {
-    fn loom_pin_steps(span:f64) -> usize = 1, loom_runtime::controls::track::pin_steps(span);
-    fn loom_pin_time(begin:f64,span:f64,i:usize,count:usize) -> f64 = begin, begin+span*i as f64/count as f64;
-    fn loom_pin_offset(from:f64,progress:f64) -> f64 = 0., -from*(1.-progress);
-    fn loom_trail_match(t:f64,old:f64,y:f64,position:f64,base:f64) -> bool = false, !((t-old).abs()>0.000001 || (y+base-position).abs()>0.001);
-    fn loom_trail_span(last:f64,first:f64) -> f64 = 0., (last-first).max(1./240.);
-    fn loom_trail_step(base:f64,previous:f64) -> f64 = 0., previous-base;
 }
 
 control_calls! {
@@ -5727,7 +5693,6 @@ extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usiz
 
 control_calls! {
     fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
-    fn loom_follow_fraction(time:f64,start:f64,span:f64) -> f64 = 0., (time-start)/span;
 }
 
 #[unsafe(no_mangle)]
