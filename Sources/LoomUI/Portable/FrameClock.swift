@@ -29,6 +29,7 @@ final class LoomFrameClock {
     private var timerRate: Double = 0
     private(set) var frameTarget: Double = 0
     private(set) var framePeriod: Double = 0
+    private(set) var isLinkPeriod = false
 
     #if DEBUG || LOOM_TEST_CLOCK
     private(set) var manual = false
@@ -39,6 +40,7 @@ final class LoomFrameClock {
         stop()
         manual = true
         framePeriod = period
+        isLinkPeriod = false
         frameTarget = 1
         visibilityOverride = true
         (view as? LoomView)?.runtime.pauseFrames(for: 0)
@@ -266,7 +268,8 @@ final class LoomFrameClock {
 
     func step(_ tick: LoomFrameTick) {
         if pacingGeneration != LoomFramePacing.generation { updateRate() }
-        framePeriod = LoomFrameClockPolicy.clampedFramePeriod(tick.target - tick.timestamp)
+        framePeriod = tick.target - tick.timestamp
+        isLinkPeriod = true
         guard paces || LoomFramePacing.probe != nil else {
             deliver(tick.target)
             return
@@ -280,6 +283,7 @@ final class LoomFrameClock {
         if pacingGeneration != LoomFramePacing.generation { updateRate() }
         let start = LoomHostClock.now
         framePeriod = timerRate > 0 ? 1 / timerRate : 0
+        isLinkPeriod = false
         deliver(start)
         guard paces || LoomFramePacing.probe != nil, timerRate > 0 else { return }
         paced(timestamp: start, target: start + 1 / timerRate, start: start)
@@ -309,9 +313,8 @@ final class LoomFrameClock {
         let work = end - start + extraWork
         extraWork = 0
         guard paces, link != nil || timer != nil else { return }
-        let period = LoomFrameClockPolicy.clampedFramePeriod(target - timestamp)
         let from = rateDivisor
-        guard loom_pacer_step(&pacer, timestamp, period, end, work, 1 / native) else { return }
+        guard loom_pacer_step(&pacer, timestamp, target - timestamp, end, work, 1 / native) else { return }
         updateRate()
         LoomGlideTrace.log("frames divisor=\(from)->\(rateDivisor) reason=\(pacingReason) work=\(String(format: "%.2f", pacer.level * 1000))ms trend=\(String(format: "%+.3f", pacer.trend * 1000)) peak=\(String(format: "%.2f", pacer.peak * 1000))ms")
         #if DEBUG

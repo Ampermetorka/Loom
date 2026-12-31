@@ -37,6 +37,7 @@ final class HostWindow: LoomRenderWindow {
 
     private(set) lazy var frames = LoomWindowFrames(now: { LoomHostMotion.now() }) { [weak self] wait in
         guard let self else { return }
+        if Desktop.window === self, Desktop.frameHost.selected() == id { return Desktop.frameHost.link(wait) }
         perform { if Desktop.frameHost.selected() == self.id { Desktop.frameHost.link(wait) } }
     }
 
@@ -260,7 +261,7 @@ extension Desktop {
 
     static func stepFrames() {
         guard drivesFrames else { return }
-        if front == nil || Screen.isWindowActive() { front = window }
+        if front !== window, front == nil || Screen.isWindowActive() { front = window }
         if stepping !== stepped {
             stepped = stepping
             LoomWindowFrames.currentChanged()

@@ -5,11 +5,13 @@ mod text_path;
 
 use super::{Number, guard, lend, lend_mut, lend_written};
 use loom_animation_clock::{
-    self as clock, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
+    self as clock, display, FramePacer, Kind, Preset, RatePreference, ResidualMotion, Timing,
 };
 use loom_motion::{Rect, modal};
 
 impl Number for FramePacer {}
+impl Number for display::Window {}
+impl Number for display::Link {}
 
 #[repr(C)]
 #[derive(Default)]
@@ -34,6 +36,7 @@ struct Schedule {
     divisor: i64,
     native_rate: f32,
     pace: bool,
+    shared: f64,
 }
 
 #[repr(C)]
@@ -55,7 +58,7 @@ control_calls! {
     fn loom_pacer_step(state:*mut FramePacer, timestamp:f64, period:f64, end:f64, work:f64, native_period:f64) -> bool = false,
         lend_written(state, 1, |states| {
             let Some([pacer]) = states else { return false };
-            pacer.frame(timestamp, period, end, work, native_period)
+            pacer.frame(timestamp, clock::clamped_frame_period(period), end, work, native_period)
         });
     fn loom_clock_commit(batching:bool, inside:bool, frame:bool, host:bool, delivery:bool, scheduled:bool, stepped:bool)
         -> loom_motion::scheduler::Commit = Default::default(),
@@ -64,7 +67,10 @@ control_calls! {
                            intervals:*const f64, count:usize, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
         let top = clock::top_rate(cap, screen);
         let fixed = if automatic { None } else { clock::RateMode::Fixed(rate).divisor(f64::from(top)) };
-        let limit = lend(intervals, count, |values| clock::FrameClockRegistry::rate_limit(values.unwrap_or_default().iter().copied()));
+        let (limit, shared) = lend(intervals, count, |values| {
+            let intervals = values.unwrap_or_default();
+            (clock::FrameClockRegistry::rate_limit(intervals.iter().copied()), display::rate(intervals, f64::from(screen)))
+        });
         let native = scroll && fast && !low_power;
         let requested = clock::FrameClockRegistry::request(fast, limit, screen);
         let divisor = clock::divisor(screen, threshold, fixed, capped, if native { 1 } else { divisor });
@@ -75,9 +81,15 @@ control_calls! {
             divisor: if rate.is_some() { divisor } else { 1 },
             native_rate: top,
             pace: clock::should_pace(automatic && !native, screen, threshold, requested, top),
+            shared,
         }
     };
-    fn loom_clock_clamp_period(delta:f64) -> f64 = 0., clock::clamped_frame_period(delta);
+    fn loom_clock_window(state:*mut display::Window, links:*mut display::Link, count:usize, time:f64, refresh:f64, drawn:bool)
+        -> display::Frame = display::Frame::default(),
+        lend_written(state, 1, |states| lend_written(links, count, |links| match (states, links) {
+            (Some([window]), Some(links)) => window.look(links, time, refresh, drawn),
+            _ => display::Frame::default(),
+        }));
 }
 
 #[repr(C)]
@@ -418,6 +430,7 @@ fn display_schedule_agrees_with_the_rate_policy() {
                     let pace = clock::paced_rate(divisor, top, requested);
                     let choice = RatePreference::resolve(fast, pace, limit, screen, low);
                     assert_eq!(plan.native_rate, top);
+                    assert_eq!(plan.shared, clock::display::rate(intervals, f64::from(screen)));
                     assert_eq!(plan.divisor, if pace.is_some() { divisor } else { 1 });
                     assert_eq!(plan.pace, clock::should_pace(fixed.is_none() && !native, screen, 80., requested, top));
                     assert_eq!(plan.timer, clock::desired_timer_rate(fast, screen, limit, pace));
@@ -451,4 +464,30 @@ fn subscriber_intervals_respect_trust_and_fast_frames_use_the_native_choice() {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_pacer_clamps_the_period_of_a_link() {
+    for delta in [f64::NAN, f64::NEG_INFINITY, -1., 0., 1e-4, 1. / 480., 0.004, 1. / 60., 0.1, 0.2, 3., f64::INFINITY] {
+        let (mut raw, mut clamped) = (loom_pacer_new(), loom_pacer_new());
+        let period = clock::clamped_frame_period(delta);
+        for frame in 0..200 {
+            let start = 1. + f64::from(frame) / 120.;
+            let work = f64::from(frame % 7) * 0.002;
+            let steps = [(&mut raw, delta), (&mut clamped, period)].map(|(pacer, period)| loom_pacer_step(pacer, start, period, start + work, work, 1. / 120.));
+            assert_eq!(steps[0], steps[1], "{delta}, {frame}");
+            let states = [&raw, &clamped].map(|pacer| format!("{pacer:?}"));
+            assert_eq!(states[0], states[1], "{delta}, {frame}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_window_without_links_answers_through_the_border() {
+    let mut window = display::Window { rate: 0, ..display::Window::default() };
+    let mut links: [display::Link; 0] = [];
+    let frame = loom_clock_window(&mut window, links.as_mut_ptr(), 0, 0., 0., false);
+    assert_eq!((window.rate, frame.wait, frame.grace), (60, 0., 0.02));
 }

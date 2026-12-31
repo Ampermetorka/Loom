@@ -103,7 +103,7 @@ final class FrameClockTests: XCTestCase {
         XCTAssertNil(host.changed)
     }
 
-    func testDeliversTheLinkTargetAndClampsThePeriod() throws {
+    func testDeliversTheLinkTargetAndItsPeriod() throws {
         let host = StubHost()
         let clock = LoomFrameClock(view: host)
         var steps: [Double] = []
@@ -118,7 +118,8 @@ final class FrameClockTests: XCTestCase {
         XCTAssertEqual(clock.frameTarget, 1.02)
         XCTAssertEqual(clock.framePeriod, 0.01, accuracy: 1e-9)
         link.step(LoomFrameTick(timestamp: 2, target: 5))
-        XCTAssertEqual(clock.framePeriod, 0.1)
+        XCTAssertEqual(clock.framePeriod, 3)
+        XCTAssertTrue(clock.isLinkPeriod)
     }
 
     func testAsksTheLinkForTheRateItsSubscribersNeed() throws {

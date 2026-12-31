@@ -27,12 +27,6 @@ extension LoomRateChoice {
     }
 }
 
-public enum LoomFrameClockPolicy {
-    public static func clampedFramePeriod(_ delta: Double) -> Double {
-        loom_clock_clamp_period(delta)
-    }
-}
-
 public final class LoomFrameClockRegistry {
     private final class Subscriber {
         var state: LoomClockSubscriber

@@ -5,18 +5,6 @@ import XCTest
 @testable import LoomUI
 
 final class PortableNumericBoundsTests: XCTestCase {
-    func testScreenFramesRateRejectsInvalidInputsAndDoesNotHangOnLargeIntervals() {
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 60, 86_400], screenRate: 120), 60)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 25], screenRate: 120), 24)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [.infinity], screenRate: 120), 120)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [.nan], screenRate: 120), 120)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [-1], screenRate: 120), 120)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 30], screenRate: .nan), 60)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 30], screenRate: 0), 60)
-        let slowRate = LoomScreenFrames.rate(for: [1e20], screenRate: 120)
-        XCTAssertTrue(slowRate.isFinite && slowRate > 0 && slowRate <= 120)
-    }
-
     func testFieldLinesClampBeforeIntConversion() {
         XCTAssertEqual(LoomFieldLines.count(filling: .greatestFiniteMagnitude, lineHeight: 16, limit: 5), 5)
         XCTAssertEqual(LoomFieldLines.count(filling: .infinity, lineHeight: 16, limit: 5), 5)

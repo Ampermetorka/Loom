@@ -879,7 +879,7 @@ fn a_malformed_record_is_refused_and_changes_nothing() {
     let clock = [host.now, 0., 0., 0., 2., 0.];
     let values = [100., 100., 0., -10., 0., -10., host.now, 0., -1.];
     let good = record(3, 9, host.list, clock, Some((BEGAN, 0, 1, values)));
-    let mut bad = vec![good[..good.len() - 1].to_vec(), [&good[..], &[0]].concat(), record(4, 0, host.list, clock, None), record(10, 1, host.list, clock, None), record(3, 64, host.list, clock, Some((BEGAN, 0, 1, values)))];
+    let mut bad = vec![good[..good.len() - 1].to_vec(), [&good[..], &[0]].concat(), record(4, 0, host.list, clock, None), record(10, 1, host.list, clock, None), record(3, 128, host.list, clock, Some((BEGAN, 0, 1, values)))];
     for at in 0..6 {
         let mut clock = clock;
         clock[at] = f64::NAN;
@@ -1055,4 +1055,22 @@ fn the_end_of_momentum_does_not_advance_into_a_bounce() {
     let bounce = first.bounce_time().unwrap();
     assert_eq!(first.momentum_end_sample_time(bounce - 1e-6), bounce - 1e-6);
     assert_eq!(first.momentum_end_sample_time(bounce), bounce);
+}
+
+#[test]
+fn the_period_of_a_link_is_clamped_and_the_period_of_a_timer_is_kept() {
+    use super::interaction::native_scroll_record;
+    let read = |flags, period| {
+        let clock = [1., 1.01, period, 1., 2., 0.];
+        let wheel = [100., 100., 0., -10., 0., -10., 1., 0., -1.];
+        let frame = native_scroll_record(&record(10, flags, u32::MAX, clock, None)[4..]).map(|input| input.clock.frame_period);
+        let turned = native_scroll_record(&record(3, flags, u32::MAX, clock, Some((BEGAN, 0, 1, wheel)))[4..]).map(|input| input.clock.frame_period);
+        assert_eq!(frame, turned);
+        frame
+    };
+    for period in [f64::NEG_INFINITY, -1., 0., 1e-4, 1. / 480., 1. / 60., 0.1, 0.2, 3., f64::INFINITY] {
+        assert_eq!(read(64, period), Some(loom_animation_clock::clamped_frame_period(period)));
+        assert_eq!(read(0, period), Some(period).filter(|period| period.is_finite()));
+    }
+    assert_eq!([read(64, f64::NAN), read(0, f64::NAN)], [None, None]);
 }

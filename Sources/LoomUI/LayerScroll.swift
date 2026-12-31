@@ -87,7 +87,7 @@ final class LoomLayerScrollMotion {
         let clock = view.frameClock, slide = page.scrollSlide
         var end = 4
         put(UInt64(kind), 1, &bytes, &end)
-        put(UInt64(flags | (now == nil ? 0 : 16) | (heard ? 32 : 0)), 1, &bytes, &end)
+        put(UInt64(flags | (now == nil ? 0 : 16) | (heard ? 32 : 0) | (clock?.isLinkPeriod == true ? 64 : 0)), 1, &bytes, &end)
         put(slide.scroll, &bytes, &end)
         put(time, &bytes, &end)
         put(clock?.frameTarget ?? 0, &bytes, &end)

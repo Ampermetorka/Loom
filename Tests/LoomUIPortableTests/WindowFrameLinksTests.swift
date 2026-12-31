@@ -13,6 +13,27 @@ final class WindowFrameLinksTests: XCTestCase {
         var asked: [Double] = []
         private(set) lazy var frames = LoomWindowFrames(now: { [unowned self] in time }) { [unowned self] in asked.append($0) }
 
+        var links: [String: LoomDisplayLink] = [:], frame = 0
+        private var steps: [String] = []
+
+        func add(_ name: String, _ rate: Float? = nil, _ work: @escaping () -> Void = {}) {
+            links[name] = frames.makeDisplayLink { [unowned self] tick in
+                steps.append(name + String(format: "%.0f-%.0f", (tick.timestamp - 1) * 60, (tick.target - 1) * 60))
+                work()
+            }
+            set(name, rate)
+        }
+
+        func set(_ name: String, _ rate: Float?) { links[name]?.setRate(rate.map { .steady($0) }) }
+
+        func trace(_ count: Int) -> [String] {
+            (1...count).map { _ in
+                (frame, steps) = (frame + 1, [])
+                draw(1, at: 60)
+                return steps.joined(separator: " ") + String(format: " %.1f", (asked.last ?? -1) * 60)
+            }
+        }
+
         func draw(_ count: Int, at rate: Double) {
             for _ in 0..<count {
                 time += 1 / rate
@@ -39,9 +60,13 @@ final class WindowFrameLinksTests: XCTestCase {
         }
 
         func refresh(_ count: Int, at rate: Double, shaking amount: Double) {
+            refresh(count, at: rate) { $0 % 4 < 2 ? amount : -amount }
+        }
+
+        func refresh(_ count: Int, at rate: Double, shift: (Int) -> Double) {
             let start = time
             for frame in 1...count {
-                time = start + (Double(frame) + (frame % 4 < 2 ? amount : -amount) - 1) / rate
+                time = start + (Double(frame) + shift(frame) - 1) / rate
                 refresh(1, at: rate)
             }
         }
@@ -58,6 +83,12 @@ final class WindowFrameLinksTests: XCTestCase {
     private func show(_ frames: LoomWindowFrames?) {
         LoomWindowFrames.current = { frames }
         LoomWindowFrames.currentChanged()
+    }
+
+    private func shown() -> (RefreshingHost, LoomScreenFrames) {
+        let host = RefreshingHost()
+        show(host.frames)
+        return (host, LoomScreenFrames())
     }
 
     func testALinkStepsOnceInEveryFrameOfItsWindow() throws {
@@ -110,6 +141,87 @@ final class WindowFrameLinksTests: XCTestCase {
         link.invalidate()
     }
 
+    func testALinkEndsOthersAndStartsOneInItsStep() {
+        let host = Host()
+        host.add("a", 30)
+        host.add("b") {
+            if host.frame == 2 {
+                host.links["a"]?.invalidate()
+                host.links["d"] = nil
+                host.add("e", 20)
+            }
+            if host.frame == 5 { host.links["b"]?.invalidate() }
+        }
+        host.add("c", 20)
+        host.add("d")
+        XCTAssertEqual(host.trace(12), ["a1-2 b1-2 c1-2 d1-2 0.0", "b2-3 d2-3 0.0", "b3-4 e3-4 0.0", "b4-5 c2-5 0.0", "b5-6 0.6", "e4-7 0.6", "c5-8 1.6", " 0.6", "e7-10 0.6", "c8-11 1.6", " 0.6", "e10-13 0.6"])
+        host.links = [:]
+        XCTAssertEqual(host.asked.last, .infinity)
+    }
+
+    func testALinkStepsItsWindowAgainAndEndsAnotherLinkInItsStep() {
+        let host = Host()
+        host.add("a")
+        host.add("b") {
+            guard host.frame == 3, let first = host.links.removeValue(forKey: "a") else { return }
+            first.invalidate()
+            host.draw(1, at: 60)
+            host.links["d"]?.invalidate()
+        }
+        host.add("c", 30) {
+            guard host.frame > 5 else { return }
+            host.frame = 0
+            host.draw(3, at: 60)
+        }
+        host.add("d")
+        host.add("e")
+        XCTAssertEqual(host.trace(5), ["a1-2 b1-2 c1-2 d1-2 e1-2 0.0", "a2-3 b2-3 d2-3 e2-3 0.0", "a3-4 b3-4 b4-5 c2-5 d3-5 e3-5 0.0", "b5-6 e5-6 0.0", "b6-7 c5-7 e6-7 0.0"])
+        (host.links["b"], host.links["e"]) = (nil, nil)
+        XCTAssertEqual(host.trace(2), [" 0.6", "c7-9 c9-11 3.6"])
+        host.links = [:]
+    }
+
+    func testALinkChangesTheRateOfOthersInItsStep() {
+        let host = Host()
+        host.add("a", 20)
+        host.add("b", 30) {
+            if host.frame == 3 { ["a", "c"].forEach { host.set($0, 30) } }
+        }
+        host.add("c", 20)
+        XCTAssertEqual(host.trace(6), ["a1-2 b1-2 c1-2 1.6", " 0.6", "b2-4 c2-4 0.0", "a2-5 0.6", "b4-6 c4-6 0.6", "a5-7 0.6"])
+        host.links = [:]
+    }
+
+    func testALinkSlowsTheNextOneInItsStep() {
+        for always in [true, false] {
+            let host = Host()
+            host.add("a") { if always || host.frame == 2 { host.set("b", 1) } }
+            host.add("b")
+            let seen = (1...61).filter { _ in
+                if always { host.set("b", nil) }
+                return host.trace(1)[0].contains("b")
+            }
+            XCTAssertEqual(seen, [1, 61], "\(always)")
+            host.links = [:]
+        }
+    }
+
+    func testAChangedLinkTellsNoChangeOfTheScreenWhileFramesCome() {
+        let host = Host()
+        host.add("a")
+        host.draw(1, at: 60)
+        var told = 0
+        let end = LoomPlatformScreens.observe { told += 1 }
+        host.set("a", 30)
+        for (later, expected) in [(0.01, 0), (0.09, 1)] {
+            host.time += later
+            host.frames.stepWithoutFrames()
+            XCTAssertEqual(told, expected)
+        }
+        end()
+        host.links = [:]
+    }
+
     func testLinksFollowTheRateOfTheScreen() {
         let host = Host(), frames = LoomScreenFrames()
         show(host)
@@ -160,78 +272,46 @@ final class WindowFrameLinksTests: XCTestCase {
     }
 
     func testFramesThatComeUnevenlyLoseNoStep() {
-        let host = RefreshingHost(), frames = LoomScreenFrames()
-        show(host.frames)
+        let (host, frames) = shown()
         var ticks = 0
         let link = frames.link(maxFps: 60) { _ in ticks += 1 }
-        let start = host.time
-        for frame in 1...120 {
-            host.time = start + (Double(frame) + [0, 0.18, -0.16, 0.1][frame % 4]) / 60 - 1 / 60
-            host.refresh(1, at: 60)
-        }
+        host.refresh(120, at: 60) { [0, 0.18, -0.16, 0.1][$0 % 4] }
         XCTAssertEqual([ticks, host.drawn], [120, 120])
         link.invalidate()
     }
 
     func testAnEarlyFrameStepsASixtyStepLink() {
-        let host = RefreshingHost(), frames = LoomScreenFrames()
-        show(host.frames)
+        let (host, frames) = shown()
         var ticks = 0
         let link = frames.link(maxFps: 60) { _ in ticks += 1 }
-        let start = host.time
-        for frame in 1...60 {
-            host.time = start + (Double(frame) + (frame > 30 ? -0.6 : 0)) / 60 - 1 / 60
-            host.refresh(1, at: 60)
-        }
+        host.refresh(60, at: 60) { $0 > 30 ? -0.6 : 0 }
         XCTAssertEqual(ticks, 60)
         link.invalidate()
     }
 
-    func testExtraFramesStepAFullRateLinkInOrder() throws {
-        let window = LoomWindowFrames { _ in }
-        var times: [Double] = []
-        let link = try XCTUnwrap(window.makeDisplayLink { times.append($0.target) })
-        let start = LoomHostClock.now
-        let drawn = (0..<240).map { start + Double($0) / 240 }
-        for time in drawn { window.step(at: time, refresh: 1.0 / 60) }
-        XCTAssertGreaterThanOrEqual(times.count, 60)
-        XCTAssertTrue(zip(times.dropFirst(), times).allSatisfy { $0 > $1 })
-        XCTAssertEqual(times.last ?? 0, drawn[239], accuracy: 2.0 / 60)
-        link.invalidate()
-    }
-
-    func testAThirtyStepLinkDrawsThirtyFrames() {
-        let host = RefreshingHost(), frames = LoomScreenFrames()
-        show(host.frames)
-        var ticks = 0
-        let link = frames.link(maxFps: 30) { _ in ticks += 1 }
-        host.refresh(120, at: 60)
-        XCTAssertEqual([ticks, host.drawn], [60, 60])
-        link.invalidate()
-        host.drawn = 0
-        host.refresh(60, at: 60)
-        XCTAssertEqual(host.drawn, 0)
-    }
-
     func testEveryLimitGetsTheStepsOfTheRuleSharedWithTheMac() {
+        func ticks(every interval: Double, at rate: Double) -> Double { rate / max(1, (rate * interval * 0.9 - 1e-9).rounded(.up)) }
         var fewerThanATimer: [String: Double] = [:]
         for (rate, known) in [60.0, 75, 100, 100.003, 120, 143, 144, 165, 200.02, 240].flatMap({ [($0, true), ($0, false)] }) where known || Int(rate) % 100 != 0 {
             for limit in [10.0, 20, 24, 25, 30, 60] {
                 for amount in [0, 0.15] where known || amount == 0 {
-                    let host = RefreshingHost(), frames = LoomScreenFrames(), name = "\(Int(limit)) at \(Int(rate)) Hz"
+                    let (host, frames) = shown(), name = "\(Int(limit)) at \(Int(rate)) Hz"
                     host.tellsRefresh = known
-                    show(host.frames)
                     var steps = 0
                     let link = frames.link(maxFps: limit) { _ in steps += 1 }
                     host.refresh(Int(rate), at: rate, shaking: amount)
+                    if known, rate == 60, limit == 30, amount == 0 { XCTAssertEqual([steps, host.drawn], [30, 30], "from the first frame") }
                     (steps, host.drawn) = (0, 0)
                     host.refresh(Int(rate) * 4, at: rate, shaking: amount)
-                    let timer = LoomScreenFrames.ticks(every: 1 / limit, at: 60)
-                    let expected = LoomScreenFrames.ticks(every: known ? 1 / limit : 1 / timer, at: rate.rounded())
+                    let timer = ticks(every: 1 / limit, at: 60)
+                    let expected = ticks(every: known ? 1 / limit : 1 / timer, at: rate.rounded())
                     XCTAssertEqual(Double(steps) / 4, expected, accuracy: 0.5, "\(name), known \(known), \(amount)")
                     if known || limit < 60 { XCTAssertEqual(steps, host.drawn, "\(name), known \(known), \(amount)") }
                     if known, expected < timer - 0.01 { fewerThanATimer[name] = (expected * 10).rounded() / 10 }
                     link.invalidate()
+                    host.drawn = 0
+                    host.refresh(Int(rate), at: rate)
+                    XCTAssertEqual(host.drawn, 0, "\(name) after the end")
                 }
             }
         }
@@ -240,9 +320,8 @@ final class WindowFrameLinksTests: XCTestCase {
 
     func testAnUnknownRateOnTheEdgeOfTheRuleKeepsTheTime() {
         for amount in [0, 0.05, 0.15] {
-            let host = RefreshingHost(), frames = LoomScreenFrames()
+            let (host, frames) = shown()
             host.tellsRefresh = false
-            show(host.frames)
             var steps = 0, played = 0.0
             let link = frames.link(maxFps: 30) { (steps, played) = (steps + 1, played + $0) }
             host.refresh(100, at: 100, shaking: amount)
@@ -257,8 +336,7 @@ final class WindowFrameLinksTests: XCTestCase {
 
     func testALinkThatStartsBesideASlowOneBeginsWithOneStep() {
         for (limit, first) in [(0.0, 1.0 / 60), (60, 1.0 / 60), (30, 1.0 / 30)] {
-            let host = RefreshingHost(), frames = LoomScreenFrames()
-            show(host.frames)
+            let (host, frames) = shown()
             var played: [Double] = []
             let slow = frames.link(maxFps: 10) { _ in }
             host.refresh(65, at: 60)
@@ -273,8 +351,7 @@ final class WindowFrameLinksTests: XCTestCase {
 
     func testTheTimeOfTheStepsIsTheTimeThatPassed() {
         for (rate, limit) in [60.0, 75, 144].flatMap({ rate in [0.0, 10, 24, 30, 60].map { (rate, $0) } }) {
-            let host = RefreshingHost(), frames = LoomScreenFrames()
-            show(host.frames)
+            let (host, frames) = shown()
             var played = 0.0
             let link = frames.link(maxFps: limit) { played += $0 }
             host.refresh(Int(rate), at: rate)
@@ -294,9 +371,8 @@ final class WindowFrameLinksTests: XCTestCase {
 
     func testALimitedLinkAddsUpToASecondHereAndKeepsItsNominalDurationOnTheMac() {
         for (givesPassedTime, expected) in [(LoomScreenFrames().givesPassedTime, 1.0), (false, 48.0 / 60)] {
-            let host = RefreshingHost(), frames = LoomScreenFrames()
+            let (host, frames) = shown()
             frames.givesPassedTime = givesPassedTime
-            show(host.frames)
             var played: [Double] = []
             let link = frames.link(maxFps: 60) { played.append($0) }
             host.refresh(144, at: 144)
@@ -350,8 +426,7 @@ final class WindowFrameLinksTests: XCTestCase {
     }
 
     func testALinkFollowsAScreenThatIsFasterThanItsRate() {
-        let host = RefreshingHost(), frames = LoomScreenFrames()
-        show(host.frames)
+        let (host, frames) = shown()
         var steps = 0, latest = 0.0
         let link = frames.link(maxFps: 30) { _ in (steps, latest) = (steps + 1, frames.frameTime) }
         for _ in 0..<5994 {
@@ -393,34 +468,9 @@ final class WindowFrameLinksTests: XCTestCase {
         XCTAssertFalse(host.frames.isRunning)
     }
 
-    func testLinksFollowAChangeOfTheRefreshRate() {
-        let host = RefreshingHost(), frames = LoomScreenFrames()
-        show(host.frames)
-        var ticks = 0
-        let link = frames.link(maxFps: 60) { _ in ticks += 1 }
-        for (rate, expected) in [(144, 48), (60, 60), (75, 38), (60, 60), (120, 60)] {
-            host.refresh(60, at: Double(rate))
-            ticks = 0
-            host.refresh(rate, at: Double(rate))
-            XCTAssertEqual(Double(ticks), Double(expected), accuracy: 1, "\(rate) Hz")
-        }
-        link.invalidate()
-    }
-
-    func testAScreenWithoutAKnownRateStepsTheLinksInEveryFrame() throws {
-        let window = LoomWindowFrames { _ in }
-        var ticks = 0
-        let link = try XCTUnwrap(window.makeDisplayLink { _ in ticks += 1 })
-        let start = LoomHostClock.now
-        for frame in 1...144 { window.step(at: start + Double(frame) / 144) }
-        XCTAssertEqual([ticks, window.frameRate], [144, 60])
-        link.invalidate()
-    }
-
     func testATweenEndsInAWindowThatGetsNoFrames() {
         let frames = LoomScreenFrames(), window = LoomWindowFrames { _ in }
-        LoomWindowFrames.current = { window }
-        LoomWindowFrames.currentChanged()
+        show(window)
         let ended = expectation(description: "ended")
         var steps = 0
         let tween = LoomTween(duration: 0.3, from: 0, to: 1, frames: frames, update: { _ in steps += 1 }, completion: { ended.fulfill() })
@@ -458,10 +508,8 @@ final class WindowFrameLinksTests: XCTestCase {
         var ticks = 0
         let link = frames.link(maxFps: 0) { _ in ticks += 1 }
         show(host)
-        let pause = expectation(description: "pause")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { pause.fulfill() }
         ticks = 0
-        wait(for: [pause], timeout: 5)
+        awaitMain(after: 0.09)
         XCTAssertEqual(ticks, 0)
         host.draw(3, at: 60)
         XCTAssertEqual(ticks, 3)

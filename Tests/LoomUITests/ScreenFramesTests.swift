@@ -115,21 +115,4 @@ final class ScreenFramesTests: XCTestCase {
         background.invalidate()
         XCTAssertFalse(frames.isRunning)
     }
-    func testTheLinkRunsAtTheSlowestScreenDivisorThatKeepsEveryCadence() {
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 25], screenRate: 120), 24)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 25], screenRate: 60), 20)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 30], screenRate: 120), 30)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 60, 1.0 / 30], screenRate: 120), 60)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 25, 1.0 / 60], screenRate: 120), 120)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [0, 1.0 / 30], screenRate: 120), 120)
-        XCTAssertEqual(LoomScreenFrames.rate(for: [1.0 / 120], screenRate: 60), 60)
-        for intervals in [[1.0 / 25], [1.0 / 25, 1.0 / 30, 1.0 / 60], [1.0 / 30, 1.0 / 60]] {
-            for screen in [60.0, 120.0] {
-                let rate = LoomScreenFrames.rate(for: intervals, screenRate: screen)
-                for interval in intervals {
-                    XCTAssertGreaterThanOrEqual(LoomScreenFrames.ticks(every: interval, at: rate), LoomScreenFrames.ticks(every: interval, at: screen))
-                }
-            }
-        }
-    }
 }

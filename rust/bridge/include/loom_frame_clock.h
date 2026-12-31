@@ -39,9 +39,12 @@ bool loom_pacer_step(LoomPacer *_Nonnull state, double timestamp, double period,
 typedef struct { float minimum, maximum, preferred; bool valid; } LoomRateChoice;
 typedef struct { bool pending, queueHost, queueDelivery, scheduleDrain, drainNow, bracketTick, topLevel, bracketFrame; } LoomCommit;
 LoomCommit loom_clock_commit(bool batching, bool inside, bool frame, bool host, bool delivery, bool scheduled, bool stepped);
-typedef struct { LoomRateChoice choice; double timer; int64_t divisor; float nativeRate; bool pace; } LoomClockSchedule;
+typedef struct { LoomRateChoice choice; double timer; int64_t divisor; float nativeRate; bool pace; double shared; } LoomClockSchedule;
 LoomClockSchedule loom_clock_schedule(float screen, float cap, float threshold, bool automatic, double rate, bool capped, int64_t divisor, bool fast, const double *_Nonnull intervals, size_t count, bool low_power, bool scroll);
-double loom_clock_clamp_period(double delta);
+typedef struct { intptr_t rate; double refresh, period, beat, target, stepped; } LoomClockWindow;
+typedef struct { float minimum, maximum, preferred; double made, last, target, timestamp; bool due, changed; } LoomClockLink;
+typedef struct { double wait, grace, patience; bool changed; } LoomClockFrame;
+LoomClockFrame loom_clock_window(LoomClockWindow *_Nonnull state, LoomClockLink *_Nonnull links, size_t count, double time, double refresh, bool drawn);
 
 typedef struct { double duration, delay, stiffness, damping; } LoomSpringResponse;
 LoomSpringResponse loom_clock_spring(double response, double bounce, double delay);

@@ -726,7 +726,7 @@ pub(super) fn missed_layers(ids: &[Input<'_>]) -> Option<Vec<loom_runtime::ident
     }).collect()
 }
 
-fn native_scroll_record(record: &[u8]) -> Option<native_scroll::Input> {
+pub(super) fn native_scroll_record(record: &[u8]) -> Option<native_scroll::Input> {
     fn take<const N: usize>(record: &mut &[u8]) -> Option<[u8; N]> {
         let (head, rest) = record.split_first_chunk()?;
         *record = rest;
@@ -744,19 +744,23 @@ fn native_scroll_record(record: &[u8]) -> Option<native_scroll::Input> {
     let mut left = record;
     let [kind, flags] = take(&mut left)?;
     let allowed = match kind {
-        WHEEL => 63,
-        FRAME => 48,
+        WHEEL => 127,
+        FRAME => 112,
         _ => return None,
     };
     if flags & !allowed != 0 {
         return None;
     }
     let slid = word(&mut left)?;
-    let [now, frame_target, frame_period, rate_divisor, scale, distance] = [(); 6].map(|()| number(&mut left));
+    let [now, frame_target] = [(); 2].map(|()| number(&mut left));
+    let period = f64::from_le_bytes(take(&mut left)?);
+    let from_link = flags & 64 != 0;
+    let period = if from_link { loom_animation_clock::clamped_frame_period(period) } else { period };
+    let [rate_divisor, scale, distance] = [(); 3].map(|()| number(&mut left));
     let mut clock = Clock {
         now: now?,
         frame_target: frame_target?,
-        frame_period: frame_period?,
+        frame_period: Some(period).filter(|period| period.is_finite())?,
         rate_divisor: rate_divisor?,
         replays: flags & 16 != 0,
         screen_rate: None,
