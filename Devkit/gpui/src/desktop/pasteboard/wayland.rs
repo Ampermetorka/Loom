@@ -67,9 +67,9 @@ macro_rules! data_control {
                     let device = selection.device.take();
                     let foreign = selection.foreign.take();
                     let own = selection.own.take();
+                    let publish = selection.started && (foreign.is_some() || own.is_some() || selection.lost);
                     selection.lost = false;
                     selection.cleared = false;
-                    let publish = selection.started && foreign.is_some();
                     drop(selection);
                     if let Some(device) = device {
                         device.destroy();
@@ -188,6 +188,7 @@ macro_rules! data_control {
                     }
                     match event {
                         $device_file::Event::Selection { id } => state.select(id),
+                        $device_file::Event::Finished => state.drop_device(),
                         $device_file::Event::PrimarySelection { id: Some(offer) } => offer.destroy(),
                         _ => {}
                     }
@@ -700,6 +701,7 @@ mod tests {
         GlobalRemove { name: u32 },
         SelectionOffer { device: u32, offer: u32, mime: &'static str },
         CancelSource { source: u32 },
+        Finished { device: u32 },
     }
 
     fn u32_at(bytes: &[u8], offset: usize) -> u32 {
@@ -750,6 +752,7 @@ mod tests {
                             [event(device, 0, &id), event(offer, 0, &text(mime)), event(device, 1, &id)].concat()
                         }
                         WireCmd::CancelSource { source } => event(source, 1, &[]),
+                        WireCmd::Finished { device } => event(device, 2, &[]),
                     };
                     if client.write_all(&bytes).is_err() {
                         return;
@@ -987,6 +990,35 @@ mod tests {
             after_v4_remove.push(item);
         }
         assert!(after_v4_remove.contains(&Observed::Destroyed(DEVICE_OFFER)));
+
+        let Observed::CreatedDevice { device, .. } = obs_rx.recv_timeout(wait).unwrap() else { panic!("missing clipboard device") };
+        wait_for_count(published, 5);
+        cmd_tx.send(WireCmd::Finished { device }).unwrap();
+        cmd_tx.send(WireCmd::GlobalRemove { name: 4 }).unwrap();
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(device));
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(DEVICE_OFFER));
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(mgr3));
+        assert!(clipboard.formats().is_empty());
+        assert!(!clipboard.offer(Vec::new()));
+        wait_for_count(published, 6);
+
+        cmd_tx.send(WireCmd::Global { name: 13, interface: manager_iface, version: 1 }).unwrap();
+        assert!(matches!(obs_rx.recv_timeout(wait).unwrap(), Observed::Bound { name: 13, .. }));
+        let Observed::CreatedDevice { device: next, .. } = obs_rx.recv_timeout(wait).unwrap() else { panic!("missing replacement") };
+        cmd_tx.send(WireCmd::Finished { device }).unwrap();
+        cmd_tx.send(WireCmd::SelectionOffer { device: next, offer: DEVICE_OFFER + 4, mime: "text/html" }).unwrap();
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(DEVICE_OFFER));
+        assert_eq!(clipboard.formats(), ["text/html"]);
+        wait_for_count(published, 8);
+
+        assert!(clipboard.offer(vec![("text/plain".into(), payload)]));
+        let Observed::CreatedSource { source, .. } = obs_rx.recv_timeout(wait).unwrap() else { panic!("missing clipboard source") };
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(DEVICE_OFFER + 4));
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::SetSelection { device: next, source });
+        cmd_tx.send(WireCmd::Finished { device: next }).unwrap();
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(next));
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(source));
+        wait_for_count(published, 9);
     }
 
     #[test]
