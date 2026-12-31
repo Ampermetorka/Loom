@@ -733,7 +733,11 @@ fn target_reports_hidden_empty_outside_and_clipped_reasons() {
             in_anon,
             "a view around it is hidden or fully transparent",
         ),
-        ("moved-away", moved_away, "it is hidden"),
+        (
+            "moved-away",
+            moved_away,
+            "it is outside the 400×700 viewport (x -300, y 76, 40×20); scroll to it with scroll(…) or set width and height in the mock file",
+        ),
     ] {
         let err = drive(
             &format!("reach-{name}"),
@@ -1532,4 +1536,141 @@ fn desktop_drive_takes_the_nearest_theme_unless_one_is_given() {
         let rows = page.field("rows").as_list().unwrap();
         assert_eq!(rows[0].field("text").text(), accent);
     }
+}
+
+#[test]
+fn desktop_drive_counts_focuses_and_reads_backgrounds_like_the_application() {
+    let dir = support::Folder::new();
+    let file = dir.join("screen.loom");
+    let strings = dir.join("page.strings");
+    fs::write(
+        &file,
+        r#"state who = "none"
+state text = ""
+VStack {
+    Text(l10n("Folders_other", 1)).id("one")
+    Text(l10n("Folders", 3)).id("three")
+    TextField("Note", text: $text).id("note").onFocus { if responder { who = "note" } else { who = "left" } }
+    HStack { Text("Row") }.onTap { emit("row") }.id("row")
+    Text(who).id("who")
+    HStack { Text("a").id("unknown") }.background(.noSuchColor)
+}"#,
+    )
+    .unwrap();
+    fs::write(
+        &strings,
+        r#""Folders_one" = "%1$d Folder"; "Folders_other" = "%1$d Folders";"#,
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .arg(&file)
+        .arg("--drive")
+        .arg("--strings")
+        .arg(&strings)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let steps = "{}\n{\"action\":\"focus\",\"target\":\"@0.2\"}\n{\"action\":\"key\",\"value\":\"tab\"}\n";
+    let _ = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(steps.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pages: Vec<_> = std::str::from_utf8(&out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| json::parse(line).unwrap())
+        .collect();
+    let seen = |page: &Value| {
+        let rows = page.field("rows").as_list().unwrap();
+        let text = |id| {
+            let row = rows.iter().find(|row| row.string("id") == Some(id));
+            row.unwrap().field("text").text().to_string()
+        };
+        let focused = rows
+            .iter()
+            .find(|row| row.field("focused").is_truthy())
+            .and_then(|row| row.string("id").map(String::from));
+        (text("who"), focused)
+    };
+    let note = |who: &str, focused: &str| (who.to_string(), Some(focused.to_string()));
+    assert_eq!(seen(&pages[0]), ("none".into(), None));
+    assert_eq!(seen(&pages[1]), note("note", "note"));
+    assert_eq!(seen(&pages[2]), note("left", "row"));
+    let texts = ["one", "three"].map(|id| {
+        let rows = pages[0].field("rows").as_list().unwrap();
+        let row = rows.iter().find(|row| row.string("id") == Some(id));
+        row.unwrap().field("text").text().to_string()
+    });
+    assert_eq!(texts, ["1 Folder", "3 Folders"]);
+    let findings = pages[0].field("findings").as_list().unwrap();
+    assert!(
+        !findings
+            .iter()
+            .any(|finding| finding.string("element") == Some("unknown"))
+    );
+    let test = dir.join("screen.test.loom");
+    fs::write(
+        &test,
+        "test \"the other form\" {\n    expect(element(\"one\").text == \"1 Folders\")\n}\n",
+    )
+    .unwrap();
+    let tested = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .arg("test")
+        .arg(&test)
+        .arg("--strings")
+        .arg(&strings)
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&tested.stdout);
+    assert_eq!(printed.trim(), "1 passed, 0 failed");
+}
+
+#[test]
+fn a_moved_button_is_pressed_where_it_is_drawn() {
+    let source = r#"
+state taps = 0
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 40, height: 24).offset(x: 50, y: 80).onTap { taps += 1 }.id("moved")
+        Rect().frame(width: 40, height: 1000)
+        Text(str(taps))
+    }
+}"#;
+    let steps = "{}\n{\"action\":\"scroll\",\"target\":\"@0\",\"value\":70}\n{\"action\":\"tap\",\"target\":\"@0.0.0\"}\n";
+    let replies = drive("moved-button", source, steps).unwrap();
+    assert_eq!(replies[2].field("changed"), &Value::list(vec![Value::string("taps")]));
+}
+
+#[test]
+fn the_other_pages_of_a_pager_are_not_findings() {
+    let source = r#"
+state page = 0
+Pager(selection: $page) {
+    Rect().fill(.accent)
+    List(spacing: 0) { for i in range(5) key i { Rect().frame(height: 40).fillWidth() } }
+}.fillWidth().fillHeight().id("pages")"#;
+    let replies = drive("pager", source, "{}\n").unwrap();
+    assert_eq!(replies[0].field("findings"), &Value::list(vec![]));
+}
+
+#[test]
+fn a_state_that_returns_to_its_value_was_changed() {
+    let source = r#"
+state a = 0
+state b = 0
+Text("go").onTap { a = 1; a = 0; b = 0 }"#;
+    let steps = "{}\n{\"action\":\"tap\",\"target\":\"@0\"}\n{\"action\":\"advance\",\"value\":16}\n";
+    let replies = drive("returned-state", source, steps).unwrap();
+    let changed = [&replies[0], &replies[1], &replies[2]].map(|page| page.field("changed").clone());
+    let nothing = Value::list(vec![]);
+    assert_eq!(changed, [nothing.clone(), Value::list(vec![Value::string("a")]), nothing]);
 }

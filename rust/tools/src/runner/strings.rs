@@ -1,7 +1,9 @@
 use crate::{check::Environment, files};
+use loom_runtime::environment::{Environment as Host, Translations};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub fn telegram(repo: &Path) -> HashMap<String, String> {
@@ -25,6 +27,46 @@ pub(super) fn nearby(screen: &Path, env: &Environment) -> Option<PathBuf> {
         return None;
     }
     super::nearby(screen, "Localizable.strings")
+}
+
+pub(super) fn translated<'a>(
+    host: Host<'a>,
+    counted: Option<&Arc<HashMap<String, String>>>,
+    shared: &Arc<Translations>,
+) -> Host<'a> {
+    let host = host.with_translations(shared.clone());
+    let Some(own) = counted.cloned() else {
+        return host;
+    };
+    let table = shared.clone();
+    host.with_translation_lookup(|_| None)
+        .with_translation_formatting(move |values, key, args| {
+            let count = args.first().and_then(|&count| values.integer(count));
+            let find = |key: &str| own.get(key).map(String::as_str).or_else(|| table.get(key));
+            let template = template(key, count, find)?;
+            let args = args.iter().map(|&arg| values.text(arg).ok());
+            loom_strings::fill(template, &args.collect::<Option<Vec<_>>>()?)
+        })
+}
+
+fn template<'t>(
+    key: &str,
+    count: Option<i64>,
+    find: impl Fn(&str) -> Option<&'t str>,
+) -> Option<&'t str> {
+    let Some(count) = count else {
+        return find(key);
+    };
+    let form = |base: &str, is_one| find(&format!("{base}{}", if is_one { "_one" } else { "_other" }));
+    let total = |base: &str| find(&format!("{base}_countable"));
+    match key.strip_suffix("_other") {
+        Some(base) => form(base, count.unsigned_abs() == 1)
+            .or_else(|| find(key))
+            .or_else(|| total(base)),
+        None => find(key)
+            .or_else(|| form(key, count == 1))
+            .or_else(|| total(key)),
+    }
 }
 
 fn decode(bytes: &[u8]) -> Option<HashMap<String, String>> {
@@ -172,6 +214,39 @@ fn octal(first: u32, text: &mut &str) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_chooses_the_plural_form_unless_the_key_has_its_own_sentence() {
+        let strings = HashMap::from([
+            ("Files_one", "%d file"),
+            ("Files_other", "%d files"),
+            ("Only_other", "%d items"),
+            ("Count_countable", "%d total"),
+            ("Boosts", "Give boosts?"),
+            ("Boosts_one", "%d boost"),
+            ("Votes", "Votes: %d"),
+            ("Votes_countable", "%d votes"),
+        ]);
+        for (key, count, expected) in [
+            ("Files_other", Some(1), Some("%d file")),
+            ("Files_other", Some(-1), Some("%d file")),
+            ("Files_other", Some(0), Some("%d files")),
+            ("Files", Some(1), Some("%d file")),
+            ("Files", Some(-1), Some("%d files")),
+            ("Files", Some(2), Some("%d files")),
+            ("Files_other", None, Some("%d files")),
+            ("Only_other", Some(1), Some("%d items")),
+            ("Count_other", Some(1), Some("%d total")),
+            ("Count", Some(3), Some("%d total")),
+            ("Boosts", Some(1), Some("Give boosts?")),
+            ("Votes", Some(3), Some("Votes: %d")),
+            ("Missing_other", Some(1), None),
+        ] {
+            let found = template(key, count, |key| strings.get(key).copied());
+            assert_eq!(found, expected, "{key} {count:?}");
+        }
+    }
+
     #[test]
     fn octal_escapes_are_decoded_as_nextstep_bytes_in_keys_and_values() {
         let source = r#""\101" = "\60\061\7x\18\1012\200\341\375\376\501\8";"#;

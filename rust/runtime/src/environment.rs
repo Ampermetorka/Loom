@@ -113,6 +113,10 @@ impl Translations {
         let strings = translation_table(pairs)?;
         Ok(Self(strings.into_iter().map(|(key, (_, value))| (key.into(), value.into())).collect()))
     }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(loom_strings::canonical(key).as_ref()).map(Box::as_ref)
+    }
 }
 
 #[derive(Default)]
@@ -253,7 +257,7 @@ impl<'a> Environment<'a> {
         self.strings
             .get(key.as_ref())
             .map(|&(_, value)| value)
-            .or_else(|| self.translations.as_ref()?.0.get(key.as_ref()).map(Box::as_ref))
+            .or_else(|| self.translations.as_ref()?.get(key.as_ref()))
     }
 
     pub fn with_canonical_forms(mut self, pairs: &[(&str, &str)]) -> Result<Self> {

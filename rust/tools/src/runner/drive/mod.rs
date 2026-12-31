@@ -28,7 +28,7 @@ pub(crate) use command::{command_with_fonts, is_survey};
 use loom_compiler::{Compiled, NodeKind, PropKey, libraries::Libraries};
 use loom_runtime::display::Ink;
 use loom_runtime::host::PictureSource;
-use loom_runtime::model::Frame;
+use loom_runtime::model::{Frame, SlotId};
 use loom_runtime::number::parse_double;
 pub use query::{command as query, tool as query_tool};
 pub use record::command as record;
@@ -117,6 +117,7 @@ fn open<T>(
             scale: desktop.scale,
             palette,
             pictures: desktop.pictures.clone(),
+            is_window: true,
             ..Surface::default()
         };
         Screen::run_on(prepared, &scenario, surface, |screen| {
@@ -223,6 +224,7 @@ pub(super) fn kind_of(screen: &Screen<'_>, i: usize) -> Option<NodeKind> {
 }
 fn scrolls(screen: &Screen<'_>, i: usize) -> bool {
     matches!(kind_of(screen, i), Some(NodeKind::Scroll | NodeKind::List))
+        || screen.flag(i, PropKey::Pager)
 }
 fn name_of(screen: &Screen<'_>, i: usize) -> String {
     let name = string(screen, i, PropKey::Id);
@@ -450,6 +452,9 @@ pub(super) fn inspected_rows(
         if topics.all && screen.flag(i, PropKey::Disabled) {
             fields.set("disabled", Value::Bool(true))
         }
+        if topics.all && screen.focused() == Some(i) {
+            fields.set("focused", Value::Bool(true))
+        }
         if interactive {
             fields.set("tappable", Value::Bool(true))
         }
@@ -568,7 +573,8 @@ fn target(
         .find(|r| r.fields.string("path") == Some(path))
         .ok_or_else(|| format!("stale element {path}"))?;
     let id = string(screen, row.index, PropKey::Id);
-    if let Some(reason) = screen.hidden_reason(row.index, &id, false, None) {
+    let reach = screen.transformed_reach(row.index)?;
+    if let Some(reason) = screen.hidden_reason(row.index, &id, false, reach) {
         return Err(reason);
     }
     if !row.fields.field("visible").is_truthy() {
@@ -761,7 +767,7 @@ pub(crate) fn serve_desktop(
     let moves = setup.get("motion").is_some_and(Value::is_truthy);
     open(file, env, case, setup, &desktop, |screen, scenario| {
         let missing = missing(screen, scenario);
-        let mut previous = state(screen)?;
+        let mut previous = screen.runtime.revision();
         let mut calls = screen.calls.len();
         let mut events = screen.events.len();
         let mut count: usize = 0;
@@ -783,14 +789,15 @@ pub(crate) fn serve_desktop(
             }
             count = 0;
             let rows = rows(screen)?;
-            let current = state(screen)?;
+            let written = (0..).map(|slot| screen.runtime.slot_revision(SlotId(slot)));
             let changed = Value::list(
-                previous
+                screen
+                    .doc
+                    .state
                     .iter()
-                    .zip(&current)
-                    .zip(&screen.doc.state)
-                    .filter(|((a, b), _)| a != b)
-                    .map(|(_, s)| Value::string(&s.name))
+                    .zip(written)
+                    .filter(|(_, written)| written.is_some_and(|at| at > previous))
+                    .map(|(s, _)| Value::string(&s.name))
                     .collect(),
             );
             let report = object([
@@ -820,7 +827,7 @@ pub(crate) fn serve_desktop(
             let Some(step) = read(&mut input)? else {
                 return desktop.finish(screen);
             };
-            previous = current;
+            previous = screen.runtime.revision();
             calls = screen.calls.len();
             events = screen.events.len();
             if step.string("action") == Some("sample")

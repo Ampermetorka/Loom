@@ -152,7 +152,7 @@ pub fn validate(screen: &Screen, rows: &[Row], safe: Frame) -> Vec<Finding> {
         if let Some(element) = page.element(row.index) {
             let ink = page.paint(element).background;
             if !ink.is_none() {
-                background = composite(channels(page.theme.color(ink, "text")), background)
+                background = composite(channels(page.theme.color(ink, "clear")), background)
             }
         }
         backgrounds.push(background);
@@ -185,7 +185,8 @@ pub fn validate(screen: &Screen, rows: &[Row], safe: Frame) -> Vec<Finding> {
             let unnamed = |name: &str| {
                 screen.ancestors(row.index).any(|i| {
                     scrolls(screen, i)
-                        && super::string(screen, i, PropKey::Id).is_empty()
+                        && (super::string(screen, i, PropKey::Id).is_empty()
+                            || screen.flag(i, PropKey::Pager))
                         && name_of(screen, i) == name
                 })
             };
