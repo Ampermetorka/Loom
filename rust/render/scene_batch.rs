@@ -176,6 +176,8 @@ impl ParticleStep {
     }
 
     fn shine(&self, shimmer: &drawing::ShimmerLoop, batch: &mut Batch<'_>, canvas: Canvas, time: f64) -> Result<f64, Error> {
+        #[cfg(test)]
+        super::LIGHT_DRAWS.set(super::LIGHT_DRAWS.get() + 1);
         let mut drawn = Ok(());
         let wait = shimmer.sample(time - self.start, |clip, angle, colors| {
             let stops: Vec<_> = colors.iter().map(|&(at, color)| ColorStop { at: at as f32, color: packed(color, canvas.alpha) }).collect();

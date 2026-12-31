@@ -4363,6 +4363,10 @@ pub(crate) mod tests {
     }
 
     fn frames_of_page(document: &str, shown: Shown) -> [u32; 8] {
+        frames_and_light(document, shown).0
+    }
+
+    fn frames_and_light(document: &str, shown: Shown) -> ([u32; 8], [u32; 8]) {
         thread_local! {
             static PAGES: RefCell<(Vec<u64>, Shown)> = const { RefCell::new((Vec::new(), SHOWN)) };
             static IS_TOUCHED: Cell<bool> = const { Cell::new(false) };
@@ -4403,8 +4407,10 @@ pub(crate) mod tests {
         visual.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         visual.run_until_parked();
+        let mut light = [0; 8];
         let counts = [1, 2, 3, 4, 5, 6, 7, 8].map(|frame| {
             let before = PREPARED.get();
+            let lit = stage::runtime_render::LIGHT_DRAWS.get();
             let visibility = match frame {
                 3 => Some(gpui::WindowVisibility::Hidden),
                 6 => Some(gpui::WindowVisibility::Visible),
@@ -4424,6 +4430,7 @@ pub(crate) mod tests {
             if TRACK_HELD_PICTURES.get() {
                 PEAK_HELD_PICTURES.set(PEAK_HELD_PICTURES.get().max(stage::cached_held_pictures()));
             }
+            light[frame as usize - 1] = stage::runtime_render::LIGHT_DRAWS.get() - lit;
             PREPARED.get() - before
         });
         TEST_TIME.set(None);
@@ -4434,18 +4441,20 @@ pub(crate) mod tests {
         glass::reset();
         let pages = PAGES.with_borrow_mut(|pages| std::mem::take(&mut pages.0));
         assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
-        counts
+        (counts, light)
     }
 
     #[test]
     fn a_rust_page_asks_for_its_own_frames_while_something_moves() {
         stage::runtime_render::DAMAGE_CHECKS.set(0);
-        for page in [RING, LIGHT] {
-            assert_eq!(frames_of_page(page, SHOWN), [0, 1, 0, 1, 0, 1, 0, 1]);
-            assert_eq!(frames_of_page(page, Shown { is_software: true, ..SHOWN }), [0, 0, 0, 1, 0, 0, 0, 1]);
-            assert_eq!(frames_of_page(page, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), [1; 8]);
-            assert_eq!(frames_of_page(page, Shown { is_hidden: true, ..SHOWN }), [0, 1, 0, 0, 0, 1, 0, 1]);
-        }
+        assert_eq!(frames_of_page(RING, SHOWN), [0, 1, 0, 1, 0, 1, 0, 1]);
+        assert_eq!(frames_of_page(RING, Shown { is_software: true, ..SHOWN }), [0, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(frames_of_page(RING, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), [1; 8]);
+        assert_eq!(frames_of_page(RING, Shown { is_hidden: true, ..SHOWN }), [0, 1, 0, 0, 0, 1, 0, 1]);
+        assert_eq!(frames_and_light(LIGHT, SHOWN), ([0; 8], [0, 1, 0, 1, 0, 1, 0, 1]));
+        assert_eq!(frames_and_light(LIGHT, Shown { is_software: true, ..SHOWN }), ([0; 8], [0, 0, 0, 1, 0, 0, 0, 1]));
+        assert_eq!(frames_and_light(LIGHT, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), ([1; 8], [0, 1, 0, 1, 0, 1, 0, 1]));
+        assert_eq!(frames_and_light(LIGHT, Shown { is_hidden: true, ..SHOWN }), ([0, 0, 0, 0, 0, 1, 0, 0], [0, 1, 0, 0, 0, 1, 0, 1]));
         assert_eq!(frames_of_page(SWEEP, SHOWN), [1; 8]);
         assert_eq!(frames_of_page(SWEEP, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), [1; 8]);
         assert_eq!(frames_of_page(SWEEP, Shown { every: 0.1, ..SHOWN }), [1, 1, 1, 1, 1, 1, 1, 0]);
@@ -4470,7 +4479,8 @@ pub(crate) mod tests {
     fn a_rust_page_at_rest_asks_for_no_frame() {
         assert_eq!(frames_of_page(PLAY, SHOWN), [0; 8]);
         assert_eq!(frames_of_page(RING, Shown { is_still: true, ..SHOWN }), [0; 8]);
-        assert_eq!(frames_of_page(LIGHT, Shown { x: 900., ..SHOWN }), [0; 8]);
+        assert_eq!(frames_and_light(LIGHT, Shown { x: 900., ..SHOWN }), ([0; 8], [0; 8]));
+        assert_eq!(frames_and_light(LIGHT, Shown { is_inactive: true, ..SHOWN }), ([0; 8], [0; 8]));
         for page in [LIGHT, SWEEP, SPINNER] {
             assert_eq!(frames_of_page(page, Shown { is_inactive: true, ..SHOWN }), [0; 8]);
         }
@@ -4482,7 +4492,8 @@ pub(crate) mod tests {
         let frames = |children| frames_of_page(HOLDER, Shown { children, ..SHOWN });
         assert_eq!(frames(&[]), [0; 8]);
         assert_eq!(frames(&[("first", PLAY), ("second", PLAY)]), [0; 8]);
-        assert_eq!(frames(&[("first", PLAY), ("second", LIGHT)]), [0, 1, 0, 1, 0, 1, 0, 1]);
+        let lit = Shown { children: &[("first", PLAY), ("second", LIGHT)], ..SHOWN };
+        assert_eq!(frames_and_light(HOLDER, lit), ([0; 8], [0, 1, 0, 1, 0, 1, 0, 1]));
         assert_eq!(frames(&[("first", SPINNER), ("second", PLAY)]), [0; 8]);
         assert_eq!(frames(&[("first", SPINNER), ("second", HALF_SPINNER)]), [0, 0, 0, 0, 1, 0, 0, 0]);
         assert_eq!(frames(&[("first", SPINNER), ("second", RING)]), [0, 1, 0, 1, 0, 1, 0, 1]);

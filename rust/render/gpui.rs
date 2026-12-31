@@ -61,6 +61,8 @@ pub use capture::{Capture, CaptureHistory};
 thread_local! {
     static AWAITS_PICTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     #[cfg(test)]
+    pub(crate) static LIGHT_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
     pub(crate) static DAMAGE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
