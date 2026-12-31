@@ -342,6 +342,246 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testProvidedPicturesLookLikeTheOriginalPageInEveryMode() throws {
+        let doc = try LoomCompiler.compile("""
+            HStack(spacing: 4) {
+                Image("peer:plain").frame(width: 30, height: 30)
+                for mode in ["fit", "fill", "center", "stretch"] { Image("peer:\\(mode)").contentMode(mode).frame(width: 30, height: 30).id(mode) }
+                Image("peer:tint").tint(.accent).frame(width: 30, height: 30)
+                Image("peer:gray").tint(.accent).contentMode("fill").frame(width: 30, height: 20).cornerRadius(6)
+            }
+            """)
+        let red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255]
+        let row = Array(repeatElement(red, count: 20).joined()) + Array(repeatElement(blue, count: 20).joined())
+        let wide = try XCTUnwrap(LoomBitmap.image(Array(repeatElement(row, count: 10).joined()), width: 40, height: 10, bytesPerRow: 160, space: LoomRasterSpace.sRGB))
+        for theme in [LoomTheme.light, .dark] {
+            var pictures: [Data] = []
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let images = FakeImageSource()
+                images.synchronous = false
+                let app = LoomApplicationPage(id: "pictures", document: doc, context: context, initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 260, height: 60), images: images, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                app.platformView.updateNow()
+                drain()
+                XCTAssertEqual(images.loads.count, 7)
+                images.loads.forEach { $0.update(wide, false) }
+                app.view?.rustPage?.prepareSnapshot()
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
+                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+            }
+            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
+            XCTAssertEqual(pictures[0], pictures[1])
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageTakesFocusOnlyWhenTheDocumentAcceptsIt() throws {
+        for accepts in [true, false] {
+            let document = try LoomCompiler.compile("""
+                \(accepts ? "" : "meta acceptsFocus = false")
+                state presses = 0
+                state query = ""
+                VStack(spacing: 0) {
+                    Rect().fill(.accent).frame(width: 200, height: 40).onTap { presses += 1 }
+                    TextField("Search", text: $query).id("search").frame(width: 200, height: 40)
+                }
+                """)
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = "controls"
+            let app = LoomApplicationPage(id: "controls", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.makeFirstResponder(nil)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.layoutSubtreeIfNeeded()
+            func click(_ id: String) throws {
+                let rect = host.convert(try XCTUnwrap(host.pageRect(id: id, skipHidden: true) ?? CGRect(x: 0, y: 0, width: 200, height: 40)), to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: rect.midX, y: rect.midY), modifierFlags: [], timestamp: 1,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                    if type == .leftMouseDown { host.mouseDown(with: event) } else { host.mouseUp(with: event) }
+                }
+                host.layoutSubtreeIfNeeded()
+            }
+            try click("")
+            XCTAssertEqual(app.value(of: "presses"), .int(1))
+            XCTAssertEqual(window.firstResponder === host, accepts)
+            XCTAssertEqual(host.acceptsFirstResponder, accepts)
+            try click("search")
+            XCTAssertTrue(window.firstResponder === host)
+            host.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertEqual(app.value(of: "query"), .string("a"))
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageWearsTheTokensOfTheDocument() throws {
+        let doc = try LoomCompiler.compile("""
+            meta tokens = ["accent": "#ff0000"]
+            meta tokensState = "shades"
+            state shades = [:]
+            HStack(spacing: 4) {
+                Image("star.fill").foreground(.accent).frame(width: 30, height: 30)
+                Rect().fill(.accent).frame(width: 30, height: 30)
+                Text("Round and round").foreground(.accent).frame(width: 90, height: 30).alongPath(rect: [2, 2, 86, 26], speed: 0)
+            }
+            """)
+        for theme in [LoomTheme.light, .dark] {
+            var pictures: [[Data]] = []
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let app = LoomApplicationPage(id: "tokens", document: doc, context: context, initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 200, height: 40), trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                var shown: [Data] = []
+                for shades in [LoomApp.Value.record([:]), ["accent": "#00ff00"]] {
+                    app.set(["shades": shades])
+                    app.platformView.updateNow()
+                    app.view?.waitForBackgroundWork()
+                    app.view?.rustPage?.prepareSnapshot()
+                    let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
+                    shown.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+                }
+                XCTAssertNotEqual(shown[0], shown[1])
+                pictures.append(shown)
+            }
+            XCTAssertEqual(pictures[0], pictures[1])
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageHearsAPressThatIsHeld() throws {
+        let schedule = LoomView.scheduleLongPressWork
+        var held: DispatchWorkItem?, delay = 0.0
+        LoomView.scheduleLongPressWork = { (delay, held) = ($0, $1) }
+        defer { LoomView.scheduleLongPressWork = schedule }
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            state holds = 0
+            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.onLongPress { holds += 1 }.longPressDelay(0)
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "hold"
+        let app = LoomApplicationPage(id: "hold", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: 40, y: 20), modifierFlags: [], timestamp: 1,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        XCTAssertEqual(delay, 0)
+        try XCTUnwrap(held).perform()
+        XCTAssertEqual(app.value(of: "holds"), .int(1))
+        host.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(app.value(of: "taps"), .int(0))
+        held = nil
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        host.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(held?.isCancelled, true)
+        XCTAssertEqual(app.value(of: "taps"), .int(1))
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageRoutesKeysPastesAndShakesLikeTheOriginalPage() throws {
+        let host = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("pass", [], kind: .action, summary: "")])
+        let libraries = LoomLibraries.standard.merged(with: LoomLibraries([host]))
+        libraries.implementAction("host.pass") { _, call in (call.origin as? any LoomPageView)?.passEvent() }
+        let document = try LoomCompiler.compile("""
+            import host
+            state last = ""
+            state query = ""
+            state taps = 0
+            on key(name) { if name == "left" { host.pass() } else { last = name } }
+            on fieldKey(name, id) { if name == "down" { last = id + name } else { host.pass() } }
+            on paste(id, text) { if text == "keep" { host.pass() } else { last = id + text } }
+            VStack(spacing: 0) {
+                Rect().fill(.accent).frame(width: 200, height: 40).id("box").onTap { taps += 1 }
+                TextField("Search", text: $query).id("search").frame(width: 200, height: 40)
+            }
+            """, libraries: libraries)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.libraries = libraries
+        context.platform.directPage = "keys"
+        let app = LoomApplicationPage(id: "keys", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        view.layoutSubtreeIfNeeded()
+        window.makeFirstResponder(view)
+
+        XCTAssertTrue(view.handleTaking("key", [.string("up")]))
+        XCTAssertFalse(view.handleTaking("key", [.string("left")]))
+        XCTAssertFalse(view.handleTaking("missing"))
+        XCTAssertEqual(app.value(of: "last"), .string("up"))
+        XCTAssertFalse(view.reservesNavigationKey("tab"))
+        XCTAssertFalse(view.fieldKey("down", send: true))
+        view.send([.int(5), .bool(true)])
+        XCTAssertTrue(view.reservesNavigationKey("tab"))
+        XCTAssertTrue(view.reservesNavigationKey("space"))
+        XCTAssertFalse(view.reservesNavigationKey("up"))
+
+        let beep = LoomView.beep
+        var beeps = 0
+        LoomView.beep = { beeps += 1 }
+        defer { LoomView.beep = beep }
+        view.shake(id: "missing", silent: true)
+        view.shake(id: "box", silent: true)
+        XCTAssertEqual(beeps, 0)
+        view.updateNow()
+        let box = try XCTUnwrap(view.attachmentLayer(id: "box"))
+        XCTAssertNotNil(box.animation(forKey: "position"))
+        box.removeAllAnimations()
+        view.shakeWhole(id: "box")
+        XCTAssertNotNil(box.animation(forKey: "position"))
+        XCTAssertEqual(beeps, 1)
+        XCTAssertNil(view.focusedFieldId)
+        view.shake(id: "search", silent: false)
+        XCTAssertEqual(beeps, 2)
+        XCTAssertEqual(view.focusedFieldId, "search")
+
+        for name in ["tab", "space", "left"] { XCTAssertFalse(view.reservesNavigationKey(name)) }
+        XCTAssertFalse(view.keyFieldTakes(123))
+        XCTAssertTrue(view.fieldKey("down", send: true))
+        XCTAssertFalse(view.fieldKey("up", send: true))
+        XCTAssertEqual(app.value(of: "last"), .string("searchdown"))
+        let board = LoomHostPasteboard.board
+        LoomHostPasteboard.board = .withUniqueName()
+        defer { LoomHostPasteboard.board.releaseGlobally(); LoomHostPasteboard.board = board }
+        LoomHostPasteboard.copy("taken")
+        view.paste(nil)
+        XCTAssertEqual(app.value(of: "last"), .string("searchtaken"))
+        XCTAssertEqual(app.value(of: "query"), .string(""))
+        XCTAssertFalse(view.hasEnteredText)
+        LoomHostPasteboard.copy("keep")
+        view.paste(nil)
+        XCTAssertEqual(app.value(of: "query"), .string("keep"))
+        XCTAssertTrue(view.hasEnteredText)
+    }
+
+    @available(macOS 14.0, *)
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1

@@ -4753,7 +4753,7 @@ impl<'doc> Page<'doc> {
         use crate::controls::{keyboard::{focused_key, KeyResult}, widgets::Kind};
         if !self.tab_visible(at) { return None; }
         let control = self.interaction.as_ref()?.view.targets().get(at as usize)?.control;
-        Some(control.kind != Kind::Field && focused_key(key, control) != KeyResult::Pass)
+        Some(control.kind != Kind::Field && (key.is_empty() || focused_key(key, control) != KeyResult::Pass))
     }
 
     pub fn tab_visible(&mut self, at: u32) -> bool {

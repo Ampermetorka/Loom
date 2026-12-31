@@ -688,6 +688,7 @@ public final class LoomRustSession {
 
     private lazy var handlerNames = Set(document.handlers.map(\.name))
 
+    package var eventPassed = false
     public func hasHandler(_ name: String) -> Bool { handlerNames.contains(name) }
 
     @discardableResult

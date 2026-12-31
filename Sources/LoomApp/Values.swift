@@ -140,9 +140,10 @@ public struct MediaRequest: Sendable {
     public let version: UInt64
     public let samples: Range<Int>?
     public let size: CGSize, scale: CGFloat
-    package init(width: Int, height: Int, size: CGSize, scale: CGFloat, version: UInt64, samples: Range<Int>? = nil) {
+    package let options: LoomImageOptions
+    package init(width: Int, height: Int, size: CGSize, scale: CGFloat, version: UInt64, samples: Range<Int>? = nil, options: LoomImageOptions = .init()) {
         self.width = width; self.height = height; self.version = version
-        self.size = size; self.scale = scale; self.samples = samples; self.format = .premultipliedBGRA8
+        self.size = size; self.scale = scale; self.samples = samples; self.options = options; self.format = .premultipliedBGRA8
     }
 }
 

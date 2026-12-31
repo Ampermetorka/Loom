@@ -94,7 +94,7 @@ public final class LoomImageRequest {
     deinit { onCancel?() }
 }
 
-public struct LoomImageOptions: Hashable {
+public struct LoomImageOptions: Hashable, Sendable {
     public var contentMode: String
     public var topLeft, topRight, bottomLeft, bottomRight, blur: CGFloat
 

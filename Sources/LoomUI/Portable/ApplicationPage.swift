@@ -11,9 +11,12 @@ private final class PageImages: LoomImageSource {
     func contentIdentity(_ name: String) -> String { "\(name):\(version(name) ?? 0)" }
     func imageSize(_ name: String, scale: CGFloat) -> CGSize? { nil }
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
+        loadImage(name, size: size, scale: scale, options: LoomImageOptions(), update: update)
+    }
+    func loadImage(_ name: String, size: CGSize, scale: CGFloat, options: LoomImageOptions, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
         guard let page, let version = version(name),
               let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
-        let spec = MediaRequest(width: pixels.width, height: pixels.height, size: size, scale: scale, version: version)
+        let spec = MediaRequest(width: pixels.width, height: pixels.height, size: size, scale: scale, version: version, options: options)
         return LoomImageRequest(cancel: page.media(name, request: spec) { media, picture, animated in
             guard let media else { update(picture, animated); return true }
             #if os(macOS) && !LOOM_PORTABLE
@@ -130,6 +133,8 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var media: LoomNativeControlFactory? { get set }
     var mediaMeasure: LoomNativeControlMeasure? { get set }
     var hostedLayers: LoomHostedLayerFactory? { get set }
+    var acceptsFocus: Bool { get set }
+    var structuralAnimation: Double { get set }
     var sounds: LoomAudioAssetSource? { get set }
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
@@ -160,6 +165,10 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var selectedPageText: (id: String, range: NSRange, text: String)? { get }
     func clearTextSelection(inID id: String)
     var focusedFieldId: String? { get }
+    var hasEnteredText: Bool { get }
+    func shake(id: String, silent: Bool)
+    func shakeWhole(id: String)
+    func revealMinimalWhenReady(id: String, edge: String, previous: String?)
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }
@@ -238,7 +247,9 @@ public final class LoomApplicationPage: PageEvents {
         #endif
     }
 
-    @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = []) -> Bool { view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false }
+    @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = [], directInput: Bool = false) -> Bool {
+        view?.handle(name, arguments, directInput: directInput) ?? page?.session?.handle(name, arguments, directInput: directInput) ?? false
+    }
     public func value(of slot: String) -> LoomApp.Value? { (view?.runtime ?? page?.session)?.value(of: slot) }
 
     public func listHeight(measureOutside: LoomApp.Value?) -> CGFloat {
@@ -300,11 +311,14 @@ public final class LoomApplicationPage: PageEvents {
     }
     public func cancel(_ page: Page, request: Request) { requests?.cancel(page, request: request) }
     public func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {
-        let load = platformView.images?.loadImage(source, size: request.size, scale: request.scale) { [weak page, weak ticket] image, animated in
+        let update: (LoomPixelImage?, Bool) -> Void = { [weak page, weak ticket] image, animated in
             guard let ticket else { return }
             if Thread.isMainThread { page?.deliver(ticket, picture: image, animated: animated) }
             else { DispatchQueue.main.async { page?.deliver(ticket, picture: image, animated: animated) } }
         }
+        let images = platformView.images, transforms = images?.appliesTransforms(source) == true
+        let load = transforms ? images?.loadImage(source, size: request.size, scale: request.scale, options: request.options, update: update)
+            : images?.loadImage(source, size: request.size, scale: request.scale, update: update)
         ticket.provider = load
         if load == nil, ticket.pending { try? page.deliver(ticket, result: .failure(PageFailure(.missing, .deliver))) }
     }
