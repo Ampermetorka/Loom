@@ -51,7 +51,7 @@ LoomPictureRect loom_picture_host_view(LoomPictureRect own, LoomPictureRect fram
 LoomPictureRect loom_picture_host_fit(uint32_t kind, double w, double h, double width, double height);
 LoomPictureRect loom_picture_host_align(LoomPictureRect frame, double scale);
 LoomPictureHostArea loom_picture_host_area(uint64_t host, LoomPictureHostRead _Nonnull read, bool snapshot, LoomPictureRect visible, double scale);
-bool loom_picture_host_draw(uint64_t host, LoomPictureHostRead _Nonnull read, LoomPictureHostDraw _Nonnull draw, uint64_t canvas, LoomPictureTransform transform, float opacity, bool capture, bool snapshot);
+bool loom_picture_host_draw(uint64_t host, LoomPictureHostRead _Nonnull read, LoomPictureHostDraw _Nonnull draw, uint64_t canvas, LoomPictureRect placement, double scale, float opacity, bool capture, bool snapshot);
 typedef struct { uint64_t key; LoomPictureRect device, frame; size_t width, height; uint32_t kind; } LoomPictureTile;
 enum { LOOM_TILE_PAINT = 1, LOOM_TILE_RETIRE, LOOM_TILE_CLEAR, LOOM_TILE_UPDATE, LOOM_TILE_SHOW };
 LoomBridgeAnswer loom_picture_tiles_open(void);
@@ -80,7 +80,7 @@ bool loom_picture_layer_ink_shape(uint64_t layer, uint32_t operation, uint32_t k
                                   double width, const double *_Nullable elements, size_t count);
 enum { LOOM_INK_MASK, LOOM_INK_TEXT, LOOM_INK_IMAGE };
 bool loom_picture_layer_pixels(uint64_t layer, LoomPictureRows rows, const uint8_t *_Nonnull pixels, size_t length, LoomPictureRect frame,
-                               LoomPictureTransform transform, uint32_t flags, LoomPicturePixel tint, LoomPictureCorners clip);
+                               LoomPictureTransform transform, uint32_t flags, LoomPicturePixel tint, LoomPictureCorners clip, float opacity);
 bool loom_picture_layer_ink_image(uint64_t layer, LoomPictureRows rows, const uint8_t *_Nonnull pixels, size_t length,
                                  uint32_t operation, LoomPictureRect frame);
 #endif

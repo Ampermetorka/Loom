@@ -18,7 +18,7 @@ public extension LoomHostedLayer {
     func setPlayable(_ playable: Bool) {}
 }
 
-public protocol LoomLayerProvider: LoomHostedLayer, LoomLayerProviderPlatform {}
+public protocol LoomLayerProvider: LoomHostedLayer, LoomNativeContentProvider {}
 
 public extension LoomLayerProvider {
     var mountLayer: LoomHostLayer { nativeContent }

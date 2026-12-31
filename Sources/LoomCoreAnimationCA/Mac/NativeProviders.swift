@@ -55,11 +55,3 @@ public extension LoomNativeContentProvider {
     func hosted(in view: NSView?) { attached(to: view) }
     func attached(to host: LoomHost?) {}
 }
-
-public protocol LoomAttachedContent: AnyObject {
-    var attachedHost: LoomHost? { get }
-}
-
-public extension LoomAttachedContent {
-    var host: NSView? { attachedHost?.appKitView }
-}

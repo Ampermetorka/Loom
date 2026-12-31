@@ -5,11 +5,12 @@ public extension Element {
     var isMounted: Bool { (renderObject as? LoomHostLayer)?.appKitLayer?.superlayer != nil }
 }
 
-open class LoomHostedArtwork: LoomInlineMedia, LoomLayerProvider, LoomAttachedContent {
+open class LoomHostedArtwork: LoomInlineMedia, LoomLayerProvider {
     public let nativeContent: LoomHostLayer
     public let playsMedia: Bool
     public let playbackVisibleAncestorID: String?
     public private(set) weak var attachedHost: LoomHost?
+    public var host: LoomPlatformView? { attachedHost as? LoomPlatformView }
     public private(set) var isPlayable = false
     public private(set) var colorSpace = LoomRasterSpace.sRGB
 

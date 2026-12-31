@@ -4,7 +4,6 @@ import LoomCore
 import LoomNavigation
 
 public typealias LoomHostedLayerPlatform = AnyObject
-public typealias LoomLayerProviderPlatform = LoomNativeContentProvider
 
 public protocol LoomNativeContentProvider: AnyObject {
     var nativeContent: LoomHostLayer { get }
@@ -17,16 +16,7 @@ public extension LoomNativeContentProvider {
 }
 
 public extension LoomLayerProvider {
-    var layer: SimpleLayer { nativeContent as? SimpleLayer ?? SimpleLayer() }
     func mount(in host: LoomHost?) { attached(to: host) }
-}
-
-public protocol LoomAttachedContent: AnyObject {
-    var attachedHost: LoomHost? { get }
-}
-
-public extension LoomAttachedContent {
-    var host: LoomPlatformView? { attachedHost?.hostView }
 }
 
 public extension LoomHostLayer {
@@ -253,15 +243,22 @@ extension LoomView {
 
     func drawingHostedLayers(over document: LoomPixelImage, scale: CGFloat, part: CGPoint?) -> LoomPixelImage {
         let origin = part ?? .zero, visible = CGRect(x: origin.x / scale, y: origin.y / scale, width: CGFloat(document.width) / scale, height: CGFloat(document.height) / scale)
-        let layers = contextPaintLayers(visible: bounds).map { (layer: $0, frame: CGRect.zero, scale: CGSize(width: 1, height: 1), opacity: Float(1)) } + paintedSubviews.compactMap { view -> (layer: SimpleLayer, frame: CGRect, scale: CGSize, opacity: Float)? in
-            guard !view.isHidden, view.alphaValue > 0 else { return nil }
-            if let view = view as? LoomLayerView { return view.hosted.hostedMount?.isCurrent != false ? (view.hosted, view.frame, view.contentScale, Float(view.alphaValue)) : nil }
-            guard part != nil, !(view is LoomInteractionView), view.frame.intersects(visible), let image = view.picture(in: view.bounds, scale: scale) else { return nil }
-            let layer = SimpleLayer(frame: CGRect(origin: .zero, size: view.bounds.size))
-            layer.contents = image
-            return (layer, view.frame, CGSize(width: 1, height: 1), Float(view.alphaValue))
+        var raster: LoomLayerRaster?
+        func page() -> LoomLayerRaster? {
+            if raster == nil { raster = LoomLayerRaster(over: document, origin: origin) }
+            return raster
         }
-        return layers.isEmpty ? document : LoomLayerRaster.composed(layers, over: document, scale: scale, origin: origin) ?? document
+        for layer in contextPaintLayers(visible: bounds) { _ = page()?.render(layer, scale: scale) }
+        for child in paintedSubviews where !child.isHidden && child.alphaValue > 0 {
+            if let view = child as? LoomLayerView {
+                guard view.hosted.hostedMount?.isCurrent != false else { continue }
+                _ = page()?.render(view.hosted, scale: scale, origin: view.frame.origin, stretch: view.contentScale, opacity: Float(view.alphaValue))
+            } else if part != nil, !(child is LoomInteractionView), child.frame.intersects(visible), let picture = child.picture(in: child.bounds, scale: scale), let canvas = page()?.canvas {
+                let t = LoomTransform(a: scale, b: 0, c: 0, d: scale, tx: child.frame.minX * scale, ty: child.frame.minY * scale)
+                LoomLayerRaster.draw(picture, in: CGRect(origin: .zero, size: child.bounds.size), into: canvas, t, nearest: false, tint: nil, clip: nil, opacity: Float(child.alphaValue))
+            }
+        }
+        return raster?.canvas.image() ?? document
     }
 
     private func canPlay(_ mounted: LoomMountedLayer, in viewport: CGRect, shownRows: Set<ObjectIdentifier>, visible: @autoclosure () -> Bool, isCovered: Bool, dwell: Double) -> Bool {

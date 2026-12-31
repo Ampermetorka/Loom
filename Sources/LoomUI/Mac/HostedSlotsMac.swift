@@ -3,7 +3,6 @@ import LoomCore
 import LoomCoreAnimationCA
 
 public typealias LoomHostedLayerPlatform = LoomHostedContent
-public typealias LoomLayerProviderPlatform = LoomNativeContentProvider
 
 public extension LoomHostedLayer {
     var mountLayer: LoomHostLayer { layer }

@@ -247,7 +247,8 @@ pub(crate) fn draw(
     read: Read,
     draw: Draw,
     canvas: u64,
-    t: Transform,
+    placement: Rect,
+    scale: f64,
     alpha: f32,
     capture: bool,
     snapshot: bool,
@@ -258,7 +259,14 @@ pub(crate) fn draw(
         read,
         draw: Some(draw),
     };
-    host::draw(&host, t.into(), alpha, capture, snapshot);
+    let transform = Affine {
+        a: placement.width * scale,
+        d: placement.height * scale,
+        tx: placement.x * scale,
+        ty: placement.y * scale,
+        ..Affine::IDENTITY
+    };
+    host::draw(&host, transform, alpha, capture, snapshot);
     !capture || change(canvas, |stack| {
         (!stack.last_mut()?.ink().canvas().is_clear()).then_some(())
     })

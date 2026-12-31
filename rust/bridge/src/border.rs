@@ -3725,13 +3725,14 @@ extern "C" fn loom_picture_host_draw(
     read: crate::picture_layer::host::Read,
     draw: crate::picture_layer::host::Draw,
     canvas: u64,
-    transform: crate::picture_layer::Transform,
+    placement: crate::picture_layer::Rect,
+    scale: f64,
     opacity: f32,
     capture: bool,
     snapshot: bool,
 ) -> bool {
     guard(false, || {
-        crate::picture_layer::host::draw(host, read, draw, canvas, transform, opacity, capture, snapshot)
+        crate::picture_layer::host::draw(host, read, draw, canvas, placement, scale, opacity, capture, snapshot)
     })
 }
 
@@ -3877,6 +3878,7 @@ extern "C" fn loom_picture_layer_pixels(
     flags: u32,
     tint: crate::picture_layer::Pixel,
     clip: crate::picture_layer::Corners,
+    opacity: f32,
 ) -> bool {
     guard(false, || {
         lend(pixels, length, |bytes| {
@@ -3886,7 +3888,7 @@ extern "C" fn loom_picture_layer_pixels(
                 })
                 .is_some_and(|image| {
                     crate::picture_layer::image_pixels(
-                        id, image, frame, transform, flags, tint, clip,
+                        id, image, frame, transform, flags, tint, clip, opacity,
                     )
                 })
         })

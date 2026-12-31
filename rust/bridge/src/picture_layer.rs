@@ -280,26 +280,29 @@ pub(crate) fn image_pixels(
     flags: u32,
     tint: Pixel,
     clip: Corners,
+    opacity: f32,
 ) -> bool {
     change(id, |stack| {
-        if flags & !7 != 0 {
+        if flags & !7 != 0 || !(0. ..=1.).contains(&opacity) {
             return None;
         }
-        stack
-            .last_mut()?
-            .draw_pixels(
+        let layer = stack.last_mut()?;
+        let paint = |target: &mut PictureLayer| {
+            target.draw_pixels(
                 image,
                 frame.into(),
                 transform.into(),
                 flags & 1 != 0,
                 (flags & 2 != 0).then(|| tint.channels()),
-                if flags & 4 != 0 {
-                    Some(clip.clip()?)
-                } else {
-                    None
-                },
-            )
-            .ok()
+                if flags & 4 != 0 { Some(clip.clip()?) } else { None },
+            ).ok()
+        };
+        if opacity == 1. {
+            return paint(layer);
+        }
+        let mut group = layer.empty();
+        paint(&mut group)?;
+        layer.composite(&group, opacity).ok()
     })
 }
 
@@ -393,7 +396,7 @@ mod tests {
         };
         let layer = open(r, None).unwrap().answer;
         assert_eq!(layer.state, DONE);
-        let draw = |bytes: &[u8]| image_pixels(layer.id, loom_pixels::Image::new(bytes, 1, 1, 4).unwrap(), r, t, 0, tint, clip);
+        let draw = |bytes: &[u8]| image_pixels(layer.id, loom_pixels::Image::new(bytes, 1, 1, 4).unwrap(), r, t, 0, tint, clip, 1.);
         assert!(draw(&[40, 80, 120, 200]));
         assert!(group(layer.id, 0, 1.));
         assert!(draw(&[0, 0, 0, 128]));
