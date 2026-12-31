@@ -15,7 +15,7 @@ public enum LoomDesktopProgram {
         SystemTimeZone.use()
         #endif
         do {
-            let options = try Options(Array(CommandLine.arguments.dropFirst()))
+            let options = try Options(Array(CommandLine.arguments.dropFirst()), startsSounds: true)
             Log.verbose = options.verbose
             if let text = options.spell { exit(loom_host_spell(text, options.verbose)) }
             #if LOOM_CAPTURE
@@ -73,9 +73,7 @@ public enum LoomDesktopProgram {
             }
             #endif
             if options.shot == nil {
-                SoundFiles.advice = ", --sounds can name its file"
-                options.sounds?.prepare()
-                HostAudio.install()
+                HostAudio.install(advice: ", --sounds can name its file")
                 Desktop.followMainQueue()
             }
             if !options.isFixture, options.shot == nil || ProcessInfo.processInfo.environment["DICPATH"] != nil {

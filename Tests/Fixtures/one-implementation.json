@@ -23,7 +23,6 @@
     "ScreenCheck/ScreenCheck.swift": "headless host of --drive",
     "ScreenCheck/ScreenPictureSet.swift": "--drive --data long: longer texts",
     "ScreenLoading.swift": "opens a document with the start options",
-    "SoundFiles.swift": "--sounds",
     "SystemTimeZone.swift": "time zone of Windows",
     "UserScreens.swift": "--overrides",
     "WebPane.swift": "web view of the platform",

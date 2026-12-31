@@ -210,6 +210,11 @@ impl Seat {
         let Some(ticket) = speaker.request(id, source.scope.as_deref(), name, limits) else {
             return;
         };
+        if let Some(scope) = source.scope.as_deref()
+            && crate::audio::request(scope, name, ticket)
+        {
+            return;
+        }
         let answer = self.ask(Some(Wanted { name, ticket }));
         if !answer.is_some_and(|source| source.is_allowed) && speaker.withdraw(id, name, ticket) {
             speaker.refuse(id, name);

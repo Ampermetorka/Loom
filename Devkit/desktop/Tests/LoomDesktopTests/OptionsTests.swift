@@ -1,4 +1,5 @@
 import Foundation
+import LoomAudio
 import XCTest
 @testable import LoomDesktop
 @testable import LoomRenderer
@@ -78,5 +79,33 @@ final class OptionsTests: XCTestCase {
             XCTAssertEqual(start, sample.start, sample.argument)
             XCTAssertEqual(end, sample.end, sample.argument)
         }
+    }
+
+    func testSoundsOptionOpensAndPlaysThroughHostSoundFiles() throws {
+        let folder = try temporaryFolder()
+        let sounds = folder.appendingPathComponent("sounds")
+        try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
+        let samples = [Int16](repeating: 8192, count: 1600)
+        func bytes(_ values: [Int], _ width: Int) -> Data { Data(values.flatMap { value in (0..<width).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }) }
+        let wave = Data("RIFF".utf8) + bytes([samples.count * 2 + 36], 4) + Data("WAVEfmt ".utf8)
+            + bytes([16], 4) + bytes([1, 1], 2) + bytes([8000, 16000], 4) + bytes([2, 16], 2)
+            + Data("data".utf8) + bytes([samples.count * 2], 4) + bytes(samples.map(Int.init), 2)
+        try wave.write(to: sounds.appendingPathComponent("a.wav"))
+        try Data(#"{"ding":"a.wav"}"#.utf8).write(to: sounds.appendingPathComponent("sounds.json"))
+        let page = folder.appendingPathComponent("screen.loom")
+        try Data("import audio\nRect().frame(width: 100, height: 100).onTap { audio.play(\"ding\") }".utf8).write(to: page)
+        let options = try Options([page.path])
+        XCTAssertNotNil(options.sounds)
+        XCTAssertThrowsError(try Options([page.path, "--sounds", folder.appendingPathComponent("absent.json").path]))
+        LoomAudio.install()
+        let screen = try Screen(options)
+        Desktop.screen = screen
+        defer { Desktop.screen = nil }
+        screen.clock.uptime = { 0 }
+        let size = CGSize(width: 100, height: 100)
+        screen.frame(size, scale: 1, time: 0)
+        screen.click(CGPoint(x: 50, y: 50))
+        screen.frame(size, scale: 1, time: 0.1)
+        XCTAssertGreaterThan(loudest(within: 0.5), 0.2)
     }
 }

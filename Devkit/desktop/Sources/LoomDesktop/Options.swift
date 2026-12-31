@@ -61,7 +61,7 @@ struct Options {
     var icons: URL?, strings: URL?, media: URL?
     var models: LoomModelAssetSource?
     #if LOOM_PORTABLE
-    var sounds: SoundFiles?
+    var sounds: HostSoundFiles?
     var overrides: URL?
     #endif
     var size: CGSize?
@@ -104,8 +104,11 @@ struct Options {
         let width: Double?, height: Double?
     }
 
-    init(_ arguments: [String], opensScreen: Bool = true) throws {
+    init(_ arguments: [String], opensScreen: Bool = true, startsSounds: Bool = false) throws {
         var screen: String?
+        #if LOOM_PORTABLE
+        var explicitSounds: URL?
+        #endif
         var seenOptions: [String] = []
         var rest = arguments[...]
         func numbers(_ text: String, _ count: Int, _ name: String) throws -> [Double] {
@@ -175,7 +178,7 @@ struct Options {
             case "--media": media = URL(fileURLWithPath: value)
             case "--models": models = try SceneModels(URL(fileURLWithPath: value))
             #if LOOM_PORTABLE
-            case "--sounds": sounds = try SoundFiles(URL(fileURLWithPath: value))
+            case "--sounds": explicitSounds = URL(fileURLWithPath: value)
             case "--overrides":
                 var isFolder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: value, isDirectory: &isFolder), isFolder.boolValue else { throw Failure("--overrides needs a folder") }
@@ -269,6 +272,11 @@ struct Options {
         }
         if element != nil, shot == nil { throw Failure("--element needs --shot") }
         if tree != nil, shot == nil { throw Failure("--tree needs --shot") }
+        #if LOOM_PORTABLE
+        let prepareSounds = startsSounds && shot == nil
+        let soundAdvice = prepareSounds ? ", --sounds can name its file" : ""
+        if let explicitSounds { sounds = try HostSoundFiles(explicitSounds, starts: prepareSounds, advice: soundAdvice) }
+        #endif
         guard opensScreen else {
             guard screen == nil else { throw Failure("this program opens its own screens") }
             self.screen = nil
@@ -306,7 +314,7 @@ struct Options {
         strings = strings ?? find("Localizable.strings")
         media = media ?? find("media/media.json")
         #if LOOM_PORTABLE
-        sounds = sounds ?? find("sounds/sounds.json").flatMap(SoundFiles.found)
+        sounds = sounds ?? find("sounds/sounds.json").flatMap { HostSoundFiles.found($0, starts: prepareSounds, advice: soundAdvice) }
         #endif
     }
 
