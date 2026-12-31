@@ -15,47 +15,20 @@ final class FieldEditModelTests: XCTestCase {
         XCTAssertEqual(field.commitCount, 2)
     }
 
-    func testUTF16RoundTripAndBoundaries() {
-        let editor = LoomFieldEditor(text: "a😀b👨‍👩‍👧‍👦e\u{0301}你")
-        XCTAssertEqual(editor.text.count, 6)
-        XCTAssertEqual(editor.utf16Count, 1 + 2 + 1 + 11 + 2 + 1)
-
-        let expectedUTF16 = [0, 1, 3, 4, 15, 17, 18]
-        for (charIndex, utf16) in expectedUTF16.enumerated() {
-            XCTAssertEqual(editor.utf16Offset(forCharacter: charIndex), utf16)
-            XCTAssertEqual(editor.characterIndex(forUTF16: utf16, rounding: .down), charIndex)
-            XCTAssertEqual(editor.characterIndex(forUTF16: utf16, rounding: .up), charIndex)
-        }
-
-        XCTAssertEqual(editor.characterIndex(forUTF16: 2, rounding: .down), 1)
-        XCTAssertEqual(editor.characterIndex(forUTF16: 2, rounding: .up), 2)
-
-        XCTAssertEqual(editor.characterIndex(forUTF16: 7, rounding: .down), 3)
-        XCTAssertEqual(editor.characterIndex(forUTF16: 7, rounding: .up), 4)
-
-        XCTAssertEqual(editor.characterIndex(forUTF16: 16, rounding: .down), 4)
-        XCTAssertEqual(editor.characterIndex(forUTF16: 16, rounding: .up), 5)
-
-        XCTAssertEqual(editor.characterIndex(forUTF16: -100, rounding: .down), 0)
-        XCTAssertEqual(editor.characterIndex(forUTF16: 999, rounding: .up), 6)
-    }
-
     func testBoundsClampingOnRangesAndQueries() {
         var editor = LoomFieldEditor(text: "hi😀", sessionID: 1)
         _ = editor.event(.setSelection, start: -50, end: 500, session: 1)
-        XCTAssertEqual(editor.selection, 0..<3)
-        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 0, end: 4))
+        XCTAssertEqual(editor.edit.selection, 0..<4)
 
         _ = editor.event(.setSelection, start: 3, end: 3, session: 1)
-        XCTAssertEqual(editor.selection, 2..<2)
-        XCTAssertEqual(editor.utf16Selection, LoomUTF16Range(start: 2, end: 2))
+        XCTAssertEqual(editor.edit.selection, 2..<2)
 
         _ = editor.event(.setSelection, start: 4, end: 1, session: 1)
-        XCTAssertEqual(editor.selection, 1..<3)
-        XCTAssertEqual(editor.selectedText, "i😀")
+        XCTAssertEqual(editor.edit.selection, 1..<4)
+        XCTAssertEqual(editor.edit.selected, "i😀")
 
         _ = editor.event(.setRegion, start: 3, end: -4, session: 1)
-        XCTAssertEqual(editor.marked, 0..<3)
+        XCTAssertEqual(editor.edit.marked, 0..<4)
 
         let negativeDelete = editor.event(.deleteAroundComposition, start: -1, end: 0, session: 1)
         XCTAssertTrue(negativeDelete.rejected)
@@ -64,8 +37,5 @@ final class FieldEditModelTests: XCTestCase {
         let negativeCodePointDelete = editor.event(.deleteCodePoints, start: 0, end: -2, session: 1)
         XCTAssertTrue(negativeCodePointDelete.rejected)
         XCTAssertEqual(editor.text, "hi😀")
-
-        XCTAssertEqual(editor.textBeforeCursor(maxUTF16: -5), "")
-        XCTAssertEqual(editor.textAfterCursor(maxUTF16: -5), "")
     }
 }

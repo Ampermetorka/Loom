@@ -51,22 +51,3 @@ extension LoomScenario {
         }
     }
 }
-
-protocol ScreenLibraries: AnyObject {
-    func libraries(_ registry: LoomLibraries, for document: Document) -> LoomLibraries
-}
-
-final class Mock: ScreenLibraries {
-    private let session = LoomMockSession(recordCalls: false)
-    private let scripts: [String: Value]
-
-    init(_ scripts: [String: Value], clock: Clock) {
-        self.scripts = scripts
-        session.delivery = { clock.schedule($0 / 1000, $1) }
-        session.missing = { Log.note("mock call: \($0)") }
-    }
-
-    func libraries(_ registry: LoomLibraries, for document: Document) -> LoomLibraries {
-        session.libraries(registry, document: document, responses: scripts)
-    }
-}

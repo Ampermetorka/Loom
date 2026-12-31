@@ -11,7 +11,7 @@ extension LoomTextEdit {
     }
 
     enum Boundary: UInt32 {
-        case word = 1, step, dictionary, advance, doubleClick, before, after, erase, character, index, offset
+        case word = 1, step, dictionary, advance, doubleClick, before, after, erase, character
     }
 
     func boundary(_ action: Boundary, _ offset: Int, forward: Bool = false, windows: Bool = false) -> Range<Int>? {

@@ -2,15 +2,16 @@ import Foundation
 @_spi(LoomDesktop) import LoomCompiler
 import LoomCore
 import LoomRenderer
+@_spi(LoomDesktop) import LoomTools
 
 private final class ScreenOrigin {
     let options: Options
     let cache: Screen.Cache?
     let scenario: Scenario?
     let steps: [Options.Step]
-    let mock: Mock
+    let mock: LoomMockSession
 
-    init(_ options: Options, _ cache: Screen.Cache?, _ scenario: Scenario, _ mock: Mock) throws {
+    init(_ options: Options, _ cache: Screen.Cache?, _ scenario: Scenario, _ mock: LoomMockSession) throws {
         (self.options, self.cache, self.mock) = (options, cache, mock)
         self.scenario = options.watch ? scenario : nil
         steps = options.isFixture ? try scenario.steps() : []
@@ -109,7 +110,7 @@ extension Screen {
         return document
     }
 
-    convenience init(_ options: Options, state extra: [String: Value] = [:], host: ScreenLibraries? = nil, fixture: Fixture? = nil, cache: Cache? = nil) throws {
+    convenience init(_ options: Options, state extra: [String: Value] = [:], fixture: Fixture? = nil, cache: Cache? = nil) throws {
         guard let screenURL = options.screen else { throw Failure(Options.usage) }
         let cache = cache ?? (options.watch ? Cache() : nil)
         let prelude = try Prelude.cached(options.prelude, refresh: cache != nil)
@@ -126,11 +127,13 @@ extension Screen {
         }
         #endif
         images.prepare(document.constantImageNames)
-        let clock = Clock(), mock = Mock(scenario.libraries, clock: clock)
+        let clock = Clock(), mock = LoomMockSession(recordCalls: false)
+        mock.delivery = { clock.schedule($0 / 1000, $1) }
+        mock.missing = { Log.note("mock call: \($0)") }
         registry = clock.install(in: registry, for: document)
         var parts = Parts(document: document, title: options.title ?? (document.title.isEmpty ? screenURL.deletingPathExtension().lastPathComponent : document.title),
                           size: options.size ?? Self.size(scenario, document, isFixture: options.isFixture), theme: theme, images: images, environment: environment,
-                          libraries: fixture == nil ? (host ?? mock).libraries(registry, for: document) : registry, clock: clock)
+                          libraries: fixture == nil ? mock.libraries(registry, document: document, responses: scenario.libraries) : registry, clock: clock)
         parts.state = scenario.state.merging(extra) { $1 }
         parts.updates = options.isFixture ? [:] : scenario.update
         (parts.rightToLeft, parts.background) = (scenario.rightToLeft, options.background)

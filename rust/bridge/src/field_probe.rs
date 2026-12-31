@@ -311,8 +311,6 @@ fn unit(edit: &TextEdit, cuts: &[usize], offset: usize, action: u32, forward: bo
         7 => point(edit.after(&rules, at).ok()?),
         8 => point(edit.erased_before(&rules, at).ok()?),
         9 => point(edit.grapheme_boundary(&rules, at, false).ok()?),
-        10 => point(edit.character_for_utf16(&rules, at, false).ok()?),
-        11 => point(edit.utf16_for_character(&rules, offset).ok()?),
         _ => return None,
     };
     Some(ShownRange { start: range.start as isize, end: range.end as isize })

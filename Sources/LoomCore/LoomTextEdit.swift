@@ -96,8 +96,6 @@ public struct LoomTextEdit: Equatable, Sendable {
         return (at.samePosition(in: text.unicodeScalars) ?? text.unicodeScalars.index(before: text.unicodeScalars.index(after: at))).utf16Offset(in: text)
     }
 
-    public func characters(before offset: Int) -> Int { boundary(.index, offset)?.lowerBound ?? 0 }
-    public func offset(character: Int) -> Int { boundary(.offset, character)?.lowerBound ?? 0 }
     public func character(at offset: Int) -> Int { boundary(.character, offset)?.lowerBound ?? 0 }
     public func before(_ offset: Int) -> Int { boundary(.before, offset)?.lowerBound ?? 0 }
 
