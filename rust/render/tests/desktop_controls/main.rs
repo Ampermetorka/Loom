@@ -19,6 +19,7 @@ mod holds;
 mod hover;
 mod lenses;
 mod linear;
+mod padded;
 mod pagers;
 mod painted;
 mod perspective;

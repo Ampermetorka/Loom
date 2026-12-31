@@ -59,11 +59,6 @@ final class NaturalTextAlignmentTests: DesktopTextTestCase {
         }
     }
 
-    func testTheDirectionOfTheInterfaceDoesNotMoveNaturalLines() throws {
-        let lines = [Self.english, Self.hebrew], modifiers = ".textAlign(.natural).fillWidth()"
-        XCTAssertEqual(try show(lines, modifiers, rightToLeft: true).shown, try show(lines, modifiers).shown)
-    }
-
     func testALinkOpensWhereItsLineIsDrawn() throws {
         let lines = [Self.english, Self.hebrew]
         let leading = try show(lines, ".textAlign(.leading)").shown.link, (natural, screen) = try show(lines, ".textAlign(.natural)")

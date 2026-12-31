@@ -7,29 +7,6 @@ import XCTest
 final class ScenePhysicsTests: SceneTestCase {
     override var size: CGSize { CGSize(width: 96, height: 96) }
 
-    private func advance(_ screen: Screen, seconds: Int) {
-        let start = screen.clock.advanced
-        for step in 1...(60 * seconds) { screen.clock.advance(to: start + Double(step) / 60) }
-        screen.frame(screen.size, scale: 1, time: screen.clock.advanced)
-    }
-
-    func testTheMotorTurnsTheBladeWhileTheHingeHoldsItsCentre() throws {
-        let screen = try open("""
-        Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), shadows: false) {
-            Mesh(.box).size([3, 0.5, 0.5]).material(.unlit("#ff0000")).body3d(.dynamic)
-                .joint3d(kind: .hinge, axis: [0, 0, 1], motor: 90, force: 500).id("blade")
-        }.frame(width: 96, height: 96)
-        """)
-        func red(_ x: Int) throws -> UInt8 {
-            let frame = try XCTUnwrap(screen.scenes?.picture(0))
-            return frame.pixels[(48 * frame.width + x) * 4]
-        }
-        XCTAssertEqual(try red(72), 255)
-        advance(screen, seconds: 1)
-        XCTAssertEqual(try red(48), 255)
-        XCTAssertEqual(try red(72), 0)
-    }
-
     func testAppearanceCommandsAndFixedTicksStayWithTheRightScene() throws {
         let screen = try open("""
         import g3d
@@ -101,32 +78,5 @@ final class ScenePhysicsTests: SceneTestCase {
         XCTAssertEqual(events, ["arrived hero"])
         XCTAssertFalse(scenes.isRunning)
         XCTAssertFalse(try XCTUnwrap(scenes.picture(0)).pixels == resting)
-    }
-
-    func testDraggingAPhysicsBodyMovesItAndReleaseEndsTheGrab() throws {
-        let screen = try open("""
-        import g3d
-        state x = 0.0
-        state drags = 0
-        on check() { x = g3d.position("cube")[0] }
-        on stop() { g3d.setVelocity("cube", 0, 0, 0) }
-        Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0, 0, 0], shadows: false) {
-            Mesh(.box).size(1).position([0, 0, 0]).body3d(.dynamic, drag: true).id("cube")
-        }.frame(width: 96, height: 96).onDrag { drags += 1 }
-        """)
-        screen.down(CGPoint(x: 48, y: 48), button: 0, clicks: 1, modifiers: 0)
-        screen.move(CGPoint(x: 80, y: 48), held: true)
-        screen.frame(screen.size, scale: 1, time: 0.02)
-        advance(screen, seconds: 1)
-        _ = screen.runtime.handle("check", [])
-        XCTAssertGreaterThan(screen.runtime.value(of: "x")?.asDouble ?? 0, 0.5)
-        screen.up(CGPoint(x: 80, y: 48), button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(screen.runtime.value(of: "drags"), .int(0))
-        _ = screen.runtime.handle("stop", [])
-        let releasedX = screen.runtime.value(of: "x")?.asDouble ?? 0
-        screen.move(CGPoint(x: 10, y: 48), held: true)
-        advance(screen, seconds: 1)
-        _ = screen.runtime.handle("check", [])
-        XCTAssertEqual(screen.runtime.value(of: "x")?.asDouble ?? 0, releasedX, accuracy: 0.05)
     }
 }

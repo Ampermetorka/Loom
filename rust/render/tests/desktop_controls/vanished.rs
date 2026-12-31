@@ -79,3 +79,16 @@ fn a_drag_goes_on_when_the_slider_is_no_longer_busy() {
         assert_eq!(screen.take(), vec!["change"; changes], "{gone}");
     }
 }
+
+#[test]
+fn a_long_press_of_a_view_that_disappeared_does_not_run() {
+    for view in ["Rect().frame(width: 200, height: 100)", "Button(\"Send\") { }.frame(width: 200, height: 100)"] {
+        for gone in ["", "removed", "removed parent", "hidden", "hidden parent"] {
+            let mut screen = open(&format!("{view}.onLongPress {{ emit(\"hold\") }}"));
+            screen.down(15., 47.);
+            screen.vanish(gone, 0.1);
+            screen.hold_until(15., 47., 1.);
+            assert_eq!(screen.take().join(" "), if gone.is_empty() { "hold" } else { "" }, "{gone} {view}");
+        }
+    }
+}

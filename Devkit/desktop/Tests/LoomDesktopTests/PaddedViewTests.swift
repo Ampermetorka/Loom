@@ -62,30 +62,6 @@ final class PaddedViewTests: XCTestCase {
         }
     }
 
-    func testAMirroredViewTakesClicksInItsOwnFrame() throws {
-        let screen = try open("Image(\"\").frame(width: 80, height: 40).padding(leading: 40).flipsForRightToLeft().onTap { emit(\"tap\") }", rightToLeft: true)
-        XCTAssertEqual([170, 185, 215, 255].map { click(screen, $0, 20) }, [["back"], ["tap"], ["tap"], ["tap"]])
-        XCTAssertEqual(click(screen, 145, 20), ["back"])
-    }
-
-    func testAPaddedViewStaysClickableInItsPadding() throws {
-        let screen = try open("Image(\"\").frame(width: 80, height: 40).padding(leading: 40).onTap { emit(\"tap\") }")
-        XCTAssertEqual([5, 45, 75, 85].map { click(screen, $0, 20) }, [["tap"], ["tap"], ["tap"], ["back"]])
-    }
-
-    func testScreenReadersGetTheFrameOfWhatIsDrawn() throws {
-        let cases: [(modifier: String, rightToLeft: Bool, expected: CGRect)] = [
-            ("", false, CGRect(x: 40, y: 0, width: 40, height: 40)),
-            (".rotation(180)", false, CGRect(x: 40, y: 0, width: 40, height: 40)),
-            (".scale(0.5)", false, CGRect(x: 50, y: 10, width: 20, height: 20)),
-            (".flipsForRightToLeft()", true, CGRect(x: 180, y: 0, width: 40, height: 40)),
-        ]
-        for (modifier, rightToLeft, expected) in cases {
-            let screen = try open("Image(\"\").frame(width: 80, height: 40).padding(leading: 40)\(modifier).accessibilityLabel(\"Face\")", rightToLeft: rightToLeft)
-            assertFrame(try XCTUnwrap(screen.accessNodes().first { $0.label == "Face" }).frame, expected, modifier)
-        }
-    }
-
     func testTurnedSegmentsArePickedWhereTheyAreDrawn() throws {
         let screen = try open("""
         Segments(titles: ["One", "Two"], selected: -1).frame(width: 240, height: 40).padding(leading: 80).rotation(180)
@@ -130,17 +106,5 @@ final class PaddedViewTests: XCTestCase {
         screen.focusControl(try XCTUnwrap(screen.element(withId: "switch")))
         screen.openFocusedMenu()
         XCTAssertEqual(events, ["menu 62 12 62 12"])
-    }
-
-    func testAPaddedSliderFollowsItsTrackInBothDirections() throws {
-        for (options, end) in [("", 0.0), (", lineWidth: 3", 0), (", knob: 20", 10)] {
-            for rightToLeft in [false, true] {
-                let screen = try open("Slider(value: $amount, min: 0, max: 100\(options)).frame(width: 240, height: 40).padding(leading: 40).onChange { emit(\"value\", newValue) }", rightToLeft: rightToLeft)
-                for value in [75.0, 25] {
-                    let along = 40 + end + (200 - 2 * end) * value / 100
-                    XCTAssertEqual(Set(click(screen, rightToLeft ? 260 - along : along, 20)), ["value \(Int(value))"], "\(options) \(rightToLeft)")
-                }
-            }
-        }
     }
 }

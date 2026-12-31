@@ -107,20 +107,6 @@ final class PinchTests: ScreenTestCase {
         XCTAssertEqual(events, ["parent false", "parent true"])
     }
 
-    func testAPinchedViewWithAnAnimationFollowsTheFingers() throws {
-        let screen = try make("""
-        state zoom = 1
-        ZStack { Image("face").frame(width: 40, height: 40) }.frame(width: 200, height: 200)
-            .scale(zoom).animation(duration: 1, curve: "linear").onMagnify { zoom = zoom + magnification }
-        """)
-        screen.frame(size, scale: 1, time: 0)
-        screen.pinch(CGPoint(x: 100, y: 100), by: 0, .began)
-        screen.pinch(CGPoint(x: 100, y: 100), by: 0.5, .changed)
-        screen.frame(size, scale: 1, time: 0.1)
-        let face = try XCTUnwrap(screen.hostedPage?.presentedArt()?.first { $0.name == "face" })
-        XCTAssertEqual(face.place.bounds(CGRect(origin: .zero, size: face.size)).width, 60, accuracy: 0.001)
-    }
-
     func testAnEmbeddedScreenTakesThePinch() throws {
         let window = try make("VStack(spacing: 0) { Rect().frame(width: 200, height: 50); Media(\"screen:child\").frame(width: 200, height: 150) }")
         let child = try make("Rect().fillWidth().fillHeight().onMagnify { emit(\"child\", magnification, x, y) }")

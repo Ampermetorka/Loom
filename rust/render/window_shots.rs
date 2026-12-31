@@ -31,6 +31,8 @@ mod looks;
 mod masks;
 #[path = "window_shots/matched.rs"]
 mod matched;
+#[path = "window_shots/padded.rs"]
+mod padded;
 #[path = "window_shots/programs.rs"]
 mod programs;
 #[path = "window_shots/records.rs"]
