@@ -20,7 +20,7 @@ final class LoomFrameClock {
     private var animationsPaused = false
     private var batchesFrames = false
     private(set) var frames = 0
-    private(set) var pacer = LoomFramePacer()
+    private var pacer = loom_pacer_new()
     private(set) var paces = false
     private var extraWork: Double = 0
     private(set) var rateDivisor = 1
@@ -215,7 +215,7 @@ final class LoomFrameClock {
         }
         let intervals = registry.intervals
         return loom_clock_schedule(screen, LoomFramePacing.topRate, LoomFramePacing.pacedScreenRate, rate == nil, rate ?? 0,
-                                   LoomFramePacing.systemCapped, Int64(pacer.divisor), registry.wantsFast, intervals, intervals.count,
+                                   LoomFramePacing.systemCapped, pacer.divisor, registry.wantsFast, intervals, intervals.count,
                                    LoomFramePacing.lowPower, prioritizesScrollFrames)
     }
 
@@ -237,7 +237,7 @@ final class LoomFrameClock {
         registry.resetLastTimestamps(to: nil)
         (view as? LoomView)?.runtime.pauseFrames(for: 0)
         LoomFramePacing.observeSystem()
-        pacer.resume(at: LoomHostClock.now)
+        loom_pacer_resume(&pacer, LoomHostClock.now)
         extraWork = 0
         followScreen()
         if link == nil {
@@ -285,16 +285,23 @@ final class LoomFrameClock {
         paced(timestamp: start, target: start + 1 / timerRate, start: start)
     }
 
+    private static let pacingReasons = ["none", "projected", "hot", "late", "probe"]
+
+    private var pacingReason: String {
+        let reason = Int(pacer.reason)
+        return reason < Self.pacingReasons.count ? Self.pacingReasons[reason] : "none"
+    }
+
     private func paced(timestamp: Double, target: Double, start: Double) {
         let end = LoomHostClock.now
         let native = Double(max(1, nativeRate))
         if let probe = LoomFramePacing.probe {
             var sample = LoomFrameSample(timestamp: timestamp, target: target, start: start, end: end, nativeRate: native, divisor: rateDivisor)
-            sample.reason = "\(pacer.reason)"
-            sample.missedFrames = pacer.missedFrames
-            sample.overrunFrames = pacer.overrunFrames
-            sample.overdueFrames = pacer.overdueFrames
-            sample.hotFrames = pacer.hotFrames
+            sample.reason = pacingReason
+            sample.missedFrames = pacer.missed.nonzeroBitCount
+            sample.overrunFrames = pacer.overrun.nonzeroBitCount
+            sample.overdueFrames = pacer.overdue.nonzeroBitCount
+            sample.hotFrames = UInt32(truncatingIfNeeded: pacer.hot).nonzeroBitCount
             sample.paced = paces
             sample.capped = LoomFramePacing.systemCapped
             probe(sample)
@@ -304,14 +311,14 @@ final class LoomFrameClock {
         guard paces, link != nil || timer != nil else { return }
         let period = LoomFrameClockPolicy.clampedFramePeriod(target - timestamp)
         let from = rateDivisor
-        guard pacer.frame(timestamp: timestamp, period: period, end: end, work: work, nativePeriod: 1 / native) else { return }
+        guard loom_pacer_step(&pacer, timestamp, period, end, work, 1 / native) else { return }
         updateRate()
-        LoomGlideTrace.log("frames divisor=\(from)->\(rateDivisor) reason=\(pacer.reason) work=\(String(format: "%.2f", pacer.level * 1000))ms trend=\(String(format: "%+.3f", pacer.trend * 1000)) peak=\(String(format: "%.2f", pacer.peak * 1000))ms")
+        LoomGlideTrace.log("frames divisor=\(from)->\(rateDivisor) reason=\(pacingReason) work=\(String(format: "%.2f", pacer.level * 1000))ms trend=\(String(format: "%+.3f", pacer.trend * 1000)) peak=\(String(format: "%.2f", pacer.peak * 1000))ms")
         #if DEBUG
         if rateDivisor > from {
-            NSLog("loom.frames %.0f -> %.0f Hz (%@): work %.2f ms, trend %+.3f ms/frame, peak %.2f ms", native / Double(from), native / Double(rateDivisor), "\(pacer.reason)", pacer.level * 1000, pacer.trend * 1000, pacer.peak * 1000)
+            NSLog("loom.frames %.0f -> %.0f Hz (%@): work %.2f ms, trend %+.3f ms/frame, peak %.2f ms", native / Double(from), native / Double(rateDivisor), pacingReason, pacer.level * 1000, pacer.trend * 1000, pacer.peak * 1000)
         } else if rateDivisor < from {
-            NSLog("loom.frames %.0f -> %.0f Hz after %.0f s of headroom", native / Double(from), native / Double(rateDivisor), pacer.recoveryDelay)
+            NSLog("loom.frames %.0f -> %.0f Hz after %.0f s of headroom", native / Double(from), native / Double(rateDivisor), pacer.recovery_delay)
         }
         #endif
     }
