@@ -432,7 +432,7 @@ fn clusters(
         let mut end = 0.;
         for text in loom_strings::characters(row) {
             let width = measure(text)[0];
-            if is_cut && (text == "\n" || end + width + dots > room) {
+            if is_cut && (matches!(text, "\n" | "\r\n") || end + width + dots > room) {
                 break;
             }
             let run = runs.partition_point(|&(end, _)| end <= at);
@@ -747,6 +747,23 @@ mod tests {
         let second_line: Vec<_> = separated.iter().filter(|c| c.line == 1).map(|c| c.text.as_str()).collect();
         assert_eq!(first_line, vec!["\n", "ت", "ي", "ب"]);
         assert_eq!(second_line, vec!["h", "e", "l", "l", "o", "."]);
+    }
+
+    #[test]
+    fn the_ellipsis_replaces_the_whole_crlf_cluster_only_on_a_cut_line() {
+        let rows = ["ab\r\n", "cd"];
+        let cut = run(&rows, 1, 100.);
+        assert_eq!(
+            summary(&cut),
+            [
+                ("a", Some(0), false, [0., 7.], 0),
+                ("b", Some(1), false, [7., 14.], 1),
+                ("…", None, false, [14., 21.], 2),
+            ]
+        );
+        let full = run(&rows, 2, 100.);
+        assert_eq!(full[2].text, "\r\n");
+        assert_eq!(full[3].index, Some(4));
     }
 
     #[test]
