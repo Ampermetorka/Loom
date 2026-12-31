@@ -8175,7 +8175,7 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
     }
 }
 
-fn step_hosted_ring(source: &str, side: f32, background: u32, start: f64, paced: Option<f64>, part: bool, advance: bool) -> Option<image::RgbaImage> {
+fn step_hosted_ring(source: &str, side: f32, background: u32, start: f64, part: bool) -> image::RgbaImage {
     use crate::desktop::{stage, window::staged_at};
     use desktop_page::{DesktopPage, Placing};
     let _guard = media::tests::exclusive();
@@ -8201,23 +8201,23 @@ fn step_hosted_ring(source: &str, side: f32, background: u32, start: f64, paced:
         stage::begin(bounds, 1.);
         assert!(DesktopPage::default().put(presenter.scene.as_ref().unwrap(), bounds, place).unwrap());
         let ring = stage::end();
-        if now == start || advance && now == start + 0.3 {
+        if now == start || now == start + 0.3 {
             let scene = snapshot.display.drawing().unwrap();
             let plays = ring.visible_parts().next().is_some();
-            assert_eq!((scene.wake, scene.next_wake(), plays), (paced, paced.or(part.then_some(1. / 60.)), part), "{source}");
-            let (frame, due) = page.schedule_without(true);
-            assert_eq!(frame, paced.is_some(), "{source}");
-            if let Some(wait) = paced {
-                assert!(now < due && due <= now + wait, "{source}: {due}");
-            } else {
+            assert_eq!((scene.wake, scene.next_wake(), plays), (None, Some(1. / 60.), part), "{source}");
+            assert_eq!(presenter.turns, part, "{source}");
+            let (frame, due) = page.schedule_without(presenter.turns);
+            assert_eq!(frame, !part, "{source}");
+            if part {
                 assert_eq!(due, f64::INFINITY, "{source}");
+            } else {
+                assert!(now < due && due <= now + 1. / 60., "{source}: {due}");
             }
         }
         ring
     };
     draw(&mut capture, 0.);
     let ring = draw(&mut capture, start);
-    if !advance { return None; }
     let before = capture.present(ring.clone()).unwrap();
     let moved = if part {
         let stepped = ring.step(ring.time + 0.3).unwrap();
@@ -8230,28 +8230,28 @@ fn step_hosted_ring(source: &str, side: f32, background: u32, start: f64, paced:
     assert_ne!(picture, before);
     let fresh = draw(&mut capture, start + 0.3);
     assert_eq!(picture, capture.present(fresh).unwrap());
-    Some(picture)
+    picture
 }
 
 #[test]
 fn the_host_turns_the_radial_ring_without_the_screen() {
     for marks in ["", ", clockwise: false"] {
         let source = format!(r#"ZStack {{ RadialProgress("impossible", progress: 0.3{marks}) }}.frame(width: 60, height: 60)"#);
-        step_hosted_ring(&source, 60., 0, 1.5, None, true, true).unwrap();
+        step_hosted_ring(&source, 60., 0, 1.5, true);
     }
 }
 
 #[test]
-fn the_host_turns_the_cutout_ring_without_the_screen() {
+fn the_cutout_ring_still_turns_when_effects_are_disabled() {
     let source = r##"ZStack { RadialProgress("impossible", progress: 0.3, cutout: true).background("#3390ec") }.frame(width: 60, height: 60)"##;
-    step_hosted_ring(source, 60., 0, 1.5, None, true, true).unwrap();
+    step_hosted_ring(source, 60., 0, 1.5, false);
 }
 
 #[test]
 fn the_host_turns_the_ring_without_the_screen() {
     let source = r##"state progress = nil
 ZStack(alignment: .topLeading) { InfiniteProgress(nil, lineWidth: 8).color("#ff0000").frame(width: 100, height: 100) }.frame(width: 100, height: 100)"##;
-    let picture = step_hosted_ring(source, 100., 0xffffffff, 0.6, None, true, true).unwrap();
+    let picture = step_hosted_ring(source, 100., 0xffffffff, 0.6, true);
     let red: Vec<_> = (0..720).map(|step| {
         let angle = (f64::from(step) / 2. - 90.).to_radians();
         let x = (50. + angle.cos() * 46.) as u32;
