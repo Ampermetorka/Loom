@@ -205,6 +205,16 @@ pub struct HitTree<'a> {
     pub content_poses: &'a [Affine],
 }
 
+impl HitNode {
+    pub(super) fn place(&self, poses: &[ProjectivePose], frame: Frame) -> Option<crate::display::Affine> {
+        match self.pose.and_then(|pose| poses.get(pose as usize)) {
+            Some(pose) if self.panel.is_some() => pose.tangent(Point { x: frame.x + frame.width / 2., y: frame.y + frame.height / 2. }),
+            Some(pose) => Some(pose.flat()),
+            None => Some(crate::display::Affine::moved(0., 0.)),
+        }
+    }
+}
+
 impl HitTree<'_> {
     pub(crate) fn panel_placement(&self, at: u32, local: Option<Point>) -> Option<(u64, [f64; 6])> {
         let node = self.nodes.get(at as usize)?;

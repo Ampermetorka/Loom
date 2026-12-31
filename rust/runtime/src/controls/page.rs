@@ -2591,10 +2591,7 @@ impl ControlPage {
     }
 
     fn posed(&self, node: &HitNode, frame: crate::model::Frame) -> crate::model::Frame {
-        match node.pose.and_then(|pose| self.poses.get(pose as usize)) {
-            Some(pose) => pose.bounds(frame),
-            None => frame,
-        }
+        node.place(&self.poses, frame).map_or(frame, |place| place.bounds(frame))
     }
 
     pub fn drawn_frame(&self, instance: u32) -> Option<crate::model::Frame> {
@@ -2764,8 +2761,7 @@ impl ControlPage {
     }
 
     fn told_place(&self, instance: u32, anchor: Frame) -> Option<Affine> {
-        let pose = |node: &HitNode| node.pose.and_then(|pose| self.poses.get(pose as usize)).map_or(Affine::moved(0., 0.), |pose| pose.flat());
-        let mut place = pose(self.nodes.get(instance as usize)?);
+        let mut place = self.nodes.get(instance as usize)?.place(&self.poses, anchor)?;
         let mut child = instance;
         while let Some(parent) = self.nodes[child as usize].parent {
             let node = self.nodes.get(parent as usize)?;
@@ -2776,15 +2772,7 @@ impl ControlPage {
                     node.frame.x - scroll.x,
                     node.frame.y - scroll.y,
                 ));
-                place = place.then(if node.panel.is_some() {
-                    let f = place.bounds(anchor);
-                    self.poses.get(node.pose? as usize)?.tangent(Point {
-                        x: f.x + f.width / 2.,
-                        y: f.y + f.height / 2.,
-                    })?
-                } else {
-                    pose(node)
-                });
+                place = place.then(node.place(&self.poses, place.bounds(anchor))?);
             }
             child = parent;
         }

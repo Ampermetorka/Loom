@@ -1,4 +1,4 @@
-use super::{Point, batch::{Scene, pressed}, hit::HitWalk, keyboard::reveal_delta, swift_max, swift_min};
+use super::{Point, batch::{Scene, pressed}, hit::{HitNode, HitWalk}, keyboard::reveal_delta, swift_max, swift_min};
 use crate::{
     layout::tree::Kind,
     model::{Frame, SlotId, Value},
@@ -207,12 +207,11 @@ impl Scene<'_> {
     }
 
     pub(crate) fn placed_focus_frame(&self, id: u32, drawn: bool) -> Option<Frame> {
-        let place = |pose: Option<u32>, frame| {
-            pose.filter(|_| drawn).and_then(|i| self.tree.poses.get(i as usize))
-                .map_or(frame, |pose| pose.bounds(frame))
+        let place = |node: &HitNode, frame| {
+            if drawn { Some(node.place(self.tree.poses, frame)?.bounds(frame)) } else { Some(frame) }
         };
         let node = self.tree.nodes.get(id as usize)?;
-        let mut frame = place(node.pose, node.frame);
+        let mut frame = place(node, node.frame)?;
         let mut parent = node.parent;
         let mut child = id;
         while let Some(id) = parent {
@@ -232,19 +231,7 @@ impl Scene<'_> {
                 let offset = n.scroll_offset.unwrap_or_default();
                 frame.x += n.frame.x - offset.x;
                 frame.y += n.frame.y - offset.y;
-                frame = if drawn && n.panel.is_some() {
-                    let center = Point {
-                        x: frame.x + frame.width / 2.,
-                        y: frame.y + frame.height / 2.,
-                    };
-                    self.tree
-                        .poses
-                        .get(n.pose? as usize)?
-                        .tangent(center)?
-                        .bounds(frame)
-                } else {
-                    place(n.pose, frame)
-                };
+                frame = place(n, frame)?;
             }
             child = id;
             parent = n.parent;

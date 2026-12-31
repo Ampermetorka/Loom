@@ -231,3 +231,45 @@ fn a_stationary_pointer_waits_for_release_before_reporting_a_new_camera_target()
     screen.page.scene_pointer(scene, 8, point);
     assert_eq!(screen.page.scene_pointer(scene, 3, point).unwrap().1, "b");
 }
+
+#[test]
+fn views_on_a_turned_panel_and_their_popovers_are_where_the_scene_shows_them() {
+    let mut screen = open(
+        r#"Scene3D(camera: .perspective(fov: 60,position: [0,0,4],target: [0,0,0]),shadows: false) {
+ Panel3D(.texture,width: 1) {
+ ZStack(alignment: .bottomLeading) {
+ Rect().fill(.red).id("card").onTap { emit("tap") }
+ Rect().fill(.blue).frame(width: 20,height: 20).id("corner").onTap { emit("corner") }
+ }.frame(width: 100,height: 100)
+ }.position([0.5,-0.4,0]).rotation([0,60,0])
+ }.frame(width: 400,height: 300)"#,
+    );
+    let mut pictures = ready();
+    show(&mut pictures, &screen);
+    let scale = 150. / 30_f64.to_radians().tan();
+    let (sin, cos) = 60_f64.to_radians().sin_cos();
+    for (name, middle, size) in [("card", 0., 1.), ("corner", -0.4, 0.2)] {
+        let view = screen.page.named_instance(name).unwrap();
+        let frame = screen.page.inspected_frame(view).unwrap();
+        let anchor = screen.page.anchor(view, None).unwrap().unwrap();
+        let ring = screen.page.tab_ring(view, None).unwrap().frame;
+        let (x, y, depth) = (0.5 + middle * cos, 0.4 - middle, 4. + middle * sin);
+        let width = size * scale * (cos / depth - x * sin / depth.powi(2));
+        let height = size * scale * (1. / depth + y * sin / depth.powi(2));
+        let expected = [
+            200. + x / depth * scale - width / 2.,
+            150. + y / depth * scale - height / 2.,
+            width,
+            height,
+        ];
+        for found in [
+            [frame.x, frame.y, frame.width, frame.height],
+            [anchor.x, anchor.y, anchor.width, anchor.height],
+            [ring.x + 3., ring.y + 3., ring.width - 6., ring.height - 6.],
+        ] {
+            for (a, b) in found.into_iter().zip(expected) {
+                assert!((a - b).abs() < 0.01, "{name} {found:?} {expected:?}");
+            }
+        }
+    }
+}
