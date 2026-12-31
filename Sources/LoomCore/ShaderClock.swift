@@ -30,10 +30,6 @@ public struct LoomShaderClock {
             }
         }
 
-        public func hasPendingTransition(at now: Double) -> Bool {
-            curve.map { now - since < $0.duration } ?? false
-        }
-
         public func time(at now: Double) -> Double {
             let elapsed = max(0, now - since)
             guard let to, let curve else { return from + elapsed }
@@ -113,11 +109,6 @@ public final class LoomShaderClockState {
         lastFrame = frame
         if next.speed == 0 { last = nil }
         return phase
-    }
-
-    public func isBoosting(at now: Double) -> Bool {
-        guard let kickAt, let curve = spec.boostCurve, spec.boost != 0 else { return false }
-        return now - kickAt < curve.duration
     }
 
     public func advance(to now: Double) -> Double {

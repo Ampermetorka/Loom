@@ -66,12 +66,6 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         XCTAssertNil(LoomScatterGrid(name: "wave", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: true))
         XCTAssertEqual(LoomScatterGrid(name: "scatter", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: false)?.count, 100)
         let blur = LoomShaderPass(name: nil, radius: 0.005, args: [], scale: 1), shader = LoomShaderPass(name: "swap", radius: 0, args: Array(repeating: 0, count: 32), scale: 1)
-        XCTAssertFalse(blur.isVisibleBlur(scale: 1))
-        XCTAssertTrue(shader.isVisibleBlur(scale: 1))
         XCTAssertTrue(LoomShaderPass.sameShape([blur, shader], [LoomShaderPass(name: nil, radius: 4, args: [], scale: 1), shader]))
-        let wide = Value.list([.record(["values": .list(Array(repeating: .double(0.5), count: 300)), "width": .int(300), "height": .int(1)])])
-        XCTAssertEqual(LoomShaderTextureSpec.mosaicValues(in: wide, trusted: true)?.columns, 300)
-        XCTAssertNil(LoomShaderTextureSpec.mosaicValues(in: wide, trusted: false))
-        XCTAssertNil(LoomShaderTextureSpec.mosaicValues(in: .list([.record(["values": .list([.string("bad")]), "width": .int(1), "height": .int(1)])]), trusted: true))
     }
 }

@@ -110,9 +110,4 @@ public struct LoomShaderTextureSpec: Equatable {
         let specs = list.compactMap(Self.init)
         return specs.count == list.count ? specs : nil
     }
-
-    public static func mosaicValues(in value: Value, trusted: Bool) -> (starts: [Float], columns: Int)? {
-        guard trusted, case let .values(numbers, width, _)? = list(value)?.first?.source else { return nil }
-        return (numbers, width)
-    }
 }
