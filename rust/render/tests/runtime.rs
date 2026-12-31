@@ -15462,6 +15462,7 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh
     let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
     let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
     let mut scenes = ScenePictures::default();
+    scenes.draw_seconds = Some(0.001);
     scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
     for now in [0., 0.05, 0.1] {
         let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Lines).unwrap();
