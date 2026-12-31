@@ -7,8 +7,8 @@ publish = false
 [dev-dependencies]
 anyhow = "1"
 futures = "0.3"
-gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2", default-features = false, features = ["test-support"] }
-gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2" }
+gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4", default-features = false, features = ["test-support"] }
+gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4" }
 icu_locale_core = "2.4"
 icu_locale_fallback = "2.4"
 log = "0.4"

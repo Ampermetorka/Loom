@@ -25,8 +25,8 @@ loom-strings = { path = "../../rust/strings", optional = true }
 loom-render = { path = "../../rust/render", optional = true }
 loom-tools = { path = "../../rust/tools", optional = true }
 futures = { version = "0.3", optional = true }
-gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2", default-features = false }
-gpui_platform = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }
+gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4", default-features = false }
+gpui_platform = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }
 icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"], optional = true }
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"], optional = true }
 image = { version = "0.25", default-features = false, features = ["ico", "png"], optional = true }
@@ -78,7 +78,7 @@ loom_win32_shell = { path = "windows_shell" }
 
 [dev-dependencies]
 loom-animation-clock = { path = "../../rust/animation-clock" }
-gpui_renderer_cpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2", features = ["headless-renderer"] }
+gpui_renderer_cpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4", features = ["headless-renderer"] }
 loom-compiler = { path = "../../rust/compiler" }
 loom-runtime = { path = "../../rust/runtime" }
 loom-svg = { path = "../../rust/svg" }
@@ -89,7 +89,7 @@ naga = { version = "31.0.1", features = ["wgsl-in"] }
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
-gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "00ee40b232edf5b6c84fdcb55b7085086c4f8eb2", features = ["headless-renderer"] }
+gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "5f9bd04cf9f2e8fc09010aaf7f1c662dd59b36c4", features = ["headless-renderer"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
