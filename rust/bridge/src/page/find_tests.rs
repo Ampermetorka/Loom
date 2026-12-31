@@ -579,6 +579,10 @@ fn the_glyph_and_match_limits_end_a_search_early() {
         (search.status as u8, search.processed, search.found.len())
     };
     let rows = |costs: [usize; 3]| costs.map(|cost| kept_row("xaaAA", cost, true)).into_iter().collect::<Vec<_>>();
+    let pair = || vec![kept_row("aa", 2, true), kept_row("aa", 2, true)];
+    assert_eq!(run(search(2, 4, 0), pair()), (1, 2, 2));
+    assert_eq!(run(search(2, 3, 0), pair()), (2, 2, 1));
+    assert_eq!(run(search(3, 3, 0), pair()), (2, 2, 1));
     assert_eq!(run(search(3, 10, 0), rows([5, 5, 0])), (2, 3, 4));
     assert_eq!(run(search(3, 11, 0), rows([5, 5, 0])), (1, 3, 6));
     assert_eq!(run(search(4, 11, 0), rows([5, 5, 0])), (0, 3, 6));

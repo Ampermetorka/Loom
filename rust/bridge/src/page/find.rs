@@ -736,7 +736,10 @@ impl Search {
     fn take(&mut self, row: Option<&Row>) -> bool {
         let index = self.processed;
         self.processed += 1;
-        if self.glyphs == 0 || self.found.len() >= MOST_MATCHES {
+        if self.glyphs == 0
+            || self.found.len() >= MOST_MATCHES
+            || row.is_some_and(|row| row.cost > self.glyphs)
+        {
             (self.omitted, self.status) = (true, Status::Incomplete);
             return false;
         }
@@ -744,7 +747,7 @@ impl Search {
             None => self.omitted = true,
             Some(row) => {
                 self.omitted |= !row.is_whole;
-                self.glyphs -= row.cost.min(self.glyphs);
+                self.glyphs -= row.cost;
                 self.look(index, row);
             }
         }
