@@ -3,7 +3,7 @@ use super::{
     line_geometry::{self, Laid, Paragraph, Placed, Question},
     stack::{self, Stack},
 };
-use loom_text_tools::composed_starts;
+use loom_text_tools::{composed_starts, seam};
 mod rows;
 pub use rows::{LineName, Spot, SpotAsk};
 use std::{
@@ -160,6 +160,7 @@ struct Progress {
 const WHITE: u8 = 1;
 const TAB: u8 = 2;
 const COMPOSED: u8 = 4;
+const CONTEXT: usize = 8;
 
 fn whitespace(unit: u16) -> bool {
     char::from_u32(unit.into()).is_some_and(char::is_whitespace)
@@ -176,6 +177,7 @@ fn class(unit: u16) -> u8 {
 pub struct Label {
     classes: Vec<u8>,
     unlike: Vec<(usize, usize)>,
+    seam: usize,
     spans: Vec<Span>,
     looks: Vec<Look>,
     clusters: Vec<Shaped>,
@@ -188,6 +190,8 @@ pub struct Label {
 
 pub struct Source<'a> {
     pub offset: isize,
+    pub same: usize,
+    pub first: usize,
     pub units: &'a [u16],
     pub letters: &'a [Letter],
     pub spans: &'a [Span],
@@ -199,19 +203,35 @@ pub struct Source<'a> {
 
 impl Label {
     pub fn open(earlier: Option<&Label>, source: Source) -> Option<Self> {
-        let Source { offset, units, letters, spans, looks, breaks, fallback, readings } = source;
+        let Source { offset, same, first, units, letters, spans, looks, breaks, fallback, readings } = source;
         let held = usize::try_from(offset).ok()?;
-        if held > earlier.map_or(0, |earlier| earlier.classes.len()) {
+        let known = earlier.map_or(0, |earlier| earlier.classes.len());
+        let kept = earlier.filter(|earlier| earlier.seam + 2 <= same);
+        let from = kept.map_or(0, |earlier| earlier.seam);
+        if held > known || same > known || first > from.saturating_sub(CONTEXT).min(held) {
             return None;
         }
-        let mut classes: Vec<u8> = units.iter().map(|&unit| class(unit)).collect();
+        let appended = units.get(held - first..)?;
+        let changed = units.get(from - first..)?;
+        let mut classes = Vec::with_capacity(first + units.len());
         let mut unlike = Vec::new();
-        composed_starts(units, |start| classes[start] |= COMPOSED, |at, length| unlike.push((at, length)));
+        if let Some(earlier) = kept {
+            classes.extend_from_slice(&earlier.classes[..from]);
+            unlike.extend_from_slice(&earlier.unlike[..earlier.unlike.partition_point(|&(at, _)| at < from)]);
+        }
+        classes.extend(changed.iter().map(|&unit| class(unit)));
+        composed_starts(
+            units,
+            from - first,
+            |start| classes[start + first] |= COMPOSED,
+            |at, length| unlike.push((at + first, length)),
+        );
         unlike.sort_unstable();
-        let units = units.get(held..)?;
+        let seam = seam(units, from - first).map_or(from, |seam| seam + first);
         let mut label = Self {
             classes,
             unlike,
+            seam,
             spans: spans.to_vec(),
             looks: looks.to_vec(),
             clusters: Vec::new(),
@@ -231,7 +251,7 @@ impl Label {
             label.clusters[kept - 1].joins =
                 label.alike(label.clusters[kept - 1].style, label.clusters[kept].style).into();
         }
-        label.tabs = line_fit::prepare(&mut label.clusters, kept, units, offset, breaks, fallback)?;
+        label.tabs = line_fit::prepare(&mut label.clusters, kept, appended, offset, breaks, fallback)?;
         Some(label)
     }
 
@@ -245,6 +265,10 @@ impl Label {
 
     pub fn tabs(&self) -> bool {
         self.tabs
+    }
+
+    pub fn seam(&self) -> usize {
+        self.seam
     }
 
     pub fn looks(&self) -> &[Look] {

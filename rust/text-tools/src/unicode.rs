@@ -20,6 +20,9 @@ pub(crate) fn is_digit(value: u32) -> bool {
 }
 
 pub(crate) fn extends(value: u32) -> bool {
+    if (0x1F000..0x20000).contains(&value) {
+        return matches!(value, 0x1F3FB..=0x1F3FF);
+    }
     value >= 0x300
         && (is_mark(value)
             || matches!(value, 0x34F | 0x488..=0x489 | 0x17B4..=0x17B5 | 0x180B..=0x180D | 0x180F | 0x1ABE | 0x200D

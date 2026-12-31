@@ -244,9 +244,10 @@ public struct LoomClusterBreaker {
         let object: LoomBridgeObject?
         let text: LoomClusterText
         let source: NSString
+        let seam: Int
 
-        init(_ object: LoomBridgeObject?, _ text: LoomClusterText, _ source: NSString) {
-            (self.object, self.text, self.source) = (object, text, source)
+        init(_ object: LoomBridgeObject?, _ text: LoomClusterText, _ source: NSString, seam: Int) {
+            (self.object, self.text, self.source, self.seam) = (object, text, source, seam)
         }
     }
 
@@ -316,8 +317,13 @@ public struct LoomClusterBreaker {
     fileprivate init(_ text: LoomClusterText, lineBreaks: [Int]?, parts: [LoomReadingPart], earlier: LoomClusterBreaker?) {
         let source = text.string as NSString
         length = source.length
-        let start = lineBreaks == nil ? 0 : earlier.map { text.unchangedLength(since: $0.text) } ?? 0
-        let units = Array(text.string.utf16)
+        let common = earlier.map { text.commonRuns(with: $0.text) } ?? 0
+        let start = lineBreaks == nil ? 0 : earlier.map { text.unchangedLength(since: $0.text, common: common) } ?? 0
+        let seam = earlier?.held.seam ?? 0
+        let same = seam > 0 ? earlier.map { text.sameLength(as: $0.text, common: common) } ?? 0 : 0
+        let first = seam > 8 && seam + 2 <= same ? min(start, seam - 8) : 0
+        var units = [unichar](repeating: 0, count: length - first)
+        source.getCharacters(&units, range: NSRange(location: first, length: units.count))
         let letters = text.letters(in: NSRange(location: start, length: source.length - start), source: source)
         let fallback: [LoomBreakScalar] = lineBreaks == nil ? letters.map { letter in
             let scalar = Self.scalar(in: units, at: letter.location + letter.length - 1)
@@ -329,10 +335,10 @@ public struct LoomClusterBreaker {
         } : []
         let spans = text.spans, looks = text.looks
         let opened = withExtendedLifetime(earlier?.held) {
-            loom_label_open(earlier?.held.object?.id ?? 0, start, units, units.count, letters, letters.count, spans, spans.count, looks, looks.count,
+            loom_label_open(earlier?.held.object?.id ?? 0, start, same, first, units, units.count, letters, letters.count, spans, spans.count, looks, looks.count,
                             lineBreaks ?? [], lineBreaks?.count ?? 0, fallback, fallback.count, parts, parts.count)
         }
-        held = Held(try? LoomBridgeObject(LoomBridgeAnswer(id: opened.id, length: 1, state: LOOM_BRIDGE_DONE)), text, source)
+        held = Held(try? LoomBridgeObject(LoomBridgeAnswer(id: opened.id, length: 1, state: LOOM_BRIDGE_DONE)), text, source, seam: opened.seam)
         containsTabs = opened.tabs
     }
 
@@ -501,13 +507,24 @@ public struct LoomClusterText {
         LoomClusterBreaker(self, lineBreaks: shaper.lineBreaks(in: string), parts: shaper.readingParts(of: string), earlier: earlier)
     }
 
-    fileprivate func unchangedLength(since earlier: LoomClusterText) -> Int {
+    fileprivate func commonRuns(with earlier: LoomClusterText) -> Int {
+        zip(runs, earlier.runs).lazy.prefix { $0.text.utf8.elementsEqual($1.text.utf8) }.reduce(0) { count, _ in count + 1 }
+    }
+
+    fileprivate func unchangedLength(since earlier: LoomClusterText, common: Int) -> Int {
         guard shaper === earlier.shaper else { return 0 }
         var same = 0
-        while same < min(runs.count, earlier.runs.count), styles[same].spaces(like: earlier.styles[same]),
-              runs[same].text.utf8.elementsEqual(earlier.runs[same].text.utf8) { same += 1 }
+        while same < common, styles[same].spaces(like: earlier.styles[same]) { same += 1 }
         while same > 0, joinsPrevious(same) || earlier.joinsPrevious(same) { same -= 1 }
         return same == 0 ? 0 : NSMaxRange(runs[same - 1].range)
+    }
+
+    fileprivate func sameLength(as earlier: LoomClusterText, common: Int) -> Int {
+        let length = common == 0 ? 0 : NSMaxRange(runs[common - 1].range)
+        guard common < min(runs.count, earlier.runs.count) else { return length }
+        let (new, old) = (runs[common], earlier.runs[common])
+        guard !new.text.utf8.starts(with: old.text.utf8) else { return length + old.range.length }
+        return zip(new.text.utf16, old.text.utf16).lazy.prefix { $0 == $1 }.reduce(length) { count, _ in count + 1 }
     }
 
     private func joinsPrevious(_ run: Int) -> Bool {

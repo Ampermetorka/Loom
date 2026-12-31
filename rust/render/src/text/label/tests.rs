@@ -13,7 +13,7 @@ fn held(advances: &[f64], parts: &[Reading]) -> Label {
 }
 
 fn open(units: &[u16], letters: &[Letter], spans: &[Span], looks: &[Look], breaks: &[isize], readings: &[Reading]) -> Label {
-    let source = Source { offset: 0, units, letters, spans, looks, breaks, fallback: &[], readings };
+    let source = Source { offset: 0, same: 0, first: 0, units, letters, spans, looks, breaks, fallback: &[], readings };
     Label::open(None, source).unwrap()
 }
 
@@ -163,6 +163,10 @@ fn a_stack_that_asks_for_letters_and_a_mark_goes_on_where_it_stopped() {
 }
 
 fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
+    regrown(old, new, offset, offset)
+}
+
+fn regrown(old: &[u16], new: &[u16], same: usize, offset: usize) -> (Label, Label) {
     let text = |units: &[u16]| {
         let letters: Vec<_> = (0..units.len() as isize)
             .map(|location| Letter { location, length: 1, advance: 1., color: false })
@@ -173,9 +177,12 @@ fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
     let (letters, spans) = text(old);
     let earlier = open(old, &letters, &spans, &looks, &[], &[]);
     let (letters, spans) = text(new);
+    let first = if earlier.seam + 2 <= same { earlier.seam.saturating_sub(CONTEXT).min(offset) } else { 0 };
     let source = Source {
         offset: offset as isize,
-        units: new,
+        same,
+        first,
+        units: &new[first..],
         letters: &letters[offset..],
         spans: &spans,
         looks: &looks,
@@ -184,6 +191,10 @@ fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
         readings: &[],
     };
     (Label::open(Some(&earlier), source).unwrap(), open(new, &letters, &spans, &looks, &[], &[]))
+}
+
+fn open_seam(units: &[u16]) -> usize {
+    open(units, &[], &[], &[], &[], &[]).seam
 }
 
 fn composed_as_apple(label: &Label, units: &[u16]) {
@@ -202,6 +213,10 @@ fn appended_marks_joiners_and_flags_extend_the_last_letter_of_the_earlier_part()
         ("x \u{1F1E6}", "\u{1F1EA}\u{1F1FA}", 4),
         ("\u{1F1E6}\u{1F1EA}\u{1F1FA}", "\u{1F1E6}z", 4),
         ("1", "\u{FE0F}\u{20E3}", 3),
+        ("one two three \u{301}q", " x", 1),
+        ("one two three \u{200D}q", " x", 1),
+        ("one two three \u{915}\u{94D}", "\u{937} x", 3),
+        ("one two three \u{1F1E6}", "\u{1F1EA} x", 4),
     ];
     for (before, added, letter) in cases {
         let old: Vec<u16> = before.encode_utf16().collect();
@@ -215,10 +230,11 @@ fn appended_marks_joiners_and_flags_extend_the_last_letter_of_the_earlier_part()
 
 #[test]
 fn composed_letters_match_the_ones_of_the_whole_text_at_every_unit_and_split() {
-    let alphabet: [&[u16]; 27] = [
+    let alphabet: [&[u16]; 31] = [
         &[0x61], &[0x20], &[0x09], &[0x0D], &[0x0A], &[0x31], &[0xA9], &[0x301], &[0x200D], &[0xFE0F], &[0x20E3],
         &[0xD83D, 0xDC68], &[0xD83D, 0xDC69], &[0xD83C, 0xDDE6], &[0xD83C, 0xDDEA], &[0xD83C, 0xDFFD],
         &[0x1100], &[0x1161], &[0x915], &[0x94D], &[0x600], &[0xD800], &[0xF862], &[0xAC00], &[0x430], &[0x4E00], &[0x3042],
+        &[0x628], &[0x64E], &[0x5D0], &[0x93F],
     ];
     let mut state = 0x2545_F491_4F6C_DD1Du64;
     let mut random = move |limit: usize| {
@@ -227,17 +243,24 @@ fn composed_letters_match_the_ones_of_the_whole_text_at_every_unit_and_split() {
         state ^= state << 17;
         (state % limit as u64) as usize
     };
-    for _ in 0..20_000 {
-        let pieces: Vec<_> = (0..1 + random(9)).map(|_| random(alphabet.len())).collect();
+    let mut cuts = 0;
+    for round in 0..20_000 {
+        let calm = if round % 4 == 0 { 10 + random(30) } else { 0 };
+        let length = if round % 4 == 1 { 40 } else { 9 };
+        let mut pieces: Vec<_> = (0..calm).map(|_| [0, 1, 24][random(3)]).collect();
+        pieces.extend((0..1 + random(length)).map(|_| random(alphabet.len())));
         let new: Vec<u16> = pieces.iter().flat_map(|&piece| alphabet[piece].iter().copied()).collect();
-        let split = 1 + random(pieces.len());
+        let split = calm + 1 + random(pieces.len() - calm);
         let offset = pieces[..split].iter().map(|&piece| alphabet[piece].len()).sum::<usize>();
         let mut old = new[..offset].to_vec();
         old.extend((0..random(3)).flat_map(|_| alphabet[random(alphabet.len())].iter().copied()));
-        let (grown, whole) = grown(&old, &new, offset);
-        assert_eq!((&grown.classes, &grown.unlike), (&whole.classes, &whole.unlike), "{old:04x?} then {new:04x?} at {offset}");
+        cuts += usize::from(open_seam(&old) > CONTEXT && open_seam(&old) + 2 <= offset);
+        let shaped = [0, offset / 2, offset][random(3)];
+        let (grown, whole) = regrown(&old, &new, offset, shaped);
+        assert_eq!((&grown.classes, &grown.unlike), (&whole.classes, &whole.unlike), "{old:04x?} then {new:04x?} at {offset} shaped {shaped}");
         composed_as_apple(&grown, &new);
     }
+    assert!(cuts > 2_000, "{cuts}");
 }
 
 #[test]
@@ -254,9 +277,9 @@ fn a_held_label_keeps_no_characters() {
         let line = label.line(0, 14, true).unwrap();
         label.keep(LineName::of(&line.row, 0, 0, 0), line.row.logical, line.placed);
     }
-    let Label { classes, unlike, spans, looks, clusters, readings, tabs, reshaped, progress, rows } = first;
+    let Label { classes, unlike, seam, spans, looks, clusters, readings, tabs, reshaped, progress, rows } = first;
     assert_eq!(rows.into_inner().unwrap().lines, other.rows().lines);
-    assert_eq!((classes, unlike, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.spans, other.looks, other.tabs, 0));
+    assert_eq!((classes, unlike, seam, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.seam, other.spans, other.looks, other.tabs, 0));
     let held = |clusters: &[Shaped]| {
         clusters.iter().map(|c| (c.location, c.length, c.style, c.advance, c.whitespace, c.tab, c.allowed, c.hard)).collect::<Vec<_>>()
     };

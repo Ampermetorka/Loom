@@ -10,6 +10,7 @@ use loom_render::text::{
 #[derive(Clone, Copy, Default)]
 pub struct Held {
     pub id: u64,
+    pub seam: usize,
     pub tabs: bool,
 }
 
@@ -72,7 +73,7 @@ pub fn open(earlier: u64, source: Source) -> Held {
     let Some(label) = Label::open(earlier.as_deref(), source) else {
         return Held::default();
     };
-    Held { tabs: label.tabs(), id: keep(|_| 0, || Some(label)).id }
+    Held { seam: label.seam(), tabs: label.tabs(), id: keep(|_| 0, || Some(label)).id }
 }
 
 pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -> Found {

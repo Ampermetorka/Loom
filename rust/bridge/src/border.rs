@@ -5132,7 +5132,7 @@ fn held(advances: &[f64], parts: &[line_fit::Reading]) -> labels::Held {
         .map(|(location, &advance)| label::Letter { location: location as isize, length: 1, advance, color: false }).collect();
     let spans = [label::Span { end: advances.len() as isize, style: 0 }];
     let looks = [label::Look { attached: true, ..Default::default() }];
-    loom_label_open(0, 0, units.as_ptr(), units.len(), letters.as_ptr(), letters.len(), spans.as_ptr(), 1, looks.as_ptr(), 1,
+    loom_label_open(0, 0, 0, 0, units.as_ptr(), units.len(), letters.as_ptr(), letters.len(), spans.as_ptr(), 1, looks.as_ptr(), 1,
                     std::ptr::null(), 0, std::ptr::null(), 0, parts.as_ptr(), parts.len())
 }
 
@@ -5258,12 +5258,14 @@ fn loom_label_open_refuses_missing_storage() {
     let spans = [label::Span { end: 1, style: 0 }];
     let looks = [label::Look::default()];
     let open = |units: *const u16, breaks: *const isize, offset| {
-        loom_label_open(0, offset, units, 1, letters.as_ptr(), 1, spans.as_ptr(), 1, looks.as_ptr(), 1, breaks, 1,
+        loom_label_open(0, offset, 0, 0, units, 1, letters.as_ptr(), 1, spans.as_ptr(), 1, looks.as_ptr(), 1, breaks, 1,
                         std::ptr::null(), 0, std::ptr::null(), 0)
     };
     assert_eq!(open(std::ptr::null(), [1].as_ptr(), 0).id, 0);
     assert_eq!(open(units.as_ptr(), std::ptr::null(), 0).id, 0);
     assert_eq!(open(units.as_ptr(), [1].as_ptr(), 1).id, 0);
+    assert_eq!(loom_label_open(0, 0, 0, 1, units.as_ptr(), 1, letters.as_ptr(), 1, spans.as_ptr(), 1, looks.as_ptr(), 1, [1].as_ptr(), 1,
+                               std::ptr::null(), 0, std::ptr::null(), 0).id, 0);
     let text = open(units.as_ptr(), [1].as_ptr(), 0);
     assert!(text.id != 0 && text.tabs);
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default()], [Run::default()]);
@@ -5305,7 +5307,7 @@ use loom_render::text::line_fit;
 numbers!(isize line_fit::Shaped line_fit::Scalar line_fit::Reading);
 
 control_calls! {
-    fn loom_label_open(earlier:u64, offset:isize, units:*const u16, length:usize, letters:*const label::Letter, count:usize,
+    fn loom_label_open(earlier:u64, offset:isize, same:usize, first:usize, units:*const u16, length:usize, letters:*const label::Letter, count:usize,
                        spans:*const label::Span, span_count:usize, looks:*const label::Look, look_count:usize,
                        breaks:*const isize, total:usize, fallback:*const line_fit::Scalar, scalars:usize,
                        parts:*const line_fit::Reading, readings:usize) -> labels::Held = labels::Held::default(), {
@@ -5313,7 +5315,7 @@ control_calls! {
             lend_optional(spans, span_count, |spans| lend_optional(looks, look_count, |looks| {
                 lend_optional(breaks, total, |breaks| lend_optional(fallback, scalars, |fallback| {
                     lend_optional(parts, readings, |readings| Some(labels::open(earlier, label::Source {
-                        offset, units: units?, letters: letters?, spans: spans?, looks: looks?, breaks: breaks?,
+                        offset, same, first, units: units?, letters: letters?, spans: spans?, looks: looks?, breaks: breaks?,
                         fallback: fallback?, readings: readings?,
                     })))
                 }))

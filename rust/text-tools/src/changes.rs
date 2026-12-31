@@ -125,30 +125,82 @@ pub fn composed_sequence(text: &[u16], at: usize) -> Range<usize> {
 }
 
 fn alone(unit: u16) -> bool {
-    matches!(unit, 0..0x300 | 0x400..0x483 | 0x48A..0x530 | 0x3041..0x3097 | 0x30A1..0x30FB | 0x4E00..0xA000)
+    matches!(unit, 0..0x300 | 0x400..0x483 | 0x48A..0x530 | 0x5D0..0x5EB | 0x621..0x64B | 0x904..0x93A | 0x3041..0x3097
+        | 0x30A1..0x30FB | 0x4E00..0xA000)
 }
 
-pub fn composed_starts(text: &[u16], mut start: impl FnMut(usize), mut unlike: impl FnMut(usize, usize)) {
+fn hinted(text: &[u16]) -> bool {
+    text.iter().any(|&unit| unit & 0xFFF0 == 0xF860)
+}
+
+fn sole(letters: &Letters, at: usize) -> bool {
+    let text = letters.units;
+    let unit = text[at];
+    alone(unit)
+        && (unit == 0x20 || at == 0 || alone(text[at - 1]))
+        && text.get(at + 1).is_none_or(|&next| {
+            alone(next)
+                || unit == 0x20
+                    && (0xD83C..0xD83F).contains(&next)
+                    && !unicode::extends(letters.scalar(at + 1).0.into())
+        })
+        && !hinted(&text[at.saturating_sub(5)..at])
+}
+
+fn syllabic(letter: char) -> bool {
+    matches!(u32::from(letter), 0x1100..=0x11F9 | 0xAC00..=0xD7AF)
+}
+
+pub fn composed_starts(text: &[u16], from: usize, mut start: impl FnMut(usize), mut unlike: impl FnMut(usize, usize)) {
     let letters = Letters::new(text);
-    let mut at = 0;
+    let mut at = from;
     while at < text.len() {
         start(at);
-        if text[at.saturating_sub(5)..text.len().min(at + 2)].iter().all(|&unit| alone(unit)) {
+        if sole(&letters, at) {
             at += 1;
             continue;
         }
         let found = letters.at(at);
+        let whole = found.end.saturating_sub(at);
+        let first = letters.scalar(at).0;
+        let mut jamo = syllabic(first) || unicode::extends(first.into());
+        let mut length = found.len();
         for inside in at + 1..found.end {
-            let other = letters.at(inside);
-            if other.len() != found.end - at {
-                unlike(inside, other.len());
+            let (letter, range) = letters.scalar(inside);
+            if range.start == inside {
+                let extends = unicode::extends(letter.into());
+                if !extends {
+                    jamo = syllabic(letter);
+                }
+                if !extends || jamo {
+                    length = letters.at(inside).len();
+                }
+            }
+            if length != whole {
+                unlike(inside, length);
             }
         }
-        if found.len() != found.end.saturating_sub(at) {
+        if found.len() != whole {
             unlike(at, found.len());
         }
         at = found.end.max(at + 1);
     }
+}
+
+pub fn seam(text: &[u16], from: usize) -> Option<usize> {
+    let letters = Letters::new(text);
+    (from.max(1)..text.len().saturating_sub(1)).rev().find(|&at| {
+        let (before, unit) = (text[at - 1], text[at]);
+        let apart = alone(before) && alone(unit)
+            || matches!(before, 0x20 | 0x0A) && {
+                let (letter, range) = letters.scalar(at);
+                range.start == at
+                    && !unicode::extends(letter.into())
+                    && !unicode::joins_letter_before(letter)
+                    && !unicode::is_private_mark(letter)
+            };
+        apart && !hinted(&text[at.saturating_sub(6)..at + 2])
+    })
 }
 
 pub fn is_space_unit(text: &[u16], at: usize) -> bool {
@@ -503,6 +555,24 @@ fn add_letters(a: &Side, b: &Side, tokens_a: Range<usize>, tokens_b: Range<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seam_is_found_where_no_letter_reaches_across() {
+        let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(seam(&units("ab cd \u{995}\u{9CD}\u{9B7} e"), 0), Some(6));
+        assert_eq!(seam(&units("\u{995} \u{301}x"), 0), None);
+        assert_eq!(seam(&units("\u{995} \u{200D}x"), 0), None);
+        assert_eq!(seam(&units("\u{995} \u{F862}xy z"), 0), None);
+        assert_eq!(seam(&units("\u{995} \u{1F468}x"), 0), Some(2));
+        assert_eq!(seam(&units("ab"), 0), None);
+        assert_eq!(seam(&units("abc"), 0), Some(1));
+        assert_eq!(seam(&units("abc"), 2), None);
+    }
+
+    #[test]
+    fn no_mark_is_in_the_plane_of_pictures() {
+        assert!((0x1F000..0x20000).all(|value| !unicode::is_mark(value)));
+    }
 
     #[test]
     fn units_that_stand_alone_are_letters_of_their_own_beside_each_other() {
