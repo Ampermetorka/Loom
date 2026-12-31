@@ -51,12 +51,22 @@ final class LoomChildDocumentControl: LoomHostProvider {
     }
 }
 
-extension LoomView {
+protocol LoomChildHost: AnyObject {
+    var childDocuments: [String: LoomChildDocument] { get }
+    var pendingChildViews: LoomPendingChildren<LoomChildDocumentControl> { get set }
+    var trust: LoomTrust { get }
+    var theme: LoomTheme { get }
+    func childDocumentControl(of element: Element) -> LoomChildDocumentControl?
+}
+
+extension LoomView: LoomChildHost {
     public func childView(id: String) -> LoomView? {
         let matches = childSlots.filter { $0.style.id == id }
         return matches.count == 1 ? childDocumentControl(of: matches[0])?.child : nil
     }
+}
 
+extension LoomChildHost {
     func makeChildDocumentControl(_ e: Element, measuring target: Element? = nil) -> LoomChildDocumentControl? {
         guard let spec = childDocuments[e.style.image] else { return nil }
         if let target, let child = childDocumentControl(of: target) ?? pendingChildViews.control(for: target) { return child }

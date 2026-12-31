@@ -135,6 +135,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeRea
     var media: LoomNativeControlFactory? { get set }
     var mediaMeasure: LoomNativeControlMeasure? { get set }
     var hostedLayers: LoomHostedLayerFactory? { get set }
+    var childDocuments: [String: LoomChildDocument] { get set }
     var acceptsFocus: Bool { get set }
     var structuralAnimation: Double { get set }
     var sounds: LoomAudioAssetSource? { get set }

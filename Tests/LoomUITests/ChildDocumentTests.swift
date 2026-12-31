@@ -58,6 +58,75 @@ final class ChildDocumentTests: LoomUITestCase {
         XCTAssertEqual(child.runtime.value(of: "taps"), .int(5))
     }
 
+    func testADirectPageHoldsAChildDocument() throws {
+        let document = try LoomCompiler.compile("""
+        state name = "Alpha"
+        state shown = true
+        VStack(spacing: 0) {
+            if shown { Media("wallet.card", state: ["title": name]).frame(width: 200).id("card") }
+            Text("below").id("below")
+        }
+        """)
+        func card() throws -> LoomChildDocument {
+            let child = LoomChildDocument(document: try LoomCompiler.compile("""
+            state title = ""
+            state taps = 0
+            ZStack {
+                Text(title).lineLimit(10).fillWidth()
+                Rect().fill(.accent).frame(width: 20, height: 20).offset(y: -40).onTap { taps += 1 }.id("handle")
+            }.fillWidth().frame(height: title == "Beta" ? 90 : 60)
+            """), trust: .user)
+            child.drawsOutsideFrame = true
+            return child
+        }
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let app = LoomApplicationPage(id: "direct", document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:], frame: frame, trust: .app)
+        defer { app.page?.close() }
+        let view = try XCTUnwrap(app.platformView)
+        XCTAssertNil(app.view)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(view)
+        app.startSources()
+        view.childDocuments["wallet.card"] = try card()
+        view.updateNow()
+        func children(_ host: NSView) -> [LoomView] { host.subviews.flatMap { ($0 as? LoomView).map { [$0] } ?? children($0) } }
+        let child = try XCTUnwrap(children(view).first)
+        XCTAssertEqual(children(view).count, 1)
+        XCTAssertEqual(child.trust, .user)
+        XCTAssertEqual(child.runtime.value(of: "title"), .string("Alpha"))
+        XCTAssertEqual(child.frame.size, CGSize(width: 200, height: 60))
+        XCTAssertEqual(try XCTUnwrap(view.pageRect(id: "below")).minY, try XCTUnwrap(view.pageRect(id: "card")).maxY, accuracy: 0.5)
+        child.runtime.set("taps", .int(5))
+        app.set(["name": .string("Beta")])
+        view.updateNow()
+        XCTAssertTrue(children(view).first === child)
+        XCTAssertEqual(child.runtime.value(of: "taps"), .int(5))
+        XCTAssertEqual(child.runtime.value(of: "title"), .string("Beta"))
+        XCTAssertEqual(child.frame.height, 90, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(view.pageRect(id: "below")).minY, try XCTUnwrap(view.pageRect(id: "card")).maxY, accuracy: 0.5)
+        app.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
+        XCTAssertTrue(children(view).first === child)
+        XCTAssertTrue(child.theme.isDark)
+        let handle = child.convert(CGPoint(x: child.bounds.midX, y: child.bounds.midY - 40), to: view.superview)
+        XCTAssertTrue(view.hitTest(handle) === child)
+        view.childDocuments["wallet.card"] = try card()
+        view.updateNow()
+        let next = try XCTUnwrap(children(view).first)
+        XCTAssertFalse(next === child)
+        XCTAssertNil(child.window)
+        XCTAssertEqual(next.runtime.value(of: "taps"), .int(0))
+        app.set(["shown": .bool(false)])
+        view.updateNow()
+        XCTAssertTrue(children(view).isEmpty)
+        app.set(["shown": .bool(true)])
+        view.updateNow()
+        XCTAssertEqual(children(view).count, 1)
+        view.childDocuments = [:]
+        view.updateNow()
+        XCTAssertTrue(children(view).isEmpty)
+    }
+
     func testReplacingAChildDocumentShowsTheNewOne() throws {
         let view = try makeParent()
         let old = try XCTUnwrap(view.childView(id: "card"))
