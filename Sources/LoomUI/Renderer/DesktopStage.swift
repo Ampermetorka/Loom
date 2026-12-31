@@ -379,8 +379,8 @@ extension Screen: LoomWordSurface {
     public var fieldSelection: Range<Int>? {
         get { activeEditor.map { Int(min($0.anchor, $0.caret))..<Int(max($0.anchor, $0.caret)) } }
         set {
-            guard let newValue, newValue.lowerBound >= 0 else { return }
-            if let field = activeEditor, newValue.upperBound <= field.text.utf16.count { edit(3, session: field.session, range: newValue, text: "", selected: nil) }
+            guard let newValue, let field = activeEditor, newValue.lowerBound >= 0, newValue.upperBound <= field.text.utf16.count else { return }
+            edit(3, session: field.session, range: newValue, text: "", selected: nil)
         }
     }
 
