@@ -120,8 +120,14 @@ public extension LoomView {
     }
 }
 
+public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
+    var onUpdate: ((LoomMetrics) -> Void)? { get set }
+    var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
+}
+extension LoomView: LoomPageView {}
+
 public final class LoomApplicationPage: PageEvents {
-    public private(set) var platformView: LoomPlatformView!
+    public private(set) var platformView: (any LoomPageView)!
     public var view: LoomView! { platformView as? LoomView }
     public private(set) var page: Page?
     private weak var requests: PageEvents?
@@ -205,13 +211,6 @@ public final class LoomApplicationPage: PageEvents {
 
     public func value(of slot: String) -> LoomApp.Value? {
         view?.value(of: slot) ?? page?.session?.value(of: slot)
-    }
-
-    public func onUpdate(_ update: @escaping (LoomMetrics) -> Void) {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let host = platformView as? LoomMacPageView { host.onUpdate = update; return }
-        #endif
-        view?.onUpdate = update
     }
 
     public func setScrollInsets(top: CGFloat, bottom: CGFloat) {

@@ -9,7 +9,7 @@ import LoomCoreAnimationCA
 final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private weak var page: Page?
     let session: LoomRustSession
-    var onUpdate: ((LoomMetrics) -> Void)?
+    var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
@@ -117,11 +117,12 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         super.viewDidMoveToWindow()
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
         if window != nil { needsLayout = true }
+        onWindowChange?(.attachment(window))
     }
 
     override func viewDidHide() { super.viewDidHide(); display.frameView = nil }
     override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
     override func layout() { super.layout(); present() }
 
     var scrollInsets: (top: CGFloat, bottom: CGFloat)? { didSet { needsLayout = true } }
@@ -288,7 +289,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
 }
 
-extension LoomMacPageView: NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
+extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
     var isEditable: Bool { editing != nil }
 
     @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
