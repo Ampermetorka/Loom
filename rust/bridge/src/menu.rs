@@ -114,7 +114,7 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
     }
 }
 
-fn entry(bits: u8) -> Entry {
+pub(crate) fn entry(bits: u8) -> Entry {
     Entry {
         selectable: bits & 3 == 0,
         enabled: bits & 4 != 0,

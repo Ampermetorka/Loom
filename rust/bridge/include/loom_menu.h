@@ -33,11 +33,8 @@ typedef struct { LoomControlRect shape; double width, height, x, y, anchorX, anc
 typedef struct { double fraction, x, y, scale, opacity, radius, outer; LoomControlRect rect; double fadeStart, fadeEnd; } LoomMenuFrame;
 typedef struct { size_t count; double seconds, band; bool unfolds, morphs; } LoomMenuGrown;
 LoomMenuGrown loom_menu_reveal(LoomMenuGrowth growth, const uint8_t *_Nonnull reveal, size_t size, LoomMenuFrame *_Nonnull frames, size_t room);
-typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
-LoomHitRow loom_menu_rows(uint64_t page, const uint8_t *_Nonnull rows, size_t count, double x, double y, bool highlight);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
 LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);
-bool loom_menu_return(bool down, uint16_t key);
 uint8_t loom_menu_command(uint32_t first, size_t length, uint16_t key, bool command);
 bool loom_menu_purify(const uint8_t *_Nonnull rows, size_t count, uint8_t *_Nonnull kept);
 typedef struct { size_t start, end; } LoomMenuSpan;
