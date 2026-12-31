@@ -811,4 +811,90 @@ mod tests {
             if shown != CLEAR { assert_eq!(pixel.0, shown, "{x} {y}"); }
         }
     }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_picture_follows_the_state_and_the_scroll_of_the_page_inside() {
+        use crate::desktop::window::{loom_host_page_begin, loom_host_page_child, loom_host_page_element_picture, loom_host_page_place, loom_host_stage_frame, tests::page_config};
+        use std::cell::{Cell, RefCell};
+        const ROWS: &str = r##"ScrollView { VStack(spacing: 0) { for i in range(8) key i { Rect().fill(i % 2 == 0 ? "#ff0000" : tint).frame(width: 60, height: 30) } } }.frame(width: 60, height: 60)"##;
+        const STATE: &str = "state tint = \"#00ff00\"\nstate top = 0\n";
+        const RED: [u8; 4] = [255, 0, 0, 255];
+        const GREEN: [u8; 4] = [0, 255, 0, 255];
+        const BLUE: [u8; 4] = [0, 0, 255, 255];
+        const YELLOW: [u8; 4] = [255, 255, 0, 255];
+        const PINK: [u8; 4] = [255, 0, 255, 255];
+        const CLEAR: [u8; 4] = [0; 4];
+        thread_local! {
+            static SHOWN: Cell<[u64; 2]> = const { Cell::new([0; 2]) };
+            static TAKEN: RefCell<Vec<[[u8; 4]; 5]>> = const { RefCell::new(Vec::new()) };
+        }
+        fn list(items: &[Vec<u8>]) -> Vec<u8> { [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat() }
+        fn int(value: i64) -> Vec<u8> { [vec![3], value.to_le_bytes().to_vec()].concat() }
+        fn number(value: f64) -> Vec<u8> { [vec![4], value.to_le_bytes().to_vec()].concat() }
+        fn text(value: &str) -> Vec<u8> { [vec![5], (value.len() as u32).to_le_bytes().to_vec(), value.as_bytes().to_vec()].concat() }
+        fn advance(page: u64, head: &[u8], rest: Vec<u8>) {
+            let packet = [head.to_vec(), rest].concat();
+            let answer = loom_bridge::loom_page_advance(page, packet.as_ptr(), packet.len());
+            assert_eq!(answer.state, 0);
+            loom_bridge::loom_bridge_free(answer.id);
+        }
+        fn set(page: u64, time: f64, slot: i64, value: Vec<u8>) {
+            advance(page, b"LPS1LPI1", list(&[text("send"), number(time), list(&[int(0), int(slot), value]), vec![1]]));
+        }
+        fn scroll(page: u64, time: f64) {
+            let at = loom_bridge::with_page_snapshot(page, |s| s.session.instances().iter().position(|i| i.kind == loom_render::Kind::Scroll as u8)).flatten().unwrap();
+            let surface = list(&[number(200.), number(100.), number(time), number(1.), number(1.), int(0), vec![0], int(0)]);
+            advance(page, b"LPI1", list(&[surface, list(&[]), list(&[]), list(&[list(&[int(at as i64), int(45)])])]));
+        }
+        extern "C" fn placed(width: f32, height: f32, scale: f32, time: f64) {
+            let [page, child] = SHOWN.get();
+            for shown in [page, child] {
+                if shown != 0 { advance(shown, b"LPI0", time.to_le_bytes().to_vec()); }
+            }
+            loom_host_page_begin();
+            if child != 0 { assert!(loom_host_page_child(c"page".into(), child, 0, false)); }
+            assert!(loom_host_page_place(page, width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+            let card = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "card").unwrap()).0).unwrap();
+            for (element, isolated) in [(0, false), (card, true)] {
+                loom_panel_begin(width, height);
+                assert!(loom_host_page_element_picture(page, element, width, height, scale, 0., 0., isolated));
+                let drawn = pixels(1, loom_panel_end(1, 1.)).unwrap();
+                loom_panel_close(1);
+                TAKEN.with_borrow_mut(|all| all.push([(20, 10), (20, 40), (20, 60), (105, 40), (115, 40)].map(|(x, y)| drawn[y * 120 + x])));
+            }
+        }
+        let _guard = exclusive();
+        let inside = format!(r##"{STATE}ZStack(alignment: .topLeading) {{ {ROWS}.margin(top: top) }}.frame(width: 100, height: 70, alignment: .topLeading).background("#ffff00")"##);
+        let host = r##"ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { Media("page").frame(width: 100, height: 70) }.id("card").frame(width: 110, height: 76, alignment: .topLeading).background("#0000ff") }.frame(width: 120, height: 80, alignment: .topLeading)"##;
+        let alone = format!(r#"{STATE}ZStack(alignment: .topLeading) {{ ZStack {{ {ROWS} }}.id("card").margin(top: top) }}.frame(width: 120, height: 80, alignment: .topLeading)"#);
+        let recolor = |page, time| set(page, time, 0, text("#ff00ff"));
+        let frame = |time| loom_host_stage_frame(120., 80., 1., time, placed);
+
+        reset();
+        let [page, child] = [host, &inside].map(|source| picture_page(source, &page_config(1., 0, &[])));
+        SHOWN.set([page, child]);
+        frame(11.);
+        recolor(child, 12.);
+        set(child, 12., 1, int(10));
+        frame(16.);
+        scroll(child, 17.);
+        frame(21.);
+        let expected = [[RED, GREEN, YELLOW, BLUE, CLEAR], [RED, PINK, PINK, BLUE, CLEAR], [PINK, RED, PINK, BLUE, CLEAR]];
+        assert_eq!(TAKEN.take(), expected.map(|colors| [colors; 2]).concat());
+        for page in [page, child] { assert!(loom_bridge::loom_bridge_free(page)); }
+
+        reset();
+        let page = picture_page(&alone, &page_config(1., 0, &[]));
+        SHOWN.set([page, 0]);
+        frame(11.);
+        scroll(page, 12.);
+        frame(16.);
+        recolor(page, 17.);
+        frame(21.);
+        let expected = [[RED, GREEN, CLEAR, CLEAR, CLEAR], [GREEN, RED, CLEAR, CLEAR, CLEAR], [PINK, RED, CLEAR, CLEAR, CLEAR]];
+        assert_eq!(TAKEN.take(), expected.map(|colors| [colors; 2]).concat());
+        assert!(loom_bridge::loom_bridge_free(page));
+        reset();
+    }
 }
