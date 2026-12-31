@@ -603,11 +603,21 @@ impl Scene {
                 let bounds = first.3;
                 let mask = (bounds != outer || bounds.origin != Point::default()).then_some(ContentMask { bounds });
                 window.with_content_mask(mask, |window| {
-                    let rest = std::iter::from_fn(|| shifted.next_if(|entry| entry.3 == bounds));
-                    for (index, item, by, _) in std::iter::once(first).chain(rest) {
+                    let mut current = Some(first);
+                    while let Some((index, item, by, _)) = current {
+                        current = shifted.next_if(|entry| entry.3 == bounds);
                         painted += item.drawings();
                         if let Shape::Group(group, _) = item.shape {
-                            group.paint(bounds, window);
+                            if matches!(group, super::Group::Keep { clears: true })
+                                && let Some((_, quad, offset, _)) = current
+                                && let Some((area, radius)) = quad.round_mask(offset, bounds, window)
+                                && shifted.next_if(|(_, mask, _, clip)| *clip == bounds && matches!(mask.shape, Shape::Group(super::Group::Mask, _))).is_some()
+                            {
+                                super::group::round(bounds, area, radius, window);
+                                current = shifted.next_if(|entry| entry.3 == bounds);
+                            } else {
+                                group.paint(bounds, window);
+                            }
                             continue;
                         }
                         let mut paint = |window: &mut Window| {

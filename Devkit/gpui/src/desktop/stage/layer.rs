@@ -1405,23 +1405,28 @@ mod shots {
 
     #[test]
     fn a_round_mask_matches_the_same_mask_inside_a_larger_group() {
-        fn draw(inset: f32) {
+        fn draw(inset: f32, parts: usize) {
             quad(0., 0., 80., 0x124c82ff);
             quad(16., 0., 32., 0xfd9c21ad);
             for (y, radius) in [(6., 6.), (42., 14.)] {
-                assert!(loom_group_begin(8. - inset, y - inset, 64. + inset * 2., 28. + inset * 2., false));
-                quad(0., 0., 80., 0xd23a57cb);
-                loom_group_next();
-                loom_quad(8., y, 64., 28., radius, radius, radius, radius, 0x000000ff, 0., 0);
-                assert!(loom_group_end(0, 1.));
+                let height = (28. + inset * 2.) / parts as f32;
+                for part in 0..parts {
+                    assert!(loom_group_begin(8. - inset, y - inset + part as f32 * height, 64. + inset * 2., height, false));
+                    quad(0., 0., 80., 0xd23a57cb);
+                    loom_group_next();
+                    loom_quad(8., y, 64., 28., radius, radius, radius, radius, 0x000000ff, 0., 0);
+                    assert!(loom_group_end(0, 1.));
+                }
             }
         }
         for scale in [1., 1.5, 2.] {
-            let reference = shot_at("inset-mask", 80., scale, || draw(1.));
-            let direct = shot_at("direct-mask", 80., scale, || draw(0.));
+            let reference = shot_at("inset-mask", 80., scale, || draw(1., 1));
+            let direct = shot_at("direct-mask", 80., scale, || draw(0., 1));
+            let bands = shot_at("mask-bands", 80., scale, || draw(0., 2));
             assert_ne!(reference.get_pixel(8, 0), reference.get_pixel((12. * scale) as u32, (18. * scale) as u32));
             for (x, y, pixel) in reference.enumerate_pixels() {
                 assert_eq!(pixel, direct.get_pixel(x, y), "scale {scale} at ({x}, {y})");
+                assert_eq!(pixel, bands.get_pixel(x, y), "bands at scale {scale} at ({x}, {y})");
             }
         }
     }

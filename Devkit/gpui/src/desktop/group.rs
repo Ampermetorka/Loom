@@ -193,13 +193,14 @@ fn clear(area: Bounds<ScaledPixels>) -> EffectStep {
     draw((SHADER, "group_vert"), "clear_frag", Vec::new(), EffectTarget::Frame, Some(area))
 }
 
-pub fn round(bounds: Bounds<Pixels>, radius: Pixels, window: &mut Window) {
+pub fn round(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, radius: Pixels, window: &mut Window) {
     let scale = window.scale_factor();
-    let Some(area) = area(bounds, scale) else { return };
+    let Some(quad) = area(bounds, scale) else { return };
+    let Some(area) = (if bounds == clip { Some(quad) } else { area(clip, scale) }) else { return };
     let Some(below) = KEPT.with_borrow_mut(|kept| kept.stack.pop()) else { return };
-    let [x, y, w, h] = [area.origin.x, area.origin.y, area.size.width, area.size.height].map(ScaledPixels::as_f32);
+    let [x, y, w, h, left, top] = [area.origin.x, area.origin.y, quad.size.width, quad.size.height, quad.origin.x, quad.origin.y].map(ScaledPixels::as_f32);
     let metal = cfg!(target_os = "macos") as u8 as f32;
-    let params = Rc::from([x, y, w, h, f32::from(radius) * scale, metal, 0., 0.]);
+    let params = Rc::from([x, y, w, h, f32::from(radius) * scale, metal, left, top]);
     let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(below)];
     let step = draw((SHADER, "group_vert"), "round_frag", bindings, EffectTarget::Frame, Some(area));
     window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds: area, textures: Vec::new(), steps: vec![step] }));
