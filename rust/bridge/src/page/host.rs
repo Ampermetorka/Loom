@@ -1387,7 +1387,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn deferred_document(document: &[u8], host: u64) -> u64 {
-        open_document(document, host, &opening_mode(0, true))
+        deferred_document_with(document, host, 0)
+    }
+
+    pub(crate) fn deferred_document_with(document: &[u8], host: u64, flags: i64) -> u64 {
+        open_document(document, host, &opening_mode(flags, true))
     }
 
     fn open_document(document: &[u8], host: u64, config: &[u8]) -> u64 {

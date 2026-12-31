@@ -41,6 +41,7 @@ struct Host {
 
 struct Clip {
     inside: [f64; 2],
+    offset_inside: [f64; 2],
     depth: u32,
     kind: u8,
     owner: u32,
@@ -247,7 +248,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
             found.shift[1] += pose.offset[1];
             found.arrival *= pose.opacity;
         }
-        let (inside, mut shown) = (found.shift, opacity);
+        let (inside, offset_inside, mut shown) = (found.shift, found.offset_shift, opacity);
         if let Some(e) = page.layout.element(i) {
             shown = page.layout.moving_opacity(e).unwrap_or(opacity);
             if let Some((scale, fade)) = page.layout.mounted_scroll_path(e) {
@@ -271,19 +272,19 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
         found.levels.push(shown);
         if i == at { (found.own, found.rounding) = ([opacity, shown], Some((corners, radius))); } else { found.opacity *= shown; }
         let kind = Kind::from_code(parent.kind);
-        if clips && i != at { found.clips.push(Clip { inside, depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
+        if clips && i != at { found.clips.push(Clip { inside, offset_inside, depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
         if let Some(scroll @ (Kind::Scroll | Kind::HScroll)) = kind {
             found.scrolls.push(i as u32);
-            found.clips.push(Clip { inside, depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
+            found.clips.push(Clip { inside, offset_inside, depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
         }
         next = parent.parent.map(|n| n as usize);
     }
     Some(found)
 }
 
-fn motion(page: &mut Page<'_>, found: &Ancestry) -> Option<Affine> {
+fn motion(page: &mut Page<'_>, found: &Ancestry, from: usize, inside: [f64; 2]) -> Option<Affine> {
     let [mut rest, mut shown] = [Affine::scaled(1., 1.); 2];
-    for (i, &at) in found.ancestors.iter().enumerate() {
+    for (i, &at) in found.ancestors.iter().enumerate().skip(from) {
         let turns = |layout: &PageLayout, frame| {
             let element = layout.element(at as usize)?;
             if layout.layout.tree.n(element).kind.transparent() { return Some((None, None)) }
@@ -297,7 +298,7 @@ fn motion(page: &mut Page<'_>, found: &Ancestry) -> Option<Affine> {
         rest = rest.then(still).then(Affine::moved(x, y));
         shown = shown.then(current.unwrap_or(still));
     }
-    rest = rest.then(Affine::moved(found.offset_shift[0], found.offset_shift[1]));
+    rest = rest.then(Affine::moved(found.offset_shift[0] - inside[0], found.offset_shift[1] - inside[1]));
     Some(rest.inverse().map_or(Affine::scaled(0., 0.), |back| back.then(shown)))
 }
 
@@ -305,6 +306,11 @@ fn drawable(pose: Matrix, [x, y]: [f64; 2]) -> Matrix {
     let [a, b, _, _, c, d, ..] = pose.0;
     let is_drawn = (a * d - b * c).is_finite() && pose.0.iter().all(|v| v.is_finite());
     if is_drawn { pose } else { Matrix::affine(Flat([0., 0., 0., 0., x, y])) }
+}
+
+fn flat(pose: Matrix) -> Option<Affine> {
+    let [a, b, _, f, c, d, _, g, .., tx, ty, _, w] = pose.0;
+    ([b, c, f, g, w] == [0., 0., 0., 0., 1.]).then_some(Affine { a, b, c, d, tx, ty })
 }
 
 fn pin(session: &Session<'_>, at: usize) -> u64 {
@@ -971,13 +977,14 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
     let center = [frame.x + frame.width * 0.5, frame.y + frame.height * 0.5];
     let (mut transform, mut matrix) = (None, None);
     if moves && !found.unsupported && !has_projection {
-        let t = motion(page, &found)?;
+        let t = motion(page, &found, 0, [0.; 2])?;
         let pose = drawable(Matrix::affine(Flat([t.a, t.b, t.c, t.d, t.tx, t.ty])), center);
         if pose.0[1] != 0. || pose.0[4] != 0. { matrix = Some(pose); }
         else if found.media_scale.is_none() || pose != Matrix::IDENTITY { transform = Some(pose); }
     }
     let mut window = None;
     let mut tracks = Vec::new();
+    let mut poses = Vec::new();
     if projects && !found.unsupported {
         let mut total = Matrix::IDENTITY;
         let mut chain = Vec::with_capacity(found.ancestors.len());
@@ -999,6 +1006,7 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
             if let Some(own) = own {
                 total = total.concat(own);
             }
+            poses.push(own.unwrap_or(Matrix::IDENTITY));
             chain.push(Link { element, bounds, still: own, required, keyed, level });
         }
         if !found.unsupported && !controls {
@@ -1026,8 +1034,17 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         None => [0., 0.],
     };
     for (clip, rect) in found.clips.iter().zip(&mut clips) {
-        rect.x += found.shift[0] - clip.inside[0] - origin[0];
-        rect.y += found.shift[1] - clip.inside[1] - origin[1];
+        rect.x += found.shift[0] - clip.inside[0];
+        rect.y += found.shift[1] - clip.inside[1];
+        let inner = found.ancestors.iter().position(|&at| at == clip.owner).unwrap_or(0);
+        let part = if !controls || !found.ancestors[..inner].iter().any(|at| found.tracks.contains(at) || has_projection) { None }
+            else if transform.is_some() { Some(motion(page, &found, inner, clip.offset_inside)?) }
+            else if matrix.is_some() { flat(poses[inner..].iter().fold(Matrix::IDENTITY, |all, own| all.concat(*own))) }
+            else { None };
+        let whole = transform.or(matrix).and_then(flat).and_then(Affine::inverse);
+        if let (Some(part), Some(back)) = (part, whole) { *rect = part.then(back).bounds(*rect); }
+        rect.x -= origin[0];
+        rect.y -= origin[1];
     }
     let window = window.map(|(mut rect, bounds, own)| {
         let mut path = String::new();
@@ -1650,7 +1667,7 @@ fn native_results_follow_the_displayed_keyframe_geometry_and_opacity() {
         let found = ancestry(&page.snapshot().unwrap(), at as usize).unwrap();
         let frame = page.inspected_frame(at).unwrap();
         assert!(!found.unsupported);
-        (motion(page, &found).unwrap().bounds(frame), found.opacity, found.moves)
+        (motion(page, &found, 0, [0.; 2]).unwrap().bounds(frame), found.opacity, found.moves)
     };
     let start = sample(0.);
     let mid = sample(0.2);
@@ -2589,6 +2606,88 @@ fn a_hosted_view_rides_the_keyframes_around_it_like_a_drawn_one() {
             assert_corners_near(slot_probe_corners(id).0, still, keys);
             assert!(crate::free(id));
         }
+    }
+}
+
+#[test]
+fn a_hosted_view_repeats_keyframes_like_a_drawn_one() {
+    use super::motion_tests::{change, test_page};
+    let keys = r#".keyframes(y: on ? [0, 10] : [], opacity: on ? [1, 0.5] : [], duration: 1, repeat: 1000, autoreverse: true, curve: "linear")"#;
+    for (own, around) in [(keys, ""), ("", keys)] {
+        let id = test_page(&format!(r#"state on = false
+            ZStack(alignment: .topLeading) {{
+                ZStack(alignment: .topLeading) {{
+                    Rect().fill("blue").frame(width: 80, height: 40){own}.margin(leading: 30, top: 110).id("twin")
+                    Media("probe").frame(width: 80, height: 40){own}.margin(leading: 30, top: 110)
+                }}.frame(width: 300, height: 300){around}
+            }}.frame(width: 300, height: 300)"#));
+        change(id, 0.5, false);
+        for (time, down) in [(1., 0.), (1.5, 5.), (2.25, 7.5), (3.25, 2.5), (601.5, 5.)] {
+            change(id, time, true);
+            let shown = slot_probe_corners(id).0;
+            assert_corners_near(shown, drawn_twin_corners(id), &format!("{time}"));
+            assert!((shown[0][1] - 110. - down).abs() < 1e-6, "{time}: {shown:?}");
+            let packet = super::queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+            assert_eq!((packet[65] & 252, &packet[66..74]), (4, &[0; 8][..]), "{time}");
+            let levels = [57, 106, 114].map(|at| f64::from_le_bytes(packet[at..at + 8].try_into().unwrap()));
+            let level = 1. - down / 20.;
+            let wanted = if around.is_empty() { [1., 1., level] } else { [level, 1., 1.] };
+            assert!(levels.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-6), "{time}: {levels:?}");
+        }
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn the_keyframes_around_a_hosted_view_begin_with_the_first_step_of_the_page() {
+    use super::{Output, motion_tests::test_document, step};
+    let document = test_document(r#"ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) { Media("probe").frame(width: 80, height: 40) }.keyframes(y: [-50, 0], duration: 1, curve: "linear").margin(leading: 20, top: 100)
+    }.frame(width: 300, height: 300)"#);
+    let id = super::host::tests::deferred_document_with(&document, 1, 4096);
+    for (time, top) in [(5f64, 50.), (5.5, 75.), (6.1, 100.)] {
+        let at = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
+        assert_eq!(step(id, Some(&at), Output::Advance).state, crate::DONE);
+        let shown = played_corners(id, "mediaUpdates", true)[0][1];
+        assert!((shown - top).abs() < 1e-6, "{time}: {shown}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn what_cuts_a_hosted_view_is_shown_where_the_card_is_drawn() {
+    use super::motion_tests::{change, test_page};
+    let down = r#".keyframes(y: on ? [-50, 0] : [], duration: 1, curve: "linear")"#;
+    let grows = r#".keyframes(scale: on ? [0.5, 1] : [], x: on ? [30, 0] : [], duration: 1, curve: "linear")"#;
+    let slides = format!(r#"{down}.margin(leading: 20, top: on ? 140 : 100).animation(duration: 0.4, curve: "linear")"#);
+    let moved = format!(".offset(x: 6){grows}");
+    let mirrored = format!(".scaleX(-1){down}");
+    for (own, card) in [("", down), (down, ""), (down, grows), (grows, &moved), ("", &slides), (grows, &mirrored), (&mirrored, down)] {
+        let id = test_page(&format!(r#"state on = false
+            ZStack(alignment: .topLeading) {{
+                ZStack(alignment: .topLeading) {{
+                    Rect().fill("blue").frame(width: 200, height: 100).id("twin")
+                    Media("probe").frame(width: 80, height: 40){own}.margin(leading: 10, top: 10)
+                }}.frame(width: 200, height: 100).cornerRadius(40).clip(){card}.margin(leading: 20, top: 100)
+            }}.frame(width: 300, height: 300)"#));
+        change(id, 0.5, false);
+        for time in [1., 1.25, 1.5, 2.5] {
+            change(id, time, true);
+            let slot = queried_media(id, "mediaUpdates", true);
+            let float = |at: usize| f64::from_le_bytes(slot[at..at + 8].try_into().unwrap());
+            assert_eq!((slot[70..74].to_vec(), slot[74]), (1u32.to_le_bytes().to_vec(), 0), "{own} {card} at {time}");
+            let after = 74 + 1 + 64 + 2;
+            let pose = match slot[65] & 36 {
+                0 => Matrix::IDENTITY,
+                4 => Matrix([float(after + 16), 0., 0., 0., 0., float(after + 24), 0., 0., 0., 0., 1., 0., float(after), float(after + 8), 0., 1.]),
+                _ => Matrix(std::array::from_fn(|i| float(after + i * 8))),
+            };
+            let clip = project_corners([75, 83, 91, 99].map(float), pose);
+            let bounds = |corners: [[f64; 2]; 4]| [0, 1].map(|i| corners.map(|c| c[i]).iter().fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], v| [low.min(*v), high.max(*v)]));
+            let (got, want) = (bounds(clip), bounds(drawn_twin_corners(id)));
+            assert!(got.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6), "{own} {card} at {time}: {got:?} {want:?}");
+        }
+        assert!(crate::free(id));
     }
 }
 
