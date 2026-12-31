@@ -254,10 +254,10 @@ fn a_key_moves_the_caret_or_names_what_it_erases() {
 #[test]
 fn a_point_and_a_range_have_places() {
     let id = opened("abcdefgh\nab", 40.);
-    let bytes = read(hit(id, &Packet::default().numbers(&[27., 25.]).0.0));
-    let mut answer = Input(&bytes);
-    let found: Vec<_> = (0..4).map(|_| answer.count().unwrap()).collect();
-    assert_eq!((found, answer.flag()), (vec![7, 6, 6, 7], Some(false)));
+    assert_eq!(hit(0, 27., 25.), Hit::default());
+    assert_eq!(hit(id, f64::NAN, 25.), Hit::default());
+    assert_eq!(hit(id, 27., f64::INFINITY), Hit::default());
+    assert_eq!(hit(id, 27., 25.), Hit { index: 7, character: 6, letter: 6, nearest: 7, upstream: false });
     let bytes = read(frames(id, &Packet::default().counts(&[2, 10]).flags(&[false]).0.0));
     let mut answer = Input(&bytes);
     let caret = answer.frame().unwrap();
@@ -310,6 +310,5 @@ fn lines_given_by_the_mac_are_used_as_they_are() {
     };
     assert_eq!([caret(1), caret(2), caret(3)], [(12., 0., 21.), (33., 0., 21.), (20., 0., 21.)]);
     assert_eq!(caret(4), (0., 21., 17.));
-    let bytes = read(hit(id, &Packet::default().numbers(&[22., 3.]).0.0));
-    assert_eq!(Input(&bytes).count(), Some(3));
+    assert_eq!(hit(id, 22., 3.).index, 3);
 }

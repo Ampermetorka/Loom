@@ -333,7 +333,6 @@ crate::border! {
     answer loom_editor_lay = crate::text_editor::lay;
     answer loom_editor_move = crate::text_editor::moved;
     answer loom_editor_delete = crate::text_editor::erased;
-    answer loom_editor_hit = crate::text_editor::hit;
     answer loom_editor_frames = crate::text_editor::frames;
 }
 
@@ -5478,6 +5477,7 @@ control_calls! {
 }
 
 control_calls! {
+    fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
     fn loom_editor_wheel(id:u64,offset:f64,limit:f64,delta:f64,phase:u64,momentum:u64,bouncing:bool) -> scroll::EditorScroll = Default::default(),
         crate::text_editor::edit(id, |editor| editor.wheel.turn(offset,limit,delta,phase,momentum,bouncing));
     fn loom_scroll_placed(over:f64,old:f64,offset:f64,placed:f64) -> bool = false, (over-old).abs()<0.5 && (over!=0. || offset==placed);

@@ -15,6 +15,16 @@ use loom_runtime::{
 use loom_text_tools::composed_sequence;
 use std::{cell::RefCell, ops::Range, sync::Arc};
 
+#[repr(C)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub index: usize,
+    pub character: usize,
+    pub letter: usize,
+    pub nearest: usize,
+    pub upstream: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Typing {
     pub style: Arc<Style>,
@@ -221,7 +231,7 @@ impl Layout {
         }
     }
 
-    pub fn index_at(&mut self, point: Point) -> usize {
+    fn insertion(&mut self, point: Point, character: usize, fraction: f64) -> usize {
         let length = self.text().len();
         if length == 0 || point.y < 0. {
             return 0;
@@ -230,7 +240,6 @@ impl Layout {
         if past_end(point.y, bottom, self.last_empty_line()) {
             return length;
         }
-        let (character, fraction) = self.hit(point);
         if character >= length {
             return length;
         }
@@ -255,19 +264,22 @@ impl Layout {
         snap(letter.start, letter.len(), fraction)
     }
 
-    pub fn character_at(&mut self, point: Point) -> usize {
-        let index = self.index_at(point);
-        if index == 0 || index == self.text().len() {
-            index
-        } else {
-            self.hit(point).0
+    pub fn pick(&mut self, point: Point) -> Hit {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return Hit::default();
         }
-    }
-
-    pub fn is_upstream(&mut self, point: Point, index: usize) -> bool {
+        let (letter, fraction) = self.hit(point);
+        let index = self.insertion(point, letter, fraction);
+        let character = if index == 0 || index == self.text().len() { index } else { letter };
+        let nearest = if fraction <= 0.5 || self.text().is_empty() {
+            letter
+        } else {
+            let end = composed_sequence(self.text().units(), letter).end;
+            end.min(self.line(letter).range.end)
+        };
         let caret = self.caret_frame(index, false);
         let other = self.caret_frame(index, true);
-        upstream(
+        let upstream = upstream(
             point,
             Point {
                 x: caret.x,
@@ -275,7 +287,8 @@ impl Layout {
             },
             other.x,
             self.is_soft_start(index),
-        )
+        );
+        Hit { index, character, letter, nearest, upstream }
     }
 
     pub fn bands(&mut self, range: &Range<usize>) -> Vec<Frame> {
@@ -353,7 +366,8 @@ impl TextGeometry for Shown<'_> {
 
     fn closest(&self, point: Point) -> Place {
         let mut layout = self.layout.borrow_mut();
-        let index = layout.index_at(point);
+        let (letter, fraction) = layout.hit(point);
+        let index = layout.insertion(point, letter, fraction);
         Place {
             index,
             upstream: layout.is_soft_start(index) && point.y < layout.caret_frame(index, false).y,

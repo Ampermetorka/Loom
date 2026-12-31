@@ -2,7 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes, keep, with};
 use loom_render::text::editor::{
-    Attachment, Cell, Edge, Editor, Font, Given, Layout, ParagraphStyle, Room, Rules, Selection,
+    Attachment, Cell, Edge, Editor, Font, Given, Hit, Layout, ParagraphStyle, Room, Rules, Selection,
     Place, Settings, Style, Styled, Typing, Words,
 };
 use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
@@ -442,20 +442,8 @@ pub fn erased(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub fn hit(id: u64, input: &[u8]) -> LoomBridgeAnswer {
-    answer(id, |editor, output| {
-        let mut input = Input(input);
-        let point = input.point()?;
-        input.end(())?;
-        let layout = &mut editor.layout;
-        let index = layout.index_at(point);
-        output.count(index);
-        output.count(layout.character_at(point));
-        output.count(layout.hit(point).0);
-        output.count(layout.nearest(point));
-        output.flag(layout.is_upstream(point, index));
-        Some(())
-    })
+pub fn hit(id: u64, x: f64, y: f64) -> Hit {
+    edit(id, |editor| editor.layout.pick(Point { x, y }))
 }
 
 pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {

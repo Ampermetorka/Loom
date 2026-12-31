@@ -182,7 +182,7 @@ fn a_click_past_the_text_stays_before_the_whole_line_break() {
     for ending in ["\n", "\r", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
         let mut layout = plain(&format!("ab{ending}cd"), 200.);
         let point = Point { x: 180., y: 1. };
-        assert_eq!(layout.index_at(point), 2, "{ending:?}");
+        assert_eq!(layout.pick(point).index, 2, "{ending:?}");
     }
 }
 
@@ -197,11 +197,8 @@ fn the_end_of_a_wrapped_line_is_upstream() {
     grid.select(4);
     same(&[grid.caret()], &[frame(0., 20., 1., 20.)]);
     let point = Point { x: 200., y: 10. };
-    let index = grid.editor.layout.index_at(point);
-    assert_eq!(
-        (index, grid.editor.layout.is_upstream(point, index)),
-        (4, true)
-    );
+    let hit = grid.editor.layout.pick(point);
+    assert_eq!((hit.index, hit.upstream), (4, true));
 }
 
 #[test]
@@ -286,7 +283,7 @@ fn accessibility_reads_lines_and_rects() {
         &[frame(0., 0., 40., 40.)],
     );
     assert_eq!(segments[0].range, 2..4);
-    assert_eq!(layout.character_at(Point { x: 11., y: 25. }), 5);
+    assert_eq!(layout.pick(Point { x: 11., y: 25. }).character, 5);
     assert_eq!(rows(&mut grid("", 4).editor.layout), []);
 }
 

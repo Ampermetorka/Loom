@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !LOOM_PORTABLE
 import AppKit
 #endif
+import CLoomBridge
 import Foundation
 import LoomCore
 @testable import LoomUI
@@ -17,7 +18,7 @@ final class TextEditorEventsTests: XCTestCase {
         var caret: CGRect?
         var line: CGRect
         var used: CGRect
-        var hits: [(point: CGPoint, hit: TextEditorHit)]
+        var hits: [(point: CGPoint, hit: LoomEditorHit)]
     }
 
     private struct Round {
@@ -46,10 +47,10 @@ final class TextEditorEventsTests: XCTestCase {
             return length > 0 ? NSRange(location: pose.head, length: length) : nil
         }
 
-        override func hit(_ point: CGPoint) -> TextEditorHit {
+        override func hit(_ point: CGPoint) -> LoomEditorHit {
             if let known = step?.hits.first(where: { abs($0.point.x - point.x) < 0.01 && abs($0.point.y - point.y) < 0.01 }) { return known.hit }
             wrong.append("nothing was asked at \(point)")
-            return TextEditorHit()
+            return LoomEditorHit()
         }
 
         override var used: CGRect { step?.used ?? super.used }
@@ -121,7 +122,7 @@ final class TextEditorEventsTests: XCTestCase {
             if !event[2].isEmpty { step.marked = range(numbers(event[2])) }
             for press in place.dropFirst(8).map(numbers) where press.count == 5 {
                 let index = Int(press[2]), character = Int(press[4])
-                step.hits.append((CGPoint(x: press[0], y: press[1]), TextEditorHit(index: index, character: character, letter: character, nearest: index, isUpstream: press[3] != 0)))
+                step.hits.append((CGPoint(x: press[0], y: press[1]), LoomEditorHit(index: index, character: character, letter: character, nearest: index, isUpstream: press[3] != 0)))
             }
             rounds[rounds.count - 1].steps.append(step)
         }

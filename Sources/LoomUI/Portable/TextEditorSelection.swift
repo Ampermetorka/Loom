@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -76,7 +77,7 @@ extension LoomTextEditor {
         shown(lines.caret(at: min(max(0, index), length), upstream: isUpstream(at: index)))
     }
 
-    func hit(_ point: CGPoint) -> TextEditorHit { lines.hit(CGPoint(x: point.x - textInset.width, y: point.y - textOriginY)) }
+    func hit(_ point: CGPoint) -> LoomEditorHit { lines.hit(CGPoint(x: point.x - textInset.width, y: point.y - textOriginY)) }
 
     public func index(at point: CGPoint) -> Int { hit(point).index }
 

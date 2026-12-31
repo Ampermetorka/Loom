@@ -44,14 +44,6 @@ struct TextEditorPlaces {
     var picture: LoomRustReader?
 }
 
-struct TextEditorHit {
-    var index = 0
-    var character = 0
-    var letter = 0
-    var nearest = 0
-    var isUpstream = false
-}
-
 struct TextEditorPose {
     var anchor: Int
     var head: Int
@@ -377,18 +369,9 @@ class TextEditorLines {
         character < storage.length ? places(NSRange(location: character, length: 1)).segments.first : nil
     }
 
-    func hit(_ point: CGPoint) -> TextEditorHit {
+    func hit(_ point: CGPoint) -> LoomEditorHit {
         settle()
-        var packet = TextEditorPacket(), hit = TextEditorHit()
-        packet.point(point)
-        if var reader = ask({ loom_editor_hit($0, packet.bytes, packet.bytes.count) }) {
-            hit.index = reader.count() ?? 0
-            hit.character = reader.count() ?? 0
-            hit.letter = reader.count() ?? 0
-            hit.nearest = reader.count() ?? 0
-            hit.isUpstream = reader.flag() ?? false
-        }
-        return hit
+        return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y))
     }
 
     func words(around index: Int) -> TextEditorWords {

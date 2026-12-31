@@ -14,6 +14,6 @@ pub use drawing::Underline;
 pub use keys::{Editor, Place, Selection, Words};
 pub use layout::{Layout, Room, Row, Rules, Segment, Settings, UNLIMITED};
 pub use lines::{Cell, Given};
-pub use selection::{Typing, empty_caret};
+pub use selection::{Hit, Typing, empty_caret};
 pub use shaping::{HOST, Host, Letter};
 pub use source::{Attachment, Edge, Font, ParagraphStyle, Style, Styled, Text};

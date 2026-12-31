@@ -1098,10 +1098,10 @@ fn a_point_right_of_the_middle_belongs_to_the_next_letter() {
     let mut laid = plain("ae\u{301} b", width("ae\u{301} "));
     let nearest = |laid: &mut Layout, at: usize, part: f64| {
         let letter = laid.frame(&(at..at + 1)).unwrap();
-        laid.nearest(Point {
+        laid.pick(Point {
             x: letter.x + letter.width * part,
             y: letter.y + 1.,
-        })
+        }).nearest
     };
     assert_eq!(nearest(&mut laid, 0, 0.4), 0);
     assert_eq!(nearest(&mut laid, 0, 0.6), 1);
@@ -1109,7 +1109,7 @@ fn a_point_right_of_the_middle_belongs_to_the_next_letter() {
     assert_eq!(nearest(&mut laid, 1, 0.6), 3);
     assert_eq!(nearest(&mut laid, 3, 0.9), 4);
     assert_eq!(laid.line(4).range, 4..5);
-    assert_eq!(plain("", 100.).nearest(Point { x: 5., y: 5. }), 0);
+    assert_eq!(plain("", 100.).pick(Point { x: 5., y: 5. }).nearest, 0);
 }
 
 #[test]

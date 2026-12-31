@@ -813,12 +813,8 @@ fn play(name: &str, accuracy: f64, apart: &[(usize, &str)]) {
                 x: press[0],
                 y: press[1],
             };
-            let index = layout.index_at(point);
-            let mine = [
-                index,
-                layout.is_upstream(point, index).into(),
-                layout.character_at(point),
-            ];
+            let hit = layout.pick(point);
+            let mine = [hit.index, hit.upstream.into(), hit.character];
             presses += 1;
             if mine.map(|value| value as f64) != press[2..] {
                 wrong.0.push(format!(

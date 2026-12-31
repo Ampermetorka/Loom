@@ -8,7 +8,6 @@ use loom_runtime::{
     controls::{Point, tooltip::starts_right_to_left},
     model::Frame,
 };
-use loom_text_tools::composed_sequence;
 use std::{ops::Range, sync::Arc};
 
 pub const UNLIMITED: f64 = 10_000_000.;
@@ -695,15 +694,6 @@ impl Layout {
         let window = paragraph.window_at(y);
         let (character, fraction) = window.line_at(y - window.top).hit(point.x);
         (self.starts[index] + window.start + character, fraction)
-    }
-
-    pub fn nearest(&mut self, point: Point) -> usize {
-        let (character, fraction) = self.hit(point);
-        if fraction <= 0.5 || self.text.is_empty() {
-            return character;
-        }
-        let end = composed_sequence(self.text.units(), character).end;
-        end.min(self.line(character).range.end)
     }
 
     pub fn attachments(&mut self) -> Vec<(usize, Frame, Point)> {
