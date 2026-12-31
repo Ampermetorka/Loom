@@ -22,6 +22,7 @@ mod linear;
 mod pagers;
 mod perspective;
 mod picture;
+mod pins;
 mod pointer;
 mod press;
 mod press_scale;

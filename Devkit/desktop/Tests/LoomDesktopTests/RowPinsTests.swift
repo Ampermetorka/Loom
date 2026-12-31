@@ -11,16 +11,6 @@ final class RowPinsTests: XCTestCase {
     state rows = range(40)
     ScrollView { List(spacing: 0) { for row in rows key row { Rect().id("row-\\(row)").frame(height: 50).fillWidth() }.rowHeight(50) } }.fillWidth().fillHeight()
     """
-    private static let nested = """
-    state rows = range(40)
-    VStack(spacing: 0) {
-        Rect().frame(height: 33).fillWidth()
-        ScrollView { VStack(spacing: 0) {
-            Rect().frame(height: 77).fillWidth()
-            List(spacing: 5) { for row in rows key row { Rect().frame(height: 40 + row % 3 * 13.3).fillWidth() }.rowHeight(40 + row % 3 * 13.3) }.padding(top: 9)
-        } }.fillWidth().fillHeight()
-    }.fillWidth().fillHeight()
-    """
     private static let fits = """
     state rows = range(40)
     ViewThatFits {
@@ -49,11 +39,6 @@ final class RowPinsTests: XCTestCase {
         }
         for day in range(4) key day { Rect().frame(height: 20).fillWidth().rowPin(id: "d\\(day)", from: day * 10, until: day < 3 ? day * 10 + 10 : nil, line: 8).id("d\\(day)") }
     }.fillWidth().fillHeight()
-    """
-    private static let photos = log + """
-    ZStack(alignment: .topLeading) { VStack(spacing: 0) { Rect().frame(height: 9).fillWidth(); ZStack(alignment: .topLeading) {
-        for run in range(4) key run { Circle().frame(width: 36, height: 36).rowPin(id: "p\\(run)", from: run * 5, to: run * 5 + 3, line: 10, edge: .bottom, top: 3, bottom: 7).id("p\\(run)") }
-    }.padding(left: 6, top: 11) } }.fillWidth().fillHeight()
     """
     private static let changing = log + """
     state split = false
@@ -155,25 +140,6 @@ final class RowPinsTests: XCTestCase {
         XCTAssertEqual(heard, [[.string("d1"), .bool(false)], [.string("d2"), .bool(true)]])
     }
 
-    func testThePinsStandWhereLoomUIPutsThem() throws {
-        let days = ["d0", "d1", "d2", "d3"], topics = ["t0", "t3", "t14", "t26"], photos = ["p0", "p1", "p2", "p3"]
-        let cases: [(name: String, pair: Pair, ids: [String], tops: [(CGFloat, [CGFloat])])] = try [
-            ("days", Pair(Self.days), days, [(0, [8, 500, 1000, 1500]), (481, [-1, 19, 519, 1019]), (518, [-38, 8, 482, 982]), (999, [-519, -19, 8, 501]), (1699.5, [-1220, -720, -220, 8]), (640.3, [-160, 8, 360, 860])]),
-            ("the alternative that fits", Pair(Self.days, over: Self.fits), days, [(481, [-1, 19, 519, 1019])]),
-            ("levels", Pair(Self.topics), topics + days, [(0, [28, 150, 700, 1300, 8, 500, 1000, 1500]), (444, [-318, 28, 256, 856, 8, 56, 556, 1056]), (481, [-355, 39, 219, 819, -1, 19, 519, 1019]), (1699.5, [-1574, -1024, -424, 28, -1220, -720, -220, 8])]),
-            ("bottom", Pair(Self.photos), photos, [(0, [157, 254, 503, 753]), (444, [-287, -37, 213, 309]), (518, [-361, -111, 139, 254]), (640.3, [-483, -233, 17, 254])]),
-            ("nested", Pair(Self.topics, over: Self.nested), topics + days, [(37, [102, 257, 885, 1584, 82, 652, 1235, 1831]), (640.3, [-370, 68, 282, 981, 28, 49, 632, 1228]), (999, [-729, -101, 61, 622, -330, 41, 273, 869])]),
-            ("half points", Pair(Self.photos, over: Self.nested, scale: 2), photos, [(37, [254, 363, 654.5, 959.5]), (444, [-153, 151.5, 254, 552.5]), (640.3, [-349.5, -44.5, 233.5, 356])]),
-            ("right to left", Pair(Self.photos, over: Self.nested, rightToLeft: true), photos, [(37, [254, 363, 655, 959]), (444, [-153, 152, 254, 552]), (640.3, [-349, -45, 234, 356])]),
-        ]
-        for test in cases {
-            for (offset, tops) in test.tops {
-                test.pair.scroll(to: offset)
-                check(test.pair.tops(test.ids), tops, "\(test.name) at \(offset)")
-            }
-        }
-    }
-
     func testThePinsAreDrawnWhereTheyStand() throws {
         let pins = "Rect().fill(\"#c00000\").frame(height: 20).fillWidth()"
         let pair = try Pair("ZStack(alignment: .topLeading) { \(pins).rowPin(from: 0, to: 9, line: 8); \(pins).rowPin(from: 10, to: 19, line: 8); \(pins).rowPin(from: 99) }.fillWidth().fillHeight()")
@@ -183,34 +149,6 @@ final class RowPinsTests: XCTestCase {
         pair.list.wakeForReading()
         pair.scroll.settleScroll(at: 430)
         XCTAssertEqual(try pictureData(pair.page, options), try pictureData(twin, options))
-    }
-
-    func testRowsArriveAndLeaveWhileAPinFloats() throws {
-        let pair = try Pair(Self.changing), ids = ["date", "next", "whole"]
-        XCTAssertEqual(pair.log(), ["rows 0 11"])
-        pair.scroll(to: 330)
-        check(pair.tops(ids), [8, 470, 190])
-        XCTAssertEqual(pair.log(), ["rows 0 18", "date true true", "whole true true", "scroll true"])
-        for (rows, offset, tops, log) in [
-            (Array(-3..<40), 480, [8, 470, 190], ["rows 3 21"]),
-            ((-3..<40).filter { $0 != 4 }, 430, [8, 470, 190], ["rows 2 20", "date false false"]),
-            (Array(-3..<12), 450, [8, 470, 220], ["rows 3 14"]),
-            (Array(-3..<48), 450, [8, 500, 220], ["rows 3 20", "date true true"]),
-            (Array(-5..<46), 550, [8, 500, 220], []),
-        ] as [([Int], CGFloat, [CGFloat], [String])] {
-            pair.set(rows: rows)
-            pair.frame()
-            XCTAssertEqual(pair.list.shownOffset(of: pair.scroll).y, offset)
-            check(pair.tops(ids), tops, "\(rows)")
-            XCTAssertEqual(pair.log(), log, "\(rows)")
-        }
-        pair.pins.runtime.set("split", .bool(true))
-        pair.frame()
-        check(pair.tops(["whole", "part"]), [220, 70])
-        XCTAssertLessThan(pair.tops(["late"])[0], -1000)
-        pair.set(rows: [])
-        pair.frame()
-        XCTAssertEqual(pair.log().filter { $0.hasSuffix("false false") }, ["date false false", "part false false", "whole false false"])
     }
 
     func testRowsReplacedOrSwappedOneForOneAreFoundByTheirKeys() throws {
@@ -636,23 +574,6 @@ final class RowPinsTests: XCTestCase {
         XCTAssertGreaterThan(seen.count, 5)
     }
 
-    func testAHeldPinTravelsFromItsOldLeaderToTheNew() throws {
-        let pair = try Pair(Self.topics)
-        for (from, to, tops, paths) in [
-            (440, 460, [60, 8, 40], [[-32, -19.90, -10.09, -2.99, 0], [0, 0, 0, 0, 0], [20, 12.44, 6.31, 1.87, 0]]),
-            (470, 520, [28, -40, 8], [[22, 13.68, 6.94, 2.06, 0], [48, 31.09, 15.77, 4.67, 0], [22, 3.09, 0, 0, 0]]),
-        ] as [(CGFloat, CGFloat, [CGFloat], [[CGFloat]])] {
-            pair.scroll(to: from)
-            pair.frame(after: 1)
-            pair.pins.holdRowPins()
-            pair.scroll(to: to)
-            pair.pins.releaseRowPins(duration: 0.2)
-            pair.frame()
-            check(pair.tops(["t3", "d0", "d1"]), tops)
-            for (found, path) in zip(pair.paths(["t3", "d0", "d1"], over: 0.2), paths) { check(found, path, "to \(to)") }
-        }
-    }
-
     func testAPinSlidesFromOneLeaderToTheNext() throws {
         let pair = try Pair(Self.topics)
         pair.scroll(to: 440)
@@ -811,24 +732,6 @@ final class RowPinsTests: XCTestCase {
         XCTAssertEqual(pair.list.shownOffset(of: pair.scroll).y, 485)
         pair.frame()
         XCTAssertEqual(pair.pins.painter.rowPins?.moved, false)
-    }
-
-    func testTheDocumentBuildsOnlyThePinsNearTheViewport() throws {
-        let pair = try Pair("""
-        state near = [0, -1]
-        on rowPinRows(first, last) { near = [first, last] }
-        ZStack(alignment: .topLeading) {
-            for run in filter(range(100), run => run * 4 + 3 >= near[0] && run * 4 <= near[1]) key run {
-                Rect().frame(width: 30, height: 30).rowPin(from: run * 4, to: run * 4 + 3, edge: .bottom).id("p\\(run)")
-            }
-        }.fillWidth().fillHeight()
-        """)
-        pair.set(rows: Array(0..<400))
-        pair.frame()
-        pair.scroll(to: 10_000)
-        check(pair.tops(["p51", "p50"]), [270, 170])
-        XCTAssertNil(pair.pin("p0"))
-        XCTAssertNil(pair.pin("p99"))
     }
 
     func testPinsUnderTheListGetOneMoreFrameAfterItMoved() throws {

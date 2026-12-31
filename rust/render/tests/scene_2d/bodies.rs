@@ -1,5 +1,8 @@
 use super::{stage::*, *};
-use loom_runtime::display::{Effect, Step};
+use loom_runtime::{
+    controls::Point,
+    display::{Effect, Step},
+};
 
 fn opened(source: &str) -> Stage {
     stage(source, Trust::App, 400., 600.)
@@ -93,6 +96,302 @@ ZStack(align: .topLeading) {
 
 fn desktop_world(source: &str) -> Stage {
     stage(source, Trust::App, 320., 480.)
+}
+
+#[test]
+fn the_card_hits_the_post_then_sleeps_in_its_original_layout() {
+    let mut page = desktop_world(DESKTOP_CARD);
+    let frame = page.frame("a");
+    close(page.place("a")[1], 63., 0.001);
+    seconds(&mut page, 0.25);
+    close(page.place("a")[1], 63. + 0.5 * 1600. * 0.25 * 0.25, 8.);
+    assert!(page.state("hits").list().is_empty());
+    seconds(&mut page, 0.3);
+    let hits = page.state("hits");
+    let first = hits.list().first().unwrap();
+    assert!([Is::text("a|post"), Is::text("post|a")].contains(first));
+    seconds(&mut page, 6.);
+    assert_eq!(page.state("rests"), Is::Int(1));
+    assert_eq!(page.frame("a"), frame);
+    assert!(page.place("a")[1] > 200.);
+    let steps = page.steps();
+    assert!(!page.running());
+    assert_eq!(page.scene(|s| s.next_wake()), None);
+    assert!(!page.page.snapshot().unwrap().moves_on);
+    seconds(&mut page, 0.5);
+    assert_eq!(page.steps(), steps);
+    assert_eq!(page.state("rests"), Is::Int(1));
+}
+
+#[test]
+fn a_flat_landing_reports_one_collision_at_the_impact_speed() {
+    let mut page = desktop_world(r#"
+        state hits = 0
+        state speed = 0
+        on collide(a, b, v) { hits += 1; speed = v }
+        Physics(gravity: [0, 1000], bounds: false) {
+            Rect().frame(width: 60, height: 40).offset(x: 100, y: 0).body(.dynamic).id("card")
+            Rect().frame(width: 320, height: 20).offset(x: 0, y: 240).body(.static).id("floor")
+        }.frame(width: 320, height: 480)
+    "#);
+    seconds(&mut page, 3.);
+    assert_eq!(page.state("hits"), Is::Int(1));
+    close(page.state("speed").number(), (2_f64 * 1000. * 200.).sqrt(), 20.);
+    close(page.place("card")[1], 220., 1.);
+    assert!(!page.page.snapshot().unwrap().moves_on);
+}
+
+#[test]
+fn the_paused_card_stays_in_place_without_frames_and_resumes_its_fall() {
+    let mut page = desktop_world(DESKTOP_CARD);
+    seconds(&mut page, 0.2);
+    page.set("still", Input::Bool(true));
+    let place = page.place("a");
+    assert!(!page.page.snapshot().unwrap().moves_on);
+    seconds(&mut page, 1.);
+    assert_eq!(page.place("a"), place);
+    page.set("still", Input::Bool(false));
+    seconds(&mut page, 0.1);
+    assert!(page.place("a")[1] > place[1] + 20.);
+}
+
+#[test]
+fn the_card_follows_the_moved_post_and_resized_floor_until_the_world_is_removed() {
+    let mut page = desktop_world(DESKTOP_CARD);
+    seconds(&mut page, 5.);
+    assert_eq!(page.bodies(), 3);
+    assert!(page.place("a")[1] <= 480.);
+    page.set("x", Input::Int(250));
+    close(page.place("post")[0], 272., 0.01);
+    seconds(&mut page, 5.);
+    let y = page.place("a")[1];
+    assert!(y > 480. - 87. && y < 480. - 42.);
+    assert!(!page.page.snapshot().unwrap().moves_on);
+    page.set("height", Input::Int(900));
+    seconds(&mut page, 5.);
+    assert!(page.place("a")[1] > 900. - 87.);
+    page.set("shown", Input::Bool(false));
+    let hidden = page.page.snapshot().unwrap();
+    assert!(hidden.display.drawing().is_none());
+    assert!(!hidden.moves_on);
+    page.set("shown", Input::Bool(true));
+    assert_eq!(page.bodies(), 3);
+    close(page.place("a")[1], 63., 0.001);
+}
+
+#[test]
+fn the_button_sets_the_velocity_and_finds_the_body_before_it_moves() {
+    let mut page = desktop_world(r#"
+        import p2d
+        state ball = [0, 0] from p2d.position("ball", 0)
+        state under = ""
+        VStack(spacing: 0, align: .leading) {
+            Physics(gravity: [0, 0]) {
+                Circle().frame(width: 40, height: 40).offset(x: 20, y: 20).body(.dynamic).id("ball")
+            }.frame(width: 320, height: 400)
+            Button("Go") {
+                p2d.velocity("ball", 100, 0)
+                under = p2d.pointQuery(40, 40) ?? "none"
+            }.frame(width: 320, height: 40).id("go")
+        }.frame(width: 320, height: 480)
+    "#);
+    seconds(&mut page, 1.);
+    assert!(!page.page.snapshot().unwrap().moves_on);
+    let button = page.frame("go");
+    page.tap(button.x + button.width / 2., button.y + button.height / 2.);
+    assert_eq!(page.state("under"), Is::text("ball"));
+    seconds(&mut page, 0.5);
+    close(page.state("ball").list()[0].number(), 90., 3.);
+    close(page.place("ball")[0], 90., 3.);
+}
+
+#[test]
+fn two_worlds_have_separate_gravity_and_the_second_takes_the_drag() {
+    let mut page = desktop_world(r#"
+        import p2d
+        HStack(spacing: 0) {
+            Physics(gravity: [0, 1000]) { Rect().frame(width: 20, height: 20).body(.dynamic, drag: true).id("left") }.frame(width: 160, height: 480)
+            Physics(gravity: [0, 0]) { Rect().frame(width: 20, height: 20).body(.dynamic, drag: true).id("right") }.frame(width: 160, height: 480)
+        }.frame(width: 320, height: 480)
+    "#);
+    seconds(&mut page, 0.4);
+    assert_eq!(page.usage().worlds, 2);
+    assert!(page.pose("left").unwrap()[1] + 10. > 60.);
+    close(page.pose("right").unwrap()[1] + 10., 10., 0.001);
+    assert!(page.pointer(4, [170., 10.]));
+    page.pointer(5, [250., 200.]);
+    seconds(&mut page, 0.5);
+    page.pointer(6, [250., 200.]);
+    assert!(page.pose("right").unwrap()[1] + 10. > 100.);
+}
+
+#[test]
+fn a_static_body_only_resyncs_after_a_change() {
+    let mut page = desktop_world(r#"
+        state x = 0
+        Physics(gravity: [0, 0]) {
+            Rect().frame(width: 20, height: 20).offset(x: x, y: 20).body(.static).id("post")
+        }
+    "#);
+    let stats = |page: &Stage| page.scene(|s| s.physics_stats().unwrap());
+    page.step(&[]);
+    let initial = stats(&page).3;
+    page.step(&[]);
+    assert_eq!(stats(&page).3, initial);
+    page.set("x", Input::Int(40));
+    let changed = stats(&page);
+    assert_ne!(changed.3, initial);
+    assert_eq!(changed.0, 1);
+    close(page.place("post")[0], 50., 0.001);
+    page.surface.viewport = Size { width: 400., height: 500. };
+    page.step(&[]);
+    assert_ne!(stats(&page).3, changed.3);
+    assert_eq!(stats(&page).0, 1);
+}
+
+#[test]
+fn a_spring_lags_only_behind_scrolls_it_saw() {
+    use loom_runtime::controls::{
+        actions::Tap,
+        batch::{Change, Input as Touch, TimedInput},
+        wheel::Phase,
+    };
+
+    let wheel = |page: &mut Stage, expected| {
+        let event = Touch::Wheel {
+            point: Point { x: 100., y: 100. }, dx: 0., dy: -30., precise: true,
+            phase: Phase::None, momentum: Phase::None, modifiers: 0, inverted: false,
+        };
+        let input = [TimedInput { time: page.surface.now, event }];
+        let (_, changes) = page.page.step_inputs(&[], &input, page.surface, &mut Words, |_, _, _| Tap::default()).unwrap();
+        assert!(matches!(changes, [Change::Scroll { offset, .. }] if *offset == expected));
+    };
+
+    let mut page = desktop_world(r#"
+        ScrollView {
+            VStack(spacing: 0) {
+                Physics(gravity: [0, 0], inertia: 1) {
+                    Rect().fill("blue").frame(width: 40, height: 40).offset(x: 20, y: 200).body(.dynamic).joint(kind: .spring, hertz: 3).id("row")
+                }.frame(width: 320, height: 480)
+                Rect().frame(width: 320, height: 600)
+            }
+        }.frame(width: 320, height: 480)
+    "#);
+    seconds(&mut page, 1.);
+    assert!(!page.page.snapshot().unwrap().moves_on);
+    close(page.drawn("row")[1], 220., 0.01);
+    wheel(&mut page, 30.);
+    close(page.drawn("row")[1], 220., 0.5);
+    assert!(page.page.snapshot().unwrap().moves_on);
+    seconds(&mut page, 6.);
+    close(page.drawn("row")[1], 190., 0.5);
+
+    let mut page = desktop_world(r#"
+        state shown = true
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    if shown {
+                        Physics(gravity: [0, 0], inertia: 1) {
+                            Rect().fill("blue").frame(width: 40, height: 40).offset(x: 20, y: 200).body(.dynamic).joint(kind: .spring, hertz: 3).id("row")
+                        }.frame(width: 320, height: 480)
+                    }
+                }.frame(width: 320, height: 480)
+                Rect().frame(width: 320, height: 600)
+            }
+        }.frame(width: 320, height: 480)
+    "#);
+    seconds(&mut page, 1.);
+    wheel(&mut page, 30.);
+    seconds(&mut page, 6.);
+    page.set("shown", Input::Bool(false));
+    wheel(&mut page, 60.);
+    seconds(&mut page, 1.);
+    page.set("shown", Input::Bool(true));
+    close(page.drawn("row")[1], 160., 0.5);
+}
+
+#[test]
+fn the_turned_bar_moves_the_child_its_hit_and_the_position_record_together() {
+    let mut page = desktop_world(r#"
+        import p2d
+        state taps = 0
+        state rotation = -1 from p2d.angle("bar", 0)
+        state allBodies = [:] from p2d.positions(0)
+        on turn() { p2d.place("bar", 160, 300, 90) }
+        Physics(gravity: [0, 0]) {
+            ZStack(align: .topLeading) {
+                Rect().fill("blue").frame(width: 20, height: 20).onTap { taps += 1 }.id("corner")
+            }.frame(width: 120, height: 20).offset(x: 100, y: 100).body(.dynamic).id("bar")
+        }.frame(width: 320, height: 480)
+    "#);
+    page.handle("turn", &[]);
+    seconds(&mut page, 1. / 30.);
+    close(page.pose("bar").unwrap()[3], 1., 1e-5);
+    assert_eq!(page.state("rotation").number(), 90.);
+    let place = Is::List(vec![Is::Double(160.), Is::Double(300.), Is::Double(90.)]);
+    assert_eq!(page.state("allBodies"), Is::Record(vec![("bar".into(), place)]));
+    close(page.place("bar")[0], 160., 0.01);
+    close(page.place("bar")[1], 300., 0.01);
+    let [x, y] = page.drawn("corner");
+    close(x, 160., 0.01);
+    close(y, 250., 0.01);
+    let corner = page.page.named_instance("corner").unwrap();
+    let bar = page.page.named_instance("bar").unwrap();
+    assert!(page.page.hits_at(Point { x, y }).unwrap().iter().any(|h| h.instance == corner));
+    assert!(page.page.hits_at(Point { x: 110., y: 110. }).unwrap().iter().all(|h| h.instance != corner && h.instance != bar));
+    page.tap(x, y);
+    assert_eq!(page.state("taps"), Is::Int(1));
+}
+
+#[test]
+fn a_soft_body_moves_its_hit_and_sleeps_again_after_a_drag() {
+    let mut page = desktop_world(r##"
+        Physics(gravity: [0, 900]) {
+            Circle().frame(width: 80, height: 80).background("#ff0000").offset(x: 40, y: 20).body(.soft, drag: true).id("it")
+        }.frame(width: 320, height: 480)
+    "##);
+    let it = page.page.named_instance("it").unwrap();
+    let start = page.page.inspected_frame(it).unwrap();
+    let origin = Point { x: start.x + start.width / 2., y: start.y + start.height / 2. };
+    seconds(&mut page, 12.);
+    let end = page.page.inspected_frame(it).unwrap();
+    let (x, y) = (end.x + end.width / 2., end.y + end.height / 2.);
+    assert!(y > origin.y + 200.);
+    assert!(page.page.hits_at(Point { x, y }).unwrap().iter().any(|h| h.instance == it));
+    assert!(page.page.hits_at(origin).unwrap().iter().all(|h| h.instance != it));
+    assert!(!page.running());
+    assert!(page.pointer(4, [x, y]));
+    for i in 1..=20 {
+        let i = f64::from(i);
+        page.pointer(5, [x + i * 6., y - i * 3.]);
+        page.tick(1. / 60.);
+    }
+    seconds(&mut page, 1.);
+    let held = page.page.inspected_frame(it).unwrap();
+    assert!(held.x + held.width / 2. > x + 60.);
+    page.pointer(6, [x + 120., y - 60.]);
+    seconds(&mut page, 12.);
+    assert!(!page.running());
+}
+
+#[test]
+fn resetting_a_world_restores_the_broken_body_and_its_hit() {
+    let mut page = desktop_world(r#"
+        import p2d
+        on resetWorld() { p2d.reset() }
+        Physics(gravity: [0, 1000]) {
+            Rect().fill("red").frame(width: 32, height: 32).offset(x: 40, y: 20).body(.breakable, breakImpulse: 0.005).id("fragile")
+        }.frame(width: 320, height: 480)
+    "#);
+    let fragile = page.page.named_instance("fragile").unwrap();
+    let id = page.identity("fragile").unwrap();
+    let point = Point { x: 56., y: 36. };
+    seconds(&mut page, 2.);
+    assert!(page.page.hits_at(point).unwrap().iter().all(|h| h.instance != fragile));
+    assert!(page.scene(|s| s.broken_body(id)));
+    page.handle("resetWorld", &[]);
+    assert!(page.page.hits_at(point).unwrap().iter().any(|h| h.instance == fragile));
 }
 
 #[test]
