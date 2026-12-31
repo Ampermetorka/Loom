@@ -596,6 +596,22 @@ fn reset_distinguishes_identical_and_equivalent_text() {
 }
 
 #[test]
+fn committed_digits_leave_the_cursor_relative_to_the_inserted_number() {
+    for (input, expected) in [
+        (Commit { text: "𝟚", cursor: 1 }, "12398"),
+        (Replace { start: 1, end: 1, text: "𝟚", cursor: 2 }, "12938"),
+    ] {
+        let mut field = FieldEditor::new("198", false, 0, 0);
+        field.edit.allow = "[0-9]".into();
+        apply(&mut field, None, Select { start: 1, end: 1 });
+        apply(&mut field, None, input);
+        assert_eq!(field.edit.text(), "1298");
+        apply(&mut field, None, Commit { text: "3", cursor: 1 });
+        assert_eq!(field.edit.text(), expected);
+    }
+}
+
+#[test]
 fn localized_digits_keep_the_suffix_and_undo_when_the_mark_ends_or_moves() {
     let mut field = FieldEditor::new("19", false, 4, 0);
     field.edit.allow = "[0-9]".into();
