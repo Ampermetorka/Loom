@@ -1581,6 +1581,10 @@ mod tests {
                 }
                 from = cluster.end;
             }
+            if hidden.start + hidden.count < source.len() as u32 {
+                let drawn = resources::ShapedText::prepare(source, font, &[span, colored], &plan[..1]).unwrap();
+                visible = drawn.measured_line(0, false).unwrap().width;
+            }
             assert_eq!(width, Some(visible));
         }
     }
