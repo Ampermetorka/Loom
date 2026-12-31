@@ -367,6 +367,25 @@ impl Content {
 mod tests {
     use super::is_simple_line;
 
+    #[test]
+    fn an_outline_is_only_read_up_to_its_limit() {
+        let source = format!(
+            "<svg viewBox='0 0 100 100'><path d='{}'/><path d='M0 0h1v1zM2 2Q3 3 4 2'/></svg>",
+            "M0 0".repeat(1_000)
+        );
+        let output = crate::compile(&source, &crate::Limits::APP).unwrap();
+        assert!(output.warnings.is_empty());
+        let picture = output.vector;
+        let moves = &picture.nodes[0];
+        let shape = &picture.nodes[1];
+        assert!(picture.polygons(moves, 999).is_none());
+        assert_eq!(picture.polygons(moves, 1_000).unwrap().len(), 1_000);
+        let lines = picture.polygons(shape, 256).unwrap();
+        assert_eq!(lines.iter().map(Vec::len).collect::<Vec<_>>(), [3, 9]);
+        assert!(!picture.is_simple(moves));
+        assert!(picture.is_simple(shape));
+    }
+
     fn check_vertices(path: &str, skipping: &[usize], expected: &[(f64, f64, f64)]) {
         let source = format!("<svg viewBox='0 0 32 32'><path d='M1 1L2 2'/><path d='{path}'/></svg>");
         let output = crate::compile(&source, &crate::Limits::APP).unwrap();

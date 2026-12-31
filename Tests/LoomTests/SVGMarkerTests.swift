@@ -12,18 +12,19 @@ final class SVGMarkerTests: XCTestCase {
         return decoded.content
     }
 
-    private func assertMarkerPoints(_ c: VectorContent, _ expected: [CGFloat], file: StaticString = #filePath, line: UInt = #line) {
+    private func assertMarkerPoints(_ c: VectorContent, _ expected: [CGFloat], file: StaticString = #filePath, line: UInt = #line) throws {
         var actual: [CGFloat] = []
         for (i, node) in c.nodes.enumerated() where !node.group && !node.fill.isNone {
             var transform = c.transform(node.transform)
             for group in c.nodes[..<i].reversed() where group.group && Int(group.end) > i {
                 transform = transform.concatenating(c.transform(group.transform))
             }
-            c.steps(node) { _, points in
-                for p in points {
-                    let point = CGPoint(x: p.x, y: p.y).applying(transform)
-                    actual += [point.x, point.y]
-                }
+            let verbs = c.verbs[Int(node.verbStart)..<Int(node.verbStart + node.verbCount)]
+            let count = try verbs.reduce(0) { try $0 + XCTUnwrap(VectorVerb(rawValue: $1)).pointCount }
+            let offset = Int(node.pointStart)
+            for i in stride(from: offset, to: offset + 2 * count, by: 2) {
+                let point = CGPoint(x: CGFloat(c.points[i]), y: CGFloat(c.points[i + 1])).applying(transform)
+                actual += [point.x, point.y]
             }
         }
         XCTAssertEqual(actual.count, expected.count, file: file, line: line)
@@ -42,6 +43,6 @@ final class SVGMarkerTests: XCTestCase {
                 fill="none" stroke="black" stroke-width="2" marker-end="url(#m)"/>
         </g>
         """)
-        assertMarkerPoints(c, [30, 35, 42, 59, 26, 77])
+        try assertMarkerPoints(c, [30, 35, 42, 59, 26, 77])
     }
 }

@@ -1927,18 +1927,6 @@ mod tests {
     }
 
     #[test]
-    fn vector_bounds_use_the_selected_points_and_stop_before_a_broken_curve() {
-        let verbs = [1, 0, 2, 0, 3];
-        let points = [80., 90., 0., 0., 2., 4., 4., 0., 7., 8., 99., 100.];
-        let part = VectorPathPart { verb: 1, count: 4, point: 2, a: 0., b: 1., c: -1., d: 0., tx: 5., ty: 6. };
-        let bounds = |part, moves| loom_vector_path_bounds(part, verbs.as_ptr(), verbs.len(), points.as_ptr(), points.len(), moves);
-        assert_eq!(bounds(part, false), LoomVectorRect { x: 3., y: 6., width: 2., height: 4. });
-        assert_eq!(bounds(part, true), LoomVectorRect { x: -3., y: 6., width: 8., height: 7. });
-        assert_eq!(bounds(VectorPathPart { count: 1, ..part }, false), NO_PATH_BOUNDS);
-        assert_eq!(bounds(VectorPathPart { point: -1, ..part }, true), NO_PATH_BOUNDS);
-    }
-
-    #[test]
     fn shader_handles_are_typed_and_a_run_is_bounded_before_execution() {
         const L: u64 = 1 << 32;
         let words = [
@@ -4155,36 +4143,6 @@ control_calls! {
             }
             Some(PathSize { length: path.length, whole })
         })).unwrap_or_default()
-    };
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct VectorPathPart {
-    verb: i32,
-    count: i32,
-    point: i32,
-    a: f64,
-    b: f64,
-    c: f64,
-    d: f64,
-    tx: f64,
-    ty: f64,
-}
-
-const NO_PATH_BOUNDS: LoomVectorRect = LoomVectorRect { x: 0., y: 0., width: -1., height: 0. };
-
-control_calls! {
-    fn loom_vector_path_bounds(part:VectorPathPart,verbs:*const u8,n:usize,points:*const f32,m:usize,moves:bool) -> LoomVectorRect = NO_PATH_BOUNDS, {
-        lend(verbs, n, |verbs| lend(points, m, |points| {
-            let verbs = verbs?.get(part.verb as usize..)?;
-            let verbs = &verbs[..verbs.len().min(usize::try_from(part.count).ok()?)];
-            let points = points?.get(part.point as usize..)?.chunks_exact(2).map(|p| {
-                let (x, y) = (f64::from(p[0]), f64::from(p[1]));
-                [part.a * x + part.c * y + part.tx, part.b * x + part.d * y + part.ty]
-            });
-            loom_vectors::extent::prefix_bounds(verbs, points, moves)
-        })).unwrap_or(NO_PATH_BOUNDS)
     };
 }
 

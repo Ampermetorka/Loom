@@ -49,6 +49,67 @@ fn curve_uses_its_outline_and_optionally_the_move() {
     ));
 }
 
+#[test]
+fn quadratic_bounds_use_the_internal_extremum() {
+    let frame = path_bounds(
+        &[0, 2],
+        &[10., 20., 50., -20., 90., 20.],
+        Affine::IDENTITY,
+        false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        [frame.x, frame.y, frame.width, frame.height],
+        [10., 0., 80., 20.]
+    );
+}
+
+#[test]
+fn selected_prefix_bounds_and_unknown_verb() {
+    let mut verbs = [1, 0, 1, 4, 1, 0, 3];
+    let points = [80., 90., 2., 3., 4., 5., 6., 8., 10., 12., 100., 100.];
+    let frame = path_bounds(&verbs[1..5], &points[2..8], Affine::IDENTITY, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        [frame.x, frame.y, frame.width, frame.height],
+        [2., 3., 4., 5.]
+    );
+
+    verbs[4] = 255;
+    assert!(matches!(
+        path_bounds(&verbs[1..], &points[2..], Affine::IDENTITY, false),
+        Err(Error::Geometry)
+    ));
+}
+
+#[test]
+fn rotated_prefix_bounds_respect_moves_and_reject_an_incomplete_curve() {
+    let verbs = [1, 0, 2, 0, 3];
+    let points = [80., 90., 0., 0., 2., 4., 4., 0., 7., 8., 99., 100.];
+    let rotation = Affine {
+        a: 0.,
+        b: 1.,
+        c: -1.,
+        d: 0.,
+        tx: 5.,
+        ty: 6.,
+    };
+    for (moves, expected) in [(false, [3., 6., 2., 4.]), (true, [-3., 6., 8., 7.])] {
+        let frame = path_bounds(&verbs[1..4], &points[2..10], rotation, moves)
+            .unwrap()
+            .unwrap();
+        assert_eq!([frame.x, frame.y, frame.width, frame.height], expected);
+    }
+    let move_only = path_bounds(&verbs[1..2], &points[2..4], rotation, false).unwrap();
+    assert!(move_only.is_none());
+    assert!(matches!(
+        path_bounds(&verbs[1..], &points[2..], rotation, true),
+        Err(Error::Index)
+    ));
+}
+
 struct Sequence(u64);
 impl Sequence {
     fn next(&mut self, n: u64) -> i32 {

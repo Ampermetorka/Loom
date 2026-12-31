@@ -1,5 +1,4 @@
 import Foundation
-import LoomCompiler
 import LoomCore
 import LoomGeometry
 import XCTest
@@ -25,72 +24,5 @@ final class VectorGeometryTests: XCTestCase {
         XCTAssertTrue(node.isStroked)
         node.strokeWidth = 0
         XCTAssertFalse(node.isStroked)
-    }
-
-    func testRotatedChildInsideObjectBoundingBoxGroupUsesExactTransformedBounds() throws {
-        let svg = """
-        <svg viewBox='0 0 100 100'>
-            <defs><clipPath id='box' clipPathUnits='objectBoundingBox'><rect width='1' height='1'/></clipPath></defs>
-            <g clip-path='url(#box)'>
-                <path d='M0 0 L10 10 L10 0 Z' transform='rotate(45)' fill='red'/>
-            </g>
-        </svg>
-        """
-        let content = try LoomSVG.compile(svg).vector.content
-        let groupIndex = try XCTUnwrap(content.nodes.firstIndex { $0.group && $0.clip >= 0 })
-        let clip = content.clips[Int(content.nodes[groupIndex].clip)]
-        let placed = try XCTUnwrap(content.unitTransform(userSpace: clip.userSpace, transform: clip.transform) { content.objectBounds(groupIndex) })
-        let unit = CGRect(x: 0, y: 0, width: 1, height: 1).applying(placed)
-        let diag = CGFloat(10 * 2.0.squareRoot())
-        XCTAssertEqual(unit.minX, 0, accuracy: 1e-4)
-        XCTAssertEqual(unit.minY, 0, accuracy: 1e-4)
-        XCTAssertEqual(unit.maxX, diag / 2, accuracy: 1e-4)
-        XCTAssertEqual(unit.maxY, diag, accuracy: 1e-4)
-    }
-
-    func testPathBoundsStopAtTheNodeOrTheFirstIncompleteStep() {
-        var content = VectorContent(), node = VectorNode()
-        content.verbs = [1, 0, 1, 4, 1, 0, 3]
-        content.points = [80, 90, 2, 3, 4, 5, 6, 8, 10, 12, 100, 100]
-        node.verbStart = 1
-        node.pointStart = 2
-        node.verbCount = 1
-        XCTAssertTrue(content.pathBounds(node).isNull)
-        node.verbCount = 4
-        XCTAssertEqual(content.pathBounds(node, moves: true), CGRect(x: 2, y: 3, width: 4, height: 5))
-        node.verbCount = 6
-        XCTAssertEqual(content.pathBounds(node, moves: true), CGRect(x: 2, y: 3, width: 8, height: 9))
-        content.verbs[4] = 255
-        XCTAssertEqual(content.pathBounds(node), CGRect(x: 2, y: 3, width: 2, height: 2))
-    }
-
-    func testPathBoundsAndGradientTransform() throws {
-        let svg = """
-        <svg viewBox='0 0 100 100'>
-            <defs>
-                <linearGradient id='u' gradientUnits='userSpaceOnUse' gradientTransform='translate(4 6)'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>
-                <linearGradient id='o' gradientTransform='translate(0.5 0)'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>
-            </defs>
-            <path d='M0 0 H1 V1 Z' fill='url(#u)'/>
-            <path d='M10 20 Q50 -20 90 20' fill='url(#o)'/>
-        </svg>
-        """
-        let content = try LoomSVG.compile(svg).vector.content
-        let quadNode = try XCTUnwrap(content.nodes.last { !$0.group && $0.verbCount > 0 })
-        let bounds = content.pathBounds(quadNode)
-        XCTAssertEqual(bounds.minX, 10, accuracy: 1e-5)
-        XCTAssertEqual(bounds.minY, 0, accuracy: 1e-5)
-        XCTAssertEqual(bounds.maxX, 90, accuracy: 1e-5)
-        XCTAssertEqual(bounds.maxY, 20, accuracy: 1e-5)
-
-        let userGradient = try XCTUnwrap(content.gradients.first { $0.userSpace })
-        let objectGradient = try XCTUnwrap(content.gradients.first { !$0.userSpace })
-        let userSpace = try XCTUnwrap(content.gradientTransform(userGradient) { XCTFail("userSpace does not query box"); return nil })
-        XCTAssertEqual(userSpace, CGAffineTransform(translationX: 4, y: 6))
-
-        let objectSpace = try XCTUnwrap(content.gradientTransform(objectGradient) { bounds })
-        XCTAssertEqual(CGRect(x: 0, y: 0, width: 1, height: 1).applying(objectSpace), CGRect(x: 50, y: 0, width: 80, height: 20))
-        XCTAssertNil(content.gradientTransform(objectGradient) { CGRect(x: 0, y: 0, width: 10, height: 0) })
-        XCTAssertNil(content.gradientTransform(objectGradient) { .null })
     }
 }

@@ -10,12 +10,6 @@ extension Affine {
     }
 }
 
-extension VectorContent {
-    func pathBounds(_ n: VectorNode, at transform: Affine, moves: Bool = false) -> CGRect {
-        pathBounds(n, at: transform.cg, moves: moves)
-    }
-}
-
 enum PictureFrame {
     static let side = 4096.0, pixels = Double(1 << 23)
 }

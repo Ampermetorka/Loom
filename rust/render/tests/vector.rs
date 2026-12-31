@@ -291,6 +291,67 @@ fn vector_coordinates_follow_the_runtime_operation() {
 }
 
 #[test]
+fn gradient_translations_respect_their_units_and_empty_object_bounds() {
+    use loom_runtime::document::{VectorGradient, VectorNode};
+
+    let mut picture = VectorPicture {
+        view_box: [0., 0., 100., 100.],
+        nodes: vec![VectorNode {
+            end: 1,
+            verb_count: 2,
+            fill: VectorPaint::Gradient(0),
+            ..Default::default()
+        }]
+        .into(),
+        verbs: vec![0, 2].into(),
+        points: [10., 20., 50., -20., 90., 20.].into_iter().collect(),
+        transforms: [1., 0., 0., 1., 0.5, 0., 1., 0., 0., 1., 4., 6.]
+            .into_iter()
+            .collect(),
+        gradients: vec![VectorGradient {
+            is_radial: false,
+            is_user_space: false,
+            spread: 0,
+            transform: 0,
+            coordinates: [0., 0., 1., 0., 0., 0.],
+            stops: vec![(0., 0xff0000ff), (1., 0x0000ffff)],
+        }]
+        .into(),
+        ..Default::default()
+    };
+    let viewport = Frame {
+        width: 100.,
+        height: 100.,
+        ..Default::default()
+    };
+    let drawing = VectorDrawing::new(&picture, viewport, [1.; 4], None, Trust::App).unwrap();
+    let list = drawing.list();
+    let gradient = list.paths[0].gradient.unwrap();
+    let stops = gradient.stops.slice(list.stops).unwrap();
+    assert_eq!([stops[0].at, stops[1].at], [0.5, 1.5]);
+
+    picture.verbs.to_mut()[1] = 1;
+    picture.points = [10., 20., 90., 20.].into_iter().collect();
+    for verb_count in [2, 1] {
+        picture.nodes.to_mut()[0].verb_count = verb_count;
+        let drawing = VectorDrawing::new(&picture, viewport, [1.; 4], None, Trust::App).unwrap();
+        assert!(drawing.list().commands.is_empty());
+    }
+
+    picture.nodes.to_mut()[0].verb_count = 2;
+    let gradient = &mut picture.gradients.to_mut()[0];
+    gradient.is_user_space = true;
+    gradient.transform = 1;
+    gradient.coordinates = [0., 0., 8., 8., 0., 0.];
+    let drawing = VectorDrawing::new(&picture, viewport, [1.; 4], None, Trust::App).unwrap();
+    let list = drawing.list();
+    let gradient = list.paths[0].gradient.unwrap();
+    let stops = gradient.stops.slice(list.stops).unwrap();
+    assert_eq!(gradient.angle, 135.);
+    assert_eq!([stops[0].at, stops[1].at], [-0.25, -0.05]);
+}
+
+#[test]
 fn vector_clip_uses_object_bounds_or_absolute_units_and_skips_empty_clips() {
     use loom_render::list::{Command, Layer};
     use loom_runtime::document::{VectorClip, VectorNode};
@@ -381,6 +442,78 @@ fn vector_clip_uses_object_bounds_or_absolute_units_and_skips_empty_clips() {
         VectorDrawing::new(&picture, viewport, [1.; 4], None, Trust::App),
         Err(Error::Effect)
     ));
+}
+
+#[test]
+fn object_bounding_box_clip_matches_the_exact_bounds_of_a_rotated_child() {
+    use loom_render::list::{Command, Layer};
+    use loom_runtime::document::{VectorClip, VectorNode};
+
+    let cos = std::f32::consts::FRAC_1_SQRT_2;
+    let picture = VectorPicture {
+        view_box: [0., 0., 100., 100.],
+        nodes: vec![
+            VectorNode {
+                is_group: true,
+                end: 2,
+                clip: 0,
+                ..Default::default()
+            },
+            VectorNode {
+                end: 2,
+                transform: 0,
+                verb_count: 4,
+                ..Default::default()
+            },
+        ]
+        .into(),
+        clip_nodes: vec![VectorNode {
+            end: 1,
+            verb_start: 4,
+            point_start: 6,
+            verb_count: 5,
+            ..Default::default()
+        }]
+        .into(),
+        clips: vec![VectorClip {
+            start: 0,
+            end: 1,
+            transform: -1,
+            is_user_space: false,
+        }]
+        .into(),
+        verbs: vec![0, 1, 1, 4, 0, 1, 1, 1, 4].into(),
+        points: [0., 0., 10., 10., 10., 0., 0., 0., 1., 0., 1., 1., 0., 1.]
+            .into_iter()
+            .collect(),
+        transforms: [cos, cos, -cos, cos, 0., 0.].into_iter().collect(),
+        ..Default::default()
+    };
+    let viewport = Frame {
+        width: 100.,
+        height: 100.,
+        ..Default::default()
+    };
+    let drawing = VectorDrawing::new(&picture, viewport, [1.; 4], None, Trust::App).unwrap();
+    let list = drawing.list();
+    assert!(matches!(
+        list.commands,
+        [
+            Command::Group {
+                layer: 0,
+                children: 1
+            },
+            Command::Path(0)
+        ]
+    ));
+    let [Layer::Clip(clip)] = list.layers else {
+        panic!("Expected a rectangular clip, got {:?}", list.layers);
+    };
+    let diagonal = 10. * std::f64::consts::SQRT_2;
+    assert!(clip.x.abs() < 1e-4);
+    assert!(clip.y.abs() < 1e-4);
+    assert!((clip.x + clip.width - diagonal / 2.).abs() < 1e-4);
+    assert!((clip.y + clip.height - diagonal).abs() < 1e-4);
 }
 
 #[test]

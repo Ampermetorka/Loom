@@ -27,12 +27,14 @@ final class SVGMaskTests: XCTestCase {
         XCTAssertEqual(try compile("<mask id='m'>\(white)<circle cx='9' cy='9' r='5'/><circle cx='30' cy='9' r='5'/></mask>\(shape)").clips.count, 3)
     }
 
-    func testAnOutlineIsOnlyReadUpToItsLimit() throws {
+    func testManyMovesAndMultipleSubpathsRoundTrip() throws {
         let c = try compile("<path d='\(String(repeating: "M0 0", count: 1_000))'/><path d='M0 0h1v1zM2 2Q3 3 4 2'/>")
-        XCTAssertNil(c.polygons(c.nodes[0], limit: 999))
-        XCTAssertEqual(c.polygons(c.nodes[0], limit: 1_000)?.count, 1_000)
-        XCTAssertEqual(c.polygons(c.nodes[1], limit: 256)?.map(\.count), [3, 9])
-        XCTAssertFalse(c.isSimple(c.nodes[0]))
-        XCTAssertTrue(c.isSimple(c.nodes[1]))
+        XCTAssertEqual(c.nodes.count, 2)
+        XCTAssertEqual(c.nodes.first?.verbCount, 1_000)
+        let shape = try XCTUnwrap(c.nodes.last)
+        XCTAssertEqual(shape.verbCount, 6)
+        let verbs = try c.verbs.dropFirst(Int(shape.verbStart)).map { try XCTUnwrap(VectorVerb(rawValue: $0)) }
+        XCTAssertEqual(verbs, [.move, .line, .line, .close, .move, .quad])
+        XCTAssertEqual(Array(c.points.dropFirst(Int(shape.pointStart))), [0, 0, 1, 0, 1, 1, 2, 2, 3, 3, 4, 2])
     }
 }
