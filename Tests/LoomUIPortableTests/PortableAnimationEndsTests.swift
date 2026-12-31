@@ -31,6 +31,48 @@ final class PortableAnimationEndsTests: HeldMotionTestCase {
     private func lasts(_ view: LoomHostView) -> Double { view.transitionEnd(from: now) - start }
     private func note(_ name: String) -> (Bool) -> Void { { [unowned self] in ended.append("\(name) \($0)") } }
 
+    func testAFollowupWaitsForItsFinishedSiblings() {
+        card.fade(from: 0, to: 1, .named("linear", 1)) { [unowned self] finished in
+            note("fade")(finished)
+            card.slide(from: CGPoint(x: 10, y: 5), .named("linear", 0), completion: note("slide"))
+            ended.append("returned")
+        }
+        page.slide(from: CGPoint(x: 0, y: 40), .named("linear", 1), completion: note("page"))
+        pass(1.1)
+        XCTAssertEqual(ended, ["fade true", "returned", "page true", "slide true"])
+        XCTAssertNil(card.slid)
+    }
+
+    func testStoppingAndRestartingASlideDuringDeliveryKeepsTheNewPosition() throws {
+        card.slide(from: CGPoint(x: -10, y: -5), .named("linear", 4), completion: note("old"))
+        page.fade(from: 0, to: 1, .named("linear", 1)) { [unowned self] finished in
+            card.stopSliding()
+            card.slide(from: CGPoint(x: 30, y: 60), .named("linear", 2), completion: note("new"))
+            note("fade")(finished)
+        }
+        pass(1.1)
+        XCTAssertEqual(ended, ["fade true", "old false"])
+        pass(1)
+        let shown = try XCTUnwrap(card.slid)
+        XCTAssertEqual(shown.x, 15, accuracy: 0.001)
+        XCTAssertEqual(shown.y, 30, accuracy: 0.001)
+        pass(2)
+        XCTAssertEqual(ended, ["fade true", "old false", "new true"])
+    }
+
+    func testReplacingAQueuedSlideCancelsOnlyTheOldCompletion() {
+        page.slide(from: CGPoint(x: 0, y: 80), .named("linear", 1)) { [unowned self] _ in
+            card.slide(from: CGPoint(x: 0, y: 50), .named("linear", 2), completion: note("first"))
+            card.stopSliding()
+            card.slide(from: CGPoint(x: 50, y: 0), .named("linear", 2), completion: note("second"))
+        }
+        pass(1.1)
+        XCTAssertEqual(ended, ["first false"])
+        XCTAssertEqual(card.slid, CGPoint(x: 50, y: 0))
+        pass(2.1)
+        XCTAssertEqual(ended, ["first false", "second true"])
+    }
+
     func testAStillViewEndsNow() throws {
         XCTAssertEqual(lasts(card), 0)
         _ = try layer(of: card)

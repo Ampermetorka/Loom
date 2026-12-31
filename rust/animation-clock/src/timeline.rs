@@ -119,14 +119,12 @@ pub struct Completion {
 #[derive(Debug, Default)]
 pub struct Output {
     pub updates: Vec<Update>,
-    pub models: Vec<Update>,
     pub completions: Vec<Completion>,
 }
 
 impl Output {
     pub fn clear(&mut self) {
         self.updates.clear();
-        self.models.clear();
         self.completions.clear();
     }
 }
@@ -258,6 +256,10 @@ impl Timeline {
         self.tracks.len()
     }
 
+    pub fn slots(&self) -> usize {
+        self.layers.len()
+    }
+
     pub fn make_layer(&mut self, state: LayerState) -> LayerId {
         let sane = |value: f64, fallback: f64| if value.is_finite() { value } else { fallback };
         let opacity = if state.opacity.is_finite() { Property::Opacity.constrained(state.opacity) } else { 1.0 };
@@ -387,7 +389,6 @@ impl Timeline {
         let from = start.unwrap_or_else(|| self.layers[layer].presentation[change.property.index()]);
         let to = change.property.constrained(change.destination);
         self.layers[layer].model[change.property.index()] = to;
-        out.models.push(Update { layer: change.layer, property: change.property, value: to });
         match change.timing {
             Some(timing) if timing.duration > 0.0 && (change.frames.as_ref().is_some_and(|frames| !frames.keyframes.is_empty()) || from != to) => {
                 let end = (now + (timing.delay + timing.duration)).next_down().next_down();

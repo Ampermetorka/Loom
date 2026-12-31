@@ -8,9 +8,8 @@ public typealias LoomLayerPlaybackTarget = LoomKeyframePlaybackTarget<SimpleLaye
 
 final class LoomWindowCurves {
     let end: Double
-    private var curves: [(LoomAnimationLayer, UInt8)] = []
-    var tracks: [(UInt64, UInt8)] { curves.compactMap { layer, kind in layer.place.map { ($0, kind) } } }
-    deinit { for (layer, _) in curves { LoomHostMotion.timeline.remove(layer) } }
+    let tracks: [(UInt64, UInt8)]
+    deinit { for (place, _) in tracks { LoomHostMotion.timeline.remove(place) } }
 
     init?(_ poses: [LoomLayerKeyframes.Pose], _ times: [Double], _ start: Double, _ timing: LoomAnimationTiming, inset: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []) {
         end = start + timing.duration
@@ -25,17 +24,8 @@ final class LoomWindowCurves {
         for (kind, values) in channels where !values.isEmpty && values.allSatisfy({ $0 == values[0] }) {
             if kind != 2 && kind != 6 && values[0] != ([5, 7, 8].contains(kind) ? 1 : 0) { return nil }
         }
-        LoomHostMotion.timeline.commit(at: start) { transaction in
-            for (kind, values) in channels where values.count == times.count && values.contains(where: { $0 != values[0] }) {
-                let key: LoomAnimationProperty = kind == 2 ? .opacity : kind == 1 ? .positionY : .positionX
-                var state = LoomLayerState()
-                state[key] = values[0]
-                let curve = LoomHostMotion.timeline.makeLayer(state)
-                curves.append((curve, kind))
-                transaction.set(curve, key, to: values.last!, timing: timing, keyframes: zip(times, values).dropFirst().dropLast().map(LoomAnimationKeyframe.init))
-            }
-        }
-        if curves.isEmpty { return nil }
+        tracks = LoomHostMotion.timeline.start(channels, times: times, at: start, timing)
+        if tracks.isEmpty { return nil }
     }
 }
 

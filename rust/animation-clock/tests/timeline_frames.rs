@@ -264,3 +264,38 @@ fn a_retained_curve_follows_the_same_keyframes_in_either_direction() {
         assert!(near(value, curve.value(time)), "{time}: {value} != {}", curve.value(time));
     }
 }
+
+#[test]
+fn a_followup_at_the_same_time_cannot_reorder_or_repeat_finished_siblings() {
+    let mut timeline = Timeline::new();
+    let mut out = Output::default();
+    let first = timeline.make_layer(at(4., 8., 0.));
+    let second = timeline.make_layer(at(0., 0., 1.));
+    let timing = Some(linear(1., 0.));
+    timeline.commit(0., &[
+        set(second, Property::Opacity, 0., timing, Some(11)),
+        set(first, Property::PositionY, 0., timing, Some(12)),
+    ], &mut out);
+    out.clear();
+    timeline.advance(1., &mut out);
+    assert_eq!(out.completions, [11, 12].map(|token| Completion { token, finished: true }));
+    out.clear();
+    timeline.commit(1., &[set(first, Property::PositionX, 0., timing, Some(13))], &mut out);
+    assert!(out.completions.is_empty());
+    out.clear();
+    timeline.remove(first, &mut out);
+    assert_eq!(out.completions, [Completion { token: 13, finished: false }]);
+    let next = timeline.make_layer(at(9., 3., 0.5));
+    assert_eq!(first.index(), next.index());
+    out.clear();
+    timeline.commit(1., &[
+        set(first, Property::PositionX, 1., timing, Some(14)),
+        set(next, Property::PositionY, 7., timing, Some(15)),
+    ], &mut out);
+    assert_eq!(out.completions, [Completion { token: 14, finished: false }]);
+    out.clear();
+    timeline.advance(2., &mut out);
+    assert_eq!(out.completions, [Completion { token: 15, finished: true }]);
+    assert_eq!(shown(&timeline, next), at(9., 7., 0.5));
+    assert_eq!(shown(&timeline, second), at(0., 0., 0.));
+}

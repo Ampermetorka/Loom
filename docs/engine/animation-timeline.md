@@ -1,98 +1,11 @@
 # Layer animation timeline
 
-`LoomAnimationTimeline` lives in [LoomCoreAnimation](core-animation.md). A host owns
-its layer tree, creates a handle for each layer and applies a batch of changes whenever
-the timeline emits a frame. The timeline owns interpolation for position X,
-position Y and opacity. Coordinates use the host's units and anchor point.
-All timestamps are seconds on one nonnegative monotonic clock.
+The portable host uses the [Rust animation clock](../../rust/animation-clock/src/timeline.rs) for slides, changes of size, fades and window keyframes. A view starts a slide or fade through `LoomHostView`. The frame clock calls `LoomHostMotion.advance(to:)` once for the whole batch.
 
-```swift
-import LoomCoreAnimation
+Rust owns the model, presentation, slot generations and tracks. It constrains opacity, samples keyframes and resolves interruptions. A window can use the clock handle and the track IDs to sample the same curves during drawing. When a transition reverses, the host also sees the continued position used by the window.
 
-let timeline = LoomAnimationTimeline { updates in
-    for update in updates {
-        print(ObjectIdentifier(update.layer), update.property, update.value)
-    }
-}
-let page = timeline.makeLayer(.init(opacity: 0.25))
-let slide = LoomAnimationTiming(kind: .timing("linear"), duration: 0.3, delay: 0)
-timeline.commit(at: 0) {
-    $0.set(page, .positionX, to: 120, timing: slide)
-    $0.set(page, .opacity, to: 1, timing: slide)
-}
-timeline.advance(to: 0.15)
-let settle = LoomAnimationTiming(kind: .timing("easeOut"), duration: 0.2, delay: 0)
-timeline.commit(at: 0.15) {
-    $0.set(page, .positionX, to: 20, timing: settle)
-}
-timeline.advance(to: 0.35)
-```
+The [clock call](../../rust/bridge/src/clock.rs) takes an initialized array of 64-bit words that the host keeps between calls. The first three words hold the number of running tracks, the ID from an allocation and the number of completions. Each allocated slot has three words for x, y and opacity. Allocation writes all three, including on reuse. A tick overwrites only changed values. Completion tokens and outcomes follow the slots in delivery order.
 
-At the second commit, the model position becomes 20 while the presentation
-starts from 60. The original fade continues. Each host supplies the initial
-state to its renderer. Frame batches contain only changed presentation values.
+The host keeps native completion closures until Rust finishes or cancels a motion. Each token identifies one generation of a slot. A completion can replace another motion, even in the same slot. Changes submitted during delivery wait for the other completions from that batch.
 
-## Host contract
-
-- Serialize all calls on the render loop. Apply a batch synchronously without
-  starting additional animations on the same properties. Call `advance(to:)`
-  while `hasAnimations` is true. Earlier timestamps clamp to the last time.
-- A handle's identity is its generation. Keep it while the layer is mounted,
-  call `remove` when retiring it and create another handle on reuse. Removal
-  cancels active tracks. A retired handle cannot write to its replacement.
-- The last write to a property wins within a transaction. An interruption
-  samples the previous track at commit time, even after skipped frames.
-  Omit timing for an immediate update, including reduced motion.
-- Completion receives `true` on success and `false` on cancellation, invalid
-  input or supersession. Each transaction delivers its changed values, then
-  its completions, before starting the next transaction. This also applies
-  to rejected transactions and changes that need no rendering.
-- A renderer, binding observer or completion can call `commit` or `advance`.
-  The transaction builder runs immediately, but the timeline applies the work
-  in submission order after the current delivery. For example, if rendering
-  queues B and the first completion queues C, the remaining completions still
-  see A's presentation, then B runs before C. The outermost call drains the
-  queue before returning. Do not rely on a nested call updating state inline.
-- `remove` detaches the handle and stops its active tracks immediately, even
-  inside a renderer. Their cancellation callbacks join the same queue as a
-  group. Writes still waiting for that handle fail when applied. Release
-  captures that would keep an active timeline alive indefinitely.
-- Use named timing, cubic Bézier or the same spring curves available through
-  `LoomCore.LoomCurve`. Optional keyframes give intermediate scalar values at
-  strictly increasing fractions between zero and one. The timing function
-  maps elapsed time before segment interpolation. Opacity stays in 0...1.
-  A spring may overshoot a position. Native spring settling time can differ.
-
-## Timing individual intervals
-
-To pause, jump to 20, ease up to 80 and coast back to 60 in one track:
-
-```swift
-let marker = timeline.makeLayer()
-let motion = LoomAnimationTiming(kind: .timing("linear"), duration: 2, delay: 0)
-timeline.commit(at: 1) {
-    $0.set(marker, .positionX, to: 60, timing: motion, keyframes: [
-        .init(time: 0.25, value: 20), .init(time: 0.75, value: 80)
-    ], segments: [.hold, .eased(.easeIn), .linear])
-}
-```
-
-The first interval starts at the presentation sampled at commit time. The
-last ends at `to`. Supply one `StrokeKeyframes.Segment` per interval, so two
-interior keys need three entries and no interior keys need one. Omit
-`segments` for all-linear interpolation. A count mismatch, including an
-explicit empty array, fails the write without replacing a running track.
-
-The track timing maps elapsed time to progress first. A linear track makes
-key times fractions of the duration after the delay. A spring can cross the
-same key repeatedly. Each sample selects its interval from that progress:
-
-- `.hold` keeps the left value until the right key, then takes the right value.
-- `.linear` interpolates proportionally and extrapolates beyond the outer keys.
-- `.eased` applies a `StrokeKeyframes.Easing` to the fraction within the
-  interval. Input outside the interval stops at the endpoint. Bézier output
-  may overshoot; only opacity is constrained to 0...1.
-
-Interruptions use the same sampling rules even if no frame was drawn at the
-interruption time. Reaching the destination during a spring excursion does
-not complete the track early.
+The [timeline tests](../../rust/animation-clock/tests/timeline_frames.rs) exercise shared sample times, interrupted tracks and slot reuse. [Host tests](../../Tests/LoomUIPortableTests/PortableAnimationEndsTests.swift) cover callback delivery and view lifetime.

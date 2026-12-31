@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_animation_clock::{
-    Change, Easing, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property, Segment,
+    Change, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property,
     Timeline, Timing,
 };
 use std::{
@@ -98,13 +98,12 @@ impl ParsedCurve {
 
 static LAST: AtomicU64 = AtomicU64::new(0);
 
-const HEADER: usize = 5;
+const HEADER: usize = 3;
 const LAYER: u64 = 0;
 const REMOVE: u64 = 1;
 const COMMIT: u64 = 2;
 const HAS_TIMING: u64 = 1;
 const HAS_FRAMES: u64 = 2;
-const HAS_SEGMENTS: u64 = 4;
 const PRESETS: [Preset; 5] = [
     Preset::Linear,
     Preset::EaseIn,
@@ -184,7 +183,7 @@ impl Words<'_> {
         ))
     }
 
-    fn frames(&mut self, flags: u64) -> Option<Arc<Frames>> {
+    fn frames(&mut self) -> Option<Arc<Frames>> {
         let mut keyframes = Vec::new();
         for _ in 0..self.count(2)? {
             keyframes.push(Keyframe {
@@ -192,30 +191,7 @@ impl Words<'_> {
                 value: self.number()?,
             });
         }
-        let segments = if flags & HAS_SEGMENTS == 0 {
-            None
-        } else {
-            let mut segments = Vec::new();
-            for _ in 0..self.count(5)? {
-                let kind = self.next()?;
-                let curve = [
-                    self.number()?,
-                    self.number()?,
-                    self.number()?,
-                    self.number()?,
-                ];
-                segments.push(match kind {
-                    0 => Segment::Hold,
-                    1 => Segment::Linear,
-                    _ => Segment::Eased(Easing::new(curve[0], curve[1], curve[2], curve[3])?),
-                });
-            }
-            Some(segments)
-        };
-        Some(Arc::new(Frames {
-            keyframes,
-            segments,
-        }))
+        Some(Arc::new(Frames { keyframes, segments: None }))
     }
 
     fn change(&mut self) -> Option<Change> {
@@ -224,6 +200,9 @@ impl Words<'_> {
         let destination = self.number()?;
         let token = self.next()?;
         let flags = self.next()?;
+        if flags & !(HAS_TIMING | HAS_FRAMES) != 0 {
+            return None;
+        }
         let timing = if flags & HAS_TIMING == 0 {
             None
         } else {
@@ -232,7 +211,7 @@ impl Words<'_> {
         let frames = if flags & HAS_FRAMES == 0 {
             None
         } else {
-            Some(self.frames(flags)?)
+            Some(self.frames()?)
         };
         Some(Change {
             layer,
@@ -261,15 +240,8 @@ pub(crate) fn destroy(handle: u64) -> bool {
     held(|all| all.remove(&handle).is_some())
 }
 
-pub(crate) fn words_for(running: usize, changes: usize) -> usize {
-    HEADER + 4 * running + 6 * changes
-}
-
-fn property(property: Property) -> u64 {
-    PROPERTIES
-        .iter()
-        .position(|&known| known == property)
-        .unwrap_or(0) as u64
+fn words_for(slots: usize, running: usize, changes: usize) -> usize {
+    HEADER + PROPERTIES.len() * slots + 2 * (running + changes)
 }
 
 pub use loom_animation_clock::FiniteTrack;
@@ -301,30 +273,15 @@ fn put(output: &mut [u8], at: usize, word: u64) {
     output[at * 8..at * 8 + 8].copy_from_slice(&word.to_le_bytes());
 }
 
-fn write(held: &Held, id: u64, output: &mut [u8]) {
+fn write(held: &Held, output: &mut [u8]) {
     let Held { timeline, out, .. } = held;
-    let [updates, models, completions] =
-        [out.updates.len(), out.models.len(), out.completions.len()];
-    let head = [
-        updates as u64,
-        models as u64,
-        completions as u64,
-        timeline.running() as u64,
-        id,
-    ];
-    for (at, word) in head.into_iter().enumerate() {
-        put(output, at, word);
+    put(output, 0, timeline.running() as u64);
+    put(output, 2, out.completions.len() as u64);
+    for update in &out.updates {
+        let at = HEADER + PROPERTIES.len() * update.layer.index() as usize;
+        put(output, at + update.property as usize, update.value.to_bits());
     }
-    let mut at = HEADER;
-    for update in out.updates.iter().chain(&out.models) {
-        put(
-            output,
-            at,
-            u64::from(update.layer.index()) << 8 | property(update.property),
-        );
-        put(output, at + 1, update.value.to_bits());
-        at += 2;
-    }
+    let mut at = HEADER + PROPERTIES.len() * timeline.slots();
     for completion in &out.completions {
         put(output, at, completion.token);
         put(output, at + 1, u64::from(completion.finished));
@@ -346,7 +303,7 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
             return false;
         };
         held.out.clear();
-        let mut id = 0;
+        let slots = held.timeline.slots();
         match operation {
             LAYER => {
                 let (Some(x), Some(y), Some(opacity)) =
@@ -354,20 +311,26 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
                 else {
                     return false;
                 };
-                if output.len() < HEADER * 8 {
+                if output.len() < words_for(slots + 1, 0, 0) * 8 {
                     return false;
                 }
-                id = layer_word(held.timeline.make_layer(LayerState {
+                let layer = held.timeline.make_layer(LayerState {
                     position_x: x,
                     position_y: y,
                     opacity,
-                }));
+                });
+                put(output, 1, layer_word(layer));
+                let start = HEADER + PROPERTIES.len() * layer.index() as usize;
+                for (i, property) in PROPERTIES.into_iter().enumerate() {
+                    let initial = held.timeline.presentation(layer, property).unwrap();
+                    put(output, start + i, initial.to_bits());
+                }
             }
             REMOVE => {
                 let Some(layer) = words.layer() else {
                     return false;
                 };
-                if output.len() < words_for(held.timeline.running(), 0) * 8 {
+                if output.len() < words_for(slots, held.timeline.running(), 0) * 8 {
                     return false;
                 }
                 held.timeline.remove(layer, &mut held.out);
@@ -377,7 +340,7 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
                 let (Some(time), Some(count)) = (words.number(), words.count(5)) else {
                     return false;
                 };
-                if output.len() < words_for(held.timeline.running(), count) * 8 {
+                if output.len() < words_for(slots, held.timeline.running(), count) * 8 {
                     return false;
                 }
                 match count {
@@ -417,7 +380,7 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
             }
             _ => return false,
         }
-        write(held, id, output);
+        write(held, output);
         true
     })
 }
@@ -461,12 +424,12 @@ mod tests {
     }
 
     fn step_of(handle: u64, input: &[u64], running: usize, changes: usize) -> Option<Vec<u64>> {
-        raw(handle, input, words_for(running, changes))
+        raw(handle, input, words_for(1, running, changes))
     }
 
     fn layer_of(handle: u64) -> u64 {
         let input = [&[LAYER][..], &bits(&[0.0, 0.0, 1.0])].concat();
-        step_of(handle, &input, 0, 0).unwrap()[4]
+        raw(handle, &input, words_for(2, 0, 0)).unwrap()[1]
     }
 
     fn linear() -> Vec<u64> {
@@ -489,16 +452,17 @@ mod tests {
         ];
         input.extend(linear());
         let done = step_of(handle, &input, 1, 1).unwrap();
-        assert_eq!(&done[..4], &[0, 1, 0, 1]);
-        assert_eq!(&done[5..7], &[0, 10f64.to_bits()]);
+        assert_eq!((done[0], done[2]), (1, 0));
+        assert_eq!(done[3], u64::MAX);
+        let layer = LayerId::new(id as u32, (id >> 32) as u32);
+        assert_eq!(held(|all| all[&handle].timeline.model(layer, Property::PositionX)), Some(10.0));
         let half = step_of(handle, &[COMMIT, 0.5f64.to_bits(), 0], 1, 0).unwrap();
-        assert_eq!(&half[..4], &[1, 0, 0, 1]);
-        assert_eq!(f64::from_bits(half[6]), 5.0);
+        assert_eq!((half[0], half[2]), (1, 0));
+        assert_eq!(f64::from_bits(half[3]), 5.0);
         let end = step_of(handle, &[COMMIT, 2f64.to_bits(), 0], 1, 0).unwrap();
-        assert_eq!(
-            (end[..4].to_vec(), end[5..9].to_vec()),
-            (vec![1, 0, 1, 0], vec![0, 10f64.to_bits(), 7, 1])
-        );
+        assert_eq!((end[0], end[2]), (0, 1));
+        assert_eq!(end[3], 10f64.to_bits());
+        assert_eq!(&end[6..8], &[7, 1]);
         assert!(destroy(handle));
         assert!(!destroy(handle));
     }
@@ -514,12 +478,8 @@ mod tests {
     }
 
     fn card_opacity(reply: &[u64]) -> Option<f64> {
-        if reply[0] == 0 {
-            return None;
-        }
-        assert_eq!(reply[0], 1);
-        assert_eq!(reply[5] & 0xff, 2);
-        Some(f64::from_bits(reply[6]))
+        assert_eq!(&reply[3..5], &[u64::MAX; 2]);
+        (reply[5] != u64::MAX).then(|| f64::from_bits(reply[5]))
     }
 
     fn card_frame(handle: u64, time: f64) -> Vec<u64> {
@@ -554,7 +514,7 @@ mod tests {
         ] {
             let frame = card_frame(handle, time);
             assert!(range.contains(&card_opacity(&frame).unwrap()), "at {time}: {frame:?}");
-            assert_eq!(frame[3], running);
+            assert_eq!(frame[0], running);
         }
         assert!(destroy(handle));
     }
@@ -563,16 +523,16 @@ mod tests {
     fn closing_popover_fades_in_place_until_the_completion() {
         let handle = create();
         let reply = card_fade(handle, layer_of(handle), 1.0, 1.0, 0.0);
-        assert_eq!(reply[3], 1);
+        assert_eq!(reply[0], 1);
         for time in [1.0, 1.05, 1.10, 1.15] {
             let frame = card_frame(handle, time);
-            assert_eq!(&frame[2..4], &[0, 1]);
+            assert_eq!((frame[2], frame[0]), (0, 1));
             assert!(card_opacity(&frame).unwrap_or(1.0) > 0.0);
         }
         let end = card_frame(handle, 1.26);
         assert_eq!(card_opacity(&end), Some(0.0));
-        assert_eq!(&end[2..4], &[1, 0]);
-        assert_eq!(&end[7..9], &[1, 1]);
+        assert_eq!((end[2], end[0]), (1, 0));
+        assert_eq!(&end[6..8], &[1, 1]);
         assert!(destroy(handle));
     }
 
@@ -596,14 +556,72 @@ mod tests {
         assert!(step_of(handle, &[9], 1, 0).is_none());
         assert!(step_of(handle, &[COMMIT, 0f64.to_bits(), 1, id, 0], 1, 1).is_none());
         assert!(step_of(handle, &[COMMIT, 0f64.to_bits(), u64::MAX], 1, 0).is_none());
+        assert!(step_of(handle, &[COMMIT, 0, 1, id, 0, 0, 0, 4], 1, 1).is_none());
+        assert!(raw(handle, &[LAYER, 0, 0, 0], words_for(2, 0, 0) - 1).is_none());
+        assert!(raw(handle, &[REMOVE, id], words_for(1, 0, 0) - 1).is_none());
         assert!(raw(handle, &[COMMIT, 0f64.to_bits(), 0], 3).is_none());
         assert!(step_of(u64::MAX, &[COMMIT, 0f64.to_bits(), 0], 1, 0).is_none());
         let again = step_of(handle, &[COMMIT, 0f64.to_bits(), 0], 1, 0).unwrap();
-        assert_eq!(&again[..4], &[0, 0, 0, 0]);
+        assert_eq!((again[0], again[2]), (0, 0));
         let gone = step_of(handle, &[REMOVE, id], 1, 0).unwrap();
-        assert_eq!(&gone[..4], &[0, 0, 0, 0]);
+        assert_eq!((gone[0], gone[2]), (0, 0));
         assert_eq!(layer_of(handle) & 0xffff_ffff, 0);
         destroy(handle);
+    }
+
+    #[test]
+    fn two_slots_keep_untouched_axes_across_ticks_and_reuse() {
+        let handle = create();
+        let mut bytes = [0u8; 14 * 8];
+        let word = |output: &[u8], at: usize| u64::from_le_bytes(output[at * 8..at * 8 + 8].try_into().unwrap());
+        let send = |input: &[u64], output: &mut [u8]| {
+            let input: Vec<_> = input.iter().flat_map(|w| w.to_le_bytes()).collect();
+            assert!(step(handle, &input, output));
+        };
+        send(&[LAYER, f64::NAN.to_bits(), 8f64.to_bits(), 2f64.to_bits()], &mut bytes);
+        let first = word(&bytes, 1);
+        let open = [LAYER, 9f64.to_bits(), 3f64.to_bits(), 0.5f64.to_bits()];
+        send(&open, &mut bytes);
+        let second = word(&bytes, 1);
+        let mut input = vec![COMMIT, 0, 2, first, 0, 10f64.to_bits(), 7, HAS_TIMING];
+        input.extend(linear());
+        input.extend([second, 1, 7f64.to_bits(), 8, HAS_TIMING | HAS_FRAMES]);
+        input.extend(linear());
+        input.extend([1, 0.5f64.to_bits(), 6f64.to_bits()]);
+        send(&input, &mut bytes);
+        send(&[COMMIT, 0.5f64.to_bits(), 0], &mut bytes);
+        let shown = |output: &[u8]| [3, 4, 5, 6, 7, 8].map(|i| f64::from_bits(word(output, i)));
+        assert_eq!(shown(&bytes), [5., 8., 1., 9., 6., 0.5]);
+        send(&[REMOVE, first], &mut bytes);
+        assert_eq!([2, 9, 10].map(|i| word(&bytes, i)), [1, 7, 0]);
+        send(&open, &mut bytes);
+        let third = word(&bytes, 1);
+        assert_ne!(first, third);
+        assert_eq!(first as u32, third as u32);
+        send(&[REMOVE, first], &mut bytes);
+        send(&[COMMIT, 1f64.to_bits(), 0], &mut bytes);
+        assert_eq!([2, 9, 10].map(|i| word(&bytes, i)), [1, 8, 1]);
+        assert_eq!(shown(&bytes), [9., 3., 0.5, 9., 7., 0.5]);
+        assert!(destroy(handle));
+    }
+
+    #[test]
+    fn clocks_with_the_same_slot_keep_their_own_tracks_and_lifetimes() {
+        let a = create();
+        let b = create();
+        let left = layer_of(a);
+        let right = layer_of(b);
+        assert_eq!(left, right);
+        card_fade(a, left, 1., 1., 0.);
+        card_fade(b, right, 1., 0., 1.);
+        assert_eq!(&step_of(a, &[REMOVE, left], 1, 0).unwrap()[6..8], &[1, 0]);
+        assert!(destroy(a));
+        assert!(step_of(a, &[COMMIT, 2f64.to_bits(), 0], 1, 0).is_none());
+        assert!(window_track(b, right, 2, 1).is_some());
+        let frame = card_frame(b, 2.);
+        assert_eq!(card_opacity(&frame), Some(1.));
+        assert_eq!(&frame[6..8], &[1, 1]);
+        assert!(destroy(b));
     }
 
     #[test]

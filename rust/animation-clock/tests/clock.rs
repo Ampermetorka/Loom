@@ -358,13 +358,13 @@ fn invalid_single_replacement_advances_the_original_and_preserves_completion_ord
     let mut out = Output::default();
     timeline.commit(0.0, &[move_to(layer, 10.0, linear(1.0), 1)], &mut out);
     assert!(out.updates.is_empty());
-    assert_eq!(out.models.len(), 1);
+    assert_eq!(timeline.model(layer, Property::PositionX), Some(10.0));
     let held = timeline.footprint();
     out.clear();
     timeline.commit(0.5, &[move_to(layer, f64::NAN, linear(1.0), 2)], &mut out);
     assert_eq!(timeline.presentation(layer, Property::PositionX), Some(5.0));
     assert_eq!(timeline.model(layer, Property::PositionX), Some(10.0));
-    assert!(out.models.is_empty());
+    assert_eq!(timeline.running(), 1);
     assert_eq!(out.completions, [Completion { token: 2, finished: false }]);
     out.clear();
     timeline.commit(1.0, &[move_to(layer, 3.0, linear(f64::INFINITY), 3)], &mut out);

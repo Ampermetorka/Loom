@@ -3918,17 +3918,12 @@ extern "C" fn loom_picture_layer_ink_image(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_clock_timeline_new() -> u64 {
-    guard(0, clock::create)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_clock_timeline_free(handle: u64) -> bool {
-    guard(false, || clock::destroy(handle))
-}
-
-border! {
-    fill loom_clock_timeline_step = clock::step;
+extern "C" fn loom_clock_timeline_step(
+    handle: u64, input: *const u8, count: usize, output: *mut u8, length: usize,
+) -> u32 {
+    change((input, count), (no_input(), 0), (no_input(), 0), (output, length), |input, _, _, output| {
+        clock::step(handle, input, output)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -4520,6 +4515,8 @@ control_calls! {
             LoomBridgeAnswer { length, ..LoomBridgeAnswer::empty(DONE) }
         })
     };
+    fn loom_clock_timeline_new() -> u64 = 0, clock::create();
+    fn loom_clock_timeline_free(handle:u64) -> bool = false, clock::destroy(handle);
     fn loom_host_timing(name:*const u8,count:usize) -> clock::HostTiming = clock::HostTiming::default(),
         code_text(name, count, clock::HostTiming::default(), |text| clock::HostTiming {
             points: loom_motion::Timing::named(text).control_points(),

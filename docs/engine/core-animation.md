@@ -70,7 +70,7 @@ Linux and Windows select the portable SwiftPM targets automatically. On a Mac, u
 
 ### Implemented slice
 
-The [animation timeline](animation-timeline.md) samples position and opacity for dedicated layers. Its `LoomAnimationTimeline.Transaction` batches property changes separately from the frame clock's `LoomAnimationTransaction`. The guide includes an interruptible slide and fade and a Metal comparison with native playback.
+The Rust [animation timeline](animation-timeline.md) samples position, size and opacity changes for the portable host. The window renderer and the host read the same tracks. The frame clock still uses `LoomAnimationTransaction` for its delivery boundary.
 
 `LoomScalarTrack` accepts a tween or strictly increasing keys from zero through one. `sample(elapsed:)` evaluates the three supported timing curves and wraps repeats. Invalid tracks produce no sample or native animation. `LoomAnimationTransaction` carries the clock target and computes delayed replica time. The existing frame clock sets the target once for a delivery and restores it on return. Outside delivery CA chooses the commit time. The CA extension brackets the existing frame drain, converts explicit starts to layer time and scopes removal completions. These changes cover StoryRing and the frame boundary. They do not replace unrelated native transactions, the static ring rasterizer or the rest of LoomUI.
 
