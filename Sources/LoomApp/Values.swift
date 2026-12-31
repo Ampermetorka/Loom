@@ -15,7 +15,9 @@ import LoomCore
 @_exported import class LoomCore.LoomDocumentValue
 @_exported import protocol LoomCore.LoomEnvironment
 @_exported import typealias LoomCore.LoomFont
+@_exported import struct LoomCore.LoomFontWeight
 @_exported import class LoomCore.LoomFunction
+@_exported import protocol LoomCore.LoomHost
 @_exported import enum LoomCore.LoomHostModules
 @_exported import class LoomCore.LoomLibraries
 @_exported import struct LoomCore.LoomLibrary
@@ -120,11 +122,8 @@ public struct Environment: Sendable {
     public let reducedMotion: Bool
 
     public init(palette: [String: UInt32] = [:], language: String = "", direction: Direction = .leftToRight, typeScale: Double = 1, reducedMotion: Bool = false) {
-        self.palette = palette
-        self.language = language
-        self.direction = direction
-        self.typeScale = typeScale
-        self.reducedMotion = reducedMotion
+        (self.palette, self.language, self.direction) = (palette, language, direction)
+        (self.typeScale, self.reducedMotion) = (typeScale, reducedMotion)
     }
 
     func validate(_ operation: PageFailure.Operation) throws {
