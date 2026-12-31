@@ -2081,3 +2081,20 @@ fn a_scene_offers_its_nodes_their_modifiers_and_its_library() {
         }
     }
 }
+
+#[test]
+fn hover_follows_argument_labels_across_whitespace_and_comments() {
+    let mut client = Client::new(Host::default());
+    for call in [
+        "Row(tit‸le\t: \"A\")",
+        "Row(/* caption */ tit‸le: \"A\")",
+        "Row(tit‸le /* caption */ : \"A\")",
+    ] {
+        let source = format!("component Row(title: string) {{ Text(title) }}\n{call}");
+        assert_eq!(
+            client.hover(&source),
+            "title: string *field · Row*",
+            "{call}"
+        );
+    }
+}

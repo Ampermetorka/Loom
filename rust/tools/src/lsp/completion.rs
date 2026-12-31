@@ -1735,9 +1735,13 @@ impl Data<'_> {
     }
 
     fn is_label(&self, word: &Range<usize>) -> bool {
-        let next = (word.end..self.units.len()).find(|&i| !self.units.is(i, ' '));
-        next.is_some_and(|i| self.units.is(i, ':'))
-            && matches!(self.units.previous(word.start), Some('(' | ',' | '[' | '{'))
+        let mut tokens = std::borrow::Cow::Borrowed(self.symbols.tokens.as_slice());
+        let Some(at) = Symbols::token_at(&mut tokens, word.start) else {
+            return false;
+        };
+        at > 0
+            && matches!(tokens.symbol(at - 1), Some("(" | "," | "[" | "{"))
+            && tokens.is_symbol(at + 1, ":")
     }
 }
 
