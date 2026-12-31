@@ -151,6 +151,28 @@ final class LoomLensSurface {
     }
 }
 
+final class LoomThumbLenses {
+    private(set) var mounted: [ObjectIdentifier: (host: CALayer, lens: LoomLensLayers)] = [:]
+
+    func show(on display: LoomMacDisplay) {
+        display.thumbLens = { [weak self] host, frame, progress, scale, flags, bounds, mask, cornerRadius in
+            let key = ObjectIdentifier(host)
+            guard let self, let lens = mounted[key]?.lens ?? LoomLensLayers.make(in: host) else { return }
+            mounted[key] = (host, lens)
+            lens.layoutHost(host.bounds)
+            lens.update(LoomLensPlan(flags: flags, frame: frame, progress: progress, scale: scale, renderBounds: bounds, maskBounds: mask, cornerRadius: cornerRadius))
+        }
+    }
+
+    func drop(all: Bool) {
+        for (key, raised) in mounted where all || raised.host.superlayer == nil {
+            var lens: LoomLensLayers? = raised.lens
+            LoomLensLayers.unmount(&lens)
+            mounted[key] = nil
+        }
+    }
+}
+
 final class LoomLensLayers {
     let root = LoomLensLayers.plain()
     let content = LoomLensLayers.plain()

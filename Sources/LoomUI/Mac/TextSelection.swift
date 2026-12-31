@@ -167,11 +167,6 @@ extension LoomView {
         return selected || anchored != nil
     }
 
-    var freezesWindowParticles: Bool {
-        guard let window else { return true }
-        return !window.isForeground || window.isMiniaturized || !(LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible))
-    }
-
     func refreshSpoilerPlayback() {
         renderer.dustFrozen = freezesWindowParticles
         refreshInlinePlayback()
@@ -319,5 +314,12 @@ extension LoomView {
     @objc func copy(_ sender: Any?) {
         prepareInput(); if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
         if !copySelectedText(), let text = selectedText { LoomHostPasteboard.copy(text) }
+    }
+}
+
+extension LoomPlatformView {
+    var freezesWindowParticles: Bool {
+        guard let window else { return true }
+        return !window.isForeground || window.isMiniaturized || !(LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible))
     }
 }

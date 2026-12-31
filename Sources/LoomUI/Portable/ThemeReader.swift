@@ -1,13 +1,14 @@
 import LoomCore
 
-extension LoomView: LoomThemeReader {
+extension LoomPageView {
     public var loomThemeKey: Value { .int(theme.identity) }
-    public var loomBackingScale: Value { .double(Double(themeScale)) }
-
     public func loomColorComponents(_ color: Value) -> Value {
         LoomThemeComponents.value(of: color) { ref in theme.colorOrNil(ref).flatMap { LoomTheme.srgbComponents($0) } }
     }
+}
 
+extension LoomView {
+    public var loomBackingScale: Value { .double(Double(themeScale)) }
     public func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void {
         willObserveTheme()
         return themeListeners.add(changed)

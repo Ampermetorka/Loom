@@ -88,7 +88,7 @@ final class ToggleLensTests: LoomUITestCase {
             show(view, at: start + 5)
             XCTAssertEqual(shown.knob?.opacity, 1)
             XCTAssertNil(shown.lens, "lens \(lens)")
-            XCTAssertEqual(view.rustPage?.thumbLenses.count, 0)
+            XCTAssertEqual(view.rustPage?.thumbLenses.mounted.count, 0)
         }
     }
 
@@ -158,7 +158,7 @@ final class ToggleLensTests: LoomUITestCase {
             XCTAssertNil(shown.lens)
             XCTAssertEqual(shown.knob?.opacity, 1)
         }
-        XCTAssertEqual(view.rustPage?.thumbLenses.count, 0)
+        XCTAssertEqual(view.rustPage?.thumbLenses.mounted.count, 0)
         view.mouseUp(with: mouse(.leftMouseUp, at: toggle, in: view))
         XCTAssertNil(shown.lens)
         XCTAssertEqual(shown.knob?.opacity, 1)
@@ -380,7 +380,7 @@ final class ToggleLensTests: LoomUITestCase {
         if LoomLensLayers.available {
             assertOver(shown.lensFrame, shown.knobFrame)
             XCTAssertEqual(shown.knob?.opacity, 0)
-            XCTAssertEqual(view.rustPage?.thumbLenses.count, 1)
+            XCTAssertEqual(view.rustPage?.thumbLenses.mounted.count, 1)
         }
         view.runtime.set("round", .int(1))
         view.updateNow()
@@ -391,7 +391,7 @@ final class ToggleLensTests: LoomUITestCase {
         XCTAssertEqual(reused.knobFrame, rest)
         XCTAssertNil(reused.lens)
         XCTAssertEqual(reused.knob?.opacity, 1)
-        XCTAssertEqual(view.rustPage?.thumbLenses.count, 0)
+        XCTAssertEqual(view.rustPage?.thumbLenses.mounted.count, 0)
         view.mouseUp(with: mouse(.leftMouseUp, at: next, in: view))
         XCTAssertEqual(reused.knobFrame, rest)
         show(view, at: start + 2)
@@ -410,7 +410,7 @@ struct MountedSwitch {
         guard let root = view.layer else { return [] }
         let area = view.rect(of: toggle).insetBy(dx: -12, dy: -12)
         var found: [CALayer] = []
-        let hosts = view.rustPage?.thumbLenses.values.map(\.host) ?? []
+        let hosts = view.rustPage?.thumbLenses.mounted.values.map(\.host) ?? []
         func visit(_ layer: CALayer) {
             let frame = root.convert(layer.bounds, from: layer)
             if layer !== root, !frame.isEmpty, area.contains(frame) { found.append(layer) }
@@ -426,7 +426,7 @@ struct MountedSwitch {
     var knob: CALayer? { parts.last { $0.shadowOpacity > 0 } }
     var track: CALayer? { parts.first { $0.shadowOpacity == 0 } }
     var lens: CALayer? { layers.first { $0 !== knob && $0 !== track } }
-    var glass: LoomLensLayers? { view.rustPage?.thumbLenses.values.first { $0.host === lens }?.lens }
+    var glass: LoomLensLayers? { view.rustPage?.thumbLenses.mounted.values.first { $0.host === lens }?.lens }
     var lensFrame: CGRect? {
         guard let lens, let frame = glass?.currentFrame else { return nil }
         return view.layer?.convert(frame, from: lens)

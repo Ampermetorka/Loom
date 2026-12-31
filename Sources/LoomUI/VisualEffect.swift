@@ -402,7 +402,7 @@ enum LoomWindowActivity {
         changes: LoomNativeWindowChanges.names(key: .key, main: .main, application: .application, display: .display, occlusion: .occlusion)
     ) { host, change in
         guard let view = host as? LoomView else {
-            if change == .key { (host as? LoomMacPageView)?.syncInactivePause() }
+            if change != .display { (host as? LoomMacPageView)?.windowStateChanged() }
             return
         }
         switch change {

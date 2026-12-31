@@ -578,6 +578,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         LoomHostPasteboard.board = .withUniqueName()
         defer { LoomHostPasteboard.board.releaseGlobally(); LoomHostPasteboard.board = board }
         LoomHostPasteboard.copy("taken")
+        try XCTSkipIf(LoomHostPasteboard.text != "taken", "This session has no pasteboard")
         view.paste(nil)
         XCTAssertEqual(app.value(of: "last"), .string("searchtaken"))
         XCTAssertEqual(app.value(of: "query"), .string(""))
@@ -722,10 +723,12 @@ final class MacPageTests: XCTestCase, PageEvents {
             host.updateNow()
             app.view?.rustPage?.prepareSnapshot()
             window.displayIfNeeded()
-            let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(host.layer), native: (1, LoomRasterSpace.sRGB)))
-            let bytes = try XCTUnwrap(image.dataProvider?.data as Data?), middle = image.bytesPerRow * 20
-            XCTAssertEqual(Array(bytes[(middle + 80)..<(middle + 83)]), [0, 0, 255], choice)
-            XCTAssertEqual(Array(bytes[(middle + 240)..<(middle + 243)]), [0, 255, 0], choice)
+            let surface = try XCTUnwrap(host.layer)
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(LoomLayerSnapshot.image(of: surface.sublayers ?? [], in: surface.bounds, relativeTo: surface, scale: 1)))
+            for (x, red) in [(image.pixelsWide / 4, true), (image.pixelsWide * 3 / 4, false)] {
+                let color = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh / 2))
+                XCTAssertEqual([color.redComponent > 0.8, color.greenComponent > 0.8], [red, !red], "\(choice) \(x)")
+            }
             XCTAssertTrue(root.hitTest(CGPoint(x: 20, y: 20)).map { $0.isDescendant(of: host) && !($0.superview === host && $0.layer?.backgroundColor?.components?[1] == 1) } == true, choice)
             XCTAssertTrue(root.hitTest(CGPoint(x: 60, y: 20))?.superview === host, choice)
         }
@@ -776,10 +779,10 @@ final class MacPageTests: XCTestCase, PageEvents {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.libraries = libraries
         context.platform.directPage = "pause"
-        let app = LoomApplicationPage(id: "pause", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
-        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
         var events: [NSEvent?] = []
         libraries.implementAction("host.menu") { _, call in events.append((call.origin as? any LoomPageView)?.menuEvent) }
+        let app = LoomApplicationPage(id: "pause", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -791,6 +794,10 @@ final class MacPageTests: XCTestCase, PageEvents {
             while let layer = layers.popLast() as? CALayer { paused = paused || layer.speed == 0; layers += layer.sublayers ?? [] }
             return paused
         }
+        func loops(_ layer: CALayer) -> Bool { layer.animationKeys()?.isEmpty == false || layer.sublayers?.contains(where: loops) == true }
+        let deadline = Date().addingTimeInterval(2)
+        while !loops(try XCTUnwrap(view.layer)), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); view.needsLayout = true; view.updateNow() }
+        XCTAssertTrue(loops(try XCTUnwrap(view.layer)))
         XCTAssertFalse(window.isKeyWindow)
         XCTAssertFalse(held())
         view.pausesWhenInactive = true
@@ -865,6 +872,134 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         XCTAssertEqual(answers[0], answers[1])
         XCTAssertEqual(Array(answers[0].prefix(2)), [.int(0), .double(0)])
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageAnswersThemeSourcesDrawsBadgesAndReportsUpdatesWithoutAWindow() throws {
+        let document = try LoomCompiler.compile("""
+            import theme
+            state badge = "3"
+            state key = 0 from theme.key()
+            state scale = 0.0 from theme.scale()
+            state parts = nil from theme.components("accent")
+            Text { Span(" " + badge + " ").badge("#ff0000").color(.accentText).size(11).weight("bold"); Span(" ") }.font(size: 13).frame(width: 60, height: 20).id("rating")
+            """)
+        for choice in ["off", "sources"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "sources", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 60, height: 20), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            defer { app.page?.close() }
+            XCTAssertEqual(app.view == nil, choice != "off")
+            app.startSources()
+            host.updateNow()
+            XCTAssertEqual(app.value(of: "key"), .int(host.theme.identity), choice)
+            XCTAssertEqual(app.value(of: "scale"), host.loomBackingScale, choice)
+            XCTAssertEqual(app.value(of: "parts"), host.loomColorComponents(.string("accent")), choice)
+            XCTAssertNotNil(app.value(of: "parts")?.asList, choice)
+            app.view?.rustPage?.prepareSnapshot()
+            let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(host.layer), native: (1, LoomRasterSpace.sRGB)))
+            let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
+            let red = stride(from: 0, to: bytes.count - 3, by: 4).filter { bytes[$0] < 60 && bytes[$0 + 1] < 60 && bytes[$0 + 2] > 200 }.count
+            XCTAssertGreaterThan(red, 60, choice)
+            var updates = 0
+            host.onUpdate = { _ in updates += 1 }
+            app.set(["badge": .string("4")])
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertGreaterThan(updates, 0, choice)
+            guard let direct = host as? LoomMacPageView else { continue }
+            direct.apply(LoomApp.Environment(), context: LoomUIContext(theme: .dark, localize: { $0 }))
+            XCTAssertEqual(app.value(of: "key"), .int(LoomTheme.dark.identity))
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageRaisesTheSwitchLensAndFollowsTheWindowState() throws {
+        let enabled = LoomControlLens.enabled
+        LoomControlLens.enabled = { true }
+        defer { LoomControlLens.enabled = enabled }
+        let document = try LoomCompiler.compile("""
+            state on = false
+            VStack(spacing: 0) {
+                Toggle(value: on).onTap { on = !on }.id("switch")
+                ZStack {}.frame(width: 100, height: 40).backdrop(material: "light", followsWindow: true)
+            }
+            """)
+        for choice in ["off", "window"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "window", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 80), trust: .app)
+            let host = try XCTUnwrap(app.platformView), direct = host as? LoomMacPageView
+            XCTAssertEqual(direct == nil, choice == "off")
+            let renderer = try XCTUnwrap(direct?.renderer ?? app.view?.renderer)
+            let window = NSWindow(contentRect: host.frame, styleMask: .titled, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            XCTAssertTrue(renderer.windowInactive, choice)
+            XCTAssertTrue(renderer.dustFrozen, choice)
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignMainNotification] {
+                renderer.setWindowInactive(false)
+                NotificationCenter.default.post(name: name, object: window)
+                XCTAssertTrue(renderer.windowInactive, "\(choice) \(name.rawValue)")
+            }
+            guard let direct, LoomLensLayers.available else { continue }
+            let place = try XCTUnwrap(host.pageRect(id: "switch", skipHidden: true))
+            func press(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: host.convert(CGPoint(x: place.midX, y: place.midY), to: nil), modifierFlags: [], timestamp: 1,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            func lenses(_ count: Int) {
+                let deadline = Date().addingTimeInterval(2)
+                repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); host.needsLayout = true; host.updateNow() } while direct.thumbLenses.mounted.count != count && Date() < deadline
+                XCTAssertEqual(direct.thumbLenses.mounted.count, count)
+            }
+            XCTAssertEqual(direct.thumbLenses.mounted.count, 0)
+            host.mouseDown(with: try press(.leftMouseDown))
+            lenses(1)
+            host.mouseUp(with: try press(.leftMouseUp))
+            lenses(0)
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testBothPagesAnswerSwipeAndHitQueries() throws {
+        let document = try LoomCompiler.compile("""
+            state page = 1
+            VStack(spacing: 0) {
+                Pager(selection: $page) { Rect().fill(.accent) Rect().fill(.separator) }.frame(width: 100, height: 40)
+                ScrollView(.horizontal) { Rect().fill(.accent).frame(width: 300, height: 40) }.frame(width: 100, height: 40)
+                Rect().fill(.accent).frame(width: 100, height: 40).id("tile").onDrag { page = 1 }
+            }
+            """)
+        var answers: [[String]] = []
+        for choice in ["off", "swipes"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "swipes", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 120), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            var answer = ["\(host.pagerBlocksSwipeBack)"]
+            for y in [20.0, 60, 100] {
+                let point = CGPoint(x: 50, y: y)
+                answer.append("\(host.ownsHorizontalSwipe(atWindowPoint: host.convert(point, to: nil)) { _ in 0 }) \(host.hitsHorizontalScroll(at: point)) \(host.hitsDrag(at: point)) \(host.hitID(at: point) { !$0.isEmpty } ?? "-")")
+            }
+            app.set(["page": .int(0)])
+            host.updateNow()
+            answer.append("\(host.pagerBlocksSwipeBack)")
+            answers.append(answer)
+        }
+        XCTAssertEqual(answers[0], answers[1])
+        XCTAssertEqual([answers[0].first, answers[0].last], ["true", "false"])
+        XCTAssertTrue(answers[0][3].hasSuffix("true tile"))
     }
 
     @available(macOS 14.0, *)
@@ -1223,23 +1358,27 @@ final class MacPageTests: XCTestCase, PageEvents {
                 Text(spans: [["text": "Prefix "], ["text": "Link", "link": "target"]])
             }
             """)
-        var context = LoomUIContext(theme: .light, localize: { $0 })
-        context.platform.directPage = "links"
-        let app = LoomApplicationPage(id: "links", document: document, context: context, initialState: [:],
-                                      frame: CGRect(x: 0, y: 0, width: 240, height: 100), trust: .app)
-        app.startSources()
-        var layers = [try XCTUnwrap(app.platformView.layer)]
-        var labels: [String] = []
-        while let layer = layers.popLast() {
-            if let label = (layer as? CATextLayer)?.string as? NSAttributedString {
-                labels.append(label.string)
-                let first = label.attribute(.foregroundColor, at: 0, effectiveRange: nil)
-                let last = label.attribute(.foregroundColor, at: label.length - 1, effectiveRange: nil)
-                XCTAssertNotEqual(first as? NSObject, last as? NSObject)
+        var pictures: [Data] = []
+        for choice in ["off", "links"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "links", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 240, height: 100), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            defer { app.page?.close() }
+            app.startSources()
+            host.updateNow()
+            app.view?.rustPage?.prepareSnapshot()
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(host.layer), native: (2, LoomRasterSpace.sRGB))))
+            var inks: [Int] = []
+            for lines in [0..<(image.pixelsHigh / 2), (image.pixelsHigh / 2)..<image.pixelsHigh] {
+                let colors = lines.flatMap { y in (0..<image.pixelsWide).compactMap { image.colorAt(x: $0, y: y) } }
+                inks += [colors.filter { $0.brightnessComponent < 0.3 }.count, colors.filter { $0.blueComponent - $0.redComponent > 0.5 }.count]
             }
-            layers += layer.sublayers ?? []
+            for ink in inks { XCTAssertGreaterThan(ink, 10, "\(choice) \(inks)") }
+            if choice != "off" { XCTAssertEqual(host.accessibilityChildren()?.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() }.filter { $0.contains(" ") }.sorted(), ["Open the guide", "Prefix Link"]) }
+            pictures.append(try XCTUnwrap(image.tiffRepresentation))
         }
-        XCTAssertEqual(labels.sorted(), ["Open the guide", "Prefix Link"])
+        XCTAssertEqual(pictures[0], pictures[1])
     }
 
     @available(macOS 14.0, *)

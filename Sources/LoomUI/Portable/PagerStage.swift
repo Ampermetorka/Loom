@@ -25,6 +25,18 @@ protocol PagerStage: AnyObject {
     func endGlide(of pager: Element) -> CGFloat?
 }
 
+extension LoomPageView {
+    public func ownsHorizontalSwipe(atWindowPoint point: CGPoint, edgeZone: (CGFloat) -> CGFloat) -> Bool {
+        if isRevealActive { return true }
+        if rowSession?.hasPendingChanges == true { updateNow() }
+        guard var reply = hitQuery("horizontalSwipe", convert(point, from: nil)), let kind = reply.byte() else { return false }
+        if kind != 2 { return kind == 1 }
+        guard let x = reply.double(), let width = reply.double() else { return false }
+        let zone = edgeZone(width)
+        return x <= zone || x >= width - zone
+    }
+}
+
 extension LoomView: PagerStage {
     public var pagerBlocksSwipeBack: Bool {
         guard runtime.hasPagers else { return false }
@@ -37,24 +49,6 @@ extension LoomView: PagerStage {
         #endif
         return runtime.root.holdsTurnedPager(isRendered: isRendered)
     }
-    public func ownsHorizontalSwipe(atWindowPoint windowPoint: CGPoint, edgeZone: (CGFloat) -> CGFloat) -> Bool {
-        if isRevealActive { return true }
-        let point = convert(windowPoint, from: nil)
-        if runtime.hasPendingChanges { updateNow() }
-        let p = projectedPoint(fromView: point)
-        let query: [Value] = [.string("horizontalSwipe"), .double(p.x), .double(p.y)]
-        #if os(macOS) && !LOOM_PORTABLE
-        var reply = rustPage?.answer(query, geometry: true)
-        #else
-        var reply = presentedPage?.observe(query)
-        #endif
-        guard let kind = reply?.byte() else { return false }
-        if kind != 2 { return kind == 1 }
-        guard let x = reply?.double(), let width = reply?.double() else { return false }
-        let zone = edgeZone(width)
-        return x <= zone || x >= width - zone
-    }
-
     public func pagerWheel(_ event: LoomInputEvent) -> Bool {
         #if LOOM_PORTABLE
         if runtime.hasPagers { updateIfPending() }

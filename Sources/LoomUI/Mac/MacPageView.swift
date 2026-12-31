@@ -32,7 +32,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private let content = CALayer()
     private let display: LoomMacDisplay
     private(set) var pins: LoomRowPins?
-    private let renderer: LoomPageLayers
+    let renderer: LoomPageLayers
     private var imageSource: LoomImageSource?
     private var mediaFactory: LoomNativeControlFactory?
     private var layerFactory: LoomHostedLayerFactory?
@@ -102,6 +102,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         finishShaders = display.bindShaders(passthrough: true)
         display.afterPresent = { [weak self] in
+            self?.thumbLenses.drop(all: false)
             self?.finishPresentedShaders()
             self?.reportScroll()
         }
@@ -121,6 +122,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             return layer
         }
         display.glassPress = LoomPageLayers.pressPane
+        thumbLenses.show(on: display)
         if document.uses(.scene3d) {
             display.sceneModel = LoomPlugins.sceneModel
             display.sceneChanged = { [weak self] in self?.resourcesChanged() }
@@ -200,7 +202,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                         }
                     }
                     return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size,
-                                                   textFlags, slides: loom_page_text_slides(page.id, instance))
+                                                   textFlags, slides: loom_page_text_slides(page.id, instance), always: true)
                 }
                 let label = CATextLayer()
                 guard let leaf = reader.hostedLeaf() else { return label }
@@ -290,7 +292,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstMouse?(event) ?? true }
     package var loomCallOrigin: AnyObject { self }
     package func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [LoomApp.Value]) { page?.emit(name, args) }
-    package func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) { needsLayout = true }
+    package func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) {
+        needsLayout = true
+        if window == nil { DispatchQueue.main.async { [weak self] in self?.updateNow() } }
+    }
     package func loomRuntimeWillScheduleActions(_ runtime: LoomRustSession) {}
 
     func apply(_ environment: LoomApp.Environment, context: LoomUIContext?) {
@@ -316,16 +321,34 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var backgroundToken: String { didSet { paintBackground() } }
     private func paintBackground() { display.backgroundColor = text.theme.colorOrNil(.token(backgroundToken)) }
 
+    private let themeListeners = LoomThemeListeners()
+    package var loomBackingScale: LoomApp.Value { .double(text.scale) }
+    package func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void { themeListeners.add(changed) }
     private func dress(_ theme: LoomTheme) {
+        let changes = base.identity != theme.identity || base.isDark != theme.isDark
+        defer { if changes { themeListeners.notify() } }
         base = theme
         tokens.read(from: session)
         text.theme = theme.applyingDocumentTokens(session.document.meta, state: tokens.value)
         renderer.theme = text.theme
     }
 
+    package var liftsContentOverMedia = false { didSet { if liftsContentOverMedia != oldValue { needsLayout = true } } }
+    package var pagerBlocksSwipeBack: Bool {
+        updateNow()
+        return session.handle?.observe([.string("pagerBlocksSwipeBack")])?.firstFlag == true
+    }
     package var pausesWhenInactive = false { didSet { if pausesWhenInactive != oldValue { syncInactivePause() } } }
     private weak var followedWindow: NSWindow?
-    func syncInactivePause() {
+    let thumbLenses = LoomThumbLenses()
+    func windowStateChanged() {
+        syncInactivePause()
+        renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
+        guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) else { return }
+        renderer.dustFrozen = freezesWindowParticles
+        needsLayout = true
+    }
+    private func syncInactivePause() {
         if pausesWhenInactive, window?.isKeyWindow == false {
             for plane in [display.lowerRoot, content, display.upperRoot] { LoomInactivePauseTree.pauseRepeating(in: plane, store: renderer) }
         } else {
@@ -338,6 +361,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         super.viewDidMoveToWindow()
         _ = LoomWindowActivity.shared.follow(window, insteadOf: followedWindow, for: self)
         followedWindow = window
+        windowStateChanged()
         renderer.space = LoomRasterSpace.of(window)
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
         if window != nil { needsLayout = true }
@@ -466,10 +490,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     private var surface: [LoomApp.Value] {
-        var flags = 16 | 16777216 | (1 << 25) | LoomView.buttonFeedbackFlags
+        var flags = 16 | 16777216 | (1 << 25) | LoomRustPage.hostFlags(session.document, reducedMotion, frozen: renderer.dustFrozen)
         if text.theme.isDark { flags |= 1 }
         if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
         if reducedMotion { flags |= 4 }
+        if liftsContentOverMedia, media != nil { flags |= 2097152 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
                                        .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ shaderGeneration) & Int.max)]
         if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) {
@@ -484,6 +509,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if let window, text.scale != window.backingScaleFactor {
             text.scale = window.backingScaleFactor
             renderer.scale = text.scale
+            themeListeners.notify()
         }
         if content.bounds.size != bounds.size {
             let previous = content.bounds.size
@@ -513,6 +539,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if !shown { releaseSlots(); releaseShaders() }
         let mounted = shown && (changedSlots != true || mountSlots())
         if mounted { pins?.show(on: display) }
+        thumbLenses.drop(all: false)
         if mounted {
             finishPresentedShaders()
             reportScroll()
@@ -698,7 +725,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         var p = convert(event.locationInWindow, from: nil)
         if kind == 3, !bounds.contains(p) { p = CGPoint(x: bounds.midX, y: bounds.midY) }
         let input: [LoomApp.Value] = [.int(kind), .double(p.x), .double(p.y)] + extra
-        guard let answer = session.pointer(input, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime()) else {
+        guard let answer = session.pointer(input, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime(), threshold: dragThreshold) else {
             page?.sourceFailed(PageFailure(.refused, .action))
             return true
         }
@@ -774,7 +801,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         hovers = false
         onHostPointerMove?(nil)
         guard page?.closed == false else { return }
-        if session.pointer([.int(2)], window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime())?.changed == true { needsLayout = true }
+        for left: [LoomApp.Value] in [[.int(2)], [.int(2), .null]] where session.pointer(left, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime())?.changed == true { needsLayout = true }
     }
     package override func scrollWheel(with event: NSEvent) {
         if shouldScroll?(event) == false || onHostScrollWheel?(event) == true { return }
@@ -809,10 +836,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 extension LoomMacPageView: LoomHitRoutingHost {
     var ownHit: LoomPlatformView { self }
     var isHosted: Bool { superview != nil }
-    func hitsControl(at p: CGPoint) -> Bool { session.handle?.observe([.string("control"), .double(p.x), .double(p.y)])?.firstFlag == true }
     func takesClick(at p: CGPoint) -> Bool {
         text.theme.colorOrNil(.token(backgroundToken)).map { $0.alpha > 0 } == true
-            || session.handle?.observe([.string("takesClick"), .double(p.x), .double(p.y)])?.firstFlag == true
+            || pageTakesClick(at: p)
     }
 }
 
@@ -836,7 +862,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         guard let id = firstEditor else { return nil }
         return isEditable || send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) ? self : nil
     }
-    package var focusedFieldId: String? { window?.firstResponder === self ? session.value(of: FocusPlan.focusedFieldSlot)?.asString.flatMap { $0.isEmpty ? nil : $0 } : nil }
+    package var focusedFieldId: String? { window?.firstResponder === self ? typedField.flatMap { $0.id.isEmpty ? nil : $0.id } : nil }
     package var hasEnteredText: Bool {
         guard var reply = editing?.body, reply.text() != nil, let length = reply.count() else { return false }
         return length > 0

@@ -196,22 +196,6 @@ public extension LoomView {
         #endif
         return (page.id, hit.0, hit.1)
     }
-    private func hitQuery(_ name: String, _ point: CGPoint) -> LoomRustReader? {
-        #if os(macOS) && !LOOM_PORTABLE
-        return rustPage?.hits(name, at: point)
-        #else
-        return presentedPage?.observe([.string(name), .double(point.x), .double(point.y)])
-        #endif
-    }
-    func hitID(at point: CGPoint, where matches: (String) -> Bool) -> String? {
-        guard var reply = hitQuery("hitIDs", point) else { return nil }
-        while let id = reply.text() { if matches(id) { return id } }
-        return nil
-    }
-    internal func hitsControl(at point: CGPoint) -> Bool { hitQuery("control", point)?.firstFlag == true }
-    internal func pageTakesClick(at point: CGPoint) -> Bool { hitQuery("takesClick", point)?.firstFlag == true }
-    func hitsDrag(at point: CGPoint) -> Bool { hitQuery("hitDrag", point)?.firstFlag == true }
-    func hitsHorizontalScroll(at point: CGPoint) -> Bool { hitQuery("hitStrip", point)?.firstFlag == true }
     func pressTarget(at point: CGPoint, includingTaps: Bool = false) -> (style: ElementStyle, layer: LoomPlatformLayer?)? {
         #if os(macOS) && !LOOM_PORTABLE
         if let page = rustPage, page.isLive { return page.pressTarget(at: point, includingTaps: includingTaps) }
@@ -351,6 +335,21 @@ public extension LoomPageView {
     }
 
     var pageDocument: Document? { rowSession?.document }
+    internal func hitQuery(_ name: String, _ point: CGPoint) -> LoomRustReader? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let view = self as? LoomView { return view.rustPage?.hits(name, at: point) }
+        #endif
+        return ((self as? LoomView)?.presentedPage ?? rowSession?.handle)?.observe([.string(name), .double(point.x), .double(point.y)])
+    }
+    func hitID(at point: CGPoint, where matches: (String) -> Bool) -> String? {
+        guard var reply = hitQuery("hitIDs", point) else { return nil }
+        while let id = reply.text() { if matches(id) { return id } }
+        return nil
+    }
+    internal func hitsControl(at point: CGPoint) -> Bool { hitQuery("control", point)?.firstFlag == true }
+    internal func pageTakesClick(at point: CGPoint) -> Bool { hitQuery("takesClick", point)?.firstFlag == true }
+    func hitsDrag(at point: CGPoint) -> Bool { hitQuery("hitDrag", point)?.firstFlag == true }
+    func hitsHorizontalScroll(at point: CGPoint) -> Bool { hitQuery("hitStrip", point)?.firstFlag == true }
     var pageEnvironment: LoomEnvironment? { rowSession?.environment }
     func publish(_ name: String, _ value: Value) { rowSession?.publish(name, value) }
     func stopSources() { rowSession?.stopSources() }

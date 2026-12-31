@@ -2901,6 +2901,10 @@ impl Presenter {
                             if spans != Value::Null || !matches!(last(67), Value::Null | Value::Bool(false)) {
                                 style.flags |= RICH_TEXT;
                                 node.resource = s.layout.theme.generation();
+                                if labels.as_ref().is_some_and(|host| host.direct) {
+                                    shaped = true;
+                                    node.look = self.looks.of(&s, cmd.element, cmd.instance);
+                                }
                             }
                             apply_uniform_span(style, spans, values, &s.layout.theme);
                             if let Some((_, reveal, timing)) = text_reveal.filter(|(id, ..)| *id == cmd.instance) {

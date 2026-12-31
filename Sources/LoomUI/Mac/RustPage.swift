@@ -701,10 +701,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             } else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.thumbLens = { [weak self] host, frame, progress, scale, flags, bounds, mask, cornerRadius in
-            self?.raiseThumb(in: host, LoomLensPlan(flags: flags, frame: frame, progress: progress, scale: scale,
-                                                    renderBounds: bounds, maskBounds: mask, cornerRadius: cornerRadius))
-        }
+        thumbLenses.show(on: display)
         display.glassPress = LoomPageLayers.pressPane
         display.resourceContent = { [weak self] kind, identity, instance, frame, textFlags, shader in self?.resource(kind, identity, instance, frame, textFlags, shader) }
         display.resourceLayer = { [weak self] _, _, _, name, _, _, _ in self?.view.rowIcons[name]?.holder ?? CALayer() }
@@ -795,10 +792,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private let keptSpans = LoomRustSpans()
-    static func directLeaf(_ text: TextSystem, _ renderer: LoomPageLayers, page: LoomRustPage? = nil, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, slides: @autoclosure () -> Bool) -> Any? {
+    static func directLeaf(_ text: TextSystem, _ renderer: LoomPageLayers, page: LoomRustPage? = nil, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, slides: @autoclosure () -> Bool, always: Bool = false) -> Any? {
         let scale = text.scale, theme = text.theme
         if kind == .text {
-            guard s.isDirectText else { return nil }
+            guard always || s.isDirectText else { return nil }
             let color = theme.color(foreground, default: "text"), revealed = textFlags & 1 != 0, space = renderer.space
             let entry = page?.isLive != false || s.pushesContent || s.keepsShownText || s.glyphRange != .null ? nil : page?.openingText(text.key(s, font: font, foreground: foreground))
             func paint(_ image: CGImage?, _ gravity: CALayerContentsGravity) -> Any { LoomMacPaintImage(image, scale, gravity, false, ImageLayer.fullCenter, true) }
@@ -1077,12 +1074,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         })
     }
 
+    static func hostFlags(_ document: Document, _ reducesMotion: Bool, frozen: Bool) -> Int {
+        LoomView.buttonFeedbackFlags | (frozen ? 64 : 0) | (document.uses(.glassWave) && LoomView.appIsActive() ? 512 : 0)
+            | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
+            | (document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072))
+    }
+
     private func currentSurface() -> Surface {
         Surface(size: view.bounds.size, scale: view.themeScale, flags: (view.appliedTheme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0)
-                | (reducesMotion ? 4 : 0) | 16 | 16777216 | LoomView.buttonFeedbackFlags | (view.renderer.dustFrozen ? 64 : 0) | (view.runtime.document.uses(.glassWave) && LoomView.appIsActive() ? 512 : 0)
-                | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
-                | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0)
-                | (view.runtime.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072)),
+                | (reducesMotion ? 4 : 0) | 16 | 16777216 | Self.hostFlags(view.runtime.document, reducesMotion, frozen: view.renderer.dustFrozen)
+                | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0),
                 resources: (resources &+ view.appliedTheme.identity &+ view.layoutEngine.mediaGeneration) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: view.scrollInsets?.bottom ?? 0, hasInsets: view.scrollInsets != nil,
                 barTop: view.scrollerInsets.top, barBottom: view.scrollerInsets.bottom, indicator: LoomScrollIndicator.pageStyle(dark: view.appliedTheme.isDark))
     }
@@ -2052,7 +2053,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         LoomLayerTransaction.still { hosted.indices.forEach(detachRoute); paintSwift(opacity: 1) }; hosted = []
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         cleanup = nil; stopFrames?(); stopFrames = nil
-        drawn.values.forEach(clear); drawn.removeAll(); dropThumbs(all: true)
+        drawn.values.forEach(clear); drawn.removeAll(); thumbLenses.drop(all: true)
         if !view.spriteViews.isEmpty { view.syncSprites() }
         returnHostedLayers()
         view.runtime.pageSession?.stopPageRows()
@@ -2090,26 +2091,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         if old.elements.isEmpty { view.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { view.renderer.unhost(layer) }
     }
 
-    private(set) var thumbLenses: [ObjectIdentifier: (host: CALayer, lens: LoomLensLayers)] = [:]
-
-    private func raiseThumb(in host: CALayer, _ plan: LoomLensPlan?) {
-        let key = ObjectIdentifier(host)
-        guard let lens = thumbLenses[key]?.lens ?? LoomLensLayers.make(in: host) else { return }
-        thumbLenses[key] = (host, lens)
-        lens.layoutHost(host.bounds)
-        lens.update(plan)
-    }
-
-    private func dropThumbs(all: Bool) {
-        for (key, raised) in thumbLenses where all || raised.host.superlayer == nil {
-            var lens: LoomLensLayers? = raised.lens
-            LoomLensLayers.unmount(&lens)
-            thumbLenses[key] = nil
-        }
-    }
+    let thumbLenses = LoomThumbLenses()
 
     private func forgetRemoved() {
-        dropThumbs(all: false)
+        thumbLenses.drop(all: false)
         for (id, old) in drawn {
             if old.layer.superlayer == nil { clear(old); drawn[id] = nil; continue }
             guard let layer = old.layer as? LoomLayer, let group = layer.surface?.glassGroup else { continue }

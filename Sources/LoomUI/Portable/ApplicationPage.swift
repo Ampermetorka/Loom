@@ -130,7 +130,7 @@ public extension LoomView {
     }
 }
 
-public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: LoomPlatformView {
+public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeReader where Self: LoomPlatformView {
     var images: LoomImageSource? { get set }
     var media: LoomNativeControlFactory? { get set }
     var mediaMeasure: LoomNativeControlMeasure? { get set }
@@ -161,6 +161,8 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var theme: LoomTheme { get }
     var backgroundToken: String { get set }
     var aboveNativesInScrolls: Bool { get set }
+    var liftsContentOverMedia: Bool { get set }
+    var pagerBlocksSwipeBack: Bool { get }
     var tracksPointerInActiveApp: Bool { get set }
     var tracksPointerDuringDrag: Bool { get set }
     var pointerTrackingRects: [CGRect]? { get set }
