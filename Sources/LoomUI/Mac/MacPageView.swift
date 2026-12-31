@@ -864,14 +864,19 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     }
     package var focusedFieldId: String? { window?.firstResponder === self ? typedField.flatMap { $0.id.isEmpty ? nil : $0.id } : nil }
     package var hasEnteredText: Bool {
-        guard var reply = editing?.body, reply.text() != nil, let length = reply.count() else { return false }
-        return length > 0
+        guard var reply = editing?.body, let text = reply.text(), reply.count() != nil, let anchor = reply.count(), let caret = reply.count() else { return false }
+        return !text.isEmpty || max(anchor, caret) > 0
     }
     private var typedField: (id: String, isSecret: Bool)? {
         guard let id = editing?.id, var reply = session.handle?.observe([.string("editing"), id, .string("paste")]),
               let name = reply.text(), let secret = reply.byte() else { return nil }
         return (name, secret == 1)
     }
+    package func paste(_ text: String) -> Bool {
+        guard session.hasHandler("paste"), focusedFieldId != nil, let field = typedField else { return false }
+        return handleTaking("paste", [.string(field.id), .string(field.isSecret ? "" : text)])
+    }
+    package func textInputResponder(id: String) -> LoomPlatformResponder? { !id.isEmpty && send([.int(16), .string(id), .int(0)]) ? self : nil }
     package func focusField(id: String, selectAll: Bool) -> Bool {
         guard !id.isEmpty, let window, send([.int(16), .string(id), .int(selectAll ? 1 : 0)]) else { return false }
         return window.makeFirstResponder(self)
@@ -953,7 +958,6 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         case "insertTab:", "insertBacktab:": return send([.int(5), .bool(name == "insertTab:")])
         case "paste:", "pasteAsPlainText:":
             guard let text = LoomHostPasteboard.text else { return false }
-            if session.hasHandler("paste"), let field = typedField, handleTaking("paste", [.string(field.id), .string(field.isSecret ? "" : text)]) { return true }
             return send([.int(13), .string(text)], editor: edit.id)
         default:
             return send([.int(11), .string(""), .string(name), .int(0)], editor: edit.id)
@@ -972,7 +976,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     }
     @objc func cut(_ sender: Any?) { command(#selector(cut(_:))) }
     @objc func copy(_ sender: Any?) { command(#selector(copy(_:))) }
-    @objc func paste(_ sender: Any?) { command(#selector(paste(_:))) }
+    @objc func paste(_ sender: Any?) { command(#selector(NSText.paste(_:))) }
     @objc func undo(_ sender: Any?) { command(#selector(undo(_:))) }
     @objc func redo(_ sender: Any?) { command(#selector(redo(_:))) }
     @objc(delete:) func deleteSelection(_ sender: Any?) { command(#selector(deleteSelection(_:))) }

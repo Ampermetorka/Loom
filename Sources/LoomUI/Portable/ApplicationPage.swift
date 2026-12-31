@@ -196,9 +196,11 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeRea
     func clearTextSelection(inID id: String)
     var focusedFieldId: String? { get }
     var hasEnteredText: Bool { get }
+    @discardableResult func paste(_ text: String) -> Bool
     func shake(id: String, silent: Bool)
     func shakeWhole(id: String)
     func revealMinimalWhenReady(id: String, edge: String, previous: String?)
+    func textInputResponder(id: String) -> LoomPlatformResponder?
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }
