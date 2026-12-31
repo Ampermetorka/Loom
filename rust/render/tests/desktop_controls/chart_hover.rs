@@ -37,3 +37,19 @@ fn a_chart_shows_its_values_also_when_it_is_disabled_or_below_a_control() {
         assert!(!shows_values(&view), "{modifiers} {above}");
     }
 }
+
+#[test]
+fn a_zero_opacity_chart_does_not_mask_the_visible_chart_beneath_it() {
+    use loom_runtime::session::Input;
+    let mut observed = Vec::new();
+    for (suffix, parent) in [(".opacity(shown ? 1 : 0)", ""), ("", ".opacity(shown ? 1 : 0)")] {
+        let source = format!("state shown = true\nZStack(alignment: .topLeading) {{ {CHART}.id(\"chart\"); ZStack {{ {CHART}{suffix}.id(\"front\") }}{parent} }}");
+        let mut view = Screen::open(&source, surface(200., 200.));
+        view.changes_after(Touch::Hover { point: at(60., 150.), leave_local: None, content_changed: false });
+        assert!(!shows_values(&view));
+        view.set("shown", Input::Bool(false));
+        view.changes_after(Touch::Hover { point: at(61., 150.), leave_local: None, content_changed: false });
+        observed.push(shows_values(&view));
+    }
+    assert_eq!(observed, [true, true]);
+}
