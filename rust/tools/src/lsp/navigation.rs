@@ -430,13 +430,11 @@ impl<'a> Navigation<'a> {
                 .references
                 .iter()
                 .filter(|r| equal(&r.name, &d.name))
+                .filter(|r| include || other.uri != target.uri || r.range != d.range)
                 .take(5000)
             {
                 if out.len() == 5000 {
                     break;
-                }
-                if !include && other.uri == target.uri && r.range == d.range {
-                    continue;
                 }
                 if self
                     .place(other, r)

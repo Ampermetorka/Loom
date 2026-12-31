@@ -568,6 +568,18 @@ fn local_references(c: &mut Client, uri: &str, row: i64, col: i64, include: bool
 }
 
 #[test]
+fn excluding_the_declaration_leaves_room_for_the_last_reference() {
+    let mut c = Client::new();
+    let page = "untitled:many-uses";
+    let rows = "Text(title)\n".repeat(5001);
+    c.open(page, &format!("state title = \"Hello\"\n{rows}"));
+    let uses = local_references(&mut c, page, 0, 7, false);
+    assert_eq!(uses.len(), 5000);
+    assert_eq!(uses[0], [1, 5, 1, 10]);
+    assert_eq!(uses[4999], [5000, 5, 5000, 10]);
+}
+
+#[test]
 fn event_literals_lead_to_the_local_handler_and_back() {
     let mut c = Client::new();
     let page = "untitled:events";
