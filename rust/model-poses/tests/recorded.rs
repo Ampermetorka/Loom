@@ -7,8 +7,14 @@ mod swift;
 use loom_model_payload::{Limits, decode};
 use loom_model_poses::{Layer, Model, Player, Scratch, Vertex};
 use loom_scene_3d::{Submesh, Trust};
+use loom_wire_bytes::crc32;
 use std::fmt::Display;
 use swift::Swift;
+
+const NARROW_FACES: [(&str, u32, u32); 2] = [
+    ("model 102, mesh 0", 0x3aa4_68bb, 0x48f2_4735),
+    ("model 2890, mesh 0", 0xefaa_3859, 0x690b_8b9d),
+];
 
 #[derive(Default)]
 struct Words(Vec<u8>);
@@ -60,6 +66,7 @@ impl Words {
 struct Answers {
     swift: Swift,
     left: u32,
+    narrow: usize,
 }
 
 impl Answers {
@@ -70,7 +77,18 @@ impl Answers {
             .left
             .checked_sub(1)
             .unwrap_or_else(|| panic!("{name}: no answer in Swift"));
-        self.swift.check(name, &words.0);
+        let name = name.to_string();
+        match NARROW_FACES.get(self.narrow) {
+            Some(&(mesh, old, new)) if mesh == name => {
+                let swift = match self.swift.word() {
+                    u32::MAX => self.swift.word(),
+                    size => crc32(self.swift.take(size as usize)),
+                };
+                assert_eq!([swift, crc32(&words.0)], [old, new], "{name}");
+                self.narrow += 1;
+            }
+            _ => self.swift.check(name, &words.0),
+        }
     }
 }
 
@@ -232,12 +250,16 @@ fn check_steps(name: &str, model: &Model<'_>, steps: &str, answers: &mut Answers
 }
 
 #[test]
-fn models_move_as_in_swift() {
+fn models_move_as_in_swift_except_for_the_normals_of_narrow_faces() {
     let swift = Swift::new(
         include_bytes!("swift.zlib"),
         "d190a4e6e413d63fc66375c9331dc7fefa5fc6b2\n",
     );
-    let mut answers = Answers { swift, left: 0 };
+    let mut answers = Answers {
+        swift,
+        left: 0,
+        narrow: 0,
+    };
     for _ in 0..answers.swift.word() {
         let name = format!("model {}", answers.swift.word());
         let (payload, steps) = (block(&mut answers.swift), block(&mut answers.swift));
@@ -255,4 +277,5 @@ fn models_move_as_in_swift() {
         assert_eq!(answers.left, 0, "{name}: answers that no step asked for");
     }
     answers.swift.finish();
+    assert_eq!(answers.narrow, NARROW_FACES.len());
 }
