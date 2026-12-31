@@ -122,10 +122,6 @@ impl<S: ShapedField> FieldLayout<'_, S> {
         !self.edit.text().get(..next.start.saturating_sub(prefix)).is_some_and(|text| text.ends_with(super::field_label::LINE_BREAKS))
     }
 
-    pub fn direction_at(&self, offset: usize) -> bool {
-        matches!(self.bytes, FieldBytes::Plain { .. }) && !self.edit.text().is_empty() && self.shape.is_right_to_left(self.row_at(offset))
-    }
-
     pub fn edge(&self, offset: usize, end: bool) -> FieldSpot {
         let line = self.row_at(offset);
         let index = if self.lines.len() <= 1 {
@@ -175,11 +171,7 @@ impl<S: ShapedField> FieldLayout<'_, S> {
                     else if forward { Some(start) }
                     else { Some(if shared { self.edit.before(rules, end)? } else { end }) }
                 } else if bytes.len() > LONGEST_LINE {
-                    let step = match self.shape.logical_step(self.edit.snapped(offset), forward) {
-                        Some(step) => step,
-                        None if forward => self.edit.after(rules, offset)?,
-                        None => self.edit.before(rules, offset)?,
-                    };
+                    let step = if forward { self.edit.after(rules, offset)? } else { self.edit.before(rules, offset)? };
                     let at = self.edit.byte(step);
                     (step != offset && bytes.start <= at && (at < bytes.end || at == bytes.end && !shared)).then_some(step)
                 } else { None }
@@ -193,38 +185,6 @@ impl<S: ShapedField> FieldLayout<'_, S> {
             line = next;
         }
         Ok(held)
-    }
-
-    pub fn character_under(&self, rules: &impl Characters, point: Point, bidirectional: bool) -> Result<usize, FieldError> {
-        let hit = self.spot_at(rules, point)?;
-        let FieldSpot { line, offset, .. } = hit;
-        let Some(row) = self.lines.get(line) else { return Ok(offset) };
-        let local = point.x - self.lead(*row);
-        let covered = |bytes| {
-            let mut found = false;
-            self.shape.extents(line, bytes, |edge| found |= local >= *edge.start() && local < *edge.end());
-            found
-        };
-        if bidirectional && let FieldBytes::Plain { prefix } = self.bytes
-            && let Some(bytes) = self.contents(line).filter(|s| s.len() <= LONGEST_LINE)
-            && let Some(text) = self.edit.text().get(bytes.clone()) {
-            let mut start = bytes.start;
-            for part in loom_strings::characters(text) {
-                let end = start + part.len();
-                if covered(prefix + start..prefix + end) { return Ok(self.edit.utf16_for_byte(start)); }
-                start = end;
-            }
-        }
-        if offset == 0 { return Ok(0); }
-        let before = self.edit.before(rules, offset)?;
-        let (start, end) = (self.byte(before), self.byte(offset));
-        if start < row.start { return Ok(offset); }
-        let near = self.lines.get(line + 1).is_some_and(|row| end >= row.start) || if bidirectional {
-            covered(start..end)
-        } else {
-            local >= self.shape.glyph_x(line, start) && local < self.shape.glyph_x(line, end)
-        };
-        Ok(if near { before } else { offset })
     }
 
     pub fn holds_selection(&self, point: Point) -> bool {

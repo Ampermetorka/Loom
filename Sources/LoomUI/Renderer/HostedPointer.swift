@@ -173,7 +173,6 @@ extension Screen {
         if runtime.hasSwallowsScroll, let top = hit(p, { _ in true })?.element, sequence(first: top, next: \.parent).contains(where: { $0.style.swallowsScroll }) { return false }
         if let e = hit(p, Field.takes)?.element, !e.style.disabled {
             if e.kind == .tokenField && e.maxScrollOffset > 0 { return true }
-            if let field = painter.field, field.element === e, Field.multiline(e), FieldLayout(e, type, field: field, texts: painter.texts).overflow > 0 { return true }
         }
         if hit(p, { $0.kind == .slider && $0.style.vertical && Self.interactive($0) }) != nil { return false }
         let scroll = isInScroll || scrollsContent(at: p, wheel: true)

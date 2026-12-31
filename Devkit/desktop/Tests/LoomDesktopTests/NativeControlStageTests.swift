@@ -98,10 +98,10 @@ final class NativeControlStageTests: OpenStageTestCase {
             let make: LoomNativeControlFactory? = isOfTheApp ? { _, _ in nil } : nil
             let (view, screen) = try show(source, LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: make, measureNativeControl: { _, _ in nil }))
             let places = try ["line", "lines", "padded"].map { id -> [CGFloat] in
-                let e = try XCTUnwrap(view.element(id: id)), layout = FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts)
-                return [layout.caret(0).minX, layout.area.minX, layout.area.maxX]
+                let e = try XCTUnwrap(view.element(id: id)), sides = Field.sides(e, screen.type)
+                return [sides.leading, e.frame.width - sides.trailing]
             }
-            XCTAssertEqual(places, isOfTheApp ? [[0, 0, 192], [0, 0, 192], [30, 30, 192]] : [[10, 10, 190], [10, 10, 190], [30, 30, 190]])
+            XCTAssertEqual(places, isOfTheApp ? [[0, 192], [0, 192], [30, 192]] : [[10, 190], [10, 190], [30, 190]])
             Desktop.leaveStage()
         }
     }

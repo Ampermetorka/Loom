@@ -8,7 +8,7 @@ extension Screen {
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }
 
-    static var rustTypist: Screen? { rustTypingScreen.flatMap { ($0.drawsRustPage || $0.rustFieldElement?.style.secretField.isEmpty == false) && $0.hostedPage != nil ? $0 : nil } }
+    static var rustTypist: Screen? { rustTypingScreen.flatMap { ($0.drawsRustPage || $0.rustFieldElement.map(Field.secret) == true) && $0.hostedPage != nil ? $0 : nil } }
 
     func publishRustField() {
         guard Self.rustTypist === self else { rustDragWindow = nil; return }
@@ -45,7 +45,7 @@ extension Screen {
     private static func editRange(_ range: Range<Int>) -> [Value] { [.int(range.lowerBound), .int(range.upperBound)] }
 
     static func rustCaret(_ session: UInt32, _ range: Range<Int>?) -> CGRect? {
-        guard let typist = rustTypist, session == rustField.shown.session, range != nil || !rustField.shown.isSecret,
+        guard let typist = rustTypist, session == rustField.shown.session, range != nil || !typesTime && !typesEntry && !typesCode,
               var answer = typist.askRustField(range.map(editRange) ?? [.string("bounds")]) else { return nil }
         return answer.rect().map(typist.placement.bounds)
     }
@@ -57,7 +57,7 @@ extension Screen {
         return answer.count()
     }
 
-    var asksRust: Bool { drawsRustPage && hostedPage != nil && painter.field == nil && hostFocusTarget == nil }
+    var asksRust: Bool { drawsRustPage && hostedPage != nil && hostFocusTarget == nil }
 
     @discardableResult
     func findRustField(_ target: Value, _ found: Int, reveals: Bool = true) -> Bool {
@@ -70,8 +70,6 @@ extension Screen {
         if reveals { sendRust([[.int(19)]]) }
         return true
     }
-
-    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField, .codeField].contains(e.kind) || [.textField, .searchField].contains(e.kind) && !Field.secret(e) }
 
     private static weak var wantedInput: Element?
     private static var wantedInputLook = (selectAll: false, reveals: true)
@@ -132,8 +130,6 @@ extension Screen {
             if result.pending { painter.again(1.0 / 60) }
             if result.changed { _ = page.tick() }
         }
-        if let field = painter.field, field.edit.selection.isEmpty, painter.keyWindow(),
-           var reply = page.observe([.string("fieldWake"), .double(field.since)]), let delay = reply.double() { painter.again(delay) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake, reason: 106) }
     }
 
@@ -164,7 +160,7 @@ extension Screen {
                 let localSecret = Field.secret(found) && rustFieldElement !== found
                 shake(false)
                 guard !silent else { continue }
-                if !found.style.disabled, localSecret || painter.field?.element === found { _ = focus(found, selectAll: true) }
+                if !found.style.disabled, localSecret { _ = focus(found, selectAll: true) }
                 else if rustFieldElement === found, let id = Self.rustField.identity?.asList?[1] { findRustField(id, 1) }
                 Self.beep()
             }
@@ -175,7 +171,7 @@ extension Screen {
     var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
 
     var activeEditor: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.rustField.shown.isSecret ? Self.rustField.shown : nil }
-    @_spi(LoomDesktop) public var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : painter.field?.session }
+    @_spi(LoomDesktop) public var editorSession: UInt32? { Self.rustTypist === self && Self.rustField.identity != nil ? Self.rustField.shown.session : nil }
     var rustFieldElement: Element? { Self.rustTypingScreen === self ? Self.rustField.identity.flatMap(runtime.editingField) : nil }
 
     func leaveRust() {
@@ -203,7 +199,7 @@ extension Screen {
         Self.pressesRustField = false
         guard enabled, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
         takeRustKeys(except: self)
-        guard drawsRustPage, hostedPage != nil, painter.field == nil else { return false }
+        guard drawsRustPage, hostedPage != nil else { return false }
         Self.rustTypingScreen = self
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         if Self.pressesRustField { (wantedFocus, leavesRust) = (nil, false) }

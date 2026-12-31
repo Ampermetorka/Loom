@@ -360,7 +360,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let field = try make("state text = \"word\"\nTextField(\"Password\", text: $text).secure()")
         let window = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: field)
         click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
-        field.painter.field?.edit.select(0..<4)
+        try XCTUnwrap(field.typing).select(0..<4)
         window.key("escape", modifiers: 0)
         window.openFocusedMenu()
         XCTAssertEqual(field.openMenu?.enabled, [.paste, .delete])

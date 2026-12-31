@@ -120,7 +120,6 @@ public final class TextBlock {
     var descent: Double { layout.descent }
     var lineMetrics: [LoomLineMetrics] { layout.lineMetrics }
     var runsRightToLeft: Bool { layout.runsRightToLeft }
-    var isTwoWay: Bool { runsRightToLeft || mirrored.contains(true) }
     var cut: Range<Int>? { layout.cuts.last ?? nil }
     var isOutdated: Bool { loom_text_is_outdated(id) || quotes.contains { $0.title?.isOutdated == true } }
     private var insets: [Double] { layout.insets }

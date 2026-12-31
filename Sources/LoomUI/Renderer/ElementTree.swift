@@ -7,7 +7,7 @@ extension Screen {
         LoomElementInspector(
             runtime: runtime,
             bounds: bounds ?? CGRect(origin: .zero, size: size),
-            activeElement: painter.field?.element ?? focused,
+            activeElement: focused,
             pressed: painter.pressed,
             hovered: painter.hovered,
             drawnFrameInRoot: { element in

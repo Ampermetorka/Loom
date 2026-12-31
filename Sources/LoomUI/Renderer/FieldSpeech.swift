@@ -28,11 +28,9 @@ struct FieldSpeech {
         loom_access_selection(UInt32(selection.anchor.run), UInt32(selection.anchor.character), UInt32(selection.caret.run), UInt32(selection.caret.character))
     }
 
-    func spots(_ choice: String) -> (anchor: FieldSpot, caret: FieldSpot)? {
+    func offsets(_ choice: String) -> (anchor: Int, caret: Int)? {
         let numbers = choice.split(separator: " ").compactMap { Int($0) }
-        func spot(_ at: Int) -> FieldSpot? {
-            runs.offset(of: .init(run: numbers[at], character: numbers[at + 1])).map { FieldSpot(offset: $0.offset, line: $0.line) }
-        }
+        func spot(_ at: Int) -> Int? { runs.offset(of: .init(run: numbers[at], character: numbers[at + 1]))?.offset }
         guard numbers.count == 4, let anchor = spot(0), let caret = spot(2) else { return nil }
         return (anchor, caret)
     }

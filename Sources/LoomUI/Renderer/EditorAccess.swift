@@ -52,9 +52,9 @@ extension Screen {
     func performEditor(_ known: Access.Node, _ now: Access.Node, _ action: Access.Action, text choice: String) -> Bool {
         guard action == .focus || action == .select, now.enabled, let view = hostingView, let input = spokenEditor else { return false }
         if action == .focus { return view.window?.makeFirstResponder(view) == true }
-        guard now.role != .secret, input.markedRange.location == NSNotFound, let speech = now.text, speech.runs == known.text?.runs, let (anchor, caret) = speech.spots(choice) else { return true }
+        guard now.role != .secret, input.markedRange.location == NSNotFound, let speech = now.text, speech.runs == known.text?.runs, let (anchor, caret) = speech.offsets(choice) else { return true }
         _ = view.window?.makeFirstResponder(view)
-        input.accessibilitySelect(NSRange(location: min(anchor.offset, caret.offset), length: abs(anchor.offset - caret.offset)))
+        input.accessibilitySelect(NSRange(location: min(anchor, caret), length: abs(anchor - caret)))
         return true
     }
 }

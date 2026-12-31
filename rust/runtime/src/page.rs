@@ -1444,7 +1444,7 @@ impl<'doc> Page<'doc> {
         Ok(self.layout.take_more_requests())
     }
 
-    pub fn set_editor_wheel(&mut self, id: crate::identity::InstanceId, offset: f64, limit: f64) -> Option<()> {
+    fn set_editor_wheel(&mut self, id: crate::identity::InstanceId, offset: f64, limit: f64) -> Option<()> {
         self.sync_controls().ok()?;
         let at = self.layout.instance_of(self.layout.live(id)?);
         self.interaction.as_mut()?.controls.editor_wheel = Some(crate::controls::chain::Target::new(
@@ -1453,7 +1453,7 @@ impl<'doc> Page<'doc> {
         Some(())
     }
 
-    pub fn take_editor_wheel(&mut self) -> Option<f64> {
+    fn take_editor_wheel(&mut self) -> Option<f64> {
         Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
     }
 
@@ -5319,12 +5319,13 @@ impl<'doc> Page<'doc> {
         let submits = outcome.returned && (search || node.kind == Kind::TextField as u8)
             && props.iter().any(|p| p.key == 35 && p.action.is_some())
             && !has_secret_name;
-        outcome.returned &= !multiline && !submits;
+        outcome.returned &= (!multiline || has_secret_name) && !submits;
         let submit = submits && !interaction.view.targets()[instance as usize].control.busy
             && !matches!(input, Typed::Key { flags, .. } if flags & HOST_BUSY != 0);
         self.layout.field_hold = Some((identity, typing.drag.hold()));
         let saved = if secure {
-            let current = typing.editor.edit.text();
+            let typed = typing.editor.edit.text();
+            let current = if search { crate::controls::search::query(typed) } else { typed };
             (current != text).then_some(current)
         } else {
             typing.synced.unsaved(rules, &typing.editor, search).map_err(|_| Error::InvalidReference)?

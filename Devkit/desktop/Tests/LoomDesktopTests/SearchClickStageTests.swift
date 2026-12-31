@@ -10,7 +10,6 @@ class FieldClickStageTestCase: WindowStageTestCase {
     func write(_ text: String, in page: Screen, at point: CGPoint? = nil, host: TestRenderWindow? = nil, frames: Int = 1) throws {
         if let point { stage.screen.click(point) }
         stageFrames(size, 2, step: 0.5)
-        if point != nil || host != nil { XCTAssertNil(page.painter.field) }
         typeText(0, session: try XCTUnwrap(host == nil ? page.editorSession : host?.field?.session), text: text)
         stageFrames(size, frames, step: frames == 1 ? 0.1 : 0.5)
     }

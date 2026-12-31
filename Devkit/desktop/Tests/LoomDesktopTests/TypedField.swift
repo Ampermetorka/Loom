@@ -1,6 +1,7 @@
 import Foundation
 @testable import LoomCore
 @testable import LoomRenderer
+import XCTest
 
 struct TypedText: Equatable {
     var text = ""
@@ -29,11 +30,24 @@ final class TypedField {
     var edit: TypedText {
         guard screen.rustFieldElement === element, var answer = screen.hostedPage?.observe([.string("editing")]), answer.integer(8) != nil, answer.count() != nil, answer.integer(8) != nil,
               let text = answer.text(), answer.count() != nil, let anchor = answer.count(), let caret = answer.count(), let from = answer.count(), let to = answer.count(), let undo = answer.count() else { return TypedText() }
-        let secret = element.map(\.style.secretField).flatMap { $0.isEmpty ? nil : screen.painter.texts[.secret($0)] }
-        return TypedText(text: secret ?? text, anchor: anchor, caret: caret, marked: from == UInt32.max ? nil : from..<to, undoDepth: undo)
+        let secret = element.flatMap { e in Field.secret(e) ? FieldTexts.key(e) == nil ? e.style.binding.map { screen.runtime.slotValue(Int($0)).text } : screen.painter.texts.text(e) : nil }
+        let hidden = element?.style.secure == true ? secret : nil, place = { (dots: Int) in hidden.map { String($0.prefix(dots)).utf16.count } ?? dots }
+        return TypedText(text: secret ?? text, anchor: place(anchor), caret: place(caret), marked: from == UInt32.max ? nil : from..<to, undoDepth: undo)
     }
 
-    func select(_ range: Range<Int>) { screen.edit(3, session: session, range: range, text: "", selected: nil) }
+    var canRedo: Bool { element.flatMap { screen.offeredEdits($0, at: .zero, placing: false) }?.contains(.redo) == true }
+
+    private func shown(_ range: Range<Int>) -> Range<Int> {
+        guard element?.style.secure == true else { return range }
+        let text = edit.text as NSString
+        func dots(_ offset: Int) -> Int { text.substring(to: offset).count }
+        return dots(range.lowerBound)..<dots(range.upperBound)
+    }
+
+    func caret(_ range: Range<Int>) throws -> CGRect { try XCTUnwrap(screen.caret(session, shown(range))) }
+    func caret(_ offset: Int) throws -> CGRect { try caret(offset..<offset) }
+
+    func select(_ range: Range<Int>) { screen.edit(3, session: session, range: shown(range), text: "", selected: nil) }
 }
 
 extension TypedField {
@@ -53,4 +67,9 @@ extension TypedField {
 
 extension Screen {
     var typing: TypedField? { TypedField(self) }
+
+    func fieldBlock(_ e: Element) -> TextBlock {
+        let sides = Field.sides(e, type)
+        return Field.block(e, type, width: e.frame.width - sides.leading - sides.trailing, text: painter.texts.text(e))
+    }
 }

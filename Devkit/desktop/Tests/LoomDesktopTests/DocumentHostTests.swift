@@ -370,12 +370,14 @@ final class DocumentHostTests: ScreenTestCase {
             field.set("Synthetic")
             screen.runtime.set("hidden", .bool(false))
             update()
-            XCTAssertNil(screen.painter.field)
             XCTAssertFalse(field.isAttached)
             XCTAssertEqual(field.text, "")
             XCTAssertEqual(screen.accessNodes().first?.value, "")
-            screen.key("left", modifiers: 0)
-            XCTAssertNil(screen.painter.field)
+            for (key, modifiers) in [("left", 0), ("z", 18), ("z", 19)] as [(String, UInt32)] {
+                screen.key(key, modifiers: modifiers)
+                XCTAssertEqual(screen.typing?.edit.text ?? "", "", key)
+                XCTAssertEqual(screen.accessNodes().first?.value, "", key)
+            }
             XCTAssertFalse(messages.contains { $0.contains("Synthetic") })
             screen.runtime.set("hidden", .bool(true))
             update()

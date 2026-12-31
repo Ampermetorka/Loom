@@ -18,7 +18,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public private(set) var drawsRustPage = false
     public var focused: Element? { drawsRustPage ? hostedPage?.keyTarget ?? hostFocusTarget : hostFocusTarget }
     var isRustTyping: Bool { Self.rustTypist === self }
-    var hasMarkedInput: Bool { Self.composesInRust || painter.field?.edit.marked != nil }
+    var hasMarkedInput: Bool { Self.composesInRust }
     static weak var placingRustPage, rustTypingScreen: Screen?
     weak var rustDragWindow: LoomRenderWindow? {
         didSet { if let oldValue, oldValue !== rustDragWindow { oldValue.perform { oldValue.dragText("") } } }
@@ -167,8 +167,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard hostedPage?.framesCurrent == true || hostedPage?.wheelFrames == true || runtime.adoptFrames(runtime) else { _ = decline("host frames unavailable"); return nil }
         if let held = bar.held, !fieldIsVisible(held) { bar.letGo() }
         if liveScrollRests { endLiveScroll() }
-        let left = leaving != nil && takeWantedFocus()
-        if painter.flights?.update(self) == true || left || runtime.hasPendingChanges {
+        if painter.flights?.update(self) == true || runtime.hasPendingChanges {
             if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
             guard hostedPage?.framesCurrent == true || hostedPage?.wheelFrames == true || runtime.adoptFrames(runtime) else { _ = decline("host frames unavailable"); return nil }
         }
@@ -177,7 +176,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
         }
         bindPrivateText(time)
-        syncInputState()
+        endStoppedInput()
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
         if document.uses(.pointerTransform) { hostTilt([]) }
@@ -385,13 +384,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if begins, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
         if begins, documentLiveScroll != nil, liveScrollIsGesture != precise { endLiveScroll() }
         if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow() }
-        let before = hostedPage?.scrolls, field = painter.field
-        var paths: [ObjectIdentifier: [Value]] = [:]
-        if let field, let e = field.element, Field.multiline(e), let path = runtime.pagePath(to: e, &paths) {
-            _ = hostedPage?.observe([.string("editorWheel"), .list(path), .double(field.scroll), .double(FieldLayout(e, type, field: field, texts: painter.texts).overflow)])
-        }
+        let before = hostedPage?.scrolls
         var answer = wheelRustPage(wheel(), at: p, dx: dx, dy: dy, precise: precise, velocity: velocity)
-        if let field, var reply = hostedPage?.observe([.string("editorWheel")]), let offset = reply.double() { field.scroll = offset }
         if answer.moved {
             rowsChanged?()
             if let place = hostedPage?.turnedList, let list = place.element, list.kind == .scroll {
@@ -471,7 +465,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()
     lazy var overlayEffects = OverlayEffects(screen: self)
-    private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     public let document: Document
     private var state: [String: Value]
     private let libraries: LoomLibraries
@@ -518,10 +511,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var wasActive = false
     package var gestures = LoomGestureState()
     private var passed = false
-    private var selecting = false { didSet { if !selecting { cancelDragScroll() } } }
-    private var cancelDragScroll: () -> Void = {}
-    private var pressedWord: Range<Int>?
-    private var pressClicks = 1
     private var hoveredRows = 0
     var drawnPlaces: (Int, Int, Int?, Bool) = (0, 0, 0, false)
     var stirred = false
@@ -607,7 +596,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func speak(_ element: Element?) { spoken = element }
     var wantedFocus: (id: String?, selectAll: Bool)?
     var wantedShakes: [(id: String, whole: Bool, silent: Bool)] = []
-    private weak var leaving: Field?
     var leavesRust = false
     public var nested: [String: Screen] = [:]
     private var nestedBefore: [String: Screen] = [:]
@@ -653,7 +641,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var needsFlush: (() -> Void)?
     var rowsChanged: (() -> Void)?
     var spoilersChanged: (() -> Void)?
-    var onFieldSync: ((Field?, Bool) -> Void)?
     var handsOverFocus: ((Screen, Bool) -> Bool)?
     var typed: ((String, String, Int) -> Void)?
     var pressed: ((String, String, Range<Int>) -> Bool)?
@@ -662,7 +649,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var opened: ((String) -> Void)?
     private(set) lazy var scenes = document.uses(.scene3d) ? Scenes(self) : nil
     var wordLayers: [String: (dust: LoomDustLayer?, blink: (UInt32, Range<Double>)?)] = [:]
-    private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false || rustFieldElement?.style.secretField.isEmpty == false }
+    private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || rustFieldElement?.style.secretField.isEmpty == false }
     private var permitsRustDisplay: Bool { !painter.leavesOutProtected && (!GlassHost.capturing || permitsCapture) }
     private var permitsPresentation: Bool { !painter.leavesOutProtected && permitsCapture }
     var permitsCapture: Bool { !isSecret && !isShielded && !isHeldFromCapture() && !holdsSecretInput && type.secrets.isEmpty && !holdsOldSecrets }
@@ -966,7 +953,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func keepElements() {
         gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
-        session.keptElements = [hostRow, pressedChild?.hostElement, painter.field?.element, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held].compactMap { $0 }
+        session.keptElements = [hostRow, pressedChild?.hostElement, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held].compactMap { $0 }
             + drops.elements + painter.swipes.elements
     }
 
@@ -1372,9 +1359,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !held { cancelGlass() }
         if held { dragToggle(p) }
         if held { dragRustEntry(p, modifiers: modifiers) }
-        if held, selecting, let field = painter.field, let e = field.element {
-            select(in: field, e, to: p)
-        }
         if held, selectingText, var selection = painter.selection, let e = selection.element, let local = inside(p, of: e),
            selection.hasDragged || hypot(p.x - pressStart.x, p.y - pressStart.y) > 2 {
             selection.extend(to: type.selectable(e).offset(local, under: selection.unit != .character))
@@ -1440,11 +1424,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return cancelled
     }
 
-    private func finishFieldPress(_ field: Field) {
-        publish()
-        onFieldSync?(field, true)
-    }
-
     func cancelTabSelection() -> Bool {
         guard rustHoldsTab else { return false }
         hostedPointer([[.int(7)]], at: .zero, modifiers: 0)
@@ -1499,7 +1478,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         pressEnd(at: nil)
         if let held = gestures.drag?.last { _ = gestureMouseUp(held, time: clock.now, modifiers: []) }
         pressedSpoiler = nil
-        (selecting, selectingText, selectionGrew, clearing) = (false, false, false, false)
+        (selectingText, selectionGrew, clearing) = (false, false, false)
         cancelReorder()
         painter.leftPress = nil
         cancelPressedChild(endsScrub: endsScrub)
@@ -1633,7 +1612,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard let (e, local) = control ?? pressTarget(p, Self.interactive) else {
             if !keep, !selectingText, pressedLink == nil, let field = inputNear(p) {
-                if painter.field?.element !== field, !isRustTyping { focus(field) }
+                if !isRustTyping { focus(field) }
                 if !drawsRustPage { pressBegin(at: p, replacing: false) }; return
             }
             startPress(onText: selectingText)
@@ -1654,7 +1633,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if lifted || Field.takes(e) || [.slider, .stepSlider, .segments, .toggle, .chartPreview].contains(e.kind) { gestures.drag = nil }
         clearing = clears(e, at: local)
         if clearing { return }
-        if Field.takes(e), typesInPage(e) {
+        if Field.takes(e) {
             // A press on a person is the page's own to answer: the field takes the keyboard only once the person is chosen.
             if let hit = token(e, at: local) {
                 if !keep || hit.onClear || rustFieldElement === e { _ = pressRustField(p, clicks: clicks, modifiers: modifiers) }
@@ -1663,33 +1642,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard !keep || rustFieldElement === e else { return }
             focus(nil)
             pressInput(e, p, clicks: clicks, modifiers: modifiers)
-            return
-        }
-        if Field.takes(e) {
-            guard !keep || painter.field?.element === e else { return }
-            #if !os(Android)
-            if e.kind == .searchField || e.kind == .textField && painter.field.map({ $0.element !== e }) == true, drawsRustPage, hostingView?.window != nil {
-                focus(nil)
-                if focusInput(e, selectAll: false) {
-                    _ = pressRustField(p, clicks: clicks, modifiers: modifiers)
-                    return
-                }
-            }
-            #endif
-            focus(e, notify: false)
-            if let field = painter.field, field.element === e {
-                settle(field)
-                pressClicks = clicks
-                pressedWord = clicks > 1 ? field.unit(clicks, at: character(e, field, under: p)) : nil
-                selecting = true
-                if let pressedWord {
-                    field.edit.select(pressedWord)
-                } else {
-                    field.place(spot(e, field, p), extending: modifiers & 1 != 0)
-                    field.since = clock.now
-                }
-                finishFieldPress(field)
-            }
             return
         }
         startPress(onText: selectingText)
@@ -1786,7 +1738,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         scenes?.release(at: p)
         let selectsText = Self.textKeepsPress && (selectingText || selectionGrew)
         offerSelection()
-        selecting = false
         selectingText = false
         requestHostFrame(232)
         if let e = pressedSpoiler {
@@ -1830,44 +1781,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func pasteSelection(at p: CGPoint) {
         guard let paste = Self.pasteSelection, let (e, local) = hit(p, Self.interactive), Field.takes(e), !e.style.disabled, !clears(e, at: local),
-              !e.style.declinesFocus || painter.field?.element === e || rustFieldElement === e else { return }
+              !e.style.declinesFocus || rustFieldElement === e else { return }
         painter.selection = nil
-        if typesInPage(e) {
-            focus(nil)
-            if pressInput(e, p, clicks: 0, modifiers: 0) { paste() }
-            return
-        }
-        focus(e, notify: false)
-        guard let field = painter.field, field.element === e else { return }
-        settle(field)
-        field.place(spot(e, field, p))
-        field.since = clock.now
-        publish()
-        onFieldSync?(field, true)
-        paste()
-    }
-
-    private func select(in field: Field, _ e: Element, to p: CGPoint) {
-        cancelDragScroll()
-        guard let local = inside(p, of: e) else { return }
-        let layout = FieldLayout(e, type, field: field, texts: painter.texts), area = layout.area, shift = field.shift
-        let shown = CGPoint(x: min(max(local.x, area.minX), area.maxX), y: min(max(local.y, area.minY), area.maxY))
-        let scrolls = layout.scroll(field, by: CGPoint(x: local.x - shown.x, y: local.y - shown.y))
-        let reached = window(e).apply(CGPoint(x: field.shift == shift ? local.x : shown.x, y: shown.y))
-        if let word = pressedWord {
-            let unit = field.unit(pressClicks, at: character(e, field, under: reached))
-            field.edit.select(min(word.lowerBound, unit.lowerBound)..<max(word.upperBound, unit.upperBound), reversed: unit.lowerBound < word.lowerBound)
-        } else {
-            field.place(spot(e, field, reached), extending: true)
-        }
-        guard scrolls else {
-            if area.contains(local) { reveal(field) }
-            return
-        }
-        cancelDragScroll = clock.schedule(0.05) { [weak self, weak field] in
-            guard let self, let field, self.painter.field === field, let e = field.element else { return }
-            self.select(in: field, e, to: p)
-        }
+        focus(nil)
+        if pressInput(e, p, clicks: 0, modifiers: 0) { paste() }
     }
 
     private func select(_ p: CGPoint, clicks: Int, extending: Bool) -> Bool {
@@ -2000,10 +1917,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hideTooltips()
         guard painter.menu == nil, !isUnderMenu else { return }
         if let child = keyboardChild { return child.openFocusedMenu() }
-        guard let e = painter.field?.element ?? rustFieldElement ?? focused, !isBusy(e) else { return }
-        if let session = painter.field?.session ?? activeEditor?.session, e.kind != .keyEntry, !e.style.disabled, !e.opensMenu {
-            guard let at = painter.field?.edit.caret ?? activeEditor.map({ Int($0.caret) }),
-                  let caret = caret(session, at..<at), let p = placement.inverse?.apply(CGPoint(x: caret.minX, y: caret.maxY)) else { return }
+        guard let e = rustFieldElement ?? focused, !isBusy(e) else { return }
+        if let shown = typedField, !Field.takesKeys(e), !e.style.disabled, !e.opensMenu {
+            guard let caret = caret(shown.session, Int(shown.caret)..<Int(shown.caret)), let p = placement.inverse?.apply(CGPoint(x: caret.minX, y: caret.maxY)) else { return }
             return editMenu(e, p, placing: false)
         }
         let p = layer(e).apply(CGPoint(x: e.layerFrame.width / 2, y: e.layerFrame.height / 2))
@@ -2064,33 +1980,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func editMenu(_ e: Element, _ p: CGPoint, placing: Bool = true) {
         hideTooltips()
         painter.selection = nil
-        if typesInPage(e) {
-            focus(nil)
-            guard let enabled = offeredEdits(e, at: p, placing: placing) else { return }
-            let at = placement.apply(p)
-            top.pressStart = at
-            openMenu = spellingMenu(e, over: placing ? typedField.flatMap { index($0.session, at) } : nil, at: at, enabled: enabled) ?? EditMenu(at: at, enabled: enabled, on: self)
-            requestHostFrame(200)
-            return
-        }
-        focus(e, notify: false)
-        guard let field = painter.field, field.element === e else { return }
-        settle(field)
-        if placing, !field.edit.selection.contains(character(e, field, under: p)) {
-            field.place(spot(e, field, p))
-        }
-        onFieldSync?(field, true)
-        let edit = field.edit
-        var enabled: Set<EditMenu.Command> = [.paste]
-        if edit.revertible { enabled.insert(.undo) }
-        if edit.canRedo { enabled.insert(.redo) }
-        if !edit.selection.isEmpty { enabled.insert(.delete) }
-        if edit.selection.count < edit.length { enabled.insert(.selectAll) }
+        focus(nil)
+        guard let enabled = offeredEdits(e, at: p, placing: placing) else { return }
         let at = placement.apply(p)
         top.pressStart = at
-        openMenu = EditMenu(at: at, enabled: enabled, on: self)
-        publish()
-        requestHostFrame(237)
+        openMenu = spellingMenu(e, over: placing ? typedField.flatMap { index($0.session, at) } : nil, at: at, enabled: enabled) ?? EditMenu(at: at, enabled: enabled, on: self)
+        requestHostFrame(200)
     }
 
     func choose(_ command: EditMenu.Command) {
@@ -2229,7 +2124,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         scrollActions.cancel(e)
         _ = closeSwipes()
         cancelLongPress()
-        (pressedChild, painter.pressed, swipePress, selecting, selectingText) = (nil, nil, false, false, false)
+        (pressedChild, painter.pressed, swipePress, selectingText) = (nil, nil, false, false)
         exitChildren(at: p)
         _ = painter.bar.show(e)
         hover(p)
@@ -2318,17 +2213,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return root
     }
 
-    private func syncInputState() {
-        endStoppedInput()
-        guard let field = painter.field else { return }
-        guard field.element.map(Field.opens) == true, fieldIsVisible(field.element) else { return focus(nil) }
-        let changed = field.sync()
-        reveal(field, always: changed)
-        if changed { onFieldSync?(field, false) }
-    }
-
     private func syncInputs() {
-        if let field = painter.field, !field.ownsInput || !fieldIsVisible(field.element) { focus(nil) }
         guard shown else { return }
         for (name, text) in pendingFieldText { setText(name, text) }
         guard !secretInputs.isEmpty else { return }
@@ -2366,23 +2251,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return pose
     }
 
-    private func takeKeys() {
-        top.releaseKeys()
-        takeRustKeys()
-    }
-
-    private func nameFocusedField(_ e: Element?) {
-        hostFocus?(e)
-        if let slot = focusedFieldSlot { runtime.set(slot: slot, .string(e.flatMap(LoomFocusTraversal.fieldId) ?? "")) }
-    }
-
     func isShown(_ e: Element) -> Bool { e.isShown(in: runtime.root) }
 
-    private func reportFocus(_ e: Element, focused: Bool, responder: Bool) {
-        if let action = e.style.onFocus { runtime.perform(action: action, on: e, arguments: [.bool(focused), .bool(responder), .bool(true)]) }
-    }
-
-    private func focus(_ e: Element?, notify: Bool = true) {
+    private func focus(_ e: Element?) {
         forgetWantedInput()
         if let e, painter.isHosted(e) {
             focus(nil)
@@ -2392,30 +2263,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostFocusTarget = nil
             requestHostFrame(239)
         }
-        if let e, typesInPage(e) {
-            openMenu = nil
-            openInput(e)
-            return
-        }
-        if let e, painter.field?.element !== e { takeKeys() }
-        guard e == nil ? painter.field != nil : painter.field?.element !== e else { return }
+        guard let e else { return }
         openMenu = nil
-        if let old = painter.field {
-            painter.field = nil
-            if old.editor.event(.endSession).committed { save(old) }
-            takeBoundText(old)
-            nameFocusedField(nil)
-            if let element = old.element { reportFocus(element, focused: false, responder: false) }
-            if painter.field != nil { return }
-        }
-        painter.field = e.map { Field($0, texts: painter.texts, session: Self.nextSession(), since: clock.now) }
-        if let e {
-            nameFocusedField(e)
-            reportFocus(e, focused: true, responder: true)
-        }
-        publish()
-        if notify { onFieldSync?(painter.field, true) }
-        requestHostFrame(241)
+        openInput(e)
     }
 
     private func report(_ e: Element, _ record: Value, directInput: Bool = true) {
@@ -2444,57 +2294,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         runtime.request([.string("keyboardStep"), .bool(true), .bool(true), .null], observing: true)?.firstFlag == true
     }
 
-    private func spot(_ e: Element, _ field: Field, _ p: CGPoint) -> FieldSpot {
-        inside(p, of: e).map { FieldLayout(e, type, field: field, texts: painter.texts).spot($0) } ?? FieldSpot(offset: 0, line: 0)
-    }
-
-    private func character(_ e: Element, _ field: Field, under p: CGPoint) -> Int {
-        inside(p, of: e).map { FieldLayout(e, type, field: field, texts: painter.texts).character(under: $0) } ?? 0
-    }
-
     func clears(_ e: Element, at local: CGPoint) -> Bool { e.kind == .searchField && drawsRustPage && hostedPage?.clears(e, at: local) == true }
-
-    private func edited(_ field: Field, pasting: Bool = false, _ change: (inout LoomTextEdit) -> Void) {
-        let before = pasting ? field.edit : nil
-        change(&field.edit)
-        guard before != field.edit else { return requestHostFrame(243) }
-        save(field)
-        refresh(field)
-    }
-
-    private func refresh(_ field: Field, notify: Bool = true) {
-        field.since = clock.now
-        reveal(field)
-        publish()
-        requestHostFrame(244)
-        if notify, painter.field === field, field.editor.batchDepth == 0 { onFieldSync?(field, false) }
-    }
-
-    private func save(_ field: Field) {
-        let before = field.synced
-        guard field.ownsInput, let e = field.element, let text = field.unsaved() else { return }
-        if !e.style.secretField.isEmpty {
-            keep(e, text, kind: text.count < before.count || field.edit.isDeleting ? "delete" : "type")
-            return
-        }
-        if let key = FieldTexts.key(e) {
-            painter.texts[key] = text
-            typed?(key.name, text, field.edit.caret)
-            return
-        }
-        if let slot = e.style.binding {
-            runtime.set(slot: Int(slot), .string(text))
-        }
-        if let action = e.style.onChange {
-            runtime.perform(action: action, on: e, arguments: [.string(text)], directInput: true)
-            takeBoundText(field)
-        }
-    }
-
-    private func takeBoundText(_ field: Field) {
-        guard let e = field.element, FieldTexts.key(e) == nil, let slot = e.style.binding, field.edit.marked == nil, field.editor.batchDepth == 0 else { return }
-        _ = field.sync(text: runtime.slotValue(Int(slot)).text)
-    }
 
     func keep(_ e: Element, _ text: String, kind: String) {
         if let key = FieldTexts.key(e) { store(key, text) }
@@ -2520,12 +2320,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func shakeEmptyCell(_ e: Element) {
         guard !e.style.disabled, let id = hostedPage?.handles([e]).first?.id else { return }
         findRustField(.int(id), 2)
-    }
-
-    private func removes(_ e: Element, before edit: LoomTextEdit) -> Bool {
-        guard e.kind == .textField, edit.selection == 0..<0, case let .remove(action) = LoomFieldStep(.deleteBackward, in: e, empty: edit.length == 0) else { return false }
-        runtime.perform(action: action, on: e, arguments: [.null])
-        return true
     }
 
     func input(_ key: String, secretOnly: Bool = false) -> Element? {
@@ -2557,10 +2351,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if case let .secret(name) = key, shown, let e = input(name, secretOnly: true) { store(key, FieldTexts.value(text, for: e)) }
         else { painter.texts[key] = text }
         requestHostFrame(246)
-        guard let field = painter.field, let e = field.element, FieldTexts.key(e) == key else { return }
-        _ = field.sync()
-        if let caret { field.edit.place(min(max(0, caret), field.edit.length)) }
-        refresh(field, notify: false)
     }
 
     func submit(_ key: String) { if let e = input(key) { submit(e, painter.texts.text(e)) } }
@@ -2571,23 +2361,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func blurAll() { top.leaveRust(); top.blur() }
 
     func focus(_ e: Element, selectAll: Bool) -> Bool {
-        if typesInPage(e), !painter.isHosted(e) {
+        guard painter.isHosted(e) else {
             if !waitsForInput { focus(nil) }
             return openInput(e, selectAll: selectAll && e.kind != .timePicker)
         }
-        if painter.field?.element !== e {
-            blurAll()
-            focus(e)
-        }
-        if selectAll, let field = painter.field, field.element === e, !Field.takesKeys(e) {
-            _ = field.sync()
-            settle(field)
-            edited(field) { $0.select(0..<$0.length) }
-        }
+        blurAll()
+        focus(e)
         return true
     }
-
-    private func settle(_ field: Field) { if field.edit.marked != nil { edited(field) { $0.unmark() } } }
 
     private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
@@ -2598,35 +2379,30 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var changed = false
         for (e, untouched, end) in grown where fieldIsVisible(e) {
             e.scrollOffset.y = end
-            let field = Field(e, texts: painter.texts, session: 0, since: clock.now)
             let newer = e.style.binding.map { runtime.slotValue(Int($0)).text != e.style.text } ?? false
-            if untouched, !newer, !field.edit.text.isEmpty {
-                _ = field.editor.event(.resetText, "")
-                save(field)
+            if untouched, !newer, !painter.texts.text(e).isEmpty {
+                empty(e)
                 changed = true
             }
         }
         return changed
     }
 
-    private func reveal(_ field: Field, always: Bool = true) {
-        guard let e = field.element else { return }
-        let layout = FieldLayout(e, type, field: field, texts: painter.texts)
-        guard always || layout.sizes != field.revealed else { return }
-        field.revealed = layout.sizes
-        layout.scroll(field)
+    private func empty(_ e: Element) {
+        if !e.style.secretField.isEmpty { return keep(e, "", kind: "delete") }
+        if let key = FieldTexts.key(e) {
+            painter.texts[key] = ""
+            typed?(key.name, "", 0)
+            return
+        }
+        if let slot = e.style.binding { runtime.set(slot: Int(slot), .string("")) }
+        if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [.string("")], directInput: true) }
     }
 
     func publish() {
-        if parent == nil, painter.field == nil, RenderWindows.current.stage?.publishText(on: self) == true { return }
-        if painter.field == nil, parent != nil || nested.values.contains(where: \.editing) { return }
-        let e = painter.field?.element, edit = painter.field?.edit, secure = painter.field?.ownsInput == false || (e.map { Field.secret($0) || Field.takesKeys($0) } ?? false)
-        let marked = edit?.marked
-        let caret = painter.field.flatMap { self.caret($0.session, $0.edit.selection) } ?? CGRect.zero
-        let field = RenderedField(session: painter.field?.session ?? 0, text: secure ? "" : edit?.text ?? "", isSecret: secure, anchor: UInt32(edit?.anchor ?? 0), caret: UInt32(edit?.caret ?? 0),
-                                  marked: marked.map { UInt32($0.lowerBound)..<UInt32($0.upperBound) }, frame: caret)
-        RenderWindows.current.publish(field)
-        if let edit { trace(field, undo: edit.undoDepth) }
+        if parent == nil, RenderWindows.current.stage?.publishText(on: self) == true { return }
+        if parent != nil || nested.values.contains(where: \.editing) { return }
+        RenderWindows.current.publish(RenderedField(session: 0))
     }
 
     func trace(_ field: RenderedField, undo: Int) {
@@ -2637,10 +2413,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         traced = line
     }
 
-    private func owner(_ session: UInt32) -> Screen? { painter.field?.session == session ? self : nested.values.lazy.compactMap { $0.owner(session) }.first }
-
-    private var heldSession: UInt32? { painter.field?.session ?? nested.values.lazy.compactMap(\.heldSession).first }
-
     public func edit(_ sent: UInt32, session asked: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
         let isRepeat = sent == Self.repeatedText, kind = isRepeat ? 0 : sent
         if kind == 0, top.painter.menu != nil {
@@ -2648,71 +2420,29 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return requestHostFrame(247)
         }
         if let typist = Self.rustTypist { return typist.rustEdit(kind, session: asked, range: range, text: text, selected: selected) }
-        let session = asked == 0 && kind == 0 ? heldSession ?? 0 : asked
-        if let owner = owner(session), owner !== self { return owner.edit(kind, session: session, range: range, text: text, selected: selected) }
-        if kind == 0, text.count == 1, typeIntoGame(text.lowercased(), isRepeat: isRepeat) { return requestHostFrame(248) }
-        guard let field = painter.field, field.session == session, let e = field.element else { return }
-        guard !Field.secret(e) || kind == 0 || kind == 4 else { return }
-        tooltips.dismiss()
-        let marksAgain = kind == 1 && top.painter.menu != nil && range.map { field.edit[$0] } == text
-        if kind != 2, !marksAgain { top.painter.menu = nil }
-        if kind == 4, let taken = documentTakes(text, pastedInto: e) { guard !taken, settleField(field) else { return } }
-        takeBoundText(field)
-        edited(field, pasting: kind == 4) { edit in
-            switch kind {
-            case 0, 4:
-                if text.isEmpty, range == nil { edit.cancel() } else { edit.replace(range, with: kind == 4 ? edit.pasted(text) : text, as: kind == 0 ? .typing : .other) }
-            case 1:
-                if marksAgain, selected == nil, let range { edit.compose(range) } else { edit.mark(range, with: text, selected: selected) }
-            case 2: edit.unmark()
-            default: if let range { edit.select(range) }
-            }
-        }
+        if kind == 0, text.count == 1, typeIntoGame(text.lowercased(), isRepeat: isRepeat) { requestHostFrame(248) }
     }
 
     private func typeIntoGame(_ letter: String, isRepeat: Bool) -> Bool {
-        guard painter.field == nil, !keepsShortcuts else { return false }
+        guard !keepsShortcuts else { return false }
         if let child = keyboardChild, child.typeIntoGame(letter, isRepeat: isRepeat) { return true }
         return playKey(letter, modifiers: isRepeat ? 32 : 0) != nil
     }
 
-    public func caret(_ session: UInt32, _ range: Range<Int>) -> CGRect? { editorBounds(session, range) }
-    public func fieldFrame(_ session: UInt32) -> CGRect? { editorBounds(session, nil) }
-
-    private func editorBounds(_ session: UInt32, _ range: Range<Int>?) -> CGRect? {
-        if let caret = Self.rustCaret(session, range) { return caret }
-        guard let host = owner(session), let field = host.painter.field, field.session == session, let e = field.element else { return nil }
-        let transform = host.window(e).then(host.placement)
-        guard let range else { return transform.bounds(CGRect(origin: .zero, size: e.frame.size)) }
-        let layout = FieldLayout(e, host.type, field: field, texts: host.painter.texts), area = layout.area
-        var rect = layout.caret(range.lowerBound)
-        if !range.isEmpty, let first = layout.rects(range).first { rect = first }
-        let left = min(max(rect.minX, area.minX), area.maxX), top = min(max(rect.minY, area.minY), area.maxY)
-        return transform.bounds(CGRect(x: left, y: top, width: max(0, min(rect.maxX, area.maxX) - left), height: max(0, min(rect.maxY, area.maxY) - top)))
-    }
-
-    public func index(_ session: UInt32, _ p: CGPoint) -> Int? {
-        if let index = Self.rustIndex(session, p) { return index }
-        guard let host = owner(session), let field = host.painter.field, field.session == session, let e = field.element else { return nil }
-        return host.spot(e, field, host === self ? p : host.placement.inverse?.apply(p) ?? p).offset
-    }
+    public func caret(_ session: UInt32, _ range: Range<Int>) -> CGRect? { Self.rustCaret(session, range) }
+    public func fieldFrame(_ session: UInt32) -> CGRect? { Self.rustCaret(session, nil) }
+    public func index(_ session: UInt32, _ p: CGPoint) -> Int? { Self.rustIndex(session, p) }
 
     public func paste(_ text: String) {
         top.painter.menu = nil
-        if let typist = Self.rustTypist { return typist.rustEdit(4, session: 0, range: nil, text: text, selected: nil) }
-        if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.paste(text) }
-        if let field = painter.field, let e = field.element, let taken = documentTakes(text, pastedInto: e) { guard !taken, settleField(field) else { return } }
-        type(text)
+        Self.rustTypist?.rustEdit(4, session: 0, range: nil, text: text, selected: nil)
     }
 
     public func type(_ text: String) {
         hideTooltips()
         // Several digits that arrive as one piece are a paste into a code, as in a Swift field.
         if isRustTyping { return edit(text.count > 1 && rustFieldElement.map({ $0.kind == .codeField && !Field.secret($0) }) == true ? 4 : 0, session: 0, range: nil, text: text, selected: nil) }
-        if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.type(text) }
-        guard let field = painter.field else { return }
-        takeBoundText(field)
-        edited(field, pasting: true) { $0.replace(with: $0.pasted(text)) }
+        nested.values.first(where: \.editing)?.type(text)
     }
 
     static func codeCell(of e: Element, at local: CGPoint) -> Int? { LoomCodeCells(count: Field.limit(e), in: e.frame.size).index(at: local) }
@@ -2753,7 +2483,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var enclosing: Screen? { parent }
     public var viewport: CGSize { size }
     public var nestedScreens: [Screen] { Array(nested.values) }
-    public var holdsKeyboard: Bool { isRustTyping || waitsForInput || painter.field?.element != nil || focused != nil || nested.values.contains(where: \.holdsKeyboard) }
+    public var holdsKeyboard: Bool { isRustTyping || waitsForInput || focused != nil || nested.values.contains(where: \.holdsKeyboard) }
 
     public func unfocus() {
         if hostedPage?.keyTarget != nil { hostedPage?.focus(nil) }
@@ -2762,7 +2492,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         focus(nil)
     }
 
-    public var editing: Bool { isRustTyping || waitsForInput || painter.field?.element != nil || nested.values.contains(where: \.editing) }
+    public var editing: Bool { isRustTyping || waitsForInput || nested.values.contains(where: \.editing) }
 
     public func show(_ values: [String: Value]) {
         updates.merge(values) { $1 }
@@ -2786,7 +2516,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func passEvent() { passed = true }
 
-    public var isWriting: Bool { (activeEditor?.text ?? rustFieldElement.map(painter.texts.text) ?? painter.field?.edit.text)?.isEmpty == false || nested.values.contains(where: \.isWriting) }
+    public var isWriting: Bool { (activeEditor?.text ?? rustFieldElement.map(painter.texts.text))?.isEmpty == false || nested.values.contains(where: \.isWriting) }
     public var isComposingText: Bool { hasMarkedInput || nested.values.contains(where: \.isComposingText) }
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }
@@ -2828,7 +2558,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if editing ? ["a", "c", "x", "z"].contains(name) : name == "c" && copyingScreen != nil { return false }
         if let child = keyboardChild, child.takesShortcut(name, modifiers: modifiers) { return true }
         guard Self.shortcutKeys(name, modifiers: modifiers).contains(where: { key in
-            let fieldID = (rustFieldElement ?? painter.field?.element).flatMap { documentID($0, "fieldKey") }
+            let fieldID = rustFieldElement.flatMap { documentID($0, "fieldKey") }
             return offersKey(key, fieldID: fieldID, modifiers: modifiers) == true
         }) else { return false }
         hideTooltips()
@@ -2836,25 +2566,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    private func documentTakes(_ text: String, pastedInto e: Element) -> Bool? {
-        documentID(e, "paste").flatMap { offers("paste", [.string($0), .string(e.style.secretField.isEmpty ? text : "")], directInput: false) }
-    }
-
-    private func settleField(_ original: Field) -> Bool {
-        let changed = runtime.hasPendingChanges
-        if changed {
-            keepElements()
-            _ = layout(in: size)
-        }
-        guard let field = painter.field, field.element.map(Field.opens) == true, fieldIsVisible(field.element) else { return false }
-        if changed, field.sync() {
-            refresh(field)
-        }
-        return painter.field === original
-    }
-
     public func wantFocus(_ id: String, selectAll: Bool) {
-        (leaving, leavesRust) = (nil, false)
+        leavesRust = false
         if !asksRust, !runtime.hasPendingChanges { wakeHostedPage() }
         if runtime.hasPendingChanges || asksRust || !focusField(id, selectAll: selectAll) { wantedFocus = (id, selectAll) }
         requestHostFrame(251)
@@ -2862,7 +2575,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func endEditing() {
         wantedFocus = nil
-        (leaving, leavesRust) = (painter.field, isRustTyping)
+        leavesRust = isRustTyping
         requestHostFrame(252)
     }
 
@@ -2870,7 +2583,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard hasKeyboard(), var target = runtime.request([.string("firstEditor"), .string(id ?? "")], observing: true),
               let instance = target.integer(8), let found = runtime.projectedElement(instance: instance) else { return false }
         if reveals { unrevealed = found }
-        if !reveals, typesInPage(found), !painter.isHosted(found) { return openInput(found, selectAll: selectAll && found.kind != .timePicker, reveals: false) }
+        if !reveals, !painter.isHosted(found) { return openInput(found, selectAll: selectAll && found.kind != .timePicker, reveals: false) }
         return focus(found, selectAll: selectAll)
     }
 
@@ -2901,7 +2614,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hideTooltips()
         if painter.menu == nil, openMenu != nil { return top.key(name, modifiers: modifiers) }
         if name == "escape", cancelDrag() { return }
-        let extending = modifiers & 1 != 0, command = modifiers & 16 != 0, word = modifiers & 4 != 0 || (modifiers & 2 != 0 && modifiers & 16 != 0)
+        let back = modifiers & 1 != 0
         requestHostFrame(254)
         if let action = painter.menu?.press(LoomMenuKeyPress(key: Self.documented[name], modifiers: Self.flags(modifiers), isRepeat: modifiers & 32 != 0)) {
             switch action {
@@ -2912,91 +2625,18 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
-        if name == "escape", painter.field?.edit.marked == nil, closeSwipes() { return }
+        if name == "escape", closeSwipes() { return }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
         if asksRust, hostHasFocus || Self.rustTypist === self || name == "tab" && hostingView?.isReachable == true { return rustKey(name, modifiers: modifiers, window: window) }
-        func addsLine(_ e: Element?) -> Bool { name == "enter" && modifiers & 5 != 0 && !command && e.map(LoomFieldStep.takesLines) == true }
-        if let field = painter.field, let e = field.element, !top.keepsKey(name, modifiers: modifiers, session: field.session, marked: field.edit.marked != nil) {
-            if !addsLine(e), let key = FieldTexts.key(e), pressed?(key.name, name, field.edit.selection) == true { return }
-            if let taken = documentTakes(name, typedInto: e, modifiers: modifiers, window: window) {
-                guard !taken, settleField(field) else { return }
-            }
-        }
-        if name == "tab" { return tab(back: extending) }
-        if operate(name, modifiers: modifiers) { return }
-        guard let field = painter.field, let e = field.element else {
-            page(name, back: extending, repeats: modifiers & 32 != 0)
-            return
-        }
-        takeBoundText(field)
-        let far = command && modifiers & 8 != 0
-        if field.edit.marked != nil, name != "z" {
-            edited(field) { if ["backspace", "escape"].contains(name) { $0.cancel() } else { $0.unmark() } }
-            if ["backspace", "escape"].contains(name) { return }
-        }
-        let edit = field.edit, selection = edit.selection
-        let layout = FieldLayout(e, type, field: field, texts: painter.texts)
-        func left() -> Int { far ? layout.edge(edit.caret, end: false).offset : word ? field.word(from: edit.caret, forward: false, deleting: name == "backspace") : edit.before(edit.caret) }
-        func right() -> Int { far ? layout.edge(edit.caret, end: true).offset : word ? field.word(from: edit.caret, forward: true, deleting: name == "delete") : edit.after(edit.caret) }
-        func move(_ offset: Int) { edited(field) { $0.place(offset, extending: extending) } }
-        func move(to spot: FieldSpot) {
-            field.place(spot, extending: extending)
-            refresh(field)
-        }
-        func step(_ lines: Int) {
-            move(to: layout.step(extending ? edit.caret : lines < 0 ? selection.lowerBound : selection.upperBound, lines: lines))
-        }
-        let steps = selection.isEmpty || extending || word
-        var name = name
-        if name == "left" || name == "right" {
-            if far { return move(to: layout.edge(edit.caret, end: name == "right")) }
-            if steps, !word, let spot = layout.beside(edit.caret, right: name == "right") { return move(to: spot) }
-            if layout.isRightToLeft(at: edit.caret) { name = name == "left" ? "right" : "left" }
-        }
-        switch name {
-        case "enter":
-            switch LoomFieldStep(.submit, in: e, breaksLine: addsLine(e), empty: false) {
-            case .newline: edited(field) { $0.replace(with: "\n", as: .typing) }
-            case .submitSecret: submit(e, edit.text)
-            case let .submit(action): if !isBusy(e) { runtime.perform(action: action, on: e, arguments: [.string(edit.text)], directInput: true) }
-            default: if !LoomFieldStep.takesLines(e) { returned?() }
-            }
-        case "backspace":
-            if removes(e, before: edit) { return }
-            let start = far || word || e.style.secure ? left() : edit.erased(before: edit.caret)
-            edited(field) { $0.replace(selection.isEmpty ? start..<edit.caret : selection, with: "", as: .deleting) }
-        case "delete":
-            let range = selection.isEmpty ? edit.caret..<right() : selection
-            edited(field) { $0.replace(range, with: "", as: .deleting) }
-        case "left": move(steps ? left() : selection.lowerBound)
-        case "right": move(steps ? right() : selection.upperBound)
-        case "home", "up", "end", "down":
-            let back = name == "home" || name == "up"
-            if LoomSystem.current == .windows, command, edit.multiline, name == "up" || name == "down" {
-                return move(LoomFieldCaret.paragraphStep(in: edit.text as NSString, from: edit.caret, forward: !back))
-            }
-            guard !command else { return move(back ? 0 : edit.length) }
-            if name == "up" || name == "down" { return step(back ? -1 : 1) }
-            move(to: layout.edge(extending ? edit.caret : back ? selection.lowerBound : selection.upperBound, end: !back))
-        case "pageup": step(-layout.page)
-        case "pagedown": step(layout.page)
-        case "escape": focus(nil)
-        case "a": edited(field) { $0.select(0..<edit.length) }
-        case "c", "x":
-            guard !Field.secret(e), !selection.isEmpty, Self.copyVisible(edit.selected) else { return }
-            if name == "x" { edited(field) { $0.replace(selection, with: "") } }
-        case "z": edited(field) { edit in
-            if extending { edit.redo() } else { edit.revert() }
-        }
-        default: break
-        }
+        if name == "tab" { return tab(back: back) }
+        if !operate(name, modifiers: modifiers) { page(name, back: back, repeats: modifiers & 32 != 0) }
     }
 
     func handOverTab(back: Bool) -> Bool { sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } }
 
     private func tab(back: Bool) {
         session.realizeAllRows(containing: Self.tabKinds)
-        let current = painter.field?.element ?? focused
+        let current = focused
         if let current, current === tabStop(back: !back), handOverTab(back: back) { return }
         guard let next = tabStop(after: current, back: back) else { return }
         focusControl(next, selectAll: true)
@@ -3004,7 +2644,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func takeFocusReveal() -> Element? {
         defer { unrevealed = nil }
-        return unrevealed.flatMap { $0 === painter.field?.element || $0 === focused ? $0 : nil }
+        return unrevealed.flatMap { $0 === focused ? $0 : nil }
     }
 
     public func focusControl(_ next: Element, selectAll: Bool = false) {
@@ -3018,22 +2658,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         unrevealed = next
     }
 
-    private func takeWantedFocus() -> Bool {
-        let previous = leaving
-        leaving = nil
-        if let previous, painter.field === previous { focus(nil); return true }
-        guard let wanted = wantedFocus, hasKeyboard() else { return false }
-        wantedFocus = nil
-        return wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll)
-    }
-
     private var menuScreen: Screen? { painter.menu?.isReady == true ? self : nested.values.lazy.compactMap(\.menuScreen).first }
 
     private var openPanel: AnyObject? { top.menuScreen?.painter.menu?.panel }
 
     func accessNodes(readsSensitive: Bool = loom_access_screen_reader(), in area: CGRect? = nil, isEmbedded: Bool = false) -> [Access.Node] {
         if let screen = menuScreen, let nodes = screen.painter.menu?.accessNodes(for: screen) { return nodes }
-        let current = focused ?? painter.field?.element ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
+        let current = focused ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
         var nodes = rustNodes(readsSensitive: readsSensitive, in: area?.intersection(shown) ?? shown)

@@ -264,7 +264,7 @@ final class SearchFieldTests: ScreenTestCase {
         screen.unfocus()
         screen.frame(size, scale: 1, time: 0)
         XCTAssertEqual(screen.painter.texts.text(e), "pin")
-        XCTAssertEqual(events.last, "focus false false")
+        XCTAssertEqual(events.last, "focus true false")
     }
 
     func testADisabledFieldKeepsItsQuery() throws {

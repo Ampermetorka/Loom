@@ -67,7 +67,7 @@ final class ReorderTests: ScreenTestCase {
             release(screen, 100, Double(y + dy))
             XCTAssertEqual(screen.editorSession, session)
             XCTAssertEqual(screen.fieldSelection, 1..<3)
-            XCTAssertEqual(screen.activeEditor?.text ?? screen.painter.field?.edit.text, "Ada")
+            XCTAssertEqual(screen.activeEditor?.text, "Ada")
         }
     }
 

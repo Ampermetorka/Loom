@@ -16,15 +16,9 @@ final class PageFieldTests: DesktopTextTestCase {
         return screen.window(e).apply(CGPoint(x: e.frame.width / 2, y: e.frame.height / 2))
     }
 
-    private func place(_ screen: Screen, _ id: String, _ offset: Int) throws -> CGPoint {
-        let e = try element(screen, id)
-        if e.kind == .searchField { return try searchPlace(screen, id, offset) }
-        let caret = FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts).caret(offset)
-        return screen.window(e).apply(CGPoint(x: caret.minX, y: caret.midY))
-    }
+    private func place(_ screen: Screen, _ id: String, _ offset: Int) throws -> CGPoint { try searchPlace(screen, id, offset) }
 
     private func typing(_ screen: Screen, _ id: String, line: UInt = #line) throws -> TypedField {
-        XCTAssertNil(screen.painter.field, line: line)
         XCTAssertEqual(screen.rustFieldElement?.style.id, id, line: line)
         return try XCTUnwrap(screen.typing, line: line)
     }
@@ -143,18 +137,18 @@ final class PageFieldTests: DesktopTextTestCase {
             screen.choose(.delete)
             draw(screen)
             XCTAssertEqual(field.edit.text, "", kind)
-            XCTAssertNil(screen.painter.field, kind)
         }
     }
 
-    func testOnlyPasswordFieldsKeepTheirWayIn() throws {
-        for (body, inSwift) in [("TextField(\"Key\", text: $note).secure()", true), ("TextField(\"Key\").secretField(\"kept\")", true),
-                                ("CodeField(columns: 5, text: $code)", false), ("TokenField(\"To\", text: $note, tokens: [])", false)] {
+    func testEveryKindOfFieldIsTypedInThePage() throws {
+        for body in ["TextField(\"Key\", text: $note).secure()", "TextField(\"Key\").secretField(\"kept\")", "CodeField(count: 5, code: $code)", "TokenField(\"To\", text: $note, tokens: [])"] {
             let screen = try page("\(body).id(\"key\").fillWidth()")
             XCTAssertTrue(screen.focus(on: "key"))
             draw(screen)
-            XCTAssertEqual(screen.painter.field?.element?.style.id, inSwift ? "key" : nil, body)
-            XCTAssertEqual(screen.rustFieldElement?.style.id, inSwift ? nil : "key", body)
+            XCTAssertEqual(screen.rustFieldElement?.style.id, "key", body)
+            screen.type("7")
+            draw(screen)
+            XCTAssertEqual(screen.typing?.edit.text.hasSuffix("7") == true || screen.runtime.value(of: "code") == "7", true, body)
         }
     }
 

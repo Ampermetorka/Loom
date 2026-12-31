@@ -89,14 +89,14 @@ final class ShakeTests: DesktopTextTestCase {
         func shake(_ ids: String..., silent: Bool = false) -> Range<Int>? {
             for id in ids { screen.wantShake(id, whole: false, silent: silent) }
             screen.frame(size, scale: 1, time: 1)
-            return screen.fieldSelection
+            return screen.typing?.edit.selection
         }
         ["new", "again", "name"].forEach { screen.setText($0, "9999") }
         XCTAssertNil(shake("new", silent: true))
         XCTAssertNil(shake("name"))
         for (first, last) in [("new", "again"), ("again", "new")] {
             let selection = shake(first, last)
-            XCTAssertEqual(screen.painter.field?.element?.style.secretField, last)
+            XCTAssertEqual(screen.rustFieldElement?.style.secretField, last)
             XCTAssertEqual(selection, 0..<4)
         }
         XCTAssertTrue(screen.focus(on: "name"))

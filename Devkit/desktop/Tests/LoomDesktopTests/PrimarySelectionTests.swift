@@ -140,7 +140,6 @@ final class PrimarySelectionTests: DesktopTextTestCase {
         XCTAssertEqual(events.last, "name new alpha beta!")
         XCTAssertEqual(offered, ["new alpha beta"])
         let plain = try open(#"TextField("Name", text: $shown).frame(width: 300, height: 40)"#)
-        plain.onFieldSync = screen.onFieldSync
         press(plain, right)
         plain.click(right, button: 2)
         plain.edit(4, session: try XCTUnwrap(plain.typing).session, range: nil, text: "!", selected: nil)

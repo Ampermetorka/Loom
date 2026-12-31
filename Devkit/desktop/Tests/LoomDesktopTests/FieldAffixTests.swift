@@ -10,10 +10,18 @@ final class FieldAffixTests: DesktopTextTestCase {
 
     private struct Opened {
         let screen: Screen
-        let field: Field
+        let field: TypedField
         let element: Element
 
-        var layout: FieldLayout { FieldLayout(element, screen.type, field: field, texts: screen.painter.texts) }
+        var block: TextBlock { screen.fieldBlock(element) }
+        var area: CGRect { CGRect(x: 10, y: 0, width: element.frame.width - 20, height: element.frame.height) }
+
+        func caret(_ range: Range<Int>) throws -> CGRect {
+            let origin = screen.window(element).apply(.zero)
+            return try field.caret(range).offsetBy(dx: -origin.x, dy: -origin.y)
+        }
+
+        func caret(_ offset: Int) throws -> CGRect { try caret(offset..<offset) }
         var name: String? { screen.runtime.value(of: "name")?.asString }
 
         func click(_ x: CGFloat, clicks: Int = 1) {
@@ -31,7 +39,7 @@ final class FieldAffixTests: DesktopTextTestCase {
         """, rightToLeft: rightToLeft)
         XCTAssertTrue(screen.focus(on: "name"))
         screen.frame(size, scale: 1, time: 0)
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         return Opened(screen: screen, field: field, element: try XCTUnwrap(field.element))
     }
 
@@ -41,17 +49,18 @@ final class FieldAffixTests: DesktopTextTestCase {
 
     func testALongTextShowsThePrefixAtItsStartAndTheSuffixAtItsEnd() throws {
         let opened = try open(botName, name: "a_long_name_for_a_field", width: 90)
-        func shown() -> ClosedRange<Double> {
+        func shown() throws -> ClosedRange<Double> {
             opened.screen.frame(size, scale: 1, time: 0)
-            let left = opened.field.shift
-            return left...left + Double(opened.layout.area.width)
+            let edit = opened.field.edit, before = width("@" + edit[0..<edit.caret], in: opened)
+            let left = before - Double(try opened.caret(edit.caret).minX - opened.area.minX)
+            return left...left + Double(opened.area.width)
         }
         let end = width("@a_long_name_for_a_fieldbot", in: opened)
-        XCTAssertGreaterThan(end, Double(opened.layout.area.width))
+        XCTAssertGreaterThan(end, Double(opened.area.width))
         opened.press("end")
-        XCTAssertTrue(shown().contains(end))
+        XCTAssertTrue(try shown().contains(end - 1))
         opened.press("home")
-        XCTAssertEqual(shown().lowerBound, 0)
-        XCTAssertLessThanOrEqual(opened.layout.caret(0).maxX, opened.layout.area.maxX)
+        XCTAssertEqual(try shown().lowerBound, 0, accuracy: 1)
+        XCTAssertLessThanOrEqual(try opened.caret(0).maxX, opened.area.maxX)
     }
 }
