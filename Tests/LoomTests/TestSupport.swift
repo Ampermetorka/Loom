@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomGeometry
 import XCTest
@@ -139,6 +140,26 @@ extension XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return folder
+    }
+}
+
+extension LoomLabelAsk {
+    static func wrapped(from start: Int = 0, above: Int = 0, width: CGFloat, limit: Int = 0, truncation: UInt8 = 0, indent: CGFloat = 0) -> Self {
+        var ask = Self()
+        (ask.start, ask.length, ask.above, ask.width, ask.indent) = (start, -1, above, Double(width), Double(indent))
+        ask.stack = LoomLabelStack(limit: limit, mode: LoomTextLineMode.standard.rawValue, wraps: false)
+        (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (truncation, true, true)
+        return ask
+    }
+}
+
+extension LoomClusterBreaker {
+    func wrapped(_ ask: LoomLabelAsk, mark: LoomClusterLine? = nil) throws -> Laid {
+        try XCTUnwrap(lay(ask, rows: max(1, length), places: length + 8) { _, _ in mark })
+    }
+
+    func lastLine(at start: Int = 0, width: CGFloat, truncation: LoomTextTruncation, mark: LoomClusterLine) throws -> LoomClusterLine {
+        try XCTUnwrap(wrapped(.wrapped(from: start, width: width, limit: 1, truncation: truncation.rawValue), mark: mark).lines.first)
     }
 }
 

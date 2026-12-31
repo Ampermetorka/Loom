@@ -108,9 +108,7 @@ final class TextLineGeometryTests: XCTestCase {
 
     func testRightToLeftRevealCanExcludeTheTruncationToken() {
         let content = content("\u{05D0}\u{05D1}\u{05D2}\u{05D3}")
-        let line = content.breaker().rest(at: 0).truncated(maxWidth: 30, reserve: 0, truncation: .end) {
-            content.mark("\u{2026}", font: font, color: LoomColor.fallbackInk)
-        }.line
+        let line = content.breaker().rest(at: 0).cut(to: 30, truncation: .end, mark: content.mark("\u{2026}", font: font, color: LoomColor.fallbackInk))
         let shown = NSRange(location: 0, length: 2)
         XCTAssertEqual(line.revealWidth(shown: shown, skipsTokens: true), .spans([10 ... 30]))
         XCTAssertEqual(line.revealWidth(shown: shown, skipsTokens: false), .spans([0 ... 30]))
@@ -118,9 +116,7 @@ final class TextLineGeometryTests: XCTestCase {
 
     func testAnEllipsisIsLeftOutOfTheSpans() {
         let content = content("abcdefg")
-        let line = content.breaker().line(at: 0, count: 7).truncated(maxWidth: 30, reserve: 0, truncation: .end) {
-            content.mark("\u{2026}", font: font, color: LoomColor.fallbackInk)
-        }.line
+        let line = content.breaker().line(at: 0, count: 7).cut(to: 30, truncation: .end, mark: content.mark("\u{2026}", font: font, color: LoomColor.fallbackInk))
         XCTAssertEqual(line.runSpans(NSRange(location: 0, length: 7), skipsTokens: true), [0 ... 20])
         XCTAssertEqual(line.directionRuns.filter(\.isToken).count, 1)
     }
@@ -139,7 +135,7 @@ final class TextLineGeometryTests: XCTestCase {
             quote.header = header
             let breaker = breaker(text)
             return TextQuoteLayout(breaker, length: text.utf16.count, width: 100, limit: .max, quotes: [(NSRange(location: 0, length: text.utf16.count), quote)],
-                                   headerWidths: [header == nil ? nil : 30], lineHeight: 15, spacing: 1, lift: 0, clips: false) { _, line, _ in (line, false) }
+                                   headerWidths: [header == nil ? nil : 30], lineHeight: 15, spacing: 1, lift: 0, truncation: 0, clips: false) { self.breaker("\u{2026}").rest(at: 0) }
         }
         let bare = layout(header: nil), headed = layout(header: "Name")
         XCTAssertGreaterThan(bare.lines.count, 1)
@@ -151,19 +147,18 @@ final class TextLineGeometryTests: XCTestCase {
     }
 
     func testTheLastAllowedLineIsFittedBesideTheQuotesInset() {
-        let text = "one two three\nfour five six"
-        func rooms(_ quoted: NSRange, limit: Int) -> [CGFloat] {
-            var rooms: [CGFloat] = []
-            _ = TextQuoteLayout(breaker(text), length: text.utf16.count, width: 200, limit: limit, quotes: [(quoted, LoomQuote(id: "q", color: .token("accent")))],
-                                headerWidths: [nil], lineHeight: 15, spacing: 1, lift: 0, clips: false) { _, line, room in
-                rooms.append(room)
-                return (line, false)
-            }
-            return rooms
+        let long = "one two three four five six seven eight nine ten", length = long.utf16.count
+        func width(_ text: String, _ quoted: NSRange, limit: Int) -> CGFloat {
+            let layout = TextQuoteLayout(breaker(text), length: text.utf16.count, width: 200, limit: limit, quotes: [(quoted, LoomQuote(id: "q", color: .token("accent")))],
+                                         headerWidths: [nil], lineHeight: 15, spacing: 1, lift: 0, truncation: 0, clips: false) { breaker("\u{2026}").rest(at: 0) }
+            XCTAssertEqual(layout.lines.count, limit)
+            XCTAssertTrue(layout.truncated)
+            return layout.lines.last?.flowWidth ?? 0
         }
-        let first = NSRange(location: 0, length: 13), second = NSRange(location: 14, length: 13)
-        XCTAssertEqual([rooms(first, limit: 1), rooms(second, limit: 1)], [[172], [200]])
-        XCTAssertEqual([rooms(first, limit: 2), rooms(second, limit: 2)], [[200], [172]])
+        XCTAssertTrue((150...172).contains(width("\(long)\n\(long)", NSRange(location: 0, length: length), limit: 1)))
+        XCTAssertTrue((173...200).contains(width("\(long)\n\(long)", NSRange(location: length + 1, length: length), limit: 1)))
+        XCTAssertTrue((173...200).contains(width("one\n\(long)", NSRange(location: 0, length: 3), limit: 2)))
+        XCTAssertTrue((150...172).contains(width("one\n\(long)", NSRange(location: 4, length: length), limit: 2)))
     }
 
     func testTheIconOfAQuoteSitsInItsCornerOrInItsHeader() {

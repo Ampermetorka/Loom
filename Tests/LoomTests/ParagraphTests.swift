@@ -182,25 +182,25 @@ final class ParagraphTests: XCTestCase {
     func testTruncationKeepsTheAskedEnd() {
         let content = content("abcdefgh")
         let line = content.breaker().rest(at: 0)
-        func shown(_ truncation: LoomTextTruncation, width: CGFloat, reserve: CGFloat = 0) -> [Int] {
-            let result = line.truncated(maxWidth: width, reserve: reserve, truncation: truncation) { content.mark("…", font: font, color: ink) }
-            XCTAssertEqual(result.line.characterRange, NSRange(location: 0, length: 8))
-            return result.line.glyphs.map { $0.isToken ? -1 : $0.range.location }
+        func shown(_ truncation: LoomTextTruncation, width: CGFloat) -> [Int] {
+            let result = line.fitted(in: width, truncation: truncation, token: { content.mark("…", font: font, color: ink) }) { line.cut(to: width, truncation: truncation, mark: $0) } ?? line
+            XCTAssertEqual(result.characterRange, NSRange(location: 0, length: 8))
+            return result.glyphs.map { $0.isToken ? -1 : $0.range.location }
         }
         XCTAssertEqual(shown(.end, width: 81), [0, 1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(shown(.end, width: 80), [0, 1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(shown(.end, width: 79), [0, 1, 2, 3, 4, 5, -1])
-        XCTAssertEqual(shown(.end, width: 50, reserve: 20), [0, 1, -1])
+        XCTAssertEqual(shown(.end, width: 30), [0, 1, -1])
         XCTAssertEqual(shown(.start, width: 50), [-1, 4, 5, 6, 7])
         XCTAssertEqual(shown(.middle, width: 50), [0, 1, -1, 6, 7])
         XCTAssertEqual(shown(.end, width: 1), [-1])
-        let cut = line.truncated(maxWidth: 50, reserve: 0, truncation: .end) { content.mark("…", font: font, color: ink) }.line
+        let cut = line.cut(to: 50, truncation: .end, mark: content.mark("…", font: font, color: ink))
         XCTAssertEqual(cut.caret(at: 4).primary, 40)
         XCTAssertEqual(cut.caret(at: 6).primary, 0)
         XCTAssertEqual(cut.caret(at: 8).primary, 0)
     }
 
-    func testALineIsAsWideAsItsGlyphs() {
+    func testALineIsAsWideAsItsGlyphs() throws {
         func check(_ line: LoomClusterLine, of string: String, _ note: String) {
             let fonts = line.glyphs.map(\.style.font), end = line.glyphs.last.map { $0.x + $0.advance } ?? 0
             let trailing = line.glyphs.sorted { $0.range.location < $1.range.location }.reversed()
@@ -220,8 +220,8 @@ final class ParagraphTests: XCTestCase {
                     let count = breaker.count(at: start, width: width)
                     check(breaker.line(at: start, count: count), of: content.string, "\(text) \(start) \(width)")
                     for truncation in [.end, .middle, .start] as [LoomTextTruncation] {
-                        let line = breaker.lastLine(at: start, count: count, width: width, truncation: truncation) { self.content("\u{2026}").breaker().rest(at: 0) }
-                        check(line.line, of: content.string, "\(text) \(start) \(width) \(truncation)")
+                        let line = try breaker.lastLine(at: start, width: width, truncation: truncation, mark: self.content("\u{2026}").breaker().rest(at: 0))
+                        check(line, of: content.string, "\(text) \(start) \(width) \(truncation)")
                     }
                     start += count
                 }
@@ -337,11 +337,11 @@ final class ParagraphTests: XCTestCase {
         }
     }
 
-    func testAnEllipsisKeepsItsOwnStyle() {
+    func testAnEllipsisKeepsItsOwnStyle() throws {
         let text = LoomClusterText([.init("one ", style: LoomClusterStyle(font: font)), .init("two three", style: LoomClusterStyle(font: small))], shaper: shaper)
         let mark = text.mark("\u{2026}", font: font, color: ink)
         for truncation in [.end, .middle, .start] as [LoomTextTruncation] {
-            let line = text.breaker().lastLine(at: 0, count: 8, width: 80, truncation: truncation) { mark }.line
+            let line = try text.breaker().lastLine(width: 80, truncation: truncation, mark: mark)
             XCTAssertEqual(line.glyphs.filter(\.isToken).map(\.style.color), [ink])
             for glyph in line.glyphs where !glyph.isToken {
                 XCTAssertNil(glyph.style.color)
@@ -356,9 +356,9 @@ final class ParagraphTests: XCTestCase {
         let text = content("שלו ab גדה")
         let line = text.breaker().rest(at: 4)
         XCTAssertEqual(line.glyphs.map(\.range.location), [9, 8, 7, 6, 4, 5])
-        let cut = line.truncated(maxWidth: 50, reserve: 0, truncation: .end) { content("…").breaker().rest(at: 0) }.line
+        let cut = line.cut(to: 50, truncation: .end, mark: content("…").breaker().rest(at: 0))
         XCTAssertEqual(cut.glyphs.map { $0.isToken ? -1 : $0.range.location }, [-1, 7, 6, 4, 5])
-        let moved = line.moved(by: 3).truncated(maxWidth: 50, reserve: 0, truncation: .end) { content("…").breaker().rest(at: 0) }.line
+        let moved = line.moved(by: 3).cut(to: 50, truncation: .end, mark: content("…").breaker().rest(at: 0))
         XCTAssertEqual(moved.glyphs.map(\.isRightToLeft), cut.glyphs.map(\.isRightToLeft))
         XCTAssertEqual(content("שלו\nab ").breaker().line(at: 4, count: 3).glyphs.map(\.x), [0, 10, 20])
     }
@@ -382,7 +382,7 @@ final class ParagraphTests: XCTestCase {
         let kerned = content("a\tb", kern: 5).breaker().rest(at: 0)
         XCTAssertEqual(kerned.caret(at: 2).primary, 28)
         let line = content("a\tbcdef").breaker().rest(at: 0)
-        XCTAssertEqual(line.truncated(maxWidth: 60, reserve: 0, truncation: .end) { content("…").breaker().rest(at: 0) }.line.glyphs.map(\.x), [0, 10, 28, 38, 48])
+        XCTAssertEqual(line.cut(to: 60, truncation: .end, mark: content("…").breaker().rest(at: 0)).glyphs.map(\.x), [0, 10, 28, 38, 48])
     }
 
     #if canImport(AppKit) && canImport(CoreText)
@@ -516,23 +516,23 @@ final class ParagraphTests: XCTestCase {
 
     func testTruncatedKeepsTheTokenInsideTheWidth() throws {
         let line = content("abcdefgh").breaker().rest(at: 0), token = content("…").breaker().rest(at: 0)
-        XCTAssertTrue(line.truncated(to: 80, token: token) === line)
-        let cut = try XCTUnwrap(line.truncated(to: 45, token: token))
+        func truncated(to width: CGFloat) -> LoomClusterLine? { line.fitted(in: width, truncation: .end, token: { token }) { _ in nil } }
+        XCTAssertTrue(truncated(to: 80) === line)
+        let cut = try XCTUnwrap(truncated(to: 45))
         XCTAssertEqual(cut.metrics.width, 40)
         XCTAssertEqual(cut.glyphs.map(\.isToken), [false, false, false, true])
         XCTAssertEqual(cut.cut, 3 ..< 8)
-        XCTAssertNil(line.truncated(to: 5, token: token))
+        XCTAssertNil(truncated(to: 5))
     }
 
-    func testEveryPathAgreesOnCuttingTheLastLine() {
-        func paths(_ text: String, box: CGFloat) -> [String] {
+    func testEveryPathAgreesOnCuttingTheLastLine() throws {
+        func paths(_ text: String, box: CGFloat) throws -> [String] {
             let breaker = content(text).breaker(), line = breaker.rest(at: 0), mark = content("\u{2026}").breaker().rest(at: 0)
             func shown(_ result: LoomClusterLine?, _ truncated: Bool = false) -> String {
                 let marks = result?.glyphs.filter(\.isToken).count
                 return (marks == nil ? "none" : result === mark || marks == result?.glyphs.count ? "mark" : marks == 0 ? "whole" : "cut") + (truncated ? "+" : "")
             }
-            let reserved = line.truncated(maxWidth: box, reserve: 0, truncation: .end) { mark }
-            let last = breaker.lastLine(at: 0, count: breaker.length, width: box, truncation: .end) { mark }.line
+            let last = try breaker.lastLine(width: box, truncation: .end, mark: mark)
             #if canImport(AppKit) && canImport(CoreText)
             let menlo = CTFontCreateWithName("Menlo" as CFString, 13, nil), original = LoomTypesetter.line(text, font: menlo), token = LoomTypesetter.line("\u{2026}", font: menlo)
             let room = LoomTypesetter.lineWidth(original) * (box / line.metrics.inkWidth), fitted = LoomTypesetter.truncate(original, maxWidth: room, truncation: .end, token: { token })
@@ -544,11 +544,11 @@ final class ParagraphTests: XCTestCase {
             let fitted = LoomTypesetter.truncate(line, maxWidth: box, truncation: .end, token: { mark })
             let drawn = [shown(fitted.line), shown(LoomTypesetter.truncated(line, width: box, truncation: .end, token: mark))]
             #endif
-            return [shown(reserved.line, reserved.truncated), shown(line.truncated(to: box, token: mark)), shown(last), drawn[0] + (fitted.truncated ? "+" : ""), drawn[1]]
+            return [shown(line.fitted(in: box, truncation: .end, token: { mark }) { _ in nil }), shown(last), drawn[0] + (fitted.truncated ? "+" : ""), drawn[1]]
         }
-        XCTAssertEqual(paths("abcdefgh", box: 80), ["whole", "whole", "whole", "whole", "whole"])
-        XCTAssertEqual(paths("abcdefgh", box: 79.75), ["cut+", "cut", "cut", "cut+", "cut"])
-        XCTAssertEqual(paths("abcdefgh", box: 5), ["mark+", "none", "whole", "mark+", "none"])
-        XCTAssertEqual(paths("abcdef  ", box: 70), ["whole", "whole", "whole", "whole", "whole"])
+        XCTAssertEqual(try paths("abcdefgh", box: 80), ["whole", "whole", "whole", "whole"])
+        XCTAssertEqual(try paths("abcdefgh", box: 79.75), ["cut", "cut", "cut+", "cut"])
+        XCTAssertEqual(try paths("abcdefgh", box: 5), ["none", "whole", "mark+", "none"])
+        XCTAssertEqual(try paths("abcdef  ", box: 70), ["whole", "whole", "whole", "whole"])
     }
 }

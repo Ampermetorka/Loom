@@ -23,7 +23,7 @@ extension LoomTypesetter {
     static func line(_ text: NSAttributedString) -> LoomShapedLine { line(LoomSpanStorage(text)) }
     static func line(_ text: LoomSpanStorage) -> LoomShapedLine { clusters(text).breaker().rest(at: 0) }
     static func breaker(_ text: LoomSpanStorage) -> Breaker { clusters(text).breaker() }
-    static func breaker(_ text: NSAttributedString, offset: Double = 0) -> Breaker { breaker(LoomSpanStorage(text)) }
+    static func breaker(_ text: NSAttributedString) -> Breaker { breaker(LoomSpanStorage(text)) }
 
     static func clusters(_ text: LoomSpanStorage) -> LoomClusterText {
         var runs: [LoomClusterText.Run] = []

@@ -510,10 +510,6 @@ public final class LoomCoreTextBackend {
 }
 
 extension LoomCoreTextBackend.Label: LoomParagraphText {
-    public func lineBreaker(offset: Double) -> LoomLineBreaking {
-        LoomTypesetter.breaker(storage, offset: offset)
-    }
-
     public func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
                              wants: [LoomLabelWant], mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow? {
         #if LOOM_PORTABLE && !canImport(CoreText)

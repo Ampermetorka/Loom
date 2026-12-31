@@ -5,38 +5,6 @@ public protocol LoomFlowLine {
     var flowsRightToLeft: Bool { get }
 }
 
-public protocol LoomFlowBreaking {
-    associatedtype Line: LoomFlowLine
-    var length: Int { get }
-    func suggestedCount(at start: Int, width: CGFloat) -> Int
-    func count(at start: Int, width: CGFloat) -> Int
-    func line(at start: Int, count: Int) -> Line
-    func rest(at start: Int) -> Line
-}
-
-extension LoomFlowBreaking {
-    public func balancedWidth(_ width: CGFloat) -> CGFloat {
-        func lines(_ width: CGFloat, stopAfter limit: Int) -> Int {
-            var start = 0, count = 0
-            while start < length && count <= limit {
-                start += self.count(at: start, width: width)
-                count += 1
-            }
-            return count
-        }
-        let target = lines(width, stopAfter: .max)
-        guard target > 1, width < .greatestFiniteMagnitude else { return width }
-        var low: CGFloat = 1
-        var high = width
-        while high - low > 1 {
-            let middle = floor((low + high) / 2)
-            guard middle > low else { break }
-            if lines(middle, stopAfter: target) > target { low = middle } else { high = middle }
-        }
-        return high
-    }
-}
-
 public struct LoomLineGrid: Equatable {
     public let lineHeight: CGFloat
     public let spacing: CGFloat
@@ -129,26 +97,6 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
         if let source { truncationSource = source }
     }
 
-    public mutating func wrap<Breaker: LoomFlowBreaking>(_ breaker: Breaker, breakWidth: CGFloat, limit: Int = .max, clips: Bool = false,
-                                                         fit: (_ start: Int, _ count: Int, _ width: CGFloat) -> (line: Line, source: Line)) where Breaker.Line == Line {
-        while start < breaker.length {
-            let isIndented = lines.isEmpty
-            let lineWidth = isIndented ? breakWidth - indent.width : breakWidth
-            let count = breaker.count(at: start, width: lineWidth)
-            let isLast = lines.count + 1 == limit && start + count < breaker.length
-            if isLast { truncated = true }
-            let line: Line
-            if isLast, !clips {
-                (line, truncationSource) = fit(start, count, lineWidth)
-            } else {
-                line = breaker.line(at: start, count: count)
-            }
-            append(line, lineWidth: line.flowWidth, isIndented: isIndented)
-            start += count
-            if lines.count >= limit { break }
-        }
-    }
-
     public mutating func align(_ align: Align, natural: Bool = false) {
         origins = Self.aligned(lines, origins, width: size.width, indent: indent, align, natural: natural)
     }
@@ -175,14 +123,4 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
 extension LoomClusterLine: LoomFlowLine {
     public var flowWidth: CGFloat { metrics.inkWidth }
     public var flowsRightToLeft: Bool { containsRightToLeft }
-}
-
-extension LoomClusterBreaker: LoomFlowBreaking {
-    public func count(at start: Int, width: CGFloat) -> Int {
-        let count = suggestedCount(at: start, width: width)
-        return count > 0 ? count : clusterEnd(at: start, width: width) - start + 1
-    }
-
-    public func line(at start: Int, count: Int) -> LoomClusterLine { line(at: start, count: count, offset: nil) }
-    public func rest(at start: Int) -> LoomClusterLine { rest(at: start, offset: nil) }
 }

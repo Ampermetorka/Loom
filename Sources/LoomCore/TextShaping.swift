@@ -110,16 +110,6 @@ extension LoomLineGeometry {
     }
 }
 
-public protocol LoomLineBreaking {
-    func suggestedCount(at start: Int, width: CGFloat) -> Int
-    func clusterEnd(at start: Int, width: CGFloat) -> Int
-    func line(at start: Int, count: Int, offset: Double?) -> LoomShapedLine
-    func rest(at start: Int, offset: Double?) -> LoomShapedLine
-    func paragraphEndLine(from start: Int, maxWidth: CGFloat, truncation: LoomLineTruncation, token: () -> LoomShapedLine) -> LoomShapedLine?
-    func truncated(_ line: LoomShapedLine, maxWidth: CGFloat, reserve: CGFloat, truncation: LoomLineTruncation,
-                   token: () -> LoomShapedLine) -> (line: LoomShapedLine, truncated: Bool)
-}
-
 public struct LoomDecorationRun {
     public let font: LoomFont?
     public let color: LoomColor?
@@ -167,7 +157,6 @@ public struct LoomParagraphFlow {
 public protocol LoomParagraphText {
     var length: Int { get }
     var firstFont: LoomFont? { get }
-    func lineBreaker(offset: Double) -> LoomLineBreaking
     func ellipsis(font: LoomFont, color: LoomColor) -> LoomShapedLine
     func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
                       wants: [LoomLabelWant], mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow?

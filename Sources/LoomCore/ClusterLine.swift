@@ -233,19 +233,12 @@ public final class LoomClusterLine: LoomLineGeometry {
         asks.flatMap { line, ranges in ranges.map { line.spot($0, ink: true) } }
     }
 
-    func fitted(in width: CGFloat, reserve: CGFloat = 0, truncation: LoomTextTruncation, token: () -> LoomClusterLine,
+    func fitted(in width: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine,
                 unfitted: (LoomClusterLine) -> LoomClusterLine?) -> LoomClusterLine? {
         guard metrics.inkWidth > width else { return self }
-        let mark = token(), room = width - reserve
-        return mark.metrics.width > room ? unfitted(mark) : cut(to: room, truncation: truncation, mark: mark)
+        let mark = token()
+        return mark.metrics.width > width ? unfitted(mark) : cut(to: width, truncation: truncation, mark: mark)
     }
-
-    func truncated(maxWidth: CGFloat, reserve: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine) -> (line: LoomClusterLine, truncated: Bool) {
-        let line = fitted(in: maxWidth, reserve: reserve, truncation: truncation, token: token) { cut(to: maxWidth - reserve, truncation: truncation, mark: $0) } ?? self
-        return (line, line !== self)
-    }
-
-    public func truncated(to width: CGFloat, token: LoomClusterLine) -> LoomClusterLine? { fitted(in: width, truncation: .end, token: { token }) { _ in nil } }
 
     func cut(to width: CGFloat, truncation: LoomTextTruncation, mark: LoomClusterLine) -> LoomClusterLine {
         var ask = LoomLabelAsk()
@@ -321,13 +314,6 @@ public struct LoomClusterBreaker {
 
     fileprivate var id: UInt64 { held.object?.id ?? 0 }
 
-    private func paragraph(at start: Int) -> (contentsEnd: Int, end: Int) {
-        let end = start + max(1, suggestedCount(at: start, width: .infinity))
-        var contentsEnd = min(end, length)
-        while contentsEnd > start, Unicode.Scalar(source.character(at: contentsEnd - 1)).map(CharacterSet.newlines.contains) == true { contentsEnd -= 1 }
-        return (contentsEnd, end)
-    }
-
     public func suggestedCount(at start: Int, width: CGFloat) -> Int {
         var ask = LoomLabelAsk()
         (ask.start, ask.length, ask.width) = (start, -1, Double(width))
@@ -343,7 +329,7 @@ public struct LoomClusterBreaker {
         return start + max(0, (lay(ask, rows: 1, places: 0)?.rows.first?.length ?? 0) - 1)
     }
 
-    public func line(at start: Int, count: Int, offset: Double? = nil) -> LoomClusterLine {
+    public func line(at start: Int, count: Int) -> LoomClusterLine {
         var ask = LoomLabelAsk()
         (ask.start, ask.length) = (start, max(0, count))
         let places = max(1, min(ask.length, max(0, length - start)))
@@ -409,20 +395,11 @@ public struct LoomClusterBreaker {
                     boxes: Array(boxes.prefix(answer.boxes)), spots: Array(spots.prefix(answer.spots)))
     }
 
-    public func rest(at start: Int, offset: Double? = nil) -> LoomClusterLine {
-        line(at: start, count: length - start, offset: offset)
-    }
+    public func rest(at start: Int) -> LoomClusterLine { line(at: start, count: length - start) }
 
-    public func lastLine(at start: Int, count: Int, width: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine) -> (line: LoomClusterLine, source: LoomClusterLine) {
-        let source = rest(at: start)
-        if truncation == .end, start < length {
-            let (contentsEnd, end) = paragraph(at: start)
-            if contentsEnd < end, end < length {
-                let paragraph = line(at: start, count: contentsEnd - start), mark = token()
-                return (paragraph.cut(to: min(width, ceil(paragraph.metrics.width + mark.metrics.width)), truncation: .end, mark: mark), source)
-            }
-        }
-        return (source.fitted(in: width, truncation: truncation, token: token) { _ in line(at: start, count: count) } ?? source, source)
+    public func count(at start: Int, width: CGFloat) -> Int {
+        let count = suggestedCount(at: start, width: width)
+        return count > 0 ? count : clusterEnd(at: start, width: width) - start + 1
     }
 
     private static func scalar(in units: [UInt16], at index: Int) -> UInt32 {
@@ -565,15 +542,7 @@ public struct LoomClusterText {
 public typealias LoomShapedLine = LoomClusterLine
 public typealias LoomLineTruncation = LoomTextTruncation
 
-extension LoomClusterBreaker: LoomLineBreaking {
-    public func truncated(_ line: LoomClusterLine, maxWidth: CGFloat, reserve: CGFloat, truncation: LoomTextTruncation,
-                          token: () -> LoomClusterLine) -> (line: LoomClusterLine, truncated: Bool) {
-        line.truncated(maxWidth: maxWidth, reserve: reserve, truncation: truncation, token: token)
-    }
-}
-
 extension LoomClusterText: LoomParagraphText {
-    public func lineBreaker(offset: Double) -> LoomLineBreaking { breaker() }
     public func ellipsis(font: LoomFont, color: LoomColor) -> LoomClusterLine { mark("…", font: font, color: color) }
 
     public func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],

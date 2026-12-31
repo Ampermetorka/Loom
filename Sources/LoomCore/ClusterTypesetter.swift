@@ -10,9 +10,9 @@ extension LoomTypesetter {
 
     public static func lineWidth(_ line: LoomClusterLine) -> CGFloat { line.metrics.inkWidth }
 
-    public static func truncate(_ original: LoomClusterLine, maxWidth: CGFloat, reserve: CGFloat = 0, truncation: LoomTextTruncation,
-                                token: () -> LoomClusterLine, unfitted: ((LoomClusterLine) -> LoomClusterLine)? = nil) -> (line: LoomClusterLine, truncated: Bool) {
-        let line = original.fitted(in: maxWidth, reserve: reserve, truncation: truncation, token: token) { unfitted?($0) ?? $0 } ?? original
+    public static func truncate(_ original: LoomClusterLine, maxWidth: CGFloat, truncation: LoomTextTruncation,
+                                token: () -> LoomClusterLine) -> (line: LoomClusterLine, truncated: Bool) {
+        let line = original.fitted(in: maxWidth, truncation: truncation, token: token) { $0 } ?? original
         return (line, line !== original)
     }
 
@@ -56,17 +56,6 @@ private extension LoomClusterLine.Glyphs {
         if style.underline { fields[.underlineStyle] = 1 }
         fields[LoomTypesetter.spacerKey] = style.attachment.map(Double.init)
         return fields
-    }
-}
-
-extension LoomClusterBreaker {
-    public func paragraphEndLine(from start: Int, maxWidth: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine) -> LoomClusterLine? {
-        guard truncation == .end else { return nil }
-        var end = 0, contentsEnd = 0
-        source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: start, length: 0))
-        guard contentsEnd < end, end < length else { return nil }
-        let paragraph = line(at: start, count: contentsEnd - start), ellipsis = token()
-        return paragraph.cut(to: min(maxWidth, ceil(paragraph.metrics.width + ellipsis.metrics.width)), truncation: .end, mark: ellipsis)
     }
 }
 
