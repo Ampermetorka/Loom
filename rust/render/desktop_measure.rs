@@ -2,7 +2,7 @@ use super::{desktop_rows::{self, Flow}, face, resources};
 use loom_render::{
     Frame, Kind,
     page_font::PageFont,
-    page_text::{FieldLines, TextPlace, TextRequest, host_text::host_text_ref, requested, requested_with_font},
+    page_text::{FieldLines, TextPlace, TextRequest, requested, requested_with_font},
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, PictureSource, Session, ShownText, TextAnswer, TextHost,
@@ -33,13 +33,13 @@ pub struct DesktopMeasurer {
 impl AccessHost for DesktopMeasurer {}
 
 thread_local! {
-    static PAGES: RefCell<(resources::Paragraphs, Theme)> = RefCell::new((Default::default(), Theme::standard(false)));
+    static PAGES: RefCell<(u64, resources::Paragraphs, Theme)> = RefCell::new((0, Default::default(), Theme::standard(false)));
 }
 
 pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Option<PageText> {
     let item = session.instances().get(instance as usize)?;
     let props = item.properties.slice(session.properties())?;
-    if item.kind != Kind::Text as u8 || host_text_ref(props, session.values()).is_some() {
+    if item.kind != Kind::Text as u8 {
         return None;
     }
     let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
@@ -70,7 +70,12 @@ pub(super) fn page_title(title: &str, size: f32, weight: Option<&str>, design: O
 fn measuring<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> Option<T>) -> Option<T> {
     let is_owner = loom_ink_begin();
     let measured = PAGES.with(|pages| {
-        let (paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
+        let (generation, paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
+        let current = crate::desktop::text::generation();
+        if *generation != current {
+            *paragraphs = Default::default();
+            *generation = current;
+        }
         measure(paragraphs, theme)
     });
     if is_owner {
@@ -86,7 +91,9 @@ fn sized(laid: &desktop_rows::Laid<'_>, text: &str, width: f64) -> Option<(Size,
         row.cut.is_some() || text.get(end..).is_some_and(|rest| !rest.is_empty() && rest != "\n")
     });
     let broke = (!text.is_empty()).then_some(cut || laid.rows.len() > 1);
-    Some((size, Shape { broke, baseline: laid.grid.baseline(0) }))
+    let baseline = laid.quotes.as_ref().and_then(|quotes| quotes.bands.first())
+        .map_or_else(|| laid.grid.baseline(0), |band| band.origin[1]);
+    Some((size, Shape { broke, baseline }))
 }
 
 impl DesktopMeasurer {

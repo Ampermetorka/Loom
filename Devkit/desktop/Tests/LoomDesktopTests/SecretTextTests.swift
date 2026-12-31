@@ -105,7 +105,9 @@ final class SecretTextTests: DesktopTextTestCase {
         set(screen, "abandon")
         block = try element(screen, "word").textLayout as? TextBlock
         XCTAssertNotNil(block)
-        _ = screen.type.placed(try element(screen, "plain"))
+        let plain = try element(screen, "plain")
+        XCTAssertFalse(screen.type.isOutdated(plain))
+        _ = screen.type.placed(plain)
         XCTAssertFalse(holds(screen, "abandon"))
         XCTAssertTrue(holds(screen, "plain"))
         set(screen, nil)

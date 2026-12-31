@@ -176,6 +176,29 @@ fn texts_are_measured_again_when_the_fonts_or_the_scale_of_their_page_change() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn a_new_font_replaces_only_the_measurements_using_its_letters() {
+    let _guard = exclusive();
+    engine::install_bundled();
+    let source = r#"VStack(alignment: .leading) { Text("ԱԱԱԱ") Text("ԲԲԲԲ") }"#;
+    let mut page = opened(source, vec![0]);
+    let first = places(&page);
+    engine::install_with_system_fonts();
+    let expected = places(&opened(source, vec![0]));
+    assert_ne!(first[0][2], expected[0][2]);
+    assert_ne!(first[1][2], expected[1][2]);
+    for (i, letter) in ["Ա", "Բ"].into_iter().enumerate() {
+        crate::desktop::fonts::tell(&[letter.to_owned()]);
+        page.observe(&[text("staleText"), list(&[])]);
+        page.frame(1. + i as f64);
+        let found = places(&page);
+        assert_eq!(found[0][2], expected[0][2]);
+        assert_eq!(found[1][2], if i == 0 { first[1][2] } else { expected[1][2] });
+    }
+    assert_eq!(asked_texts(), 0);
+}
+
+#[cfg(target_os = "linux")]
 struct Random(u64);
 
 #[cfg(target_os = "linux")]

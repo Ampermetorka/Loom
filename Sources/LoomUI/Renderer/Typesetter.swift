@@ -557,7 +557,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     public func isOutdated(_ element: Element) -> Bool {
         switch element.kind {
-        case .text: return ElementText.measured(element)?.isOutdated != false
+        case .text: return ElementText.measured(element)?.isOutdated == true
         case .image, .divider: return false
         case .media: return element.style.width == nil || element.style.height == nil
         default: return Look.draws(element.kind)

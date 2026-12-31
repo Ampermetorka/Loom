@@ -709,7 +709,9 @@ impl Hosted {
     }
 
     fn measures(&self, instance: u32, session: &Session<'_>) -> bool {
-        self.measures_texts() && !find::is_secret(session, instance)
+        self.measures_texts() && !find::is_secret(session, instance) && session.instances().get(instance as usize)
+            .and_then(|item| item.properties.slice(session.properties()))
+            .is_some_and(|props| loom_runtime::layout::host_text::host_text_ref(props, session.values()).is_none())
     }
 
     fn own_text(&self, instance: u32, width: f64, session: &Session<'_>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {

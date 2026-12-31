@@ -238,13 +238,30 @@ pub(super) fn page_titles() -> Option<PageTitles> {
     TEXTS.get().map(|hooks| hooks.1)
 }
 
-struct ArrivedLetters {
+pub(super) struct ArrivedLetters {
     letters: VecDeque<(u64, Vec<u64>)>,
     count: u64,
     dropped: u64,
 }
 
 impl ArrivedLetters {
+    pub(super) fn since(&self, seen: u64) -> bool {
+        self.count != seen
+    }
+
+    pub(super) fn affects(&self, seen: u64, text: &str) -> bool {
+        if seen < self.dropped {
+            return true;
+        }
+        let mut recent = [0; MOST_PARTS];
+        loom_render::text::characters(text).enumerate().any(|(index, letter)| {
+            recent.rotate_left(1);
+            recent[MOST_PARTS - 1] = letter_key(letter);
+            self.letters.iter().rev().take_while(|(number, _)| *number > seen)
+                .any(|(_, parts)| parts.len() <= index + 1 && recent.ends_with(parts))
+        })
+    }
+
     fn add(&mut self, letter: &str) {
         let parts = loom_render::text::characters(letter).take(MOST_PARTS).map(letter_key).collect::<Vec<_>>();
         self.letters.retain(|(_, known)| *known != parts);
@@ -492,9 +509,10 @@ impl Library {
         self.facts.forget();
     }
 
-    pub(super) fn takes_new_letters(&self) -> Option<bool> {
+    pub(super) fn new_letters(&self) -> Option<(bool, u64, std::sync::RwLockReadGuard<'static, ArrivedLetters>)> {
         let (arrived, mut measured) = (ARRIVED.read().ok()?, self.measured.lock().ok()?);
-        Some(measured.takes(&arrived))
+        let seen = measured.seen;
+        Some((measured.takes(&arrived), seen, arrived))
     }
 
     pub(super) fn set_fonts(&self, fonts: Input<'_>) -> Option<()> {

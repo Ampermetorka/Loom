@@ -282,7 +282,7 @@ pub(super) struct QuoteFrame<'a> {
 pub(super) struct Layout<'a> {
     pub size: Size,
     pub boxes: Vec<QuoteFrame<'a>>,
-    bands: Vec<Band>,
+    pub(super) bands: Vec<Band>,
     widths: Vec<MeasuredLine>,
 }
 
