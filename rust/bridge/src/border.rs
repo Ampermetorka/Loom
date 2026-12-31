@@ -1408,33 +1408,6 @@ extern "C" fn loom_pixels_draw(
     )
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_coverage(
-    program: *const f64,
-    count: usize,
-    mask: *const f32,
-    mask_count: usize,
-    values: *mut f32,
-    length: usize,
-) -> u32 {
-    fill_from_two(
-        (program, count),
-        (mask, mask_count),
-        (values, length),
-        pixels::coverage,
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_bounds(
-    path: *const f64,
-    count: usize,
-    bounds: *mut f64,
-    length: usize,
-) -> u32 {
-    fill(path, count, bounds, length, pixels::bounds)
-}
-
 numbers!(pixels::LoomPixelBlur);
 
 #[unsafe(no_mangle)]
@@ -3654,6 +3627,15 @@ extern "C" fn loom_picture_tiles_painted(id: u64, canvas: u64) {
 extern "C" fn loom_picture_tiles_read(id: u64, key: u64, out: *mut u8, length: usize) -> u32 {
     fill(no_input(), 0, out, length, |_, out| {
         crate::picture_layer::tiles::with(id, |t| t.read(key, out))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_picture_context_render(packet: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(REFUSED_ANSWER, || {
+        lend(packet, length, |bytes| {
+            bytes.map_or(REFUSED_ANSWER, crate::context::render)
+        })
     })
 }
 

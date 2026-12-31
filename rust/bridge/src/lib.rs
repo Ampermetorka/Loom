@@ -5,6 +5,7 @@ mod audio;
 mod border;
 mod code_editor;
 mod compiler;
+mod context;
 mod editor_history;
 mod labels;
 mod language_server;
