@@ -792,12 +792,16 @@ fn every_container_cuts_the_silence_of_the_encoder() {
         (3072, 4096),
         (3073, 4096),
     ] {
-        let edited = Movie {
-            edit: Some((1024, length)),
-            movie_scale: 44100,
-            ..movie()
-        };
-        assert_eq!(samples(edited), all[1024..end]);
+        for ticks in [1, 2] {
+            let edited = Movie {
+                edit: Some((1024, length * ticks)),
+                movie_scale: 44100 * ticks,
+                ..movie()
+            };
+            let kept = samples(edited);
+            assert_eq!(kept.len(), end - 1024, "{ticks} ticks per frame");
+            assert_eq!(kept, all[1024..end]);
+        }
     }
     let gapped = Movie {
         gaps: Some(" 00000000 00000840 000001CA 00000000000005F6 00000000 00000000"),

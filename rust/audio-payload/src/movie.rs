@@ -324,7 +324,10 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if let Some((start, len, edit_scale)) = edit(movie, track)? {
         skipped = convert(start, scale, rate)?;
         let stop = start + convert(len, edit_scale, scale)?;
-        let slack = if edit_scale == scale && scale == rate {
+        let slack = if scale == rate
+            && edit_scale.is_multiple_of(scale)
+            && len.is_multiple_of(u64::from(edit_scale / scale))
+        {
             0
         } else {
             u64::from(scale / edit_scale) + 1
