@@ -141,11 +141,11 @@ impl MockupFolder {
             return None;
         }
         let source = self.directory.join(format!("{name}.loom"));
-        if !source.exists() {
+        if !source.is_file() {
             return None;
         }
         let data = self.directory.join(format!("{name}.json"));
-        Some(Mockup { name: name.to_string(), source, data: data.exists().then_some(data) })
+        Some(Mockup { name: name.to_string(), source, data: data.is_file().then_some(data) })
     }
 
     /// The fields of `<name>.json`; an empty record when the mockup has no data file.

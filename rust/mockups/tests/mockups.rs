@@ -91,6 +91,19 @@ fn list_and_mockup_follow_the_folder() {
 }
 
 #[test]
+fn directories_are_neither_mockup_sources_nor_data_files() {
+    let root = scratch("directories");
+    let folder = MockupFolder::checkout(&root);
+    let dir = folder.directory();
+    fs::create_dir(dir.join("Gallery.loom")).unwrap();
+    fs::write(dir.join("Page.loom"), "Text(\"Page\")").unwrap();
+    fs::create_dir(dir.join("Page.json")).unwrap();
+    assert_eq!(folder.list(), [Mockup { name: "Page".into(), source: dir.join("Page.loom"), data: None }]);
+    assert_eq!(folder.mockup("Gallery"), None);
+    assert_eq!(folder.state("Page").unwrap(), Record::empty());
+}
+
+#[test]
 fn a_folder_offers_the_same_names_as_swift() {
     let root = scratch("names");
     let folder = MockupFolder::checkout(&root);
