@@ -368,8 +368,18 @@ fn replace(args: &[Value], first: &Value, second: &Value) -> Value {
     })
 }
 
-fn boundaries(text: &str) -> Vec<usize> {
-    text::clusters(text).into_iter().map(|(start, _)| start as usize).chain([text.len()]).collect()
+fn is_boundary(text: &str, at: usize) -> bool {
+    if text::surely_splits(text, at) {
+        return true;
+    }
+    let mut end = 0;
+    for character in loom_strings::characters(text) {
+        end += character.len();
+        if end >= at {
+            return end == at;
+        }
+    }
+    false
 }
 
 pub(crate) fn has_part(text: &str, part: &str) -> bool {
@@ -389,12 +399,12 @@ pub(crate) fn has_part(text: &str, part: &str) -> bool {
 
 fn has_prefix(text: &str, part: &str) -> bool {
     let (text, part) = (&*canonical(text), &*canonical(part));
-    text.starts_with(part) && boundaries(text).contains(&part.len())
+    text.starts_with(part) && is_boundary(text, part.len())
 }
 
 fn has_suffix(text: &str, part: &str) -> bool {
     let (text, part) = (&*canonical(text), &*canonical(part));
-    text.ends_with(part) && (part.is_empty() || boundaries(text).contains(&(text.len() - part.len())))
+    text.ends_with(part) && is_boundary(text, text.len() - part.len())
 }
 
 fn numeric_text(text: &str, limit: usize) -> Option<&str> {
@@ -613,6 +623,21 @@ mod tests {
         let all = run(Builtin::RegexFindAll, &[s("a1 b22 c333"), s("\\d+")]);
         assert_eq!(all, Value::list(vec![s("1"), s("22"), s("333")]));
         assert_eq!(run(Builtin::RegexFindAll, &[s("aaa"), s("a*")]), Value::list(vec![s("aaa"), s("")]));
+    }
+
+    #[test]
+    fn affixes_end_at_character_boundaries() {
+        for (text, prefix, suffix, expected) in [
+            ("td_menu_add", "td_menu_", "_add", true),
+            ("a\r\nb", "a\r", "\nb", false),
+            ("👩‍💻", "👩", "💻", false),
+            ("🇨🇦🇺🇸", "🇨🇦", "🇺🇸", true),
+            ("🇨🇦", "🇨", "🇦", false),
+            ("", "", "", true),
+        ] {
+            assert_eq!(run(Builtin::StartsWith, &[s(text), s(prefix)]), Value::Bool(expected));
+            assert_eq!(run(Builtin::EndsWith, &[s(text), s(suffix)]), Value::Bool(expected));
+        }
     }
 
     #[test]
