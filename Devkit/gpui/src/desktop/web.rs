@@ -454,6 +454,23 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_down_page_is_refused() {
+        if available() {
+            let known = in_a_window("locked", false, async |_, _| {
+                let folder = std::env::temp_dir().join(format!("loom_web_locked_{}", std::process::id()));
+                [true, false].map(|is_locked| {
+                    let options = format!("{{\"folder\":{},\"store\":\"private\",\"locked\":{is_locked}}}", quoted(&folder.to_string_lossy()));
+                    let is_open = loom_web_open(PAGE + 1, char_p::Box::try_from(options).unwrap().as_ref());
+                    let has_page = page(PAGE + 1).is_some();
+                    loom_web_close(PAGE + 1);
+                    (is_open, has_page)
+                })
+            });
+            assert_eq!(known, Some([(false, false), (true, true)]));
+        }
+    }
+
+    #[test]
     fn a_page_learns_that_its_window_moved() {
         if available() {
             let known = in_a_window("moved", false, async |window, cx| {

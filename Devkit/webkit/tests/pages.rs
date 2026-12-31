@@ -9,6 +9,7 @@ use std::{
         unix::{fs::PermissionsExt, net::UnixStream},
     },
     process::{Child, Command, Stdio},
+    sync::{Arc, atomic::{AtomicU32, Ordering}},
     thread,
     time::Duration,
 };
@@ -399,9 +400,11 @@ fn dialogs_and_windows_are_asked_for() {
 fn serve() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(AtomicU32::new(1));
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
+            let asked = asked.clone();
             thread::spawn(move || {
                 let mut request = [0; 4096];
                 let count = stream.read(&mut request).unwrap_or(0);
@@ -415,13 +418,36 @@ fn serve() -> u16 {
                         thread::sleep(Duration::from_secs(30));
                         ("200 OK", "")
                     }
+                    Some("/kept") => ("200 OK", "Content-Type: text/plain\r\nCache-Control: max-age=600\r\n"),
                     _ => ("200 OK", "Content-Type: text/html\r\n"),
                 };
-                let _ = write!(stream, "HTTP/1.1 {status}\r\n{headers}Content-Length: 2\r\nConnection: close\r\n\r\nhi");
+                let body = if request.starts_with("GET /kept ") { format!("{:02}", asked.fetch_add(1, Ordering::Relaxed)) } else { "hi".into() };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\n{headers}Content-Length: 2\r\nConnection: close\r\n\r\n{body}");
             });
         }
     });
     port
+}
+
+#[test]
+fn clearing_the_cache_keeps_what_the_pages_stored() {
+    const ASK: &str = "return (await fetch('/kept')).text()";
+    let folder = std::env::temp_dir().join(format!("loom-cache-{}", std::process::id()));
+    let url = format!("http://127.0.0.1:{}/page", serve());
+    let mut engine = Engine::start(json!({"folder": folder, "store": "shared"}));
+    engine.load(&url);
+    engine.call("localStorage.name = 'kept'; document.cookie = 'key=kept;max-age=600'", json!({}), false);
+    let before = [(); 2].map(|()| engine.call(ASK, json!({}), false)["value"].clone());
+    engine.send(json!({"do": "clear", "folder": folder}));
+    let after = (0..100).map(|_| {
+        thread::sleep(Duration::from_millis(50));
+        engine.call(ASK, json!({}), false)["value"].clone()
+    }).find(|answer| *answer != before[0]);
+    engine.load(&url);
+    let stored = engine.call("return localStorage.name + ' ' + document.cookie", json!({}), false)["value"].clone();
+    drop(engine);
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((before, after, stored), ([json!("01"), json!("01")], Some(json!("02")), json!("kept key=kept")));
 }
 
 #[test]
