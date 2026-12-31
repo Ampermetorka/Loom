@@ -310,6 +310,9 @@ fn random_list_changes_leave_what_a_full_rebuild_leaves() {
             };
             let (before, place) = (texts(&page), page.instances().as_ptr());
             page.step(&events).unwrap();
+            let rebuilt = page.instances().as_ptr() != place
+                || page.instances().iter().map(|i| i.identity)
+                    .ne(full.instances().iter().map(|i| i.identity));
             if !matches!(events[..], [Event::Rows(..)]) {
                 events.push(Event::Refresh);
             }
@@ -320,7 +323,7 @@ fn random_list_changes_leave_what_a_full_rebuild_leaves() {
             for (new, right) in new.iter().zip(&right) {
                 assert_eq!(new, right, "{named}");
             }
-            if page.instances().as_ptr() != place {
+            if rebuilt {
                 kept += texts(&page).iter().filter(|&v| before.contains(v)).count();
             }
         }

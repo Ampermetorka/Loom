@@ -462,7 +462,7 @@ fn direct_vector_pixels_sample_each_stroke_of_a_raster_group() {
     assert!(crate::free(page));
 }
 
-fn native_progress_page(document: &[u8]) -> u64 {
+pub(super) fn native_progress_page(document: &[u8]) -> u64 {
     if cfg!(target_vendor = "apple") {
         return crate::page::host::tests::hosted_document(document, 1);
     }

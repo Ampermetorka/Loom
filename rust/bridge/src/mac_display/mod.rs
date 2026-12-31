@@ -4252,11 +4252,11 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
 
 #[test]
 fn a_direct_token_field_shows_what_is_typed_after_its_chips() {
-    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    use crate::page::motion_tests::test_document;
     let typed = |tokens: &str, direct: bool| {
         let body = format!(r#"state text = "tay"
         TokenField("To", text: $text, tokens: {tokens}).frame(width: 240, height: 40)"#);
-        let page = hosted_document(&test_document(&body), 1);
+        let page = loop_tests::native_progress_page(&test_document(&body));
         let tree = crate::page::with_display(page, |s, labels| {
             labels.direct = direct;
             Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
@@ -4273,12 +4273,12 @@ fn a_direct_token_field_shows_what_is_typed_after_its_chips() {
 
 #[test]
 fn direct_path_text_uses_measured_paint_tracks_motion_and_asks_for_no_frames() {
-    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
-    let page = hosted_document(&test_document(r#"
+    use crate::page::{host::tests::hosted_document, motion_tests};
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r#"
         ZStack {
             Text("Around").frame(width: 140, height: 100).alongPath(rect: [0, 0, 120, 80], radius: 16, speed: 18)
         }.frame(width: 200, height: 160)
-    "#), 1);
+    "#), 1));
     let display = open_with_controls(true).id;
     let render = |flags: i64| {
         let mut w = vec![b'L', b'P', b'S', b'1', b'L', b'P', b'I', b'1', 6, 3, 0, 0, 0, 5, 6, 0, 0, 0];

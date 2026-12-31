@@ -387,6 +387,7 @@ fn direct_mac_host_presents_shaders_without_requesting_frames_and_keeps_untruste
         }.frame(width: 240, height: 180)
     "##;
     let render = |page: u64, flags: i64| {
+        motion_tests::hosted(page);
         let mut w = vec![b'L', b'P', b'S', b'1', b'L', b'P', b'I', b'1', 6, 3, 0, 0, 0, 5, 6, 0, 0, 0];
         w.extend_from_slice(b"render");
         w.extend([6, 8, 0, 0, 0]);

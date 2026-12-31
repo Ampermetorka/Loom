@@ -306,7 +306,36 @@ fn a_help_text_is_kept_in_the_file_under_both_names() {
 }
 
 fn evaluated(expression: &str) -> Value {
-    let mut page = Page::new(&format!("state out = nil\non run {{ out = {expression} }}\nText(\"\")"));
+    use loom_runtime::{
+        environment::{Answer, Environment, FactHost, FormatBatch, Query, SystemHost, system_fields},
+        values::{Result, Values},
+    };
+
+    struct CubeRoots;
+
+    impl SystemHost for CubeRoots {
+        fn ask(&self, _: u8, _: &[Input<'_>], _: &mut dyn FnMut(&[Input<'_>])) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    impl FactHost for CubeRoots {
+        fn formats(&self, values: Values<'_>, queries: &[Query<'_>]) -> Result<Option<FormatBatch>> {
+            let mut batch = FormatBatch::default();
+            for query in queries {
+                system_fields(self, values, query, &mut batch)?;
+            }
+            Ok(Some(batch))
+        }
+
+        fn resolve(&self, _: Values<'_>, _: &[Query<'_>]) -> Result<Vec<Answer<'_>>> {
+            unreachable!()
+        }
+    }
+
+    let document = compile(&format!("state out = nil\non run {{ out = {expression} }}\nText(\"\")"));
+    let environment = Environment::default().with_fact_host(&[75], &CubeRoots);
+    let mut page = Page::open(&document, loom_runtime::model::Trust::Untrusted, &[], &[], environment);
     page.handle("run", &[]);
     page.value("out")
 }
