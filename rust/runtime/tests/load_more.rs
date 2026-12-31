@@ -241,6 +241,73 @@ fn a_missing_height_estimates_unbuilt_chats_but_an_explicit_zero_stays_collapsed
 }
 
 #[test]
+fn clearing_an_offscreen_chat_height_restores_the_estimate() {
+    use loom_runtime::model::SlotId;
+    use loom_runtime::session::ListOp;
+
+    let data = paged_list();
+    let surface = Surface {
+        viewport: Size {
+            width: 360.,
+            height: 640.,
+        },
+        ..Surface::default()
+    };
+    for (height, splice) in [(0, false), (130, false), (0, true), (130, true)] {
+        let page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        let mut list = List {
+            page,
+            surface,
+            scroll: 0,
+        };
+        let records: Vec<_> = (0..200)
+            .map(|id| {
+                let h = if id == 199 { height } else { 70 };
+                [("id", Input::Int(id)), ("h", Input::Int(h))]
+            })
+            .collect();
+        let rest: Vec<_> = records.iter().map(|r| Input::Record(r)).collect();
+        let fields = [
+            ("head", Input::List(&[])),
+            ("pinned", Input::List(&[])),
+            ("rest", Input::List(&rest)),
+        ];
+        list.asks(&[Event::Set(SlotId(0), Input::Record(&fields))], 0.);
+        let extent = |list: &List<'_>| {
+            let shown = list.page.snapshot().unwrap();
+            let scroll = shown.layout.element(0).unwrap();
+            shown.layout.layout.content(scroll).height
+        };
+        assert_eq!(extent(&list), 199. * 70. + height as f64);
+        let row = [("id", Input::Int(199)), ("h", Input::Null)];
+        let records = [Input::Record(&row)];
+        let ops = [if splice {
+            ListOp::Splice {
+                at: 199,
+                count: 1,
+                records: &records,
+            }
+        } else {
+            ListOp::Update {
+                key: Input::Int(199),
+                record: Input::Record(&row),
+                at: Some(199),
+            }
+        }];
+        list.asks(
+            &[Event::ListOps {
+                slot: SlotId(0),
+                field: Some("rest"),
+                generation: None,
+                ops: &ops,
+            }],
+            0.,
+        );
+        assert_eq!(extent(&list), 200. * 70.);
+    }
+}
+
+#[test]
 fn delayed_window_swaps_keep_a_chat_in_place_in_both_directions() {
     let data = paged_list();
     let surface = Surface { viewport: Size { width: 360., height: 640. }, ..Surface::default() };
