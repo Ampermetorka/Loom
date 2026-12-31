@@ -28,6 +28,8 @@ public struct LoomShapedRun {
 }
 
 extension LoomClusterLine {
+    public func truncated(to width: CGFloat, token: LoomClusterLine) -> LoomClusterLine? { fitted(in: width, truncation: .end, token: { token }) { _ in nil } }
+
     public var runs: [LoomShapedRun] {
         var parts: [(first: Glyphs, range: NSRange)] = []
         for glyph in glyphs {
