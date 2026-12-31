@@ -81,7 +81,10 @@ impl Canvas {
     }
 
     pub fn is_clear(&self) -> bool {
-        self.used.rows.clone().all(|row| self.line(row, &self.used.columns).iter().all(|level| *level == [0; 4]))
+        self.used.rows.clone().all(|row| {
+            let (blocks, tail) = self.line(row, &self.used.columns).as_chunks::<LANES>();
+            blocks.iter().all(block_is_clear) && tail.iter().all(|level| *level == [0; 4])
+        })
     }
 
     fn width(&self) -> usize {
@@ -744,6 +747,27 @@ mod tests {
             for ((&a, &b), &actual) in old.pixels.iter().zip(&new.pixels).zip(&shown.pixels) {
                 assert_eq!(actual, levels(times(mix(color(a), color(b), part), 255.0)));
             }
+        }
+    }
+
+    #[test]
+    fn clear_tiles_check_every_channel_in_blocks_and_short_rows() {
+        use super::{Area, Canvas, LANES};
+
+        for width in [1, LANES - 1, LANES, LANES + 1, LANES * 3 + 7] {
+            let mut canvas = Canvas::new(-13, 5, width + 12, 7).unwrap();
+            let area = Area { columns: -8..-8 + width as i64, rows: 6..10 };
+            let mut bytes = vec![0; width * 4 * 4];
+            canvas.replace_rect(&area, &bytes, width);
+            assert!(canvas.is_clear());
+            for i in 0..bytes.len() {
+                bytes[i] = 1;
+                canvas.replace_rect(&area, &bytes, width);
+                assert!(!canvas.is_clear(), "width {width}, byte {i}");
+                bytes[i] = 0;
+            }
+            canvas.replace_rect(&area, &bytes, width);
+            assert!(canvas.is_clear());
         }
     }
 
