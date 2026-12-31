@@ -151,6 +151,7 @@ pub enum Layer {
     CrossFade {
         before: u32,
         progress: f32,
+        rate: f32,
     },
     Opacity(f32),
     Transform(Affine),

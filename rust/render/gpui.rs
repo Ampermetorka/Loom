@@ -1379,9 +1379,9 @@ impl<'a> Batch<'a> {
                 }
                 Ok(())
             }
-            Layer::CrossFade { before, progress } => {
+            Layer::CrossFade { before, progress, rate } => {
                 let (old, new) = children.split_at(before as usize);
-                swap_groups::dissolved(self, progress, opacity, |batch, leaving, opacity| {
+                swap_groups::dissolved(self, (progress, rate), opacity, |batch, leaving, opacity| {
                     draw(batch, if leaving { old } else { new }, opacity)
                 })
             }

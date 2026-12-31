@@ -380,7 +380,7 @@ fn has_groups(items: &[Item]) -> bool {
     items.iter().any(|item| matches!(item.shape, Shape::Group(..)))
 }
 
-fn group_pairs(items: &[Item]) -> Vec<(usize, usize)> {
+pub(super) fn group_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     let (mut open, mut pairs) = (Vec::new(), Vec::new());
     for (at, item) in items.iter().enumerate() {
         match &item.shape {

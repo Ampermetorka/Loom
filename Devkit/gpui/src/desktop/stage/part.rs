@@ -175,6 +175,17 @@ impl Stage {
         self.add_part(Draw::Fade(Rc::new(clock), depth), last.clip, end - 1..end, 1. / 60.);
     }
 
+    pub(super) fn put_cross_fade(&mut self, start: usize, progress: f32, rate: f32) -> bool {
+        if !self.can_play() || self.parts.any_after(start) { return false; }
+        let end = self.frame.items.len();
+        let Some(items) = self.frame.items.get(start..) else { return false };
+        let Some(Item { shape: Shape::Group(super::Group::Over(_) | super::Group::Cross(_), _), clip, .. }) = items.last() else { return false };
+        let Some((open, close)) = super::cycle::group_pairs(items).into_iter().find(|pair| pair.1 + 1 == items.len()) else { return false };
+        let clock = loom_render::drawing::FadeTurn::linear(progress.into(), rate.into(), staged_at());
+        self.add_part(Draw::Fade(Rc::new(clock), close - open), *clip, end - 1..end, 1. / 60.);
+        true
+    }
+
     pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
         if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() && let Some(spin) = spin.over(item, self.scale) {
             let clip = item.clip;
@@ -502,7 +513,7 @@ impl Stage {
         #[cfg(feature = "desktop")]
         if let Draw::Fade(_, length) = part.draw {
             return match items {
-                [Item { shape: Shape::Group(super::Group::Over(_), _), .. }] => part.fade_start()
+                [Item { shape: Shape::Group(super::Group::Over(_) | super::Group::Cross(_), _), .. }] => part.fade_start()
                     .and_then(|at| self.frame.items.get(at)).is_some_and(|item| matches!(item.shape, Shape::Group(super::Group::Keep { .. }, _))),
                 [Item { shape: Shape::Quad(_, _, super::Fill::FadeSheet { .. }, ..), .. }] => length == 0,
                 _ => false,
@@ -789,6 +800,7 @@ impl Part {
             let before = &source.items()[self.items.start];
             let shape = match before.shape {
                 Shape::Group(super::Group::Over(_), area) => Shape::Group(super::Group::Over(alpha), area),
+                Shape::Group(super::Group::Cross(_), area) => Shape::Group(super::Group::Cross(alpha), area),
                 Shape::Quad(area, corners, super::Fill::FadeSheet { mut color, children }, edges, border) => {
                     color.a = 1. - alpha;
                     Shape::Quad(area, corners, super::Fill::FadeSheet { color, children }, edges, border)

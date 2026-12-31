@@ -1413,7 +1413,7 @@ fn two_pass_layers_match_a_full_surface_at_fractional_offsets() {
         solid(21.75, 13.25, 17., 7.5, 0x6b38d5ce),
     ];
     let clip = Layer::Clip(Frame { x: 17.5, y: 4., width: 16.75, height: 21.25 });
-    for layer in [Layer::Mask { bounds, content: 1 }, Layer::CrossFade { before: 1, progress: 0.37 }] {
+    for layer in [Layer::Mask { bounds, content: 1 }, Layer::CrossFade { before: 1, progress: 0.37, rate: 0. }] {
         for scale in [1., 1.25, 2.] {
             let surface = Surface { width: 64., height: 48., scale, effects: true };
             let layers = [clip, layer, Layer::Transform(Affine::IDENTITY)];
@@ -1466,7 +1466,7 @@ fn a_cross_fade_mixes_the_old_and_the_new_picture() {
         (0.5, [128, 0, 128, 255], [0, 0, 128, 128]),
         (1., [255, 0, 0, 255], [0; 4]),
     ] {
-        let image = painted(Layer::CrossFade { before: 1, progress }, &commands, &quads);
+        let image = painted(Layer::CrossFade { before: 1, progress, rate: 0. }, &commands, &quads);
         assert_eq!(pixel(&image, 1, 1), left, "{progress}");
         assert_eq!(pixel(&image, 6, 1), right, "{progress}");
     }

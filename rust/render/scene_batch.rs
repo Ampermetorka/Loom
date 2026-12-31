@@ -860,10 +860,10 @@ fn blurred_pictures(
     (instance, radius): (u32, f64),
 ) -> Result<(), Error> {
     if let [Draw::Group { layer, .. }, faces @ ..] = commands
-        && let Layer::CrossFade { before, progress } = list.layers[*layer as usize]
+        && let Layer::CrossFade { before, progress, rate } = list.layers[*layer as usize]
     {
         let (old, new) = faces.split_at(before as usize);
-        return super::swap_groups::dissolved(batch, progress, canvas.alpha, |batch, leaving, alpha| {
+        return super::swap_groups::dissolved(batch, (progress, rate), canvas.alpha, |batch, leaving, alpha| {
             let face = if leaving { old } else { new };
             blurred_pictures(batch, resources, Canvas { alpha, ..canvas }, list, face, (instance, radius))
         });

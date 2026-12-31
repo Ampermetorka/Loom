@@ -680,15 +680,23 @@ pub(super) fn crossed<'a>(
 
 pub(super) fn dissolved<'a>(
     batch: &mut Batch<'a>,
-    progress: f32,
+    (progress, rate): (f32, f32),
     opacity: f64,
     mut draw: impl FnMut(&mut Batch<'a>, bool, f64) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    if progress == 0. || progress == 1. {
-        return draw(batch, progress == 0., opacity);
-    }
-    if crossed(batch, progress, |batch, leaving| draw(batch, leaving, opacity))? {
+    let is_plain = progress == 0. || progress == 1.;
+    let start = count();
+    if !is_plain && crossed(batch, progress, |batch, leaving| draw(batch, leaving, opacity))? {
+        if rate > 0. && !stage(|s| s.put_cross_fade(start, progress, rate)) {
+            crate::desktop::window::ask(1. / 60.);
+        }
         return Ok(());
+    }
+    if rate > 0. {
+        crate::desktop::window::ask(1. / 60.);
+    }
+    if is_plain {
+        return draw(batch, progress == 0., opacity);
     }
     for (leaving, pose) in [true, false].into_iter().zip(SwapMove::Fade.poses(f64::from(progress), [0.; 2])) {
         let pose = SwapPose { opacity: pose.opacity * opacity, ..pose };
@@ -787,7 +795,7 @@ impl ShownText<'_> {
     ) -> Result<(), Error> {
         let (start, marks, origin) = (count(), batch.marks.count(), self.origin());
         let whole = self.whole(batch, &mut draw)?;
-        let shown = dissolved(batch, progress, 1., |batch, leaving, strength| {
+        let shown = dissolved(batch, (progress, 0.), 1., |batch, leaving, strength| {
             if !leaving {
                 return draw(batch, strength);
             }

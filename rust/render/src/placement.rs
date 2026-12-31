@@ -299,7 +299,7 @@ impl ImageDrawing {
 
     pub(crate) fn crossfade(
         &mut self,
-        progress: f32,
+        (progress, rate): (f32, f32),
         mut paint: impl FnMut(&mut Self, bool) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.clear();
@@ -318,7 +318,7 @@ impl ImageDrawing {
                     children: self.commands.len() as u32,
                 },
             );
-            self.layers.push(Layer::CrossFade { before, progress });
+            self.layers.push(Layer::CrossFade { before, progress, rate });
         }
         self.list().validate()
     }
@@ -510,9 +510,9 @@ mod tests {
                 None,
             )
         };
-        drawing.crossfade(0., paint).unwrap();
+        drawing.crossfade((0., 0.), paint).unwrap();
         assert!(drawing.pictures.iter().all(|p| p.handle == 1));
-        drawing.crossfade(0.5, paint).unwrap();
+        drawing.crossfade((0.5, 0.), paint).unwrap();
         assert!(matches!(
             drawing.layers.as_slice(),
             [
@@ -520,12 +520,13 @@ mod tests {
                 Layer::Clip(_),
                 Layer::CrossFade {
                     before: 10,
-                    progress: 0.5
+                    progress: 0.5,
+                    rate: 0.
                 }
             ]
         ));
         assert_eq!(drawing.pictures.len(), 18);
-        drawing.crossfade(1., paint).unwrap();
+        drawing.crossfade((1., 0.), paint).unwrap();
         assert_eq!(drawing.pictures.len(), 9);
         assert!(drawing.pictures.iter().all(|p| p.handle == 2));
     }

@@ -748,7 +748,7 @@ pub(super) fn draw(
                         if batch.old_text_is_drawn {
                             return clipped(batch, new, &|batch| part(batch, new, opacity));
                         }
-                        return super::swap_groups::dissolved(batch, progress, 1., |batch, leaving, strength| {
+                        return super::swap_groups::dissolved(batch, (progress, 0.), 1., |batch, leaving, strength| {
                             let (look, opacity) = (if leaving { old } else { new }, opacity * strength);
                             clipped(batch, look, &|batch| {
                                 if !leaving {

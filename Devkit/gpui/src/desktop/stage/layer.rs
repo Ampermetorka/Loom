@@ -1118,6 +1118,39 @@ mod tests {
         reset();
     }
 
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn a_cross_fade_goes_on_without_the_page_until_it_ends() {
+        let _guard = exclusive();
+        for has_ground in [true, false] {
+            reset();
+            start();
+            loom_quad(0., 0., if has_ground { 400. } else { 40. }, 400., 0., 0., 0., 0., 0x00ff00ff, 0., 0);
+            let first = count();
+            assert!(loom_fade_begin());
+            square(10., 10.);
+            assert!(loom_fade_begin());
+            square(30., 20.);
+            assert!(loom_cross_end(0.25));
+            assert!(stage(|s| s.put_cross_fade(first, 0.25, 5.)));
+            let mut scene = super::super::end();
+            let start = crate::desktop::window::staged_at();
+            for (after, expected) in [(0.05, 0.5), (0.1, 0.75)] {
+                scene = scene.step(start + after).unwrap();
+                let shown = scene.parts_in(&(0..usize::MAX)).flat_map(|(_, shown)| shown.items().iter()).map(|item| match item.shape {
+                    Shape::Group(Group::Over(at), _) => (true, at),
+                    Shape::Group(Group::Cross(at), _) => (false, at),
+                    _ => unreachable!(),
+                }).collect::<Vec<_>>();
+                assert_eq!(shown.len(), 1);
+                assert_eq!(shown[0].0, has_ground);
+                assert!((shown[0].1 - expected).abs() < 0.001);
+            }
+            assert!(scene.step(start + 0.2).is_none());
+        }
+        reset();
+    }
+
     #[test]
     fn a_cross_fade_keeps_both_pictures_in_the_area_that_they_cover() {
         let _guard = exclusive();

@@ -137,6 +137,7 @@ fn two_pass_layers_never_cut_a_child_group_in_half() {
             Layer::CrossFade {
                 before: first,
                 progress: 0.8,
+                rate: 0.,
             },
         ] {
             let list = DisplayList {

@@ -335,6 +335,7 @@ impl Fixture {
                         "cross" => Layer::CrossFade {
                             before: n(2) as u32,
                             progress: f(1),
+                            rate: 0.,
                         },
                         "clip" => Layer::Clip(frame()),
                         "rounded" => Layer::RoundedClip(shape()),

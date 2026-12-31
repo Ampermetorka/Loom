@@ -44,6 +44,7 @@ pub struct HostPicture {
     pub leaving_width: f64,
     pub leaving_height: f64,
     pub arrival: f64,
+    pub arrival_rate: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,13 +78,14 @@ impl HostPicture {
             handle: self.leaving,
             size: Size { width: self.leaving_width, height: self.leaving_height },
             progress: self.arrival.clamp(0., 1.) as f32,
+            rate: self.arrival_rate.clamp(0., 1000.) as f32,
         })
     }
 }
 
 #[ffi_export]
 pub fn loom_host_page_borrowed_picture(id: u32, scale: f64, template: bool, hosted: bool, lent: bool,
-                                      leaving: u32, leaving_scale: f64, arrival: f64) -> HostPicture {
+                                      leaving: u32, leaving_scale: f64, arrival: f64, rate: f64) -> HostPicture {
     super::STORE.with_borrow(|store| {
         let size = |handle: u32, scale: f64| {
             let media = store.items.get(handle.checked_sub(1)? as usize)?;
@@ -95,7 +97,8 @@ pub fn loom_host_page_borrowed_picture(id: u32, scale: f64, template: bool, host
         if width == 0. || height == 0. { return HostPicture::default(); }
         let mut picture = HostPicture { id, width, height, template, is_hosted: hosted, is_lent: lent, ..Default::default() };
         if let Some((w, h)) = size(leaving, leaving_scale) && w > 0. && h > 0. {
-            (picture.leaving, picture.leaving_width, picture.leaving_height, picture.arrival) = (leaving, w, h, arrival);
+            (picture.leaving, picture.leaving_width, picture.leaving_height) = (leaving, w, h);
+            (picture.arrival, picture.arrival_rate) = (arrival, rate);
         }
         picture
     })
@@ -632,7 +635,7 @@ impl NamedPictures {
 
     /// A picture is taking the place of another one, so the next frame differs.
     pub fn is_fading(&self) -> bool {
-        !self.fades.is_empty() || self.changes.values().any(|change| change.start.is_some())
+        self.fades.values().any(|fade| fade.rate == 0.) || self.changes.values().any(|change| change.start.is_some())
     }
 
     fn leaving(&self, handle: u32) -> Option<LeavingPicture> {
@@ -1615,7 +1618,7 @@ mod tests {
         use crate::desktop::media::hosted::{loom_image_close, loom_image_create, loom_image_push};
         let _guard = super::super::tests::exclusive();
         let (id, old) = (loom_image_create(), loom_image_create());
-        let answer = |scale| loom_host_page_borrowed_picture(id, scale, true, true, false, old, 1., 0.4);
+        let answer = |scale| loom_host_page_borrowed_picture(id, scale, true, true, false, old, 1., 0.4, 0.);
         assert_eq!(answer(2.).state(), PictureState::Pending);
         assert_eq!(answer(0.).state(), PictureState::Failed);
         assert!(loom_image_push(id, 4, 2, Some([255u8; 32].as_slice().into())));
@@ -1727,7 +1730,7 @@ mod tests {
         extern "C" fn asset(_: char_p::Raw) -> RegisteredAsset { RegisteredAsset { version: 2, handle: HANDLE.get() } }
         extern "C" fn decode(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
             CALLS.set(CALLS.get() + 1);
-            let mut image = loom_host_page_borrowed_picture(HANDLE.get(), 1., false, true, false, 0, 1., 0.);
+            let mut image = loom_host_page_borrowed_picture(HANDLE.get(), 1., false, true, false, 0, 1., 0., 0.);
             image.registered = true;
             image
         }
@@ -1856,9 +1859,14 @@ mod tests {
         SHOWN.set(HostPicture { leaving: old.handle().unwrap(), leaving_width: 12., leaving_height: 6., arrival: 0.25, ..hosted(&new) });
         assert!(images.has_arrived());
         assert_eq!(handle(&mut images), new.handle().ok());
-        let leaving = LeavingPicture { handle: old.handle().unwrap(), size: Size { width: 12., height: 6. }, progress: 0.25 };
+        let leaving = LeavingPicture { handle: old.handle().unwrap(), size: Size { width: 12., height: 6. }, progress: 0.25, rate: 0. };
         assert_eq!(images.leaving(new.handle().unwrap()), Some(leaving));
         assert!(images.is_fading());
+        SHOWN.set(HostPicture { arrival_rate: 5., ..SHOWN.get() });
+        assert!(images.has_arrived());
+        assert_eq!(handle(&mut images), new.handle().ok());
+        assert_eq!(images.leaving(new.handle().unwrap()), Some(LeavingPicture { rate: 5., ..leaving }));
+        assert!(!images.is_fading());
         SHOWN.set(hosted(&new));
         assert!(images.has_arrived());
         assert_eq!(handle(&mut images), new.handle().ok());

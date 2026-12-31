@@ -9,7 +9,7 @@ public struct HostPicture {
     var next: Double?
     var scale = 1.0
     var isLent = false
-    var leaving: (id: UInt32, scale: Double, arrival: Double)?
+    var leaving: (id: UInt32, scale: Double, arrival: Double, rate: Double)?
 
     public init(id: UInt32, next: Double? = nil, scale: Double = 1.0) {
         (self.id, self.next, self.scale) = (id, next, scale)
@@ -406,7 +406,7 @@ public final class Images {
         func borrowed(_ picture: HostPicture, template: Bool = false, isHosted: Bool = false) -> LoomPageImage {
             let leaving = picture.leaving
             return loom_host_page_borrowed_picture(picture.id, picture.scale, template, isHosted, picture.isLent,
-                                                   leaving?.id ?? 0, leaving?.scale ?? 1, leaving?.arrival ?? 0)
+                                                   leaving?.id ?? 0, leaving?.scale ?? 1, leaving?.arrival ?? 0, leaving?.rate ?? 0)
         }
         if name == "\u{1f}wallpaper" {
             if let painter { return painter.themeWallpaperPicture().map { borrowed(HostPicture(id: $0)) } ?? LoomPageImage() }
