@@ -34,10 +34,11 @@ extension LoomNavigationStage {
     public func layoutHeaders<View: LoomHost>(_ headers: [Header<View>], x: CGFloat, width: CGFloat, place: (View, CGRect) -> Void) -> CGFloat {
         var rows = LoomHeaderStep()
         for header in headers {
-            rows = loom_nav_header(rows.reserved, rows.bottom, header.height, header.realHeight)
-            let settle = keepHeader(header.view)
+            let view = header.view.stageView
+            rows = loom_nav_header(rows.reserved, rows.bottom, header.height, header.realHeight, view.map { UInt64(UInt(bitPattern: ObjectIdentifier($0))) } ?? 0)
+            if view?.superview !== self { attach(header.view) }
             place(header.view, CGRect(x: x, y: rows.top, width: width, height: header.realHeight))
-            settle()
+            if rows.returns { view?.stopSliding() }
         }
         return rows.overflow
     }

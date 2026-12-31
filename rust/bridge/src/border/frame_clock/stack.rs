@@ -16,13 +16,9 @@ fn with<T: Default>(stack: u64, work: impl FnOnce(&mut Stack) -> T) -> T {
     stacks().get_mut(&stack).map(work).unwrap_or_default()
 }
 
-fn insert(stack: u64, screen: u64, index: isize) {
-    stacks()
-        .entry(stack)
-        .and_modify(|stack| {
-            stack.apply(Command::Insert(screen, index));
-        })
-        .or_insert_with(|| Stack::new(screen));
+fn insert(stack: u64, screen: u64, index: isize, out: Option<&mut [u64]>) -> OutcomeOutput {
+    stacks().entry(stack).or_insert_with(|| Stack::new(screen));
+    apply(stack, Command::Insert(screen, index), out)
 }
 
 #[repr(C)]
@@ -58,17 +54,23 @@ impl From<PushInput> for Push {
 struct OutcomeOutput {
     show: u64,
     drop_after: u64,
+    count: usize,
     style: u8,
     release: u8,
     empty_back: bool,
 }
 
-fn apply(stack: u64, command: Command) -> OutcomeOutput {
+fn apply(stack: u64, command: Command, out: Option<&mut [u64]>) -> OutcomeOutput {
     with(stack, |stack| {
         let outcome = stack.apply(command);
+        let screens = stack.screens();
+        if let Some(out) = out.and_then(|out| out.get_mut(..screens.len())) {
+            out.copy_from_slice(screens);
+        }
         OutcomeOutput {
             show: outcome.show,
             drop_after: outcome.drop_after,
+            count: screens.len(),
             style: outcome.style as u8,
             release: outcome.release as u8,
             empty_back: outcome.empty_back,
@@ -76,16 +78,10 @@ fn apply(stack: u64, command: Command) -> OutcomeOutput {
     })
 }
 
-fn read(stack: u64, out: Option<&mut [u64]>) -> usize {
+fn lock(stack: u64, locked: bool) -> u64 {
     with(stack, |stack| {
-        let screens = stack.screens();
-        let length = screens.len() + 2;
-        if let Some(out) = out.and_then(|out| out.get_mut(..length)) {
-            out[0] = stack.displayed();
-            out[1] = stack.locked().into();
-            out[2..].copy_from_slice(screens);
-        }
-        length
+        stack.apply(Command::Lock(locked));
+        stack.displayed()
     })
 }
 
@@ -260,16 +256,40 @@ fn swipe(
 
 control_calls! {
     fn loom_stack_free(stack:u64) -> () = (), drop(stacks().remove(&stack));
-    fn loom_stack_read(stack:u64,out:*mut u64,capacity:usize) -> usize = 0, lend_mut(out,capacity,|out|read(stack,out));
-    fn loom_stack_insert(stack:u64,screen:u64,index:isize) -> () = (), insert(stack,screen,index);
-    fn loom_stack_remove(stack:u64,screen:u64,root:u64,up_next:bool) -> OutcomeOutput = OutcomeOutput::default(), apply(stack,Command::Remove { screen, empty: root, up_next });
-    fn loom_stack_keep(stack:u64,count:usize) -> OutcomeOutput = OutcomeOutput::default(), apply(stack,Command::Keep(count));
-    fn loom_stack_push(stack:u64,screen:u64,root:u64,push:PushInput) -> OutcomeOutput = OutcomeOutput::default(), apply(stack,Command::Push(screen,root,push.into()));
-    fn loom_stack_back(stack:u64,style:u8,default_empty:u64,animated:bool,main:bool,always:bool,forced:bool) -> OutcomeOutput = OutcomeOutput::default(),
-        apply(stack,Command::Back { style: Style::from(style), animated, default_empty, main, always, forced });
-    fn loom_stack_lock(stack:u64,locked:bool) -> () = (), with(stack,|stack|{stack.apply(Command::Lock(locked));});
+    fn loom_stack_insert(stack:u64,screen:u64,index:isize,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|insert(stack,screen,index,out));
+    fn loom_stack_remove(stack:u64,screen:u64,root:u64,up_next:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|apply(stack,Command::Remove { screen, empty: root, up_next },out));
+    fn loom_stack_keep(stack:u64,count:usize,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|apply(stack,Command::Keep(count),out));
+    fn loom_stack_push(stack:u64,screen:u64,root:u64,push:PushInput,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|apply(stack,Command::Push(screen,root,push.into()),out));
+    fn loom_stack_back(stack:u64,style:u8,default_empty:u64,animated:bool,main:bool,always:bool,forced:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|apply(stack,Command::Back { style: Style::from(style), animated, default_empty, main, always, forced },out));
+    fn loom_stack_lock(stack:u64,locked:bool) -> u64 = 0, lock(stack,locked);
     fn loom_stack_plan(stack:u64,screen:u64,input:ChangeInput) -> PlanOutput = PlanOutput::default(), plan(stack,screen,input);
     fn loom_stack_finish(stack:u64,turn:u64,animated:bool,keeps:bool,previous_keeps:bool) -> FinishOutput = FinishOutput::default(), finish(stack,turn,animated,keeps,previous_keeps);
-    fn loom_stack_unlock(stack:u64,turn:u64) -> () = (), with(stack,|stack|stack.unlock(turn));
+    fn loom_stack_unlock(stack:u64,turn:u64) -> bool = false, with(stack,|stack|{stack.unlock(turn); stack.locked()});
     fn loom_stack_swipe(stage:StageInput,active:PageInput,previous:PageInput,shift:f64,delta:f64) -> SwipeOutput = SwipeOutput::default(), swipe(stage,active,previous,shift,delta);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_answers_with_the_screens_it_left() {
+        let stack = u64::MAX;
+        let mut screens = [0; 4];
+        let count = |outcome: OutcomeOutput| outcome.count;
+        assert_eq!(count(insert(stack, 1, 0, None)), 1);
+        assert_eq!(count(insert(stack, 2, isize::MAX, Some(&mut screens))), 2);
+        assert_eq!(screens[..2], [1, 2]);
+        assert_eq!(count(apply(stack, Command::Keep(1), Some(&mut screens))), 1);
+        assert_eq!(screens[..1], [1]);
+        assert_eq!(lock(stack, true), 1);
+        assert!(with(stack, |stack| stack.locked()));
+        assert_eq!(count(apply(stack, Command::Keep(0), Some(&mut screens))), 0);
+        stacks().remove(&stack);
+    }
 }

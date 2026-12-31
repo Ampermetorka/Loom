@@ -439,8 +439,9 @@ pub struct Header {
     bottom: f64,
     top: f64,
     overflow: f64,
+    returns: bool,
 }
-pub fn header(reserved: f64, bottom: f64, height: f64, real: f64) -> Header {
+pub fn header(reserved: f64, bottom: f64, height: f64, real: f64, returns: bool) -> Header {
     let mut rows = pages::HeaderRows::default();
     rows.add(reserved, bottom);
     let top = rows.add(height, real);
@@ -449,6 +450,7 @@ pub fn header(reserved: f64, bottom: f64, height: f64, real: f64) -> Header {
         bottom: top + real,
         top,
         overflow: rows.overflow(),
+        returns,
     }
 }
 

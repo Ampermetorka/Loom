@@ -355,7 +355,7 @@ open class LoomNavigationHost: LoomScreenHost {
                 let push = LoomStackPush(animated: animated, clears: clearStack, shows_default: shown === self.defaultEmpty,
                                          immediate: shown.prefersImmediateStackReplacement, always: self.alwaysAnimate,
                                          primary: self.isPrimary?(page) == true, main: self.isMainStack, requested: style != nil, style: style?.rawValue ?? 0)
-                let change = self.navigation.change(page, self.empty) { loom_stack_push($0, $1(page), $1(self.empty), push) }
+                let change = self.navigation.change(page, self.empty) { loom_stack_push($0, $1(page), $1(self.empty), push, &$2, $3) }
                 self.removeFromStack(change.removed, shown: shown, release: change.outcome.release)
                 self.show(page, ViewControllerStyle(change.outcome.style))
             }
@@ -460,7 +460,7 @@ open class LoomNavigationHost: LoomScreenHost {
     public func back(animated: Bool = true, forceAnimated: Bool = false, animationStyle: ViewControllerStyle = .pop, checkHandler: Bool = true) {
         guard !isLocked, let last = stack.last, !checkHandler || last.invokeNavigationBack() else { return }
         let change = navigation.change(defaultEmpty) {
-            loom_stack_back($0, animationStyle.rawValue, $1(defaultEmpty), animated, isMainStack, alwaysAnimate, forceAnimated)
+            loom_stack_back($0, animationStyle.rawValue, $1(defaultEmpty), animated, isMainStack, alwaysAnimate, forceAnimated, &$2, $3)
         }
         if change.outcome.empty_back {
             doSomethingOnEmptyBack?()
@@ -482,7 +482,7 @@ open class LoomNavigationHost: LoomScreenHost {
         case .stay: return
         case let .screen(index):
             let target = stack[index]
-            for screen in navigation.change(with: { stack, _ in loom_stack_keep(stack, index + 1) }).removed { removeFromStack([screen], shown: controller) }
+            for screen in navigation.change(with: { stack, _, left, room in loom_stack_keep(stack, index + 1, &left, room) }).removed { removeFromStack([screen], shown: controller) }
             show(target, .none)
         }
     }
@@ -504,7 +504,7 @@ open class LoomNavigationHost: LoomScreenHost {
 
     public func removeImmediately(_ controller: LoomScreenHost, upNext: Bool = true) {
         let shown = self.controller
-        let change = navigation.change(controller, empty) { loom_stack_remove($0, $1(controller), $1(empty), upNext) }
+        let change = navigation.change(controller, empty) { loom_stack_remove($0, $1(controller), $1(empty), upNext, &$2, $3) }
         let previous = navigation.screen(change.outcome.show)
         guard change.outcome.drop_after != 0 else {
             removeFromStack(change.removed.reversed(), shown: shown, release: change.outcome.release)
@@ -526,12 +526,12 @@ open class LoomNavigationHost: LoomScreenHost {
     public func removeUntil(_ matches: (LoomScreenHost) -> Bool) {
         let kept = (stack.firstIndex(where: matches) ?? 0) + 1
         let shown = controller
-        removeFromStack(navigation.change { stack, _ in loom_stack_keep(stack, kept) }.removed.reversed(), shown: shown)
+        removeFromStack(navigation.change { stack, _, left, room in loom_stack_keep(stack, kept, &left, room) }.removed.reversed(), shown: shown)
         if let top = stack.last, top !== controller { show(top, .none) }
     }
 
     public func removeAll() {
-        for page in navigation.change(with: { stack, _ in loom_stack_keep(stack, 0) }).removed { discardContainer(for: page) }
+        for page in navigation.change(with: { stack, _, left, room in loom_stack_keep(stack, 0, &left, room) }).removed { discardContainer(for: page) }
     }
 
     func navigationIsCovered(in window: LoomPlatformWindow) -> Bool {

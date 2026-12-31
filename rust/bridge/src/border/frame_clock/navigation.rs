@@ -1,4 +1,5 @@
 use super::guard;
+use crate::navigation::{Header, header};
 use loom_motion::pages::{self, SectionSelection};
 
 control_calls! {
@@ -53,7 +54,8 @@ control_calls! {
             Fade::Set { opacity, stop } => StageUpdate { to: opacity.into(), accepted: true, stop, ..Default::default() },
             Fade::Animate { from, to, duration } => StageUpdate { from, to, duration, accepted: true, run: true, ..Default::default() },
         };
-    fn loom_nav_header_keep(id:u64) -> bool = false, headers().keep(id);
+    fn loom_nav_header(reserved:f64,bottom:f64,height:f64,real:f64,id:u64) -> Header = Default::default(),
+        header(reserved, bottom, height, real, headers().keep(id));
     fn loom_nav_header_departure(id:u64,top:f64,height:f64,animated:bool,duration:f64,layer:bool) -> HeaderDeparture = Default::default(),
         match headers().dismiss(id, top, height, animated, duration, layer) {
             Departure::Remove { stop } => HeaderDeparture { stop, ..Default::default() },

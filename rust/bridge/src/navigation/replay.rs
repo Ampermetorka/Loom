@@ -432,7 +432,7 @@ impl Replay {
             ["header", height] => {
                 let from = self.frame(false);
                 let h = number(height);
-                self.inset = super::header(0., 0., h, h).reserved;
+                self.inset = super::header(0., 0., h, h, false).reserved;
                 assert_eq!(
                     super::frame_step(from, self.frame(false), !self.reduced, true),
                     1

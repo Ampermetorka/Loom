@@ -26,13 +26,6 @@ public final class LoomNavigationStage: LoomStageView {
         }
     }
 
-    func keepHeader(_ header: LoomHost) -> () -> Void {
-        guard let view = header.stageView else { return {} }
-        let returns = loom_nav_header_keep(UInt64(UInt(bitPattern: ObjectIdentifier(view))))
-        if view.superview !== self { addSubview(view) }
-        return { if returns { view.stopSliding() } }
-    }
-
     func underlay(in page: LoomHost) -> LoomHostLayer? { page.stageView?.makeStageUnderlay(in: frame) }
 
     public static func dismissHeader(_ view: LoomHost, height: CGFloat, animated: Bool) {
