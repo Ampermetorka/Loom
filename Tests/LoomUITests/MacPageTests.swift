@@ -340,6 +340,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         host.onUpdate = { [weak app] _ in enabled = app?.value(of: "enabled") }
         app.startSources()
         host.setScrollInsets(top: 50, bottom: 12)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(app.listHeight(measureOutside: nil), 370)
         for label in ["Notifications", "Search"] {
             host.layoutSubtreeIfNeeded()
             var items = host.accessibilityChildren() as? [LoomAccessibilityElement] ?? []

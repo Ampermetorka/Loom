@@ -206,6 +206,11 @@ public final class LoomApplicationPage: PageEvents {
     @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = []) -> Bool { view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false }
     public func value(of slot: String) -> LoomApp.Value? { (view?.runtime ?? page?.session)?.value(of: slot) }
 
+    public func listHeight(measureOutside: LoomApp.Value?) -> CGFloat {
+        var reply = page?.session?.handle?.observe([.string("listHeight"), measureOutside ?? .null, .bool(measureOutside?.isTruthy == true)])
+        return CGFloat(reply?.double() ?? 0)
+    }
+
     public func update(context: LoomUIContext, themeOnly: Bool = false) {
         let apply = { [self] in
             if themeOnly { base.theme = context.theme }
