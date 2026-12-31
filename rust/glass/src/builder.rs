@@ -195,6 +195,7 @@ pub(crate) struct Field {
 
 pub struct Builder {
     pub frame: Frame,
+    pub foreground: Option<Rect>,
     program: Program,
     bounds: Option<PixelBox>,
     failed: bool,
@@ -279,6 +280,7 @@ impl Builder {
     pub fn new(frame: Frame) -> Self {
         Self {
             frame,
+            foreground: None,
             program: Program::default(),
             bounds: None,
             failed: false,
@@ -292,6 +294,7 @@ impl Builder {
 
     pub fn reset(&mut self, frame: Frame) {
         self.frame = frame;
+        self.foreground = None;
         self.program.clear();
         (self.bounds, self.failed, self.no_field, self.noise) = (None, false, None, None);
         self.keys.clear();
@@ -1100,8 +1103,9 @@ impl Builder {
         let Some(area) = self.cropped(plan) else {
             return self.extra(g, before_rim);
         };
+        let has_content = g.content.is_some() || self.foreground.is_some();
         if let Some(opacity) = g.opacity.filter(|o| *o < 1.0)
-            && g.content.is_none()
+            && !has_content
             && (scene.tint.is_some() || scene.content_fill.is_some())
         {
             let mut whole = g.clone();
@@ -1113,7 +1117,7 @@ impl Builder {
             return drawn;
         }
         if let Some(o) = g.opacity.filter(|o| *o < 1.0)
-            && g.content.is_none()
+            && !has_content
             && matches!(g.shape, Shape::Analytic)
             && g.parts == Parts::WHOLE
         {
@@ -1169,39 +1173,39 @@ impl Builder {
                     Blend::SourceOver,
                     Some(area),
                 );
-                if g.content.is_some() {
+                if has_content {
                     this.overlays(g, &u, sdf.as_ref(), lit_field, area);
                 }
             });
-            if g.content.is_none() {
+            if !has_content {
                 self.overlays(g, &u, sdf.as_ref(), lit_field, area);
             }
         }
         if g.parts.contains(Parts::FRINGE) {
-            if let (Some(f), Some(content)) = (&scene.foreground, &g.content) {
-                if content.rgba.len() as i64 != content.width * content.height * 4
-                    || content.width <= 0
-                    || content.height <= 0
-                {
+            if let Some(f) = &scene.foreground && has_content {
+                let (binding, values) = if let Some(rect) = self.foreground {
+                    let width = (rect.width * scale).round().max(1.) as i64;
+                    let height = (rect.height * scale).round().max(1.) as i64;
+                    let values = pack_foreground_content(f, scale, width, height, rect);
+                    (Binding::Frame, values)
+                } else if let Some(content) = &g.content {
+                    if content.rgba.len() as i64 != content.width * content.height * 4
+                        || content.width <= 0
+                        || content.height <= 0
+                    {
+                        return self.fail();
+                    }
+                    let rect = rect4(plan.root_rect(content.rect));
+                    let values = pack_foreground_content(f, scale, content.width, content.height, rect);
+                    let picture = self.pixels(content.width, content.height, Format::Rgba8Unorm, &content.rgba);
+                    (Binding::Image(picture), values)
+                } else {
                     return self.fail();
-                }
-                let r = plan.root_rect(content.rect);
-                let v = pad::<52>(&pack_foreground_content(
-                    f,
-                    scale,
-                    content.width,
-                    content.height,
-                    rect4(r),
-                ));
-                let picture = self.pixels(
-                    content.width,
-                    content.height,
-                    Format::Rgba8Unorm,
-                    &content.rgba,
-                );
+                };
+                let v = pad::<52>(&values);
                 let p = self.control_parameters(&[], None, None, [0.0, 0.0]);
                 let bindings = self.control_bindings(
-                    Binding::Image(picture),
+                    binding,
                     Some(&u),
                     &v,
                     &p,

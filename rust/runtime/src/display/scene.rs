@@ -356,6 +356,7 @@ pub struct Scene {
     pub glass_groups: Vec<(TableRange, f64)>,
     pub glass_group_hosts: Vec<(u32, Frame)>,
     pub glass:Vec<(TableRange,super::GlassStyle)>,
+    pub projected_backdrops: Vec<u32>,
     pub tabs: Vec<super::TabLook>,
     pub raised_switches: Vec<super::SwitchLook>,
     pub tab_parts: super::TabParts,
@@ -573,6 +574,18 @@ impl Scene {
     pub(crate) fn next(&self, shown_at: f64, turns: bool) -> Option<f64> {
         if turns { self.wake } else { self.next_wake() }.map(|wake| next_frame(shown_at, wake))
             .into_iter().chain(self.cleanup).reduce(f64::min)
+    }
+
+    pub fn glass_children(&self, tree: &crate::layout::tree::Tree, owner: u32, surface_end: usize) -> Option<usize> {
+        let (mut reach, mut content) = (0, None);
+        for (index, command) in self.commands.iter().enumerate().skip(surface_end) {
+            let mut element = command.element;
+            while element != NIL && element != owner { element = tree.nodes.get(element as usize)?.parent; }
+            if element == NIL { break; }
+            if let Step::Group { end, .. } = command.step { reach = reach.max(end as usize); }
+            if command.element != owner { content = Some(reach.max(index + 1)); }
+        }
+        content
     }
 
     pub fn hosted_glass_group(&self, session: &crate::session::Session<'_>, page: &PageLayout, at: usize, glass: &super::GlassStyle) -> Option<usize> {
@@ -1089,6 +1102,7 @@ impl Scene {
         self.glass_groups.clear();
         self.glass_group_hosts.clear();
         self.glass.clear();
+        self.projected_backdrops.clear();
         self.tabs.clear();
         self.raised_switches.clear();
         self.tab_parts.clear();
@@ -1771,6 +1785,10 @@ fn flat_border(dark: bool) -> Rgba {
 }
 
 impl PageLayout {
+    pub fn lenses_children(&self, element: u32) -> bool {
+        self.effects.get(&element).and_then(|effect| effect.extra.as_ref()).is_some_and(|extra| extra.content_lensing)
+    }
+
     pub fn prepares_entering_media(&self) -> bool {
         self.matching.matches_views
     }
@@ -4719,6 +4737,7 @@ impl Traversal<'_> {
         if pen.into.commands.len() == first { pen.into.turn_origins.truncate(first_turn); }
         if is_flat {
             pen.into.cut_commands(first as u32);
+            while pen.into.projected_backdrops.pop_if(|at| *at as usize >= first).is_some() {}
             pen.into.glass_groups.truncate(first_group);
             pen.into.glass_group_hosts.truncate(first_group);
             pen.into.glass.truncate(first_glass);
@@ -5810,6 +5829,11 @@ impl PageLayout {
                     pen.put(Step::Fill { shell, color });
                 }
             } else {
+                if !pen.into.matrices.is_empty() && pen.into.open.iter().any(|&at|
+                    matches!(pen.into.commands.get(at as usize).map(|c| c.step), Some(Step::Group { effect: Effect::Project { .. }, .. }))
+                ) {
+                    pen.into.projected_backdrops.push(pen.into.commands.len() as u32);
+                }
                 pen.put(Step::Backdrop { shell, filter: filter.clone() });
             }
         }

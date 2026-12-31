@@ -1,15 +1,18 @@
 use super::super::exit_groups::Lens;
-use super::{Affine, Batch, Canvas, Frame, GlassStyle, Painter, Step, stage};
+use super::{Affine, Batch, Canvas, Error, Frame, GlassStyle, Painter, Step, stage};
+use super::host::soft;
+use loom_render::scene_lens::{Foreground, Rect};
 use crate::desktop::{glass, window};
 
 use loom_render::drawing::GlassPull;
-use loom_render::scene_lens::{Panel, group_program};
+use loom_render::scene_lens::{Panel, group_program_with_content};
 use std::rc::Rc;
 
 pub(in crate::desktop::stage) struct Press {
     pub(in crate::desktop::stage) composed: f64,
     members: Vec<(usize, GlassPull, [f64; 2])>,
     lens: Rc<Lens>,
+    foreground: Option<Rc<gpui::EffectImage>>,
 }
 
 impl Press {
@@ -41,18 +44,25 @@ impl Press {
                     }
                 }
             }
-            group_program(lens.style.shared(union.style), lens.tint, panels, union.spacing, lens.viewport,
-                lens.scale, lens.zoom, lens.active, lens.alpha)?
+            let program = group_program_with_content(lens.style.shared(union.style), lens.tint, panels, union.spacing, lens.viewport,
+                lens.scale, lens.zoom, lens.active, lens.alpha, lens.foreground)?;
+            let Some(image) = &self.foreground else { return glass::Glass::with_content(&program) };
+            let frames = union.panes.iter().zip(panels).map(|(pane, panel)| (pane.frame, panel.frame));
+            return glass::Glass::with_foreground(&program, image.clone(), frames);
         } else {
             let (_, pull, anchor) = self.members.first()?;
             let [a, d, tx, ty] = pull.relative(time, *anchor);
             let zoom = without_noise(lens.zoom * a.min(d));
             let t = Affine { a: a * lens.zoom / zoom, d: d * lens.zoom / zoom, tx: tx / zoom, ty: ty / zoom, ..Affine::IDENTITY };
             let stretch = [without_noise(lens.stretch[0] * t.a), without_noise(lens.stretch[1] * t.d)];
+            let content = lens.foreground.map(|r| Rect::new(r.x * t.a + t.tx, r.y * t.d + t.ty, r.width * t.a, r.height * t.d));
             loom_render::scene_lens::pressed_program(lens.style, lens.tint, t.bounds(lens.frame), lens.radius,
-                stretch, lens.viewport, lens.scale, zoom, lens.active, lens.alpha, lens.path.as_deref(), lens.press)?
+                stretch, lens.viewport, lens.scale, zoom, lens.active, lens.alpha, lens.path.as_deref(), lens.press, content)?
         };
-        glass::Glass::with_content(&program)
+        match &self.foreground {
+            Some(image) => glass::Glass::with_foreground(&program, image.clone(), std::iter::empty()),
+            None => glass::Glass::with_content(&program),
+        }
     }
 }
 
@@ -68,10 +78,20 @@ impl Painter<'_> {
         Some((pull, layout.pivot(element, frame)))
     }
 
-    pub(super) fn press_lens(&self, index: usize, lens: Rc<Lens>, members: Vec<(usize, GlassPull, [f64; 2])>) {
-        let composed = self.scene.frame_time().unwrap_or_else(window::staged_at);
-        let spin = super::host::soft::Spin::glass(Press { composed, lens, members });
-        stage(|s| s.put_spin(index, spin));
+    pub(super) fn keep_lens(&self, batch: &mut Batch<'_>, index: usize, lens: Lens, capture: bool, members: Vec<(usize, GlassPull, [f64; 2])>) {
+        stage(|s| {
+            let Some(super::host::Shape::Glass(glass)) = s.frame.items.get(index).map(|item| &item.shape) else { return };
+            let lens = Rc::new(lens);
+            if !members.is_empty() {
+                let composed = self.scene.frame_time().unwrap_or_else(window::staged_at);
+                let foreground = lens.foreground.and_then(|_| glass.foreground());
+                let spin = super::host::soft::Spin::glass(Press { composed, lens: lens.clone(), members, foreground });
+                s.put_spin(index, spin);
+            }
+            if capture && let super::host::Shape::Glass(glass) = &s.frame.items[index].shape {
+                batch.lenses.push((glass.effect.clone(), lens));
+            }
+        });
     }
 
     pub(super) fn glass_is_active(&self) -> bool {
@@ -109,26 +129,28 @@ impl Painter<'_> {
     pub(super) fn has_glass(&self, batch: &Batch<'_>) -> bool {
         batch.effects
             && glass::loom_glass_supported()
-            && !super::flat_glass_requested()
+            && !self.flat_glass()
     }
 
     pub(super) fn lens(
-        &self,
+        &mut self,
         batch: &mut Batch<'_>,
         canvas: Canvas,
         range: std::ops::Range<usize>,
         style: GlassStyle,
-    ) -> bool {
+        limit: usize,
+    ) -> Result<Option<usize>, Error> {
+        let mut end = range.end;
         let element = self.scene.commands[range.start].element;
         let press = self.scene.tab_parts.press.filter(|press| press.element == element);
         let [across, down] = press.map_or([1.; 2], |press| press.stretch);
         let least = (canvas.t.a / across).min(canvas.t.d / down);
         let even = Canvas { t: Affine { a: least, d: least, ..canvas.t }, ..canvas };
         let Some(zoom) = self.lens_zoom(batch, even).filter(|_| style.lens) else {
-            return false;
+            return Ok(None);
         };
         let Some((mut lens, screen)) = self.single_lens(canvas.t, canvas.alpha, zoom, range, style) else {
-            return false;
+            return Ok(None);
         };
         if let Some(press) = press {
             lens.radius *= (across * down).sqrt();
@@ -158,8 +180,8 @@ impl Painter<'_> {
         }];
         let paths = [lens.path.as_deref()];
         let kept = if lens.press.is_none() {
-            let Some(resolved) = glass::resolve_lens(head, &boxes, &paths, || lens.program(1.)) else {
-                return false;
+            let Some(resolved) = glass::resolve_lens(head, &boxes, &paths, || lens.program(None)) else {
+                return Ok(None);
             };
             Some(resolved)
         } else {
@@ -174,9 +196,11 @@ impl Painter<'_> {
                 screen.height as f32,
             );
         }
-        let capture = batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty();
+        let content = self.layout.filter(|page| page.lenses_children(element));
+        let children = content.and_then(|page| self.scene.glass_children(&page.layout.tree, element, end)).filter(|&last| last <= limit);
+        let capture = !self.scene.exits.sources.is_empty() && (batch.hosted_depth == 0 || content.is_some());
         let pull = self.pressing(element, screen);
-        let start = (capture || pull.is_some()).then(|| stage(|s| s.frame.items.len()));
+        let start = (capture || pull.is_some() || children.is_some()).then(|| stage(|s| s.frame.items.len()));
         let is_drawn = match kept {
             Some(mut resolved) => {
                 if lens.path.is_none() && glass::starting() {
@@ -199,22 +223,68 @@ impl Painter<'_> {
                 super::host::glass(resolved);
                 true
             }
-            None => lens.program(1.).is_some_and(|bytes| glass::loom_glass(bytes.as_slice().into())),
+            None => lens.program(None).is_some_and(|bytes| glass::loom_glass(bytes.as_slice().into())),
         };
-        if let Some(index) = start
-            && let Some(effect) = stage(|s| s.frame.items[index..].iter().find_map(|item| match &item.shape {
-                super::host::Shape::Glass(glass) => Some(glass.effect.clone()),
-                _ => None,
-            }))
-        {
-            let lens = Rc::new(lens);
-            if let Some((pull, anchor)) = pull { self.press_lens(index, lens.clone(), vec![(0, pull, anchor)]); }
-            if capture { batch.lenses.push((effect, lens)); }
-        }
         if clips {
             super::host::loom_clip_pop();
         }
-        is_drawn
+        if !is_drawn {
+            return Ok(None);
+        }
+        if let Some(last) = children
+            && start.is_some_and(|index| stage(|s| s.frame.items.len()) > index)
+        {
+            lens.foreground = self.refract(batch, canvas, end..last, screen, lens.scale, lens.zoom, head, |rect| lens.program(Some(rect)))?;
+            end = last;
+        }
+        if (capture || pull.is_some()) && let Some(index) = start {
+            let members = pull.map_or_else(Vec::new, |(pull, anchor)| vec![(0, pull, anchor)]);
+            self.keep_lens(batch, index, lens, capture, members);
+        }
+        Ok(Some(end))
+    }
+
+    pub(super) fn refract(
+        &mut self,
+        batch: &mut Batch<'_>,
+        canvas: Canvas,
+        range: std::ops::Range<usize>,
+        screen: Frame,
+        scale: f64,
+        zoom: f64,
+        head: glass::LensHead,
+        build: impl FnOnce(Rect) -> Option<Vec<u8>>,
+    ) -> Result<Option<Rect>, Error> {
+        let marks = batch.marks.count();
+        let start = soft::begin_layer(None);
+        let result = self.walk(batch, range, canvas);
+        let [x, y, width, height] = Foreground::content_offscreen(Rect::new(
+            screen.x * scale, screen.y * scale, screen.width * scale, screen.height * scale,
+        ));
+        let w = if result.is_ok() { u32::try_from(width).unwrap_or(0) } else { 0 };
+        let h = u32::try_from(height).unwrap_or(0);
+        let [left, top, wide, high] = [x, y, width, height].map(|v| v as f64 / (scale * zoom));
+        let rect = Rect::new(left, top, wide, high);
+        let foreground = stage(|s| {
+            let children = soft::glass_children(s, start, (x as f64 / scale) as f32, (y as f64 / scale) as f32, [w, h]);
+            let clipped = matches!(children, Some(soft::GlassChildren::Clipped));
+            let glass = if let Some(soft::GlassChildren::Image(image)) = children
+                && let super::host::Shape::Glass(plain) = &s.frame.items[start - 1].shape
+            {
+                plain.with_children(head, image, || build(rect))
+            } else { None };
+            if clipped || glass.is_some() {
+                s.drop_items(start);
+                batch.marks.drop_layer(marks);
+            } else if !s.layers.is_open() {
+                s.layers.forget(start);
+            }
+            glass.map(|glass| {
+                s.frame.items[start - 1].shape = super::host::Shape::Glass(glass);
+                rect
+            })
+        });
+        result.map(|()| foreground)
     }
 
     pub(super) fn single_lens(
@@ -264,6 +334,7 @@ impl Painter<'_> {
             path: path.cloned(),
             union: None,
             press: None,
+            foreground: None,
         };
         Some((lens, screen))
     }

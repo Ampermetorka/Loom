@@ -251,6 +251,7 @@ pub(super) struct Layers {
     depth: Option<[f32; 3]>,
     passes: Vec<f32>,
     fill_pixels: usize,
+    glass_pixels: [usize; 2],
     flat_pixels: usize,
     turns: [bool; 2],
     read_areas: [Vec<(usize, Bounds<Pixels>)>; 2],
@@ -361,6 +362,7 @@ impl Layers {
         self.panel_crops.clear();
         self.region_page = None;
         self.fill_pixels = 0;
+        self.glass_pixels = [0; 2];
         self.flat_pixels = 0;
         self.turns = [false, self.turns[0]];
         self.read_areas.swap(0, 1);
@@ -1990,11 +1992,13 @@ fn paint_shade(shade: &Shade<'_>, view: &Bounds<Pixels>, region: &Bounds<Pixels>
     bitmap(map.width(), map.height(), shade.draw(&content)?)
 }
 
-fn begin_layer(clips: Option<Vec<Bounds<Pixels>>>) {
+pub(super) fn begin_layer(clips: Option<Vec<Bounds<Pixels>>>) -> usize {
     stage(|s| {
         let outer = clips.map(|clips| std::mem::replace(&mut s.clips, clips));
-        s.layers.open.push(Capture { start: s.frame.items.len(), outer });
-    });
+        let start = s.frame.items.len();
+        s.layers.open.push(Capture { start, outer });
+        start
+    })
 }
 
 pub(super) fn is_quick(area: &Bounds<Pixels>, scale: f32) -> bool {
@@ -2377,6 +2381,82 @@ fn unmix(s: &mut super::Stage, start: usize) {
     }
 }
 
+fn group_picture(s: &mut super::Stage, group: &Group, size: Option<[u32; 2]>) -> Option<(u64, Rc<EffectImage>)> {
+    let scale = s.scale;
+    let mut key = std::mem::take(&mut s.layers.scratch_key);
+    group.write_key(&mut key, scale, 0., &s.layers.drawn);
+    if let Some([width, height]) = size {
+        key[1] = width;
+        key.push(height);
+    }
+    let held = s.layers.turned.get_mut(key.as_slice());
+    let mut cost = s.layers.glass_pixels;
+    if let Some([w, h]) = size && held.as_ref().is_none_or(|held| !held.painted) {
+        let pixels = w as usize * h as usize;
+        cost[0] += pixels;
+        if cost[0] > STILL_AREA as usize { s.layers.put_scratch_key(key); return None; }
+        for (_, part) in &group.parts {
+            let copy = match part {
+                Part::Picture(.., data) => {
+                    let size = data.size(0);
+                    usize::try_from(size.width.0).ok()?.checked_mul(usize::try_from(size.height.0).ok()?)?
+                }
+                Part::Layer(Layer::Keep { .. }, _) => pixels,
+                _ => continue,
+            };
+            cost[1] = cost[1].checked_add(copy)?;
+            if cost[1] > STILL_AREA as usize { s.layers.put_scratch_key(key); return None; }
+        }
+    }
+    let picture = match held {
+        Some(held) => {
+            held.painted = true;
+            (held.image.0, Rc::clone(&held.image.1))
+        }
+        None => {
+            let dimensions = size.unwrap_or_else(|| group.size(scale));
+            let Some(map) = group.draw_sized(dimensions, scale, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, true) else {
+                s.layers.put_scratch_key(key);
+                return None;
+            };
+            let texture = EffectTexture { size: dimensions, format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
+            let id = crate::desktop::turn::next_id();
+            let image = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(map.take()) });
+            s.layers.turned.insert(key.clone(), Held { image: (id, Rc::clone(&image)), painted: true });
+            (id, image)
+        }
+    };
+    if size.is_some() { s.layers.glass_pixels = cost; }
+    s.layers.put_scratch_key(key);
+    Some(picture)
+}
+
+pub(super) enum GlassChildren {
+    Clipped,
+    Image(Rc<EffectImage>),
+}
+
+pub(super) fn glass_children(s: &mut super::Stage, start: usize, x: f32, y: f32, size: [u32; 2]) -> Option<GlassChildren> {
+    if !matches!(s.layers.open.last(), Some(Capture { start: at, outer: None }) if *at == start) { return None; }
+    s.layers.open.pop();
+    let [w, h] = size;
+    if !x.is_finite() || !y.is_finite() || !(s.scale > 0. && s.scale.is_finite())
+        || w.min(h) == 0 || w.max(h) > MAX_TURNED_SIDE as u32
+        || w as usize * h as usize > MIXED_AREA as usize
+        || !matches!(s.frame.items.get(start.checked_sub(1)?)?.shape, Shape::Glass(_))
+    {
+        return None;
+    }
+    let items = s.frame.items.get(start..)?;
+    if items.iter().any(|item| item.curve != CornerCurve::Circular) { return None; }
+    let bounds = rect(x, y, w as f32 / s.scale, h as f32 / s.scale);
+    let mut group = Group::gather_within(&bounds, items, start, &s.frame.stops, &s.layers.drawn)?;
+    if group.parts.is_empty() { return Some(GlassChildren::Clipped); }
+    if group.mixes() { return None; }
+    group.bounds = bounds;
+    Some(GlassChildren::Image(group_picture(s, &group, Some(size))?.1))
+}
+
 fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<flat::RoundedArea>, opacity: f32) -> bool {
     let Some(mut group) = Group::gather(&s.frame.items[start..], start, &s.frame.stops, &s.layers.drawn) else { return false };
     if turn.is_flat() && group.draws_exactly(turn.flat, &s.conics, &s.layers) {
@@ -2414,26 +2494,7 @@ fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<fl
     let [right, bottom] = [right, bottom].map(|v| ((v * scale).ceil() + 1.) / scale);
     group.bounds = rect(left, top, right - left, bottom - top);
     group.is_sharp = true;
-    let mut key = std::mem::take(&mut s.layers.scratch_key);
-    group.write_key(&mut key, scale, 0., &s.layers.drawn);
-    let (id, picture) = match s.layers.turned.get_mut(key.as_slice()) {
-        Some(held) => {
-            held.painted = true;
-            (held.image.0, Rc::clone(&held.image.1))
-        }
-        None => {
-            let Some(map) = group.draw(scale, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, true) else {
-                s.layers.put_scratch_key(key);
-                return false;
-            };
-            let texture = EffectTexture { size: [map.width(), map.height()], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
-            let id = crate::desktop::turn::next_id();
-            let image = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(map.take()) });
-            s.layers.turned.insert(key.clone(), Held { image: (id, Rc::clone(&image)), painted: true });
-            (id, image)
-        }
-    };
-    s.layers.put_scratch_key(key);
+    let Some((id, picture)) = group_picture(s, &group, None) else { return false };
     s.drop_items(start);
     let clip = s.clips.last().copied().unwrap_or_else(boundless);
     let turned = Turned::new(id, turn.on_grid(left, top, scale), picture, clips, opacity, clip);
@@ -3497,6 +3558,141 @@ mod tests {
     fn picture(data: &Arc<RenderImage>) {
         let (bounds, image) = (rect(100., 100., 40., 40.), rect(80., 100., 80., 40.));
         super::super::image(media::Draw { bounds, image, radii: Corners::default(), opacity: 1., data: data.clone() });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_budget_source_images_once_per_frame_even_on_hits() {
+        let _guard = exclusive();
+        reset();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(64, 2.)).unwrap();
+        let first = painted(1536, 1536, [255; 4]);
+        let second = painted(1536, 1536, [0, 0, 255, 255]);
+        for _ in 0..3 {
+            start();
+            for (image, accepted) in [(&first, true), (&first, true), (&second, false)] {
+                super::super::glass(pane.clone());
+                let at = begin_layer(None);
+                picture(image);
+                assert_eq!(stage(|s| glass_children(s, at, 100., 100., [64, 64])).is_some(), accepted);
+            }
+            sweep();
+        }
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_do_not_exhaust_the_next_blurred_fills_budget() {
+        let _guard = exclusive();
+        reset();
+        start();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(64, 2.)).unwrap();
+        for _ in 0..2 {
+            super::super::glass(pane.clone());
+            let at = begin_layer(None);
+            square(0., 0.);
+            assert!(stage(|s| glass_children(s, at, 0., 0., [2048, 1024])).is_some());
+        }
+        fill_begin(100., 100., 40., 40.);
+        square(100., 100.);
+        assert!(fill_end(100., 100., 40., 40., 0., 0., 0., 0., 1., 40., 40., [[2., 0., 0., 0., 0., 0., 0., 1., 1.]]));
+        assert_eq!(images().len(), 1);
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_use_the_requested_pixels_and_alpha_at_fractional_scale() {
+        let _guard = exclusive();
+        reset();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(128, 2.)).unwrap();
+        let draw = |ink| {
+            begin(rect(0., 0., 400., 300.), 1.5);
+            super::super::glass(pane.clone());
+            let at = begin_layer(None);
+            loom_quad(40., 20., 10., 10., 0., 0., 0., 0., ink, 0., 0);
+            loom_clip_push(140., 120., 40., 40.);
+            square(140., 120.);
+            loom_clip_pop();
+            let Some(GlassChildren::Image(image)) = stage(|s| glass_children(s, at, 50. / 1.5, 0., [128, 128])) else { panic!() };
+            image
+        };
+        let image = draw(0xff000080);
+        assert_eq!(image.texture.size, [128, 128]);
+        let EffectContents::Pixels(bytes) = &image.contents else { panic!() };
+        let offset = (35 * 128 + 15) * 4;
+        assert_eq!(&bytes[offset..offset + 4], &[128, 0, 0, 128]);
+        assert_eq!(&bytes[..4], &[0; 4]);
+        assert!(Rc::ptr_eq(&image, &draw(0xff000080)));
+        assert!(!Rc::ptr_eq(&image, &draw(0x00ff0080)));
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_outside_the_size_limits_leave_the_frame_intact() {
+        let _guard = exclusive();
+        reset();
+        start();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(64, 2.)).unwrap();
+        for size in [[0, 8], [4097, 8], [u32::MAX; 2], [2048, 1025]] {
+            super::super::glass(pane.clone());
+            let at = begin_layer(None);
+            square(0., 0.);
+            assert!(stage(|s| glass_children(s, at, 0., 0., size)).is_none());
+            square(40., 0.);
+            stage(|s| {
+                assert_eq!(s.frame.items.len(), at + 2);
+                assert_eq!(s.layers.fill_pixels, 0);
+                assert_eq!(s.layers.glass_pixels, [0; 2]);
+                assert!(!s.layers.is_open());
+            });
+        }
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_charge_source_pictures_before_copying_them() {
+        let _guard = exclusive();
+        reset();
+        start();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(64, 2.)).unwrap();
+        super::super::glass(pane);
+        let at = begin_layer(None);
+        let large = painted(2048, 1024, [255; 4]);
+        for _ in 0..3 { picture(&large); }
+        stage(|s| {
+            assert!(glass_children(s, at, 100., 100., [64, 64]).is_none());
+            assert_eq!(s.frame.items.len(), at + 3);
+            assert!(s.layers.sources.pictures.is_empty());
+        });
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn glass_children_charge_nested_layers_to_the_same_frame() {
+        let _guard = exclusive();
+        reset();
+        let supported = loom_glass_supported();
+        let pane = crate::desktop::glass::Glass::with_content(&crate::glass::tests::shift_program(64, 2.)).unwrap();
+        let capture = |depth| {
+            super::super::glass(pane.clone());
+            let at = begin_layer(None);
+            for _ in 0..depth { assert!(super::super::loom_group_begin(0., 0., 400., 300., true)); }
+            square(0., 0.);
+            for _ in 0..depth { super::super::loom_group_end(1, 0.5); }
+            stage(|s| glass_children(s, at, 0., 0., [1024, 1024])).is_some()
+        };
+        start();
+        assert!(capture(2));
+        assert!(!capture(3));
+        start();
+        assert!(capture(3));
+        set_window_effects(supported);
+        reset();
     }
 
     #[test]

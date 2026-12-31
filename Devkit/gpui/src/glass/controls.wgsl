@@ -229,7 +229,30 @@ fn vibrant_main(pos: vec4f) -> vec4f {
 
 @fragment fn foreground_frag(@builtin(position) pos: vec4f) -> @location(0) H4 {
     let pt = canvas_point(pos);
-    let s = scene_sdf(pt, false);
+    let rect = vec4f(v(18), v(19), v(20), v(21));
+    let content = rect.z > 0.0;
+    let pane_count = min(i32(p(0)), 16);
+    var pane = -1;
+    var s: H4;
+    if (content && pane_count > 1 && pane_count == i32(F(U_element_count)) && !textured()) {
+        var point = pt;
+        let xform = F4(U_shape_xform);
+        if (xform.z > 0.0) { point = xform.xy + (point - xform.xy) / xform.zw; }
+        var field = vec4f(element_sdf(point, 0, false));
+        var nearest = field.x;
+        pane = 0;
+        for (var i = 1; i < pane_count; i++) {
+            let shape = vec4f(element_sdf(point, i, false));
+            if (shape.x < nearest) {
+                nearest = shape.x;
+                pane = i;
+            }
+            field = sdf_union(field, shape, F(U_smoothness));
+        }
+        s = H4(field);
+    } else {
+        s = scene_sdf(pt, false);
+    }
     let d = f32(s.x);
     let fw = max(fwidth(d), 0.0001);
     if (f32(s.w) < 0.001) { return H4(H(0.0)); }
@@ -243,15 +266,31 @@ fn vibrant_main(pos: vec4f) -> vec4f {
     let r1a = vec2f(dot(m.xy, ad), ad.x * m.y - ad.y * m.x);
     let r2a = vec2f(dot(m.zw, ad), ad.x * m.w - ad.y * m.z);
     let Vr = vec2f(dot(r1r, n), dot(r2r, n)) * disp_scale();
-    let Va = vec2f(dot(r2a, n), dot(r1a, n)) * disp_scale().yx;
-    let rect = vec4f(v(18), v(19), v(20), v(21));
+    var Va = vec2f(dot(r2a, n), dot(r1a, n)) * disp_scale().yx;
     let size = vec2f(textureDimensions(tex));
-    let content = rect.z > 0.0;
     var uv = pt / F2(U_canvas_size);
     var pixels = F2(U_canvas_size) * F(U_device_scale);
     var corner = vec2f(v(22), v(23));
     if (content) {
-        uv = (pt - rect.xy) / rect.zw;
+        var source = pt;
+        if (pane_count > 1 && textured()) {
+            var nearest = 1e30;
+            for (var i = 0; i < pane_count; i++) {
+                let bounds = F4(U_elements + U_element_stride + i * 4);
+                let gap = abs(pt - bounds.xy) - bounds.zw;
+                let dist = max(gap.x, gap.y);
+                if (dist < nearest) {
+                    nearest = dist;
+                    pane = i;
+                }
+            }
+        }
+        if (pane >= 0) {
+            let mapping = p4(4 + pane * 4);
+            source = pt * mapping.xy + mapping.zw;
+        }
+        uv = (source - rect.xy) / rect.zw;
+        Va *= size.yx / size;
         pixels = size;
         corner = vec2f(0.0);
     }

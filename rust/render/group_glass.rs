@@ -1,7 +1,7 @@
 use super::super::exit_groups::{Lens, Pane, Union};
 use super::{Affine, Batch, Canvas, Effect, Frame, GlassStyle, PageLayout, Painter, Step, placed, scaled, stage};
 use crate::desktop::glass;
-use loom_render::scene_lens::{Panel, group_program};
+use loom_render::scene_lens::{Panel, group_program_with_content};
 use std::{collections::HashSet, rc::Rc};
 
 fn is_blocked(layout: Option<&PageLayout>, element: u32, blocked: &HashSet<u32>) -> bool {
@@ -25,31 +25,38 @@ fn is_blocked(layout: Option<&PageLayout>, element: u32, blocked: &HashSet<u32>)
 }
 
 impl Painter<'_> {
-    pub(super) fn group_glass(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize) {
+    pub(super) fn group_glass(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize, end: usize) -> Result<Option<usize>, super::Error> {
         if self.scene.glass_groups.is_empty() || self.joined.binary_search(&at).is_ok() {
-            return;
+            return Ok(None);
         }
         let mut index = self.scene.glass_groups.partition_point(|(r, _)| (r.start as usize) < at);
         while self.scene.glass_groups.get(index).is_some_and(|(r, _)| r.start as usize == at) {
-            self.group_glass_at(batch, canvas, at, index);
+            if let Some(last) = self.group_glass_at(batch, canvas, at, index, end)? {
+                return Ok(Some(last));
+            }
             index += 1;
         }
+        Ok(None)
     }
 
-    fn group_glass_at(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize, index: usize) {
+    fn group_glass_at(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize, index: usize, end: usize) -> Result<Option<usize>, super::Error> {
         let (range, spacing) = self.scene.glass_groups[index];
         let Some(limit) = at.checked_add(range.count as usize).filter(|&last| last <= self.scene.commands.len()) else {
-            return;
+            return Ok(None);
         };
+        let seen = self.joined.partition_point(|&pos| pos < at);
+        if self.joined.get(seen).is_some_and(|&pos| pos < limit) {
+            return Ok(None);
+        }
         let blurs = || {
             let from = self.scene.glass.partition_point(|(r, _)| (r.start as usize) < at);
             self.scene.glass[from..].iter().take_while(|(r, _)| (r.start as usize) < limit).any(|(_, s)| s.outline_blur.is_some())
         };
         if spacing < 0. || (spacing == 0. && !blurs()) {
-            return;
+            return Ok(None);
         }
-        let Some(zoom) = self.lens_zoom(batch, canvas) else { return };
-        let Some((viewport, scale)) = self.lens_target() else { return };
+        let Some(zoom) = self.lens_zoom(batch, canvas) else { return Ok(None) };
+        let Some((viewport, scale)) = self.lens_target() else { return Ok(None) };
         let place = if zoom == 1. { canvas.t } else { canvas.t.then(scaled(1. / zoom)) };
         let full = |t: Affine| if zoom == 1. { t } else { t.then(scaled(zoom)) };
         let mut count = 0usize;
@@ -58,6 +65,8 @@ impl Painter<'_> {
         let mut paths = [None; 16];
         let mut members = Vec::new();
         let mut pressed = Vec::new();
+        let mut content = false;
+        let mut owner = None;
         let (mut transforms, mut blocked, mut common, mut nested, mut cursor) = (Vec::<(usize, Affine)>::new(), HashSet::new(), None, index + 1, at);
         while cursor < limit {
             while transforms.last().is_some_and(|(last, _)| *last <= cursor) {
@@ -68,7 +77,7 @@ impl Painter<'_> {
             }
             if let Some(&(sub, _)) = self.scene.glass_groups.get(nested).filter(|(r, _)| r.start as usize == cursor) {
                 let Some(end) = cursor.checked_add(sub.count as usize).filter(|&end| end <= limit) else {
-                    return;
+                    return Ok(None);
                 };
                 nested += 1;
                 if sub.count > 0 {
@@ -77,11 +86,11 @@ impl Painter<'_> {
                 continue;
             }
             let t = transforms.last().map_or(place, |v| v.1);
-            let Some(command) = self.scene.commands.get(cursor) else { return };
+            let Some(command) = self.scene.commands.get(cursor) else { return Ok(None) };
             if is_blocked(self.layout, command.element, &blocked) {
                 if let Step::Group { end, .. } = command.step {
                     if end as usize <= cursor || end as usize > limit {
-                        return;
+                        return Ok(None);
                     }
                     cursor = end as usize;
                 } else {
@@ -91,15 +100,22 @@ impl Painter<'_> {
             }
             if let Step::Group { effect: Effect::Transform(transform), end } = command.step {
                 if end as usize <= cursor || end as usize > limit {
-                    return;
+                    return Ok(None);
                 }
                 transforms.push((end as usize, placed(transform).then(t)));
                 cursor += 1;
                 continue;
             }
             let Ok(i) = self.scene.glass.binary_search_by_key(&(cursor as u32), |(r, _)| r.start) else {
-                if matches!(command.step, Step::Group { .. }) {
-                    return;
+                if let Step::Group { effect, end } = command.step {
+                    if matches!(effect, Effect::Clip(_)) && (cursor + 1..=limit).contains(&(end as usize))
+                        && let (Some(page), Some(own)) = (self.layout, owner)
+                        && page.is_inside(command.element, own)
+                    {
+                        cursor = end as usize;
+                        continue;
+                    }
+                    return Ok(None);
                 }
                 if matches!(
                     command.step,
@@ -107,7 +123,7 @@ impl Painter<'_> {
                         | Step::Path { fill: Some(_), .. } | Step::Path { stroke: Some(_), .. }
                 ) {
                     if self.layout.is_none() {
-                        return;
+                        return Ok(None);
                     }
                     blocked.insert(command.element);
                 }
@@ -116,11 +132,11 @@ impl Painter<'_> {
             };
             let (range, style) = self.scene.glass[i];
             let Some(last) = (range.count > 0).then(|| cursor.checked_add(range.count as usize)).flatten().filter(|&v| v <= limit) else {
-                return;
+                return Ok(None);
             };
-            let Some(segmented) = self.is_glass_segment(last, command.element, canvas.alpha) else { return };
+            let Some(segmented) = self.is_glass_segment(last, command.element, canvas.alpha) else { return Ok(None) };
             if !style.lens || style.baked || style.clip || segmented || !t.straight() {
-                let Some(layout) = self.layout else { return };
+                let Some(layout) = self.layout else { return Ok(None) };
                 if !layout.layout.tree.children(command.element).is_empty() {
                     blocked.insert(command.element);
                 }
@@ -130,7 +146,7 @@ impl Painter<'_> {
             if count >= panels.len() {
                 break;
             }
-            let Some(slice) = self.scene.commands.get(cursor..last) else { return };
+            let Some(slice) = self.scene.commands.get(cursor..last) else { return Ok(None) };
             let Some(panel) = slice.iter().enumerate().find_map(|(offset, c)| match c.step {
                 Step::Fill { shell, .. } => Some(Panel::rounded(
                     t, shell.frame, style.radius.unwrap_or(shell.radii[0]),
@@ -143,7 +159,7 @@ impl Painter<'_> {
                 }),
                 _ => None,
             }) else {
-                return;
+                return Ok(None);
             };
             boxes[count] = glass::LensBox {
                 frame: [panel.frame.x, panel.frame.y, panel.frame.width, panel.frame.height].map(f64::to_bits),
@@ -151,6 +167,8 @@ impl Painter<'_> {
                 stretch: panel.stretch.map(f64::to_bits),
             };
             paths[count] = panel.path;
+            owner = Some(command.element);
+            content = content || limit <= end && self.layout.is_some_and(|page| page.lenses_children(command.element));
             if let Some((pull, anchor)) = self.pressing(command.element, panel.frame) {
                 pressed.push((count, pull, anchor));
             }
@@ -160,72 +178,75 @@ impl Painter<'_> {
             common = Some(common.map_or(style, |first: GlassStyle| first.shared(style)));
             cursor = last;
         }
-        let Some(style) = common else { return };
-        let resolved = if count == 1 {
+        let Some(style) = common else { return Ok(None) };
+        if count == 1 && content { return Ok(None); }
+        let mut only = if count == 1 {
             let (range, t, own) = &members[0];
             let full = full(*t);
-            let Some((lens, _)) = self.single_lens(full, canvas.alpha, full.a, range.clone(), *own) else { return };
-            let head = glass::LensHead {
-                flags: glass::lens_flags(lens.style.dark, lens.style.clear, lens.style.clip && lens.path.is_some(), lens.active),
-                tint: lens.tint.map(|c| c.map(f64::to_bits)),
-                viewport: [lens.viewport.width.to_bits(), lens.viewport.height.to_bits()],
-                scale: lens.scale.to_bits(),
-                zoom: lens.zoom.to_bits(),
-                alpha: lens.alpha.to_bits(),
-                spacing: None,
-                optics: lens.style.optics(),
-            };
+            let Some((lens, _)) = self.single_lens(full, canvas.alpha, full.a, range.clone(), *own) else { return Ok(None) };
+            Some(lens)
+        } else { None };
+        let (tint, active, magnification) = match &only {
+            Some(lens) => (lens.tint, lens.active, lens.zoom),
+            None => (if style.clear { style.tint } else { self.scene.glass_tint(style) }, self.glass_is_active(), zoom),
+        };
+        let head = glass::LensHead {
+            flags: glass::lens_flags(style.dark, style.clear, false, active),
+            tint: tint.map(|c| c.map(f64::to_bits)),
+            viewport: [viewport.width.to_bits(), viewport.height.to_bits()],
+            scale: scale.to_bits(),
+            zoom: magnification.to_bits(),
+            alpha: canvas.alpha.to_bits(),
+            spacing: (count > 1).then_some(spacing.to_bits()),
+            optics: style.optics(),
+        };
+        let build = |rect| group_program_with_content(style, tint, &panels[..count], spacing, viewport, scale, zoom, active, canvas.alpha, rect);
+        let resolved = if let Some(lens) = &only {
             let single = [glass::LensBox {
                 frame: [lens.frame.x, lens.frame.y, lens.frame.width, lens.frame.height].map(f64::to_bits),
                 radius: lens.radius.to_bits(),
                 stretch: lens.stretch.map(f64::to_bits),
             }];
-            glass::resolve_lens(head, &single, &[lens.path.as_deref()], || lens.program(1.))
+            glass::resolve_lens(head, &single, &[lens.path.as_deref()], || lens.program(None))
         } else {
-            let tint = if style.clear { style.tint } else { self.scene.glass_tint(style) };
-            let active = self.glass_is_active();
-            let head = glass::LensHead {
-                flags: glass::lens_flags(style.dark, style.clear, false, active),
-                tint: tint.map(|c| c.map(f64::to_bits)),
-                viewport: [viewport.width.to_bits(), viewport.height.to_bits()],
-                scale: scale.to_bits(),
-                zoom: zoom.to_bits(),
-                alpha: canvas.alpha.to_bits(),
-                spacing: Some(spacing.to_bits()),
-                optics: style.optics(),
-            };
-            glass::resolve_lens(head, &boxes[..count], &paths[..count], || {
-                group_program(style, tint, &panels[..count], spacing, viewport, scale, zoom, active, canvas.alpha)
-            })
+            glass::resolve_lens(head, &boxes[..count], &paths[..count], || build(None))
         };
-        let Some(resolved) = resolved else { return };
-        let effect = resolved.effect.clone();
+        let Some(resolved) = resolved else { return Ok(None) };
         let slot = stage(|s| s.frame.items.len());
         super::host::glass(resolved);
-        let capture = batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty();
+        self.joined.retain(|&pos| pos >= at);
+        self.joined.extend(members.iter().map(|(range, _, _)| range.start));
+        self.joined.sort_unstable();
+        let capture = !self.scene.exits.sources.is_empty() && (batch.hosted_depth == 0 || content);
+        if !capture && !content && pressed.is_empty() { return Ok(None); }
+        let drawn = stage(|s| s.frame.items.len()) > slot;
+        let mut next = None;
+        let foreground = if content && drawn {
+            let screen = panels[..count].iter().map(|panel| scaled(zoom).bounds(panel.frame)).reduce(|a, b| {
+                let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                Frame { x, y, width: (a.x + a.width).max(b.x + b.width) - x, height: (a.y + a.height).max(b.y + b.height) - y }
+            }).unwrap();
+            next = Some(limit);
+            self.refract(batch, canvas, at..limit, screen, scale, zoom, head, |rect| build(Some(rect)))?
+        } else { None };
         if capture || !pressed.is_empty() {
             let lenses: Vec<_> = members.iter().filter_map(|(range, t, own)| {
                 let full = full(*t);
-                Some((range, self.single_lens(full, canvas.alpha, full.a, range.clone(), *own)?.0))
+                Some((range, only.take().or_else(|| self.single_lens(full, canvas.alpha, full.a, range.clone(), *own).map(|pair| pair.0))?))
             }).collect();
-            let is_drawn = stage(|s| s.frame.items.len()) > slot && lenses.len() == count;
-            let union = is_drawn.then(|| {
+            let union = (drawn && lenses.len() == count).then(|| {
                 let panes = lenses.iter().zip(&panels).map(|((range, lens), panel)| Pane {
                     commands: (*range).clone(), frame: panel.frame, radius: panel.radius, stretch: panel.stretch, path: lens.path.clone(),
                 });
                 Rc::new(Union { start: at, spacing, style, panes: panes.collect() })
             });
             if union.is_some() {
-                let zoom = if count == 1 { lenses[0].1.zoom } else { zoom };
-                let lens = Rc::new(Lens { zoom, union: union.clone(), ..lenses[0].1.clone() });
-                if !pressed.is_empty() { self.press_lens(slot, lens.clone(), pressed); }
-                if capture { batch.lenses.push((effect, lens)); }
+                let lens = Lens { zoom: magnification, foreground, union: union.clone(), ..lenses[0].1.clone() };
+                self.keep_lens(batch, slot, lens, capture, pressed);
             }
             if capture { batch.joined.extend(lenses.into_iter().map(|(range, lens)| (range.start, Rc::new(lens), union.clone()))); }
         }
-        self.joined.retain(|&pos| pos >= at);
-        self.joined.extend(members.into_iter().map(|(range, _, _)| range.start));
-        self.joined.sort_unstable();
+        Ok(next)
     }
 }
 

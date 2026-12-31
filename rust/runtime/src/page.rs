@@ -5988,6 +5988,7 @@ impl<'doc> Page<'doc> {
             self.layout.redraw();
         }
         self.layout.reduces_transparency = surface.reduces_transparency;
+        self.layout.flat_glass = surface.flat_glass;
         self.layout.raises_thumbs = surface.raises_thumbs;
         self.layout.overflows_viewport = surface.overflows_viewport;
         self.layout.button_feedback = surface.button_feedback;

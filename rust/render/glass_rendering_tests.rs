@@ -46,6 +46,7 @@ struct GlassStage {
     width: f32,
     height: f32,
     effects: bool,
+    hosted_depth: usize,
     borrowed_ink: bool,
 }
 
@@ -87,6 +88,7 @@ impl GlassStage {
             width: width as f32,
             height: height as f32,
             effects: true,
+            hosted_depth: 0,
             borrowed_ink,
         }
     }
@@ -211,6 +213,7 @@ impl GlassStage {
         host::swap(&mut local);
         host::begin(host::rect(0., 0., self.width, self.height), 1.);
         let mut batch = Batch::new(DisplayList::default(), self.effects);
+        batch.hosted_depth = self.hosted_depth;
         batch.runtime = Some(frame);
         batch.previous = Some(&self.exits);
         batch.former = Some(&self.groups);
@@ -422,6 +425,329 @@ fn glass_and_intervening_views_follow_scroll_paths() {
     assert!((mid_y(moved) - 160.).abs() <= 3., "{moved:?}");
     assert!((moved[2] - rest[2] / 2.).abs() <= 6., "{moved:?} vs {rest:?}");
     glass::reset();
+}
+
+#[test]
+fn turned_glass_and_blur_read_the_window_inside_a_projected_mask() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let draw = |modifier: &str| {
+        let child = format!("Rect().frame(width: 80, height: 60){modifier}");
+        let source = centered(&child, r#".rotation3D(30, axis: "y", perspective: 180)"#);
+        GlassStage::open(&source, 400., 300.).draw_at(0.).0
+    };
+    for modifier in [".glass(radius: 14)", ".backdrop(blur: 12)", r#".backdrop(material: "variableBlur", blur: 6, fade: "top", edgeSize: 40)"#] {
+        let scene = draw(modifier);
+        let items = scene.items();
+        let effect = items.iter().position(|item| matches!(item.shape, host::Shape::Backdrop(_))).unwrap();
+        assert!(items[effect + 1..].iter().any(|item| matches!(item.shape, host::Shape::Turned(_))));
+    }
+    let nested = draw(".fill(.accent).backdrop(blur: 12).rotation(30)");
+    assert!(nested.items().iter().any(|item| matches!(item.shape, host::Shape::Turned(_))));
+    assert!(!nested.items().iter().any(|item| matches!(item.shape, host::Shape::Backdrop(_))));
+}
+
+#[test]
+fn one_request_refracts_all_the_children_in_a_glass_group() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for second in ["", r#"ZStack { Rect().fill(.accent) }.frame(width: 80, height: 40).glass(radius: 12)"#] {
+        let source = format!(r#"
+HStack(spacing: 4) {{
+    ZStack {{ Rect().fill(.accent) }}.frame(width: 80, height: 40).glass(radius: 12, contentLensing: true)
+    {second}
+}}.glassGroup(spacing: 4)"#);
+        let (scene, _) = GlassStage::open(&source, 240., 80.).draw_at(0.);
+        let [item] = scene.items() else { panic!("expected one lens and no loose children") };
+        let host::Shape::Glass(glass) = &item.shape else { panic!("expected glass") };
+        let image = glass.foreground().unwrap();
+        let gpui::EffectContents::Pixels(bytes) = &image.contents else { panic!("expected the captured children") };
+        let painted = bytes.chunks_exact(4).filter(|rgba| rgba[3] != 0).count();
+        assert_eq!(painted, if second.is_empty() { 3200 } else { 6400 });
+    }
+}
+
+#[test]
+fn a_group_keeps_clipped_glass_separate_and_refracts_inner_clips_together() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for clip in [false, true] {
+        let source = format!(r#"
+HStack(spacing: 4) {{
+    ZStack {{ ZStack {{ Rect().fill(.accent) }}.frame(width: 80, height: 40).clip() }}
+        .frame(width: 80, height: 40).glass(radius: 12, clip: {clip})
+    ZStack {{ ZStack {{ Rect().fill(.accent) }}.frame(width: 80, height: 40).clip() }}
+        .frame(width: 80, height: 40).glass(radius: 12, contentLensing: true)
+}}.glassGroup(spacing: 4)"#);
+        let (scene, _) = GlassStage::open(&source, 240., 80.).draw_at(0.);
+        let mut lenses = scene.items().iter().filter_map(|item| match &item.shape {
+            host::Shape::Glass(glass) => Some(glass),
+            _ => None,
+        });
+        if clip { assert!(lenses.next().unwrap().foreground().is_none()); }
+        let image = lenses.next().unwrap().foreground().unwrap();
+        assert!(lenses.next().is_none());
+        let gpui::EffectContents::Pixels(bytes) = &image.contents else { panic!("expected captured children") };
+        assert_eq!(bytes.chunks_exact(4).filter(|rgba| rgba[3] != 0).count(), if clip { 3200 } else { 6400 });
+    }
+}
+
+#[test]
+fn an_empty_group_can_leave_without_an_image() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for child in ["", "Rect().fill(.accent).frame(width: 20, height: 8).offset(x: 250)"] {
+        let source = format!(r#"
+state shown = true
+ZStack {{
+    if shown {{
+        HStack {{ ZStack {{ {child} }}.frame(width: 100, height: 50).glass(radius: 12, contentLensing: true) }}
+            .glassGroup(spacing: 4).transition("|slideBottom/1/linear")
+    }}
+}}.frame(width: 200, height: 120)"#);
+        let mut stage = GlassStage::open(&source, 200., 120.);
+        stage.hosted_depth = 1;
+        let initial = stage.glass_bounds(1.);
+        stage.set_at(2., "shown", StateInput::Bool(false));
+        let moved = stage.glass_bounds(2.5);
+        assert_eq!(moved.len(), 1);
+        assert!(moved[0][1] > initial[0][1]);
+    }
+}
+
+#[test]
+fn a_released_glass_keeps_its_captured_children_on_the_retained_page() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for group in ["", ".glassGroup(spacing: 5)"] {
+        let source = format!(r#"
+HStack(spacing: 4) {{
+    ZStack {{ Rect().fill(.accent).frame(width: 32, height: 8) }}
+        .frame(width: 80, height: 40).glass(radius: 12, interactive: true, contentLensing: true).id("pane")
+    ZStack {{ Spacer() }}.frame(width: 80, height: 40).glass(radius: 12)
+}}{group}"#);
+        let mut stage = GlassStage::open(&source, 240., 80.);
+        stage.draw_at(0.);
+        let instance = stage.page.named_instance("pane").unwrap();
+        let layout = stage.page.snapshot().unwrap().layout;
+        let pane = layout.identity(layout.element(instance as usize).unwrap());
+        stage.page.forward_glass_presses([(pane, [1.08, 1.08, 0., 0.], None)]);
+        stage.draw_at(0.);
+        stage.page.forward_glass_presses([(pane, [1., 1., 0., 0.], Some((0., false)))]);
+        let scene = stage.draw_at(0.).0;
+        let image = |scene: &host::Scene| scene.items().iter().find_map(|item| match &item.shape {
+            host::Shape::Glass(glass) => glass.foreground(),
+            _ => None,
+        }).unwrap();
+        let still = image(&scene);
+        let stepped = scene.step(0.08).unwrap();
+        let shown = stepped.parts[0].shown.as_ref().unwrap();
+        assert!(Rc::ptr_eq(&still, &image(shown)));
+    }
+}
+
+#[test]
+fn changing_only_lens_depth_invalidates_the_presenters_content_program() {
+    use super::super::{Presenter, Surface};
+    use loom_render::bindings::{PageResources, Prepared};
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let source = r#"
+state deep = false
+ZStack { Rect().fill(.accent).frame(width: 100, height: 8) }
+    .frame(width: 100, height: 50).glass(radius: 12, contentLensing: true, lensDepth: deep ? 16 : 0)
+"#;
+    let mut stage = GlassStage::open(source, 200., 100.);
+    let mut presenter = Presenter::default();
+    let resources = PageResources::default();
+    let screen = Surface { width: 200., height: 100., scale: 1., effects: true };
+    for (second, depth) in [(0., 0.), (1., 16.), (2., 0.)] {
+        stage.set_at(second, "deep", StateInput::Bool(depth > 0.));
+        let snapshot = stage.page.snapshot().unwrap();
+        let scene = resources.scene(&snapshot, Prepared::default());
+        presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+        let host::Shape::Glass(glass) = &presenter.scene.as_ref().unwrap().items()[0].shape else { panic!("expected glass") };
+        let found = glass.effect.steps.iter().find_map(|step| match step {
+            gpui::EffectStep::Draw { fragment: "foreground_frag", bindings, .. } => match &bindings[3] {
+                gpui::EffectBinding::Uniform(values) => Some(-values[4]),
+                _ => None,
+            },
+            _ => None,
+        });
+        assert_eq!(found, Some(depth));
+    }
+}
+
+#[test]
+fn the_captured_children_leave_with_their_glass() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for (motion, depth) in [("slideBottom", 0), ("slideBottom", 1), ("fade", 1)] {
+        let source = format!(r#"
+state shown = true
+ZStack {{
+    if shown {{
+        ZStack {{ Rect().fill(.accent).frame(width: 100, height: 10) }}
+            .frame(width: 100, height: 50).glass(radius: 12, contentLensing: true).transition("|{motion}/1/linear")
+    }}
+}}.frame(width: 200, height: 120)"#);
+        let mut stage = GlassStage::open(&source, 200., 120.);
+        stage.hosted_depth = depth;
+        let image = |scene: &host::Scene| scene.items().iter().find_map(|item| match &item.shape {
+            host::Shape::Glass(glass) => glass.foreground(),
+            _ => None,
+        });
+        let initial = image(&stage.draw_at(1.).0).unwrap();
+        stage.set_at(2., "shown", StateInput::Bool(false));
+        let scene = stage.draw_at(2.5).0;
+        let leaving = image(&scene).unwrap_or_else(|| panic!("{motion} dropped the foreground"));
+        assert!(Rc::ptr_eq(&initial, &leaving));
+        if motion == "fade" {
+            let host::Shape::Glass(glass) = &scene.items()[0].shape else { panic!("expected glass") };
+            let Some(gpui::EffectStep::Draw { fragment: "mix_frag", bindings, .. }) = glass.effect.steps.last() else { panic!("expected a fade over the whole lens") };
+            assert!(matches!(&bindings[2], gpui::EffectBinding::Uniform(values) if (values[2] - 0.5).abs() < 0.001));
+        }
+        assert!(image(&stage.draw_at(4.).0).is_none());
+    }
+}
+
+#[test]
+fn a_lens_clips_its_only_child_even_when_it_misses_the_capture() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for sibling in ["", "Rect().fill(.accent).frame(width: 8, height: 8)"] {
+        let source = format!(r##"
+ZStack {{
+    ZStack {{
+        Rect().fill("#ff0000").frame(width: 20, height: 8).offset(x: -100)
+        {sibling}
+    }}.frame(width: 100, height: 50).glass(radius: 12, contentLensing: true)
+}}.frame(width: 400, height: 300)"##);
+        let (scene, _) = GlassStage::open(&source, 400., 300.).draw_at(0.);
+        assert_eq!(quad_count(&scene), 0);
+        let host::Shape::Glass(glass) = &scene.items()[0].shape else { panic!("expected glass") };
+        assert_eq!(glass.foreground().is_some(), !sibling.is_empty());
+    }
+}
+
+#[test]
+fn identical_glass_children_do_not_damage_a_recompiled_scene() {
+    use super::super::{Damage, Presenter, Surface};
+    use loom_render::bindings::{PageResources, Prepared};
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    for sibling in ["", r#"ZStack { Rect().fill("blue").frame(width: 8, height: 8) }
+        .frame(width: 100, height: 50).glass(radius: 12, contentLensing: true)"#] {
+        let source = format!(r#"
+ZStack {{
+    ZStack {{ Rect().fill(.accent).frame(width: 80, height: 8) }}
+        .frame(width: 100, height: 50).glass(radius: 12, contentLensing: true)
+    {sibling}
+}}"#);
+        let stage = GlassStage::open(&source, 200., 100.);
+        let mut presenter = Presenter::default();
+        let resources = PageResources::default();
+        let screen = Surface { width: 200., height: 100., scale: 1., effects: true };
+        let snapshot = stage.page.snapshot().unwrap();
+        let scene = resources.scene(&snapshot, Prepared::default());
+        let mut revision = scene.revision();
+        let effects = |p: &Presenter| p.scene.as_ref().unwrap().items().iter().map(|item| match &item.shape {
+            host::Shape::Glass(glass) => glass.effect.clone(),
+            _ => panic!("expected glass"),
+        }).collect::<Vec<_>>();
+        presenter.update(screen, revision, scene.frame()).unwrap();
+        let first = effects(&presenter);
+        assert_eq!(first.len(), if sibling.is_empty() { 1 } else { 2 });
+        revision.display = revision.display.wrapping_add(1);
+        let changed = presenter.update(screen, revision, scene.frame()).unwrap();
+        assert_eq!(changed, Damage::None);
+        let next = effects(&presenter);
+        assert_eq!(first.len(), next.len());
+        assert!(first.iter().zip(&next).all(|(a, b)| Rc::ptr_eq(a, b)));
+    }
+}
+
+#[test]
+fn a_recompiled_scene_keeps_the_same_glass_children_within_budget() {
+    use super::super::{Damage, Presenter, Surface};
+    use loom_render::bindings::{PageResources, Prepared};
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let source = r#"
+ZStack {
+    ZStack { Rect().fill("red").frame(width: 80, height: 8) }
+        .frame(width: 2000, height: 975).glass(radius: 12, contentLensing: true)
+    ZStack { Rect().fill("blue").frame(width: 80, height: 8) }
+        .frame(width: 2000, height: 975).glass(radius: 12, contentLensing: true)
+    ZStack { Rect().fill("green").frame(width: 80, height: 8) }
+        .frame(width: 2000, height: 975).glass(radius: 12, contentLensing: true)
+}"#;
+    let stage = GlassStage::open(source, 2100., 1100.);
+    let mut presenter = Presenter::default();
+    let resources = PageResources::default();
+    let screen = Surface { width: 2100., height: 1100., scale: 1., effects: true };
+    let snapshot = stage.page.snapshot().unwrap();
+    let scene = resources.scene(&snapshot, Prepared::default());
+    let mut revision = scene.revision();
+    for expected in [Damage::Full, Damage::None, Damage::None] {
+        revision.display = revision.display.wrapping_add(1);
+        let changed = presenter.update(screen, revision, scene.frame()).unwrap();
+        let panes: Vec<_> = presenter.scene.as_ref().unwrap().items().iter().filter_map(|item| match &item.shape {
+            host::Shape::Glass(glass) => Some(glass.foreground().is_some()),
+            _ => None,
+        }).collect();
+        assert_eq!(panes, [true, true, false]);
+        assert_eq!(changed, expected);
+    }
+}
+
+#[test]
+fn an_oversized_lens_keeps_its_children_and_the_following_sibling() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let source = r#"
+ZStack {
+    ZStack { Rect().fill(.accent).frame(width: 70, height: 10) }
+        .frame(width: 2048, height: 1024).glass(radius: 12, contentLensing: true)
+    Rect().fill("blue").frame(width: 16, height: 16)
+}.frame(width: 2200, height: 1100)
+"#;
+    let (scene, _) = GlassStage::open(source, 2200., 1100.).draw_at(0.);
+    let host::Shape::Glass(glass) = &scene.items()[0].shape else { panic!("expected glass") };
+    assert!(glass.foreground().is_none());
+    assert_eq!(quad_count(&scene), 2);
+    assert!(matches!(scene.items().last().unwrap().shape, host::Shape::Quad(..)));
+}
+
+#[test]
+fn switching_content_lensing_takes_only_the_children_and_leaves_the_next_sibling_on_top() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let source = r#"
+state lens = false
+ZStack {
+    ZStack { Rect().fill(.accent).frame(width: 70, height: 10).offset(y: -15) }
+        .frame(width: 100, height: 50).glass(radius: 12, contentLensing: lens)
+    Rect().fill("blue").frame(width: 16, height: 16)
+}.frame(width: 200, height: 100)
+"#;
+    let mut stage = GlassStage::open(source, 200., 100.);
+    for (second, enabled) in [(0., false), (1., true), (2., false)] {
+        stage.set_at(second, "lens", StateInput::Bool(enabled));
+        let (scene, _) = stage.draw_at(second);
+        let host::Shape::Glass(g) = &scene.items()[0].shape else { panic!("expected glass") };
+        assert_eq!(g.effect.steps.iter().any(|step| matches!(step, gpui::EffectStep::Draw { fragment: "foreground_frag", .. })), enabled);
+        assert_eq!(quad_count(&scene), if enabled { 1 } else { 2 });
+        assert!(matches!(scene.items().last().unwrap().shape, host::Shape::Quad(..)));
+    }
+    stage.set_at(3., "lens", StateInput::Bool(true));
+    for (second, flat, reduced) in [(3., true, false), (4., false, true)] {
+        stage.surface.flat_glass = flat;
+        stage.surface.reduces_transparency = reduced;
+        let (scene, _) = stage.draw_at(second);
+        assert!(!scene.items().iter().any(|item| matches!(item.shape, host::Shape::Glass(_))));
+        assert!(quad_count(&scene) >= 2);
+    }
 }
 
 #[test]
@@ -1479,6 +1805,56 @@ mod capture_tests {
     }
 
     #[test]
+    fn the_turned_clip_keeps_blur_out_of_the_corners() {
+        let _guard = exclusive();
+        let source = r##"
+ZStack {
+    HStack(spacing: 0) {
+        for i in [1, 2, 3, 4, 5, 6, 7, 8] key i {
+            Rect().fill("#000000").frame(width: 20, height: 180)
+            Rect().fill("#ffffff").frame(width: 20, height: 180)
+        }
+    }
+    ZStack { Rect().frame(width: 160, height: 90).backdrop(blur: 20) }
+        .frame(width: 160, height: 90).cornerRadius(24).clip().rotation3D(30, axis: "y", perspective: 280)
+}.frame(width: 320, height: 180)
+"##;
+        let filled = source.replace(".cornerRadius(24)", r##".background("#FFFFFF@0.05").cornerRadius(24)"##);
+        let nested = filled.replace(".clip()", ".clip().frame(width: 156, height: 86).cornerRadius(28).clip()");
+        for view in [source, &filled, &nested] {
+            let page = HostedPage::open(view, [320., 180.], false);
+            let shot = capture_hosted(page, Vec::new(), |_, _| {});
+            let red = |x, y| shot.get_pixel(x, y).0[0];
+            assert!(red(150, 90).abs_diff(red(170, 90)) < 40);
+            assert!(red(150, 90) < 200 && red(170, 90) > 60);
+            assert!(red(82, 40) < 5 && red(82, 140) < 5);
+        }
+    }
+
+    #[test]
+    fn widening_the_glass_keeps_the_same_refraction_at_its_top_edge() {
+        let _guard = exclusive();
+        let edge = |width: u32| {
+            let source = format!(r##"
+ZStack {{
+    Rect().fill("#808080").frame(width: 320, height: 180)
+    ZStack(alignment: .topLeading) {{
+        Rect().fill("#ff0000").frame(width: {width}, height: 2).offset(y: 6)
+    }}.frame(width: {width}, height: 80).glass(radius: 12, contentLensing: true)
+}}.frame(width: 320, height: 180)
+"##);
+            let page = HostedPage::open(&source, [320., 180.], false);
+            let shot = capture_hosted(page, Vec::new(), |_, _| {});
+            (52..=55).map(|y| shot.get_pixel(160, y).0).collect::<Vec<_>>()
+        };
+        let square = edge(80);
+        assert!(square.iter().any(|[r, g, ..]| *r > 200 && *g < 60));
+        for (a, b) in square.into_iter().zip(edge(240)) {
+            assert!(a.into_iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 3), "{a:?} and {b:?}");
+        }
+    }
+
+    #[test]
     fn baked_dark_glass_shows_what_is_behind_it() {
         let _guard = exclusive();
         let frame = ".frame(width: 60, height: 40)";
@@ -1593,4 +1969,46 @@ mod capture_tests {
         let end = run(vec![1., 2., 2., 5.], Some(2));
         assert_eq!(end, rest);
     }
+}
+
+#[cfg(feature = "capture")]
+#[test]
+fn a_group_moves_only_the_pressed_panes_children_when_released() {
+    use crate::desktop::blend::capture::shot_at;
+    fn draw(release: bool) {
+        let source = r##"
+HStack(spacing: 4) {
+    ZStack { Rect().fill("#ff0000").frame(width: 32, height: 8) }
+        .frame(width: 80, height: 40).glass(radius: 12, interactive: true, contentLensing: true, lensDepth: 0).id("pane")
+    ZStack { Rect().fill("#00ff00").frame(width: 32, height: 8) }
+        .frame(width: 80, height: 40).glass(radius: 12)
+}.glassGroup(spacing: 5)"##;
+        let mut stage = GlassStage::open(source, 240., 240.);
+        stage.draw_at(0.);
+        let instance = stage.page.named_instance("pane").unwrap();
+        let layout = stage.page.snapshot().unwrap().layout;
+        let pane = layout.identity(layout.element(instance as usize).unwrap());
+        stage.page.forward_glass_presses([(pane, [1., 1., 10., 0.], None)]);
+        let mut scene = stage.draw_at(0.).0;
+        if release {
+            stage.page.forward_glass_presses([(pane, [1., 1., 0., 0.], Some((0., false)))]);
+            scene = stage.draw_at(0.).0;
+        }
+        for item in scene.items() {
+            if let host::Shape::Glass(glass) = &item.shape { host::glass(glass.clone()); }
+        }
+    }
+    let centers = |shot: image::RgbaImage| [0, 1].map(|channel| {
+        let stripe = (0..240).filter(|&x| {
+            let color = shot.get_pixel(x, 120).0;
+            color[channel] > 220 && color[1 - channel] < 30
+        });
+        let xs: Vec<_> = stripe.collect();
+        assert_eq!(xs.len(), 32);
+        (xs[0] + xs[31] + 1) / 2
+    });
+    let held = centers(shot_at("held-group", 240., 1., || draw(false)));
+    let released = centers(shot_at("released-group", 240., 1., || draw(true)));
+    assert_eq!(released, held);
+    assert_eq!(held, [88, 162]);
 }

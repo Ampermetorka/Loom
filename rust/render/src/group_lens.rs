@@ -38,6 +38,22 @@ pub fn group_program(
     active: bool,
     opacity: f64,
 ) -> Option<Vec<u8>> {
+    group_program_with_content(style, tint, panels, spacing, viewport, scale, zoom, active, opacity, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn group_program_with_content(
+    style: GlassStyle,
+    tint: Option<Rgba>,
+    panels: &[Panel<'_>],
+    spacing: f64,
+    viewport: Frame,
+    scale: f64,
+    zoom: f64,
+    active: bool,
+    opacity: f64,
+    content: Option<Rect>,
+) -> Option<Vec<u8>> {
     let canvas = Size::new(viewport.width / zoom, viewport.height / zoom);
     if !(2..=MAX_ELEMENTS).contains(&panels.len())
         || !style.lens
@@ -116,7 +132,7 @@ pub fn group_program(
     }
     scene.scale *= zoom;
     scene.render_options.target_gamma = 2.2;
-    shade(&mut scene, style);
+    shade(&mut scene, style, content.is_some());
     if merged && style.outline_blur.is_none() {
         let minimum = frames
             .iter()
@@ -125,7 +141,6 @@ pub fn group_program(
         scene.tune_group(minimum);
     }
     let plan = Plan::new(&scene, 8.)?;
-    let mut builder = Builder::new(ProgramFrame::window(plan.root_pixels));
     let mut glass = Glass::new(plan);
     if merged {
         let boxes = frames.iter().map(|p| p.0).collect::<Vec<_>>();
@@ -175,12 +190,7 @@ pub fn group_program(
     }
     glass.outline_blur = style.outline_blur.unwrap_or(0.);
     glass.opacity = (opacity < 1.).then_some(opacity);
-    if !builder.glass(&glass, None) {
-        return None;
-    }
-    let program = builder.finish()?;
-    let mut bytes = Vec::new();
-    program.encode_into(&mut bytes).then_some(bytes)
+    encode(&glass, content)
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use crate::Frame;
-pub use loom_glass::{layout, press::PressState};
+pub use loom_glass::{Foreground, Rect, layout, press::PressState};
 use loom_glass::{
-    Number, Recipe, Rect, Scene, Size, Style,
+    Number, Recipe, Scene, Size, Style,
     builder::{Builder, Frame as ProgramFrame, Glass, Press},
     plan::Plan,
 };
@@ -36,7 +36,7 @@ pub fn program_with_path(
     opacity: f64,
     path: Option<&str>,
 ) -> Option<Vec<u8>> {
-    pressed_program(style, tint, frame, radius, stretch, viewport, scale, zoom, active, opacity, path, None)
+    pressed_program(style, tint, frame, radius, stretch, viewport, scale, zoom, active, opacity, path, None, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -53,6 +53,7 @@ pub fn pressed_program(
     opacity: f64,
     path: Option<&str>,
     press: Option<PressState>,
+    content: Option<Rect>,
 ) -> Option<Vec<u8>> {
     let canvas = Size::new(viewport.width / zoom, viewport.height / zoom);
     if !(0.0..=1.0).contains(&opacity)
@@ -115,7 +116,7 @@ pub fn pressed_program(
     }
     scene.scale *= zoom;
     scene.render_options.target_gamma = 2.2;
-    shade(&mut scene, style);
+    shade(&mut scene, style, content.is_some());
     if style.clip && path.is_some() {
         for key in [Number::ShadowOpacity, Number::RingShadowOpacity] {
             if scene.inputs.numbers.get(key).is_some() {
@@ -132,7 +133,7 @@ pub fn pressed_program(
     }
     glass.opacity = (opacity < 1.).then_some(opacity);
     glass.press.extend(press.map(|state| light(state, rect, radius, style.dark)));
-    encode(&glass)
+    encode(&glass, content)
 }
 
 fn align_quarter_capture(plan: &mut Plan, pad: f64) {
@@ -164,16 +165,20 @@ pub fn warmup_program() -> Option<Vec<u8>> {
         1.,
     );
     scene.render_options.target_gamma = 2.2;
-    encode(&Glass::new(Plan::new(&scene, 8.)?))
+    encode(&Glass::new(Plan::new(&scene, 8.)?), None)
 }
 
-fn encode(glass: &Glass) -> Option<Vec<u8>> {
+fn encode(glass: &Glass, content: Option<Rect>) -> Option<Vec<u8>> {
     let mut builder = Builder::new(ProgramFrame::window(glass.plan.root_pixels));
+    builder.foreground = content;
     builder.glass(glass, None).then_some(())?;
     builder.finish()?.encoded()
 }
 
-fn shade(scene: &mut Scene, style: GlassStyle) {
+fn shade(scene: &mut Scene, style: GlassStyle, lenses_content: bool) {
+    if lenses_content {
+        scene.foreground = Some(style.lens_depth.map_or_else(Foreground::content_lensing, Foreground::content_displacement));
+    }
     if let Some(share) = style.flatten.filter(|share| *share > 0.) {
         scene.flatten(share);
     }
@@ -197,7 +202,7 @@ fn light(state: PressState, frame: Rect, radius: f64, dark: bool) -> Press {
 
 #[path = "group_lens.rs"]
 mod group_lens;
-pub use group_lens::{Panel, group_program};
+pub use group_lens::{Panel, group_program, group_program_with_content};
 
 #[path = "segmented_lens.rs"]
 mod segmented_lens;

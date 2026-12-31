@@ -989,6 +989,10 @@ fn flat_glass_requested() -> bool {
 }
 
 impl Painter<'_> {
+    fn flat_glass(&self) -> bool {
+        self.layout.is_some_and(|layout| layout.flat_glass) || flat_glass_requested()
+    }
+
     fn walk(
         &mut self,
         batch: &mut Batch<'_>,
@@ -1142,7 +1146,10 @@ impl Painter<'_> {
                 at = end;
                 continue;
             }
-            self.group_glass(batch, canvas, at);
+            if let Some(end) = self.group_glass(batch, canvas, at, range_end)? {
+                at = end;
+                continue;
+            }
             if let Ok(found) = scene
                 .glass
                 .binary_search_by_key(&(at as u32), |(range, _)| range.start)
@@ -1155,13 +1162,16 @@ impl Painter<'_> {
                         at = end + 1;
                         continue;
                     }
-                    if self.joined.binary_search(&at).is_err() { self.glass(batch, canvas, at..end, style)?; }
-                    at = end;
+                    at = if self.joined.binary_search(&at).is_ok() {
+                        end
+                    } else {
+                        self.glass(batch, canvas, at..end, style, range_end)?
+                    };
                     continue;
                 }
             }
             if let Step::Path { path, .. } = step
-                && (!batch.effects || !scene.allows_lenses() || flat_glass_requested())
+                && (!batch.effects || !scene.allows_lenses() || self.flat_glass())
                 && let Some(coat) = self.flat_path_coat(at, range_end, path)
             {
                 batch.spend(1)?;
@@ -2109,6 +2119,121 @@ impl Painter<'_> {
         look: &Look,
         tilt: Tilt,
     ) -> Result<bool, Error> {
+        let scene = self.scene;
+        let live = batch.effects && !canvas.flat && canvas.t.straight();
+        let panels = if live && !scene.glass.is_empty() && scene.allows_lenses() && !self.flat_glass() {
+            let begin = scene.glass.partition_point(|(r, _)| (r.start as usize) < range.start);
+            let end = scene.glass.partition_point(|(r, _)| (r.start as usize) < range.end);
+            &scene.glass[begin..end]
+        } else { &[] };
+        let backdrops = &scene.projected_backdrops;
+        let backdrop = live && backdrops.get(backdrops.partition_point(|&pos| (pos as usize) < range.start))
+            .is_some_and(|&pos| (pos as usize) < range.end);
+        if !backdrop && !panels.iter().any(|(_, style)| !style.baked) {
+            return self.projected_part(batch, range, canvas, look, tilt, &[], None);
+        }
+        let draw = |painter: &mut Self, batch: &mut Batch<'_>, part: std::ops::Range<usize>, clips: &[(usize, Shell)]| -> Result<(), Error> {
+            if !part.is_empty() && !painter.projected_part(batch, part.clone(), canvas, look, tilt, clips, None)? {
+                painter.projected_body(batch, part, canvas, look, clips, None)?;
+            }
+            Ok(())
+        };
+        let mut clips = Vec::new();
+        let mut first = range.start;
+        let mut at = first;
+        while at < range.end || !clips.is_empty() {
+            if clips.last().is_some_and(|&(end, _)| end == at) {
+                draw(self, batch, first..at, &clips)?;
+                clips.pop();
+                first = at;
+                continue;
+            }
+            let (shell, filter) = match scene.commands[at].step {
+                Step::Group { effect, end } => {
+                    let end = end as usize;
+                    if end <= at || end > clips.last().map_or(range.end, |&(last, _)| last) { return Err(Error::Group); }
+                    if let Effect::Clip(shell) = effect {
+                        if clips.len() == super::MAX_GROUP_DEPTH { return Err(Error::Limit); }
+                        draw(self, batch, first..at, &clips)?;
+                        clips.push((end, shell));
+                        at += 1;
+                        first = at;
+                    } else {
+                        at = end;
+                    }
+                    continue;
+                }
+                Step::Backdrop { shell, filter } if filter.blurs() => (shell, filter),
+                Step::Fill { shell, .. } if !panels.is_empty() => {
+                    let index = panels.partition_point(|(range, _)| range.start as usize <= at);
+                    let Some(&(_, style)) = panels[..index].last().filter(|(panel, style)|
+                        !style.baked && at < (panel.start + panel.count) as usize
+                    ) else { at += 1; continue };
+                    (shell, self.frost(style))
+                }
+                _ => { at += 1; continue; }
+            };
+            let Frame { x, y, .. } = tilt.place.frame;
+            let [a, b, p, c, d, q, tx, ty, r] = Projection::flat(moved(-x, -y)).then(tilt.whole()).0.map(|v| v as f32);
+            let place = crate::desktop::turn::Placement {
+                flat: tiny_skia::Transform::from_row(a, b, c, d, tx, ty), depth: [p, q, r],
+            };
+            let end = at + 1;
+            let [x, y, w, h] = placement(shell.frame);
+            let Some(bounds) = place.area([x, y, x + w, y + h]) else { at = end; continue };
+            let area = Frame {
+                x: f64::from(f32::from(bounds.left())), y: f64::from(f32::from(bounds.top())),
+                width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)),
+            };
+            draw(self, batch, first..at, &clips)?;
+            let layer = batch.marks.here();
+            let drawn = if let Some(back) = canvas.t.inverse() && grouped(batch, area, false).is_some() {
+                let sample = Shell { frame: back.bounds(area), radii: [0.; 4], smooth: false };
+                let blurred = self.frosted(batch, Canvas { alpha: 1., ..canvas }, sample, filter);
+                host::loom_group_next();
+                let mask = self.projected_part(batch, at..end, canvas, look, tilt, &clips, Some(shell));
+                let done = Marks::close_group(batch, layer, || host::loom_group_end(0, 1.));
+                mask? && blurred && done
+            } else { false };
+            if !drawn { draw(self, batch, at..end, &clips)?; }
+            first = end;
+            at = end;
+        }
+        if first == range.start {
+            return self.projected_part(batch, range, canvas, look, tilt, &[], None);
+        }
+        draw(self, batch, first..range.end, &clips)?;
+        Ok(true)
+    }
+
+    fn projected_body(
+        &mut self,
+        batch: &mut Batch<'_>,
+        range: std::ops::Range<usize>,
+        canvas: Canvas,
+        look: &Look,
+        clips: &[(usize, Shell)],
+        mask: Option<Shell>,
+    ) -> Result<(), Error> {
+        if let Some(((_, clip), inner)) = clips.split_first() {
+            return clipped(batch, canvas, shape(*clip), |batch| self.projected_body(batch, range, canvas, look, inner, mask));
+        }
+        match mask {
+            Some(shell) => fill(batch, canvas, shape(shell), [1.; 4]),
+            None => self.dressed(batch, look.own, range, canvas),
+        }
+    }
+
+    fn projected_part(
+        &mut self,
+        batch: &mut Batch<'_>,
+        range: std::ops::Range<usize>,
+        canvas: Canvas,
+        look: &Look,
+        tilt: Tilt,
+        inner_clips: &[(usize, Shell)],
+        mask: Option<Shell>,
+    ) -> Result<bool, Error> {
         let Frame { x, y, .. } = tilt.place.frame;
         let scale = super::stage(|s| f64::from(s.scale));
         let (size, _) = tilt.raster(visible(batch), scale);
@@ -2126,7 +2251,7 @@ impl Painter<'_> {
         };
         let (clips, depth, marks) = (batch.clips, batch.depth, batch.marks.count());
         let place = scaled(1. / size).then(moved(x, y)).then(canvas.t);
-        let result = captured(batch, place, |batch| self.dressed(batch, look.own, range, inner));
+        let result = captured(batch, place, |batch| self.projected_body(batch, range, inner, look, inner_clips, mask));
         batch.marks.drop_layer(marks);
         for clip in &clips[..depth] {
             let shape = clip.points(scale);
@@ -2213,7 +2338,9 @@ impl Painter<'_> {
         if canvas.refused.is_some_and(|own| own != command.element) {
             return self.walk(batch, first..end, canvas);
         }
-        self.group_glass(batch, canvas, first);
+        if let Some(last) = self.group_glass(batch, canvas, first, end)? {
+            return self.walk(batch, last..end, canvas);
+        }
         let Step::Group { effect, end: last } = command.step else {
             return self.walk(batch, first..end, canvas);
         };
@@ -3719,13 +3846,15 @@ impl Painter<'_> {
         canvas: Canvas,
         range: std::ops::Range<usize>,
         style: GlassStyle,
-    ) -> Result<(), Error> {
+        limit: usize,
+    ) -> Result<usize, Error> {
+        let end = range.end;
         if style.baked && self.scene.allows_lenses() {
-            return self.baked(batch, canvas, range, &style);
+            return self.baked(batch, canvas, range, &style).map(|_| end);
         }
-        let flat = flat_glass_requested();
-        if !flat && self.lens(batch, canvas, range.clone(), style) {
-            return Ok(());
+        let flat = self.flat_glass();
+        if !flat && let Some(next) = self.lens(batch, canvas, range.clone(), style, limit)? {
+            return Ok(next);
         }
         let plain = !batch.effects || flat || !self.scene.allows_lenses();
         if style.lens && (plain || canvas.flat || !canvas.t.straight())
@@ -3736,10 +3865,11 @@ impl Painter<'_> {
             && let Some(color) = page.segment_plate(control.element)
         {
             if plain && page.paint(control.element).background.shown().is_some() {
-                return Ok(());
+                return Ok(end);
             }
             let color = if plain { color } else { page.theme.token("surface") };
-            return fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color);
+            fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color)?;
+            return Ok(end);
         }
         let mut panel = Quad::default();
         for command in &self.scene.commands[range.clone()] {
@@ -3761,7 +3891,8 @@ impl Painter<'_> {
                 step => self.step(batch, range.start, step, canvas)?,
             }
         }
-        Self::panel(batch, canvas, panel)
+        Self::panel(batch, canvas, panel)?;
+        Ok(end)
     }
 
     fn panel(batch: &mut Batch<'_>, canvas: Canvas, panel: Quad) -> Result<(), Error> {
@@ -4073,7 +4204,7 @@ fn segments_without_a_backdrop_use_the_surface_when_effects_are_off() {
     let mut local = host::Stage::default();
     host::swap(&mut local);
     host::begin(host::rect(0., 0., 180., 300.), 1.);
-    painter.glass(&mut Batch::new(DisplayList::default(), false), canvas, start..start + range.count as usize, style).unwrap();
+    painter.glass(&mut Batch::new(DisplayList::default(), false), canvas, start..start + range.count as usize, style, scene.commands.len()).unwrap();
     let built = host::end();
     host::swap(&mut local);
     let [item] = built.items() else { panic!("expected one plate") };
@@ -4098,7 +4229,7 @@ fn rotated_segments_use_the_surface_when_the_lens_cannot_be_drawn() {
         let mut local = host::Stage::default();
         host::swap(&mut local);
         host::begin(host::rect(0., 0., 180., 300.), 1.);
-        painter.glass(&mut Batch::new(DisplayList::default(), true), canvas, start..start + range.count as usize, style).unwrap();
+        painter.glass(&mut Batch::new(DisplayList::default(), true), canvas, start..start + range.count as usize, style, scene.commands.len()).unwrap();
         let built = host::end();
         host::swap(&mut local);
         let [item] = built.items() else { panic!("expected a single rotated plate") };

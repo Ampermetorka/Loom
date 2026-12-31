@@ -224,6 +224,7 @@ pub(crate) struct ExtraEffects {
     pub(crate) tilt: Option<Arc<super::pointer_tilt::Tilt>>,
     pub(super) glass_group: Option<f64>,
     pub(crate) glass: Option<Box<super::GlassStyle>>,
+    pub(super) content_lensing: bool,
     pub(crate) text_path: Option<Box<super::TextPath>>,
     pub(crate) text_roll: Option<Box<super::text_roll::Spec>>,
     pub(crate) cube: Option<Box<super::cube::Cube>>,
@@ -340,6 +341,7 @@ impl ExtraEffects {
             tilt,
             glass_group,
             glass,
+            content_lensing,
             text_path,
             text_roll,
             cube,
@@ -385,6 +387,7 @@ impl ExtraEffects {
             && tilt.is_none()
             && glass_group.is_none()
             && glass.is_none()
+            && !content_lensing
             && text_path.is_none()
             && text_roll.is_none()
             && cube.is_none()
@@ -1580,6 +1583,7 @@ impl Effects {
                     tinted_material = None;
                     if let Some(extra) = found.extra.as_deref_mut() {
                         extra.glass = None;
+                        extra.content_lensing = false;
                         extra.backdrop = None;
                     }
                     found.bends_below = fields.input("material")?.text() == Some("displacement");
@@ -1593,7 +1597,9 @@ impl Effects {
                             panel.lens = !panel.baked && !panel.force_blur;
                             panel.radius.get_or_insert(999.);
                         }
-                        found.extra_mut().glass = Some(Box::new(panel));
+                        let extra = found.extra_mut();
+                        extra.content_lensing = panel.lens && fields.find("contentLensing")?.is_some_and(|v| values.truth(v).unwrap_or(false));
+                        extra.glass = Some(Box::new(panel));
                     } else if prop.value != Value::Null {
                         let filter = BackdropFilter::read(&fields, prop.value, theme, limits.blur)?;
                         let tinted = fields.find("tint")?.is_some();

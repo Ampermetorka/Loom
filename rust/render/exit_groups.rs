@@ -22,6 +22,7 @@ pub(super) struct Lens {
     pub path: Option<std::sync::Arc<str>>,
     pub union: Option<Rc<Union>>,
     pub press: Option<loom_render::scene_lens::PressState>,
+    pub foreground: Option<loom_render::scene_lens::Rect>,
 }
 
 pub(super) struct Union {
@@ -94,11 +95,11 @@ fn joined<'a>(all: impl IntoIterator<Item = &'a Joined>, scene: &drawing::Scene,
 pub(super) type Joined = (usize, Rc<Lens>, Option<Rc<Union>>);
 
 impl Lens {
-    pub(super) fn program(&self, factor: f64) -> Option<Vec<u8>> {
-        self.program_at(factor, 1., |_| [0.; 2])
+    pub(super) fn program(&self, content: Option<loom_render::scene_lens::Rect>) -> Option<Vec<u8>> {
+        self.program_at(1., 1., |_| [0.; 2], content)
     }
 
-    fn program_at(&self, factor: f64, scale: f64, by: impl Fn(usize) -> [f64; 2]) -> Option<Vec<u8>> {
+    fn program_at(&self, factor: f64, scale: f64, by: impl Fn(usize) -> [f64; 2], content: Option<loom_render::scene_lens::Rect>) -> Option<Vec<u8>> {
         let zoom = self.zoom * scale;
         let zoom = if (zoom - 1.).abs() < 1e-6 { 1. } else { zoom };
         if !zoom.is_finite() || zoom <= 1e-3 {
@@ -109,12 +110,18 @@ impl Lens {
             y: (frame.y * self.zoom * scale + y) / zoom,
             ..frame
         };
+        let content = content.map(|mut rect| {
+            let [x, y] = by(0);
+            rect.x += x / zoom;
+            rect.y += y / zoom;
+            rect
+        });
         if let Some(union) = self.union.as_ref().filter(|union| union.panes.len() > 1) {
             let panels: Vec<_> = union.panes.iter().enumerate()
                 .map(|(index, pane)| loom_render::scene_lens::Panel { frame: place(pane.frame, by(index)), radius: pane.radius, stretch: pane.stretch, path: pane.path.as_deref() })
                 .collect();
-            return loom_render::scene_lens::group_program(
-                self.style.shared(union.style), self.tint, &panels, union.spacing, self.viewport, self.scale, zoom, self.active, self.alpha * factor,
+            return loom_render::scene_lens::group_program_with_content(
+                self.style.shared(union.style), self.tint, &panels, union.spacing, self.viewport, self.scale, zoom, self.active, self.alpha * factor, content,
             );
         }
         loom_render::scene_lens::pressed_program(
@@ -130,6 +137,7 @@ impl Lens {
             self.alpha * factor,
             self.path.as_deref(),
             self.press,
+            content,
         )
     }
 }
@@ -2459,7 +2467,8 @@ impl Groups {
                             if let Shape::Glass(ref mut glass) = shape {
                                 let Some(kept) = lens(index) else { continue };
                                 let factor = opacity * fade;
-                                if factor != 1. || scales || slid.is_some() || kept.slides.iter().any(Option::is_some) {
+                                let foreground = kept.lens.foreground.is_some();
+                                if !foreground && factor != 1. || scales || slid.is_some() || kept.slides.iter().any(Option::is_some) {
                                     let shift = |pane: usize| {
                                         let around = kept.lens.union.as_ref().and_then(|union| union.panes.get(pane)).map_or(kept.lens.frame, |pane| pane.frame);
                                         let center = [around.x + around.width / 2., around.y + around.height / 2.].map(|side| side * kept.lens.zoom);
@@ -2469,12 +2478,16 @@ impl Groups {
                                         }.unwrap_or_default(), center);
                                         [by[0] + slid[0] * scale, by[1] + slid[1] * scale]
                                     };
-                                    let Some(bytes) = kept.lens.program_at(factor, scale, shift) else {
+                                    let Some(bytes) = kept.lens.program_at(if foreground { 1. } else { factor }, scale, shift, kept.lens.foreground) else {
                                         continue;
                                     };
-                                    *glass = crate::desktop::glass::Glass::with_content(&bytes)
-                                        .ok_or(Error::Effect)?;
+                                    *glass = if foreground {
+                                        glass.foreground().and_then(|image| crate::desktop::glass::Glass::with_foreground(&bytes, image, std::iter::empty()))
+                                    } else {
+                                        crate::desktop::glass::Glass::with_content(&bytes)
+                                    }.ok_or(Error::Effect)?;
                                 }
+                                if foreground && factor != 1. && !replay::fade_glass(glass, factor) { continue; }
                             } else if factor != 1. {
                                 if swept.is_some() {
                                     adjust_opacity(&mut shape, &mut s.frame.stops, factor);
@@ -2594,7 +2607,7 @@ impl Groups {
                     next_blur.set(0);
                     begun.borrow_mut().fill(None);
                     for lens in &source.joined {
-                        if let Some(bytes) = lens.program_at(opacity, scale, |_| by) {
+                        if let Some(bytes) = lens.program_at(opacity, scale, |_| by, None) {
                             crate::desktop::glass::loom_glass(bytes.as_slice().into());
                         }
                     }

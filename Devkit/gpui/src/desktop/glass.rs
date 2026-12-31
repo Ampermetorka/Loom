@@ -1,8 +1,9 @@
 use super::{stage, text};
 use gpui::{
-    BackdropEffect, Bounds, EffectStep, EffectTarget, Font, Hsla, Pixels, RenderGlyphParams,
+    BackdropEffect, Bounds, EffectBinding, EffectImage, EffectStep, EffectTarget, Font, Hsla, Pixels, RenderGlyphParams,
     SUBPIXEL_VARIANTS_X, SharedString, TextRun, WindowTextSystem, black, point, px, white,
 };
+use loom_render::{Frame, scene_lens::layout};
 use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
@@ -83,6 +84,73 @@ impl Glass {
         let mut effect = crate::glass::decode_transient(program)?;
         join::join(&mut effect);
         Some(Self::new(Rc::from(program), Rc::new(effect)))
+    }
+
+    pub(super) fn with_foreground(
+        program: &[u8],
+        image: Rc<EffectImage>,
+        panes: impl ExactSizeIterator<Item = (Frame, Frame)>,
+    ) -> Option<Self> {
+        let mut effect = crate::glass::decode_transient(program)?;
+        let bindings = effect.steps.iter_mut().find_map(|step| match step {
+            EffectStep::Draw { fragment: "foreground_frag", bindings, .. } => Some(bindings),
+            _ => None,
+        })?;
+        *bindings.first_mut()? = EffectBinding::Image(image);
+        if panes.len() > 1 {
+            let [_, _, EffectBinding::Uniform(shape), _, _, _, EffectBinding::Uniform(params), ..] = bindings.as_mut_slice() else { return None };
+            let params = Rc::make_mut(params);
+            params[0] = panes.len() as f32;
+            for (i, (from, to)) in panes.enumerate() {
+                let (a, d) = (from.width / to.width, from.height / to.height);
+                let at = 4 + i * 4;
+                params.get_mut(at..at + 4)?.copy_from_slice(&[a, d, from.x - a * to.x, from.y - d * to.y].map(|x| x as f32));
+                if shape[layout::ELEMENT_COUNT] == 1. {
+                    let at = layout::ELEMENTS + layout::ELEMENT_STRIDE + i * 4;
+                    let (w, h) = (to.width / 2., to.height / 2.);
+                    Rc::make_mut(shape)[at..at + 4].copy_from_slice(&[to.x + w, to.y + h, w, h].map(|x| x as f32));
+                }
+            }
+        }
+        Some(Self::new(Rc::from([]), Rc::new(effect)))
+    }
+
+    pub(super) fn with_children(
+        &self,
+        head: LensHead,
+        image: Rc<EffectImage>,
+        build: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Option<Self> {
+        PROGRAMS.with_borrow_mut(|cache| {
+            let key = cache.entries.iter_mut()
+                .find(|entry| Rc::ptr_eq(&entry.effect, &self.effect))
+                .and_then(|entry| entry.lens.as_mut())
+                .filter(|key| key.head == head);
+            let source = Rc::downgrade(&image);
+            if let Some((_, effect)) = key.as_ref().and_then(|key| {
+                key.foregrounds.iter().find(|(old, _)| Weak::ptr_eq(old, &source))
+            }) && let Some(effect) = effect.upgrade() {
+                return Some(Self::new(Rc::from([]), effect));
+            }
+            let glass = Self::with_foreground(&build()?, image, std::iter::empty())?;
+            if let Some(key) = key {
+                key.foregrounds.retain(|(_, effect)| effect.strong_count() != 0);
+                if key.foregrounds.len() < MAX_PROGRAMS {
+                    key.foregrounds.push((source, Rc::downgrade(&glass.effect)));
+                }
+            }
+            Some(glass)
+        })
+    }
+
+    pub(super) fn foreground(&self) -> Option<Rc<EffectImage>> {
+        self.effect.steps.iter().find_map(|step| match step {
+            EffectStep::Draw { fragment: "foreground_frag", bindings, .. } => match bindings.first()? {
+                EffectBinding::Image(image) => Some(Rc::clone(image)),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     pub(super) fn place(
@@ -167,7 +235,7 @@ impl Glass {
 
 impl PartialEq for Glass {
     fn eq(&self, other: &Self) -> bool {
-        (Rc::ptr_eq(&self.effect, &other.effect) || self.program == other.program)
+        (Rc::ptr_eq(&self.effect, &other.effect) || !self.program.is_empty() && self.program == other.program)
             && self.effect.bounds == other.effect.bounds
             && self.opacity_bits == other.opacity_bits
     }
@@ -457,6 +525,7 @@ struct LensKey {
     hash: u64,
     head: LensHead,
     panels: LensPanels,
+    foregrounds: Vec<(Weak<EffectImage>, Weak<BackdropEffect>)>,
 }
 
 impl LensKey {
@@ -465,6 +534,7 @@ impl LensKey {
             hash,
             head,
             panels: LensPanels::from_slices(boxes, paths),
+            foregrounds: Vec::new(),
         }
     }
 
