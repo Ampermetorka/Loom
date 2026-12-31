@@ -232,18 +232,20 @@ struct Document {
     open: Rc<Open>,
 }
 
+type PreludeOf<'a> = dyn Fn(Option<&Path>) -> Option<(String, Rc<Open>)> + 'a;
+
 pub(super) struct Navigation<'a> {
     docs: &'a BTreeMap<String, Rc<Open>>,
     by_path: ByPath<'a>,
     module_paths: &'a BTreeMap<String, PathBuf>,
     cached: RefCell<HashMap<PathBuf, Document>>,
-    pub prelude: Option<(String, Rc<Open>)>,
+    prelude: &'a PreludeOf<'a>,
 }
 
 impl<'a> Navigation<'a> {
     pub fn new(
         docs: &'a BTreeMap<String, Rc<Open>>,
-        prelude: Option<(String, Rc<Open>)>,
+        prelude: &'a PreludeOf<'a>,
         module_paths: &'a BTreeMap<String, PathBuf>,
     ) -> Self {
         Self {
@@ -357,12 +359,12 @@ impl<'a> Navigation<'a> {
                 return Some(p);
             }
         }
-        let (u, open) = self.prelude.as_ref()?;
+        let (uri, open) = (self.prelude)(doc.path.as_deref())?;
         Self::exported(
             Document {
-                uri: u.clone(),
+                uri,
                 path: None,
-                open: open.clone(),
+                open,
             },
             r,
         )
