@@ -717,6 +717,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     private func insertLocked(_ b: TextBox, into c: inout BoxCache) {
+        guard !b.key.secret else { return }
         if let i = c.find(b.key) {
             if b.width == .greatestFiniteMagnitude {
                 if c.entries[Int(i)].boxes.contains(where: { $0.width == .greatestFiniteMagnitude }) {
@@ -1481,10 +1482,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     func box(for k: TextKey) -> TextBox {
-        if let b = cached(k, width: .greatestFiniteMagnitude) { hits += 1; return b }
-        let b = layout(k, width: .greatestFiniteMagnitude, generation: nil) ?? TextBox(key: k, width: .greatestFiniteMagnitude, lines: [], origins: [], size: .zero)
-        if !k.secret { insert(b, generation: nil) }
-        return b
+        box(for: k, width: .greatestFiniteMagnitude) ?? TextBox(key: k, width: .greatestFiniteMagnitude, lines: [], origins: [], size: .zero)
     }
 
     public func imageSize(_ element: Element) -> CGSize { element.withStyle { imageSize($0, font: element.effectiveFont, note: element) } }

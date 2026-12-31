@@ -96,7 +96,9 @@ final class SecretTextTests: LoomUITestCase {
         let before = LoomSharedTextBoxes.shared.count
         view.setSecretText("abandon-secret-word", for: "phrase.0")
         view.updateNow()
-        XCTAssertEqual(try box(view, "word")?.key.secret, true)
+        let key = view.textSystem.box(try XCTUnwrap(view.element(id: "word")), maxWidth: 400).key
+        XCTAssertTrue(key.secret)
+        XCTAssertTrue(view.textSystem.cachedWidths(key).isEmpty)
         XCTAssertEqual(LoomSharedTextBoxes.shared.count, before)
         w.close()
     }
