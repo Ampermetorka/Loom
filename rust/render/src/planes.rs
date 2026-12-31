@@ -288,14 +288,15 @@ impl Runs {
         }
         if !presented.is_empty() {
             let mut route_map = Map::default();
-            if routes.len() + presented.len() > 8 {
+            let indexed = routes.len() + presented.len() > 8;
+            if indexed {
                 route_map.reserve(routes.len() + presented.len());
                 for (index, &id) in routes.iter().enumerate() {
                     route_map.entry(id).or_insert(index);
                 }
             }
             for &(root, foreground, plane) in presented {
-                let existing = if !route_map.is_empty() {
+                let existing = if indexed {
                     route_map.get(&root).copied()
                 } else {
                     routes.iter().position(|id| *id == root)
@@ -306,7 +307,7 @@ impl Runs {
                     let index = routes.len();
                     routes.push(root);
                     targets.push([if foreground { CONTENT } else { plane }, plane]);
-                    if !route_map.is_empty() {
+                    if indexed {
                         route_map.insert(root, index);
                     }
                 }
