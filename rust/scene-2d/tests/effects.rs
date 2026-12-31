@@ -225,6 +225,37 @@ fn letterLifecycle() {
     assert_eq!(world.destroyed, [0, 1]);
 }
 #[test]
+fn letter_snap_continues_from_the_last_interpolated_pose() {
+    let mut world = World::default();
+    let mut letters = Letters::begin(
+        &mut world,
+        &[[0., 0., 4., 4.]],
+        [0.; 2],
+        2.,
+        0,
+        1,
+        Default::default(),
+        0.,
+    )
+    .unwrap();
+    let body = &mut world.bodies[0];
+    body.position = [9., 5.];
+    body.shown = [5., 3.];
+    body.angle = 2.;
+    body.rotation = [0., 1.];
+    let last = &letters.step(&mut world, [0.; 2], 2., 0.5, 7.)[0];
+    assert_eq!(last.offset, [8., 4.]);
+    assert_eq!(last.rotation, [0., 1.]);
+    assert_eq!(world.destroyed, [0]);
+
+    let halfway = &letters.step(&mut world, [0.; 2], 2., 0.5, 7.06)[0];
+    assert!((halfway.offset[0] - 1.).abs() < 1e-10);
+    assert!((halfway.offset[1] - 0.5).abs() < 1e-10);
+    let [x, y] = halfway.rotation;
+    assert!((y.atan2(x) - std::f64::consts::PI / 16.).abs() < 1e-10);
+}
+
+#[test]
 fn testConfigDefaultsAndBounds() {
     let d = LetterSettings::default().validated();
     assert_eq!(

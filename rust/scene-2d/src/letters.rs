@@ -247,15 +247,10 @@ impl Letters {
             motion.record(l.caught, offset, b);
         }
         if motion.snap(age, scale) {
-            for l in self.letters.drain(..) {
-                let pose = world.body(l.body, alpha).map_or([0.; 3], |b| {
-                    [
-                        b.position[0] as f64 * scale as f64 - l.rest[0],
-                        b.position[1] as f64 * scale as f64 - l.rest[1],
-                        b.angle as f64,
-                    ]
-                });
-                self.snap.push(pose);
+            for (l, pose) in self.letters.drain(..).zip(&self.shown) {
+                let [x, y] = pose.offset;
+                let [cos, sin] = pose.rotation;
+                self.snap.push([x, y, sin.atan2(cos)]);
                 world.destroy(l.body);
             }
             self.snap_start = Some(clock);
