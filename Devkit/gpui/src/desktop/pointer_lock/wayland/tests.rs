@@ -366,7 +366,8 @@ fn seat_and_pointer_release_ignore_stale_and_rebind() {
 
     registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 1 });
     let after_remove_v5 = drain(&mut server);
-    assert!(state.seat.is_none());
+    assert_eq!(state.seat.as_ref().map(|(id, _)| *id), Some(10));
+    assert_eq!(bound_version(&after_remove_v5, 10), Some(wl_seat::REQ_RELEASE_SINCE));
     assert!(state.pointer.is_none());
     assert!(!state.is_locked);
     assert!(!first_pointer.is_alive());
@@ -374,6 +375,10 @@ fn seat_and_pointer_release_ignore_stale_and_rebind() {
     let ptr_release_pos = sent_pos(&after_remove_v5, first_pointer.id().protocol_id(), wl_pointer::REQ_RELEASE_OPCODE).unwrap();
     let seat_release_pos = sent_pos(&after_remove_v5, first_seat.id().protocol_id(), wl_seat::REQ_RELEASE_OPCODE).unwrap();
     assert!(ptr_release_pos < seat_release_pos);
+
+    registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 10 });
+    let _ = drain(&mut server);
+    assert!(state.seat.is_none());
 
     pointer_enter(&mut state, &first_pointer, 12, &surface_b);
     assert!(state.pointer.is_none());

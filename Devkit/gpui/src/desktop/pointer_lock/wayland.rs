@@ -2,7 +2,7 @@ use super::LoomPointerMove;
 use crate::desktop::wayland_queue::{PATIENCE, catch_up, wait};
 use gpui::Window;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use std::{cell::RefCell, time::Instant};
+use std::{cell::RefCell, collections::VecDeque, time::Instant};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
@@ -56,6 +56,7 @@ struct State {
     constraints: Option<(u32, ZwpPointerConstraintsV1)>,
     motions: Option<(u32, ZwpRelativePointerManagerV1)>,
     seat: Option<(u32, WlSeat)>,
+    waiting: VecDeque<(u32, u32)>,
     pointer: Option<Pointer>,
     held: Option<Held>,
     question: u32,
@@ -96,10 +97,11 @@ impl Dispatch<WlRegistry, ()> for State {
                 }
                 state.motions = Some((name, registry.bind(name, 1, queue, ())));
             }
-            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name && state.seat.is_none() => {
-                state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
+            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name => {
+                state.waiting.push_back((name, version));
             }
             wl_registry::Event::GlobalRemove { name } => {
+                state.waiting.retain(|(id, _)| *id != name);
                 if let Some((_, old)) = state.constraints.take_if(|(id, _)| *id == name) {
                     old.destroy();
                 } else if let Some((_, old)) = state.motions.take_if(|(id, _)| *id == name) {
@@ -112,6 +114,11 @@ impl Dispatch<WlRegistry, ()> for State {
                 }
             }
             _ => {}
+        }
+        if state.seat.is_none()
+            && let Some((name, version)) = state.waiting.pop_front()
+        {
+            state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
         }
     }
 }
@@ -304,3 +311,155 @@ pub fn leave() {
 mod sway_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod seat_replace_tests {
+    use super::*;
+    use crate::desktop::wayland_queue::fake::{Request, receive};
+    use std::{os::unix::net::UnixStream, time::Duration};
+    use wayland_client::protocol::wl_compositor::WlCompositor;
+
+    struct Page;
+
+    delegate_noop!(Page: ignore WlRegistry);
+    delegate_noop!(Page: WlCompositor);
+    delegate_noop!(Page: ignore WlSurface);
+
+    struct Fixture {
+        server: UnixStream,
+        connection: Connection,
+        queue: EventQueue<State>,
+        registry: WlRegistry,
+        _page_queue: EventQueue<Page>,
+        surface: WlSurface,
+        state: State,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let (client, server) = UnixStream::pair().unwrap();
+            server.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+            let connection = Connection::from_socket(client).unwrap();
+            let queue = connection.new_event_queue();
+            let registry = connection.display().get_registry(&queue.handle(), ());
+            let page_queue = connection.new_event_queue::<Page>();
+            let page_handle = page_queue.handle();
+            let compositor: WlCompositor = connection.display().get_registry(&page_handle, ()).bind(0, 6, &page_handle, ());
+            let surface = compositor.create_surface(&page_handle, ());
+            let mut fixture = Self { server, connection, queue, registry, _page_queue: page_queue, surface, state: State::default() };
+            let _ = fixture.drain();
+            fixture
+        }
+
+        fn drain(&mut self) -> Vec<Request> {
+            let _ = self.connection.flush();
+            std::iter::from_fn(|| receive(&mut self.server)).collect()
+        }
+
+        fn registry_event(&mut self, event: wl_registry::Event) {
+            let handle = self.queue.handle();
+            <State as Dispatch<WlRegistry, ()>>::event(&mut self.state, &self.registry, event, &(), &self.connection, &handle);
+        }
+
+        fn seat_event(&mut self, seat: &WlSeat, capabilities: Capability) {
+            let handle = self.queue.handle();
+            <State as Dispatch<WlSeat, ()>>::event(
+                &mut self.state,
+                seat,
+                wl_seat::Event::Capabilities { capabilities: WEnum::Value(capabilities) },
+                &(),
+                &self.connection,
+                &handle,
+            );
+        }
+
+        fn bound_version(&self, requests: &[Request], target: u32) -> Option<u32> {
+            requests.iter().find_map(|(object, opcode, args)| {
+                if *object != self.registry.id().protocol_id() || *opcode != wl_registry::REQ_BIND_OPCODE {
+                    return None;
+                }
+                let name = *args.first()?;
+                let len = usize::try_from(*args.get(1)?).ok()?;
+                let version = *args.get(2 + len.div_ceil(4))?;
+                (name == target).then_some(version)
+            })
+        }
+    }
+
+    fn sent_pos(requests: &[Request], object: u32, opcode: u16) -> Option<usize> {
+        requests.iter().position(|(target, op, _)| *target == object && *op == opcode)
+    }
+
+    #[test]
+    fn replacement_seat_announced_before_active_seat_is_removed_is_bound() {
+        let mut fixture = Fixture::new();
+        fixture.registry_event(wl_registry::Event::Global { name: 1, interface: "wl_seat".into(), version: 7 });
+        let first_seat = fixture.state.seat.as_ref().unwrap().1.clone();
+        let after_first = fixture.drain();
+        assert_eq!(fixture.bound_version(&after_first, 1), Some(wl_seat::REQ_RELEASE_SINCE));
+
+        fixture.seat_event(&first_seat, Capability::Pointer);
+        let first_pointer = fixture.state.pointer.as_ref().unwrap().pointer.clone();
+        fixture.state.pointer.as_mut().unwrap().entered = Some((11, fixture.surface.clone()));
+        fixture.state.is_locked = true;
+        let _ = fixture.drain();
+
+        fixture.registry_event(wl_registry::Event::Global { name: 10, interface: "wl_seat".into(), version: 7 });
+        let after_announce = fixture.drain();
+        assert_eq!(fixture.state.seat.as_ref().map(|(id, _)| *id), Some(1));
+        assert_eq!(fixture.bound_version(&after_announce, 10), None);
+
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 1 });
+        let after_remove = fixture.drain();
+        assert_eq!(fixture.state.seat.as_ref().map(|(id, _)| *id), Some(10));
+        let replacement = fixture.state.seat.as_ref().unwrap().1.clone();
+        assert_eq!(fixture.bound_version(&after_remove, 10), Some(wl_seat::REQ_RELEASE_SINCE));
+        assert_eq!(replacement.version(), wl_seat::REQ_RELEASE_SINCE);
+        assert!(fixture.state.pointer.is_none());
+        assert!(!fixture.state.is_locked);
+        assert!(!first_pointer.is_alive());
+        assert!(!first_seat.is_alive());
+        let ptr_release = sent_pos(&after_remove, first_pointer.id().protocol_id(), wl_pointer::REQ_RELEASE_OPCODE).unwrap();
+        let seat_release = sent_pos(&after_remove, first_seat.id().protocol_id(), wl_seat::REQ_RELEASE_OPCODE).unwrap();
+        assert!(ptr_release < seat_release);
+
+        fixture.seat_event(&first_seat, Capability::Pointer);
+        assert!(fixture.state.pointer.is_none());
+        fixture.seat_event(&replacement, Capability::Pointer);
+        assert!(fixture.state.pointer.is_some());
+
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 10 });
+        assert!(fixture.state.seat.is_none());
+        assert!(fixture.state.pointer.is_none());
+    }
+
+    #[test]
+    fn waiting_seat_removed_before_active_seat_is_removed_is_skipped() {
+        let mut fixture = Fixture::new();
+        fixture.registry_event(wl_registry::Event::Global { name: 1, interface: "wl_seat".into(), version: 7 });
+        let first_seat = fixture.state.seat.as_ref().unwrap().1.clone();
+        let _ = fixture.drain();
+
+        fixture.registry_event(wl_registry::Event::Global { name: 10, interface: "wl_seat".into(), version: 7 });
+        fixture.registry_event(wl_registry::Event::Global { name: 11, interface: "wl_seat".into(), version: 6 });
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 10 });
+        let after_waiting_remove = fixture.drain();
+        assert_eq!(fixture.state.seat.as_ref().map(|(id, _)| *id), Some(1));
+        assert_eq!(fixture.bound_version(&after_waiting_remove, 10), None);
+        assert_eq!(fixture.bound_version(&after_waiting_remove, 11), None);
+        assert!(first_seat.is_alive());
+
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 1 });
+        let after_active_remove = fixture.drain();
+        assert_eq!(fixture.state.seat.as_ref().map(|(id, _)| *id), Some(11));
+        assert_eq!(fixture.bound_version(&after_active_remove, 10), None);
+        assert_eq!(fixture.bound_version(&after_active_remove, 11), Some(wl_seat::REQ_RELEASE_SINCE));
+
+        fixture.registry_event(wl_registry::Event::Global { name: 12, interface: "wl_seat".into(), version: 5 });
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 12 });
+        fixture.registry_event(wl_registry::Event::GlobalRemove { name: 11 });
+        let after_final_remove = fixture.drain();
+        assert!(fixture.state.seat.is_none());
+        assert_eq!(fixture.bound_version(&after_final_remove, 12), None);
+    }
+}
