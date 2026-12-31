@@ -453,6 +453,7 @@ fn is_inside(folder: &Path, file: &Path) -> bool {
 }
 
 fn parse_manifest_json(bytes: &[u8]) -> Option<HashMap<String, String>> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     let mut scanner = Scanner::new(bytes, false);
     scanner.skip_whitespace();
     if !scanner.take(b'{') {
@@ -980,6 +981,17 @@ mod tests {
             "{}",
             said[0]
         );
+    }
+
+    #[test]
+    fn a_manifest_with_a_byte_order_mark_names_its_files() {
+        let folder = TestFolder::new();
+        let log = TestLog::new();
+        folder.write("sounds/a.wav", &wave(8192, 0.2));
+        let map = folder.write("sounds/sounds.json", b"\xef\xbb\xbf{\"ding\":\"a.wav\"}");
+        assert!(payload(&log.open(&map, DEFAULT_MOST_BYTES).unwrap(), "ding").is_some());
+        assert!(payload(&log.found(&map).unwrap(), "ding").is_some());
+        assert_eq!(log.said(), [""; 0]);
     }
 
     #[test]
