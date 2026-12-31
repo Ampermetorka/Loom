@@ -323,4 +323,26 @@ final class ShaderTests: XCTestCase {
         XCTAssertFalse(LoomShaderTicker.shared.isRunning)
         _ = (window, window2)
     }
+
+    func testAShaderInAFadedOutViewWaitsAndComesBackWithItsView() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = CALayer(), group = CALayer(), shader = CALayer()
+        root.addSublayer(group)
+        group.addSublayer(shader)
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.addSublayer(root)
+        XCTAssertFalse(LoomShaderTicker.isFadedOut(shader))
+        group.opacity = 0
+        XCTAssertTrue(LoomShaderTicker.isFadedOut(shader))
+        group.opacity = 1
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        (fade.values, fade.duration, fade.repeatCount) = ([0, 0], 10, .infinity)
+        group.add(fade, forKey: "fade")
+        CATransaction.flush()
+        XCTAssertTrue(LoomShaderTicker.isFadedOut(shader))
+        group.removeAnimation(forKey: "fade")
+        XCTAssertFalse(LoomShaderTicker.isFadedOut(shader))
+    }
 }

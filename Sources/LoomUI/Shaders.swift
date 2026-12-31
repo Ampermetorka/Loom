@@ -1362,6 +1362,10 @@ final class LoomShaderTicker: NSObject {
         ProcessInfo.processInfo.loomLowPowerMode || LoomMotionPreferences.reduceMotion
     }
 
+    static func isFadedOut(_ layer: CALayer?) -> Bool {
+        sequence(first: layer, next: { $0?.superlayer }).contains { $0 != nil && ($0?.animationKeys() == nil ? $0 : $0?.presentation())?.opacity == 0 }
+    }
+
     private func eligible(_ s: LoomShaderState) -> Bool {
         guard s.owner != nil, !systemPaused else { return false }
         if LoomShaders.ignoresVisibility { return true }
@@ -1399,7 +1403,7 @@ final class LoomShaderTicker: NSObject {
                         guard now + 0.25 / s.maxFps >= s.nextTick else { continue }
                         s.nextTick = now + 1 / s.maxFps
                     }
-                    s.tick()
+                    if s.draws == 0 || !LoomShaderTicker.isFadedOut(s.owner) { s.tick() }
                 } else {
                     s.pause()
                 }
