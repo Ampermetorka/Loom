@@ -1,6 +1,5 @@
 use crate::{
     Record, Value,
-    docs::quote,
     files, json,
     profile::Profile,
     protocol::{Fields, encode},
@@ -15,53 +14,7 @@ use std::{
 };
 
 pub(crate) fn pretty(value: &Value) -> String {
-    pretty_with(value, encode, |_, _| Ordering::Equal)
-}
-
-type Leaf = fn(&Value) -> String;
-type Order = fn(&str, &str) -> Ordering;
-
-pub(crate) fn pretty_with(value: &Value, leaf: Leaf, order: Order) -> String {
-    fn write(out: &mut String, value: &Value, depth: usize, leaf: Leaf, order: Order) {
-        let (start, end) = match value {
-            Value::Record(_) => ('{', '}'),
-            Value::List(_) => ('[', ']'),
-            _ => {
-                out.push_str(&leaf(value));
-                return;
-            }
-        };
-        out.push(start);
-        out.push('\n');
-        let mut entry = |i: usize, key: Option<&str>, v: &Value| {
-            if i > 0 {
-                out.push_str(",\n")
-            }
-            out.extend(std::iter::repeat_n(' ', depth + 2));
-            if let Some(k) = key {
-                out.push_str(&quote(k));
-                out.push_str(" : ");
-            }
-            write(out, v, depth + 2, leaf, order);
-        };
-        if let Some(record) = value.as_record() {
-            let mut fields = record.iter().collect::<Vec<_>>();
-            fields.sort_by(|a, b| order(a.0, b.0));
-            for (i, (k, v)) in fields.into_iter().enumerate() {
-                entry(i, Some(k), v)
-            }
-        } else if let Some(list) = value.as_list() {
-            for (i, v) in list.iter().enumerate() {
-                entry(i, None, v)
-            }
-        }
-        out.push('\n');
-        out.extend(std::iter::repeat_n(' ', depth));
-        out.push(end)
-    }
-    let mut out = String::new();
-    write(&mut out, value, 0, leaf, order);
-    out
+    crate::json::pretty_with(value, encode, |_, _| Ordering::Equal)
 }
 
 fn select(value: &Value, keys: &[&str]) -> Record {

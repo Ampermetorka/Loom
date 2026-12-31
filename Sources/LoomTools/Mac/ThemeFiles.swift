@@ -110,8 +110,4 @@ extension LoomTheme {
         NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()
     }
-
-    public static func exportedImageNames(in directory: URL) -> [String] {
-        LoomThemeArtifact.exportedImageNames(in: directory)
-    }
 }

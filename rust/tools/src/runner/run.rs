@@ -1,6 +1,6 @@
 use super::{Fonts, Screen, compiled_with_observer, prepare, values::export};
 use crate::{
-    Record, Value, arguments::Arguments, export::pretty_with, files, protocol::printed,
+    Record, Value, arguments::Arguments, files, json::pretty_with, protocol::printed,
     scenario::Scenarios,
 };
 use loom_runtime::{

@@ -3,9 +3,15 @@ import LoomCore
 import LoomUI
 
 enum LoomThemeArtifact {
-    struct Decoded {
-        let colors: [String: (UInt32, CGFloat)]
-        let fonts: [String: (CGFloat, String)]?
+    struct Decoded: Decodable {
+        struct Font: Decodable {
+            let size: CGFloat
+            let weight: String
+        }
+
+        let name: String
+        let colors: [String: UInt32]
+        let fonts: [String: Font]?
         let isDark: Bool
     }
 
@@ -21,68 +27,39 @@ enum LoomThemeArtifact {
         return ["colors": colors, "fonts": fonts, "isDark": isDark]
     }
 
-    static func decode(_ exported: [String: Any]) -> Decoded? {
-        guard let colors = exported["colors"] as? [String: String] else { return nil }
-        var rgbColors: [String: (UInt32, CGFloat)] = [:]
-        for (name, hex) in colors {
-            guard let rgba = ColorRef.hexRGBA(hex) else { continue }
-            rgbColors[name] = (rgba >> 8, CGFloat(rgba & 0xff) / 255)
-        }
-        var fonts: [String: (CGFloat, String)]? = nil
-        if let raw = exported["fonts"] as? [String: [Any]] {
-            var f: [String: (CGFloat, String)] = [:]
-            for (name, pair) in raw {
-                if pair.count == 2, let size = (pair[0] as? NSNumber)?.doubleValue, let weight = pair[1] as? String { f[name] = (CGFloat(size), weight) }
-            }
-            fonts = f
-        }
-        let isDark = exported["isDark"] as? Bool ?? false
-        return Decoded(colors: rgbColors, fonts: fonts, isDark: isDark)
-    }
-
-    static func orderedPayloads(_ json: [String: Any]) -> [(name: String, payload: [String: Any])] {
-        let order = json["order"] as? [String] ?? json.keys.sorted()
-        return order.compactMap { name in
-            guard let payload = json[name] as? [String: Any] else { return nil }
-            return (name, payload)
-        }
-    }
-
     static func export(_ themes: [(name: String, payload: [String: Any])], to directory: URL, imageNames: [String], png: ((String) -> Data?)?) {
-        var out: [String: Any] = [:]
-        for t in themes { out[t.name] = t.payload }
-        out["order"] = themes.map { $0.name }
-        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) else { return }
-        let images = directory.appendingPathComponent("images")
-        let themesFile = directory.appendingPathComponent("themes.json")
-        if (try? Data(contentsOf: themesFile)) == data, let existing = try? FileManager.default.contentsOfDirectory(atPath: images.path), Set(existing).isSuperset(of: imageNames.map { $0 + ".png" }) {
-            return
-        }
-        try? FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
-        try? data.write(to: themesFile, options: .atomic)
-        guard let png else { return }
+        let request: [String: Any] = ["directory": directory.path, "themes": themes.map { [$0.name, $0.payload] as [Any] }, "images": imageNames]
+        guard JSONSerialization.isValidJSONObject(request), let reply = try? LoomToolRequest.run("themeExport", request),
+              String(decoding: reply, as: UTF8.self) == "true", let png else { return }
         for name in imageNames {
             guard let data = png(name) else { continue }
-            try? data.write(to: images.appendingPathComponent(name + ".png"), options: .atomic)
+            try? data.write(to: directory.appendingPathComponent("images/\(name).png"), options: .atomic)
         }
     }
 
     static func exportedImageNames(in directory: URL) -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("images").path)) ?? [])
-            .filter { $0.hasSuffix(".png") }.map { String($0.dropLast(4)) }.sorted()
+        ((try? LoomToolRequest.run("themeImages", ["directory": directory.path])).flatMap { try? JSONDecoder().decode([String].self, from: $0) }) ?? []
     }
 
     static func themes(in directory: URL) -> [(name: String, theme: LoomTheme)] {
-        guard let json = (try? LoomPortableJSON.read(directory.appendingPathComponent("themes.json")))?.json as? [String: Any] else { return [] }
-        return orderedPayloads(json).compactMap { name, payload in LoomTheme(exported: payload).map { (name, $0) } }
+        read(["directory": directory.path]).map { ($0.name, LoomTheme($0)) }
+    }
+
+    static func read(_ request: [String: Any]) -> [Decoded] {
+        guard JSONSerialization.isValidJSONObject(request), let reply = try? LoomToolRequest.run("themes", request) else { return [] }
+        return (try? JSONDecoder().decode([Decoded].self, from: reply)) ?? []
     }
 }
 
 extension LoomTheme {
     public init?(exported: [String: Any]) {
-        guard let decoded = LoomThemeArtifact.decode(exported) else { return nil }
-        var cg = decoded.colors.mapValues { LoomTheme.rgb($0.0, $0.1) }
-        for (name, color) in LoomTheme.systemColors(dark: decoded.isDark) where cg[name] == nil { cg[name] = color }
-        self.init(colors: cg, fontSizes: decoded.fonts, isDark: decoded.isDark)
+        guard let decoded = LoomThemeArtifact.read(["exported": exported]).first else { return nil }
+        self.init(decoded)
+    }
+
+    fileprivate init(_ decoded: LoomThemeArtifact.Decoded) {
+        var colors = decoded.colors.mapValues { LoomTheme.rgb($0 >> 8, CGFloat($0 & 0xff) / 255) }
+        for (name, color) in LoomTheme.systemColors(dark: decoded.isDark) where colors[name] == nil { colors[name] = color }
+        self.init(colors: colors, fontSizes: decoded.fonts?.mapValues { ($0.size, $0.weight) }, isDark: decoded.isDark)
     }
 }

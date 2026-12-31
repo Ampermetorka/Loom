@@ -41,6 +41,13 @@ use loom_tools::agent::catalog as tool_catalog;
 mod goal;
 #[cfg(feature = "language-server")]
 use loom_tools::agent::task::goal;
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/theme_export.rs"]
+mod theme_export;
+#[cfg(feature = "language-server")]
+use loom_tools::theme_export;
+mod themes;
 pub(crate) mod clock;
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/runner/deliveries.rs"]
@@ -252,6 +259,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("scenario") {
                             return Some(scenarios::call(&request));
+                        }
+                        if let Some(result) = themes::call(&request) {
+                            return Some(result);
                         }
                         if request.string("operation") == Some("matches") {
                             return Some(matches(&request));

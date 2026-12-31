@@ -145,6 +145,18 @@ final class DeveloperToolsPortableTests: XCTestCase {
         XCTAssertEqual(Set(errors.values), ["this step needs a screen of LoomDesktop, and the view has none"])
     }
 
+    func testThemeFoldersAreWrittenAndReadBack() throws {
+        let day = LoomThemeArtifact.exported(colors: ["veil": "#00000080"], fontSizes: ["body": (13.5, "medium")], isDark: false)
+        var drawn: [String] = []
+        for _ in 1...2 { LoomThemeArtifact.export([("day", day)], to: folder, imageNames: ["icon"], png: { drawn.append($0); return Data([1]) }) }
+        XCTAssertEqual(drawn, ["icon"])
+        XCTAssertEqual(LoomThemeArtifact.exportedImageNames(in: folder), ["icon"])
+        let read = try XCTUnwrap(LoomThemeArtifact.themes(in: folder).first)
+        XCTAssertEqual([read.name, read.theme.fontSizes["body"]?.1, "\(read.theme.fontSizes["body"]?.0 ?? 0)"], ["day", "medium", "13.5"])
+        XCTAssertEqual(read.theme.colors["veil"], LoomTheme.rgb(0, 128.0 / 255))
+        XCTAssertNil(LoomTheme(exported: ["isDark": true]))
+    }
+
     func testSharedFixtureLoadingHelpers() throws {
         let fixture = folder.appendingPathComponent("chat.test.loom")
         try "".write(to: fixture, atomically: true, encoding: .utf8)
