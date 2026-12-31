@@ -59,12 +59,3 @@ final class Tooltips {
         return (element.style.tooltip, point)
     }
 }
-
-extension Painter {
-    static func tooltipFrame(_ text: CGSize, at p: CGPoint, in size: CGSize) -> CGRect {
-        let box = CGSize(width: text.width.rounded(.up) + 16, height: text.height.rounded(.up) + 8)
-        let below = p.y + 20
-        let y = below + box.height <= size.height - 4 ? below : max(4, p.y - box.height - 6)
-        return CGRect(origin: CGPoint(x: max(4, min(p.x, size.width - box.width - 4)), y: y), size: box)
-    }
-}
