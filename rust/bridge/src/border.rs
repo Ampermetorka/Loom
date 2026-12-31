@@ -4240,15 +4240,8 @@ control_calls! {
         curve.continuing(distance, remaining, next);
 }
 
-use loom_runtime::controls::{editing, input_keys};
+use loom_runtime::controls::input_keys;
 use std::ffi::{CStr, c_char};
-
-#[repr(C)]
-#[derive(Default)]
-struct FieldKey {
-    command: editing::FieldCommand,
-    key: *const c_char,
-}
 
 control_calls! {
     fn loom_editor_command(mac:bool, windows:bool, code:u16, letter:u8, flags:u32) -> *const c_char = std::ptr::null(), {
@@ -4257,12 +4250,6 @@ control_calls! {
         input_keys::editor_selector(system, code, std::str::from_utf8(&byte).ok(), flags)
             .map_or(std::ptr::null(), CStr::as_ptr)
     };
-    fn loom_field_key(selector:*const c_char,length:usize) -> FieldKey = FieldKey::default(),
-        shown_string(selector.cast(), length, |name| Some(FieldKey {
-            command: editing::FieldCommand::named(name),
-            key: editing::FIELD_KEYS.iter().find(|(selector, _)| selector.to_bytes() == name.as_bytes())
-                .map_or(std::ptr::null(), |(_, key)| key.as_ptr()),
-        })).unwrap_or_default();
 }
 
 mod field_edit {
@@ -4530,11 +4517,6 @@ mod text_checking {
 
 control_calls! {
     fn loom_menu_route(stack:u64,code:u32,context:menu::Context,interacted:bool) -> menu::Route = menu::Route::default(), crate::menu_stack::route(stack,code,context,interacted);
-}
-
-fn menu_rows<T>(rows: *const u8, count: usize, missing: T, work: impl FnOnce(&[u8]) -> T) -> T {
-    if count > 200_000 { return missing; }
-    lend(rows, count, |data| data.map_or(missing, work))
 }
 
 #[unsafe(no_mangle)]
@@ -4886,11 +4868,6 @@ extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::S
     guard(FAILED_ANSWER, || lend(recited, count, |recited| lend(shown, length, |shown| crate::page::recited_tree(id, sensitive, surface, x, y, focus, recited.unwrap_or_default(), shown.unwrap_or_default()))))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,repeat:bool,plain:bool)->isize {
-    guard(-1, || menu_rows(rows,count,-1,|bits| menu::match_index(bits,kind,selected,repeat,plain)))
-}
-
 control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
     fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
@@ -4956,11 +4933,6 @@ control_calls! {
     fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
-    guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
-}
-
 use crate::editor_history::{self, State as HistoryState};
 
 control_calls! {
@@ -5019,11 +4991,6 @@ extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,widt
             true
         }))
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_typed(text:*const u8,count:usize)->menu::Span {
-    guard(menu::Span::default(), || if count > 1_048_576 { menu::Span::default() } else { shown_string(text, count, |s| Some(menu::typed_span(s))).unwrap_or_default() })
 }
 
 numbers!(split::LoomSplitInsets);

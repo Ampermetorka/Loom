@@ -5,8 +5,6 @@
 #include "loom_text_checking.h"
 
 const char *_Nullable loom_editor_command(bool mac, bool windows, uint16_t code, uint8_t letter, uint32_t flags);
-typedef struct { uint8_t command; const char *_Nullable key; } LoomFieldKey;
-LoomFieldKey loom_field_key(const char *_Nonnull selector, size_t length);
 
 typedef struct { intptr_t start, length, base, font, kern, ink, strike, underline; } LoomSpanFields;
 size_t loom_span_plan(intptr_t length, const LoomSpanFields *_Nonnull marks, size_t count, LoomSpanFields *_Nonnull output, size_t capacity);

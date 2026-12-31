@@ -579,7 +579,6 @@ mod return_key_tests {
         for characters in ["\r", "\u{3}"] {
             for label in ["⇧⌘↩", "⇧⌘⌤"] {
                 let rows = [(4, "Ordinary", ""), (4, "Silent", label)];
-                assert_eq!(match_index(&[4, 68], 3, -1, false, true), 1);
                 assert_eq!(pressed(characters, "⇧⌘", false, &rows, 0), Some(1));
             }
         }
@@ -589,7 +588,6 @@ mod return_key_tests {
     fn additional_modifiers_do_not_match_or_activate_the_selected_row() {
         let rows = [(4, "Ordinary", ""), (4, "Silent", "⇧⌘↩")];
         for prefix in ["", "⌘", "⇧", "⌥⌘", "⌥⇧⌘", "⌃⇧⌘"] {
-            assert_eq!(match_index(&[4, 4], 3, -1, false, true), -1);
             let expected = prefix.is_empty().then_some(0);
             assert_eq!(pressed("\r", prefix, false, &rows, 0), expected, "{prefix}");
         }
@@ -638,12 +636,6 @@ mod return_key_tests {
         let rows = [(4, "Ordinary", ""), (4, "Default", "↩")];
         assert_eq!(pressed("\r", "", false, &rows, 0), Some(1));
         assert_eq!(pressed("\r", "", true, &rows, 0), None);
-    }
-
-    #[test]
-    fn existing_letter_equivalents_and_search_remain_available() {
-        assert_eq!(match_index(&[4, 68], 2, -1, false, true), 1);
-        assert_eq!(match_index(&[4, 68], 0, -1, false, true), 1);
     }
 }
 
@@ -720,29 +712,6 @@ pub struct HitRow {
     stop: bool,
 }
 
-pub fn match_index(rows: &[u8], kind: u8, selected: isize, repeat: bool, plain: bool) -> isize {
-    let hits = rows.iter().enumerate().filter_map(|(i, &bits)| {
-        let r = entry(bits);
-        (r.selectable && bits & 64 != 0 && (r.enabled || kind == 0) && (kind < 3 || !r.submenu))
-            .then_some(i)
-    });
-    if kind == 2 {
-        return output(hits.last());
-    }
-    if let Some(i) = hits.into_iter().next() {
-        return if repeat { -1 } else { i as isize };
-    }
-    if kind == 4
-        && plain
-        && let Some(&bits) = rows.get(selected as usize)
-        && entry(bits).selectable
-        && entry(bits).enabled
-    {
-        return selected;
-    }
-    -1
-}
-
 pub fn pose(
     opened: f64,
     closed: f64,
@@ -756,62 +725,6 @@ pub fn pose(
     let pose = motion::pose(opened, closed, time, still, radius, MenuSize { width, height });
     pose.map(|motion::Pose { scale, opacity, radius, moves }| motion::Bubble { fraction: f64::from(moves), scale, opacity, radius })
         .into()
-}
-use menu_events::KeepOpen;
-
-pub fn purify(bits: &[u8], result: &mut [u8]) -> bool {
-    if bits.len() != result.len() {
-        return false;
-    }
-    let mut previous = true;
-    let mut last = None;
-    for (i, &flags) in bits.iter().enumerate() {
-        let separator = flags & 1 != 0;
-        let keep = !separator || !previous;
-        result[i] = u8::from(keep);
-        if keep {
-            last = Some(i);
-        }
-        previous = separator;
-    }
-    if previous && let Some(i) = last {
-        result[i] = 0;
-    }
-    true
-}
-
-#[cfg(test)]
-mod levels_tests {
-    use super::*;
-    #[test]
-    fn separators_are_only_between_groups() {
-        for (rows, expected) in [
-            (&[1, 0, 1, 1, 0, 1, 1][..], &[0, 1, 1, 0, 1, 0, 0][..]),
-            (&[1, 0, 1, 1, 0, 1], &[0, 1, 1, 0, 1, 0]),
-            (&[1, 1], &[0, 0]),
-        ] {
-            let mut kept = vec![0; rows.len()];
-            assert!(purify(rows, &mut kept));
-            assert_eq!(kept, expected);
-        }
-    }
-    #[test]
-    fn a_key_runs_the_last_enabled_match_and_return_the_first_leaf() {
-        for (rows, kind, selected, repeat, plain, row) in [
-            (&[68, 68][..], 2, -1, false, true, 1),
-            (&[68, 64], 2, -1, false, true, 0),
-            (&[64], 2, -1, false, true, -1),
-            (&[64, 76, 68, 68], 4, 3, false, false, 2),
-            (&[64, 76, 68, 68], 4, 3, true, false, -1),
-            (&[4], 4, 0, false, false, -1),
-            (&[12], 4, 0, false, true, 0),
-            (&[12], 4, 1, false, true, -1),
-            (&[12, 68], 4, 0, false, true, 1),
-            (&[12, 68], 4, 0, true, true, -1),
-        ] {
-            assert_eq!(match_index(rows, kind, selected, repeat, plain), row, "{rows:?} {selected}");
-        }
-    }
 }
 
 impl HitRow {
@@ -865,25 +778,4 @@ fn the_live_page_gives_the_frame_of_a_menu_row() {
     assert_eq!([at(210., 649.999), at(210., 710.)], [-1; 2]);
     assert!(crate::free(page));
     assert_eq!(at(210., 680.), -1);
-}
-
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-pub struct Span {
-    pub start: usize,
-    pub end: usize,
-}
-
-pub fn typed_span(text: &str) -> Span {
-    let Some(start) = text.find(char::is_alphanumeric) else { return Span::default() };
-    let end = text.rfind(char::is_alphanumeric).map_or(start, |i| i + text[i..].chars().next().map_or(0, char::len_utf8));
-    Span { start, end }
-}
-
-#[test]
-fn typed_span_trims_to_alphanumeric_bounds() {
-    let span = typed_span(" (FoL) ");
-    assert_eq!(&" (FoL) "[span.start..span.end], "FoL");
-    let empty = typed_span(" () ");
-    assert_eq!((empty.start, empty.end), (0, 0));
 }

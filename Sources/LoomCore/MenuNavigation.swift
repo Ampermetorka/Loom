@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public struct LoomMenuEntry {
@@ -30,31 +29,25 @@ public struct LoomMenuEntry {
     public var searchable: String { titleWithoutEmoji.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public static func purify(_ entries: [LoomMenuEntry]) -> [LoomMenuEntry] {
-        var kept = [UInt8](repeating: 0, count: entries.count)
-        guard loom_menu_purify(entries.map { $0.separator ? 1 : 0 }, entries.count, &kept) else { return [] }
-        return entries.indices.compactMap { i in
-            guard kept[i] != 0 else { return nil }
-            var entry = entries[i]
+        var kept: [LoomMenuEntry] = []
+        for var entry in entries {
+            if entry.separator && (kept.last?.separator ?? true) { continue }
             if !entry.submenu.isEmpty { entry.submenu = purify(entry.submenu) }
-            return entry
+            kept.append(entry)
         }
+        if kept.last?.separator == true { kept.removeLast() }
+        return kept
     }
 }
 
 public enum LoomMenuNavigation {
-    private static func matching(_ entries: [LoomMenuEntry], kind: UInt8, test: (LoomMenuEntry) -> Bool) -> Int? {
-        let rows = entries.map { $0.menuFlags | (test($0) ? 64 : 0) }
-        let row = loom_menu_match(rows, rows.count, kind, -1, false, true)
-        return row < 0 ? nil : row
-    }
-
     public static func search(_ entries: [LoomMenuEntry], query: String, enabledOnly: Bool = false) -> Int? {
         let query = query.lowercased()
-        return matching(entries, kind: enabledOnly ? 1 : 0) { $0.searchable.hasPrefix(query) }
+        return entries.firstIndex { $0.selectable && (!enabledOnly || $0.enabled) && $0.searchable.hasPrefix(query) }
     }
 
     public static func keyEquivalent(_ entries: [LoomMenuEntry], key: String) -> Int? {
-        return matching(entries, kind: 2) { $0.key == key }
+        entries.lastIndex { $0.selectable && $0.enabled && $0.key == key }
     }
 
     package struct ReturnKey {
@@ -74,7 +67,8 @@ public enum LoomMenuNavigation {
         return [1: "⌘S", 8: "⌘C", 14: "⌘E", 15: "⌘R"][code]
     }
     package static func typed(_ characters: String) -> String {
-        let bytes = Array(characters.utf8), span = loom_menu_typed(bytes, bytes.count)
-        return span.end > span.start ? String(decoding: bytes[span.start..<span.end], as: UTF8.self) : ""
+        let scalars = characters.unicodeScalars, isWord: (Unicode.Scalar) -> Bool = { $0.properties.isAlphabetic || $0.properties.numericType != nil }
+        guard let start = scalars.firstIndex(where: isWord), let last = scalars.lastIndex(where: isWord) else { return "" }
+        return String(scalars[start...last])
     }
 }
