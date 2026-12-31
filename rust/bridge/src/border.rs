@@ -1,5 +1,6 @@
 #![allow(unsafe_code)]
 
+use crate::audio;
 use crate::mac_display::fits::{self, BitmapInfo, Placement};
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::geometry::Rect as LoomVectorRect;
@@ -384,6 +385,27 @@ extern "C" fn loom_wire_sha256_hmac(
         (output, length),
         |key, bytes, output| wire_bytes::write_digest(output, || sha256::hmac(key, bytes)),
     )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_audio_files_open(
+    path: *const u8,
+    length: usize,
+    is_found: bool,
+    starts: bool,
+    most_bytes: usize,
+    advice: *const u8,
+    advice_length: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(path, length, |path| {
+            lend(advice, advice_length, |advice| {
+                path.map_or(REFUSED_ANSWER, |path| {
+                    audio::open(path, is_found, starts, most_bytes, advice.unwrap_or_default())
+                })
+            })
+        })
+    })
 }
 
 #[unsafe(no_mangle)]
