@@ -120,6 +120,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     deinit { display.frameView = nil; releaseSlots() }
 
     override var isFlipped: Bool { true }
+    var allowsHitTest: ((CGPoint) -> Bool)?
+    override func hitTest(_ point: CGPoint) -> LoomPlatformView? { allowsHitTest?(convert(point, from: superview)) == false ? nil : super.hitTest(point) }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     var loomCallOrigin: AnyObject { self }

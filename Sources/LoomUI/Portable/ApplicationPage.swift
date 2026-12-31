@@ -128,6 +128,7 @@ public extension LoomView {
 public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: LoomPlatformView {
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
+    var allowsHitTest: ((CGPoint) -> Bool)? { get set }
     var windowAttachment: UInt64 { get }
     var hasTextInput: Bool { get }
     func firstTextInputResponder() -> LoomPlatformResponder?
