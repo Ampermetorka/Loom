@@ -646,8 +646,6 @@ fn bytes_hash(line_limit: i64, bytes: &[u8]) -> u64 {
 }
 
 pub struct Hosted {
-    #[cfg(feature = "language-server")]
-    opening_profile: Vec<u8>,
     asker: host::Asker,
     library: Option<std::sync::Arc<library::Library>>,
     raw_inputs: bool,
@@ -674,8 +672,6 @@ fn measured(text: PageText) -> ([f64; 2], Option<bool>, Option<f64>) {
 impl Hosted {
     fn new(asker: host::Asker, raw_inputs: bool) -> Self {
         Self {
-            #[cfg(feature = "language-server")]
-            opening_profile: Vec::new(),
             asker,
             library: None,
             raw_inputs,
@@ -1722,12 +1718,6 @@ pub(crate) fn open_with_facts(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
-                let (mode, _profile) = match mode {
-                    [mode @ .., Input::Text("profile")] => (mode, true),
-                    _ => (mode, false),
-                };
-                #[cfg(feature = "language-server")]
-                let probe = _profile.then(loom_runtime::probe::Probe::start);
                 let (mode, swiped) = match mode {
                     [mode @ .., Input::Text("swipedRows"), page] => (mode, integer::<u64>(*page).and_then(find::<PageHandle>)),
                     _ => (mode, None),
@@ -1872,12 +1862,6 @@ pub(crate) fn open_with_facts(
                 );
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 if let (Ok(page), true) = (&mut page, lookup) { page.set_hosts_text(); }
-                #[cfg(feature = "language-server")]
-                if let Some(probe) = probe {
-                    let mut out = frame::Writer(Vec::new());
-                    out.profile(probe)?;
-                    metrics.hosted.as_mut()?.opening_profile = out.0;
-                }
                 Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous, swiped)))
             });
             match opened {

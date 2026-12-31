@@ -344,17 +344,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut placement = None;
             let mut positions = None;
             let mut record = None;
-            let (request, profile) = match request {
-                [req @ .., Input::Text("profile")] if matches!(req.first(), Some(Input::Text("send"))) => (req, true),
-                _ => (request, false),
-            };
-            #[cfg(feature = "language-server")]
-            let probe = profile.then(loom_runtime::probe::Probe::start);
             match *request {
-                #[cfg(feature = "language-server")]
-                [Input::Text("openingProfile")] => {
-                    return Some(std::mem::take(&mut live.metrics.hosted.as_mut()?.opening_profile));
-                }
                 [Input::Text("present"), generation, revision, Input::Bool(success)] => {
                     let generation = integer::<u64>(generation)?;
                     let revision = integer(revision)?;
@@ -1262,13 +1252,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                 }
                 _ => return None,
-            }
-            if profile {
-                let mut out = frame::Writer(Vec::new());
-                #[cfg(feature = "language-server")]
-                if let Some(probe) = probe { out.profile(probe)?; }
-                prefix.count(out.0.len())?;
-                prefix.put(&out.0)?;
             }
             let mut reply = outcome(live, before, prefix)?;
             let session = live.page.session();

@@ -483,7 +483,7 @@ cargo test --manifest-path Tests/lifecycle/Cargo.toml
 swift test --filter LoomDesktopTests
 ```
 
-Put `libloom_gpui` on the library search path for `swift test`. Build it with `--features capture,loom-bridge/language-server` for `LoomDesktopTests` so the Rust bridge records the profiler’s evaluation counts.
+Put `libloom_gpui` on the library search path for `swift test`. Build it with `--features capture,loom-bridge/language-server` for `LoomDesktopTests`.
 
 `Tests/parity/check.py` draws every screen fixture of a Telegram checkout with Core Animation and with GPUI, day and night, and compares the pictures. A picture matches when at most 2% of its pixels differ by more than 40 in a channel. Core Animation's pictures are kept and drawn again when a screen, the prelude, the theme, the strings or the command line tool changes. The desktop draws the pages without glass effects. `--sheets` saves both pictures with their difference:
 

@@ -37,7 +37,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         environment.textSystem = text
         session = LoomRustSession(document: document, environment: environment, initialState: values,
                                   lazy: context.virtualizesLists, libraries: context.libraries, trust: .app,
-                                  maximumElements: context.maximumElements, profiler: context.profiler,
+                                  maximumElements: context.maximumElements,
                                   spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
         display = LoomMacDisplay(root: content, enabled: true)
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)

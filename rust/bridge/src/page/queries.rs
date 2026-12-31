@@ -1387,14 +1387,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.capture_host_grid(loom_runtime::identity::InstanceId(id as u64), number(offset).filter(|n| n.is_finite())?);
         }
         [Input::Text("moveDisplayRow"), list, from, to, ref options @ ..] => {
-            let (held, _profile) = match options {
-                [] => (false, false),
-                [Input::Bool(held), Input::Bool(profile)] => (*held, *profile),
+            let held = match options {
+                [] => false,
+                [Input::Bool(held)] => *held,
                 _ => return None,
             };
             let id = identity(page, list)?;
-            #[cfg(feature = "language-server")]
-            let probe = _profile.then(loom_runtime::probe::Probe::start);
             let instance = instance(page, id)?;
             let id = loom_runtime::identity::InstanceId(id as u64);
             let (from, to) = (integer(from)?, integer(to)?);
@@ -1411,8 +1409,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 if sized { page.host_row_facts(id).ok()?; }
             }
             w.byte(1)?;
-            #[cfg(feature = "language-server")]
-            if let Some(probe) = probe { w.profile(probe)?; }
         }
         [Input::Text("releaseDisplayOrder"), Input::Int(id)] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
