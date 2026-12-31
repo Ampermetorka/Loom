@@ -141,7 +141,6 @@ public final class LoomClusterLine: LoomLineGeometry {
 
     public var typographicBounds: LoomLineMetrics { metrics }
     public var mixesDirections: Bool { containsRightToLeft && glyphs.contains { !$0.isRightToLeft } }
-    public var runsLeftToRight: Bool { !containsRightToLeft }
     public var glyphCount: Int { glyphs.count }
 
     public var directionRuns: [LoomLineRun] {
@@ -200,10 +199,6 @@ public final class LoomClusterLine: LoomLineGeometry {
 
     package static func inked(_ asks: [(line: LoomClusterLine, ranges: [NSRange])]) -> [Spot] {
         spots(asks.flatMap { line, ranges in ranges.map { (line, $0, true) } })
-    }
-
-    public func clusters(in text: NSString) -> [LoomLineCluster] {
-        glyphs.filter { !$0.isToken }.map { LoomLineCluster(location: $0.range.location, extent: LoomLineExtent(minX: $0.x, maxX: $0.x + $0.advance)) }
     }
 
     func fitted(in width: CGFloat, reserve: CGFloat = 0, truncation: LoomTextTruncation, token: () -> LoomClusterLine,
@@ -268,7 +263,6 @@ public struct LoomClusterBreaker {
             public let metrics: LoomLineMetrics
             public let cut: Range<Int>?
             public let flowsRightToLeft: Bool
-            public let startsRightToLeft: Bool
             public var flowWidth: CGFloat { metrics.inkWidth }
 
             fileprivate init(_ line: LoomClusterLine) {
@@ -276,7 +270,6 @@ public struct LoomClusterBreaker {
                 metrics = line.metrics
                 cut = line.cut
                 flowsRightToLeft = line.containsRightToLeft
-                startsRightToLeft = line.startsRightToLeft
             }
 
             fileprivate init(_ row: LoomLabelRow) {
@@ -284,7 +277,6 @@ public struct LoomClusterBreaker {
                 metrics = row.metrics
                 cut = row.cut
                 flowsRightToLeft = row.containsRTL
-                startsRightToLeft = row.startsRTL
             }
         }
 

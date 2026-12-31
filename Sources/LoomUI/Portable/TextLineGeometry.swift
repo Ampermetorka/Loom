@@ -92,13 +92,18 @@ struct TextLineGeometry<Line: LoomLineGeometry> {
                 }
                 rects.append(rect)
             }
-            let spans = line.splitSpans(part, skipsTokens: skipsTokens)
-            if !spans.isEmpty {
+            let spans = line.mixesDirections ? line.runSpans(part, skipsTokens: skipsTokens) : []
+            if spans.count > 1 {
                 for span in spans { append(span.lowerBound, span.upperBound) }
                 continue
             }
             let end = NSMaxRange(part)
+            let start = line.caret(at: part.location).primary
             var endOffset = line.caret(at: end).primary
+            if let span = spans.first, endOffset != 0, span.upperBound - span.lowerBound > abs(endOffset - start) + 0.5 {
+                append(span.lowerBound, span.upperBound)
+                continue
+            }
             if !overTiles, endOffset == 0, !reachesRightToLeftEnd(line, range: range, end: end) {
                 var index = end - 1
                 let lower = max(1, range.location)
@@ -107,7 +112,7 @@ struct TextLineGeometry<Line: LoomLineGeometry> {
                     index -= 1
                 }
             }
-            append(line.caret(at: part.location).primary, endOffset)
+            append(start, endOffset)
         }
         return rects
     }
@@ -119,16 +124,5 @@ struct TextLineGeometry<Line: LoomLineGeometry> {
         }
         guard last >= range.location, last < end else { return false }
         return line.directionRuns.contains { $0.isRightToLeft && NSLocationInRange(last, $0.range) }
-    }
-}
-
-extension LoomLineGeometry {
-    func splitSpans(_ selection: NSRange, skipsTokens: Bool = false) -> [ClosedRange<CGFloat>] {
-        guard mixesDirections else { return [] }
-        let spans = runSpans(selection, skipsTokens: skipsTokens)
-        guard spans.count == 1 else { return spans }
-        let start = caret(at: selection.location).primary
-        let end = caret(at: NSMaxRange(selection)).primary
-        return end != 0 && spans[0].upperBound - spans[0].lowerBound > abs(end - start) + 0.5 ? spans : []
     }
 }

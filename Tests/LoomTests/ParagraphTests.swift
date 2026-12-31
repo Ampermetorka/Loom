@@ -212,7 +212,7 @@ final class ParagraphTests: XCTestCase {
                     XCTAssertEqual(line.metrics, drawn.metrics, note)
                     XCTAssertEqual(line.cut, drawn.cut, note)
                     XCTAssertEqual(line.flowsRightToLeft, drawn.containsRightToLeft, note)
-                    XCTAssertEqual(line.startsRightToLeft, drawn.glyphs.first?.isRightToLeft ?? false, note)
+                    XCTAssertEqual(drawn.startsRightToLeft, drawn.glyphs.first?.isRightToLeft ?? false, note)
                 }
                 XCTAssertEqual(measurer.length, breaker.length)
                 for width in [5, 35, 72, 1000] as [CGFloat] {

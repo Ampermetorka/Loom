@@ -131,13 +131,13 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
             let count = breaker.count(at: start, width: lineWidth)
             let isLast = lines.count + 1 == limit && start + count < breaker.length
             if isLast { truncated = true }
+            let line: Line
             if isLast, !clips {
-                let fitted = fit(start, count, lineWidth)
-                truncationSource = fitted.source
-                append(fitted.line, isIndented: isIndented)
+                (line, truncationSource) = fit(start, count, lineWidth)
             } else {
-                append(breaker.line(at: start, count: count), isIndented: isIndented)
+                line = breaker.line(at: start, count: count)
             }
+            append(line, lineWidth: line.flowWidth, isIndented: isIndented)
             start += count
             if lines.count >= limit { break }
         }
@@ -155,10 +155,6 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
             let free = indent.free(index, width - line.flowWidth - origin.x)
             return CGPoint(x: origin.x + (align == .center ? free / 2 : free), y: origin.y)
         }
-    }
-
-    private mutating func append(_ line: Line, isIndented: Bool) {
-        append(line, lineWidth: line.flowWidth, isIndented: isIndented)
     }
 
     private mutating func append(_ line: Line, lineWidth: CGFloat, isIndented: Bool) {

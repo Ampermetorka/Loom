@@ -76,7 +76,7 @@ extension LoomClusterLine {
     }
 
     package func leftToRightSpan(of range: NSRange, in text: NSString) -> ClosedRange<CGFloat>? {
-        guard runsLeftToRight else { return nil }
+        guard !containsRightToLeft else { return nil }
         let start = caret(at: range.location).primary, end = caret(at: NSMaxRange(range)).primary
         return min(start, end)...max(start, end)
     }

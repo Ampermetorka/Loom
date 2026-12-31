@@ -55,14 +55,10 @@ package protocol LoomLineGeometry: AnyObject {
     var startsRightToLeft: Bool { get }
     var containsRightToLeft: Bool { get }
     var mixesDirections: Bool { get }
-    var runsLeftToRight: Bool { get }
-    var glyphCount: Int { get }
     var directionRuns: [LoomLineRun] { get }
-    var contextColorStart: Int? { get }
     func caret(at index: Int) -> LoomLineCaret
     func character(at point: CGPoint) -> Int
     func pen(flush: CGFloat, width: CGFloat) -> CGFloat
-    func clusters(in text: NSString) -> [LoomLineCluster]
 }
 
 extension LoomLineGeometry { package var heights: LoomLineMetrics { metrics } }
