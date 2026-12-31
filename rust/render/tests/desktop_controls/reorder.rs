@@ -59,7 +59,7 @@ impl Screen {
         self.ids(&[20., 60., 100., 140.].map(|y| (100., y)))
     }
 
-    fn line(&mut self) -> String {
+    fn across(&mut self) -> String {
         self.ids(&[25., 75., 125., 175.].map(|x| (x, 20.)))
     }
 
@@ -214,7 +214,7 @@ fn a_chip_drags_along_its_line_only() {
     screen.pull(25., 120.);
     assert!(screen.page.is_reordering() && !screen.lifts());
     screen.pull(130., 30.);
-    assert_eq!(screen.line(), "bcad");
+    assert_eq!(screen.across(), "bcad");
     screen.drop_at(130., 30.);
     assert_eq!(screen.events, ["move 0 2"]);
 }
@@ -222,10 +222,10 @@ fn a_chip_drags_along_its_line_only() {
 #[test]
 fn a_chip_drags_to_the_left_in_a_right_to_left_line() {
     let mut screen = Screen::open(CHIPS, Surface { right_to_left: true, ..surface(200., 200.) });
-    assert_eq!(screen.line(), "dcba");
+    assert_eq!(screen.across(), "dcba");
     screen.down(175., 20.);
     screen.pull(75., 20.);
-    assert_eq!(screen.line(), "dacb");
+    assert_eq!(screen.across(), "dacb");
     screen.drop_at(75., 20.);
     assert_eq!(screen.events, ["move 0 2"]);
 }
