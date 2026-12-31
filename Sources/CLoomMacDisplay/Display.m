@@ -1224,6 +1224,8 @@ id LoomMacRevealText(id ink, CAShapeLayer *mask, LoomMacRevealPaths paths) {
     return ink;
 }
 
+static double layerTime(LoomMacDisplay *display, CALayer *layer, double pageTime);
+
 static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMacImagePaint *paint, const LayerStyle *s) {
     dlClearMask(layer);
     CAShapeLayer *mask = paint->_reveal;
@@ -1245,7 +1247,7 @@ static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMac
     CAKeyframeAnimation *play = [CAKeyframeAnimation animationWithKeyPath:@"path"];
     play.values = paths;
     play.calculationMode = kCAAnimationDiscrete;
-    play.beginTime = [layer convertTime:CACurrentMediaTime() + (s->radii[1] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+    play.beginTime = layerTime(display, layer, s->radii[1]);
     play.duration = s->radii[2];
     play.autoreverses = (s->flags & (1 << 15)) != 0;
     play.repeatCount = s->radii[3];
@@ -1581,6 +1583,10 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, CALayer *layer, NSSt
     return play;
 }
 
+static double layerTime(LoomMacDisplay *display, CALayer *layer, double pageTime) {
+    return [(layer.superlayer ? layer : display->_root) convertTime:CACurrentMediaTime() + (pageTime - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+}
+
 static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length, double delay, const double *clock) {
     const double (*rows)[7] = (const double (*)[7])bytes;
     size_t total = length / sizeof(*rows);
@@ -1626,9 +1632,8 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
             group.duration = delay + play.duration * play.repeatCount * (play.autoreverses ? 2 : 1);
             [layer addAnimation:group forKey:key];
         } else {
-            CALayer *timeline = layer.superlayer ? layer : display->_root;
-            if (clock && clock[0] != 0) play.beginTime = clock[1] == 0 ? 0 : [timeline convertTime:clock[1] fromLayer:nil];
-            else play.beginTime = [timeline convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+            if (clock && clock[0] != 0) play.beginTime = clock[1] == 0 ? 0 : [layer.superlayer ? layer : display->_root convertTime:clock[1] fromLayer:nil];
+            else play.beginTime = layerTime(display, layer, head[3]);
             [layer addAnimation:play forKey:key];
         }
         at += used;
@@ -1818,7 +1823,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
         releasePaint(dl);
     } else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) playLoops(display,layer,&((LoomDisplayShapeLayer *)layer)->_loops,NULL,0);
     else if ([layer isKindOfClass:LoomDisplayGradientLayer.class]) playLoops(display,layer,&((LoomDisplayGradientLayer *)layer)->_loops,NULL,0);
-    if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
+    if (layer.animationKeys.count || layer.mask.name || layer.speed != 1 || layer.beginTime != 0) { [layer removeFromSuperlayer]; retireObject(layer); return; }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
         uint32_t d = dl->_dirty;

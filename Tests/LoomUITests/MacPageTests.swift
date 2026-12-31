@@ -2069,6 +2069,66 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNil(view.menuEvent)
     }
 
+    private func plays(_ key: String, in layer: CALayer) -> [(layer: CALayer, play: CAAnimation)] {
+        let own = [layer, layer.mask].compactMap { $0?.animation(forKey: key).map { (layer, $0) } }
+        return own + (layer.sublayers ?? []).flatMap { plays(key, in: $0) }
+    }
+
+    private func awaitPlays(_ key: String, of host: any LoomPageView) throws -> [(layer: CALayer, play: CAAnimation)] {
+        let layer = try XCTUnwrap(host.layer), deadline = Date().addingTimeInterval(2)
+        while plays(key, in: layer).isEmpty, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            host.needsLayout = true
+            host.updateNow()
+        }
+        let found = plays(key, in: layer)
+        XCTAssertEqual(found.count, 1)
+        return found
+    }
+
+    func testAPageInsideALayerWithItsOwnClockRevealsItsTextNow() throws {
+        let document = try LoomCompiler.compile(#"VStack { Text(spans: [["text": "hello world"]]).keyframes(reveal: [0, 11], duration: 5) }.fillWidth().fillHeight()"#)
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "reveal", document: document, context: context(.light, original ? "off" : "reveal"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 120, height: 40), trust: .app)
+            defer { app.page?.close() }
+            let layer = try XCTUnwrap(app.platformView.layer)
+            layer.timeOffset = 100
+            app.startSources()
+            app.platformView.updateNow()
+            for (owner, play) in try awaitPlays("loom.kf.reveal", of: app.platformView) {
+                XCTAssertEqual(play.beginTime, owner.convertTime(CACurrentMediaTime(), from: nil), accuracy: 3, "\(original)")
+            }
+        }
+    }
+
+    func testALayerThatWasPausedLendsItsClockToNoOtherView() throws {
+        let document = try LoomCompiler.compile("""
+            state turn = 0
+            VStack {
+                if turn == 0 { Rect().fill(.accent).frame(width: 30, height: 10).keyframes(opacity: [1, 0.2], duration: 1, repeat: true) }
+                if turn == 1 { Rect().fill(.accent).frame(width: 30, height: 10).keyframes(opacity: [1, 0.2], duration: 9, delay: 5) }
+            }.fillWidth().fillHeight()
+            """)
+        let app = LoomApplicationPage(id: "clock", document: document, context: context(.light, "clock"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
+        let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host), layer = try XCTUnwrap(host.layer)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        _ = try awaitPlays("opacity", of: host)
+        host.pausesWhenInactive = true
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        host.pausesWhenInactive = false
+        app.set(["turn": 2])
+        host.updateNow()
+        XCTAssertTrue(plays("opacity", in: layer).isEmpty)
+        app.set(["turn": 1])
+        host.updateNow()
+        for (owner, play) in try awaitPlays("opacity", of: host) {
+            XCTAssertEqual(play.beginTime - owner.convertTime(CACurrentMediaTime(), from: nil), 5, accuracy: 0.5)
+        }
+    }
+
     func testHostsTakePressesFromBothPages() throws {
         let document = try LoomCompiler.compile("""
             state taps = 0
