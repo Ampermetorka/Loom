@@ -77,7 +77,9 @@ final class SpanMeasureTests: XCTestCase {
         XCTAssertGreaterThan(wrapped[2], 1)
         XCTAssertEqual(wrapped[1], line * wrapped[2], accuracy: 0.001)
         XCTAssertEqual(try size([large, plain], .null)[0], try size([large], .null)[0] + size([plain], .int(13))[0], accuracy: 2)
-        XCTAssertLessThan(try height([plain, .record(["text": .string("small"), "size": .int(9)])], .null), line)
+        for size in [9, 26] {
+            XCTAssertEqual(try height([plain, .record(["text": .string("other"), "size": .int(size)])], .null), try height([plain], .null), accuracy: 0.001, "\(size)")
+        }
     }
 
     func testSizeAndDrawingSizeAreAnsweredToo() throws {

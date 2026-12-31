@@ -173,8 +173,8 @@ public enum LoomTextMeasure {
         var height = result.size.height, isRendered = false
         if name == "text.measure", case let .record(record) = font { isRendered = record["rendered"]?.isTruthy == true }
         if !plan.drawing, !isRendered, case let .list(items) = spans, let first = items.first(where: { !LoomSpans.text($0).isEmpty }),
-           let run = Question(name, [.list([first]), args.count > 1 ? args[1] : .null])?.runs.first {
-            style.font = run.font.spec
+           let own = Question(name, [.list([first]), args.count > 1 ? args[1] : .null])?.runs.first?.font.spec, own != style.font {
+            style.font = own
             height = layout.loomSpanTextSize(.spans(LoomParsedSpans(plain: "x")), style: style, maxWidth: .greatestFiniteMagnitude, lineLimit: 1).map { $0.size.height * CGFloat(result.lines) } ?? height
         }
         let width = plan.rounded ? result.size.width.rounded(.up) : result.size.width
