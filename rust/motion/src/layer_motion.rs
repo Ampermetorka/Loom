@@ -2,6 +2,11 @@ use crate::number::{max, min};
 use crate::{Curve, Point, Rect, Size, transforms::Matrix};
 use std::collections::{HashMap, HashSet};
 
+pub mod mirror;
+mod playback;
+pub mod runs;
+mod values;
+
 pub fn axis_aligned(Matrix(m): Matrix) -> bool {
     [1, 2, 3, 4, 6, 7, 8, 9, 11].into_iter().all(|i| m[i] == 0.) && m[10] == 1. && m[15] == 1.
 }

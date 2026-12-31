@@ -209,6 +209,10 @@ fn finish(token: Option<u64>, finished: bool, out: &mut Output) {
     }
 }
 
+fn track_end(start: f64, timing: Timing) -> f64 {
+    (start + (timing.delay + timing.duration)).next_down().next_down()
+}
+
 #[derive(Clone, Debug)]
 pub struct FiniteTrack {
     pub start: f64,
@@ -221,6 +225,21 @@ pub struct FiniteTrack {
 }
 
 impl FiniteTrack {
+    pub fn between(property: Property, from: f64, to: f64, start: f64, timing: Timing) -> Option<Self> {
+        if !from.is_finite() || !to.is_finite() || !start.is_finite()
+            || timing.delay != 0.0 || timing.duration <= 0.0 || !timing.is_playable()
+        {
+            return None;
+        }
+        let from = property.constrained(from);
+        let to = property.constrained(to);
+        if from == to {
+            return None;
+        }
+        let start = swift::max(0.0, start);
+        Some(Self { start, end: track_end(start, timing), from, to, property, timing: timing.playback(), frames: None })
+    }
+
     pub fn has_keyframes(&self) -> bool { self.frames.is_some() }
 
     pub fn value(&self, time: f64) -> f64 {
@@ -391,7 +410,7 @@ impl Timeline {
         self.layers[layer].model[change.property.index()] = to;
         match change.timing {
             Some(timing) if timing.duration > 0.0 && (change.frames.as_ref().is_some_and(|frames| !frames.keyframes.is_empty()) || from != to) => {
-                let end = (now + (timing.delay + timing.duration)).next_down().next_down();
+                let end = track_end(now, timing);
                 if *grouped != Some(timing) {
                     self.groups += 1;
                     *grouped = Some(timing);
@@ -520,4 +539,68 @@ fn searched(frames: &[Keyframe], fraction: f64) -> usize {
         low += 1;
     }
     low
+}
+
+#[cfg(test)]
+mod finite_track_tests {
+    use super::{Change, FiniteTrack, LayerState, Output, Property, Timeline, Timing};
+    use crate::timing::{Kind, Preset};
+
+    #[test]
+    fn between_matches_committed_snapshot() {
+        let linear = Timing::new(Kind::Timing(Preset::Linear), 2.0, 0.0);
+        let spring = Timing::spring(0.7, 0.4, 0.0);
+        for (property, from, to, start, timing) in [
+            (Property::PositionX, -16.0, 4.0, -1.0, linear),
+            (Property::PositionY, 8.0, -32.0, 3.0, spring),
+            (Property::Opacity, -0.5, 2.0, 4.0, spring),
+        ] {
+            let mut timeline = Timeline::new();
+            let mut model = LayerState::default();
+            match property {
+                Property::PositionX => model.position_x = from,
+                Property::PositionY => model.position_y = from,
+                Property::Opacity => model.opacity = from,
+            }
+            let layer = timeline.make_layer(model);
+            let change = Change { layer, property, destination: to, timing: Some(timing), frames: None, token: None };
+            timeline.commit(start, &[change], &mut Output::default());
+            let expected = timeline.finite_track(layer, property).unwrap();
+            let actual = FiniteTrack::between(property, from, to, start, timing).unwrap();
+            assert_eq!(actual.start, expected.start);
+            assert_eq!(actual.end, expected.end);
+            assert_eq!(actual.to, expected.to);
+            assert!(!actual.has_keyframes());
+            for now in [
+                expected.start - 1.0,
+                expected.start,
+                expected.start + timing.duration / 4.0,
+                expected.start + timing.duration / 2.0,
+                expected.end.next_down(),
+                expected.end,
+                expected.end + 1.0,
+            ] {
+                assert_eq!(actual.value(now), expected.value(now), "{property:?} at {now}");
+            }
+        }
+    }
+
+    #[test]
+    fn between_rejects_delayed_stationary_and_invalid_tracks() {
+        let linear = Kind::Timing(Preset::Linear);
+        let timing = Timing::new(linear, 1.0, 0.0);
+        for (property, from, to, start, timing) in [
+            (Property::PositionX, 0.0, 1.0, 0.0, Timing::new(linear, 1.0, 0.1)),
+            (Property::PositionX, 0.0, 1.0, 0.0, Timing::new(linear, 0.0, 0.0)),
+            (Property::PositionX, 0.0, 1.0, 0.0, Timing::new(linear, f64::NAN, 0.0)),
+            (Property::PositionX, 0.0, 1.0, 0.0, Timing::new(Kind::Bezier(-1.0, 0.0, 1.0, 1.0), 1.0, 0.0)),
+            (Property::PositionX, 0.0, 1.0, f64::INFINITY, timing),
+            (Property::PositionX, f64::NAN, 1.0, 0.0, timing),
+            (Property::PositionX, 0.0, f64::INFINITY, 0.0, timing),
+            (Property::PositionX, 4.0, 4.0, 0.0, timing),
+            (Property::Opacity, -0.5, -0.1, 0.0, timing),
+        ] {
+            assert!(FiniteTrack::between(property, from, to, start, timing).is_none());
+        }
+    }
 }
