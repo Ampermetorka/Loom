@@ -137,6 +137,7 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
+    var focusedFieldId: String? { get }
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }

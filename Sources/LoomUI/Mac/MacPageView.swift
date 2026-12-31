@@ -387,6 +387,7 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
     func firstTextInputResponder() -> LoomPlatformResponder? {
         guard let id = firstEditor else { return nil }
         return isEditable || send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) ? self : nil
+    var focusedFieldId: String? { window?.firstResponder === self ? session.value(of: FocusPlan.focusedFieldSlot)?.asString.flatMap { $0.isEmpty ? nil : $0 } : nil }
     func focusField(id: String, selectAll: Bool) -> Bool {
         guard !id.isEmpty, let window, send([.int(16), .string(id), .int(selectAll ? 1 : 0)]) else { return false }
         return window.makeFirstResponder(self)
