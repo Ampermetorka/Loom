@@ -33,6 +33,29 @@ fn whole(file: &[u8]) -> Result<Vec<u32>, Error> {
 }
 
 #[test]
+fn a_title_before_adts_keeps_the_same_frames_and_file_limit() {
+    let frame = [
+        0xff, 0xf1, 0x50, 0x80, 1, 0xbf, 0xfc, 0x21, 0x10, 4, 0x60, 0x8c, 0x1c,
+    ];
+    let audio = frame.repeat(2);
+    let mut file = b"ID3\x03\0\0\0\0\0\x0cTIT2\0\0\0\x02\0\0\0A".to_vec();
+    file.extend(&audio);
+    let expected = decode_file(&audio, Limits::STANDARD).unwrap();
+    assert_eq!(expected.samples.len(), 2 * 1024 * 2);
+    assert_eq!(decode_file(&file, Limits::STANDARD).unwrap(), expected);
+    assert_eq!(
+        loom_audio_payload::decode_adts(&file, Limits::STANDARD).unwrap(),
+        expected
+    );
+    assert_eq!(read(&file).unwrap(), whole(&audio).unwrap());
+    let limits = Limits {
+        max_file_bytes: file.len() as i64 - 1,
+        ..Limits::STANDARD
+    };
+    assert_eq!(decode_file(&file, limits), Err(Error::LimitExceeded));
+}
+
+#[test]
 fn a_sound_read_into_a_buffer_has_the_samples_or_the_error_of_the_whole_file() {
     let raw = wave(&[0.5, -0.0, 4.0, -4.0, 0.25, 1.0]);
     let loud = wave(&[0.5, 4.5]);

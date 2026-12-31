@@ -7,22 +7,8 @@ use std::ops::Range;
 
 use crate::bits::Bits;
 
-pub(crate) fn audio_bytes(mut input: &[u8]) -> &[u8] {
-    if let Some(head) = input.first_chunk::<10>() {
-        if &head[..3] == b"ID3" {
-            let n = head[6..10]
-                .iter()
-                .fold(0usize, |size, b| size << 7 | usize::from(b & 127));
-            input = input
-                .get(n + if head[5] & 16 == 0 { 10 } else { 20 }..)
-                .unwrap_or_default();
-        }
-    }
-    input
-}
-
 fn metadata(input: &[u8]) -> Result<(&[u8; 34], &[u8]), Error> {
-    let mut input = audio_bytes(input)
+    let mut input = crate::after_id3(input)
         .strip_prefix(b"fLaC")
         .ok_or(Error::BadMagic)?;
     let mut stream = None;

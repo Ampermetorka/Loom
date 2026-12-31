@@ -482,10 +482,10 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
-    if Container::sniff(input) != Some(Container::Aac) {
+    let mut data = crate::after_id3(input);
+    if Container::sniff(data) != Some(Container::Aac) {
         return Err(Error::BadMagic);
     }
-    let mut data = input;
     let mut config = None;
     let mut packets = Vec::new();
     while !data.is_empty() {

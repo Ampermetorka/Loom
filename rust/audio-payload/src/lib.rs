@@ -275,6 +275,17 @@ fn copy_words(input: &[[u8; 4]], output: &mut [f32]) {
     }
 }
 
+fn after_id3(input: &[u8]) -> &[u8] {
+    let Some(head) = input.first_chunk::<10>().filter(|h| h.starts_with(b"ID3")) else {
+        return input;
+    };
+    let size = head[6..10]
+        .iter()
+        .fold(0usize, |size, b| size << 7 | usize::from(b & 127));
+    let overhead = if head[5] & 16 == 0 { 10 } else { 20 };
+    input.get(size + overhead..).unwrap_or_default()
+}
+
 pub fn decode_file(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     open_file(input, limits)?.checked_payload(input, limits)
 }
@@ -283,12 +294,16 @@ pub fn open_file(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
+    let audio = after_id3(input);
     match Container::sniff(input) {
         Some(Container::Wav) => open_wave(input, limits),
         Some(Container::Caf) => caf::open(input, limits),
         Some(Container::M4a) => movie::open(input, limits),
         Some(Container::Aac) => aac::open(input, limits),
-        None if flac::audio_bytes(input).starts_with(b"fLaC") => flac::open(input, limits),
+        None if audio.starts_with(b"fLaC") => flac::open(input, limits),
+        None if audio.len() < input.len() && Container::sniff(audio) == Some(Container::Aac) => {
+            aac::open(input, limits)
+        }
         None if input.starts_with(b"FORM") => interchange::open(input, limits),
         None if input.starts_with(b"OggS") => vorbis::open_ogg(input, limits),
         None => mp3::open(input, limits),
