@@ -238,8 +238,17 @@ impl Plan {
                     return Step::Enter(replaced);
                 }
                 let glyph = view(glyph);
-                let revived = leaving.iter().position(|g| {
-                    g.animates && (g.x - glyph.x).abs() < 0.01 && (g.y - glyph.y).abs() < 0.01 && g.segment == glyph.segment
+                let find = |x: f64| {
+                    leaving.iter().position(|g| {
+                        g.animates
+                            && (g.x - x).abs() < 0.01
+                            && (g.y - glyph.y).abs() < 0.01
+                            && g.segment == glyph.segment
+                    })
+                };
+                let revived = find(glyph.x).or_else(|| {
+                    let prior = view(&old[replaced?]);
+                    (prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
                 });
                 if let Some(i) = replaced {
                     if revived.is_none() && view(&old[i]).animates {
@@ -372,7 +381,9 @@ impl CounterRoll {
                 self.outgoing.push_back(take(i).moved(piece, time, true).animated(gone, time));
             }
             if let Some(back) = revived {
-                *piece = back.animated(ContentPose::REST, time);
+                *piece = back
+                    .moved(piece, time, false)
+                    .animated(ContentPose::REST, time);
             } else {
                 piece.from = ContentPose::away(plan.direction);
                 piece.start = time;
@@ -558,6 +569,28 @@ mod tests {
         assert_eq!(replaced.0, "0");
         assert_eq!(replaced.1, arriving.1);
         assert_eq!(text(&quick, MIDDLE + FINISH), "20");
+    }
+
+    #[test]
+    fn a_reversing_badge_keeps_the_digits_on_screen_across_a_width_change() {
+        for (from, to) in [("9", "10"), ("10", "9")] {
+            let mut badge = roll(from, to, false);
+            let visible = |badge: &CounterRoll| {
+                let mut glyphs = badge
+                    .glyphs(MIDDLE)
+                    .map(|g| (g.text.to_owned(), g.x, g.pose))
+                    .collect::<Vec<_>>();
+                glyphs.sort_by(|a, b| a.0.cmp(&b.0));
+                glyphs
+            };
+            let before = visible(&badge);
+            badge.change(whole(from), false, MIDDLE);
+            assert_eq!(visible(&badge), before);
+            assert_eq!(text(&badge, MIDDLE + FINISH), from);
+            for (i, glyph) in badge.glyphs(MIDDLE + FINISH).enumerate() {
+                assert_eq!(glyph.x, 10. * i as f64);
+            }
+        }
     }
 
     #[test]
