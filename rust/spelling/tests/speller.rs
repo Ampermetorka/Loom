@@ -356,6 +356,18 @@ fn invisible_and_unbreakable_hyphens_and_loose_marks_are_no_mistakes() {
 }
 
 #[test]
+fn a_cyrillic_fallback_uses_the_cyrillic_dictionary_of_the_language() {
+    let folder = Folder::new(&[
+        ("uz.aff", "SET UTF-8\n"),
+        ("uz.dic", "1\nsalom\n"),
+        ("uz_Cyrl_UZ.aff", "SET UTF-8\n"),
+        ("uz_Cyrl_UZ.dic", "1\nсалом\n"),
+    ]);
+    let speller = folder.speller();
+    assert_eq!(marked(&speller, "салом саолм"), ["саолм"]);
+}
+
+#[test]
 fn nothing_is_marked_until_the_dictionary_is_there() {
     let speller = Speller::of(Script::Latin, english());
     let (line, word) = (units("wrold and wrold"), units("wrold"));

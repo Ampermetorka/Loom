@@ -158,7 +158,7 @@ pub fn choose<'a, T>(
 ) -> Vec<&'a T> {
     let is_ours = |tag: &str| Script::of_tag(tag) == Some(script);
     let best = |wanted: &str| {
-        if let Some(file) = files.get(wanted) {
+        if let Some(file) = files.get(wanted).filter(|_| is_ours(wanted)) {
             return Some(file);
         }
         let own = language(wanted);
