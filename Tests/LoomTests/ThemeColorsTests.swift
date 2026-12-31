@@ -163,9 +163,6 @@ final class ThemeColorsTests: XCTestCase {
         for bad in [nil, LoomRect.null, LoomRect(x: 0, y: 0, width: 0, height: 4), LoomRect(x: .nan, y: 0, width: 2, height: 2), LoomRect(x: 0, y: 0, width: .infinity, height: 2)] as [LoomRect?] {
             XCTAssertEqual(LoomTextMeasure.rectValue(bad), .null)
         }
-        XCTAssertEqual(LoomTextMeasure.inkScale(2), 2)
-        XCTAssertEqual(LoomTextMeasure.inkScale(16), 16)
-        for bad in [Value.int(0), -1, 16.5, .double(.nan), .null] { XCTAssertNil(LoomTextMeasure.inkScale(bad)) }
         XCTAssertEqual(LoomTextMeasure.frameValue(y: 13, width: 10.2, height: 16, line: 0, lineLimit: 1, startsRightToLeft: false, containsRightToLeft: true),
                        .record(["y": 13.0, "width": 11.0, "height": 16.0, "rtl": true]))
         XCTAssertEqual(LoomTextMeasure.fontMetricsValue(ascender: 12, descender: -3, leading: 0, capHeight: 9, xHeight: 6),

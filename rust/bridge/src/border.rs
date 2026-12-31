@@ -301,8 +301,7 @@ crate::border! {
     answer loom_color_transform = crate::page::color::transform;
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
-    answer loom_text_feature_tags = crate::page::fonts::features;
-    answer loom_text_weights = crate::page::fonts::weights;
+    answer loom_text_question = crate::page::fonts::question;
     answer loom_markdown_template = crate::markdown::template;
     answer loom_markdown_insert = crate::markdown::insert;
     answer loom_markdown_substitute = crate::markdown::substitute;
@@ -5579,24 +5578,14 @@ control_calls! {
             }))
         })).unwrap_or_default()
     };
-    fn loom_text_span_font(data:*const u8,count:usize,scalar:bool,out:*mut u32,length:usize) -> usize = 0,
-        if overlaps(data,count,out,length) { 0 } else {
-            lend(data,count,|data|lend_mut(out,length,|out|data.zip(out).and_then(|(data,out)|crate::page::fonts::merge(data,scalar,out)).unwrap_or(0)))
-        };
-    fn loom_text_limits() -> loom_runtime::environment::TextLimits = Default::default(), loom_runtime::environment::LIMITS;
-    fn loom_text_ink_scale(scale:f64) -> f64 = 0., loom_runtime::environment::ink_scale(scale).unwrap_or(0.);
-    fn loom_text_width(width:f64) -> f64 = f64::MAX, loom_runtime::environment::positive_width(width).unwrap_or(f64::MAX);
-    fn loom_text_limit(count:i64) -> i64 = 0, loom_runtime::environment::line_limit(count);
+    fn loom_text_limits() -> usize = 0, loom_runtime::environment::LIMITS.clusters;
+    fn loom_text_room(width:f64,lines:i64) -> crate::page::fonts::Room = Default::default(), crate::page::fonts::Room::new(width, lines);
     fn loom_text_outline(x:f64,y:f64,width:f64,height:f64,scale:f64) -> loom_runtime::environment::InkBounds = Default::default(),
         loom_runtime::environment::outline(x, y, width, height, scale);
     fn loom_text_measurement(key:*const u8,length:usize) -> loom_runtime::environment::TextMeasurement = Default::default(),
         code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name).unwrap_or_default());
     fn loom_text_answer_width(plan:loom_runtime::environment::TextMeasurement,width:f64,height:f64,lines:i64) -> f64 = -1.,
         plan.width(width, height, lines).unwrap_or(-1.);
-    fn loom_text_font_size(n:f64) -> f64 = 13., crate::page::fonts::size(n);
-    fn loom_text_font(n:f64,kern:f64,name:usize,style:usize,markdown:usize,design:*const u8,d:usize,truncation:*const u8,t:usize)
-        -> crate::page::fonts::Font = Default::default(),
-        lend(design,d,|a|lend(truncation,t,|b|crate::page::fonts::font(n,kern,name,style,markdown,a.unwrap_or_default(),b.unwrap_or_default())));
 }
 
 use crate::find_text;

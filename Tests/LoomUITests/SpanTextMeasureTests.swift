@@ -76,7 +76,7 @@ final class SpanTextMeasureTests: XCTestCase {
 
     func testShapedSpansKeepNumericAndPlainItems() throws {
         let spans: [Value] = [.record(["text": .int(12)]), .string(" files")]
-        XCTAssertEqual(LoomTextMeasure.attributed(spans, font: .int(13))?.string, "12 files")
+        XCTAssertEqual(LoomTextMeasure.Question("text.clusters", [.list(spans), .int(13)])?.runs.map(\.text), ["12", " files"])
         let small = try theme()
         var large = small
         large.nativeFonts["probe"] = try XCTUnwrap(NSFont(name: "Georgia", size: 28))

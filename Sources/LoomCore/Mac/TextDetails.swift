@@ -5,16 +5,13 @@ struct TextDetails {
     struct Question: Hashable {
         let name: String
         let args: [KConstant]
-        let style: LoomTextMeasure.StyleKey?
-        let spans: LoomTextMeasure.StyleKey?
+        let fonts: Int?
 
-        init?(_ name: String, _ args: [Value], fonts: LoomTextFontProvider? = nil) {
-            let source = args.first ?? .null, font = args.count > 1 ? args[1] : .null
-            guard TextDetails.short.contains(name) || TextDetails.keeps(source) else { return nil }
+        init?(_ name: String, _ args: [Value], fonts: Int? = nil) {
+            guard TextDetails.short.contains(name) || TextDetails.keeps(args.first ?? .null) else { return nil }
             self.name = name
             self.args = args.map { KConstant(value: $0) }
-            style = LoomTextMeasure.styleKey(font, fonts: fonts)
-            spans = source.asList.flatMap { LoomTextMeasure.spanStyleIdentity($0, base: font, fonts: fonts) }
+            self.fonts = fonts
         }
     }
 
@@ -50,6 +47,12 @@ struct TextDetails {
         guard count <= Self.answerLimit else { return }
         if recent.count >= Self.capacity || records + count > Self.recordLimit { (earlier, recent, records) = (recent, [:], 0) }
         if recent.updateValue(answer, forKey: question) == nil { records += count }
+    }
+}
+
+extension LoomTextMeasure.Question {
+    func words(_ fonts: LoomTextFontProvider?) -> LoomTypesetter.Text {
+        LoomTypesetter.Text(runs.map { LoomTypesetter.Run($0.text, font: LoomTextMeasure.font($0.font, fonts: fonts), kern: $0.font.kern) })
     }
 }
 #endif

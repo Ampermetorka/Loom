@@ -85,9 +85,12 @@ func same(_ a: Value, _ b: Value) -> Bool {
     }
 }
 
-class Fonts: LoomTextFontProvider {
+class Fonts: LoomEnvironment, LoomTextFontProvider {
     let loomTextStyles = ["title"]
     var family = "Georgia"
+    var textFontsKey: Int? { family.hashValue }
+
+    func localized(_ key: String) -> String { key }
 
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {
         guard style == "title" else { return nil }

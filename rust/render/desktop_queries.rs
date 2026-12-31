@@ -6,7 +6,7 @@ use super::{
 };
 use crate::desktop::text::{self, LoomTextGlyph};
 use loom_render::{
-    page_font::PageFont,
+    page_font::{Look, PageFont},
     page_text::{FieldLines, TextRequest, requested_alone},
     runtime::Theme,
     text::{
@@ -40,61 +40,9 @@ fn property(key: u16, value: Value) -> EvaluatedProperty {
     EvaluatedProperty { key, value, action: None, binding: None }
 }
 
-#[derive(Clone, Default)]
-struct Look<'a> {
-    fields: Vec<(&'a str, Value)>,
-    is_rounded: bool,
-}
+struct Asked<'a>(Look<'a>);
 
-impl<'a> Look<'a> {
-    fn new(values: Values<'a>, font: Value) -> Result<Self, Error> {
-        let mut look = Self::default();
-        look.add(values, font)?;
-        Ok(look)
-    }
-
-    fn set(&mut self, name: &'a str, value: Value) {
-        if name == "design" {
-            self.is_rounded = false;
-        }
-        self.fields.retain(|(field, _)| *field != name);
-        self.fields.push((name, value));
-    }
-
-    fn add(&mut self, values: Values<'a>, font: Value) -> Result<(), Error> {
-        if let Value::Record(id) = font {
-            let (keys, fields) = values.record(id).map_err(|_| Error::Index)?;
-            for (&key, &value) in keys.iter().zip(fields) {
-                self.set(values.string(key).map_err(|_| Error::Index)?, value);
-            }
-        } else if values.double(font).is_some() {
-            self.set("size", font);
-        }
-        Ok(())
-    }
-
-    fn of_run(&self, values: Values<'a>, run: Value) -> Result<Self, Error> {
-        let mut look = self.clone();
-        if let Value::Record(_) = run {
-            let own = Self::new(values, run)?;
-            let rounded = values.truth(own.field("rounded")).map_err(|_| Error::Index)?;
-            loom_render::page_font::span_font(
-                |name| Some(own.field(name)).filter(|v| *v != Value::Null),
-                rounded,
-                |name, value| {
-                    look.set(name, value.unwrap_or(Value::Null));
-                    if value.is_none() { look.is_rounded = true; }
-                },
-            );
-            look.add(values, own.field("font"))?;
-        }
-        Ok(look)
-    }
-
-    fn field(&self, name: &str) -> Value {
-        self.fields.iter().find(|(field, _)| *field == name).map_or(Value::Null, |&(_, value)| value)
-    }
-
+impl<'a> Asked<'a> {
     fn properties(&self) -> Vec<EvaluatedProperty> {
         let keys = [
             ("style", 24),
@@ -106,22 +54,22 @@ impl<'a> Look<'a> {
             ("truncation", TRUNCATION),
             ("markdown", 67),
         ];
-        let known = keys.map(|(name, key)| property(key, self.field(name)));
+        let known = keys.map(|(name, key)| property(key, self.0.field(name)));
         known.into_iter().filter(|p| p.value != Value::Null).collect()
     }
 
     fn font(&self, values: Values<'a>, properties: &[EvaluatedProperty]) -> Result<PageFont<'a>, Error> {
-        let is_on = |name| values.truth(self.field(name)).map_err(|_| Error::Index);
+        let is_on = |name| values.truth(self.0.field(name)).map_err(|_| Error::Index);
         let mut font = PageFont::local(properties, values)?;
         if font.style.is_none() {
             font.size.get_or_insert(13.);
             font.weight.get_or_insert("regular");
         }
         let (mut is_monospaced, digits) = (is_on("monospaced")?, is_on("digits")?);
-        if self.is_rounded {
+        if self.0.is_rounded {
             font.design = Some("rounded");
         }
-        if let Value::String(name) = self.field("name") {
+        if let Value::String(name) = self.0.field("name") {
             let name = values.string(name).map_err(|_| Error::Index)?.to_lowercase();
             if ["mono", "menlo", "courier"].iter().any(|part| name.contains(part)) {
                 (is_monospaced, font.design) = (true, None);
@@ -138,28 +86,28 @@ impl<'a> Look<'a> {
         let face = requested_alone(values, &properties, font, String::new(), Value::Null, place(0.), |request| {
             face(&request)
         })??;
-        let kern = values.double(self.field("kern")).filter(|kern| kern.is_finite());
+        let kern = values.double(self.0.field("kern")).filter(|kern| kern.is_finite());
         Ok((face, kern.map_or(0., |kern| kern.clamp(-100., 100.) as f32)))
     }
 }
 
 fn facts(query: &TextQuery<'_>) -> Result<TextFacts, Error> {
     let values = query.values;
-    let look = Look::new(values, query.font)?;
+    let look = Asked(Look::new(values, query.font)?);
     if query.name == "text.font" {
         let metrics = look.face(values)?.0.metrics()?;
         let [ascent, descent, cap_height, x_height] =
             [metrics.ascent, metrics.descent, metrics.cap_height, metrics.x_height].map(f64::from);
         return Ok(TextFacts::Font(TextFont { ascent, descent, cap_height, x_height }));
     }
-    let is_rendered = values.truth(look.field("rendered")).map_err(|_| Error::Index)?;
+    let is_rendered = values.truth(look.0.field("rendered")).map_err(|_| Error::Index)?;
     let has_own_runs = match query.name {
         "text.drawingSize" => false,
         "text.measure" => !is_rendered,
         _ => true,
     };
     let mut properties = look.properties();
-    let cut = match look.field("truncation") {
+    let cut = match look.0.field("truncation") {
         Value::String(name) if !matches!(query.name, "text.lines" | "text.containerSize") => Cut::named(values.string(name).map_err(|_| Error::Index)?),
         _ => Cut::End,
     };
@@ -200,7 +148,7 @@ fn facts(query: &TextQuery<'_>) -> Result<TextFacts, Error> {
             }
             let start = runs.last().map_or(0, |run: &resources::Span<'_>| run.bytes.start + run.bytes.count);
             let bytes = TableRange { start, count: count.try_into().map_err(|_| Error::Limit)? };
-            let (face, kern) = look.of_run(values, item)?.face(values)?;
+            let (face, kern) = Asked(look.0.of_run(values, item)?).face(values)?;
             runs.push(resources::Span { bytes, face, gap: 0., kern, attachment: None });
         }
         let limit = match limit {

@@ -48,9 +48,10 @@ impl Host {
             _ => vec![look],
         };
         looks
-            .iter()
+            .into_iter()
             .map(|look| {
-                look.face(query.values)
+                Asked(look)
+                    .face(query.values)
                     .map(|(face, kern)| (face.family, face.size, face.weight, face.flags, kern))
             })
             .collect()

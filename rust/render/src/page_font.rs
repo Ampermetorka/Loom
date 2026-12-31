@@ -5,21 +5,56 @@ use loom_runtime::{
     values::Values,
 };
 
-pub fn span_font<T: Copy>(
-    mut get: impl FnMut(&'static str) -> Option<T>,
-    rounded: bool,
-    mut assign: impl FnMut(&'static str, Option<T>),
-) {
-    for name in ["size", "weight", "design", "monospaced", "digits", "features", "name", "kern", "style"] {
-        if let Some(value) = get(name) {
-            assign(name, Some(value));
+#[derive(Clone, Default)]
+pub struct Look<'a> {
+    fields: Vec<(&'a str, Value)>,
+    pub is_rounded: bool,
+}
+
+impl<'a> Look<'a> {
+    pub fn new(values: Values<'a>, font: Value) -> Result<Self, Error> {
+        let mut look = Self::default();
+        look.add(values, font)?;
+        Ok(look)
+    }
+
+    pub fn set(&mut self, name: &'a str, value: Value) {
+        self.is_rounded &= name != "design";
+        self.fields.retain(|(field, _)| *field != name);
+        self.fields.push((name, value));
+    }
+
+    fn add(&mut self, values: Values<'a>, font: Value) -> Result<(), Error> {
+        if let Value::Record(id) = font {
+            let (keys, fields) = values.record(id).map_err(|_| Error::Index)?;
+            for (&key, &value) in keys.iter().zip(fields) {
+                self.set(values.string(key).map_err(|_| Error::Index)?, value);
+            }
+        } else if values.double(font).is_some() {
+            self.set("size", font);
         }
+        Ok(())
     }
-    if let Some(mono) = get("mono") {
-        assign("monospaced", Some(mono));
+
+    pub fn of_run(&self, values: Values<'a>, run: Value) -> Result<Self, Error> {
+        let mut look = self.clone();
+        let Value::Record(_) = run else {
+            return Ok(look);
+        };
+        let own = Self::new(values, run)?;
+        for name in ["size", "weight", "design", "monospaced", "digits", "features", "name", "kern", "style", "mono"] {
+            let value = own.field(name);
+            if value != Value::Null {
+                look.set(if name == "mono" { "monospaced" } else { name }, value);
+            }
+        }
+        look.is_rounded |= values.truth(own.field("rounded")).map_err(|_| Error::Index)?;
+        look.add(values, own.field("font"))?;
+        Ok(look)
     }
-    if rounded {
-        assign("design", None);
+
+    pub fn field(&self, name: &str) -> Value {
+        self.fields.iter().find(|(field, _)| *field == name).map_or(Value::Null, |&(_, value)| value)
     }
 }
 

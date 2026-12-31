@@ -35,13 +35,11 @@ pub(crate) fn query<'a>(v: Values<'a>, name: &'a str, args: &[Value]) -> TextQue
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub struct TextLimits {
-    clusters: usize,
-    lines: usize,
-    ink: usize,
-    spans: usize,
+    pub clusters: usize,
+    pub lines: usize,
+    pub ink: usize,
+    pub spans: usize,
 }
 
 pub const LIMITS: TextLimits = TextLimits {
