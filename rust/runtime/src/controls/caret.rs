@@ -14,11 +14,11 @@ pub fn same_content(a: (&str, Grapheme), b: (&str, Grapheme)) -> bool {
     if a.0.is_ascii() && b.0.is_ascii() {
         return a.0.eq_ignore_ascii_case(b.0);
     }
-    a.0.chars()
+    loom_strings::canonical(a.0)
+        .chars()
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
-        .eq(b
-            .0
+        .eq(loom_strings::canonical(b.0)
             .chars()
             .flat_map(char::to_uppercase)
             .flat_map(char::to_lowercase))

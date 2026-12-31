@@ -1075,6 +1075,22 @@ fn write(edit: &mut TextEdit, text: &str) -> bool {
 }
 
 #[test]
+fn reformatting_an_accent_keeps_the_next_keystroke_after_the_same_letter() {
+    for (typed, at, formatted, expected) in [
+        ("re\u{301}union", 3, "RÉUNION", "RÉ-UNION"),
+        ("réunion", 2, "re\u{301}union", "re\u{301}-union"),
+        ("réunion", 2, "reunion", "reunion-"),
+    ] {
+        let mut field = FieldEditor::new(typed, false, 0, 1);
+        field.edit.select(at, at);
+        let mut synced = crate::controls::caret::SyncedText::default();
+        assert!(synced.receive(&UNICODE, &mut field, formatted).unwrap());
+        assert!(write(&mut field.edit, "-"));
+        assert_eq!(field.edit.text(), expected);
+    }
+}
+
+#[test]
 fn a_paste_keeps_only_the_accent_that_fits() {
     let mut edit = limited("e", 1);
     write(&mut edit, "\u{301}x");
