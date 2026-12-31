@@ -329,7 +329,7 @@ pub fn scale(id: u32, window: &mut Window, cx: &mut App) {
 fn fit(id: u32, scale: f32, window: &mut Window, cx: &App) {
     let Some(area) = AREAS.with_borrow(|areas| areas.get(&id).copied()) else { return };
     let least = minimum(id);
-    if area.is_lent || (scale == 1. && area.scaled_minimum == least) {
+    if area.is_lent {
         return;
     }
     if (least.is_none() && area.scaled_minimum.is_none()) || wm::settles(id) || !window.is_resizable() {
@@ -794,6 +794,24 @@ mod tests {
         cx.update(|window, cx| scale(90, window, cx));
         cx.run_until_parked();
         cx.update(|window, _| assert_eq!(content(window), extent(460., 550.)));
+        closed(90);
+        wm::closed(90);
+    }
+
+    #[test]
+    fn the_minimum_fits_a_smaller_screen_at_the_unchanged_interface_scale() {
+        let (_, mut cx) = TestAppContext::single().add_window_view(|_, _| gpui::Empty);
+        let [large, small] = [bounds(0., 0., 1920., 1040.), bounds(0., 0., 960., 516.)];
+        limit(90, 380., 550.);
+        tell(90, large);
+        cx.update(|window, _| window.set_bounds(bounds(20., 20., 380., 550.), None));
+        cx.run_until_parked();
+        for (work, least) in [(small, extent(380., 516.)), (large, extent(380., 550.))] {
+            tell(90, work);
+            cx.update(|window, cx| scale(90, window, cx));
+            cx.run_until_parked();
+            assert_eq!(AREAS.with_borrow(|areas| areas[&90].scaled_minimum), Some(least));
+        }
         closed(90);
         wm::closed(90);
     }
