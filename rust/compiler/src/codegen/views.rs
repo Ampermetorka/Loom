@@ -9,7 +9,9 @@ use super::{
     Codegen, CompileError, ComponentSlots, MAX_LOCALS, PRELUDE_BASE, Result, Scope, SlotBinding, error, refuse,
 };
 use crate::features::Kind;
-use crate::syntax::{Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, Stmt, TypeShape, View};
+use crate::syntax::{
+    Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, PureBinding, Stmt, TypeShape, View,
+};
 
 const IDENTITY_FIELDS: [&str; 2] = ["id", "key"];
 const SCALAR_ELEMENT_TYPES: [&str; 6] = ["string", "int", "double", "number", "bool", "date"];
@@ -157,22 +159,6 @@ fn slots_for(codegen: &mut Codegen<'_>, children: &[View], scope: &Scope, loc: L
     }
     let unused: BTreeSet<String> = bindings.keys().cloned().collect();
     Ok(ComponentSlots { scope: scope.clone(), bindings, unused: unused.into() })
-}
-
-fn has_static_repeat_bound(items: &Ast) -> bool {
-    match items {
-        Ast::List(_) | Ast::Record(_) => true,
-        Ast::Call(name, args, _) => match (name.as_str(), args.len()) {
-            ("slice", 3) => {
-                matches!((&args[1], &args[2]), (Ast::Literal(Value::Int(_)), Ast::Literal(Value::Int(_))))
-                    || has_static_repeat_bound(&args[0])
-            }
-            ("filter" | "sortBy" | "map", 2) => has_static_repeat_bound(&args[0]),
-            _ => false,
-        },
-        Ast::Ternary(_, yes, no) => has_static_repeat_bound(yes) && has_static_repeat_bound(no),
-        _ => false,
-    }
 }
 
 fn axis_of(
@@ -703,7 +689,11 @@ impl Codegen<'_> {
         if self.lints {
             let imported = self.imported_file(scope);
             if loc.offset < PRELUDE_BASE || imported.is_some() {
-                if is_dynamic && !has_static_repeat_bound(items) {
+                let bound = if is_dynamic { self.static_repeat_bound(items, scope) } else { Some(false) };
+                if bound != Some(false) {
+                    if bound.is_some() {
+                        self.func_bounded_repeats.insert(index_node);
+                    }
                     let collection = if let Ast::Ident(name, _) = items { name.as_str() } else { "items" };
                     let mut warning = error(
                         format!(
@@ -1623,6 +1613,51 @@ impl Codegen<'_> {
             inner.set_param(parameter, argument.clone(), scope.clone());
         }
         self.views(&body, &inner)
+    }
+
+    fn static_repeat_bound(&self, items: &Ast, scope: &Scope) -> Option<bool> {
+        let mut in_func = false;
+        let mut pending: Vec<(&Ast, i32, Option<&[String]>, &[PureBinding])> = vec![(items, scope.module(), None, &[])];
+        for _ in 0..4096 {
+            let Some((items, module, params, lets)) = pending.pop() else { return Some(in_func) };
+            match items {
+                Ast::List(_) | Ast::Record(_) => {}
+                Ast::Ternary(_, yes, no) => pending.extend([(&**yes, module, params, lets), (no, module, params, lets)]),
+                Ast::Ident(name, _) => {
+                    let index = lets.iter().rposition(|binding| binding.name == *name)?;
+                    pending.push((&lets[index].value, module, params, &lets[..index]));
+                }
+                Ast::Call(name, args, loc) => {
+                    let is_closure = match params {
+                        Some(params) => params.contains(name),
+                        None => self.closure(&Ast::Ident(name.clone(), *loc), scope).is_some(),
+                    };
+                    if is_closure {
+                        return None;
+                    }
+                    let symbol = self.symbol(name, module);
+                    if let Some(function) = self.pure_declaration(&symbol) {
+                        let lets = self.file.func_bindings.get(&symbol).map_or(&[][..], |bindings| bindings);
+                        pending.push((&function.body, self.origin(&symbol), Some(&function.params), lets));
+                        in_func = true;
+                        continue;
+                    }
+                    match (name.as_str(), args.len()) {
+                        ("slice", 3)
+                            if matches!(
+                                (&args[1], &args[2]),
+                                (Ast::Literal(Value::Int(_)), Ast::Literal(Value::Int(_)))
+                            ) => {}
+                        ("slice", 3) | ("filter" | "sortBy" | "map", 2) => {
+                            pending.push((&args[0], module, params, lets));
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     fn check_bound(&self, kind: NodeKind, value: &PropValue, e: &Ast, scope: &Scope, loc: Location) -> Result<()> {

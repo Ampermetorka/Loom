@@ -206,7 +206,7 @@ impl Codegen<'_> {
                 {
                     if parent_node.is_some_and(|p| matches!(p.kind, K::List | K::Hlist)) {
                         self.row_effects(&node.children, &mut effects);
-                    } else {
+                    } else if !self.func_bounded_repeats.contains(&index) {
                         let place =
                             format!("{}:{}:{}", warning.file.as_deref().unwrap_or(""), warning.line, warning.column);
                         if growing.is_none_or(|set| set.contains(&place)) && eager.insert(place) {

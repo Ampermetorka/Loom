@@ -128,6 +128,100 @@ fn top_level_let_list_is_bounded_only_if_unwritten() {
     }
 }
 
+fn eager_lines(source: &str) -> Vec<u32> {
+    warnings(source, Trust::App, true).iter().filter(|w| w.message.starts_with("This for loop builds every row at once")).map(|w| w.line as u32).collect()
+}
+
+#[test]
+fn a_func_that_returns_a_literal_list_is_bounded() {
+    let warned: Vec<_> = [
+        "func rows() = [len(items)]",
+        "func rows() = count(items) > 4 ? [0, 1] : [0]",
+        "func rows() = slice([1, 2], 0, len(items))",
+        "func rows() = filter([len(items) > 0 ? \"a\" : nil], x => x != nil)",
+        "func rows() {\n let all = [len(items)]\n return all\n}",
+        "func rows() {\n let some = len(items)\n return filter([some, 2], x => x > 0)\n}",
+        "func rows() {\n if len(items) > 0 { return [len(items)] }\n return [0]\n}",
+        "func base() = [len(items)]\nfunc rows() = map(base(), x => x)",
+    ]
+    .into_iter()
+    .filter(|funcs| {
+        !eager_lines(&format!("state items = []\n{funcs}\nVStack {{ for row in rows() {{ Text(\"\\(row)\") }} }}")).is_empty()
+    })
+    .collect();
+    assert_eq!(warned, [""; 0]);
+}
+
+#[test]
+fn a_func_without_a_literal_bound_still_warns() {
+    for funcs in [
+        "func rows() = items",
+        "func same(x) = x\nfunc rows() = same(items)",
+        "func rows() = len(items) > 0 ? [\"a\"] : items",
+        "func rows() {\n if len(items) > 0 { return items }\n return [\"b\"]\n}",
+        "func rows() {\n let all = items\n return all\n}",
+        "func rows() {\n let all = [\"a\"]\n let all = all + items\n return all\n}",
+        "func rows() = filter(items, x => x != nil)",
+        "func map(list, make: fn) = make(items)\nfunc rows() = map([\"a\"], x => x)",
+    ] {
+        let source = format!("state items = []\n{funcs}\nVStack {{ for row in rows() {{ Text(\"\\(row)\") }} }}");
+        let line = source.lines().count() as u32;
+        assert_eq!(eager_lines(&source), [line], "{source}");
+    }
+    let parameter = "state items = []\nfunc same(x) = x\nVStack { for row in same(items) { Text(row) } }";
+    assert_eq!(eager_lines(parameter), [3]);
+    let closure = "state items = []\nfunc make(x) = [\"a\"]\nfunc pick(x, make: fn) = make(x)\nVStack { for row in pick(items, v => v) { Text(row) } }";
+    assert_eq!(eager_lines(closure), [4]);
+    let component = "state items = []\nfunc rows() = [\"a\"]\ncomponent Box(rows) { VStack { for row in rows() { Text(row) } } }\nBox(rows: () => items)";
+    assert_eq!(eager_lines(component), [3]);
+    for (name, rest, closure) in [
+        ("map", ", x", "(a, b) => b"),
+        ("filter", ", x", "(a, b) => b"),
+        ("sortBy", ", x", "(a, b) => b"),
+        ("slice", ", x, 1", "(a, b, c) => b"),
+        ("slice", ", 0, 1", "(a, b, c) => items"),
+    ] {
+        let source = format!("state items = []\nfunc pick(x, {name}: fn) = {name}([\"a\"]{rest})\nVStack {{ for row in pick(items, {closure}) {{ Text(row) }} }}");
+        assert_eq!(eager_lines(&source), [3], "{source}");
+        let source = format!("state items = []\ncomponent Box(x, {name}) {{ VStack {{ for row in {name}([\"a\"]{rest}) {{ Text(row) }} }} }}\nBox(x: items, {name}: {closure})");
+        assert_eq!(eager_lines(&source), [2], "{source}");
+    }
+}
+
+#[test]
+fn a_loop_that_a_func_bounds_keeps_its_row_effects() {
+    for (func, rows, blurred) in [
+        ("x > 2 ? [\"s\"] : []", "for x in items { VStack { Text(\"a\")\n for b in badges(x) { Text(b).blur(4) } } }", false),
+        ("filter([\"s\"], b => x > 2)", "for x in items { VStack { Text(\"a\")\n for b in badges(x) { Text(b).blur(4) } } }", false),
+        ("[len(items) + x]", "for b in badges(1) { Text(\"\\(b)\").blur(4) }", true),
+    ] {
+        let source = format!("state items = [1, 2, 3]\nfunc badges(x) = {func}\nScrollView {{ List {{ {rows} }} }}");
+        assert_eq!(eager_lines(&source), [0; 0], "{source}");
+        let found = warnings(&source, Trust::App, true);
+        assert_eq!(found.iter().any(|w| w.message.starts_with("blur in every row of a List")), blurred, "{source}: {found:?}");
+    }
+}
+
+#[test]
+fn a_module_func_that_returns_a_literal_list_is_bounded() {
+    let libraries = Libraries::standard();
+    let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource {
+        id: "/modules/rows.loom".into(),
+        text: "func base(n) = [n]\nexport func rows(n) = base(n)\nexport component Rows(n) { for row in rows(n) { Text(\"\\(row)\") } }".into(),
+    });
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &libraries,
+        resolver: Some(&resolve),
+        source_id: None,
+        lints: true,
+        pixels: false,
+    };
+    let found = compile_with_performance_checks("import m from \"./rows.loom\"\nstate items = []\nVStack { m.Rows(n: len(items))\n for row in m.rows(len(items)) { Text(\"\\(row)\") } }", &options).unwrap().warnings;
+    assert!(found.iter().all(|w| !w.message.starts_with("This for loop builds")), "{found:?}");
+}
+
 #[test]
 fn eager_repeat_warning_identifies_module_file() {
     let libraries = Libraries::standard();
