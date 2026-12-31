@@ -28,7 +28,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(30);
 
-type Event = extern "C" fn(u32, u64, i32, i32);
+type Event = extern "C" fn(u32, u64, i32, u64);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Service {
@@ -408,7 +408,7 @@ fn perform(steps: Vec<Step>) {
                     link.state.sleep_delays.remove(&delay);
                 }
             }
-            Step::Tell(event, signal, id, on, delay) => event(signal, id, on.into(), delay as i32),
+            Step::Tell(event, signal, id, on, delay) => event(signal, id, on.into(), delay),
         }
     }
 }
@@ -464,7 +464,7 @@ fn ask(id: u64, request: Request) -> bool {
 }
 
 #[ffi_export]
-pub fn loom_session_observe(id: u64, event: extern "C" fn(u32, u64, i32, i32)) {
+pub fn loom_session_observe(id: u64, event: extern "C" fn(u32, u64, i32, u64)) {
     static START: Once = Once::new();
     START.call_once(|| {
         for link in [Service::Login.link(), Service::Display.link()] {
@@ -982,7 +982,7 @@ mod tests {
         );
     }
 
-    extern "C" fn unheard(_: u32, _: u64, _: i32, _: i32) {}
+    extern "C" fn unheard(_: u32, _: u64, _: i32, _: u64) {}
 
     struct Host {
         watchers: Watchers,
@@ -1228,12 +1228,17 @@ mod tests {
     #[test]
     fn no_state_is_locked_while_swift_is_called() {
         static HEARD: Mutex<Vec<(u32, u64, i32)>> = Mutex::new(Vec::new());
-        extern "C" fn probe(signal: u32, id: u64, on: i32, delay: i32) {
+        const DELAY: u64 = i32::MAX as u64 + 1;
+        extern "C" fn probe(signal: u32, id: u64, on: i32, delay: u64) {
             assert!(WATCHERS.try_lock().is_ok() && LINKS.try_lock().is_ok());
-            loom_session_allow_sleep(delay as u64);
+            assert_eq!(delay, DELAY);
+            loom_session_allow_sleep(delay);
             HEARD.lock().unwrap().push((signal, id, on));
         }
-        watchers(|watchers| watchers.watch(9, probe));
+        watchers(|watchers| {
+            watchers.last = DELAY - 1;
+            watchers.watch(9, probe)
+        });
         deliver(vec![Outcome::Sleep(true)]);
         loom_session_stop(9);
         deliver(vec![Outcome::Sleep(true)]);

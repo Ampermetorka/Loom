@@ -20,7 +20,7 @@ public final class HostSessionBus: DesktopSessionBus {
         let listening = watchers.add { watcher in
             if watcher.id == id { handler(watcher.signal, watcher.handled) }
         }
-        loom_session_observe(id) { signal, id, on, delay in HostSessionBus.shared.receive(signal, id: id, on: on == 1, delay: UInt64(delay)) }
+        loom_session_observe(id) { signal, id, on, delay in HostSessionBus.shared.receive(signal, id: id, on: on == 1, delay: delay) }
         return PlatformBlockObservation {
             listening.cancel()
             loom_session_stop(id)

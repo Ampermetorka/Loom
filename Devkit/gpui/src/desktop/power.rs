@@ -599,15 +599,15 @@ mod tests {
 
     fn folder(name: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("loom-power-{name}-{}", std::process::id()));
-        _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
         root
     }
 
     #[test]
     fn system_batteries_without_upower() {
         let root = folder("system");
+        assert_eq!(system_battery(&root.join("missing")), None);
         let read = |root: &Path| system_battery(root);
-        assert_eq!(read(&root), None);
         supply(&root, "AC", &["TYPE=Mains"]);
         supply(&root, "mouse", &["TYPE=Battery", "SCOPE=Device", "CAPACITY=10"]);
         supply(&root, "BAT1", &["TYPE=Battery", "PRESENT=0"]);
