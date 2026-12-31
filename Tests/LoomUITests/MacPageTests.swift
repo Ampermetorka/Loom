@@ -188,6 +188,49 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectTextMovingFromSRGBToP3AtTheSameScaleMatchesAFreshP3Window() throws {
+        let document = try LoomCompiler.compile(##"Text("Colour").foreground("#FF7700").font(size: 22)"##)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "colour"
+        let rect = CGRect(x: 0, y: 0, width: 180, height: 50)
+        func pixels(start: NSColorSpace) throws -> Data {
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.colorSpace = start
+            let app = LoomApplicationPage(id: "colour", document: document, context: context, initialState: [:], frame: rect, trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            window.contentView = host
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            let scale = window.backingScaleFactor
+            func text() throws -> Data {
+                host.layoutSubtreeIfNeeded()
+                var layers = [try XCTUnwrap(host.layer)]
+                while let layer = layers.popLast() {
+                    if let label = layer as? CATextLayer, label.string as? String == "Colour" {
+                        let space = LoomRasterSpace.of(host.window)
+                        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: label, native: (scale, space)))
+                        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
+                        XCTAssertTrue(bytes.contains { $0 != 0 })
+                        return bytes
+                    }
+                    layers += layer.sublayers ?? []
+                }
+                return try XCTUnwrap(nil as Data?, "No native text layer")
+            }
+            let initial = try text()
+            if start == .displayP3 { return initial }
+            window.colorSpace = .displayP3
+            host.viewDidChangeBackingProperties()
+            XCTAssertEqual(window.backingScaleFactor, scale)
+            let moved = try text()
+            XCTAssertNotEqual(initial, moved)
+            return moved
+        }
+        XCTAssertEqual(try pixels(start: .sRGB), try pixels(start: .displayP3))
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageTilesTheThemePattern() throws {
         let document = try LoomCompiler.compile(#"Rect().gradient(type: "wallpaper", phase: 0).fillWidth().fillHeight()"#)
         let pattern = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
