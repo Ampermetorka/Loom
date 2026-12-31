@@ -93,8 +93,27 @@ impl<'a> Quote<'a> {
         Ok(Some(quote))
     }
 
+    pub(super) fn measured(space: f64, header: bool) -> Self {
+        Self {
+            id: "",
+            color: [0.; 4],
+            space,
+            code: false,
+            collapsible: false,
+            secondary: None,
+            tertiary: None,
+            icon: None,
+            header: header.then_some(""),
+            link: None,
+        }
+    }
+
     fn header_space(&self) -> f64 {
         if self.header.is_some() { HEADER_SPACE } else { 0. }
+    }
+
+    fn header_room(&self, width: f64) -> f64 {
+        width + self.header.map_or(0., |_| self.space * 2. + GAP)
     }
 
     fn title(&self, title: Face<'_>) -> Result<Option<Title>, Error> {
@@ -149,7 +168,7 @@ impl<'a> Quoted<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Quotes<'q, 'a> {
     pub ranges: &'q [Quoted<'a>],
     pub length: u32,
@@ -171,22 +190,28 @@ impl<'a> Quotes<'_, 'a> {
         self.at(byte).map_or(0., |index| self.ranges[index].quote.space * 2. + GAP)
     }
 
+    pub(super) fn titles(&self, face: Face<'_>) -> Result<Vec<(Option<Title>, f64)>, Error> {
+        let titled = |part: &Quoted<'_>| {
+            let title = part.quote.title(face)?;
+            let width = title.as_ref().map(|title| title.block.measured_line(0, false)).transpose()?;
+            Ok((title, part.quote.header_room(width.map_or(0., |line| line.width.ceil()))))
+        };
+        self.ranges.iter().map(titled).collect()
+    }
+
+    pub(super) fn widths(&self, widths: impl Iterator<Item = f64>) -> Vec<(Option<Title>, f64)> {
+        self.ranges.iter().zip(widths).map(|(part, width)| (None, part.quote.header_room(width.ceil()))).collect()
+    }
+
     pub(super) fn layout(
         &self,
         block: &ShapedText,
-        title: Face<'_>,
+        mut titles: Vec<(Option<Title>, f64)>,
         ends: impl Iterator<Item = u32>,
         [line_height, spacing]: [f64; 2],
         limit: usize,
         clips: bool,
     ) -> Result<Layout<'a>, Error> {
-        let mut titles = Vec::with_capacity(self.ranges.len());
-        for part in self.ranges {
-            let title = part.quote.title(title)?;
-            let width = title.as_ref().map(|title| title.block.measured_line(0, false)).transpose()?;
-            let room = part.quote.header.map_or(0., |_| part.quote.space * 2. + GAP);
-            titles.push((title, width.map_or(0., |line| line.width.ceil()) + room));
-        }
         let mut widths = Vec::new();
         let [ascent, descent] = block.measure_lines(&mut widths)?;
         let mut bands = Vec::with_capacity(widths.len());
@@ -260,6 +285,7 @@ impl<'a> Quotes<'_, 'a> {
         let boxes = boxed
             .into_iter()
             .map(|(part, frame)| QuoteFrame {
+                part,
                 frame: Frame { width: widest, ..frame },
                 quote: self.ranges[part].quote,
                 title: titles[part].0.take(),
@@ -274,7 +300,8 @@ impl<'a> Quotes<'_, 'a> {
 }
 
 pub(super) struct QuoteFrame<'a> {
-    frame: Frame,
+    pub part: usize,
+    pub frame: Frame,
     quote: Quote<'a>,
     pub title: Option<Title>,
 }
@@ -474,10 +501,7 @@ mod tests {
         quotes
             .layout(
                 &block,
-                Face {
-                    weight: 500.,
-                    ..FACE
-                },
+                quotes.titles(Face { weight: 500., ..FACE }).unwrap(),
                 ends,
                 [16., 2.],
                 limit,

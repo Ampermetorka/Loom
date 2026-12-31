@@ -153,7 +153,7 @@ final class TextLayout {
             ? kept.map { max(ink, $0.lowerBound)..<$0.upperBound } : nil
     }
 
-    fileprivate init(laid key: Typesetter.Key, shaper: HostTextShaper, rows: inout [LoomLaidLine]) {
+    fileprivate init(laid key: Typesetter.Key, titles: [CGFloat?], shaper: HostTextShaper, rows: inout [LoomLaidLine]) {
         let face = key.base ?? key.spans.first?.face ?? Face(family: "", size: 13, weight: 400)
         self.face = face
         let ask = LoomLayAsk(width: key.width, indent: key.indent, line_height: key.lineHeight ?? -1, limit: UInt32(clamping: max(0, key.limit)),
@@ -161,10 +161,15 @@ final class TextLayout {
         let borrowed = loom_ink_begin()
         defer { if borrowed { loom_ink_end() } }
         for span in key.spans where span.face.features != 0 { _ = shaper.metrics(span.face) }
+        let quotes = zip(key.quotes, titles).map { quoted, title in
+            LoomLayQuote(start: UInt32(quoted.range.location), end: UInt32(NSMaxRange(quoted.range)), space: quoted.quote.space,
+                         title: Double(title ?? 0), header: quoted.quote.header != nil)
+        }
+        var placed = [LoomLaidQuote](repeating: LoomLaidQuote(), count: quotes.count)
         var answer: LoomLaidText
         repeat {
             TextBlock.push(key, face: face, ink: Ink(0, 0, 0))
-            answer = loom_text_lay_lines(ask, &rows, rows.count)
+            answer = loom_text_lay_lines(ask, quotes, quotes.count, &rows, rows.count, &placed)
             guard Int(answer.lines) > rows.count else { break }
             rows = [LoomLaidLine](repeating: LoomLaidLine(), count: Int(answer.lines))
         } while true
@@ -176,12 +181,13 @@ final class TextLayout {
         cuts = lines.map { $0.cut ? Int($0.head)..<Int($0.tail) : nil }
         baselines = lines.map(\.baseline)
         insets = lines.map(\.x)
-        let middle = (lines.first?.baseline ?? 0) - answer.advance / 2
+        let middle = quotes.isEmpty ? (lines.first?.baseline ?? 0) - answer.advance / 2 : (answer.ascent - answer.descent) / 2
         middles = lines.map { $0.baseline - middle }
         rightToLeft = key.editing || key.natural ? lines.map(\.right_to_left) : []
         runsRightToLeft = lines.contains(where: \.flows_right_to_left)
         ellipsisAt = answer.ellipsis == UInt32.max ? nil : Int(answer.ellipsis)
-        (fillsWidth, boxes) = (key.editing, [])
+        fillsWidth = key.editing
+        boxes = placed.prefix(Int(answer.boxes)).map { (CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height), Int($0.quote)) }
         indent = LoomFirstLineIndent(CGFloat(key.indent), in: CGFloat(key.width), fromRight: key.indentsFromRight)
         servedWidths = answer.lower < answer.upper ? CGFloat(answer.lower)..<CGFloat(answer.upper) : nil
     }
@@ -551,8 +557,8 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     private func layout(_ key: Key, _ headerWidths: [CGFloat?]) -> TextLayout {
         if let known = layouts[key] { return known }
-        let made = key.quotes.isEmpty
-            ? TextLayout(laid: key, shaper: shaper, rows: &laidRows)
+        let made = key.quotes.isEmpty || !key.editing && !key.inField
+            ? TextLayout(laid: key, titles: headerWidths, shaper: shaper, rows: &laidRows)
             : TextLayout(key, headerWidths: headerWidths, type: self)
         layouts[key] = made
         return made

@@ -118,6 +118,20 @@ typedef struct {
 typedef struct {
     uint32_t start;
     uint32_t end;
+    double space;
+    double title;
+    bool header;
+} LoomLayQuote;
+typedef struct {
+    uint32_t quote;
+    double x;
+    double y;
+    double width;
+    double height;
+} LoomLaidQuote;
+typedef struct {
+    uint32_t start;
+    uint32_t end;
     uint32_t head;
     uint32_t tail;
     bool cut;
@@ -141,12 +155,16 @@ typedef struct {
     double lower;
     double upper;
     uint32_t ellipsis;
+    uint32_t boxes;
     bool truncated;
 } LoomLaidText;
+typedef struct { const LoomLayQuote *_Nonnull data; size_t length; } LoomLayQuotes;
 typedef struct { LoomLaidLine *_Nonnull data; size_t length; } LoomLaidLines;
-LoomLaidText loom_text_lay(LoomLayAsk ask, LoomLaidLines lines);
-static inline LoomLaidText loom_text_lay_lines(LoomLayAsk ask, LoomLaidLine *_Nonnull data, size_t length) {
-    return loom_text_lay(ask, (LoomLaidLines){data, length});
+typedef struct { LoomLaidQuote *_Nonnull data; size_t length; } LoomLaidQuotes;
+LoomLaidText loom_text_lay(LoomLayAsk ask, LoomLayQuotes quotes, LoomLaidLines lines, LoomLaidQuotes boxes);
+static inline LoomLaidText loom_text_lay_lines(LoomLayAsk ask, const LoomLayQuote *_Nonnull quotes, size_t quoteCount,
+                                               LoomLaidLine *_Nonnull data, size_t length, LoomLaidQuote *_Nonnull boxes) {
+    return loom_text_lay(ask, (LoomLayQuotes){quotes, quoteCount}, (LoomLaidLines){data, length}, (LoomLaidQuotes){boxes, quoteCount});
 }
 void loom_text_private_forget(uint64_t page);
 bool loom_text_private_end_frame(uint64_t page, double time, bool root, bool leaving);

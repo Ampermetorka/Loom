@@ -119,6 +119,7 @@ impl Grid {
             face,
             f64::INFINITY,
             FirstLineIndent::new(0., f64::INFINITY, false),
+            Default::default(),
             usize::MAX,
             Cut::End,
             Flow::Shaped,

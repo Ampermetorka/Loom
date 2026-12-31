@@ -209,7 +209,7 @@ fn facts(query: &TextQuery<'_>) -> Result<TextFacts, Error> {
             limit => limit,
         };
         let base = runs.first().ok_or(Error::Index)?.face;
-        let laid = desktop_rows::faces(&mut paragraphs, &text, runs, base, query.max_width, FirstLineIndent::new(0., query.max_width, false), limit, cut, flow)?;
+        let laid = desktop_rows::faces(&mut paragraphs, &text, runs, base, query.max_width, FirstLineIndent::new(0., query.max_width, false), Default::default(), limit, cut, flow)?;
         return Reader { laid: &laid, text: &text, request: None, is_one_line, flow }.facts(query);
     }
     if limit > 0 {
