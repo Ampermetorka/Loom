@@ -1703,6 +1703,7 @@ impl DesktopPages {
         if root.presentation.is_some() { return Err(Error::Resource); }
         let leaving = if element == 0 { confirmed(handle, root).ok_or(Error::Resource)? } else { false };
         picture.root.scenes.frames.models.clone_from(&root.scenes.frames.models);
+        picture.root.pictures.borrow_hosted(&root.pictures);
         if leaving && top && !source.protected_history
             && source.children.is_empty() && !source.presenter.reads_below && source.presenter.hides == 0
             && source.last.is_some_and(|(size, _)| size.width == surface.width && size.height == surface.height && size.scale == surface.scale)
@@ -1736,6 +1737,7 @@ impl DesktopPages {
             if element == 0 && confirmed(*id, child).is_none() || !picture.child(name, *id, child.background, child.media_only) { return Err(Error::Resource); }
             let preview = &mut picture.children[picture.used - 1].2;
             preview.redacting = true;
+            preview.pictures.borrow_hosted(&child.pictures);
             preview.scenes.frames.models.clone_from(&child.scenes.frames.models);
             preview.presentation = child.presentation;
             preview.projections.clone_from(&child.projections);
@@ -2619,7 +2621,7 @@ mod tests {
         static ASKED: Cell<usize> = const { Cell::new(0) };
     }
 
-    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         ASKED.set(ASKED.get() + 1);
         READY.get()
     }

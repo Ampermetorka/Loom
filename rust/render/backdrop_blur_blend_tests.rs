@@ -445,6 +445,7 @@ fn with_cover_image<T>(f: impl FnOnce() -> T) -> T {
         _: f64,
         _: f64,
         _: u32,
+        _: u64,
     ) -> HostPicture {
         let id = COVER_PICTURE.with_borrow_mut(|slot| {
             if let Some(id) = slot.as_ref().and_then(|picture| picture.handle().ok()) {

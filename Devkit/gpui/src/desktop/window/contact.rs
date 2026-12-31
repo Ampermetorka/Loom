@@ -840,7 +840,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         static WHEELS: Cell<usize> = const { Cell::new(0) };
     }
     extern "C" fn version(_: char_p::Raw) -> RegisteredAsset { RegisteredAsset { version: 1, handle: 0 } }
-    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         LOOKUPS.set(LOOKUPS.get() + 1);
         HostPicture { id: BADGE.get(), registered: true, width: 24., height: 24., ..HostPicture::default() }
     }

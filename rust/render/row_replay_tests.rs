@@ -441,23 +441,27 @@ extern "C" fn resolve_image(
     height: f64,
     scale: f64,
     current: u32,
+    _: u64,
 ) -> HostPicture {
+    if scale == 0. {
+        return HostPicture::default();
+    }
     let active = IMAGES.with_borrow(|bank| bank.active);
     match active {
         ActiveImage::Absent => HostPicture { miss: 1, ..Default::default() },
         ActiveImage::Leaf => render_leaf(width, height, scale, current),
         ActiveImage::LateLoading => HostPicture::default(),
         ActiveImage::LateReady => IMAGES.with_borrow(|bank| {
-            loom_host_page_borrowed_picture(bank.late, 1., false, false, false, 0, 1., 0., 0.)
+            loom_host_page_borrowed_picture(bank.late, 1., false, false, false, 0)
         }),
         ActiveImage::Moving => IMAGES.with_borrow(|bank| {
-            loom_host_page_borrowed_picture(bank.moving, 1., false, false, false, 0, 1., 0., 0.)
+            loom_host_page_borrowed_picture(bank.moving, 1., false, false, false, 0)
         }),
         ActiveImage::Hosted => IMAGES.with_borrow(|bank| {
             if bank.hosted == 0 {
                 HostPicture { miss: 1, ..Default::default() }
             } else {
-                loom_host_page_borrowed_picture(bank.hosted, 1., false, true, false, 0, 1., 0., 0.)
+                loom_host_page_borrowed_picture(bank.hosted, 1., false, true, false, 0)
             }
         }),
     }

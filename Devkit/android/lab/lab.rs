@@ -38,7 +38,7 @@ thread_local! {
     pub static LAB: RefCell<Lab> = RefCell::default();
 }
 
-extern "C" fn image(_: char_p::Raw, _: char_p::Raw, w: f64, _: f64, _: f64, _: u32) -> HostPicture {
+extern "C" fn image(_: char_p::Raw, _: char_p::Raw, w: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
     let next = PHOTO.get();
     PHOTO.set(next + 1);
     let (index, width, height) = if w >= 100. {

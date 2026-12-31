@@ -26,7 +26,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             let source = Pictures()
             marker = source
             view.images = source
-            for _ in 0..<2 { _ = stage.loads("image", view.bounds.size, mode: "fit", of: view) }
+            for _ in 0..<2 { _ = stage.loads("image", view.bounds.size, mode: "fit", of: view, as: 1) }
             XCTAssertEqual(source.asked.count, 1)
             view.images = nil
         }
@@ -4599,15 +4599,18 @@ final class DesktopStageTests: LayerWindowTestCase {
         host.stage = stage
         hold(RenderWindows.current, host) { RenderWindows.current = $0 }
         XCTAssertNil(surface.images.host?("other", size))
+        defer { Images.request = 0 }
+        Images.request = 1
         for _ in 0..<2 { XCTAssertNil(surface.images.host?("peer:1", size)) }
         XCTAssertEqual(pictures.asked, ["peer:1 20"])
         pictures.deliver?(pictures.pixel, false)
         XCTAssertEqual(host.redraws, 1)
         XCTAssertNotNil(surface.images.host?("peer:1", size))
-        for _ in 0..<121 { stage.arrange(in: self.size, scale: 1, time: 0) }
+        DesktopStage.release(1)
         XCTAssertNil(surface.images.host?("peer:1", size))
         XCTAssertEqual(pictures.asked.count, 2)
         host.redraws = 0
+        Images.request = 2
         XCTAssertNotNil(surface.images.host?("peer:2", size))
         XCTAssertEqual(host.redraws, 0)
     }

@@ -614,9 +614,9 @@ extension Screen: LoomViewSurface {
             return sequence(first: view as LoomHostView, next: \.superview).dropFirst().lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.parent === self.parent }
         }
         scrollPathPage = { [weak self] in self?.hostingView?.scrollPathPage?.surface as? Screen }
-        images.host = { [weak self] name, size in self.flatMap { screen in !screen.images.hostHandles(name) ? nil : screen.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, mode: screen.images.hostMode, of: $0) } } }
+        images.host = { [weak self] name, size in self.flatMap { screen in !screen.images.hostHandles(name) ? nil : screen.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, mode: screen.images.hostMode, of: $0, as: Images.request) } } }
         images.hostUsesDeclaredNames = true
-        images.hostLoads = { [weak self] name, size, mode in self?.images.hostHandles(name) == true ? self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, mode: mode, of: $0) } : nil }
+        images.hostLoads = { [weak self] name, size, mode in self?.images.hostHandles(name) == true ? self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, mode: mode, of: $0, as: Images.request) } : nil }
         painter.mountEmoji = { [weak self] items, element, origin, ink in
             guard let view = self?.hostingView else { return [] }
             return DesktopStage.pictures(of: view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor.loomSRGB(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) }))
@@ -823,63 +823,51 @@ public final class DesktopStage: LoomWindowSystem {
 
     static var picturePatience = 5.0
 
-    private struct Asked: Hashable {
-        let source: ObjectIdentifier
-        let name: String
-        let width, height, scale: Int
-        let mode: String
-    }
-
     private final class Loaded {
         weak var source: LoomImageSource?
         private static var clock: Double { LoomHostMotion.now() - RenderWindows.ahead + Shot.passed }
         private let asked = Loaded.clock, scale: Double
-        let identity: String, number: Int
-        private(set) var picture, lent: Picture?
-        var shown: Picture? { picture ?? lent }
-        private var arrivals: LoomSourceImageState<LoomPixelImage>, fade: LoomContentSwap<Picture>?
+        private(set) var picture: Picture?, animated = false
+        private var previous: Picture?, told: UInt32?
         private lazy var slot = Picture(scale: scale)
         var waiting: UInt32? { answered == nil ? slot.id : nil }
         var request: LoomImageRequest?
         var isRequesting = true, turn = 0
         private(set) var answered: Int?
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
-        var isShown: Bool { loom_host_page_shows_picture(shown?.id ?? waiting ?? 0) }
-        var isLate: Bool { isOwed || answered == turn && shown != nil }
+        var isShown: Bool { loom_host_page_shows_picture(picture?.id ?? waiting ?? 0) }
+        var isLate: Bool { isOwed || answered == turn && picture != nil }
+        let identity: UInt64
 
-        init(_ source: LoomImageSource, name: String, size: CGSize, scale: CGFloat, identity: String, number: Int, lent: Loaded?) {
-            (self.source, self.identity, self.number, self.lent, fade) = (source, identity, number, lent?.shown, lent?.fade)
+        init(_ source: LoomImageSource, scale: CGFloat, identity: UInt64) {
+            (self.source, self.identity) = (source, identity)
             self.scale = Double(max(1, scale))
-            arrivals = (lent?.arrivals ?? LoomSourceImageState()).loading(name, size: size, scale: scale, showsSameContent: lent != nil)
         }
 
         deinit { request?.cancel() }
 
         func show(_ image: LoomPixelImage?, animated: Bool) {
             if let image, image === picture?.shown { return }
-            if answered != nil, image == nil, shown == nil { return }
+            if answered != nil, image == nil, picture == nil { return }
             var replaced = false
             defer { if !isRequesting { loom_host_page_registered_image_changed(); if !replaced { RenderWindows.current.redraw(59) } } }
             answered = turn
-            guard let animated = arrivals.accept(hasImage: image != nil, animated: animated) else { return }
-            let older = shown
-            lent = nil
-            guard case let .shown(seconds) = arrivals.arrive(image, animated: animated && older != nil && Shot.start == nil, holdsFirst: false), let image else {
-                (picture, fade) = (nil, nil)
+            guard let image else {
+                (picture, previous) = (nil, nil)
                 return
             }
-            if let older, let transition = seconds.flatMap({ LoomContentTransition.image($0, from: .hosted, to: .hosted, hosted: true) }) {
-                (picture, fade) = (nil, LoomContentSwap(from: older, transition, at: LoomHostMotion.now()))
-            }
-            let next = picture ?? (older == nil ? slot : Picture(scale: scale))
-            if !isRequesting && fade == nil { replaced = PicturePixels.show(image, as: next.id, change: .zero); next.shown = image }
+            self.animated = animated && Shot.start == nil
+            var next = picture ?? slot
+            if self.animated, picture != nil { (previous, next) = (picture, Picture(scale: scale)) }
+            if !isRequesting && !self.animated { replaced = PicturePixels.show(image, as: next.id, change: .zero); next.shown = image }
             else { next.show(image) }
             picture = next
         }
 
-        func leaving(at time: Double) -> (id: UInt32, scale: Double, arrival: Double, rate: Double)? {
-            if fade?.isRunning(at: time) == false { fade = nil }
-            return fade.map { ($0.old.id, $0.old.scale, $0.progress(at: time), $0.rate) }
+        func take() -> Picture? {
+            if told == picture?.id { previous = nil }
+            told = picture?.id
+            return picture
         }
     }
 
@@ -1074,8 +1062,8 @@ public final class DesktopStage: LoomWindowSystem {
     public let screen: Screen
     private var hosted: [String: Screen] = [:]
     private var pictures: [String: Picture] = [:]
-    private var loaded: [Asked: Loaded] = [:]
-    private var requests = 0, turn = 0
+    private var loaded: [UInt64: Loaded] = [:]
+    private var turn = 0
     private var painted: [String: UInt32] = [:]
     private weak var hoveredPane: PaintedPane?
     private weak var pressedPane: PaintedPane?
@@ -1516,11 +1504,6 @@ public final class DesktopStage: LoomWindowSystem {
         let next = Value.list(placed.map(record))
         if let page = placed.lazy.compactMap(\.document).first?.surface as? Screen, page.background.a == 1 { screen.background = page.background }
         (pictures, turn, records, slots) = (drawn, turn + 1, nextRecords, nextSlots)
-        loaded = loaded.filter { _, entry in
-            let age = turn - entry.turn
-            if age == Self.keptTurns - 1 { loom_host_page_registered_image_changed() }
-            return age < Self.keptTurns
-        }
         for (id, child) in before where hosted[id] !== child {
             screen.nested[id] = nil
             child.images.letGoUnlessDrawn()
@@ -1874,7 +1857,6 @@ public final class DesktopStage: LoomWindowSystem {
         for index in first ..< placed.count { placed[index].rotate(by: turn, around: center) }
     }
 
-    private static let keptTurns = 120
     private static let resizePause = 0.25
     private static let turningPause = 1.0
     private var arranged = false
@@ -1919,30 +1901,44 @@ public final class DesktopStage: LoomWindowSystem {
         return true
     }
 
-    func picture(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> HostPicture? {
-        guard let entry = load(name, size, mode: mode, of: view), let shown = entry.shown else { return nil }
+    func picture(_ name: String, _ size: CGSize, mode: String, of view: LoomView, as number: UInt64) -> HostPicture? {
+        guard let entry = load(name, size, mode: mode, of: view, as: number), let shown = entry.take() else { return nil }
         var picture = HostPicture(id: shown.id, scale: shown.scale)
-        picture.isLent = entry.picture == nil
-        picture.leaving = entry.leaving(at: LoomHostMotion.now())
+        (picture.animated, picture.source) = (entry.animated, entry.identity)
         return picture
     }
 
-    func loads(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> UInt32? { load(name, size, mode: mode, of: view)?.waiting }
+    func loads(_ name: String, _ size: CGSize, mode: String, of view: LoomView, as number: UInt64) -> HostPicture? {
+        load(name, size, mode: mode, of: view, as: number).map { entry in
+            var picture = HostPicture(id: entry.waiting ?? 0)
+            picture.source = entry.identity
+            return picture
+        }
+    }
 
-    private func load(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> Loaded? {
+    static func release(_ number: UInt64) { stages.live.forEach { $0.loaded[number] = nil } }
+
+    static func sign(_ image: inout LoomPageImage, as number: UInt64) {
+        guard let entry = stages.live.lazy.compactMap({ $0.loaded[number] }).first else { return }
+        image.source = entry.identity
+        if entry.waiting == nil && entry.picture == nil { image.miss = UInt8(LoomPictureFailed.rawValue) }
+    }
+
+    private static var identities: UInt64 = 0
+
+    private static func identity(of source: LoomImageSource) -> UInt64 {
+        if let known = stages.live.lazy.flatMap({ $0.loaded.values }).first(where: { $0.source === source }) { return known.identity }
+        identities += 1
+        return identities
+    }
+
+    private func load(_ name: String, _ size: CGSize, mode: String, of view: LoomView, as number: UInt64) -> Loaded? {
         guard let source = view.images else { return nil }
+        if let known = loaded[number], known.source === source { known.turn = turn; return known }
         let scale = window.backingScaleFactor
         let options = source.appliesTransforms(name) ? LoomImageOptions(contentMode: mode) : LoomImageOptions()
-        let asked = Asked(source: ObjectIdentifier(source), name: name, width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: Int((scale * 100).rounded()), mode: options.contentMode)
-        if let known = loaded[asked], known.source === source { known.turn = turn; return known }
-        let identity = source.contentIdentity(name)
-        func rank(_ other: (key: Asked, value: Loaded)) -> (Int, Int, Int, Int) {
-            (other.key.name == name ? 1 : 0, -abs(other.key.width - asked.width) - abs(other.key.height - asked.height), other.key.mode == asked.mode ? 1 : 0, other.value.number)
-        }
-        let lent = loaded.filter { $0.value.source === source && $0.value.identity == identity && $0.value.shown != nil }.max { rank($0) < rank($1) }
-        requests += 1
-        let entry = Loaded(source, name: name, size: size, scale: scale, identity: identity, number: requests, lent: lent?.value)
-        (entry.turn, loaded[asked]) = (turn, entry)
+        let entry = Loaded(source, scale: scale, identity: Self.identity(of: source))
+        (entry.turn, loaded[number]) = (turn, entry)
         entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, animated in
             let show: () -> Void = { entry?.show(image, animated: animated) }
             if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }

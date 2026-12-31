@@ -4218,7 +4218,7 @@ fn star_picture(enabled: bool) {
     use media::named_pictures::{HostPicture, loom_host_page_image_source};
     use safer_ffi::prelude::char_p;
     thread_local! { static STAR: RefCell<Option<runtime_render::resources::DecodedPicture>> = const { RefCell::new(None) }; }
-    extern "C" fn image(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn image(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         let id = STAR.with_borrow_mut(|image| {
             if let Some(id) = image.as_ref().and_then(|picture| picture.handle().ok()) { return id; }
             image.insert(runtime_render::resources::DecodedPicture::rgba(2, 2, &[255; 16]).unwrap()).handle().unwrap()
@@ -4614,8 +4614,12 @@ impl HandImage {
     fn with_background<const BYTE: u8>() -> Self {
         extern "C" fn image<const BG: u8>(
             _: safer_ffi::prelude::char_p::Raw, _: safer_ffi::prelude::char_p::Raw,
-            _: f64, _: f64, _: f64, _: u32,
+            _: f64, _: f64, scale: f64, _: u32,
+            _: u64,
         ) -> media::named_pictures::HostPicture {
+            if scale == 0. {
+                return Default::default();
+            }
             let mut pixels = [BG; 24 * 24 * 4];
             for y in 2..14 {
                 let left = (y * 24 + 11) * 4;

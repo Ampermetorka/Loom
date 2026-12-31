@@ -1998,7 +1998,7 @@ fn a_picture_fades_out_inside_a_stretched_stack() {
     use media::named_pictures::{HostPicture, loom_host_page_image_source};
 
     thread_local! { static PICTURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
-    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: PICTURE.get(), width: 16., height: 12., ..Default::default() }
     }
     let hex = concat!(
@@ -2044,7 +2044,7 @@ fn a_picture_that_leaves_stays_under_what_was_above_it() {
     use loom_render::runtime::PageEvent;
     use media::named_pictures::{HostPicture, loom_host_page_media_source};
     thread_local! { static CAT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
-    extern "C" fn cat(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn cat(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: CAT.get(), width: 2., height: 2., ..Default::default() }
     }
     let _guard = media::tests::exclusive();
@@ -2445,6 +2445,7 @@ fn with_host_picture<T>(id: u32, picture: [f64; 2], show: impl FnOnce() -> T) ->
         _: f64,
         _: f64,
         _: u32,
+        _: u64,
     ) -> HostPicture {
         let (id, [width, height]) = PICTURE.get();
         HostPicture {
@@ -2953,7 +2954,10 @@ struct HostImages {
 
 thread_local! { static HOST_IMAGES: std::cell::RefCell<HostImages> = Default::default(); }
 
-extern "C" fn host_image(_: safer_ffi::prelude::char_p::Raw, _: safer_ffi::prelude::char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> media::named_pictures::HostPicture {
+extern "C" fn host_image(_: safer_ffi::prelude::char_p::Raw, _: safer_ffi::prelude::char_p::Raw, _: f64, _: f64, scale: f64, _: u32, _: u64) -> media::named_pictures::HostPicture {
+    if scale == 0. {
+        return Default::default();
+    }
     HOST_IMAGES.with_borrow_mut(|host| {
         host.asked += 1;
         if host.shade == 0 && host.shared == 0 {
@@ -3717,7 +3721,7 @@ fn same_pixels_after_reusing_rounded_blurred_rows() {
     use safer_ffi::prelude::char_p;
     use std::cell::Cell;
     thread_local! { static ID: Cell<u32> = const { Cell::new(0) }; }
-    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: ID.get(), width: 20., height: 40., ..Default::default() }
     }
     let hex = concat!(
@@ -4005,7 +4009,7 @@ fn a_blurred_picture_keeps_its_round_corners_and_the_background_of_its_view() {
 
     const VECTOR: f64 = 24.;
     thread_local! { static PICTURES: Cell<[u32; 2]> = const { Cell::new([0; 2]) }; }
-    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, width: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, width: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         let is_vector = width == VECTOR;
         HostPicture { id: PICTURES.get()[usize::from(is_vector)], width: 20., height: 20., ticket: u64::from(is_vector), ..Default::default() }
     }
@@ -4585,7 +4589,7 @@ fn leaving_pictures(scale: f32) {
     use std::cell::Cell;
 
     thread_local! { static HANDLE: Cell<u32> = const { Cell::new(0) }; }
-    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: HANDLE.get(), width, height, ..Default::default() }
     }
 
@@ -5447,7 +5451,7 @@ fn the_emoji_and_pictures_of_a_text_are_drawn_where_swift_draws_them() {
     use safer_ffi::prelude::char_p;
 
     thread_local! { static PICTURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
-    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: PICTURE.get(), width: 16., height: 12., ..Default::default() }
     }
 
@@ -7694,7 +7698,7 @@ fn ten_equal_frames_emoji_of_a_text_ask_once_and_stand_where_still_ones_do() {
     use safer_ffi::prelude::char_p;
 
     thread_local! { static PICTURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
-    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
         HostPicture { id: PICTURE.get(), width: 16., height: 16., ..Default::default() }
     }
 
