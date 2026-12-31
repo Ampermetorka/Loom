@@ -528,13 +528,6 @@ extern "C" fn loom_vector_table_lookup(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vector_table_is_valid_name(name: *const u8, length: usize) -> bool {
-    guard(false, || {
-        lend(name, length, crate::vectors::table_is_valid_name)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_vector_table_encode(input: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(input, length, crate::vectors::table_encode)
@@ -820,21 +813,6 @@ extern "C" fn loom_text_piece_clip(
 ) -> text_tools::LoomPieceClip {
     guard(text_tools::LoomPieceClip::default(), || {
         text_tools::piece_clip(left, right, edge, origin, scale, offset, inverse, underline, y, height)
-    })
-}
-
-fn compare_text(
-    old: *const u16,
-    old_count: usize,
-    new: *const u16,
-    new_count: usize,
-    compare: impl FnOnce(&[u16], &[u16]) -> loom_text_tools::Window,
-) -> text_tools::LoomTextWindow {
-    lend(old, old_count, |old| {
-        lend(new, new_count, |new| match (old, new) {
-            (Some(a), Some(b)) => compare(a, b).into(),
-            _ => text_tools::LoomTextWindow::default(),
-        })
     })
 }
 
@@ -4545,14 +4523,6 @@ mod token_renderer {
     }
 }
 
-control_calls! {
-    fn loom_text_commit_window(old: *const u16, old_count: usize, new: *const u16, new_count: usize, start: usize, length: usize)
-        -> text_tools::LoomTextWindow = text_tools::LoomTextWindow::default(), {
-            let mark = (start != isize::MAX as usize).then_some(start..start.saturating_add(length));
-            compare_text(old, old_count, new, new_count, |a, b| loom_text_tools::unit_window(a, b, mark))
-        };
-}
-
 use loom_runtime::span_storage::{SpanFields, span_plan};
 
 numbers!(SpanFields);
@@ -4726,10 +4696,6 @@ mod text_checking {
             let range = if kinds != 0 && editor != 0 { text_editor::typed_range(editor, caret) } else { Span::default() };
             TypingRequest { kinds, range }
         };
-        fn loom_typing_plan(rows:*const isize,count:usize,caret:isize,typed:isize,order:*mut usize) -> usize = 0,
-            lend_optional(rows, count.saturating_mul(3), |rows| lend_written(order, count, |order| {
-                Some(checking::plan(rows?, caret, typed, order?))
-            })).unwrap_or(0);
         fn loom_editor_completed_word(editor:u64,caret:usize,typed:bool,speller:u64) -> text_editor::Proposal = text_editor::Proposal::NONE,
             text_editor::completed(editor, caret, typed, speller);
         fn loom_editor_correction(editor:u64,token:u64,speller:u64,caret:usize,start:usize,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
@@ -4791,9 +4757,8 @@ mod text_checking {
         assert_eq!(wrap.next, Span::new(5, 3));
         let mut order = [9; 3];
         let plan = [2, 0, 4, 0, 4, 1, 1, 2, 2];
-        assert_eq!(loom_typing_plan(plan.as_ptr(), 3, 5, 1, order.as_mut_ptr()), 2);
+        assert_eq!(checking::plan(&plan, 5, 1, &mut order), 2);
         assert_eq!(order, [1, 0, 9]);
-        assert_eq!(loom_typing_plan(std::ptr::null(), 3, 5, 1, order.as_mut_ptr()), 0);
         assert_eq!(loom_typing_caret(10, [0, 3, 5, 10, 2, 9].as_ptr(), 2, 99, 0, 0), 19);
         let typed = loom_typing_kinds(editor, 16, false, true, true, true, true, false);
         assert_eq!((typed.kinds, typed.range), (6, Span::new(8, 8)));
@@ -4890,14 +4855,6 @@ extern "C" fn loom_shown_range(text: *const u8, count: usize, offset: isize, utf
         };
         Some(ShownRange { start: range.start as isize, end: range.end as isize })
     }).unwrap_or(NO_RANGE))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shown_copy(text: *const u8, count: usize, start: isize, end: isize, utf16: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| shown_string(text, count, |s| {
-        let range = usize::try_from(start).ok()?..usize::try_from(end).ok()?;
-        Some(shown_text::copy(s, range, utf16)?.as_bytes().to_vec())
-    })))
 }
 
 use loom_render::text::block_layout;
@@ -5348,50 +5305,9 @@ control_calls! {
 
 use loom_runtime::controls::editor_menu;
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct EditorSelection {
-    start: usize,
-    end: usize,
-    update_typing: bool,
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_editor_decide(name: *const c_char, length: usize, editable: bool, text_length: usize, selected: bool) -> editor_menu::Decision {
     guard(editor_menu::Decision::default(), || shown_string(name.cast(), length, |s| Some(editor_menu::decide(s, editable, text_length, selected))).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_editor_replacement_order(pairs: *const usize, count: usize, scope_start: usize, scope_length: usize, out: *mut u32) -> usize {
-    guard(0, || {
-        if count > 1 << 24 || overlaps(pairs, count.saturating_mul(2), out, count) { return 0; }
-        lend_optional(pairs, count * 2, |pairs| {
-            lend_mut(out, count, |out| {
-                let (Some(pairs), Some(out)) = (pairs, out) else { return 0 };
-                let ranges: Vec<_> = pairs.chunks_exact(2).map(|p| p[0]..p[0].saturating_add(p[1])).collect();
-                let mut order = Vec::new();
-                editor_menu::replacement_order(&ranges, scope_start..scope_start.saturating_add(scope_length), &mut order);
-                for (slot, index) in out.iter_mut().zip(&order) { *slot = *index as u32; }
-                order.len().min(out.len())
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_editor_selection(initial_start: usize, initial_length: usize, scope_start: usize, scope_length: usize, edits: *const usize, count: usize) -> EditorSelection {
-    guard(EditorSelection::default(), || {
-        if count > 1 << 24 { return EditorSelection::default(); }
-        lend_optional(edits, count * 3, |edits| {
-            let Some(edits) = edits else { return EditorSelection::default() };
-            let chosen = editor_menu::adjusted(
-                initial_start..initial_start.saturating_add(initial_length),
-                scope_start..scope_start.saturating_add(scope_length),
-                edits.chunks_exact(3).map(|e| (e[0]..e[0].saturating_add(e[1]), e[2])),
-            );
-            EditorSelection { start: chosen.range.start, end: chosen.range.end, update_typing: chosen.update_typing }
-        })
-    })
 }
 
 #[cfg(test)]

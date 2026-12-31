@@ -195,8 +195,6 @@ LoomHistoryState loom_history_next(uint64_t id, bool undo);
 
 typedef struct { size_t old_start, old_end, new_start, new_end; } LoomTextWindow;
 
-LoomTextWindow loom_text_commit_window(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, size_t start, size_t length);
-
 typedef struct { size_t start, end; double x, baseline, ascent, descent; bool mixed; } LoomTextMorphLine;
 typedef struct { size_t width, height; double scale, outset_x, outset_y; } LoomTextMorphRaster;
 typedef struct { size_t old_units, new_units, old_lines, new_lines; bool keeps_lines; } LoomTextMorphSize;
@@ -234,7 +232,6 @@ LoomTextMorphPlan loom_text_morph_tracks(const uint16_t *_Nonnull units, size_t 
 
 LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, const int64_t *_Nullable backwards, size_t backwards_count);
 
-typedef struct { size_t start, end; bool updateTyping; } LoomEditorSelection;
 typedef enum {
     LOOM_EDITOR_PASS, LOOM_EDITOR_DENY, LOOM_EDITOR_ALLOW, LOOM_EDITOR_PASTE, LOOM_EDITOR_UNDO, LOOM_EDITOR_REDO, LOOM_EDITOR_SPEAKING
 } LoomEditorPermission;
@@ -245,7 +242,5 @@ typedef enum {
 } LoomEditorChecking;
 typedef struct { LoomEditorPermission permission; LoomEditorChecking checking; } LoomEditorDecision;
 LoomEditorDecision loom_editor_decide(const char *_Nonnull name, size_t length, bool editable, size_t textLength, bool selected);
-size_t loom_editor_replacement_order(const size_t *_Nullable pairs, size_t count, size_t scopeStart, size_t scopeLength, uint32_t *_Nullable out);
-LoomEditorSelection loom_editor_selection(size_t initialStart, size_t initialLength, size_t scopeStart, size_t scopeLength, const size_t *_Nullable edits, size_t count);
 
 #endif

@@ -3,9 +3,11 @@ import LoomBridge
 import XCTest
 
 final class LoomBridgeTests: XCTestCase {
+    private func copied(_ input: [UInt8]) -> LoomBridgeAnswer { let id = loom_field_edit_open(0, input, input.count, 0, .max).id; defer { _ = loom_bridge_free(id) }; return loom_field_edit_committed(id) }
+
     func testAnAnswerIsReadWholeAndFreedOnce() throws {
         let input: [UInt8] = [0, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0]
-        let answer = loom_shown_copy(input, input.count, 0, input.count, false)
+        let answer = copied(input)
         XCTAssertEqual([UInt64(answer.length), UInt64(answer.state)], [16, UInt64(LOOM_BRIDGE_DONE)])
         for length in [0, 15, 17] {
             var buffer = [UInt8](repeating: 7, count: length)
@@ -24,7 +26,7 @@ final class LoomBridgeTests: XCTestCase {
     func testNumbersAreTheWholeWordsOfTheBytes() throws {
         for length in Array(0 ... 9) + [254, 255] {
             let input = (0 ..< length).map { UInt8(truncatingIfNeeded: ($0 + length) &* 0x9E37_79B9 >> 13) & 0x7F }
-            XCTAssertEqual(try loom_shown_copy(input, input.count, 0, length, false).numbers(), numbers(in: input))
+            XCTAssertEqual(try copied(input).numbers(), numbers(in: input))
         }
     }
 

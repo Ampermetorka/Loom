@@ -29,7 +29,6 @@ typedef struct {
     int64_t recovery_count, recovery_warm, probe;
 } LoomPacer;
 
-void loom_pacer_resume(LoomPacer *_Nonnull state, double now);
 bool loom_pacer_step(LoomPacer *_Nonnull state, double timestamp, double period, double end, double work, double native_period);
 
 typedef struct { float minimum, maximum, preferred; bool valid; } LoomRateChoice;
@@ -46,9 +45,6 @@ LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double t
 LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, double first, double second, double left);
 double loom_residual_elapsed(double begin, double now);
 bool loom_residual_disturbs(const uint8_t *path, size_t length);
-
-bool loom_modal_blank(const uint8_t *_Nonnull pixels, size_t count, intptr_t width, intptr_t height, intptr_t stride, uint8_t threshold);
-
 
 typedef struct { bool here, shown, closing, blocks, attached, full, blur, setsBlur; double alpha; } LoomModalMember;
 typedef struct { intptr_t top, blur, dimmed; } LoomModalOrder;

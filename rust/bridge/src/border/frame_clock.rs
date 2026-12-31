@@ -40,11 +40,6 @@ struct Schedule {
 }
 
 control_calls! {
-    fn loom_pacer_resume(state:*mut FramePacer, now:f64) -> () = (), {
-        lend_written(state, 1, |states| {
-            if let Some([pacer]) = states { pacer.resume(now) }
-        });
-    };
     fn loom_pacer_step(state:*mut FramePacer, timestamp:f64, period:f64, end:f64, work:f64, native_period:f64) -> bool = false,
         lend_written(state, 1, |states| {
             let Some([pacer]) = states else { return false };
@@ -306,12 +301,6 @@ control_calls! {
         let (stop, finish) = p.end(generation);
         Ending { outdated: stop == modal::Stop::Outdated, ..finish.into() }
     });
-}
-
-control_calls! {
-    fn loom_modal_blank(pixels:*const u8,count:usize,width:isize,height:isize,stride:isize,threshold:u8) -> bool = false,
-        width > 0 && height > 0 && stride > 0 && super::lend(pixels, count, |input| input.is_some_and(|data|
-            modal::is_mostly_blank(data, width as usize, height as usize, stride as usize, threshold)));
 }
 
 #[repr(C)]

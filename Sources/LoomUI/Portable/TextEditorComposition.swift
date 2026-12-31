@@ -65,10 +65,13 @@ extension LoomTextEditor {
         composition = nil
         markedRange = NSRange(location: NSNotFound, length: 0)
         lines.clearUnderlines()
-        let mark = original.singleRange ? committed : nil
-        let old = Array(original.text.string.utf16), new = Array(lines.text.string.utf16)
-        let w = loom_text_commit_window(old, old.count, new, new.count, mark?.location ?? NSNotFound, mark?.length ?? 0)
-        let removed = NSRange(w.old_start..<w.old_end), changed = NSRange(w.new_start..<w.new_end)
+        let mark = original.singleRange ? committed.flatMap { $0.location == NSNotFound ? nil : $0 } : nil
+        let old = Array(original.text.string.utf16), new = Array(lines.text.string.utf16), shorter = min(old.count, new.count)
+        let before = mark.map { min($0.location, shorter) } ?? shorter
+        let prefix = (0..<before).first { old[$0] != new[$0] } ?? before
+        let after = min(mark.map { max(0, max(0, new.count - $0.location) - $0.length) } ?? shorter, shorter - prefix)
+        let suffix = (0..<after).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? after
+        let removed = NSRange(prefix..<old.count - suffix), changed = NSRange(prefix..<new.count - suffix)
         let replaced = original.text.attributedSubstring(from: removed)
         let replacement = lines.text.attributedSubstring(from: changed)
         let hasChanges = !replaced.isEqual(to: replacement)

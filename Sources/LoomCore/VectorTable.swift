@@ -59,7 +59,7 @@ public final class LoomVectorTable {
         return Scaling(rawValue: scaling)
     }
 
-    public static func isValidName(_ name: String) -> Bool { loom_vector_table_is_valid_name(name, name.utf8.count) }
+    public static func isValidName(_ name: String) -> Bool { (1...128).contains(name.utf8.count) && name.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 || $0 == 45 || $0 == 46 } }
 
     public static func encode(_ entries: [(name: String, vector: LoomVector)]) throws -> [UInt8] {
         try encode(entries.map { Entry(name: $0.name, vector: $0.vector) })

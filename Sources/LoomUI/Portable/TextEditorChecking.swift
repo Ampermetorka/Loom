@@ -56,10 +56,12 @@ extension LoomTextEditor {
     }
 
     static func planSubstitutions(_ candidates: [LoomTextCheckingSession.SubstitutionCandidate], caret: Int, typedLength: Int) -> [LoomTextCheckingSession.SubstitutionCandidate] {
-        let rows = candidates.flatMap { [$0.kind.rawValue, $0.range.location, $0.range.length] }
-        var order = [Int](repeating: 0, count: candidates.count)
-        let count = loom_typing_plan(rows, candidates.count, caret, typedLength, &order)
-        return order.prefix(count).map { candidates[$0] }
+        let before = caret - typedLength
+        return candidates.reduce(into: []) { kept, c in
+            let r = c.range, end = NSMaxRange(r)
+            let fits = c.kind == .quote ? r.location <= caret - 1 && end >= caret : c.kind == .dash ? end >= before : end == before
+            if fits, !kept.contains(where: { max($0.range.location, r.location) < min(NSMaxRange($0.range), end) }) { kept.append(c) }
+        }.sorted { $0.range.location > $1.range.location }
     }
 
     func substituteAfterTyping(_ typed: String) {
@@ -178,23 +180,21 @@ extension LoomTextEditor {
     private func replaceInSelection(_ kind: LoomTextCheckingSession.SubstitutionKinds) -> Bool {
         guard isEditable, length > 0 else { return false }
         unmark()
-        let initialSelection = selection
-        let range = initialSelection.length > 0 ? initialSelection : NSRange(location: 0, length: length)
-        let matches = substitutions(kind, in: range)
-        var order = [UInt32](repeating: 0, count: matches.count)
-        let count = loom_editor_replacement_order(matches.flatMap { [$0.range.location, $0.range.length] }, matches.count, range.location, range.length, &order)
-        guard count > 0 else { return true }
-        var edits: [Int] = []
-        let changed = editAsOneStep {
-            for match in order.prefix(count).map({ matches[Int($0)] }) where replace(match.range, keepingStyleIn: match.replacement) {
-                edits += [match.range.location, match.range.length, (match.replacement as NSString).length]
+        let initial = selection, range = initial.length > 0 ? initial : NSRange(location: 0, length: length)
+        let ordered = substitutions(kind, in: range).filter { $0.range.length == 0 || ($0.range.location >= range.location && NSMaxRange($0.range) <= NSMaxRange(range)) }.sorted { $0.range.location > $1.range.location }
+        guard !ordered.isEmpty else { return true }
+        var end = NSMaxRange(range), caret = initial.location, any = false
+        if editAsOneStep({
+            for match in ordered where replace(match.range, keepingStyleIn: match.replacement) {
+                let rep = (match.replacement as NSString).length
+                end += rep - match.range.length
+                caret = NSMaxRange(match.range) <= caret ? caret + rep - match.range.length : match.range.location < caret ? match.range.location + rep : caret
+                any = true
             }
-            return !edits.isEmpty
-        }
-        if changed {
-            let next = loom_editor_selection(initialSelection.location, initialSelection.length, range.location, range.length, edits, edits.count / 3)
-            setSelection(NSRange(location: next.start, length: next.end - next.start), user: false)
-            if next.updateTyping { updateTypingAttributes() }
+            return any
+        }) {
+            setSelection(initial.length == 0 ? NSRange(location: caret, length: 0) : NSRange(location: range.location, length: max(0, end - range.location)), user: false)
+            if initial.length == 0 { updateTypingAttributes() }
         }
         return true
     }

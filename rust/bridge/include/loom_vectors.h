@@ -30,7 +30,6 @@ typedef struct { uint32_t index, start, length; uint8_t scaling; bool found; } L
 LoomBridgeAnswer loom_vector_table_open(const uint8_t *_Nonnull bytes, size_t length);
 LoomBridgeAnswer loom_vector_table_names(uint64_t table, const uint8_t *_Nonnull bytes, size_t length);
 LoomVectorTableEntry loom_vector_table_lookup(uint64_t table, const uint8_t *_Nonnull bytes, size_t length, const uint8_t *_Nonnull name, size_t name_length);
-bool loom_vector_table_is_valid_name(const uint8_t *_Nonnull name, size_t length);
 LoomBridgeAnswer loom_vector_table_encode(const uint8_t *_Nonnull input, size_t length);
 
 typedef struct { size_t max_nodes, max_points, max_stops, max_depth, max_gradients, max_clips, max_dash, max_source_bytes, max_use_depth; } LoomVectorLimits;

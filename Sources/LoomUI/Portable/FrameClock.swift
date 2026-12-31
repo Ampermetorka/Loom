@@ -239,7 +239,12 @@ final class LoomFrameClock {
         registry.resetLastTimestamps(to: nil)
         (view as? LoomView)?.runtime.pauseFrames(for: 0)
         LoomFramePacing.observeSystem()
-        loom_pacer_resume(&pacer, LoomHostClock.now)
+        if LoomHostClock.now - pacer.last > 1 {
+            (pacer.late, pacer.missed, pacer.overrun, pacer.overdue, pacer.hot) = (0, 0, 0, 0, 0)
+            (pacer.observed, pacer.projected_run, pacer.recovery_count, pacer.recovery_warm) = (0, 0, 0, 0)
+            (pacer.level, pacer.trend, pacer.peak) = (0, 0, 0)
+        }
+        pacer.last = 0
         extraWork = 0
         followScreen()
         if link == nil {

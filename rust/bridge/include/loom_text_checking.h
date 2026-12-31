@@ -14,7 +14,6 @@ LoomCheckingFlags loom_checking_classify(uint64_t editor, LoomCheckingRange scop
 LoomCheckingMark loom_checking_mark(uint64_t editor, intptr_t index);
 LoomBridgeAnswer loom_editor_spelling_frames(uint64_t editor, double x, double y);
 LoomTypingRequest loom_typing_kinds(uint64_t editor, size_t caret, bool quote, bool separator, bool quotes, bool dashes, bool corrections, bool replacements);
-size_t loom_typing_plan(const intptr_t *_Nonnull rows, size_t count, intptr_t caret, intptr_t typed, size_t *_Nonnull order);
 typedef struct { LoomBridgeAnswer token; size_t start, length; bool pending; } LoomEditorProposal;
 LoomEditorProposal loom_editor_completed_word(uint64_t editor, size_t caret, bool typed, uint64_t speller);
 LoomBridgeAnswer loom_editor_correction(uint64_t editor, uint64_t token, uint64_t speller, size_t caret, size_t start, size_t length);

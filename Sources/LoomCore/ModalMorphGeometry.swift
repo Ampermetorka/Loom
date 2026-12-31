@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public enum LoomModalMorphGeometry {
@@ -15,7 +14,8 @@ public enum LoomModalMorphGeometry {
     }
 
     public static func isMostlyBlank(pixels: Data, width: Int = blankSampleSide, height: Int = blankSampleSide, bytesPerRow: Int, alphaThreshold: UInt8 = blankAlphaThreshold) -> Bool {
-        loom_modal_blank(Array(pixels), pixels.count, width, height, bytesPerRow, alphaThreshold)
+        guard width > 0, height > 0, width <= Int.max / 4, bytesPerRow >= width * 4, pixels.count >= width * 4, height - 1 <= (pixels.count - width * 4) / bytesPerRow else { return false }
+        return (0..<height).allSatisfy { y in stride(from: 3, to: width * 4, by: 4).allSatisfy { pixels[pixels.startIndex + y * bytesPerRow + $0] < alphaThreshold } }
     }
 
     public static func largestCornerRadius<Layer>(in layer: Layer, smallestSide: CGFloat, cornerRadius: (Layer) -> CGFloat, boundsSize: (Layer) -> CGSize, sublayers: (Layer) -> [Layer]) -> CGFloat {

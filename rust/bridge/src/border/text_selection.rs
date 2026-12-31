@@ -19,14 +19,7 @@ fn paragraph(text: &str, offset: isize, utf16: bool) -> Range<isize> {
 }
 
 fn copy(text: &str, range: Range<isize>, utf16: bool) -> String {
-    let answer = loom_shown_copy(text.as_ptr(), text.len(), range.start, range.end, utf16);
-    assert_eq!(answer.state, DONE);
-    let mut bytes = vec![0; answer.length];
-    if answer.id != 0 {
-        assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
-        assert!(loom_bridge_free(answer.id));
-    }
-    String::from_utf8(bytes).unwrap()
+    shown_text::copy(text, range.start as usize..range.end as usize, utf16).unwrap().to_string()
 }
 
 fn length(text: &str, utf16: bool) -> isize {

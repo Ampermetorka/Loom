@@ -81,7 +81,7 @@ fn numbers_are_the_whole_words_of_the_bytes() {
     for length in (0..=9usize).chain([254, 255]) {
         let input = (0..length).map(|at| (((at + length) as u64).wrapping_mul(0x9E37_79B9) >> 13) as u8 & 0x7F);
         let input = input.collect::<Vec<u8>>();
-        let copied = loom_shown_copy(input.as_ptr(), input.len(), 0, length as isize, false);
+        let copied = crate::bytes(|| Some(input.clone()));
         assert_eq!(numbers(copied), whole_words(&input), "{length}");
     }
 }

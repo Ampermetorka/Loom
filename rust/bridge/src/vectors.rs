@@ -2,7 +2,7 @@
 
 use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
 use loom_vectors::{
-    table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, is_valid_name, scaling_of_svg},
+    table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, scaling_of_svg},
     text_path::{Cluster, TextPath},
     vector::{Clip, Floats, Gradient, Limits, Node, Paint, Picture, word_digest},
     vector_effect::{VectorEffect, VectorShadow},
@@ -147,11 +147,6 @@ pub(crate) fn table_lookup(
     })
     .flatten()
     .unwrap_or_default()
-}
-
-pub(crate) fn table_is_valid_name(name: Option<&[u8]>) -> bool {
-    name.and_then(|bytes| std::str::from_utf8(bytes).ok())
-        .is_some_and(is_valid_name)
 }
 
 pub(crate) fn table_encode(input: Option<&[u8]>) -> LoomBridgeAnswer {
@@ -886,12 +881,6 @@ mod tests {
 
     #[test]
     fn vector_table_bridge_round_trips_and_refuses_bad_inputs() {
-        assert!(table_is_valid_name(Some(b"Icon_Check-1.a")));
-        assert!(!table_is_valid_name(Some(b"")));
-        assert!(!table_is_valid_name(Some(b"../a")));
-        assert!(!table_is_valid_name(Some(&[0xff])));
-        assert!(!table_is_valid_name(None));
-
         let body_a = [1u8, 2, 3, 4];
         let body_b = [5u8, 6, 7];
         let encoded_answer = table_encode(Some(&pack_encode_input(&[
