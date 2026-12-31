@@ -3,7 +3,7 @@
 
 use loom_runtime::controls::history::{History, Phase};
 
-use crate::{Block, BlockId, Document, Numbers};
+use crate::{Block, BlockId, Document, Marker, Numbers, Style, Target};
 
 const STEPS: usize = 100;
 
@@ -15,6 +15,18 @@ pub enum Command {
     Return { leaving_block: bool },
     DeleteBackward,
     DeleteForward,
+    Restyle(Vec<Target>),
+    TypeAs(u32),
+    SetParagraphStyle(Style),
+    SetList(Option<Marker>),
+    ToggleChecklist(BlockId),
+    Indent,
+    Outdent,
+    ToggleCollapsed(BlockId),
+    Quote,
+    PullQuote,
+    CodeBlock,
+    SetCodeLanguage(String),
     Undo,
     Redo,
 }
@@ -49,6 +61,7 @@ pub struct Editor {
     pending: Option<Before>,
     run: Option<(Joins, usize)>,
     made: u64,
+    pub(crate) typed_as: Option<u32>,
 }
 
 fn change(before: Before, after: &[Block]) -> Change {
@@ -65,7 +78,17 @@ fn change(before: Before, after: &[Block]) -> Change {
 impl Editor {
     pub fn new(numbers: Numbers, document: Document) -> Self {
         let made = document.highest_made_id();
-        Self { numbers, document, anchor: 0, head: 0, history: History::new(STEPS), pending: None, run: None, made }
+        Self {
+            numbers,
+            document,
+            anchor: 0,
+            head: 0,
+            history: History::new(STEPS),
+            pending: None,
+            run: None,
+            made,
+            typed_as: None,
+        }
     }
 
     pub fn numbers_mut(&mut self) -> &mut Numbers {
@@ -93,12 +116,25 @@ impl Editor {
             Command::Select { anchor, head } => {
                 let end = self.document.size();
                 (self.anchor, self.head) = (anchor.min(end), head.min(end));
+                self.typed_as = None;
             }
             Command::InsertText(text) => self.insert_text(&text),
             Command::InsertNewline => self.insert_newline(),
             Command::Return { leaving_block } => self.insert_return(leaving_block),
             Command::DeleteBackward => self.delete_backward(),
             Command::DeleteForward => self.delete_forward(),
+            Command::Restyle(targets) => self.restyle(targets),
+            Command::TypeAs(number) => self.type_as(number),
+            Command::SetParagraphStyle(style) => self.set_style(style),
+            Command::SetList(marker) => self.set_list(marker),
+            Command::ToggleChecklist(id) => self.toggle_checklist(id),
+            Command::Indent => self.change_indent(true),
+            Command::Outdent => self.change_indent(false),
+            Command::ToggleCollapsed(id) => self.toggle_collapsed(id),
+            Command::Quote => self.wrap_in_quote(),
+            Command::PullQuote => self.make_pull_quote(),
+            Command::CodeBlock => self.make_code_block(),
+            Command::SetCodeLanguage(language) => self.set_code_language(&language),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }
@@ -123,6 +159,11 @@ impl Editor {
 
     pub(crate) fn place(&mut self, position: usize) {
         (self.anchor, self.head) = (position, position);
+    }
+
+    pub(crate) fn set_caret(&mut self, position: usize) {
+        self.place(position);
+        self.typed_as = None;
     }
 
     pub(crate) fn editing(&mut self, joins: Joins, replacing_selection: bool, body: impl FnOnce(&mut Self)) {

@@ -36,7 +36,10 @@ impl Editor {
             in_leaf = self.document.text(self.head).is_some_and(|(region, _)| off_top_level(region.field))
                 || self.document.inside_table(self.head);
         }
-        self.editing(joins, false, |editor| editor.replace_text(editor.from(), editor.to(), in_leaf, text));
+        self.editing(joins, false, |editor| {
+            editor.replace_text(editor.from(), editor.to(), in_leaf, text);
+            editor.typed_as = None;
+        });
     }
 
     fn in_top_paragraph(&self, position: usize) -> bool {
@@ -79,8 +82,10 @@ impl Editor {
 
     pub(crate) fn typing(&self, region: &Text, local: usize) -> u32 {
         let block = self.document.block(&region.id);
-        let code =
-            region.field == Field::Language || block.is_some_and(|block| matches!(block.kind, Kind::Code { .. }));
+        let code = self.is_code(region);
+        if let (Some(number), false) = (self.typed_as, code) {
+            return number;
+        }
         let runs = block.and_then(|block| block.runs(region.field)).filter(|_| !code);
         let Some((runs, last)) = runs.and_then(|runs| Some((runs, length(runs).checked_sub(1)?))) else {
             return self.empty_text(&region.id, region.field);

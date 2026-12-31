@@ -255,6 +255,32 @@ fn an_empty_paragraph_after_media_goes_and_the_caret_steps_into_the_caption() {
     assert_state(&editor, "media('cap')", 6);
 }
 
+#[test]
+fn a_checklist_box_and_a_code_language_change_in_one_step() {
+    let list = Some(List { marker: Marker::Checklist, level: 0, checked: Some(false) });
+    let checked = Paragraph { runs: run("do"), list, ..Paragraph::default() };
+    let code = Kind::Code { language: None, runs: run("x") };
+    let mut editor = editor(vec![block("i", Kind::Paragraph(checked)), block("c", code)], 8, 8);
+    editor.execute(Command::ToggleChecklist(BlockId("i".into())));
+    let Kind::Paragraph(paragraph) = &editor.document().blocks[0].kind else { panic!("a paragraph") };
+    assert_eq!(paragraph.list.and_then(|list| list.checked), Some(true));
+    editor.execute(Command::SetCodeLanguage(" rs ".into()));
+    assert_state(&editor, "-0do code:rs:'x'", 10);
+    editor.execute(Command::Undo);
+    assert_state(&editor, "-0do code::'x'", 8);
+}
+
+#[test]
+fn a_selection_with_media_is_not_quoted() {
+    let group =
+        Group { kind: GroupKind::Collage, media_ids: vec!["m".into()], caption: run("c"), spoilers: vec![false] };
+    let mut editor = editor(vec![paragraph("p", "a"), block("g", Kind::Group(group))], 1, 7);
+    let before = editor.document().clone();
+    editor.execute(Command::Quote);
+    assert_eq!(editor.document(), &before);
+    assert!(!editor.can_undo());
+}
+
 /// Key presses in any order at any place: nothing panics, the selection stays inside, and undo brings back
 /// every document it came from.
 #[test]
@@ -298,14 +324,25 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(10) {
+            let command = match next(21) {
                 0 | 1 => Command::Select { anchor, head },
                 2 => Command::InsertText("z".into()),
                 3 => Command::InsertNewline,
                 4 => Command::Return { leaving_block: next(2) == 0 },
                 5 | 6 => Command::DeleteBackward,
                 7 => Command::DeleteForward,
-                8 => Command::Undo,
+                8 => Command::SetParagraphStyle(Style::Heading1),
+                9 => Command::SetList((next(2) == 0).then_some(Marker::Checklist)),
+                10 => Command::ToggleChecklist(BlockId("i".into())),
+                11 => Command::Indent,
+                12 => Command::Outdent,
+                13 => Command::ToggleCollapsed(BlockId(["quote", "folded"][next(2)].into())),
+                14 => Command::Quote,
+                15 => Command::PullQuote,
+                16 => Command::CodeBlock,
+                17 => Command::SetCodeLanguage(["", "swift"][next(2)].into()),
+                18 => Command::Restyle(editor.selection_targets()),
+                19 => Command::Undo,
                 _ => Command::Redo,
             };
             editor.execute(command);

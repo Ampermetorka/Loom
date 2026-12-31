@@ -6,10 +6,7 @@ use crate::editor::Joins;
 use crate::positions::length;
 use crate::runs::{join, slice, units};
 use crate::tree::{Spot, Stack, Text};
-use crate::{Block, BlockId, Editor, Field, Kind, Paragraph, ParagraphFormat, Run, Style};
-
-const DEEPEST_LIST: u32 = 8;
-const INDENT: f64 = 24.;
+use crate::{Block, Editor, Field, Kind, Paragraph, ParagraphFormat, Style};
 
 impl Editor {
     fn previous(&self, position: usize) -> usize {
@@ -45,7 +42,7 @@ impl Editor {
     fn step_before(&mut self, position: usize) {
         let previous = self.previous(position);
         if previous != self.head {
-            self.place(previous);
+            self.set_caret(previous);
         }
     }
 
@@ -91,7 +88,7 @@ impl Editor {
             if found.is_none() && on_edge {
                 let caret = self.snap(self.head, false);
                 if caret != self.head {
-                    self.place(caret);
+                    self.set_caret(caret);
                 }
                 return true;
             }
@@ -238,7 +235,7 @@ impl Editor {
             match &block.kind {
                 Kind::Code { .. } | Kind::PullQuote { .. } => return self.unblock(spot.index),
                 Kind::Paragraph(Paragraph { list: Some(list), .. }) => {
-                    return if list.level > 0 { self.outdent() } else { self.unlist() };
+                    return if list.level > 0 { self.change_indent(false) } else { self.set_list(None) };
                 }
                 _ => {}
             }
@@ -378,7 +375,7 @@ impl Editor {
         }
         let code = self.document.all_texts().into_iter().find(|t| t.id == region.id && t.field == Field::Text);
         if let Some(code) = code {
-            self.place(code.start);
+            self.set_caret(code.start);
         }
         true
     }
@@ -405,9 +402,9 @@ impl Editor {
             if self.document.at(&item).text_length() > 0 {
                 self.paragraph_break(false);
             } else if level > 0 {
-                self.outdent();
+                self.change_indent(false);
             } else {
-                self.unlist();
+                self.set_list(None);
             }
         } else if !self.leave_code_or_pull_quote() && !self.leave_quote() {
             self.commit("\n");
@@ -452,7 +449,7 @@ impl Editor {
             && matches!(block.kind, Kind::Table(_))
         {
             match self.after_table(index) {
-                Some(exit) => self.place(exit),
+                Some(exit) => self.set_caret(exit),
                 None => self.editing(Joins::Nothing, false, |editor| {
                     let end = editor.document.blocks.len();
                     editor.insert_body(&Stack::new(), end, "");
@@ -558,129 +555,5 @@ impl Editor {
             editor.insert_body(&parent, if drops { index } else { index + 1 }, "");
         });
         true
-    }
-
-    fn selected_paragraphs(&self, everywhere: bool) -> Vec<BlockId> {
-        let (from, to, collapsed) = (self.from(), self.to(), !self.has_selection());
-        let touches = |low: usize, high: usize| from <= high && if collapsed { from >= low } else { to > low };
-        let mut found = Vec::new();
-        for text in self.document.all_texts() {
-            let Some(block) = self.document.block(&text.id) else { continue };
-            let top = self.document.blocks.iter().any(|one| one.id == text.id);
-            if matches!(block.kind, Kind::Paragraph(_))
-                && (everywhere || top)
-                && touches(text.start, text.start + text.length)
-            {
-                found.push(text.id);
-            }
-        }
-        found
-    }
-
-    fn change_paragraphs(&mut self, ids: Vec<BlockId>, change: impl Fn(&mut Paragraph)) {
-        for id in ids {
-            let Some((stack, index)) = self.document.place_of(&id) else { continue };
-            if let Kind::Paragraph(paragraph) = &mut self.document.stack_mut(&stack)[index].kind {
-                change(paragraph);
-            }
-        }
-    }
-
-    fn outdent(&mut self) {
-        let targets = self.selected_paragraphs(true);
-        if targets.is_empty() {
-            return;
-        }
-        self.editing(Joins::Nothing, false, |editor| {
-            editor.change_paragraphs(targets, |paragraph| match &mut paragraph.list {
-                Some(list) => list.level = list.level.saturating_sub(1).min(DEEPEST_LIST),
-                None => {
-                    let indent = (paragraph.format.head_indent - INDENT).max(0.);
-                    (paragraph.format.head_indent, paragraph.format.first_line_indent) = (indent, indent);
-                }
-            });
-        });
-    }
-
-    fn unlist(&mut self) {
-        let targets = self.selected_paragraphs(false);
-        self.editing(Joins::Nothing, false, |editor| {
-            editor.change_paragraphs(targets, |paragraph| paragraph.list = None);
-        });
-    }
-
-    fn replace_keeping_places(&mut self, stack: &Stack, index: usize, replacement: Vec<Block>) {
-        let places = |editor: &Self| {
-            let (blocks, base) = editor.document.stack(stack);
-            let mut texts = Vec::new();
-            for (start, block) in crate::tree::starts(blocks, base).skip(index) {
-                block.texts(start, &mut texts);
-            }
-            let mut places = Vec::new();
-            for text in texts.iter().filter(|text| text.field != Field::Language) {
-                places.extend(text.start..=text.start + text.length);
-            }
-            places
-        };
-        let old = places(self);
-        let offsets =
-            [self.anchor, self.head].map(|position| old.iter().position(|place| *place >= position).unwrap_or(0));
-        self.document.stack_mut(stack).splice(index..=index, replacement);
-        let new = places(self);
-        match new.len().checked_sub(1) {
-            Some(last) => {
-                (self.anchor, self.head) = (new[offsets[0].min(last)], new[offsets[1].min(last)]);
-            }
-            None => {
-                let caret = self.snap(self.head, false);
-                self.place(caret);
-            }
-        }
-    }
-
-    fn unwrap_quote(&mut self) {
-        let Some((stack, index)) = self.document.enclosing_quote(self.from()) else { return };
-        let Kind::Quote { children, .. } = &self.document.stack(&stack).0[index].kind else { return };
-        let children = children.clone();
-        self.editing(Joins::Nothing, false, |editor| editor.replace_keeping_places(&stack, index, children));
-    }
-
-    fn code_to_paragraphs(&mut self, index: usize) {
-        let Some(Kind::Code { runs, .. }) = self.document.blocks.get(index).map(|block| &block.kind) else { return };
-        let text: String = runs.iter().map(|run| run.text.as_str()).collect();
-        self.editing(Joins::Nothing, false, |editor| {
-            let paragraphs = text.split('\n').map(|line| editor.body_paragraph(line)).collect();
-            editor.replace_keeping_places(&Stack::new(), index, paragraphs);
-        });
-    }
-
-    fn pull_quote_to_paragraphs(&mut self, index: usize) {
-        let Some(Kind::PullQuote { runs, author }) = self.document.blocks.get(index).map(|block| &block.kind) else {
-            return;
-        };
-        let mut all = runs.clone();
-        if !author.is_empty() {
-            all.push(Run { text: "\n".into(), number: self.numbers.empty.paragraph });
-            all.extend(author.iter().cloned());
-        }
-        let mut lines: Vec<Vec<Run>> = vec![Vec::new()];
-        for run in &all {
-            for (at, part) in run.text.split('\n').enumerate() {
-                if at > 0 {
-                    lines.push(Vec::new());
-                }
-                lines.last_mut().expect("a line").push(Run { text: part.into(), number: run.number });
-            }
-        }
-        self.editing(Joins::Nothing, false, |editor| {
-            let paragraphs = lines
-                .into_iter()
-                .map(|line| Block {
-                    id: editor.new_id(),
-                    kind: Kind::Paragraph(Paragraph { runs: join(line), ..Paragraph::default() }),
-                })
-                .collect();
-            editor.replace_keeping_places(&Stack::new(), index, paragraphs);
-        });
     }
 }

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod editor;
+mod format;
 mod keys;
 mod model;
 mod numbers;
@@ -13,6 +14,7 @@ mod tree;
 mod typing;
 
 pub use editor::{Command, Editor};
+pub use format::Target;
 
 pub use model::{
     Alignment, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind, List, Marker,

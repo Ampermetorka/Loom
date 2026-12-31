@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 544;
+const REPLAYED: usize = 784;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 744;
+const ALONE: usize = 1397;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -26,6 +26,62 @@ const PLAIN: &str = r#"{"bold":false,"inlineCode":false,"italic":false,"spoiler"
     "underline":false}"#;
 
 impl App {
+    fn style(&self, name: &str) -> Style {
+        match name {
+            "heading1" => Style::Heading1,
+            "heading2" => Style::Heading2,
+            "heading3" => Style::Heading3,
+            "heading4" => Style::Heading4,
+            "heading5" => Style::Heading5,
+            "heading6" => Style::Heading6,
+            "caption" => Style::Caption,
+            "pullQuote" => Style::PullQuote,
+            _ => Style::Body,
+        }
+    }
+
+    /// The two steps of a format: ask the editor which runs, and send back their new numbers.
+    fn format_letters(&mut self, editor: &mut Editor, given: &Value) {
+        let (key, url) = match string(field(given, "do")) {
+            "toggle" => (string(field(given, "format")), None),
+            kind => ("link", (kind == "setLink").then(|| field(given, "url").clone())),
+        };
+        let (anchor, head) = editor.selection();
+        let on = |value: &Value| matches!(optional(value, key), Some(Value::Bool(true)));
+        if anchor == head {
+            let Some(number) = editor.typing_number() else { return };
+            if key == "link" {
+                return;
+            }
+            let value = self.format.value_of(number);
+            let next = formatted(&value, key, Some(Value::Bool(!on(&value))));
+            let number = self.format.number_of(&next);
+            *editor.numbers_mut() = self.numbers();
+            return editor.execute(Command::TypeAs(number));
+        }
+        let mut targets = editor.selection_targets();
+        let values: Vec<Value> = targets.iter().map(|target| self.format.value_of(target.number)).collect();
+        let shown = |target: &Target| key == "bold" && target.shown_bold || key == "italic" && target.shown_italic;
+        let counted: Vec<bool> = targets
+            .iter()
+            .zip(&values)
+            .filter(|(_, value)| {
+                key == "spoiler" || ["emoji", "formula", "button"].iter().all(|key| optional(value, key).is_none())
+            })
+            .map(|(target, value)| shown(target) || on(value))
+            .collect();
+        let enabled = counted.is_empty() || !counted.iter().all(|on| *on);
+        for (target, value) in targets.iter_mut().zip(&values) {
+            if shown(target) {
+                continue;
+            }
+            let set = if key == "link" { url.clone() } else { Some(Value::Bool(enabled)) };
+            target.number = self.format.number_of(&formatted(value, key, set));
+        }
+        *editor.numbers_mut() = self.numbers();
+        editor.execute(Command::Restyle(targets));
+    }
+
     fn read_blocks(&mut self, blocks: &[Value]) -> Vec<Block> {
         self.format.read_blocks(&Value::list(blocks.to_vec()))
     }
@@ -90,6 +146,17 @@ fn upright(attributes: &Value) -> Value {
     })))
 }
 
+fn all_upright(value: &Value) -> Value {
+    match value {
+        Value::List(items) => Value::list(items.iter().map(all_upright).collect()),
+        Value::Record(record) => Value::Record(Record::from_pairs(record.iter().map(|(key, item)| {
+            let item = if &**key == "attributes" { upright(item) } else { all_upright(item) };
+            (key.clone(), item)
+        }))),
+        other => other.clone(),
+    }
+}
+
 /// The recorded block as the app would register it: without what the place of the text gives, a font size
 /// of a paragraph style and the slant of a pull quote.
 fn unsized_block(value: &Value, slanted: bool) -> Value {
@@ -150,18 +217,89 @@ fn ids(value: &Value, into: &mut HashSet<String>) {
     }
 }
 
-fn command(value: &Value) -> Option<Command> {
-    Some(match string(field(value, "do")) {
-        "select" => Command::Select { anchor: integer(field(value, "anchor")), head: integer(field(value, "head")) },
-        "insertText" => Command::InsertText(string(field(value, "text")).into()),
+/// The app's part of a format: the attributes of a run with one value changed. An emoji and a formula keep
+/// only the spoiler, a button nothing.
+fn formatted(value: &Value, key: &str, set: Option<Value>) -> Value {
+    let atom = ["emoji", "formula"].iter().any(|key| optional(value, key).is_some());
+    if optional(value, "button").is_some() || atom && key != "spoiler" {
+        return value.clone();
+    }
+    let linked = optional(value, "link").is_some();
+    let mut dropped = vec![key];
+    let mut added = Vec::new();
+    match (&set, key) {
+        (Some(_), "link") => {
+            dropped.push("underline");
+            added.push(("underline", Value::Bool(false)));
+        }
+        (None, "link") if !linked => return value.clone(),
+        (None, "link") => {
+            dropped.push("underline");
+            added.push(("underline", Value::Bool(false)));
+        }
+        (Some(Value::Bool(true)), "underline") if linked => return value.clone(),
+        (Some(Value::Bool(true)), "inlineCode") => dropped.extend(["fontSize", "fontFamily", "highlight"]),
+        _ => {}
+    }
+    added.extend(set.map(|set| (key, set)));
+    let record = without(value, &dropped);
+    let mut pairs: Vec<_> =
+        record.as_record().expect("attributes").iter().map(|(key, value)| (key.clone(), value.clone())).collect();
+    pairs.extend(added.into_iter().map(|(key, value)| (key.into(), value)));
+    Value::Record(Record::from_pairs(pairs))
+}
+
+/// The media blocks of the top level. A `quote` that lowers it lost a media block in Swift, which the crate
+/// refuses to do: a case stops there, and the step is left out of the key presses.
+fn media(blocks: &[Value]) -> usize {
+    blocks.iter().filter(|block| string(field(block, "type")).starts_with("appMedia")).count()
+}
+
+fn loses_media(kind: &str, before: &[Value], after: &[Value]) -> bool {
+    kind == "quote" && media(after) < media(before)
+}
+
+/// Does what a case names; `false` for a command the crate doesn't have yet.
+fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &HashMap<String, String>) -> bool {
+    let kind = string(field(given, "do"));
+    let id = || {
+        let recorded = string(field(given, "block"));
+        let made = names.iter().find(|(_, name)| *name == recorded).map(|(made, _)| made.as_str());
+        BlockId(made.unwrap_or(recorded).into())
+    };
+    let command = match kind {
+        "select" => Command::Select { anchor: integer(field(given, "anchor")), head: integer(field(given, "head")) },
+        "insertText" => Command::InsertText(string(field(given, "text")).into()),
         "insertNewline" => Command::InsertNewline,
-        "return" => Command::Return { leaving_block: matches!(field(value, "shift"), Value::Bool(true)) },
+        "return" => Command::Return { leaving_block: matches!(field(given, "shift"), Value::Bool(true)) },
         "deleteBackward" => Command::DeleteBackward,
         "deleteForward" => Command::DeleteForward,
+        "setParagraphStyle" => Command::SetParagraphStyle(app.style(string(field(given, "style")))),
+        "setList" => Command::SetList(optional(given, "marker").filter(|marker| !marker.is_null()).map(|marker| {
+            match string(marker) {
+                "bullet" => Marker::Bullet,
+                "ordered" => Marker::Ordered,
+                _ => Marker::Checklist,
+            }
+        })),
+        "toggleChecklist" => Command::ToggleChecklist(id()),
+        "indent" => Command::Indent,
+        "outdent" => Command::Outdent,
+        "toggleCollapsed" => Command::ToggleCollapsed(id()),
+        "quote" => Command::Quote,
+        "pullQuote" => Command::PullQuote,
+        "codeBlock" => Command::CodeBlock,
+        "setCodeBlockLanguage" => Command::SetCodeLanguage(string(field(given, "language")).into()),
         "undo" => Command::Undo,
         "redo" => Command::Redo,
-        _ => return None,
-    })
+        "toggle" | "setLink" | "removeLink" => {
+            app.format_letters(editor, given);
+            return true;
+        }
+        _ => return false,
+    };
+    editor.execute(command);
+    true
 }
 
 fn flag(step: &Value, key: &str) -> bool {
@@ -174,6 +312,7 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
     let mut editors: HashMap<String, Editor> = HashMap::new();
     let mut recorded: HashMap<(String, String), Value> = HashMap::new();
     let mut names = HashMap::new();
+    let mut previous: HashMap<String, Vec<Value>> = HashMap::new();
     let mut given_ids: HashMap<String, HashSet<String>> = HashMap::new();
     for (number, line) in case.lines().enumerate() {
         let step = parse(line);
@@ -195,8 +334,13 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
         }
         let editor = editors.get_mut(&doc).expect("a started document");
         if string(field(given, "do")) != "start" {
-            let Some(command) = command(given) else { return Ok(number) };
-            editor.execute(command);
+            *editor.numbers_mut() = app.numbers();
+            if loses_media(string(field(given, "do")), &previous[&doc], &expected) {
+                return Ok(number);
+            }
+            if !play(editor, &mut app, given, &names) {
+                return Ok(number);
+            }
         }
         let at = format!("{name}, line {}: {}", number + 1, given.text());
         let blocks = &editor.document().blocks;
@@ -207,6 +351,7 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
             let found = Value::list(written).text();
             return Err(format!("{at}\n  recorded {}\n  found    {found}", Value::list(expected).text()));
         }
+        previous.insert(doc.clone(), expected.clone());
         let selection = (integer(field(&step, "anchor")), integer(field(&step, "head")));
         let undo = (flag(&step, "undo"), flag(&step, "redo"));
         if editor.selection() != selection || (editor.can_undo(), editor.can_redo()) != undo {
@@ -282,10 +427,31 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 || Value::list(expected.clone()).text().contains('\u{fffd}');
             let given = field(&step, "command");
             let kind = string(field(given, "do"));
-            let key = ["insertText", "insertNewline", "return", "deleteBackward", "deleteForward"].contains(&kind);
+            let key = [
+                "insertText",
+                "insertNewline",
+                "return",
+                "deleteBackward",
+                "deleteForward",
+                "toggle",
+                "setLink",
+                "removeLink",
+                "setList",
+                "toggleChecklist",
+                "indent",
+                "outdent",
+                "toggleCollapsed",
+                "setParagraphStyle",
+                "quote",
+                "pullQuote",
+                "codeBlock",
+                "setCodeBlockLanguage",
+            ]
+            .contains(&kind);
             if let Some((blocks, anchor_before, head_before, special_before)) = states.get(&doc)
                 && key
                 && !special_before
+                && !loses_media(kind, blocks, &expected)
                 // Swift sends the caret to 0 after a new line in a quote inside a quote; the crate doesn't.
                 && !(kind == "insertNewline" && (anchor, head) == (0, 0) && *head_before > 0)
                 && !Value::list(expected.clone()).text().contains('\u{fffd}')
@@ -295,7 +461,7 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 let blocks = app.read_blocks(blocks);
                 let mut editor = Editor::new(app.numbers(), Document { blocks, direction: Direction::Auto });
                 editor.execute(Command::Select { anchor: *anchor_before, head: *head_before });
-                editor.execute(command(given).unwrap());
+                assert!(play(&mut editor, &mut app, given, &HashMap::new()));
                 let mut names: HashMap<String, String> =
                     (1..=highest).map(|n| (format!("earlier{n}"), format!("new{n}"))).collect();
                 let written: Vec<Value> = editor
@@ -304,7 +470,12 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                     .iter()
                     .map(|block| renamed(&app.format.write(block), &before, &mut names))
                     .collect();
-                if written == expected && editor.selection() == (anchor, head) {
+                // Text that left a pull quote keeps its slant in Swift, which a number here never had.
+                let slant = |blocks: &[Value]| match kind {
+                    "pullQuote" => blocks.iter().map(all_upright).collect(),
+                    _ => blocks.to_vec(),
+                };
+                if slant(&written) == slant(&expected) && editor.selection() == (anchor, head) {
                     pressed += 1;
                 } else {
                     differences.push(format!(
