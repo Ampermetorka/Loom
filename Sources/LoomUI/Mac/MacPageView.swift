@@ -14,18 +14,24 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
-    private let media: LoomNativeControlFactory?
+    private var imageSource: LoomImageSource?
+    private var mediaFactory: LoomNativeControlFactory?
+    private var layerFactory: LoomHostedLayerFactory?
+    var sounds: LoomAudioAssetSource?
     private var slots = LoomPageSlots()
     private var tracking: NSTrackingArea?
     private var reducedMotion = false
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil) {
         self.page = page
-        self.media = document.has(.media) ? media ?? context.makeNativeControl : nil
+        imageSource = source
+        layerFactory = layers
+        mediaFactory = document.has(.media) ? media ?? context.makeNativeControl : nil
         let environment = ContextEnvironment(context)
         text = TextSystem(theme: context.theme)
+        text.images = source
         text.measureMedia = mediaMeasure
         text.measureNativeControl = context.measureNativeControl
         environment.textSystem = text
@@ -84,7 +90,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             }
             if resource == .media, let element = slots.mounts[identity]?.element {
                 let previous = element.renderObject as? LoomHostedLayer
-                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layers?(element)) {
+                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layerFactory?(element)) {
                     if previous == nil {
                         element.renderObject = hosted
                         hosted.mount(in: self)
@@ -98,7 +104,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             if resource == .media, self.media != nil { return layer }
             layer.contentsScale = text.scale
             layer.actions = ["contents": NSNull()]
-            if let images, images.handles(name) {
+            if let images = images ?? imageSource, images.handles(name) {
                 let request = images.loadImage(name, size: frame.size, scale: text.scale) { [weak layer] image, _ in
                     layer?.contents = image
                     if image == nil { layer?.setValue(nil, forKey: "loomMediaRequest") }
@@ -261,6 +267,33 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         element.renderObject = nil
         (control as? LoomNativePlaybackControl)?.setPlayable(false)
         control.mountHost.removeFromSuperview()
+    }
+
+    var images: LoomImageSource? {
+        get { imageSource }
+        set {
+            guard imageSource !== newValue else { return }
+            imageSource = newValue
+            text.images = newValue
+            resourcesChanged()
+        }
+    }
+    var media: LoomNativeControlFactory? {
+        get { mediaFactory }
+        set { mediaFactory = newValue; releaseSlots(); resourcesChanged() }
+    }
+    var hostedLayers: LoomHostedLayerFactory? {
+        get { layerFactory }
+        set { layerFactory = newValue; releaseSlots(); resourcesChanged() }
+    }
+    var mediaMeasure: LoomNativeControlMeasure? {
+        get { text.measureMedia }
+        set { text.measureMedia = newValue; resourcesChanged() }
+    }
+    private func resourcesChanged() {
+        guard page?.closed == false, session.request([.string("mediaChanged"), .null]) != nil else { return }
+        session.dirty = true
+        needsLayout = true
     }
 
     func invalidateMedia(_ matching: (String) -> Bool) {

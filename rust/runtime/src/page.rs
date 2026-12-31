@@ -2084,9 +2084,13 @@ impl<'doc> Page<'doc> {
 
     pub fn defer_environment(&mut self, environment: crate::environment::Environment<'doc>) -> Result<()> {
         self.with_session(|session| session.refresh_environment(environment))?;
+        self.invalidate_host_resources();
+        Ok(())
+    }
+
+    pub fn invalidate_host_resources(&mut self) {
         self.pending_environment = true;
         self.host_changed = true;
-        Ok(())
     }
 
     pub fn refresh_environment(

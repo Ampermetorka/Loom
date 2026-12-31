@@ -13,7 +13,7 @@ private final class PageImages: LoomImageSource {
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
         guard let page, let version = version(name),
               let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
-        let spec = MediaRequest(width: pixels.width, height: pixels.height, version: version)
+        let spec = MediaRequest(width: pixels.width, height: pixels.height, scale: scale, version: version)
         return LoomImageRequest(cancel: page.media(name, request: spec) { media in
             guard let media else { update(nil, false); return true }
             #if os(macOS) && !LOOM_PORTABLE
@@ -126,6 +126,11 @@ public extension LoomView {
 }
 
 public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: LoomPlatformView {
+    var images: LoomImageSource? { get set }
+    var media: LoomNativeControlFactory? { get set }
+    var mediaMeasure: LoomNativeControlMeasure? { get set }
+    var hostedLayers: LoomHostedLayerFactory? { get set }
+    var sounds: LoomAudioAssetSource? { get set }
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var allowsHitTest: ((CGPoint) -> Bool)? { get set }
@@ -153,7 +158,6 @@ public final class LoomApplicationPage: PageEvents {
     public private(set) var page: Page?
     private weak var requests: PageEvents?
     private var base: LoomUIContext
-    private var images: LoomImageSource?
     public var onReady: (() -> Void)?
     public var onEvent: ((String, [LoomApp.Value]) -> Void)?
     public var onFailure: ((PageFailure) -> Void)?
@@ -165,13 +169,13 @@ public final class LoomApplicationPage: PageEvents {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
         if #available(macOS 14.0, *), mountsPlatformView, hostTextRegistry == nil, trust == .app, context.platform.opensDirectly(document, id: self.id) {
-            self.images = images
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
-                let source = images.map { images in PageImages(page) { name in
-                    images.handles(name) ? UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue)) : nil
-                } }
-                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: source, media: media, mediaMeasure: mediaMeasure, layers: layers)
+                let delivery = document.has(.image) || document.has(.media) ? PageImages(page) { [weak self] name in
+                    guard let images = self?.platformView?.images, images.handles(name) else { return nil }
+                    return UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue))
+                } : nil
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery, media: media, mediaMeasure: mediaMeasure, layers: layers, source: images)
                 platformView = host
                 try page.attach(host.session) { [weak self] environment in
                     host.apply(environment, context: self?.base.applying(environment))
@@ -285,10 +289,10 @@ public final class LoomApplicationPage: PageEvents {
     public func cancel(_ page: Page, request: Request) { requests?.cancel(page, request: request) }
     public func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {
         #if os(macOS) && !LOOM_PORTABLE
-        let scale = platformView.window?.backingScaleFactor ?? 1
+        let scale = request.scale
         let size = CGSize(width: CGFloat(request.width) / scale, height: CGFloat(request.height) / scale)
-        ticket.provider = images?.loadImage(source, size: size, scale: scale) { [weak page, weak ticket] image, _ in
-            guard let page, let ticket else { return }
+        ticket.provider = platformView.images?.loadImage(source, size: size, scale: scale) { [weak page, weak ticket] image, _ in
+            guard let page, let ticket, image != nil || !ticket.pending else { return }
             let result: Result<Media, PageFailure> = image.map { .success(Media(decoded: $0, version: request.version)) } ?? .failure(PageFailure(.missing, .deliver))
             try? page.deliver(ticket, result: result)
         }

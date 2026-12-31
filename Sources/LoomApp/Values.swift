@@ -113,9 +113,10 @@ public struct MediaRequest: Sendable {
     public let format: Format
     public let version: UInt64
     public let samples: Range<Int>?
-    package init(width: Int, height: Int, version: UInt64, samples: Range<Int>? = nil) {
+    package let scale: CGFloat
+    package init(width: Int, height: Int, scale: CGFloat, version: UInt64, samples: Range<Int>? = nil) {
         self.width = width; self.height = height; self.version = version
-        self.samples = samples; self.format = .premultipliedBGRA8
+        self.scale = scale; self.samples = samples; self.format = .premultipliedBGRA8
     }
 }
 

@@ -910,6 +910,14 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     if let Some(settings) = pins { pins::render(live, surface, settings, &mut layers)?; }
                 }
                 [Input::Text("theme"), colors, backdrop] => theme(live, colors, backdrop)?,
+                [Input::Text("mediaChanged"), Input::Null] => {
+                    if let Some(host) = &mut live.metrics.hosted {
+                        host.pictures.clear();
+                        host.controls.clear();
+                    }
+                    live.page.invalidate_host_resources();
+                    return Some(vec![1]);
+                }
                 [Input::Text("mediaChanged"), Input::List(names)] => {
                     super::media_slots::changed(&mut live.page, names)?;
                     return Some(vec![1]);

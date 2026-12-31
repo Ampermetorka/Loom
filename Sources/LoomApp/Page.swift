@@ -71,7 +71,7 @@ public final class Request {
 
 public final class Ticket {
     package var provider: AnyObject?
-    package var pending: Bool { finish != nil }
+    package var pending: Bool { !attached && finish != nil }
     fileprivate let request: MediaRequest
     fileprivate var finish: ((Media?) -> Bool)?
     fileprivate var sent = false, attached = false
@@ -231,13 +231,19 @@ public final class Page {
         if case let .success(media) = result, media.version != ticket.request.version {
             throw PageFailure(.stale, .deliver, ticket: ticket)
         }
-        ticket.finish = nil
         switch result {
         case let .failure(error):
+            ticket.finish = nil
             _ = finish(nil)
             events?.failed(self, failure: PageFailure(error.reason, .deliver, ticket: ticket))
         case let .success(media):
+            #if canImport(CoreGraphics)
+            if media.decoded == nil { ticket.finish = nil }
+            #else
+            ticket.finish = nil
+            #endif
             guard media.fits(ticket.request), finish(media) else {
+                ticket.finish = nil
                 _ = finish(nil)
                 let failure = PageFailure(.invalid, .deliver, ticket: ticket)
                 events?.failed(self, failure: failure)
