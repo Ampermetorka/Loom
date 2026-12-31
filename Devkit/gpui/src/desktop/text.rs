@@ -2801,7 +2801,27 @@ pub(super) fn loom_text_private_end() -> u32 {
     STATE.with_borrow_mut(finish_private)
 }
 
-#[ffi_export]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomTextRow {
+    pub width: f32,
+    pub right_to_left: bool,
+}
+
+fn told(id: u32, mut rows: c_slice::Mut<'_, LoomTextRow>) -> u32 {
+    for (line, row) in rows.iter_mut().enumerate() {
+        let line = line as u32;
+        *row = LoomTextRow { width: loom_text_line_width(id, line), right_to_left: loom_text_right_to_left(id, line) };
+    }
+    id
+}
+
+#[ffi_export(rename = "loom_text_end")]
+pub fn end_rows(rows: c_slice::Mut<'_, LoomTextRow>) -> u32 {
+    told(loom_text_end(), rows)
+}
+
 pub fn loom_text_end() -> u32 {
     STATE.with_borrow_mut(|s| {
         let Some(system) = s.system.clone() else { return 0 };
@@ -3131,7 +3151,6 @@ pub fn loom_text_descent(id: u32) -> f32 {
     read(id, |b| b.line_height()[1])
 }
 
-#[ffi_export]
 pub fn loom_text_line_width(id: u32, line: u32) -> f32 {
     read_line(id, line, |l| l.width)
 }
@@ -3156,7 +3175,6 @@ pub fn loom_text_byte(id: u32, line: u32, x: f32) -> u32 {
     read_line(id, line, |l| l.index(finite(x)) as u32)
 }
 
-#[ffi_export]
 pub fn loom_text_right_to_left(id: u32, line: u32) -> bool {
     read_line(id, line, |l| l.segments.iter().any(|s| s.rtl))
 }

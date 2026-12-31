@@ -220,10 +220,11 @@ public final class TextBlock {
         for (bytes, cut) in zip(layout.bounds, layout.cuts) {
             loom_text_line(UInt32(bytes.lowerBound), UInt32(bytes.upperBound), cut != nil, UInt32(cut?.lowerBound ?? 0), UInt32(cut?.upperBound ?? 0))
         }
-        let id = loom_text_end()
+        var rows = [LoomTextRow](repeating: LoomTextRow(), count: layout.bounds.count)
+        let id = loom_text_end_rows(&rows, rows.count)
         self.id = borrowed ? 0 : id
-        mirrored = layout.bounds.indices.map { loom_text_right_to_left(id, UInt32($0)) }
-        widths = layout.bounds.indices.map { Double(loom_text_line_width(id, UInt32($0))) }
+        mirrored = rows.map(\.right_to_left)
+        widths = rows.map { Double($0.width) }
     }
 
     deinit {
