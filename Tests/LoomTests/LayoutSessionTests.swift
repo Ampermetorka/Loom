@@ -963,8 +963,6 @@ final class LayoutSessionTests: XCTestCase {
         let grid = try XCTUnwrap(session.runtime.lazyForEaches.first)
         XCTAssertNotNil(grid.sectionRows)
         XCTAssertEqual(try XCTUnwrap(grid.gridGeometry).columns, 3)
-        let indices = [58, 59, 60, 61, 63, 58, 60, 62]
-        XCTAssertEqual(indices.map { grid.gridColumn($0) }, [0, 1, nil, 0, 2, 0, nil, 1])
         let beforeBoundary = visibleRows(scroll)
         XCTAssertEqual(try XCTUnwrap(beforeBoundary["58"]).minY, -5)
         XCTAssertEqual(try XCTUnwrap(beforeBoundary["59"]).minY, -5)

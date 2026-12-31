@@ -48,6 +48,27 @@ fn a_group_stays_in_its_block_but_a_lifted_image_leaves_independently() {
     }
 }
 
+#[test]
+fn a_view_lifts_out_of_a_block_that_waits_and_not_out_of_one_that_goes_at_once() {
+    for (exit, lifts) in [("none", false), ("none/0.2", true)] {
+        let mut stage = Stage::open(&format!(r#"
+            state on = true
+            ZStack(alignment: .topLeading) {{
+                if on {{
+                    ZStack(alignment: .topLeading) {{
+                        Image("text").frame(width: 40, height: 40).transition("|fade/1/linear+blur8+lift")
+                        Image("photo").frame(width: 40, height: 40)
+                    }}.transition("|{exit}")
+                }}
+            }}.fillWidth().fillHeight()
+        "#));
+        stage.drawn(0., &[]);
+        stage.drawn(1., &[("on", Bool(false))]);
+        assert_eq!(names(&stage.drawn(1.5, &[])), if lifts { vec!["text"] } else { vec![] }, "{exit}");
+        assert!(stage.drawn(2.1, &[]).is_empty(), "{exit}");
+    }
+}
+
 impl Stage {
     fn drawn(&mut self, time: f64, changes: &[(&str, Input<'_>)]) -> Vec<Picture> {
         self.draw(time, changes);

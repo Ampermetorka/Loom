@@ -109,8 +109,6 @@ final class LazyGridTests: LoomUITestCase {
         XCTAssertEqual(frame(view, 11), CGRect(x: 0, y: 300, width: 109, height: 100))
         let fe = try gridRows(view)
         XCTAssertEqual(fe.sectionRows, [0, 5])
-        XCTAssertNil(fe.gridColumn(5))
-        XCTAssertEqual(fe.gridColumn(6), 0)
     }
 
     func testStickySectionHeadersPin() throws {

@@ -1,5 +1,4 @@
 import Foundation
-import LoomCompiler
 import LoomCore
 import LoomGeometry
 import XCTest
@@ -47,7 +46,7 @@ final class EffectPlansTests: XCTestCase {
         XCTAssertEqual(thick.fittedBorderRects(in: .zero), [])
     }
 
-    func testCornerUniformStrokeBorderAndDashIntervalRules() throws {
+    func testCornerUniformStrokeBorderAndDashIntervalRules() {
         XCTAssertEqual(LoomCornerGeometry(topLeading: 0, topTrailing: 0, bottomLeading: 0, bottomTrailing: 0).uniform, 0)
         XCTAssertEqual(LoomCornerGeometry(topLeading: 8, topTrailing: 0, bottomLeading: 8, bottomTrailing: 0).uniform, 8)
         XCTAssertNil(LoomCornerGeometry(topLeading: 8, topTrailing: 4, bottomLeading: 0, bottomTrailing: 0).uniform)
@@ -60,20 +59,6 @@ final class EffectPlansTests: XCTestCase {
         XCTAssertNil(LoomStrokeDash.borderIntervals([0, 4]))
         XCTAssertNil(LoomStrokeDash.borderIntervals([0, 2, 0, 4]))
         XCTAssertEqual(LoomStrokeDash.borderIntervals([6, 0, 4]), [10, 10])
-
-        func element(_ source: String) throws -> Element {
-            try LoomTestPage(document: LoomCompiler.compile(source)).root
-        }
-        XCTAssertFalse(try LoomBoxBorder.usesStroke(element("Rect().border(.accent, 2)")))
-        XCTAssertTrue(try LoomBoxBorder.usesStroke(element("Rect().border(.accent, 2, dash: [4, 2])")))
-        XCTAssertTrue(try LoomBoxBorder.usesStroke(element("Circle().border(.accent, 2, dash: [4, 2])")))
-        XCTAssertFalse(try LoomBoxBorder.usesStroke(element("Circle().border(.accent, 2)")))
-        XCTAssertTrue(try LoomBoxBorder.usesStroke(element("Rect().cornerRadius(topLeading: 10, bottomTrailing: 6).border(.accent, 2)")))
-        XCTAssertTrue(try LoomBoxBorder.usesStroke(element("Rect().cornerRadius(8, curve: \"drawn\").border(.accent, 2)")))
-        XCTAssertTrue(try LoomBoxBorder.usesStroke(element("Rect().cornerRadius(8, curve: \"path\").border(.accent, 2)")))
-        XCTAssertFalse(try LoomBoxBorder.usesStroke(element("Rect().cornerRadius(0, curve: \"path\").border(.accent, 2)")))
-        XCTAssertFalse(try LoomBoxBorder.usesStroke(element("Rect().border(.accent, top: 2)")))
-        XCTAssertFalse(try LoomBoxBorder.usesStroke(element("Segments(titles: [\"A\", \"B\"], selected: 0).border(.accent, 2, dash: [4, 2])")))
     }
 
     func testPathPlacementAndMaskPlansHandleBoundsAndInvalidInputs() {

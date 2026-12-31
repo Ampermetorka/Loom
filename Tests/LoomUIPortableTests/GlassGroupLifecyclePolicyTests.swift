@@ -53,17 +53,4 @@ final class GlassGroupLifecyclePolicyTests: XCTestCase {
         XCTAssertTrue(tier.finishRetirement(b))
         XCTAssertFalse(tier.finishRetirement(b))
     }
-
-    func testExitStopsAtRootThenUsesOwnFadeOrDuration() {
-        let root = Element(node: 0, kind: .zstack)
-        let child = Element(node: 1, kind: .rect)
-        child.parent = root
-        let own = LoomCurve(kind: .timing("easeOut"), duration: 0.25, delay: 0)
-        root.updateStyle { $0.transition = "fade|fade" }
-        guard case let .transition(_, owner) = LoomExit(child, root: root, ownFade: own, animation: 1) else { return XCTFail() }
-        XCTAssertTrue(owner === root)
-        guard case .own = LoomExit(child, root: child, ownFade: own, animation: 1) else { return XCTFail() }
-        guard case .timed(1) = LoomExit(child, root: child, ownFade: nil, animation: 1) else { return XCTFail() }
-        XCTAssertNil(LoomExit(child, root: child, ownFade: nil, animation: 0))
-    }
 }

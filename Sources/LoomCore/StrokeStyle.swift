@@ -43,18 +43,6 @@ public struct LoomStrokeDash: Hashable {
     }
 }
 
-public enum LoomBoxBorder {
-    public static func usesStroke(_ element: Element) -> Bool {
-        let s = element.style
-        guard element.kind != .segments, s.pathData.isEmpty, s.borderSides.isNull, s.borderWidth > 0 else { return false }
-        if LoomStrokeDash(s.dash) != nil { return true }
-        guard element.kind != .circle, case let .record(fields) = s.corners, let corners = LoomCornerGeometry(s.corners, fallback: s.cornerRadius) else { return false }
-        let curve = fields["curve"]?.asString
-        if curve == "drawn" { return true }
-        return corners.uniform.map { curve == "path" && $0 > 0 } ?? true
-    }
-}
-
 public struct LoomStrokeOverride: Equatable {
     public let trim: StrokeTrim
     public let dash: LoomStrokeDash?

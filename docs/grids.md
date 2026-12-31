@@ -46,7 +46,7 @@ To pick a column count by width, put `.geometry($size)` on the `ScrollView` and 
 The grid keeps the lazy list's model, so everything `List` does applies per cell: keyed reconcile with incremental edits (`LazyEdit`), realisation near the viewport, idle prefetch and release, scroll anchoring ([list-stability.md](list-stability.md)), `rowHeightHint`, residual motion and `.transition` insert and delete transitions.
 
 - **One offset per item.** `rowOffsets[i]` is the top of the grid row that holds item `i`, so all the cells of one row share an offset, and the offsets are non-decreasing. Every consumer that binary-searches offsets (realisation, the renderer's row ranges, hit windows, anchors, held positions, sticky headers) works unchanged. The places that step back to the start of a row are grid-aware: `Element.gridRowStart(i)` is used when realising the first visible row (so a row straddling the top realises every column), in the renderer's row range and in the hit window.
-- **Columns.** `Element.gridColumn(i)` is `(i - sectionStart) % columns`. The section start is found by binary search in `sectionRows`, so no per-item column array is stored. `GridGeometry` (columns, cell width, spacings, width) lives in the forEach's scroll state box, which is allocated only for lazy lists.
+- **Columns.** A cell stands in column `(i - sectionStart) % columns`. The section start is found by binary search in `sectionRows`, so no per-item column array is stored. `GridGeometry` (columns, cell width, spacings, width) lives in the forEach's scroll state box, which is allocated only for lazy lists.
 - **Layout** in [lists.rs](../rust/runtime/src/layout/lists.rs) and [rows.rs](../rust/runtime/src/layout/rows.rs)
   - It measures only the realised cells whose layout is dirty, or every realised cell when the width or geometry changed.
   - When a measured cell changes height in a variable-height grid, the layout checks the other cells in its row. If a sibling is at least as tall as both the old and new heights, the cell keeps its new size without moving later rows. The check stops at section headers.
@@ -59,7 +59,7 @@ The grid keeps the lazy list's model, so everything `List` does applies per cell
 
 Motion is per cell:
 
-- **Insert.** `.transition("grow|…")`, `springGrow`, `fade`, `bounce`: a cell whose key is new appears with its transition. Cells realised by scrolling do not animate in (`Element.isRealizedRow`).
+- **Insert.** `.transition("grow|…")`, `springGrow`, `fade`, `bounce`: a cell whose key is new appears with its transition. Cells realised by scrolling do not animate in.
 - **Delete.** `.transition("…|shrink")`, `springShrink`, `fade`: the removed cell scales and fades in place while its neighbours move.
 - **Move.** A kept cell whose frame changes moves from where it is shown to its new slot with the cell's `.animation(...)`: the presets `.spring`, `.snappy`, `.bouncy` and `.interactive`, a `.animation(spring: 0.4, bounce: 0.1)` record, or `animation(duration:curve:)` with an ease. The implicit action starts from the presentation value, so a second update during a move retargets from where the cell is, without a jump. Cells that cross row boundaries slide diagonally to their new row.
 - **Without `.animation`,** cells follow the screen's `structuralAnimation`. They then animate like list rows: residual position animations relative to the anchored frame.

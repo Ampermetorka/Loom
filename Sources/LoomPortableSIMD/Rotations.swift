@@ -47,8 +47,6 @@ extension simd_quatf {
     }
 }
 
-@inlinable public func simd_act(_ q: simd_quatf, _ v: SIMD3<Float>) -> SIMD3<Float> { q.act(v) }
-
 @inlinable public func simd_normalize(_ q: simd_quatf) -> simd_quatf {
     simd_quatf(vector: simd_normalize(q.vector))
 }

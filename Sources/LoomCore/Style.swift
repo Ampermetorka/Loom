@@ -937,9 +937,7 @@ struct RareLayout: StylePart {
         case .accessibilityUnclippedFrame: self.accessibilityUnclippedFrame = v.isTruthy
         case .keyframes: self.keyframes = LoomKeyframes.parse(v)
         case .matchedGeometry: self.matchedGeometry = v.text
-        case .transition:
-            self.transition = v.text
-            if !LoomExitLifting.used, self.transition.utf8.contains(UInt8(ascii: "+")), self.transition.contains("+lift") { LoomExitLifting.used = true }
+        case .transition: self.transition = v.text
         case .zIndex: self.zIndex = loom_style_scalar(key.rawValue, v.asDouble ?? 0)
         case .aspect: self.aspect = Style.finite(v)
         case .strikethrough: self.strikethrough = v.isTruthy
@@ -1186,8 +1184,4 @@ public enum LoomElastic: UInt8, Hashable {
 
     public var top: Bool { self == .both || self == .top }
     public var bottom: Bool { self == .both || self == .bottom }
-}
-
-public enum LoomExitLifting {
-    public static var used = false
 }

@@ -3,18 +3,6 @@ import XCTest
 @testable import LoomCompiler
 
 final class LazyGridLayoutTests: XCTestCase {
-    func testSectionCursorHandlesPinnedHeadersAndOutOfOrderCells() throws {
-        for headers in [[], [0], [3, 4, 10, 23], [0, 1, 2, 20, 21, 22]] {
-            let (rt, _) = try runtime(source, items: (0...28).map { cell($0, head: headers.contains($0)) })
-            let grid = try forEach(rt)
-            for index in Array(0...28) + [2, 21, 4, 4, 0, 23, 3, 27] + Array((0...28).reversed()) {
-                let start = headers.last(where: { $0 < index }).map { $0 + 1 } ?? 0
-                let expected = headers.contains(index) ? nil : (index - start) % 4
-                XCTAssertEqual(grid.gridColumn(index), expected)
-            }
-        }
-    }
-
     private func runtime(_ source: String, items: [Value]) throws -> (LoomRustSession, LoomHostLayout) {
         let rt = LoomRustSession(document: try LoomCompiler.compile(source))
         rt.set("items", .list(items))
@@ -72,27 +60,6 @@ final class LazyGridLayoutTests: XCTestCase {
                 XCTAssertEqual(rows.rowOffsets, expected.rowOffsets)
                 XCTAssertEqual(rows.children.map(\.frame), expected.children.map(\.frame))
             }
-        }
-    }
-
-    func testOnlyGridCellRootsThroughTransparentRowsAreZoomCandidates() throws {
-        for (container, isGrid) in [("LazyGrid(columns: 3)", true), ("List()", false)] {
-            let (rt, _) = try runtime("""
-            state items = []
-            ScrollView {
-                \(container) {
-                    for item in items key item.id {
-                        if item.id == 0 {
-                            ZStack { Rect().fillWidth().fillHeight() }.frame(height: 60)
-                        }
-                    }
-                }
-            }
-            """, items: [cell(0)])
-            let rows = try forEach(rt)
-            let tile = try XCTUnwrap(rows.layoutChildren.first)
-            XCTAssertEqual(tile.isLazyGridCell, isGrid)
-            XCTAssertFalse(try XCTUnwrap(tile.children.first).isLazyGridCell)
         }
     }
 
@@ -350,7 +317,6 @@ final class LazyGridLayoutTests: XCTestCase {
         let fe = try forEach(rt)
         XCTAssertEqual(fe.rowOffsets, [0, 0, 0, 0, 82, 82])
         XCTAssertEqual(fe.totalHeight, 132)
-        XCTAssertEqual(fe.gridColumn(5), 1)
         XCTAssertEqual(fe.gridRowStart(5), 4)
         XCTAssertEqual(fe.rowOffsets[5], 82)
         XCTAssertEqual(fe.gridGeometry?.x(column: 1), 82)
@@ -380,8 +346,6 @@ final class LazyGridLayoutTests: XCTestCase {
         let fe = try forEach(rt)
         XCTAssertEqual(fe.sectionRows, [0, 3])
         XCTAssertEqual(fe.rowOffsets, [0, 36, 36, 98, 134, 134, 134, 134, 196])
-        XCTAssertEqual(fe.gridColumn(8), 0)
-        XCTAssertNil(fe.gridColumn(3))
         XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 200, y: 140)), 6)
         XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 200, y: 100)), 3)
     }

@@ -1247,6 +1247,28 @@ fn stroke_keyframes_animate_dashed_and_shaped_borders() {
 }
 
 #[test]
+fn only_a_dashed_or_shaped_border_takes_the_stroke_keyframes() {
+    for (view, takes) in [
+        (r##"Rect().border("#000000", 2)"##, false),
+        (r##"Rect().border("#000000", 2, dash: [4, 2])"##, true),
+        (r##"Circle().border("#000000", 2, dash: [4, 2])"##, true),
+        (r##"Circle().border("#000000", 2)"##, false),
+        (r##"Circle().cornerRadius(8, curve: "drawn").border("#000000", 2)"##, false),
+        (r##"Rect().cornerRadius(topLeading: 10, bottomTrailing: 6).border("#000000", 2)"##, true),
+        (r##"Rect().cornerRadius(8, curve: "drawn").border("#000000", 2)"##, true),
+        (r##"Rect().cornerRadius(8, curve: "path").border("#000000", 2)"##, true),
+        (r##"Rect().cornerRadius(0, curve: "path").border("#000000", 2)"##, false),
+        (r##"Rect().border("#000000", top: 2)"##, false),
+        (r##"Segments(titles: ["A", "B"], selected: 0).border("#000000", 2, dash: [4, 2])"##, false),
+    ] {
+        let mut stage = Stage::open(&format!(r#"{view}.frame(width: 40, height: 40).keyframes(strokeEnd: [0, 1], duration: 1, curve: "linear").id("box")"#));
+        stage.draw(2., &[]);
+        stage.draw(2.5, &[]);
+        assert_eq!(shown(&stage).trim.is_some(), takes, "{view}");
+    }
+}
+
+#[test]
 fn stroke_keyframes_animate_svg_paths() {
     let svg = r##"<svg viewBox="0 0 100 100"><path d="M10 80 L40 20 L60 70 L90 20" fill="none" stroke="#000000" stroke-width="6"/></svg>"##;
     let dashed = r##"<svg viewBox="0 0 100 100"><path d="M10 50 L90 50" fill="none" stroke="#000000" stroke-width="6" stroke-dasharray="16 10"/></svg>"##;
@@ -1293,6 +1315,7 @@ fn a_reveal_steps_through_the_letters_and_stays_at_the_last() {
     };
     assert_eq!(counts(0., 4., 10, 5), [0, 1, 2, 3, 4]);
     assert_eq!(counts(12., 7.6, 10, 3), [10, 9, 8]);
+    assert_eq!(counts(0., -3., 10, 1), [0]);
     assert_eq!(counts(0., 2000., 1000, 335)[332..], [996, 999, 1000]);
 }
 

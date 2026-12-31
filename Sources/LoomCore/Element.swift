@@ -184,11 +184,11 @@ public final class Element {
         return s.realizedLo <= s.realizedHi ? s.realizedLo...s.realizedHi : nil
     }
 
-    package func spanRealizedRows(in kept: Range<Int> = 0..<Int.max) {
+    package func spanRealizedRows() {
         let s = scrollState
         var lo = Int.max, hi = -1
         for row in children {
-            if let i = row.locals.last?.asInt, i >= kept.lowerBound, i < kept.upperBound { (lo, hi) = (min(lo, i), max(hi, i)) }
+            if let i = row.locals.last?.asInt { (lo, hi) = (min(lo, i), max(hi, i)) }
         }
         (s.realizedLo, s.realizedHi, s.realizedKnown) = (lo, hi, true)
     }

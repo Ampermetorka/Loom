@@ -3378,19 +3378,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return policy.includes || [heldVirtualAccessibilityRowProxy, heldVisibleAccessibilityRowProxy].contains { $0?.matchesRowProxyModel(model, id: policy.id) == true } ? policy.id : ""
     }
 
-    func staleRows(_ fe: Element, _ offsets: [CGFloat], keepLo: CGFloat, keepHi: CGFloat, pinned: Int, retained: Int = -1, limit: Int) -> [Int] {
-        if limit > 1 { fe.spanRealizedRows() }
-        guard let rows = LoomStaleRows(in: fe, offsets: offsets, lower: keepLo, upper: keepHi) else { return [] }
-        let stale = rows.indices(in: fe, limit: limit, inUse: limit > 1 ? elementsInUse : nil) { $0 == pinned || $0 == retained }
-        if limit > 1, stale.count < limit { fe.spanRealizedRows(in: rows.kept) }
-        return stale
-    }
-
-    private var elementsInUse: [Element] {
-        [focusedInputElement, focused, pressed, dragging, reorder?.row,
-         activeTextSearches > 0 && textSelection.hasSelection ? textSelection.element : nil].compactMap { $0 }
-    }
-
     func horizontalScroll(at p: CGPoint) -> Element? {
         guard runtime.document.has(.hscroll), let page = rustPage, page.isLive else { return nil }
         return page.wheelHit(p, horizontal: true, bouncing: false)

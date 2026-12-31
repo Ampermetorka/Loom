@@ -18,45 +18,7 @@ extension LoomTextMeasure {
 }
 #endif
 
-private let longMarkRunThreshold = 4
-
-private func combiningClass(_ scalar: Unicode.Scalar) -> UInt8 {
-    scalar.value < 0x0300 ? 0 : scalar.properties.canonicalCombiningClass.rawValue
-}
-
 public extension String {
-    var normalizedMarkOrder: String {
-        guard utf16.contains(where: { $0 >= 0x0300 }) else { return self }
-        var run = 0
-        var previous: UInt8 = 0
-        var unordered = false
-        for scalar in unicodeScalars {
-            let current = combiningClass(scalar)
-            if current == 0 {
-                run = 0
-                unordered = false
-            } else {
-                run += 1
-                unordered = unordered || previous > current
-                if unordered && run > longMarkRunThreshold { return sortingLongMarkRuns() }
-            }
-            previous = current
-        }
-        return self
-    }
-
-    private func sortingLongMarkRuns() -> String {
-        var scalars = Array(unicodeScalars)
-        var start = 0
-        for end in 0 ... scalars.count where end == scalars.count || combiningClass(scalars[end]) == 0 {
-            if end - start > longMarkRunThreshold {
-                scalars[start ..< end].sort { combiningClass($0) < combiningClass($1) }
-            }
-            start = end + 1
-        }
-        return String(String.UnicodeScalarView(scalars))
-    }
-
     static var previewCharactersPerLine: Int { 400 }
     static var previewMarksPerLine: Int { 400 }
 

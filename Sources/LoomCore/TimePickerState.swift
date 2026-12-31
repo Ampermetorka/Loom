@@ -24,14 +24,3 @@ public struct LoomTimeValue: Equatable {
 
     public var digits: [String] { fields.map { $0 < 10 ? "0\($0)" : "\($0)" } }
 }
-
-public struct LoomTimePickerPalette<Color: Equatable>: Equatable {
-    public let text, separator, accent, selected: Color
-
-    public init(resolve: (ColorRef?, String) -> Color) {
-        text = resolve(nil, "text")
-        separator = resolve(nil, "secondary")
-        accent = resolve(nil, "accent")
-        selected = resolve(nil, "accentText")
-    }
-}

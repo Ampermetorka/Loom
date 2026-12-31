@@ -625,6 +625,38 @@ fn a_revealed_row_starts_the_gap_under_the_top_inset() {
 }
 
 #[test]
+fn far_rows_are_let_go_except_the_nearest_ones_with_a_scrolled_strip() {
+    for moves_strips in [false, true] {
+        let mut view = Pointer::sized(r#"
+            state rows = range(300)
+            ScrollView { List(spacing: 0) { for r in rows key r {
+                ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 900, height: 20) } }.frame(width: 200, height: 20).id("r-\(r)")
+            } } }.id("s")
+        "#, 200., 200.);
+        let built = |view: &Pointer| (0..300).filter(|row| view.page.named_instance(&format!("r-{row}")).is_some()).collect::<Vec<i64>>();
+        for step in 0..=58 {
+            view.move_to("s", f64::from(step) * 100.);
+            for row in built(&view) {
+                let name = format!("r-{row}");
+                if moves_strips && view.offset(&name).x == 0. {
+                    view.step(&[], &[Scroll { instance: view.named(&name), distance: 40. }]);
+                }
+            }
+        }
+        assert_eq!(view.offset("s").y, 5800.);
+        view.step(&[], &[]);
+        assert_eq!(built(&view), (if moves_strips { 211 } else { 275 }..300).collect::<Vec<_>>());
+        if moves_strips {
+            assert!(built(&view).iter().all(|row| view.offset(&format!("r-{row}")).x == 40.));
+            let rows: Vec<_> = (1000..1200).chain([250]).map(Input::Int).collect();
+            view.write(&[("rows", Input::List(&rows))]);
+            view.move_to("s", 3820.);
+            assert_eq!((view.offset("r-250").x, view.offset("r-1199").x), (40., 0.));
+        }
+    }
+}
+
+#[test]
 fn a_lazy_row_appears_once_while_it_is_built() {
     let mut view = Pointer::sized(fixture!("platform-scroll-appearance"), 300., 300.);
     let built = |view: &Pointer| (0..300).filter(|it| view.page.named_instance(&format!("tile-{it}")).is_some()).collect::<Vec<i64>>();
