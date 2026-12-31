@@ -2375,10 +2375,11 @@ impl Controls {
         kind: Pinch,
     ) -> (Option<u32>, Option<(RemovedPointer, OriginGeometry)>) {
         if let Some(drag) = &self.drag {
-            if scene
-                .targets
-                .get(drag.instance as usize)
-                .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
+            if !is_hidden(scene.tree.nodes, drag.instance)
+                && scene
+                    .targets
+                    .get(drag.instance as usize)
+                    .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
             {
                 return (Some(drag.instance), None);
             }
@@ -2389,10 +2390,11 @@ impl Controls {
             return (None, Some((RemovedPointer::Drag, origin.geom)));
         }
         if let Some((instance, ..)) = self.press_handler {
-            if scene
-                .targets
-                .get(instance as usize)
-                .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
+            if !is_hidden(scene.tree.nodes, instance)
+                && scene
+                    .targets
+                    .get(instance as usize)
+                    .is_some_and(|t| !t.control.disabled && !t.control.busy && kind.action(t).is_some())
             {
                 return (Some(instance), None);
             }

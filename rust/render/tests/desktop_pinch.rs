@@ -401,3 +401,52 @@ fn non_tracking_control_input_preserves_follow_pointer_while_drag_end_clears_it(
     let (_, bounds) = via_drag_end.picture_pose("face");
     assert!(near(bounds.x, 4., 0.001), "drag end should animate, x was {}", bounds.x);
 }
+
+#[test]
+fn a_hidden_drag_target_cannot_capture_a_new_pinch() {
+    let mut seen = Vec::new();
+    for (suffix, parent) in [(".hidden(locked)", ""), ("", ".hidden(locked)"), (".opacity(locked ? 0 : 1)", ""), ("", ".opacity(locked ? 0 : 1)")] {
+        let mut screen = open(&format!(r#"
+state locked = false
+VStack(spacing: 0) {{
+    ZStack {{ ZStack {{ Rect().frame(width: 200, height: 100).onDrag {{ locked = true }}.onMagnify {{ emit("top") }}{suffix} }}{parent} }}.frame(width: 200, height: 100)
+    Rect().frame(width: 200, height: 100).onMagnify {{ emit("bottom") }}
+}}
+"#), false);
+        let away = at(20., 150.);
+        screen.drag_down(at(20., 50.));
+        screen.drag_move(away);
+        screen.frame_at(0.1);
+        screen.pinch(away, 0., Phase::Began);
+        screen.pinch(away, 0., Phase::Ended);
+        screen.drag_up(away);
+        seen.push(screen.take());
+    }
+    assert_eq!(seen, vec![vec!["bottom", "bottom"]; 4]);
+}
+
+#[test]
+fn a_hidden_pressed_target_cannot_capture_a_new_rotation() {
+    let mut seen = Vec::new();
+    for (suffix, parent) in [(".hidden(locked)", ""), ("", ".hidden(locked)"), (".opacity(locked ? 0 : 1)", ""), ("", ".opacity(locked ? 0 : 1)")] {
+        let mut screen = open(&format!(r#"
+state locked = false
+VStack(spacing: 0) {{
+    ZStack {{ ZStack {{ Rect().frame(width: 200, height: 100).onPress {{ emit("press", pressed) }}.onRotate {{ emit("top") }}{suffix} }}{parent} }}.frame(width: 200, height: 100)
+    Rect().frame(width: 200, height: 100).onRotate {{ emit("bottom") }}
+}}
+"#), false);
+        let start = at(20., 50.);
+        let away = at(20., 150.);
+        screen.drag_down(start);
+        assert_eq!(screen.take(), ["press true"]);
+        screen.set("locked", Input::Bool(true));
+        screen.frame_at(0.1);
+        screen.take();
+        screen.twist(away, 0., Phase::Began);
+        screen.twist(away, 0., Phase::Ended);
+        seen.push(screen.take());
+        screen.drag_up(away);
+    }
+    assert_eq!(seen, vec![vec!["bottom", "bottom"]; 4]);
+}
