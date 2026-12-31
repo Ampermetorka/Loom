@@ -1078,3 +1078,52 @@ fn a_value_named_like_an_import_takes_methods() {
         assert_eq!(dumped(&format!("import text\n{page}")), dumped(page), "{page}");
     }
 }
+
+#[test]
+fn a_misspelled_keyword_is_named_at_its_own_place() {
+    let cases = [
+        ("staate n = 0\nText(\"a\")", "staate", "state", (1, 1)),
+        ("State n: int = 0\nText(\"a\")", "State", "state", (1, 1)),
+        ("  lte n = 0\nText(\"a\")", "lte", "let", (1, 3)),
+        ("fucn f(a: int) -> int { return a }\nText(\"a\")", "fucn", "func", (1, 1)),
+        ("function f() -> int { return 1 }\nText(\"a\")", "function", "func", (1, 1)),
+        ("componnent Row(t: string) {\n    Text(t)\n}\nText(\"a\")", "componnent", "component", (1, 1)),
+        ("asyn func go() {\n}\nText(\"a\")", "asyn", "async", (1, 1)),
+        ("struct Row { name: string }\nText(\"a\")", "struct", "type", (1, 1)),
+        ("improt \"lib.loom\"\nText(\"a\")", "improt", "import", (1, 1)),
+        ("onn appear {\n}\nText(\"a\")", "onn", "on", (1, 1)),
+        ("state n = 0\nVStack {\n    iff n == 0 {\n        Text(\"a\")\n    }\n}", "iff", "if", (3, 5)),
+        ("VStack {\n    fro x in [1] {\n        Text(\"a\")\n    }\n}", "fro", "for", (2, 5)),
+        ("state n = 0\nVStack {\n    if n == 0 {\n        Text(\"a\")\n    } esle {\n        Text(\"b\")\n    }\n}", "esle", "else", (5, 7)),
+        ("state n = 0\nButton(\"b\") {\n    lett x = 1\n    n = x\n}", "lett", "let", (3, 5)),
+        ("state n = 0\nButton(\"b\") {\n    fro x in [1] {\n        n = x\n    }\n}", "fro", "for", (3, 5)),
+        ("state n = 0\nfunc f() -> int {\n    retrun n\n}\nText(\"a\")", "retrun", "return", (3, 5)),
+    ];
+    for (source, word, keyword, at) in cases {
+        let error = compiled(source).err().expect(source);
+        assert_eq!(error.message, format!("unknown keyword {word} (did you mean {keyword}?)"), "{source}");
+        assert_eq!((error.line, error.column), at, "{source}");
+        let fixed = source.replacen(word, keyword, 1);
+        if keyword != "import" && keyword != "type" {
+            assert!(compiled(&fixed).is_ok(), "{fixed}: {:?}", compiled(&fixed).err());
+        }
+    }
+}
+
+#[test]
+fn a_word_near_a_keyword_stays_a_name_where_the_page_allows_it() {
+    let component = |name: &str, call: &str| format!("component {name}() {{\n    content\n}}\n{call}");
+    for source in [
+        component("Else", "VStack {\n    Else {\n        Text(\"a\")\n    }\n}"),
+        component("els", "VStack {\n    els {\n        Text(\"a\")\n    }\n}"),
+        component("For", "VStack { For Text(\"a\") }"),
+        component("Title", "Title Text(\"a\")"),
+        component("State", "State Text(\"a\")"),
+        component("On", "On Text(\"a\")"),
+    ] {
+        assert!(compiled(&source).is_ok(), "{source}: {:?}", compiled(&source).err());
+    }
+    let source = "func f(form: int) -> int { form form }\nText(\"\\(f(1))\")";
+    let error = compiled(source).err().expect(source);
+    assert_eq!(error.message, "expected an assignment");
+}

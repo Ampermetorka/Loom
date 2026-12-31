@@ -110,6 +110,8 @@ pub struct Parser {
     rereads: bool,
     completing: bool,
     pub(crate) found_unclosed_brace: bool,
+    misspelled: Vec<(usize, &'static str)>,
+    rare_words: BTreeMap<usize, String>,
     collect_warnings: bool,
     warnings: Vec<CompileError>,
     labels: BTreeMap<u64, ArgumentLabel>,
@@ -164,7 +166,9 @@ impl Parser {
     }
 
     pub fn new(tokens: Vec<Token>, records_view_spans: bool) -> Self {
+        let rare_words = rare_near_keywords(&tokens);
         Parser {
+            rare_words,
             tokens,
             p: 0,
             records_view_spans,
@@ -182,6 +186,7 @@ impl Parser {
             rereads: false,
             completing: false,
             found_unclosed_brace: false,
+            misspelled: Vec::new(),
             collect_warnings: false,
             warnings: Vec::new(),
             labels: BTreeMap::new(),
@@ -192,6 +197,7 @@ impl Parser {
     fn recover(&mut self, mut error: CompileError, start: usize, depth: usize) -> Result<()> {
         let failed = self.p;
         let at_end = self.at_eof();
+        error = self.hinted(error);
         let Some(errors) = &mut self.errors else { return Err(error) };
         if at_end && self.found_unclosed_brace {
             error.line = self.tokens[failed].loc.line;
@@ -315,6 +321,61 @@ impl Parser {
         Ok(())
     }
 
+    fn note_misspelled(&mut self, keywords: &[&'static str]) {
+        let Some(word) = self.rare_words.get(&self.p) else { return };
+        let Some(next) = self.tokens.get(self.p + 1) else { return };
+        let found = keywords.iter().copied().find(|&keyword| {
+            let fits = match &next.kind {
+                TokenKind::String(_) => matches!(keyword, "import" | "title"),
+                TokenKind::Symbol("{") => keyword == "else",
+                _ => keyword != "else" || self.peek_ident(1) == Some("if"),
+            };
+            fits && is_misspelling(word, keyword)
+        });
+        if let Some(keyword) = found {
+            self.misspelled.push((self.p, keyword));
+        }
+    }
+
+    fn misspelling(&self, index: usize, keyword: &str) -> (Location, String, String) {
+        let word = &self.rare_words[&index];
+        let message = format!("unknown keyword {word} (did you mean {keyword}?)");
+        (self.tokens[index].loc, word.clone(), message)
+    }
+
+    fn statement_end(&self, start: usize) -> Location {
+        let mut end = start;
+        let mut depth = 0i32;
+        while let Some(token) = self.tokens.get(end + 1).filter(|t| t.kind != TokenKind::Eof) {
+            if depth == 0 && token.loc.line > self.tokens[start].loc.line {
+                break;
+            }
+            match token.kind {
+                TokenKind::Symbol("(" | "[" | "{") => depth += 1,
+                TokenKind::Symbol(")" | "]" | "}") if depth == 0 => break,
+                TokenKind::Symbol(")" | "]" | "}") => depth -= 1,
+                _ => {}
+            }
+            end += 1;
+        }
+        self.tokens[end].loc
+    }
+
+    fn hinted(&self, error: CompileError) -> CompileError {
+        if error.completion.is_some() || self.found_unclosed_brace {
+            return error;
+        }
+        let place = (error.line, error.column);
+        let covering = self.misspelled.iter().filter(|&&(index, _)| {
+            let (at, end) = (self.tokens[index].loc, self.statement_end(index));
+            (at.line, at.column) < place && place <= (end.line, end.column)
+        });
+        let Some((at, _, message)) = covering.map(|&(index, keyword)| self.misspelling(index, keyword)).next() else {
+            return error;
+        };
+        Self::error_at(message, at)
+    }
+
     fn take_ident(&mut self, offset: usize) -> Option<String> {
         let keeps = self.rereads || self.errors.is_some();
         match &mut self.tokens.get_mut(self.p + offset)?.kind {
@@ -416,6 +477,7 @@ impl Parser {
             f.functions.reverse();
         }
         self.check_labels(&f);
+        f.misspelled = self.misspelled.iter().map(|&(index, keyword)| self.misspelling(index, keyword)).collect();
         f.spans = std::mem::take(&mut self.spans);
         Ok(f)
     }
@@ -640,6 +702,10 @@ impl Parser {
             if self.is_symbol("}") {
                 return Err(self.surplus_brace());
             }
+            self.note_misspelled(&[
+                "state", "let", "var", "func", "component", "enum", "type", "import", "title", "meta", "on", "async", "export",
+                "if", "for", "else",
+            ]);
             let root = self.view()?;
             f.roots.push(root);
         }
@@ -1005,6 +1071,7 @@ impl Parser {
         {
             return self.local_view();
         }
+        self.note_misspelled(&["if", "for", "else", "let", "var"]);
         self.call_view()
     }
 
@@ -1306,6 +1373,7 @@ impl Parser {
         if self.is_ident("if") {
             return self.if_statement();
         }
+        self.note_misspelled(&["if", "for", "else", "let", "var", "return", "await", "try", "emit", "send"]);
         self.mutation(l)
     }
 
@@ -2201,4 +2269,53 @@ fn store(name: String, index: Option<Expr>, field: Option<String>, value: Expr, 
         (Some(i), None) => Stmt::SetIndex(name, i, value, l),
         (index, Some(f)) => Stmt::SetField(name, index, f, value, l),
     }
+}
+
+const KEYWORDS: [&str; 21] = [
+    "state", "let", "var", "func", "component", "enum", "type", "import", "title", "meta", "on", "async", "export",
+    "if", "for", "else", "return", "await", "try", "emit", "send",
+];
+
+fn rare_near_keywords(tokens: &[Token]) -> BTreeMap<usize, String> {
+    let mut words: BTreeMap<usize, String> = tokens
+        .windows(2)
+        .enumerate()
+        .filter_map(|(index, pair)| {
+            let TokenKind::Ident(word) = &pair[0].kind else { return None };
+            let named = matches!(pair[1].kind, TokenKind::Ident(_) | TokenKind::String(_) | TokenKind::Symbol("{"));
+            let near = named
+                && pair[0].loc.line == pair[1].loc.line
+                && !KEYWORDS.contains(&word.as_str())
+                && KEYWORDS.iter().any(|keyword| is_misspelling(word, keyword));
+            near.then(|| (index, word.clone()))
+        })
+        .collect();
+    words.retain(|_, word| {
+        tokens.iter().filter(|t| matches!(&t.kind, TokenKind::Ident(other) if other == word)).take(2).count() == 1
+    });
+    words
+}
+
+fn is_misspelling(word: &str, keyword: &str) -> bool {
+    if matches!((word, keyword), ("fn" | "function", "func") | ("struct", "type")) {
+        return true;
+    }
+    if word.eq_ignore_ascii_case(keyword) {
+        return word != keyword;
+    }
+    if !word.bytes().all(|b| b.is_ascii_lowercase()) {
+        return false;
+    }
+    let (word, keyword) = (word.as_bytes(), keyword.as_bytes());
+    let differ: Vec<_> = (0..word.len().min(keyword.len())).filter(|&i| word[i] != keyword[i]).collect();
+    if word.len() == keyword.len() {
+        return match differ[..] {
+            [_] => keyword.len() > 3,
+            [i, j] => j == i + 1 && word[i] == keyword[j] && word[j] == keyword[i],
+            _ => false,
+        };
+    }
+    let (short, long) = if word.len() < keyword.len() { (word, keyword) } else { (keyword, word) };
+    let at = differ.first().copied().unwrap_or(short.len());
+    long.len() == short.len() + 1 && short[at..] == long[at + 1..] && (keyword.len() > 2 || word.len() > keyword.len())
 }

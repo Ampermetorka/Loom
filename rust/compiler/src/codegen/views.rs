@@ -787,7 +787,9 @@ impl Codegen<'_> {
             _ => refuse(Kind::View, name, Some(loc))?,
         }
         let Some(mut kind) = NodeKind::named(name) else {
-            return Err(error(format!("unknown view {name}"), Some(loc)));
+            let hint = self.file.misspelled.iter().find(|(at, word, _)| (at.line, at.column) == (loc.line, loc.column) && word == name);
+            let message = hint.map_or_else(|| format!("unknown view {name}"), |(.., message)| message.clone());
+            return Err(error(message, Some(loc)));
         };
         let mut args = Cow::Borrowed(args);
         if kind == NodeKind::List {

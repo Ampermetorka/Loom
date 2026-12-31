@@ -332,6 +332,7 @@ impl TypeDeclaration {
 #[derive(Clone, Debug, Default)]
 pub struct FileAst {
     pub spans: BTreeMap<u64, u64>,
+    pub(crate) misspelled: Vec<(Location, String, String)>,
     pub imports: BTreeSet<String>,
     pub requirements: Vec<(String, Location)>,
     pub module_imports: Vec<ModuleImport>,
