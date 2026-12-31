@@ -239,7 +239,22 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
     let last = after.checked_sub(1)?;
     let word = |at| Some(units.word_before(at)).filter(|s| !s.is_empty());
     if units.is(last, ')') {
-        return word(opening(after, '(', ')')?);
+        let spaces = [' ', '\t', '\n'];
+        let mut open = opening(after, '(', ')')?;
+        let name = word(open)?;
+        let mut call = name.clone();
+        while call != "Span" {
+            let dot = skip(open - length(&call), &spaces);
+            let end = skip(dot.saturating_sub(1), &spaces);
+            if dot == 0 || !units.is(dot - 1, '.') || end == 0 || !units.is(end - 1, ')') {
+                return Some(name);
+            }
+            let Some((at, before)) = opening(end, '(', ')').and_then(|at| Some((at, word(at)?))) else {
+                return Some(name);
+            };
+            (open, call) = (at, before);
+        }
+        return Some(call);
     }
     if !units.is(last, '}') {
         return None;

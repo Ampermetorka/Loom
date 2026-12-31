@@ -211,6 +211,24 @@ fn completion_follows_the_place_in_the_document() {
 }
 
 #[test]
+fn a_span_keeps_its_own_modifiers_along_a_chain() {
+    let mut client = Client::new(Host::default());
+    for (source, expected) in [
+        ("Text { Span(\"a\").spo‸ }", "spoiler()"),
+        ("Text { Span(\"a\").bold().spo‸ }", "spoiler()"),
+        ("Text { Span(\"a)\").color(.accent).bold().spo‸ }", "spoiler()"),
+        ("Text { Span(\"a\")\n    .bold().spo‸ }", "spoiler()"),
+        ("Text { Span(\"a\").bold().padd‸ }", ""),
+        (
+            "Text(\"a\").bold().padd‸",
+            "padding() paddingBottom() paddingH() paddingLeading() paddingTop()",
+        ),
+    ] {
+        assert_eq!(client.inserted(source), expected, "{source}")
+    }
+}
+
+#[test]
 fn hover_describes_the_name_under_the_pointer() {
     let mut client = Client::new(Host::default());
     for (source, expected) in [
