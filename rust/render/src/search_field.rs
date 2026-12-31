@@ -4,7 +4,7 @@ use crate::{
     page_images::ImageAsset,
     page_paint::ImageRequest,
     page_text::TextRequest,
-    runtime::{Align, DisplayLayer, Snapshot, packed},
+    runtime::{DisplayLayer, Snapshot, packed},
     search_icon::{IconMark, SearchIcon},
 };
 use loom_runtime::{
@@ -68,7 +68,7 @@ impl SearchField {
             model: Search {
                 focused: s.layout.search_is_open(layer.instance, request.identity),
                 loading: s.layout.search_is_loading(layer.element),
-                text: request.alignment != Align::Center,
+                text: !request.hint,
                 ..Search::default()
             },
             tint,
@@ -108,6 +108,14 @@ impl SearchField {
     pub fn magnifier(images: &[Picture], icons: &[IconMark]) -> Option<usize> {
         let drawn = icons.iter().position(|mark| mark.icon == SearchIcon::Magnifier);
         drawn.map(|at| images.len() + at).or(images.len().checked_sub(1))
+    }
+
+    pub fn text_x(&self, x: f64, shift: f64, caret: f64, area: Frame) -> f64 {
+        if self.rtl && self.model.focused && !self.model.text {
+            x.max(area.x - caret)
+        } else {
+            x - shift
+        }
     }
 
     pub fn query_area(&self, output: &crate::page_text::TextOutput<'_>) -> Frame {

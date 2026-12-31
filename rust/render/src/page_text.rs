@@ -67,6 +67,7 @@ pub struct TextRequest<'a> {
     pub inner: Frame,
     pub color: Rgba,
     pub suffix: Option<(usize, Rgba)>,
+    pub hint: bool,
     pub alignment: Align,
     pub natural: bool,
     pub indents_from_right: bool,
@@ -82,6 +83,7 @@ pub struct TextPlace {
     pub inner: Frame,
     pub color: Rgba,
     pub suffix: Option<(usize, Rgba)>,
+    pub hint: bool,
     pub alignment: Align,
     pub natural: bool,
     pub indents_from_right: bool,
@@ -207,6 +209,7 @@ fn owned<T>(
                 inner: place.inner,
                 color: place.color,
                 suffix: place.suffix,
+                hint: place.hint,
                 alignment: place.alignment,
                 natural: place.natural,
                 indents_from_right: place.indents_from_right,
@@ -1163,6 +1166,7 @@ impl PageText {
                     inner,
                     color,
                     suffix: None,
+                    hint: false,
                     alignment: align,
                     natural,
                     indents_from_right,
@@ -1198,6 +1202,7 @@ impl PageText {
                         .map_err(|_| Error::Resource)?;
                 let field_lines = field.as_ref().and_then(|label| label.lines);
                 let suffix = field.as_ref().and_then(|label| label.suffix);
+                let hint = field.as_ref().is_some_and(|label| label.hint);
                 let (text, spans, inner) = if let Some(field) = field {
                     (field.text, Value::Null, field.frame)
                 } else if node.kind == loom_runtime::layout::tree::Kind::TextField {
@@ -1223,6 +1228,7 @@ impl PageText {
                     inner,
                     color,
                     suffix,
+                    hint,
                     alignment: align,
                     natural,
                     indents_from_right,
@@ -1353,6 +1359,7 @@ impl PageText {
                         },
                         color,
                         suffix: None,
+                        hint: false,
                         alignment: align,
                         natural: s.layout.paint(element).natural,
                         indents_from_right: s.layout.indents_from_right(element),

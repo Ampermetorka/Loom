@@ -1537,7 +1537,9 @@ pub(super) fn shape<'a>(
             let width = measured.size.width.max(f64::from(end)) + f64::from(-end).max(0.);
             origin[0] += (request.inner.width - width - 1.).max(0.);
         }
-        origin[0] -= desktop_field::shift(output, area, size, block.handle(), rows, &laid.grid, false)[0];
+        let shift = desktop_field::shift(output, area, size, block.handle(), rows, &laid.grid, false)[0];
+        let caret = f64::from(crate::desktop::text::loom_text_x(block.handle(), 0, 0));
+        origin[0] = search.text_x(origin[0], shift, caret, area);
         measured.paint_at(origin, loom_render::runtime::Align::Start, false, output)?;
     } else if let Some(field) = field_lines {
         let mut origin = measured.origin(request);

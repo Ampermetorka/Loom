@@ -588,6 +588,17 @@ fn a_search_text_starts_at_the_edge_its_first_letter_asks_for() {
 }
 
 #[test]
+fn the_caret_of_an_empty_search_field_is_seen_beside_a_long_prompt() {
+    let _guard = exclusive();
+    let (latin, hebrew) = ("Search messages, people, groups and channels", "חיפוש הודעות, אנשים, קבוצות וערוצים");
+    for (prompt, right_to_left, expected) in [(latin, false, 37.), (hebrew, false, 158.), (latin, true, 39.), (hebrew, true, 163.)] {
+        let source = format!("state note = \"\"\nVStack {{ SearchField(\"{prompt}\", text: $note).id(\"note\").frame(width: 200) }}");
+        let caret = Seat::from_source(&source, [240., 240.], "", right_to_left).caret()[0];
+        assert!((caret - expected).abs() < 1., "{prompt} {right_to_left} {caret}");
+    }
+}
+
+#[test]
 fn the_caret_the_pointer_and_marked_text_follow_a_search_text_to_the_right() {
     let _guard = exclusive();
     let mut seat = Seat::open("SearchField", "", 300., "", false);
