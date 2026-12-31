@@ -879,6 +879,7 @@ public struct Document: Hashable {
     package var hasScrollPaths: Bool { uses(.scrollPath) }
 
     public var hasFlightTargets: Bool { uses(.flightTarget) }
+    package var hasFlights: Bool { uses(.flightSource, .flightTarget) }
 
     public var usesFractionalFrames: Bool { meta["pixelSnap"] != nil }
 

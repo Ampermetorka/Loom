@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "hosted_flight_tests.rs"]
+mod flights;
+
 const SMALL: [u32; 2] = [240, 120];
 const ACTIVE: i64 = 512;
 const RED: u32 = 0xc0_2020;
@@ -64,7 +67,7 @@ impl Page {
     }
 
     fn conceal(&mut self, paths: &[Vec<u8>]) {
-        self.observe(&[text("conceal"), list(paths), list(&[]), num(0.), num(0.), list(&[])]);
+        self.observe(&[text("conceal"), list(paths), list(&[])]);
         self.tick();
     }
 
@@ -100,6 +103,10 @@ fn open(views: &str) -> Page {
 }
 
 fn compare(name: &str, views: &str, acts: &[Act]) {
+    assert!(watch(name, || open(views), acts) > 2, "{name}");
+}
+
+fn watch(name: &str, open: impl Fn() -> Page, acts: &[Act]) -> usize {
     let _guard = exclusive();
     let mut seen = std::collections::HashSet::new();
     for count in 1..=acts.len() {
@@ -109,7 +116,7 @@ fn compare(name: &str, views: &str, acts: &[Act]) {
                 act(page);
             }) as Step
         });
-        let shown = pixels(&play(open(views), steps.collect()).1);
+        let shown = pixels(&play(open(), steps.collect()).1);
         assert_eq!(shown.dimensions(), SMALL.into());
         for (at, (shown, known)) in shown.pixels().zip(painted(&acts[count - 1].looks)).enumerate() {
             let [r, g, b, a] = shown.0;
@@ -118,7 +125,7 @@ fn compare(name: &str, views: &str, acts: &[Act]) {
         }
         seen.insert(shown.into_raw());
     }
-    assert!(seen.len() > 2, "{name}");
+    seen.len()
 }
 
 #[test]

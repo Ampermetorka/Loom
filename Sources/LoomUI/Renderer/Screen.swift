@@ -839,7 +839,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if hasFireTimer || presentsMedia { supplyTimerWall(); presentsMedia = false }
         painter.presses.removeSettled(at: time)
         type.spoilers.time = time
-        if rootScreen === self { flights?.step(at: time) }
+        if rootScreen === self { flights?.step(at: time, in: self) }
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
         if holdsOldSecrets || type.needsSweep { type.sweep() }
         if holdsSecretInput || !pendingFieldText.isEmpty || holdsOldSecrets {

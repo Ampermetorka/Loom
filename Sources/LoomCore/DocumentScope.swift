@@ -12,8 +12,7 @@ public final class LoomDocumentScope {
     private var scheduled = false
 
     public init() {
-        let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list([.string("documentScope")]), compact: true).bytes
-        handle = try? LoomBridgeObject(loom_page_advance(0, packet, packet.count))
+        handle = .open("documentScope")
     }
 
     public var journalEntries: [String] {

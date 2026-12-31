@@ -155,148 +155,18 @@ final class FlightTests: XCTestCase {
         "state rows = [1]\nZStack(alignment: .topLeading) { if count(rows) > 1 { \(view) } }.frame(width: 400, height: 300, alignment: .topLeading)"
     }
 
-    func testANewTargetInAnotherDocumentCatchesTheFlightWithTheSourceGeometry() throws {
-        let scene = try open(), list = scene["list"]
-        XCTAssertTrue(scene["input"].launchFlight("send", anchors: ["text": CGPoint(x: 30, y: 35)]))
-        XCTAssertTrue(list.isFlightPending("send"))
-        scene.frame(0.1)
-        XCTAssertTrue(landings(list).isEmpty, "a target present at launch is not a new arrival")
-        showRows(2, in: scene, at: 0.2)
-        let landing = try XCTUnwrap(landings(list).first)
-        XCTAssertEqual(landings(list).count, 1)
-        XCTAssertEqual(numbers(landing, "k", "x", "y", "w", "h", "r", "tw", "th", "since"), [2, -180, -130, 200, 40, 12, 140, 30, list.clock.mediaOffset + 0.2])
-        XCTAssertEqual(box(landing["snapshot"]), [-180, -130, 200, 40])
-        XCTAssertEqual(box(landing["content"]), [0, 0, 140, 30])
-        XCTAssertEqual(box(landing["union"]), [0, 0, 140, 30])
-        XCTAssertEqual([landing["count"]?.asInt, landing["index"]?.asInt], [1, 0])
-        XCTAssertEqual(landing["id"], .string("send"))
-        guard case let .record(anchors)? = landing["anchors"], case let .record(text)? = anchors["text"] else { return XCTFail("anchors") }
-        XCTAssertEqual(numbers(text, "x", "y"), [-170, -105])
-        let ghost = try XCTUnwrap(landing["ghost"]?.asString)
-        XCTAssertNotNil(scene.window.flights?.picture(named: ghost))
-        XCTAssertFalse(list.isFlightPending("send"))
-        XCTAssertTrue(list.isFlightLanding("send"))
-        scene.frame(0.39)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        scene.frame(0.41)
-        XCTAssertFalse(list.isFlightLanding("send"))
-        XCTAssertNil(scene.window.flights?.picture(named: ghost))
-        XCTAssertEqual(landings(list).count, 1)
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    #if os(Linux) || os(Windows)
-    func testAFlightBetweenPagesHeldByRustIsDrawnAsInSwift() throws {
-        let list = Self.history.replacingOccurrences(of: ".id(\"row", with: ".offset(y: k > 1 ? -70 : 0).id(\"row")
-        var shown: [Data] = []
-        for count in 0...5 {
-            let swift = try flightReference("flight-\(count)")
-            let rust = try play(list, [0.1, 0.15, 0.25, 0.35, 0.5], through: count) { scene, at in
-                if at == 0 {
-                    XCTAssertTrue(scene["input"].launchFlight("send"))
-                    scene["list"].runtime.set("rows", self.rows(1...2))
-                }
-            }
-            XCTAssertEqual(rust.picture, swift.picture, "\(count)")
-            XCTAssertEqual(rust.got, swift.got, "\(count)")
-            XCTAssertEqual(swift.got.asList?.count, count == 0 ? 0 : 1)
-            shown.append(rust.picture)
-        }
-        XCTAssertNotEqual(shown[1], shown[5], "the flying view is seen above its page")
-    }
-
-    private func play(_ list: String, _ times: [Double], through count: Int, initial: [Int]? = nil, _ advance: @escaping (Scene, Int) -> Void) throws -> (picture: Data, got: Value?) {
-        let scene = try Scene(Self.layout, ["list": list, "input": Self.composer])
-        if let initial { scene["list"].show(initial) }
-        var time = 0.0
-        let picture = try shot(advance: { at in
-            XCTAssertTrue(scene.documents.values.allSatisfy(\.drawsRustPage), "\(at)")
-            guard at < count else { return false }
-            time = times[at]
-            advance(scene, at)
-            return true
-        }) { scene.frame(time) }
-        return (picture, scene["list"].runtime.value(of: "got"))
-    }
-
-    private func flightReference(_ key: String) throws -> (picture: Data, got: Value) {
-        let files = try PropertyListDecoder().decode([String: Data].self, from: Data(contentsOf: swiftMotionFixtures.appendingPathComponent("swift-flights.plist")))
-        let json = try XCTUnwrap(files[key + ".json"])
-        let got = try XCTUnwrap(LoomJSON.decodeUTF8(json, maxBytes: 4096, maxNodes: 200))
-        XCTAssertEqual(records(got).count, got.asList?.count)
-        func field(_ key: String, _ value: Value) -> Value {
-            if case let .record(r) = value { return .record(LoomRecord(pairs: r.map { ($0.key, field($0.key, $0.value)) })) }
-            if key == "ghost", value == .null { return .string(LoomFlightRecord.ghostPrefix + "1") }
-            return ["count", "index", "k"].contains(key) ? value : value.asDouble.map(Value.double) ?? value
-        }
-        return (try XCTUnwrap(files[key + ".png"]), .list(records(got).map { field("", .record($0)) }))
-    }
-
-    private func leftOfBar(_ picture: Data) throws -> [UInt8] {
-        let shown = try XCTUnwrap(TestPNG.decode(picture))
-        return (0 ..< shown.rgba.count).lazy.filter { $0 / 4 % shown.width < 390 }.map { shown.rgba[$0] }
-    }
-
-    func testAFlightGoesOnlyToTheNewestRowOfAPageHeldByRust() throws {
-        let plain = Self.history, scrolled = """
-        state rows = []
-        state got = []
-        ScrollView { LazyVStack(alignment: .leading, spacing: 10) { for k in rows key k {
-            Rect().fill("#0000ff").frame(width: 120 + k % 10 * 8, height: 30).margin(leading: 200).flightTarget("send", hold: 0.2)
-                .onFlight { got = got + [mergeRecord(landing, ["k": k])] }
-        } } }.frame(width: 400, height: 300, alignment: .topLeading)
-        """
-        for list in [plain, scrolled] {
-            let isLong = list == scrolled, first = isLong ? Array(1...60) : [1]
-            let second = isLong ? Array(1...27) + [101] + Array(28...60) : [1, 2]
-            let third = isLong ? Array(1...27) + [101, 28, 102] + Array(29...60) : [1, 2, 3]
-            for count in 2...7 {
-                let swift = try flightReference("row-\(isLong)-\(count)")
-                let rust = try play(list, [0.1, 1.5, 3, 3.05, 3.15, 3.4, 5], through: count, initial: first) { scene, at in
-                    if at == 0, isLong { _ = scene["list"].scroll(CGPoint(x: 100, y: 150), dx: 0, dy: -1000, precise: true) }
-                    if at == 2 { scene["list"].show(second) }
-                    if at == 3 { XCTAssertTrue(scene["input"].launchFlight("send")); scene["list"].show(third) }
-                }
-                let expected = records(swift.got), showsBar = isLong && count == 6
-                XCTAssertTrue(try showsBar ? leftOfBar(rust.picture) == leftOfBar(swift.picture) : rust.picture == swift.picture, "\(isLong) \(count)")
-                XCTAssertEqual(records(rust.got).map { $0["k"] }, expected.map { $0["k"] }, "\(isLong) \(count)")
-                XCTAssertEqual(rust.got, swift.got, "\(isLong) \(count)")
-                XCTAssertEqual(expected.map { $0["k"]?.asInt }, count < 4 ? [] : [isLong ? 102 : 3], "\(isLong) \(count)")
-            }
-        }
-    }
-    #endif
-
-    func testAllNewTargetsOfOneUpdateShareTheFlight() throws {
-        let scene = try open(), list = scene["list"]
-        launch(scene, 3)
-        let got = landings(list)
-        XCTAssertEqual(got.map { $0["k"]?.asInt }, [2, 3])
-        XCTAssertEqual(got.map { $0["count"]?.asInt }, [2, 2])
-        XCTAssertEqual(got.map { $0["index"]?.asInt }, [0, 1])
-        XCTAssertEqual(box(got.first?["union"]), [0, 0, 150, 70])
-    }
-
-    func testAContentRectNarrowsTheLandingAndTheUnion() throws {
-        let scene = try open(Self.history.replacingOccurrences(of: "hold: 0.2", with: "hold: 0.2, content: [100, 4, 20, 20]"))
-        launch(scene, 3)
-        let got = landings(scene["list"])
-        XCTAssertEqual(box(got.last?["content"]), [100, 4, 20, 20])
-        XCTAssertEqual(box(got.last?["union"]), [100, -36, 20, 60])
-    }
-
     func testAFlightWithoutATargetEndsAfterItsTimeoutAndLeavesNothing() throws {
         let scene = try open()
         weak var picture: FlightPicture?
         XCTAssertTrue(scene["input"].launchFlight("send", parks: true, timeout: 0.1))
         scene.frame(0.05)
-        picture = try XCTUnwrap(scene.window.flights).held.first
+        picture = try XCTUnwrap(scene.window.flights).held.values.first
         XCTAssertNotNil(picture)
         XCTAssertEqual(scene.due, 0.1)
         XCTAssertNil(scene.painterWake, "a waiting flight asks for no frames")
         _ = try shot { scene.frame(0.11) }
         XCTAssertFalse(scene["input"].isFlightPending("send"))
-        XCTAssertEqual(loom_host_page_pace(), 1.0 / 60, "the parked snapshot fades")
+        XCTAssertEqual(loom_host_page_pace(), 1.0 / 60, accuracy: 1e-8, "the parked snapshot fades")
         scene.frame(0.2)
         XCTAssertNotNil(picture)
         scene.frame(0.27)
@@ -339,7 +209,7 @@ final class FlightTests: XCTestCase {
             XCTAssertTrue(scene["input"].launchFlight("send"), look)
             let held = try XCTUnwrap(scene.window.flights).held
             XCTAssertEqual(held.count, 1, look)
-            XCTAssertEqual(try picturePixel(held.first, 100, 20), middle, look)
+            XCTAssertEqual(try picturePixel(held.values.first, 100, 20), middle, look)
         }
     }
 
@@ -350,7 +220,7 @@ final class FlightTests: XCTestCase {
         _ = try shot(scale: 2) {
             scene.frame(0)
             scene["input"].launchFlight("send")
-            size = scene.window.flights?.held.first.map { [loom_image_width($0.id), loom_image_height($0.id)] } ?? []
+            size = scene.window.flights?.held.values.first.map { [loom_image_width($0.id), loom_image_height($0.id)] } ?? []
         }
         XCTAssertEqual(size, [400, 80])
         showRows(2, in: scene, at: 0.1)
@@ -374,7 +244,7 @@ final class FlightTests: XCTestCase {
         scene.frame(0)
         let inner = scene["inner"], place = inner.placement.apply(.zero), turn = inner.painter.turn
         XCTAssertTrue(scene["input"].launchFlight("send"))
-        let picture = scene.window.flights?.held.first
+        let picture = scene.window.flights?.held.values.first
         XCTAssertEqual([try picturePixel(picture, 25, 20), try picturePixel(picture, 100, 20)], [[0, 0, 255, 255], [0, 255, 0, 255]])
         XCTAssertEqual(inner.placement.apply(.zero), place)
         XCTAssertEqual(inner.painter.turn, turn)
@@ -414,320 +284,19 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(scene.window.showsGuarded)
     }
 
-    func testCancelAndReducedMotion() throws {
-        let scene = try open(), input = scene["input"]
-        XCTAssertFalse(input.launchFlight("missing"))
-        XCTAssertNil(scene.window.flights)
-        XCTAssertTrue(input.launchFlight("send", parks: true))
-        input.cancelFlight("send", animated: false)
-        XCTAssertFalse(input.isFlightPending("send"))
-        scene.frame(0.1)
-        XCTAssertTrue(scene.isAtRest)
-        XCTAssertTrue(input.launchFlight("send"))
-        XCTAssertTrue(input.launchFlight("send"))
-        XCTAssertEqual(scene.window.flights?.held.count, 1, "a new flight replaces the one with its id")
-        let direct = LoomFlightLaunch(id: "send", frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-        let picture = try XCTUnwrap(FlightPicture.taken(of: try element("field", in: input), in: input))
-        scene.window.openFlights().launch(direct, picture: picture, conceals: nil, from: input)
-        scene.window.openFlights().launch(direct, picture: picture, conceals: nil, from: input)
-        XCTAssertEqual(scene.window.flights?.held.count, 1)
-        LoomStandardLibrary.reduceMotionOverride = true
-        XCTAssertFalse(input.launchFlight("send"))
-        XCTAssertFalse(input.isFlightPending("send"))
-    }
-
-    func testCancelEndsALanding() throws {
-        let scene = try open()
-        launch(scene)
-        scene["input"].cancelFlight("send", animated: true)
-        XCTAssertFalse(scene["list"].isFlightLanding("send"))
+    func testAShrinkingSnapshotGoesAfterItsLongestTrack() throws {
+        let scene = try open(retainingPage: true)
+        weak var picture: FlightPicture?
+        XCTAssertTrue(scene["input"].launchFlight("send", parks: true, timeout: 0.1, drop: .shrink(to: 0.5, duration: 0.3, fadeDuration: 0.1)))
+        picture = try XCTUnwrap(scene.window.flights).held.values.first
         scene.frame(0.11)
+        _ = try shot { scene.frame(0.4) }
+        XCTAssertNotNil(picture)
+        XCTAssertEqual(try XCTUnwrap(scene.due), 0.41, accuracy: 1e-9)
+        XCTAssertEqual(loom_host_page_pace(), 1.0 / 60, accuracy: 1e-8)
+        scene.frame(0.42)
+        XCTAssertNil(picture)
         XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testOnFlightOfARowRunsForATargetInsideAComponent() throws {
-        let scene = try open("""
-        state rows = [1]
-        state got = []
-        component Mark(k) { HStack { Rect().frame(width: 20, height: 20).flightTarget("send").id("button\\(k)") } }
-        VStack(alignment: .leading) {
-            for k in rows key k {
-                HStack { Mark(k: k) Text("row") }.onFlight { got = got + [mergeRecord(landing, ["k": k])] }
-            }
-        }.frame(width: 400, height: 300, alignment: .topLeading)
-        """)
-        launch(scene)
-        XCTAssertEqual(landings(scene["list"]).map { numbers($0, "k", "tw") }, [[2, 20]])
-        XCTAssertTrue(scene["list"].isFlightLanding("send"))
-    }
-
-    private static let covered = """
-    ZStack(alignment: .topLeading) {
-        Media("list").frame(width: 400, height: 300).margin(top: 100)
-        Rect().fill("#00ff00").frame(width: 400, height: 200).margin(top: 60).opacity(shown ? 1 : 0)
-        Media("input").frame(width: 400, height: 60)
-    }.frame(width: 400, height: 400, alignment: .topLeading)
-    """
-
-    func testATargetIsDrawnWholeAboveEveryDocumentAndThenGoesBack() throws {
-        let row = """
-        state rows = [1]
-        ZStack(alignment: .topLeading) {
-            for k in rows key k {
-                if k == 2 { Rect().fill("#0000ff").frame(width: 50, height: 40).offset(x: 30, y: -70).opacity(0.6).flightTarget("send", hold: 0.2) }
-            }
-        }.frame(width: 400, height: 300, alignment: .topLeading).opacity(0.5)
-        """
-        let scene = try open(row, layout: "state shown = true\n" + Self.covered)
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        scene["list"].runtime.set("rows", rows(1...2))
-        let lifted = try shot { scene.frame(0.1) }
-        let blue = "Rect().fill(\"#0000ff\").frame(width: 50, height: 40).opacity(0.6).margin(leading: 30, top: 30)"
-        func plain(_ top: String) -> String {
-            """
-            ZStack(alignment: .topLeading) {
-                Rect().fill("#00ff00").frame(width: 400, height: 200).margin(top: 60)
-                Rect().fill("#ff0000").cornerRadius(12).frame(width: 200, height: 40).margin(leading: 20, top: 10)
-                \(top)
-            }.frame(width: 400, height: 400, alignment: .topLeading)
-            """
-        }
-        XCTAssertEqual(lifted, try shot(plain(blue)))
-        XCTAssertEqual(try shot { scene.frame(0.31) }, try shot(plain("")))
-    }
-
-    func testATargetFliesWhileTheViewsAroundItAreNotDrawnYet() throws {
-        let place = ".frame(width: 50, height: 40).margin(leading: 30, top: 20)", page = "Rect().frame(width: 50, height: 40).opacity(0).id(\"old\")"
-        let expected = try shot(of: Self.source, Self.box("#0000ff", 30, 120, 50, 40))
-        for view in [
-            "ZStack { \(Self.target) }\(place).keyframes(opacity: [0, 1], duration: 0.3, since: 0.1)",
-            "ZStack { \(Self.target) }\(place).clip().keyframes(x: [-600, 0], duration: 0.3, since: 0.1)",
-        ] {
-            let scene = try open(Self.list(view))
-            XCTAssertTrue(scene["input"].launchFlight("send"))
-            scene["list"].runtime.set("rows", rows(1...2))
-            XCTAssertEqual(try shot { scene.frame(0.1) }, expected, view)
-            scene.frame(0.3)
-            XCTAssertTrue(scene["list"].isFlightLanding("send"), view)
-        }
-        for transition in ["fade", "pushFromRight"] {
-            let scene = try open("state rows = [1]\nZStack(alignment: .topLeading) { ZStack { if count(rows) > 1 { \(Self.target).id(\"new\") } else { \(page) } }\(place).contentTransition(\"\(transition)\") }.frame(width: 400, height: 300, alignment: .topLeading)")
-            XCTAssertTrue(scene["input"].launchFlight("send"))
-            scene["list"].runtime.set("rows", rows(1...2))
-            XCTAssertEqual(try shot { scene.frame(0.1) }, expected, transition)
-            XCTAssertTrue(scene["list"].isFlightLanding("send"), transition)
-            showRows(1, in: scene, at: 0.2)
-            XCTAssertFalse(scene["list"].isFlightLanding("send"), "a view that is leaving has landed")
-        }
-    }
-
-    func testANeighborThatFadesOutIsDrawnOnceWhileATargetFlies() throws {
-        let source = """
-        state rows = [1]
-        ZStack(alignment: .topLeading) {
-            if count(rows) < 3 { Rect().fill("#00ff00").frame(width: 60, height: 60).margin(leading: 200, top: 20).transition("fade/1/linear|fade/1/linear") }
-            if count(rows) > 1 { \(Self.target).margin(leading: 30, top: 20) }
-        }.frame(width: 400, height: 300, alignment: .topLeading)
-        """
-        let pictures = try [true, false].map { flies in
-            let scene = try open(source), list = scene["list"]
-            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
-            showRows(2, in: scene, at: 0.1)
-            showRows(3, in: scene, at: 0.2)
-            let picture = try shot { scene.frame(0.5) }
-            XCTAssertEqual(list.isFlightLanding("send"), flies)
-            XCTAssertEqual(list.hostedPage?.hasLeavingViews, true)
-            return picture
-        }
-        XCTAssertEqual(pictures[0], pictures[1])
-    }
-
-    func testAViewThatEntersOrLeavesDuringItsFlightIsDrawnOnce() throws {
-        let fades = ".transition(\"fade/1/linear|fade/1/linear\")", list = Self.list("\(Self.target).margin(leading: 30, top: 20)\(fades)")
-        let pictures = try [true, false].map { flies in
-            let scene = try open(list)
-            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
-            showRows(2, in: scene, at: 0.1)
-            let entering = try shot { scene.frame(0.3) }
-            XCTAssertEqual(scene["list"].isFlightLanding("send"), flies)
-            showRows(1, in: scene, at: 0.35)
-            let leaving = try shot { scene.frame(0.45) }
-            XCTAssertEqual(scene["list"].hostedPage?.hasLeavingViews, true)
-            XCTAssertFalse(scene["list"].isFlightLanding("send"))
-            return [entering, leaving]
-        }
-        XCTAssertEqual(pictures[0], pictures[1])
-        let input = "state typed = true\nZStack(alignment: .topLeading) { if typed { \(Self.source)\(fades).flightSource(\"send\") } }.frame(width: 400, height: 60, alignment: .topLeading)"
-        for conceals in [true, false] {
-            let scene = try open(input: input)
-            XCTAssertTrue(scene["input"].launchFlight("send", conceals: conceals))
-            scene["input"].runtime.set("typed", .bool(false))
-            scene.frame(0.1)
-            XCTAssertEqual(try shot { scene.frame(0.3) } == shot(of: Self.box("#0000ff", 200, 100, 130, 30)), conceals)
-            XCTAssertEqual(scene["input"].hostedPage?.hasLeavingViews, true)
-        }
-    }
-
-    func testATargetInsideAnotherTargetFliesOnItsOwn() throws {
-        let input = """
-        ZStack(alignment: .topLeading) {
-            Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: 20, top: 10).flightSource("row")
-            Rect().fill("#00ff00").frame(width: 40, height: 40).margin(leading: 80, top: 10).flightSource("photo")
-        }.frame(width: 400, height: 60, alignment: .topLeading)
-        """
-        let row = """
-        ZStack(alignment: .topLeading) { Rect().fill("#0000ff").frame(width: 20, height: 20).margin(leading: 5, top: 5).flightTarget("photo", hold: 0.2) }
-            .frame(width: 60, height: 40, alignment: .topLeading).background("#cccccc").margin(leading: 30, top: 20).flightTarget("row", hold: 0.3)
-        """
-        for ids in [["row", "photo"], ["photo", "row"]] {
-            let scene = try open(Self.list(row), input: input), list = scene["list"]
-            for id in ids { XCTAssertTrue(scene["input"].launchFlight(id)) }
-            showRows(2, in: scene, at: 0.1)
-            scene.frame(0.2)
-            XCTAssertEqual(ids.map(list.isFlightLanding), [true, true])
-            scene.frame(0.35)
-            XCTAssertEqual(["row", "photo"].map(list.isFlightLanding), [true, false])
-            scene.frame(0.45)
-            XCTAssertTrue(scene.isAtRest)
-        }
-    }
-
-    func testThePointerAsksForAFrameOnlyWhenItChangesTheTargetInTheAir() throws {
-        let target = Self.target.replacingOccurrences(of: ".fill(\"#0000ff\")", with: ".fill(\"#0000ff\").hoverColor(\"#00ff00\")")
-        let runs = try [true, false].map { flies in
-            let scene = try open(Self.list(target)), list = scene["list"]
-            func asks(_ x: Double, _ y: Double) -> Bool {
-                scene.window.move(CGPoint(x: x, y: y), held: false)
-                return scene.window.awaitsFrame || list.awaitsFrame
-            }
-            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
-            list.runtime.set("rows", rows(1...2))
-            _ = asks(300, 250)
-            let away = try shot { scene.frame(0.1) }
-            XCTAssertEqual(list.isFlightLanding("send"), flies)
-            XCTAssertFalse(asks(301, 250))
-            XCTAssertEqual(scene.due, flies ? 0.6 : nil, "the end of the flight stays planned")
-            XCTAssertTrue(asks(20, 120))
-            let over = try shot { scene.frame(0.2) }
-            XCTAssertNotEqual(over, away)
-            XCTAssertFalse(asks(25, 120))
-            XCTAssertEqual(try shot { scene.frame(0.61) }, over)
-            XCTAssertTrue(scene.isAtRest)
-            XCTAssertFalse(asks(26, 120))
-            XCTAssertTrue(asks(300, 250))
-            XCTAssertEqual(try shot { scene.frame(0.7) }, away)
-            return [away, over]
-        }
-        XCTAssertEqual(runs[0], runs[1])
-    }
-
-    func testASceneInTheAirKeepsRunning() throws {
-        let green = "shader green \"\"\"\nLOOM_MATERIAL(green) { return half4(0, 1, 0, 1); }\n\"\"\"\n"
-        let view = "Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh(.box).material(.shader(\"green\")) }.frame(width: 50, height: 40).flightTarget(\"send\", hold: 0.5)"
-        let scene = try open(green + "state seconds = 0.0\non tick(step) { seconds = seconds + step }\n" + Self.list(view)), list = scene["list"]
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        list.runtime.set("rows", rows(1...2))
-        for time in [0.1, 0.2, 0.3] {
-            let picture = try XCTUnwrap(TestPNG.decode(shot { scene.frame(time) })), middle = (120 * picture.width + 25) * 4
-            XCTAssertTrue(list.isFlightLanding("send"))
-            XCTAssertEqual(list.hostedPage?.isMoving, true)
-            XCTAssertEqual(Array(picture.rgba[middle..<middle + 4]), [0, 255, 0, 255])
-        }
-    }
-
-    func testABodyOfASceneInTheAirIsNotSteppedTwice() throws {
-        let world = "import g3d\nstate height = 4.0\nstate ticks = 0\non fixedTick(dt) {\n    height = g3d.body(\"ball\").position[1]\n    ticks += 1\n}\n"
-        let view = "Scene3D(shadows: false) { Mesh(.sphere).position([0, 4, 0]).body3d(.dynamic).id(\"ball\") }.frame(width: 50, height: 40).flightTarget(\"send\", hold: 5)"
-        let scene = try open(world + Self.list(view)), list = scene["list"], start = 0.1
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        list.runtime.set("rows", rows(1...2))
-        var time = start
-        _ = try shot(advance: { step in
-            XCTAssertEqual(list.hostedPage?.isMoving, true)
-            guard step < 20, time < 2 else { return false }
-            time = (time + 1.0 / 60).nextUp
-            return true
-        }) { scene.frame(time) }
-        XCTAssertTrue(list.isFlightLanding("send"))
-        let ticks = try XCTUnwrap(list.runtime.value(of: "ticks")?.asInt), height = try XCTUnwrap(list.runtime.value(of: "height")?.asDouble)
-        XCTAssertGreaterThan(ticks, 0)
-        XCTAssertLessThanOrEqual(ticks, Int((time - start) * 60) + 1)
-        XCTAssertLessThan(height, 4)
-    }
-
-    private static let placement = "import p2d\non place(x, y, angle) { p2d.place(\"box\", x, y, angle) }\n"
-
-    func testABodyInTheAirIsDrawnWhereItsWorldHasIt() throws {
-        let view = "Physics(gravity: [0, 0]) { Rect().fill(\"#0000ff\").frame(width: 50, height: 40).offset(x: 30, y: 20).body(.dynamic).id(\"box\").flightTarget(\"send\", hold: 0.5) }.frame(width: 400, height: 300)"
-        let scene = try open(Self.placement + Self.list(view)), list = scene["list"]
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        list.runtime.set("rows", rows(1...2))
-        XCTAssertEqual(try shot { scene.frame(0.1) }, try shot(of: Self.source, Self.box("#0000ff", 30, 120, 50, 40)))
-        XCTAssertTrue(list.send("place", [.int(200), .int(150), .int(0)]))
-        XCTAssertEqual(try shot { scene.frame(0.2) }, try shot(of: Self.source, Self.box("#0000ff", 175, 230, 50, 40)))
-        XCTAssertTrue(list.isFlightLanding("send"))
-    }
-
-    func testATargetInAGameFliesUnderItsCamera() throws {
-        let art = "import p2d\npixels squareArt(palette: [\"b\": \"#0000ff\"], size: [1, 1], data: \"b\")\nspritesheet square(image: \"squareArt\", frame: 1, clips: [\"idle\": [\"frames\": [0], \"fps\": 0]])\nstate rows = [1]\n"
-        for view in ["Rect().fill(\"#0000ff\").frame(width: 20, height: 20)", "Sprite(\"square\", scale: 20)"] {
-            let world = "Physics(gravity: [0, 0], bounds: false, camera: .fixed(at: [100, 75], zoom: 2)) { if count(rows) > 1 { \(view).offset(x: 10, y: 5).flightTarget(\"send\", hold: 0.5) } }.frame(width: 400, height: 300)"
-            let expected = try shot(of: Self.source, Self.box("#0000ff", 20, 110, 40, 40))
-            for frames in 1...2 {
-                let scene = try open(art + world), list = scene["list"]
-                XCTAssertTrue(scene["input"].launchFlight("send"))
-                list.runtime.set("rows", rows(1...2))
-                if frames > 1 { scene.frame(0.1) }
-                XCTAssertEqual(try shot { scene.frame(Double(frames) / 10) }, expected, "\(view) \(frames)")
-                XCTAssertTrue(list.isFlightLanding("send"))
-            }
-        }
-    }
-
-    func testTheSnapshotOfABodyHasTheWholeView() throws {
-        let box = "Rect().fill(\"#ff0000\").frame(width: 200, height: 40).offset(x: 20, y: 10).body(.dynamic).id(\"box\").flightSource(\"send\")"
-        for view in [box, box + ".keyframes(opacity: [1, 1], duration: 9)"] {
-            let scene = try open(input: Self.placement + "Physics(gravity: [0, 0]) { \(view) }.frame(width: 400, height: 60)", retainingPage: true)
-            XCTAssertTrue(scene["input"].send("place", [.int(230), .int(30), .int(30)]))
-            XCTAssertTrue(scene["input"].launchFlight("send"))
-            let picture = scene.window.flights?.held.first
-            for (x, y) in [(3, 3), (196, 3), (3, 36), (196, 36)] { XCTAssertEqual(try picturePixel(picture, x, y), [0, 0, 255, 255], view) }
-        }
-    }
-
-    func testTimersInTheAirAndBesideItSendEveryEventOnceInItsFrame() throws {
-        func timer(_ name: String) -> String { "FireTimer(deadline: 1010, timeout: 20).onChange { got = got + [\"\(name) \" + newValue] }.frame(width: 50, height: 40)" }
-        let scene = try open("state got = []\n" + Self.list("ZStack { \(timer("air")) }.flightTarget(\"send\", hold: 0.5); \(timer("rest")).margin(top: 100)")), list = scene["list"]
-        func got() -> [String] { (list.runtime.value(of: "got")?.asList ?? []).compactMap(\.asString).sorted() }
-        var now = 1000.0
-        list.painter.wall = { now }
-        launch(scene)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        XCTAssertEqual(got(), ["air half", "rest half"])
-        now = 1010
-        scene.frame(0.2)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        let all = ["air half", "air timeout", "rest half", "rest timeout"]
-        XCTAssertEqual(got(), all)
-        for time in [0.3, 0.7, 0.8] { scene.frame(time) }
-        XCTAssertFalse(list.isFlightLanding("send"))
-        XCTAssertEqual(got(), all)
-    }
-
-    func testTheSnapshotDoesNotSwallowAnEventOfATimer() throws {
-        retainPageBetweenFrames()
-        let timer = "state got = []\nZStack { FireTimer(deadline: 1015, timeout: 20).onChange { got = got + [newValue] }.frame(width: 50, height: 40) }.flightSource(\"send\")"
-        let scene = try Scene(Self.layout, ["list": Self.history, "input": timer]), input = scene["input"]
-        var now = 1000.0
-        input.painter.wall = { now }
-        scene.frame(0)
-        XCTAssertEqual(input.runtime.value(of: "got"), .list([]))
-        now = 1006
-        XCTAssertTrue(input.launchFlight("send"))
-        XCTAssertNotNil(scene.window.flights?.held.first)
-        scene.frame(0.2)
-        scene.frame(0.3)
-        XCTAssertEqual(input.runtime.value(of: "got"), .list([.string("half")]))
     }
 
     func testAViewWithAMatrixLooksTheSameInTheAirAndAtRest() throws {
@@ -769,7 +338,7 @@ final class FlightTests: XCTestCase {
         func landing(_ input: String = Self.squareComposer, layout: String = Self.layout) throws -> (box: [Double?], width: UInt32, height: UInt32) {
             let scene = try open(input: input, layout: layout, retainingPage: true)
             XCTAssertTrue(scene["input"].launchFlight("send"))
-            let picture = try XCTUnwrap(scene.window.flights?.held.first)
+            let picture = try XCTUnwrap(scene.window.flights?.held.values.first)
             for (x, y) in [(3, 3), (196, 3), (3, 36), (196, 36)] { XCTAssertEqual(try picturePixel(picture, x, y), [0, 0, 255, 255]) }
             showRows(2, in: scene, at: 0.1)
             return (numbers(landings(scene["list"]).first, "x", "y", "w", "h"), loom_image_width(picture.id), loom_image_height(picture.id))
@@ -781,83 +350,159 @@ final class FlightTests: XCTestCase {
         XCTAssertEqual(try landing(layout: Self.layout.replacingOccurrences(of: ".margin(top: top)", with: ".transform(matrix: [0, 1, -1, 0, 0, 0]).margin(top: top)")).box, [-240, 90, 40, 200])
     }
 
+    func testAFlightReachesADocumentInsideADocument() throws {
+        let scene = try Scene(Self.layout.replacingOccurrences(of: "Media(\"list\")", with: "Media(\"outer\")"), [
+            "outer": "ZStack(alignment: .topLeading) { Media(\"list\").frame(width: 400, height: 200).scale(0.5).anchor(.topLeading).margin(top: 20) }.frame(width: 400, height: 300, alignment: .topLeading)",
+            "list": Self.history, "input": Self.composer
+        ])
+        scene.frame(0)
+        launch(scene)
+        XCTAssertEqual(numbers(landings(scene["list"]).first, "x", "y", "w", "h"), [-160, -260, 400, 80])
+        XCTAssertTrue(scene.window.flights === scene.window.top.flights && scene["list"].flights == nil && scene["outer"].flights == nil)
+    }
+
+    func testAViewThatEntersOrLeavesDuringItsFlightIsDrawnOnce() throws {
+        let fades = ".transition(\"fade/1/linear|fade/1/linear\")", list = Self.list("\(Self.target).margin(leading: 30, top: 20)\(fades)")
+        let pictures = try [true, false].map { flies in
+            let scene = try open(list)
+            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
+            showRows(2, in: scene, at: 0.1)
+            let entering = try shot { scene.frame(0.3) }
+            XCTAssertEqual(scene["list"].isFlightLanding("send"), flies)
+            showRows(1, in: scene, at: 0.35)
+            let leaving = try shot { scene.frame(0.45) }
+            XCTAssertEqual(scene["list"].hostedPage?.hasLeavingViews, true)
+            XCTAssertFalse(scene["list"].isFlightLanding("send"))
+            return [entering, leaving]
+        }
+        XCTAssertEqual(pictures[0], pictures[1])
+        let input = "state typed = true\nZStack(alignment: .topLeading) { if typed { \(Self.source)\(fades).flightSource(\"send\") } }.frame(width: 400, height: 60, alignment: .topLeading)"
+        for conceals in [true, false] {
+            let scene = try open(input: input)
+            XCTAssertTrue(scene["input"].launchFlight("send", conceals: conceals))
+            scene["input"].runtime.set("typed", .bool(false))
+            scene.frame(0.1)
+            XCTAssertEqual(try shot { scene.frame(0.3) } == shot(of: Self.box("#0000ff", 200, 100, 130, 30)), conceals)
+            XCTAssertEqual(scene["input"].hostedPage?.hasLeavingViews, true)
+        }
+    }
+
+    func testThePointerAsksForAFrameOnlyWhenItChangesTheTargetInTheAir() throws {
+        let target = Self.target.replacingOccurrences(of: ".fill(\"#0000ff\")", with: ".fill(\"#0000ff\").hoverColor(\"#00ff00\")")
+        let runs = try [true, false].map { flies in
+            let scene = try open(Self.list(target)), list = scene["list"]
+            func asks(_ x: Double, _ y: Double) -> Bool {
+                scene.window.move(CGPoint(x: x, y: y), held: false)
+                return scene.window.awaitsFrame || list.awaitsFrame
+            }
+            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
+            list.runtime.set("rows", rows(1...2))
+            _ = asks(300, 250)
+            let away = try shot { scene.frame(0.1) }
+            XCTAssertEqual(list.isFlightLanding("send"), flies)
+            XCTAssertFalse(asks(301, 250))
+            XCTAssertEqual(scene.due, flies ? 0.6 : nil, "the end of the flight stays planned")
+            XCTAssertTrue(asks(20, 120))
+            let over = try shot { scene.frame(0.2) }
+            XCTAssertNotEqual(over, away)
+            XCTAssertFalse(asks(25, 120))
+            XCTAssertEqual(try shot { scene.frame(0.61) }, over)
+            XCTAssertTrue(scene.isAtRest)
+            XCTAssertFalse(asks(26, 120))
+            XCTAssertTrue(asks(300, 250))
+            XCTAssertEqual(try shot { scene.frame(0.7) }, away)
+            return [away, over]
+        }
+        XCTAssertEqual(runs[0], runs[1])
+    }
+
+    func testCancelAndReducedMotion() throws {
+        let scene = try open(), input = scene["input"]
+        XCTAssertFalse(input.launchFlight("missing"))
+        XCTAssertNil(scene.window.flights)
+        XCTAssertTrue(input.launchFlight("send", parks: true))
+        input.cancelFlight("send", animated: false)
+        XCTAssertFalse(input.isFlightPending("send"))
+        scene.frame(0.1)
+        XCTAssertTrue(scene.isAtRest)
+        XCTAssertTrue(input.launchFlight("send"))
+        XCTAssertTrue(input.launchFlight("send"))
+        XCTAssertEqual(scene.window.flights?.held.count, 1, "a new flight replaces the one with its id")
+        let direct = LoomFlightLaunch(id: "send", frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        let picture = try XCTUnwrap(FlightPicture.taken(of: try element("field", in: input), in: input))
+        scene.window.openFlights().launch(direct, picture: picture, conceals: nil, from: input)
+        scene.window.openFlights().launch(direct, picture: picture, conceals: nil, from: input)
+        XCTAssertEqual(scene.window.flights?.held.count, 1)
+        LoomStandardLibrary.reduceMotionOverride = true
+        XCTAssertFalse(input.launchFlight("send"))
+        XCTAssertFalse(input.isFlightPending("send"))
+    }
+
+    private static let covered = """
+    ZStack(alignment: .topLeading) {
+        Media("list").frame(width: 400, height: 300).margin(top: 100)
+        Rect().fill("#00ff00").frame(width: 400, height: 200).margin(top: 60).opacity(shown ? 1 : 0)
+        Media("input").frame(width: 400, height: 60)
+    }.frame(width: 400, height: 400, alignment: .topLeading)
+    """
+
+    private static let placement = "import p2d\non place(x, y, angle) { p2d.place(\"box\", x, y, angle) }\n"
+
+    func testTheSnapshotOfABodyHasTheWholeView() throws {
+        let box = "Rect().fill(\"#ff0000\").frame(width: 200, height: 40).offset(x: 20, y: 10).body(.dynamic).id(\"box\").flightSource(\"send\")"
+        for view in [box, box + ".keyframes(opacity: [1, 1], duration: 9)"] {
+            let scene = try open(input: Self.placement + "Physics(gravity: [0, 0]) { \(view) }.frame(width: 400, height: 60)", retainingPage: true)
+            XCTAssertTrue(scene["input"].send("place", [.int(230), .int(30), .int(30)]))
+            XCTAssertTrue(scene["input"].launchFlight("send"))
+            let picture = scene.window.flights?.held.values.first
+            for (x, y) in [(3, 3), (196, 3), (3, 36), (196, 36)] { XCTAssertEqual(try picturePixel(picture, x, y), [0, 0, 255, 255], view) }
+        }
+    }
+
+    func testTheSnapshotDoesNotSwallowAnEventOfATimer() throws {
+        retainPageBetweenFrames()
+        let timer = "state got = []\nZStack { FireTimer(deadline: 1015, timeout: 20).onChange { got = got + [newValue] }.frame(width: 50, height: 40) }.flightSource(\"send\")"
+        let scene = try Scene(Self.layout, ["list": Self.history, "input": timer]), input = scene["input"]
+        var now = 1000.0
+        input.painter.wall = { now }
+        scene.frame(0)
+        XCTAssertEqual(input.runtime.value(of: "got"), .list([]))
+        now = 1006
+        XCTAssertTrue(input.launchFlight("send"))
+        XCTAssertNotNil(scene.window.flights?.held.values.first)
+        scene.frame(0.2)
+        scene.frame(0.3)
+        XCTAssertEqual(input.runtime.value(of: "got"), .list([.string("half")]))
+    }
+
     func testAFlightLaunchedWhileAFrameIsDrawnShowsAtOnce() throws {
-        func drawn(_ launch: @escaping (Screen) -> Bool, _ change: @escaping (Scene) -> Void) throws -> Data {
-            var launched: Bool?
+        func drawn(holding count: Int, _ launch: @escaping (Scene) -> Bool, _ change: @escaping (Scene) -> Void) throws -> Data {
+            var launched: Bool?, held: Int?
             let picture = try shot {
                 guard let scene = try? self.open(input: Self.squareComposer) else { return }
                 let find = scene.window.embedded
                 scene.window.embedded = { name in
-                    if launched == nil { launched = launch(scene["input"]) }
+                    if launched == nil { launched = launch(scene) }
                     return find?(name)
                 }
                 launched = nil
                 change(scene)
                 scene.frame(0.1)
+                held = scene.window.flights?.held.count
             }
             XCTAssertEqual(launched, true)
+            XCTAssertEqual(held, count, "only a flight that waits needs a snapshot")
             return picture
         }
         let red = Self.box("#ff0000", 20, 10, 200, 40), first = Self.box("#0000ff", 200, 100, 130, 30)
-        let parked = try drawn({ $0.launchFlight("send", snapshotFrame: CGRect(x: 40, y: 300, width: 200, height: 40), parks: true) }, { _ in })
+        let parked = try drawn(holding: 1, { $0["input"].launchFlight("send", snapshotFrame: CGRect(x: 40, y: 300, width: 200, height: 40), parks: true) }, { _ in })
         XCTAssertEqual(parked, try shot(of: first, red, Self.box("#ff0000", 40, 300, 200, 40)))
-        let caught = try drawn({ $0.launchFlight("send") }, { $0["list"].runtime.set("rows", self.rows(2...2)) })
-        XCTAssertEqual(caught, try shot(of: red, Self.box("#0000ff", 200, 100, 140, 30)))
-    }
-
-    func testATargetFollowsItsPlaceWhileTheWindowChanges() throws {
-        let translucent = Self.history.replacingOccurrences(of: ".fill(\"#0000ff\")", with: ".fill(\"#0000ff\").opacity(0.6)")
-        let scene = try open(translucent)
-        launch(scene)
-        scene.size = CGSize(width: 380, height: 360)
-        scene.window.runtime.set("top", .int(80))
-        let moved = try shot { scene.frame(0.15) }
-        XCTAssertTrue(scene["list"].isFlightLanding("send"))
-        let still = try open(translucent)
-        still.size = scene.size
-        still.window.runtime.set("top", .int(80))
-        still["list"].runtime.set("rows", rows(1...2))
-        XCTAssertEqual(moved, try shot { still.frame(0.15) })
-    }
-
-    func testTheMotionOfALiftedTargetAsksForFramesUntilItEnds() throws {
-        let scene = try open("""
-        state rows = [1]
-        state arrival = nil
-        VStack(alignment: .leading) {
-            for k in rows key k {
-                Rect().fill("#0000ff").frame(width: 100, height: 30).flightTarget("send", hold: 0.5).onFlight { arrival = landing }
-                    .keyframes(x: k == 2 && arrival ? [arrival.x, 0] : [], y: k == 2 && arrival ? [arrival.y, 0] : [], duration: 0.3, curve: "linear", since: arrival ? arrival.since : 0).id("row\\(k)")
-            }
-        }.frame(width: 400, height: 300, alignment: .topLeading)
-        """), list = scene["list"]
-        launch(scene)
-        let row = try element("row2", in: list), start = try list.look("row2")
-        XCTAssertEqual(start.x, 20)
-        XCTAssertEqual(start.y, 10 - 100 - Double(row.layoutFrameInRoot.minY))
-        XCTAssertEqual(scene.painterWake, 1.0 / 60)
-        scene.frame(0.25)
-        XCTAssertEqual(try list.look("row2").x, 10, accuracy: 1e-6)
-        scene.frame(0.42)
-        scene.frame(0.43)
-        XCTAssertNil(scene.painterWake, "only the end of the hold is left")
-        XCTAssertEqual(try XCTUnwrap(scene.due), 0.6, accuracy: 1e-9)
-        scene.frame(0.61)
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testAnAnimatedUpdateMovesATargetInTheAir() throws {
-        let scene = try open("state top = 20\non move() { withAnimation(0.2) { top = 60 } }\n" + Self.list(Self.target + ".margin(top: top).id(\"row\")")), list = scene["list"]
-        launch(scene)
-        XCTAssertTrue(list.send("move"))
-        scene.frame(0.2)
-        let row = try element("row", in: list)
-        XCTAssertEqual(row.frame.minY, 60)
-        XCTAssertEqual(list.hostedPage?.presentation("row")?.frame.minY, 20)
-        scene.frame(0.3)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        let middle = 20 + 40 * LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0).progress(at: 0.1)
-        XCTAssertEqual(try list.look("row").frame.minY, middle, accuracy: 1e-6)
+        let show: (Scene) -> Void = { $0["list"].runtime.set("rows", self.rows(2...2)) }, second = try shot(of: red, Self.box("#0000ff", 200, 100, 140, 30))
+        XCTAssertEqual(try drawn(holding: 1, { $0["input"].launchFlight("send") }, show), second)
+        XCTAssertEqual(try drawn(holding: 0, { scene in
+            defer { show(scene) }
+            return scene["input"].launchFlight("send")
+        }, { _ in }), second)
     }
 
     private static let scrolled = """
@@ -904,54 +549,6 @@ final class FlightTests: XCTestCase {
         XCTAssertEqual(numbers(landings(list).first, "x", "y"), [-180, -130])
     }
 
-    func testAnImageInTheTargetShowsItsPartOfTheSnapshotUntilItHasPixels() throws {
-        let scene = try open(Self.scrolled.replacingOccurrences(of: "content: [200, 10, 120, 80]", with: "content: [200, 10, 120, 160]").replacingOccurrences(of: "k == 5", with: "k == 2"), retainingPage: true), list = scene["list"]
-        let id = loom_image_create()
-        defer { loom_image_close(id) }
-        list.images.host = { name, _ in name == "peer:2" ? HostPicture(id: id) : nil }
-        XCTAssertTrue(scene["input"].launchFlight("send", timeout: 0.6))
-        showRows(2, in: scene, at: 0.1)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        XCTAssertEqual(scene.window.flights?.crops, [CGRect(x: 0, y: 0, width: 1, height: 0.5)])
-        scene.frame(0.4)
-        XCTAssertFalse(list.isFlightLanding("send"))
-        XCTAssertEqual(scene.window.flights?.crops.count, 1, "the snapshot stays until the photo is there")
-        XCTAssertTrue(loom_image_show(id, 1, 1, [0, 0, 255, 255], 4))
-        scene.frame(0.5)
-        XCTAssertEqual(scene.painterWake, 1.0 / 60, "the snapshot fades")
-        scene.frame(0.61)
-        XCTAssertEqual(scene.window.flights?.crops, [])
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testAPaddedImageInTheTargetShowsThePartBehindItsPicture() throws {
-        let scene = try open(Self.list("ZStack { Image(\"peer:a\").frame(width: 50, height: 40).padding(leading: 10, top: 20) }.frame(width: 50, height: 40).flightTarget(\"send\", hold: 0.2, standIn: true)"), retainingPage: true)
-        scene["list"].images.host = { _, _ in nil }
-        launch(scene)
-        let crops = try XCTUnwrap(scene.window.flights?.crops)
-        XCTAssertEqual(crops.count, 1)
-        for (part, expected) in zip([crops[0].minX, crops[0].minY, crops[0].width, crops[0].height], [0.2, 0.5, 0.8, 0.5]) { XCTAssertEqual(part, expected, accuracy: 1e-9) }
-    }
-
-    func testAWaitingImageIsLookedAtAFewTimesASecond() throws {
-        let scene = try open(Self.scrolled.replacingOccurrences(of: "k == 5", with: "k == 2"), retainingPage: true), list = scene["list"]
-        let id = loom_image_create()
-        defer { loom_image_close(id) }
-        var asked = 0
-        list.images.host = { name, _ in
-            guard name == "peer:2" else { return nil }
-            asked += 1
-            return HostPicture(id: id)
-        }
-        launch(scene)
-        XCTAssertEqual(try XCTUnwrap(scene.due), 0.15, accuracy: 1e-9)
-        asked = 0
-        for time in [0.11, 0.12, 0.13, 0.14] { scene.frame(time) }
-        XCTAssertEqual(asked, 4, "only the drawing asks for the picture")
-        scene.frame(0.16)
-        XCTAssertEqual(asked, 6)
-    }
-
     func testAnImageThatChangesItsNameKeepsTheSnapshotUntilItHasPixels() throws {
         let id = loom_image_create()
         defer { loom_image_close(id) }
@@ -965,7 +562,7 @@ final class FlightTests: XCTestCase {
         }
         let scene = try fly(renamed: true, picture: HostPicture(id: id))
         scene.frame(0.2)
-        XCTAssertEqual(scene.window.flights?.crops.count, 1)
+        XCTAssertEqual(scene.window.flights?.held.count, 1)
         XCTAssertTrue(loom_image_show(id, 1, 1, [0, 0, 255, 255], 4))
         scene.frame(0.4)
         XCTAssertEqual(scene.painterWake, 1.0 / 60, "the snapshot fades")
@@ -981,50 +578,7 @@ final class FlightTests: XCTestCase {
         try Data("<svg width=\"20\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#00aa44\"/></svg>".utf8).write(to: folder.appendingPathComponent("tick.svg"))
         let images = try Images(icons: folder, media: nil), size = CGSize(width: 20, height: 20)
         images.host = { name, _ in name == "avatar" ? HostPicture(id: 1) : nil }
-        XCTAssertEqual(["tick", "avatar", "peer:1", ""].map { images.standsIn(for: $0, size) }, [false, true, true, false])
-    }
-
-    func testASnapshotOverAnImageThatNeverLoadsEndsAfterTheTimeout() throws {
-        let scene = try open(Self.scrolled.replacingOccurrences(of: "k == 5", with: "k == 2"), retainingPage: true), list = scene["list"]
-        XCTAssertTrue(scene["input"].launchFlight("send", timeout: 0.3))
-        showRows(2, in: scene, at: 0.1)
-        scene.frame(0.59)
-        XCTAssertEqual(scene.window.flights?.crops.count, 1)
-        XCTAssertNil(scene.painterWake, "the snapshot stays until the timeout after the hold")
-        scene.frame(0.65)
-        XCTAssertEqual(scene.painterWake, 1.0 / 60)
-        scene.frame(0.76)
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testASourceThatIsGoneStillLands() throws {
-        let scene = try open()
-        XCTAssertTrue(scene["input"].launchFlight("send", parks: true, conceals: true))
-        scene.window.runtime.set("composer", .bool(false))
-        scene.frame(0.1)
-        showRows(2, in: scene, at: 0.2)
-        XCTAssertEqual(numbers(landings(scene["list"]).first, "x", "y", "w", "h"), [-180, -130, 200, 40])
-        scene.frame(0.41)
-        XCTAssertTrue(scene.isAtRest)
-        XCTAssertFalse(scene["input"].launchFlight("send"), "a document outside the window launches nothing")
-        let still = try open()
-        still["list"].runtime.set("rows", rows(1...2))
-        scene.window.runtime.set("composer", .bool(true))
-        XCTAssertEqual(try shot { scene.frame(0.5) }, try shot { still.frame(0.5) })
-    }
-
-    func testANewViewInThePlaceOfAGoneSourceIsDrawn() throws {
-        let field = Self.source + ".flightSource(\"send\")"
-        let scene = try open(input: "state filled = true\nZStack(alignment: .topLeading) { if filled { \(field) } }.frame(width: 400, height: 60, alignment: .topLeading)"), input = scene["input"]
-        let shown = try shot { scene.frame(0) }
-        XCTAssertTrue(input.launchFlight("send", conceals: true))
-        let hidden = try shot { scene.frame(0.1) }
-        XCTAssertNotEqual(hidden, shown)
-        input.runtime.set("filled", .bool(false))
-        XCTAssertEqual(try shot { scene.frame(0.2) }, hidden)
-        input.runtime.set("filled", .bool(true))
-        XCTAssertEqual(try shot { scene.frame(0.3) }, shown)
-        XCTAssertEqual(scene.window.flights?.isIdle, false)
+        XCTAssertEqual(["tick", "avatar", "peer:1", ""].map { images.standIn(for: $0, size) != 0 }, [false, true, true, false])
     }
 
     func testADocumentThatIsNotInTheWindowLaunchesNothing() throws {
@@ -1040,46 +594,6 @@ final class FlightTests: XCTestCase {
         scene.window.runtime.set("shown", .bool(true))
         scene.frame(0.2)
         XCTAssertTrue(input.launchFlight("send"))
-    }
-
-    func testAConcealedSourceIsHiddenUntilTheFlightLands() throws {
-        let scene = try open(), list = scene["list"]
-        let shown = try shot { scene.frame(0) }
-        XCTAssertTrue(scene["input"].launchFlight("send", conceals: true))
-        let hidden = try shot { scene.frame(0.1) }
-        XCTAssertNotEqual(hidden, shown)
-        showRows(2, in: scene, at: 0.2)
-        let landing = try shot { scene.frame(0.3) }
-        XCTAssertNotEqual(landing, try shot { scene.frame(0.41) })
-        list.runtime.set("rows", rows(1...1))
-        XCTAssertEqual(try shot { scene.frame(0.5) }, shown)
-        XCTAssertTrue(scene["input"].launchFlight("send", timeout: 0.1, conceals: true))
-        XCTAssertEqual(try shot { scene.frame(0.55) }, hidden)
-        XCTAssertEqual(try shot { scene.frame(0.7) }, shown)
-    }
-
-    func testAFlightStaysInItsWindow() throws {
-        let first = try open(), second = try open()
-        Desktop.screen = first.window
-        XCTAssertTrue(first["input"].launchFlight("send"))
-        XCTAssertFalse(second["list"].isFlightPending("send"))
-        for scene in [second, first] { scene["list"].runtime.set("rows", rows(1...2)) }
-        second.frame(0.1)
-        XCTAssertTrue(landings(second["list"]).isEmpty)
-        first.frame(0.1)
-        XCTAssertEqual(landings(first["list"]).count, 1)
-        XCTAssertNil(second.window.flights)
-    }
-
-    func testAFlightReachesADocumentInsideADocument() throws {
-        let scene = try Scene(Self.layout.replacingOccurrences(of: "Media(\"list\")", with: "Media(\"outer\")"), [
-            "outer": "ZStack(alignment: .topLeading) { Media(\"list\").frame(width: 400, height: 200).scale(0.5).anchor(.topLeading).margin(top: 20) }.frame(width: 400, height: 300, alignment: .topLeading)",
-            "list": Self.history, "input": Self.composer
-        ])
-        scene.frame(0)
-        launch(scene)
-        XCTAssertEqual(numbers(landings(scene["list"]).first, "x", "y", "w", "h"), [-160, -260, 400, 80])
-        XCTAssertTrue(scene.window.flights === scene.window.top.flights && scene["list"].flights == nil && scene["outer"].flights == nil)
     }
 
     func testAPhotoInTheAirOutlivesTheDocumentItCameFrom() throws {
@@ -1125,7 +639,7 @@ final class FlightTests: XCTestCase {
                 return steps < 7
             }) { scene.frame(time) }
             XCTAssertEqual(steps, 7)
-            XCTAssertEqual(scene.window.top.flights?.crops.count ?? 0, lands && flies ? 1 : 0)
+            XCTAssertEqual(scene.window.top.flights?.isLanding("send") ?? false, lands && flies)
             withExtendedLifetime(kept) {}
             return picture
         }
@@ -1156,41 +670,6 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(scene["list"].isFlightPending("send"))
     }
 
-    func testAFlightInARightToLeftDocumentKeepsItsDistance() throws {
-        let scene = try Scene(Self.layout, ["list": Self.history, "input": Self.composer], rightToLeft: true), list = scene["list"]
-        scene.frame(0)
-        let source = try element("field", in: scene["input"]).layoutFrameInRoot
-        XCTAssertEqual(source.minX, 180)
-        launch(scene)
-        let row = try element("row2", in: list).layoutFrameInRoot
-        XCTAssertEqual(numbers(landings(list).first, "x", "y", "w", "h"), [180 - Double(row.minX), -130, 200, 40])
-    }
-
-    func testAShrinkingSnapshotGoesAfterItsLongestTrack() throws {
-        let scene = try open(retainingPage: true)
-        weak var picture: FlightPicture?
-        XCTAssertTrue(scene["input"].launchFlight("send", parks: true, timeout: 0.1, drop: .shrink(to: 0.5, duration: 0.3, fadeDuration: 0.1)))
-        picture = try XCTUnwrap(scene.window.flights).held.first
-        scene.frame(0.11)
-        _ = try shot { scene.frame(0.4) }
-        XCTAssertNotNil(picture)
-        XCTAssertEqual(try XCTUnwrap(scene.due), 0.41, accuracy: 1e-9)
-        XCTAssertEqual(loom_host_page_pace(), 1.0 / 60)
-        scene.frame(0.42)
-        XCTAssertNil(picture)
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testATargetWithoutAHoldIsBackAfterOneFrame() throws {
-        let scene = try open(Self.history.replacingOccurrences(of: "hold: 0.2", with: "hold: 0")), list = scene["list"]
-        launch(scene)
-        XCTAssertEqual(landings(list).count, 1)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        XCTAssertEqual(try shot { scene.frame(0.12) }, try shot(of: Self.source, Self.box("#0000ff", 200, 100, 130, 30), Self.box("#0000ff", 200, 140, 140, 30)))
-        XCTAssertFalse(list.isFlightLanding("send"))
-        XCTAssertTrue(scene.isAtRest)
-    }
-
     func testADocumentWithoutAFlightKeepsNothing() throws {
         let scene = try open()
         showRows(2, in: scene, at: 0.1)
@@ -1218,7 +697,7 @@ final class FlightTests: XCTestCase {
             let scene = try open(retainingPage: true)
             XCTAssertTrue(scene["input"].launchFlight("send", parks: true))
             flights = scene.window.flights
-            picture = flights?.held.first
+            picture = flights?.held.values.first
             XCTAssertNotNil(picture)
             Desktop.screen = nil
         }
@@ -1231,7 +710,7 @@ final class FlightTests: XCTestCase {
         _ = try shot {
             guard old == nil, let scene = try? self.open() else { return }
             XCTAssertTrue(scene["input"].launchFlight("send"))
-            old = scene.window.flights?.held.first
+            old = scene.window.flights?.held.values.first
         }
         closeWindow()
         weak var released = old

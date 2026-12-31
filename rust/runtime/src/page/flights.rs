@@ -1,7 +1,7 @@
 use super::{Page, Snapshot};
 use crate::{
-    controls::field_capture::{protected_ancestor, protected_group},
-    display::FlightCover,
+    controls::field_capture::protected_group,
+    display::{Affine, FlightCover},
     host::Effect,
     identity::InstanceId,
     layout::{
@@ -19,7 +19,6 @@ pub const FLIGHT_SOURCE: u16 = 273;
 pub const FLIGHT_TARGET: u16 = 274;
 pub const ON_FLIGHT: u16 = 275;
 const CORNER_RADIUS: u16 = 19;
-const IMAGE: u16 = 29;
 pub const GHOST_PREFIX: &str = "loom.flight:";
 pub const STAND_IN_POLL_INTERVAL: f64 = 0.05;
 pub const STAND_IN_FADE_DURATION: f64 = 0.1;
@@ -66,10 +65,6 @@ impl FlightDrop {
 
     pub fn span(self) -> f64 {
         self.duration.max(0.01).max(self.fade_duration.max(0.01))
-    }
-
-    pub fn look(self, elapsed: f64) -> DropLook {
-        drop_look(self.scale, self.duration, self.fade_duration, self.spring, elapsed)
     }
 }
 
@@ -195,10 +190,6 @@ pub fn union(a: Frame, b: Frame) -> Frame {
 
 pub fn parked_frame(snapshot_frame: Option<Frame>, launch_frame: Frame) -> Frame {
     snapshot_frame.unwrap_or(launch_frame)
-}
-
-pub fn should_fade_stand_in(now: f64, until: f64, has_visible_pixels: bool) -> bool {
-    now >= until || has_visible_pixels
 }
 
 pub fn stand_in_opacity(elapsed: f64) -> f64 {
@@ -473,80 +464,11 @@ pub fn find_spots(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StandInImage {
     pub target: InstanceId,
-    pub instance: u32,
-    pub identity: InstanceId,
-    pub name: String,
+    pub element: InstanceId,
     pub crop: Frame,
-}
-
-pub fn stand_in_images(
-    snapshot: &Snapshot<'_, '_>,
-    spots: &[FlightSpot],
-    bounds: Frame,
-) -> Vec<StandInImage> {
-    let items = snapshot.session.instances();
-    let targets: HashMap<u32, InstanceId> = spots
-        .iter()
-        .filter(|spot| spot.stands_in && !protected_group(snapshot, spot.instance as usize))
-        .map(|spot| (spot.instance, spot.identity))
-        .collect();
-    if targets.is_empty() || !visible(bounds) {
-        return Vec::new();
-    }
-    let values = snapshot.session.values();
-    let mut out = Vec::new();
-    for (at, item) in items.iter().enumerate() {
-        if item.kind != Kind::Image as u8 {
-            continue;
-        }
-        let Some(element) = snapshot.layout.element(at) else {
-            continue;
-        };
-        let Some((frame, _)) = place(snapshot, at, None) else {
-            continue;
-        };
-        if protected_ancestor(snapshot.session, at) {
-            continue;
-        }
-        let mut parent = item.parent;
-        let mut target = None;
-        while let Some(index) = parent {
-            if let Some(&id) = targets.get(&index) {
-                target = Some(id);
-                break;
-            }
-            parent = items[index as usize].parent;
-        }
-        let Some(target) = target else {
-            continue;
-        };
-        let Some(crop_rect) = crop(frame, bounds) else {
-            continue;
-        };
-        let name_key = snapshot.layout.state_image(element).unwrap_or(IMAGE);
-        let name = item
-            .properties
-            .slice(snapshot.session.properties())
-            .and_then(|props| {
-                props
-                    .iter()
-                    .rev()
-                    .find(|p| p.key == name_key && p.action.is_none())
-                    .and_then(|p| values.text(p.value).ok())
-            })
-            .unwrap_or_default();
-        out.push(StandInImage {
-            target,
-            instance: at as u32,
-            identity: item.identity,
-            name,
-            crop: crop_rect,
-        });
-    }
-    out
 }
 
 pub struct FlightDeliveryRequest<'a> {
@@ -590,10 +512,6 @@ impl Page<'_> {
         self.surface
     }
 
-    pub fn media_offset(&self) -> f64 {
-        self.media.map_or(0.0, |media| media.offset)
-    }
-
     pub fn has_flight_targets(&self) -> bool {
         self.session
             .document()
@@ -601,15 +519,6 @@ impl Page<'_> {
             .properties
             .iter()
             .any(|p| p.key == FLIGHT_TARGET)
-    }
-
-    pub fn has_flight_sources(&self) -> bool {
-        self.session
-            .document()
-            .tree
-            .properties
-            .iter()
-            .any(|p| p.key == FLIGHT_SOURCE)
     }
 
     pub fn flight_source(&self, name: &str) -> Result<Option<FlightSource>> {
@@ -744,7 +653,7 @@ pub struct LaunchOptions {
     pub timeout: f64,
     pub drop: FlightDrop,
     pub conceals: bool,
-    pub source_offset: [f64; 2],
+    pub placement: Affine,
 }
 
 impl Default for LaunchOptions {
@@ -757,7 +666,7 @@ impl Default for LaunchOptions {
             timeout: 1.,
             drop: FlightDrop::fade(),
             conceals: false,
-            source_offset: [0., 0.],
+            placement: Affine::moved(0., 0.),
         }
     }
 }
@@ -766,7 +675,6 @@ impl Default for LaunchOptions {
 pub struct PendingFlight {
     pub serial: u64,
     pub launch: FlightLaunch,
-    pub source_page: u64,
     pub concealed: Option<(u64, InstanceId)>,
     pub known: HashMap<u64, HashSet<u64>>,
     pub deadline: f64,
@@ -793,27 +701,23 @@ pub struct ParkedFlight {
     pub dropped_at: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ParkedVisual {
-    pub serial: u64,
-    pub picture: u32,
-    pub frame: Frame,
-    pub corner_radius: f64,
-    pub opacity: f64,
-    pub scale: f64,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct StandInPoster {
     pub serial: u64,
     pub page_id: u64,
     pub target: InstanceId,
     pub element: InstanceId,
-    pub image_name: String,
     pub picture: u32,
     pub crop: Frame,
     pub until: f64,
     pub faded_at: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandIn {
+    Gone,
+    Waits,
+    Drawn,
 }
 
 impl StandInPoster {
@@ -843,14 +747,6 @@ pub struct Flights {
     parked: Vec<ParkedFlight>,
     posters: Vec<StandInPoster>,
     next_poll: Option<f64>,
-}
-
-fn shift_frame(frame: Frame, offset: [f64; 2]) -> Frame {
-    Frame {
-        x: frame.x + offset[0],
-        y: frame.y + offset[1],
-        ..frame
-    }
 }
 
 fn parse_emit_launch(session: &Session<'_>, args: &[Value]) -> Option<(String, LaunchOptions)> {
@@ -915,6 +811,21 @@ impl Flights {
         &self.posters
     }
 
+    pub fn parked(&self) -> &[ParkedFlight] {
+        &self.parked
+    }
+
+    pub fn pictures(&self) -> Vec<u32> {
+        let pending = self.pending.iter().filter_map(|entry| entry.launch.picture);
+        let landings = self.landings.iter().filter_map(|entry| entry.picture);
+        let parked = self.parked.iter().map(|entry| entry.picture);
+        let posters = self.posters.iter().map(|entry| entry.picture);
+        let mut pictures: Vec<_> = pending.chain(landings).chain(parked).chain(posters).collect();
+        pictures.sort_unstable();
+        pictures.dedup();
+        pictures
+    }
+
     pub fn ghost_picture(&self, name: &str) -> Option<u32> {
         let serial = parse_ghost_serial(name)?;
         self.pending
@@ -962,42 +873,61 @@ impl Flights {
             .reduce(f64::min)
     }
 
-    pub fn launch(
-        &mut self,
-        launch: FlightLaunch,
-        source_page: u64,
-        concealed: Option<InstanceId>,
-        known: HashMap<u64, HashSet<u64>>,
-        now: f64,
-    ) -> Option<u64> {
+    pub fn launch(&mut self, launch: FlightLaunch, concealed: Option<(u64, InstanceId)>, now: f64) -> Option<u64> {
         if launch.id.is_empty() || !launch.is_visible() || !now.is_finite() {
             return None;
         }
-        self.cancel(&launch.id, false, now);
+        self.cancel_pending(&launch.id, None);
         self.serial = self.serial.wrapping_add(1);
         let serial = self.serial;
         let deadline = now + launch.wait();
-        if launch.parks
+        self.pending.push(PendingFlight {
+            serial,
+            launch,
+            concealed,
+            known: HashMap::new(),
+            deadline,
+        });
+        self.park(serial);
+        Some(serial)
+    }
+
+    pub fn remember_targets(&mut self, serial: u64, page: &Page<'_>) {
+        if !page.has_flight_targets() {
+            return;
+        }
+        if let Some(entry) = self.pending.iter_mut().find(|entry| entry.serial == serial)
+            && !entry.known.contains_key(&page.id())
+            && let Ok(ids) = page.flight_known_targets(&entry.launch.id)
+        {
+            entry.known.insert(page.id(), ids.into_iter().collect());
+        }
+    }
+
+    pub fn give_picture(&mut self, serial: u64, picture: u32) -> bool {
+        let Some(entry) = self.pending.iter_mut().find(|entry| entry.serial == serial && entry.launch.picture.is_none()) else {
+            return false;
+        };
+        entry.launch.picture = Some(picture);
+        self.park(serial);
+        true
+    }
+
+    fn park(&mut self, serial: u64) {
+        if let Some(PendingFlight { launch, .. }) = self.pending.iter().find(|entry| entry.serial == serial)
+            && launch.parks
             && let Some(picture) = launch.picture
         {
+            let frame = launch.parked_frame();
             self.parked.push(ParkedFlight {
                 serial,
                 picture,
-                frame: launch.parked_frame(),
-                corner_radius: launch.corner_radius,
+                frame,
+                corner_radius: launch.corner_radius.min(frame.width.min(frame.height) / 2.).max(0.),
                 drop: launch.drop,
                 dropped_at: None,
             });
         }
-        self.pending.push(PendingFlight {
-            serial,
-            launch,
-            source_page,
-            concealed: concealed.map(|id| (source_page, id)),
-            known,
-            deadline,
-        });
-        Some(serial)
     }
 
     pub fn launch_from_page(
@@ -1012,42 +942,28 @@ impl Flights {
             return None;
         }
         let found = source.flight_source(id).ok()??;
-        self.cancel(id, false, now);
+        self.cancel(id, None);
         if source.surface().reduces_motion {
             return None;
         }
-        let offset = options.source_offset;
-        let frame = shift_frame(found.frame, offset);
-        let snapshot_frame = options.snapshot_frame.map(|r| shift_frame(r, offset));
-        let anchors = options
-            .anchors
-            .into_iter()
-            .map(|(k, [x, y])| (k, [x + offset[0], y + offset[1]]))
-            .collect();
-        let mut known: HashMap<u64, HashSet<u64>> = HashMap::new();
-        for page in std::iter::once(source).chain(other_pages.iter().copied()) {
-            if !page.has_flight_targets() {
-                continue;
-            }
-            if let Ok(ids) = page.flight_known_targets(id)
-                && !ids.is_empty()
-            {
-                known.entry(page.id()).or_default().extend(ids);
-            }
-        }
+        let place = options.placement;
         let launch = FlightLaunch {
             id: id.to_owned(),
-            frame,
+            frame: place.bounds(found.frame),
             corner_radius: found.corner_radius,
             picture: options.picture,
-            snapshot_frame,
-            anchors,
+            snapshot_frame: options.snapshot_frame.map(|frame| place.bounds(frame)),
+            anchors: options.anchors.into_iter().map(|(key, at)| (key, place.applied(at))).collect(),
             parks: options.parks,
             timeout: options.timeout,
             drop: options.drop,
         };
-        let concealed = options.conceals.then_some(found.identity);
-        self.launch(launch, source.id(), concealed, known, now)
+        let concealed = options.conceals.then_some((source.id(), found.identity));
+        let serial = self.launch(launch, concealed, now)?;
+        for page in std::iter::once(source).chain(other_pages.iter().copied()) {
+            self.remember_targets(serial, page);
+        }
+        Some(serial)
     }
 
     pub fn launch_from_emits(
@@ -1088,9 +1004,11 @@ impl Flights {
     pub fn catch(
         &mut self,
         target: &mut Page<'_>,
-        target_offset: [f64; 2],
+        placement: Affine,
         visible_rect: Option<Frame>,
         now: f64,
+        since: f64,
+        images: impl Fn(&Snapshot<'_, '_>, &[FlightSpot]) -> Vec<StandInImage>,
     ) -> Result<Vec<CaughtFlight>> {
         if !now.is_finite() {
             return Err(Error::InvalidReference);
@@ -1098,9 +1016,10 @@ impl Flights {
         let page_id = target.id();
         self.prune_hidden_landings(target)?;
         self.drop_expired_pending(now);
-        if self.pending.is_empty() || !target.has_flight_targets() || target.surface().reduces_motion {
+        if self.pending.is_empty() || !target.has_flight_targets() {
             return Ok(Vec::new());
         }
+        let Some(back) = placement.inverse() else { return Ok(Vec::new()) };
         let viewport = target.surface().viewport;
         let visible_rect = visible_rect.unwrap_or(Frame {
             x: 0.,
@@ -1108,191 +1027,155 @@ impl Flights {
             width: viewport.width,
             height: viewport.height,
         });
-        if !visible(visible_rect) {
-            return Ok(Vec::new());
-        }
         let empty_known = HashSet::new();
-        let inv_offset = [-target_offset[0], -target_offset[1]];
-        let since = now + target.media_offset();
         let mut caught = Vec::new();
         let mut index = 0;
         while index < self.pending.len() {
             let entry = &self.pending[index];
-            let source_local = shift_frame(entry.launch.frame, inv_offset);
-            let snapshot_local = shift_frame(
-                entry.launch.snapshot_frame.unwrap_or(entry.launch.frame),
-                inv_offset,
-            );
-            let anchors_local: Vec<(&str, [f64; 2])> = entry
+            let anchors: Vec<_> = entry
                 .launch
                 .anchors
                 .iter()
-                .map(|(k, [x, y])| (k.as_str(), [x + inv_offset[0], y + inv_offset[1]]))
+                .map(|(key, at)| (key.as_str(), back.applied(*at)))
                 .collect();
             let ghost = entry.launch.picture.map(|_| ghost_name(entry.serial));
-            let known = entry.known.get(&page_id).unwrap_or(&empty_known);
-            let request = FlightDeliveryRequest {
+            let delivery = target.deliver_flight(&FlightDeliveryRequest {
                 name: &entry.launch.id,
                 since,
-                source: source_local,
-                snapshot: snapshot_local,
+                source: back.bounds(entry.launch.frame),
+                snapshot: back.bounds(entry.launch.parked_frame()),
                 corner_radius: entry.launch.corner_radius,
                 ghost: ghost.as_deref(),
-                anchors: &anchors_local,
+                anchors: &anchors,
                 visible: visible_rect,
-                known,
+                known: entry.known.get(&page_id).unwrap_or(&empty_known),
                 deadline: None,
                 reduces_motion: false,
                 limit: MOST_ROUTES,
-            };
-            match target.deliver_flight(&request)? {
-                FlightDelivery::Landed { spots, union } => {
+            });
+            match delivery {
+                Ok(FlightDelivery::Landed { mut spots, union }) => {
                     let entry = self.pending.remove(index);
-                    self.parked.retain(|parked| parked.serial != entry.serial);
-                    target.land_motions(spots.iter().map(|s| s.identity));
-                    for spot in &spots {
-                        self.landings.push(ActiveLanding {
-                            serial: entry.serial,
-                            id: entry.launch.id.clone(),
-                            page_id,
-                            element: spot.identity,
-                            picture: entry.launch.picture,
-                            concealed: entry.concealed,
-                            end: now + spot.hold,
-                        });
-                    }
-                    if let Some(picture) = entry.launch.picture {
-                        let stand_ins = {
-                            let snap = target.snapshot()?;
-                            stand_in_images(&snap, &spots, union)
-                        };
-                        for image in stand_ins {
-                            let hold = spots
-                                .iter()
-                                .find(|s| s.identity == image.target)
-                                .map_or(0.5, |s| s.hold);
-                            let until = now + hold + entry.launch.timeout.max(0.);
-                            self.posters.retain(|p| !(p.page_id == page_id && p.element == image.identity));
-                            self.posters.push(StandInPoster {
-                                serial: entry.serial,
-                                page_id,
-                                target: image.target,
-                                element: image.identity,
-                                image_name: image.name,
-                                picture,
-                                crop: image.crop,
-                                until,
-                                faded_at: None,
-                            });
-                        }
-                        if self.posters.iter().any(|p| p.faded_at.is_none()) && self.next_poll.is_none() {
-                            self.next_poll = Some(now + STAND_IN_POLL_INTERVAL);
-                        }
-                    }
-                    caught.push(CaughtFlight {
-                        serial: entry.serial,
-                        id: entry.launch.id,
-                        spots,
-                        union,
+                    self.release_parked(entry.serial, None);
+                    let snapshot = target.snapshot()?;
+                    spots.retain(|spot| {
+                        let at = snapshot.layout.mounted_instance(spot.identity).map(|at| at as usize);
+                        at.is_some_and(|at| place(&snapshot, at, None).is_some() && !protected_group(&snapshot, at))
                     });
+                    let images = if entry.launch.picture.is_some() { images(&snapshot, &spots) } else { Vec::new() };
+                    self.land(page_id, &entry, &spots, images, now);
+                    caught.push(CaughtFlight { serial: entry.serial, id: entry.launch.id, spots, union });
                 }
-                FlightDelivery::Pending | FlightDelivery::Excluded | FlightDelivery::Expired => {
-                    index += 1;
+                Ok(FlightDelivery::Excluded) | Err(_) => {
+                    let entry = self.pending.remove(index);
+                    self.release_parked(entry.serial, None);
                 }
+                Ok(FlightDelivery::Pending | FlightDelivery::Expired) => index += 1,
             }
         }
         Ok(caught)
     }
 
-    pub fn check_stand_ins(
-        &mut self,
-        now: f64,
-        mut is_shown: impl FnMut(u64, InstanceId) -> bool,
-        mut has_visible_pixels: impl FnMut(u64, InstanceId, &str) -> bool,
-    ) {
-        if !now.is_finite() {
-            return;
+    fn land(&mut self, page_id: u64, entry: &PendingFlight, spots: &[FlightSpot], images: Vec<StandInImage>, now: f64) {
+        self.landings.extend(spots.iter().map(|spot| ActiveLanding {
+            serial: entry.serial,
+            id: entry.launch.id.clone(),
+            page_id,
+            element: spot.identity,
+            picture: entry.launch.picture,
+            concealed: entry.concealed,
+            end: now + spot.hold,
+        }));
+        for image in images {
+            let hold = spots.iter().find(|spot| spot.identity == image.target).map(|spot| spot.hold);
+            let (Some(hold), Some(picture)) = (hold, entry.launch.picture) else { continue };
+            self.posters.retain(|poster| (poster.page_id, poster.element) != (page_id, image.element));
+            self.posters.push(StandInPoster {
+                serial: entry.serial,
+                page_id,
+                target: image.target,
+                element: image.element,
+                picture,
+                crop: image.crop,
+                until: now + hold + entry.launch.timeout,
+                faded_at: None,
+            });
         }
-        self.next_poll = None;
-        self.posters.retain_mut(|poster| {
-            if let Some(start) = poster.faded_at {
-                return start + STAND_IN_FADE_DURATION > now;
-            }
-            if !is_shown(poster.page_id, poster.element) {
-                return false;
-            }
-            if should_fade_stand_in(
-                now,
-                poster.until,
-                has_visible_pixels(poster.page_id, poster.element, &poster.image_name),
-            ) {
-                poster.faded_at = Some(now);
-            }
-            true
-        });
-        if self.posters.iter().any(|p| p.faded_at.is_none()) {
-            self.next_poll = Some(now + STAND_IN_POLL_INTERVAL);
-        }
+        self.await_pixels(now);
     }
 
-    pub fn step(&mut self, now: f64) {
-        if self.is_idle() || !now.is_finite() {
-            return;
+    fn await_pixels(&mut self, now: f64) {
+        let waits = self.posters.iter().any(|poster| poster.faded_at.is_none());
+        self.next_poll = waits.then(|| self.next_poll.unwrap_or(now + STAND_IN_POLL_INTERVAL));
+    }
+
+    pub fn judge_stand_in(&mut self, page_id: u64, element: InstanceId, state: StandIn, now: f64) {
+        self.posters.retain_mut(|poster| {
+            if (poster.page_id, poster.element) != (page_id, element) || poster.faded_at.is_some() {
+                return true;
+            }
+            if state == StandIn::Drawn {
+                poster.faded_at = Some(now);
+            }
+            state != StandIn::Gone
+        });
+        self.await_pixels(now);
+    }
+
+    pub fn step(&mut self, now: f64, shown: &[u64]) -> bool {
+        if !now.is_finite() {
+            return false;
         }
         self.drop_expired_pending(now);
         self.landings.retain(|landing| landing.end > now);
         self.parked
             .retain(|parked| parked.dropped_at.is_none_or(|start| start + parked.drop.span() > now));
-        self.posters
-            .retain(|poster| poster.faded_at.is_none_or(|start| start + STAND_IN_FADE_DURATION > now));
-        if self.next_poll.is_some_and(|poll| poll <= now) {
+        self.posters.retain(|poster| poster.end().is_none_or(|end| end > now));
+        let polls = self.next_poll.is_some_and(|poll| poll <= now);
+        if polls {
             self.next_poll = None;
+            self.posters.retain(|poster| shown.contains(&poster.page_id));
             for poster in &mut self.posters {
-                if poster.faded_at.is_none() && should_fade_stand_in(now, poster.until, false) {
+                if poster.faded_at.is_none() && poster.until <= now {
                     poster.faded_at = Some(now);
                 }
             }
-            if self.posters.iter().any(|p| p.faded_at.is_none()) {
-                self.next_poll = Some(now + STAND_IN_POLL_INTERVAL);
+            self.await_pixels(now);
+        }
+        polls
+    }
+
+    pub fn cancel_pending(&mut self, id: &str, dropped_at: Option<f64>) {
+        self.drop_pending(|entry| entry.launch.id == id, dropped_at);
+    }
+
+    pub fn cancel(&mut self, id: &str, dropped_at: Option<f64>) {
+        self.cancel_pending(id, dropped_at);
+        self.landings.retain(|landing| landing.id != id);
+    }
+
+    fn drop_pending(&mut self, mut goes: impl FnMut(&PendingFlight) -> bool, dropped_at: Option<f64>) {
+        let mut dropped = Vec::new();
+        self.pending.retain(|entry| {
+            let goes = goes(entry);
+            if goes {
+                dropped.push(entry.serial);
             }
+            !goes
+        });
+        for serial in dropped {
+            self.release_parked(serial, dropped_at);
         }
     }
 
-    pub fn cancel(&mut self, id: &str, animated: bool, now: f64) {
-        let mut dropped_serials = Vec::new();
-        self.pending.retain(|entry| {
-            if entry.launch.id == id {
-                dropped_serials.push(entry.serial);
-                false
-            } else {
-                true
-            }
-        });
-        for serial in &dropped_serials {
-            if animated && now.is_finite() {
-                if let Some(parked) = self.parked.iter_mut().find(|p| p.serial == *serial) {
-                    parked.dropped_at.get_or_insert(now);
+    fn release_parked(&mut self, serial: u64, dropped_at: Option<f64>) {
+        match dropped_at {
+            Some(_) => {
+                if let Some(parked) = self.parked.iter_mut().find(|parked| parked.serial == serial) {
+                    parked.dropped_at = dropped_at;
                 }
-            } else {
-                self.parked.retain(|p| p.serial != *serial);
             }
-        }
-        let mut landed_serials = Vec::new();
-        self.landings.retain(|entry| {
-            if entry.id == id {
-                landed_serials.push(entry.serial);
-                false
-            } else {
-                true
-            }
-        });
-        if !dropped_serials.is_empty() || !landed_serials.is_empty() {
-            self.posters.retain(|p| {
-                !dropped_serials.contains(&p.serial) && !landed_serials.contains(&p.serial)
-            });
-            if !self.posters.iter().any(|p| p.faded_at.is_none()) {
-                self.next_poll = None;
-            }
+            None => self.parked.retain(|parked| parked.serial != serial),
         }
     }
 
@@ -1323,9 +1206,8 @@ impl Flights {
         }
     }
 
-    pub fn sync_page(&self, page: &mut Page<'_>, slide: [f64; 2], now: f64) -> bool {
+    pub fn sync_page(&self, page: &mut Page<'_>, mut hidden: Vec<InstanceId>, slide: [f64; 2], now: f64) -> bool {
         let page_id = page.id();
-        let mut hidden = Vec::new();
         for entry in &self.pending {
             if let Some((p, id)) = entry.concealed
                 && p == page_id
@@ -1357,48 +1239,12 @@ impl Flights {
                 opacity: poster.opacity(now),
             })
             .collect();
+        let slide = if lifting.is_empty() { [0.; 2] } else { slide };
         page.place_flights(hidden, lifting, slide, covers)
     }
 
-    pub fn parked_visuals(&self, now: f64) -> Vec<ParkedVisual> {
-        self.parked
-            .iter()
-            .filter(|p| p.dropped_at.is_none_or(|start| start + p.drop.span() > now))
-            .map(|p| {
-                let (opacity, scale) = match p.dropped_at {
-                    Some(start) => {
-                        let look = p.drop.look(now - start);
-                        (look.opacity, look.scale)
-                    }
-                    None => (1., 1.),
-                };
-                ParkedVisual {
-                    serial: p.serial,
-                    picture: p.picture,
-                    frame: p.frame,
-                    corner_radius: p.corner_radius,
-                    opacity,
-                    scale,
-                }
-            })
-            .collect()
-    }
-
     fn drop_expired_pending(&mut self, now: f64) {
-        let mut expired = Vec::new();
-        self.pending.retain(|entry| {
-            if entry.deadline <= now {
-                expired.push(entry.serial);
-                false
-            } else {
-                true
-            }
-        });
-        for serial in expired {
-            if let Some(parked) = self.parked.iter_mut().find(|p| p.serial == serial) {
-                parked.dropped_at.get_or_insert(now);
-            }
-        }
+        self.drop_pending(|entry| entry.deadline <= now, Some(now));
     }
 
     fn prune_hidden_landings(&mut self, page: &Page<'_>) -> Result<()> {
@@ -1448,7 +1294,7 @@ mod tests {
         assert!((midway.scale - 0.75).abs() < 0.00001);
         let shrink = FlightDrop::shrink(0.6, 0.3, 0.15);
         assert_eq!(shrink.span(), 0.3);
-        let end = shrink.look(0.3);
+        let end = drop_look(shrink.scale, shrink.duration, shrink.fade_duration, shrink.spring, 0.3);
         assert_eq!(end.opacity, 0.);
         assert!((end.scale - 0.6).abs() < 0.05);
     }

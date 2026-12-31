@@ -727,7 +727,7 @@ impl HostPage {
             })
         };
         let (hidden, lifted) = (rect_of(hidden), rect_of(lifted));
-        let changes = self.observe(&[text("conceal"), hidden, lifted, num(0.), num(0.), list(&[])]);
+        let changes = self.observe(&[text("conceal"), hidden, lifted]);
         self.needs_render |= changes == [1];
     }
 

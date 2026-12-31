@@ -11,6 +11,7 @@ pub(crate) mod expression;
 pub(crate) mod spans;
 mod effects;
 mod facts;
+mod flight_deck;
 mod formats;
 pub use effects::{effect_seen, picture_shown};
 mod frame;
@@ -70,6 +71,7 @@ mod swipes;
 pub(crate) mod selection;
 mod text_menu;
 use super::{LoomBridgeAnswer, LoomPageOpening, bytes, find, keep};
+use flight_deck::FlightDeck;
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
     access::{AccessHost, TextLink},
@@ -2999,6 +3001,9 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     let Some(handle) = find::<PageHandle>(id) else {
         if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {
             return state::scope_observe(&scope, request);
+        }
+        if let (Some(deck), Some(data)) = (find::<FlightDeck>(id), request) {
+            return deck.ask(data, flight_deck::answer);
         }
         return Reason::Stale.refused();
     };

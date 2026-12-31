@@ -1,4 +1,5 @@
 mod chat_selection_layout;
+mod flight_deck;
 mod keyed_rows;
 mod row_pins;
 mod patched_reads;

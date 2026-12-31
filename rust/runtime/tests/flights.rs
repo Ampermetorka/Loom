@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use loom_runtime::{
     access::AccessHost,
-    display::{Op, Step},
+    display::{Affine, Op, Step},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -10,10 +10,11 @@ use loom_runtime::{
     },
     model::{Frame, SlotId, Trust, Value},
     page::{
-        Page, Scroll, Surface,
+        Page, Scroll, Snapshot, Surface,
         flights::{
-            FlightDelivery, FlightDeliveryRequest, FlightDrop, Flights, LaunchOptions, MOST_ROUTES,
-            STAND_IN_FADE_DURATION, STAND_IN_POLL_INTERVAL,
+            FlightDelivery, FlightDeliveryRequest, FlightDrop, FlightLaunch, FlightSpot, Flights,
+            LaunchOptions, MOST_ROUTES, STAND_IN_FADE_DURATION, STAND_IN_POLL_INTERVAL, StandIn,
+            StandInImage,
         },
     },
     session::{Event, Input},
@@ -119,6 +120,28 @@ fn read_seen(page: &Page<'_>, slot: usize) -> Vec<(Vec<f64>, String, Option<Stri
         .collect()
 }
 
+fn photos(snapshot: &Snapshot<'_, '_>, spots: &[FlightSpot]) -> Vec<StandInImage> {
+    let images = snapshot.session.instances().iter().filter(|item| item.kind == Kind::Image as u8);
+    let shown: Vec<_> = spots.iter().filter(|spot| spot.stands_in).zip(images).collect();
+    let height = 1. / shown.len() as f64;
+    let crop = |at: usize| Frame { x: 0., y: at as f64 * height, width: 1., height };
+    shown.iter().enumerate().map(|(at, (spot, image))| StandInImage { target: spot.identity, element: image.identity, crop: crop(at) }).collect()
+}
+
+fn plain(id: &str) -> FlightLaunch {
+    FlightLaunch {
+        id: id.into(),
+        frame: Frame { x: 0., y: 0., width: 20., height: 20. },
+        corner_radius: 0.,
+        picture: None,
+        snapshot_frame: None,
+        anchors: Vec::new(),
+        parks: false,
+        timeout: 1.,
+        drop: FlightDrop::fade(),
+    }
+}
+
 fn count_fills(page: &Page<'_>) -> usize {
     let snap = page.snapshot().unwrap();
     let scene = snap.display.drawing().unwrap();
@@ -139,7 +162,7 @@ fn single_target_cross_page_launch_catch_and_on_flight_record() {
 
     step(&mut source, &[Event::Handler("send", &[])], &[], 1.);
     let serials = flights.launch_from_emits(&source, 1., &[&target], |_, mut opts| {
-        opts.source_offset = [10., 200.];
+        opts.placement = Affine::moved(10., 200.);
         opts.snapshot_frame = Some(Frame {
             x: 24.,
             y: 14.,
@@ -155,12 +178,12 @@ fn single_target_cross_page_launch_catch_and_on_flight_record() {
     assert_eq!(flights.ghost_picture("loom.flight:1"), Some(9));
     assert_eq!(flights.next_deadline(), Some(2.5));
 
-    let early = flights.catch(&mut target, [10., 0.], None, 1.1).unwrap();
+    let early = flights.catch(&mut target, Affine::moved(10., 0.), None, 1.1, 1.1, photos).unwrap();
     assert!(early.is_empty());
     assert!(read_seen(&target, 1).is_empty());
 
     step(&mut target, &[Event::Handler("append", &[])], &[], 2.);
-    let caught = flights.catch(&mut target, [10., 0.], None, 2.).unwrap();
+    let caught = flights.catch(&mut target, Affine::moved(10., 0.), None, 2., 2., photos).unwrap();
     assert_eq!(caught.len(), 1);
     assert_eq!(caught[0].id, "send");
     assert_eq!(caught[0].spots.len(), 1);
@@ -182,7 +205,7 @@ fn single_target_cross_page_launch_catch_and_on_flight_record() {
     assert_eq!(id, "send");
     assert_eq!(ghost.as_deref(), Some("loom.flight:1"));
 
-    flights.step(2.5);
+    flights.step(2.5, &[target.id()]);
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
     assert_eq!(flights.ghost_picture("loom.flight:1"), None);
@@ -192,7 +215,7 @@ fn single_target_cross_page_launch_catch_and_on_flight_record() {
             &source,
             "send",
             LaunchOptions {
-                source_offset: [10., 200.],
+                placement: Affine::moved(10., 200.),
                 anchors: vec![("baseline".into(), [32., 28.])],
                 ..LaunchOptions::default()
             },
@@ -201,7 +224,7 @@ fn single_target_cross_page_launch_catch_and_on_flight_record() {
         )
         .unwrap();
     assert_eq!(serial, 2);
-    let caught = flights.catch(&mut target, [10., 0.], None, 3.).unwrap();
+    let caught = flights.catch(&mut target, Affine::moved(10., 0.), None, 3., 3., photos).unwrap();
     assert_eq!(caught.len(), 1);
     let rows = read_seen(&target, 1);
     assert_eq!(rows.len(), 3);
@@ -222,7 +245,7 @@ fn multi_target_cross_page_album_projects_union_anchors_and_stand_in_covers() {
             &source,
             "media",
             LaunchOptions {
-                source_offset: [0., 195.],
+                placement: Affine::moved(0., 195.),
                 snapshot_frame: Some(Frame {
                     x: 18.,
                     y: 24.,
@@ -241,7 +264,7 @@ fn multi_target_cross_page_album_projects_union_anchors_and_stand_in_covers() {
     assert_eq!(serial, 1);
 
     step(&mut target, &[Event::Handler("arrive", &[])], &[], 1.);
-    let caught = flights.catch(&mut target, [0., 0.], None, 1.).unwrap();
+    let caught = flights.catch(&mut target, Affine::moved(0., 0.), None, 1., 1., photos).unwrap();
     assert_eq!(caught.len(), 1);
     assert_eq!(caught[0].spots.len(), 2);
 
@@ -284,15 +307,10 @@ fn multi_target_cross_page_album_projects_union_anchors_and_stand_in_covers() {
     }
 
     assert_eq!(flights.posters().len(), 2);
-    assert_eq!(flights.posters()[0].image_name, "photo_1");
-    assert_eq!(flights.posters()[1].image_name, "photo_2");
-    assert!((flights.posters()[0].crop.y - 0.).abs() < 1e-9);
-    assert!((flights.posters()[0].crop.height - (80. / 180.)).abs() < 1e-9);
-    assert!((flights.posters()[1].crop.y - (100. / 180.)).abs() < 1e-9);
-    assert!((flights.posters()[1].crop.height - (80. / 180.)).abs() < 1e-9);
+    assert_eq!(flights.posters()[1].crop, Frame { x: 0., y: 0.5, width: 1., height: 0.5 });
     assert_eq!(flights.next_deadline(), Some(1. + STAND_IN_POLL_INTERVAL));
 
-    assert!(flights.sync_page(&mut target, [0., 0.], 1.));
+    assert!(flights.sync_page(&mut target, Vec::new(), [0., 0.], 1.));
     step(&mut target, &[], &[], 1.);
     {
         let snap = target.snapshot().unwrap();
@@ -306,37 +324,44 @@ fn multi_target_cross_page_album_projects_union_anchors_and_stand_in_covers() {
         }
     }
 
-    flights.check_stand_ins(1.05, |_, _| true, |_, _, _| false);
+    let page = target.id();
+    let shown: Vec<_> = flights.posters().iter().map(|poster| poster.element).collect();
+    assert!(!flights.step(1.01, &[target.id()]), "the pictures are asked for only when the poll is due");
+    assert!(flights.step(1.05, &[target.id()]));
+    for &photo in &shown {
+        flights.judge_stand_in(page, photo, StandIn::Waits, 1.05);
+    }
+    assert_eq!(flights.pictures(), [42]);
     assert_eq!(flights.posters().len(), 2);
     assert!(flights.posters().iter().all(|p| p.faded_at.is_none()));
     assert_eq!(flights.next_deadline(), Some(1.05 + STAND_IN_POLL_INTERVAL));
 
-    flights.check_stand_ins(1.10, |_, _| true, |_, _, name| name == "photo_1");
+    flights.judge_stand_in(page, shown[0], StandIn::Drawn, 1.10);
     assert_eq!(flights.posters()[0].faded_at, Some(1.10));
     assert_eq!(flights.posters()[1].faded_at, None);
     let mid_opacity = flights.posters()[0].opacity(1.15);
     assert!(mid_opacity > 0. && mid_opacity < 1.);
 
-    flights.step(1.10 + STAND_IN_FADE_DURATION);
+    flights.step(1.10 + STAND_IN_FADE_DURATION, &[target.id()]);
     assert_eq!(flights.posters().len(), 1);
-    assert_eq!(flights.posters()[0].image_name, "photo_2");
+    assert_eq!(flights.posters()[0].element, shown[1]);
 
-    flights.step(1.67);
+    flights.step(1.67, &[target.id()]);
     assert!(!flights.is_landing("media"));
     assert_eq!(flights.posters().len(), 1);
 
     let stand_in_end = 1. + 0.67 + 1.;
-    flights.step(stand_in_end);
+    flights.step(stand_in_end, &[target.id()]);
     assert_eq!(flights.posters()[0].faded_at, Some(stand_in_end));
     assert_eq!(
         flights.next_deadline(),
         Some(stand_in_end + STAND_IN_FADE_DURATION)
     );
 
-    flights.step(stand_in_end + STAND_IN_FADE_DURATION);
+    flights.step(stand_in_end + STAND_IN_FADE_DURATION, &[target.id()]);
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
-    assert!(flights.sync_page(&mut target, [0., 0.], stand_in_end + STAND_IN_FADE_DURATION));
+    assert!(flights.sync_page(&mut target, Vec::new(), [0., 0.], stand_in_end + STAND_IN_FADE_DURATION));
     step(&mut target, &[], &[], stand_in_end + STAND_IN_FADE_DURATION);
     let snap = target.snapshot().unwrap();
     for at in 0..snap.session.instances().len() {
@@ -371,25 +396,25 @@ fn stand_in_and_concealment_visibility_suppresses_and_restores_on_land_cancel_an
         )
         .unwrap();
     assert!(flights.holds_concealed(source.id(), source_id));
-    assert!(flights.sync_page(&mut source, [0., 0.], 1.));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 1.));
     step(&mut source, &[], &[], 1.);
     assert_eq!(count_fills(&source), 0);
 
     step(&mut target, &[Event::Handler("append", &[])], &[], 1.1);
-    let caught = flights.catch(&mut target, [0., 0.], None, 1.1).unwrap();
+    let caught = flights.catch(&mut target, Affine::moved(0., 0.), None, 1.1, 1.1, photos).unwrap();
     assert_eq!(caught.len(), 1);
     let landed_id = caught[0].spots[0].identity;
     assert!(flights.holds_concealed(source.id(), source_id));
     assert!(flights.holds_back(target.id(), landed_id));
-    assert!(flights.sync_page(&mut target, [0., 0.], 1.1));
+    assert!(flights.sync_page(&mut target, Vec::new(), [0., 0.], 1.1));
     step(&mut target, &[], &[], 1.1);
     assert!(target.snapshot().unwrap().display.drawing().unwrap().airborne > 0);
 
-    flights.step(1.6);
+    flights.step(1.6, &[target.id()]);
     assert!(!flights.holds_concealed(source.id(), source_id));
     assert!(!flights.holds_back(target.id(), landed_id));
-    assert!(flights.sync_page(&mut source, [0., 0.], 1.6));
-    assert!(flights.sync_page(&mut target, [0., 0.], 1.6));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 1.6));
+    assert!(flights.sync_page(&mut target, Vec::new(), [0., 0.], 1.6));
     step(&mut source, &[], &[], 1.6);
     step(&mut target, &[], &[], 1.6);
     assert_eq!(count_fills(&source), 1);
@@ -410,13 +435,13 @@ fn stand_in_and_concealment_visibility_suppresses_and_restores_on_land_cancel_an
             &[&target],
         )
         .unwrap();
-    assert!(flights.sync_page(&mut source, [0., 0.], 2.));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 2.));
     step(&mut source, &[], &[], 2.);
     assert_eq!(count_fills(&source), 0);
 
-    flights.cancel("send", false, 2.1);
+    flights.cancel("send", None);
     assert!(!flights.holds_concealed(source.id(), source_id));
-    assert!(flights.sync_page(&mut source, [0., 0.], 2.1));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 2.1));
     step(&mut source, &[], &[], 2.1);
     assert_eq!(count_fills(&source), 1);
     assert!(flights.is_idle());
@@ -435,13 +460,13 @@ fn stand_in_and_concealment_visibility_suppresses_and_restores_on_land_cancel_an
             &[&target],
         )
         .unwrap();
-    assert!(flights.sync_page(&mut source, [0., 0.], 3.));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 3.));
     step(&mut source, &[], &[], 3.);
     assert_eq!(count_fills(&source), 0);
 
-    flights.step(3.5);
+    flights.step(3.5, &[target.id()]);
     assert!(!flights.holds_concealed(source.id(), source_id));
-    assert!(flights.sync_page(&mut source, [0., 0.], 3.5));
+    assert!(flights.sync_page(&mut source, Vec::new(), [0., 0.], 3.5));
     step(&mut source, &[], &[], 3.5);
     assert_eq!(count_fills(&source), 1);
     assert!(flights.is_idle());
@@ -475,14 +500,15 @@ fn reduces_motion_skip_and_prevents_capture_guards() {
 
     let reduced_target = surface(300., 300., 1.3, true);
     target.step(&[Event::Handler("append", &[])], &[], reduced_target, &mut Host).unwrap();
-    assert!(flights.catch(&mut target, [0., 0.], None, 1.3).unwrap().is_empty());
-    assert!(read_seen(&target, 1).is_empty());
+    assert!(flights.catch(&mut target, Affine::moved(0., 0.), None, 1.3, 1.3, photos).unwrap().is_empty());
+    assert!(flights.is_idle() && read_seen(&target, 1).is_empty());
+    assert!(flights.launch_from_page(&source, "send", LaunchOptions::default(), 1.3, &[]).is_some());
 
     let locked_target = surface(300., 300., 1.4, false);
     target
         .step(&[Event::Set(SlotId(2), Input::Bool(true))], &[], locked_target, &mut Host)
         .unwrap();
-    assert!(flights.catch(&mut target, [0., 0.], None, 1.4).unwrap().is_empty());
+    assert!(flights.catch(&mut target, Affine::moved(0., 0.), None, 1.4, 1.4, photos).unwrap().is_empty());
     let delivery = target
         .deliver_flight(&FlightDeliveryRequest {
             name: "send",
@@ -537,7 +563,7 @@ fn reduces_motion_skip_and_prevents_capture_guards() {
             &[],
         )
         .unwrap();
-    let caught = flights.catch(&mut album, [0., 0.], None, 1.).unwrap();
+    let caught = flights.catch(&mut album, Affine::moved(0., 0.), None, 1., 1., photos).unwrap();
     assert!(caught.is_empty());
     assert!(flights.posters().is_empty());
     assert!(read_seen(&album, 1).is_empty());
@@ -586,21 +612,16 @@ fn timeout_parked_drop_cancellation_and_page_close_leave_zero_lingering_deadline
         )
         .unwrap();
     assert_eq!(flights.next_deadline(), Some(1.4));
-    let visuals = flights.parked_visuals(1.1);
-    assert_eq!(visuals.len(), 1);
-    assert_eq!((visuals[0].opacity, visuals[0].scale), (1., 1.));
+    assert_eq!(flights.parked().iter().map(|parked| parked.dropped_at).collect::<Vec<_>>(), [None]);
 
-    flights.step(1.4);
+    flights.step(1.4, &[target.id()]);
     assert!(!flights.is_pending("send"));
     assert!(!flights.is_idle());
     assert_eq!(flights.next_deadline(), Some(1.4 + drop.span()));
-    let mid = flights.parked_visuals(1.55);
-    assert_eq!(mid.len(), 1);
-    assert_eq!(mid[0].opacity, 0.);
-    assert!(mid[0].scale < 1.);
+    assert_eq!(flights.parked().iter().map(|parked| (parked.drop, parked.dropped_at)).collect::<Vec<_>>(), [(drop, Some(1.4))]);
 
-    flights.step(1.4 + drop.span());
-    assert!(flights.parked_visuals(1.7).is_empty());
+    flights.step(1.4 + drop.span(), &[target.id()]);
+    assert!(flights.parked().is_empty());
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
 
@@ -619,10 +640,10 @@ fn timeout_parked_drop_cancellation_and_page_close_leave_zero_lingering_deadline
             &[&target],
         )
         .unwrap();
-    flights.cancel("send", true, 2.2);
+    flights.cancel("send", Some(2.2));
     assert!(!flights.is_pending("send"));
     assert_eq!(flights.next_deadline(), Some(2.35));
-    flights.step(2.35);
+    flights.step(2.35, &[target.id()]);
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
 
@@ -640,7 +661,7 @@ fn timeout_parked_drop_cancellation_and_page_close_leave_zero_lingering_deadline
             &[&target],
         )
         .unwrap();
-    flights.cancel("send", false, 3.1);
+    flights.cancel("send", None);
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
 
@@ -657,7 +678,7 @@ fn timeout_parked_drop_cancellation_and_page_close_leave_zero_lingering_deadline
         )
         .unwrap();
     step(&mut target, &[Event::Handler("append", &[])], &[], 4.);
-    assert_eq!(flights.catch(&mut target, [0., 0.], None, 4.).unwrap().len(), 1);
+    assert_eq!(flights.catch(&mut target, Affine::moved(0., 0.), None, 4., 4., photos).unwrap().len(), 1);
     assert!(flights.is_landing("send"));
     flights.end_page(target.id());
     assert!(flights.is_idle());
@@ -668,10 +689,10 @@ fn timeout_parked_drop_cancellation_and_page_close_leave_zero_lingering_deadline
         .launch_from_page(&source, "send", LaunchOptions::default(), 5., &[&target])
         .unwrap();
     step(&mut target, &[Event::Handler("append", &[])], &[], 5.);
-    assert_eq!(flights.catch(&mut target, [0., 0.], None, 5.).unwrap().len(), 1);
+    assert_eq!(flights.catch(&mut target, Affine::moved(0., 0.), None, 5., 5., photos).unwrap().len(), 1);
     assert!(flights.is_landing("send"));
     step(&mut target, &[Event::Handler("clear", &[])], &[], 5.1);
-    assert!(flights.catch(&mut target, [0., 0.], None, 5.1).unwrap().is_empty());
+    assert!(flights.catch(&mut target, Affine::moved(0., 0.), None, 5.1, 5.1, photos).unwrap().is_empty());
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
 }
@@ -697,7 +718,7 @@ fn anchored_bottom_scroll_waits_while_scrolled_away_and_lands_at_bottom() {
             &source,
             "send",
             LaunchOptions {
-                source_offset: [0., 238.],
+                placement: Affine::moved(0., 238.),
                 ..LaunchOptions::default()
             },
             1.,
@@ -715,7 +736,7 @@ fn anchored_bottom_scroll_waits_while_scrolled_away_and_lands_at_bottom() {
         }],
         1.05,
     );
-    assert!(flights.catch(&mut target, [0., 0.], None, 1.05).unwrap().is_empty());
+    assert!(flights.catch(&mut target, Affine::moved(0., 0.), None, 1.05, 1.05, photos).unwrap().is_empty());
     assert_eq!(
         target.snapshot().unwrap().session.values().double(target.snapshot().unwrap().session.state()[1]),
         Some(-1.)
@@ -730,14 +751,129 @@ fn anchored_bottom_scroll_waits_while_scrolled_away_and_lands_at_bottom() {
         }],
         1.1,
     );
-    let caught = flights.catch(&mut target, [0., 0.], None, 1.1).unwrap();
+    let caught = flights.catch(&mut target, Affine::moved(0., 0.), None, 1.1, 1.1, photos).unwrap();
     assert_eq!(caught.len(), 1);
     assert_eq!(
         target.snapshot().unwrap().session.values().double(target.snapshot().unwrap().session.state()[1]),
         Some(44.)
     );
 
-    flights.step(1.6);
+    flights.step(1.6, &[target.id()]);
     assert!(flights.is_idle());
     assert_eq!(flights.next_deadline(), None);
+}
+
+#[test]
+fn a_turned_or_scaled_document_sees_the_flight_in_its_own_space() {
+    let source = open(&fixture("composer"), 300., 80., 1., false);
+    let found = source.flight_source("send").unwrap().unwrap().frame;
+    let quarter = Affine { a: 0., b: 1., c: -1., d: 0., tx: 0., ty: 0. };
+    let half = Affine::scaled(0.5, 0.5).then(Affine::moved(20., 100.));
+    let window = Frame { x: -500., y: -500., width: 2000., height: 2000. };
+    for (from, to) in [(quarter, Affine::moved(0., 0.)), (Affine::moved(10., 200.), quarter), (Affine::moved(10., 200.), half)] {
+        let mut target = open(&fixture("single_target"), 300., 300., 1., false);
+        let mut flights = Flights::new();
+        let options = LaunchOptions { placement: from, anchors: vec![("baseline".into(), [32., 28.])], ..LaunchOptions::default() };
+        flights.launch_from_page(&source, "send", options, 1., &[&target]).unwrap();
+        step(&mut target, &[Event::Handler("append", &[])], &[], 1.);
+        let caught = flights.catch(&mut target, to, Some(window), 1., 1., photos).unwrap();
+        let row = caught[0].spots[0].frame;
+        let back = to.inverse().unwrap();
+        let shown = back.bounds(from.bounds(found));
+        let anchor = back.applied(from.applied([32., 28.]));
+        let seen = read_seen(&target, 1).remove(0).0;
+        assert_eq!(seen[1..5], [shown.x - row.x, shown.y - row.y, shown.width, shown.height]);
+        assert_eq!(seen[8..10], [anchor[0] - row.x, anchor[1] - row.y]);
+    }
+    let mut target = open(&fixture("single_target"), 300., 300., 1., false);
+    let mut flights = Flights::new();
+    flights.launch_from_page(&source, "send", LaunchOptions::default(), 1., &[&target]).unwrap();
+    step(&mut target, &[Event::Handler("append", &[])], &[], 1.);
+    assert!(flights.catch(&mut target, Affine::scaled(0., 1.), Some(window), 1., 1., photos).unwrap().is_empty());
+    assert!(flights.is_pending("send"));
+}
+
+#[test]
+fn a_page_that_refuses_a_flight_ends_it_at_once() {
+    let source = open(&fixture("composer"), 300., 80., 1., false);
+    for (reduces_motion, lock) in [(true, false), (false, true)] {
+        let mut target = open(&fixture("single_target"), 300., 300., 1., false);
+        let mut flights = Flights::new();
+        let options = LaunchOptions { picture: Some(9), parks: true, conceals: true, ..LaunchOptions::default() };
+        flights.launch_from_page(&source, "send", options, 1., &[&target]).unwrap();
+        let at = surface(300., 300., 1.1, reduces_motion);
+        let events = [Event::Set(SlotId(2), Input::Bool(lock)), Event::Handler("append", &[])];
+        target.step(&events, &[], at, &mut Host).unwrap();
+        assert!(flights.catch(&mut target, Affine::moved(0., 0.), None, 1.1, 1.1, photos).unwrap().is_empty());
+        assert!(flights.is_idle(), "reduces motion {reduces_motion}, locked {lock}");
+        assert!(read_seen(&target, 1).is_empty());
+    }
+}
+
+#[test]
+fn a_picture_taken_after_the_launch_parks_and_reaches_the_target() {
+    let source = open(&fixture("composer"), 300., 80., 1., false);
+    let mut target = open(&fixture("single_target"), 300., 300., 1., false);
+    let mut flights = Flights::new();
+    let options = LaunchOptions { parks: true, anchors: vec![("baseline".into(), [32., 28.])], ..LaunchOptions::default() };
+    let serial = flights.launch_from_page(&source, "send", options, 1., &[&target]).unwrap();
+    assert!(flights.parked().is_empty());
+    assert_eq!(flights.ghost_picture("loom.flight:1"), None);
+    assert!(flights.give_picture(serial, 9));
+    assert_eq!(flights.parked()[0].picture, 9);
+    step(&mut target, &[Event::Handler("append", &[])], &[], 1.1);
+    flights.catch(&mut target, Affine::moved(0., 0.), None, 1.1, 1.1, photos).unwrap();
+    assert_eq!(read_seen(&target, 1)[0].2.as_deref(), Some("loom.flight:1"));
+    assert!(flights.parked().is_empty());
+    assert!(!flights.give_picture(serial, 10), "a flight that landed keeps its picture");
+    assert_eq!(flights.ghost_picture("loom.flight:1"), Some(9));
+    let parked = flights.launch(FlightLaunch { picture: Some(11), parks: true, ..plain("photo") }, None, 1.1).unwrap();
+    assert!(!flights.give_picture(parked, 12), "a flight has one picture");
+    flights.step(2.2, &[target.id()]);
+    flights.step(3., &[target.id()]);
+    assert!(flights.parked().is_empty() && !flights.is_active("photo"));
+    assert_eq!((flights.pending().len(), flights.pictures(), flights.posters().len()), (0, vec![], 0));
+}
+
+#[test]
+fn a_new_flight_replaces_only_the_waiting_one_and_a_cancel_leaves_the_stand_ins() {
+    let source = open(&fixture("media_source"), 320., 150., 1., false);
+    let mut target = open(&fixture("album_target"), 300., 240., 1., false);
+    let mut flights = Flights::new();
+    let options = LaunchOptions { picture: Some(42), ..LaunchOptions::default() };
+    flights.launch_from_page(&source, "media", options, 1., &[&target]).unwrap();
+    step(&mut target, &[Event::Handler("arrive", &[])], &[], 1.);
+    assert_eq!(flights.catch(&mut target, Affine::moved(0., 0.), None, 1., 1., photos).unwrap().len(), 1);
+    let next = FlightLaunch { picture: Some(43), parks: true, corner_radius: 80., ..plain("media") };
+    for serial in [2, 3] {
+        assert_eq!(flights.launch(next.clone(), None, 1.1), Some(serial));
+        assert_eq!(flights.pending().len(), 1);
+        assert_eq!(flights.parked().len(), 1);
+        assert_eq!(flights.parked()[0].corner_radius, 10.);
+        assert_eq!((flights.pending()[0].serial, flights.pictures()), (serial, vec![42, 43]));
+    }
+    assert!(flights.is_landing("media"), "the flight that landed goes on");
+    flights.cancel("media", None);
+    assert!(!flights.is_active("media") && flights.parked().is_empty());
+    assert_eq!(flights.posters().len(), 2, "the photos have no pixels yet");
+    let shown: Vec<_> = flights.posters().iter().map(|poster| poster.element).collect();
+    flights.judge_stand_in(target.id(), shown[0], StandIn::Gone, 1.2);
+    flights.judge_stand_in(target.id(), shown[1], StandIn::Drawn, 1.2);
+    assert_eq!(flights.posters().len(), 1);
+    flights.step(1.2 + STAND_IN_FADE_DURATION, &[target.id()]);
+    assert!(flights.is_idle() && flights.pictures().is_empty());
+}
+
+#[test]
+fn a_flight_that_can_not_be_delivered_does_not_hold_the_next_one() {
+    let mut target = open(&fixture("single_target"), 300., 300., 1., false);
+    let mut flights = Flights::new();
+    flights.launch(FlightLaunch { corner_radius: f64::NAN, ..plain("other") }, None, 1.).unwrap();
+    let send = FlightLaunch { anchors: vec![("baseline".into(), [2., 3.])], ..plain("send") };
+    let serial = flights.launch(send, None, 1.).unwrap();
+    step(&mut target, &[Event::Handler("append", &[])], &[], 1.);
+    let caught = flights.catch(&mut target, Affine::moved(0., 0.), None, 1., 7., photos).unwrap();
+    assert_eq!(caught.iter().map(|flight| flight.serial).collect::<Vec<_>>(), [serial]);
+    assert_eq!(read_seen(&target, 1)[0].0[24], 7., "the target hears the time of its media clock");
+    assert!(!flights.is_pending("other"), "it is not tried again in every frame");
 }

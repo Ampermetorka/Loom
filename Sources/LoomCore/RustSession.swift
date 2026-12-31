@@ -36,9 +36,15 @@ package extension LoomBridgeObject {
         return try LoomPageScope(observation([.string("scope")] + scope.version + [parent, name.map(Value.string) ?? .null]), element: true)
     }
     func present(_ scope: LoomPageScope, success: Bool) throws -> LoomPageScope {
-        let bytes = Array("LPS1".utf8) + LoomRustPacket(.list([.string("present")] + scope.version + [.bool(success)])).bytes
-        return try LoomPageScope(use { loom_page_advance($0, bytes, bytes.count) }.bytes(), element: false)
+        try LoomPageScope(use { Self.advance($0, [.string("present")] + scope.version + [.bool(success)]) }.bytes(), element: false)
     }
+
+    private static func advance(_ id: UInt64, _ command: [Value]) -> LoomBridgeAnswer {
+        let bytes = Array("LPS1".utf8) + LoomRustPacket(.list(command)).bytes
+        return loom_page_advance(id, bytes, bytes.count)
+    }
+    static func open(_ kind: String) -> LoomBridgeObject? { try? LoomBridgeObject(advance(0, [.string(kind)])) }
+    func tell(_ command: [Value]) -> LoomRustReader? { try? LoomRustReader(use { Self.advance($0, command) }.bytes()) }
 
     func observe(_ command: [Value]) -> LoomRustReader? { try? LoomRustReader(observation(command)) }
     func observation(_ command: [Value]) throws -> [UInt8] {

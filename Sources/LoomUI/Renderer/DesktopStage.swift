@@ -464,7 +464,7 @@ extension Screen: LoomViewSurface {
         set { if suspendsPointerTransforms != newValue { hostTilt([.string("suspend"), .bool(newValue)]) } }
     }
     public func resetPointerTransforms() { hostTilt([.string("reset")]) }
-    public func isLifted(_ element: Element) -> Bool { (painter.flights ?? top.flights)?.holdsBack(element) == true }
+    public func isLifted(_ element: Element) -> Bool { hostedPage.map { page in (page.airborne + page.held).contains { runtime.projectedElement(instance: $0) === element } } == true }
 
     private func view(_ rect: CGRect, of element: Element) -> CGRect {
         let pose = window(element), corner = pose.apply(CGPoint(x: rect.minX, y: rect.minY)), far = pose.apply(CGPoint(x: rect.maxX, y: rect.maxY))
@@ -656,9 +656,9 @@ private final class FlightDeck: LoomPageFlightHost {
     }
 
     func launch(_ launch: LoomFlightLaunch, known: [LoomFlightWeakElement], concealsElement: Element?) -> Bool {
-        let record = screen.top.openFlights().launch(launch, picture: launch.snapshot.flatMap { FlightPicture($0) }, conceals: concealsElement, from: screen)
-        if let window { LoomView.flightViews(in: window).compactMap { $0.runtime.pageSession }.forEach(record.rememberTargets) }
-        return true
+        let views = window.map(LoomView.flightViews) ?? []
+        let source = concealsElement.flatMap { source in views.lazy.compactMap { $0.surface as? Screen }.first { $0.isShown(source) } }
+        return screen.top.openFlights().launch(launch, picture: launch.snapshot.flatMap { FlightPicture($0) }, conceals: concealsElement, from: source ?? screen, past: views.compactMap(\.runtime.pageSession))
     }
 
     func cancelPending(_ id: String, animated: Bool) { screen.top.flights?.cancelPending(id, at: animated ? screen.clock.now : nil) }

@@ -109,17 +109,6 @@ final class FlightRegistryTests: XCTestCase {
         XCTAssertTrue(registry.snapshot(named: record.ghost) === snapshot)
     }
 
-    func testAPictureOfTheHostCountsAsASnapshot() throws {
-        final class Picture {}
-        var registry = LoomFlightRegistry<Landing>()
-        let picture = Picture(), record = registry.launch(launch(), picture: picture, in: window, known: [], at: 7)
-        XCTAssertTrue(record.hasSnapshot)
-        XCTAssertTrue(registry.record(named: record.ghost)?.picture === picture)
-        XCTAssertNil(registry.snapshot(named: record.ghost))
-        XCTAssertEqual(try arrival(record)["ghost"], .string(record.ghost))
-        XCTAssertFalse(registry.launch(launch(), in: window, known: []).hasSnapshot)
-    }
-
     func testALaunchNeedsASizeAndWaitsAtLeastAMoment() {
         var launch = launch()
         XCTAssertTrue(launch.isVisible)

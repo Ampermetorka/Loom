@@ -51,7 +51,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     var isAwake = true, framesCurrent = false, wheelFrames = false
     var pinScroll: (UInt64, CGPoint)?
     private var landing: [ElementLink] = [], skipsEntrances = false
-    private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
+    private var concealed: [ElementLink] = [], flown: Flights.Mark?, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
+    private(set) var airborne: [UInt64] = [], held: [UInt64] = []
     private var hostPress: ElementLink?
     private(set) var holdsPagerChain = false
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
@@ -634,14 +635,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func conceal(in screen: Screen, flights: Flights?, onLaunch: Bool = false) -> Bool {
-        let elements = screen.painter.concealedElements + (flights?.concealed.filter(screen.isShown) ?? []), lifting = flights?.airborne(in: screen) ?? []
+        let elements = screen.painter.concealedElements, mark = page.flatMap { flights?.mark(of: screen, $0.id) }
+        guard mark != flown || mark != nil && flights?.fades == true || concealsAgain && (mark != nil || !elements.isEmpty) || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        func path(_ e: Element) -> Value? { runtime.pagePath(to: e, &known).map(Value.list) }
-        let covers = flights?.covers(screen, path: path) ?? [], slide = lifting.isEmpty ? CGPoint.zero : screen.totalSlide
-        let flying = !lifting.isEmpty || !covers.isEmpty
-        guard flying || hasAirborne || concealsAgain && !elements.isEmpty || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
-        guard var answer = observe([.string("conceal"), .list(elements.compactMap(path)), .list(lifting.compactMap(path)), .double(slide.x), .double(slide.y), .list(covers)]), let changes = answer.byte() else { return false }
-        (concealed, hasAirborne, concealsAgain) = (elements.map(\.link), flying, false)
+        let paths = elements.compactMap { runtime.pagePath(to: $0, &known).map(Value.list) }
+        guard var answer = observe([.string("conceal"), .list(paths)] + (mark.flatMap { flights?.placing($0, at: screen.clock.advanced) } ?? [.list([])])), let changes = answer.byte() else { return false }
+        (concealed, flown, concealsAgain) = (elements.map(\.link), mark, false)
+        airborne = answer.items(minimum: 8) { $0.integer(8) } ?? []
+        held = answer.items(minimum: 8) { $0.integer(8) } ?? []
         if onLaunch && changes != 0 { session?.dirty = true; return true }
         return changes == 0 || tick()
     }

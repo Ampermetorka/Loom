@@ -1,7 +1,7 @@
 #[cfg(test)]
 use super::{PageHandle, find};
 use super::projection::{Projection, shared_key};
-use super::{LivePage, Reason, frame::Writer, host, input::integer, number, row_ways};
+use super::{LivePage, Reason, flight_deck::{self, FlightDeck}, frame::Writer, host, input::integer, number, row_ways};
 use loom_runtime::{controls::Point, display::{EmitterBudget, FoundMark}, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
 use loom_motion::element_transition::Pose;
@@ -1664,8 +1664,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("flightKnown"), Input::Text(name)] => super::flights::known(&page.snapshot().ok()?, name, &mut w)?,
         [Input::Text("flightSource"), Input::Text(name)] |
         [Input::Text("flightSource"), Input::Text(name), Input::Text("mount")] => super::flights::source(&page.snapshot().ok()?, name, request.len() == 3, &mut w)?,
-        [Input::Text("flightCovers"), Input::List(ids)] |
-        [Input::Text("flightCovers"), Input::List(ids), Input::Text("mount")] => super::flights::covers(&page.snapshot().ok()?, ids, request.len() == 3, &mut w)?,
+        [Input::Text("flightCovers"), Input::List(ids)] => super::flights::covers(&page.snapshot().ok()?, ids, &mut w)?,
         [Input::Text("flightRoute"), Input::Int(id)] |
         [Input::Text("flightRoute"), Input::Int(id), Input::Text("mount")] => super::flights::route(&page.snapshot().ok()?, id as u64, request.len() == 3, &mut w)?,
         [Input::Text("adjustStep"), Input::Int(id), Input::Int(direction @ (-1 | 1))] => {
@@ -1950,33 +1949,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.land_motions(ids.into_iter().flatten());
             w.byte(1)?;
         }
-        [Input::Text("conceal"), Input::List(hidden), Input::List(lifting), ref shift @ ..] => {
-            let (slide, images) = match shift {
-                [] => ([0.; 2], &[][..]),
-                [x, y] => ([number(*x)?, number(*y)?], &[][..]),
-                [x, y, Input::List(covers)] => ([number(*x)?, number(*y)?], *covers),
-                _ => return None,
-            };
-            if !slide.iter().all(|x| x.is_finite()) { return None; }
+        [Input::Text("conceal"), Input::List(hidden), Input::List(lifting)] => {
             let hidden = row_ways::rows(page, hidden)?;
             let lifting = row_ways::rows(page, lifting)?;
-            let mut paths = Vec::with_capacity(images.len());
-            for image in images {
-                let Input::List([path, ..]) = image else { return None };
-                paths.push(*path);
-            }
-            let mut covers = Vec::with_capacity(images.len());
-            if !paths.is_empty() {
-                for (&image, element) in images.iter().zip(row_ways::rows(page, &paths)?) {
-                    let Input::List(&[_, id, x, y, w, h, alpha]) = image else { return None };
-                    let Some(element) = element else { continue };
-                    let crop = Frame { x: number(x)?, y: number(y)?, width: number(w)?, height: number(h)? };
-                    let opacity = number(alpha)?;
-                    if crop.width <= 0. || crop.height <= 0. || !(0. ..=1.).contains(&opacity) { return None; }
-                    covers.push(loom_runtime::display::FlightCover { element, picture: integer(id)?, crop, opacity });
-                }
-            }
-            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten(), slide, covers).into())?;
+            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten(), [0.; 2], Vec::new()).into())?;
+        }
+        [Input::Text("conceal"), Input::List(hidden), deck @ Input::Int(_), x, y, now] => {
+            let hidden = row_ways::rows(page, hidden)?.into_iter().flatten().collect();
+            let (slide, now) = ([number(x)?, number(y)?], number(now)?);
+            if !slide.iter().all(|x| x.is_finite()) { return None; }
+            FlightDeck::find(deck)?.with(|flights| flight_deck::place(flights, page, hidden, slide, now, &mut w))?;
+        }
+        [Input::Text("standIns"), deck, now] => {
+            let now = number(now)?;
+            FlightDeck::find(deck)?.with(|flights| flight_deck::stand_ins(flights, page, None, now, &mut w))?;
+        }
+        [Input::Text("standIns"), deck, now, Input::List(states)] => {
+            let now = number(now)?;
+            FlightDeck::find(deck)?.with(|flights| flight_deck::judge(flights, page, states, now, &mut w))?;
         }
         [Input::Text("conceal"), Input::List(ways)] => {
             let ids = row_ways::rows(page, ways)?;

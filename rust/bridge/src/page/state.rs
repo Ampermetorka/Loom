@@ -283,6 +283,7 @@ fn limit_reason(error: loom_runtime::values::Error, action: bool, reason: &mut R
 fn root_command(data: &[u8]) -> LoomBridgeAnswer {
     packet(data, |root| match list(root)? {
         [Input::Text("documentScope")] => Some(keep(|_| 0, || Some(loom_runtime::DocumentScope::new()))),
+        [Input::Text("flightDeck")] => Some(flight_deck::open()),
         [Input::Text("send"), Input::Null, Input::List([Input::Int(10)])] => {
             loom_runtime::environment::SystemFacts::forget_all();
             Some(LoomBridgeAnswer::empty(crate::DONE))
@@ -350,6 +351,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     let Some(handle) = find::<PageHandle>(id) else {
         if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {
             return scope_command(&scope, data);
+        }
+        if let Some(deck) = find::<FlightDeck>(id) {
+            return deck.ask(data, flight_deck::command);
         }
         return Reason::Stale.refused();
     };
@@ -1118,6 +1122,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                 }
                 [Input::Text("navigation"), ref args @ ..] => return screen_stack::request(live, args),
                 [Input::Text("flight"), ref args @ ..] => flights::deliver(live, args, &mut flights)?,
+                [Input::Text("catch"), ref args @ ..] => flight_deck::catch(live, args, &mut flights)?,
                 [Input::Text("rule"), time, name, args, slot] => {
                     let slot = integer::<usize>(slot).filter(|&i| i < session.state().len())?;
                     let now = number(time)?;

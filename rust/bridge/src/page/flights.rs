@@ -1,5 +1,6 @@
 use super::{Input, LivePage, frame::Writer, list, number, text};
 use crate::mac_display;
+use loom_render::page_paint::PagePaint;
 use loom_runtime::{
     controls::field_capture::{protected_ancestor, protected_group},
     identity::InstanceId,
@@ -7,7 +8,7 @@ use loom_runtime::{
     model::Frame,
     page::{
         Snapshot,
-        flights::{self as rt, FlightDelivery, FlightDeliveryRequest},
+        flights::{self as rt, FlightDelivery, FlightDeliveryRequest, StandInImage},
     },
 };
 use std::collections::HashSet;
@@ -84,7 +85,7 @@ pub(super) fn route(s: &Snapshot<'_, '_>, identity: u64, mounted: bool, out: &mu
     write_route(s, at, rt::place(s, at, None)?.0, mounted, out)
 }
 
-pub(super) fn covers(s: &Snapshot<'_, '_>, ids: &[Input<'_>], mounted: bool, out: &mut Writer) -> Option<()> {
+pub(super) fn covers(s: &Snapshot<'_, '_>, ids: &[Input<'_>], out: &mut Writer) -> Option<()> {
     if ids.len() > mac_display::MOST_ROUTES {
         return None;
     }
@@ -106,57 +107,49 @@ pub(super) fn covers(s: &Snapshot<'_, '_>, ids: &[Input<'_>], mounted: bool, out
             Some(rt::content(spec.inset, frame))
         })
         .reduce(rt::union)?;
-    if targets.is_empty() {
-        return Some(());
-    }
-    let paint = loom_render::page_paint::PagePaint::new(s.session);
-    let mut covers = Vec::new();
-    paint
-        .visit_controls(
-            s.layout,
-            s.display.drawing()?,
-            false,
-            |kind| kind == Kind::Image,
-            |_, _, layer, transform, _, hidden, _| {
-                let at = layer.instance as usize;
-                if hidden || protected_ancestor(s.session, at) {
-                    return Ok(());
-                }
-                let mut parent = items[at].parent;
-                while let Some(index) = parent {
-                    if targets.contains(&index) {
-                        if let Some(crop) = rt::crop(transform.bounds(layer.frame), bounds) {
-                            covers.push((
-                                index,
-                                at,
-                                paint.shown_image_name(s.layout, &layer)?.into_owned(),
-                                crop,
-                            ));
-                        }
-                        break;
-                    }
-                    parent = items[index as usize].parent;
-                }
-                Ok(())
-            },
-        )
-        .ok()?;
-    for (index, at, name, crop) in covers {
-        out.u64(items[index as usize].identity.0)?;
+    for (at, name, cover) in stand_in_images(s, &targets, bounds)? {
+        out.u64(cover.target.0)?;
         out.string(&name)?;
-        if !mounted {
-            out.u32(items[at].node.0)?;
-            out.u32(mac_display::name(items, at))?;
-        }
-        out.floats(&[crop.x, crop.y, crop.width, crop.height])?;
-        if mounted {
-            mount(s, at, out)?;
-        }
+        out.u32(items[at].node.0)?;
+        out.u32(mac_display::name(items, at))?;
+        out.floats(&[cover.crop.x, cover.crop.y, cover.crop.width, cover.crop.height])?;
     }
     Some(())
 }
 
-fn rect(value: Input<'_>) -> Option<Frame> {
+pub(super) fn visit_images(s: &Snapshot<'_, '_>, held: bool, mut visit: impl FnMut(usize, &str, Frame, Frame)) -> Option<()> {
+    let paint = PagePaint::new(s.session);
+    let wanted = |kind| kind == Kind::Image;
+    paint
+        .visit_controls(s.layout, s.display.drawing()?, held, wanted, |_, _, layer, transform, _, hidden, _| {
+            if held || !hidden {
+                visit(layer.instance as usize, &paint.shown_image_name(s.layout, &layer)?, layer.frame, transform.bounds(layer.frame));
+            }
+            Ok(())
+        })
+        .ok()
+}
+
+pub(super) fn stand_in_images(s: &Snapshot<'_, '_>, targets: &HashSet<u32>, bounds: Frame) -> Option<Vec<(usize, String, StandInImage)>> {
+    let mut found = Vec::new();
+    if targets.is_empty() {
+        return Some(found);
+    }
+    let items = s.session.instances();
+    visit_images(s, false, |at, name, _, shown| {
+        let target = std::iter::successors(items[at].parent, |&index| items[index as usize].parent).find(|index| targets.contains(index));
+        if let Some(target) = target
+            && !protected_ancestor(s.session, at)
+            && let Some(crop) = rt::crop(shown, bounds)
+        {
+            let image = StandInImage { target: items[target as usize].identity, element: items[at].identity, crop };
+            found.push((at, name.to_owned(), image));
+        }
+    })?;
+    Some(found)
+}
+
+pub(super) fn rect(value: Input<'_>) -> Option<Frame> {
     let &[x, y, w, h] = list(value)? else { return None };
     let r = rt::target_inset(&[number(x)?, number(y)?, number(w)?, number(h)?]);
     rt::visible(r).then_some(r)
