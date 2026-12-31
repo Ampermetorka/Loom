@@ -2779,7 +2779,7 @@ pub(super) fn change_windows(cx: &mut App) {
 
 pub(super) fn open_asked(cx: &mut App) {
     for asked in panes::asked() {
-        let near = if cfg!(target_os = "macos") { None } else { panes::front_display(cx) };
+        let near = panes::front_display(cx);
         let options = match place::floating(asked.id, cx) {
             Some((bounds, kind)) => floating_options(asked.id, bounds, kind),
             None => options(asked.id, asked.title, place::asked_extent(asked.id, asked.width, asked.height), near, cx),
