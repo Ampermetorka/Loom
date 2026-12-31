@@ -890,6 +890,203 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testHostedViewsKeepTheOrderOfTheDocumentOnBothPages() throws {
+        final class Box: LoomNativeControl {
+            let view = NSView(), hitPolicy: LoomNativeHitPolicy
+            var updates = 0
+            init(_ element: Element) {
+                hitPolicy = element.style.image == "pass" ? .none : .view
+                view.wantsLayer = true
+                let level = CGFloat(element.style.image.utf8.reduce(0) { $0 &+ Int($1) } % 7) / 7
+                view.layer?.backgroundColor = CGColor(srgbRed: level, green: 1 - level, blue: 0.4, alpha: 1)
+            }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) { updates += 1 }
+        }
+        final class Art: LoomHostedLayer {
+            let layer = CALayer()
+            func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { layer.backgroundColor = theme.color(nil, default: "accent") }
+        }
+        let document = try LoomCompiler.compile("""
+            meta nativesFollowPaintOrder = true
+            meta aboveNativesInScrolls = true
+            state order = ["one", "two"]
+            state fade = 1.0
+            ZStack(alignment: .topLeading) {
+                Rect().fill(.secondary).frame(width: 240, height: 220)
+                Rect().fill("#3060ff").frame(width: 60, height: 60).margin(leading: 5, top: 5).belowNatives()
+                Media("under").frame(width: 90, height: 50).margin(leading: 10, top: 10)
+                Media("pass").frame(width: 90, height: 50).margin(leading: 40, top: 20)
+                Rect().fill("#00c0ff").frame(width: 24, height: 12).margin(leading: 80, top: 40)
+                Media("layer:art").frame(width: 22, height: 22).margin(leading: 135, top: 4)
+                Rect().fill("#ff2010").frame(width: 30, height: 30).margin(leading: 15, top: 15).onTap { fade = 1.0 }.aboveNatives()
+                Media("raised").frame(width: 20, height: 40).margin(leading: 30, top: 25).aboveNatives()
+                ZStack(alignment: .topLeading) { Media("clipped").frame(width: 80, height: 40) }.frame(width: 40, height: 40).margin(leading: 140, top: 30).cornerRadius(12).clip()
+                ZStack(alignment: .topLeading) {
+                    for name in order key name { Media(name).frame(width: 30, height: 30).margin(leading: name == "one" ? 190 : 205, top: name == "one" ? 10 : 20) }
+                }.opacity(fade)
+                ScrollView {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#806020").frame(width: 220, height: 300)
+                        Media("scrolled").frame(width: 120, height: 70).margin(leading: 20, top: 40)
+                        Rect().fill("#20c040").frame(width: 24, height: 20).margin(leading: 100, top: 50)
+                        Rect().fill(.accent).cornerRadius(4).frame(width: 40, height: 24).margin(leading: 40, top: 60).onTap { fade = 1.0 }.aboveNatives()
+                        Rect().fill("#ff2010").frame(width: 20, height: 20).margin(leading: 190, top: 170).id("low")
+                    }.frame(width: 220, height: 300)
+                }.frame(width: 220, height: 100).margin(leading: 10, top: 100)
+            }.frame(width: 240, height: 220, alignment: .topLeading)
+            """)
+        let frame = CGRect(x: 0, y: 0, width: 240, height: 220)
+        var first: [[Data]] = []
+        for (theme, lifts) in [(LoomTheme.light, false), (.dark, false), (.light, true), (.dark, true)] {
+            var pictures: [[Data]] = [], hits: [[String]] = []
+            for choice in ["off", "order"] {
+                var boxes: [String: Box] = [:]
+                let app = LoomApplicationPage(id: "order", document: document, context: context(theme, choice), initialState: [:], frame: frame,
+                                              media: { element, _ in let box = Box(element); boxes[element.style.image] = box; return box },
+                                              layers: { $0.style.image == "layer:art" ? Art() : nil }, trust: .app)
+                let host = try XCTUnwrap(app.platformView), root = NSView(frame: frame)
+                XCTAssertEqual(app.view == nil, choice != "off")
+                if let view = app.view { (view.nativesFollowPaintOrder, view.mediaFollowsScroll, view.aboveNativesInScrolls) = (true, true, true) }
+                host.liftsContentOverMedia = lifts
+                root.addSubview(host)
+                let window = self.window(frame, root)
+                defer { app.page?.close(); window.close() }
+                app.startSources()
+                var seen: [Data] = [], names: [String] = []
+                func look() throws {
+                    host.updateNow()
+                    app.view?.waitForBackgroundWork()
+                    app.view?.rustPage?.prepareSnapshot()
+                    window.displayIfNeeded()
+                    let layer = try XCTUnwrap(host.layer)
+                    for scale in [1.0, 2] {
+                        layer.sublayers?.forEach { $0.contentsScale = scale }
+                        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer.sublayers ?? [], in: layer.bounds, relativeTo: layer, scale: scale))
+                        seen.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+                    }
+                    for y in stride(from: 5.0, to: 220, by: 10) {
+                        for x in stride(from: 5.0, to: 240, by: 10) {
+                            let hit = root.hitTest(host.convert(CGPoint(x: x, y: y), to: root))
+                            names.append(boxes.first { entry in hit?.isDescendant(of: entry.value.view) == true }?.key ?? (hit == nil ? "" : "page"))
+                        }
+                    }
+                }
+                try look()
+                app.set(["order": .list([.string("two"), .string("one")]), "fade": .double(0.4)])
+                try look()
+                XCTAssertTrue(host.reveal(id: "low", animated: false, flash: false))
+                try look()
+                let updates = boxes.mapValues(\.updates)
+                app.set(["fade": .double(0.4)])
+                host.needsLayout = true
+                host.updateNow()
+                XCTAssertEqual(boxes.mapValues(\.updates), updates)
+                XCTAssertEqual(Set(boxes.keys), ["under", "pass", "raised", "clipped", "one", "two", "scrolled"])
+                pictures.append(seen)
+                hits.append(names)
+            }
+            for (index, (old, new)) in zip(pictures[0], pictures[1]).enumerated() {
+                XCTAssertEqual(old.count, new.count)
+                XCTAssertEqual(zip(old, new).filter { abs(Int($0) - Int($1)) > 1 }.count, 0, "\(theme.isDark) \(lifts) \(index)")
+            }
+            XCTAssertEqual(Set(pictures[1]).count, pictures[1].count)
+            first.append(pictures[1])
+            XCTAssertEqual(hits[0], hits[1])
+            XCTAssertEqual(Set(hits[1]), ["page", "under", "raised", "clipped", "one", "two", "scrolled"])
+        }
+        XCTAssertNotEqual(first[0], first[1])
+        XCTAssertNotEqual(first[2], first[3])
+        XCTAssertNotEqual(first[0], first[2])
+    }
+
+    @available(macOS 14.0, *)
+    func testAFlightLandsTheSameWayOnBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            state rows = [1]
+            state got = []
+            state ghost = ""
+            VStack(alignment: .leading, spacing: 10) {
+                for k in rows key k {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill(.card).frame(width: 120 + k * 10, height: 40)
+                        Image("cover").frame(width: 24, height: 24).margin(leading: 4, top: 8)
+                        Text("row \\(k)").margin(leading: 40, top: 10)
+                        if k == 2 && ghost != "" { Image(ghost).frame(width: 20, height: 20).margin(leading: 100, top: 10) }
+                    }.frame(width: 120 + k * 10, height: 40, alignment: .topLeading).margin(leading: 60)
+                        .flightTarget("send", hold: 0.25, standIn: true)
+                        .onFlight { got = got + [mergeRecord(landing, ["k": k, "ghost": "", "since": 0])]; ghost = landing.ghost }
+                        .id("row\\(k)")
+                }
+            }.frame(width: 300, height: 160, alignment: .topLeading)
+            """)
+        let covers = FakeImageSource()
+        (covers.prefix, covers.synchronous) = ("cover", false)
+        let drawing = try XCTUnwrap(CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        drawing.setFillColor(CGColor(srgbRed: 0.9, green: 0.2, blue: 0.1, alpha: 1))
+        drawing.fill(CGRect(x: 0, y: 0, width: 20, height: 10))
+        drawing.setFillColor(CGColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1))
+        drawing.fill(CGRect(x: 0, y: 10, width: 20, height: 10))
+        let picture = try XCTUnwrap(drawing.makeImage())
+        LoomFlights.reduceMotion = { false }
+        defer { LoomFlights.reduceMotion = LoomFlights.defaultReduceMotion }
+        for theme in [LoomTheme.light, .dark] {
+            var pictures: [[Data]] = [], records: [LoomApp.Value?] = []
+            for choice in ["off", "flight"] {
+                let app = LoomApplicationPage(id: "flight", document: document, context: context(theme, choice), initialState: [:],
+                                              frame: CGRect(x: 20, y: 30, width: 300, height: 160), images: covers, trust: .app)
+                let host = try XCTUnwrap(app.platformView), root = NSView(frame: CGRect(x: 0, y: 0, width: 340, height: 220))
+                XCTAssertEqual(app.view == nil, choice != "off")
+                root.wantsLayer = true
+                root.addSubview(host)
+                let window = self.window(root.frame, root)
+                defer { LoomFlights.cancel("send", in: window, animated: false); app.page?.close(); window.close() }
+                app.startSources()
+                var seen: [Data] = []
+                func look() throws {
+                    host.updateNow()
+                    app.view?.waitForBackgroundWork()
+                    app.view?.rustPage?.prepareSnapshot()
+                    window.displayIfNeeded()
+                    for scale in [1.0, 2] {
+                        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(root.layer), native: (scale, LoomRasterSpace.sRGB)))
+                        seen.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+                    }
+                }
+                try look()
+                XCTAssertTrue(LoomFlights.launch(LoomFlightLaunch(id: "send", frame: CGRect(x: 10, y: 5, width: 80, height: 20), cornerRadius: 6, snapshot: picture,
+                                                                  anchors: ["text": CGPoint(x: 30, y: 12)], timeout: 5), in: window))
+                host.needsLayout = true
+                host.updateNow()
+                XCTAssertEqual(app.value(of: "got"), .list([]), "a target present at launch is not a new arrival")
+                app.set(["rows": .list([.int(1), .int(2)])])
+                try look()
+                XCTAssertFalse(LoomFlights.isPending("send", in: window))
+                let landing = try XCTUnwrap(LoomFlights.landings.first { $0.record.window === window })
+                XCTAssertFalse(landing.host.layer?.sublayers?.isEmpty ?? true)
+                XCTAssertNil(host.snapshot(id: "row2", scale: 1))
+                XCTAssertNotNil(host.snapshot(id: "row1", scale: 1))
+                records.append(app.value(of: "got"))
+                let landed = expectation(description: "landed")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { landed.fulfill() }
+                wait(for: [landed], timeout: 5)
+                XCTAssertFalse(LoomFlights.isActive("send", in: window))
+                XCTAssertNil(landing.host.superview)
+                XCTAssertNotNil(host.snapshot(id: "row2", scale: 1))
+                try look()
+                pictures.append(seen)
+            }
+            guard case let .list(got)? = records[1] else { return XCTFail("no landing") }
+            XCTAssertEqual(got.count, 1)
+            XCTAssertEqual(records[0], records[1])
+            for (index, (old, new)) in zip(pictures[0], pictures[1]).enumerated() {
+                XCTAssertEqual(old.count, new.count)
+                XCTAssertEqual(zip(old, new).filter { abs(Int($0) - Int($1)) > 1 }.count, 0, "\(theme.isDark) \(index)")
+            }
+            XCTAssertNotEqual(pictures[1][0], pictures[1][2])
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false
