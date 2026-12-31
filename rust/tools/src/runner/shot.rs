@@ -943,6 +943,12 @@ fn command_using(
     {
         return Err("the output path would overwrite the input source".into());
     }
+    let is_input_kind = path
+        .extension()
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("loom") || kind.eq_ignore_ascii_case("json"));
+    if is_input_kind {
+        return Err("the output path must not end in .loom or .json: shot writes a PNG".into());
+    }
     if include_tree {
         for output in output_paths(&path, true) {
             check_output(&output, &protected)?;

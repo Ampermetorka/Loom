@@ -184,6 +184,38 @@ fn cli_rejects_colliding_shot_names_before_publishing() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+#[test]
+fn cli_does_not_write_a_png_over_a_mock_or_a_page() {
+    let folder = std::env::temp_dir().join(format!("loom-shot-inputs-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let source = r##"Rect().fill("#dc4242").fillWidth().fillHeight()"##;
+    let mock = r#"{"width": 24, "height": 20}"#;
+    fs::write(folder.join("page.loom"), source).unwrap();
+    fs::write(folder.join("page.mock.json"), mock).unwrap();
+    fs::write(folder.join("other.loom"), source).unwrap();
+    for destination in ["page.mock.json", "other.loom"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .current_dir(&folder)
+            .args(["shot", "page.loom", destination])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{destination}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "the output path must not end in .loom or .json: shot writes a PNG\n"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(folder.join("page.mock.json")).unwrap(),
+        mock
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("other.loom")).unwrap(),
+        source
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn cli_writes_a_png_with_a_full_length_filename() {
