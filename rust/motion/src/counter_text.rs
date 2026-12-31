@@ -137,9 +137,7 @@ pub fn segments(text: &str, count: &str, breaks: &[usize]) -> Vec<CounterSegment
             digits = true;
             if out.len() > first {
                 let point = out.len() - 1;
-                if matches!(out[point].text.as_str(), "." | ",")
-                    && (point == first || starts_fraction(&out[point - 1].text))
-                {
+                if is_point(&out[point].text) && (point == first || starts_fraction(&out[point - 1].text)) {
                     out[point].separator = true;
                 }
             }
@@ -150,6 +148,10 @@ pub fn segments(text: &str, count: &str, breaks: &[usize]) -> Vec<CounterSegment
         out.push(CounterSegment::literal(&text[range.end..]));
     }
     out
+}
+
+fn is_point(text: &str) -> bool {
+    matches!(text, "." | "," | "．" | "，")
 }
 
 fn starts_fraction(text: &str) -> bool {
@@ -262,16 +264,12 @@ fn is_grouped(segments: &[CounterSegment], point: usize) -> bool {
         && segments[point - 4].text != segments[point].text
         && matches!(
             segments[point - 4].text.as_str(),
-            "." | "," | " " | "\u{a0}" | "\u{202f}" | "\u{2009}" | "'" | "\u{2019}"
+            "." | "," | "．" | "，" | " " | "\u{a0}" | "\u{202f}" | "\u{2009}" | "'" | "\u{2019}"
         )
 }
 
 fn decimal_point(segments: &[CounterSegment]) -> Option<usize> {
-    let separates = |&i: &usize| {
-        matches!(segments[i].text.as_str(), "." | ",")
-            && segments[i - 1].numeric
-            && segments[i + 1].numeric
-    };
+    let separates = |&i: &usize| is_point(&segments[i].text) && segments[i - 1].numeric && segments[i + 1].numeric;
     let inner = 1..segments.len().saturating_sub(1).max(1);
     let last = inner.clone().rev().find(|i| separates(i))?;
     let alike = inner
@@ -492,6 +490,19 @@ pub(crate) mod tests {
         assert!(!is_nondecreasing(&new, &old));
         assert_eq!(plan(&old, &new).direction, 1.);
         assert_eq!(plan(&new, &old).direction, -1.);
+    }
+
+    #[test]
+    fn fullwidth_decimal_marks_roll_like_their_ascii_forms() {
+        ordered(&[
+            ("９．５", "１０"),
+            ("９，５", "１０"),
+            ("．９", "１"),
+            ("０．１２５", "０．５"),
+            ("９９９", "１，０００"),
+            ("１，２３４．５６７", "１，２３５"),
+            ("１．２３４，５６７", "１．２３５"),
+        ]);
     }
 
     #[test]
