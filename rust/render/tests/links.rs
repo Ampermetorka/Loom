@@ -450,3 +450,14 @@ fn each_link_is_told_with_the_place_the_host_gives_it() {
     assert_eq!(frames(&mut told, 1), [frame(40., 40.), None]);
     assert_eq!(frames(&mut told, 9), []);
 }
+
+#[test]
+fn a_link_over_the_whole_code_block_keeps_the_header_action() {
+    let mut told = Told::open(r#"Text(spans: [["text": "site", "link": "home", "quote": ["id": "c", "code": true, "header": "Swift", "link": "copy"]]]).onLink { log = log + url + " " }"#);
+    let view = told.page.snapshot().unwrap();
+    assert_eq!(view.access[0].role, Role::Group);
+    assert_eq!(told.links()[0], pairs(&[("Swift", "copy"), ("site", "home")]));
+    assert!(told.act(0, AccessAction::Link(0)));
+    assert!(told.act(0, AccessAction::Link(1)));
+    assert_eq!(told.log(), "copy home ");
+}

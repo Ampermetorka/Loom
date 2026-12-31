@@ -56,6 +56,16 @@ fn word(values: Values<'_>, record: Value, name: &str) -> Result<String> {
 }
 
 pub(super) fn read(values: Values<'_>, spans: Value) -> Result<Vec<Link>> {
+    let mut links = inline_links(values, spans)?;
+    if links.len() == 1 {
+        for [_, target, _] in headers(values, spans)? {
+            links.push(Link { range: 0..0, target });
+        }
+    }
+    Ok(links)
+}
+
+fn inline_links(values: Values<'_>, spans: Value) -> Result<Vec<Link>> {
     let is_parsed = matches!(spans, Value::Spans(_));
     let mut links: Vec<Link> = Vec::new();
     for Run { range, attributes } in runs(values, spans)? {
@@ -112,7 +122,7 @@ pub(crate) fn answers_pointer(session: &Session<'_>, page: &PageLayout, instance
                 }
             }
         }
-        Ok(!read(values, spans)?.is_empty() || !headers(values, spans)?.is_empty())
+        Ok(!inline_links(values, spans)?.is_empty() || !headers(values, spans)?.is_empty())
     })
 }
 
@@ -156,7 +166,7 @@ pub(super) fn linked_text(
     node: &AccessNode,
 ) -> Result<(String, Vec<TextLink>)> {
     let (text, headers, links) = styled(session, page, node.instance, |text, spans, values| {
-        Ok((text, headers(values, spans)?, read(values, spans)?))
+        Ok((text, headers(values, spans)?, inline_links(values, spans)?))
     })?;
     if headers.is_empty() && links.is_empty() {
         return Ok((text, Vec::new()));
