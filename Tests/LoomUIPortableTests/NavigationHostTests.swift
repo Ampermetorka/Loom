@@ -243,6 +243,19 @@ final class NavigationHostTests: HeldMotionTestCase {
         XCTAssertEqual(next.events.suffix(2), ["willDisappear", "didDisappear"])
     }
 
+    func testARowUnderTheBarTakesThePressBesideTheBackButton() throws {
+        let fading = try LoomCompiler.compile(Self.bar + ".hitThrough()")
+        NavigationBarStyle.skinned = { _, _ in fading }
+        let detail = try Screen("Privacy", Self.detail)
+        (detail.behindHeaders, detail.didSetReady) = (true, true)
+        navigation.push(detail)
+        settle()
+        let bar = try XCTUnwrap(detail.navigationBarSurface), back = try center(of: "back", in: bar)
+        XCTAssertTrue(window.root.hitTest(bar.convert(back, to: nil)) === bar)
+        let hit = try XCTUnwrap(window.root.hitTest(bar.convert(CGPoint(x: 120, y: back.y), to: nil)))
+        XCTAssertTrue(hit === detail.document || hit.isDescendant(of: detail.document), "the press goes to \(hit) at \(hit.frame)")
+    }
+
     @discardableResult
     private func send(_ phase: LoomEventPhase, _ delta: CGFloat = 0) -> Bool {
         let event = InputEventStub(dx: delta, phase: phase, at: now)

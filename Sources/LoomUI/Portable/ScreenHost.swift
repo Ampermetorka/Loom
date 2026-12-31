@@ -291,6 +291,7 @@ public extension NavigationBarStyle {
         let base = bundled
         let view = surface(document: skinned?(base, owner) ?? base)
         bars.removeAll { $0.view == nil }
+        view.hostHitTest = { [unowned view] point, routed in routed().flatMap { $0 === view && !view.hitsControl(at: view.convert(point, from: view.superview)) ? nil : $0 } }
         bars.append(Bar(view: view, owner: owner))
         view.media = { element, _ in
             switch element.style.image {
