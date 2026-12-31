@@ -53,6 +53,12 @@ VStack {
         Pair().onAppear { log.append("pair in") }.onDisappear { log.append("pair out") }.onChange(of: on) { log.append("pair") }
     }
 }"#;
+    effects_run_once(source);
+    let row = source.replace("VStack {", "ScrollView { List { for row in [1] key row { VStack {");
+    effects_run_once(&format!("{row} }} }} }}.frame(height: 100)"));
+}
+
+fn effects_run_once(source: &str) {
     let options = Options {
         trust: Trust::App,
         prelude: None,
@@ -141,19 +147,63 @@ VStack {
         entries(&session, log),
         ["badge out", "dots out", "pair out"]
     );
+
+    session.step(&[Event::Set(shown, Input::Bool(true))]).unwrap();
+    layout(&mut session, &mut page);
+    session.step(&reset).unwrap();
+    for value in [false, true] {
+        session.step(&[Event::Set(shown, Input::Bool(value))]).unwrap();
+    }
+    layout(&mut session, &mut page);
+    assert_eq!(
+        entries(&session, log),
+        ["badge in", "badge out", "dots in", "dots out", "pair in", "pair out"]
+    );
+}
+
+#[test]
+fn rows_that_share_a_key_hand_a_view_over_in_silence() {
+    let source = r#"state open = [false, true]
+state log = []
+ScrollView { List { for it, index in [0, 0] key it { VStack {
+    if open[index] { Text("a").onAppear { log.append("in") }.onDisappear { log.append("out") } }
+} } } }.frame(height: 100)"#;
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+    let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let mut session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+    let mut page = PageLayout::default();
+    let [open, log] = [SlotId(0), SlotId(1)];
+    layout(&mut session, &mut page);
+    assert_eq!(entries(&session, log), ["in"]);
+    for (steps, told) in [
+        (&[[false, false], [true, true]][..], &["in"][..]),
+        (&[[false, true]], &["in"]),
+        (&[[false, false], [true, false]], &["in"]),
+        (&[[false, false]], &["in", "out"]),
+    ] {
+        for step in steps {
+            session.step(&[Event::Set(open, Input::List(&step.map(Input::Bool)))]).unwrap();
+        }
+        layout(&mut session, &mut page);
+        assert_eq!(entries(&session, log), told, "{steps:?}");
+    }
 }
 
 fn layout(session: &mut Session<'_>, page: &mut PageLayout) {
-    page.layout(
-        session,
-        &mut FixedMeasurer,
-        Size {
-            width: 100.,
-            height: 100.,
-        },
-    )
-    .unwrap();
-    session.run_appearance_handlers(page).unwrap();
+    let size = Size {
+        width: 100.,
+        height: 100.,
+    };
+    session.arrange(page, &mut FixedMeasurer, size).unwrap();
 }
 
 fn entries(session: &Session<'_>, log: SlotId) -> Vec<String> {

@@ -1,11 +1,12 @@
 use super::*;
 use crate::controls::{Point, batch::Pinch, tab_session::Report};
-use crate::hashing::Set;
+use crate::hashing::{Map, Set, WordHasher};
 use crate::layout::{
     box_model::Size,
     page::{PageLayout, TextHost},
     tree::Kind,
 };
+use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LazyAnchor {
@@ -23,6 +24,13 @@ pub(super) struct View {
     pub magnify: Option<ActionId>,
     pub rotate: Option<ActionId>,
     pub locals: Vec<Value>,
+    place: Option<Place>,
+}
+
+#[derive(Clone, Copy)]
+struct Place {
+    path: u64,
+    row: InstanceId,
 }
 
 impl View {
@@ -37,6 +45,7 @@ impl View {
                 .iter()
                 .map(|&v| values.transfer(v, arena, 0))
                 .collect::<Result<_>>()?,
+            place: self.place,
         })
     }
 }
@@ -99,7 +108,7 @@ impl Session<'_> {
                 let action = props.iter().find(|p| p.key == 204)?.action?;
                 let mut locals = item.locals.slice(&self.frame.locals)?.to_vec();
                 locals.extend([Value::Bool(false), Value::Bool(false), Value::Bool(true)]);
-                Some(View { id: item.identity, leave: Some(action), magnify: None, rotate: None, locals })
+                Some(View { id: item.identity, leave: Some(action), magnify: None, rotate: None, locals, place: None })
             });
         }
     }
@@ -118,7 +127,7 @@ impl Session<'_> {
             if props.iter().any(|p| p.key == 289 && p.value == Value::Bool(true)) {
                 locals.extend([Value::Double(last.x), Value::Double(last.y)]);
             }
-            Some(View { id: item.identity, leave, magnify: None, rotate: None, locals })
+            Some(View { id: item.identity, leave, magnify: None, rotate: None, locals, place: None })
         });
     }
 
@@ -141,6 +150,7 @@ impl Session<'_> {
             magnify,
             rotate,
             locals: item.locals.slice(&self.frame.locals)?.to_vec(),
+            place: None,
         })
     }
 
@@ -176,6 +186,25 @@ impl Session<'_> {
             item = parent;
         }
         false
+    }
+
+    fn place_in_lazy_row(&self, at: usize) -> Option<Place> {
+        let mut path = WordHasher::default();
+        let mut place = None;
+        let mut item = self.instances().get(at)?;
+        while let Some(parent) = item.parent.and_then(|at| self.instances().get(at as usize)) {
+            item.node.hash(&mut path);
+            crate::identity::encoded(self.values(), item.row_key.as_slice()).ok()?.hash(&mut path);
+            if self.frame.lists.contains_key(&parent.identity) {
+                item.row_key.filter(|&key| key != Value::Null)?;
+                let mut path = path;
+                parent.identity.hash(&mut path);
+                let row = place.map_or(item.identity, |inner: Place| inner.row);
+                place = Some(Place { path: path.finish(), row });
+            }
+            item = parent;
+        }
+        place
     }
 
     pub(crate) fn lose_dragged(&mut self) -> bool {
@@ -426,12 +455,12 @@ impl Session<'_> {
         if self.appeared == Some(check) {
             return Ok(false);
         }
-        let mut known = Set::with_capacity_and_hasher(self.frame.views.len(), Default::default());
-        known.extend(self.frame.views.iter().map(|v| v.id));
+        let mut known = Map::with_capacity_and_hasher(self.frame.views.len(), Default::default());
+        known.extend(self.frame.views.iter().map(|v| (v.id, v.place)));
         let mut remaining = crate::values::STATE_BYTES;
         let mut active = Set::with_capacity_and_hasher(self.frame.views.len(), Default::default());
         let mut views = Vec::new();
-        let mut events = Vec::new();
+        let mut entering = Vec::new();
         for (i, item) in self.instances().iter().enumerate() {
             let props = item
                 .properties
@@ -450,17 +479,16 @@ impl Session<'_> {
                 continue;
             }
             active.insert(item.identity);
-            if enter && !known.contains(&item.identity) {
+            let prior = known.get(&item.identity);
+            let place = prior.map_or_else(|| self.place_in_lazy_row(i), |&place| place);
+            if enter && prior.is_none() {
                 if item.kind == Kind::Scene3D as u8 && !self.has_scene()
                     && let Some(element) = layout.element(i)
                     && let Some(world) = open(self, i, layout.layout.tree.n(element).frame)
                 {
                     self.hosts.bind_scene(crate::host::SceneLink::Opening(item.identity.0, world))?;
                 }
-                events.push(Event::Activate {
-                    instance: i as u32,
-                    property: 267,
-                });
+                entering.push((i as u32, place));
             }
             let mut locals = Vec::new();
             if leave.is_some() {
@@ -479,13 +507,31 @@ impl Session<'_> {
                 magnify: None,
                 rotate: None,
                 locals,
+                place,
             });
         }
         let prior = std::mem::replace(&mut self.frame.views, views);
-        let leaving: Vec<_> = prior
+        let mut leaving: Vec<_> = prior
             .iter()
             .filter(|v| v.leave.is_some() && !active.contains(&v.id))
             .collect();
+        let changed = entering.iter().filter_map(|&(_, place)| place).chain(leaving.iter().filter_map(|v| v.place));
+        let mut holders: Map<u64, [Option<InstanceId>; 2]> = changed.map(|place| (place.path, [None; 2])).collect();
+        if !holders.is_empty() {
+            for (side, views) in [&prior, &self.frame.views].into_iter().enumerate() {
+                for place in views.iter().filter_map(|v| v.place) {
+                    if let Some(rows) = holders.get_mut(&place.path) {
+                        rows[side].get_or_insert(place.row);
+                    }
+                }
+            }
+            let is_told = |place: Option<Place>| {
+                place.is_none_or(|place| holders[&place.path].iter().flatten().all(|&row| row == place.row))
+            };
+            entering.retain(|&(_, place)| is_told(place));
+            leaving.retain(|v| is_told(v.place));
+        }
+        let mut events: Vec<_> = entering.iter().map(|&(instance, _)| Event::Activate { instance, property: 267 }).collect();
         if events.is_empty() {
             if leaving.is_empty() {
                 self.appeared = Some(check);

@@ -677,6 +677,102 @@ fn a_lazy_row_appears_once_while_it_is_built() {
 }
 
 #[test]
+fn rows_that_share_a_key_appear_and_disappear_as_one() {
+    let mut view = Pointer::sized(fixture!("lazy-keyed-appearance"), 300., 300.);
+    let mut write = |items: &[i64]| {
+        let items: Vec<_> = items.iter().map(|&it| Input::Int(it)).collect();
+        view.write(&[("items", Input::List(&items))]);
+        [view.read("appeared"), view.read("disappeared")]
+    };
+    assert_eq!(write(&[0, 0, 1, 2]), ["[0, 1, 2]", "[]"]);
+    assert_eq!(write(&[0, 0, 1]), ["[0, 1, 2]", "[2]"]);
+    assert_eq!(write(&[0, 1]), ["[0, 1, 2]", "[2]"]);
+    assert_eq!(write(&[1, 0, 0]), ["[0, 1, 2]", "[2]"]);
+    assert_eq!(write(&[1]), ["[0, 1, 2]", "[2, 0]"]);
+    assert_eq!(write(&[0, 1, 0]), ["[0, 1, 2, 0]", "[2, 0]"]);
+}
+
+#[test]
+fn a_key_stays_while_one_of_its_rows_is_built() {
+    let mut view = Pointer::sized(r#"
+        state items = [0, 100] + range(1, 60) + [200]
+        state appeared = []
+        state disappeared = []
+        ScrollView { LazyVStack(spacing: 0) { for it, index in items key it % 100 {
+            Rect().frame(height: 60).onAppear { appeared = appeared + [it] }.onDisappear { disappeared = disappeared + [it] }.id("row-\(index)")
+        } } }.frame(width: 300, height: 300).id("feed")
+    "#, 300., 300.);
+    let mut seen = Vec::new();
+    for y in (0..1800).step_by(60).chain([0, 3480]) {
+        view.move_to("feed", f64::from(y));
+        let built = [0, 1, 61].map(|index| view.page.named_instance(&format!("row-{index}")).is_some());
+        let told = ["appeared", "disappeared"].map(|name| view.numbers(name).into_iter().filter(|key| [0, 1].contains(&(key % 100))).collect::<Vec<_>>());
+        seen.push((built, told));
+    }
+    seen.dedup();
+    assert_eq!(seen, [
+        ([true, true, false], [vec![0, 1], vec![]]),
+        ([false, true, false], [vec![0, 1], vec![]]),
+        ([false, false, false], [vec![0, 1], vec![100]]),
+        ([false, false, false], [vec![0, 1], vec![100, 1]]),
+        ([true, true, false], [vec![0, 1, 0, 1], vec![100, 1]]),
+        ([false, false, true], [vec![0, 1, 0, 1], vec![100, 1, 1]]),
+    ]);
+}
+
+#[test]
+fn every_view_of_rows_that_share_a_key_is_told_apart() {
+    let mut view = Pointer::sized(r#"
+        state items = [0]
+        state parts = ["a"]
+        state open = false
+        state log = []
+        ScrollView { LazyVStack { for it in items key it { VStack {
+            if open { Rect().onAppear { log = log + ["open"] }.onDisappear { log = log + ["-open"] } }
+            Rect().onAppear { log = log + ["row"] }.onDisappear { log = log + ["-row"] }
+            for part in parts key part { Rect().onAppear { log = log + [part] }.onDisappear { log = log + ["-\(part)"] } }
+        }.frame(height: 60) } } }.frame(width: 300, height: 300)
+    "#, 300., 300.);
+    let [a, b] = ["a", "b"].map(Input::Text);
+    let one = Input::List(&[Input::Int(0)]);
+    let two = Input::List(&[Input::Int(0), Input::Int(0)]);
+    let mut log = vec!["row", "a"];
+    assert_eq!(view.read("log"), format!("[{}]", log.join(", ")));
+    for (name, value, added) in [
+        ("parts", Input::List(&[b, a]), &["b"][..]),
+        ("open", Input::Bool(true), &["open"]),
+        ("items", two, &[]),
+        ("parts", Input::List(&[a, a]), &["-b", "a"]),
+        ("open", Input::Bool(false), &["-open"]),
+        ("items", one, &[]),
+        ("items", two, &[]),
+        ("items", Input::List(&[]), &["-row", "-a", "-a"]),
+    ] {
+        view.write(&[(name, value)]);
+        log.extend(added);
+        assert_eq!(view.read("log"), format!("[{}]", log.join(", ")), "{name}");
+    }
+}
+
+#[test]
+fn only_rows_of_a_lazy_list_are_one_by_their_key() {
+    let row = "Rect().frame(height: 20).onAppear { log = log + [it] }";
+    let inner = "ScrollView(.horizontal) { LazyHStack { for it in [5, 6, 5] key it { Rect().frame(width: 20, height: 20).onAppear { log = log + [it] } } } }.frame(height: 20)";
+    for (body, log) in [
+        (format!("VStack {{ for it in [1, 1] key it {{ {row} }} }}"), "[1, 1]"),
+        (format!("ScrollView {{ LazyVStack {{ for it in [1, 1] {{ {row} }} }} }}"), "[1, 1]"),
+        (format!("ScrollView {{ LazyVStack {{ for it in [1, 1] key [\"a\": it].b {{ {row} }} }} }}"), "[1, 1]"),
+        (format!("ScrollView {{ LazyVStack {{ for it in [1, 1] key it {{ {row} }} }} }}"), "[1]"),
+        (format!("ScrollView {{ LazyVStack {{ for key in [1, 1] key key {{ {inner} }} }} }}"), "[5, 6]"),
+        (format!("ScrollView {{ LazyVStack {{ for key in [1, 2] key key {{ {inner} }} }} }}"), "[5, 6, 5, 6]"),
+        (format!("VStack {{ ScrollView {{ LazyVStack {{ for it in [1] key it {{ {row} }} }} }}; ScrollView {{ LazyVStack {{ for it in [1] key it {{ {row} }} }} }} }}"), "[1, 1]"),
+    ] {
+        let view = Pointer::sized(&format!("state log = []\n{body}.frame(width: 300, height: 300)"), 300., 300.);
+        assert_eq!(view.read("log"), log, "{body}");
+    }
+}
+
+#[test]
 fn a_conditional_view_appears_and_disappears_once() {
     for (source, copies) in [(fixture!("lazy-conditional-row-appearance"), 2), (fixture!("lazy-conditional-appearance"), 1)] {
         let mut view = Pointer::sized(source, 300., 300.);
