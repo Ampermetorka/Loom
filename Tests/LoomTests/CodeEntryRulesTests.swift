@@ -19,17 +19,19 @@ final class CodeEntryRulesTests: XCTestCase {
         XCTAssertNil(entry.focused)
     }
 
-    func testShowReturnsChangedIndicesAndKeepsFocusOnUnchangedCode() {
+    func testShowKeepsFocusAndEmptyCellsOnUnchangedCode() {
         var entry = LoomCodeEntry()
         entry.resize(to: 4)
         entry.focused = 3
 
-        XCTAssertEqual(entry.show("12"), [0, 1])
+        entry.show("12")
+        XCTAssertEqual(entry.digits, [1, 2, nil, nil])
         XCTAssertEqual(entry.code, "12")
         XCTAssertEqual(entry.focused, 2)
 
         entry.focused = 3
-        XCTAssertEqual(entry.show("1-2"), [])
+        entry.show("1-2")
+        XCTAssertEqual(entry.digits, [1, 2, nil, nil])
         XCTAssertEqual(entry.focused, 3)
 
         XCTAssertEqual(entry.caret, 2)

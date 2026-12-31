@@ -60,16 +60,11 @@ public struct LoomCodeEntry: Equatable {
         return true
     }
 
-    @discardableResult
-    public mutating func show(_ code: String) -> [Int] {
-        let incoming = Array(Self.digits(in: code).prefix(digits.count))
-        guard incoming != digits.compactMap({ $0 }) else { return [] }
-        var changed: [Int] = []
-        for i in digits.indices where set(i < incoming.count ? incoming[i] : nil, at: i) {
-            changed.append(i)
-        }
+    public mutating func show(_ code: String) {
+        let incoming = Self.digits(in: code).prefix(digits.count)
+        guard !incoming.elementsEqual(digits.lazy.compactMap { $0 }) else { return }
+        for i in digits.indices { digits[i] = i < incoming.count ? incoming[i] : nil }
         if focused != nil { focused = restingFocus }
-        return changed
     }
 
     public func advance(from index: Int) -> (focus: Int?, submits: Bool) {
