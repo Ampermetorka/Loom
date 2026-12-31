@@ -120,3 +120,77 @@ fn a_hosted_page_draws_its_effect_in_local_coordinates_until_it_ends() {
         assert_eq!(frame.get_pixel(16, 24).0, if index == 0 { [255, 0, 0, 255] } else { [0, 255, 0, 255] });
     }
 }
+
+#[test]
+fn a_window_overlay_asks_for_frames_only_while_its_picture_flies() {
+    use crate::desktop::window::tests::text_page_config;
+    use loom_compiler::{Options, Trust, libraries::Libraries};
+
+    let source = r#"import effects
+        on fly() { effects.fly("frames:status:still", [12, 28, 16, 16], "target", ["duration": 1, "elevation": 0]) }
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Spacer().frame(width: 16, height: 16).id("target")
+            }.padding(top: 28, leading: 140)
+        }.fillWidth().fillHeight()"#;
+    let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+    let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let config = text_page_config(1., 4096 | 4194304, "", &[]);
+    let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+    assert_eq!(page.state, 0);
+    let id = page.id;
+
+    let int = |n: i64| [vec![3], n.to_le_bytes().to_vec()].concat();
+    let number = |n: f64| [vec![4], n.to_le_bytes().to_vec()].concat();
+    let text = |s: &str| [vec![5], (s.len() as u32).to_le_bytes().to_vec(), s.as_bytes().to_vec()].concat();
+    let list = |items: &[Vec<u8>]| [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+    let advance = |packet: &[u8]| {
+        let reply = loom_bridge::loom_page_advance(id, packet.as_ptr(), packet.len());
+        assert_eq!(reply.state, 0);
+        if reply.id != 0 { assert!(loom_bridge::loom_bridge_free(reply.id)); }
+    };
+    let tick = |time: f64| advance(&[b"LPI0".as_slice(), &time.to_le_bytes()].concat());
+    let wake = |query: &str, time| {
+        let request = [b"LPI1".to_vec(), list(&[text(query), number(time)])].concat();
+        let reply = loom_bridge::loom_page_observe(id, request.as_ptr(), request.len());
+        if reply.state == 1 {
+            assert_eq!(reply.reason, 5);
+            return None;
+        }
+        assert_eq!(reply.state, 0, "{query} at {time}");
+        let mut wait = [0; 8];
+        let present = loom_bridge::loom_bridge_read(reply.id, wait.as_mut_ptr(), wait.len());
+        assert!(loom_bridge::loom_bridge_free(reply.id));
+        present.then(|| f64::from_le_bytes(wait))
+    };
+    let picture_x = || loom_bridge::with_page_snapshot(id, |page| page.effects.first().map(|effect| effect.frame_at(page.frame_seconds).x)).unwrap();
+
+    let binding = list(&[text("effects.fly"), int(1), int(0), int(3), int(4)]);
+    advance(&[b"LPS1LPI1".to_vec(), list(&[text("bindings"), list(&[binding])])].concat());
+    tick(10.);
+    assert_eq!(wake("frameWake", 10.), None);
+    assert_eq!(wake("nextWake", 10.), None);
+    assert_eq!(picture_x(), None);
+
+    let event = list(&[int(1), text("fly"), list(&[])]);
+    advance(&[b"LPS1LPI1".to_vec(), list(&[text("send"), number(10.), event])].concat());
+    assert_eq!(loom_bridge::with_page_snapshot(id, |page| page.display.drawing().is_none()), Some(true));
+    let mut x = picture_x().unwrap();
+    let mut now = 10.;
+    while now < 11. {
+        let wait = wake("frameWake", now).expect("the overlay needs its next frame");
+        assert!(0. < wait && wait <= 1. / 60. + 1e-12);
+        assert_eq!(wake("nextWake", now), Some(wait));
+        now += wait;
+        tick(now);
+        if now < 11. {
+            let next = picture_x().unwrap();
+            assert!(next > x, "the picture did not move at {now}");
+            x = next;
+        }
+    }
+    assert_eq!(picture_x(), None);
+    assert_eq!(wake("frameWake", now), None);
+    assert_eq!(wake("nextWake", now), None);
+    assert!(loom_bridge::loom_bridge_free(id));
+}

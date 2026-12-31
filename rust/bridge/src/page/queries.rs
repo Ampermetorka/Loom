@@ -728,7 +728,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("nextWake")] | [Input::Text("nextWake" | "frameWake"), Input::Double(_)] => {
-            let scene = page.snapshot().ok()?.display.drawing()?;
+            let snapshot = page.snapshot().ok()?;
+            let now = request.get(1).copied().and_then(number);
+            let flight = snapshot.effects.iter().any(|effect| effect.flies() && !effect.awaiting_picture()).then(|| {
+                let elapsed = (now.unwrap_or(snapshot.frame_seconds) - snapshot.frame_seconds).max(0.);
+                1. / 60. - elapsed
+            });
+            let Some(scene) = snapshot.display.drawing() else {
+                w.floats(&[flight?.max(0.)])?;
+                return Some(w.0);
+            };
             let wake = match request[0] {
                 Input::Text("frameWake") if live.surface.renders_frames => scene.wake,
                 Input::Text("frameWake") => scene.frame_wake(),
@@ -737,9 +746,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = scene.frame_time().unwrap_or(live.surface.now);
             let frame = page.session().next_frame(live.surface.now).map(|due| due - at);
             let wake = wake.into_iter().chain(frame).reduce(f64::min);
-            let now = request.get(1).copied().and_then(number);
             let elapsed = now.zip(scene.frame_time()).map_or(0., |(now, at)| (now - at).max(0.));
             let mut wait = wake.map_or(f64::INFINITY, |wake| wake - elapsed);
+            if let Some(flight) = flight { wait = wait.min(flight); }
             if let Some(due) = page.hosted_pager_deadline() { wait = wait.min(due - now.unwrap_or(live.surface.now)); }
             if let Some(pins) = &live.pins {
                 let (moving, deadline) = pins.schedule();

@@ -421,9 +421,10 @@ impl NativePage {
         use loom_render::{geometry::Affine, placement::Placement, runtime::Size};
         let scale = f64::from(snapshot.layout.layout.scale);
         let current = packed(snapshot.layout.theme.token("text"), 1.);
+        let now = snapshot.frame_seconds;
         pictures.retain_effects(snapshot.effects);
         for effect in snapshot.effects {
-            let frame = effect.frame_at(snapshot.seconds);
+            let frame = effect.frame_at(now);
             let size = [effect.plan.frame.width, effect.plan.frame.height];
             if loom_render::runtime::effects::draws(&effect.name) {
                 let pixels = |side: f64| (side * scale).round().clamp(1., 8192.) as u32;
@@ -447,7 +448,7 @@ impl NativePage {
                 PictureState::Ready => {}
             }
             let length = (loom_image_frame_count(image.id) > 1).then(|| loom_image_duration(image.id));
-            let elapsed = effect.elapsed(snapshot.seconds);
+            let elapsed = effect.elapsed(now);
             if !effect.flies() && length.is_some_and(|duration| elapsed >= duration) {
                 if !redacting { loom_bridge::effect_seen(effect.number, true, false); }
                 continue;
@@ -469,7 +470,7 @@ impl NativePage {
             if !shown {
                 loom_bridge::effect_seen(effect.number, false, true);
             } else if effect.awaiting_picture() {
-                loom_bridge::picture_shown(effect.number, snapshot.seconds, length);
+                loom_bridge::picture_shown(effect.number, now, length);
             }
         }
     }
@@ -3603,7 +3604,7 @@ mod tests {
         READY.take();
         loom_host_page_image_source(Some(answer));
         loom_bridge::with_page_snapshot(handle, |snapshot| {
-            let at = |seconds| Snapshot { effects: &running, seconds, ..snapshot };
+            let at = |frame_seconds| Snapshot { effects: &running, frame_seconds, seconds: 0., ..snapshot };
             let mut shown = Vec::new();
             NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &at(0.), false);
             assert!(shown.is_empty());

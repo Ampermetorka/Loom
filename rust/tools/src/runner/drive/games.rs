@@ -38,11 +38,13 @@ impl Screen<'_> {
             return Ok(());
         };
         self.draw_at(Grid::default(), &mut games.display);
+        let seconds = self.seconds();
         let result = games.pictures.prepare_frame(
             &Snapshot {
                 effects: &[],
+                frame_seconds: seconds,
                 session_id: 0,
-                seconds: self.seconds(),
+                seconds,
                 moves_on: false,
                 pager_turns: &[],
                 resources: 0,

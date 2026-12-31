@@ -165,6 +165,7 @@ pub enum AccessAction {
 
 pub struct Snapshot<'s, 'doc> {
     pub effects: &'s [effects::Running],
+    pub frame_seconds: f64,
     pub session_id: u64,
     pub seconds: f64,
     pub moves_on: bool,
@@ -2044,6 +2045,7 @@ impl<'doc> Page<'doc> {
         let revision = self.revision()?;
         Ok(Snapshot {
             effects: self.effects.running(),
+            frame_seconds: self.framed_at.unwrap_or(self.surface.now).max(self.surface.now),
             session_id: self.session_id,
             seconds: self.surface.now,
             moves_on: self.effects.moves(self.surface.renders_frames) || self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.needs_entrance_frames() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.next_wake().is_some()),

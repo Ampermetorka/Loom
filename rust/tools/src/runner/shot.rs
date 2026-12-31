@@ -763,9 +763,11 @@ pub(super) fn rasterize_screen(
         .append_field_labels(&screen.viewport.page, &screen.runtime)
         .map_err(|error| format!("could not prepare screenshot: {error:?}"))?;
     let session_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let seconds = screen.seconds();
     let frame = PageSnapshot {
+        frame_seconds: seconds,
         session_id,
-        seconds: screen.seconds(),
+        seconds,
         moves_on: false,
         pager_turns: &[],
         resources: 0,
