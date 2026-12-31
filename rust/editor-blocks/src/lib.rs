@@ -2,6 +2,7 @@
 //! whole document, as `nodeStart`, `textStart` and `textLength` of the Swift editor do.
 #![forbid(unsafe_code)]
 
+mod clipboard;
 mod compose;
 mod editor;
 mod format;
@@ -17,6 +18,7 @@ mod tables;
 mod tree;
 mod typing;
 
+pub use clipboard::{Clip, ClipMedia};
 pub use editor::{Command, Editor};
 pub use format::Target;
 pub use navigate::{Movement, Offer, Vertical};

@@ -3,6 +3,7 @@
 
 use loom_runtime::controls::history::{History, Phase};
 
+use crate::clipboard::ClipMedia;
 use crate::compose::Composition;
 use crate::{
     Alignment, Block, BlockId, ButtonAlignment, Color, Document, GroupKind, Marker, MediaKind, Movement, Numbers,
@@ -150,6 +151,14 @@ pub enum Command {
         last: usize,
     },
     TableMenu(TableAction),
+    /// Removes what a copy took.
+    Cut(ClipMedia),
+    /// Blocks of a copy, with the ids of their media that the app still has.
+    Paste {
+        blocks: Vec<Block>,
+        present_media: Vec<String>,
+    },
+    PasteText(String),
     Undo,
     Redo,
 }
@@ -263,7 +272,8 @@ impl Editor {
             Command::Return { leaving_block: false } if self.marked.is_some() => Command::InsertNewline,
             command => command,
         };
-        if !composes && !matches!(command, Command::TypeAs(_)) {
+        let only_copies = matches!(command, Command::Cut(_)) && !self.has_selection();
+        if !composes && !only_copies && !matches!(command, Command::TypeAs(_)) {
             self.marked = None;
         }
         match command {
@@ -329,6 +339,9 @@ impl Editor {
             Command::ToggleTableCompact => self.toggle_table_compact(),
             Command::SelectTable { table, columns, first, last } => self.select_table(table, columns, first, last),
             Command::TableMenu(action) => self.table_menu(action),
+            Command::Cut(media) => self.cut(media),
+            Command::Paste { blocks, present_media } => self.paste(blocks, &present_media),
+            Command::PasteText(text) => self.paste_text(&text),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }

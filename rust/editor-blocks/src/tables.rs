@@ -148,7 +148,7 @@ impl Editor {
     }
 
     /// The top-level table the caret is in, with the row and column of its cell.
-    fn active_table(&self) -> Option<(usize, usize, usize)> {
+    pub(crate) fn active_table(&self) -> Option<(usize, usize, usize)> {
         let (index, start, block) = self.document.top(self.head)?;
         let Kind::Table(table) = &block.kind else { return None };
         for (row, cells) in table.rows.iter().enumerate() {
@@ -173,7 +173,7 @@ impl Editor {
         Some((selection.first, selection.last))
     }
 
-    fn caret_to_cell(&mut self, index: usize, row: usize, column: usize) {
+    pub(crate) fn caret_to_cell(&mut self, index: usize, row: usize, column: usize) {
         let Some((start, _)) = self.document.starts_of(&Stack::new(), index) else { return };
         let Some(table) = self.table_at(index) else { return };
         let row = row.min(table.rows.len().saturating_sub(1));

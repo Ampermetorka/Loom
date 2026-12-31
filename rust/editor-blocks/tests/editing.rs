@@ -381,6 +381,124 @@ fn up_and_down_add_a_paragraph_past_a_block_that_traps_the_caret() {
     assert_state(&editor, "'' code::'x' ''", 1);
 }
 
+#[test]
+fn copied_blocks_are_pasted_with_new_ids_and_split_the_paragraph() {
+    let mut editor = editor(vec![paragraph("p", "ab"), paragraph("q", "cd")], 2, 6);
+    let clip = editor.copy(ClipMedia::Withheld).expect("a selection");
+    assert_eq!(clip.text, "b\nc");
+    assert_eq!(shape(&clip.blocks), "'b' 'c'");
+    editor.execute(Command::Select { anchor: 3, head: 3 });
+    editor.execute(Command::Paste { blocks: clip.blocks, present_media: Vec::new() });
+    assert_state(&editor, "'abb' 'c' 'cd'", 7);
+    let ids: Vec<&str> = editor.document().blocks.iter().map(|block| block.id.0.as_str()).collect();
+    assert!(ids[0] == "p" && ids[1].starts_with("new") && ids[2] == "q");
+}
+
+#[test]
+fn plain_text_of_one_line_replaces_and_of_several_lines_makes_paragraphs() {
+    let mut editor = editor(vec![paragraph("p", "ab")], 2, 2);
+    editor.execute(Command::PasteText("x".into()));
+    assert_state(&editor, "'axb'", 3);
+    editor.execute(Command::PasteText("1\r\n2".into()));
+    assert_state(&editor, "'ax1' '2b'", 7);
+}
+
+#[test]
+fn rows_pasted_into_a_table_of_the_same_width_go_under_the_caret() {
+    let mut editor = editor(vec![table(["a", "b"])], 0, 0);
+    editor.execute(Command::SelectTable { table: BlockId("table".into()), columns: false, first: 0, last: 0 });
+    let clip = editor.copy(ClipMedia::Withheld).expect("a row");
+    assert_eq!(clip.text, "a\tb");
+    editor.execute(Command::Paste { blocks: clip.blocks, present_media: Vec::new() });
+    assert_eq!(shape(&editor.document().blocks), "table('a'|'b'|'a'|'b')");
+}
+
+#[test]
+fn a_cut_takes_the_selection_in_a_step_of_its_own() {
+    let mut editor = editor(vec![paragraph("p", "abc")], 2, 3);
+    assert_eq!(editor.copy(ClipMedia::Withheld).map(|clip| clip.text), Some("b".into()));
+    editor.execute(Command::Cut(ClipMedia::Withheld));
+    assert_state(&editor, "'ac'", 2);
+    editor.execute(Command::Undo);
+    assert_eq!(editor.selection(), (2, 3));
+}
+
+/// A paragraph "ab", a picture with the caption "cap", a paragraph "cd": the texts start at 1, 7 and 13.
+fn pictured() -> Vec<Block> {
+    let media = Media {
+        kind: MediaKind::Image,
+        media_id: "photo".into(),
+        display_width: None,
+        height: None,
+        caption: run("cap"),
+        spoiler: true,
+    };
+    vec![paragraph("p", "ab"), block("m", Kind::Media(media)), paragraph("q", "cd")]
+}
+
+#[test]
+fn media_leaves_the_editor_only_when_the_app_allows_it() {
+    let mut editor = editor(pictured(), 2, 14);
+    assert_eq!(ClipMedia::default(), ClipMedia::Withheld);
+    let withheld = editor.copy(ClipMedia::default()).expect("a selection");
+    assert_eq!((shape(&withheld.blocks), withheld.text.as_str()), ("'b' 'cap' 'c'".into(), "b\ncap\nc"));
+    let before = editor.document().clone();
+    editor.execute(Command::Cut(ClipMedia::Withheld));
+    assert_eq!(editor.document(), &before);
+    assert!(!editor.can_undo());
+    let allowed = editor.copy(ClipMedia::Allowed).expect("a selection");
+    assert_eq!((shape(&allowed.blocks), allowed.text), ("'b' media('cap') 'c'".into(), withheld.text));
+    editor.execute(Command::Cut(ClipMedia::Allowed));
+    assert_state(&editor, "'ad'", 2);
+}
+
+#[test]
+fn a_cut_of_text_alone_needs_no_permission() {
+    let mut editor = editor(pictured(), 1, 3);
+    editor.execute(Command::Cut(ClipMedia::Withheld));
+    assert_state(&editor, "'' media('cap') 'cd'", 1);
+}
+
+#[test]
+fn a_pasted_picture_comes_back_while_the_app_has_it_and_else_its_caption() {
+    let mut from = editor(pictured(), 2, 14);
+    let clip = from.copy(ClipMedia::Allowed).expect("a selection");
+    let present = vec!["photo".to_string()];
+    let mut there = editor(vec![paragraph("x", "")], 1, 1);
+    there.execute(Command::Paste { blocks: clip.blocks.clone(), present_media: present });
+    assert_eq!(shape(&there.document().blocks), "'b' media('cap') 'c'");
+    let Kind::Media(media) = &there.document().blocks[1].kind else { panic!("media") };
+    assert!(media.spoiler && media.media_id == "photo");
+    let mut gone = editor(vec![paragraph("x", "")], 1, 1);
+    gone.execute(Command::Paste { blocks: clip.blocks, present_media: Vec::new() });
+    assert_eq!(shape(&gone.document().blocks), "'b' 'cap' 'c'");
+}
+
+#[test]
+fn a_group_keeps_the_pictures_that_are_still_there() {
+    let group = Group {
+        kind: GroupKind::Collage,
+        media_ids: vec!["one".into(), "two".into(), "three".into()],
+        caption: Vec::new(),
+        spoilers: vec![false, true, true],
+    };
+    let mut editor = editor(vec![paragraph("p", "")], 1, 1);
+    let blocks = vec![block("g", Kind::Group(group))];
+    editor.execute(Command::Paste { blocks: blocks.clone(), present_media: vec!["one".into(), "three".into()] });
+    let found = editor.document().blocks.iter().find_map(|block| match &block.kind {
+        Kind::Group(group) => Some((group.media_ids.clone(), group.spoilers.clone())),
+        _ => None,
+    });
+    assert_eq!(found, Some((vec!["one".to_string(), "three".to_string()], vec![false, true])));
+    let before = editor.document().clone();
+    editor.execute(Command::Paste { blocks, present_media: Vec::new() });
+    assert_eq!(editor.document(), &before);
+}
+
+fn pictures(document: &Document) -> usize {
+    document.blocks.iter().filter(|block| matches!(block.kind, Kind::Media(_) | Kind::Group(_))).count()
+}
+
 /// Key presses in any order at any place: nothing panics, the selection stays inside, and undo brings back
 /// every document it came from.
 #[test]
@@ -424,7 +542,7 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(39) {
+            let command = match next(45) {
                 0 | 1 => Command::Select { anchor, head },
                 2 => Command::InsertText("z".into()),
                 3 => Command::InsertNewline,
@@ -466,12 +584,25 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
                 33 => Command::SelectAll,
                 34 => Command::Mark { text: "にほ".into(), selected: (next(3), next(2)) },
                 35 => Command::CancelMarked,
-                36 => Command::Undo,
-                37 => Command::LineKey { forward: next(2) == 0, extending: next(2) == 0, starts: vec![0, next(9), 9] },
+                36 => Command::Cut([ClipMedia::Allowed, ClipMedia::Withheld][next(2)]),
+                37 => {
+                    let copied = editor.copy(ClipMedia::Allowed).map(|clip| clip.blocks);
+                    Command::Paste { blocks: copied.unwrap_or_default(), present_media: vec!["m".into()] }
+                }
+                38 => Command::PasteText("one\ntwo".into()),
+                39 => Command::InsertTable { rows: 2, columns: 2 },
+                40 => Command::DeleteRows,
+                41 => Command::DeleteColumns,
+                42 => Command::Undo,
+                43 => Command::LineKey { forward: next(2) == 0, extending: next(2) == 0, starts: vec![0, next(9), 9] },
                 _ => Command::Redo,
             };
             let shown = format!("{command:?}");
+            let kept = (command == Command::Cut(ClipMedia::Withheld)).then(|| pictures(editor.document()));
             editor.execute(command);
+            if let Some(kept) = kept {
+                assert_eq!(pictures(editor.document()), kept, "round {round}: a withheld cut takes no media");
+            }
             let shown = format!("{shown} -> {:?} {}", editor.selection(), editor.document().size());
             let (anchor, head) = editor.selection();
             assert!(anchor.max(head) <= editor.document().size(), "round {round}: {shown}");
@@ -556,4 +687,118 @@ fn a_caret_key_and_select_all_drop_the_selected_column() {
         editor.execute(command);
         assert_eq!(editor.table_selection(), None);
     }
+}
+
+fn media_ids(blocks: &[Block], found: &mut std::collections::BTreeSet<String>) {
+    for block in blocks {
+        match &block.kind {
+            Kind::Media(media) => drop(found.insert(media.media_id.clone())),
+            Kind::Group(group) => found.extend(group.media_ids.iter().cloned()),
+            Kind::Quote { children, .. } | Kind::Details { children, .. } => media_ids(children, found),
+            _ => {}
+        }
+    }
+}
+
+/// Any document of a few blocks, pictures with ids of their own among them, also inside quotes.
+fn any_blocks(next: &mut dyn FnMut(usize) -> usize, depth: usize, made: &mut usize) -> Vec<Block> {
+    let count = 1 + next(if depth == 0 { 5 } else { 2 });
+    let mut blocks = Vec::new();
+    for _ in 0..count {
+        *made += 1;
+        let id = format!("b{made}");
+        let text = ["", "ab", "cap"][next(3)];
+        let kind = match next(8) {
+            0 => Kind::Media(Media {
+                kind: MediaKind::Image,
+                media_id: format!("m{made}"),
+                display_width: None,
+                height: None,
+                caption: run(text),
+                spoiler: false,
+            }),
+            1 => {
+                let media_ids = vec![format!("m{made}a"), format!("m{made}b")];
+                let spoilers = vec![false; 2];
+                Kind::Group(Group { kind: GroupKind::Collage, media_ids, caption: run(text), spoilers })
+            }
+            2 if depth < 2 => Kind::Quote { children: any_blocks(next, depth + 1, made), collapsed: next(2) == 0 },
+            3 if depth < 1 => {
+                Kind::Details { title: run(text), children: any_blocks(next, depth + 1, made), expanded: true }
+            }
+            4 => Kind::Code { language: None, runs: run(text) },
+            5 => Kind::PullQuote { runs: run(text), author: run(text) },
+            6 => {
+                let mut kind = table([text, "c"]).kind;
+                let Kind::Table(found) = &mut kind else { panic!("a table") };
+                for row in &mut found.rows {
+                    row.id = BlockId(format!("{id}r"));
+                    for cell in &mut row.cells {
+                        cell.id.0 += &id;
+                        cell.blocks[0].id.0 += &id;
+                    }
+                }
+                kind
+            }
+            _ => paragraph(&id, text).kind,
+        };
+        blocks.push(block(&id, kind));
+    }
+    blocks
+}
+
+#[test]
+fn a_cut_loses_no_picture_whatever_is_selected() {
+    let mut seed = 7_u64;
+    let mut next = move |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % below
+    };
+    for round in 0..600 {
+        let blocks = any_blocks(&mut next, 0, &mut 0);
+        let size = editor(blocks.clone(), 0, 0).document().size();
+        for _ in 0..60 {
+            let (anchor, head) = (next(size + 1), next(size + 1));
+            for media in [ClipMedia::Allowed, ClipMedia::Withheld] {
+                let mut editor = editor(blocks.clone(), anchor, head);
+                let mut before = Default::default();
+                media_ids(&editor.document().blocks, &mut before);
+                let clip = editor.copy(media).map(|clip| clip.blocks).unwrap_or_default();
+                editor.execute(Command::Cut(media));
+                let mut left = Default::default();
+                media_ids(&editor.document().blocks, &mut left);
+                if media == ClipMedia::Allowed {
+                    media_ids(&clip, &mut left);
+                }
+                assert_eq!(left, before, "round {round}: {media:?} {:?} of {}", (anchor, head), shape(&blocks));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cut_that_stops_inside_a_caption_keeps_the_picture() {
+    let mut editor = editor(pictured(), 1, 9);
+    let clip = editor.copy(ClipMedia::Allowed).expect("a selection");
+    editor.execute(Command::Cut(ClipMedia::Allowed));
+    assert_eq!(shape(&clip.blocks), "'ab' 'ca'");
+    assert_eq!(shape(&editor.document().blocks), "'' media('p') 'cd'");
+}
+
+#[test]
+fn a_selected_part_of_a_caption_comes_back_when_pasted() {
+    // From the middle of the caption into the paragraph below, with and without permission.
+    for media in [ClipMedia::Allowed, ClipMedia::Withheld] {
+        let mut from = editor(pictured(), 8, 14);
+        let clip = from.copy(media).expect("a selection");
+        assert_eq!((shape(&clip.blocks), clip.text.as_str()), ("'ap' 'c'".into(), "ap\nc"));
+        from.execute(Command::Cut(media));
+        let mut there = editor(vec![paragraph("x", "")], 1, 1);
+        there.execute(Command::Paste { blocks: clip.blocks, present_media: Vec::new() });
+        assert_eq!(shape(&there.document().blocks), "'ap' 'c'");
+    }
+    // The whole picture without permission: its caption goes as text; with it, only inside the picture.
+    let mut all = editor(pictured(), 1, 14);
+    assert_eq!(shape(&all.copy(ClipMedia::Withheld).expect("a selection").blocks), "'ab' 'cap' 'c'");
+    assert_eq!(shape(&all.copy(ClipMedia::Allowed).expect("a selection").blocks), "'ab' media('cap') 'c'");
 }
