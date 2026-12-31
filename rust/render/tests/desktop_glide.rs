@@ -8,7 +8,7 @@ use loom_runtime::{
     layout::box_model::Size,
     model::Value,
     page::Surface,
-    session::Input,
+    session::{Event, Input},
 };
 
 const POINT: Point = Point { x: 100., y: 50. };
@@ -605,5 +605,105 @@ fn a_flick_at_an_end_of_a_chat_stays_in_the_band() {
     ] {
         let (most, band) = furthest_pull(total, scale, lifts, towards_end);
         assert!(most > 0. && most <= band * 1.5, "{total} {scale} {lifts} {towards_end}: {most} of {band}");
+    }
+}
+
+fn change_from_the_app(screen: &mut Screen, shown: bool) {
+    let event = Event::Set(screen.slot("shown"), Input::Bool(shown));
+    screen
+        .page
+        .with_session(|session| session.step(&[event]).map(drop))
+        .unwrap();
+    screen.frame();
+}
+
+#[test]
+fn a_pulled_list_and_a_turned_wheel_arrive_when_the_app_changes_the_page() {
+    let above = r#"VStack(spacing: 0) {
+    if shown { Rect().frame(width: 200, height: 10) }
+    ScrollView { Rect().frame(width: 200, height: 9000) }.id("list").frame(width: 200, height: 150)
+}"#;
+    let around = r#"ScrollView { VStack(spacing: 0) {
+    if shown { Rect().frame(width: 200, height: 10) }
+    ScrollView { Rect().frame(width: 200, height: 9000) }.id("list").frame(width: 200, height: 150)
+} }"#;
+    let point = at(100., 80.);
+    for (name, page) in [("above", above), ("around", around)] {
+        for shown in [false, true] {
+            let source = format!("state shown = {shown}\n{page}");
+            for pull in [30., -30.] {
+                let mut screen = open(&source);
+                if pull < 0. {
+                    screen.scroll(point, 0., -20_000., false);
+                    screen.now += 0.1;
+                    screen.frame();
+                }
+                let rest = screen.y("list");
+                for _ in 0..5 {
+                    screen.now += 0.01;
+                    screen.scroll(point, 0., pull, true);
+                }
+                screen.lift();
+                assert!((screen.y("list") - rest) * pull < 0., "{name} {shown} {pull}");
+                change_from_the_app(&mut screen, !shown);
+                for _ in 0..40 {
+                    screen.now += 1. / 60.;
+                    screen.frame();
+                }
+                assert_eq!(screen.y("list"), rest, "{name} {shown} {pull}");
+            }
+            let mut screen = open(&source);
+            screen.rolls = true;
+            screen.scroll(point, 0., -240., false);
+            change_from_the_app(&mut screen, !shown);
+            screen.rest(60.);
+            assert!(near(screen.y("list"), 240., 0.001), "{name} {shown} {}", screen.y("list"));
+        }
+    }
+}
+
+#[test]
+fn a_gesture_tells_its_view_the_end_when_the_app_changes_the_page() {
+    let point = at(100., 80.);
+    for shown in [false, true] {
+        let page = |action: &str| {
+            open(&format!(
+                r#"state shown = {shown}
+state glides = 0
+state ends = 0
+VStack(spacing: 0) {{
+    if shown {{ Rect().frame(width: 200, height: 10) }}
+    ZStack {{ Rect().frame(width: 200, height: 150) }}.{action}
+}}"#
+            ))
+        };
+        let mut swiped = page("onSwipe { ends = ends + 1 }");
+        for step in 0..4 {
+            if step == 2 {
+                change_from_the_app(&mut swiped, !shown);
+            }
+            swiped.now += 0.01;
+            swiped.scroll(point, -20., 0., true);
+        }
+        swiped.lift();
+        assert_eq!(swiped.value("ends"), Value::Int(1), "{shown}");
+
+        let handler = r#"onScroll { if momentum { glides = glides + 1 } else if phase == "ended" { ends = ends + 1 } }"#;
+        for glides in [false, true] {
+            let mut heard = page(handler);
+            heard.scroll(point, 0., -10., true);
+            if !glides {
+                change_from_the_app(&mut heard, !shown);
+            }
+            heard.lift();
+            assert_eq!(heard.value("ends"), Value::Int(1), "{shown} {glides}");
+            assert_eq!(heard.glides(-10., 2), 2);
+            let before = heard.value("glides");
+            if glides {
+                change_from_the_app(&mut heard, !shown);
+            }
+            assert_eq!(heard.glides(-10., 2), 2, "{shown} {glides}");
+            assert_eq!((before, heard.value("glides")), (Value::Int(2), Value::Int(4)), "{shown} {glides}");
+        }
     }
 }
