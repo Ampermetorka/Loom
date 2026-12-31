@@ -55,11 +55,6 @@ impl<'a> Program<'a> {
         Ok(Place { a, b, c, d, tx, ty })
     }
 
-    pub fn bounds(&mut self) -> Result<Bounds, Error> {
-        let [min_x, min_y, max_x, max_y, mid_x, mid_y, width, height] = self.array()?;
-        Ok(Bounds { min_x, min_y, max_x, max_y, mid_x, mid_y, width, height })
-    }
-
     pub fn quality(&mut self) -> Result<Quality, Error> {
         match self.count()? {
             0 => Ok(Quality::High),
@@ -83,8 +78,26 @@ impl<'a> Program<'a> {
             }
             _ => return Err(Error::BadProgram),
         };
-        let (bounds, frame) = (self.bounds()?, self.array()?);
-        Ok(Shape::new(kind, &bounds, transform, inverse, frame))
+        let bounds = Bounds::rect(self.array()?);
+        Ok(Shape::new(kind, &bounds, transform, inverse, bounds.applying(transform)))
+    }
+
+    pub fn ellipse_stroke(&mut self, transform: &Place, inverse: Place) -> Result<Option<Shape>, Error> {
+        let [x, y, width, height, stroke] = self.array()?;
+        if !(stroke > 0.) {
+            return Ok(None);
+        }
+        let ellipse = |spread: f64| {
+            let bounds = Bounds::rect([x - spread / 2., y - spread / 2., width + spread, height + spread]);
+            Shape::new(Kind::Ellipse, &bounds, transform, inverse, bounds.applying(transform))
+        };
+        let mut shape = ellipse(stroke);
+        if let Some(outer) = &mut shape {
+            if width.min(height) > stroke {
+                outer.hole = ellipse(-stroke).map(Box::new);
+            }
+        }
+        Ok(shape)
     }
 
     pub fn path(&mut self) -> Result<Path, Error> {

@@ -11,39 +11,51 @@ public protocol LoomPathSink: AnyObject {
 }
 
 public enum LoomPathData {
-    public static func parse(_ data: String, into path: LoomPathSink) -> Bool {
+    package static func read(_ data: String, target: LoomPathTarget) -> (values: [Double], whole: Bool) {
         let length = data.utf8.count
-        guard length <= 64 << 10 else { return false }
+        guard length <= 64 << 10 else { return ([], false) }
         var values = [Double](repeating: 0, count: min(256 * 7, max(64, length)))
-        var size = loom_path_data(data, length, &values, values.count)
+        var size = loom_path_data(data, length, target, &values, values.count)
         if size.length > values.count {
             values = [Double](repeating: 0, count: size.length)
-            size = loom_path_data(data, length, &values, values.count)
+            size = loom_path_data(data, length, target, &values, values.count)
         }
+        values.removeSubrange(size.length...)
+        return (values, size.whole)
+    }
+
+    public static func parse(_ data: String, into path: LoomPathSink) -> Bool {
+        steps(data, into: path) != nil
+    }
+
+    package static func steps(_ data: String, into path: LoomPathSink? = nil) -> [LoomSelectionShapeModel.Step]? {
+        var target = LoomPathTarget()
+        if path == nil { target.kind = UInt32(LOOM_PATH_CUBICS) }
+        let (values, whole) = read(data, target: target)
+        var steps: [LoomSelectionShapeModel.Step] = []
         var index = 0
-        while index < size.length {
+        func point(_ offset: Int) -> CGPoint { CGPoint(x: values[index + offset], y: values[index + offset + 1]) }
+        while index < values.count {
             switch values[index] {
             case 0:
-                path.pathMove(CGPoint(x: values[index + 1], y: values[index + 2]))
+                if let path { path.pathMove(point(1)) } else { steps.append(.move(point(1))) }
                 index += 3
             case 1:
-                path.pathLine(CGPoint(x: values[index + 1], y: values[index + 2]))
+                if let path { path.pathLine(point(1)) } else { steps.append(.line(point(1))) }
                 index += 3
             case 2:
-                path.pathQuad(CGPoint(x: values[index + 3], y: values[index + 4]),
-                              control: CGPoint(x: values[index + 1], y: values[index + 2]))
+                path?.pathQuad(point(3), control: point(1))
                 index += 5
             case 3:
-                path.pathCurve(CGPoint(x: values[index + 5], y: values[index + 6]),
-                               control1: CGPoint(x: values[index + 1], y: values[index + 2]),
-                               control2: CGPoint(x: values[index + 3], y: values[index + 4]))
+                if let path { path.pathCurve(point(5), control1: point(1), control2: point(3)) }
+                else { steps.append(.curve(point(1), point(3), point(5))) }
                 index += 7
             default:
-                path.pathClose()
+                if let path { path.pathClose() } else { steps.append(.close) }
                 index += 1
             }
         }
-        return size.whole
+        return whole ? steps : nil
     }
 }
 

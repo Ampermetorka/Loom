@@ -5,7 +5,9 @@
 
 typedef struct { double x, y, width, height; } LoomVectorRect;
 typedef struct { size_t length; bool whole; } LoomPathSize;
-LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, double *_Nonnull output, size_t capacity);
+enum { LOOM_PATH_VERBS, LOOM_PATH_CUBICS, LOOM_PATH_MASK };
+typedef struct { uint32_t kind; double x, y, width, height, box_width, box_height; } LoomPathTarget;
+LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, LoomPathTarget target, double *_Nonnull output, size_t capacity);
 
 typedef struct { size_t verb, count, point; double start, end, phase, scale; } LoomStrokePart;
 typedef struct { size_t verbs, points, cached; bool complete; } LoomStrokeSize;

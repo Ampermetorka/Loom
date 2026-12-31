@@ -171,9 +171,8 @@ extension LoomShapePath {
     }
 
     init?(data: String) {
-        let builder = LoomShapePathBuilder()
-        guard LoomPathData.parse(data, into: builder) else { return nil }
-        self = builder.path
+        guard let steps = LoomPathData.steps(data) else { return nil }
+        self.init(elements: steps)
     }
 
     package func mapped(_ transform: (CGPoint) -> CGPoint) -> LoomShapePath {
@@ -217,34 +216,6 @@ extension LoomShapePath {
         }
         return next
     }
-}
-
-private final class LoomShapePathBuilder: LoomPathSink {
-    private(set) var path = LoomShapePath()
-    private var current = CGPoint.zero
-
-    func pathMove(_ point: CGPoint) {
-        path.elements.append(.move(point))
-        current = point
-    }
-
-    func pathLine(_ point: CGPoint) {
-        path.elements.append(.line(point))
-        current = point
-    }
-
-    func pathCurve(_ point: CGPoint, control1: CGPoint, control2: CGPoint) {
-        path.elements.append(.curve(control1, control2, point))
-        current = point
-    }
-
-    func pathQuad(_ point: CGPoint, control: CGPoint) {
-        func third(_ from: CGPoint) -> CGPoint { CGPoint(x: from.x + (control.x - from.x) * 2 / 3, y: from.y + (control.y - from.y) * 2 / 3) }
-        path.elements.append(.curve(third(current), third(point), point))
-        current = point
-    }
-
-    func pathClose() { path.elements.append(.close) }
 }
 
 public extension LoomImageOptions {

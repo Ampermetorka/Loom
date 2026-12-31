@@ -6,7 +6,7 @@ use crate::program::Program;
 use crate::ramp::{Ramp, premultiplied};
 use crate::resample::Band;
 use crate::sampler::{Line, Sampler};
-use crate::shape::{Row, Shape, around, joined, overlap};
+use crate::shape::{Bounds, Row, Shape, around, joined, overlap};
 use crate::strips::{share, workers};
 use std::ops::Range;
 
@@ -131,12 +131,14 @@ fn read_picture<'a>(
     page: &Page,
     images: &[Image<'a>],
 ) -> Result<Option<(Shape, Sampler<'a>)>, Error> {
-    let (transform, inverse, rect, frame) = (program.place()?, program.place()?, program.bounds()?, program.array()?);
-    let (quality, shown) = (program.quality()?, program.array()?);
+    let (transform, inverse, rect, frame) = (program.place()?, program.place()?, Bounds::rect(program.array()?), program.array()?);
+    let quality = program.quality()?;
     let index = program.count()?;
     let Some(shape) = Shape::new(crate::shape::Kind::Rect, &rect, &transform, inverse, frame) else { return Ok(None) };
     let Some(visible) = visible(&shape, page) else { return Ok(None) };
     let image = images.get(index).copied().ok_or(Error::BadImage)?;
+    let (columns, rows) = &visible;
+    let shown = Bounds::rect([columns.start as f64, rows.start as f64, columns.len() as f64, rows.len() as f64]).applying(&inverse);
     Ok(Sampler::new(image, &rect, quality, inverse, &visible, shown).map(|sampler| (shape, sampler)))
 }
 
@@ -156,15 +158,12 @@ fn read_step<'a>(program: &mut Program<'a>, page: &Page, images: &[Image<'a>]) -
     match program.count()? {
         kind @ 0..=2 => {
             let source = if kind == 0 { Source::Clear } else { Source::Color(premultiplied(program.color()?)) };
-            let hole = kind == 2 && program.flag()?;
             let (transform, inverse) = (program.place()?, program.place()?);
-            let mut shape = program.shape(&transform, inverse)?;
-            if hole {
-                let hole = program.shape(&transform, inverse)?;
-                if let Some(shape) = &mut shape {
-                    shape.hole = hole.map(Box::new);
-                }
-            }
+            let shape = if kind == 2 {
+                program.ellipse_stroke(&transform, inverse)?
+            } else {
+                program.shape(&transform, inverse)?
+            };
             Ok(shape.and_then(|shape| step(source, Some(shape))))
         }
         3 => Ok(read_picture(program, page, images)?

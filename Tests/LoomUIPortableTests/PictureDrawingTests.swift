@@ -104,6 +104,22 @@ final class PictureDrawingTests: XCTestCase {
         XCTAssertEqual([pixel(0, 0), pixel(6, 0), pixel(0, 9), pixel(9, 0), pixel(5, 5)], [[0, 0, 255, 255], [0, 0, 255, 255], clear, clear, clear])
     }
 
+    func testQuadraticAndCubicMasksGiveTheSamePixels() throws {
+        for theme in [LoomTheme.light, .dark] {
+            for scale: CGFloat in [1, 1.5, 2] {
+                func clipped(_ path: String) throws -> [UInt8] {
+                    var drawing = LoomPictureDrawing(size: CGSize(width: 16, height: 12), scale: scale)
+                    drawing.clip(to: CGRect(x: 1.5, y: 1, width: 13, height: 10), path: path, box: CGSize(width: 6, height: 6))
+                    drawing.fill(drawing.bounds, theme.color(nil, default: "text"))
+                    return try XCTUnwrap(LoomSoftwarePicture(drawing, packedRows: true, grid: { _ in nil })).pixels
+                }
+                let pixels = try clipped("M0 0Q3 6 6 0Z")
+                XCTAssertTrue(pixels.contains { $0 != 0 })
+                XCTAssertEqual(pixels, try clipped("M0 0C2 4 4 4 6 0Z"))
+            }
+        }
+    }
+
     func testColorsOfAGradientHavePlaces() throws {
         var drawing = LoomPictureDrawing(size: CGSize(width: 1, height: 10))
         drawing.fillGradient([red, blue], locations: [1, 0.6], from: .zero, to: CGPoint(x: 0, y: 10))

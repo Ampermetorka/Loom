@@ -35,9 +35,10 @@ extension LoomPicturePixel {
 }
 
 extension LoomShapePath {
-    var layerElements: [Double] {
+    func layerElements(mask: Bool = false) -> [Double] {
         var numbers: [Double] = []
-        numbers.reserveCapacity(elements.count * 3)
+        numbers.reserveCapacity(elements.count * 3 + (mask ? 2 : 0))
+        if mask { numbers += [0, Double(elements.count)] }
         func point(_ p: CGPoint) {
             numbers.append(Double(p.x))
             numbers.append(Double(p.y))
@@ -266,7 +267,7 @@ final class LoomLayerRaster {
         let style = LoomPicturePathStyle(fill: LoomPicturePixel(look.fill), stroke: LoomPicturePixel(look.stroke),
                                          width: Double(look.lineWidth), miter: Double(look.miterLimit), start: Double(look.strokeStart), end: Double(look.strokeEnd),
                                          cap: UInt32(look.cap.rawValue), join: UInt32(look.join.rawValue), even_odd: look.rule == .evenOdd)
-        let path = look.path.layerElements
+        let path = look.path.layerElements()
         _ = canvas.layer.use { loom_picture_layer_path($0, LoomPictureTransform(transform), style, path, path.count) }
     }
 

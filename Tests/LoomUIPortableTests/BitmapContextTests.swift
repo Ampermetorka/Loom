@@ -59,8 +59,7 @@ final class BitmapContextTests: XCTestCase {
 
     func testARoundPathCutsTheCornersOfTheClip() throws {
         let round = LoomShapePath(roundedRect: page, cornerWidth: 2, cornerHeight: 2, transform: nil)
-        let circle = try XCTUnwrap(LoomShapeCoverage(.roundedRect(page, 2), transform: .identity))
-        let exact = LoomShapeCoverage.joined([circle], evenOdd: false, width: 8, height: 4)
+        let exact = LoomPixelProgram.joined([(.roundedRect(page, 2), .identity)], evenOdd: false, width: 8, height: 4)
         let rows = try filled { context in
             context.addPath(round)
             context.clip()

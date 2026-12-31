@@ -14,13 +14,11 @@ final class LoomBitmapContext: LoomDrawingContext {
         var blend = LoomPictureDrawing.Blend.normal
     }
 
-    private typealias Outline = (shape: LoomShapeCoverage.Shape, transform: CGAffineTransform)
-
     private var picture: LoomSoftwarePicture
     private var state: State
     private var saved: [State] = []
     private var layers: [(under: LoomSoftwarePicture, state: State, saved: Int)] = []
-    private var path: [Outline] = []
+    private var path: [LoomPixelProgram.Outline] = []
     private var allowsAntialiasing = true
     private var isWhole = true
 
@@ -62,14 +60,13 @@ final class LoomBitmapContext: LoomDrawingContext {
     func setShouldSmoothFonts(_ smooths: Bool) {}
     func addRect(_ rect: CGRect) { path.append((.rect(rect), device)) }
     func addRects(_ rects: [CGRect]) { rects.forEach(addRect) }
-    func addPath(_ path: CGPath) { self.path.append((.path(LoomPathArea(path.mapped { [device] in $0.applying(device) })), .identity)) }
+    func addPath(_ path: CGPath) { self.path.append((.path(path.mapped { [device] in $0.applying(device) }.layerElements(mask: true)), .identity)) }
 
     func clip(to rect: CGRect) { clip([(.rect(rect), device)], snaps: isCrisp) }
     func clip(to rect: CGRect, cornerRadius: CGFloat) { clip([(cornerRadius > 0 ? .roundedRect(rect, cornerRadius) : .rect(rect), device)], snaps: isCrisp) }
     func clip(to rects: [CGRect]) { clip(rects.map { (.rect($0), device) }) }
 
     func clip(using rule: LoomPathFillRule) {
-        for case let (.path(area), _) in path { area.evenOdd = rule == .evenOdd }
         clip(path, evenOdd: rule == .evenOdd, snaps: isCrisp)
     }
 
@@ -125,16 +122,20 @@ final class LoomBitmapContext: LoomDrawingContext {
 
     func makeImage() -> LoomPixelImage? { isWhole ? picture.grid.image : nil }
 
-    private func clip(_ shapes: [Outline], evenOdd: Bool = false, snaps: Bool = false) {
+    private func clip(_ shapes: [LoomPixelProgram.Outline], evenOdd: Bool = false, snaps: Bool = false) {
         path = []
-        let shapes = shapes.filter { !$0.shape.bounds.isNull }
-        guard !shapes.isEmpty else { return }
-        let frame = shapes.reduce(CGRect.null) { $0.union($1.shape.bounds.applying($1.transform)) }, first = shapes[0].transform
+        var frame = CGRect.null
+        for outline in shapes {
+            let bounds = outline.shape.bounds
+            if !bounds.isNull { frame = frame.union(bounds.applying(outline.transform)) }
+        }
+        guard !frame.isNull else { return }
         state.area = state.area.intersection(snaps ? frame.integral : frame)
         guard state.area.width > 0, state.area.height > 0 else { return state.mask = nil }
+        let first = shapes[0].transform
         if shapes.count == 1, case .rect = shapes[0].shape, first.b == 0 && first.c == 0 || first.a == 0 && first.d == 0, state.area == state.area.integral { return }
-        state.mask = LoomShapeCoverage.joined(shapes.compactMap { LoomShapeCoverage($0.shape, transform: $0.transform) }, evenOdd: evenOdd,
-                                              width: picture.width, height: picture.height, isCrisp: isCrisp, within: state.mask)
+        state.mask = LoomPixelProgram.joined(shapes, evenOdd: evenOdd, width: picture.width, height: picture.height,
+                                             isCrisp: isCrisp, within: state.mask, pathRule: evenOdd)
     }
 }
 #endif

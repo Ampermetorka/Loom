@@ -36,10 +36,6 @@ fn places(transform: &Place) -> Vec<f64> {
         .collect()
 }
 
-fn bounds([x, y, width, height]: Rect) -> [f64; 8] {
-    [x, y, x + width, y + height, x + width / 2.0, y + height / 2.0, width, height]
-}
-
 fn frame([x, y, width, height]: Rect, transform: &Place) -> [f64; 4] {
     let corners =
         [(x, y), (x + width, y), (x, y + height), (x + width, y + height)].map(|(x, y)| point(transform, x, y));
@@ -74,7 +70,7 @@ impl Form {
         }
     }
 
-    fn numbers(&self, transform: &Place) -> Vec<f64> {
+    fn numbers(&self) -> Vec<f64> {
         let mut numbers = match *self {
             Self::Rect(_) => vec![0.0],
             Self::Ellipse(_) => vec![1.0],
@@ -90,8 +86,7 @@ impl Form {
                 return numbers;
             }
         };
-        numbers.extend(bounds(self.rect()));
-        numbers.extend(frame(self.rect(), transform));
+        numbers.extend(self.rect());
         numbers
     }
 
@@ -135,7 +130,7 @@ impl Form {
 
 fn covered(form: &Form, transform: &Place, width: usize, height: usize) -> Vec<f32> {
     let mut values = vec![9.0; width * height];
-    let program = [places(transform), form.numbers(transform)].concat();
+    let program = [places(transform), form.numbers()].concat();
     assert_eq!(coverage(&program, width, height, false, &mut values), Ok(()));
     values
 }
@@ -155,16 +150,11 @@ fn noise(width: usize, height: usize, mut state: u32) -> Vec<u8> {
 
 fn copied(image: Image, rect: Rect, quality: f64, transform: &Place, width: usize, height: usize) -> Vec<u8> {
     let frame = frame(rect, transform);
-    let limits = [width as f64, height as f64];
-    let low = [0, 1].map(|axis| frame[axis].floor().clamp(0.0, limits[axis]));
-    let high = [0, 1].map(|axis| frame[axis + 2].ceil().clamp(low[axis], limits[axis]));
-    let shown = self::frame([low[0], low[1], high[0] - low[0], high[1] - low[1]], &inverted(transform));
     let mut program = vec![0.0, 1.0, 1.0, 3.0];
     program.extend(places(transform));
-    program.extend(bounds(rect));
+    program.extend(rect);
     program.extend(frame);
     program.push(quality);
-    program.extend(shown);
     program.push(0.0);
     let page = Page { width, height, bytes_per_row: width * 4, is_opaque: false };
     let mut pixels = vec![0; width * height * 4];
@@ -257,7 +247,7 @@ fn a_small_fill_blends_fractional_edges_inside_the_clip() {
     let clip = Clip { columns: 1..3, rows: 0..3, mask: None, is_crisp: false };
     let mut program = vec![0.0, 0.0, 0.5, 1.0, 1.0, 0.0, 0.0, 0.5];
     program.extend(places(&IDENTITY));
-    program.extend(Form::Rect([0.25, 0.5, 2.5, 2.0]).numbers(&IDENTITY));
+    program.extend(Form::Rect([0.25, 0.5, 2.5, 2.0]).numbers());
     let mut pixels = [0, 0, 255, 255].repeat(15);
     draw(&mut pixels, &page, &program, &[], Some(&clip)).unwrap();
     let red = [0, 32, 24, 0, 0, 0, 64, 48, 0, 0, 0, 32, 24, 0, 0];
@@ -293,8 +283,9 @@ fn turned_and_reflected_shapes_match_the_sample_grid() {
         let [x, y, width, height] = rects[2];
         let grown = |by: f64| Form::Ellipse([x - by, y - by, width + by * 2.0, height + by * 2.0]);
         let (outer, inner) = (grown(0.75), grown(-0.75));
-        let mut program = vec![0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0];
-        program.extend([places(transform), outer.numbers(transform), inner.numbers(transform)].concat());
+        let mut program = vec![0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0];
+        program.extend(places(transform));
+        program.extend([x, y, width, height, 1.5]);
         let page = Page { width: 12, height: 10, bytes_per_row: 48, is_opaque: false };
         let mut pixels = vec![0; 480];
         assert_eq!(draw(&mut pixels, &page, &program, &[], None), Ok(()));

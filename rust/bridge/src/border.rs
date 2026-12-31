@@ -1908,20 +1908,37 @@ mod tests {
     fn path_data_returns_the_exact_prefix_and_required_space() {
         let text = b"M-0 0.9007199254740993 2 3 A0 5 0 014 5L6";
         let mut output = [0.; 9];
-        let parse = |values: &mut [f64]| loom_path_data(text.as_ptr(), text.len(), values.as_mut_ptr(), values.len());
+        let parse = |values: &mut [f64]| loom_path_data(text.as_ptr(), text.len(), Default::default(), values.as_mut_ptr(), values.len());
         let size = parse(&mut output[..8]);
         assert_eq!((size.length, size.whole), (9, false));
         assert!(!parse(&mut output).whole);
         assert_eq!(output.map(f64::to_bits), [0., -0., 0.9007199254740993, 1., 2., 3., 1., 4., 5.].map(f64::to_bits));
         let out = output.as_mut_ptr();
-        assert_eq!(loom_path_data(out.cast(), 8, out, 9).length, 0);
+        assert_eq!(loom_path_data(out.cast(), 8, Default::default(), out, 9).length, 0);
+    }
+
+    #[test]
+    fn path_data_produces_layer_curves_and_placed_mask_commands() {
+        let text = b"M0 0 Q3 6 6 0 Z";
+        let read = |target, values: &mut [f64]| loom_path_data(text.as_ptr(), text.len(), target, values.as_mut_ptr(), values.len());
+        let mut out = [0.; 13];
+        let target = PathTarget { kind: 1, ..Default::default() };
+        let size = read(target, &mut out);
+        assert_eq!((size.whole, size.length), (true, 11));
+        assert_eq!(&out[..11], &[0., 0., 0., 3., 2., 4., 4., 4., 6., 0., 4.]);
+        let target = PathTarget { kind: 2, x: 1., y: 20., width: 12., height: 12., box_width: 6., box_height: 6. };
+        assert_eq!(read(target, &mut out[..4]).length, 13);
+        assert!(read(target, &mut out).whole);
+        assert_eq!(out, [0., 3., 0., 1., 20., 2., 5., 12., 9., 12., 13., 20., 3.]);
+        assert!(loom_pixels::bounds(&out).unwrap().is_some());
+        assert!(!read(PathTarget { box_width: 0., ..target }, &mut out).whole);
     }
 
     #[test]
     fn path_data_limits_the_whole_string_instead_of_one_coordinate() {
         let mut text = format!("M1.{} 1", "0".repeat(loom_vectors::path::MAX_BYTES - 5));
         let mut values = [0.; 3];
-        let mut parse = |s: &str| loom_path_data(s.as_ptr(), s.len(), values.as_mut_ptr(), values.len());
+        let mut parse = |s: &str| loom_path_data(s.as_ptr(), s.len(), Default::default(), values.as_mut_ptr(), values.len());
         assert!(parse(&text).whole);
         text.push(' ');
         assert_eq!(parse(&text).length, 0);
@@ -3540,12 +3557,10 @@ mod picture_tests {
     #[test]
     fn joined_picture_masks_preserve_fractional_edges_and_winding() {
         let place = [1., 0., 0., 1., 0., 0.];
-        let bounds = [0.25, 0., 2., 1., 1.125, 0.5, 1.75, 1.];
         let mut shape = Vec::from(place);
         shape.extend(place);
         shape.push(0.);
-        shape.extend(bounds);
-        shape.extend(&bounds[..4]);
+        shape.extend([0.25, 0., 1.75, 1.]);
         assert_eq!(
             PictureBitmap::coverage([2, 1], false, &shape).unwrap(),
             [0.75, 1.]
@@ -3571,7 +3586,7 @@ mod picture_tests {
         for _ in 0..2 {
             program.extend([1., 0., 0., 1., 0., 0.]);
         }
-        program.extend([0., 0., 0., 2., 1., 1., 0.5, 2., 1., 0., 0., 2., 1.]);
+        program.extend([0., 0., 0., 2., 1.]);
         let mask = [1.0, 0.5];
         let paint = |count| {
             let clip = PictureClip {
@@ -4130,18 +4145,40 @@ struct PathSize {
     whole: bool,
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct PathTarget {
+    kind: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    box_width: f64,
+    box_height: f64,
+}
+
 struct PathOutput<'a> {
     values: &'a mut [f64],
     length: usize,
+    count: usize,
+    cubic: bool,
+    place: Option<loom_render::geometry::Affine>,
+    start: [f64; 2],
+    last: [f64; 2],
 }
 
 impl PathOutput<'_> {
     fn put<const N: usize>(&mut self, command: [f64; N]) {
+        self.count += 1;
         let end = self.length + N;
         if let Some(out) = self.values.get_mut(self.length..end) {
             out.copy_from_slice(&command);
         }
         self.length = end;
+    }
+
+    fn point(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        self.place.map_or([x, y], |t| t.apply(x, y).into())
     }
 }
 
@@ -4150,24 +4187,71 @@ impl loom_vectors::path::PathSink for PathOutput<'_> {
     const MAX_NUMBER_BYTES: usize = loom_vectors::path::MAX_BYTES;
 
     fn coordinate_count(&self) -> usize { 0 }
-    fn move_to(&mut self, [x, y]: [f64; 2]) { self.put([0., x, y]); }
-    fn line_to(&mut self, [x, y]: [f64; 2]) { self.put([1., x, y]); }
-    fn quad_to(&mut self, [a, b]: [f64; 2], [x, y]: [f64; 2]) { self.put([2., a, b, x, y]); }
-    fn cubic_to(&mut self, [a, b]: [f64; 2], [c, d]: [f64; 2], [x, y]: [f64; 2]) {
-        self.put([3., a, b, c, d, x, y]);
+    fn move_to(&mut self, p: [f64; 2]) {
+        self.start = p;
+        self.last = p;
+        let [x, y] = self.point(p);
+        self.put([0., x, y]);
+    }
+    fn line_to(&mut self, p: [f64; 2]) {
+        self.last = p;
+        let [x, y] = self.point(p);
+        self.put([1., x, y]);
+    }
+    fn quad_to(&mut self, control: [f64; 2], p: [f64; 2]) {
+        if !self.cubic {
+            self.put([2., control[0], control[1], p[0], p[1]]);
+            return;
+        }
+        let third = |from: [f64; 2]| std::array::from_fn(|i| {
+            if self.place.is_some() {
+                (from[i] + control[i] * 2.) / 3.
+            } else {
+                from[i] + (control[i] - from[i]) * 2. / 3.
+            }
+        });
+        self.cubic_to(third(self.last), third(p), p);
+    }
+    fn cubic_to(&mut self, first: [f64; 2], second: [f64; 2], p: [f64; 2]) {
+        self.last = p;
+        let [a, b] = self.point(first);
+        let [c, d] = self.point(second);
+        let [x, y] = self.point(p);
+        self.put([if self.place.is_some() { 2. } else { 3. }, a, b, c, d, x, y]);
     }
     fn continue_arc(&mut self) {}
-    fn close(&mut self) { self.put([4.]); }
+    fn close(&mut self) {
+        if self.place.is_some() {
+            self.last = self.start;
+            self.put([3.]);
+        } else {
+            self.put([4.]);
+        }
+    }
 }
 
 control_calls! {
-    fn loom_path_data(text:*const u8,length:usize,output:*mut f64,capacity:usize) -> PathSize = Default::default(), {
-        if length > loom_vectors::path::MAX_BYTES || overlaps(text, length, output, capacity) {
+    fn loom_path_data(text:*const u8,length:usize,target:PathTarget,output:*mut f64,capacity:usize) -> PathSize = Default::default(), {
+        if length > loom_vectors::path::MAX_BYTES || target.kind > 2 || overlaps(text, length, output, capacity) {
             return PathSize::default();
         }
         lend(text, length, |text| lend_written(output, capacity, |output| {
-            let mut path = PathOutput { values: output?, length: 0 };
+            let place = if target.kind == 2 {
+                if !(target.box_width > 0. && target.box_height > 0.) { return None; }
+                Some(loom_render::geometry::Affine {
+                    a: target.width / target.box_width, d: -(target.height / target.box_height),
+                    tx: target.x, ty: target.y, ..loom_render::geometry::Affine::IDENTITY
+                })
+            } else { None };
+            let mut path = PathOutput {
+                values: output?, length: if place.is_some() { 2 } else { 0 }, count: 0,
+                cubic: target.kind != 0, place, start: [0.; 2], last: [0.; 2],
+            };
             let whole = loom_vectors::path::read(text?, [0.; 2], usize::MAX, &mut path).is_some();
+            if place.is_some() && path.values.len() >= 2 {
+                path.values[0] = 0.;
+                path.values[1] = path.count as f64;
+            }
             Some(PathSize { length: path.length, whole })
         })).unwrap_or_default()
     };

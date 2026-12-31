@@ -83,7 +83,7 @@ public struct LoomContextCanvas: LoomPaintCanvas {
         switch shape {
         case let .rect(frame): send(operation, LOOM_INK_RECT, frame: frame, width: width)
         case let .ellipse(frame): send(operation, LOOM_INK_ELLIPSE, frame: frame, width: width)
-        case let .path(path): send(operation, LOOM_INK_PATH, width: width, numbers: path.layerElements)
+        case let .path(path): send(operation, LOOM_INK_PATH, width: width, numbers: path.layerElements())
         case let .native(never): switch never {}
         }
     }

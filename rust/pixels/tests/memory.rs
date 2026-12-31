@@ -13,9 +13,8 @@ fn draw_wide_shapes() {
         let mut program = Vec::new();
         for index in 0..3000 {
             let (wide, top) = (WIDTH as f64, f64::from(index / shapes_on_a_row));
-            let bottom = top + 2.0;
             program.extend([1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
-            program.extend([0.0, top, wide, bottom, wide / 2.0, top + 1.0, wide, 2.0, 0.0, top, wide, bottom]);
+            program.extend([0.0, top, wide, 2.0]);
         }
         coverage(&program, WIDTH, HEIGHT, false, &mut whole).unwrap();
         assert_eq!(whole[WIDTH + WIDTH / 2], 1.0);

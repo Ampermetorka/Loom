@@ -162,13 +162,11 @@ fn shapes_cover_the_share_of_64_points() {
             let kind = dice.next(3);
             let (cos, sin) = [(0.8, 0.6), (0.6, -0.8), (1.0, 0.0)][dice.next(if kind == 0 { 2 } else { 3 })];
             let inverse = [cos, -sin, sin, cos, -(cos * x + sin * y), sin * x - cos * y];
-            let far: [f64; 2] = [cos * across + f64::abs(sin) * down, f64::abs(sin) * across + cos * down];
             program.extend([cos, sin, -sin, cos, x, y]);
             program.extend(inverse);
             program.push(kind as f64);
             program.extend((kind == 2).then_some(corner));
-            program.extend([-across, -down, across, down, 0.0, 0.0, across * 2.0, down * 2.0]);
-            program.extend([x - far[0], y - far[1], x + far[0], y + far[1]]);
+            program.extend([-across, -down, across * 2.0, down * 2.0]);
             shapes.push((kind, inverse, [across, down], corner.min(across).min(down)));
         }
         let holds = |x: f64, y: f64| {

@@ -21,6 +21,13 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
+    pub fn rect([min_x, min_y, width, height]: [f64; 4]) -> Self {
+        Self {
+            min_x, min_y, max_x: min_x + width, max_y: min_y + height,
+            mid_x: min_x + width / 2., mid_y: min_y + height / 2., width, height,
+        }
+    }
+
     pub fn applying(&self, transform: &Place) -> [f64; 4] {
         let corners = [
             transform.point(self.min_x, self.min_y),

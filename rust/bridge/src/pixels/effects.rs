@@ -109,21 +109,7 @@ fn disc(corner: usize, side: usize) -> Option<Arc<[u8]>> {
     };
     let fill = [0., 1., 1., 1., 0., 0., 0., 1.];
     let identity = [1., 0., 0., 1., 0., 0.];
-    let ellipse = [
-        1.,
-        x - r,
-        y - r,
-        x + r,
-        y + r,
-        x,
-        y,
-        2. * r,
-        2. * r,
-        x - r,
-        y - r,
-        x + r,
-        y + r,
-    ];
+    let ellipse = [1., x - r, y - r, 2. * r, 2. * r];
     let program = [&fill[..], &identity, &identity, &ellipse].concat();
     let mut bytes = vec![0; page.bytes_per_row * side];
     draw(&mut bytes, &page, &program, &[], None).ok()?;
