@@ -97,8 +97,8 @@ impl Sequence {
         self.joined = scalar == 0x200d;
     }
 
-    fn keep(&self) -> bool {
-        self.text || self.pending
+    fn keep(&self, character: &str) -> bool {
+        self.text || self.pending || text_variant(character)
     }
 }
 pub(super) fn without(source: &str, properties: &[u8]) -> Result<Option<std::string::String>> {
@@ -117,7 +117,7 @@ pub(super) fn without(source: &str, properties: &[u8]) -> Result<Option<std::str
             return Err(Error::InvalidReference);
         }
         if flags & 1 != 0 {
-            if i > 0 && !sequence.keep() {
+            if i > 0 && !sequence.keep(&source[start..i]) {
                 output.push_str(&source[retained..start]);
                 retained = i;
             }
@@ -129,7 +129,7 @@ pub(super) fn without(source: &str, properties: &[u8]) -> Result<Option<std::str
     if facts.next().is_some() {
         return Err(Error::InvalidReference);
     }
-    if !sequence.keep() {
+    if !sequence.keep(&source[start..]) {
         output.push_str(&source[retained..start]);
     } else if retained == 0 {
         return Ok(None);
@@ -247,7 +247,14 @@ fn is_emoji_scalar(ch: char) -> bool {
     (!ch.is_ascii() && loom_strings::emoji_properties(ch) & 3 == 3) || standalone(scalar)
 }
 
+fn text_variant(character: &str) -> bool {
+    character.ends_with('\u{fe0e}') && character.chars().count() == 2
+}
+
 fn is_only_emoji(character: &str) -> bool {
+    if text_variant(character) {
+        return false;
+    }
     let mut needs_variation_selector = false;
     let mut takes_skin_tone = false;
     let mut is_joined = false;
@@ -318,6 +325,21 @@ mod tests {
             ("漢字", None),
         ] {
             assert_eq!(without_native(source).as_deref(), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn text_style_symbols_stay_in_an_admin_title() {
+        for sign in ['⌚', '⌛', '☕'] {
+            let text = format!("A{sign}\u{fe0e}B");
+            assert_eq!(without_native(&text), None);
+            assert_eq!(without(&text, b"BDAB"), Ok(None));
+            let mixed = format!("{text}{sign}{sign}\u{fe0f}");
+            assert_eq!(without_native(&mixed).as_deref(), Some(text.as_str()));
+            assert_eq!(
+                without(&mixed, b"BDABDDA").unwrap().as_deref(),
+                Some(text.as_str())
+            );
         }
     }
 
