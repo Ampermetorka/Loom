@@ -91,7 +91,7 @@ pub(super) trait Elements {
         std::iter::successors(Some(index), |i| self.parent(*i))
     }
     fn is_shown(&self, index: usize) -> bool {
-        viewport::active(self.page(), index)
+        super::steps::active(self.page(), index)
     }
     fn scrollable(&self, index: usize) -> bool {
         viewport::scrollable(self.page(), index)

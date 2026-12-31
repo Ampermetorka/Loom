@@ -173,7 +173,7 @@ extension LoomTestScreen {
             case "type", "menu", "focus", "select": reason = view.flatMap(hiddenReason)
             default: reason = nil
             }
-            let repeats = reason != nil && (args.name == "tap" || args.name == "type") ? matches(id).count : 0
+            let repeats = reason != nil && (args.name == "tap" || args.name == "type") ? try listed(id).count : 0
             let packet = LoomRustPacket(.list([
                 .string(args.name), .string(id), .int(view.map { Int($0.kind.rawValue) } ?? -1),
                 .bool(view?.style.secretField.isEmpty == false), .bool(view?.style.disabled == true),
@@ -204,7 +204,7 @@ extension LoomTestScreen {
         case "key":
             guard try press(id) else { throw LoomToolError("unsupported key \(id)") }
         case "scroll":
-            guard let scroll = plan.first ? firstScroll : element(id), scroll.kind.isScroll else {
+            guard let scroll = try plan.first ? listed().first : element(id), scroll.kind.isScroll else {
                 throw LoomToolError("no matching scroll element")
             }
             try plan.checkTarget()
@@ -243,9 +243,9 @@ extension LoomTestScreen {
         try checkRuntime()
     }
 
-    private func planned<Reply: Decodable>(_ id: String, _ argument: Value, on element: Element) throws -> [Reply] {
+    private func planned<Reply: Decodable>(_ id: String, _ argument: Value, on element: Element?) throws -> [Reply] {
         guard let page = runtime.handle else { throw LoomBridgeError.failed }
-        let instance = runtime.projectedInstance(of: element).map { Value.int(Int(truncatingIfNeeded: $0)) } ?? .null
+        let instance = element.flatMap(runtime.projectedInstance).map { Value.int(Int(truncatingIfNeeded: $0)) } ?? .null
         let reply = try page.use { try LoomToolRequest.send(7, LoomRustPacket(.list([.int(Int(truncatingIfNeeded: $0)), .string(id), instance, argument])).bytes) }
         return try JSONDecoder().decode([Reply].self, from: reply)
     }
@@ -263,44 +263,17 @@ extension LoomTestScreen {
         if let exceeded = runtime.exceeded { throw LoomToolError(exceeded) }
     }
 
-    private func matches(_ id: String) -> [Element] {
-        guard let root = runtime.root else { return [] }
-        var found: [Element] = root.style.id == id ? [root] : []
-        root.forEachDescendant { if $0.style.id == id && !$0.isInactiveAlternative { found.append($0) } }
-        return found
+    private func listed(_ id: String? = nil) throws -> [Element] {
+        let instances: [UInt64] = try planned(id ?? "", .bool(id == nil), on: nil)
+        return instances.compactMap { runtime.projectedElement(instance: $0) }
     }
 
     @_spi(LoomDesktop) public func firstScrollable(includeHorizontal: Bool) -> Element? {
-        guard let root = runtime.root else { return nil }
-        func visit(_ element: Element) -> Element? {
-            if element.kind == .scroll || includeHorizontal && element.kind == .hscroll, element.furthestScrollOffset > 0, isVisible(element) { return element }
-            for child in element.children where element.hostsChosenAlternative(child) {
-                if let match = visit(child) { return match }
-            }
-            return nil
-        }
-        return visit(root)
-    }
-
-    @_spi(LoomDesktop) public func element(_ id: String) -> Element? {
-        guard let root = runtime.root, let first = LoomInputLookup.element(id: id, in: root) else { return nil }
-        return first.frame.isEmpty ? matches(id).first { !$0.frame.isEmpty } ?? first : first
+        (try? listed())?.first { (includeHorizontal || $0.kind == .scroll) && $0.furthestScrollOffset > 0 && isVisible($0) }
     }
 
     private func frame(of element: Element) -> CGRect {
         LoomFocusTraversal.absoluteFrame(element).offsetBy(dx: 0, dy: pinShift(element))
-    }
-
-    private var firstScroll: Element? {
-        func visit(_ element: Element) -> Element? {
-            guard !element.style.hidden else { return nil }
-            if element.kind.isScroll { return element }
-            for child in element.children where element.hostsChosenAlternative(child) {
-                if let found = visit(child) { return found }
-            }
-            return nil
-        }
-        return visit(runtime.root)
     }
 
     private func call(_ name: String, _ values: [Value]) throws -> Value {

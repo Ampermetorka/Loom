@@ -54,6 +54,15 @@ pub(super) fn on_page(bytes: &[u8]) -> Option<Result<String, String>> {
         crate::with_page_snapshot(*page as u64, |snapshot| {
             let runtime = snapshot.session;
             let instances = runtime.instances();
+            let rows = steps::Rows {
+                runtime,
+                page: snapshot.layout,
+            };
+            if let Input::Bool(scrolls) = argument {
+                let listed = rows.listed((!scrolls).then_some(id));
+                let listed: Vec<_> = listed.iter().map(u64::to_string).collect();
+                return Some(Ok(format!("[{}]", listed.join(","))));
+            }
             let at = match instance {
                 Input::Int(instance) => instances
                     .iter()
@@ -64,17 +73,11 @@ pub(super) fn on_page(bytes: &[u8]) -> Option<Result<String, String>> {
                 _ => return None,
             };
             match argument {
-                Input::Int(to) => {
-                    let rows = steps::Rows {
-                        runtime,
-                        page: snapshot.layout,
-                    };
-                    Some(match rows.plan(at, *to) {
-                        Ok(Some((owner, from))) => Ok(format!("[6,{owner},{from},{to}]")),
-                        Ok(None) => Ok("[]".into()),
-                        Err(reason) => Err(format!("cannot move #{id}: {reason}")),
-                    })
-                }
+                Input::Int(to) => Some(match rows.plan(at, *to) {
+                    Ok(Some((owner, from))) => Ok(format!("[6,{owner},{from},{to}]")),
+                    Ok(None) => Ok("[]".into()),
+                    Err(reason) => Err(format!("cannot move #{id}: {reason}")),
+                }),
                 Input::Text(option) => {
                     Some(steps::reveal(runtime, at, id, option).and_then(|row| {
                         if matches!(instance, Input::Null) && row != at {

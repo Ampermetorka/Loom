@@ -602,4 +602,96 @@ Text(count).id("count")
         })
         .unwrap();
     }
+
+    fn listing(source: &str, check: impl Fn(&steps::Rows, &dyn Fn(Option<&str>) -> Vec<String>)) {
+        let env = Environment::default();
+        let options = Options {
+            libraries: &env.libraries,
+            trust: env.trust,
+            prelude: env.prelude.as_ref(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let compiled = files::compile_file(source, &options, false).unwrap();
+        let page = prepare(
+            compiled.document,
+            &env.libraries,
+            &env,
+            compiled.document_functions,
+        )
+        .unwrap();
+        Screen::run(&page, &Scenario::default(), |screen| {
+            let rows = steps::Rows {
+                runtime: &screen.runtime,
+                page: &screen.viewport.page,
+            };
+            let instances = screen.runtime.instances();
+            let ids = |id: Option<&str>| -> Vec<String> {
+                rows.listed(id)
+                    .iter()
+                    .map(|&identity| {
+                        let at = instances.iter().position(|item| item.identity.0 == identity).unwrap();
+                        let id = steps::property(&screen.runtime, at, PropKey::Id).unwrap();
+                        screen.runtime.values().text(id.value).unwrap()
+                    })
+                    .collect()
+            };
+            check(&rows, &ids);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_scenario_lists_shown_scrolls_and_every_shown_element_of_an_id() {
+        listing(
+            r#"VStack {
+    ScrollView { Rect().frame(height: 300) }.frame(height: 30).id("ghost").hidden(true)
+    VStack { ScrollView { Rect().frame(height: 300) }.frame(height: 30).id("under") }.hidden(true)
+    ScrollView {
+        VStack {
+            ScrollView { List { for i in range(200) key i { Text("Row").frame(height: 20).id("row") } } }.frame(height: 80).id("inner")
+            ScrollView(.horizontal) { Rect().frame(width: 1500, height: 20) }.id("strip")
+        }
+    }.frame(height: 200).id("outer")
+    ViewThatFits {
+        Text("a first alternative that is far too long to fit into so narrow a frame").lineLimit(1).id("choice")
+        Text("ok").id("choice")
+    }.frame(width: 80, height: 30)
+    Text("far").offset(y: 4000).id("choice").hidden(true)
+}"#,
+            |rows, ids| {
+                assert_eq!(ids(None), ["outer", "inner", "strip"]);
+                assert_eq!(rows.listed(Some("choice")).len(), 2);
+                let lazy = rows.listed(Some("row")).len();
+                assert!(lazy > 1 && lazy < 200, "{lazy}");
+                assert!(rows.listed(Some("absent")).is_empty());
+            },
+        );
+    }
+
+    #[test]
+    fn a_scenario_lists_a_strip_before_a_column_and_only_the_built_rows_of_a_lazy_list() {
+        listing(
+            r#"VStack {
+    ScrollView(.horizontal) { Rect().frame(width: 1500, height: 60) }.id("strip")
+    ScrollView { List { for i in range(200) key i { Text("Row").frame(height: 20).id("row-\(i)") } } }.frame(height: 100).id("column")
+}"#,
+            |_, ids| {
+                assert_eq!(ids(None), ["strip", "column"]);
+                assert_eq!(ids(Some("row-0")), ["row-0"]);
+                assert!(ids(Some("row-150")).is_empty());
+            },
+        );
+    }
+
+    #[test]
+    fn a_scenario_lists_no_scroll_on_a_page_that_shows_none() {
+        listing(
+            r#"VStack { ScrollView { Text("a") }.hidden(true); Text("b") }"#,
+            |_, ids| assert!(ids(None).is_empty()),
+        );
+    }
 }

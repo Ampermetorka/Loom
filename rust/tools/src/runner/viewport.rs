@@ -209,27 +209,6 @@ pub(super) fn scrollable(page: &PageLayout, i: usize) -> bool {
         .is_some_and(|e| matches!(page.layout.n(e).kind, Kind::Scroll | Kind::HScroll))
 }
 
-pub(super) fn active(page: &PageLayout, i: usize) -> bool {
-    use loom_runtime::layout::tree::NIL;
-    let Some(mut element) = page.element(i) else {
-        return false;
-    };
-    let tree = &page.layout.tree;
-    while let Some(parent) = tree.host(element) {
-        if tree.n(parent).kind == Kind::Fits {
-            let mut chosen = tree.chosen(parent);
-            while chosen != element && chosen != NIL && chosen != parent {
-                chosen = tree.n(chosen).parent;
-            }
-            if chosen != element {
-                return false;
-            }
-        }
-        element = parent;
-    }
-    true
-}
-
 fn clip_rect(f: Frame, w: f64, h: f64) -> Option<Frame> {
     let x = f.x.max(0.);
     let y = f.y.max(0.);
@@ -361,7 +340,7 @@ impl<'a> Viewport<'a> {
         })
     }
     pub(super) fn active(&self, i: usize) -> bool {
-        active(&self.page, i)
+        super::steps::active(&self.page, i)
     }
     fn chosen_part(tree: &mut loom_runtime::layout::tree::Tree, e: u32) -> Option<u32> {
         let mut owner = e;

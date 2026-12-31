@@ -384,7 +384,7 @@ pub fn select_index(
 use loom_compiler::PropKey;
 use loom_runtime::{
     controls::reorder,
-    layout::{page::PageLayout, tree::NIL},
+    layout::{page::PageLayout, tree::{Kind, NIL}},
     model::Value as Runtime,
     session::{EvaluatedProperty, Session},
 };
@@ -420,6 +420,26 @@ pub fn reveal(runtime: &Session<'_>, at: usize, id: &str, option: &str) -> Resul
     Ok(row)
 }
 
+pub fn active(page: &PageLayout, i: usize) -> bool {
+    let Some(mut element) = page.element(i) else {
+        return false;
+    };
+    let tree = &page.layout.tree;
+    while let Some(parent) = tree.host(element) {
+        if tree.n(parent).kind == Kind::Fits {
+            let mut chosen = tree.chosen(parent);
+            while chosen != element && chosen != NIL && chosen != parent {
+                chosen = tree.n(chosen).parent;
+            }
+            if chosen != element {
+                return false;
+            }
+        }
+        element = parent;
+    }
+    true
+}
+
 pub struct Rows<'a, 'doc> {
     pub runtime: &'a Session<'doc>,
     pub page: &'a PageLayout,
@@ -443,6 +463,31 @@ impl Rows<'_, '_> {
     fn flag(&self, index: usize, key: PropKey) -> bool {
         property(self.runtime, index, key)
             .is_some_and(|p| self.runtime.values().truth(p.value).unwrap_or(false))
+    }
+    pub fn listed(&self, id: Option<&str>) -> Vec<u64> {
+        use loom_compiler::NodeKind;
+        let instances = self.runtime.instances();
+        let named = |i: usize, id: &str| {
+            property(self.runtime, i, PropKey::Id).map_or_else(
+                || id.is_empty(),
+                |p| loom_strings::equal(&self.runtime.values().text(p.value).unwrap_or_default(), id),
+            )
+        };
+        let shown = |i: usize| {
+            !std::iter::successors(Some(i), |&i| instances[i].parent.map(|p| p as usize))
+                .any(|i| self.flag(i, PropKey::Hidden))
+        };
+        (0..instances.len())
+            .filter(|&i| match id {
+                Some(id) => named(i, id),
+                None => {
+                    let kind = instances[i].kind;
+                    (kind == NodeKind::Scroll as u8 || kind == NodeKind::Hscroll as u8) && shown(i)
+                }
+            })
+            .filter(|&i| self.page.element(i).is_none() || active(self.page, i))
+            .map(|i| instances[i].identity.0)
+            .collect()
     }
     pub fn reorderable_row(&self, i: usize) -> Option<(usize, usize)> {
         let instances = self.runtime.instances();
