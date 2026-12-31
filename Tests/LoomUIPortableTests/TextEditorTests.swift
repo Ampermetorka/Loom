@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 @testable import LoomUI
@@ -181,7 +182,7 @@ final class TextEditorTests: XCTestCase {
         XCTAssertNil(editor.dragged)
         editor.pointer(.primaryDragged, 59, 10)
         XCTAssertEqual(editor.dragged, "two ")
-        XCTAssertEqual(editor.dropAction(at: CGPoint(x: 1, y: 10), offer: LoomTextDropOffer(copy: true, move: true), fromSelf: true), .move)
+        XCTAssertEqual(editor.dropAction(at: CGPoint(x: 1, y: 10), offer: .init(copy: true, move: true, generic: false), fromSelf: true), .move)
         XCTAssertEqual(editor.base.last, .caret(CGRect(x: 0, y: 0, width: 1, height: 20)))
         XCTAssertTrue(editor.drop(.move, at: CGPoint(x: 1, y: 10), fromSelf: true))
         XCTAssertEqual(editor.string, "two one three")
@@ -192,7 +193,7 @@ final class TextEditorTests: XCTestCase {
 
     func testAReplacedSelectionCannotBeDroppedButAnOutsideCopyStillWorks() {
         let editor = GridEditor("one two")
-        let start = CGPoint(x: 1, y: 10), offer = LoomTextDropOffer(copy: true)
+        let start = CGPoint(x: 1, y: 10), offer = LoomDropOffer(copy: true, move: false, generic: false)
         editor.select(NSRange(4, 3))
         editor.pointer(.primaryDown, 55, 10)
         editor.pointer(.primaryDragged, 25, 10)

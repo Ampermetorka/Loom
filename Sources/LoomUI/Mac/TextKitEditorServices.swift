@@ -1,4 +1,5 @@
 import AppKit
+import CLoomBridge
 import LoomCore
 
 extension LoomTextKitEditor {
@@ -44,11 +45,11 @@ extension LoomTextKitEditor {
 
 extension LoomTextKitEditor: NSDraggingSource {
     public func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        let offer = LoomTextDrop.offer(withinApplication: context == .withinApplication, isEditable: isEditable)
+        let offer = loom_drag_offer(context == .withinApplication, isEditable)
         var operations: NSDragOperation = []
         if offer.copy { operations.insert(.copy) }
         if offer.move { operations.insert(.move) }
-        if offer.delete { operations.insert(.delete) }
+        if offer.remove { operations.insert(.delete) }
         return operations
     }
 
@@ -89,7 +90,7 @@ extension LoomTextKitEditor {
 
     private func dropAction(pasteboard: NSPasteboard, at point: NSPoint, fromSelf: Bool, allowed: NSDragOperation) -> LoomTextDropAction? {
         guard isEditable, pasteboard.availableType(from: [.rtf, .string]) != nil else { return nil }
-        let offer = LoomTextDropOffer(copy: allowed.contains(.copy), move: allowed.contains(.move), generic: allowed.contains(.generic))
+        let offer = LoomDropOffer(copy: allowed.contains(.copy), move: allowed.contains(.move), generic: allowed.contains(.generic))
         return dropAction(at: point, offer: offer, fromSelf: fromSelf)
     }
 

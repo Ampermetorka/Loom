@@ -89,8 +89,20 @@ pub fn removed(dragged: Option<Range<usize>>, moved: bool, length: usize) -> Opt
     dragged.filter(|r| moved && r.end <= length)
 }
 
-pub fn target(index: usize, dragged: Option<&Range<usize>>, same: bool) -> Option<usize> {
-    (!same || (dragged.is_some() && !inside(index, dragged))).then_some(index)
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Hover {
+    pub caret: bool,
+    pub action: Action,
+}
+
+impl Offer {
+    pub fn hover(self, index: usize, dragged: Option<&Range<usize>>, same: bool) -> Hover {
+        if same && (dragged.is_none() || inside(index, dragged)) {
+            return Hover::default();
+        }
+        Hover { caret: true, action: self.action(same) }
+    }
 }
 
 #[repr(C)]
@@ -108,8 +120,12 @@ pub struct Transfer {
 }
 
 impl Transfer {
-    pub fn new(index: usize, moving: Option<Range<usize>>) -> Self {
-        match moving {
+    pub fn new(index: usize, source: Option<Range<usize>>, same: bool, moving: bool, length: usize) -> Self {
+        let source = removed(source, same, length);
+        if same && source.is_none() {
+            return Self { finished: true, ..Self::default() };
+        }
+        match source.filter(|_| moving) {
             Some(range) => Self {
                 destination: after_removal(index, &range),
                 source: range.start,
@@ -304,12 +320,9 @@ impl Pointer {
         removed(self.dragged.take(), moved_away, length)
     }
     pub fn action(&mut self, index: usize, offer: Offer, same: bool) -> Action {
-        self.drop_caret = target(index, self.dragged.as_ref(), same);
-        if self.drop_caret.is_some() {
-            offer.action(same)
-        } else {
-            Action::None
-        }
+        let hover = offer.hover(index, self.dragged.as_ref(), same);
+        self.drop_caret = hover.caret.then_some(index);
+        hover.action
     }
     pub fn perform<H: DropHost>(
         &mut self,
@@ -323,22 +336,17 @@ impl Pointer {
             return false;
         }
         host.unmark();
-        let source = if same {
-            let Some(range) = self.dragged.as_ref().filter(|r| r.end <= host.length()) else {
-                return false;
-            };
-            Some(range.clone())
-        } else {
-            None
-        };
+        let source = self.dragged.clone().filter(|_| same);
+        let mut step = Transfer::new(index, source.clone(), same, action == Action::Move, host.length());
+        if step.finished {
+            return false;
+        }
         let Some((text, length)) = host.content(source.clone()) else {
             return false;
         };
         if same {
             self.dragged = None
         }
-        let moving = removed(source, action == Action::Move, host.length());
-        let mut step = Transfer::new(index, moving.clone());
         if step.grouped {
             host.group(true);
         }
@@ -347,7 +355,7 @@ impl Pointer {
             let accepted = host.replace(range, (!step.erase).then_some(&text), !step.restore);
             step = step.reply(accepted);
         }
-        if let Some(range) = moving.filter(|_| step.restore) {
+        if let Some(range) = source.filter(|_| step.restore) {
             host.select(range, false);
         }
         if step.grouped {

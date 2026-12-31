@@ -1,25 +1,48 @@
 use super::{
-    loom_drag_offer, loom_drop_action, loom_editor_follow, loom_drop_inside, loom_drop_removed,
+    loom_drag_offer, loom_drop_begin, loom_drop_hover, loom_drop_removed, loom_editor_follow,
     loom_text_service,
 };
-use loom_runtime::controls::text_drop::DragOffer;
+use loom_runtime::controls::text_drop::{Action, DragOffer, Offer};
 use loom_runtime::controls::text_checking::{NOT_FOUND, Span};
 use crate::text_tools::EditorPositions;
 
 #[test]
 fn only_a_place_within_the_dragged_text_is_inside() {
-    let inside: Vec<usize> = (3..=8).filter(|&i| loom_drop_inside(i, 4, 3)).collect();
+    let hover = |i| loom_drop_hover(i, 4, 3, true, Offer::default(), true, 0);
+    let inside: Vec<usize> = (3..=8).filter(|&i| !hover(i).caret).collect();
     assert_eq!(inside, [5, 6]);
-    assert!(!loom_drop_inside(5, -1, 0));
+    assert_eq!(hover(5).action, Action::None);
+    assert_eq!(hover(4).action, Action::Move);
+    assert_eq!(hover(7).action, Action::Move);
+    assert!(!loom_drop_hover(5, -1, 0, true, Offer::default(), true, 0).caret);
+    assert!(loom_drop_hover(5, -1, 0, false, Offer::default(), true, 0).caret);
 }
 
 #[test]
 fn text_moves_within_its_editor_and_is_copied_from_elsewhere() {
-    assert_eq!(loom_drop_action(true, true, false, true), 2);
-    assert_eq!(loom_drop_action(true, true, false, false), 1);
-    assert_eq!(loom_drop_action(true, false, false, true), 1);
-    assert_eq!(loom_drop_action(false, false, true, false), 3);
-    assert_eq!(loom_drop_action(false, true, false, false), 0);
+    let action = |copy, movable, generic, same| {
+        let offer = Offer { copy, movable, generic };
+        loom_drop_hover(0, 4, 3, same, offer, false, 0).action
+    };
+    assert_eq!(action(true, true, false, true), Action::Move);
+    assert_eq!(action(true, true, false, false), Action::Copy);
+    assert_eq!(action(true, false, false, true), Action::Copy);
+    assert_eq!(action(false, false, true, false), Action::Generic);
+    assert_eq!(action(false, true, false, false), Action::None);
+}
+
+#[test]
+fn a_drop_rechecks_the_source_after_unmarking_even_for_a_copy() {
+    for moving in [false, true] {
+        assert!(loom_drop_begin(1, -1, 0, true, moving, 6).finished);
+        assert!(loom_drop_begin(1, 4, 3, true, moving, 6).finished);
+        let valid = loom_drop_begin(1, 4, 3, true, moving, 7);
+        assert!(!valid.finished);
+        assert_eq!(valid.erase, moving);
+        assert_eq!(valid.grouped, moving);
+    }
+    let outside = loom_drop_begin(1, -1, 0, false, false, 6);
+    assert!(!outside.finished && !outside.erase && !outside.grouped);
 }
 
 #[test]

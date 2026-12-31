@@ -5267,18 +5267,17 @@ use loom_motion::pages::StageGeometry;
 use loom_runtime::controls::text_drop::{self, Transfer};
 
 control_calls! {
-    fn loom_drop_local(flags:u32) -> text_drop::Offer = Default::default(), text_drop::Offer::local(flags);
     fn loom_drag_offer(within:bool,editable:bool) -> text_drop::DragOffer = Default::default(), text_drop::offer(within,editable);
-    fn loom_drop_action(copy:bool,movable:bool,generic:bool,same:bool) -> u8 = 0, text_drop::Offer{copy,movable,generic}.action(same) as u8;
-    fn loom_drop_inside(index:usize,start:isize,count:usize) -> bool = false, text_drop::inside(index,text_tools::dragged(start,count).as_ref());
-    fn loom_drop_target(index:usize,start:isize,count:usize,same:bool) -> isize = -1,
-        text_drop::target(index,text_tools::dragged(start,count).as_ref(),same).map_or(-1, |i| i as isize);
+    fn loom_drop_hover(index:usize,start:isize,count:usize,same:bool,offer:text_drop::Offer,local:bool,flags:u32) -> text_drop::Hover = Default::default(), {
+        let offer = if local { text_drop::Offer::local(flags) } else { offer };
+        offer.hover(index, text_tools::dragged(start,count).as_ref(), same)
+    };
     fn loom_drop_removed(start:isize,count:usize,moved:bool,length:usize) -> bool = false,
         text_drop::removed(text_tools::dragged(start,count),moved,length).is_some();
     fn loom_editor_follow(positions:text_tools::EditorPositions,delta:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
         positions.follow(delta,length,original,external);
-    fn loom_drop_begin(index:usize,start:isize,count:usize,moving:bool,length:usize) -> Transfer = Transfer{finished:true,..Default::default()},
-        Transfer::new(index,text_drop::removed(text_tools::dragged(start,count),moving,length));
+    fn loom_drop_begin(index:usize,start:isize,count:usize,same:bool,moving:bool,length:usize) -> Transfer = Transfer{finished:true,..Default::default()},
+        Transfer::new(index,text_tools::dragged(start,count),same,moving,length);
     fn loom_drop_reply(step:Transfer,accepted:bool) -> Transfer = Transfer{finished:true,..Default::default()}, step.reply(accepted);
     fn loom_text_service(sends:bool,send_ok:bool,returns:bool,return_ok:bool,selected:bool,editable:bool) -> bool = false,
         text_drop::service(sends.then_some(send_ok),returns.then_some(return_ok),selected,editable);

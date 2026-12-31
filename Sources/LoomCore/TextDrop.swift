@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public enum LoomTextDropAction: UInt8, Equatable {
@@ -8,48 +7,6 @@ public enum LoomTextDropAction: UInt8, Equatable {
     case generic
 }
 
-public struct LoomTextDropOffer {
-    public var copy: Bool
-    public var move: Bool
-    public var generic: Bool
-
-    public init(local modifiers: LoomModifierFlags) {
-        let offer = loom_drop_local(UInt32(truncatingIfNeeded: modifiers.rawValue))
-        self.init(copy: offer.copy, move: offer.move, generic: offer.generic)
-    }
-
-    public init(copy: Bool = false, move: Bool = false, generic: Bool = false) {
-        (self.copy, self.move, self.generic) = (copy, move, generic)
-    }
-}
-
 public enum LoomTextDrop {
     public static let threshold: CGFloat = 3
-
-    public static func isInside(_ index: Int, dragged: NSRange?) -> Bool {
-        loom_drop_inside(index, dragged?.location ?? -1, dragged?.length ?? 0)
-    }
-
-    public static func action(offer: LoomTextDropOffer, fromSelf: Bool) -> LoomTextDropAction {
-        LoomTextDropAction(rawValue: loom_drop_action(offer.copy, offer.move, offer.generic, fromSelf)) ?? .none
-    }
-
-    public static func removedAtTheEnd(_ dragged: NSRange?, movedAway: Bool, length: Int) -> NSRange? {
-        loom_drop_removed(dragged?.location ?? -1, dragged?.length ?? 0, movedAway, length) ? dragged : nil
-    }
-
-    public static func offer(withinApplication: Bool, isEditable: Bool) -> LoomTextDragOffer {
-        let offer = loom_drag_offer(withinApplication, isEditable)
-        return LoomTextDragOffer(copy: offer.copy, move: offer.move, delete: offer.remove)
-    }
-}
-
-public struct LoomTextDragOffer: Equatable {
-    public var copy: Bool
-    public var move: Bool
-    public var delete: Bool
-
-    public init(copy: Bool = false, move: Bool = false, delete: Bool = false) {
-        (self.copy, self.move, self.delete) = (copy, move, delete)
-    }
 }

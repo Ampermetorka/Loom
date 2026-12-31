@@ -20,18 +20,16 @@ typedef struct {
     size_t destination, source, start, length;
     bool grouped, erase, restore, finished, accepted;
 } LoomDropTransfer;
-LoomDropOffer loom_drop_local(uint32_t flags);
 LoomDragOffer loom_drag_offer(bool within, bool editable);
-uint8_t loom_drop_action(bool copy, bool move, bool generic, bool same);
-bool loom_drop_inside(size_t index, intptr_t start, size_t count);
-intptr_t loom_drop_target(size_t index, intptr_t start, size_t count, bool same);
+typedef struct { bool caret; uint8_t action; } LoomDropHover;
+LoomDropHover loom_drop_hover(size_t index, intptr_t start, size_t count, bool same, LoomDropOffer offer, bool local, uint32_t flags);
 bool loom_drop_removed(intptr_t start, size_t count, bool moved, size_t length);
 typedef struct {
     intptr_t anchor, head, caret, press;
     LoomCheckingRange marked, saved, dragged, pending, replacement;
 } LoomEditorPositions;
 LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, intptr_t delta, intptr_t length, intptr_t original, bool external);
-LoomDropTransfer loom_drop_begin(size_t index, intptr_t start, size_t count, bool moving, size_t length);
+LoomDropTransfer loom_drop_begin(size_t index, intptr_t start, size_t count, bool same, bool moving, size_t length);
 LoomDropTransfer loom_drop_reply(LoomDropTransfer step, bool accepted);
 bool loom_text_service(bool sends, bool send_ok, bool returns, bool return_ok, bool selected, bool editable);
 

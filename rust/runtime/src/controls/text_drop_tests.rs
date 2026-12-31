@@ -273,7 +273,7 @@ fn failed_move_restores_selection_and_text() {
 
 #[test]
 fn only_a_rejected_insert_after_removal_needs_restoration() {
-    let move_text = Transfer::new(10, Some(4..7));
+    let move_text = Transfer::new(10, Some(4..7), true, true, 10);
     assert!(move_text.erase && move_text.grouped);
     assert_eq!((move_text.start, move_text.length), (4, 3));
     let refused = move_text.reply(false);
@@ -287,6 +287,6 @@ fn only_a_rejected_insert_after_removal_needs_restoration() {
         let done = restore.reply(success);
         assert!(done.finished && !done.accepted);
     }
-    let copy = Transfer::new(10, None).reply(false);
+    let copy = Transfer::new(10, None, false, false, 10).reply(false);
     assert!(copy.finished && !copy.grouped && !copy.restore && !copy.accepted);
 }
