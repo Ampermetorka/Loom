@@ -16,7 +16,6 @@ impl DropKinds {
     pub const FILES: Self = Self(1);
     pub const IMAGE: Self = Self(2);
     pub const TEXT: Self = Self(4);
-    /// The app's own drag. Not part of `ALL`: a view takes it only by naming it.
     pub const APP: Self = Self(8);
     pub const ALL: Self = Self(7);
     const NAMES: [(&'static str, Self); 4] = [

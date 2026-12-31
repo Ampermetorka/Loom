@@ -4490,10 +4490,10 @@ impl<'doc> Page<'doc> {
             return Ok(false);
         }
         self.drag_over_live(point, contents, surface, host)?;
-        Ok(self
-            .interaction
-            .as_ref()
-            .is_some_and(|state| !state.drops.is_empty()))
+        let Some(state) = &mut self.interaction else { return Ok(false) };
+        let lands_here = !contents.kinds.overlaps(DropKinds::APP)
+            || state.view.drop_target(point, |target| lands(target, contents.kinds)).is_some();
+        Ok(lands_here && !state.drops.is_empty())
     }
 
     fn drag_over_live(

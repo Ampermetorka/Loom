@@ -1,10 +1,12 @@
 import AppKit
 import LoomCore
 
-/// The source of a drag the app started itself. Only such an object makes a drag `app`: AppKit gives no source for another program's drag.
-/// The session also puts `org.loom.app-drag` on its pasteboard, so that the views are asked at all.
 public protocol LoomAppDragSource: NSDraggingSource {
     var appDragToken: String { get }
+}
+
+public extension NSPasteboard.PasteboardType {
+    static let loomAppDrag = Self("org.loom.app-drag")
 }
 
 extension LoomDropContents {
@@ -27,15 +29,14 @@ extension LoomDropContents {
     }
 
     static let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
-    static let appDrag = NSPasteboard.PasteboardType("org.loom.app-drag")
-    static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string, appDrag]
+    static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string, .loomAppDrag]
 
     static func types(_ kinds: UInt8) -> [NSPasteboard.PasteboardType] {
         var types: [NSPasteboard.PasteboardType] = []
         if kinds & DropKinds.files != 0 { types += [.fileURL, filenames] }
         if kinds & DropKinds.image != 0 { types += [.tiff, .png] }
         if kinds & DropKinds.text != 0 { types.append(.string) }
-        if kinds & DropKinds.app != 0 { types.append(appDrag) }
+        if kinds & DropKinds.app != 0 { types.append(.loomAppDrag) }
         return types
     }
 }

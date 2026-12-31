@@ -546,3 +546,24 @@ fn a_list_scrolls_under_a_resting_app_drag_as_time_passes() {
     p.step(&[], &[], Surface { now: 0.5, ..surface() }, &mut Room).unwrap();
     assert!(first > 0. && top(&p) > first, "{first} {}", top(&p));
 }
+
+#[test]
+fn an_app_drag_is_followed_over_the_whole_list_but_taken_only_where_it_lands() {
+    let mut p = page(
+        r#"state seen = ""
+        ZStack(alignment: .topLeading) {
+            for i in range(2) key i {
+                ZStack {
+                    Rect().onTap { seen = "tap" }
+                    ZStack {}.fillWidth().fillHeight().dropKinds("app").onDrop { seen = seen + " drop " + text }.disabled(i == 1)
+                }.frame(width: 100, height: 100).margin(leading: i * 100)
+            }
+        }.frame(width: 400, height: 300).dropKinds("app").onDropHover { seen = seen + (hovering ? "in" : " out") }"#,
+        Trust::App,
+    );
+    assert!(over(&mut p, 50., 50., &app_drag()));
+    assert!(!over(&mut p, 150., 50., &app_drag()));
+    assert_eq!(seen(&p), "in");
+    assert!(drop_at(&mut p, 50., 50., &app_drag()));
+    assert_eq!(seen(&p), "in drop token out");
+}

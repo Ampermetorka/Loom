@@ -128,7 +128,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             app.platformView.updateNow()
             let drag = ShieldDraggingInfo(files: [], location: host.convert(CGPoint(x: 40, y: 20), to: nil), window: window)
             drag.draggingPasteboard.clearContents()
-            drag.draggingPasteboard.setString("token", forType: NSPasteboard.PasteboardType("org.loom.app-drag"))
+            drag.draggingPasteboard.setString("token", forType: .loomAppDrag)
             XCTAssertEqual(host.draggingEntered(drag), [], "another program can write the type, it has no source here")
             host.draggingExited(drag)
             drag.draggingSource = AppDrag()
