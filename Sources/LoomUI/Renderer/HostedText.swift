@@ -6,14 +6,6 @@ public final class HostedText {
         let span: Span, ink: Ink?
         let x: Double, baseline: Double, line: Int
         let units: Range<Int>, isMark: Bool
-
-        func placed(at origin: CGPoint, _ type: Typesetter, current: Ink) -> Typesetter.Placed {
-            var span = self.span
-            span.ink = ink ?? current
-            let spans = [span], block = type.block(Typesetter.Key(spans: spans, width: .infinity, limit: 1))
-            return Typesetter.Placed(content: Typesetter.Content(spans: spans, marks: []), block: block, align: .start, width: Double(block.size.width),
-                                     origin: CGPoint(x: Double(origin.x) + x, y: Double(origin.y) + baseline - (block.baselines.first ?? 0)))
-        }
     }
 
     enum Step {
@@ -176,18 +168,6 @@ public final class HostedText {
         func holds(_ rect: CGRect) -> Bool { rect.insetBy(dx: 0, dy: -slop).contains(point) }
         return links.filter { $0.frames.contains(where: holds) }.map { Mark(start: $0.range.lowerBound, end: $0.range.upperBound, link: $0.target) }
             + (spoilers.contains(where: holds) ? [Mark(start: 0, end: 0, spoiler: true, shown: 0)] : [])
-    }
-
-    func draw(on c: Canvas, at origin: CGPoint, type: Typesetter, current: Ink, lines: Range<Int>? = nil) {
-        for step in steps {
-            switch step {
-            case let .fill(rect, ink): c.fill(rect.offsetBy(dx: origin.x, dy: origin.y), ink)
-            case let .letters(piece):
-                guard lines?.contains(piece.line) != false else { continue }
-                let placed = piece.placed(at: origin, type, current: current)
-                c.struckText(placed.block, x: Double(placed.origin.x), y: Double(placed.origin.y), width: placed.width, align: placed.align, tint: nil)
-            }
-        }
     }
 }
 

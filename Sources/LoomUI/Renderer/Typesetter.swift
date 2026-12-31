@@ -493,11 +493,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         let region: TextBlock.Region = mark.spoiler && mark.shown == 0 ? .spoiler : .link
         return block.rects(mark.start, mark.end, for: region, origin: origin)
     }
-    var edges: (TextBlock, [Int]) -> [Double]? = { block, bytes in
-        guard block.lines == 1, !block.truncated, !block.runsRightToLeft else { return nil }
-        let end = block.end(0)
-        return bytes.map { $0 == end ? block.widths[0] : block.x(0, $0) }
-    }
     var grown: [(field: Element, untouched: Bool, end: CGFloat)] = []
     private(set) var blocks: [Key: TextBlock] = [:]
     var recorded: [TextBlock]?
@@ -724,14 +719,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         return Content(spans: [span], marks: [], tint: base, lineHeight: lineHeight, secret: secret)
     }
 
-    func badge(_ value: Value) -> Placed? {
-        let rich = LoomSpans.parse(value.asString == nil ? value : .list([.record(["text": value])]))
-        guard !rich.string.isEmpty else { return nil }
-        let content = content(rich, Style().font, palette.ink(nil, "text"), 0, kern: 0, link: nil, shown: 1)
-        let block = block(Key(spans: content.spans, width: .infinity, limit: 1, base: palette.face(Style().font)))
-        return Placed(content: content, block: block, align: .start, width: Double(block.size.width), origin: .zero)
-    }
-
     func content(_ rich: LoomRichText, _ spec: FontSpec, _ base: Ink, _ flags: UInt32, kern: Double, link: ColorRef?, shown: Double, for element: Element? = nil) -> Content {
         let units = rich.string.utf16, length = units.count
         var spans: [Span] = [], marks: [Mark] = [], backgrounds: [LoomSpanBackground<Ink>] = [], pictures: [(name: String, size: CGSize?)] = []
@@ -915,14 +902,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         if let size = hostedControl(element, maxWidth: maxWidth) { return size }
         let s = element.style
         switch element.kind {
-        case .segments:
-            let titles = LoomSegmentOption.read(s.steps)
-            if GlassSetting.active == .gpui, !s.disabled, !titles.isEmpty, MetalGlassSegmentedLayout.isSize(s.glassSize) {
-                let face = Face(family: Palette.system, size: MetalGlassSegmentedLayout.fontSize, weight: 400)
-                let control = MetalGlassSegmentedLayout.controlSize(name: s.glassSize, advances: titles.map { Double(line($0.title, face, Ink(0, 0, 0)).size.width) })
-                return maxWidth.isFinite ? CGSize(width: min(control.width, maxWidth), height: control.height) : control
-            }
-            return SegmentsLayout.measure(element, self, maxWidth: maxWidth)
         case .tokenField:
             let width = maxWidth.isFinite ? maxWidth : 200
             return CGSize(width: width, height: min(tokens(element, width: width).height, LoomTokenFlow.maximumHeight))
