@@ -1799,6 +1799,8 @@ fn sample_rgba16f_ch3<const C0: usize, const C1: usize>(
     ]
 }
 
+// Inlined into every arm of `aberrate_fast`, this kept rustc 1.96 compiling for x86_64-apple-darwin for over 20 minutes.
+#[inline(never)]
 fn aberrate_loops<const LINEAR: bool>(
     to_lin: &FastPow,
     uv: [f32; 2],
