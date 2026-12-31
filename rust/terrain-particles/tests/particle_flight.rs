@@ -208,6 +208,69 @@ fn fixed_system_bounds_include_cards_after_long_flights() -> Result<(), Error> {
 }
 
 #[test]
+fn fixed_system_bounds_cover_short_lived_wander_and_inverted_life_ranges() -> Result<(), Error> {
+    let wandering = Spec {
+        count: 64,
+        area: [2.0; 3],
+        wander: 10.0,
+        life: [0.2; 2],
+        cycle: [0.2; 2],
+        ..Spec::default()
+    };
+    let bounds = wandering.bounds([0.0; 3], [0.0; 3])?;
+    let systems = [System::prepare(&wandering, [0.0; 3], [0.0; 3], None)?];
+    let batch = Batch::new(&systems, &frame(0.0), None)?;
+    let mut cards = Vec::new();
+    batch.step_range(0..batch.len(), &mut cards)?;
+    assert!(cards.iter().any(|card| card.centre[0].abs() > 7.0));
+    for card in &cards {
+        for axis in 0..3 {
+            assert!(
+                (bounds.lo[axis]..=bounds.hi[axis]).contains(&card.centre[axis]),
+                "axis={axis} centre={} bounds=[{}, {}]",
+                card.centre[axis],
+                bounds.lo[axis],
+                bounds.hi[axis]
+            );
+        }
+    }
+
+    let long_wander = Spec {
+        wander: 10.0,
+        life: [60.0; 2],
+        cycle: [60.0; 2],
+        ..wandering
+    };
+    let long_bounds = long_wander.bounds([0.0; 3], [0.0; 3])?;
+    assert_eq!(long_bounds, bounds);
+
+    let inverted = Spec {
+        count: 32,
+        velocity_low: [0.0, -150.0, 0.0],
+        velocity_high: [0.0, -150.0, 0.0],
+        life: [10.0, 2.0],
+        cycle: [10.0, 10.0],
+        ..Spec::default()
+    };
+    let centre = [0.0, 1500.0, 0.0];
+    let inverted_bounds = inverted.bounds(centre, [0.0; 3])?;
+    let systems = [System::prepare(&inverted, centre, [0.0; 3], None)?];
+    let batch = Batch::new(&systems, &frame(0.0), None)?;
+    batch.step_range(0..batch.len(), &mut cards)?;
+    assert!(cards.iter().any(|card| card.centre[1] < 400.0));
+    for card in &cards {
+        assert!(
+            (inverted_bounds.lo[1]..=inverted_bounds.hi[1]).contains(&card.centre[1]),
+            "centre={} bounds=[{}, {}]",
+            card.centre[1],
+            inverted_bounds.lo[1],
+            inverted_bounds.hi[1]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_clock_stays_continuous_when_it_wraps() -> Result<(), Error> {
     let spec = Spec {
         count: 60,
