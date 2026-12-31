@@ -176,7 +176,10 @@ impl Page {
     }
 
     fn hosted(source: &str, size: [f64; 2], values: &[(&str, Vec<u8>)], fonts: Vec<u8>, app: extern "C" fn(u64, u32, u64, usize)) -> Self {
-        let (id, slots) = test_page::open(source, values, fonts, app);
+        Self::shown(size, test_page::open(source, values, fonts, app))
+    }
+
+    fn shown(size: [f64; 2], (id, slots): (u64, Vec<String>)) -> Self {
         let mut page = Self {
             id,
             size,

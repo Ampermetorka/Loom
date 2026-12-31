@@ -56,6 +56,16 @@ pub(super) fn open(
     fonts: Vec<u8>,
     app: extern "C" fn(u64, u32, u64, usize),
 ) -> (u64, Vec<String>) {
+    open_with(source, values, fonts, app, &[])
+}
+
+pub(super) fn open_with(
+    source: &str,
+    values: &[(&str, Vec<u8>)],
+    fonts: Vec<u8>,
+    app: extern "C" fn(u64, u32, u64, usize),
+    modes: &[&str],
+) -> (u64, Vec<String>) {
     let mut libraries = Libraries::standard();
     libraries.declare(
         Library::from_json(r#"{"name": "app", "functions": [{"name": "room", "access": "app"}]}"#)
@@ -108,21 +118,10 @@ pub(super) fn open(
     });
     let state = list(&sources.chain(given).collect::<Vec<_>>());
     let record = vec![7, 0, 0, 0, 0];
-    let config = [
-        b"LPI1".to_vec(),
-        list(&[
-            surface,
-            bindings,
-            state,
-            record,
-            vec![0],
-            flag(true),
-            text("drawsPins"),
-            text("fonts"),
-            fonts,
-        ]),
-    ]
-    .concat();
+    let mut settings = vec![surface, bindings, state, record, vec![0], flag(true), text("drawsPins")];
+    settings.extend(modes.iter().map(|mode| text(mode)));
+    settings.extend([text("fonts"), fonts]);
+    let config = [b"LPI1".to_vec(), list(&settings)].concat();
     let opened = loom_bridge::loom_page_open_hosted(
         bytes.as_ptr(),
         bytes.len(),

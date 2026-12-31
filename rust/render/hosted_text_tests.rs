@@ -18,7 +18,10 @@ extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
 fn opened(source: &str, fonts: Vec<u8>) -> Page {
     crate::desktop::fonts::loom_host_on_fonts(changed);
     ASKED.lock().unwrap().clear();
-    let mut page = Page::hosted(source, PAGE, &[], fonts, app);
+    placed(Page::shown(PAGE, test_page::open_with(source, &[], fonts, app, &["drawsTexts"])))
+}
+
+fn placed(mut page: Page) -> Page {
     let options = [flag(true), flag(true), flag(true), int(250), int(16384), int(64), flag(true), list(&[])];
     page.request(&[text("place"), page.surface(), list(&options), list(&[]), list(&[]), flag(false), int(0), vec![0]]);
     page.frame(0.5);
@@ -86,9 +89,20 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
     for content in [
         r#"Text("").secretText("word")"#,
         r#"Text(spans: [["text": "x", "image": "photo"], ["text": " and words"]])"#,
+        r#"Text(spans: [["text": "x", "host": "caption", "gen": 1]])"#,
     ] {
         assert!(open(content) > 0, "{content}");
     }
+}
+
+#[test]
+fn a_page_whose_app_measures_its_texts_still_asks_it_after_another_page_drew_its_own() {
+    let _guard = exclusive();
+    let source = r#"VStack { Text("Plain words") Segments(titles: ["One"], selected: 0) }"#;
+    drop(opened(source, vec![0]));
+    assert_eq!(asked_texts(), 0);
+    placed(Page::hosted(source, PAGE, &[], vec![0], app));
+    assert!(asked_texts() > 0);
 }
 
 #[test]

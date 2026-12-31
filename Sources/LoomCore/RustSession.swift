@@ -1210,6 +1210,7 @@ public final class LoomRustSession {
     func prepareLayout(_ layout: LoomHostLayout) -> Bool {
         guard thread == ObjectIdentifier(Thread.current), !measuringLeaf, handle != nil, permitsPageSession else { return false }
         if owner == nil, layout.hostedSession !== self, text !== layout.measurer { text = layout.measurer; layoutRevision &+= 1 }
+        giveFonts()
         if root.subtreeInvalidated {
             guard handle?.observe([.string("invalidateLayout")]) != nil else { return false }
             root.subtreeInvalidated = false
@@ -1328,6 +1329,7 @@ public final class LoomRustSession {
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
+        if text is LoomHostLinkMeasurer { mode.append(.string("drawsTexts")) }
         if let pageRules { mode += [.string("rules"), .string(pageRules)] }
         givenFonts = (nil, .null)
         if let fonts = newFonts() {

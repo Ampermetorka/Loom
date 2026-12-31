@@ -705,7 +705,7 @@ impl Hosted {
     }
 
     fn measures_texts(&self) -> bool {
-        self.library.is_some() && library::page_texts().is_some()
+        self.library.as_ref().is_some_and(|library| library.draws_texts()) && library::page_texts().is_some()
     }
 
     fn measures(&self, instance: u32, session: &Session<'_>) -> bool {
@@ -719,6 +719,7 @@ impl Hosted {
     }
 
     fn own_title(&self, title: &str, size: f32, weight: Option<&str>, design: Option<&str>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
+        if !self.measures_texts() { return None; }
         let _fonts = self.library.as_ref()?.lend_fonts();
         library::page_titles()?(title, size, weight, design).map(measured)
     }
@@ -1722,6 +1723,10 @@ pub(crate) fn open_with_facts(
                 if only || broken.is_some() {
                     return None;
                 }
+                let (mode, draws_texts) = match mode {
+                    [mode @ .., Input::Text("drawsTexts")] => (mode, true),
+                    _ => (mode, false),
+                };
                 let (deferred, lookup, draws_pins, host_animates) = match mode {
                     [] => (false, false, false, false),
                     [Input::Bool(true)] => (true, false, false, false),
@@ -1762,7 +1767,7 @@ pub(crate) fn open_with_facts(
                 };
                 let (backdrop, phase) = wallpaper(backdrop)?;
                 let library =
-                    std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access));
+                    std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access).with_drawn_texts(draws_texts));
                 library.set_fonts(fonts)?;
                 let mut metrics = Measurements {
                     hosted: Some(Hosted { library: Some(library.clone()), ..Hosted::new(asker, lookup) }),

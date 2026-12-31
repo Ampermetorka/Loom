@@ -2,7 +2,7 @@ use super::{desktop_rows::{self, Flow}, face, resources};
 use loom_render::{
     Frame, Kind,
     page_font::PageFont,
-    page_text::{FieldLines, TextPlace, TextRequest, requested, requested_with_font},
+    page_text::{FieldLines, TextPlace, TextRequest, host_text::host_text_ref, requested, requested_with_font},
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, Session, ShownText, TextAnswer, TextHost,
@@ -39,7 +39,7 @@ thread_local! {
 pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Option<PageText> {
     let item = session.instances().get(instance as usize)?;
     let props = item.properties.slice(session.properties())?;
-    if item.kind != Kind::Text as u8 {
+    if item.kind != Kind::Text as u8 || host_text_ref(props, session.values()).is_some() {
         return None;
     }
     let (text, spans) = content(session.values(), Kind::Text, props).ok()?;

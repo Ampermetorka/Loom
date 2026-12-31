@@ -373,6 +373,7 @@ pub(super) struct Library {
     fonts: RwLock<Arc<PageFonts>>,
     measured: Arc<Mutex<MeasuredLetters>>,
     sound: Option<std::sync::Arc<super::audio::Seat>>,
+    draws_texts: bool,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -500,6 +501,14 @@ impl Library {
             .asker
             .map(|asker| std::sync::Arc::new(super::audio::Seat::new(asker, trust)));
         Self { sound, ..self }
+    }
+
+    pub(super) fn with_drawn_texts(self, draws_texts: bool) -> Self {
+        Self { draws_texts, ..self }
+    }
+
+    pub(super) fn draws_texts(&self) -> bool {
+        self.draws_texts
     }
 
     pub(super) fn with_sound_of(self, page: &Self) -> Self {
