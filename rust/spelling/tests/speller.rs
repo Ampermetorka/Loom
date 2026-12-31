@@ -220,6 +220,14 @@ fn greek_capitals_use_final_sigma_only_at_the_end_of_a_word() {
 }
 
 #[test]
+fn accents_do_not_turn_a_single_letter_or_initials_into_mistakes() {
+    let speller = latin("SET UTF-8\n", "1\nParis\n");
+    assert_eq!(marked(&speller, "à Paris ÉTS"), [""; 0]);
+    assert_eq!(marked(&speller, "a\u{300} Paris E\u{301}TS"), [""; 0]);
+    assert_eq!(ranges(&speller, "a\u{300} Paris E\u{301}ts"), [9..13]);
+}
+
+#[test]
 fn marks_cover_only_the_wrong_part() {
     let (english, russian) = (
         Speller::of(Script::Latin, english()),
