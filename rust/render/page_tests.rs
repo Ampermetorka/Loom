@@ -847,13 +847,18 @@ fn lines_under_and_through_words_have_the_pixels_of_the_window() {
     );
     for scale in [1u8, 2] {
         beside_the_window(bars, scale.into(), |window, painter| {
-            let mut drawn = 0;
+            let mut drawn = std::collections::HashSet::new();
             for (at, (&[r, g, b, _], &[blue, green, red, _])) in window.iter().zip(painter).enumerate() {
-                drawn += usize::from(r.max(g).max(b) > 0);
+                if r.max(g).max(b) > 0 {
+                    drawn.insert([r.cmp(&g), g.cmp(&b)]);
+                }
                 let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
                 assert!(far <= 1, "{scale}x {at}: {:?}", [r, g, b, red, green, blue]);
             }
-            assert!(drawn > 70 * usize::from(scale * scale), "{drawn}");
+            use std::cmp::Ordering::{Equal, Greater, Less};
+            for line in [[Less, Less], [Greater, Greater], [Equal, Equal]] {
+                assert!(drawn.contains(&line), "{scale}x {line:?} {drawn:?}");
+            }
         });
     }
 }
