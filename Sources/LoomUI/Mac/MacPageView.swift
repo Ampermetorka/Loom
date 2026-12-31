@@ -98,7 +98,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                     if image == nil { layer?.setValue(nil, forKey: "loomMediaRequest") }
                 }
                 layer.setValue(request, forKey: "loomMediaRequest")
-            } else if resource == .picture, ImageLayer.isSymbolName(name), let page = session.handle {
+            } else if resource == .picture, !name.isEmpty, let page = session.handle {
                 var unused: UInt8 = 0
                 guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return layer }
                 var reader = LoomRustReader(bytes), style = Style()
@@ -106,8 +106,10 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 let theme = text.theme
                 let fallback = LoomSymbolStyle.fallback(style.leafImage.symbol, name: name)
                 layer.contentsGravity = ImageLayer.gravity(style.leafImage.mode)
-                layer.contents = ImageLayer.resolvePlain(style, font: leaf.font, foreground: leaf.foreground, name: fallback ?? name,
-                    symbolFallback: fallback, size: frame.size, scale: text.scale, theme: theme, space: nil, tint: ImageLayer.ownTint(style, theme: theme))?.image
+                let picture = ImageLayer.resolvePlain(style, font: leaf.font, foreground: leaf.foreground, name: fallback ?? name,
+                    symbolFallback: fallback, size: frame.size, scale: text.scale, theme: theme, space: nil, tint: ImageLayer.ownTint(style, theme: theme))
+                layer.contentsCenter = picture?.center ?? ImageLayer.fullCenter
+                layer.contents = picture?.image
             } else {
                 layer.contents = text.theme.images?(name)
             }
