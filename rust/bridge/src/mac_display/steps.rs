@@ -685,7 +685,7 @@ pub(super) fn token_field(
         within.push(Some(pose));
     }
 
-    if sample.hint_opacity == 0. { within.extend(typed_label(page, cmd, frame, identity, labels, 14., Some(place(sample.hint_area)), scale)?.map(Some)); }
+    if sample.hint_opacity == 0. { within.extend(typed_label(page, cmd, frame, identity, labels, 14., scale)?.map(Some)); }
     let content = Frame { y: top, height: sample.content, ..frame };
     let mut container = boxed(identity | 2 << 40, instance, content, surface, radius, !sample.bare);
     grows(&mut container, sample.grows[1].as_ref());
@@ -717,15 +717,14 @@ pub(super) fn fins(node: &mut Node, frame: Frame, color: [f64; 4], scale: f64, t
     node.operands.extend((0..FIN_COUNT).map(|i| fin_alpha(i, 0).max(STOPPED_ALPHA)));
 }
 
-fn typed_label(page: &Snapshot<'_, '_>, cmd: &loom_runtime::display::Command, frame: Frame, identity: u64, labels: &mut ControlResources<'_>, font: f32, input: Option<Frame>, scale: f64) -> Option<Option<Node>> {
+fn typed_label(page: &Snapshot<'_, '_>, cmd: &loom_runtime::display::Command, frame: Frame, identity: u64, labels: &mut ControlResources<'_>, font: f32, scale: f64) -> Option<Option<Node>> {
     use loom_runtime::{controls::field_label::FieldLabel, display::DisplayLayer};
     if !labels.direct { return Some(None) }
     let layer = DisplayLayer { instance: cmd.instance, element: cmd.element, frame, clip: frame, opacity: 1., ops: 0 };
     let Some(label) = FieldLabel::read(page.layout, page.session, &layer).ok()? else { return Some(None) };
     let line = labels.measure("A", font, None, None)?;
-    let mut area = input.unwrap_or(label.frame);
-    if let (None, Some(lines)) = (input, label.lines) { area.y = lines.top(area, line.height, 0.); }
-    if label.lines.is_some() { area.height = line.height; }
+    let mut area = label.frame;
+    if let Some(lines) = label.lines { (area.y, area.height) = (lines.top(area, line.height, 0.), line.height); }
     let mut query = Node { identity: identity | 8 << 40, instance: cmd.instance, resource: page.resources, ..Node::default() };
     let ink = loom_render::runtime::packed(label.color, 1.);
     place_label(&mut query, labels, 0, &label.text, font, None, None, ink, area, scale, scale == 1., false)?;
@@ -768,7 +767,7 @@ pub(super) fn search_field(
         node
     };
     let mut parts = Vec::new();
-    if search.text { parts.extend(typed_label(page, cmd, frame, identity, labels, FONT_SIZE, None, scale)?.map(Some)); }
+    if search.text { parts.extend(typed_label(page, cmd, frame, identity, labels, FONT_SIZE, scale)?.map(Some)); }
     if search.bare { return tree.add_parts(parts, reserve) }
     let holder = within(frame, layout.holder());
     let mut held = Vec::with_capacity(2);
