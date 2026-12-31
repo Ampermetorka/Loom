@@ -557,17 +557,32 @@ pub fn command_with_host(
     mut capture: impl FnMut(HostedShot<'_>) -> Result<Snapshot, String>,
 ) -> Result<String, String> {
     command_using(args, |page, scenario, include_tree| {
+        let dark = scenario.theme.as_deref() == Some("dark");
+        let palette = super::drive::theme::preview_palette(&page.themes, dark);
         capture(HostedShot {
             page,
             scenario,
             include_tree,
             backing: HostedShot::BACKING,
             pixel_limit: None,
-            background: None,
+            background: Some(window_background(&palette, dark)),
             palette: None,
             rows: super::screen::RowWindow::Standard,
         })
     })
+}
+
+pub(super) fn window_background(
+    palette: &[(String, loom_runtime::display::Rgba)],
+    dark: bool,
+) -> [f32; 4] {
+    palette
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "background")
+        .map(|(_, color)| *color)
+        .unwrap_or_else(|| loom_runtime::display::Theme::standard(dark).token("background"))
+        .map(|channel| channel as f32)
 }
 
 pub struct HostedShot<'a> {
@@ -756,10 +771,11 @@ fn command_using(
 ) -> Result<String, String> {
     let mut options = OPTIONS.to_vec();
     options.extend(["--scenario", "--all"]);
-    let parsed = Arguments::parse("shot", args, &options, &["--dark", "--rtl", "--tree"])?;
+    let parsed = Arguments::parse("shot", args, &options, &["--dark", "--light", "--rtl", "--tree"])?;
     let all = parsed.values.get("--all");
     let selected = parsed.values.get("--scenario").copied();
     let dark = parsed.flags.contains("--dark");
+    let light = parsed.flags.contains("--light");
     let rtl = parsed.flags.contains("--rtl");
     parsed.require("shot", if all.is_some() { 1..=1 } else { 2..=2 })?;
     if all.is_some() && (selected.is_some() || dark) {
@@ -782,6 +798,8 @@ fn command_using(
         let mut scenario = scenarios.resolve(name)?.clone();
         if dark {
             scenario.theme = Some("dark".into());
+        } else if light {
+            scenario.theme = Some("light".into());
         }
         if rtl {
             scenario.direction = Some("rtl".into());

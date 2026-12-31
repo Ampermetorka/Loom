@@ -681,3 +681,47 @@ fn a_contract_measures_its_sample_with_the_fonts_of_the_host() {
     );
     assert_eq!(loom_tools::driver::run(&args), ExitCode::FAILURE);
 }
+
+#[test]
+fn bench_takes_a_day_and_a_night_picture_of_every_measured_screen() {
+    let page = Page::new("bench-pictures");
+    fs::write(page.0.join("page.loom"), "Rect().frame(width: 8, height: 8)").unwrap();
+    fs::write(page.0.join("page.mock.json"), "{}").unwrap();
+    let folder = page.0.join("pictures");
+    let file = page.0.join("page.loom");
+    let args = [
+        "bench",
+        file.to_str().unwrap(),
+        "--runs",
+        "1",
+        "--snapshots",
+        folder.to_str().unwrap(),
+    ]
+    .map(str::to_owned);
+    let asked = RefCell::new(Vec::new());
+    let shot = |words: &[String]| {
+        asked.borrow_mut().push(words[1..].to_vec());
+        Ok(String::new())
+    };
+    let none = |_: &[String]| Err(String::new());
+    assert_eq!(
+        run_with_captures(&args, |run| run(WIDE), shot, none),
+        ExitCode::SUCCESS
+    );
+    let day = folder.join("page-day.png").display().to_string();
+    let night = folder.join("page-night.png").display().to_string();
+    let expected = [vec![day, "--light".into()], vec![night, "--dark".into()]];
+    assert_eq!(asked.into_inner(), expected);
+}
+
+#[test]
+fn bench_without_desktop_fonts_takes_no_pictures() {
+    let page = Page::new("bench-no-pictures");
+    fs::write(page.0.join("page.loom"), "Rect().frame(width: 8, height: 8)").unwrap();
+    let file = page.0.join("page.loom");
+    let args = [file.to_str().unwrap(), "--snapshots", "pictures"].map(str::to_owned);
+    assert_eq!(
+        loom_tools::runner::bench::command(&args).unwrap_err(),
+        "bench draws no pictures here, so --snapshots is not available"
+    );
+}

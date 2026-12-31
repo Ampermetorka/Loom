@@ -39,8 +39,9 @@ fn run() -> ExitCode {
         |args| {
             shot::command_with_host(args, |shot| {
                 hosted(shot, |shot, host, glyphs| {
+                    let background = shot.background();
                     shot.capture(host, |surface, snapshot| {
-                        paint(surface, snapshot, glyphs, None)
+                        paint(surface, snapshot, glyphs, background)
                     })
                 })
             })

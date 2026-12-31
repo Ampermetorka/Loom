@@ -634,3 +634,29 @@ VStack(spacing: 0) {
     assert!(expected > 0);
     assert_eq!(payload.integer("layers"), Some(expected));
 }
+
+#[test]
+fn a_screenshot_stands_on_the_window_color_of_its_theme() {
+    let folder = std::env::temp_dir().join(format!("loom-shot-ground-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let source = folder.join("page.loom");
+    fs::write(&source, "Rect().frame(width: 4, height: 4)").unwrap();
+    fs::write(folder.join("page.mock.json"), r#"{"theme": "dark"}"#).unwrap();
+    for (flag, dark) in [(None, true), (Some("--dark"), true), (Some("--light"), false)] {
+        let mut args = vec![
+            source.display().to_string(),
+            folder.join("page.png").display().to_string(),
+        ];
+        args.extend(flag.map(str::to_owned));
+        let ground = std::cell::Cell::new(None);
+        let result = loom_tools::runner::shot::command_with_host(&args, |shot| {
+            ground.set(shot.background());
+            Err("seen".into())
+        });
+        assert_eq!(result.unwrap_err(), "seen");
+        let expected: [u8; 3] = if dark { [28, 28, 30] } else { [239, 239, 243] };
+        let seen = ground.get().unwrap();
+        assert_eq!(seen.map(|c| (c * 255.).round() as u8)[..3], expected, "{flag:?}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}

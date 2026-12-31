@@ -27,10 +27,16 @@ struct Report {
 }
 
 pub fn command(args: &[String]) -> Result<String, String> {
-    command_with_fonts(args, Fonts::Fixed)
+    command_with_fonts(args, Fonts::Fixed, &crate::runner::shot::command)
 }
 
-pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String, String> {
+type Shot<'a> = dyn Fn(&[String]) -> Result<String, String> + 'a;
+
+pub(crate) fn command_with_fonts(
+    args: &[String],
+    fonts: Fonts,
+    shot: &Shot<'_>,
+) -> Result<String, String> {
     let mut options = OPTIONS.to_vec();
     options.extend(["--runs", "--fixture", "--snapshots", "--output"]);
     let parsed = Arguments::parse("bench", args, &options, &[])?;
@@ -41,8 +47,12 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
         parsed.values.get("--runs").copied(),
         |name| files::screen(configured.root.as_deref(), name),
     )?;
-    if parsed.values.contains_key("--snapshots") {
+    let folder = parsed.values.get("--snapshots");
+    if folder.is_some() && matches!(fonts, Fonts::Fixed) {
         return Err("bench draws no pictures here, so --snapshots is not available".into());
+    }
+    if folder.is_some() && parsed.values.contains_key("--fixture") {
+        return Err("--snapshots does not take --fixture".into());
     }
     let fixture = parsed.values.get("--fixture").map(std::path::absolute);
     let fixture = fixture
@@ -52,6 +62,9 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
     let runner = Runner::new(&configured.env)?;
     let mut report = measure(&targets, fixture.as_deref(), &runner, runs);
     report.process_samples = before.zip(process_instructions());
+    if let Some(folder) = folder {
+        snapshots(args, Path::new(folder), &targets, &report, shot)?;
+    }
     if let Some(output) = parsed.values.get("--output") {
         save(Path::new(output), &crate::export::pretty(&report.value()))?;
     }
@@ -70,6 +83,42 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
     let mut text = String::new();
     json::write_value(&Value::Record(fields), &mut text);
     Ok(text)
+}
+
+fn snapshots(
+    args: &[String],
+    folder: &Path,
+    targets: &[(PathBuf, Option<&str>)],
+    report: &Report,
+    shot: &Shot<'_>,
+) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let environment = args
+        .windows(2)
+        .filter(|pair| OPTIONS.contains(&pair[0].as_str()))
+        .flatten()
+        .cloned()
+        .collect::<Vec<_>>();
+    for (file, scenario) in targets {
+        let id = screen_id(file, *scenario);
+        if !report.screens.contains_key(&id) {
+            continue;
+        }
+        for (suffix, theme) in [("day", "--light"), ("night", "--dark")] {
+            let picture = folder.join(format!("{id}-{suffix}.png"));
+            let mut words = vec![
+                file.to_string_lossy().into_owned(),
+                picture.to_string_lossy().into_owned(),
+                theme.into(),
+            ];
+            if let Some(name) = scenario {
+                words.extend(["--scenario".into(), (*name).into()]);
+            }
+            words.extend_from_slice(&environment);
+            shot(&words).map_err(|error| format!("{id}: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn targets<'a>(

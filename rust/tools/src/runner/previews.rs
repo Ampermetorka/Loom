@@ -1,5 +1,5 @@
 use super::shot::{
-    HostedShot, PreviewRaster, check_output, output_path, prepare_source, protected_inputs,
+    HostedShot, PreviewRaster, check_output, output_path, prepare_source, protected_inputs, window_background,
     write_png,
 };
 use crate::{
@@ -15,7 +15,7 @@ use loom_code_editor::{
     sheet::SheetGrid,
 };
 use loom_render::picture_layer::PictureLayer;
-use loom_runtime::{display::Theme, model::Frame};
+use loom_runtime::model::Frame;
 use loom_strings::characters;
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -99,14 +99,7 @@ pub fn command_with_host(
     let mut pages = HashMap::new();
     let [light, dark] = [false, true].map(|is_dark| {
         let palette = super::drive::theme::preview_palette(&env.themes, is_dark);
-        let own = palette
-            .iter()
-            .rev()
-            .find(|(name, _)| name == "background")
-            .map(|(_, color)| *color);
-        let background = own
-            .unwrap_or_else(|| Theme::standard(is_dark).token("background"))
-            .map(|channel| channel as f32);
+        let background = window_background(&palette, is_dark);
         (palette, background)
     });
     for candidate in &candidates {
