@@ -42,7 +42,4 @@ public struct LoomScrollTrack {
     public func contains(_ point: CGPoint, at offset: CGFloat? = nil) -> Bool {
         loom_indicator_contains(indicator(offset), point.x, point.y, top, length)
     }
-    public func offset(at y: CGFloat, grab: CGFloat, from offset: CGFloat? = nil, scale: CGFloat? = nil) -> CGFloat {
-        loom_indicator_drag(indicator(offset), y, grab, Double(scale ?? .nan))
-    }
 }

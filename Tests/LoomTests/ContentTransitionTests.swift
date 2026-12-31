@@ -91,10 +91,4 @@ final class ContentTransitionTests: XCTestCase {
         XCTAssertTrue(push.isRunning(at: 5.21))
         XCTAssertFalse(push.isRunning(at: 5.23))
     }
-
-    func testLeavingTextStaysInPlaceUnlessItsRowMoved() {
-        let old = CGRect(x: 40, y: 10, width: 20, height: 16)
-        XCTAssertEqual(LoomContentTransition.origin(leaving: old, for: CGRect(x: 30, y: 10, width: 40, height: 16)), old.origin)
-        XCTAssertEqual(LoomContentTransition.origin(leaving: old, for: CGRect(x: 40, y: 70, width: 20, height: 16)), CGPoint(x: 40, y: 70))
-    }
 }

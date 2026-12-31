@@ -288,46 +288,6 @@ pub fn settling(id: u64) -> bool {
     with::<Stretch, _>(id, |s| s.settling.is_some()).unwrap_or(false)
 }
 
-#[repr(C)]
-pub struct StretchPlan {
-    glide: GlideResult,
-    edges: ScrollEdges,
-    time: f64,
-    scale: f64,
-}
-
-impl StretchPlan {
-    pub const EMPTY: Self = Self {
-        glide: GlideResult::MISSING,
-        edges: ScrollEdges {
-            limit: 0.,
-            length: 0.,
-            top: false,
-            bottom: false,
-        },
-        time: 0.,
-        scale: 1.,
-    };
-}
-
-pub fn snapshot(id: u64) -> StretchPlan {
-    let Some(plan) = with::<Stretch, _>(id, |s| s.settling).flatten() else {
-        return StretchPlan::EMPTY;
-    };
-    let e = plan.edges();
-    StretchPlan {
-        edges: ScrollEdges {
-            limit: e.furthest,
-            length: e.length,
-            top: e.bounces_at_start,
-            bottom: e.bounces_at_end,
-        },
-        time: plan.anchor_time(),
-        scale: 1. / plan.momentum().input().tolerance,
-        glide: GlideResult::new(plan),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -856,8 +816,6 @@ mod wheel_route_tests {
         assert_eq!(flight.to, 41.);
     }
 }
-
-pub use loom_runtime::controls::stretch::bounce_speed;
 
 #[cfg(test)]
 use loom_runtime::layout::page::PageLayout;

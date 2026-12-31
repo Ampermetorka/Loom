@@ -46,7 +46,6 @@ final class ShaderTextureSpecTests: XCTestCase {
         let glyphs = Value.record(["glyphs": .string("012")])
         XCTAssertEqual(Spec.list(.list([noise, glyphs]))?.first?.source, .noise(7, 4, 2))
         XCTAssertEqual(Spec.noise(seed: 7, count: 8), [61, 233, 156, 237, 12, 219, 92, 13])
-        XCTAssertEqual(Spec.noiseFloats(seed: 7, count: 4), [61, 233, 156, 237].map { Float($0) / 255 })
         XCTAssertEqual(Spec.sideLimit, 2048)
         XCTAssertEqual(Spec.pixelLimit, 1_048_576)
         XCTAssertTrue(Spec.valid(2048, 512))

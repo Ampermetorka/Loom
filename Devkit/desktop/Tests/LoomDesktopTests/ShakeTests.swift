@@ -39,7 +39,6 @@ final class ShakeTests: DesktopTextTestCase {
         """)
         try tap("wrong", in: screen, at: 1)
         XCTAssertEqual(beeps, 1)
-        XCTAssertTrue(screen.painter.shakes.isEmpty)
     }
 
     func testShakesBeepOnceUnlessTheyAreSilent() throws {

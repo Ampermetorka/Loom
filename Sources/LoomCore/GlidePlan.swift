@@ -19,11 +19,6 @@ package struct LoomGlidePlan {
         self.init(time, result)
     }
 
-    init?(_ snapshot: LoomStretchPlan) {
-        guard snapshot.glide.plan.state == LOOM_BRIDGE_DONE else { return nil }
-        self.init(snapshot.time, snapshot.glide)
-    }
-
     private init(_ time: Double, _ result: LoomGlideResult) {
         anchorTime = time
         rust = try? LoomBridgeObject(result.plan)

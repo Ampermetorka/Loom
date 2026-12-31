@@ -101,10 +101,6 @@ public struct LoomShaderTextureSpec: Equatable {
         }
     }
 
-    public static func noiseFloats(seed: UInt32, count: Int) -> [Float] {
-        noise(seed: seed, count: count).map { Float($0) / 255 }
-    }
-
     public static func list(_ value: Value) -> [Self]? {
         guard case let .list(list) = value, list.count <= 2 else { return nil }
         let specs = list.compactMap(Self.init)

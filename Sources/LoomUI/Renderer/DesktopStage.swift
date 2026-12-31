@@ -360,7 +360,6 @@ extension Screen: LoomViewSurface {
     public func textLink(at point: CGPoint) -> (element: Element, target: String)? { link(at: point).map { ($0.0, $0.1) } }
 
     public func stopGlide(of element: Element) {
-        slides[ObjectIdentifier(element)] = nil
         guard glideTarget?.element === element else { return }
         endGlide()
         cancelRustScroll()
@@ -1379,8 +1378,6 @@ public final class DesktopStage: LoomWindowSystem {
         LoomView.updateWaiting()
         for view in order where view.runtime.hasPagers && !view.subviews.isEmpty {
             guard let page = view.surface as? Screen, !page.drawsRustPage else { continue }
-            page.stepSlides(at: time, pagers: true)
-            _ = page.startSlides(at: time, pagers: true)
             view.advanceScrolling()
         }
         follow(active: Screen.isWindowActive())

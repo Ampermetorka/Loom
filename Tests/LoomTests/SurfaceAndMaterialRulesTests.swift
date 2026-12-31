@@ -59,9 +59,5 @@ final class SurfaceAndMaterialRulesTests: XCTestCase {
         XCTAssertEqual(darkMenu.solidRGB, 0x282828)
         let lightMenu = LoomMaterialRule.backdrop(for: .selection, isDark: false)
         XCTAssertEqual(lightMenu.solidRGB, 0xf6f6f6)
-        let levels = LoomMaterialRule.variableBlurLevels(stops: [(0, 0), (1, 1)], count: 5)
-        XCTAssertEqual(levels, [0, 0.25, 0.5, 0.75, 1])
-        XCTAssertEqual(LoomMaterialRule.variableBlurLevels(stops: [], count: 3), [1, 1, 1])
-        XCTAssertEqual(LoomMaterialRule.variableBlurLevels(stops: [(0, 0.5)], count: 0), [])
     }
 }

@@ -5,14 +5,6 @@ import XCTest
 
 final class EffectPlansTests: XCTestCase {
     func testGradientPlanOrdersUnsortedStopsAndNormalizesConicAngles() {
-        let sorted = LoomGradientPlan.orderedStops(stops: [0.8, 0.2, 0.5, 0.2], colors: ["a", "b", "c", "d"])
-        XCTAssertEqual(sorted.stops, [0.2, 0.2, 0.5, 0.8])
-        XCTAssertEqual(sorted.colors, ["b", "d", "c", "a"])
-
-        let single = LoomGradientPlan.orderedStops(stops: [0.3], colors: ["only"])
-        XCTAssertEqual(single.stops, [0, 1])
-        XCTAssertEqual(single.colors, ["only", "only"])
-
         let invalidStops = LoomGradientPlan(["stops": .list([.double(0), .double(.nan)])], colorCount: 2)
         XCTAssertNil(invalidStops.locations)
 

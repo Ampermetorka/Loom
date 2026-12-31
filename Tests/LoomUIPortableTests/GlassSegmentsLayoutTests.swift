@@ -6,7 +6,6 @@ final class GlassSegmentsLayoutTests: XCTestCase {
     func testIconsExtentAndItemSize() {
         XCTAssertEqual(LoomSegmentsGeometry.iconsExtent(0), 0)
         XCTAssertEqual(LoomSegmentsGeometry.iconsExtent(2), 39)
-        XCTAssertEqual(LoomSegmentsGeometry.iconX(textWidth: 40, index: 1), 61)
         XCTAssertEqual(LoomSegmentsGeometry.itemSize(text: CGSize(width: 40, height: 14), iconCount: 0), CGSize(width: 40, height: 14))
         XCTAssertEqual(LoomSegmentsGeometry.itemSize(text: CGSize(width: 40, height: 14), iconCount: 1), CGSize(width: 60, height: 18))
     }
@@ -16,8 +15,6 @@ final class GlassSegmentsLayoutTests: XCTestCase {
         XCTAssertEqual(frames.count, 2)
         XCTAssertEqual(frames[0], CGRect(x: 0, y: 0, width: 44, height: 32))
         XCTAssertEqual(frames[1], CGRect(x: 36, y: 0, width: 54, height: 32))
-        XCTAssertEqual(LoomSegmentsGeometry.nearestSlot(to: 10, frames: frames), 0)
-        XCTAssertEqual(LoomSegmentsGeometry.nearestSlot(to: 60, frames: frames), 1)
     }
 
     func testContentSizeKeepsAMinimumUnlessTheControlFitsItsTitles() {

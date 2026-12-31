@@ -154,7 +154,6 @@ final class CodeFieldTests: DesktopTextTestCase {
         click(LoomCodeCells(count: 4, in: field.frame.size).frame(1).midX, in: screen, field)
         let session = try XCTUnwrap(screen.rustCodeInput?.field.session)
         screen.edit(0, session: UInt32(session), range: nil, text: "٩", selected: nil)
-        XCTAssertTrue(screen.painter.shakes.isEmpty)
         press("backspace", in: screen)
         press("tab", in: screen)
         press("backspace", in: screen)

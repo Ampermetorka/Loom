@@ -40,7 +40,7 @@ final class GradientStopTests: XCTestCase {
             XCTAssertEqual(plan.kind, .conic)
             XCTAssertEqual(plan.startPoint, CGPoint(x: 0.5, y: 0.5))
             XCTAssertTrue(plan.conicAngle.isFinite)
-            XCTAssertEqual(LoomGradientPlan.orderedStops(stops: plan.locations, colors: colors).colors.first?.packed, 0xff000000)
+            XCTAssertEqual(colors.first?.packed, 0xff000000)
         }
     }
     #endif

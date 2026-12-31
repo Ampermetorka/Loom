@@ -6,8 +6,4 @@ package enum LoomRowGeometry {
 
     @inline(__always)
     package static func measured(_ height: CGFloat) -> Bool { height.bitPattern != 0 }
-
-    static func mirrorWidth(_ parent: Element) -> CGFloat {
-        parent.kind == .hscroll ? max(parent.contentSize.width, parent.frame.width) : parent.frame.width
-    }
 }

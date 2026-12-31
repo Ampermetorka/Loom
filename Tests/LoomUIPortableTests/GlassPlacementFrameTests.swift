@@ -48,7 +48,5 @@ final class GlassPlacementFrameTests: XCTestCase {
         let a = LoomGlassKey(dark: true, tint: [1, 0, 0, 0.5])
         let b = LoomGlassKey(dark: true, tint: [1, 0, 0, 0.5], shaped: true)
         XCTAssertNotEqual(a, b)
-        let role = LoomBlendingGlassRole(isBoundary: true, isBlocked: false, hasGlass: true, isInteractive: true, paintsBetweenMembers: false)
-        XCTAssertTrue(role.isBoundary && role.hasGlass && role.isInteractive)
     }
 }

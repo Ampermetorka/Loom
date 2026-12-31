@@ -50,7 +50,6 @@ public final class Painter {
     public var pressed: Element?
     var scrub: (element: Element, fraction: Double)?
     public var presses = PressScales()
-    var shakes = Shakes()
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
     public var field: Field?
@@ -86,7 +85,6 @@ public final class Painter {
     let stateContent: Bool
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
-    private(set) var strips: [ElementLink] = []
     let swipes: RowSwipes
     let rowPins: RowPins?
     let scrollPaths: ScrollPaths?
@@ -238,6 +236,8 @@ public final class Painter {
         CGRect(x: bounds.minX + padding.leading, y: bounds.minY + padding.top, width: max(0, bounds.width - padding.horizontal), height: max(0, bounds.height - padding.top - padding.bottom))
     }
 
+    var moveBackdrop: Ink? { palette.ink(followed?.hostRules.moveBackdrop.map(ColorRef.token)) }
+
     func ink(_ e: Element) -> Ink? {
         let s = e.style
         if s.pathData.isEmpty, pressLook === e, let press = s.pressColor { return palette.ink(press, "highlight") }
@@ -250,8 +250,6 @@ public final class Painter {
         default: return palette.ink(s.background)
         }
     }
-
-    var moveBackdrop: Ink? { palette.ink(followed?.hostRules.moveBackdrop.map(ColorRef.token)) }
 
     func isHosted(_ e: Element) -> Bool {
         (nativeControls.contains(e.kind) || e.kind == .searchField || e.kind == .tokenField) && e.kind != .media && hostsContent?(e) == true

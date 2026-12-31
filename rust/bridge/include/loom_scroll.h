@@ -24,12 +24,8 @@ double loom_wheel_distance(double x, double y, bool precise, bool strip, double 
 typedef struct { LoomBridgeAnswer plan; double anchor, velocity, finish, rest, bounce; } LoomGlideResult;
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
 typedef struct { LoomBridgeAnswer state; double offset; } LoomStretchStep;
-typedef struct { LoomGlideResult glide; LoomScrollEdges edges; double time, scale; } LoomStretchPlan;
 LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
-LoomStretchPlan loom_stretch_plan(uint64_t id);
 bool loom_stretch_settling(uint64_t id);
-bool loom_stretch_reaches(LoomScrollEdges track, double y);
-double loom_stretch_held(LoomScrollEdges track, double y);
 LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);
 double loom_glide_offset(uint64_t id, double time);
 double loom_glide_speed(uint64_t id, double time);
@@ -56,7 +52,6 @@ double loom_indicator_radius(LoomIndicatorStyle style, double width, bool hover)
 LoomIndicatorTrack loom_indicator_track(LoomIndicatorStyle style, double height, double content, double top, double bottom, double chromeTop, double chromeBottom, double margin, double minimum);
 LoomControlRect loom_indicator_frame(LoomIndicatorKnob knob, bool expanded, double scale);
 bool loom_indicator_contains(LoomIndicatorKnob knob, double x, double y, double top, double length);
-double loom_indicator_drag(LoomIndicatorKnob knob, double y, double grab, double scale);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
@@ -97,8 +92,6 @@ intptr_t loom_wheel_hit(uint64_t page, double x, double y, bool horizontal, bool
 LoomControlRect loom_scroll_frame(uint64_t page, uint32_t scroll, LoomPageSlide slide);
 typedef struct { double offset, recovery; bool handled, stop; } LoomEditorScroll;
 LoomEditorScroll loom_editor_wheel(uint64_t id, double offset, double limit, double delta, uint64_t phase, uint64_t momentum, bool bouncing);
-bool loom_scroll_placed(double over, double old, double offset, double placed);
-double loom_scroll_bounce_speed(double delta, double now, double last);
 double loom_scroll_shown(double value, double delta, double limit);
 double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
 typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;

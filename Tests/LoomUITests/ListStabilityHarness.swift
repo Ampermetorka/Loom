@@ -338,7 +338,15 @@ final class ListStabilityHarness {
         let order = ranksRaw.indices.filter { ranksRaw[$0] != nil }.sorted { ranksRaw[$0]! < ranksRaw[$1]! }
         var ranks = [Int?](repeating: nil, count: ranksRaw.count)
         for (r, k) in order.enumerated() { ranks[k] = r }
-        if let k = LoomListAnchor.stable(ranks) {
+        var lengths = Array(repeating: 0, count: ranks.count)
+        for i in ranks.indices.reversed() {
+            guard let start = ranks[i] else { continue }
+            lengths[i] = 1
+            for j in (i + 1)..<ranks.count where ranks[j].map({ start < $0 }) == true {
+                lengths[i] = max(lengths[i], lengths[j] + 1)
+            }
+        }
+        if let best = lengths.max(), best > 0, let k = lengths.firstIndex(of: best) {
             anchorID = candidates[k].id
             anchorY = candidates[k].y
         } else {

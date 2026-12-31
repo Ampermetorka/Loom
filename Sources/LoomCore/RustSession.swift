@@ -2018,15 +2018,3 @@ extension LoomRustSession {
         accepts(pageID) && subscriptions.indices.contains(index) && subscriptions[index]?.id == request
     }
 }
-
-/// Reads a page against a named rule set of Rust without opening it.
-public enum LoomPageRules {
-    /// What the set does not allow, or nil. A page that could not be checked is refused.
-    public static func violation(_ document: Data, set: String) -> (reason: String, overBudget: Bool)? {
-        let config = LoomRustPacket(.list([.null, .null, .null, .null, .null, .string("check"), .string(set)]), compact: true)
-        let answered = loom_page_open_hosted([UInt8](document), document.count, UInt32(LoomTrust.untrusted.rawValue), config.bytes, config.bytes.count, 0, LoomRustSession.ask)
-        let text = answered.refusal.length > 0 ? (try? answered.refusal.bytes()).map { String(decoding: $0, as: UTF8.self) } : nil
-        if answered.answer.reason == LOOM_RULES_KEPT { return nil }
-        return (text ?? "the page could not be checked", answered.answer.reason == LOOM_RULE_BUDGET)
-    }
-}

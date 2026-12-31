@@ -80,17 +80,6 @@ public enum LoomMaterialRule {
             return LoomMaterialBackdrop(blur: materialBlurRadius, saturation: saturation, toneRGB: solid, toneAlpha: 0.6, solidRGB: solid)
         }
     }
-
-    public static func variableBlurLevels(stops: [(location: CGFloat, alpha: CGFloat)], count: Int = 32) -> [Float] {
-        guard count > 0 else { return [] }
-        let divisor = CGFloat(max(1, count - 1))
-        return (0..<count).map { i in
-            let at = CGFloat(i) / divisor
-            guard let next = stops.firstIndex(where: { $0.location >= at }), next > 0 else { return Float(stops.first?.alpha ?? 1) }
-            let low = stops[next - 1], high = stops[next]
-            return Float(low.alpha + (high.alpha - low.alpha) * (at - low.location) / max(high.location - low.location, 1e-6))
-        }
-    }
 }
 
 public struct LoomBackdropPlan: Equatable {

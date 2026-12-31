@@ -18,6 +18,5 @@ final class ScrollerTests: XCTestCase {
         let track = try XCTUnwrap(LoomScrollTrack(width: 200, height: 200, contentHeight: 1000, scrollerInsets: (12, 16), chromeInsets: (0, 0), style: style))
         XCTAssertEqual([CGPoint(x: 195, y: 11), CGPoint(x: 195, y: 12), CGPoint(x: 195, y: 184), CGPoint(x: 180, y: 50), CGPoint(x: 179, y: 50)].map { track.contains($0) }, [false, true, false, true, false])
         XCTAssertEqual(track.rect(at: 0, expanded: false, scale: 2).minX, 182)
-        XCTAssertEqual(track.offset(at: 184, grab: 1), 800, accuracy: 0.01)
     }
 }

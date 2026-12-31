@@ -1,12 +1,6 @@
 import Foundation
 
 package struct LoomMediaScrollGeometry {
-    package static func raisedBounds(documentBounds: CGRect, containerBounds: CGRect) -> CGRect {
-        var area = documentBounds
-        area.size.height = max(area.height, containerBounds.height)
-        return area
-    }
-
     private var visible: CGRect?
 
     package init() {}

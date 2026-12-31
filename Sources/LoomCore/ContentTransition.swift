@@ -2,26 +2,6 @@ import CLoomBridge
 import Foundation
 import LoomCoreAnimation
 
-public struct LoomContentPose: Hashable {
-    public static let rest = LoomContentPose()
-
-    public var offset: Double
-    public var scale: Double
-    public var opacity: Double
-
-    public init(offset: Double = 0, scale: Double = 1, opacity: Double = 1) {
-        self.offset = offset
-        self.scale = scale
-        self.opacity = opacity
-    }
-
-    public func mixed(_ other: LoomContentPose, _ progress: Double) -> LoomContentPose {
-        LoomContentPose(offset: offset + (other.offset - offset) * progress,
-                        scale: scale + (other.scale - scale) * progress,
-                        opacity: opacity + (other.opacity - opacity) * progress)
-    }
-}
-
 public struct LoomContentTransition: Hashable {
     public enum Picture { case none, plain, hosted }
 
@@ -71,11 +51,6 @@ public struct LoomContentTransition: Hashable {
 
     public func progress(at elapsed: Double) -> Double {
         LoomAnimationTiming(kind: .timing(easesOut ? "easeOut" : "linear"), duration: duration, delay: 0).progress(at: elapsed)
-    }
-
-    public static func origin(leaving old: CGRect, for new: CGRect) -> CGPoint {
-        let near = abs(old.minX - new.minX) <= max(old.width, new.width) && abs(old.minY - new.minY) <= max(old.height, new.height)
-        return near ? old.origin : new.origin
     }
 
     private static func number(_ string: String) -> Double? {

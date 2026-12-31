@@ -29,7 +29,6 @@ final class ShieldTests: ScreenTestCase {
             screen.show(["angle": .double(angle), "opacity": .double(index == 1 || index == 2 ? 0.6 : 1)])
             screen.frame(size, scale: 1, time: Double(index + 1))
             XCTAssertTrue(screen.showsGuarded)
-            XCTAssertEqual(screen.painter.strips.map { $0.element?.style.id }, ["first", "second"])
         }
     }
 

@@ -7,8 +7,6 @@ final class MediaScrollGeometryTests: XCTestCase {
     func testRaisedBoundsAndClipping() {
         let bounds = CGRect(x: 0, y: 0, width: 100, height: 80)
         let document = CGRect(x: 1, y: 2, width: 90, height: 20)
-        XCTAssertEqual(LoomMediaScrollGeometry.raisedBounds(documentBounds: document, containerBounds: bounds),
-                       CGRect(x: 1, y: 2, width: 90, height: 80))
         var geometry = LoomMediaScrollGeometry()
         geometry.clip(to: bounds)
         XCTAssertNil(geometry.visibleClipMask(in: bounds))

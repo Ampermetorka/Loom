@@ -16,10 +16,6 @@ public enum LoomSegmentsGeometry {
         return iconTitleSpacing + CGFloat(count) * iconSize + CGFloat(count - 1) * iconSpacing
     }
 
-    public static func iconX(textWidth: CGFloat, index: Int) -> CGFloat {
-        textWidth + iconTitleSpacing + CGFloat(index) * (iconSize + iconSpacing)
-    }
-
     public static func itemSize(text: CGSize, iconCount: Int) -> CGSize {
         guard iconCount > 0 else { return text }
         return CGSize(width: text.width + iconsExtent(iconCount), height: max(text.height, iconSize))
@@ -62,8 +58,4 @@ public enum LoomSegmentsGeometry {
     }
 
     public static func slot(at x: CGFloat, frames: [CGRect]) -> Int? { frames.firstIndex { x >= $0.minX && x < $0.maxX } }
-
-    public static func nearestSlot(to x: CGFloat, frames: [CGRect]) -> Int? {
-        frames.indices.min { abs(frames[$0].midX - x) < abs(frames[$1].midX - x) }
-    }
 }

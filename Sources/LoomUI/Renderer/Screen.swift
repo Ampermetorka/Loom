@@ -643,8 +643,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var asksForFrame: () -> Void = { requestHostFrame(210) }
     var userScrolled: () -> Void = {}
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
-    var slides: [ObjectIdentifier: Slide] = [:]
-    var landed = false
     static weak var touchedScroll: Element?
     public weak var documentLiveScroll: Element?
     var liveScrollIsGesture = false
@@ -1214,8 +1212,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) { child.cancelScroll(); child.releaseKeys() }
         nestedBefore = [:]
-        let rowsChanged = hoveredRows != session.rowGeneration || landed, gone = screensToExit.filter { !isNested($0) }
-        (hoveredRows, landed) = (session.rowGeneration, false)
+        let rowsChanged = hoveredRows != session.rowGeneration, gone = screensToExit.filter { !isNested($0) }
+        hoveredRows = session.rowGeneration
         if !gone.isEmpty {
             forget(gone)
             gone.forEach { $0.exit() }
@@ -2343,7 +2341,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostedPage?.isAwake = true
             #endif
         }
-        slides[ObjectIdentifier(e)] = nil
         _ = e.takeRevealAnimation()
         if e.kind != .hscroll {
             e.settleScroll(at: offset)
@@ -2681,11 +2678,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard !e.style.disabled, let cell = painter.digits(e).entry.firstEmpty, focus(e, selectAll: false), let field = painter.field, field.element === e else { return }
         placeCode(e, field, at: cell)
         refresh(field)
-        painter.shakes.begin(e, cell: cell, at: clock.now)
     }
 
     private func refuse(_ e: Element) {
-        painter.shakes.begin(e, cell: painter.digits(e).entry.focused, at: clock.now)
         Self.beep()
         requestHostFrame(245)
     }
@@ -3370,7 +3365,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             defer { parent = scroll.parent }
             guard scroll.kind.isScroll, pages || !scroll.isPager else { continue }
             finishOpening()
-            land(scroll)
             guard let back = window(scroll).inverse else { continue }
             let frame = part.map(layer(e).then(back).bounds) ?? window(e).then(back).bounds(CGRect(origin: .zero, size: e.frame.size)), size = scroll.frame.size
             let top = max(0, scroll.contentInsetTop), bottom = size.height - max(0, scroll.contentInsetBottom)

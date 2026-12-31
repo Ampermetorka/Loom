@@ -18,12 +18,6 @@ public enum LoomShakeMotion {
         LoomKeyframes(values: ["x": [-distance, distance]], duration: step, repeatCount: Float(repeats), autoreverse: true, delay: 0, timing: .named("easeInOut"))
     }
 
-    public static func offset(at elapsed: Double) -> Double {
-        guard elapsed >= 0, elapsed < duration else { return 0 }
-        let phase = (elapsed / step).truncatingRemainder(dividingBy: 2)
-        return distance * (phase < 1 ? phase * 2 - 1 : 3 - phase * 2)
-    }
-
     public static func isDescendant(_ element: Element, of container: Element) -> Bool {
         element === container || element.isDescendant(of: container)
     }

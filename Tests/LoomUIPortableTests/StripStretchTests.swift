@@ -10,8 +10,8 @@ final class StripStretchTests: XCTestCase {
         }
         XCTAssertEqual(send(-30, .began, from: 0, at: 10), 30)
         XCTAssertEqual(send(-20, momentum: .began, from: 370, at: 10.02), 390)
-        XCTAssertNil(stretch.settling)
+        XCTAssertFalse(stretch.isSettling)
         XCTAssertEqual(send(-20, momentum: .changed, from: 390, at: 10.04), 390)
-        XCTAssertNotNil(stretch.settling)
+        XCTAssertTrue(stretch.isSettling)
     }
 }

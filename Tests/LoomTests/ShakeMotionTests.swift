@@ -14,14 +14,6 @@ final class ShakeMotionTests: XCTestCase {
         XCTAssertEqual(frames.duration, LoomShakeMotion.step)
         XCTAssertEqual(frames.repeatCount, Float(LoomShakeMotion.repeats))
         XCTAssertTrue(frames.autoreverse)
-        for swing in 0..<4 {
-            let start = Double(swing) * 0.08
-            XCTAssertEqual(LoomShakeMotion.offset(at: start + 0.02), 0, accuracy: 1e-6)
-            XCTAssertEqual(LoomShakeMotion.offset(at: start + 0.04), 3, accuracy: 1e-6)
-            XCTAssertEqual(LoomShakeMotion.offset(at: start + 0.06), 0, accuracy: 1e-6)
-        }
-        XCTAssertEqual(LoomShakeMotion.offset(at: 0), -3)
-        XCTAssertEqual([-1, 0.32, 5].map(LoomShakeMotion.offset), [0, 0, 0])
     }
 
     func testShakePlanFollowsOneRuleAcrossInputsContainersAndSecrets() throws {

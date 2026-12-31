@@ -16,16 +16,9 @@ public struct LoomScrollStretch {
             self.init(furthest: scroll.furthestScrollOffset, length: isStrip ? scroll.frame.width : scroll.frame.height,
                       start: bounces && (mirrored ? elastic.bottom : elastic.top), end: bounces && (mirrored ? elastic.top : elastic.bottom))
         }
-
-        public func reaches(_ offset: CGFloat) -> Bool { loom_stretch_reaches(edges, offset) }
-
-        public func held(_ offset: CGFloat) -> CGFloat {
-            loom_stretch_held(edges, offset)
-        }
     }
 
     private var rust: LoomBridgeObject?
-    var settling: LoomGlidePlan? { rust.flatMap { $0.use { LoomGlidePlan(loom_stretch_plan($0)) } } }
 
     @discardableResult
     private mutating func advance(_ action: UInt8, _ track: Track, _ offset: CGFloat, _ delta: CGFloat, _ scale: CGFloat, _ now: Double, event: LoomInputEvent? = nil) -> CGFloat {
@@ -34,7 +27,6 @@ public struct LoomScrollStretch {
         rust = try? LoomBridgeObject(step.state)
         return step.offset
     }
-    private var placed = (offset: CGFloat(0), over: CGFloat(0))
 
     public init() {}
 
@@ -46,16 +38,8 @@ public struct LoomScrollStretch {
         return advance(0, track, offset, event.scrollingDeltaX, scale, now, event: event)
     }
 
-    public mutating func pull(from offset: CGFloat, by delta: CGFloat, along track: Track, scale: CGFloat) -> CGFloat {
-        return advance(1, track, offset, delta, scale, 0)
-    }
-
     package mutating func release(from offset: CGFloat, along track: Track, scale: CGFloat, at now: Double) {
         advance(2, track, offset, 0, scale, now)
-    }
-
-    public mutating func settle(from offset: CGFloat, velocity: CGFloat, along track: Track, scale: CGFloat, at now: Double) {
-        advance(3, track, offset, velocity, scale, now)
     }
 
     public mutating func follow(_ track: Track, stretched: CGFloat) {
@@ -67,15 +51,6 @@ public struct LoomScrollStretch {
         return y.isNaN ? nil : y
     }
 
-    public func isPlaced(in element: Element) -> Bool {
-        loom_scroll_placed(element.overscroll, placed.over, element.scrollPosition, placed.offset)
-    }
-    public mutating func place(in element: Element) { placed = (element.scrollPosition, element.overscroll) }
-    public mutating func bounce(_ element: Element, by delta: CGFloat, since last: Double?, at now: Double, along track: Track, scale: CGFloat) {
-        let speed = CGFloat(loom_scroll_bounce_speed(delta, now, last ?? .nan))
-        settle(from: element.scrollPosition, velocity: speed, along: track, scale: scale, at: now)
-        place(in: element)
-    }
     public mutating func settledOffset(of element: Element, at now: Double) -> CGFloat? {
         follow(.init(element), stretched: element.overscroll)
         return settledOffset(at: now)

@@ -26,11 +26,6 @@ public struct PressScales {
 
     var isEmpty: Bool { motions.isEmpty }
 
-    static func dims(_ e: Element) -> Bool {
-        guard LoomPressFeedback.applies(to: e), !Field.takes(e), !LoomPressFeedback.scales(e) else { return false }
-        return LoomPressFeedback.dims(e, recolored: LoomPressFeedback.recolors(e, byDefault: false), hasDefaultFeedback: false)
-    }
-
     mutating func begin(_ e: Element, at time: Double, reducesMotion: Bool, allowed: Bool = true, on host: PressedHost? = nil) {
         end(at: time)
         guard allowed, LoomPressFeedback.scalesActive(e) else { return }

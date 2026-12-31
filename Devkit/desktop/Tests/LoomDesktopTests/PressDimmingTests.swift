@@ -26,8 +26,6 @@ final class PressDimmingTests: ScreenTestCase {
             }
             presses.begin(e, at: 0, reducesMotion: false)
             XCTAssertEqual(presses.target != nil, expected.scales, modifiers)
-            let dimsWhereGlassStaysStill = LoomGlassTouchPlan.target(e) != nil
-            XCTAssertEqual(PressScales.dims(e), expected.dims || dimsWhereGlassStaysStill, modifiers)
         }
     }
 }
