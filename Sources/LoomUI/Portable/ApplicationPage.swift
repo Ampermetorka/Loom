@@ -88,8 +88,8 @@ public extension LoomView {
             var base = context
             try base.bind(page, document: document, trust: trust)
             #if os(macOS) && !LOOM_PORTABLE
-            if #available(macOS 14.0, *), base.platform.directPage == id {
-                guard trust == .app else { throw PageFailure(.refused, .open) }
+            if #available(macOS 14.0, *), base.platform.directPage == id, trust != .app { throw PageFailure(.refused, .open) }
+            if #available(macOS 14.0, *), trust == .app, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(document, id: id) {
                 let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame,
                                            images: mediaVersion.map { PageImages(page, $0) })
                 guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
@@ -158,10 +158,10 @@ public final class LoomApplicationPage: PageEvents {
 
     public init(id: String?, document: Document, context: LoomUIContext, initialState: [String: LoomApp.Value], frame: CGRect,
                 images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil,
-                layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil) {
+                layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil, mountsPlatformView: Bool = true) {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
-        if #available(macOS 14.0, *), let id, context.platform.directPage == id, trust == .app {
+        if #available(macOS 14.0, *), mountsPlatformView, hostTextRegistry == nil, trust == .app, context.platform.opensDirectly(document, id: self.id) {
             self.images = images
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
@@ -174,7 +174,7 @@ public final class LoomApplicationPage: PageEvents {
                     host.apply(environment, context: self?.base.applying(environment))
                 }
             }
-            perform { page = try Page(id, destination, initialState, .init(), self) }
+            perform { page = try Page(self.id, destination, initialState, .init(), self) }
             return
         }
         #endif

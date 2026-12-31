@@ -161,6 +161,28 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testPageMountUsesTheWholeCompiledDocumentRegardlessOfItsName() throws {
+        let plain = try LoomCompiler.compile(#"VStack { Text("Hello") Button("Done") {} }"#)
+        let frame = CGRect(x: 0, y: 0, width: 260, height: 120)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = nil
+        func check(_ document: Document, _ direct: Bool, acceptsMount: Bool = true) {
+            let app = LoomApplicationPage(id: "sample", document: document, context: context, initialState: [:], frame: frame, trust: .app, mountsPlatformView: acceptsMount)
+            XCTAssertEqual(app.platformView is LoomMacPageView, direct)
+            XCTAssertEqual(app.platformView is LoomView, !direct)
+            app.page?.close()
+        }
+        check(plain, true)
+        check(plain, false, acceptsMount: false)
+        check(try LoomCompiler.compile("meta sections = \"pages\"\nText(\"Title\")"), false)
+        check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), false)
+        check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), false)
+        check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
+        context.platform.directPage = "off"
+        check(plain, false)
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageHidesSecretAndProtectedGroupsWithoutAShield() throws {
         let document = try LoomCompiler.compile("""
             VStack {
@@ -173,9 +195,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         context.platform.directPage = "protected"
         let app = LoomApplicationPage(id: "protected", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
-        defer { app.page?.close() }
-        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
-        app.startSources()
+        XCTAssertTrue(app.platformView is LoomView)
+        app.page?.close()
+        var mounted: LoomMacPageView?
+        let destination = Destination { page, _, values, _ in
+            let host = LoomMacPageView(page: page, document: document, context: context, values: values,
+                                       frame: CGRect(x: 0, y: 0, width: 260, height: 120), images: nil)
+            try page.attach(host.session)
+            mounted = host
+        }
+        let page = try LoomApp.open(document: "protected", in: destination, values: [:], environment: .init(), events: self)
+        defer { page.close() }
+        let host = try XCTUnwrap(mounted)
+        host.apply(.init(), context: nil)
         host.layoutSubtreeIfNeeded()
         func guarded(_ layer: CALayer) -> Int {
             if NSStringFromClass(type(of: layer)).hasSuffix("LoomProtectedLayer") {

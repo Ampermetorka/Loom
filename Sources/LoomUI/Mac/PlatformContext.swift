@@ -5,6 +5,9 @@ import LoomGlassHosting
 public struct LoomPlatformContext {
     private static let selectedPage = ProcessInfo.processInfo.environment["LOOM_MAC_PAGE"]
     public var directPage = Self.selectedPage
+    func opensDirectly(_ document: Document, id: String) -> Bool {
+        (directPage == nil || directPage == id && directPage != "off") && document.supportsDirectMacPage
+    }
     public var makeNativeControl: LoomNativeControlFactory?
     public var previewNativeControl: LoomNativeControlPreview?
     public var makeGlass: LoomGlassFactory?

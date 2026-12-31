@@ -726,6 +726,7 @@ struct LoomNodeFacts {
     var uses: [(Int, UInt8)]? = nil
     var kinds: UInt64 = 0
     var properties: [UInt32] = []
+    var directMacPage = false
     var features: [LoomEngineFeature] = []
 }
 
@@ -841,6 +842,7 @@ public struct Document: Hashable {
 
     /// In the order in which an add-on's author is told about them.
     public var engineFeatures: [LoomEngineFeature] { nodeFacts.features }
+    package var supportsDirectMacPage: Bool { nodeFacts.directMacPage }
 
     public func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 

@@ -241,7 +241,7 @@ final class PageTests: XCTestCase, PageEvents {
             """, libraries: bindings, trust: .app)
         var context = LoomUIContext(theme: .light, localize: { _ in "a" })
         context.libraries = bindings
-        return LoomApplicationPage(id: "test", document: doc, context: context, initialState: ["key": .int(3)], frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, events: self)
+        return LoomApplicationPage(id: "test", document: doc, context: context, initialState: ["key": .int(3)], frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, events: self, mountsPlatformView: false)
     }
 
     func testTypedHostRetainsBindings() throws {

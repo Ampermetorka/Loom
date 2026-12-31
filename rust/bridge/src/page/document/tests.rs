@@ -204,6 +204,24 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
 }
 
 #[test]
+fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
+    use super::tables::{MacPageException::*, mac_page_exception, tail};
+    let exception = |source: &str| {
+        let bytes = compiled(source).encoded().unwrap();
+        let doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        mac_page_exception(&doc, &tail(&doc))
+    };
+    assert_eq!(exception(ROWS), None);
+    assert_eq!(exception("TextField(\"Name\").secure(false)"), None);
+    assert_eq!(exception("state locked = false\nTextField(\"\").secure(locked)"), Some(PrivateInput));
+    assert_eq!(exception("state hidden = true\nVStack { if !hidden { TextField(\"\").secure() } }"), Some(PrivateInput));
+    assert_eq!(exception("TextField(\"\").contentType(\"oneTimeCode\")"), Some(PrivateInput));
+    assert_eq!(exception("TextField(\"\").rich([:])"), Some(RichEditor));
+    assert_eq!(exception("meta sections = \"tabs\"\nText(\"title\")"), Some(SectionControllers));
+    assert_eq!(exception("state rows = [1]\nList { for r in rows key r { Text(\"row\") }.onMove { rows = [] } }"), Some(RowInteraction));
+}
+
+#[test]
 fn the_decoder_answers_which_kinds_the_nodes_of_a_document_have() {
     let document = compiled("VStack { Text(\"a\") if true { HStack { Rect() } } }");
     let bytes = document.encoded().unwrap();
