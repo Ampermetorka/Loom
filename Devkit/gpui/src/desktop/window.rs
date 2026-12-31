@@ -253,15 +253,22 @@ fn private_scene() -> bool {
     PENDING.with_borrow(|p| p.rust_guarded) && protected_surface()
 }
 
-fn forget_private() {
-    NEXT.with_borrow_mut(|next| next.take_if(|next| next.private_scene));
+fn forget_private(is_hidden: bool) {
+    #[cfg(feature = "desktop")]
+    let had_protected = RUST_PAGE.with_borrow_mut(|pages| {
+        if is_hidden { return pages.forget_protected(); }
+        pages.confirm_shield(false);
+        false
+    });
+    #[cfg(not(feature = "desktop"))]
+    let had_protected = false;
+    let goes = |scene: &Shown| had_protected || scene.private_scene;
+    NEXT.with_borrow_mut(|next| next.take_if(|next| goes(next)));
     SHOWN.with_borrow_mut(|shown| {
-        if let Some(shown) = shown.as_mut().filter(|shown| shown.private_scene) {
+        if let Some(shown) = shown.as_mut().filter(|shown| goes(shown)) {
             (shown.scene, shown.source, shown.steps, shown.paint) = (stage::Scene::default(), None, None, PaintState::Required);
         }
     });
-    #[cfg(feature = "desktop")]
-    RUST_PAGE.with_borrow_mut(|pages| pages.confirm_shield(false));
 }
 
 fn raise_shield(window: &mut Window, cx: &mut App) {
@@ -1617,7 +1624,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if pending.rust_guarded {
         raise_shield(window, cx);
     } else if let Some(wanted) = pending.shield {
-        if !wanted && panes::is_shielded() { forget_private(); }
+        if !wanted && panes::is_shielded() { forget_private(false); }
         shield::settle(window, cx, panes::shield(wanted));
     }
     if let Some(title) = pending.title {
@@ -2591,7 +2598,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         if visibility.is_visible() {
             window.refresh();
         } else {
-            forget_private();
+            forget_private(true);
         }
     });
     let activation = cx.observe_window_activation(window, move |_, window, cx| {

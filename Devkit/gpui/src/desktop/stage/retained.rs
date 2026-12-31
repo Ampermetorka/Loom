@@ -7,7 +7,7 @@ pub(super) const MAX_ROW_PIXELS: f32 = 262_144.;
 const MAX_ITEMS: usize = 4 * 1024 * 1024 / (size_of::<Item>() * 2);
 
 pub(super) struct Row {
-    items: Box<[Item]>,
+    pub(super) items: Box<[Item]>,
     outer: Bounds<Pixels>,
     pub(super) ink: Bounds<Pixels>,
     inner: Option<Bounds<Pixels>>,

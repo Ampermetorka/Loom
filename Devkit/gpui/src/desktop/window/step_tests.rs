@@ -3588,6 +3588,102 @@ fn a_picture_that_reports_its_loops_builds_its_page_once_for_every_picture() {
     });
 }
 
+const SECRET: &str = r##"ZStack(alignment: .topLeading) {
+    Rect().fill("#3390ec").frame(width: 16, height: 16)
+    Media("frames:k:loop").frame(width: 16, height: 16)
+    ScrollView { VStack(spacing: 0, alignment: .leading) {
+        Spacer().frame(height: 60)
+        TextField("word").background("#00ff40").frame(width: 60, height: 12).margin(leading: AT) HIDDEN
+        Spacer().frame(height: 400)
+    } }.fillWidth().fillHeight()
+}.fillWidth().fillHeight()"##;
+
+fn shows_secret(stand: &mut Stand) -> [bool; 3] {
+    let kept = |slot: &'static std::thread::LocalKey<RefCell<Option<Shown>>>| slot.with_borrow(|s| s.as_ref().is_some_and(|s| s.scene.holds_fill(0x00ff40ff)));
+    let is_seen = stand.pixels().chunks_exact(4).any(|p| p[1] == 255 && p[0].min(p[2]) == 0 && p[0].max(p[2]) == 64);
+    [is_seen, kept(&SHOWN), kept(&NEXT)]
+}
+
+#[test]
+fn a_loop_beside_or_below_a_secret_plays_alone_and_no_kept_part_holds_the_secret() {
+    for at in [0, 8, 40] {
+        for hidden in ["", r#".secretField("word")"#, ".preventsCapture()"] {
+            play_hosted(&SECRET.replace("AT", &at.to_string()).replace("HIDDEN", hidden), |stand| {
+                let (mut tick, mut seen) = (1, 0);
+                for distance in [0, 20, 20, 16, 4, 40, -40, -60] {
+                    scroll_hosted(stand, distance);
+                    paints_in_a_second(stand, tick);
+                    tick += 90;
+                    let start = stand.painted();
+                    for _ in 0..90 {
+                        play_tick(stand, 10. + f64::from(tick) / 90.);
+                        tick += 1;
+                        let shown = shows_secret(stand);
+                        if hidden.is_empty() { seen += u32::from(shown[0] && shown[1]); } else { assert_eq!(shown, [false; 3], "{at} after {distance}"); }
+                    }
+                    let (pages, paints) = stand.painted();
+                    let parts = kept_parts();
+                    match hidden {
+                        "" => {}
+                        ".preventsCapture()" => assert_eq!(parts, 0, "{at} after {distance}"),
+                        _ => assert_eq!((pages - start.0, paints - start.1, parts), (0, 10, 1), "{at} after {distance}"),
+                    }
+                }
+                assert_eq!(super::super::shield::tests::is_wanted(), hidden == ".preventsCapture()");
+                assert_eq!(hidden.is_empty(), seen > 0);
+            });
+        }
+    }
+}
+
+fn plays_beside_a_secret(check: impl FnOnce(&mut Stand)) {
+    play_hosted(&SECRET.replace("AT", "0").replace("HIDDEN", r#".secretField("word")"#), |stand| {
+        scroll_hosted(stand, 60);
+        paints_in_a_second(stand, 1);
+        assert!(kept_parts() == 1 && keeps_filtered());
+        check(stand);
+        assert!(!super::super::shield::tests::is_wanted());
+    });
+}
+
+fn kept_parts() -> usize {
+    let count = |slot: &'static std::thread::LocalKey<RefCell<Option<Shown>>>| slot.with_borrow(|s| s.as_ref().map_or(0, |s| s.scene.played_parts()));
+    count(&SHOWN) + count(&NEXT)
+}
+
+fn keeps_filtered() -> bool { RUST_PAGE.with_borrow(|pages| pages.keeps_filtered()) }
+
+#[test]
+fn the_parts_of_a_page_with_a_secret_go_when_the_window_is_hidden() {
+    plays_beside_a_secret(|stand| {
+        let platform = stand.cx.platform().window(stand.window).unwrap();
+        platform.simulate_visibility_change(gpui::WindowVisibility::Hidden);
+        assert_eq!((kept_parts(), keeps_filtered()), (0, false));
+        let staged = stand.painted().0;
+        for tick in 1..=30 { play_tick(stand, 11. + f64::from(tick) / 90.); }
+        assert_eq!((stand.painted().0, kept_parts()), (staged, 0));
+        platform.simulate_visibility_change(gpui::WindowVisibility::Visible);
+        stand.repaint();
+        assert_eq!((shows_secret(stand), kept_parts() > 0), ([false; 3], true));
+    });
+}
+
+#[test]
+fn the_parts_of_a_page_with_a_secret_go_when_a_lock_screen_replaces_it() {
+    extern "C" fn locked(_: f32, _: f32, _: f32, _: f64) {
+        loom_quad(0., 0., 120., 90., 0., 0., 0., 0., 0x1c2733ff, 0., 0);
+    }
+    plays_beside_a_secret(|stand| {
+        install_hooks(locked, mouse, scroll, key);
+        stand.repaint();
+        stand.cx.run_until_parked();
+        assert_eq!(kept_parts(), 0);
+        stand.repaint();
+        assert_eq!((kept_parts(), keeps_filtered()), (0, false));
+        install_hooks(draw_hosted, mouse, scroll, key);
+    });
+}
+
 #[test]
 fn a_loop_outside_its_clip_or_its_window_builds_no_page() {
     for (y, clip, paints) in [(40, ".clip()", 10), (60, ".clip()", 0), (500, "", 0)] {

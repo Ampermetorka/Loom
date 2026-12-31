@@ -621,6 +621,16 @@ impl Scene {
     }
 
     #[cfg(test)]
+    pub fn holds_fill(&self, color: u32) -> bool {
+        let is_filled = |item: &Item| matches!(&item.shape, Shape::Quad(_, _, Fill::Solid(fill), ..) if *fill == Hsla::from(gpui::rgba(color)));
+        self.items().iter().any(|item| is_filled(item) || matches!(&item.shape, Shape::Row(row, _) if row.items.iter().any(is_filled)))
+            || self.parts.iter().filter_map(|part| part.shown.as_ref()).any(|shown| shown.holds_fill(color))
+    }
+
+    #[cfg(test)]
+    pub fn played_parts(&self) -> usize { self.parts.len() }
+
+    #[cfg(test)]
     pub fn pictures(&self) -> Vec<gpui::ImageId> {
         self.items().iter().filter_map(|item| match &item.shape {
             Shape::Image(draw) => Some(draw.data.id),

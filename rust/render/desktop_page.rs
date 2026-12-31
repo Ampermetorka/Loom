@@ -1276,12 +1276,23 @@ pub(crate) struct DesktopPages {
 impl DesktopPages {
     pub(crate) fn confirm_shield(&mut self, shielded: bool) {
         if self.shielded != shielded {
+            self.forget_protected();
             self.shielded = shielded;
-            self.last = None;
-            self.pages.retain(|(_, _, page)| {
-                page.root.unprotected.is_some() && page.children.iter().all(|child| child.2.unprotected.is_some())
-            });
         }
+    }
+
+    pub(crate) fn forget_protected(&mut self) -> bool {
+        let count = self.pages.len();
+        (self.shielded, self.last) = (false, None);
+        self.pages.retain(|(_, _, page)| {
+            page.root.unprotected.is_some() && page.children.iter().all(|child| child.2.unprotected.is_some())
+        });
+        self.pages.len() != count
+    }
+
+    #[cfg(test)]
+    pub(crate) fn keeps_filtered(&self) -> bool {
+        self.pages.iter().any(|(_, _, page)| page.root.public.is_some() || page.children.iter().any(|child| child.2.public.is_some()))
     }
 
     #[cfg(test)]
@@ -1574,7 +1585,7 @@ impl DesktopPages {
                     let mut play = |id, cycle, wait| !grouped.contains(&id) && super::stage(|stage| stage.put_loop(before, id, cycle, wait));
                     page.root.players.retain_loops(is_staged, &mut play);
                     for (i, (_, _, child)) in page.children.iter_mut().enumerate() {
-                        if page.active_children.has(i) && child.public.is_none() { child.players.retain_loops(is_staged, &mut play); }
+                        if page.active_children.has(i) { child.players.retain_loops(is_staged, &mut play); }
                     }
                 }
                 page.presented(handle);
