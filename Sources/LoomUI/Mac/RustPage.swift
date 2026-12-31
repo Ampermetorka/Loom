@@ -513,21 +513,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private func followNativeFade(_ control: LoomNativeControl, _ id: UInt64) {
-        guard let target = control.view.layer else { return }
-        var parent = drawn[id << 8 | UInt64(LoomMacResource.media.rawValue)]?.layer.superlayer
-        var levels = LoomFollowedLevels(), fade: (CALayer, CAAnimation)?
-        while let layer = parent, layer !== root, layer !== display.upperRoot, layer !== display.lowerRoot {
-            let track = layer.animation(forKey: "opacity").flatMap { $0.repeatCount <= 1 ? $0 : nil }
-            if levels.add(layer.opacity, moves: track != nil), let track { fade = (layer, track) }
-            parent = layer.superlayer
-        }
-        guard let (source, track) = fade else {
-            if view.followedTargets.contains(target) { view.followedTargets.release(target) }
-            return
-        }
-        view.followedOpacity.apply(levels.rest, to: control.view)
-        let animation = LoomNativeFollow.opacityMirror(track, from: source, to: target, factor: levels.still)
-        view.followedTargets.apply(animation, key: LoomNativeFollow.keyPrefix + "opacity.\(levels.still)", to: target)
+        let place = drawn[id << 8 | UInt64(LoomMacResource.media.rawValue)]?.layer
+        view.followedTargets.followFade(of: place, below: [root, display.upperRoot, display.lowerRoot], on: control.view, view.followedOpacity)
     }
 
     private var mediaTracks: [ObjectIdentifier: LoomSlotPlay] = [:], rowTracks: [ObjectIdentifier: LoomSlotPlay] = [:]

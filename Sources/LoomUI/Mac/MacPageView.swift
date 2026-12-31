@@ -61,7 +61,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, place: CGRect, frame: CGRect, clips: [ObjectIdentifier])] = [:]
     private var slotTracks: [ObjectIdentifier: LoomSlotPlay] = [:]
     private var reusableMedia: [String: [LoomNativeControl]] = [:]
-    private let followedOpacity = LoomFollowedOpacity()
+    private let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets()
+    private let mediaPlaces = NSMapTable<NSNumber, CALayer>.strongToWeakObjects()
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
     private var makeHostField: LoomNativeControlFactory?
     private var focusWatch: NSKeyValueObservation?
@@ -111,6 +112,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             if let self, !slots.mounts.isEmpty {
                 if updateSlots().map({ !$0 || self.mountSlots() }) != true { needsLayout = true }
                 pins.map(placePinnedSlots)
+                followFades()
             }
             self?.thumbLenses.drop(all: false)
             self?.finishPresentedShaders()
@@ -218,7 +220,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 }
             }
             let layer = CALayer()
-            if resource == .media, self.media != nil || childDocuments[name] != nil { return layer }
+            if resource == .media, self.media != nil || childDocuments[name] != nil {
+                mediaPlaces.setObject(layer, forKey: NSNumber(value: identity))
+                return layer
+            }
             layer.contentsScale = text.scale
             layer.actions = ["contents": NSNull()]
             if resource == .picture, name.hasPrefix(LoomFlights.ghostPrefix) {
@@ -706,6 +711,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 artworks[id] = nil
             }
             pins?.show(on: display)
+            followFades()
         }
         if mounted, !opened, window != nil { opened = true; session.setStructuralAnimation(structuralAnimation) }
         thumbLenses.drop(all: false)
@@ -820,6 +826,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private func undress(_ view: LoomPlatformView) {
         followedOpacity.reset(view)
         guard let layer = view.layer else { return }
+        followedTargets.release(layer)
         LoomLayerTransaction.still {
             layer.zPosition = 0
             if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
@@ -891,6 +898,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         playTracks([:], in: &slotTracks, frameTime: 0, stepped: 0)
         for element in slots.mounts.values.map(\.element) + artworks.values { releaseSlot(element) }
         (slots, artworks, placed) = (LoomPageSlots(), [:], [:])
+    }
+
+    private func followFades() {
+        for (id, mount) in slots.mounts where !mount.tracks.contains(where: { $0.kind == 9 }) {
+            guard let control = mount.element.renderObject as? LoomNativeControl, control.followsAncestorOpacity else { continue }
+            followedTargets.followFade(of: mediaPlaces.object(forKey: NSNumber(value: id)), below: planes, on: control.view, followedOpacity)
+        }
     }
 
     private func mountSlots(again: Bool = false) -> Bool {

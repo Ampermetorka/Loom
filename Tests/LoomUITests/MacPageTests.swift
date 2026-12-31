@@ -4,6 +4,7 @@ import LoomApp
 import LoomCompiler
 import LoomCore
 import LoomNavigation
+import LoomCoreAnimationCA
 @testable import LoomUI
 
 private final class AppDrag: NSObject, LoomAppDragSource {
@@ -13,7 +14,11 @@ private final class AppDrag: NSObject, LoomAppDragSource {
 
 private final class PageSlot: LoomNativeControl {
     let view: LoomPlatformView = NSView()
-    init(_ page: LoomPlatformView) { view.addSubview(page) }
+    let followsAncestorOpacity: Bool
+    init(_ page: LoomPlatformView? = nil, fades: Bool = false) {
+        followsAncestorOpacity = fades
+        if let page { view.addSubview(page) }
+    }
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
@@ -726,6 +731,59 @@ final class MacPageTests: XCTestCase, PageEvents {
             XCTAssertEqual(try top("down"), 947, "\(original)")
             XCTAssertEqual(try top("offset"), 300, "\(original)")
             XCTAssertEqual(try top("top"), 0, "\(original)")
+        }
+    }
+
+    func testHostedViewsAndChildDocumentsFollowAPlainFadeOfBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            state faded = false
+            state moved = false
+            VStack {
+                Rect(.accent).frame(width: moved ? 20 : 10, height: 10)
+                VStack {
+                    Media("card").frame(width: 100, height: 40).id("card")
+                    Media("own").frame(width: 100, height: 40).id("own")
+                    Media("still").frame(width: 100, height: 40).id("still")
+                }.opacity(0.5)
+            }.fillWidth().fillHeight().opacity(faded ? 0 : 1).animation(duration: 0.3, curve: "easeOut")
+            """)
+        for original in [true, false] {
+            var made: [String: PageSlot] = [:]
+            let app = LoomApplicationPage(id: "fade", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 220, height: 200), media: { element, _ in
+                let slot = PageSlot(fades: element.style.image == "own")
+                made[element.style.image] = slot
+                return slot
+            }, trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            let child = LoomChildDocument(document: try LoomCompiler.compile("Rect(.accent).fillWidth().fillHeight().id(\"inside\")"))
+            child.followsAncestorOpacity = true
+            host.childDocuments["card"] = child
+            app.startSources()
+            host.updateNow()
+            let card = try XCTUnwrap(host.subviews.first { !$0.isHidden && $0 !== made["own"]?.view && $0 !== made["still"]?.view && $0.subviews.contains { $0 is any LoomPageView } }, "\(original)")
+            let followers = try [card, XCTUnwrap(made["own"]?.view)].map { try XCTUnwrap($0.layer) }, still = try XCTUnwrap(made["still"]?.view.layer)
+            func fades(_ layer: CALayer) -> [CAAnimation] {
+                (layer.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix + "opacity") }.compactMap(layer.animation(forKey:))
+            }
+            for layer in followers {
+                XCTAssertEqual(layer.opacity, 0.5, accuracy: 0.001, "\(original)")
+                XCTAssertTrue(fades(layer).isEmpty)
+            }
+            app.set(["faded": true])
+            host.updateNow()
+            for layer in followers {
+                XCTAssertEqual(layer.opacity, 0, accuracy: 0.001, "\(original)")
+                XCTAssertEqual(fades(layer).count, 1, "\(original)")
+                XCTAssertEqual(fades(layer).first?.duration ?? 0, 0.3, accuracy: 0.001, "\(original)")
+            }
+            app.set(["moved": true])
+            host.updateNow()
+            for layer in followers { XCTAssertEqual(layer.opacity, 0, accuracy: 0.001, "\(original)") }
+            XCTAssertEqual(still.opacity, 1)
+            XCTAssertTrue(fades(still).isEmpty)
         }
     }
 

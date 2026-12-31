@@ -32,6 +32,20 @@ package final class LoomFollowTargets {
         if layer.animation(forKey: key) == nil { layer.add(animation, forKey: key) }
     }
 
+    package func followFade(of place: CALayer?, below roots: [CALayer?], on view: LoomFollowingView, _ opacity: LoomFollowedOpacity) {
+        guard let target = view.layer else { return }
+        var parent = place?.superlayer, levels = LoomFollowedLevels(), fade: (CALayer, CAAnimation)?
+        while let layer = parent, !roots.contains(where: { $0 === layer }) {
+            let track = layer.animation(forKey: "opacity").flatMap { $0.repeatCount <= 1 ? $0 : nil }
+            if levels.add(layer.opacity, moves: track != nil), let track { fade = (layer, track) }
+            parent = layer.superlayer
+        }
+        guard let (source, track) = fade else { return release(target) }
+        opacity.apply(levels.rest, to: view)
+        let animation = LoomNativeFollow.opacityMirror(track, from: source, to: target, factor: levels.still)
+        apply(animation, key: LoomNativeFollow.keyPrefix + "opacity.\(levels.still)", to: target)
+    }
+
     package func release(_ layer: CALayer) {
         guard tracked.contains(layer) else { return }
         tracked.remove(layer)
