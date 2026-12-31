@@ -46,6 +46,23 @@ final class MacPageTests: XCTestCase, PageEvents {
         return try XCTUnwrap(image.dataProvider?.data as Data?)
     }
 
+    private func assertBothPagesDrawAlike(_ id: String, _ document: Document, _ frame: CGRect, images: () -> LoomImageSource? = { nil }, line: UInt = #line,
+                                          draw: ((LoomApplicationPage) throws -> [Data])? = nil) throws {
+        for theme in [LoomTheme.light, .dark] {
+            var pictures: [[Data]] = []
+            for original in [true, false] {
+                let app = LoomApplicationPage(id: id, document: document, context: context(theme, original ? "off" : nil), initialState: [:], frame: frame, images: images(), trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original, line: line)
+                XCTAssertEqual(app.platformView is LoomMacPageView, !original, line: line)
+                app.startSources()
+                pictures.append(try draw?(app) ?? [pixels(app)])
+            }
+            for picture in pictures[0] { XCTAssertTrue(picture.contains { $0 != picture[0] }, line: line) }
+            XCTAssertEqual(pictures[0], pictures[1], line: line)
+        }
+    }
+
     private func window(_ frame: CGRect, _ content: NSView) -> NSWindow {
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -444,26 +461,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         let red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255]
         let row = Array(repeatElement(red, count: 20).joined()) + Array(repeatElement(blue, count: 20).joined())
         let wide = try XCTUnwrap(LoomBitmap.image(Array(repeatElement(row, count: 10).joined()), width: 40, height: 10, bytesPerRow: 160, space: LoomRasterSpace.sRGB))
-        for theme in [LoomTheme.light, .dark] {
-            var pictures: [Data] = []
-            for original in [true, false] {
-                let images = FakeImageSource()
-                images.synchronous = false
-                let app = LoomApplicationPage(id: "pictures", document: doc, context: context(theme, original ? "off" : nil), initialState: [:],
-                                              frame: CGRect(x: 0, y: 0, width: 260, height: 60), images: images, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                app.startSources()
-                app.platformView.updateNow()
-                drain()
-                XCTAssertEqual(images.loads.count, 7)
-                images.loads.forEach { $0.update(wide, false) }
-                app.view?.rustPage?.prepareSnapshot()
-                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
-                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
-            }
-            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
-            XCTAssertEqual(pictures[0], pictures[1])
+        var images = FakeImageSource()
+        try assertBothPagesDrawAlike("pictures", doc, CGRect(x: 0, y: 0, width: 260, height: 60), images: {
+            images = FakeImageSource()
+            images.synchronous = false
+            return images
+        }) { app in
+            app.platformView.updateNow()
+            self.drain()
+            XCTAssertEqual(images.loads.count, 7)
+            images.loads.forEach { $0.update(wide, false) }
+            app.view?.rustPage?.prepareSnapshot()
+            let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
+            return [try XCTUnwrap(image.dataProvider?.data as Data?)]
         }
     }
 
@@ -519,23 +529,13 @@ final class MacPageTests: XCTestCase, PageEvents {
                 Text("Round and round").foreground(.accent).frame(width: 90, height: 30).alongPath(rect: [2, 2, 86, 26], speed: 0)
             }
             """)
-        for theme in [LoomTheme.light, .dark] {
-            var pictures: [[Data]] = []
-            for original in [true, false] {
-                let app = LoomApplicationPage(id: "tokens", document: doc, context: context(theme, original ? "off" : nil), initialState: [:],
-                                              frame: CGRect(x: 0, y: 0, width: 200, height: 40), trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                app.startSources()
-                var shown: [Data] = []
-                for shades in [LoomApp.Value.record([:]), ["accent": "#00ff00"]] {
-                    app.set(["shades": shades])
-                    shown.append(try pixels(app))
-                }
-                XCTAssertNotEqual(shown[0], shown[1])
-                pictures.append(shown)
+        try assertBothPagesDrawAlike("tokens", doc, CGRect(x: 0, y: 0, width: 200, height: 40)) { app in
+            let shown = try [LoomApp.Value.record([:]), ["accent": "#00ff00"]].map { shades in
+                app.set(["shades": shades])
+                return try self.pixels(app)
             }
-            XCTAssertEqual(pictures[0], pictures[1])
+            XCTAssertNotEqual(shown[0], shown[1])
+            return shown
         }
     }
 
@@ -1008,7 +1008,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             VStack(alignment: .leading, spacing: 10) {
                 for k in rows key k {
                     ZStack(alignment: .topLeading) {
-                        Rect().fill(.card).frame(width: 120 + k * 10, height: 40)
+                        Rect().fill("#208040").frame(width: 120 + k * 10, height: 40)
                         Image("cover").frame(width: 24, height: 24).margin(leading: 4, top: 8)
                         Text("row \\(k)").margin(leading: 40, top: 10)
                         if k == 2 && ghost != "" { Image(ghost).frame(width: 20, height: 20).margin(leading: 100, top: 10) }
@@ -1479,19 +1479,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         }.fillWidth().fillHeight()
         """)
         let frame = CGRect(x: 0, y: 0, width: 220, height: 64)
-        for theme in [LoomTheme.light, .dark] {
-            var images: [Data] = []
-            for original in [true, false] {
-                var context = self.context(theme, original ? "off" : nil)
-                let app = LoomApplicationPage(id: "glass", document: document, context: context, initialState: [:], frame: frame, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                app.startSources()
-                images.append(try pixels(app))
-            }
-            XCTAssertTrue(images[0].contains { $0 != images[0][0] })
-            XCTAssertEqual(images[0], images[1])
-        }
+        try assertBothPagesDrawAlike("glass", document, frame)
         var context = LoomUIContext(theme: .light, localize: { $0 })
         let pane = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
         let child = LoomView(document: pane)
@@ -1655,19 +1643,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 Text("A **marked** word").markdown().selectable()
             }
             """)
-        let rect = CGRect(x: 0, y: 0, width: 240, height: 140)
-        for theme in [LoomTheme.light, .dark] {
-            var pictures = [Data]()
-            for original in [true, false] {
-                let app = LoomApplicationPage(id: "labels", document: doc, context: context(theme, original ? "off" : nil), initialState: [:], frame: rect, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                app.startSources()
-                pictures.append(try pixels(app))
-            }
-            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
-            XCTAssertEqual(pictures[0], pictures[1])
-        }
+        try assertBothPagesDrawAlike("labels", doc, CGRect(x: 0, y: 0, width: 240, height: 140))
     }
 
     @available(macOS 14.0, *)
@@ -2100,22 +2076,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             }.frame(width: 240, height: 180)
             """)
         let rect = CGRect(x: 0, y: 0, width: 240, height: 180)
-        for theme in [LoomTheme.light, .dark] {
-            var pictures = [Data]()
-            for original in [true, false] {
-                let context = self.context(theme, original ? "off" : nil)
-                let app = LoomApplicationPage(id: "path-text", document: still, context: context, initialState: [:], frame: rect, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                XCTAssertEqual(app.platformView is LoomMacPageView, !original)
-                app.startSources()
-                pictures.append(try pixels(app))
-            }
-            XCTAssertEqual(pictures[0].count, pictures[1].count)
-            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
-            let maxDiff = zip(pictures[0], pictures[1]).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
-            XCTAssertEqual(maxDiff, 0)
-        }
+        try assertBothPagesDrawAlike("path-text", still, rect)
         let moving = try LoomCompiler.compile("""
             state tint = "#0052b3"
             ZStack(alignment: .topLeading) {
@@ -2162,22 +2123,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                     .sound("builtin:engine", loop: true, volume: 0)
             }.frame(width: 240, height: 180).background(.background).audio(rolloff: 0, range: 240)
             """)
-        let rect = CGRect(x: 0, y: 0, width: 240, height: 180)
-        for theme in [LoomTheme.light, .dark] {
-            var pictures = [Data]()
-            for original in [true, false] {
-                let app = LoomApplicationPage(id: "audio-visual", document: document, context: context(theme, original ? "off" : nil), initialState: [:], frame: rect, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                XCTAssertEqual(app.platformView is LoomMacPageView, !original)
-                app.startSources()
-                pictures.append(try pixels(app))
-            }
-            XCTAssertEqual(pictures[0].count, pictures[1].count)
-            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
-            let maxDiff = zip(pictures[0], pictures[1]).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
-            XCTAssertEqual(maxDiff, 0)
-        }
+        try assertBothPagesDrawAlike("audio-visual", document, CGRect(x: 0, y: 0, width: 240, height: 180))
         XCTAssertTrue(failures.isEmpty)
     }
 
@@ -2203,29 +2149,16 @@ final class MacPageTests: XCTestCase, PageEvents {
             LoomSoftwarePasses.queue.sync {}
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
-        for theme in [LoomTheme.light, .dark] {
-            var pictures = [Data]()
-            for original in [true, false] {
-                let context = self.context(theme, original ? "off" : nil)
-                let app = LoomApplicationPage(id: "shader-visual", document: document, context: context, initialState: [:], frame: rect, trust: .app)
-                defer { app.page?.close() }
-                XCTAssertEqual(app.view != nil, original)
-                XCTAssertEqual(app.platformView is LoomMacPageView, !original)
-                app.startSources()
-                app.platformView.updateNow()
-                app.view?.waitForBackgroundWork()
-                app.view?.rustPage?.prepareSnapshot()
-                settle()
-                let layer = try XCTUnwrap(app.platformView.layer)
-                let frames = LoomShaders.snapshotFrames(under: [layer])
-                defer { LoomLayerTransaction.still { frames.forEach { $0.removeFromSuperlayer() } } }
-                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
-                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
-            }
-            XCTAssertEqual(pictures[0].count, pictures[1].count)
-            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
-            let maxDiff = zip(pictures[0], pictures[1]).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
-            XCTAssertEqual(maxDiff, 0)
+        try assertBothPagesDrawAlike("shader-visual", document, rect) { app in
+            app.platformView.updateNow()
+            app.view?.waitForBackgroundWork()
+            app.view?.rustPage?.prepareSnapshot()
+            settle()
+            let layer = try XCTUnwrap(app.platformView.layer)
+            let frames = LoomShaders.snapshotFrames(under: [layer])
+            defer { LoomLayerTransaction.still { frames.forEach { $0.removeFromSuperlayer() } } }
+            let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
+            return [try XCTUnwrap(image.dataProvider?.data as Data?)]
         }
         let untrustedDoc = try LoomCompiler.compile("""
             VStack(spacing: 8) {

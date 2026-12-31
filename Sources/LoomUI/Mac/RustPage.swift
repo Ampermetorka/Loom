@@ -1682,7 +1682,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return places.first { $0.instance == hit }?.element
     }
     var hasScrolls: Bool { !places.isEmpty }
-    var liveScrolls: [Element] { places.compactMap(\.element) }
     func displayFrame(_ e: Element) -> CGRect? {
         if e === openingAnchor || e.renderObject is LoomRowReference { return e.frame }
         guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
