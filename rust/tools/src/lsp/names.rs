@@ -895,14 +895,25 @@ impl Scan {
     }
 }
 
+// The scanner emits disjoint token ranges in source order. The cursor
+// immediately after a token still belongs to it.
+fn at_offset<T>(items: &[T], offset: usize, range: impl Fn(&T) -> &Range<usize>) -> Option<&T> {
+    let at = items.partition_point(|item| range(item).end < offset);
+    items.get(at).filter(|item| range(item).start <= offset)
+}
+
 impl Names {
     pub fn new(source: &str) -> Self {
         Scan::new(source).run(source)
     }
     pub fn at(&self, offset: usize) -> Option<&Reference> {
-        self.references
-            .iter()
-            .find(|r| r.range.start <= offset && offset <= r.range.end)
+        at_offset(&self.references, offset, |r| &r.range)
+    }
+    pub(super) fn label_at(&self, offset: usize) -> Option<&(usize, Reference)> {
+        at_offset(&self.labels, offset, |(_, label)| &label.range)
+    }
+    pub(super) fn import_at(&self, offset: usize) -> Option<&Import> {
+        at_offset(&self.imports, offset, |i| &i.range)
     }
     pub(super) fn call_at(&self, start: usize) -> Option<&Reference> {
         let at = self.references.partition_point(|r| r.range.start < start);
@@ -1014,5 +1025,41 @@ impl Names {
             }
         }
         best
+    }
+}
+
+#[test]
+fn cursor_lookups_match_the_first_containing_token_including_its_end() {
+    let source = r#"import cards from "./cards.loom"
+import "./parts.loom"
+state title = "🙂"
+cards.Card(title: echo(title: title), note: "\(title) \(echo(title: title))")
+Button("Go") { emit("open", title) }
+cards.Card(title: "#;
+    let names = Names::new(source);
+    assert_eq!(names.imports.len(), 2);
+    assert!(!names.labels.is_empty());
+    for offset in 0..=source.encode_utf16().count() + 1 {
+        let contains = |r: &Range<usize>| r.start <= offset && offset <= r.end;
+        assert_eq!(
+            names.at(offset).map(|r| &r.range),
+            names
+                .references
+                .iter()
+                .map(|r| &r.range)
+                .find(|r| contains(r))
+        );
+        assert_eq!(
+            names.label_at(offset).map(|(_, r)| &r.range),
+            names
+                .labels
+                .iter()
+                .map(|(_, r)| &r.range)
+                .find(|r| contains(r))
+        );
+        assert_eq!(
+            names.import_at(offset).map(|i| &i.range),
+            names.imports.iter().map(|i| &i.range).find(|r| contains(r))
+        );
     }
 }

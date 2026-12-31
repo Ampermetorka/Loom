@@ -409,10 +409,7 @@ impl<'a> Navigation<'a> {
         if let Some(r) = names.at(offset) {
             return self.place(doc, r);
         }
-        let (callee, label) = names
-            .labels
-            .iter()
-            .find(|(_, r)| r.range.start <= offset && offset <= r.range.end)?;
+        let (callee, label) = names.label_at(offset)?;
         self.labelled(doc, names.call_at(*callee)?, label)
     }
     fn is_view_or_type(&self, doc: &Document, alias: &Reference) -> bool {
@@ -440,11 +437,7 @@ impl<'a> Navigation<'a> {
     pub fn definition(&self, u: &str, offset: usize) -> Option<Value> {
         let doc = self.opened(u)?;
         let names = doc.open.names();
-        if let Some(i) = names
-            .imports
-            .iter()
-            .find(|i| i.range.start <= offset && offset <= i.range.end)
-        {
+        if let Some(i) = names.import_at(offset) {
             return self
                 .module(&i.path, doc.path.as_deref())
                 .map(|m| Self::location(&m, &(0..0)));
