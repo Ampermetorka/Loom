@@ -435,6 +435,52 @@ fn test_command_arguments_are_checked_before_playback() {
 }
 
 #[test]
+fn mock_calls_are_checked_in_the_edited_buffer() {
+    let good = r#"scenario "day" {
+    state(count: 4, title: "Hi")
+    update(["count": 5])
+    strings(title: "Hello")
+    library("demo.load", null)
+    state(true ? ["count": 3] : [:])
+    library("demo." + "save", true)
+    width(300 + 20)
+    theme("dark")
+}"#;
+    let root = Folder::new(&[("card.mock.loom", good)]);
+    let uri = root.uri("card.mock.loom");
+    let mut c = Client::new();
+    c.open(&uri, good);
+    assert!(c.issues()[&uri].is_empty());
+
+    let record = "expected named arguments or a record";
+    let library = "expected a library name and response";
+    let cases = [
+        ("state(1)", record),
+        ("update()", record),
+        ("strings(\"hello\", title: \"Hi\")", record),
+        ("state([])", record),
+        ("strings(.red)", record),
+        ("library(42, true)", library),
+        ("library(\"demo.load\")", library),
+        ("library([:], false)", library),
+        ("theme(\"dark\", \"light\")", "expected one argument"),
+        ("typo(1)", "unknown scenario field typo"),
+    ];
+    let calls = cases.map(|(call, _)| call).join("\n");
+    let bad = format!("scenario \"day\" {{\n{calls}\n}}");
+    c.change(&uri, &format!(r#"{{"text":{}}}"#, quote(&bad)));
+    let editor = c.issues();
+    let errors = &editor[&uri];
+    assert_eq!(errors.len(), cases.len());
+    for (i, (issue, (_, message))) in errors.iter().zip(cases).enumerate() {
+        assert_eq!(span(issue.field("range"))[0], i as i64 + 1);
+        assert_eq!(issue.string("message"), Some(message));
+    }
+    c.change(&uri, &format!(r#"{{"text":{}}}"#, quote(good)));
+    assert!(c.issues()[&uri].is_empty());
+}
+
+#[test]
 fn the_editor_shows_the_warnings_of_loomc_check() {
     let chip = "Text(l10n(\"Count\")).frame(width: 24, height: 24)";
     let allowed = "// loom check: allow";
