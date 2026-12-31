@@ -500,3 +500,36 @@ fn sampling_a_copy_does_not_advance_or_reconfigure_the_live_menu() {
     assert_eq!(other.row(point), 2);
     assert_eq!(live.menu.row(point), 1);
 }
+
+#[test]
+fn the_growth_of_a_menu_is_what_its_steps_show() {
+    for (reduced, closing) in [(false, None), (false, Some(3.)), (false, Some(0.11)), (true, None), (true, Some(0.07))] {
+        let mut stepped = Menu::new(morph(false), 0, reduced, MenuSettings::default());
+        let growth = stepped.growth(closing);
+        stepped.update(true, 0.);
+        if let Some(seconds) = closing {
+            stepped.advance(seconds);
+            stepped.update(false, 0.);
+        }
+        assert_eq!(growth.start, stepped.time);
+        let count = growth.content[0].1.len();
+        assert!((2..=512).contains(&count));
+        for at in 0..count {
+            if at > 0 {
+                assert!(at == 1 || !stepped.at_rest());
+                stepped.advance(1. / 120.);
+            }
+            let frame = stepped.frame();
+            let (shape, source) = (frame.morph.shape, frame.morph.source);
+            let shown = |tracks: &[Track]| tracks.iter().filter(|track| track.1.len() == count).map(|track| track.1[at]).collect::<Vec<_>>();
+            assert_eq!(shown(&growth.button), [source.center.x - SOURCE.mid_x(), source.center.y - SOURCE.mid_y(), source.scale, frame.source_opacity * frame.source_content_opacity]);
+            assert_eq!(shown(&growth.content), [frame.menu_content_opacity, frame.morph.lens_scale, frame.morph.lens_blur]);
+            let opacity = if frame.shows_menu { frame.menu_opacity * frame.morph.retention.clamp(0., 1.) } else { 0. };
+            let radius = if shape.scale > 0. { shape.radius / shape.scale } else { 0. };
+            assert_eq!(shown(&growth.panel), [shape.center.x - DESTINATION.mid_x(), shape.center.y - DESTINATION.mid_y(),
+                shape.size.width / DESTINATION.width(), shape.size.height / DESTINATION.height(), radius, opacity]);
+        }
+        assert!(stepped.at_rest());
+        assert_eq!(growth.seconds, stepped.time - growth.start);
+    }
+}

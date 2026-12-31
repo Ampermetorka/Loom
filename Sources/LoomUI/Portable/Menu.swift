@@ -532,6 +532,17 @@ public final class LoomMenuPresenter {
         }
     }
 
+    public static func growth(from button: CGRect, to size: CGSize, radius: CGFloat, still: Bool, closingAfter seconds: Double? = nil, asking view: LoomView) -> (button: LoomKeyframes, panel: LoomKeyframes, content: LoomKeyframes, start: Double, blur: Double)? {
+        let numbers = [button.minX, button.minY, button.width, button.height, size.width, size.height, radius].map { Value.double(Double($0)) }
+        guard var reader = view.presentedPage?.observe([.string("menuGrowth")] + numbers + [.bool(still), seconds.map(Value.double) ?? .null]),
+              let start = reader.double(), let duration = reader.double(), let blur = reader.double() else { return nil }
+        let parts = (0 ..< 3).compactMap { _ in
+            reader.items { part in part.text().flatMap { name in part.items(minimum: 8) { $0.double() }.map { (name, $0) } } }
+                .map { LoomKeyframes(values: Dictionary($0) { first, _ in first }, duration: duration) }
+        }
+        return parts.count == 3 ? (parts[0], parts[1], parts[2], start, blur) : nil
+    }
+
     static func pointerRows(in content: LoomView, entries: [LoomMenuEntry], at point: CGPoint, includingHighlight: Bool) -> (hovered: Int?, highlighted: Int?) {
         guard let page = content.presentedPage else { return (nil, nil) }
         let p = content.projectedPoint(fromView: point), flags = String(bytes: entries.map { 64 &+ ($0.menuFlags & 63) }, encoding: .utf8) ?? ""

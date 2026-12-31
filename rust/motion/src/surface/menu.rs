@@ -1,5 +1,7 @@
 use super::*;
 
+pub const GROWTH_FRAMES: usize = 512;
+
 const IDLE: u8 = 0;
 const BUTTON: u8 = 1;
 const HOLDING: u8 = 2;
@@ -512,6 +514,50 @@ impl Menu {
         }
         if delta.is_finite() && delta > 0. {
             self.advance(delta);
+        }
+    }
+    pub fn growth(mut self, closing: Option<f64>) -> Growth {
+        self.update(true, closing.unwrap_or(0.));
+        if closing.is_some() {
+            self.update(false, 0.);
+        }
+        let (start, blur) = (self.time, self.morph.settings.lens_blur_radius);
+        let mut frames = vec![self.frame()];
+        loop {
+            self.advance(1. / 120.);
+            frames.push(self.frame());
+            if self.at_rest() || frames.len() >= GROWTH_FRAMES {
+                break;
+            }
+        }
+        let (button, menu) = (self.morph.source, self.destination);
+        let track = |value: &dyn Fn(&MenuFrame) -> f64| frames.iter().map(value).collect::<Vec<_>>();
+        let shown = |f: &MenuFrame| if f.shows_menu { f.menu_opacity * unit(f.morph.retention) } else { 0. };
+        Growth {
+            start,
+            seconds: self.time - start,
+            blur,
+            button: vec![
+                ("x", track(&|f| f.morph.source.center.x - button.mid_x())),
+                ("y", track(&|f| f.morph.source.center.y - button.mid_y())),
+                ("scale", track(&|f| f.morph.source.scale)),
+                ("opacity", track(&|f| f.source_opacity * f.source_content_opacity)),
+            ],
+            panel: vec![
+                ("x", track(&|f| f.morph.shape.center.x - menu.mid_x())),
+                ("y", track(&|f| f.morph.shape.center.y - menu.mid_y())),
+                ("scaleX", track(&|f| f.morph.shape.size.width / menu.width())),
+                ("scaleY", track(&|f| f.morph.shape.size.height / menu.height())),
+                ("maskWidth", vec![menu.width(); 2]),
+                ("maskHeight", vec![menu.height(); 2]),
+                ("maskRadius", track(&|f| if f.morph.shape.scale > 0. { f.morph.shape.radius / f.morph.shape.scale } else { 0. })),
+                ("opacity", track(&shown)),
+            ],
+            content: vec![
+                ("opacity", track(&|f| f.menu_content_opacity)),
+                ("scale", track(&|f| f.morph.lens_scale)),
+                ("blur", track(&|f| f.morph.lens_blur)),
+            ],
         }
     }
     pub fn frame(&self) -> MenuFrame {

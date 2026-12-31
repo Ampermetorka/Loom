@@ -463,6 +463,18 @@ pub struct MenuFrame {
     pub shows_source: bool,
 }
 
+pub type Track = (&'static str, Vec<f64>);
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Growth {
+    pub start: f64,
+    pub seconds: f64,
+    pub blur: f64,
+    pub button: Vec<Track>,
+    pub panel: Vec<Track>,
+    pub content: Vec<Track>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Menu {
     pub morph: Morph,

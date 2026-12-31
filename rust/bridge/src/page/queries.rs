@@ -438,7 +438,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
-    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen")))
+    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen")))
         && let Some(end) = page.motion_end()
         && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         && (live.surface.now..=end).contains(&time.as_secs_f64())
@@ -2619,6 +2619,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u32(hit.hovered.map_or(u32::MAX, |i| i as u32))?;
             w.u32(hit.highlighted.map_or(u32::MAX, |i| i as u32))?;
         }
+        [Input::Text("menuGrowth"), x, y, width, height, menu_width, menu_height, radius, Input::Bool(still), closing] => {
+            use loom_motion::{Rect, surface::{Menu, Morph}};
+            let button = Rect::new(number(x)?, number(y)?, number(width)?, number(height)?);
+            let menu = Rect::new(0., 0., number(menu_width)?, number(menu_height)?);
+            if !(menu.width() > 0. && menu.height() > 0. && button.width() > 0. && button.height() > 0.) { *reason = Reason::Invalid; return None }
+            let closing = if matches!(closing, Input::Null) { None } else { Some(number(closing)?) };
+            let growth = Menu::new(Morph::new(button, menu, number(radius)?, Default::default(), false), 0, still, Default::default()).growth(closing);
+            w.floats(&[growth.start, growth.seconds, growth.blur])?;
+            for part in [&growth.button, &growth.panel, &growth.content] {
+                w.count(part.len())?;
+                for (name, values) in part {
+                    w.string(name)?;
+                    w.count(values.len())?;
+                    w.floats(values)?;
+                }
+            }
+        }
         [Input::Text("popoverAnchor"), Input::Text(name), scroll, distance, ref args @ ..] => {
             if name.is_empty() { *reason = Reason::Invalid; return None }
             let snapshot = page.snapshot().ok()?;
@@ -4163,6 +4180,38 @@ VStack(spacing: 0) {
         assert!(answer(id, guard.as_mut().unwrap(), &[Input::Text("popoverAnchor"), Input::Text("sticker"), scroll, Input::Double(0.), Input::List(&receipt)], &mut reason).is_none());
         assert!(matches!(reason, Reason::Stale));
         drop(guard);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_page_answers_the_growth_of_a_menu_with_three_named_parts() {
+        let id = test_page("Rect().frame(width: 10, height: 10)");
+        let ask = |width: f64, closing| query(id, &[Input::Text("menuGrowth"), Input::Double(20.), Input::Int(-8), Input::Double(36.), Input::Double(36.),
+            Input::Double(width), Input::Double(230.), Input::Double(12.), Input::Bool(false), closing]);
+        assert!(ask(0., Input::Null).is_none());
+        for (closing, start) in [(Input::Null, 0.), (Input::Double(0.25), 0.25)] {
+            let answer = ask(250., closing).unwrap();
+            let mut at = 0;
+            let mut take = |size: usize| { at += size; answer[at - size..at].to_vec() };
+            let number = |bytes: Vec<u8>| f64::from_le_bytes(bytes.try_into().unwrap());
+            let head = [number(take(8)), number(take(8)), number(take(8))];
+            assert_eq!(head[0], start);
+            assert!(head[1] > 0. && head[2] > 0.);
+            let mut parts = Vec::new();
+            for _ in 0..3 {
+                let count = u32::from_le_bytes(take(4).try_into().unwrap());
+                parts.push((0..count).map(|_| {
+                    let size = u32::from_le_bytes(take(4).try_into().unwrap()) as usize;
+                    let name = String::from_utf8(take(size)).unwrap();
+                    let count = u32::from_le_bytes(take(4).try_into().unwrap());
+                    (name, (0..count).map(|_| number(take(8))).collect::<Vec<_>>())
+                }).collect::<Vec<_>>());
+            }
+            assert_eq!(at, answer.len());
+            let names = parts.iter().map(|part| part.iter().map(|track| track.0.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>();
+            assert_eq!(names, [vec!["x", "y", "scale", "opacity"], vec!["x", "y", "scaleX", "scaleY", "maskWidth", "maskHeight", "maskRadius", "opacity"], vec!["opacity", "scale", "blur"]]);
+            assert_eq!(parts[1][4].1, [250.; 2]);
+        }
         assert!(crate::free(id));
     }
 
