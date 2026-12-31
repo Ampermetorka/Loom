@@ -116,12 +116,23 @@ impl Index {
         if !(1..=32).contains(&query.len()) {
             return Vec::new();
         }
-        let mut found: Vec<_> = self.0.values().filter_map(|r| Some((r.rank(&query)?, r))).collect();
-        found.sort_unstable_by(|(a, left), (b, right)| {
+        const LIMIT: usize = 100;
+        type Hit<'a> = ((usize, usize), &'a Entry);
+        let order = |(a, left): &Hit<'_>, (b, right): &Hit<'_>| {
             a.cmp(b).then_with(|| loom_strings::order(&left.name, &right.name))
                 .then_with(|| loom_strings::order(&left.id, &right.id))
-        });
-        found.into_iter().take(100).filter(|(_, r)| valid_id(&r.id)).map(|(_, r)| r.id.clone()).collect()
+        };
+        let mut found = Vec::new();
+        for entry in self.0.values() {
+            let Some(rank) = entry.rank(&query) else { continue };
+            found.push((rank, entry));
+            if found.len() == 2 * LIMIT {
+                found.select_nth_unstable_by(LIMIT, order);
+                found.truncate(LIMIT);
+            }
+        }
+        found.sort_unstable_by(order);
+        found.into_iter().take(LIMIT).filter(|(_, r)| valid_id(&r.id)).map(|(_, r)| r.id.clone()).collect()
     }
 
     fn metas(&self, ids: &str) -> Vec<Meta> {
@@ -395,6 +406,24 @@ mod tests {
             put(&mut index, &format!("{i:03}"), "Z chat", "");
         }
         assert_eq!(index.search("chat").len(), 98);
+    }
+
+    #[test]
+    fn common_prefix_keeps_the_first_hundred_before_checking_ids() {
+        let mut index = Index::default();
+        for i in (0..600).rev() {
+            put(&mut index, &format!("detail{i:03}"), "A", "Team");
+            put(&mut index, &format!("second{i:03}"), "A Team", "");
+        }
+        for i in (0..60).rev() {
+            put(&mut index, &format!("first{i:03}"), "Team", "");
+        }
+        put(&mut index, "bad\0id", "Team", "");
+        put(&mut index, "last", "Team Z", "");
+        let mut expected: Vec<_> = (0..60).map(|i| format!("first{i:03}")).collect();
+        expected.push("last".to_owned());
+        expected.extend((0..38).map(|i| format!("second{i:03}")));
+        assert_eq!(index.search("tea"), expected);
     }
 
     #[test]
