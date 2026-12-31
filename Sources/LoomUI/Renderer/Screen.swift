@@ -14,7 +14,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32, Bool)])
     var hostedPage: RustHostedPage?
     var focusPulses: [(target: ElementLink, start: Double)] = []
-    var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var rustLook: (page: UInt64, at: CGPoint, changes: Int, scroll: Int, held: UInt32??)?
     public private(set) var drawsRustPage = false
     public var focused: Element? { drawsRustPage ? hostedPage?.keyTarget ?? hostFocusTarget : hostFocusTarget }

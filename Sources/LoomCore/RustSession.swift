@@ -191,11 +191,6 @@ public final class LoomTestPage: LoomRules {
 
     public func frame(_ id: String) -> CGRect? { element(id)?.frame }
 
-    public func showRows(_ rows: Range<Int>, in list: Element) {
-        let window: Value = .list([.int(Int(list.node)), .int(rows.lowerBound), .int(rows.upperBound)])
-        if let id = list.scrollInstance, pageSession?.accept([.string("projectChanges"), .list([window]), .int(Int(truncatingIfNeeded: id))]) != nil { flush() }
-    }
-
     public func perform(action: Int32, on element: Element?, arguments: [Value] = [], directInput: Bool = false) {
         pageSession?.send([.int(9), .int(Int(action)), .list(element?.actionLocals(action, arguments) ?? arguments), .string("")] + (directInput ? [.bool(true)] : []))
     }

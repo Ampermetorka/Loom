@@ -1068,7 +1068,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         switch end.followUp {
         case .none: break
         case .update: update(force: true)
-        case .refresh: if hasTooltips { syncTooltips() }; schedulePrefetch()
+        case .refresh: if hasTooltips { syncTooltips() }
         }
     }
 
@@ -1293,7 +1293,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if inactivePaused { syncInactivePause() }
         if groupsControls { LoomLayerTransaction.commit() }
-        if !rustOwns { schedulePrefetch() }
         if structural && !accessibilityElements.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
         if !rustOwns, runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
         let t3 = CACurrentMediaTime()
@@ -3169,8 +3168,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return result.consumed
     }
 
-    func waitForTextWarming() {}
-
     public func waitForBackgroundWork() {
         LoomView.shapingQueue.sync {}
         TextRasterizer.shared.waitForPending()
@@ -3236,9 +3233,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     public var lazyRefill: CGFloat = 1
     public var lazyKeep: CGFloat = 4
-    public var lazyGridKeep: CGFloat = 1.5
-    public var prefetchBudget: Int = 6
-    public var prefetchSlice: Double = 0.001
     public var coalescesListScrollUpdates = true
     public var animatesEnteringListMoves = false
     public var crossfadesListMoves = false
@@ -3248,14 +3242,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map(Value.string) ?? .null]) }
 
     public var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
-
-    private var prefetchScheduled = false, prefetchPending = false
-    var hasPendingPrefetch: Bool { prefetchPending || prefetchScheduled }
-
-    private func schedulePrefetch() {
-        guard prefetchPending, !prefetchScheduled, !isLiveResizing else { return }
-        prefetchPending = false; syncRustPage(.scroll)
-    }
 
     private func hasRowProjection(_ root: Element) -> Bool { root.rendered || root.renderObject != nil || root.children.contains(where: hasRowProjection) }
 
