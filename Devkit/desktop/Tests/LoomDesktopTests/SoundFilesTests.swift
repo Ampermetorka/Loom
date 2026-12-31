@@ -46,9 +46,11 @@ final class SoundFilesTests: XCTestCase {
         try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../media/fixtures/" + name).standardizedFileURL)
     }
 
-    private func show(_ body: String, _ arguments: [String] = []) throws -> Screen {
+    private func show(_ body: String, _ arguments: [String] = [], sounds: SoundFiles? = nil) throws -> Screen {
         try write(body, to: "screen.loom")
-        let screen = try Screen(Options([folder.appendingPathComponent("screen.loom").path] + arguments))
+        var options = try Options([folder.appendingPathComponent("screen.loom").path] + arguments)
+        options.sounds = sounds ?? options.sounds
+        let screen = try Screen(options)
         Desktop.screen = screen
         screen.clock.uptime = { 0 }
         screen.frame(size, scale: 1, time: 0)
@@ -158,10 +160,22 @@ final class SoundFilesTests: XCTestCase {
     }
 
     func testALoopStartsWhenItsFileIsDecodedAndNothingWaitsForIt() throws {
+        try Data().write(to: folder.appendingPathComponent("empty.wav"))
         try fixture("tone.m4a").write(to: folder.appendingPathComponent("tone.m4a"))
-        let screen = try show("Rect().frame(width: 100, height: 100).sound(\"tone\", loop: true)", ["--sounds", folder.path])
-        XCTAssertNil(screen.options?.sounds?.audioPayloadData(named: "tone"))
-        XCTAssertNotNil(payload(screen.options?.sounds, "tone"))
+        let sounds = try SoundFiles(folder), held = expectation(description: "held"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        Log.record = { _ in
+            held.fulfill()
+            release.wait()
+        }
+        sounds.prepare()
+        wait(for: [held], timeout: 20)
+        Log.record = nil
+        _ = try show("Rect().frame(width: 100, height: 100).sound(\"tone\", loop: true)", sounds: sounds)
+        XCTAssertNil(sounds.audioPayloadData(named: "tone"))
+        XCTAssertEqual(loudest(within: 0.1), 0)
+        release.signal()
+        XCTAssertNotNil(payload(sounds, "tone"))
         XCTAssertGreaterThan(loudest(within: 0.4), 0.2)
     }
 

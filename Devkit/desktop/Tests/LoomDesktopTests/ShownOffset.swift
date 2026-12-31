@@ -4,23 +4,10 @@ import XCTest
 @testable import LoomRenderer
 
 extension Screen {
-    private func shownPlace(of element: Element) -> LoomRustPlace? {
-        guard drawsRustPage, LoomLazyAnchor.isAttached(element, in: runtime) else { return nil }
+    func shownOffset(of element: Element) -> CGPoint {
+        guard drawsRustPage, LoomLazyAnchor.isAttached(element, in: runtime) else { return element.scrollOffset }
         let place = hostedPage?.places(runtime).first { $0.element === element }?.place
         XCTAssertNotNil(place)
-        return place
-    }
-
-    func shownOffset(of element: Element) -> CGPoint {
-        shownPlace(of: element)?.offset ?? element.scrollOffset
-    }
-
-    func shownEnd(of element: Element) -> CGFloat {
-        guard let place = shownPlace(of: element) else { return element.maxScrollOffset }
-        return max(0, place.content.height - place.size.height)
-    }
-
-    func shownPull(of element: Element) -> CGFloat {
-        shownPlace(of: element)?.pull ?? element.overscrollY
+        return place?.offset ?? element.scrollOffset
     }
 }

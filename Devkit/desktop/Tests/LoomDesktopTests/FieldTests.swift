@@ -421,7 +421,6 @@ final class FieldTests: DesktopTextTestCase {
     private struct Seen: Equatable, CustomStringConvertible {
         let offset: Int, x: Int, y: Int
         var description: String { "\(offset)@\(x),\(y)" }
-        func isSpot(of other: Seen) -> Bool { y == other.y && abs(x - other.x) <= 1 }
     }
 
     func testAHostSetsTheInsetOfSingleLineFields() throws {
