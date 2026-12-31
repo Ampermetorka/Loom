@@ -8,28 +8,9 @@ import LoomRenderer
 import LoomUI
 
 final class DocumentMenu {
-    struct Place {
-        var anchor: (id: String, x: Double, y: Double)?
-        var covered: CGRect?
-
-        init(covering covered: CGRect? = nil) { self.covered = covered }
-
-        init(_ options: [String: Value]) {
-            guard let id = options["trailingAnchor"]?.asString, !id.isEmpty else { return }
-            anchor = (id, options["anchorX"]?.asFiniteDouble ?? 0, options["anchorY"]?.asFiniteDouble ?? 0)
-        }
-    }
-
-    struct Answers {
-        var picked: (Value?) -> Void
-        var hovered: ((Value) -> Void)?
-        var slid: ((Value, String?, Double, Bool) -> Void)?
-        var more: ((Value) -> Void)?
-    }
-
-    private final class Origin {
-        let id: Value
-        init(_ id: Value) { self.id = id }
+    struct Row {
+        let title: String
+        let isEnabled, isHeader, isChecked: Bool
     }
 
     private static let chrome = Result { try LoomCompiler.compile(source) }
@@ -41,111 +22,63 @@ final class DocumentMenu {
     state scrolls = false
     state least = 0
     state room = 400
-    state live = nil
 
-    func lit(i) = i == selected || i == hovered ? "text@0.1" : "clear"
-    func tenths(v, suffix) = fixed(v, 1) + suffix
-    func spoken(row, v) = row.slider.speed ? tenths(v, "x") : str(round(v * 100)) + "%"
-    func level(row) = live != nil && live.id == row.id ? live.value : row.slider.value
-    func on(row) = row.preset != nil && live != nil ? round(live.value * 10) == round(row.preset * 10) : row.checked
-    func ink(row) = row.quiet ? "secondary" : row.red ? "red" : "text"
-    func snapped(s, v) = v <= s.min + 0.08 ? s.min : v >= s.max - 0.08 ? s.max : v > s.mid - 0.08 && v < s.mid + 0.08 ? s.mid : v
-    on slide(row, v, final) { live = ["id": row.id, "value": v]; emit("slid", row.id, row.slider.change, v, final) }
-    on loadMore(id) { emit("menuLoadMore") }
-
-    component Drawing(name, art, size) {
-        if art { Image(name).frame(width: size, height: size).contentMode("fit").color(.text) } else { Media(name).frame(width: size, height: size).color(.text) }
-    }
-    component Row(row, i) {
-        HStack(spacing: 0) {
-            VStack(spacing: 0, alignment: .leading) {
-                if row.spans != nil { Text(spans: row.spans).font(size: 13, weight: row.strong ? .medium : .regular).color(ink(row)).lineLimit(row.lines).frame(maxWidth: row.wrap > 0 ? min(row.wrap, room) : room) }
-                else { Text(row.title).font(size: 13, weight: row.strong ? .medium : .regular).color(ink(row)).lineLimit(row.lines).frame(maxWidth: row.wrap > 0 ? min(row.wrap, room) : room) }
-                if row.detail != "" { Text(row.detail).font(size: 13).color(.secondary).lineLimit(1).frame(maxWidth: room) }
-            }
-            Spacer()
-            if row.badge != nil {
-                Text(row.badge.text).font(size: 11, weight: .medium).color(row.badge.color).padding(h: 4).frame(minWidth: 16, height: 16).textAlign(.center).background(.accent).cornerRadius(8).margin(leading: 8, trailing: row.badge.gap)
-            }
-            if row.spinner != nil { Spinner().color(row.spinner.color).frame(width: row.spinner.width, height: row.spinner.height).margin(leading: 8, trailing: row.spinner.gap) }
-            if row.key != "" { Text(keyLabel(row.key)).font(size: 13).color(.secondary).lineLimit(1).margin(leading: 20) }
-            if row.checked || row.preset != nil {
-                Path("M0 4.5L3 8L9 0.5").border(.accent, width: 1.5).lineCap("round").frame(width: 9, height: 8.5).opacity(!on(row) ? 0 : row.enabled ? 1 : 0.4).margin(leading: 14)
-            }
-            if row.opens { Path("M0 0L4 4L0 8").border(.text, width: 1.5).lineCap("round").frame(width: 4, height: 8).opacity(row.enabled ? 0.6 : 0.3).flipsForRightToLeft().margin(leading: 19) }
-        }.padding(h: 9, v: 4).frame(minHeight: 26).fillWidth().background(row.quiet ? "clear" : lit(i)).cornerRadius(7).margin(h: 5, v: 1)
-    }
     component Entry(row, i) {
-        if row.separator {
-            Rect().fill(.separator).frame(height: 1).fillWidth().margin(h: 14, v: 4).accessibility(role: "none")
-        } else if row.strip != nil {
-            HStack(spacing: 2) {
-                for tile, n in row.strip key n {
-                    ZStack { Drawing(name: tile.name, art: tile.art, size: tile.size) }.frame(width: tile.size + 8, height: tile.size + 8).cornerRadius(7).hoverColor("text@0.1")
-                        .onTap { emit("tile", tile.id) }.disabled(tile.id == nil).accessibility(tile.label, role: tile.id == nil ? "none" : "button")
-                }
-            }.margin(h: 6, v: 1).id("menu.\(i)")
-        } else if row.slider != nil {
-            HStack(spacing: 9) {
-                if row.slider.name != nil {
-                    let quiet = level(row) <= row.slider.min
-                    Drawing(name: quiet ? row.slider.off : row.slider.name, art: quiet ? row.slider.offArt : row.slider.art, size: 18)
-                }
-                Slider(level(row), min: row.slider.min, max: row.slider.max, lineWidth: 3).disabled(!row.enabled).frame(minWidth: 130, height: 26).fillWidth().id("menu.slider.\(i)")
-                    .onChange { let v = snapped(row.slider, newValue); if v != level(row) { emit("slide", row, v, false) } }
-                    .onScrub { if phase == "end" { emit("slide", row, level(row), true) } }
-                    .accessibility(row.title, role: "slider", value: spoken(row, level(row)))
-                    .accessibilityAdjustable(increment: { emit("slide", row, min(row.slider.max, level(row) + (row.slider.max - row.slider.min) / 20), true) }, decrement: { emit("slide", row, max(row.slider.min, level(row) - (row.slider.max - row.slider.min) / 20), true) })
-                if row.slider.speed { Text(tenths(level(row), "x")).font(size: 13, weight: .semibold, design: .rounded).monospaced().color(.text).textAlign(.trailing).frame(width: 34).accessibility(role: "none") }
-            }.padding(h: 9).frame(height: 26).fillWidth().background(i == hovered ? "text@0.1" : "clear").cornerRadius(7).margin(h: 5, v: 1).id("menu.\(i)")
-        } else if row.follow != nil {
-            Text(live == nil ? row.title : tenths(live.value, row.follow)).font(size: 13, weight: .semibold, design: .rounded).monospaced().color(.text).lineLimit(1).textAlign(.center).frame(height: 24).padding(h: 24).fillWidth().id("menu.\(i)")
-        } else if row.heading {
-            Row(row: row, i: i).id("menu.\(i)")
-        } else {
-            Row(row: row, i: i).disabled(!row.enabled).pressOpacity(1).onTap { emit("menuPick", i) }.onMenu { if row.opens { emit("menuOpen", i) } }
-                .accessibility(row.name, role: "menuItem", value: row.detail, help: keyLabel(row.key), selected: row.checked || row.preset != nil ? on(row) : nil).id("menu.\(i)")
-        }
+        HStack(spacing: 0) {
+            Text(row.title).font(size: 13).color(row.quiet ? "secondary" : "text").lineLimit(row.lines).frame(maxWidth: room)
+            Spacer()
+            if row.checked {
+                Path("M0 4.5L3 8L9 0.5").border(.accent, width: 1.5).lineCap("round").frame(width: 9, height: 8.5).opacity(row.enabled ? 1 : 0.4).margin(leading: 14)
+            }
+        }.padding(h: 9, v: 4).frame(minHeight: 26).fillWidth().background(!row.quiet && (i == selected || i == hovered) ? "text@0.1" : "clear").cornerRadius(7).margin(h: 5, v: 1)
     }
-    component Rows() { VStack(spacing: 0) { for row, i in items key i { Entry(row: row, i: i) } }.padding(v: 5).frame(minWidth: least).fillWidth() }
+    component Rows() {
+        VStack(spacing: 0) {
+            for row, i in items key i {
+                if row.heading {
+                    Entry(row: row, i: i).id("menu.\(i)")
+                } else {
+                    Entry(row: row, i: i).disabled(!row.enabled).pressOpacity(1).onTap { emit("menuPick", i) }
+                        .accessibility(row.name, role: "menuItem", selected: row.checked ? true : nil).id("menu.\(i)")
+                }
+            }
+        }.padding(v: 5).frame(minWidth: least).fillWidth()
+    }
 
-    if scrolls { ScrollView { Rows() }.loadMore(id: "menu", threshold: 200, token: count(items)).id("menu.list") } else { Rows() }
+    if scrolls { ScrollView { Rows() }.id("menu.list") } else { Rows() }
     """#
 
     let presenter: LoomMenuPresenter
-    private(set) weak var opener: Screen?
-    private let root = Origin(.null)
-    private var origins: [[Value]: Origin] = [:]
-    private var rows: [LoomMenuEntry] = []
-    private var levels: [Weak] = []
-    private var isSliding = false
-    private var answers: Answers?
+    private weak var opener: Screen?
+    private weak var level: LoomView?
+    private let rows: [LoomMenuEntry]
+    private var picked: ((Int?) -> Void)?
     var isShown: Bool { !presenter.isClosed }
 
-    private struct Weak { weak var view: LoomView? }
-
-    private init(_ values: [Value], from opener: Screen, in host: HostWindow, least: CGFloat, answers: Answers) throws {
-        let chrome = try Self.chrome.get(), palette = opener.type.palette
-        (self.opener, self.answers) = (opener, answers)
-        var origins: [[Value]: Origin] = [:]
-        rows = Self.read(values, on: opener, under: [], &origins)
-        self.origins = origins
+    private init(_ options: [Row], from opener: Screen, in host: HostWindow, least: CGFloat, picked: @escaping (Int?) -> Void) throws {
+        let chrome = try Self.chrome.get()
+        (self.opener, self.picked) = (opener, picked)
+        rows = options.enumerated().map { index, option in
+            let name = option.title, enabled = option.isEnabled && !option.isHeader
+            let shown = !option.isHeader && name.count > 30 ? String(name.prefix(27)) + "..." : name
+            let data: [String: Value] = ["title": .string(shown), "name": .string(name), "heading": .bool(option.isHeader), "enabled": .bool(option.isEnabled),
+                                         "quiet": .bool(!enabled), "checked": .bool(option.isChecked), "lines": .int(name.contains("\n") ? 2 : 1)]
+            var entry = LoomMenuEntry(title: name, enabled: enabled, data: .record(LoomRecord(data)))
+            (entry.id, entry.inert) = (.int(index), option.isHeader)
+            return entry
+        }
         let state: [String: Value] = ["room": .double(Double(max(60, (host.stage?.window.root.bounds.width ?? 0) - 150))), "least": .double(Double(least))]
-        presenter = LoomMenuPresenter(entries: rows, style: Self.style(palette)) { items in
+        presenter = LoomMenuPresenter(entries: rows, style: Self.style(opener.type.palette)) { items in
             do { return try .chrome(chrome, for: opener, state: state.merging(["items": items]) { $1 }) } catch { preconditionFailure("\(error)") }
         }
-        (presenter.rootSource, presenter.blocksParentInput) = (root, true)
-        presenter.onLevel = { [weak self] view, _ in self?.levels.append(Weak(view: view)) }
-        presenter.shouldPick = { _, entry in entry.data.fields?["picks"]?.isTruthy != false }
-        presenter.onPick = { [weak self] _ in self?.finish(self?.presenter.pickedRow?.entry.id) }
+        presenter.blocksParentInput = true
+        presenter.onLevel = { [weak self] view, _ in self?.level = view }
+        presenter.onPick = { [weak self] _ in self?.finish(self?.presenter.pickedRow?.entry.id.asInt) }
         presenter.onClose = { [weak self, weak host] in
             guard let self else { return }
             if host?.menu === self { host?.menu = nil }
             finish(nil)
         }
-        presenter.onEvent = { [weak self] name, arguments in self?.hears(name, arguments) == true }
-        if let hovered = answers.hovered { presenter.onHover = { hovered($1.id) } }
-        if let more = answers.more { presenter.onLoadMore = { more(($0 as? Origin)?.id ?? .null) } }
     }
 
     private static func style(_ palette: Palette) -> LoomMenuPresenter.Style {
@@ -155,58 +88,32 @@ final class DocumentMenu {
     func followTheme() {
         guard let opener, opener.type.palette.isDark != presenter.style.dark else { return }
         presenter.wear(Self.style(opener.type.palette))
-        for level in levels { level.view?.screen?.takeTheme(of: opener) }
+        level?.screen?.takeTheme(of: opener)
     }
 
-    private func hears(_ name: String, _ arguments: [Value]) -> Bool {
-        switch name {
-        case "tile":
-            finish(arguments.first)
-            return true
-        case "slid":
-            guard arguments.count == 4, let value = arguments[2].asDouble else { return false }
-            isSliding = !arguments[3].isTruthy
-            answers?.slid?(arguments[0], arguments[1].asString, value, arguments[3].isTruthy)
-            return false
-        default: return false
-        }
-    }
-
-    private func finish(_ value: Value?) {
-        let answers = answers
-        self.answers = nil
-        answers?.picked(value)
+    private func finish(_ row: Int?) {
+        let picked = picked
+        self.picked = nil
+        picked?(row)
     }
 
     func close() { presenter.close() }
 
-    func update(_ values: [Value]) {
-        guard let opener else { return }
-        rows = Self.read(values, on: opener, under: [], &origins)
-        guard !rows.isEmpty else { return close() }
-        if !isSliding { for level in levels { level.view?.runtime.set("live", .null) } }
-        func refresh(_ entries: [LoomMenuEntry], from origin: Origin) {
-            presenter.update(source: origin, entries: entries)
-            for entry in entries { if let origin = entry.source as? Origin { refresh(entry.submenu, from: origin) } }
-        }
-        refresh(rows, from: root)
-    }
-
     @discardableResult
-    static func show(_ values: [Value], from screen: Screen, over pane: LoomHostView? = nil, at place: Place = Place(), _ answers: Answers) -> DocumentMenu? {
+    static func show(_ options: [Row], from screen: Screen, over pane: LoomHostView? = nil, covering covered: CGRect, picked: @escaping (Int?) -> Void) -> DocumentMenu? {
         let host = Desktop.window(of: screen)
         guard let stage = host.stage, let view = pane ?? stage.view(of: screen) else {
             Log.note("a menu needs a window")
             return nil
         }
         let menu: DocumentMenu
-        do { menu = try DocumentMenu(values, from: screen, in: host, least: place.covered?.width ?? 0, answers: answers) } catch {
+        do { menu = try DocumentMenu(options, from: screen, in: host, least: covered.width, picked: picked) } catch {
             Log.warn("\(error)")
             return nil
         }
         guard !menu.rows.isEmpty else { return nil }
         host.menu?.close()
-        let event = stage.pointerEvent(at: menu.trigger(at: place, on: screen), like: (view as? LoomView)?.pressTapEvent)
+        let event = stage.pointerEvent(at: menu.trigger(covering: covered, on: screen), like: (view as? LoomView)?.pressTapEvent)
         stage.screen.makeWay()
         host.menu = menu
         menu.presenter.show(event: event, from: view)
@@ -214,91 +121,15 @@ final class DocumentMenu {
         return menu
     }
 
-    private func trigger(at place: Place, on screen: Screen) -> CGPoint {
-        let target = place.anchor.flatMap { anchor in screen.anchorRect(id: anchor.id).map { (frame: $0, x: CGFloat(anchor.x), y: CGFloat(anchor.y)) } }
-        func measured() -> LoomView? { try? .chrome(Self.chrome.get(), for: screen, state: ["items": .list(rows.map(\.data)), "least": .double(Double(place.covered?.width ?? 0))]) }
-        if let covered = place.covered {
-            if covered.size == .zero { return covered.origin }
-            presenter.staysAtTrigger = true
-            let row = rows.firstIndex { $0.data.fields?["checked"]?.isTruthy == true } ?? 0, view = measured()
-            if rows[row].selectable, rows[row].enabled { presenter.firstRow = row }
-            _ = view.map { LoomMenuLayout.naturalSize($0) }
-            let middle = view.flatMap { view in view.element(id: "menu.\(row)").map { view.rect(of: $0).midY } } ?? 0
-            return CGPoint(x: screen.rightToLeft ? covered.maxX + 2 : covered.minX - 2, y: covered.midY - middle)
-        }
-        guard let (frame, x, y) = target else { return screen.placement.apply(screen.menuPoint) }
+    private func trigger(covering covered: CGRect, on screen: Screen) -> CGPoint {
+        if covered.size == .zero { return covered.origin }
         presenter.staysAtTrigger = true
-        let width = max(measured().map { LoomMenuLayout.naturalSize($0) }?.width ?? 0, LoomMenuLayout.minWidth) + 2
-        return CGPoint(x: screen.rightToLeft ? frame.maxX - x + width : frame.minX + x - width, y: frame.minY + y)
-    }
-
-    private static func read(_ values: [Value], on screen: Screen, under path: [Value], _ origins: inout [[Value]: Origin]) -> [LoomMenuEntry] {
-        var rows: [LoomMenuEntry] = []
-        for (index, value) in values.enumerated() {
-            if let row = entry(value, at: index, on: screen, under: path, &origins) { rows.append(row) }
-        }
-        return LoomMenuEntry.purify(rows)
-    }
-
-    private static func entry(_ value: Value, at index: Int, on screen: Screen, under path: [Value], _ origins: inout [[Value]: Origin]) -> LoomMenuEntry? {
-        let fields = (value.fields ?? ["title": value]).filter { $0.value != .null }
-        guard fields["media"] == nil else {
-            Log.note("menu row with media is not drawn")
-            return nil
-        }
-        func flag(_ name: String, _ missing: Bool = false) -> Bool { fields[name]?.isTruthy ?? missing }
-        func text(_ name: String) -> String { fields[name]?.text ?? "" }
-        let id = fields["id"] ?? .int(index), here = path + [id], submenu = read(fields["items"]?.asList ?? [], on: screen, under: here, &origins)
-        let slider = fields["slider"].flatMap { Self.slider($0, on: screen) }, strip = fields["strip"].map { ($0.asList ?? []).compactMap { Self.tile($0, on: screen) } }
-        guard !flag("omitEmpty") || !submenu.isEmpty, fields["strip"] == nil || strip?.isEmpty == false, fields["slider"] == nil || slider != nil else { return nil }
-        let spans = fields["spans"].flatMap { LoomSpans.plainText($0).isEmpty ? nil : $0 }, name = fields["title"]?.text ?? spans.map(LoomSpans.plainText) ?? ""
-        let heading = flag("header"), inert = heading || fields["follow"] != nil || slider != nil || strip != nil, enabled = flag("enabled", true), wrap = max(0, fields["wrap"]?.asFiniteDouble ?? 0)
-        let shown = spans == nil && !flag("full") && wrap == 0 && !inert && name.count > 30 ? String(name.prefix(27)) + "..." : name, accessory = fields["accessory"]?.fields ?? [:]
-        func number(_ name: String, _ missing: Double) -> Value { .double(accessory[name]?.asFiniteDouble.flatMap { $0 > 0 ? $0 : nil } ?? missing) }
-        let badge = accessory["text"].map { ["text": Value.string($0.text), "color": accessory["color"] ?? .string("white"), "gap": number("gap", 0)] }.map { Value.record(LoomRecord($0)) }
-        let spinner = accessory["spinner"]?.isTruthy == true ? Value.record(["color": accessory["color"] ?? .string("secondary"), "width": number("width", 16), "height": number("height", 16), "gap": number("gap", 0)]) : .null
-        var data: [String: Value] = [
-            "id": id, "title": .string(shown), "name": .string(name), "separator": .bool(flag("separator")), "heading": .bool(heading), "enabled": .bool(enabled), "quiet": .bool(heading || !enabled),
-            "red": .bool(flag("destructive")), "checked": .bool(flag("checked")), "picks": .bool(flag("picks", true)), "opens": .bool(!submenu.isEmpty), "strong": .bool(text("detail").isEmpty && !text("subtitle").isEmpty),
-            "detail": .string(text("detail").isEmpty ? text("subtitle") : text("detail")), "key": .string(text("key")), "wrap": .double(wrap), "lines": .int(wrap > 0 ? 0 : name.contains("\n") ? 2 : 1),
-        ]
-        (data["spans"], data["badge"], data["spinner"], data["slider"], data["strip"]) = (spans ?? .null, badge ?? .null, spinner, slider ?? .null, strip.map(Value.list) ?? .null)
-        (data["follow"], data["preset"]) = (text("follow").isEmpty ? .null : fields["follow"], fields["sliderPreset"] ?? .null)
-        var entry = LoomMenuEntry(title: name, enabled: enabled && !heading, separator: flag("separator"), key: text("key"), submenu: submenu, data: .record(LoomRecord(data)), hovers: flag("hover") && !inert && submenu.isEmpty)
-        (entry.id, entry.inert, entry.picksWithSubmenu) = (id, inert, !submenu.isEmpty && fields["id"] != nil && flag("picks", true))
-        if !submenu.isEmpty {
-            origins[here] = origins[here] ?? Origin(id)
-            entry.source = origins[here]
-        }
-        return entry
-    }
-
-    private static func drawing(_ name: String, on screen: Screen) -> (name: Value, art: Value) {
-        let isArt = name.hasPrefix("icon.") || screen.images.holds(name) || screen.images.awaits(name)
-        return (.string(isArt || name.hasPrefix("lottie:") ? name : "lottie:" + name), .bool(isArt))
-    }
-
-    private static func slider(_ value: Value, on screen: Screen) -> Value? {
-        guard case let .record(fields) = value else { return nil }
-        let low = fields["min"]?.asFiniteDouble ?? 0, high = fields["max"]?.asFiniteDouble ?? 1
-        guard high > low else { return nil }
-        func held(_ name: String, _ missing: Double) -> Value { .double(fields[name]?.asFiniteDouble.map { min(max($0, low), high) } ?? missing) }
-        let icon = fields["icon"]?.text ?? "", muted = fields["iconOff"]?.text ?? fields["mutedIcon"]?.text ?? ""
-        let on = drawing(icon, on: screen), off = drawing(muted.isEmpty ? icon : muted, on: screen)
-        let change = fields["onChange"]?.asString.flatMap { $0.isEmpty ? nil : $0 }
-        return .record(["min": .double(low), "max": .double(high), "value": held("value", low), "mid": held("mid", low + (high - low) / 2), "speed": .bool(icon == "menu_speed"),
-                        "name": icon.isEmpty ? .null : on.name, "art": on.art, "off": off.name, "offArt": off.art, "change": change.map(Value.string) ?? .null])
-    }
-
-    private static func tile(_ value: Value, on screen: Screen) -> Value? {
-        guard case let .record(fields) = value else { return nil }
-        let id = fields["id"] ?? .null
-        let (kind, source) = ["media", "image", "icon"].lazy.map { ($0, fields[$0]?.text ?? "") }.first { !$0.1.isEmpty } ?? ("media", "")
-        guard id != .null || !source.isEmpty else { return nil }
-        let shown = kind == "icon" ? drawing(source, on: screen) : (name: .string(source), art: .bool(kind == "image"))
-        let size = fields["size"]?.asFiniteDouble.flatMap { $0 > 0 ? $0 : nil } ?? 26
-        let label = [fields["label"]?.text ?? "", id == .null ? "" : id.text, source].first { !$0.isEmpty } ?? ""
-        return .record(["id": id, "name": shown.name, "art": shown.art, "size": .double(size), "label": .string(label)])
+        let row = rows.firstIndex { $0.data.fields?["checked"]?.isTruthy == true } ?? 0
+        let view = try? LoomView.chrome(Self.chrome.get(), for: screen, state: ["items": .list(rows.map(\.data)), "least": .double(Double(covered.width))])
+        if rows[row].selectable, rows[row].enabled { presenter.firstRow = row }
+        _ = view.map { LoomMenuLayout.naturalSize($0) }
+        let middle = view.flatMap { view in view.element(id: "menu.\(row)").map { view.rect(of: $0).midY } } ?? 0
+        return CGPoint(x: screen.rightToLeft ? covered.maxX + 2 : covered.minX - 2, y: covered.midY - middle)
     }
 }
 

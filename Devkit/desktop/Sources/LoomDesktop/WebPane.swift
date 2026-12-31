@@ -92,12 +92,12 @@ extension WebPane {
 
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
         let commands = ["cut": LoomEditCommand.cut, "copy": .copy, "paste": .paste, "selectAll": .selectAll, "copyLink": .copyLink]
-        let rows = options.enumerated().map { index, option in
-            Value.record(["id": .int(index), "title": .string(option.command.flatMap { commands[$0]?.title { opener?.localized($0) } } ?? option.title), "enabled": .bool(option.isEnabled), "header": .bool(option.isHeader), "checked": .bool(option.isChecked)])
+        let rows = options.map { option in
+            DocumentMenu.Row(title: option.command.flatMap { commands[$0]?.title { opener?.localized($0) } } ?? option.title, isEnabled: option.isEnabled, isHeader: option.isHeader, isChecked: option.isChecked)
         }
         list = window.flatMap { window in
             let area = area.map { convert($0, to: nil) } ?? CGRect(origin: window.mouseLocationOutsideOfEventStream, size: .zero)
-            return opener.flatMap { opener in Desktop.windows[windowID]?.perform { DocumentMenu.show(rows, from: opener, over: self, at: DocumentMenu.Place(covering: area), DocumentMenu.Answers(picked: { chosen($0?.asInt) })) } }
+            return opener.flatMap { opener in Desktop.windows[windowID]?.perform { DocumentMenu.show(rows, from: opener, over: self, covering: area, picked: chosen) } }
         }
         if list == nil { chosen(nil) }
     }

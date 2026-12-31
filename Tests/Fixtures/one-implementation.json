@@ -5,7 +5,7 @@
     "Android.swift": "the Android activity",
     "CameraLayer.swift": "camera picture of the platform",
     "DocumentAudio.swift": "sound output of the host",
-    "DocumentMenu.swift": "ui.menu in LoomMenuPresenter: the values, the look and the place",
+    "DocumentMenu.swift": "the list of a web page in LoomMenuPresenter: the look and the place",
     "FileDrag.swift": "file drags of the system",
     "HostPlatform.swift": "installs the platform services",
     "HostProgram.swift": "the program of an app that shows LoomUI windows",
