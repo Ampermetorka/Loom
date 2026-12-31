@@ -466,7 +466,10 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                 let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
                 if let Some((handle, placing)) = refill {
                     frame_log::count(frame_log::Work::Placed);
-                    if show_rust_page(handle, |page| page.place(handle, surface, placing)).success { return; }
+                    if show_rust_page(handle, |page| page.place(handle, surface, placing)).success {
+                        if media::frame_pictures::is_asking() { loom_host_signal(); }
+                        return;
+                    }
                     stage::begin(viewport, window.scale_factor());
                 }
             }

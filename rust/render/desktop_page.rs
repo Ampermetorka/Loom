@@ -180,8 +180,7 @@ impl NativePage {
                 }
                 if frame.width == 0. || frame.height == 0. { return true; }
                 if slot.source.starts_with("frames:") {
-                    return !emits_media(&s, layer.instance as usize)
-                        && crate::desktop::media::frame_pictures::fully_decoded(&slot.source, media_pixels(size, s.layout.layout.scale));
+                    return !emits_media(&s, layer.instance as usize);
                 }
                 let mode = if slot.mode.is_empty() { "fill" } else { &slot.mode };
                 let current = packed(s.layout.theme.color(s.layout.paint(layer.element).foreground, "text"), 1.);

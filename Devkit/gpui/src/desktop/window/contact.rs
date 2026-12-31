@@ -726,7 +726,7 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Linked, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool), Redraw { night: bool, refresh: bool } }
+enum RowBinding { Plain, Linked, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool), Cold, Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -745,6 +745,15 @@ fn decoded_frames_enter_new_rows_without_hosting_the_page_again() {
         assert_eq!(actual.len(), 5);
         assert!(expected == actual);
     }
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn frames_that_are_not_decoded_yet_enter_new_rows_without_hosting_the_page_again() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Cold);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Cold);
+    assert_eq!(actual.len(), 5);
+    assert!(expected == actual);
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
@@ -918,6 +927,8 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     } else if let RowBinding::Frames(dark) = binding {
         let rows = source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, &format!(r#"Media("frames:badge{full}{dark}:loop:rate=30:tint").frame(width: 40, height: 24)"#));
         if dark { rows.replace("#ffffff", "#101820").replace("#eeeeee", "#212933") } else { rows }
+    } else if binding == RowBinding::Cold {
+        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"Media("frames:cold:loop:rate=30:tint").frame(width: 40, height: 24)"#)
     } else if binding == RowBinding::Vector {
         source_text.replace(r##"Rect().fill("#0000ff")"##,
             r##"Svg("""<svg width="40" height="24"><path d="M0 0 H20 V24 H0Z" fill="#076d42"/></svg>""")"##)
