@@ -86,7 +86,10 @@ fn scan_context<const SIGNATURE: bool>(units: &Units, cursor: usize, mut ignore:
                 }
                 step = if next == b'\n' { 1 } else { 2 }
             }
-            Region::Quoted(_) => is_closed = c == b'"',
+            Region::Quoted(start) if c == b'"' => {
+                ignore(*start..i + 1);
+                is_closed = true
+            }
             Region::Raw(start) if is_raw_quote => {
                 ignore(*start..i + 3);
                 is_closed = true;
@@ -207,9 +210,19 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
         }
         at
     };
+    let mut ignored = Vec::new();
+    scan_context::<true>(units, closing + 1, |range| ignored.push(range));
     let opening = |mut at: usize, open: char, close: char| {
         let mut depth = 0;
+        let mut spans = ignored.iter().rev().peekable();
         while at > 0 {
+            while spans.peek().is_some_and(|span| span.end > at) {
+                spans.next();
+            }
+            if let Some(span) = spans.next_if(|span| span.end == at) {
+                at = span.start;
+                continue;
+            }
             at -= 1;
             if units.is(at, close) {
                 depth += 1
@@ -240,4 +253,24 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
         return Some("for".into());
     }
     word(before)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifier_receivers_ignore_delimiters_in_strings_and_comments() {
+        for (source, name) in [
+            (r#"Span(")")"#, "Span"),
+            (r#"Span(/* ) */ "x")"#, "Span"),
+            (r#"Span("""a )""")"#, "Span"),
+            (r#"Text { Span("}") }"#, "Text"),
+            ("VStack { // }\n Text(\"x\") }", "VStack"),
+            ("Text(value).font(size: max(12, size))", "font"),
+        ] {
+            let units = Units::new(source);
+            assert_eq!(receiver_call(&units, units.len() - 1).as_deref(), Some(name), "{source}");
+        }
+    }
 }
