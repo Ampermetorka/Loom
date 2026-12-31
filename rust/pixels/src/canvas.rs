@@ -70,6 +70,10 @@ impl Canvas {
         self.pixels.as_flattened()
     }
 
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.pixels.into_flattened()
+    }
+
     pub fn replace_bytes(&mut self, bytes: &[u8]) -> bool {
         let pixels = self.pixels.as_flattened_mut();
         if bytes.len() != pixels.len() {

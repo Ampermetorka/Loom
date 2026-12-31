@@ -46,6 +46,10 @@ impl Ink {
         &self.canvas
     }
 
+    pub fn into_canvas(self) -> Canvas {
+        self.canvas
+    }
+
     pub fn canvas_mut(&mut self) -> &mut Canvas {
         &mut self.canvas
     }

@@ -91,7 +91,7 @@ pub(crate) fn quote_slice(
         }
         Ok::<_, Error>(())
     }).ok()?;
-    Some(image.bgra().to_vec())
+    Some(image.into_bgra())
 }
 
 #[repr(C)]

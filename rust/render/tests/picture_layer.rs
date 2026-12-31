@@ -15,6 +15,18 @@ fn frame(x: f64, y: f64, width: f64, height: f64) -> Frame {
 }
 
 #[test]
+fn finished_layer_keeps_the_same_bgra_allocation() {
+    let mut layer = PictureLayer::covering(frame(-2., 4., 2., 2.)).unwrap();
+    let bytes = [1, 2, 3, 4, 0, 0, 0, 0, 10, 20, 30, 128, 90, 40, 10, 255];
+    assert!(layer.ink().canvas_mut().replace_bytes(&bytes));
+    layer.ink().save();
+    let start = layer.bgra().as_ptr();
+    let pixels = layer.into_bgra();
+    assert_eq!(pixels.as_ptr(), start);
+    assert_eq!(pixels, bytes);
+}
+
+#[test]
 fn masks_use_alpha_and_absolute_device_coordinates() {
     let f = frame(-1., 3., 2., 1.);
     let a = Affine::IDENTITY;

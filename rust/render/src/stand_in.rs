@@ -57,6 +57,6 @@ impl StandIn {
         };
         let surface = Surface { width: width as f32, height: height as f32, scale: 1., effects: true };
         let image = paint(surface, list, &Display::default()).ok()?;
-        Some(Self { width: width as u32, height: height as u32, bgra: image.bgra().to_vec() })
+        Some(Self { width: width as u32, height: height as u32, bgra: image.into_bgra() })
     }
 }

@@ -117,7 +117,7 @@ pub fn vector_pixels_stroked(
     let runtime = crate::runtime::RuntimeFrame { display: &Default::default(), resources: &() };
     let list = drawing.list();
     let layer = super::render(surface, list, runtime, None, None, None, Some(&shades))?;
-    let mut pixels = layer.bgra().to_vec();
+    let mut pixels = layer.into_bgra();
     if shades.paths.is_empty() && shades.effects.is_empty() && let Some(path) = list.paths.first()
         && path.color >> 8 != 0 && list.paths.iter().all(|p| p.color >> 8 == path.color >> 8)
     {
