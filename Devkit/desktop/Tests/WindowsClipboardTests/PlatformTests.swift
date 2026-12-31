@@ -18,7 +18,13 @@ final class PlatformTests: XCTestCase {
     }
 
     func testTheSystemProxyComesFromWindows() {
-        XCTAssertTrue(WindowsPlatform(FakeOwner()).systemProxy as? WindowsSystemProxy === WindowsSystemProxy.system)
+        XCTAssertTrue(WindowsPlatform(FakeOwner()).systemProxy as? WindowsSystemProxy === HostProxy.system)
+        XCTAssertEqual(HostProxy.system.currentSettings(), WindowsSystemProxy.system.currentSettings())
+        let started = expectation(description: "The watch reports when it starts")
+        started.assertForOverFulfill = false
+        let observation = HostProxy().observeSettings { started.fulfill() }
+        wait(for: [started], timeout: 10)
+        observation?.cancel()
     }
     #endif
 

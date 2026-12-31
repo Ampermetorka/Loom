@@ -69,7 +69,7 @@ public final class WindowsPlatform: HostServices {
     public let userVerification: PlatformUserVerification
     public let webViews: PlatformWebViews?
     #if os(Windows)
-    public var systemProxy: PlatformSystemProxy { WindowsSystemProxy.system }
+    public var systemProxy: PlatformSystemProxy { HostProxy.system }
     public var biometricsAvailable: Bool { userVerification.biometry.isAvailable }
     #else
     public var biometricsAvailable: Bool { base.biometricsAvailable }

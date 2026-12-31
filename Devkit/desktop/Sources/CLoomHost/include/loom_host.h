@@ -703,6 +703,9 @@ static inline bool loom_show_transport(LoomTransport state, uint32_t changes, co
 void loom_transport_clear(void);
 LoomNetwork loom_network_state(void);
 void loom_network_observe(void (*_Nonnull changed)(void));
+void loom_proxy_settings(uint32_t id, void (*_Nonnull found)(uint32_t id, bool detects, const char *_Nonnull script, const char *_Nonnull proxy, const char *_Nonnull bypass));
+void loom_proxy_automatic(uint32_t id, const char *_Nonnull url, bool detects, const char *_Nonnull script, void (*_Nonnull found)(uint32_t id, const char *_Nonnull proxy));
+void loom_proxy_observe(void (*_Nullable changed)(void));
 void loom_memory_observe(void (*_Nonnull changed)(uint32_t level));
 void loom_memory_stop(void);
 int32_t loom_capability_access(const char *_Nonnull name);
