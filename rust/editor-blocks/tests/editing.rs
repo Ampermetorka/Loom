@@ -689,6 +689,102 @@ fn a_caret_key_and_select_all_drop_the_selected_column() {
     }
 }
 
+/// An app that draws what the answers say: the copy stays equal to the document, and a number reported free
+/// is never seen again.
+#[test]
+fn a_copy_kept_from_the_answers_matches_and_no_freed_number_returns() {
+    let mut seed = 7_u64;
+    let mut next = move |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % below
+    };
+    for round in 0..300 {
+        let mut editor = editor(vec![paragraph("p", "one two"), table(["a", "b"]), paragraph("q", "three")], 0, 0);
+        let mut copy = std::collections::HashMap::new();
+        let mut freed = std::collections::HashSet::new();
+        let mut number = 1;
+        for step in 0..60 {
+            let size = editor.document().size();
+            let anchor = next(size + 1);
+            let head = if next(3) == 0 { next(size + 1) } else { anchor };
+            let command = match next(14) {
+                0..=2 => Command::Select { anchor, head },
+                3 => Command::InsertText("z".into()),
+                4 => Command::InsertNewline,
+                5 => Command::DeleteBackward,
+                6 => Command::Cut(ClipMedia::Allowed),
+                7 => Command::InsertInlineButton(number),
+                8 => Command::Restyle(
+                    editor.selection_targets().into_iter().map(|target| Target { number, ..target }).collect(),
+                ),
+                9 => Command::InsertButtonRow(number),
+                10 => Command::Mark { text: "m".into(), selected: (1, 0) },
+                11 => Command::Redo,
+                _ => Command::Undo,
+            };
+            if matches!(command, Command::InsertInlineButton(_) | Command::Restyle(_) | Command::InsertButtonRow(_)) {
+                number += 1;
+            }
+            editor.execute(command);
+            let answer = editor.answer();
+            for block in answer.changed {
+                copy.insert(block.id.clone(), block);
+            }
+            let drawn: Vec<Block> = answer.order.iter().map(|id| copy[id].clone()).collect();
+            assert_eq!(drawn, editor.document().blocks, "round {round}, step {step}");
+            freed.extend(answer.freed);
+            let used = numbers(&drawn);
+            assert!(used.iter().all(|number| !freed.contains(number)), "round {round}, step {step}");
+        }
+    }
+}
+
+fn numbers(blocks: &[Block]) -> Vec<u32> {
+    let mut found = Vec::new();
+    for block in blocks {
+        match &block.kind {
+            Kind::Paragraph(paragraph) => found.extend(paragraph.runs.iter().map(|run| run.number)),
+            Kind::Buttons { buttons, .. } => found.extend(buttons),
+            Kind::Quote { children, .. } => found.extend(numbers(children)),
+            Kind::Table(table) => {
+                let cells = table.rows.iter().flat_map(|row| &row.cells);
+                cells.for_each(|cell| found.extend(numbers(&cell.blocks)));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn a_number_is_free_once_no_step_of_undo_holds_it() {
+    let mut editor = editor(vec![paragraph("p", "ab")], 1, 3);
+    editor.answer();
+    let restyled = editor.selection_targets().into_iter().map(|target| Target { number: 5, ..target }).collect();
+    editor.execute(Command::Restyle(restyled));
+    assert_eq!(editor.answer().freed, Vec::<u32>::new(), "undo still holds the old number");
+    editor.execute(Command::Undo);
+    assert_eq!(editor.answer().freed, Vec::<u32>::new(), "redo holds the new one");
+    editor.execute(Command::Select { anchor: 1, head: 1 });
+    editor.execute(Command::InsertText("c".into()));
+    editor.execute(Command::InsertNewline);
+    assert_eq!(editor.answer().freed, vec![5]);
+}
+
+#[test]
+fn another_document_is_opened_without_the_steps_of_the_old_one() {
+    let mut editor = editor(vec![paragraph("p", "a")], 2, 2);
+    editor.execute(Command::InsertText("b".into()));
+    let document = Document { blocks: vec![paragraph("new7", "x")], direction: Direction::Auto };
+    editor.execute(Command::Open(document));
+    assert!(!editor.can_undo() && !editor.can_redo());
+    editor.execute(Command::Undo);
+    let answer = editor.answer();
+    assert_eq!((answer.order.len(), answer.changed.len()), (1, 1));
+    editor.execute(Command::InsertNewline);
+    assert_eq!(editor.document().blocks[1].id, BlockId("new8".into()));
+}
+
 fn media_ids(blocks: &[Block], found: &mut std::collections::BTreeSet<String>) {
     for block in blocks {
         match &block.kind {

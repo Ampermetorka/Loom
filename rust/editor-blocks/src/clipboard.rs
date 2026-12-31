@@ -3,6 +3,7 @@
 
 use crate::editor::Joins;
 use crate::positions::length;
+use crate::repair::Mend;
 use crate::runs::{join, slice};
 use crate::tree::{Stack, starts};
 use crate::{Block, Editor, Field, Group, Kind, Media, Paragraph, Run, Table};
@@ -385,7 +386,12 @@ impl Editor {
     /// Blocks from the clipboard. Their ids are new; the app has given their runs the numbers they take here.
     pub(crate) fn paste(&mut self, blocks: Vec<Block>, present_media: &[String]) {
         let kept = blocks.into_iter().filter(|block| !matches!(block.kind, Kind::Details { .. }));
-        let mut blocks: Vec<Block> = kept.filter_map(|block| still_there(block, present_media)).collect();
+        let mut blocks: Vec<Block> = kept.collect();
+        let mut made = 0;
+        if !blocks.is_empty() {
+            Mend::new(&mut made, self.numbers.empty.paragraph).document(&mut blocks);
+        }
+        let mut blocks: Vec<Block> = blocks.into_iter().filter_map(|block| still_there(block, present_media)).collect();
         blocks.iter_mut().for_each(|block| self.renew(block));
         let flat = unquoted(&blocks);
         if self.document.blocks.is_empty() || flat.is_empty() {

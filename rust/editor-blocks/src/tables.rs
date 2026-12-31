@@ -32,6 +32,8 @@ pub enum TableAction {
 }
 
 const NEW_COLUMN: f64 = 100.;
+const MOST_ROWS: usize = 200;
+const MOST_COLUMNS: usize = 50;
 const DEFAULT_COLUMN: f64 = 120.;
 
 struct Anchor {
@@ -339,7 +341,7 @@ impl Editor {
         }
         self.editing(Joins::Nothing, true, |editor| {
             let Some((index, offset)) = paragraph_at(editor) else { return };
-            let (rows, columns) = (rows.max(1), columns.max(1));
+            let (rows, columns) = (rows.clamp(1, MOST_ROWS), columns.clamp(1, MOST_COLUMNS));
             let id = editor.new_id();
             let rows = (0..rows)
                 .map(|row| {
@@ -378,6 +380,9 @@ impl Editor {
         let cell = |first: usize| if columns { (0, first) } else { (first, 0) };
         let Some((start, _)) = self.document.starts_of(&Stack::new(), index) else { return };
         let Some(model) = self.table_at(index) else { return };
+        let count = if columns { model.column_widths.len() } else { model.rows.len() };
+        let Some(most) = count.checked_sub(1) else { return };
+        let (first, last) = (first.min(most), last.min(most));
         let (row, column) = cell(first);
         let Some(position) = self.document.cell_start(start, model, row, column) else { return };
         self.set_caret(position);
