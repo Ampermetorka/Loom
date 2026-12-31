@@ -37,6 +37,16 @@ fn winding_and_orientation_do_not_change_with_the_size_of_a_triangle() {
 }
 
 #[test]
+fn a_narrow_face_keeps_all_three_normal_components() {
+    let positions = [[0.; 3], [8192., 8191., 1.], [8193., 8192., 1.]];
+    let unit = 1. / 3f32.sqrt();
+    for (indices, sign) in [([0, 1, 2], 1.), ([0, 2, 1], -1.)] {
+        let n = unit * sign;
+        assert_eq!(normals(&positions, &[], &indices), [[-n, n, n]; 3]);
+    }
+}
+
+#[test]
 fn tiny_faces_do_not_change_ordinary_faces_of_the_same_mesh() {
     let e = 1e-30;
     let ordinary = [[0.; 3], [1., 0., 0.], [0., 1., 0.]];

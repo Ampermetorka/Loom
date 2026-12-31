@@ -320,8 +320,13 @@ fn smooth(p: &[V], indices: &[u32], sequential: bool) -> Option<Vec<V>> {
     Some(sums)
 }
 fn area_normal(a: V, b: V, c: V) -> Option<(V, f32)> {
-    let n = cross(sub(b, a), sub(c, a));
-    let m = length(n);
+    let (ab, ac) = (sub(b, a), sub(c, a));
+    let mut n = cross(ab, ac);
+    let mut m = length(n);
+    if m > 0. && m <= f32::EPSILON.sqrt() * dot(ab, ac).abs() {
+        n = wide(a, b, c).map(|v| v as f32);
+        m = length(n);
+    }
     if !m.is_finite()
         || m == 0. && (n != [0.; 3] || a != b && a != c && b != c && wide(a, b, c) != [0.; 3])
     {
