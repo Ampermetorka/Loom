@@ -42,7 +42,7 @@ public final class LoomLineFieldControl: NSObject, LoomHostProvider, LoomFocusPr
     private var inputClip: CALayer?
     private var spoken: [LoomTokenAccessibility] = []
     private var placeholder = ""
-    private var sending = false
+    private var sending = false, released = false
     private let isSearch: Bool
     private var selectionAnchor: Int?
     public var onSubmit: ((String) -> Void)?
@@ -65,8 +65,14 @@ public final class LoomLineFieldControl: NSObject, LoomHostProvider, LoomFocusPr
         input.font = .systemFont(ofSize: 13)
         input.textContainer?.widthTracksTextView = false
         input.clipsToBounds = true
-        editor.onBecome = { [weak self] in self?.whenIdle { $0.joinPage() } }
-        editor.onResign = { [weak self] in self?.whenIdle { $0.leavePage() } }
+        editor.onBecome = { [weak self] in
+            self?.released = false
+            self?.whenIdle { $0.joinPage() }
+        }
+        editor.onResign = { [weak self] in
+            self?.released = self?.input.window != nil
+            self?.whenIdle { $0.leavePage() }
+        }
         editor.bind(input)
     }
 
@@ -81,6 +87,7 @@ public final class LoomLineFieldControl: NSObject, LoomHostProvider, LoomFocusPr
         let label = element.style.accessibilityLabel.isEmpty ? placeholder : element.style.accessibilityLabel
         if input.accessibilityLabel() != label { input.setAccessibilityLabel(label) }
         refresh()
+        if released { DispatchQueue.main.async { [weak self] in self?.leavePage() } }
     }
 
     public func shake() {}
@@ -121,8 +128,9 @@ public final class LoomLineFieldControl: NSObject, LoomHostProvider, LoomFocusPr
         if edited || next.focused != last.focused { revealCaret() }
         if next.people.map(\.id) != last.people.map(\.id), let host = input.superview { NSAccessibility.post(element: host, notification: .layoutChanged) }
         hideIdleSearch()
+        if !next.focused { released = false }
         guard !sending, let window = input.window else { return }
-        if next.focused, next.enabled, !holdsResponder, view?.isPassivePreview == false {
+        if next.focused, next.enabled, !holdsResponder, !released, view?.isPassivePreview == false {
             window.makeFirstResponder(input)
         } else if !next.focused || !next.enabled, holdsResponder {
             window.makeFirstResponder(nil)

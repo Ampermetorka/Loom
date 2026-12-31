@@ -256,6 +256,20 @@ final class SearchTests: XCTestCase {
         XCTAssertFalse(screen.input.isHidden)
     }
 
+    func testAFieldThatGaveTheKeyboardAwayDoesNotTakeItBackWhileThePageIsBusy() throws {
+        let screen = try focused(), page = try XCTUnwrap(screen.view.rustPage)
+        page.isWorking = true
+        XCTAssertTrue(screen.window.makeFirstResponder(nil))
+        screen.field.refresh()
+        XCTAssertFalse(screen.responds)
+        page.isWorking = false
+        screen.set("hint", .string("Find"))
+        XCTAssertFalse(screen.responds)
+        XCTAssertEqual(screen.field.state, .none)
+        screen.click(150)
+        XCTAssertTrue(screen.responds)
+    }
+
     func testClickingTheMagnifierRefocusesANonemptyField() throws {
         let screen = try focused()
         screen.type("bridge")
