@@ -1,13 +1,14 @@
 use super::{
-    events::{Event, LoomWebkitEventKind as Kind, Parts, tell},
+    events::{Event, LoomWebkitEventKind as Kind, tell},
     pages::{Arrived, arrive, pass, with},
 };
-use crate::desktop::web_address::{is_part, is_script, origin, read, same};
+use crate::desktop::{
+    page_json::Parts,
+    web_address::{is_part, is_script, origin, read, same},
+    web_page::{CANCELLED, INTERRUPTED, OTHER, WebPage},
+};
 use std::collections::BTreeMap;
 
-const CANCELLED: u32 = 1;
-const INTERRUPTED: u32 = 2;
-const SCHEMES: [&str; 9] = ["http", "https", "file", "about", "data", "blob", "javascript", "ws", "wss"];
 
 #[derive(Clone)]
 struct Visit {
@@ -24,10 +25,7 @@ struct Question {
 
 #[derive(Default)]
 pub struct Visits {
-    url: Option<String>,
-    shown: Option<String>,
-    title: String,
-    can_go_back: bool,
+    page: WebPage,
     reported: String,
     request: Option<(u32, String)>,
     approved: Option<(String, Option<u32>)>,
@@ -42,8 +40,8 @@ impl Visits {
     }
 
     fn change_shown(&mut self, address: Option<String>) {
-        if origin(address.as_deref()) == origin(self.shown.as_deref()) {
-            self.shown = address;
+        if origin(address.as_deref()) == origin(self.page.shown.as_deref()) {
+            self.page.shown = address;
         }
     }
 
@@ -54,15 +52,15 @@ impl Visits {
             }
             return;
         };
-        if is_part(&address, self.shown.as_deref()) {
-            self.shown = Some(address);
+        if is_part(&address, self.page.shown.as_deref()) {
+            self.page.shown = Some(address);
         } else {
             self.approved = Some((address, Some(load)));
         }
     }
 
     fn rejects(&mut self, address: &str) -> bool {
-        let goes_back = self.stands() && self.url.as_ref().is_some_and(|url| same(url, address));
+        let goes_back = self.stands() && self.page.url.as_ref().is_some_and(|url| same(url, address));
         if goes_back {
             self.request = None;
         }
@@ -96,10 +94,6 @@ impl Visits {
     }
 }
 
-pub fn loads(scheme: &str) -> bool {
-    SCHEMES.iter().any(|known| scheme.eq_ignore_ascii_case(known))
-}
-
 fn on<T>(id: u32, change: impl FnOnce(&mut Visits) -> T) -> Option<T> {
     with(id, |page| change(&mut page.visits))
 }
@@ -111,27 +105,17 @@ fn send(event: Event) {
 }
 
 fn move_to(id: u32, address: Option<String>) {
-    let moved = on(id, |visits| {
-        let moved = visits.url != address;
-        visits.url.clone_from(&address);
-        moved
-    });
-    if moved == Some(true) {
+    if on(id, |visits| visits.page.moves(&address)) == Some(true) {
         tell(Event { text: address, ..Event::new(Kind::Address, id) });
     }
 }
 
 fn move_back(id: u32) {
-    move_to(id, on(id, |visits| visits.shown.clone()).flatten());
+    move_to(id, on(id, |visits| visits.page.shown.clone()).flatten());
 }
 
 fn retitle(id: u32, title: String) {
-    let changed = on(id, |visits| {
-        let changed = visits.title != title;
-        visits.title.clone_from(&title);
-        changed
-    });
-    if changed == Some(true) {
+    if on(id, |visits| visits.page.renames(&title)) == Some(true) {
         tell(Event { text: Some(title), ..Event::new(Kind::Title, id) });
     }
 }
@@ -175,7 +159,7 @@ pub fn load(id: u32, load: u32, values: &str) -> bool {
 }
 
 pub fn refused(id: u32) {
-    fail(id, 0, false);
+    fail(id, OTHER, false);
 }
 
 pub fn stop(id: u32) -> bool {
@@ -207,7 +191,7 @@ pub fn crash(id: u32) {
     if !is_committed {
         move_back(id);
     }
-    fail(id, 0, is_committed);
+    fail(id, OTHER, is_committed);
 }
 
 fn reach(id: u32, kind: Kind) {
@@ -216,7 +200,7 @@ fn reach(id: u32, kind: Kind) {
         move_to(id, visit.url.clone());
     }
     if kind == Kind::Committed {
-        on(id, |visits| visits.shown = visit.url);
+        on(id, |visits| visits.page.shown = visit.url);
         retitle(id, String::new());
     }
     send(Event { code: visit.load, ..Event::new(kind, id) });
@@ -226,9 +210,9 @@ fn end(id: u32, reason: u32) {
     let Some((visit, is_pending)) = on(id, |visits| visits.visit.take().map(|visit| (visit, visits.request.is_some()))).flatten() else { return };
     if !visit.is_committed && !is_pending {
         let is_left = on(id, |visits| {
-            let is_left = visits.url == visit.url;
+            let is_left = visits.page.url == visit.url;
             if !is_left {
-                visits.change_shown(visits.url.clone());
+                visits.change_shown(visits.page.url.clone());
             }
             is_left
         });
@@ -270,13 +254,13 @@ pub fn receive(mut event: Event) {
         }
         Kind::History => {
             let can_go_back = !event.back.is_empty();
-            event.flag = on(id, |visits| std::mem::replace(&mut visits.can_go_back, can_go_back) != can_go_back) == Some(true);
+            event.flag = on(id, |visits| visits.page.turns(can_go_back)) == Some(true);
             event.code = can_go_back.into();
             tell(event);
         }
         Kind::Message => {
             let sender = origin(event.detail.as_deref());
-            if event.flag && on(id, |visits| origin(visits.shown.as_deref()) != sender) == Some(true) {
+            if event.flag && on(id, |visits| origin(visits.page.shown.as_deref()) != sender) == Some(true) {
                 event.detail = None;
             }
             tell(event);
@@ -296,7 +280,7 @@ pub fn receive(mut event: Event) {
 mod tests {
     use super::{
         super::{
-            events::{Json, listen, quoted},
+            events::listen,
             pages::{
                 loom_webkit_close,
                 tests::{Helper, asks, send},
@@ -304,6 +288,7 @@ mod tests {
         },
         *,
     };
+    use crate::desktop::page_json::{Json, quoted};
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -1012,9 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_schemes_of_a_browser_load() {
-        assert!(["HTTPS", "http", "file", "about", "data", "blob", "javascript", "ws", "wss"].iter().all(|scheme| loads(scheme)));
-        assert!(send(0, "loads", 0, "{\"scheme\":\"https\"}"));
-        assert!(["tonsite", "", "ftp", "tg"].iter().all(|scheme| !loads(scheme)));
+    fn a_scheme_is_asked_about_without_a_page() {
+        assert!(send(0, "loads", 0, "{\"scheme\":\"https\"}") && !send(0, "loads", 0, "{\"scheme\":\"tg\"}"));
     }
 }

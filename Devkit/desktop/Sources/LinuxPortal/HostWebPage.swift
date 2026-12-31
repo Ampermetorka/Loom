@@ -1,5 +1,6 @@
 import CLoomHost
 import Foundation
+import HostInput
 import PlatformServices
 
 public struct HostWebOption {
@@ -39,13 +40,6 @@ public protocol HostWebPane: PlatformHost {
     func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool
 }
 
-private final class HostWebLoad: PlatformWebLoad {}
-
-private final class HostWebHistoryItem: PlatformWebHistoryItem {
-    let number: Int
-    init(_ number: Int) { self.number = number }
-}
-
 public final class HostWebPage: PlatformWebView {
     public private(set) var picture: UInt32?
     public private(set) var cursor: UInt32 = 0
@@ -57,13 +51,12 @@ public final class HostWebPage: PlatformWebView {
     private var handler: ((PlatformWebEvent) -> Void)?
     private var items: (back: [HostWebHistoryItem], forward: [HostWebHistoryItem]) = ([], [])
     private var answers: [UInt32: (Result<Any?, PlatformWebScriptError>) -> Void] = [:]
-    private var loads: [UInt32: () -> PlatformWebLoad?] = [:]
-    private var served: [UInt32: PlatformObservation?] = [:]
-    private let loaders: [String: PlatformWebViewSetup.Loader]
+    private let loads = HostWebLoads()
+    private let loaders: HostWebLoaders
     private var lastCall: UInt32 = 0
 
     init(_ options: [String: Any]?, loaders: [String: PlatformWebViewSetup.Loader] = [:], pane: HostWebPane?, _ handler: @escaping (PlatformWebEvent) -> Void) {
-        self.loaders = Dictionary(loaders.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+        self.loaders = HostWebLoaders(loaders)
         (self.pane, self.handler) = (pane, handler)
         id = options.map { HostWebEngine.shared.open(self, $0) } ?? 0
         pane?.page = self
@@ -167,11 +160,11 @@ public final class HostWebPage: PlatformWebView {
     private func close(ownsPane: Bool) {
         guard handler != nil else { return }
         (handler, url) = (nil, nil)
-        let closing = id, open = served.values
-        (id, served) = (0, [:])
+        let closing = id
+        id = 0
         if ownsPane { pane?.withdrawOptions() }
         if closing != 0 { HostWebEngine.shared.close(closing) }
-        for case let load? in open { load.cancel() }
+        loaders.cancel()
         if ownsPane { leavePane() }
         (picture, items, pane) = (nil, ([], []), nil)
         failAnswers()
@@ -183,13 +176,11 @@ public final class HostWebPage: PlatformWebView {
 
     public func load(_ request: PlatformWebRequest) -> PlatformWebLoad? {
         guard handler != nil else { return nil }
-        let load = HostWebLoad()
-        lastCall += 1
-        loads[lastCall] = { [weak load] in load }
+        let (number, load) = loads.start()
         if id == 0 {
             HostMainQueue.async { [weak self] in self?.handler?(.failed(.other, isCommitted: false)) }
         } else {
-            send("load", ticket: lastCall, ["url": request.url.absoluteString, "cached": request.prefersCache, "referrer": request.referrer ?? ""])
+            send("load", ticket: number, ["url": request.url.absoluteString, "cached": request.prefersCache, "referrer": request.referrer ?? ""])
         }
         return load
     }
@@ -228,10 +219,8 @@ public final class HostWebPage: PlatformWebView {
     private func answer(_ call: UInt32, _ value: String?, error: String?) {
         guard let answer = answers.removeValue(forKey: call) else { return }
         if let error { return answer(.failure(PlatformWebScriptError(error))) }
-        answer(.success(value.flatMap(Self.value)))
+        answer(.success(value.flatMap(HostWebText.value)))
     }
-
-    private static func value(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed) }
 
     private func failAnswers() {
         let waiting = answers.values
@@ -240,36 +229,17 @@ public final class HostWebPage: PlatformWebView {
     }
 
     private func change(_ history: LoomWebkitHistory) {
-        let known = Dictionary((items.back + items.forward).map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
-        let items = (0 ..< history.back + history.forward).map { Int(loom_webkit_item(history, $0)) }.map { known[$0] ?? HostWebHistoryItem($0) }
+        let items = HostWebHistoryItem.items((0 ..< history.back + history.forward).map { Int(loom_webkit_item(history, $0)) }, known: items.back + items.forward)
         self.items = (Array(items.prefix(history.back)), Array(items.dropFirst(history.back)))
-    }
-
-    private func token(_ number: UInt32) -> PlatformWebLoad {
-        if let load = loads[number]?() { return load }
-        let load = HostWebLoad()
-        loads = loads.filter { $0.key <= lastCall && $0.value() != nil }
-        loads[number] = { load }
-        return load
-    }
-
-    private func serve(_ address: String, _ ticket: UInt32) {
-        guard let url = URL(string: address), let loader = url.scheme.flatMap({ loaders[$0.lowercased()] }) else { return reply(ticket, [:] as [String: Any]) }
-        served[ticket] = .some(nil)
-        let load = loader(url, PlatformReply(fallback: .failure(PlatformWebLoadError.cancelled)) { [weak self] result in
-            self?.served.removeValue(forKey: ticket)
-            self?.reply(ticket, (try? result.get()).map { ["status": $0.status, "headers": $0.headers, "body": $0.body.base64EncodedString()] as [String: Any] } ?? [:])
-        })
-        if served[ticket] != nil { served[ticket] = load }
     }
 
     private func tell(_ event: LoomWebkitEvent, _ said: String?, _ detail: String?) {
         let text = said ?? "", answer: (Any) -> Void = { [weak self, ticket = event.ticket] in self?.reply(ticket, $0) }
         switch event.kind {
         case .started: handler?(.started)
-        case .redirected: handler?(.redirected(token(event.code)))
+        case .redirected: handler?(.redirected(loads.load(event.code)))
         case .committed:
-            handler?(.committed(token(event.code)))
+            handler?(.committed(loads.load(event.code)))
             handler?(.resized)
         case .finished: handler?(.finished)
         case .address:
@@ -285,15 +255,17 @@ public final class HostWebPage: PlatformWebView {
         case .progress: handler?(.progress(event.value))
         case .historyChanged: if event.flag { handler?(.canGoBack(event.code != 0)) }
         case .message:
-            let origin = detail.flatMap { URLComponents(string: $0) }.flatMap { PlatformWebOrigin(scheme: $0.scheme ?? "", host: $0.host ?? "", port: $0.port) }
-            handler?(.message(PlatformWebMessage(body: said.flatMap(Self.value), isMainFrame: event.flag, origin: origin)))
+            handler?(.message(PlatformWebMessage(body: said.flatMap(HostWebText.value), isMainFrame: event.flag, origin: detail.flatMap(HostWebText.origin))))
         case .window: if let url = URL(string: text) { handler?(.newWindow(url)) }
         case .closed: handler?(.closed)
         case .alert: handler?(.alert(text, PlatformReply(fallback: ()) { answer(true) }))
         case .confirm: handler?(.confirm(text, PlatformReply(fallback: false, answer)))
         case .files: handler?(.chooseFiles(multiple: event.flag, folders: false, PlatformReply(fallback: nil) { answer($0?.map(\.absoluteString) ?? []) }))
         case .capture: handler?(.capture(PlatformWebCapture(rawValue: Int(event.code)) ?? .cameraAndMicrophone, PlatformReply(fallback: .ask) { answer($0 == .allow) }))
-        case .resource: serve(text, event.ticket)
+        case .resource:
+            loaders.serve(text, UInt64(event.ticket)) { response in
+                answer(response.map { ["status": $0.status, "headers": $0.headers, "body": $0.body.base64EncodedString()] as [String: Any] } ?? [:])
+            }
         default: break
         }
     }

@@ -860,16 +860,18 @@ typedef struct { int32_t x, y, width, height; } LoomWebArea;
 typedef struct { const LoomWebArea *_Nonnull data; size_t length; } LoomWebAreas;
 uint64_t loom_window_handle(uint32_t id);
 bool loom_window_in_front(void);
+typedef enum : uint32_t {
+    LoomWebAddress, LoomWebStarted, LoomWebRedirected, LoomWebCommitted, LoomWebFinished, LoomWebFailed, LoomWebTitle, LoomWebProgress, LoomWebBack, LoomWebItems, LoomWebDecide,
+    LoomWebMessage, LoomWebWindow, LoomWebAlert, LoomWebConfirm, LoomWebPermission, LoomWebResource, LoomWebAnswer, LoomWebClosed, LoomWebFocused, LoomWebLeft, LoomWebPressed,
+} __attribute__((enum_extensibility(closed))) LoomWebEventKind;
 bool loom_web_available(void);
-void loom_web_observe(bool (*_Nonnull allows)(uint32_t id, uint64_t navigation, int32_t kind, uint32_t flags, const char *_Nonnull url),
-                      bool (*_Nonnull takes)(uint32_t id, const char *_Nonnull key, uint32_t modifiers),
-                      void (*_Nonnull receive)(uint32_t id, uint32_t kind, uint64_t number, int32_t value, const char *_Nonnull first, const char *_Nonnull second));
-bool loom_web_open(uint32_t id, const char *_Nonnull folder, const char *_Nonnull profile, const char *_Nonnull schemes, bool is_private, bool inspectable, bool transparent);
-void loom_web_add_script(uint32_t id, const char *_Nonnull source);
-void loom_web_navigate(uint32_t id, const char *_Nonnull url);
+void loom_web_observe(bool (*_Nonnull takes)(uint32_t id, const char *_Nonnull key, uint32_t modifiers),
+                      void (*_Nonnull receive)(uint32_t id, LoomWebEventKind kind, uint64_t number, int32_t value, const char *_Nonnull first, const char *_Nonnull second));
+bool loom_web_open(uint32_t id, const char *_Nonnull options);
+void loom_web_load(uint32_t id, uint32_t load, const char *_Nonnull url, const char *_Nullable referrer);
 void loom_web_reload(uint32_t id);
 void loom_web_stop(uint32_t id);
-void loom_web_call(uint32_t id, uint64_t ticket, const char *_Nonnull method, const char *_Nonnull parameters);
+bool loom_web_ask(uint32_t id, uint64_t ticket, const char *_Nonnull action, const char *_Nonnull values);
 void loom_web_set_background(uint32_t id, uint8_t red, uint8_t green, uint8_t blue);
 void loom_web_place(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, LoomWebAreas covers, bool reachable, bool is_dark);
 static inline void loom_web_place_under(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, const LoomWebArea *_Nonnull covers, size_t count, bool reachable, bool is_dark) {

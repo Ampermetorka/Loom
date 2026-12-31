@@ -114,6 +114,7 @@ pub fn read(text: &str) -> Option<String> {
     Some(Parts { authority: authority.as_deref(), path: &path, query: query.as_deref(), fragment: fragment.as_deref(), ..parts }.joined())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn without_dots(path: &str) -> String {
     let (root, path) = path.strip_prefix('/').map_or(("", path), |path| ("/", path));
     let mut kept: Vec<&str> = Vec::new();
@@ -138,6 +139,7 @@ fn without_dots(path: &str) -> String {
     if path.is_empty() { ".".into() } else { path }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn normal(address: &str) -> Option<String> {
     let parts = split(address);
     let scheme = parts.scheme.map(str::to_ascii_lowercase);
@@ -169,10 +171,12 @@ fn normal(address: &str) -> Option<String> {
     Some(Parts { scheme: scheme.as_deref(), authority: authority.as_deref(), path: &path, ..parts }.joined())
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub fn same(one: &str, other: &str) -> bool {
     one == other || normal(one) == normal(other)
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub fn is_part(address: &str, page: Option<&str>) -> bool {
     address.split_once('#').is_some_and(|(address, _)| page.is_some_and(|page| page.split('#').next() == Some(address)))
 }
@@ -180,6 +184,17 @@ pub fn is_part(address: &str, page: Option<&str>) -> bool {
 pub fn is_script(address: &str) -> bool {
     let address: String = address.trim_start_matches(|first| first <= ' ').chars().filter(|part| !matches!(part, '\t' | '\n' | '\r')).collect();
     split(&address).scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub fn rooted(address: &str) -> Option<String> {
+    let parts = split(address);
+    if !parts.scheme.is_some_and(|scheme| ["http", "https"].iter().any(|known| scheme.eq_ignore_ascii_case(known))) {
+        return Some(format!("{address}/"));
+    }
+    let (_, host, _) = split_authority(parts.authority?)?;
+    let (start, rest) = address.split_at(address.find(['?', '#']).unwrap_or(address.len()));
+    (!host.is_empty() && parts.path.is_empty()).then(|| format!("{start}/{rest}"))
 }
 
 pub fn origin(address: Option<&str>) -> Option<(String, String, Option<i64>)> {
@@ -193,7 +208,7 @@ pub fn origin(address: Option<&str>) -> Option<(String, String, Option<i64>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::webkit::events::{Json, Parts};
+    use crate::desktop::page_json::{Json, Parts};
 
     #[test]
     fn addresses_are_read_as_foundation_reads_them() {

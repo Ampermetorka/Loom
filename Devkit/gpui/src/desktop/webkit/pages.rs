@@ -1,12 +1,15 @@
 use super::{
-    events::{Choice, Event, Json, LoomWebkitArea, LoomWebkitEventKind as Kind, LoomWebkitField, Parts, event, quoted, tell},
+    events::{Choice, Event, LoomWebkitArea, LoomWebkitEventKind as Kind, LoomWebkitField, event, tell},
     lock,
     visits::{self, Visits},
 };
 use crate::desktop::{
     media::{loom_image_close, loom_image_create, show_page},
+    page_json::{Json, Parts, quoted},
     page_keys::{self, PageKeys},
-    panes, window,
+    panes,
+    web_page::loads,
+    window,
 };
 use futures::{
     StreamExt,
@@ -602,7 +605,7 @@ pub fn loom_webkit_send(page: u32, action: char_p::Ref<'_>, ticket: u32, values:
     let (action, values) = (action.to_str(), values.to_str());
     if page == 0 {
         return match action {
-            "loads" => Parts::read(values).and_then(|values| values.text("scheme")).is_some_and(|scheme| visits::loads(&scheme)),
+            "loads" => Parts::read(values).and_then(|values| values.text("scheme")).is_some_and(|scheme| loads(&scheme)),
             _ => members(values).is_some_and(|rest| push(None, action, rest)),
         };
     }

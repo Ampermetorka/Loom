@@ -194,7 +194,7 @@ public final class WindowsPlatform: HostServices {
 
     static func webViews(app: String) -> PlatformWebViews? {
         guard HostWebViews.isAvailable else { return nil }
-        return place("Web", of: app).map { WindowsWebViews(host: HostWebViews(folder: $0)) }
+        return place("Web", of: app).map { HostWebViews(folder: $0) }
     }
 
     public static var describeUnread: (Int32) -> String = { "\($0) unread" }

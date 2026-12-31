@@ -1,5 +1,5 @@
 import CLoomHost
-import Foundation
+import HostInput
 
 final class HostWebEngine {
     static let shared = HostWebEngine()
@@ -19,7 +19,7 @@ final class HostWebEngine {
     }
 
     func open(_ page: HostWebPage, _ options: [String: Any]) -> UInt32 {
-        let id = Self.text(options).map { loom_webkit_open($0) } ?? 0
+        let id = HostWebText.json(options).map { loom_webkit_open($0) } ?? 0
         if id != 0 { (pages[id], lastPage) = (Open(page: page), id) }
         return id
     }
@@ -31,11 +31,6 @@ final class HostWebEngine {
 
     @discardableResult
     func send(_ action: String, page: UInt32 = 0, ticket: UInt32 = 0, _ values: [String: Any] = [:]) -> Bool {
-        Self.text(values).map { loom_webkit_send(page, action, ticket, $0) } ?? false
-    }
-
-    private static func text(_ values: [String: Any]) -> String? {
-        guard JSONSerialization.isValidJSONObject(values) else { return nil }
-        return (try? JSONSerialization.data(withJSONObject: values)).map { String(decoding: $0, as: UTF8.self) }
+        HostWebText.json(values).map { loom_webkit_send(page, action, ticket, $0) } ?? false
     }
 }

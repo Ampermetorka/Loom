@@ -1,5 +1,6 @@
 import CLoomHost
 import Foundation
+import HostInput
 import PlatformServices
 
 public final class HostWebViews: PlatformWebViews {
@@ -28,26 +29,12 @@ public final class HostWebViews: PlatformWebViews {
 
     public func makeView(_ setup: PlatformWebViewSetup, _ handler: @escaping (PlatformWebEvent) -> Void) -> PlatformWebView {
         let opens = !setup.isLockedDown && HostWebEngine.shared.start(helper)
-        let page = HostWebPage(opens ? options(setup) : nil, loaders: setup.loaders, pane: opens ? Self.makePane() : nil, handler)
+        let page = HostWebPage(opens ? HostWebText.options(setup, folder: folder) : nil, loaders: setup.loaders, pane: opens ? Self.makePane() : nil, handler)
         if page.id == 0 { page.leavePane() }
         return page
     }
 
     public func canLoad(scheme: String) -> Bool { HostWebEngine.shared.send("loads", ["scheme": scheme]) }
-
-    func options(_ setup: PlatformWebViewSetup) -> [String: Any] {
-        let store: String
-        switch setup.store {
-        case .shared: store = "shared"
-        case .ephemeral: store = "private"
-        case let .profile(id): store = id.uuidString.lowercased()
-        }
-        return [
-            "folder": folder, "store": store, "message": setup.messageName, "schemes": setup.loaders.keys.map { $0.lowercased() }.sorted(),
-            "inspectable": setup.isInspectable, "transparent": setup.isTransparent, "scrolls": setup.scrollsVertically,
-            "scripts": setup.scripts.map { ["source": $0.source, "end": $0.time == .documentEnd, "main": $0.mainFrameOnly] },
-        ]
-    }
 
     public func clearCache() { if HostWebEngine.shared.start(helper) { HostWebEngine.shared.send("clear", ["folder": folder]) } }
 }

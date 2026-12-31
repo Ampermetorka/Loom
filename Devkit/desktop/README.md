@@ -811,7 +811,7 @@ A running preview has a thread of its own. A window is drawn with `PrintWindow`,
 
 ## Web pages
 
-`Platform.current.webViews` opens web pages on Windows with the WebView2 runtime, which is part of Windows 11. It is `nil` when the runtime is missing. The rules are in `PlatformWindows`; here is the control behind them: `windows_shell/src/web.rs` holds it, `HostWebViews.swift` passes its events on, and `WebPane.swift` is the view that gives it a place in the window.
+`Platform.current.webViews` opens web pages on Windows with the WebView2 runtime, which is part of Windows 11. It is `nil` when the runtime is missing. The rules are in `web_visits.rs`, `windows_shell/src/web.rs` holds the control, `HostWebViews.swift` passes its events on, and `WebPane.swift` is the view that gives it a place in the window.
 
 A page keeps its data in the `Web` folder of the app. A private one uses InPrivate mode. Pages with an own scheme have a folder of their own, because WebView2 fixes the schemes for each folder. Saved passwords, autofill, downloads, sign-in dialogs of servers and links into other programs are off. A page asks again for the camera and the microphone each time. `prefers-color-scheme` in a page follows the theme of the app, not that of Windows. When the browser process of WebView2 ends, its pages fail with an error, and loading or reloading a page starts it again.
 
