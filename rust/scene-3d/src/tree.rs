@@ -65,6 +65,11 @@ impl Motion {
         }
         pose
     }
+
+    fn wrapped(self, way: f32) -> bool {
+        let width = self.wrap[1] - self.wrap[0];
+        width > 0. && way * 2. > width
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Node {

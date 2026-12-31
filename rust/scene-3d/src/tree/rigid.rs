@@ -185,6 +185,7 @@ pub(crate) struct Bodies {
     tick_every: i64,
     tick_time: Option<f64>,
     stepped: bool,
+    time: f32,
 }
 
 pub(crate) fn rotation(world: Matrix) -> Quat {
@@ -647,6 +648,17 @@ impl Tables {
         placed
     }
 
+    fn travelled(&self, i: usize, time: f32) -> Matrix {
+        match self.movement(i) {
+            Some(motion) => self.stood(i, motion.apply(self.nodes[i].pose, time).matrix()),
+            None => self.standing(i).world,
+        }
+    }
+
+    fn movement(&self, i: usize) -> Option<Motion> {
+        self.movements.get(self.links[i].motion).map(|(_, motion)| *motion)
+    }
+
     fn footing(&self, i: usize) -> Matrix {
         let is_land = self.keys[i].is_some_and(|key| self.lands.contains_key(&key));
         if is_land { self.standing(i).world } else { self.resting(i) }
@@ -955,12 +967,19 @@ impl Bodies {
         }
     }
 
-    fn follow(world: &mut World, live: &[Live], t: &Tables, dt: f32) {
+    fn follow(world: &mut World, live: &[Live], t: &Tables, time: f32, dt: f32) {
         for item in live.iter().filter(|item| item.follows()) {
             let Some(i) = t.resolve(item.id) else { continue };
-            let place = t.standing(i).world;
+            let place = t.travelled(i, time);
             let now = world.transform(item.handle);
-            let way = V3::from_array(xyz(place[3])) - now.p;
+            let to = V3::from_array(xyz(place[3]));
+            let way = to - now.p;
+            if t.movement(i).is_some_and(|motion| motion.wrapped(way.len())) {
+                world.set_transform(item.handle, to, rotation(place));
+                world.set_linear_velocity(item.handle, V3::ZERO);
+                world.set_angular_velocity(item.handle, V3::ZERO);
+                continue;
+            }
             let turn = quat_axis_angle(rotation(place) * now.q.conjugate());
             let turn = if turn.len() > 1e-6 { turn } else { V3::ZERO };
             world.set_linear_velocity(item.handle, way * (1. / dt));
@@ -986,7 +1005,7 @@ impl Bodies {
         let (Some(world), Some(clock)) = (self.world.as_deref_mut(), &self.clock) else { return };
         Self::push_fields(world, &self.live, &self.fields);
         if self.followers != 0 {
-            Self::follow(world, &self.live, t, clock.dt() as f32);
+            Self::follow(world, &self.live, t, self.time, clock.dt() as f32);
         }
         Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
         self.reports.collect(world, &self.live);
@@ -1033,6 +1052,7 @@ impl Bodies {
 
     pub(super) fn advance(&mut self, t: &mut Tables, trust: Trust, dt: f32, time: f32) {
         let stepped = std::mem::take(&mut self.stepped);
+        self.time = time;
         self.mend(t);
         if self.specs.is_empty() && self.live.is_empty() {
             return;
@@ -1098,21 +1118,27 @@ impl Bodies {
                 {
                     continue;
                 }
-                let placed = t.standing(i);
+                let motion = t.movement(i).unwrap_or_default();
+                let coasts = |own: V3, path: V| own != V3::ZERO && path == [0.; 3];
+                let free = match spec.body.body_type {
+                    BodyType::Dynamic => true,
+                    BodyType::Kinematic => {
+                        coasts(spec.body.linear_velocity, motion.velocity)
+                            || coasts(spec.body.angular_velocity, motion.spin)
+                    }
+                    BodyType::Static => false,
+                };
+                let mut placed = t.standing(i);
+                if spec.body.body_type == BodyType::Kinematic && !free && spec.character.is_none() {
+                    placed.world = t.travelled(i, time);
+                }
                 if spec.character.is_some() && self.live.iter().filter(|item| item.character.is_some()).count() >= 16 { continue; }
                 let Some((handle, character, shapes)) =
                     Self::insert(world, spec, t, &self.specs, &self.forms, i, placed)
                 else {
                     continue;
                 };
-                let driven = match spec.body.body_type {
-                    BodyType::Dynamic => true,
-                    BodyType::Kinematic => {
-                        character.is_some() || spec.body.linear_velocity != V3::ZERO
-                            || spec.body.angular_velocity != V3::ZERO
-                    }
-                    BodyType::Static => false,
-                };
+                let driven = free || character.is_some();
                 self.handles.insert(key, handle);
                 if let Some(spec) = spec.suspension
                     && self.vehicles.len() < 8

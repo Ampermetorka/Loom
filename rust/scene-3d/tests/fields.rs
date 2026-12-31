@@ -63,6 +63,17 @@ impl<'a> Stage<'a> {
         velocity
     }
 
+    fn position(&mut self, name: usize) -> [f64; 3] {
+        let args = [self.session.state()[name]];
+        let answer = self
+            .scene
+            .world_query(self.session.values(), "g3d.body", &args);
+        let Some(GameAnswer::Body(body)) = answer else {
+            panic!("{answer:?}")
+        };
+        body.position.map(f64::from)
+    }
+
     fn center(&mut self, slot: usize) -> [f32; 3] {
         let frame = self.frame(0.);
         let part = &frame.picture.instances[slot];
@@ -174,5 +185,38 @@ fn a_scene_takes_sixteen_fields() {
         let mut stage = Stage::new(&document);
         stage.run(6, false);
         assert_eq!(stage.velocity(0), [expected, 0., 0.]);
+    }
+}
+
+#[test]
+fn a_platform_on_a_looping_path_comes_back_to_its_start() {
+    let document = compile(
+        r#"state lift = "lift"
+        state rider = "rider"
+        Scene3D(gravity: [0, -10, 0], shadows: false) {
+            Mesh(.box).size([3, 0.2, 3]).position([-6, 0.1, 0]).body3d(.kinematic, velocity: [0, 0, 1.2])
+                .move([0, 0, 1.2], wrap: [-6, 6]).id("lift")
+            Mesh(.box).size(0.5).position([-6, 0.45, 0]).body3d(.dynamic, friction: 1).id("rider")
+        }.frame(width: 64, height: 64)"#,
+    );
+    for ticking in [false, true] {
+        let mut stage = Stage::new(&document);
+        stage.run(240, ticking);
+        let rider = stage.position(1);
+        assert!(
+            (4. ..5.).contains(&rider[2]) && rider[1] > 0.4,
+            "the platform carries its rider: {rider:?}"
+        );
+        stage.run(240, ticking);
+        let (drawn, body, rider) = (stage.center(0), stage.position(0), stage.position(1));
+        assert!(
+            (drawn[2] + 2.4).abs() < 0.05,
+            "drawn at {drawn:?}, ticking {ticking}"
+        );
+        assert!(
+            (body[2] + 2.4).abs() < 0.05,
+            "solid at {body:?}, ticking {ticking}"
+        );
+        assert!(rider[2] > 4., "the way back throws nobody: {rider:?}");
     }
 }
