@@ -1831,13 +1831,24 @@ fn pressed_digits() -> impl Iterator<Item = &'static str> {
     NAMED[39..49].iter().copied().zip(keys).filter(|(_, key)| GetKeyState(*key).0).map(|(digit, _)| digit)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn pressed_digits() -> impl Iterator<Item = &'static str> {
+    NAMED[39..49].iter().copied()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn pressed_digits() -> impl Iterator<Item = &'static str> {
     std::iter::empty()
 }
 
 fn number_key(stroke: &Keystroke, shift_held: bool, mut pressed: impl Iterator<Item = &'static str>, typed: impl Fn(&str, bool) -> String) -> Option<&'static str> {
-    if shift_held || stroke.modifiers.shift || !secondary(stroke.modifiers) {
+    let is_free = if cfg!(target_os = "macos") {
+        let (key, modifiers) = canonical(stroke, shift_held, |_| String::new());
+        (stroke.modifiers.platform || stroke.modifiers.control) && code(key, modifiers).is_none()
+    } else {
+        secondary(stroke.modifiers)
+    };
+    if shift_held || stroke.modifiers.shift || !is_free {
         return None;
     }
     pressed.find(|digit| {
@@ -4689,6 +4700,42 @@ pub(crate) mod tests {
                 .iter()
                 .all(Vec::is_empty)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn number_row_keys_send_their_digit_and_zoom_signs_stay_on_every_mac_layout() {
+        let digits = "1234567890";
+        for (row, with_command) in [
+            ("1234567890", digits),
+            ("&é\"'(§è!çà", digits),
+            ("&é\"'(-è_çà", "12345-7890"),
+            ("+ěščřžýáíé", "=234567890"),
+            ("+ľščťžýáíé", "=234567890"),
+            ("&\"'(çè)£àé", digits),
+        ] {
+            let layout = |digit: &str, _: bool| {
+                let at = digits.find(digit).unwrap();
+                row.chars().nth(at).unwrap().to_string()
+            };
+            let sent = |key: char, modifiers, shift_held| {
+                let stroke = Keystroke { key: key.into(), key_char: None, modifiers };
+                number_key(&stroke, shift_held, pressed_digits(), layout).or_else(|| {
+                    let (key, modifiers) = canonical(&stroke, shift_held, |_| String::new());
+                    code(key, modifiers).map(|at| NAMED[at as usize])
+                })
+            };
+            let command = Modifiers::command();
+            let keys = |modifiers| row.chars().filter_map(|key| sent(key, modifiers, false)).collect::<String>();
+            assert_eq!(keys(command), with_command, "Command on {row}");
+            assert_eq!(keys(Modifiers::control()), digits, "Control on {row}");
+            assert_eq!(keys(Modifiers::none()), "", "{row}");
+            assert_eq!(keys(Modifiers::alt()), "", "Option on {row}");
+            for (sign, expected) in [('-', "-"), ('=', "="), ('+', "="), ('0', "0"), ('6', "6")] {
+                assert_eq!(sent(sign, command, false), Some(expected), "Command and {sign} on {row}");
+            }
+            assert_eq!(sent('6', command, true), Some("6"), "Command, Shift and 6 on {row}");
+        }
     }
 
     #[cfg(target_os = "macos")]
