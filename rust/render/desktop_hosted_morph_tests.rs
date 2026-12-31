@@ -1,4 +1,4 @@
-use super::desktop_morph_tests::{Screen, open_size};
+use super::desktop_morph_tests::{Screen, open_size, picture};
 use super::super::{desktop_rows::{Cut, Flow, Inset, rows}, desktop_text, resources::Row};
 use super::{Drawn, Face, Frame, Moving, Pose, ShapedText, Shown, Span, TableRange, letters, text};
 use loom_render::{
@@ -316,4 +316,69 @@ fn reduced_motion_and_a_new_layout_of_the_same_text_do_not_morph() {
         screen.register(&old, 5, 3.);
         assert!(screen.at_rest());
     });
+}
+
+fn drawn_at(layouts: fn() -> [Layout; 2], time: f64, is_wanted: fn([u8; 4]) -> bool) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let source = r##"state text = nil
+VStack(spacing: 0, alignment: .leading) { Text(spans: text).contentTransition("textMorph").id("text"); Spacer() }.fillWidth().fillHeight().background("#ffffff")"##;
+    open_size(source, Size { width: 320., height: 520. }, false, |screen| {
+        let [old, new] = layouts();
+        screen.register(&old, 1, 0.);
+        screen.register(&new, 2, 1.);
+        screen.frame(time, &[]);
+        let (width, _, pixels) = picture(screen);
+        let places = pixels.chunks_exact(4).enumerate().filter(|(_, p)| is_wanted([p[0], p[1], p[2], p[3]]));
+        found = places.map(|(at, _)| (at % width, at / width)).collect();
+    });
+    found
+}
+
+fn is_dark([r, g, b, a]: [u8; 4]) -> bool {
+    a > 100 && r < 100 && g < 100 && b < 100
+}
+
+#[test]
+fn a_message_is_drawn_on_its_way_to_its_new_words() {
+    fn longer() -> [Layout; 2] {
+        [Layout::plain("at nine"), Layout::plain("at about nine")]
+    }
+    fn shorter() -> [Layout; 2] {
+        [Layout::plain("at about nine"), Layout::plain("at nine")]
+    }
+    let end = |layouts, time| drawn_at(layouts, time, is_dark).into_iter().map(|(x, _)| x).max().unwrap();
+    let before = end(shorter, 3.);
+    let after = end(longer, 3.);
+    assert!(after > before + 30, "{before} {after}");
+    assert!(end(longer, 1.).abs_diff(before) <= 1);
+    let middle = end(longer, 1.04);
+    assert!(middle > before + 3 && middle < after - 3, "{before} {middle} {after}");
+}
+
+#[test]
+fn a_mark_under_the_old_text_fades_away() {
+    fn marked() -> [Layout; 2] {
+        let mut old = Layout::plain("at nine");
+        old.host.steps.insert(0, HostTextStep::Fill {
+            rect: Frame { x: 0., y: 2., width: 40., height: 3. },
+            color: Some([1., 0., 0., 1.]),
+        });
+        [old, Layout::plain("at about nine")]
+    }
+    let reds = |time| drawn_at(marked, time, |[r, g, b, a]| a > 200 && r > 200 && g < 80 && b < 80).len();
+    assert!(reds(1.) > 80, "{}", reds(1.));
+    assert_eq!(reds(3.), 0);
+}
+
+#[test]
+fn leaving_lines_are_cut_at_the_new_frame() {
+    fn fewer() -> [Layout; 2] {
+        let old = Layout::new("one two three", 0, 20., 50., usize::MAX);
+        assert!(old.host.lines > 1);
+        [old, Layout::plain("one")]
+    }
+    let lowest = drawn_at(fewer, 1., is_dark).into_iter().map(|(_, y)| y).max().unwrap();
+    let mut height = 0.;
+    open("", |_| height = Layout::plain("one").host.size.height);
+    assert!((lowest as f64) < height.ceil(), "{lowest} {height}");
 }

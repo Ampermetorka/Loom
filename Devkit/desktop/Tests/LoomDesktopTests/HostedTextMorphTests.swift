@@ -28,8 +28,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         return LoomHostText.spans(id: id, generation: registry.register(id, layout), text: layout.string as String)
     }
 
-    private func open(_ layout: LoomHostTextLayout, _ modifiers: String = "", viewport: CGSize? = nil) throws -> Screen {
-        let size = viewport ?? self.size
+    private func open(_ layout: LoomHostTextLayout, _ modifiers: String = "") throws -> Screen {
         let source = "state text = nil\nVStack(spacing: 0, alignment: .leading) { Text(spans: text).contentTransition(\"textMorph\")\(modifiers).id(\"text\"); Spacer() }.fillWidth().fillHeight()"
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans(layout)],
                             frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: registry)
@@ -40,9 +39,9 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         return screen
     }
 
-    private func change(_ screen: Screen, to layout: LoomHostTextLayout, at time: Double, viewport: CGSize? = nil) {
+    private func change(_ screen: Screen, to layout: LoomHostTextLayout, at time: Double) {
         view?.runtime.set("text", spans(layout))
-        screen.frame(viewport ?? size, scale: 1, time: time)
+        screen.frame(size, scale: 1, time: time)
         XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
         XCTAssertEqual(view?.element(id: "text").flatMap { screen.type.hosted($0) }?.text, layout.string as String)
     }
@@ -304,52 +303,5 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertEqual([old, lines, old.withHighlight([box], color: red), old.withFills([(box, red)])].map(\.splitsLetters), [true, false, false, true])
     }
 
-    private func picture(from old: LoomHostTextLayout, to new: LoomHostTextLayout, at time: Double) throws -> TestPNG.Picture {
-        let size = CGSize(width: 200, height: 120)
-        let screen = try open(old, viewport: size)
-        screen.paintsBackground = true
-        screen.background = screen.type.palette.ink(.token("background"), "background")
-        var first = true
-        let data = try paintedData(size) { scale in
-            if first {
-                first = false
-                screen.frame(size, scale: scale, time: 0)
-                self.change(screen, to: new, at: 1, viewport: size)
-            }
-            screen.frame(size, scale: scale, time: time)
-        }
-        return try XCTUnwrap(TestPNG.decode(data))
-    }
-
-    private func columns(_ picture: TestPNG.Picture) -> [Int] { (0..<picture.width).filter { x in (0..<picture.height).contains { isDark(picture.rgb(x, $0)) } } }
-    private func rows(_ picture: TestPNG.Picture) -> [Int] { (0..<picture.height).filter { y in (0..<picture.width).contains { isDark(picture.rgb($0, y)) } } }
     private func isDark(_ color: (r: Int, g: Int, b: Int)) -> Bool { color.r < 100 && color.g < 100 && color.b < 100 }
-
-    func testAMessageIsDrawnOnItsWayToItsNewWords() throws {
-        let old = try layout("at nine"), new = try layout("at about nine")
-        func end(_ from: LoomHostTextLayout, _ to: LoomHostTextLayout, at time: Double) throws -> Int { try XCTUnwrap(columns(picture(from: from, to: to, at: time)).last) }
-        let before = try end(new, old, at: 3), after = try end(old, new, at: 3)
-        XCTAssertGreaterThan(after, before + 30)
-        XCTAssertLessThanOrEqual(abs(try end(old, new, at: 1) - before), 1)
-        let middle = try end(old, new, at: 1.04)
-        XCTAssertGreaterThan(middle, before + 3)
-        XCTAssertLessThan(middle, after - 3)
-    }
-
-    func testAMarkUnderTheOldTextFadesAway() throws {
-        let old = try layout("at nine").withFills([(CGRect(x: 0, y: 2, width: 40, height: 3), red)]), new = try layout("at about nine")
-        func reds(at time: Double) throws -> Int {
-            let picture = try picture(from: old, to: new, at: time)
-            return stride(from: 0, to: picture.rgba.count, by: 4).filter { picture.rgba[$0] > 200 && picture.rgba[$0 + 1] < 80 && picture.rgba[$0 + 2] < 80 }.count
-        }
-        XCTAssertGreaterThan(try reds(at: 1), 80)
-        XCTAssertEqual(try reds(at: 3), 0)
-    }
-
-    func testLeavingLinesAreCutAtTheNewFrame() throws {
-        let old = try layout("one two three", width: 50), new = try layout("one"), rows = rows(try picture(from: old, to: new, at: 1))
-        XCTAssertGreaterThan(old.lines.count, 1)
-        XCTAssertFalse(rows.isEmpty)
-        XCTAssertLessThan(try XCTUnwrap(rows.last), Int(new.size.height.rounded(.up)))
-    }
 }

@@ -398,7 +398,7 @@ fn reduced_motion_fades_the_text() {
     });
 }
 
-fn picture(screen: &mut Screen<'_>) -> (usize, usize, Vec<u8>) {
+pub(super) fn picture(screen: &mut Screen<'_>) -> (usize, usize, Vec<u8>) {
     let snapshot = screen.page.snapshot().unwrap();
     let prepared = screen.native.proof_scene(&snapshot).unwrap();
     let mut capture = Capture::open(300., 260., 1.).unwrap();
