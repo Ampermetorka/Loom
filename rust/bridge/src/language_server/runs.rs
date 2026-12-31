@@ -314,6 +314,12 @@ mod tests {
             assert!(crate::page::host::answer(request, Some(&answer)));
         } else if kind == crate::page::host::FUNCTION {
             let question = crate::find::<Vec<u8>>(request).unwrap();
+            if question.windows(10).any(|at| at == b"text.lines") {
+                let mut rows = b"LPI1\x06\x01\0\0\0\x03".to_vec();
+                rows.extend(7i64.to_le_bytes());
+                assert!(crate::page::host::answer(request, Some(&rows)));
+                return;
+            }
             assert!(question.windows(12).any(|at| at == b"text.measure"), "{question:?}");
             // [width, height, lines]
             let mut answer = b"LPI1\x06\x03\0\0\0".to_vec();
@@ -364,6 +370,36 @@ mod tests {
         };
         assert!(passed(Some(page)));
         assert!(!passed(None));
+    }
+
+    #[test]
+    fn a_text_function_called_by_a_test_is_answered_by_the_host_unless_mocked() {
+        let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
+        let opening = crate::page::host::tests::opening();
+        let asker = crate::page::host::Asker::new(1, wide);
+        let page = crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id;
+        assert_ne!(page, 0);
+
+        let folder = super::super::support::Folder::new();
+        std::fs::write(folder.join("card.loom"), "import text\nfunc width() = text.measure(\"hi\", 13)[0]\nfunc rows() = text.lines(\"hi there\", 13, 40)\nfunc frames() = text.frames(\"hi\", 13)\nText(\"x\")").unwrap();
+        std::fs::write(folder.join("card.mock.json"), r#"{"libraries":{"text.frames":"scripted"}}"#).unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"the host answers\" {\n    expect(width() == 456)\n    expect(rows() == [7])\n    expect(frames() == \"scripted\")\n}\n",
+        )
+        .unwrap();
+        let mut request = loom_compiler::Record::empty();
+        request.set("operation", Value::string("test"));
+        request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+        request.set("host", Value::Int(page as i64));
+        request.set("measures", Value::Bool(true));
+        let mut input = String::new();
+        loom_compiler::json::write_value(&Value::Record(request), &mut input);
+        let answer = crate::language_server::request(0, input.as_bytes());
+        let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+        assert_eq!(answer[0], 0, "{}", String::from_utf8_lossy(&answer[1..]));
+        let report = String::from_utf8_lossy(&answer[1..]);
+        assert!(report.contains("\"failed\":0") && report.contains("\"passed\":1"), "{report}");
     }
 
     #[test]

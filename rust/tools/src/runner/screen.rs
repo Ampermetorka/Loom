@@ -344,6 +344,12 @@ impl Screen<'_> {
                 Some(values.len() - 1)
             } else if source || name == "time.media" {
                 None
+            } else if p.host_functions.is_some()
+                && matches!(p.fonts, Fonts::Host(_))
+                && loom_runtime::environment::asks_letters(name)
+            {
+                // The host that draws the text answers for it, as it does for a page.
+                None
             } else if name.starts_with("format.")
                 || name.starts_with("text.")
                 || name.starts_with("time.")
