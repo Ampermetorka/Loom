@@ -133,7 +133,7 @@ thread_local! {
     pub(super) static SYSTEM_LAYERS: Cell<bool> = const { Cell::new(false) };
     static STAGING: Cell<bool> = const { Cell::new(false) };
     static BATCHED: Cell<bool> = const { Cell::new(false) };
-    static GENERATION: Cell<u64> = const { Cell::new(0) };
+    static WAKE_AT: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
     pub(super) static STAGED_AT: Cell<f64> = const { Cell::new(0.) };
     static REFRESH: Cell<f64> = const { Cell::new(0.) };
     static TURN_AT: Cell<Option<f64>> = const { Cell::new(None) };
@@ -211,7 +211,7 @@ pub struct Kept {
     system_layers: bool,
     staging: bool,
     batched: bool,
-    generation: u64,
+    wake_at: Option<(Instant, bool)>,
     staged_at: f64,
     refresh: f64,
     turn_at: Option<f64>,
@@ -300,7 +300,7 @@ pub fn swap(kept: &mut Kept) {
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
     kept.batched = BATCHED.replace(kept.batched);
-    kept.generation = GENERATION.replace(kept.generation);
+    kept.wake_at = WAKE_AT.replace(kept.wake_at);
     kept.staged_at = STAGED_AT.replace(kept.staged_at);
     kept.refresh = REFRESH.replace(kept.refresh);
     kept.turn_at = TURN_AT.replace(kept.turn_at);
@@ -462,6 +462,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             }
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
+            WAKE_AT.set(WAKE_AT.get().map(|(due, _)| (due, true)));
             frame_log::swift(retry);
             collecting_rows(rows, || (hooks.frame)(w, h, window.scale_factor(), time));
         });
@@ -1471,7 +1472,7 @@ pub fn forget() {
     #[cfg(test)]
     KEYBOARD_REQUESTS.set(0);
     GLIDE_GENERATION.set(GLIDE_GENERATION.get().wrapping_add(1));
-    GENERATION.set(GENERATION.get() + 1);
+    WAKE_AT.set(None);
     SHOWN.set(None);
     NEXT.set(None);
     SYSTEM_LAYERS.set(false);
@@ -1728,9 +1729,8 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     }
     await_turn(window, cx);
     let Some(delay) = delay else { return };
-    let generation = GENERATION.get() + 1;
-    GENERATION.set(generation);
     if delay <= 0.02 {
+        WAKE_AT.set(None);
         WAKE_TASK.take();
         if surface::request_redraw() {
             frame_log::asked(Why::Wake);
@@ -1738,11 +1738,17 @@ pub fn settle(window: &mut Window, cx: &mut App) {
         }
         return;
     }
+    let wait = Duration::from_secs_f64(delay.min(3600.));
+    let due = cx.background_executor().now() + wait;
+    if WAKE_AT.get().is_some_and(|(kept, asked_again)| kept <= due && !asked_again) { return; }
+    WAKE_AT.set(Some((due, false)));
     WAKE_TASK.set(Some(window.spawn(cx, async move |cx| {
-        cx.background_executor().timer(Duration::from_secs_f64(delay.min(3600.))).await;
+        cx.background_executor().timer(wait).await;
         let _ = cx.update(|window, cx| {
             panes::enter(window);
-            if GENERATION.get() == generation && surface::request_redraw() {
+            if WAKE_AT.get().is_none_or(|(kept, _)| kept != due) { return; }
+            WAKE_AT.set(None);
+            if surface::request_redraw() {
                 frame_log::asked(Why::Wake);
                 request_frame(window, cx);
             }
@@ -5319,6 +5325,88 @@ pub(crate) mod tests {
         assert_eq!(visual.window_title().as_deref(), Some("Settings"));
         visual.update(settle);
         assert_eq!(visual.window_title().as_deref(), Some("Settings"));
+    }
+
+    #[test]
+    fn a_later_wake_leaves_an_earlier_one_in_place() {
+        let _guard = media::tests::exclusive();
+        forget();
+        surface::recycle();
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.run_until_parked();
+        let cases: [&[Option<f64>]; 5] = [&[Some(0.2)], &[Some(0.2), None], &[Some(10.), Some(0.2)], &[Some(0.2), Some(10.)], &[Some(0.2), Some(0.3)]];
+        let asked = cases.map(|waits| {
+            forget();
+            for &wait in waits {
+                cx.update_window(handle.into(), |_, window, cx| {
+                    if let Some(wait) = wait { loom_host_wake(wait); }
+                    settle(window, cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            let before = surface::snapshot().redraws;
+            cx.advance_clock(Duration::from_millis(250));
+            cx.run_until_parked();
+            surface::snapshot().redraws - before
+        });
+        forget();
+        assert_eq!(asked, [1; 5], "frames asked for within a quarter of a second");
+    }
+
+    #[test]
+    fn a_wake_comes_although_something_asks_again_all_the_time() {
+        let _guard = media::tests::exclusive();
+        forget();
+        surface::recycle();
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.run_until_parked();
+        let ask = |cx: &mut TestAppContext, wait: f64| {
+            cx.update_window(handle.into(), |_, window, cx| { loom_host_wake(wait); settle(window, cx); }).unwrap();
+            cx.run_until_parked();
+        };
+        ask(&mut cx, 0.1);
+        let before = surface::snapshot().redraws;
+        for _ in 0..50 {
+            cx.advance_clock(Duration::from_millis(10));
+            cx.run_until_parked();
+            ask(&mut cx, 0.03);
+        }
+        let during = surface::snapshot().redraws - before;
+        forget();
+        assert_ne!(during, 0, "half a second without a frame");
+    }
+
+    #[test]
+    fn a_frame_that_asks_again_replaces_the_earlier_wake() {
+        extern "C" fn later(_: f32, _: f32, _: f32, _: f64) { loom_host_wake(10.); }
+        let _guard = media::tests::exclusive();
+        forget();
+        surface::recycle();
+        install_hooks(later, animated_mouse, scroll, key);
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &cx);
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|window, cx| { loom_host_wake(0.2); settle(window, cx); });
+        visual.update(|window, cx| { loom_host_redraw(); settle(window, cx); });
+        visual.platform_window().simulate_scheduled_frame();
+        visual.run_until_parked();
+        let before = surface::snapshot().redraws;
+        visual.advance_clock(Duration::from_millis(250));
+        visual.run_until_parked();
+        let rest = surface::snapshot().redraws - before;
+        visual.advance_clock(Duration::from_secs(10));
+        visual.run_until_parked();
+        let woken = surface::snapshot().redraws - before;
+        drop(visual);
+        drop(cx);
+        forget();
+        surface::recycle();
+        assert_eq!((rest, woken), (0, 1), "frames asked for before and after the later wake is due");
     }
 
     #[test]
