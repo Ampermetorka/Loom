@@ -401,6 +401,113 @@ fn mixed_physics_options_keep_literal_limits_and_game_checks() {
 }
 
 #[test]
+fn duplicate_physics_options_use_last_value() {
+    let doc = |code: Vec<Instr>| {
+        let mut document =
+            one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+        document.exprs = vec![Expr::new(code)];
+        document
+    };
+    for (key, safe, over, expected) in [
+        ("maxBodies", 10, 301, "Add-on Physics holds at most 300"),
+        ("hz", 60, 121, "Add-on Physics steps at most 120"),
+        ("substeps", 1, 5, "Add-on Physics uses at most 4 substeps"),
+    ] {
+        starts(
+            "plugin",
+            &doc(vec![
+                Instr::Push(Value::Int(safe)),
+                Instr::Push(Value::Int(over)),
+                Instr::MakeRecord([key.into(), key.into()].into()),
+            ]),
+            expected,
+        );
+        passes(
+            "plugin",
+            &doc(vec![
+                Instr::Push(Value::Int(over)),
+                Instr::Push(Value::Int(safe)),
+                Instr::MakeRecord([key.into(), key.into()].into()),
+            ]),
+        );
+    }
+    starts(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Int(60)),
+            Instr::Push(Value::Int(1)),
+            Instr::Push(Value::Int(1)),
+            Instr::Binary(loom_compiler::BinaryOp::Add),
+            Instr::MakeRecord(["hz".into(), "hz".into()].into()),
+        ]),
+        "Add-on Physics option hz must be a literal value",
+    );
+    starts(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Bool(true)),
+            Instr::Push(Value::Int(1)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into()].into()),
+        ]),
+        "Physics(continuous:) takes true or false",
+    );
+    passes(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Int(1)),
+            Instr::Push(Value::Bool(true)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into()].into()),
+        ]),
+    );
+    starts(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Bool(false)),
+            Instr::Push(Value::Bool(true)),
+            Instr::Push(Value::Int(120)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into(), "hz".into()].into()),
+        ]),
+        "Continuous add-on Physics steps at most 60",
+    );
+    passes(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Bool(true)),
+            Instr::Push(Value::Bool(false)),
+            Instr::Push(Value::Int(120)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into(), "hz".into()].into()),
+        ]),
+    );
+    starts(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Bool(true)),
+            Instr::Push(Value::Bool(false)),
+            Instr::Push(Value::Int(1)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into(), "world".into()].into()),
+        ]),
+        "Physics(world:) belongs to games",
+    );
+    passes(
+        "plugin",
+        &doc(vec![
+            Instr::Push(Value::Bool(false)),
+            Instr::Push(Value::Bool(true)),
+            Instr::Push(Value::Int(1)),
+            Instr::MakeRecord(["continuous".into(), "continuous".into(), "world".into()].into()),
+        ]),
+    );
+    let mut ticked = doc(vec![
+        Instr::Push(Value::Bool(true)),
+        Instr::Push(Value::Bool(false)),
+        Instr::MakeRecord(["continuous".into(), "continuous".into()].into()),
+    ]);
+    ticked.actions = vec![loom_compiler::Action { ops: vec![], overlap: Default::default() }];
+    ticked.handlers = vec![Handler { name: "tick".into(), parameters: 1, action: 0 }];
+    starts("plugin", &ticked, "on tick is a continuous game loop");
+}
+
+#[test]
 fn a_sheet_without_a_wrapper_is_read() {
     let sheet = |w| {
         let pixels = record(&[("w", Value::Int(w)), ("h", Value::Int(1))]);

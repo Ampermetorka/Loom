@@ -124,7 +124,7 @@ fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
     match literal_options(page, node) {
         Some(fields) => fields
             .iter()
-            .find(|(key, _)| loom_strings::equal(key, "continuous"))
+            .rfind(|(key, _)| loom_strings::equal(key, "continuous"))
             .and_then(|(_, flag)| *flag)
             .is_some_and(|flag| page.truthy(flag)),
         None => listed(&keys(page, node), "continuous"),
@@ -140,7 +140,7 @@ fn dynamic_physics_option(page: &Page, node: &Node) -> Option<String> {
         if listed(&limited, key)
             && fields
                 .iter()
-                .find(|(field, _)| loom_strings::equal(field, key))
+                .rfind(|(field, _)| loom_strings::equal(field, key))
                 .is_some_and(|(_, value)| value.is_none())
         {
             return Some(key.to_owned());
@@ -178,7 +178,7 @@ fn physics(page: &Page) -> Verdict {
         if let Some(fields) = literal_options(page, node) {
             if fields
                 .iter()
-                .find(|(key, _)| loom_strings::equal(key, "continuous"))
+                .rfind(|(key, _)| loom_strings::equal(key, "continuous"))
                 .and_then(|(_, flag)| *flag)
                 .is_some_and(|flag| !matches!(flag, Value::Bool(_)))
             {
@@ -187,7 +187,7 @@ fn physics(page: &Page) -> Verdict {
             let above = |name, limit: u32| {
                 let number = fields
                     .iter()
-                    .find(|(key, _)| loom_strings::equal(key, name))
+                    .rfind(|(key, _)| loom_strings::equal(key, name))
                     .and_then(|(_, value)| value.and_then(|value| page.double(value)));
                 number.is_some_and(|n| !(n.is_finite() && n <= f64::from(limit)))
             };
