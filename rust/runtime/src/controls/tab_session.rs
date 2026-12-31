@@ -155,7 +155,12 @@ impl Bar {
             ids,
             self.group.is_none_or(|old| g.key != old.key),
         );
-        if g.locked || change.cancels {
+        // A pure order update keeps the same items, but the reports and poses
+        // produced by cancellation must now use the new slot indices.
+        let cancels_in_new_order = self.state.reordering().is_some()
+            && keys != self.state.keys()
+            && !change.rebuilds;
+        if (g.locked || change.cancels) && !cancels_in_new_order {
             self.cancel(false);
         }
         self.group = Some(g);
@@ -166,6 +171,9 @@ impl Bar {
             self.poses.keep(keys)
         }
         self.frames.update(g.geometry, items.len());
+        if cancels_in_new_order {
+            self.cancel(false);
+        }
         self.steps.push(Step::Attach);
         if g.settings.hidden {
             return true;

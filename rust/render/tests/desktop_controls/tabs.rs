@@ -726,3 +726,24 @@ fn a_screen_reader_sees_the_tabs_and_presses_their_own_handlers() {
         assert_eq!(on, [None, Some(false), Some(!pressed), Some(false), Some(pressed)]);
     }
 }
+
+#[test]
+fn a_document_reorder_during_a_drag_does_not_move_a_different_tab() {
+    let mut screen = movable(0, wide());
+    screen.lift_tab(0, item(2), 34.);
+    assert!(screen.page.snapshot().unwrap().layout.holds_tab());
+    let order = ["d", "b", "c", "a"].map(Input::Text);
+    let group = [("selected", Input::Int(3)), ("reorder", Input::Bool(true)), ("hidden", Input::Bool(false))];
+    screen.answer(&[("tabs", Input::List(&order)), ("group", Input::Record(&group))]);
+    screen.frame_at(1.5);
+    screen.up(item(2), 34.);
+    let events = screen.take();
+    assert!(!events.iter().any(|event| event.starts_with("reorder ")), "{events:?}");
+    assert_eq!(screen.placed_tabs(3.), slots("dbca"));
+    assert!(!screen.page.snapshot().unwrap().layout.holds_tab());
+    screen.down(item(0), 34.);
+    screen.frame_at(4.);
+    screen.drag_to(item(1), 34.);
+    screen.up(item(1), 34.);
+    assert_eq!(screen.take(), ["reorder 0 1"]);
+}

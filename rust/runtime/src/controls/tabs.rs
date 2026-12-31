@@ -432,6 +432,7 @@ impl State {
                 || rebuilds
                 || group_changed
                 || interrupts
+                || reordered && self.gesture.is_some_and(|g| g.reorders)
                 || settings.reorder != self.reorder,
         }
     }
