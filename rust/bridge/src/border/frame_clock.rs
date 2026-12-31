@@ -58,9 +58,9 @@ control_calls! {
             let Some([pacer]) = states else { return false };
             pacer.frame(timestamp, period, end, work, native_period)
         });
-    fn loom_clock_rate(fast:bool, paced:bool, rate:f32, limit:f32, screen:f32, low_power:bool) -> RateChoice = RateChoice::default(), {
-        RatePreference::resolve(fast, paced.then_some(rate), limit, screen, low_power).into()
-    };
+    fn loom_clock_commit(batching:bool, inside:bool, frame:bool, host:bool, delivery:bool, scheduled:bool, stepped:bool)
+        -> loom_motion::scheduler::Commit = Default::default(),
+        loom_motion::scheduler::Commit::plan(batching, inside, frame, host, delivery, scheduled, stepped);
     fn loom_clock_schedule(screen:f32, cap:f32, threshold:f32, automatic:bool, rate:f64, capped:bool, divisor:i64, fast:bool,
                            intervals:*const f64, count:usize, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
         let top = clock::top_rate(cap, screen);
@@ -79,7 +79,6 @@ control_calls! {
         }
     };
     fn loom_clock_clamp_period(delta:f64) -> f64 = 0., clock::clamped_frame_period(delta);
-    fn loom_clock_requested_fps(rate:f64, untrusted:bool) -> f64 = 0., clock::clamped_requested_fps(rate, untrusted);
 }
 
 #[repr(C)]
@@ -364,8 +363,8 @@ struct ClockStep {
 }
 
 control_calls! {
-    fn loom_clock_subscriber(id:usize, fps:f64, fast:bool, started:bool, time:f64) -> clock::Subscriber = clock::Subscriber::default(),
-        clock::Subscriber::new(id, fps, fast, started.then_some(time));
+    fn loom_clock_subscriber(id:usize, fps:f64, fast:bool, started:bool, time:f64, untrusted:bool) -> clock::Subscriber = clock::Subscriber::default(),
+        clock::Subscriber::new(id, clock::clamped_requested_fps(fps, untrusted), fast, started.then_some(time));
     fn loom_clock_reset(mut_state:clock::Subscriber,started:bool,time:f64) -> clock::Subscriber = mut_state, {
         let mut state = mut_state;
         state.set_last(started.then_some(time));
@@ -428,6 +427,28 @@ fn display_schedule_agrees_with_the_rate_policy() {
                         assert_eq!((plan.choice.minimum, plan.choice.maximum, plan.choice.preferred), (r.minimum, r.maximum, r.preferred));
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn subscriber_intervals_respect_trust_and_fast_frames_use_the_native_choice() {
+    for fps in [0., -1., 24., 60., f64::NAN, f64::INFINITY] {
+        for untrusted in [false, true] {
+            let subscriber = loom_clock_subscriber(1, fps, false, true, 0., untrusted);
+            let rate = clock::clamped_requested_fps(fps, untrusted);
+            assert_eq!(subscriber.next_tick(0.), if rate == 0. { 0. } else { 1. / rate * 0.9 });
+        }
+    }
+    for rate in [48., 60., 80., 120., 144.] {
+        for low in [false, true] {
+            let choice = loom_clock_schedule(rate, rate, rate, true, 0., false, 1, true, [].as_ptr(), 0, low, false).choice;
+            let expected = RatePreference::fast(rate, low);
+            assert_eq!(choice.valid, expected.is_some());
+            if let Some(fast) = expected {
+                assert_eq!([choice.minimum, choice.maximum, choice.preferred], [fast.minimum, fast.maximum, fast.preferred]);
             }
         }
     }

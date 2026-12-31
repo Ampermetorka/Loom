@@ -14,8 +14,7 @@ extension LoomView: LoomFrameDriver, LoomFramePlayback {
     public func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
         let clock = frameClock ?? LoomFrameClock(view: self)
         frameClock = clock
-        let fps = LoomFrameClockPolicy.clampedRequestedFps(maxFps, untrusted: trust == .untrusted)
-        return clock.add(maxFps: fps, tick)
+        return clock.add(maxFps: maxFps, untrusted: trust == .untrusted, tick)
     }
 
     public func loomPauseAnimationsWhenHidden(in layer: LoomAnimatedLayer?) {

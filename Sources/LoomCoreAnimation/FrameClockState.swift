@@ -17,11 +17,7 @@ public struct LoomFrameRatePreference: Equatable, Sendable {
     }
 
     public static func fast(screenRate: Float, lowPower: Bool) -> LoomFrameRatePreference? {
-        resolve(wantsFast: true, pacedRate: nil, maxRate: 0, screenRate: screenRate, lowPower: lowPower)
-    }
-
-    public static func resolve(wantsFast: Bool, pacedRate: Float?, maxRate: Float, screenRate: Float, lowPower: Bool) -> LoomFrameRatePreference? {
-        loom_clock_rate(wantsFast, pacedRate != nil, pacedRate ?? 0, maxRate, screenRate, lowPower).preference
+        loom_clock_schedule(screenRate, screenRate, screenRate, true, 0, false, 1, true, [], 0, lowPower, false).choice.preference
     }
 }
 
@@ -34,10 +30,6 @@ extension LoomRateChoice {
 public enum LoomFrameClockPolicy {
     public static func clampedFramePeriod(_ delta: Double) -> Double {
         loom_clock_clamp_period(delta)
-    }
-
-    public static func clampedRequestedFps(_ maxFps: Double, untrusted: Bool) -> Double {
-        loom_clock_requested_fps(maxFps, untrusted)
     }
 }
 
@@ -67,10 +59,10 @@ public final class LoomFrameClockRegistry {
         subscribers.lazy.map { loom_clock_next($0.state, now) }.min()
     }
 
-    public func add(maxFps: Double, fast: Bool = false, initialTimestamp: Double? = nil, tick: @escaping (Double) -> Void) -> Int {
+    public func add(maxFps: Double, fast: Bool = false, initialTimestamp: Double? = nil, untrusted: Bool = false, tick: @escaping (Double) -> Void) -> Int {
         let id = nextId
         nextId += 1
-        let state = loom_clock_subscriber(id, maxFps, fast, initialTimestamp != nil, initialTimestamp ?? 0)
+        let state = loom_clock_subscriber(id, maxFps, fast, initialTimestamp != nil, initialTimestamp ?? 0, untrusted)
         subscribers.append(Subscriber(state, tick))
         return id
     }

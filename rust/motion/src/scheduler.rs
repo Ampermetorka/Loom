@@ -42,6 +42,36 @@ pub enum FrameDecision {
     Nested,
     TopLevel(bool),
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Commit {
+    pub pending: bool,
+    pub queue_host: bool,
+    pub queue_delivery: bool,
+    pub schedule_drain: bool,
+    pub drain_now: bool,
+    pub bracket_tick: bool,
+    pub top_level: bool,
+    pub bracket_frame: bool,
+}
+
+impl Commit {
+    pub fn plan(batching: bool, inside: bool, frame: bool, host: bool, delivery: bool, scheduled: bool, stepped: bool) -> Self {
+        let pending = frame || host || delivery;
+        let drain_now = !batching && pending;
+        Self {
+            pending,
+            queue_host: host || (batching && !inside),
+            queue_delivery: batching || delivery,
+            schedule_drain: drain_now && !scheduled,
+            drain_now,
+            bracket_tick: !stepped && pending,
+            top_level: !inside,
+            bracket_frame: !inside && pending,
+        }
+    }
+}
+
 pub struct Scheduler<T> {
     deliveries: Vec<T>,
     host: Vec<T>,
@@ -69,6 +99,12 @@ impl<T> Default for Scheduler<T> {
     }
 }
 impl<T> Scheduler<T> {
+    fn plan(&self) -> Commit {
+        Commit::plan(
+            self.defers(), self.in_frame(), !self.frame.is_empty(), !self.host.is_empty(),
+            !self.deliveries.is_empty(), self.drain, self.stepped,
+        )
+    }
     pub fn defers(&self) -> bool {
         self.frames > 0
     }
@@ -76,13 +112,13 @@ impl<T> Scheduler<T> {
         self.depth > 0
     }
     pub fn pending(&self) -> bool {
-        !self.deliveries.is_empty() || !self.host.is_empty() || !self.frame.is_empty()
+        self.plan().pending
     }
     pub fn timed_count(&self) -> usize {
         self.timed.len()
     }
     pub fn queues_host(&self, main: bool) -> bool {
-        main && ((self.defers() && !self.in_frame()) || !self.host.is_empty())
+        main && self.plan().queue_host
     }
     pub fn begin_frames(&mut self) {
         self.frames = self.frames.saturating_add(1)
@@ -91,16 +127,16 @@ impl<T> Scheduler<T> {
         self.frames = self.frames.saturating_sub(1);
         let release_retired = !self.defers();
         let timed = if release_retired { take(&mut self.timed) } else { vec![] };
-        let schedule_drain = release_retired && self.pending() && !self.drain;
+        let schedule_drain = self.plan().schedule_drain;
         self.drain |= schedule_drain;
         EndResult { release_retired, timed, schedule_drain }
     }
     pub fn finish_scheduled_drain(&mut self) -> bool {
         self.drain = false;
-        !self.defers() && self.pending()
+        self.plan().drain_now
     }
     pub fn deliver(&mut self, refresh: bool, work: T) -> bool {
-        if !self.defers() && self.deliveries.is_empty() {
+        if !self.plan().queue_delivery {
             return false;
         }
         self.deliveries.push(work);
@@ -139,20 +175,20 @@ impl<T> Scheduler<T> {
         self.timed.extract_if(.., |t| t.ready(now)).map(|t| t.work).collect()
     }
     pub fn enter(&mut self, bracket: bool, drains: bool) -> FrameDecision {
-        let nested = self.in_frame() || !drains;
+        let plan = self.plan();
         self.depth = self.depth.saturating_add(1);
-        if nested {
+        if !drains || !plan.top_level {
             FrameDecision::Nested
         } else {
             self.stepped = true;
-            FrameDecision::TopLevel(bracket || self.pending())
+            FrameDecision::TopLevel(bracket || plan.bracket_frame)
         }
     }
     pub fn exit(&mut self) {
         self.depth = self.depth.saturating_sub(1)
     }
     pub fn should_bracket_tick(&self, active: bool) -> bool {
-        active || (!self.stepped && self.pending())
+        active || self.plan().bracket_tick
     }
     pub fn finish_tick(&mut self) {
         self.stepped = false

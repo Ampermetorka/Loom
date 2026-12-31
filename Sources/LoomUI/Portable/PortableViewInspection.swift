@@ -106,7 +106,7 @@ public extension LoomView {
 
 extension LoomView: LoomFrameDriver {
     public func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
-        let fps = LoomFrameClockPolicy.clampedRequestedFps(maxFps, untrusted: trust == .untrusted), frames = LoomViewFrames(self, interval: fps > 0 ? 1 / fps : 0, tick)
+        let frames = LoomViewFrames(self, interval: loom_clock_subscriber(0, maxFps, false, false, 0, trust == .untrusted).interval, tick)
         LoomHostMotion.play(frames)
         return { LoomHostMotion.stop(frames) }
     }

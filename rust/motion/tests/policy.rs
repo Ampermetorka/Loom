@@ -397,3 +397,26 @@ fn testTakeAllEmptiesBothGenerationsInOrder() {
     assert_eq!(a.take_all(), [1, 2]);
     assert!(a.is_empty() && a.take_all().is_empty())
 }
+
+#[test]
+fn a_scheduled_drain_waits_for_batching_to_end_and_an_idle_tick_waits_for_a_step() {
+    let mut scheduler = Scheduler::default();
+    scheduler.begin_frames();
+    assert!(scheduler.defer(1));
+    assert!(scheduler.end_frames().schedule_drain);
+    scheduler.begin_frames();
+    assert!(!scheduler.finish_scheduled_drain());
+    assert!(scheduler.end_frames().schedule_drain);
+    assert!(scheduler.finish_scheduled_drain());
+    assert_eq!(scheduler.enter(true, false), FrameDecision::Nested);
+    scheduler.exit();
+    assert!(scheduler.should_bracket_tick(false));
+    assert_eq!(scheduler.enter(false, true), FrameDecision::TopLevel(true));
+    assert!(!scheduler.should_bracket_tick(false));
+    assert!(scheduler.should_bracket_tick(true));
+    scheduler.exit();
+    scheduler.finish_tick();
+    assert!(scheduler.should_bracket_tick(false));
+    assert_eq!(scheduler.take_frame(), [1]);
+    assert!(!scheduler.should_bracket_tick(false));
+}

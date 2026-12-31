@@ -127,8 +127,8 @@ final class LoomFrameClock {
     }
     var subscriberCount: Int { registry.count }
 
-    func add(maxFps: Double, fast: Bool = false, _ tick: @escaping (Double) -> Void) -> () -> Void {
-        let id = registry.add(maxFps: maxFps, fast: fast, initialTimestamp: manualTarget, tick: tick)
+    func add(maxFps: Double, fast: Bool = false, untrusted: Bool = false, _ tick: @escaping (Double) -> Void) -> () -> Void {
+        let id = registry.add(maxFps: maxFps, fast: fast, initialTimestamp: manualTarget, untrusted: untrusted, tick: tick)
         refresh()
         return { [weak self] in
             guard let self = self else { return }
