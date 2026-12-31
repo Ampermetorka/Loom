@@ -272,3 +272,49 @@ fn queries_find_the_nearest_body() {
     let cast = world.shape_cast(&Geometry::circle(0.5), Transform::IDENTITY, at(10.0, 0.0), u32::MAX);
     assert!(cast.is_some_and(|(body, fraction)| body == near && (fraction - 0.1).abs() < 0.01));
 }
+
+#[test]
+fn long_rays_keep_circle_miss_and_hit_boundaries() {
+    let mut circles = World::new(WorldDef::default());
+    add_circle(&mut circles, V2::ZERO, 0.5);
+    assert!(circles.ray_cast_closest(at(-10000.0, -9999.25), at(10000.0, 10000.75), u32::MAX).is_none());
+    let hit = circles.ray_cast_closest(at(-10000.0, 0.4), at(10000.0, 0.4), u32::MAX).unwrap();
+    assert!((hit.point.x + 0.3).abs() < 1e-3 && (hit.point.y - 0.4).abs() < 1e-3, "got {:?}", hit.point);
+}
+
+#[test]
+fn long_rays_keep_rounded_box_corner_boundaries() {
+    let mut rounded = World::new(WorldDef::default());
+    let rb = rounded.create_body(&BodyDef::new(BodyType::Static, V2::ZERO));
+    let rbox = Geometry::Box {
+        half_width: 1.0,
+        half_height: 1.0,
+        center: V2::ZERO,
+        angle: 0.0,
+        radius: 0.5,
+    };
+    assert!(rounded.add_shape(rb, &rbox, &ShapeDef::default()) >= 0);
+    assert!(rounded.ray_cast_closest(at(-10000.0, -9999.25), at(10000.0, 10000.75), u32::MAX).is_some());
+    let miss_corner = rounded.ray_cast_closest(at(-10000.0, -9997.25), at(10000.0, 10002.75), u32::MAX);
+    assert!(miss_corner.is_none(), "expected miss past rounded corner, got {miss_corner:?}");
+    let hit = rounded.ray_cast_closest(at(-10000.0, 1.4), at(10000.0, 1.4), u32::MAX).unwrap();
+    assert!((hit.point.x + 1.3).abs() < 1e-3 && (hit.point.y - 1.4).abs() < 1e-3, "got {:?}", hit.point);
+}
+
+#[test]
+fn long_rays_keep_box_corner_boundaries() {
+    let mut boxes = World::new(WorldDef::default());
+    add(&mut boxes, BodyType::Static, V2::ZERO, 2.0, 2.0);
+    let start = at(-1024.0, -1022.0);
+    let cast = |y| boxes.ray_cast_closest(start, at(1024.0, y), u32::MAX);
+    assert!(cast(1026.0001).is_none());
+    assert_eq!(cast(1026.0).unwrap().point, at(-1.0, 1.0));
+    let inside = cast(1025.9999).unwrap();
+    assert!(inside.point.y < 1.0);
+}
+
+fn add_circle(world: &mut World, position: V2, radius: f32) -> i32 {
+    let body = world.create_body(&BodyDef::new(BodyType::Static, position));
+    assert!(world.add_shape(body, &Geometry::circle(radius), &ShapeDef::default()) >= 0);
+    body
+}

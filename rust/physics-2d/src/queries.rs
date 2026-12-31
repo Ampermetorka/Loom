@@ -9,9 +9,51 @@ use crate::shape_cast::ShapeCast;
 use crate::types::{RayHit, shape_flags};
 use crate::world::World;
 
+#[derive(Clone, Copy)]
+struct D2 {
+    x: f64,
+    y: f64,
+}
+
+impl D2 {
+    fn from_v2(v: V2) -> Self {
+        Self { x: f64::from(v.x), y: f64::from(v.y) }
+    }
+
+    fn dot(self, other: Self) -> f64 {
+        self.x * other.x + self.y * other.y
+    }
+
+    fn cross(self, other: Self) -> f64 {
+        self.x * other.y - self.y * other.x
+    }
+
+    fn add(self, other: Self) -> Self {
+        Self { x: self.x + other.x, y: self.y + other.y }
+    }
+
+    fn sub(self, other: Self) -> Self {
+        Self { x: self.x - other.x, y: self.y - other.y }
+    }
+
+    fn scale(self, s: f64) -> Self {
+        Self { x: self.x * s, y: self.y * s }
+    }
+}
+
+fn inv_apply_d2(xf: Transform, v: V2) -> D2 {
+    let dx = f64::from(v.x) - f64::from(xf.p.x);
+    let dy = f64::from(v.y) - f64::from(xf.p.y);
+    let qx = f64::from(xf.q.x);
+    let qy = f64::from(xf.q.y);
+    D2 { x: qx * dx + qy * dy, y: -qy * dx + qx * dy }
+}
+
 struct Ray {
     from: V2,
     along: V2,
+    from_d: D2,
+    along_d: D2,
     best: f32,
     normal: Option<V2>,
 }
@@ -27,11 +69,40 @@ impl Ray {
         let b = dot(m, self.along);
         let c = dot(m, m) - radius * radius;
         let dd = dot(self.along, self.along);
-        let inside = b * b - dd * c;
-        if dd > 0.0 && inside >= 0.0 {
+        let b2 = b * b;
+        let dc = dd * c;
+        let inside = b2 - dc;
+        let bound = 8.0 * f32::EPSILON * b2.max(dc.abs());
+        if dd > 0.0 && inside > bound {
             let t = (-b - inside.sqrt()) / dd;
             if t >= 0.0 && t < self.best {
                 self.meet(t, normalize(self.from + t * self.along - center));
+            }
+            return;
+        }
+        if dd <= 0.0 || inside < -bound {
+            return;
+        }
+        let m_d = self.from_d.sub(D2::from_v2(center));
+        let dd_d = self.along_d.dot(self.along_d);
+        if !(dd_d > 0.0) {
+            return;
+        }
+        let cross = m_d.cross(self.along_d);
+        let r = f64::from(radius);
+        let disc = r * r * dd_d - cross * cross;
+        if disc >= 0.0 {
+            let t = (-m_d.dot(self.along_d) - disc.sqrt()) / dd_d;
+            let t32 = t as f32;
+            if t >= 0.0 && t32 < self.best {
+                let at = m_d.add(self.along_d.scale(t));
+                let len = at.dot(at).sqrt();
+                let normal = if len < 1e-12 {
+                    V2::ZERO
+                } else {
+                    V2::new((at.x / len) as f32, (at.y / len) as f32)
+                };
+                self.meet(t32, normal);
             }
         }
     }
@@ -57,12 +128,18 @@ impl Ray {
     fn polygon(&mut self, p: &Poly) {
         let (mut lower, mut upper) = (f32::NEG_INFINITY, self.best);
         let mut normal = V2::ZERO;
+        let mut near_edge = false;
         for i in 0..p.count {
             let n = p.n.get(i);
             let num = dot(n, p.v.get(i) - self.from);
             let den = dot(n, self.along);
             if den == 0.0 {
                 if num < 0.0 {
+                    let scale = p.v.get(i).x.abs().max(p.v.get(i).y.abs()).max(self.from.x.abs()).max(self.from.y.abs());
+                    if num >= -1e-5 * scale {
+                        near_edge = true;
+                        break;
+                    }
                     return;
                 }
             } else if den < 0.0 && num < lower * den {
@@ -72,11 +149,49 @@ impl Ray {
                 upper = num / den;
             }
             if upper < lower {
+                if lower - upper <= 1e-5 * lower.abs().max(upper.abs()).max(1.0) {
+                    near_edge = true;
+                    break;
+                }
                 return;
             }
         }
+        if !near_edge && (upper - lower) <= 1e-5 * lower.abs().max(upper.abs()).max(1.0) {
+            near_edge = true;
+        }
+        if near_edge {
+            self.polygon_d2(p);
+            return;
+        }
         if lower >= 0.0 && upper > 0.0 && lower < self.best {
             self.meet(lower, normal);
+        }
+    }
+
+    fn polygon_d2(&mut self, p: &Poly) {
+        let (mut lower, mut upper) = (f64::NEG_INFINITY, f64::from(self.best));
+        let mut normal = V2::ZERO;
+        for i in 0..p.count {
+            let n_v = p.n.get(i);
+            let n = D2::from_v2(n_v);
+            let num = n.dot(D2::from_v2(p.v.get(i)).sub(self.from_d));
+            let den = n.dot(self.along_d);
+            if den == 0.0 {
+                if num < 0.0 {
+                    return;
+                }
+            } else if den < 0.0 && num < lower * den {
+                lower = num / den;
+                normal = n_v;
+            } else if den > 0.0 && num < upper * den {
+                upper = num / den;
+            }
+            if upper < lower {
+                return;
+            }
+        }
+        if lower >= 0.0 && upper > 0.0 && lower < f64::from(self.best) {
+            self.meet(lower as f32, normal);
         }
     }
 
@@ -144,7 +259,16 @@ impl World {
         }
         let xf = self.sims[shape.body as usize].transform();
         let from = xf.inv_apply(p1);
-        let ray = Ray { from, along: xf.inv_apply(p2) - from, best: limit, normal: None };
+        let from_d = inv_apply_d2(xf, p1);
+        let to_d = inv_apply_d2(xf, p2);
+        let ray = Ray {
+            from,
+            along: xf.inv_apply(p2) - from,
+            from_d,
+            along_d: to_d.sub(from_d),
+            best: limit,
+            normal: None,
+        };
         let (fraction, normal) = ray.cast(&self.bodies().polygon(id))?;
         Some(RayHit {
             shape: id,
