@@ -28,9 +28,21 @@ extension LoomMacPageView {
         let recital = LoomRecital()
         var nodes: [LoomAccessibilityElement] = [], roots: [LoomAccessibilityElement] = []
         for _ in 0..<count {
-            guard let (_, parent, info, item, _, _) = LoomSpokenItem.read(&reader, page, revision, false, recital) else { return [] }
+            guard let (_, parent, info, item, _, links) = LoomSpokenItem.read(&reader, page, revision, false, recital) else { return [] }
             let child = LoomAccessibilityElement()
             (child.direct, child.rustInfo, child.rustItem) = (self, info, item)
+            if !links.isEmpty {
+                child.groupChildren = links.enumerated().map { index, link in
+                    let part = LoomAccessibilityElement()
+                    part.direct = self
+                    part.link = link
+                    part.rustItem = item
+                    part.rustInfo = LoomAccessibilityInfo(role: .link, label: link.text, enabled: info.enabled)
+                    part.spokenLink = (item, UInt32(index + 1))
+                    part.setAccessibilityParent(child)
+                    return part
+                }
+            }
             if nodes.indices.contains(parent) {
                 child.setAccessibilityParent(nodes[parent])
                 if nodes[parent].groupChildren == nil { nodes[parent].groupChildren = [] }
@@ -49,8 +61,8 @@ extension LoomMacPageView {
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { spoken(at: nil) }
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        guard let window else { return nil }
-        return spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first
+        guard let window, let node = spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first else { return nil }
+        return (node.groupChildren as? [LoomAccessibilityElement])?.first { $0.spokenLink != nil && $0.hitTestFrame().contains(point) } ?? node
     }
 }
 
@@ -187,7 +199,14 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     private func frame(forHit hit: Bool) -> NSRect {
         if let direct, let item = rustItem, let window = direct.window, direct.session.handle?.id == item.page {
-            let r = loom_access_bounds(item.place, direct.spokenSurface, hit || !item.rights.unclipped, .init(.zero))
+            var part = CGRect.zero
+            if let link {
+                guard var reply = direct.session.handle?.observe([.string("linkFrame"), .int(Int(truncatingIfNeeded: item.revision)),
+                    .int(Int(item.place.instance)), .int(link.range.location), .int(NSMaxRange(link.range))]),
+                      let box = reply.rect(), !box.isEmpty else { return .zero }
+                part = box
+            }
+            let r = loom_access_bounds(item.place, direct.spokenSurface, hit || !item.rights.unclipped, .init(part))
             guard r.width > 0 && r.height > 0 else { return .zero }
             return window.convertToScreen(direct.convert(CGRect(x: r.x, y: r.y, width: r.width, height: r.height), to: nil))
         }
@@ -242,7 +261,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        if let direct { return rustItem?.perform(in: direct.session, 0) == true }
+        if let direct { return rustItem?.perform(in: direct.session, 0, part: spokenLink?.part ?? 0) == true }
         guard let view, let element, mountedRowProxy != false, rustItem != nil || (!view.isBusy(element) && isCurrentLink(element)) else { return false }
         if isActionlessGroupRowProxy { _ = accessibilityPerformShowMenu(); return false }
         let route = spokenRights?.press ?? (link != nil && !element.style.disabled ? 2 : 0)
@@ -340,7 +359,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         if direct != nil {
             switch selector {
             case #selector(accessibilityPerformIncrement), #selector(accessibilityPerformDecrement): return spokenRights?.adjust == true
-            case #selector(accessibilityPerformPress): return (spokenRights?.press ?? 0) != 0
+            case #selector(accessibilityPerformPress): return spokenLink != nil || (spokenRights?.press ?? 0) != 0
             case #selector(accessibilityPerformShowMenu), #selector(accessibilityPerformCancel): return false
             default: return super.isAccessibilitySelectorAllowed(selector)
             }

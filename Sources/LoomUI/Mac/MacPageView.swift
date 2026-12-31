@@ -211,7 +211,19 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     override func mouseDown(with event: NSEvent) { pointer(0, event, [.int(event.clickCount)]) }
-    override func rightMouseDown(with event: NSEvent) { pointer(15, event, []) }
+    override func rightMouseDown(with event: NSEvent) {
+        if !pointer(15, event, []) { super.rightMouseDown(with: event) }
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
+        let menu = NSMenu()
+        for index in 0..<count {
+            guard let group = reply.byte(), let label = reply.text(), let action = reply.text() else { return nil }
+            if index > 0 && group != 0 { menu.addItem(.separator()) }
+            menu.addItem(withTitle: label, action: NSSelectorFromString(action), keyEquivalent: "").target = self
+        }
+        return menu
+    }
     override func mouseUp(with event: NSEvent) { pointer(1, event, [.null, .bool(false)]) }
     override func mouseDragged(with event: NSEvent) { pointer(6, event, [.double(LoomPressTravel.dragThreshold)]) }
     override func mouseMoved(with event: NSEvent) { pointer(2, event, [.null, .bool(false)]) }
@@ -283,7 +295,12 @@ extension LoomMacPageView: NSTextInputClient, WindowTextEditor, NSUserInterfaceV
     }
 
     @discardableResult private func command(_ selector: Selector) -> Bool {
-        guard let edit = editing else { return false }
+        guard let edit = editing else {
+            guard selector == #selector(copy(_:)), var reply = session.handle?.observe([.string("selectionCopy")]),
+                  let text = reply.text() else { return false }
+            LoomHostPasteboard.copy(text)
+            return true
+        }
         let name = NSStringFromSelector(selector)
         switch name {
         case "insertTab:", "insertBacktab:": return send([.int(5), .bool(name == "insertTab:")])
@@ -302,7 +319,10 @@ extension LoomMacPageView: NSTextInputClient, WindowTextEditor, NSUserInterfaceV
         command(action) || super.tryToPerform(action, with: object)
     }
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        guard let selector = item.action, let id = editing?.id else { return false }
+        guard let selector = item.action else { return false }
+        guard let id = editing?.id else {
+            return selector == #selector(copy(_:)) && session.handle?.observe([.string("selectionMenu")]) != nil
+        }
         var reply = session.handle?.observe([.string("editing"), id, .string(NSStringFromSelector(selector))])
         return reply?.byte() == 1
     }

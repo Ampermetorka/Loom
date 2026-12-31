@@ -63,6 +63,7 @@ impl Line {
 
 pub(super) struct Selection {
     spot: TextSpot,
+    direct: bool,
     identity: InstanceId,
     resources: u64,
     cached: Vec<u8>,
@@ -84,7 +85,46 @@ fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, bool)>
 }
 
 impl Selection {
-    fn place(&mut self, metrics: &Measurements) -> Option<(f64, f64)> {
+    fn place(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<(f64, f64)> {
+        if self.direct {
+            let spot = &self.spot;
+            let measured = super::interaction::measured_rows(snap, metrics, spot.instance, spot.inner, &spot.text)?;
+            let top = measured.rows.first()?.y;
+            let last = measured.rows.last()?;
+            let height = last.y + last.height - top;
+            self.glyphs.clear();
+            self.lines.clear();
+            self.cached.clear();
+            let mut characters = loom_strings::characters(&spot.text);
+            let (mut byte, mut unit) = (0, 0);
+            for row in measured.rows {
+                while unit < row.units.start {
+                    let ch = characters.next()?;
+                    byte += ch.len();
+                    unit += ch.encode_utf16().count();
+                }
+                let first = self.glyphs.len();
+                let start = byte;
+                let mut end_x = row.places.place(unit)?.x;
+                let (mut left, mut right) = (end_x, end_x);
+                while unit < row.units.end {
+                    let ch = characters.next()?;
+                    let from = end_x;
+                    unit += ch.encode_utf16().count();
+                    end_x = row.places.place(unit)?.x;
+                    left = left.min(end_x);
+                    right = right.max(end_x);
+                    self.glyphs.push(Glyph { bytes: byte..byte + ch.len(), left: from.min(end_x), right: from.max(end_x), backwards: from > end_x });
+                    byte += ch.len();
+                }
+                for g in &mut self.glyphs[first..] { g.left -= left; g.right -= left; }
+                self.lines.push(Line {
+                    start, end: byte, end_x: end_x - left, left, width: right - left,
+                    middle: row.y + row.height / 2., y: row.y, height: row.height, glyphs: first..self.glyphs.len(),
+                });
+            }
+            return Some((top, height));
+        }
         let mut query = self.spot.instance.to_le_bytes().to_vec();
         metrics.hosted.as_ref()?.asker.ask_with(GLYPHS, &mut query, |answer| {
             packet(answer, |value| self.read(value))
@@ -131,12 +171,13 @@ impl Selection {
     fn refresh(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
         let instance = self.spot.instance;
         if selectable(snap, instance)?.0 != self.identity { return None }
+        if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
         let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
         if spot.text != self.spot.text { return None }
         if spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
             self.spot = spot;
             self.resources = snap.resources;
-            self.place(metrics)?;
+            self.place(snap, metrics)?;
         }
         Some(())
     }
@@ -183,6 +224,13 @@ impl Selection {
             w.count(0)?;
             return Some(w.0);
         }
+        let rects = self.rects();
+        w.count(rects.len())?;
+        for rect in rects { w.floats(&rect)?; }
+        Some(w.0)
+    }
+
+    fn rects(&self) -> Vec<[f64; 4]> {
         let mut rects = Vec::new();
         for (i, line) in self.lines.iter().enumerate() {
             let mut spans: Vec<_> = self.glyphs[line.glyphs.clone()].iter()
@@ -203,9 +251,7 @@ impl Selection {
                 rects.push([line.left + part.start, line.y, part.end - part.start, line.height]);
             }
         }
-        w.count(rects.len())?;
-        for rect in rects { w.floats(&rect)?; }
-        Some(w.0)
+        rects
     }
 }
 
@@ -216,8 +262,35 @@ pub(super) fn check(selection: &mut Option<Selection>, snap: &Snapshot<'_, '_>, 
 }
 
 impl LivePage {
+    pub(super) fn selection_menu(&mut self) -> Option<Vec<u8>> {
+        use loom_runtime::controls::edit_menu::EditCommand;
+        let offered = if let Some(actions) = self.page.offered_edits().ok()? {
+            actions
+        } else {
+            self.selected_string()?;
+            EditCommand::EDITING.map(|item| item == EditCommand::Copy)
+        };
+        let mut w = Writer(Vec::new());
+        w.count(offered.iter().filter(|&&allow| allow).count())?;
+        let selectors = ["undo:", "redo:", "cut:", "copy:", "paste:", "delete:", "selectAll:"];
+        for ((command, selector), allowed) in EditCommand::EDITING.into_iter().zip(selectors).zip(offered) {
+            if !allowed { continue }
+            w.byte(command.opens_group().into())?;
+            w.string(&command.title(|_| None))?;
+            w.string(selector)?;
+        }
+        Some(w.0)
+    }
+
     fn press_text(&mut self, index: usize, point: Point, clicks: u32, shift: bool) -> Option<Selection> {
-        let spot = self.metrics.presses.get_mut(index).and_then(Option::take);
+        let spot = if self.display_link {
+            self.page.selectable_text_at(point).ok().flatten().and_then(|target| {
+                let snap = self.page.snapshot().ok()?;
+                snap.layout.text_spot(snap.session, target.instance, target.local).ok()?
+            })
+        } else {
+            self.metrics.presses.get_mut(index).and_then(Option::take)
+        };
         if shift && let Some(mut selection) = self.selection.take()
             && (!selection.range.is_empty() || spot.as_ref().is_some_and(|h| h.instance == selection.spot.instance))
         {
@@ -233,10 +306,10 @@ impl LivePage {
         let unit = find_text::unit(clicks as isize, whole);
         let p = spot.point;
         let mut selection = Selection {
-            spot, identity, resources: snap.resources, cached: Vec::new(), unit,
+            spot, identity, resources: snap.resources, cached: Vec::new(), unit, direct: self.display_link,
             lines: Vec::new(), glyphs: Vec::new(), anchor: 0..0, range: 0..0, press: Some(point), dragged: false,
         };
-        let (top, height) = selection.place(&self.metrics)?;
+        let (top, height) = selection.place(&snap, &self.metrics)?;
         let line = selection.line(p)?;
         if !hit(p.x - line.left, p.y - top, line.width, height) { return None }
         let at = line.offset(&selection.glyphs, p.x, unit != CHARACTER);
@@ -248,7 +321,24 @@ impl LivePage {
         Some(selection)
     }
 
-    pub(super) fn select_text(&mut self, events: &[TimedInput<'_>], modifiers: u32, w: &mut Writer) -> Option<()> {
+    pub(super) fn mark_selection(&mut self) -> Option<()> {
+        use loom_runtime::{layout::page::MarkedText, model::Frame};
+        check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
+        let s = self.selection.as_ref().filter(|s| !s.range.is_empty())?;
+        let from = s.spot.text[..s.range.start].encode_utf16().count() as u32;
+        let to = from + s.spot.text[s.range.clone()].encode_utf16().count() as u32;
+        let rects = s.rects().into_iter().map(|[x, y, width, height]| Frame { x, y, width, height }).collect();
+        self.page.mark_text(Some((s.identity, MarkedText { from, to, color: 0, stamp: 0 })), rects);
+        Some(())
+    }
+
+    pub(super) fn selected_string(&mut self) -> Option<&str> {
+        check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
+        let s = self.selection.as_ref().filter(|s| !s.range.is_empty())?;
+        s.spot.text.get(s.range.clone())
+    }
+
+    pub(super) fn update_selection(&mut self, events: &[TimedInput<'_>], modifiers: u32) -> Option<String> {
         let mut copy = String::new();
         let mut index = 0;
         for input in events {
@@ -276,6 +366,11 @@ impl LivePage {
             }
         }
         self.metrics.presses.clear();
+        Some(copy)
+    }
+
+    pub(super) fn select_text(&mut self, events: &[TimedInput<'_>], modifiers: u32, w: &mut Writer) -> Option<()> {
+        let copy = self.update_selection(events, modifiers)?;
         if let Some(s) = &mut self.selection {
             if s.cached.is_empty() { s.cached = s.encode()?; }
             w.put(b"LPT1")?;

@@ -320,6 +320,28 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if live.display_link {
+        match request {
+            [Input::Text("linkFrame"), Input::Int(revision), instance, from, to] => {
+                let snap = live.page.snapshot().ok()?;
+                if snap.revision != *revision as u64 { return None }
+                let instance = integer(*instance)?;
+                let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
+                let rows = super::interaction::measured_rows(&snap, &live.metrics, instance, spot.inner, &spot.text)?;
+                let part = rows.frame(integer(*from)?..integer(*to)?, false);
+                let mut w = Writer(Vec::new());
+                w.floats(&[part.x, part.y, part.width, part.height])?;
+                return Some(w.0);
+            }
+            [Input::Text("selectionCopy")] => {
+                let mut w = Writer(Vec::new());
+                w.string(live.selected_string()?)?;
+                return Some(w.0);
+            }
+            [Input::Text("selectionMenu")] => return live.selection_menu(),
+            _ => {}
+        }
+    }
     if let [Input::Text("editing"), args @ ..] = request {
         return super::interaction::editing(id, live, args, reason);
     }

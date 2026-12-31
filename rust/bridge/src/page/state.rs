@@ -637,6 +637,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;
                     if live.display_link {
+                        if matches!(event, Control::ClickPress { .. }) || live.selection.is_some()
+                            && matches!(event, Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress)
+                        {
+                            let had_selection = live.selection.is_some();
+                            if selection || had_selection {
+                                live.update_selection(&inputs[3..], modifiers)?;
+                                changed |= had_selection || live.selection.is_some();
+                            }
+                        }
                         match event {
                             Control::MovePress { point, .. } if live.pressed_search.is_none() => {
                                 changed |= super::interaction::select_to(live, point, surface).is_some();
@@ -858,7 +867,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
-                    if live.display_link && super::interaction::mark_field(live).is_none() {
+                    if live.display_link && super::interaction::mark_field(live).is_none()
+                        && (live.selection.is_none() || live.mark_selection().is_none()) {
                         live.page.mark_text(None, Vec::new());
                     }
                     if let Some(settings) = pins { pins::render(live, surface, settings, &mut layers)?; }

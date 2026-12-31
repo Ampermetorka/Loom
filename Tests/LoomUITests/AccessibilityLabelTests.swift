@@ -5,6 +5,79 @@ import LoomCore
 @testable import LoomUI
 
 final class AccessibilityLabelTests: XCTestCase {
+    @available(macOS 14.0, *)
+    func testDirectPageSelectionAndMenuFollowTheDisplayedText() throws {
+        let document = try LoomCompiler.compile("""
+            state body = "alpha bravo gamma"
+            Text(body).font(size: 14).selectable().id("body")
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "select"
+        let app = LoomApplicationPage(id: "select", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let row = try XCTUnwrap(host.accessibilityChildren()?.first as? LoomAccessibilityElement)
+        let item = try XCTUnwrap(row.rustItem)
+        var geometry = host.session.handle?.observe([.string("linkFrame"), .int(Int(truncatingIfNeeded: item.revision)),
+            .int(Int(item.place.instance)), .int(6), .int(11)])
+        let word = try XCTUnwrap(geometry?.rect())
+        XCTAssertGreaterThan(word.width, 10)
+        let frame = host.convert(word.offsetBy(dx: host.convert(window.convertFromScreen(row.accessibilityFrame()), from: nil).minX,
+                                             dy: host.convert(window.convertFromScreen(row.accessibilityFrame()), from: nil).minY), to: nil)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: frame.midX, y: frame.midY),
+            modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 2, pressure: 1))
+        host.mouseDown(with: click)
+        host.mouseUp(with: click)
+        host.layoutSubtreeIfNeeded()
+        var reply = host.session.handle?.observe([.string("selectionCopy")])
+        XCTAssertEqual(reply?.text(), "bravo")
+        XCTAssertEqual(host.menu(for: click)?.items.map(\.action), [#selector(host.copy(_:))])
+        app.set(["body": .string("replacement")])
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(host.menu(for: click))
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageLinksPerformTheirOwnActionAndExpireWithTheText() throws {
+        let document = try LoomCompiler.compile("""
+            state message = "[One](first) or [Two](second)"
+            state opened = ""
+            Text(message).markdown().onLink { opened = url }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "links"
+        let app = LoomApplicationPage(id: "links", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let row = try XCTUnwrap(host.accessibilityChildren()?.first as? LoomAccessibilityElement)
+        let links = try XCTUnwrap(row.accessibilityChildren() as? [LoomAccessibilityElement])
+        XCTAssertEqual(links.map { $0.accessibilityLabel() }, ["One", "Two"])
+        let second = try XCTUnwrap(links.last)
+        XCTAssertEqual(second.accessibilityRole(), .link)
+        let frame = second.accessibilityFrame()
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertLessThan(try XCTUnwrap(links.first).accessibilityFrame().maxX, frame.minX)
+        let spoken = host.accessibilityHitTest(CGPoint(x: frame.midX, y: frame.midY)) as? LoomAccessibilityElement
+        XCTAssertEqual(spoken?.accessibilityLabel(), "Two")
+        XCTAssertTrue(second.accessibilityPerformPress())
+        XCTAssertEqual(host.session.value(of: "opened"), .string("second"))
+        app.set(["message": .string("No links")])
+        host.layoutSubtreeIfNeeded()
+        XCTAssertFalse(second.accessibilityPerformPress())
+    }
+
     func testHeadingDisambiguatesOnlyTheControlAfterIt() throws {
         _ = NSApplication.shared
         let source = """

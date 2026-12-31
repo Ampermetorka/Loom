@@ -798,7 +798,11 @@ pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, p
 pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area: loom_runtime::model::Frame) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     for value in [area.x, area.y, area.width, area.height] { bytes.extend_from_slice(&value.to_le_bytes()); }
-    append_rows(page.session, instance, Some((text, None)), None, false, Rows::Counter, &mut bytes)?;
+    if page.session.instances().get(instance as usize)?.kind == Kind::Text as u8 {
+        append_text_measure(page.session, instance, &mut bytes)?;
+    } else {
+        append_rows(page.session, instance, Some((text, None)), None, false, Rows::Element, &mut bytes)?;
+    }
     Some(bytes)
 }
 
