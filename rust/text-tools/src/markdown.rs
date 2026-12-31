@@ -696,20 +696,40 @@ impl Template {
         }
         let mut text = text.to_owned();
         let mut units = length(&text);
+        let mut pending = Vec::new();
         for Value { marker, text: value } in &self.values {
             let marker_units = length(marker);
-            let (mut end, mut search) = (text.len(), text.len());
-            while let Some(start) = text[..search].rfind(marker.as_str()) {
-                search = start;
+            let mut end = text.len();
+            let mut bytes = text.len();
+            let mut first = None;
+            for (start, _) in text.rmatch_indices(marker.as_str()) {
                 let after = start + marker.len();
                 if text[after..end].chars().next().is_some_and(|c| self.search.joins(c)) {
                     continue;
                 }
-                let value = prefix(value, (limit + marker_units).saturating_sub(units));
-                units = units - marker_units + length(&value);
-                text.replace_range(start..after, &value);
+                let part = prefix(value, (limit + marker_units).saturating_sub(units));
+                units = units - marker_units + length(&part);
+                bytes = bytes - marker.len() + part.len();
+                if let Some(previous) = first.replace((start, part)) {
+                    pending.push(previous);
+                }
                 end = start;
             }
+            let Some((start, part)) = first else { continue };
+            if pending.is_empty() {
+                text.replace_range(start..start + marker.len(), &part);
+                continue;
+            }
+            let mut next = String::with_capacity(bytes);
+            let mut cursor = 0;
+            pending.push((start, part));
+            for (start, part) in pending.drain(..).rev() {
+                next.push_str(&text[cursor..start]);
+                next.push_str(&part);
+                cursor = start + marker.len();
+            }
+            next.push_str(&text[cursor..]);
+            text = next;
         }
         text
     }
