@@ -402,6 +402,20 @@ fn rows_of_two_lists_are_kept_from_top_to_bottom() {
 }
 
 #[test]
+fn grid_entrances_stay_near_the_view_across_the_whole_top_band() {
+    let mut shown = Shown::open(GRID, 100., false, &[range(1, 18)]);
+    for offset in [30., 45.] {
+        shown.put(offset);
+        let tree = &shown.page.layout.tree;
+        let rows = tree.rows(shown.lists()[0]);
+        for i in 0..12 {
+            let cell = tree.children(rows.elements[i])[0];
+            assert_eq!(shown.page.is_near_view(cell, shown.viewport), i >= 3, "cell {i} at {offset}");
+        }
+    }
+}
+
+#[test]
 fn a_grid_keeps_the_first_cell_that_is_left() {
     let mut page = Shown::open(GRID, 100., false, &[range(1, 18)]);
     assert_eq!(page.end(), 80.);

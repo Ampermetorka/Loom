@@ -99,13 +99,20 @@ impl PageLayout {
         let mut at = e;
         while at != NIL {
             let rows = tree.n(at).parent;
-            if rows != NIL && tree.is_lazy(rows) && let Some(seen) = self.window(rows, viewport) {
-                let [above, below] = self.paint_margins(seen.scroll);
-                let row = tree.n(at).row as usize;
-                let offsets = &tree.rows(rows).offsets;
-                let next = offsets.get(row + 1).copied().unwrap_or(f64::INFINITY);
-                if offsets.get(row).is_some_and(|&top| top >= seen.top + seen.length + below || next <= seen.top - above) {
-                    return false;
+            if rows != NIL && tree.is_lazy(rows) {
+                let row = tree.n(at).row;
+                let table = tree.rows(rows);
+                if table.has_cells() {
+                    if self.paint_rows(rows, viewport).is_some_and(|range| !range.contains(&row)) {
+                        return false;
+                    }
+                } else if let Some(seen) = self.window(rows, viewport) {
+                    let [above, below] = self.paint_margins(seen.scroll);
+                    let offsets = &table.offsets;
+                    let next = offsets.get(row as usize + 1).copied().unwrap_or(f64::INFINITY);
+                    if offsets.get(row as usize).is_some_and(|&top| top >= seen.top + seen.length + below || next <= seen.top - above) {
+                        return false;
+                    }
                 }
             }
             at = rows;
