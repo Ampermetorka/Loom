@@ -102,9 +102,9 @@ impl Icons {
         }));
         if animated {
             let gone = old.into_iter().flatten().filter(|icon| icon.shown);
-            self.leaving.extend(gone.map(|icon| Icon {
-                since: Some(now),
-                ..icon
+            self.leaving.extend(gone.map(|icon| {
+                let progress = icon.since.map_or(1., |start| ((now - start) / ENTRANCE).clamp(0., 1.));
+                Icon { since: Some(now - (1. - progress) * EXIT), ..icon }
             }));
         }
     }
@@ -269,6 +269,23 @@ mod tests {
         poses(&mut icons, 2.);
         icons.update(&[], false, 3.);
         assert!(poses(&mut icons, 3.).0.is_empty());
+    }
+
+    #[test]
+    fn a_gift_removed_during_its_entrance_shrinks_from_its_current_size() {
+        let mut icons = Icons::default();
+        icons.update(&names(&["gift"]), true, 0.);
+        poses(&mut icons, 0.);
+        let halfway = ENTRANCE / 2.;
+        let (entering, _) = poses(&mut icons, halfway);
+        assert_eq!(entering[0].3, 0.5);
+        icons.update(&[], true, halfway);
+        let (leaving, moves) = poses(&mut icons, halfway);
+        assert_eq!(leaving, entering);
+        assert!(moves);
+        let (later, _) = poses(&mut icons, halfway + EXIT / 4.);
+        assert!(later[0].3 < leaving[0].3);
+        assert_eq!(poses(&mut icons, halfway + EXIT), (vec![], false));
     }
 
     #[test]
