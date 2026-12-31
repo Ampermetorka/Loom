@@ -494,3 +494,26 @@ Text("ok")"#,
     }
     check(&page, "out", r#"[false,true,"present",12,"neg",15,-1]"#);
 }
+
+#[test]
+fn an_awaited_fallback_of_match_waits_only_when_the_case_differs() {
+    let bytes = program(
+        r#"import api
+enum R { ok(int), no }
+state done: R = R.ok(7)
+state open: R = .no
+state out = nil
+on go() {
+    let found = match(done, R.ok, v => v + 1, await api.fetch(1))
+    let missed = match(open, R.ok, v => v + 1, await api.fetch(2))
+    let empty = match(done, R.ok, v => nil, await api.fetch(3))
+    out = [found, missed, empty]
+}
+Text("ok")"#,
+    );
+    let mut page = open(&bytes, Trust::App);
+    handle(&mut page, "go");
+    let id = call(&page, "api.fetch", "[2]");
+    reply(&mut page, id, Ok(Input::Int(20)));
+    check(&page, "out", "[8,20,null]");
+}

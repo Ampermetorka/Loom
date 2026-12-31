@@ -178,6 +178,30 @@ impl Codegen<'_> {
                 ));
                 Ok((pre, Ast::Ident(tmp, here())))
             }
+            Ast::Call(name, args, loc) if self.awaits_fallback(name, args) => {
+                let mut args = args.clone();
+                let fallback = args.pop().unwrap_or(Ast::Literal(Value::Null));
+                let (mut pre, subject) = self.lower_expr(&args[0])?;
+                args[0] = subject;
+                if let Ast::Lambda(_, body, _) = &mut args[2] {
+                    let found = Ast::List(vec![(**body).clone()]);
+                    **body = found;
+                }
+                args.push(Ast::Literal(Value::Null));
+                let tmp = self.next_temp("sc");
+                self.lowered_expressions.insert(tmp.clone(), e.clone());
+                let value = Ast::Call(name.clone(), args, *loc);
+                pre.push(Stmt::Local { name: tmp.clone(), value, mutable: true, loc: here(), declared: None });
+                let id = || Ast::Ident(tmp.clone(), here());
+                let missed = Ast::Binary(BinaryOp::Eq, Box::new(id()), Box::new(Ast::Literal(Value::Null)));
+                let found = Ast::Index(Box::new(id()), Box::new(Ast::Literal(Value::Int(0))));
+                pre.push(Stmt::IfElse(
+                    missed,
+                    vec![Stmt::Assign(tmp.clone(), fallback, here())],
+                    vec![Stmt::Assign(tmp.clone(), found, here())],
+                ));
+                Ok((pre, id()))
+            }
             Ast::Lambda(_, _, loc) => Err(error("await is not allowed inside a lambda", Some(*loc))),
             Ast::Unary(op, x) => {
                 let (p, x) = self.lower_expr(x)?;
@@ -222,6 +246,12 @@ impl Codegen<'_> {
             }
             Ast::Literal(_) | Ast::Ident(..) | Ast::Binding(..) | Ast::EnumCase(_) => Ok((vec![], e.clone())),
         }
+    }
+
+    fn awaits_fallback(&self, name: &str, args: &[Ast]) -> bool {
+        name == "match"
+            && !self.user_functions.contains_key(name)
+            && matches!(args, [_, _, Ast::Lambda(_, body, _), fallback] if !contains_await(body) && contains_await(fallback))
     }
 
     fn is_await_group(&self, name: &str, module: i32) -> bool {
