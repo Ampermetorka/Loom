@@ -469,6 +469,15 @@ fn argument_mistakes_have_the_codes_of_swift() {
 }
 
 #[test]
+fn wait_matches_equivalent_accents_in_visible_substrings() {
+    let s = Session::start_with("Text(\"Order: Cafe\u{301} and Thé today\")", true);
+    assert!(s.text_shown("Café and"));
+    assert!(s.text_shown("The\u{301} today"));
+    assert!(!s.text_shown("café"));
+    assert!(!s.text_shown("Cafe and"));
+}
+
+#[test]
 fn wait_finds_what_is_there_and_what_comes_later() {
     let s = Session::start(true);
     assert_eq!(s.ok("wait", "\"id\":\"label\"").field("found"), &Value::Bool(true));

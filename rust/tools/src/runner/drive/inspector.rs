@@ -978,6 +978,7 @@ impl<'a> Host<'a> {
     ) -> Result<Record, Error> {
         let id = request.string("id");
         let text = request.string("text");
+        let text = text.as_deref().map(loom_strings::canonical);
         if id.is_none() && text.is_none() {
             return Err(Error::bad_argument("id or text"));
         }
@@ -1219,7 +1220,7 @@ fn found(screen: &mut Screen<'_>, id: Option<&str>, text: Option<&str>) -> Resul
         visible
             && !secure(screen, row)
             && row.fields.string("text") != Some("<redacted>")
-            && screen.text(row.index).contains(text)
+            && loom_strings::canonical(&screen.text(row.index)).contains(text)
     }))
 }
 
