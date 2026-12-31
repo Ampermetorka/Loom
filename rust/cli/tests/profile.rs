@@ -53,6 +53,8 @@ Text("Count \(count)")"#,
     assert!(output.status.success(), "{:?}", output);
     assert!(output.stderr.is_empty(), "{:?}", output);
     let report = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    let measurement = "text is measured with fixed 7×16 pt letters";
+    assert_eq!(report.string("textMeasurement"), Some(measurement));
     let slots = report.field("updateSlots").as_list().unwrap();
     assert_eq!(slots.len(), 1);
     assert_eq!(slots[0].as_str(), Some("count"));
@@ -82,6 +84,7 @@ Text("Count \(count)")"#,
     assert!(plain.contains("open:"));
     assert!(plain.contains("update:"));
     assert!(plain.contains("text.text"));
+    assert!(plain.contains(measurement));
     let invalid = run(&["--json", "--top", "0"]);
     assert_eq!(invalid.status.code(), Some(1), "{:?}", invalid);
     assert!(invalid.stderr.is_empty(), "{:?}", invalid);

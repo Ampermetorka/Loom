@@ -253,9 +253,6 @@ pub fn run_with_desktop(
             command_result(args, crate::runner::bench::command_with_fonts(args, fonts))
         }),
         [cmd, args @ ..] if cmd == "profile" => measured(&|fonts| {
-            if matches!(fonts, Fonts::Fixed) {
-                eprintln!("text is measured with fixed 7×16 pt letters");
-            }
             command_result(
                 args,
                 crate::runner::profile::command_with_fonts(args, fonts),

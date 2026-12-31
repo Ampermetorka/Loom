@@ -102,11 +102,21 @@ pub fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String, Strin
     drop(probe);
     let phases = walk(&page, &scenario, &mut |_| {})?;
     let top = parsed.integer("--top")?.unwrap_or(15) as usize;
+    let measurement = matches!(fonts, Fonts::Fixed).then_some("text is measured with fixed 7×16 pt letters");
     if !parsed.json {
-        return Ok(summary(&phases, &tables, top));
+        let mut text = summary(&phases, &tables, top);
+        if let Some(note) = measurement {
+            text.push('\n');
+            text.push_str(note);
+        }
+        return Ok(text);
+    }
+    let mut result = report(name, &scenario, &phases, &tables);
+    if let (Value::Record(fields), Some(note)) = (&mut result, measurement) {
+        fields.set("textMeasurement", Value::string(note));
     }
     let mut text = String::new();
-    json::write_value(&report(name, &scenario, &phases, &tables), &mut text);
+    json::write_value(&result, &mut text);
     Ok(text)
 }
 
