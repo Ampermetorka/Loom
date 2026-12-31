@@ -487,7 +487,7 @@ pub(super) fn code_field(
 ) -> Option<Vec<u64>> {
     const WEIGHT: Option<&str> = Some("medium");
     const DESIGN: Option<&str> = Some("monospaced");
-    let Some(sample) = scene.code_field(cmd.instance) else { return Some(Vec::new()) };
+    let Some(sample) = page.display.drawing().unwrap_or(scene).code_field(cmd.instance) else { return Some(Vec::new()) };
     let theme = &page.layout.theme;
     let ink = loom_render::runtime::packed(theme.token(if sample.disabled { "secondary" } else { "text" }), 1.);
     let mut cells = Vec::with_capacity(usize::from(sample.count));
