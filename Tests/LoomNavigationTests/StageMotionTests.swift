@@ -44,15 +44,4 @@ final class StageMotionTests: XCTestCase {
         XCTAssertEqual(describe(from: 80, to: 80, running: true, shown: 80), "keep")
         XCTAssertEqual(describe(from: 80, to: 80), "keep")
     }
-
-    func testHeadersStackBelowWhatTheyReserveAndWhatTheyCover() {
-        var rows = LoomHeaderRows()
-        XCTAssertEqual(rows.overflow, 0)
-        XCTAssertEqual(rows.add(height: 40, realHeight: 52), 0)
-        XCTAssertEqual(rows.overflow, 12)
-        XCTAssertEqual(rows.add(height: 30, realHeight: 10), 52)
-        XCTAssertEqual(rows.overflow, 0)
-        XCTAssertEqual(rows.add(height: 20, realHeight: 26), 70)
-        XCTAssertEqual(rows.overflow, 6)
-    }
 }

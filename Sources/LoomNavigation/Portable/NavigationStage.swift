@@ -32,11 +32,11 @@ extension LoomNavigationStage {
 
     @discardableResult
     public func layoutHeaders<View: LoomHost>(_ headers: [Header<View>], x: CGFloat, width: CGFloat, place: (View, CGRect) -> Void) -> CGFloat {
-        var rows = LoomHeaderRows()
+        var rows = LoomHeaderStep()
         for header in headers {
-            let top = rows.add(height: header.height, realHeight: header.realHeight)
+            rows = loom_nav_header(rows.reserved, rows.bottom, header.height, header.realHeight)
             let settle = keepHeader(header.view)
-            place(header.view, CGRect(x: x, y: top, width: width, height: header.realHeight))
+            place(header.view, CGRect(x: x, y: rows.top, width: width, height: header.realHeight))
             settle()
         }
         return rows.overflow
