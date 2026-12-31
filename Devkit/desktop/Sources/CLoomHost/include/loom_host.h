@@ -977,7 +977,7 @@ typedef enum : uint32_t {
 } __attribute__((enum_extensibility(closed))) LoomPortalEventKind;
 typedef struct { const char *_Nonnull text; } LoomPortalItem;
 typedef struct { const LoomPortalItem *_Nullable data; size_t length; } LoomPortalItems;
-typedef struct { bool available, metered; uint32_t connectivity; } LoomPortalNetwork;
+typedef struct { bool connected, metered; } LoomPortalNetwork;
 typedef struct {
     LoomPortalEventKind kind;
     uint32_t id, code, value;
@@ -992,7 +992,7 @@ void loom_portal_dialog(uint32_t id, bool save, bool modal, bool multiple, bool 
                         const char *_Nonnull button, const char *_Nonnull folder, const char *_Nonnull name, const char *_Nonnull filters);
 void loom_portal_location(uint32_t id, uint32_t accuracy);
 void loom_portal_cancel(uint32_t id);
-void loom_portal_inhibit(uint32_t id, const char *_Nonnull token, const char *_Nonnull reason);
+void loom_portal_inhibit(const char *_Nonnull token, const char *_Nonnull reason);
 void loom_portal_access_camera(uint32_t id, const char *_Nonnull token);
 LoomPortalAppearance loom_portal_appearance(void);
 void loom_portal_network(uint32_t id);

@@ -79,17 +79,15 @@ final class LinuxPlatformTests: XCTestCase {
 
     func testDisplayStaysAwakeThroughThePortal() throws {
         let bus = DesktopPortal(), base = Platform.current.application
-        let application = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle()).application
+        let application = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle(), awake: bus).application
         XCTAssertEqual(application.isRunning, base.isRunning)
         XCTAssertEqual(application.makeStatusItem() == nil, base.makeStatusItem() == nil)
 
         let request = try XCTUnwrap(application.keepDisplayAwake(reason: "Video Playing"))
         XCTAssertEqual(bus.reasons, ["Video Playing"])
-        bus.lose()
-        XCTAssertEqual(bus.reasons, ["Video Playing", "Video Playing"])
         request.cancel()
         request.cancel()
-        XCTAssertEqual(bus.closed, ["/request/2"])
+        XCTAssertEqual(bus.closed, ["/request/1"])
     }
 
     func testACameraDenialNeverFallsThroughToTheDevice() throws {
@@ -215,38 +213,46 @@ final class LinuxPlatformTests: XCTestCase {
         settle()
     }
 
-    func testNetworkPathFollowsThePortalUntilCancelled() {
-        let bus = DesktopPortal()
+    func testNetworkPathFollowsThePortalUntilCancelled() throws {
+        var asked: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { asked.append($0) }
         let platform: PlatformServicing = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle(), address: { nil })
         var paths: [PlatformNetworkPath] = []
         let observation = platform.network.observePath(on: .main) { path in
             XCTAssertTrue(Thread.isMainThread)
             paths.append(path)
         }
+        let id = try XCTUnwrap(asked.first)
+        bus.receive(reading(id, connected: true))
         settle()
         XCTAssertEqual(paths, [PlatformNetworkPath(isConnected: true, isMetered: false)])
-        bus.status = PortalNetworkStatus(isAvailable: true, isMetered: true, connectivity: PortalNetworkStatus.localOnly)
-        bus.networkChanged?()
+        bus.receive(reading(id, connected: false, metered: true))
         settle()
         XCTAssertEqual(paths.last, PlatformNetworkPath(isConnected: false, isMetered: true))
-        bus.status = nil
-        bus.networkChanged?()
+        bus.receive(reading(id, connected: false, code: .max))
         settle()
         XCTAssertEqual(paths.last, .unknown)
         XCTAssertEqual(paths.count, 3)
         observation.cancel()
-        XCTAssertNil(bus.networkChanged)
+        bus.receive(reading(id, connected: true))
+        settle()
+        XCTAssertEqual(paths.count, 3)
+        XCTAssertEqual(asked, [id])
     }
 
-    func testAnotherNetworkIsReportedWhileThePortalStaysConnected() {
-        let bus = DesktopPortal(), cable = Data([10, 0, 0, 2]), radio = Data([192, 168, 1, 7])
+    func testAnotherNetworkIsReportedWhileThePortalStaysConnected() throws {
+        var asked: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { asked.append($0) }
+        let cable = Data([10, 0, 0, 2]), radio = Data([192, 168, 1, 7])
         var address: Data? = cable
         let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle(), address: { address })
         var paths: [PlatformNetworkPath] = []
         let observation = platform.network.observePath(on: .main) { paths.append($0) }
+        let id = try XCTUnwrap(asked.first)
+        bus.receive(reading(id, connected: true))
         settle()
         address = radio
-        bus.networkChanged?()
+        bus.receive(reading(id, connected: true))
         settle()
         XCTAssertEqual(paths, [cable, radio].map { PlatformNetworkPath(isConnected: true, isMetered: false, address: $0) })
         observation.cancel()
@@ -290,27 +296,6 @@ final class LinuxPlatformTests: XCTestCase {
     func testTheAddressComesFromTheRoutesOfTheSystem() {
         XCTAssertEqual(HostAddress.current(), HostAddress.current())
         XCTAssertTrue([nil, 16].contains(HostAddress.current()?.count))
-    }
-
-    func testTheObserverRetriesWhenTheRouteChangesAfterThePortalSignal() {
-        let bus = DesktopPortal(), cable = Data([10, 0, 0, 2]), radio = Data([192, 168, 1, 7])
-        var reads = 0
-        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle(), address: {
-            guard Thread.isMainThread else { XCTFail("Unexpected retry outside the observer queue"); return nil }
-            reads += 1
-            return reads < 4 ? cable : radio
-        })
-        let changed = expectation(description: "new route")
-        var addresses: [Data?] = []
-        let observation = platform.network.observePath(on: .main) { path in
-            addresses.append(path.address)
-            if path.address == radio { changed.fulfill() }
-        }
-        defer { observation.cancel() }
-        settle()
-        bus.networkChanged?()
-        wait(for: [changed], timeout: 10)
-        XCTAssertEqual(addresses, [cable, radio])
     }
 
     func testAppearanceAndReducedMotionFollowThePortal() {
@@ -508,21 +493,12 @@ final class LinuxPlatformTests: XCTestCase {
         func availableSourceTypes(reply: @escaping (UInt32?) -> Void) { reply(types) }
     }
 
-    private final class DesktopPortal: PortalBus, PortalWorkspaceBus, PortalLocationBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalContrastBus, @unchecked Sendable {
+    private final class DesktopPortal: PortalBus, PortalWorkspaceBus, PortalLocationBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalMemoryBus, PortalProxyBus, PortalContrastBus, @unchecked Sendable {
         var highContrast = false { didSet { contrastChanged?() } }
         private var contrastChanged: (() -> Void)?
         func observeContrast(_ handler: @escaping () -> Void) -> PlatformObservation {
             contrastChanged = handler
             return PlatformBlockObservation { [weak self] in self?.contrastChanged = nil }
-        }
-
-        var status: PortalNetworkStatus? = PortalNetworkStatus(isAvailable: true, isMetered: false, connectivity: 4)
-        var networkChanged: (() -> Void)?
-
-        func readNetworkStatus(_ reply: @escaping (PortalNetworkStatus?) -> Void) { reply(status) }
-        func onNetworkChange(_ handler: @escaping () -> Void) -> PlatformObservation {
-            networkChanged = handler
-            return PlatformBlockObservation { [weak self] in self?.networkChanged = nil }
         }
 
         var proxies = PortalProxyReply.missing
@@ -586,6 +562,15 @@ final class LinuxPlatformTests: XCTestCase {
         func openFile(_ path: String) -> Bool { false }
         func openDirectory(containing path: String) {}
         func showItems(_ uris: [String]) -> Bool { false }
+    }
+
+    private func reading(_ id: UInt32, connected: Bool, metered: Bool = false, code: UInt32 = 0) -> LoomPortalEvent {
+        var event = LoomPortalEvent()
+        event.kind = .networkChanged
+        event.id = id
+        event.code = code
+        event.network = LoomPortalNetwork(connected: connected, metered: metered)
+        return event
     }
 
     private func settle() {

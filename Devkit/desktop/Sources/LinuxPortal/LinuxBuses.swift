@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalWorkspaceBus, PortalCameraBus, PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
     static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -44,20 +44,30 @@ public final class HostPortalBus: PortalWorkspaceBus, PortalInhibitBus, PortalCa
         return observation
     }
 
-    public func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_inhibit($0, token, reason) } }
     public func accessCamera(token: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_access_camera($0, token) } }
-    public func readNetworkStatus(_ reply: @escaping (PortalNetworkStatus?) -> Void) {
-        ask({
-            reply($0.code == 0 ? PortalNetworkStatus(isAvailable: $0.network.available, isMetered: $0.network.metered, connectivity: $0.network.connectivity) : nil)
+    func watchNetwork(_ handler: @escaping (LoomPortalNetwork?) -> Void) -> PlatformObservation {
+        guard let id = lock.withLock({ isConnected ? replies.add { _ in } : nil }) else {
+            handler(nil)
             HostMainQueue.wake()
-        }) { loom_portal_network($0) }
+            return PlatformBlockObservation {}
+        }
+        replies.remove(id)
+        let listening = settings.add { event in
+            guard event.kind == .networkChanged, event.id == id else { return }
+            handler(event.code == 0 ? event.network : nil)
+            HostMainQueue.wake()
+        }
+        if let post { post(id) } else { loom_portal_network(id) }
+        return PlatformBlockObservation {
+            listening.cancel()
+            loom_portal_cancel(id)
+        }
     }
 
     public func availableSourceTypes(reply: @escaping (UInt32?) -> Void) {
         ask({ reply($0.code == 0 ? $0.value : nil); HostMainQueue.wake() }) { loom_portal_screencast($0) }
     }
 
-    public func onNetworkChange(_ handler: @escaping () -> Void) -> PlatformObservation { settings.add { if $0.kind == .networkChanged { handler() } } }
     public func lookUpProxies(for uri: String, _ reply: @escaping @Sendable (PortalProxyReply) -> Void) {
         ask({ reply($0.code == 0 ? .proxies($0.texts) : $0.code == 1 ? .missing : .failed) }) { loom_portal_proxies($0, uri) }
     }

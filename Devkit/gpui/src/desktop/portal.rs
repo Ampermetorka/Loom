@@ -1,5 +1,5 @@
 use super::{activation, awake, bus, parent};
-use events::{Event, LoomPortalEvent, LoomPortalEventKind as Kind, LoomPortalNetwork, listen, tell};
+use events::{Event, LoomPortalEvent, LoomPortalEventKind as Kind, listen, tell};
 use safer_ffi::prelude::*;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -13,7 +13,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use zbus::{
     blocking::{Connection, fdo::DBusProxy},
@@ -26,6 +26,7 @@ mod events;
 mod handler;
 #[cfg(test)]
 mod handler_tests;
+mod keep;
 mod location;
 mod network;
 mod proxy;
@@ -41,6 +42,7 @@ const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
 const CAMERA: &str = "org.freedesktop.portal.Camera";
 const MEMORY: &str = "org.freedesktop.portal.MemoryMonitor";
 const IDLE: u32 = 8;
+const KEEP_RETRY: Duration = Duration::from_secs(1);
 const MANAGER: &str = "org.freedesktop.FileManager1";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
@@ -53,7 +55,7 @@ const COUNT_LIMIT: usize = 4096;
 enum Reply {
     Handle(u32, &'static str, String),
     Dialog(u32),
-    Awake(u32, String),
+    Awake(String),
     Appearance(u64),
     LocationCreate(u32),
     LocationStart(u32),
@@ -69,10 +71,9 @@ impl Reply {
         match self {
             Self::Handle(id, ..)
             | Self::Dialog(id)
-            | Self::Awake(id, _)
             | Self::LocationCreate(id)
             | Self::LocationStart(id) => Some(*id),
-            Self::Appearance(_) => None,
+            Self::Awake(_) | Self::Appearance(_) => None,
         }
     }
 
@@ -83,7 +84,7 @@ impl Reply {
     fn request(&self) -> Option<(&'static str, &str)> {
         match self {
             Self::Handle(_, interface, token) => Some((*interface, token)),
-            Self::Awake(_, token) => Some((REQUEST, token)),
+            Self::Awake(token) => Some((REQUEST, token)),
             Self::Dialog(_) | Self::Appearance(_) | Self::LocationCreate(_) | Self::LocationStart(_) => None,
         }
     }
@@ -128,7 +129,7 @@ impl Reply {
     fn fail(self) {
         match self {
             Self::Handle(id, ..) => tell(Event::failure(id)),
-            Self::Awake(..) | Self::Appearance(_) => self.finish(None),
+            Self::Awake(_) | Self::Appearance(_) => self.finish(None),
             Self::Dialog(_) | Self::LocationCreate(_) | Self::LocationStart(_) => {}
         }
     }
@@ -145,10 +146,13 @@ impl Reply {
                 }
                 return;
             }
-            Self::Awake(id, _) => match handle(message) {
-                (0 | 1, handle) => (id, awake::hold(handle)),
-                refused => (id, refused),
-            },
+            Self::Awake(token) => {
+                let (code, handle) = match handle(message) {
+                    (0 | 1, handle) => awake::hold(handle),
+                    refused => refused,
+                };
+                return kept(&token, (code == 1).then_some(handle));
+            }
             Self::Appearance(generation) => {
                 let reply = message.filter(|message| message.message_type() == Type::MethodReturn);
                 if let Some(reply) = reply {
@@ -254,7 +258,36 @@ fn owner_changed(owner: &mut String, old: &str, new: &str) -> Option<bool> {
 
 fn network_changed() {
     if portal(|p| p.network_signals) == Some(true) {
-        tell(Event::new(Kind::NetworkChanged));
+        network::changed();
+    }
+}
+
+static KEEPS: Mutex<keep::Keeps> = Mutex::new(keep::Keeps::new());
+
+fn keeps<T>(f: impl FnOnce(&mut keep::Keeps) -> T) -> T {
+    f(&mut KEEPS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn ask_to_keep(ask: keep::Ask) {
+    if portal(|_| ()).is_none() {
+        return kept(&ask.token, None);
+    }
+    let options = HashMap::from([("handle_token", Value::from(ask.token.as_str())), ("reason", Value::from(ask.reason.as_str()))]);
+    request(Reply::Awake(ask.token.clone()), INHIBIT, "Inhibit", &(parent::or_window(""), IDLE, options));
+}
+
+fn kept(token: &str, handle: Option<String>) {
+    match keeps(|keeps| keeps.replied(token, handle)) {
+        keep::Next::Nothing => {}
+        keep::Next::Close(handle) => let_go(&handle),
+        keep::Next::Retry(token) => {
+            let _ = thread::Builder::new().name("loom-awake".into()).spawn(move || {
+                thread::sleep(KEEP_RETRY);
+                if let Some(ask) = keeps(|keeps| keeps.retry(&token)) {
+                    ask_to_keep(ask);
+                }
+            });
+        }
     }
 }
 
@@ -349,6 +382,7 @@ fn receive(message: &Message) {
                         awake::release_all();
                         asked.into_iter().map(Event::failure).for_each(tell);
                         tell(Event::new(Kind::Restarted));
+                        keeps(keep::Keeps::lost).into_iter().for_each(ask_to_keep);
                         replies.into_iter().filter(|reply| !matches!(reply, Reply::Appearance(_))).for_each(Reply::fail);
                         run_location(location_actions);
                         run_dialogs(dialog_actions);
@@ -463,6 +497,7 @@ fn lose() {
     let Some(mut p) = lock().take() else { return };
     p.asked.into_iter().map(Event::failure).for_each(tell);
     awake::release_all();
+    keeps(keep::Keeps::disconnected);
     tell(Event::new(Kind::Lost));
     p.pending.reset().into_iter().filter(|reply| !reply.is_managed()).filter_map(|reply| reply.client_id()).map(Event::failure).for_each(tell);
     run_location(p.location.service_lost());
@@ -619,12 +654,7 @@ fn ask<F: Future<Output = Event> + Send + 'static>(id: u32, name: &'static str, 
 
 #[ffi_export]
 pub fn loom_portal_network(id: u32) {
-    ask(id, "loom network status", move |connection| async move {
-        network::status(connection).await.map_or(Event::failure(id), |(available, metered, connectivity)| Event {
-            network: LoomPortalNetwork { available, metered, connectivity },
-            ..Event::answer(id)
-        })
-    });
+    network::watch(id);
 }
 
 #[ffi_export]
@@ -700,6 +730,7 @@ pub fn loom_portal_location(id: u32, accuracy: u32) {
 
 #[ffi_export]
 pub fn loom_portal_cancel(id: u32) {
+    network::stop(id);
     if let Some((location_actions, dialog_actions)) = portal(|p| (p.location.cancel(id), p.dialogs.cancel(id))) {
         run_location(location_actions);
         run_dialogs(dialog_actions);
@@ -707,9 +738,8 @@ pub fn loom_portal_cancel(id: u32) {
 }
 
 #[ffi_export]
-pub fn loom_portal_inhibit(id: u32, token: char_p::Ref<'_>, reason: char_p::Ref<'_>) {
-    let options = HashMap::from([("handle_token", Value::from(token.to_str())), ("reason", Value::from(reason.to_str()))]);
-    request(Reply::Awake(id, token.to_str().to_owned()), INHIBIT, "Inhibit", &(parent::or_window(""), IDLE, options));
+pub fn loom_portal_inhibit(token: char_p::Ref<'_>, reason: char_p::Ref<'_>) {
+    ask_to_keep(keeps(|keeps| keeps.request(token.to_str(), reason.to_str())));
 }
 
 #[cfg(feature = "pipewire-camera")]
@@ -733,7 +763,13 @@ fn close(handle: &str, interface: &str) {
 
 #[ffi_export]
 pub fn loom_portal_close(handle: char_p::Ref<'_>) {
-    let handle = handle.to_str();
+    match keeps(|keeps| keeps.release(handle.to_str())) {
+        Some(held) => held.iter().for_each(|held| let_go(held)),
+        None => let_go(handle.to_str()),
+    }
+}
+
+fn let_go(handle: &str) {
     awake::release(handle);
     let is_session = handle.strip_prefix(PATH).is_some_and(|rest| rest.starts_with("/session/"));
     close(handle, if is_session { SESSION } else { REQUEST });
@@ -742,6 +778,7 @@ pub fn loom_portal_close(handle: char_p::Ref<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zbus::fdo::RequestNameFlags;
 
     fn results(uris: &[&str]) -> HashMap<String, OwnedValue> {
         let uris: Vec<String> = uris.iter().map(|uri| uri.to_string()).collect();
@@ -790,6 +827,7 @@ mod tests {
     struct Desktop {
         _turn: MutexGuard<'static, ()>,
         daemon: bus::testing::Running,
+        address: String,
         service: Connection,
         calls: mpsc::Receiver<Message>,
         events: mpsc::Receiver<Event>,
@@ -799,6 +837,8 @@ mod tests {
         fn new() -> Self {
             let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
             settings::reset_for_test();
+            network::reset_for_test();
+            *KEEPS.lock().unwrap_or_else(PoisonError::into_inner) = keep::Keeps::new();
             let (daemon, address) = bus::testing::daemon();
             let service = bus::testing::client(&address);
             service.request_name(SERVICE).unwrap();
@@ -815,7 +855,7 @@ mod tests {
             listen(Arc::new(move |event| _ = told.send(event)));
             connect(bus::testing::client(&address)).unwrap();
             portal(|p| p.dialogs.set_fallback_folders(Some(Vec::new())));
-            let desktop = Self { _turn: turn, daemon, service, calls, events };
+            let desktop = Self { _turn: turn, daemon, address, service, calls, events };
             assert_eq!(desktop.event().kind, Kind::Connected);
             let initial = desktop.call("ReadAll");
             desktop.answer(&initial, &HashMap::<&str, HashMap<&str, Value>>::new());
@@ -936,23 +976,19 @@ mod tests {
         assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
         assert!(loom_portal_appearance().high_contrast);
         let _ = desktop.open(2);
-        loom_portal_network(3);
-        desktop.call("GetStatus");
         loom_portal_proxies(4, c"https://example.org".into());
         let lookup = desktop.call("Lookup");
         loom_portal_screencast(5);
         desktop.call("Get");
         desktop.service.release_name(SERVICE).unwrap();
-        for id in [3, 4, 5] {
+        for id in [4, 5] {
             assert_eq!(desktop.event(), Event::failure(id));
         }
         assert_eq!(desktop.event(), Event::new(Kind::Restarted));
         assert_eq!(desktop.event(), Event::failure(2));
-        assert_eq!(desktop.event(), Event::new(Kind::NetworkChanged));
         assert!(loom_portal_appearance().high_contrast);
         desktop.answer(&lookup, &["direct://"].as_slice());
         desktop.service.request_name(SERVICE).unwrap();
-        assert_eq!(desktop.event(), Event::new(Kind::NetworkChanged));
         let settings = HashMap::from([(settings::NAMESPACE, HashMap::from([("contrast", Value::from(1u32))]))]);
         desktop.answer(&desktop.call("ReadAll"), &settings);
         assert!(loom_portal_appearance().high_contrast);
@@ -968,19 +1004,17 @@ mod tests {
         assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
         assert!(loom_portal_appearance().high_contrast);
         let _ = desktop.open(2);
-        loom_portal_network(3);
-        desktop.call("GetStatus");
         loom_portal_proxies(4, c"https://example.org".into());
         desktop.call("Lookup");
         loom_portal_screencast(5);
         desktop.call("Get");
         desktop.daemon.0.kill().unwrap();
-        let (mut waiting, rest): (Vec<_>, Vec<_>) = (0..7).map(|_| desktop.event()).partition(|event| event.id > 2);
+        let (mut waiting, rest): (Vec<_>, Vec<_>) = (0..5).map(|_| desktop.event()).partition(|event| event.id > 2);
         waiting.sort_by_key(|event| event.id);
-        let kinds = [Kind::NetworkChanged, Kind::Lost, Kind::Replied, Kind::AppearanceChanged];
-        assert_eq!(waiting, [3, 4, 5].map(Event::failure));
+        let kinds = [Kind::Lost, Kind::Replied, Kind::AppearanceChanged];
+        assert_eq!(waiting, [4, 5].map(Event::failure));
         assert_eq!(rest.iter().map(|event| event.kind).collect::<Vec<_>>(), kinds);
-        assert_eq!(rest[2], Event::failure(2));
+        assert_eq!(rest[1], Event::failure(2));
         assert!(!loom_portal_appearance().high_contrast);
         loom_portal_dialog(
             7,
@@ -996,10 +1030,37 @@ mod tests {
             c"".into(),
         );
         loom_portal_network(8);
-        for id in [7, 8] {
-            assert_eq!(desktop.event(), Event::failure(id));
-        }
+        assert_eq!(desktop.event(), Event::failure(7));
+        assert_eq!(desktop.event(), Event { id: 8, code: u32::MAX, ..Event::new(Kind::NetworkChanged) });
         assert!(desktop.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_application_holds_the_display_through_the_portal() {
+        let desktop = Desktop::new();
+        desktop.service.request_name_with_flags(SERVICE, RequestNameFlags::AllowReplacement.into()).unwrap();
+        loom_portal_inhibit(c"video".into(), c"Video Playing".into());
+        let call = desktop.call("Inhibit");
+        desktop.accept(&call, &expected(REQUEST, "video").unwrap());
+        let next = bus::testing::client(&desktop.address);
+        let calls = zbus::blocking::MessageIterator::from(&next);
+        next.request_name_with_flags(SERVICE, RequestNameFlags::ReplaceExisting.into()).unwrap();
+        assert_eq!(desktop.event(), Event::new(Kind::Restarted));
+        let mut calls = calls.map_while(Result::ok).filter(|message| message.message_type() == Type::MethodCall);
+        let again = calls.find(|call| call.header().member().is_some_and(|member| member.as_str() == "Inhibit")).unwrap();
+        let (_, flags, options): (String, u32, HashMap<String, OwnedValue>) = again.body().deserialize().unwrap();
+        let text = |name: &str| String::try_from(options[name].try_clone().unwrap()).unwrap();
+        assert_eq!((flags, text("reason")), (IDLE, "Video Playing".into()));
+        let handle = expected(REQUEST, &text("handle_token")).unwrap();
+        next.reply(&again.header(), &ObjectPath::try_from(handle.as_str()).unwrap()).unwrap();
+        loom_portal_access_camera(99, c"after".into());
+        let camera = expected(REQUEST, "after").unwrap();
+        let asked = calls.find(|call| call.header().member().is_some_and(|member| member.as_str() == "AccessCamera")).unwrap();
+        next.reply(&asked.header(), &ObjectPath::try_from(camera.as_str()).unwrap()).unwrap();
+        assert_eq!(desktop.event(), Event { text: Some(camera), ..Event::answer(99) });
+        loom_portal_close(c"video".into());
+        let close = calls.find(|call| call.header().member().is_some_and(|member| member.as_str() == "Close")).unwrap();
+        assert_eq!(close.header().path().unwrap().as_str(), handle);
     }
 
     #[test]
@@ -1024,7 +1085,7 @@ mod tests {
         desktop.signal(PATH, settings::INTERFACE, "SettingChanged", &(settings::NAMESPACE, "contrast", Value::from(0u32)));
         desktop.call("ReadAll");
         desktop.service.release_name(SERVICE).unwrap();
-        assert_eq!([desktop.event(), desktop.event()], [Event::new(Kind::Restarted), Event::new(Kind::NetworkChanged)]);
+        assert_eq!(desktop.event(), Event::new(Kind::Restarted));
         assert!(loom_portal_appearance().high_contrast);
     }
 
@@ -1243,7 +1304,7 @@ mod tests {
         let create = desktop.call("CreateSession");
         desktop.accept(&create, "/org/freedesktop/portal/desktop/session/1_1/loc");
         desktop.call("Start");
-        loom_portal_inhibit(12, c"idle".into(), c"Video".into());
+        loom_portal_inhibit(c"idle".into(), c"Video".into());
         desktop.call("Inhibit");
         loom_portal_access_camera(13, c"cam".into());
         desktop.call("AccessCamera");
@@ -1251,7 +1312,7 @@ mod tests {
         desktop.daemon.0.kill().unwrap();
         let mut failed_ids = Vec::new();
         let mut saw_lost = false;
-        while failed_ids.len() < 4 || !saw_lost {
+        while failed_ids.len() < 3 || !saw_lost {
             let event = desktop.event();
             match event.kind {
                 Kind::Replied => {
@@ -1264,13 +1325,13 @@ mod tests {
         }
         failed_ids.sort_unstable();
         assert!(saw_lost);
-        assert_eq!(failed_ids, [10, 11, 12, 13]);
+        assert_eq!(failed_ids, [10, 11, 13]);
         assert!(lock().is_none());
 
         loom_portal_location(20, 3);
-        loom_portal_inhibit(21, c"after".into(), c"Video".into());
+        loom_portal_inhibit(c"after".into(), c"Video".into());
         loom_portal_access_camera(22, c"after".into());
-        for id in [20, 21, 22] {
+        for id in [20, 22] {
             assert_eq!(desktop.event(), Event::failure(id));
         }
         assert!(desktop.events.try_recv().is_err());

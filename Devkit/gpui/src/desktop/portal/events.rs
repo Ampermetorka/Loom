@@ -38,9 +38,8 @@ pub struct LoomPortalItems {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomPortalNetwork {
-    pub available: bool,
+    pub connected: bool,
     pub metered: bool,
-    pub connectivity: u32,
 }
 
 #[derive_ReprC]
