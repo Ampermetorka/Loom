@@ -467,12 +467,12 @@ public final class Typesetter: LoomHostLinkMeasurer {
         let text: LoomClusterText
         let breaker: LoomClusterBreaker
 
-        fileprivate init(_ spans: [Span], _ shaper: HostTextShaper) {
+        fileprivate init(_ spans: [Span], _ shaper: HostTextShaper, growing earlier: Split?) {
             self.spans = spans
             text = LoomClusterText(spans.map { span in
                 .init(span.text, style: shaper.style(span.face, italic: span.flags & 1 != 0, kern: span.kern, attachment: span.attachment, gap: span.gap))
             }, shaper: shaper)
-            breaker = text.breaker()
+            breaker = text.breaker(growing: earlier?.breaker)
         }
     }
 
@@ -503,6 +503,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     private(set) var layouts: [Key: TextLayout] = [:]
     private(set) var splits: [Int: [Split]] = [:]
     private var olderSplits: [Int: [Split]] = [:]
+    private var starts: [Int: Split] = [:], olderStarts: [Int: Split] = [:]
     private var splitLength = 0
     static let splitCapacity = 1 << 15
     private(set) var secrets: [String: String] = [:]
@@ -549,6 +550,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
         guard frame % 8 == 0 else { return }
         if !secretTexts.isEmpty { secretTexts = secretTexts.filter { $0.value.element != nil } }
         (olderSplits, splits, splitLength) = (splits, [:], 0)
+        (olderStarts, starts) = (starts, [:])
         for (key, block) in blocks where block.stamp + (block.lines > 24 ? 8 : 128) <= frame { blocks[key] = nil }
         for (key, layout) in layouts where layout.stamp + (layout.bounds.count > 24 ? 8 : 32) <= frame { layouts[key] = nil }
     }
@@ -566,6 +568,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
         blocks = blocks.filter { !$0.value.isOutdated }
         shaper = HostTextShaper()
         (layouts, splits, olderSplits, splitLength) = ([:], [:], [:], 0)
+        (starts, olderStarts) = ([:], [:])
         return false
     }
 
@@ -610,10 +613,13 @@ public final class Typesetter: LoomHostLinkMeasurer {
     fileprivate func split(_ spans: [Span], keeps: Bool = true) -> Split {
         let mark = keeps ? spans.hashValue : 0
         if keeps, let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
-        let made = (keeps ? olderSplits[mark]?.first { $0.spans == spans } : nil) ?? Split(spans, shaper)
+        let start = keeps && spans.count > 1 ? spans[0].hashValue : nil
+        let made = (keeps ? olderSplits[mark]?.first { $0.spans == spans } : nil)
+            ?? Split(spans, shaper, growing: start.flatMap { starts[$0] ?? olderStarts[$0] })
         guard keeps, splitLength + made.text.length <= Self.splitCapacity else { return made }
         splitLength += made.text.length
         splits[mark, default: []].append(made)
+        if let start { starts[start] = made }
         return made
     }
 
