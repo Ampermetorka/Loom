@@ -58,11 +58,19 @@ fn folded(text: &str) -> (String, Vec<usize>) {
 }
 
 pub(crate) fn contains_case_insensitive(text: &str, part: &str) -> bool {
+    if part.is_empty() {
+        return false;
+    }
+    if text.is_ascii() && part.is_ascii() {
+        return text
+            .as_bytes()
+            .windows(part.len())
+            .any(|s| s.eq_ignore_ascii_case(part.as_bytes()));
+    }
     let ((text, edges), (part, _)) = (folded(text), folded(part));
     let ends = |end: usize| edges.binary_search(&end).is_ok();
     let mut starts = edges.iter();
-    !part.is_empty()
-        && starts.any(|&start| text[start..].starts_with(&part) && ends(start + part.len()))
+    starts.any(|&start| text[start..].starts_with(&part) && ends(start + part.len()))
 }
 
 fn printable(value: &Value) -> Cow<'_, str> {

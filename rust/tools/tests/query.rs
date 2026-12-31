@@ -37,6 +37,8 @@ fn selectors_read_geometry_ancestry_style_and_state() {
         ("color=#2481ccff", &["title"]),
         ("style.opacity=0.5", &["title"]),
         ("text~SEND", &["0.1", "label"]),
+        ("text~nDiTiOnS", &["terms"]),
+        ("text~Sending", &[]),
         ("state.disabled", &["0.1"]),
         ("clipped and kind!=text", &["0.1"]),
         ("y >= 20 and x < 75", &["0.1"]),
