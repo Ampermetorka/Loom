@@ -3310,6 +3310,80 @@ mod tests {
     }
 
     #[cfg(feature = "capture")]
+    #[test]
+    fn a_gleam_over_text_moves_without_its_page() {
+        use super::super::{Capture, DisplayList};
+        use crate::desktop::{stage, window::{staged_at, tests::text_page_config}};
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let word = r##"Text("Slide to confirm").font(size: 20).color("#000000").frame(width: 150, height: 26).mask("shimmer")"##;
+        let bar = r##"Rect().fill("#202020").cornerRadius(7).frame(width: 92, height: 14)"##;
+        let shows = [
+            (word.to_owned(), true),
+            (word.replace("shimmer", "thinking"), true),
+            (word.replace("#000000", "#00000080"), true),
+            (format!(r#"VStack(spacing: 2) {{ {bar} {bar} }}.mask("shimmer")"#), true),
+            (format!(r##"ZStack {{ {word} }}.frame(width: 190, height: 60).background("#80c0ff").cornerRadius(20).clip()"##), true),
+            (format!("ZStack {{ {word} }}.frame(width: 60, height: 60).cornerRadius(20).clip()"), true),
+            (format!("{word}.blur(2)"), false),
+            (format!(r#"{word}.blend("multiply")"#), false),
+            (format!(r#"ZStack {{ {word} }}.mask("pending")"#), false),
+            (word.replace(".mask", r#".contentTransition("fade").mask"#), false),
+            (format!(r#"ZStack {{ ZStack {{ {bar} {bar}.offset(x: 9, y: 5) }}.opacity(0.5) }}.mask("shimmer")"#), false),
+            (format!(r#"ZStack {{ {} }}.mask("shimmer")"#, bar.replace("#202020", "#2020200d")), false),
+        ];
+        let places = [(10.5, [0_f32, 0.], [0_f32, 0., 200., 100.]), (12.5, [10.4, 3.2], [60., 0., 70., 100.])];
+        let sizes: Vec<_> = (0..4).flat_map(|instance| [150., 200.].map(|available| (instance, available, 150., 26.))).collect();
+        for scale in [1_f32, 1.5] {
+            for (part, plays) in &shows {
+                let source = format!(r##"ZStack {{ Rect().fill("#ffffff").frame(width: 200, height: 100) {part} }}.frame(width: 200, height: 100)"##);
+                let document = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+                let config = text_page_config(f64::from(scale), 0, "Slide to confirm", &sizes);
+                let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+                assert_eq!(page.state, 0, "{part}");
+                let handle = page.id;
+                let surface = Surface { width: 200., height: 100., scale, effects: false };
+                let mut capture = Capture::open(200., 100., scale).unwrap();
+                capture.render(Revision { session: 1, display: 1, resources: 1 }, DisplayList::default()).unwrap();
+                let drawn = |time: f64, is_whole: bool, [x, y]: [f32; 2], [left, top, width, height]: [f32; 4]| {
+                    let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
+                    assert_eq!(loom_bridge::loom_page_advance(handle, tick.as_ptr(), tick.len()).state, 0);
+                    let mut pages = DesktopPages::default();
+                    pages.frame();
+                    pages.begin_at(time);
+                    stage::cycle::REFUSES.set(is_whole);
+                    pages.draw(handle, surface).unwrap();
+                    stage::begin(stage::rect(0., 0., 200., 100.), scale);
+                    stage::loom_clip_push(left, top, width, height);
+                    let placing = Placing { x, y, zoom: 1., opacity: 1., is_flat: true, background: 0 };
+                    assert!(pages.place(handle, surface, placing).unwrap());
+                    stage::loom_clip_pop();
+                    stage::cycle::REFUSES.set(false);
+                    (stage::end(), pages.wait(handle, time))
+                };
+                for (now, at, clip) in places {
+                    let (first, wait) = drawn(now, false, at, clip);
+                    assert_eq!((first.has_parts(), wait.is_infinite()), (*plays, *plays), "{part} at {scale}");
+                    let still = capture.present(first.clone()).unwrap();
+                    assert!(still == capture.present(drawn(now, true, at, clip).0).unwrap(), "{part} at {scale} and {at:?}");
+                    let mut changes = 0;
+                    for step in [0.3, 0.7, 1.1].into_iter().filter(|_| *plays) {
+                        let moved = capture.present(first.step(staged_at() + step).unwrap()).unwrap();
+                        assert!(moved == capture.present(drawn(now + step, true, at, clip).0).unwrap(), "{part} at {scale} and {at:?} after {step}");
+                        changes += usize::from(moved != still);
+                    }
+                    assert_eq!(changes > 0, *plays, "{part} at {scale}");
+                }
+                assert!(loom_bridge::loom_bridge_free(handle));
+            }
+        }
+    }
+
+    #[cfg(feature = "capture")]
     fn check_dust_composite(effect: &str, blink: Option<f64>) {
         use super::super::{Capture, DisplayList};
         use crate::desktop::window::{staged_at, tests::page_config, with_dust_pages};
