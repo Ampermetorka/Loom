@@ -10574,6 +10574,13 @@ VStack(alignment: .leading, spacing: 0) {
         after.iter().map(|r| r.rect.height).collect::<Vec<_>>(),
         vec![20., 30., 10.]
     );
+    let scroll = scroll_page.snapshot().unwrap().session.instances()[scroll_instance as usize].identity;
+    scroll_page.scroll_by_key(scroll, -30., false).unwrap();
+    let back = scroll_page.tooltip_regions(clip).unwrap();
+    assert_eq!(
+        back.iter().map(|r| (r.text.as_str(), r.rect.height)).collect::<Vec<_>>(),
+        vec![("first", 20.), ("second", 30.), ("third", 10.)]
+    );
 
     let clip_check = |clipped: bool| {
         let mod_str = if clipped { ".clip()" } else { "" };
