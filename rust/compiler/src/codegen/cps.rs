@@ -853,7 +853,7 @@ impl Codegen<'_> {
         Ok(ActionOp::AwaitHost { function, args, site })
     }
 
-    fn has_declared_type(&self, e: &Ast, scope: &Scope) -> bool {
+    pub(super) fn has_declared_type(&self, e: &Ast, scope: &Scope) -> bool {
         match e {
             Ast::Literal(_) => true,
             Ast::Ident(name, _) => {

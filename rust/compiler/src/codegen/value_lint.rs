@@ -79,7 +79,7 @@ fn bezier(text: &str) -> bool {
         && numbers.next().is_none()
 }
 
-fn advice(text: &str, names: &[&str]) -> String {
+pub(super) fn advice(text: &str, names: &[&str]) -> String {
     let alias = match text {
         "left" => Some("leading"),
         "right" => Some("trailing"),

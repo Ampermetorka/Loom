@@ -25,6 +25,10 @@ fn warnings(source: &str) -> Vec<CompileError> {
     warnings_with_module(source, None)
 }
 
+fn messages(source: &str) -> Vec<String> {
+    warnings(source).into_iter().map(|warning| warning.message).collect()
+}
+
 fn effect_warnings(modifier: &str) -> Vec<CompileError> {
     warnings(&format!("Rect()\n    {modifier}"))
 }
@@ -356,4 +360,77 @@ Button("Go") {{
 Find(id: 1)
 Find(id: "a", named: true)"#;
     assert!(warnings(component).is_empty());
+}
+
+#[test]
+fn a_declared_type_compared_with_another_type_is_reported() {
+    let header = "type User { id: int }\nenum Tab { all, unread }\nstate tab: Tab = .all\n\
+        state count: int = 0\nstate name: string? = nil\nstate flag: bool = false\nstate user: User? = nil\n";
+    let found = |condition: &str| {
+        let source = format!("{header}state loose = 0\nif {condition} {{ Text(\"x\") }} else {{ Text(\"y\") }}");
+        messages(&source)
+    };
+    for (condition, message) in [
+        ("tab == \"al\"", "\"al\" is not a case of Tab (did you mean all?)"),
+        ("\"All\" != tab", "\"All\" is not a case of Tab (did you mean all?)"),
+        ("tab == 0", "this compares a declared Tab with a number"),
+        ("count == \"0\"", "this compares a declared int with a string (did you mean 0?)"),
+        ("count == \"none\"", "this compares a declared int with a string"),
+        ("name != 0", "this compares a declared string with a number (did you mean \"0\"?)"),
+        ("flag == \"false\"", "this compares a declared bool with a string (did you mean false?)"),
+        ("flag == 1", "this compares a declared bool with a number"),
+        ("user?.id == \"1\"", "this compares a declared int with a string (did you mean 1?)"),
+    ] {
+        assert_eq!(found(condition), [message], "{condition}");
+    }
+    for condition in [
+        "tab == \"unread\"",
+        "tab == .all",
+        "count == 1.5",
+        "name == \"\"",
+        "name == nil",
+        "flag == true",
+        "user?.id != nil",
+        "loose == \"1\"",
+    ] {
+        assert!(found(condition).is_empty(), "{condition}: {:?}", found(condition));
+    }
+}
+
+#[test]
+fn a_value_without_a_declared_type_on_both_sides_is_not_reported() {
+    let tap = |body: &str| {
+        format!("enum E {{ a, b }}\nstate r = 0\nButton(\"go\") {{ {body} }}\nif r == 1 {{ Text(\"hit\") }}")
+    };
+    for source in [
+        tap("var x = E.a\nx = \"zz\"\nif x == \"zz\" { r = 1 }"),
+        tap("var x = 0\nx = \"zz\"\nif x == \"zz\" { r = 1 }"),
+        "state n: int? = nil\nVStack { let other = n ?? \"none\"\nif other == \"none\" { Text(\"x\") } }".to_owned(),
+        "state n: int = 0\nstate host = nil\nif host == \"1\" || host?.id == 1 { Text(\"\\(n)\") }".to_owned(),
+        "state n: int = 0\nfunc same(x) = x == \"1\"\nif same(\"1\") { Text(\"\\(n)\") }".to_owned(),
+        "state n: int = 0\nstate list = [\"a\"]\nstate map: [string: value] = [\"k\": \"a\"]\n\
+            if list[n] == 1 || map[\"k\"] == 1 || map.k == 1 { Text(\"x\") }"
+            .to_owned(),
+        "enum E { a, b }\nstate n: E = .a\nstate r = 0\nButton(\"go\") { var x = n\nx = 1\nif x == 1 { r = 1 } }\n\
+            Text(\"\\(r)\")"
+            .to_owned(),
+    ] {
+        assert!(messages(&source).is_empty(), "{source}: {:?}", messages(&source));
+    }
+}
+
+#[test]
+fn a_loose_value_that_reaches_a_typed_state_does_not_change_its_declared_type() {
+    let typed = |state: &str| {
+        format!(
+            "enum E {{ a, b }}\nstate loose = \"zz\"\n{state}\n\
+            Button(\"go\") {{ n = loose }}\nif n == \"zz\" {{ Text(\"hit\") }}"
+        )
+    };
+    assert_eq!(messages(&typed("state n: E = .a")), ["\"zz\" is not a case of E; it knows a, b"]);
+    assert_eq!(messages(&typed("state n: int = 0")), ["this compares a declared int with a string"]);
+    assert_eq!(
+        messages("enum E { a, b }\nstate n: E? = nil\nTextField(text: $n)\nif n == \"ab\" { Text(\"hit\") }"),
+        ["\"ab\" is not a case of E; it knows a, b"],
+    );
 }

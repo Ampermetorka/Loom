@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, PropValue, Value};
 
+use super::value_lint::advice;
 use super::{CODE_LIMIT, Codegen, LITERAL_CHUNK, MAX_LOCALS, Result, Scope, error, refuse};
 use crate::features::{self, Kind, Status};
 use crate::libraries::FunctionKind;
@@ -252,6 +253,59 @@ impl Codegen<'_> {
         Ok(())
     }
 
+    fn lint_comparison(&mut self, a: &Ast, b: &Ast, scope: &Scope) {
+        if !self.lints {
+            return;
+        }
+        for (value, other) in [(a, b), (b, a)] {
+            let Ast::Literal(literal) = other else { continue };
+            if !matches!(value, Ast::Ident(..) | Ast::Field(..) | Ast::Index(..))
+                || !self.has_declared_type(value, scope)
+            {
+                continue;
+            }
+            let (found, written) = match literal {
+                Value::String(text) => ("a string", text.to_string()),
+                Value::Int(n) => ("a number", format!("\"{n}\"")),
+                Value::Double(n) => ("a number", format!("\"{n}\"")),
+                Value::Bool(n) => ("a bool", format!("\"{n}\"")),
+                _ => continue,
+            };
+            let ty = self.type_of(value, scope, 0).unwrapped().clone();
+            let message = match (self.declaration(&ty), &ty, literal) {
+                (Some(TypeShape::Enumeration(cases)), _, Value::String(case)) if !cases.contains(&**case) => {
+                    let names: Vec<_> = cases.iter().map(String::as_str).collect();
+                    format!("\"{case}\" is not a case of {ty}{}", advice(case, &names))
+                }
+                (Some(TypeShape::Enumeration(_)), _, Value::Int(_) | Value::Double(_) | Value::Bool(_)) => {
+                    format!("this compares a declared {ty} with {found}")
+                }
+                (None, LoomType::Named(name), _) => {
+                    let same = match name.as_str() {
+                        "string" => matches!(literal, Value::String(_)),
+                        "int" | "double" | "number" => matches!(literal, Value::Int(_) | Value::Double(_)),
+                        "bool" => matches!(literal, Value::Bool(_)),
+                        _ => continue,
+                    };
+                    if same {
+                        continue;
+                    }
+                    let correction = Some(written).filter(|text| match name.as_str() {
+                        "string" => true,
+                        "bool" => matches!(text.as_str(), "true" | "false"),
+                        _ => text.parse::<f64>().is_ok_and(f64::is_finite),
+                    });
+                    let correction = correction.map_or_else(String::new, |text| format!(" (did you mean {text}?)"));
+                    format!("this compares a declared {name} with {found}{correction}")
+                }
+                _ => continue,
+            };
+            if let Some(at) = location_of(value) {
+                self.report_input(message, at, scope, false);
+            }
+        }
+    }
+
     pub(super) fn emit(&mut self, e: &Ast, scope: &Scope, code: &mut Vec<Instr>) -> Result<()> {
         self.spend(1, None)?;
         match e {
@@ -349,6 +403,7 @@ impl Codegen<'_> {
                 }
                 if self.checks_types() && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     self.check_enum_comparison(a, b, scope)?;
+                    self.lint_comparison(a, b, scope);
                 }
                 if self.emit_pixel_binary(*op, a, b, scope, code)? {
                     return self.check_length(code);
