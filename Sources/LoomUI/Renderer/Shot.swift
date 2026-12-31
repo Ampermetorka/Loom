@@ -25,7 +25,7 @@ public enum Shot {
     }
 
     public static func end() {
-        (start, LoomStandardLibrary.wallTime) = (nil, nil)
+        (start, LoomStandardLibrary.wallTime, GlassHost.capturing) = (nil, nil, false)
         clock = Clock()
     }
 }

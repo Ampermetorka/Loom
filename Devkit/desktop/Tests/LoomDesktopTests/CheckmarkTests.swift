@@ -33,5 +33,6 @@ final class CheckmarkTests: XCTestCase {
         XCTAssertNotEqual(try shot(on + small + ".clip()"), try shot(pair))
         let symbol = ".symbol(size: 12).frame(width: 36, height: 36)"
         XCTAssertEqual(try shot(on + symbol), try shot("Image(\"box\")\(symbol) Image(\"tick\")\(symbol)"))
+        XCTAssertFalse(GlassHost.capturing)
     }
 }
