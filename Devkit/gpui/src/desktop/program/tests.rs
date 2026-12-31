@@ -1,5 +1,5 @@
 use super::{super::media::tests::exclusive, *};
-use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
+use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
 use loom_compiler::{Options, libraries::{Libraries, Library}};
 
 type Heard = Rc<RefCell<Vec<String>>>;
@@ -173,6 +173,102 @@ fn a_program_opens_a_page_hears_it_and_draws_its_picture() {
 }
 
 #[test]
+fn a_picture_has_the_requested_size_scale_and_pixels() {
+    let _guard = exclusive();
+    let libraries = Libraries::standard();
+    let options = Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let source = r##"Rect().fill("#315a8f").fillWidth().fillHeight()"##;
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let mut cases = vec![(16, 16, 1), (17, 29, 4), (60, 30, 2), (17, 29, 1)];
+    let mut seed = 149u32;
+    for _ in 0..8 {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        cases.push((16 + (seed >> 8) % 41, 16 + (seed >> 16) % 41, 1 + (seed >> 30)));
+    }
+
+    for (width, height, scale) in cases {
+        let environment = Environment::new(&[], &[]).unwrap();
+        let document = Document {
+            bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
+            state: &[], functions: &[], environment, pictures: Rc::new(|_| None), models: Vec::new(), sounds: None,
+            fonts: None, menu: None, checks_words: false,
+        };
+        let image = picture(document, [width as f32, height as f32], scale as f32, Told(Heard::default()), |_, _| false).unwrap();
+        assert_eq!(image.dimensions(), (width * scale, height * scale));
+        assert!(image.pixels().all(|pixel| pixel.0 == [49, 90, 143, 255]), "{width}×{height} at {scale}×");
+    }
+}
+
+#[test]
+fn a_picture_keeps_input_in_its_own_capture() {
+    let source = r##"
+        state on = false
+        Rect().fill(on ? "#00ff00" : "#ff0000").fillWidth().fillHeight().onTap { on = !on }
+    "##;
+    let take = |send, run| {
+        let (_, image) = film(source, [40., 20.], |index, page| {
+            if index == 0 && send {
+                click(page, 20., 10.);
+            }
+            index == 0 && run
+        });
+        image.get_pixel(20, 10).0
+    };
+    assert_eq!(take(true, true), [0, 255, 0, 255]);
+    assert_eq!(take(true, false), [255, 0, 0, 255]);
+    assert_eq!(take(false, true), [255, 0, 0, 255]);
+}
+
+#[test]
+fn a_pointer_that_leaves_the_picture_clears_its_hover() {
+    let source = r##"
+        state hot = false
+        Rect().fill(hot ? "#00ff00" : "#ff0000").fillWidth().fillHeight().onHover { hot = hovering }
+    "##;
+    let shot = |leaves| {
+        let (_, image) = film(source, [40., 20.], |index, page| {
+            match index {
+                0 => mouse_at(page, 20., 10., false),
+                1 if leaves => page.input(PlatformInput::MouseExited(MouseExitEvent {
+                    position: at(20., 10.), pressed_button: None, modifiers: Modifiers::default(),
+                })),
+                _ => return false,
+            }
+            true
+        });
+        image.get_pixel(20, 10).0
+    };
+    assert_eq!(shot(false), [0, 255, 0, 255]);
+    assert_eq!(shot(true), [255, 0, 0, 255]);
+}
+
+#[test]
+fn a_picture_has_text_ink_without_a_window() {
+    let (_, image) = film(r##"Text("Hello").fontSize(16).foreground("#000000")"##, [80., 30.], |_, _| false);
+    assert!(image.pixels().filter(|pixel| pixel.0[0] < 128 && pixel.0[3] > 0).count() > 20);
+}
+
+#[test]
+fn an_animation_follows_the_time_of_its_picture() {
+    let source = r##"
+        state on = false
+        Rect().fill("#ff0000").frame(width: 10, height: 10).offset(x: on ? 100 : 0).animation(duration: 1, curve: "linear").onTap { on = !on }
+    "##;
+    let shot = |seconds| film(source, [120., 20.], |index, page| {
+        match index {
+            0 => click(page, 5., 5.),
+            1 => page.wait(seconds),
+            _ => return false,
+        }
+        true
+    }).1;
+    assert_eq!(shot(0.01).get_pixel(5, 5).0, [255, 0, 0, 255]);
+    let end = shot(2.);
+    assert_ne!(end.get_pixel(5, 5).0, [255, 0, 0, 255]);
+    assert_eq!(end.get_pixel(105, 5).0, [255, 0, 0, 255]);
+}
+
+#[test]
 fn a_timer_of_a_program_runs_on_the_clock_of_its_picture() {
     let source = r#"
         state count = 0
@@ -259,11 +355,12 @@ fn typing_reaches_the_field_and_keys_reach_the_document() {
             0 => press(page, "down"),
             1 => click(page, 20., 20.),
             2 => ["h", "i", "backspace"].into_iter().for_each(|key| press(page, key)),
+            3 => ["é", "y"].into_iter().for_each(|character| page.type_character(character)),
             _ => return false,
         }
         true
     });
-    assert_eq!(heard, [r#"key Text("down")"#, r#"typed Text("h")"#, r#"typed Text("hi")"#, r#"typed Text("h")"#]);
+    assert_eq!(heard, [r#"key Text("down")"#, r#"typed Text("h")"#, r#"typed Text("hi")"#, r#"typed Text("h")"#, r#"typed Text("hé")"#, r#"typed Text("héy")"#]);
 }
 
 #[test]
@@ -607,11 +704,13 @@ fn a_view_hears_the_pointer_when_the_wheel_moves_it_there() {
     let source = r#"
         ScrollView {
             VStack(spacing: 0) {
-                for i in range(20) { Rect().frame(width: 100, height: 40).onHover { emit("row", i, hovering) } }
+                for i in range(20) { Rect().fill(i == 0 ? .red : .green).frame(width: 100, height: 40).onHover { emit("row", i, hovering) } }
             }
         }.frame(width: 100, height: 100)
     "#;
-    let (heard, _) = film(source, [100., 100.], |index, page| {
+    let (_, before) = film(source, [100., 100.], |_, _| false);
+    assert_eq!(color(&before, [50, 20]), "red");
+    let (heard, after) = film(source, [100., 100.], |index, page| {
         match index {
             0 => mouse_at(page, 50., 20., false),
             1 => page.wheel_by([50., 20.], [0., -40.]),
@@ -620,6 +719,7 @@ fn a_view_hears_the_pointer_when_the_wheel_moves_it_there() {
         true
     });
     assert_eq!(heard, ["row Int(0) Bool(true)", "row Int(0) Bool(false)", "row Int(1) Bool(true)"]);
+    assert_eq!(color(&after, [50, 20]), "green");
 }
 
 #[test]

@@ -3132,6 +3132,7 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
             Some([x, y, w, h]) => Some(image::imageops::crop_imm(&whole, x, y, w, h).to_image()),
         })
     })();
+    QUEUE.take();
     surface::recycle();
     result
 }
