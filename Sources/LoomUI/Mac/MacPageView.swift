@@ -507,7 +507,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         needsLayout = true
         if let window { onWindowChange?(.backingProperties(window)) }
     }
-    package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?
+    package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?, onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)?
     package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if content.bounds.size != newSize { needsLayout = true }
@@ -1219,7 +1219,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                                .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)),
                                .bool(event.hasPreciseScrollingDeltas), .int(Int(event.eventModifiers.rawValue)),
                                .bool(event.isDirectionInvertedFromDevice), .double(raw.x), .double(raw.y),
-                               .int(raw.count), .double(event.timestamp)]) { super.scrollWheel(with: event) }
+                               .int(raw.count), .double(event.timestamp)]), onUnconsumedScrollWheel?(event) != true { super.scrollWheel(with: event) }
     }
     package func pagerWheel(_ event: LoomInputEvent) -> Bool {
         guard session.document.uses(.pager), page?.closed == false else { return false }

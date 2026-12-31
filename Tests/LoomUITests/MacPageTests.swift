@@ -1815,6 +1815,20 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(pictures[1][0], pictures[1][4])
     }
 
+    func testBothPagesOfferTheirHostAWheelThatNothingScrolled() throws {
+        for (source, untouched) in [("Rect().fill(.accent).fillWidth().fillHeight()", true), (Self.longList, false)] {
+            try onBothPages(source) { _, host, choice in
+                var heard: [NSEvent] = []
+                host.onUnconsumedScrollWheel = { heard.append($0); return true }
+                let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0))
+                wheel.location = CGPoint(x: -500, y: -500)
+                let event = try XCTUnwrap(NSEvent(cgEvent: wheel))
+                if let view = host as? LoomView { view.scrollWheel(with: event, at: CGPoint(x: 50, y: 50)) } else { host.scrollWheel(with: event) }
+                XCTAssertEqual(heard.map { $0 === event }, untouched ? [true] : [], choice)
+            }
+        }
+    }
+
     private func runFrames() {
         let kept = (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible)
         (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = (60, true)

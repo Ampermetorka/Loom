@@ -177,6 +177,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var dragThreshold: CGFloat { get set }
     var onHostLayout: (() -> Void)? { get set }
     var onHostScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
+    var onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
     var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }
     func measurePage(in size: CGSize) -> CGSize
     func revealWhenReady(id: String, flash: Bool)
