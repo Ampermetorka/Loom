@@ -52,6 +52,7 @@ mod media_slots;
 pub(crate) use media_slots::lifted;
 mod projection;
 mod queries;
+mod raised;
 mod find;
 mod pins;
 mod pointer;

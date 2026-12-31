@@ -1293,16 +1293,45 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             lift(page)?;
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
-        [Input::Text("foreground"), x, y, Input::List(ways), Input::List(missed)] => {
+        // A press over the host's native views. The answer is 0, 1, or 2 and a slot: the slot's host layer
+        // has a shape of its own that the outcome depends on, so the host asks it and asks here again.
+        [Input::Text("foreground"), x, y, scroll, part, Input::Int(host), Input::List(marked), Input::List(shaped), Input::List(missed)] => {
             let point = Point { x: number(x)?, y: number(y)? };
             lift(page)?;
             let snapshot = page.snapshot().ok()?;
-            let raised = row_ways::rows(page, ways)?.into_iter().flatten()
-                .filter_map(|id| snapshot.layout.mounted_instance(id)).collect();
-            page.miss_layers(super::interaction::missed_layers(missed)?);
-            let hit = page.foreground_hit_among(point, &raised);
-            page.miss_layers(Vec::new());
-            w.byte(hit.ok()?.into())?;
+            let at = |id: Input<'_>| match id {
+                Input::Int(id) => snapshot.layout.mounted_instance(loom_runtime::identity::InstanceId(id as u64)),
+                _ => None,
+            };
+            let (scroll, part) = (at(scroll), at(part));
+            let marked = marked.iter().filter_map(|&id| at(id)).collect();
+            let raised = super::raised::views(page, scroll, part, host as u64, &marked)?;
+            let missed = super::interaction::missed_layers(missed)?;
+            let shaped = super::interaction::missed_layers(shaped)?;
+            let mut without = |layers: Vec<loom_runtime::identity::InstanceId>| {
+                page.miss_layers(layers);
+                let hit = page.foreground_hit_among(point, &raised);
+                page.miss_layers(Vec::new());
+                hit.ok()
+            };
+            if !without(missed.clone())? {
+                w.byte(0)?;
+            } else if shaped.is_empty() || without([&missed[..], &shaped[..]].concat())? {
+                w.byte(1)?;
+            } else {
+                // The first shaped slot whose absence, with those before it, changes the answer.
+                let mut absent = missed;
+                let mut asked = None;
+                for layer in shaped {
+                    absent.push(layer);
+                    if !without(absent.clone())? {
+                        asked = Some(layer);
+                        break;
+                    }
+                }
+                w.byte(2)?;
+                w.u64(asked?.0)?;
+            }
         }
         [Input::Text("takesDrops")] => w.byte(page.takes_drops().ok()?.into())?,
         [Input::Text("hostsEmitters"), Input::Bool(hosts)] => page.set_hosts_emitters(hosts),
@@ -5797,43 +5826,95 @@ fn keyboard_row_uses_the_key_and_preserves_the_previous_height() {
     assert!(crate::free(id));
 }
 
+#[cfg(test)]
+fn raised_page(source: &str) -> (u64, Vec<i64>) {
+    let id = super::motion_tests::test_page(source);
+    let identities = super::with_page_snapshot(id, |s| s.session.instances().iter().map(|i| i.identity.0 as i64).collect::<Vec<_>>()).unwrap();
+    (id, identities)
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+struct Press<'a> {
+    scroll: Option<i64>,
+    part: Option<i64>,
+    host: i64,
+    marked: &'a [Input<'a>],
+    shaped: &'a [Input<'a>],
+    missed: &'a [Input<'a>],
+}
+
+#[cfg(test)]
+fn press(id: u64, x: f64, y: f64, press: Press<'_>) -> Vec<u8> {
+    let optional = |value: Option<i64>| value.map_or(Input::Null, Input::Int);
+    query(id, &[Input::Text("foreground"), Input::Double(x), Input::Double(y), optional(press.scroll), optional(press.part),
+        Input::Int(press.host), Input::List(press.marked), Input::List(press.shaped), Input::List(press.missed)]).unwrap()
+}
+
 #[test]
-fn a_named_raised_view_is_hit_where_it_is_painted() {
-    let id = super::motion_tests::test_page(r##"
+fn a_press_is_the_raised_views_where_they_are_painted() {
+    let (id, ids) = raised_page(r##"
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: 180)
-                Rect().fill("#00ff00").frame(width: 40, height: 40).hitThrough()
+                Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: 180).aboveNatives()
+                Rect().fill("#00ff00").frame(width: 40, height: 40).hitThrough().aboveNatives()
             }.frame(width: 100, height: 100).clip()
-            Rect().fill("#0000ff").frame(width: 40, height: 40).offset(x: 30, y: 140)
-            ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 200, top: 100).onLongPress { emit("long") }
-            ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 250, top: 100)
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) { Rect().fill("#000000").frame(width: 250, height: 40) }
-            }.frame(width: 100, height: 40).margin(leading: 100, top: 40)
+            Rect().fill("#0000ff").frame(width: 40, height: 40).offset(x: 30, y: 140).aboveNatives()
+            ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 200, top: 100).aboveNatives().onLongPress { emit("long") }
+            ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 250, top: 100).aboveNatives()
+            Rect().fill("#000000").frame(width: 40, height: 40).margin(leading: 120)
         }.frame(width: 300, height: 200)
     "##);
-    let (nodes, identities) = super::with_page_snapshot(id, |s| {
-        let all = s.session.instances();
-        (all.iter().map(|i| i64::from(i.node.0)).collect::<Vec<_>>(), all.iter().map(|i| i.identity.0 as i64).collect::<Vec<_>>())
-    }).unwrap();
-    let way = |chain: &[usize]| chain.iter().flat_map(|&at| [Input::Int(nodes[at]), Input::Int(0), Input::Null]).collect::<Vec<_>>();
-    let ask = |chain: &[usize], x, y, missed: &[Input<'_>]| {
-        let way = way(chain);
-        query(id, &[Input::Text("foreground"), Input::Double(x), Input::Double(y), Input::List(&[Input::List(&way)]), Input::List(missed)]).unwrap()[0]
-    };
-    assert_eq!(ask(&[0, 1, 2], 190., 10., &[]), 0, "clipped by its parent");
-    assert_eq!(ask(&[0, 1, 3], 10., 10., &[]), 0, "lets the pointer through");
-    assert_eq!(ask(&[0, 4], 50., 150., &[]), 1, "where the offset draws it");
-    assert_eq!(ask(&[0, 4], 10., 10., &[]), 0);
-    assert_eq!(ask(&[0], 50., 150., &[]), 1, "something in the named view");
-    assert_eq!(ask(&[0, 5], 220., 120., &[]), 1, "a container with a gesture is painted");
-    assert_eq!(ask(&[0, 7], 270., 120., &[]), 0, "a bare container is not");
-    assert_eq!(ask(&[0, 9], 150., 60., &[]), 1, "content inside a scroll view");
-    assert_eq!(ask(&[0, 9], 270., 60., &[]), 0, "a scroll view paints nothing outside its frame");
-    assert_eq!(ask(&[0, 4], 50., 150., &[Input::Int(identities[4])]), 0, "its host layer declines the point");
-    assert_eq!(ask(&[0, 4], 50., 150., &[]), 1, "declined layers last one question");
-    assert_eq!(query(id, &[Input::Text("foreground"), Input::Double(50.), Input::Double(150.), Input::List(&[]), Input::List(&[])]), Some(vec![0]));
+    let root = |x, y| press(id, x, y, Press::default());
+    assert_eq!(root(190., 10.), [0], "clipped by its parent");
+    assert_eq!(root(10., 10.), [0], "lets the pointer through");
+    assert_eq!(root(50., 150.), [1], "where the offset draws it");
+    assert_eq!(root(220., 120.), [1], "a raised container with a gesture is painted");
+    assert_eq!(root(270., 120.), [0], "a bare one is not");
+    assert_eq!(root(130., 10.), [0], "painted but not raised");
+    let moved = ids[4];
+    assert_eq!(press(id, 50., 150., Press { missed: &[Input::Int(moved)], ..Press::default() }), [0], "its host layer declines the point");
+    let shaped = [Input::Int(ids[2]), Input::Int(moved)];
+    let asked = press(id, 50., 150., Press { shaped: &shaped, ..Press::default() });
+    assert_eq!((asked[0], &asked[1..]), (2, &moved.to_le_bytes()[..]), "the page names the slot whose shape decides");
+    assert_eq!(press(id, 50., 150., Press { shaped: &shaped[..1], ..Press::default() }), [1], "once asked, it is not named again");
+    assert_eq!(press(id, 220., 120., Press { shaped: &shaped, ..Press::default() }), [1], "another view decides without any shape");
+    assert!(crate::free(id));
+}
+
+#[test]
+fn raised_content_over_a_part_is_what_is_drawn_above_it() {
+    let (id, ids) = raised_page(r##"
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 100, height: 100).aboveNatives()
+            ZStack(alignment: .topLeading) { Rect().fill("#00ff00").frame(width: 100, height: 100) }.aboveNatives()
+            Rect().fill("#0000ff").frame(width: 40, height: 40).aboveNatives()
+        }.frame(width: 300, height: 200)
+    "##);
+    let part = Some(ids[2]);
+    assert_eq!(press(id, 20., 20., Press { part, ..Press::default() }), [1], "drawn above the part");
+    assert_eq!(press(id, 80., 80., Press { part, ..Press::default() }), [0], "only the part and what lies under it");
+    assert_eq!(press(id, 80., 80., Press::default()), [1]);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn the_host_decides_whether_a_scroll_view_raises_its_content() {
+    let (id, ids) = raised_page(r##"
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#ff0000").frame(width: 100, height: 40).aboveNatives()
+                Rect().fill("#00ff00").frame(width: 100, height: 40).margin(top: 40)
+            }
+        }.frame(width: 300, height: 200)
+    "##);
+    let (scroll, plain) = (Some(ids[0]), [Input::Int(ids[3])]);
+    let within = |host, y, marked| press(id, 10., y, Press { scroll, host, marked, ..Press::default() });
+    assert_eq!(within(0, 10., &[]), [0]);
+    assert_eq!(within(1, 10., &[]), [1]);
+    assert_eq!(press(id, 10., 10., Press { host: 1, ..Press::default() }), [0], "it moves with the scroll view, not with the root");
+    assert_eq!(within(3, 50., &[]), [0]);
+    assert_eq!(within(3, 50., &plain), [1], "content the host marked as over media moves with it too");
     assert!(crate::free(id));
 }
 

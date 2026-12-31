@@ -508,6 +508,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var mediaFollowsScroll = false { didSet { if mediaFollowsScroll != oldValue { raisesAgain() } } }
     public var liftsContentOverMedia = false { didSet { if liftsContentOverMedia != oldValue { raisesAgain() } } }
     var overMedia = LoomOverMediaMarks()
+    var markedContent: [Value] = [], raisedIdentities: [ObjectIdentifier: Value] = [:]
     @_spi(LoomDesktop) public internal(set) var scrollRaises: [LoomScrollRaise] = []
     @_spi(LoomDesktop) public internal(set) var viewsInRaisedParts: [(part: Element, view: LoomHostView)] = []
     public var copyText: LoomTextCopier? { didSet { surface.textRules.copies = copyText } }
@@ -1590,13 +1591,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard hit !== self, !isPresented(hit) else { return false }
         if liesUnderRaisedContent(hit, at: local) { return true }
         guard runtime.document.uses(.aboveNatives) else { return false }
-        let raisesAtRoot = { (element: Element) in self.raisedSpace(of: element).map { $0.host == nil } == true }
-        let part = viewsInRaisedParts.first { hit.isDescendant(of: $0.view) }?.part
-        lazy var ranks = HostedPaintOrder(from: runtime.root, hosts: raisesAtRoot, isDrawn: { _ in true }).ranks
-        return raisedContentHit(at: local) { element in
-            guard raisesAtRoot(element), part.map({ element !== $0 && !element.isDescendant(of: $0) }) != false else { return false }
-            return part.map { ranks[ObjectIdentifier(element), default: 0] > ranks[ObjectIdentifier($0), default: -1] } ?? true
-        }
+        return raisedContentHit(at: local, above: viewsInRaisedParts.first { hit.isDescendant(of: $0.view) }?.part)
     }
 
     @_spi(LoomDesktop) public func isReached(at local: CGPoint) -> Bool {
