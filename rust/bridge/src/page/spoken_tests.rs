@@ -308,6 +308,21 @@ fn the_value_of_a_text_follows_its_role() {
 }
 
 #[test]
+fn a_heading_is_read_by_the_name_the_page_gives() {
+    let heading = r#"HStack { Text("YESTERDAY"); Spacer() }.accessibility("Yesterday", role: "heading")"#;
+    reads(heading, StaticText, "Yesterday", words("Yesterday"));
+    reads(r#"VStack { Text("Trending") }.accessibility(role: "heading")"#, StaticText, "Trending", words("Trending"));
+}
+
+#[test]
+fn a_tab_is_read_with_its_name_and_state() {
+    for (value, on) in [("\"1\"", true), ("\"0\"", false), ("pick == 1", true), ("pick == 2", false)] {
+        let tab = format!(r#"ZStack {{ Text("Themes") }}.accessibility("Themes", role: "tab", value: {value}).onTap {{ }}"#);
+        reads(&tab, RadioButton, "Themes", state(on));
+    }
+}
+
+#[test]
 fn secret_text_is_read_only_by_a_screen_reader() {
     let mut screen = open(&around(r#"Text("").secretText("code")"#), Trust::App);
     for (sensitive, secret, label) in [(false, Some(" 1234 "), None), (true, Some(" 1234 "), Some("1234")), (true, None, Some(""))] {

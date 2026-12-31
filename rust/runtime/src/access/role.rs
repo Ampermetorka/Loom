@@ -28,9 +28,9 @@ impl Role {
         Some(match name {
             "button" | "buttonWithChildren" => Role::Button,
             "checkBox" | "checkbox" => Role::CheckBox,
-            "radioButton" | "radio" => Role::RadioButton,
+            "radioButton" | "radio" | "tab" => Role::RadioButton,
             "switch" => Role::Toggle,
-            "staticText" | "staticTextValue" | "text" | "sensitive" => Role::StaticText,
+            "staticText" | "staticTextValue" | "text" | "sensitive" | "heading" => Role::StaticText,
             "link" => Role::Link,
             "image" => Role::Image,
             "slider" => Role::Slider,
