@@ -849,10 +849,26 @@ pub fn subscript(base: &Value, i: &Value) -> Value {
         },
         Value::Record(r) => r.get(&i.text()).cloned().unwrap_or_default(),
         Value::String(s) => match i.as_int() {
-            Some(i) if i >= 0 => match text::clusters(s).get(i as usize) {
-                Some(&(start, end)) => Value::string(&s[start as usize..end as usize]),
-                None => Value::Null,
-            },
+            Some(i) if i >= 0 => {
+                let i = i as usize;
+                if i >= s.len() {
+                    return Value::Null;
+                }
+                let bytes = s.as_bytes();
+                if bytes[..=i].iter().all(|&b| b.is_ascii() && b != b'\r')
+                    && bytes.get(i + 1).is_none_or(u8::is_ascii)
+                {
+                    if s.len() == 1 {
+                        return Value::String(s.clone());
+                    }
+                    return Value::string(&s[i..i + 1]);
+                }
+                match loom_strings::characters(s).nth(i) {
+                    Some(part) if part.len() == s.len() => Value::String(s.clone()),
+                    Some(part) => Value::string(part),
+                    None => Value::Null,
+                }
+            }
             _ => Value::Null,
         },
         _ => Value::Null,
@@ -1105,6 +1121,36 @@ mod tests {
             Instr::Call(Builtin::Count, 1),
         ]);
         assert_eq!(value, Value::Int(2));
+    }
+
+    #[test]
+    fn strings_subscript_keeps_whole_graphemes_and_bounds() {
+        let single_ascii = Value::String("a".into());
+        let picked = subscript(&single_ascii, &Value::Int(0));
+        let (Value::String(a), Value::String(b)) = (&single_ascii, &picked) else { unreachable!() };
+        assert!(Rc::ptr_eq(a, b));
+        let single_emoji = Value::String("👩\u{200d}💻".into());
+        let picked = subscript(&single_emoji, &Value::Int(0));
+        let (Value::String(a), Value::String(b)) = (&single_emoji, &picked) else { unreachable!() };
+        assert!(Rc::ptr_eq(a, b));
+        let text = Value::string("a\r\n👩\u{200d}💻e\u{301}🇨🇦z");
+        for (index, expected) in [
+            (-1, Value::Null),
+            (0, Value::string("a")),
+            (1, Value::string("\r\n")),
+            (2, Value::string("👩\u{200d}💻")),
+            (3, Value::string("e\u{301}")),
+            (4, Value::string("🇨🇦")),
+            (5, Value::string("z")),
+            (6, Value::Null),
+            (i64::MAX, Value::Null),
+        ] {
+            assert_eq!(subscript(&text, &Value::Int(index)), expected, "index {index}");
+        }
+        assert_eq!(subscript(&Value::string(""), &Value::Int(0)), Value::Null);
+        assert_eq!(subscript(&Value::string("ab\u{301}"), &Value::Int(0)), Value::string("a"));
+        assert_eq!(subscript(&Value::string("ab\u{301}"), &Value::Int(1)), Value::string("b\u{301}"));
+        assert_eq!(subscript(&Value::string("ab\u{301}"), &Value::Int(2)), Value::Null);
     }
 
     #[test]
