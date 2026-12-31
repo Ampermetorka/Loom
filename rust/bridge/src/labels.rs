@@ -2,8 +2,9 @@
 
 use crate::{find, keep};
 use loom_render::text::{
-    label::{Ask, Label, Letter, Line, LineName, Mark, Missing, Row, Source, Spot, SpotAsk, Wanted},
-    line_geometry::{self, Found, Hit, Laid, Placed, Question, Run},
+    block_layout::{Backdrop, Block, Options},
+    label::{Ask, Label, Letter, Line, LineName, Mark, Missing, Row, Source, Spot, SpotAsk, Want, Wanted, WantedSpot},
+    line_geometry::{self, Hit, Laid, Placed, Question, Run},
 };
 
 #[repr(C)]
@@ -19,9 +20,12 @@ pub struct Held {
 pub struct Lay {
     pub width: f64,
     pub height: f64,
+    pub box_width: f64,
     pub lines: usize,
     pub glyphs: usize,
     pub runs: usize,
+    pub boxes: usize,
+    pub spots: usize,
     pub wanted_start: isize,
     pub wanted_length: isize,
     pub mark_at: isize,
@@ -38,6 +42,17 @@ pub struct Marked {
     pub id: u64,
     pub start: isize,
     pub length: isize,
+}
+
+pub struct Blocks<'a> {
+    pub options: Option<&'a Options>,
+    pub items: &'a [Block],
+    pub wants: &'a [Want],
+}
+
+pub struct Found<'a> {
+    pub boxes: &'a mut [Backdrop],
+    pub spots: &'a mut [WantedSpot],
 }
 
 pub struct Buffers<'a> {
@@ -59,7 +74,7 @@ impl Buffers<'_> {
             short |= found.is_none();
             let found = found.unwrap_or(line.placed.len());
             if let Some(slot) = self.rows.get_mut(index) {
-                *slot = Row { glyphs: line.placed.len(), runs: found, ..line.row };
+                *slot = Row { glyphs: line.placed.len(), runs: found, edge: line.edge(), ..line.row };
             }
             glyphs += line.placed.len();
             runs += found;
@@ -76,7 +91,8 @@ pub fn open(earlier: u64, source: Source) -> Held {
     Held { seam: label.seam(), tabs: label.tabs(), id: keep(|_| 0, || Some(label)).id }
 }
 
-pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -> Found {
+pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -> line_geometry::Found {
+    use line_geometry::Found;
     let refused = Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() };
     let Some(label) = find::<Label>(id) else { return refused };
     if !question.exact {
@@ -116,7 +132,19 @@ pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -
     Found { line: laid, count: row.glyphs, ..found }
 }
 
-pub fn lay(id: u64, ask: Ask, mark: Marked, wanted: Wanted, letters: &[Letter], mut buffers: Buffers) -> Lay {
+fn copied<T: Copy>(from: &[T], into: &mut [T]) -> bool {
+    into.get_mut(..from.len()).map(|slots| slots.copy_from_slice(from)).is_some()
+}
+
+pub fn lay(
+    id: u64,
+    ask: Ask,
+    mark: Marked,
+    blocks: Blocks,
+    (wanted, letters): (Wanted, &[Letter]),
+    mut buffers: Buffers,
+    out: Found,
+) -> Lay {
     let Some(label) = find::<Label>(id) else { return Lay::default() };
     if wanted.length > 0 {
         label.supply(wanted, letters);
@@ -126,24 +154,38 @@ pub fn lay(id: u64, ask: Ask, mark: Marked, wanted: Wanted, letters: &[Letter], 
         let line = held.line(mark.start, mark.length, true).ok()?;
         Some((line, held))
     });
-    let stacked = label.stack(ask, |at, styled| {
+    let mark_at = |at, styled| {
         marked
             .as_ref()
             .map(|(line, held)| Mark { line, looks: held.looks() })
             .ok_or(Missing::Mark { at, styled })
-    });
+    };
+    let stacked = match blocks.options {
+        Some(options) => label.flow(ask, options, blocks.items, mark_at).map(Some),
+        None => label.stack(ask, mark_at),
+    };
     match stacked {
         Ok(Some(stacked)) => {
             let (lines, glyphs, runs, short) = buffers.write(&stacked.lines);
-            for Line { row, placed, .. } in stacked.lines {
+            let mut spots = Vec::new();
+            if !blocks.wants.is_empty() {
+                for (index, line) in stacked.lines.iter().enumerate() {
+                    line.spots(index, blocks.wants, &mut spots);
+                }
+            }
+            let short = !copied(&stacked.boxes, out.boxes) | !copied(&spots, out.spots) | short;
+            for Line { row, placed, .. } in stacked.lines.into_iter().filter(|line| !line.row.marked) {
                 label.keep(LineName::of(&row, mark.id, mark.start, mark.length), row.logical, placed);
             }
             Lay {
                 width: stacked.width,
                 height: stacked.height,
+                box_width: stacked.box_width,
                 lines,
                 glyphs,
                 runs,
+                boxes: stacked.boxes.len(),
+                spots: spots.len(),
                 laid: true,
                 truncated: stacked.truncated,
                 short,

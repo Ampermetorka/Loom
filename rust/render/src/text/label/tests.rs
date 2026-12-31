@@ -159,7 +159,7 @@ fn a_stack_that_asks_for_letters_and_a_mark_goes_on_where_it_stopped() {
     let rows = |stacked: &Stacked| stacked.lines.iter().map(|line| line.row).collect::<Vec<_>>();
     assert_eq!(rows(&stacked), rows(&again));
     assert_eq!((stacked.width, stacked.height, stacked.truncated), (again.width, again.height, again.truncated));
-    assert_eq!((stacked.lines.len(), wanted.len(), asked), (9, 10, 11));
+    assert_eq!((stacked.lines.len(), wanted.len(), asked), (9, 9, 10));
 }
 
 fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
@@ -277,7 +277,7 @@ fn a_held_label_keeps_no_characters() {
         let line = label.line(0, 14, true).unwrap();
         label.keep(LineName::of(&line.row, 0, 0, 0), line.row.logical, line.placed);
     }
-    let Label { classes, unlike, seam, spans, looks, clusters, readings, tabs, reshaped, progress, rows } = first;
+    let Label { classes, unlike, seam, spans, looks, clusters, readings, tabs, reshaped, progress, flowing, rows } = first;
     assert_eq!(rows.into_inner().unwrap().lines, other.rows().lines);
     assert_eq!((classes, unlike, seam, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.seam, other.spans, other.looks, other.tabs, 0));
     let held = |clusters: &[Shaped]| {
@@ -285,6 +285,7 @@ fn a_held_label_keeps_no_characters() {
     };
     assert_eq!(held(&clusters), held(&other.clusters));
     assert!(reshaped.into_inner().unwrap().is_empty() && progress.into_inner().unwrap().is_none());
+    assert!(flowing.into_inner().unwrap().is_none());
 }
 
 #[test]
@@ -315,4 +316,59 @@ fn a_line_answers_the_same_from_its_kept_places_and_when_laid_again() {
         assert!(kept.rows().places <= kept.room() + row.placed.len() + 1);
         assert_eq!(answer(&kept), laid);
     }
+}
+
+#[test]
+fn a_text_that_is_cut_only_when_text_remains_takes_any_room() {
+    let label = held(&[10.; 3], &[]);
+    let lines = |width, cuts_only_when_text_remains| {
+        let ask = Ask { length: -1, width, height: 10., cuts_only_when_text_remains, ..Ask::default() };
+        let laid = label.stack(ask, |at, styled| Err(Missing::Mark { at, styled })).unwrap();
+        laid.map(|laid| laid.lines.iter().map(|line| line.row.length).collect::<Vec<_>>())
+    };
+    assert_eq!([lines(0., true), lines(f64::INFINITY, true)], [Some(vec![1; 3]), Some(vec![3])]);
+    assert_eq!([lines(0., false), lines(f64::INFINITY, false), lines(f64::NAN, true)], [None, None, None]);
+}
+
+#[test]
+fn a_label_that_keeps_its_widest_line_does_not_look_for_a_room_with_the_same_lines() {
+    let label = held(&[10., -5.], &[]);
+    let laid = |keeps_widest_line| {
+        let ask = Ask { length: -1, width: 18., height: 10., keeps_widest_line, ..Ask::default() };
+        let laid = label.stack(ask, |at, styled| Err(Missing::Mark { at, styled })).unwrap().unwrap();
+        (laid.width, laid.lines.len())
+    };
+    assert_eq!((laid(true), laid(false)), ((5., 1), (18., 1)));
+}
+
+#[test]
+fn wanted_ranges_come_back_for_each_line_that_shows_them() {
+    let text = held(&[4., 6., 5.], &[]);
+    let lines = [text.line(0, 2, true).unwrap(), text.line(2, 1, true).unwrap()];
+    let wants = [Want { location: 1, length: 2, ink: true }, Want { location: 0, length: 1, ink: false }, Want { location: 3, length: 1, ink: true }];
+    let mut found = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        line.spots(index, &wants, &mut found);
+    }
+    let shown: Vec<_> = found.iter().map(|found| (found.line, found.want, found.spot.from.primary, found.spot.to.primary)).collect();
+    assert_eq!(shown, [(0, 0, 4., 10.), (0, 1, 0., 4.), (1, 0, 0., 5.)]);
+    assert_eq!((found[0].spot.extent.found, found[1].spot.extent.found), (true, false));
+    assert_eq!((lines[0].edge(), lines[1].edge()), (0, 2));
+}
+
+#[test]
+fn a_flow_goes_on_where_it_stopped_for_its_mark() {
+    let label = held(&[10.; 6], &[]);
+    let mark = held(&[2.], &[]).line(0, 1, true).unwrap();
+    let looks = [Look::default()];
+    let options = Options { length: 6, limit: 2, width: 25., line_height: 20., spacing: 2., ..Options::default() };
+    let blocks = [Block { start: 0, length: 2, padding: 1., ..Block::default() }];
+    let ask = Ask { length: -1, width: 25., ..Ask::default() };
+    let stopped = label.flow(ask, &options, &blocks, |at, styled| Err(Missing::Mark { at, styled }));
+    assert!(matches!(stopped, Err(Missing::Mark { styled: false, .. })));
+    assert_eq!(label.flowing.lock().unwrap().as_ref().unwrap().laid.rows.len(), 1);
+    let laid = label.flow(ask, &options, &blocks, |_, _| Ok(Mark { line: &mark, looks: &looks })).unwrap();
+    assert!(label.flowing.lock().unwrap().is_none());
+    let rows: Vec<_> = laid.lines.iter().map(|line| (line.row.location, line.row.cut, line.row.boxed)).collect();
+    assert_eq!((rows, laid.truncated, laid.boxes.len()), (vec![(0, false, true), (2, true, false)], true, 1));
 }

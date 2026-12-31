@@ -1,5 +1,5 @@
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Block {
     pub start: isize,
     pub length: isize,
@@ -56,7 +56,7 @@ impl<'a> Blocks<'a> {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Options {
     pub length: isize,
     pub limit: isize,

@@ -14,11 +14,31 @@ impl Measure {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Room {
     pub width: f64,
     pub truncation: u8,
     pub hard_breaks: bool,
+    pub start: isize,
+    pub done: isize,
+    pub indent: f64,
+    pub cuts_only_when_text_remains: bool,
+}
+
+pub const BALANCE: u8 = 3;
+pub const CLIP: u8 = 4;
+
+#[derive(Clone)]
+pub struct Lines<L> {
+    pub lines: Vec<L>,
+    pub truncated: bool,
+    pub source: Option<L>,
+}
+
+impl<L> Default for Lines<L> {
+    fn default() -> Self {
+        Self { lines: Vec::new(), truncated: false, source: None }
+    }
 }
 
 pub trait LineSource {
@@ -48,12 +68,8 @@ pub trait LineSource {
         self.line(start, count)
     }
 
-    fn reaches_last(&mut self, _start: isize, _width: f64) -> Result<(), Self::Stop> {
-        Ok(())
-    }
-
-    fn overfull(&mut self, _start: isize, _width: f64) -> Result<Option<Self::Line>, Self::Stop> {
-        Ok(None)
+    fn refuses(&self, _mark: f64, _room: f64) -> bool {
+        false
     }
 
     fn broken(
@@ -81,45 +97,95 @@ pub trait LineSource {
     }
 }
 
+fn count<S: LineSource>(source: &mut S, start: isize, width: f64) -> Result<isize, S::Stop> {
+    let suggested = source.suggested(start, width)?;
+    if suggested > 0 {
+        return Ok(suggested);
+    }
+    Ok(source.cluster_end(start, width)? - start + 1)
+}
+
+pub fn balanced<S: LineSource>(source: &mut S, width: f64) -> Result<f64, S::Stop> {
+    let length = source.len();
+    let mut lines = |width: f64, most: isize| -> Result<isize, S::Stop> {
+        let (mut start, mut found) = (0, 0);
+        while start < length && found <= most {
+            start += count(source, start, width)?;
+            found += 1;
+        }
+        Ok(found)
+    };
+    let target = lines(width, isize::MAX)?;
+    if target <= 1 || width >= f64::MAX {
+        return Ok(width);
+    }
+    let (mut low, mut high) = (1., width);
+    while high - low > 1. {
+        let middle = f64::floor((low + high) / 2.);
+        if middle <= low {
+            break;
+        }
+        if lines(middle, target)? > target {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    Ok(high)
+}
+
 pub fn stack<S: LineSource>(
     source: &mut S,
     stacking: Stacking,
     room: Room,
-    lines: &mut Vec<S::Line>,
-) -> Result<Option<bool>, S::Stop> {
-    let Room { width, truncation, .. } = room;
+    out: &mut Lines<S::Line>,
+) -> Result<bool, S::Stop> {
     let length = source.len();
-    let mut start = lines.last().map_or(0, |line| {
+    let mut start = out.lines.last().map_or(room.start, |line| {
         let measure = source.measure(line);
         measure.start + measure.length
     });
     while start < length {
-        let ending = if lines.len() as isize + 1 == stacking.ends_at { stacking.end } else { 0 };
+        let number = room.done + out.lines.len() as isize;
+        let width = if number == 0 { room.width - room.indent } else { room.width };
+        let ending = if number + 1 == stacking.ends_at { stacking.end } else { 0 };
         if ending == WHOLE {
             let line = source.closing(0, length)?;
-            let truncated = source.measure(&line).ink() > width;
-            lines.push(if truncated {
+            out.truncated = source.measure(&line).ink() > width;
+            out.lines.push(if out.truncated {
                 source.mark(0, true)?;
-                source.shortened(&line, width, truncation)?
+                source.shortened(&line, width, room.truncation)?
             } else {
                 line
             });
-            return Ok(Some(truncated));
+            return Ok(true);
         }
-        if ending == LAST {
-            let (line, truncated) = last(source, start, room)?;
-            lines.push(line);
-            return Ok(Some(truncated));
+        if ending == LAST && !room.cuts_only_when_text_remains && room.truncation != CLIP {
+            last(source, start, None, Room { width, ..room }, out)?;
+            return Ok(true);
         }
         let mut count = source.suggested(start, width)?.max(0);
         if count == 0 {
             if !stacking.composes {
                 break;
             }
-            count = source.composed(start);
+            count = if room.cuts_only_when_text_remains {
+                source.cluster_end(start, width)? - start + 1
+            } else {
+                source.composed(start)
+            };
         }
-        if ending != FIT || count >= length - start {
-            lines.push(source.line(start, count)?);
+        let remains = count < length - start;
+        if ending == LAST && remains && room.truncation != CLIP {
+            last(source, start, Some(count), Room { width, ..room }, out)?;
+            return Ok(true);
+        }
+        if ending != FIT || !remains {
+            out.lines.push(source.line(start, count)?);
+            if ending == LAST {
+                out.truncated = remains;
+                return Ok(true);
+            }
             start += count;
             continue;
         }
@@ -128,8 +194,8 @@ pub fn stack<S: LineSource>(
         let mut limit = width;
         let mut result = rest.clone();
         if source.measure(&rest).width > width {
-            let Some(cut) = source.cut(&rest, limit, truncation)? else {
-                return Ok(None);
+            let Some(cut) = source.cut(&rest, limit, room.truncation)? else {
+                return Ok(false);
             };
             result = cut;
             for _ in 0..4 {
@@ -137,44 +203,68 @@ pub fn stack<S: LineSource>(
                 if !(overflow > 0. && limit - overflow > 1.) {
                     break;
                 }
-                let Some(narrower) = source.cut(&rest, limit - overflow, truncation)? else {
+                let Some(narrower) = source.cut(&rest, limit - overflow, room.truncation)? else {
                     break;
                 };
                 result = narrower;
                 limit -= overflow;
             }
         }
-        lines.push(result);
-        return Ok(Some(true));
+        out.lines.push(result);
+        out.truncated = true;
+        return Ok(true);
     }
-    Ok(Some(false))
+    Ok(true)
 }
 
 fn last<S: LineSource>(
     source: &mut S,
     start: isize,
+    kept: Option<isize>,
     room: Room,
-) -> Result<(S::Line, bool), S::Stop> {
-    let Room { width, truncation, hard_breaks } = room;
-    let length = source.len();
-    source.reaches_last(start, width)?;
+    out: &mut Lines<S::Line>,
+) -> Result<(), S::Stop> {
+    let Room { width, truncation, hard_breaks, .. } = room;
+    let rest = source.len() - start;
     if hard_breaks && truncation == 0 {
         let (contents_end, end) = source.paragraph(start)?;
-        if contents_end < end && end < length {
+        if contents_end < end && end < source.len() {
             let mark = closing_mark(source, start, width)?;
-            return Ok((source.broken(start, contents_end, width, mark)?, true));
+            let line = source.broken(start, contents_end, width, mark)?;
+            if kept.is_some() {
+                out.source = Some(source.closing(start, rest)?);
+            }
+            out.truncated = true;
+            out.lines.push(line);
+            return Ok(());
         }
     }
-    let line = source.closing(start, length - start)?;
-    if source.measure(&line).ink() > width {
-        if closing_mark(source, start, width)? > width
-            && let Some(line) = source.overfull(start, width)?
-        {
-            return Ok((line, true));
+    let line = source.closing(start, rest)?;
+    out.truncated = kept.is_some();
+    if source.measure(&line).ink() <= width {
+        if kept.is_some() {
+            out.source = Some(line.clone());
         }
-        return Ok((source.shortened(&line, width, truncation)?, true));
+        out.lines.push(line);
+        return Ok(());
     }
-    Ok((line, false))
+    let mark = closing_mark(source, start, width)?;
+    let cut =
+        if source.refuses(mark, width) { None } else { source.cut(&line, width, truncation)? };
+    let shown = match (cut, kept) {
+        (Some(cut), _) => cut,
+        (None, Some(count)) => source.line(start, count)?,
+        (None, None) if source.refuses(mark, width) => {
+            let suggested = source.suggested(start, width)?;
+            let count = if suggested > 0 { suggested } else { source.composed(start) };
+            source.line(start, count)?
+        }
+        (None, None) => source.marked()?,
+    };
+    out.truncated = true;
+    out.source = kept.map(|_| line);
+    out.lines.push(shown);
+    Ok(())
 }
 
 fn closing_mark<S: LineSource>(source: &mut S, start: isize, width: f64) -> Result<f64, S::Stop> {
@@ -294,10 +384,10 @@ mod tests {
         width: f64,
     ) -> (Option<bool>, Vec<Made>) {
         let stacking = Stack { mode, limit, wraps }.stacking(0, 17., 2., 0.);
-        let mut lines = Vec::new();
-        let room = Room { width, truncation: 0, hard_breaks: true };
-        let truncated = stack(source, stacking, room, &mut lines).unwrap();
-        (truncated, lines)
+        let mut out = Lines::default();
+        let room = Room { width, hard_breaks: true, ..Room::default() };
+        let laid = stack(source, stacking, room, &mut out).unwrap();
+        (laid.then_some(out.truncated), out.lines)
     }
 
     #[test]
@@ -339,10 +429,11 @@ mod tests {
         assert_eq!(run(&mut source, STANDARD, 1, false, 8.), (Some(true), vec![paragraph]));
         assert_eq!(source.marked_at, [(7, false)]);
         let stacking = Stack { mode: STANDARD, limit: 1, wraps: false }.stacking(0, 17., 2., 0.);
-        let mut lines = Vec::new();
-        let room = Room { width: 8., truncation: 0, hard_breaks: false };
-        assert_eq!(stack(&mut source, stacking, room, &mut lines), Ok(Some(true)));
-        assert_eq!(lines, [Made::Cut(Box::new(Made::Closing(0, 9)), 8.)]);
+        let mut out = Lines::default();
+        let room = Room { width: 8., ..Room::default() };
+        assert_eq!(stack(&mut source, stacking, room, &mut out), Ok(true));
+        assert!(out.truncated);
+        assert_eq!(out.lines, [Made::Cut(Box::new(Made::Closing(0, 9)), 8.)]);
     }
 
     #[test]

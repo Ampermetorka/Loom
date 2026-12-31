@@ -35,6 +35,22 @@ pub struct Spot {
     pub extent: Extent,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Want {
+    pub location: isize,
+    pub length: isize,
+    pub ink: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WantedSpot {
+    pub line: usize,
+    pub want: usize,
+    pub spot: Spot,
+}
+
 type Key = (isize, isize, bool, u64, u64, isize, isize, u8);
 
 #[derive(Default)]
@@ -55,6 +71,34 @@ impl LineName {
     fn key(&self) -> Key {
         let Self { start, length, room, mark, mark_start, mark_length, truncation, cut } = *self;
         (start, length, cut, room.to_bits(), mark, mark_start, mark_length, truncation)
+    }
+}
+
+fn spot(placed: &[Placed], logical: usize, start: isize, held: isize, want: Want) -> Spot {
+    let Want { location, length, ink } = want;
+    let at = |index| line_geometry::caret(placed, logical, start, held, index);
+    let from = at(location);
+    let to = if length == 0 { from } else { at(location.wrapping_add(length)) };
+    let extent = if ink { line_geometry::extent(placed, location, length) } else { Extent::default() };
+    Spot { from, to, extent }
+}
+
+impl Line {
+    pub fn spots(&self, line: usize, wants: &[Want], out: &mut Vec<WantedSpot>) {
+        let Row { location, length, logical, .. } = self.row;
+        for (want, &asked) in wants.iter().enumerate() {
+            let start = asked.location.max(location);
+            let end = asked.location.saturating_add(asked.length).min(location + length);
+            if start < end && !self.row.marked {
+                let part = Want { location: start, length: end - start, ..asked };
+                let spot = spot(&self.placed, logical.max(0) as usize, location, length, part);
+                out.push(WantedSpot { line, want, spot });
+            }
+        }
+    }
+
+    pub fn edge(&self) -> isize {
+        line_geometry::hit(&self.placed, 0., self.row.location).character
     }
 }
 
@@ -107,12 +151,8 @@ impl Label {
         for group in asks.chunk_by(|a, b| a.line == b.line) {
             let line = group[0].line;
             let (logical, gs) = self.row(&mut rows, line, &held);
-            let at = |index| line_geometry::caret(gs, logical, line.start, line.length, index);
             for (&SpotAsk { location, length, ink, .. }, slot) in group.iter().zip(&mut slots) {
-                let from = at(location);
-                let to = if length == 0 { from } else { at(location.wrapping_add(length)) };
-                let extent = if ink { line_geometry::extent(gs, location, length) } else { Extent::default() };
-                *slot = Spot { from, to, extent };
+                *slot = spot(gs, logical, line.start, line.length, Want { location, length, ink });
             }
         }
     }

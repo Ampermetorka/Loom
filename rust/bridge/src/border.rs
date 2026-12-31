@@ -5322,7 +5322,7 @@ extern "C" fn loom_shown_copy(text: *const u8, count: usize, start: isize, end: 
 
 use loom_render::text::{block_layout, stack as label_stack};
 
-numbers!(block_layout::Block block_layout::Flow);
+numbers!(block_layout::Options block_layout::Block block_layout::Backdrop block_layout::Flow);
 
 control_calls! {
     fn loom_block_begin(options:block_layout::Options, blocks:*const block_layout::Block, count:usize)
@@ -5351,19 +5351,30 @@ control_calls! {
             })).unwrap_or(Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() })
         }
     };
-    fn loom_label_lay(id:u64, ask:label::Ask, mark:labels::Marked, wanted_start:isize, wanted_length:isize,
-                      letters:*const label::Letter, count:usize, rows:*mut label::Row, row_room:usize,
-                      placed:*mut Placed, places:usize, runs:*mut Run, run_room:usize)
+    fn loom_label_lay(id:u64, ask:label::Ask, mark:labels::Marked, options:*const block_layout::Options,
+                      described:usize, blocks:*const block_layout::Block, total:usize, wants:*const label::Want, want_count:usize,
+                      wanted_start:isize, wanted_length:isize, letters:*const label::Letter, count:usize,
+                      rows:*mut label::Row, row_room:usize, placed:*mut Placed, places:usize, runs:*mut Run, run_room:usize,
+                      boxes:*mut block_layout::Backdrop, box_room:usize, spots:*mut label::WantedSpot, spot_room:usize)
         -> labels::Lay = labels::Lay::default(), {
-        if !apart(&[span(letters, count)], &[span(rows, row_room), span(placed, places), span(runs, run_room)]) {
+        let inputs = [span(letters, count), span(options, described), span(blocks, total), span(wants, want_count)];
+        let outputs = [span(rows, row_room), span(placed, places), span(runs, run_room), span(boxes, box_room), span(spots, spot_room)];
+        if !apart(&inputs, &outputs) {
             labels::Lay::default()
         } else {
             let wanted = label::Wanted { start: wanted_start, length: wanted_length };
-            lend_optional(letters, count, |letters| lend_optional_written(rows, row_room, |rows| {
-                lend_optional_written(placed, places, |placed| lend_optional_written(runs, run_room, |runs| {
-                    Some(labels::lay(id, ask, mark, wanted, letters?, labels::Buffers { rows: rows?, placed: placed?, runs: runs? }))
+            lend_optional(options, described, |options| lend_optional(blocks, total, |items| lend_optional(wants, want_count, |wants| {
+                let blocks = labels::Blocks { options: options?.first(), items: items?, wants: wants? };
+                lend_optional(letters, count, |letters| lend_optional_written(rows, row_room, |rows| {
+                    lend_optional_written(placed, places, |placed| lend_optional_written(runs, run_room, |runs| {
+                        lend_optional_written(boxes, box_room, |boxes| lend_optional_written(spots, spot_room, |spots| {
+                            let buffers = labels::Buffers { rows: rows?, placed: placed?, runs: runs? };
+                            let found = labels::Found { boxes: boxes?, spots: spots? };
+                            Some(labels::lay(id, ask, mark, blocks, (wanted, letters?), buffers, found))
+                        }))
+                    }))
                 }))
-            })).unwrap_or_default()
+            }))).unwrap_or_default()
         }
     };
 }
@@ -5372,7 +5383,7 @@ use loom_render::text::glyph_reuse;
 use loom_render::text::label;
 use crate::labels;
 use loom_render::text::line_geometry::{self, Found, Hit, Laid, Placed, Run};
-numbers!(Placed Run label::Letter label::Span label::Look label::Row label::SpotAsk label::Spot);
+numbers!(Placed Run label::Letter label::Span label::Look label::Row label::SpotAsk label::Spot label::Want label::WantedSpot);
 
 fn lend_optional_written<T: Number, R>(data: *mut T, length: usize, work: impl FnOnce(Option<&mut [T]>) -> R) -> R {
     if length == 0 {
@@ -5500,7 +5511,8 @@ fn loom_label_lay_refuses_missing_short_and_overlapping_storage() {
     let (mut rows, mut placed, mut runs) = ([label::Row::default(); 1], [Placed::default(); 3], [Run::default(); 3]);
     let (row, spot, run) = (rows.as_mut_ptr(), placed.as_mut_ptr(), runs.as_mut_ptr());
     let lay = |rows: *mut label::Row, places, letters: *const label::Letter, count| {
-        loom_label_lay(text.id, ask, marked, 0, 0, letters, count, rows, 1, spot, places, run, 3)
+        loom_label_lay(text.id, ask, marked, std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0, letters, count,
+                       rows, 1, spot, places, run, 3, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0)
     };
     let none = std::ptr::null();
     let cut = lay(row, 3, none, 0);
@@ -5512,6 +5524,33 @@ fn loom_label_lay_refuses_missing_short_and_overlapping_storage() {
     assert_eq!((rows[0].cut_start, rows[0].cut_end, rows[0].width, rows[0].logical), (1, 2, 8., 1));
     assert_eq!((placed[1].style, placed[1].token, runs[0].location), (1, true, 0));
     assert!(loom_bridge_free(text.id) && loom_bridge_free(mark.id));
+}
+
+#[cfg(test)]
+#[test]
+fn loom_label_lay_flows_a_text_with_blocks_and_answers_its_boxes_and_wanted_ranges() {
+    let text = held(&[10.; 5], &[]);
+    let options = block_layout::Options { length: 5, width: 35., line_height: 20., spacing: 2., ..Default::default() };
+    let blocks = [block_layout::Block { start: 0, length: 2, padding: 4., ..Default::default() }];
+    let wants = [label::Want { location: 1, length: 3, ink: true }];
+    let ask = label::Ask { length: -1, width: 35., ..Default::default() };
+    let (mut rows, mut placed, mut runs) = ([label::Row::default(); 5], [Placed::default(); 5], [Run::default(); 5]);
+    let mut boxes = [block_layout::Backdrop::default(); 1];
+    let mut spots = [label::WantedSpot::default(); 5];
+    let mut lay = |blocks: *const block_layout::Block, total, spots: *mut label::WantedSpot, room| {
+        loom_label_lay(text.id, ask, labels::Marked::default(), &options, 1, blocks, total, wants.as_ptr(), 1, 0, 0, std::ptr::null(), 0,
+                       rows.as_mut_ptr(), 5, placed.as_mut_ptr(), 5, runs.as_mut_ptr(), 5, boxes.as_mut_ptr(), 1, spots, room)
+    };
+    let short = lay(blocks.as_ptr(), 1, spots.as_mut_ptr(), 1);
+    assert_eq!((short.laid, short.short, short.lines, short.boxes, short.spots), (true, true, 3, 1, 2));
+    assert!(!lay(std::ptr::null(), 1, spots.as_mut_ptr(), 5).laid);
+    assert!(!lay(blocks.as_ptr(), 1, blocks.as_ptr().cast_mut().cast(), 1).laid);
+    assert!(!lay(blocks.as_ptr(), 1, spots.as_mut_ptr(), 5).short);
+    assert_eq!(rows.map(|row| (row.location, row.length, row.x, row.boxed))[..2], [(0, 2, 8., true), (2, 2, 0., false)]);
+    assert_eq!((boxes[0].start, boxes[0].length, short.box_width), (0, 2, 28.));
+    let found = spots.map(|found| (found.line, found.want, found.spot.from.primary, found.spot.to.primary));
+    assert_eq!(found[..2], [(0, 0, 10., 20.), (1, 0, 0., 20.)]);
+    assert!(loom_bridge_free(text.id));
 }
 
 #[cfg(test)]
@@ -5529,8 +5568,9 @@ fn loom_label_refuses_a_freed_or_foreign_text() {
         row = label::Row::default();
         assert_eq!(held_line(id, 0, 1, &mut row, &mut placed, &mut runs).line.kept, -1);
         let ask = label::Ask { length: -1, width: 100., ..Default::default() };
-        let lay = loom_label_lay(id, ask, labels::Marked::default(), 0, 0, std::ptr::null(), 0, &mut row, 1,
-                                 placed.as_mut_ptr(), 1, runs.as_mut_ptr(), 1);
+        let lay = loom_label_lay(id, ask, labels::Marked::default(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0,
+                                 std::ptr::null(), 0, &mut row, 1, placed.as_mut_ptr(), 1, runs.as_mut_ptr(), 1,
+                                 std::ptr::null_mut(), 0, std::ptr::null_mut(), 0);
         assert_eq!((lay.laid, lay.lines, row.length), (false, 0, 0));
     }
     assert!(loom_bridge_free(next.id) && loom_bridge_free(other));

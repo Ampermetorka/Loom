@@ -333,16 +333,20 @@ public struct LoomClusterBreaker {
         return LoomClusterLine(row, placed: placed, runs: runs, styles: text.styles, breaker: self)
     }
 
-    func lay(_ ask: LoomLabelAsk, rows: Int, places: Int, mark: (_ at: Int, _ styled: Bool) -> LoomClusterLine) -> (answer: LoomLabelLay, rows: ArraySlice<LoomLabelRow>, lines: [LoomClusterLine])? {
+    func lay(_ ask: LoomLabelAsk, options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [], wants: [LoomLabelWant] = [], rows: Int, places: Int,
+             mark: (_ at: Int, _ styled: Bool) -> LoomClusterLine) -> (answer: LoomLabelLay, rows: ArraySlice<LoomLabelRow>, lines: [LoomClusterLine], boxes: [LoomBlockBackdrop], spots: [LoomWantedSpot])? {
         var rows = [LoomLabelRow](repeating: LoomLabelRow(), count: rows)
         var placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: places)
         var runs = [LoomLabelRun](repeating: LoomLabelRun(), count: places)
+        var boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: blocks.count)
+        var spots = [LoomWantedSpot](repeating: LoomWantedSpot(), count: wants.count)
         var wanted = NSRange(), letters: [LoomLabelLetter] = []
         var marked: LoomClusterLine?
         var answer = LoomLabelLay()
         while true {
             let held = LoomLabelMark(id: marked?.breaker.id ?? 0, start: marked.map { $0.characterRange.location - $0.shift } ?? 0, length: marked?.characterRange.length ?? 0)
-            answer = call { loom_label_lay($0, ask, held, wanted.location, wanted.length, letters, letters.count, &rows, rows.count, &placed, placed.count, &runs, runs.count) }
+            answer = call { loom_label_lay($0, ask, held, options, options.count, blocks, blocks.count, wants, wants.count, wanted.location, wanted.length, letters, letters.count,
+                                           &rows, rows.count, &placed, placed.count, &runs, runs.count, &boxes, boxes.count, &spots, spots.count) }
             let next = NSRange(location: answer.wantedStart, length: answer.wantedLength)
             if next.length > 0, next != wanted {
                 wanted = next
@@ -353,6 +357,8 @@ public struct LoomClusterBreaker {
                 rows = [LoomLabelRow](repeating: LoomLabelRow(), count: answer.lines)
                 placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: answer.glyphs)
                 runs = [LoomLabelRun](repeating: LoomLabelRun(), count: answer.runs)
+                boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: answer.boxes)
+                spots = [LoomWantedSpot](repeating: LoomWantedSpot(), count: answer.spots)
             } else {
                 break
             }
@@ -363,8 +369,9 @@ public struct LoomClusterBreaker {
         let found = rows.prefix(answer.lines)
         return (answer, found, found.map { row in
             defer { (glyph, run) = (glyph + row.glyphs, run + row.runs) }
+            if row.isMark, let marked { return marked }
             return LoomClusterLine(row, placed: Array(placed[glyph..<glyph + row.glyphs]), runs: Array(runs[run..<run + row.runs]), styles: styles, breaker: self, mark: row.isCut ? marked : nil)
-        })
+        }, Array(boxes.prefix(answer.boxes)), Array(spots.prefix(answer.spots)))
     }
 
     public func rest(at start: Int, offset: Double? = nil) -> LoomClusterLine {
