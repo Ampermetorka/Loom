@@ -64,7 +64,11 @@ impl Scalar {
     fn nonstarter(self) -> bool {
         matches!(self.value, 0x21 | 0x2c | 0x2e | 0x3a | 0x3b | 0x3f | 0x2025 | 0x2026 |
             0x3001 | 0x3002 | 0x3005 | 0x309d | 0x309e | 0x30fb | 0x30fd | 0x30fe |
-            0xff01 | 0xff0c | 0xff0e | 0xff1a | 0xff1b | 0xff1f)
+            0xff01 | 0xff0c | 0xff0e | 0xff1a | 0xff1b | 0xff1f |
+            0x203c | 0x2047..=0x2049 | 0x301c | 0x303b | 0x303c | 0x309b | 0x309c | 0x30a0 |
+            0x3041 | 0x3043 | 0x3045 | 0x3047 | 0x3049 | 0x3063 | 0x3083 | 0x3085 | 0x3087 | 0x308e | 0x3095 | 0x3096 |
+            0x30a1 | 0x30a3 | 0x30a5 | 0x30a7 | 0x30a9 | 0x30c3 | 0x30e3 | 0x30e5 | 0x30e7 | 0x30ee | 0x30f5 | 0x30f6 |
+            0x30fc | 0x31f0..=0x31ff)
     }
 
     fn allows_break(self, whitespace: bool, next: Option<&Self>) -> bool {
@@ -476,6 +480,19 @@ mod tests {
         assert_eq!(breaks("春（天）𠀀。中"), [1, 4, 7, 8]);
         assert_eq!(breaks("1-2 ab-c\u{ad}d\u{200b}"), [4, 7, 9, 11]);
         assert_eq!(breaks("中\u{2060}中\u{feff}文"), [5]);
+    }
+
+    #[test]
+    fn a_japanese_line_never_starts_with_a_small_kana_or_a_length_mark() {
+        for (text, held) in [
+            ("ちょ", 0), ("待っ", 0), ("きゃ", 0), ("ぁぃ", 0), ("コー", 0), ("シェ", 0),
+            ("ファ", 0), ("ヴヵ", 0), ("時〜", 0), ("何‼", 0), ("ㇰㇱ", 0),
+        ] {
+            assert!(!shaped(text, None)[held].allowed(), "{text}");
+        }
+        for text in ["ちよ", "きや", "コア", "漢字", "っち", "ー長"] {
+            assert!(shaped(text, None)[0].allowed(), "{text}");
+        }
     }
 
     #[test]
