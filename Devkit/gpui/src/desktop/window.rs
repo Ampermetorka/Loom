@@ -253,6 +253,17 @@ fn private_scene() -> bool {
     PENDING.with_borrow(|p| p.rust_guarded) && protected_surface()
 }
 
+fn forget_private() {
+    NEXT.with_borrow_mut(|next| next.take_if(|next| next.private_scene));
+    SHOWN.with_borrow_mut(|shown| {
+        if let Some(shown) = shown.as_mut().filter(|shown| shown.private_scene) {
+            (shown.scene, shown.source, shown.steps, shown.paint) = (stage::Scene::default(), None, None, PaintState::Required);
+        }
+    });
+    #[cfg(feature = "desktop")]
+    RUST_PAGE.with_borrow_mut(|pages| pages.confirm_shield(false));
+}
+
 fn raise_shield(window: &mut Window, cx: &mut App) {
     let covered = shield::secured();
     shield::settle(window, cx, panes::shield(true));
@@ -1030,7 +1041,7 @@ fn await_frame(window: &mut Window, cx: &App) {
 
 fn defer_page_updates(window: &mut Window, cx: &mut App) -> bool {
     if access::is_active() || field::moved() { return false; }
-    let eligible = |s: &Shown| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
+    let eligible = |s: &Shown| s.paint == PaintState::Current && s.is_open()
         && s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window);
     if NEXT.with_borrow(|next| next.as_ref().is_some_and(|s| eligible(s) && s.scene.finger_sample().is_some())) {
         request_frame(window, cx);
@@ -1179,12 +1190,12 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, paint: PaintState::Current, ..shown }));
         return window.refresh();
     }
-    if prepared.is_some() && contact::flight::FLIGHT.get().is_some() && !private_scene {
+    if prepared.is_some() && contact::flight::FLIGHT.get().is_some() && shown.is_open() {
         let steps = Some(Rc::new(stage::Steps::refill(&scene, shown.steps.as_deref(), shown.scale, cx)));
         NEXT.set(Some(Shown { scene, source, steps, ..shown }));
         return;
     }
-    let covered = shown.paint == PaintState::Current && !private_scene && shown.private_page.is_none()
+    let covered = shown.paint == PaintState::Current && shown.is_open()
         && !shown.is_marked && scene.same_cover(&shown.scene, shown.scale);
     let unchanged = match shown.paint {
         PaintState::Current => covered || scene.looks_like(&shown.scene)
@@ -1193,7 +1204,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         PaintState::Required | PaintState::Text => false,
     };
     let same_strip = !unchanged && shown.paint == PaintState::Current && !shown.is_marked
-        && !private_scene && shown.private_page.is_none() && scene.same_strip(&shown.scene, window);
+        && shown.is_open() && scene.same_strip(&shown.scene, window);
     if (unchanged || same_strip) && !field::moved() && !access::changed() {
         if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.feedback)) {
             frame_log::count(frame_log::Work::Suppressed);
@@ -1256,7 +1267,7 @@ pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Ar
     if !can_play_image(id) { return false; }
     let Some(queued) = NEXT.with(|slot| slot.try_borrow().ok().map(|s| s.clone())) else { return false };
     let Some(mut shown) = queued.or_else(|| SHOWN.with(|slot| slot.try_borrow().ok()?.clone())) else { return false };
-    if shown.private_scene || shown.private_page.is_some() || shown.paint != PaintState::Current { return false; }
+    if !shown.is_open() || shown.paint != PaintState::Current { return false; }
     let Some((inside, visible)) = shown.scene.replace_picture(old, image, change.unwrap_or_default()) else { return false };
     if visible && !inside && !shown.steps.as_ref().is_some_and(|steps| steps.plays(&shown.scene)) { shown.steps = None; }
     shown.source = None;
@@ -1277,7 +1288,7 @@ pub(super) fn received_frames(watching: &[(u64, u64)], delivered: bool, outline:
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
     let Some(visible) = target.with_borrow_mut(|shown| {
-        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
+        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && s.is_open() && !s.scene.handing_over())?;
         s.scene.received_frames(watching, delivered, outline)
     }) else { return false };
     if visible && !queued && !FOLLOWING.get() && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
@@ -1291,7 +1302,7 @@ pub(super) fn update_inline(key: u64, data: std::sync::Arc<gpui::RenderImage>) -
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
     let Some(changed) = target.with_borrow_mut(|shown| {
-        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
+        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && s.is_open() && !s.scene.handing_over())?;
         s.scene.update_inline(key, data, s.scale, queued)
     }) else { return false };
     if !changed { return true; }
@@ -1307,7 +1318,7 @@ pub fn release_scroll(band: stage::ScrollBand) -> bool {
         return false;
     }
     SHOWN.with_borrow_mut(|shown| {
-        let shown = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none())?;
+        let shown = shown.as_mut().filter(|s| s.paint == PaintState::Current && s.is_open())?;
         shown.scene.release(band)?;
         shown.steps = None;
         Some(())
@@ -1330,6 +1341,10 @@ fn next_look() -> Option<f64> {
 }
 
 impl Shown {
+    fn is_open(&self) -> bool {
+        self.private_page.is_none() && (!self.private_scene || protected_surface())
+    }
+
     fn finish_navigation(&mut self) {
         if !self.scene.advancing() && self.scene.finger_sample().is_none() && !self.scene.held_by_finger() {
             self.paint = self.scene.finish_navigation().map_or(PaintState::Required, PaintState::Faded);
@@ -1618,6 +1633,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if pending.rust_guarded {
         raise_shield(window, cx);
     } else if let Some(wanted) = pending.shield {
+        if !wanted && panes::is_shielded() { forget_private(); }
         shield::settle(window, cx, panes::shield(wanted));
     }
     if let Some(title) = pending.title {
@@ -1860,12 +1876,12 @@ impl Page {
         let next = NEXT.with_borrow_mut(|next| next.take_if(|s| {
             s.window == window.window_handle() && s.view == window.current_view()
                 && s.viewport == page_size(window) && s.scale == window.scale_factor()
-                && s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
+                && s.paint == PaintState::Current && s.is_open()
                 && !s.is_marked && !stage::SHOWS_DAMAGE.get()
                 && !PENDING.with_borrow(|p| p.rust_guarded || p.shield.is_some())
                 && !field::moved() && !access::is_behind(window)
                 && SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|old| {
-                    old.bounds == s.bounds && old.paint == PaintState::Current && !old.private_scene && old.private_page.is_none()
+                    old.bounds == s.bounds && old.paint == PaintState::Current && old.is_open()
                         && s.scene.shares_strip(&old.scene) && !s.scene.cursor_differs(&old.scene)
                         && s.steps.as_ref().zip(old.steps.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
                 }))
@@ -2344,7 +2360,7 @@ fn drag_page(dx: f32, window: &Window, cx: &mut App) -> bool {
     let pending = NEXT.with_borrow(Option::is_some);
     let source = if pending { &NEXT } else { &SHOWN };
     let Some(mut next) = source.with_borrow(|shown| shown.as_ref()
-        .filter(|s| s.scene.finger_sample().is_some() && s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
+        .filter(|s| s.scene.finger_sample().is_some() && s.paint == PaintState::Current && s.is_open()
             && s.window == window.window_handle() && s.viewport == page_size(window) && s.scale == window.scale_factor()).cloned())
     else { return false };
     if next.scene.drag_page(f64::from(dx), frame_time(cx), pending).is_none() { return false; }
@@ -2586,6 +2602,8 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         report_presence(window);
         if visibility.is_visible() {
             window.refresh();
+        } else {
+            forget_private();
         }
     });
     let activation = cx.observe_window_activation(window, move |_, window, cx| {

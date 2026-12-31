@@ -3437,6 +3437,91 @@ fn a_loop_in_a_hosted_list_repaints_only_its_picture_and_sleeps_out_of_view() {
     });
 }
 
+const GUARDED: &str = r##"ScrollView { VStack(spacing: 0, alignment: .leading) {
+    Media("frames:k:loop").frame(width: 16, height: 16).preventsCapture()
+    Rect().fill("#3390ec").frame(width: 60, height: 400)
+} }.fillWidth().fillHeight()"##;
+
+fn keeps_private() -> bool {
+    let holds = |slot: &'static std::thread::LocalKey<RefCell<Option<Shown>>>| {
+        slot.with_borrow(|shown| shown.as_ref().is_some_and(|s| s.private_scene && (s.scene.len() > 0 || s.steps.is_some())))
+    };
+    holds(&SHOWN) || holds(&NEXT) || RUST_PAGE.with_borrow(|pages| pages.keeps_guarded())
+}
+
+fn play_guarded(check: impl FnOnce(&mut Stand)) {
+    play_hosted(GUARDED, |stand| {
+        super::super::shield::tests::raise();
+        scroll_hosted(stand, 0);
+        assert!(protected_surface() && keeps_private());
+        check(stand);
+        super::super::shield::tests::is_wanted();
+    });
+}
+
+#[test]
+fn a_guarded_loop_plays_from_kept_parts_only_while_the_shield_is_up() {
+    play_guarded(|stand| {
+        let before = stand.pixels();
+        for tick in 1..=12 {
+            play_tick(stand, 10. + f64::from(tick) / 90.);
+            assert!(protected_surface());
+        }
+        let after = stand.pixels();
+        assert_eq!(before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count(), 16 * 16);
+        assert_eq!(paints_in_a_second(stand, 13), (0, 10));
+        assert!(protected_surface());
+        super::super::shield::tests::is_wanted();
+        assert!(!SHOWN.with_borrow(|shown| shown.as_ref().unwrap().is_open()));
+        let staged = stand.painted().0;
+        for tick in 103..=125 { play_tick(stand, 10. + f64::from(tick) / 90.); }
+        assert!(stand.painted().0 > staged);
+        assert!(!SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|s| s.private_scene)));
+    });
+}
+
+#[test]
+fn guarded_parts_go_when_the_item_leaves_the_screen() {
+    play_guarded(|stand| {
+        scroll_hosted(stand, 280);
+        stand.cx.run_until_parked();
+        assert!(!protected_surface() && !keeps_private());
+    });
+}
+
+#[test]
+fn guarded_parts_go_when_the_window_is_hidden() {
+    play_guarded(|stand| {
+        let whole = stand.pixels();
+        let platform = stand.cx.platform().window(stand.window).unwrap();
+        platform.simulate_visibility_change(gpui::WindowVisibility::Hidden);
+        assert!(!keeps_private());
+        let staged = stand.painted().0;
+        for tick in 1..=30 { play_tick(stand, 10. + f64::from(tick) / 90.); }
+        assert_eq!(stand.painted().0, staged);
+        assert!(!keeps_private());
+        TEST_TIME.set(Some(10.));
+        platform.simulate_visibility_change(gpui::WindowVisibility::Visible);
+        stand.repaint();
+        assert!(stand.pixels() == whole);
+    });
+}
+
+#[test]
+fn guarded_parts_go_when_a_lock_screen_replaces_the_page() {
+    extern "C" fn locked(_: f32, _: f32, _: f32, _: f64) {
+        loom_quad(0., 0., 120., 90., 0., 0., 0., 0., 0x1c2733ff, 0., 0);
+        loom_host_shield(false);
+    }
+    play_guarded(|stand| {
+        install_hooks(locked, mouse, scroll, key);
+        stand.repaint();
+        stand.cx.run_until_parked();
+        assert!(!protected_surface() && !keeps_private());
+        install_hooks(draw_hosted, mouse, scroll, key);
+    });
+}
+
 #[test]
 fn a_picture_that_reports_its_loops_builds_its_page_once_for_every_picture() {
     play_hosted(r##"ScrollView { VStack(spacing: 0, alignment: .leading) {
