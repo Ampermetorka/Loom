@@ -2,12 +2,16 @@ import Foundation
 
 package protocol OverlayWindowHost: AnyObject {
     associatedtype Content: AnyObject
+    associatedtype Target: AnyObject
     var contentView: Content? { get set }
     func disableScreenUpdatesUntilFlush()
+    func orderFrontRegardless()
+    func orderOverlay(above window: Target)
+    func takeOverlayKey()
 }
 
 package final class OverlayPresentation<View: LoomHost, Window: OverlayWindowHost>
-where Window.Content == View {
+where Window.Content == View, Window.Target == Window {
     package let content: View
     package let window: Window
     private let parent: (View) -> View?
@@ -37,6 +41,13 @@ where Window.Content == View {
         self.restore = restore
     }
 
+    package func show(above target: Window?, takesKey: Bool) {
+        window.disableScreenUpdatesUntilFlush()
+        if let target { window.orderOverlay(above: target) }
+        else { window.orderFrontRegardless() }
+        if takesKey { window.takeOverlayKey() }
+    }
+
     package func borrow(_ hosted: View, at frame: CGRect) {
         if !borrowed.contains(hosted) {
             let contentWindow = owner(hosted).flatMap { $0.contentView === hosted ? $0 : nil }
@@ -49,6 +60,10 @@ where Window.Content == View {
     }
 
     package var lastFirst: [View] { borrowed.lastFirst }
+
+    package func release(_ hosted: View) {
+        if borrowed.release(hosted) { hosted.removeFromSuperview() }
+    }
 
     package func giveBack(_ hosted: View) {
         guard let (place, frame) = borrowed.giveBack(hosted, siblings: children) else { return }

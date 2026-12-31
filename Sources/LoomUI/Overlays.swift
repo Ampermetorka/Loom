@@ -28,6 +28,8 @@ public final class LoomOverlayWindow: LoomOverlayPanel {
         super.init(content: view, screenFrame: screenFrame, level: level)
     }
 
+    public override func update() { view.updateNow() }
+
     public override func stopFollowing(_ hosted: LoomKeyframeTarget) { view.stopMirroringKeyframes(onto: hosted) }
 
     public func rect(ofElement id: String) -> CGRect? {
