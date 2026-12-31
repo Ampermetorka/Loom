@@ -34,6 +34,19 @@ fn descriptions(found: &[CompileError]) -> Vec<String> {
 }
 
 #[test]
+fn padding_warns_only_after_a_fixed_frame_on_the_same_axis() {
+    let found = warnings(r#"Text("a").frame(height: 20).padding(bottom: 4)"#);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("margin"));
+    let quiet = warnings(
+        r#"Text("a").padding(bottom: 4).frame(height: 20)
+Text("b").frame(width: 20).padding(top: 4)
+Text("c").frame(maxWidth: 20).padding(4)"#,
+    );
+    assert!(quiet.is_empty(), "{quiet:?}");
+}
+
+#[test]
 fn misspelled_effect_options_are_reported() {
     for (modifier, column, message) in [
         (

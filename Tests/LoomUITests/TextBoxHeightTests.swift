@@ -27,14 +27,4 @@ final class TextBoxHeightTests: XCTestCase {
     func testCssLineHeightKeepsNoTrailingSpacing() throws {
         XCTAssertEqual(try textHeight("Text(\"A\\nB\").font(size: 13).lineHeight(points: 20)"), 40)
     }
-
-    func testPaddingAfterFixedFrameWarns() throws {
-        var warnings: [CompileError] = []
-        _ = try LoomCompiler.compile("Text(\"a\").frame(height: 20).padding(bottom: 4)", warnings: { warnings.append($0) })
-        XCTAssertEqual(warnings.count, 1)
-        XCTAssertTrue(warnings[0].message.contains("margin"))
-        warnings = []
-        _ = try LoomCompiler.compile("Text(\"a\").padding(bottom: 4).frame(height: 20)\nText(\"b\").frame(width: 20).padding(top: 4)\nText(\"c\").frame(maxWidth: 20).padding(4)", warnings: { warnings.append($0) })
-        XCTAssertTrue(warnings.isEmpty, "\(warnings)")
-    }
 }
