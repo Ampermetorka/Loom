@@ -381,3 +381,26 @@ ZStack(alignment: .topLeading) {
     pass(&mut screen, 1. / 60.);
     assert_eq!(anchor(&mut screen), Some(initial));
 }
+
+#[test]
+fn an_invisible_tooltip_does_not_hide_a_visible_one_under_it() {
+    let mut found = Vec::new();
+    for (suffix, parent) in [(".opacity(shown ? 1 : 0)", ""), ("", ".opacity(shown ? 1 : 0)")] {
+        let mut screen = open_tip(&format!(r#"
+state shown = true
+ZStack {{
+    Rect().frame(width: 200, height: 200).tooltip("Below")
+    ZStack {{ Rect().frame(width: 200, height: 200).tooltip("Above"){suffix} }}{parent}
+}}
+"#), 200., 200.);
+        move_to(&mut screen, 20., 20., false);
+        pass(&mut screen, 1.1);
+        assert_eq!(tip_text(&screen).as_deref(), Some("Above"));
+        screen.set("shown", Input::Bool(false));
+        pass(&mut screen, 0.1);
+        move_to(&mut screen, 21., 20., false);
+        pass(&mut screen, 1.1);
+        found.push((tip_text(&screen), screen.page.tooltip_at(at(21., 20.)).unwrap().map(str::to_owned)));
+    }
+    assert_eq!(found, vec![(Some("Below".to_owned()), Some("Below".to_owned())); 2]);
+}

@@ -229,7 +229,7 @@ impl Pinch {
     }
 }
 
-fn is_hidden(nodes: &[HitNode], id: u32) -> bool {
+pub(super) fn is_hidden(nodes: &[HitNode], id: u32) -> bool {
     std::iter::successors(Some(id), |&child| nodes.get(child as usize)?.parent.filter(|&p| p < child))
         .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden || node.invisible))
 }
@@ -3746,7 +3746,10 @@ impl Controls {
                         color: t.hover_color,
                         content: t.state_content,
                         scrub: t.scrub_hover && t.control.kind == Kind::Slider,
-                        tooltip: t.tooltip.is_some(),
+                        tooltip: t.tooltip.is_some()
+                            && questions & 64 != 0
+                            && targets.targets[6].is_none()
+                            && !is_hidden(scene.tree.nodes, hit.instance),
                         ..Default::default()
                     });
                 }

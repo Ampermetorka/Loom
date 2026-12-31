@@ -2940,6 +2940,7 @@ impl ControlPage {
             targets
                 .get(hit.instance as usize)
                 .is_some_and(|t| t.tooltip.is_some())
+                && !super::batch::is_hidden(tree.nodes, hit.instance)
         })?;
         let target = self.targets.get(hit.instance as usize)?;
         (!target.control.busy).then_some(hit.instance)
