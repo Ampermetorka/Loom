@@ -186,12 +186,14 @@ pub struct StretchTick {
 pub struct StretchStep {
     state: LoomBridgeAnswer,
     offset: f64,
+    settling: bool,
 }
 
 impl StretchStep {
     pub const EMPTY: Self = Self {
         state: REFUSED_ANSWER,
         offset: f64::NAN,
+        settling: false,
     };
 }
 
@@ -230,14 +232,12 @@ pub fn advance(id: u64, input: StretchTick) -> StretchStep {
         5 => output = state.settled_offset(now).unwrap_or(f64::NAN),
         _ => return StretchStep::EMPTY,
     }
+    let settling = state.settling.is_some();
     StretchStep {
         state: keep(|_: &Stretch| 0, || Some(state)),
         offset: output,
+        settling,
     }
-}
-
-pub fn settling(id: u64) -> bool {
-    with::<Stretch, _>(id, |s| s.settling.is_some()).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -862,18 +862,13 @@ pub struct TurnStep {
     hold: bool,
     release: bool,
     reset: bool,
+    latched: bool,
 }
 
 const LATCHED: InstanceId = InstanceId(1);
 
 pub fn router() -> LoomBridgeAnswer {
     keep(|_| 0, || Some(Mutex::new(stretch::StripWheel::default())))
-}
-
-pub fn lookup(id: u64, phase: u64, momentum: u64) -> Option<bool> {
-    let handle = find::<Mutex<stretch::StripWheel>>(id)?;
-    let state = handle.lock().ok()?;
-    Some(state.needs_target(EventPhase(phase), EventPhase(momentum)))
 }
 
 pub fn turn(id: u64, t: TurnInput) -> Option<TurnStep> {
@@ -911,6 +906,7 @@ pub fn turn(id: u64, t: TurnInput) -> Option<TurnStep> {
     out.clear = s.buffered().is_empty() || (out.hold && s.buffered().len() == 1);
     out.release = !earlier.is_empty();
     out.reset = stretch::StripWheel::starts(e.phase) || out.release;
+    out.latched = s.is_latched();
     Some(out)
 }
 
@@ -918,7 +914,6 @@ pub fn turn(id: u64, t: TurnInput) -> Option<TurnStep> {
 fn undecided_horizontal_routes_release_the_native_events_on_a_vertical_move() {
     let id = router().id;
     let phase = EventPhase::BEGAN.0;
-    assert_eq!(lookup(id, phase, 0), Some(true));
     let send = |phase, y| {
         turn(
             id,
@@ -936,11 +931,10 @@ fn undecided_horizontal_routes_release_the_native_events_on_a_vertical_move() {
         .unwrap()
     };
     let start = send(phase, 0.);
-    assert!(start.target && start.hold && start.clear && start.keep);
-    assert_eq!(lookup(id, 4, 0), Some(false));
+    assert!(start.target && start.hold && start.clear && start.keep && start.latched);
     assert!(!send(4, 0.).clear);
     let end = send(4, 9.);
-    assert!(end.release && end.clear && !end.hold && !end.target);
+    assert!(end.release && end.clear && !end.hold && !end.target && end.latched);
     assert!(crate::free(id));
 }
 

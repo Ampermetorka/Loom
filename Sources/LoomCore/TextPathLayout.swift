@@ -1,5 +1,6 @@
 import CLoomBridge
 import Foundation
+import LoomBridge
 import LoomGeometry
 
 extension CGRect {
@@ -123,24 +124,21 @@ public enum LoomTextPathLayout {
             let rect = spec.rect ?? CGRect(origin: .zero, size: bounds.size)
             let input = LoomVectorTextPath(rect: rect.pathVectorRect, radius: spec.radius, offset: spec.offset,
                                            speed: spec.speed, inset: spec.inset, copies: Int64(spec.copies))
-            let frames = loom_text_path_frames(input, animate)
             let letters = clusters.map { LoomVectorCluster(distance: $0.distance, copy: Int64($0.copy)) }
-            var samples = [LoomVectorSample](repeating: .init(), count: letters.count + frames)
-            let plan = loom_vector_plan(input, letters, letters.count, animate, incomingCarried, &samples, samples.count)
-            guard plan.state == LOOM_BRIDGE_DONE else { return nil }
-            placed = spec
-            carried = plan.carried
-            animatedFrom = nil
-            let places = samples.prefix(letters.count)
-            let placements = places.map { StaticPlacement(point: CGPoint(x: $0.point.0, y: $0.point.1), angle: $0.angle) }
+            let plan = loom_vector_plan(input, letters, letters.count, animate, incomingCarried)
+            guard plan.state == LOOM_BRIDGE_DONE, var reader = (try? plan.samples.bytes()).map({ LoomRustReader($0) }),
+                  let samples = reader.items(minimum: 32, { r -> (CGPoint, Double, Double)? in
+                      guard let x = r.double(), let y = r.double(), let angle = r.double(), let time = r.double() else { return nil }
+                      return (CGPoint(x: x, y: y), angle, time)
+                  }), samples.count == letters.count + plan.frames else { return nil }
+            placed = spec; carried = plan.carried; animatedFrom = nil
+            let places = samples.prefix(letters.count), placements = places.map { StaticPlacement(point: $0.0, angle: $0.1) }
             var animation: AnimationPlan?
-            if frames > 0 {
+            if plan.frames > 0 {
                 let track = samples.dropFirst(letters.count)
-                let points = track.map { CGPoint(x: $0.point.0, y: $0.point.1) }
-                let angles = track.map { $0.angle }, times = track.map { $0.time }
                 animatedFrom = now()
-                animation = AnimationPlan(steps: frames - 1, duration: plan.duration, points: points, angles: angles,
-                                          keyTimes: times, timeOffsets: places.map { $0.time })
+                animation = AnimationPlan(steps: plan.frames - 1, duration: plan.duration, points: track.map(\.0),
+                                          angles: track.map(\.1), keyTimes: track.map(\.2), timeOffsets: places.map(\.2))
             }
             return PlacementPlan(carried: self.carried, placements: placements, animation: animation)
         }

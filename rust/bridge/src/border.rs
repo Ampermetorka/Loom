@@ -483,10 +483,10 @@ extern "C" fn loom_vector_scaling(text: *const u8, length: usize, scaling: *mut 
     fill(text, length, scaling, 1, crate::vectors::scaling)
 }
 
-use crate::vectors::{LoomVectorPlan, LoomVectorSample, LoomVectorTableEntry};
+use crate::vectors::{LoomVectorPlan, LoomVectorTableEntry};
 use loom_vectors::text_path::{self, Cluster, Glyph, Layout, Pen, TextBox, TextPath};
 
-numbers!(Cluster Glyph Layout Pen LoomVectorSample);
+numbers!(Cluster Glyph Layout Pen);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_vector_table_open(bytes: *const u8, length: usize) -> LoomBridgeAnswer {
@@ -570,8 +570,6 @@ extern "C" fn loom_vector_plan(
     count: usize,
     animate: bool,
     carried: f64,
-    output: *mut LoomVectorSample,
-    length: usize,
 ) -> LoomVectorPlan {
     guard(
         LoomVectorPlan {
@@ -579,16 +577,15 @@ extern "C" fn loom_vector_plan(
             ..Default::default()
         },
         || {
-            let mut result = LoomVectorPlan::default();
-            result.state = fill(clusters, count, output, length, |clusters, output| {
-                if let Some(plan) = crate::vectors::plan(path, clusters, animate, carried, output) {
-                    result = plan;
-                    true
-                } else {
-                    false
-                }
-            });
-            result
+            lend(clusters, count, |clusters| {
+                let Some(clusters) = clusters else {
+                    return LoomVectorPlan {
+                        state: REFUSED,
+                        ..Default::default()
+                    };
+                };
+                crate::vectors::plan(path, clusters, animate, carried)
+            })
         },
     )
 }
@@ -3728,13 +3725,13 @@ extern "C" fn loom_picture_tiles_open() -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_stale(id: u64) -> bool {
-    guard(false, || crate::picture_layer::tiles::with(id, |t| t.stale()))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_invalidate(id: u64, whole: bool, rect: crate::picture_layer::Rect) {
-    guard((), || crate::picture_layer::tiles::with(id, |t| t.invalidate((!whole).then(|| rect.into()))))
+extern "C" fn loom_picture_tiles_invalidate(id: u64, whole: bool, rect: crate::picture_layer::Rect) -> bool {
+    guard(false, || {
+        crate::picture_layer::tiles::with(id, |t| {
+            t.invalidate((!whole).then(|| rect.into()));
+            t.stale()
+        })
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -4237,8 +4234,7 @@ control_calls! {
     fn loom_host_keyframes(input:*const u8,count:usize,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         short_answer(lend(input, count, |input| crate::page::keyframes::frames(input?)), out, capacity)
     };
-    fn loom_clock_timeline_new() -> u64 = 0, clock::create();
-    fn loom_clock_timeline_free(handle:u64) -> bool = false, clock::destroy(handle);
+    fn loom_clock_timeline_new() -> LoomBridgeAnswer = FAILED_ANSWER, clock::create();
     fn loom_curve_name(text:*const u8,count:usize,timing:bool) -> ParsedCurve = ParsedCurve::default(),
         lend_optional(text, count, |bytes| ParsedCurve::name(bytes, timing));
     fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
@@ -4351,7 +4347,6 @@ control_calls! {
 
 control_calls! {
     fn loom_stretch_advance(id:u64,tick:scroll::StretchTick) -> scroll::StretchStep = scroll::StretchStep::EMPTY, scroll::advance(id,tick);
-    fn loom_stretch_settling(id:u64) -> bool = false, scroll::settling(id);
     fn loom_glide_new(time:f64,anchor:f64,velocity:f64,edges:ScrollEdges,scale:f64,phase:f64,period:f64) -> GlideResult = GlideResult::MISSING, scroll::glide(time,anchor,velocity,edges,scale,phase,period);
     fn loom_glide_offset(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.offset(time)).unwrap_or_default();
     fn loom_glide_speed(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.speed(time)).unwrap_or_default();
@@ -5003,7 +4998,6 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
 
 control_calls! {
     fn loom_horizontal_open() -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router();
-    fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64) -> bool = false, scroll::lookup(id,phase,momentum).unwrap_or(false);
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
 }
 
@@ -5035,7 +5029,7 @@ extern "C" fn loom_menu_typed(text:*const u8,count:usize)->menu::Span {
     guard(menu::Span::default(), || if count > 1_048_576 { menu::Span::default() } else { shown_string(text, count, |s| Some(menu::typed_span(s))).unwrap_or_default() })
 }
 
-numbers!(split::LoomSplitInsets split::LoomSplitAct);
+numbers!(split::LoomSplitInsets);
 
 control_calls! {
     fn loom_split_new() -> LoomBridgeAnswer = FAILED_ANSWER, split::new();
@@ -5043,8 +5037,6 @@ control_calls! {
         lend(names, length, |names| lend(sizes, count, |sizes| lend(values, count, |values| split::set_tokens(id, names, sizes, values))));
     fn loom_split_tell(id:u64,page:u64,host:split::LoomSplitHost,ask:split::LoomSplitAsk,panes:*const split::LoomSplitInsets,count:usize) -> split::LoomSplitPlan = Default::default(),
         lend(panes, count, |panes| split::tell(id, page, host, ask, panes));
-    fn loom_split_acts(id:u64,acts:*mut split::LoomSplitAct,count:usize) -> bool = false, lend_written(acts, count, |acts| split::take_acts(id, acts));
-    fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
 }
 
 use loom_runtime::controls::editor_menu;

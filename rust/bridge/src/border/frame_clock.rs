@@ -1,7 +1,6 @@
 mod menu_panel;
 mod navigation;
 mod stack;
-mod text_path;
 
 use super::{Number, guard, lend, lend_mut, lend_written};
 use loom_animation_clock::{

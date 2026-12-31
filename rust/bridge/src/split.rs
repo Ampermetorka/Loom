@@ -257,12 +257,13 @@ pub struct LoomSplitPlan {
     pub(crate) handle: ControlRect,
     pub(crate) slot: ControlRect,
     pub(crate) backdrop: ControlRect,
+    pub(crate) acts: LoomBridgeAnswer,
     pub(crate) fixed_width: f64,
     pub(crate) corner: f64,
     pub(crate) resize_x: f64,
     pub(crate) resize_y: f64,
+    pub(crate) available: f64,
     pub(crate) fixed_count: usize,
-    pub(crate) act_count: usize,
     pub(crate) current: u64,
     pub(crate) docked: u64,
     pub(crate) mode: i64,
@@ -404,25 +405,38 @@ pub fn tell(
             host.now = now();
         }
         held.split.tell(host, ask.into(), &panes);
-        plan(&held.split)
+        plan(&mut held.split)
     });
     crate::page::follow_split(page, id);
     plan
 }
 
-pub fn take_acts(id: u64, output: Option<&mut [LoomSplitAct]>) -> bool {
-    with(id, |split| {
-        let Some(output) = output.filter(|output| output.len() == split.act_count()) else {
-            return false;
-        };
-        for (slot, act) in output.iter_mut().zip(split.take_acts()) {
-            *slot = act.into();
+fn encode_acts(split: &mut Split) -> LoomBridgeAnswer {
+    let count = split.act_count();
+    if count == 0 {
+        return LoomBridgeAnswer::default();
+    }
+    let mut bytes = Vec::with_capacity(4 + count * 59);
+    bytes.extend_from_slice(&(count as u32).to_le_bytes());
+    for act in split.take_acts() {
+        let act = LoomSplitAct::from(act);
+        let flags = u8::from(act.animated)
+            | u8::from(act.is_on) << 1
+            | u8::from(act.leaves) << 2
+            | u8::from(act.silent) << 3
+            | u8::from(act.is_current) << 4
+            | u8::from(act.empties) << 5
+            | u8::from(act.docks) << 6;
+        bytes.extend_from_slice(&[act.kind as u8, act.phase, flags]);
+        bytes.extend_from_slice(&act.pane.to_le_bytes());
+        for value in [act.frame.x, act.frame.y, act.frame.width, act.frame.height, act.leading, act.trailing] {
+            bytes.extend_from_slice(&value.to_le_bytes());
         }
-        true
-    })
+    }
+    crate::bytes(|| Some(bytes))
 }
 
-fn plan(split: &Split) -> LoomSplitPlan {
+fn plan(split: &mut Split) -> LoomSplitPlan {
     let (slot, backdrop) = (split.slot(), split.backdrop());
     let handle = rect(split.handle());
     let resize = split.resize_point(Point { x: handle.x + handle.width / 2., y: handle.y + handle.height / 2. });
@@ -431,12 +445,13 @@ fn plan(split: &Split) -> LoomSplitPlan {
         handle,
         slot: slot.map(rect).unwrap_or_default(),
         backdrop: backdrop.map(rect).unwrap_or_default(),
+        acts: encode_acts(split),
         fixed_width: split.fixed_leading_width(),
         corner: split.tokens().corner,
         resize_x: resize.x,
         resize_y: resize.y,
+        available: split.available(),
         fixed_count: split.fixed_count(),
-        act_count: split.act_count(),
         current: split.current().unwrap_or(0),
         docked: split.docked().unwrap_or(0),
         mode: split.mode() as i64 - 1,
@@ -450,6 +465,38 @@ fn plan(split: &Split) -> LoomSplitPlan {
         asks_cursor,
         cursor_left,
     }
+}
+
+#[cfg(test)]
+pub(crate) fn decode_acts(answer: LoomBridgeAnswer) -> Vec<LoomSplitAct> {
+    if answer.length == 0 {
+        return Vec::new();
+    }
+    let bytes = find::<Vec<u8>>(answer.id).unwrap();
+    assert!(crate::free(answer.id));
+    let count = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    let mut acts = Vec::with_capacity(count);
+    for chunk in bytes[4..].chunks_exact(59) {
+        let flags = chunk[2];
+        let f = |at: usize| f64::from_le_bytes(chunk[at..at + 8].try_into().unwrap());
+        acts.push(LoomSplitAct {
+            frame: ControlRect { x: f(11), y: f(19), width: f(27), height: f(35) },
+            leading: f(43),
+            trailing: f(51),
+            pane: u64::from_le_bytes(chunk[3..11].try_into().unwrap()),
+            kind: u32::from(chunk[0]),
+            phase: chunk[1],
+            animated: flags & 1 != 0,
+            is_on: flags & 2 != 0,
+            leaves: flags & 4 != 0,
+            silent: flags & 8 != 0,
+            is_current: flags & 16 != 0,
+            empties: flags & 32 != 0,
+            docks: flags & 64 != 0,
+        });
+    }
+    assert_eq!(acts.len(), count);
+    acts
 }
 
 #[cfg(test)]
@@ -507,24 +554,21 @@ pub(crate) mod tests {
         for (pane, min) in [(1, 300.), (2, 0.)] {
             let index = usize::from(pane == 2);
             let ask = LoomSplitAsk { kind: 1, pane, index, min, max: min, ..Default::default() };
-            tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index]));
+            let _ = decode_acts(tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index])).acts);
         }
         id
-    }
-
-    fn acts(id: u64, count: usize) -> Vec<LoomSplitAct> {
-        let mut acts = vec![LoomSplitAct::default(); count];
-        assert!(take_acts(id, Some(&mut acts)));
-        acts
     }
 
     #[test]
     fn the_plan_tells_the_resize_point_of_its_handle() {
         let id = two_panes();
         let left = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]));
+        let _ = decode_acts(left.acts);
         let middle = Point { x: left.handle.x + left.handle.width / 2., y: left.handle.y + left.handle.height / 2. };
         assert_eq!([left.resize_x, left.resize_y], [middle.x, middle.y]);
+        assert_eq!(left.available, 700.);
         let right = tell(id, 0, host(true), LoomSplitAsk::default(), Some(&[LIVE; 2]));
+        let _ = decode_acts(right.acts);
         let middle =
             Point { x: right.handle.x + right.handle.width / 2., y: right.handle.y + right.handle.height / 2. };
         let told = with(id, |split| split.resize_point(middle));
@@ -535,22 +579,23 @@ pub(crate) mod tests {
     #[test]
     fn the_list_of_one_step_is_taken_whole_and_once() {
         let id = two_panes();
-        let waiting = tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).act_count;
-        assert!(!take_acts(id, Some(&mut vec![LoomSplitAct::default(); waiting + 1])), "a list of another length");
-        assert!(!take_acts(id, None));
-        assert_eq!(acts(id, waiting).len(), waiting);
+        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).acts.length, 0);
         let plan = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]));
-        let kinds: Vec<_> = acts(id, plan.act_count).iter().map(|act| (act.kind, act.pane)).collect();
+        let kinds: Vec<_> = decode_acts(plan.acts).iter().map(|act| (act.kind, act.pane)).collect();
         assert_eq!(kinds, [(16, 1), (16, 2), (19, 0)], "slots, then the page");
-        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).act_count, 0);
+        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).acts.length, 0);
     }
 
     #[test]
     fn a_lost_pane_gives_its_width_back_before_the_answer() {
         let id = two_panes();
         let fix = || LoomSplitAsk { kind: 3, pane: 1, is_on: true, ..Default::default() };
-        assert_eq!(tell(id, 0, host(false), fix(), Some(&[LIVE; 2])).fixed_count, 1);
+        let first = tell(id, 0, host(false), fix(), Some(&[LIVE; 2]));
+        let _ = decode_acts(first.acts);
+        assert_eq!(first.fixed_count, 1);
         let gone = LoomSplitInsets { is_live: false, ..LIVE };
-        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[gone, LIVE])).fixed_count, 0);
+        let second = tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[gone, LIVE]));
+        let _ = decode_acts(second.acts);
+        assert_eq!(second.fixed_count, 0);
     }
 }

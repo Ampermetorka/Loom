@@ -77,6 +77,10 @@ impl Dock {
 }
 
 impl Split {
+    pub fn available(&self) -> f64 {
+        self.columns.available
+    }
+
     pub fn can_show_trailing(&self, width: f64, content_minimum: f64) -> bool {
         self.columns.available - width >= content_minimum
     }

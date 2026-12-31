@@ -123,9 +123,14 @@ public final class LoomSplit {
         let panes = insets ? entries.map { $0.pane.map { LoomSplitInsets($0.splitPaneInsets) } ?? LoomSplitInsets() } : []
         return split.use {
             plan = loom_split_tell($0, view.runtime.handle?.id ?? 0, host, ask, panes, panes.count)
-            guard plan.act_count > 0 else { return [] }
-            var acts = [LoomSplitAct](repeating: LoomSplitAct(), count: plan.act_count)
-            return loom_split_acts($0, &acts, acts.count) ? acts : []
+            guard plan.acts.length > 0, var reader = (try? plan.acts.bytes()).map({ LoomRustReader($0) }) else { return [] }
+            return reader.items(minimum: 59) { r in
+                guard let kind = r.byte(), let phase = r.byte(), let flags = r.byte(), let pane = r.integer(8),
+                      let frame = r.rect(), let leading = r.double(), let trailing = r.double() else { return nil }
+                return LoomSplitAct(frame: LoomControlRect(frame), leading: leading, trailing: trailing, pane: pane, kind: UInt32(kind), phase: phase,
+                                    animated: flags & 1 != 0, is_on: flags & 2 != 0, leaves: flags & 4 != 0, silent: flags & 8 != 0,
+                                    is_current: flags & 16 != 0, empties: flags & 32 != 0, docks: flags & 64 != 0)
+            } ?? []
         }
     }
 
@@ -393,9 +398,7 @@ public final class LoomSplit {
             sees_current: isDocked && current?.splitPaneView.visibleRect.isEmpty == false)
     }
 
-    public func canShowTrailing(width: CGFloat, minimumLeadingWidth: CGFloat) -> Bool {
-        split.use { loom_split_can_show($0, width, minimumLeadingWidth) }
-    }
+    public func canShowTrailing(width: CGFloat, minimumLeadingWidth: CGFloat) -> Bool { plan.available - width >= minimumLeadingWidth }
 
     private func step() {
         let steps = isStepping

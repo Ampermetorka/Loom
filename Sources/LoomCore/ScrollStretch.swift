@@ -19,18 +19,17 @@ public struct LoomScrollStretch {
     }
 
     private var rust: LoomBridgeObject?
+    public private(set) var isSettling = false
 
     @discardableResult
     private mutating func advance(_ action: UInt8, _ track: Track, _ offset: CGFloat, _ delta: CGFloat, _ scale: CGFloat, _ now: Double, event: LoomInputEvent? = nil) -> CGFloat {
         let tick = LoomStretchTick(track: track.edges, offset: offset, delta: delta, scale: scale, now: now, timestamp: event?.timestamp ?? 0, phase: UInt64(event?.eventPhase.rawValue ?? 0), action: action)
         let step = withExtendedLifetime(rust) { loom_stretch_advance(rust?.id ?? 0, tick) }
-        rust = try? LoomBridgeObject(step.state)
+        (rust, isSettling) = (try? LoomBridgeObject(step.state), step.settling)
         return step.offset
     }
 
     public init() {}
-
-    public var isSettling: Bool { rust?.use { loom_stretch_settling($0) } ?? false }
 
     package mutating func reset() { self = LoomScrollStretch() }
 

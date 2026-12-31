@@ -5,21 +5,19 @@
 
 typedef struct { double limit, length; bool top, bottom; } LoomScrollEdges;
 typedef struct { double x, y, offset, limit; uint64_t phase, momentum; bool precise, replayed, present, rendered, horizontal, passes, rtl, pager; } LoomTurnInput;
-typedef struct { bool target, keep, clear, hold, release, reset; } LoomTurnStep;
+typedef struct { bool target, keep, clear, hold, release, reset, latched; } LoomTurnStep;
 typedef struct { int64_t selected, count; double offset, width; bool disabled, rtl; } LoomPagingFrame;
 typedef struct { double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
 LoomBridgeAnswer loom_paging_open(uint64_t id);
 LoomPagingStep loom_paging_handle(uint64_t id, uint64_t phase, uint64_t momentum, double dx, double dy, double time, bool inverted, uint8_t answer, LoomPagingFrame frame);
 
 LoomBridgeAnswer loom_horizontal_open(void);
-bool loom_horizontal_lookup(uint64_t id, uint64_t phase, uint64_t momentum);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
 
 typedef struct { LoomBridgeAnswer plan; double anchor, velocity, finish, rest, bounce; } LoomGlideResult;
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
-typedef struct { LoomBridgeAnswer state; double offset; } LoomStretchStep;
+typedef struct { LoomBridgeAnswer state; double offset; bool settling; } LoomStretchStep;
 LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
-bool loom_stretch_settling(uint64_t id);
 LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);
 double loom_glide_offset(uint64_t id, double time);
 double loom_glide_speed(uint64_t id, double time);

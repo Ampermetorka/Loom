@@ -1,4 +1,5 @@
 import CLoomBridge
+import LoomBridge
 
 private extension [UInt64] {
     mutating func append(_ numbers: (Double, Double, Double, Double)) {
@@ -25,7 +26,8 @@ private extension [UInt64] {
 }
 
 package final class Clock {
-    package let clockHandle = loom_clock_timeline_new()
+    private let clock = try! LoomBridgeObject(loom_clock_timeline_new())
+    package var clockHandle: UInt64 { clock.id }
     private var slots = 0
     private var completions: [UInt64: (Bool) -> Void] = [:]
     private var reply: [UInt64] = [0, 0, 0]
@@ -34,7 +36,6 @@ package final class Clock {
     private var pending: [() -> Void] = []
 
     package init() {}
-    deinit { _ = loom_clock_timeline_free(clockHandle) }
 
     package var hasAnimations: Bool { reply[0] != 0 }
 
@@ -99,7 +100,7 @@ package final class Clock {
         let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + changes))
         if reply.count < needed { reply.append(contentsOf: repeatElement(0, count: max(reply.count, needed - reply.count))) }
         let bytes = reply.count * 8
-        let answer = loom_clock_timeline_step(clockHandle, input, input.count * 8, &reply, bytes)
+        let answer = clock.use { loom_clock_timeline_step($0, input, input.count * 8, &reply, bytes) }
         precondition(answer == LOOM_BRIDGE_DONE, "the clock refused a call")
     }
 

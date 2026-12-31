@@ -4,13 +4,7 @@ use loom_animation_clock::{
     Change, Frames, Keyframe, Kind, LayerId, LayerState, Output, Preset, Property,
     Timeline, Timing,
 };
-use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::sync::{Arc, Mutex, PoisonError};
 
 #[repr(C)]
 #[derive(Default)]
@@ -90,8 +84,6 @@ impl ParsedCurve {
     }
 }
 
-static LAST: AtomicU64 = AtomicU64::new(0);
-
 const HEADER: usize = 3;
 const LAYER: u64 = 0;
 const REMOVE: u64 = 1;
@@ -123,10 +115,10 @@ struct Held {
     changes: Vec<Change>,
 }
 
-static HELD: Mutex<BTreeMap<u64, Held>> = Mutex::new(BTreeMap::new());
-
-fn held<R>(work: impl FnOnce(&mut BTreeMap<u64, Held>) -> R) -> R {
-    work(&mut HELD.lock().unwrap_or_else(PoisonError::into_inner))
+fn held<R>(handle: u64, work: impl FnOnce(&mut Held) -> R) -> Option<R> {
+    let clock = crate::find::<Mutex<Held>>(handle)?;
+    let mut guard = clock.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(work(&mut guard))
 }
 
 struct Words<'a>(std::slice::Iter<'a, [u8; 8]>);
@@ -218,20 +210,18 @@ impl Words<'_> {
     }
 }
 
-pub(crate) fn create() -> u64 {
-    let handle = LAST.fetch_add(1, Ordering::Relaxed) + 1;
-    let made = Held {
-        continuing: Vec::new(),
-        timeline: Timeline::new(),
-        out: Output::default(),
-        changes: Vec::new(),
-    };
-    held(|all| all.insert(handle, made));
-    handle
-}
-
-pub(crate) fn destroy(handle: u64) -> bool {
-    held(|all| all.remove(&handle).is_some())
+pub(crate) fn create() -> crate::LoomBridgeAnswer {
+    crate::keep(
+        |_: &Mutex<Held>| 0,
+        || {
+            Some(Mutex::new(Held {
+                continuing: Vec::new(),
+                timeline: Timeline::new(),
+                out: Output::default(),
+                changes: Vec::new(),
+            }))
+        },
+    )
 }
 
 fn words_for(slots: usize, running: usize, changes: usize) -> usize {
@@ -241,17 +231,16 @@ fn words_for(slots: usize, running: usize, changes: usize) -> usize {
 pub use loom_animation_clock::FiniteTrack;
 
 pub fn window_track(clock: u64, place: u64, axis: u8, count: usize) -> Option<FiniteTrack> {
-    held(|clocks| {
-        let timeline = &clocks.get(&clock)?.timeline;
+    held(clock, |clock| {
+        let timeline = &clock.timeline;
         if timeline.running() != count { return None; }
         let layer = LayerId::new(place as u32, (place >> 32) as u32);
         timeline.finite_track(layer, *PROPERTIES.get(axis as usize)?)
-    })
+    })?
 }
 
 pub fn continue_window_track(clock: u64, place: u64, axis: u8, start: f64, shift: f64, target: f64, motion: loom_render::presentation::Motion) {
-    held(|clocks| {
-        let Some(clock) = clocks.get_mut(&clock) else { return };
+    held(clock, |clock| {
         let layer = LayerId::new(place as u32, (place >> 32) as u32);
         let Some(&property) = PROPERTIES.get(axis as usize) else { return };
         clock.continuing.retain(|c| c.layer != layer || c.property != property);
@@ -288,10 +277,7 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
     if !rest.is_empty() {
         return false;
     }
-    held(|all| {
-        let Some(held) = all.get_mut(&handle) else {
-            return false;
-        };
+    held(handle, |held| {
         let mut words = Words(chunks.iter());
         let Some(operation) = words.next() else {
             return false;
@@ -377,6 +363,7 @@ pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
         write(held, output);
         true
     })
+    .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -432,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_commit_and_an_advance_give_what_the_timeline_gives() {
-        let handle = create();
+        let handle = create().id;
         let id = layer_of(handle);
         let mut input = vec![
             COMMIT,
@@ -449,7 +436,7 @@ mod tests {
         assert_eq!((done[0], done[2]), (1, 0));
         assert_eq!(done[3], u64::MAX);
         let layer = LayerId::new(id as u32, (id >> 32) as u32);
-        assert_eq!(held(|all| all[&handle].timeline.model(layer, Property::PositionX)), Some(10.0));
+        assert_eq!(held(handle, |h| h.timeline.model(layer, Property::PositionX)).flatten(), Some(10.0));
         let half = step_of(handle, &[COMMIT, 0.5f64.to_bits(), 0], 1, 0).unwrap();
         assert_eq!((half[0], half[2]), (1, 0));
         assert_eq!(f64::from_bits(half[3]), 5.0);
@@ -457,8 +444,8 @@ mod tests {
         assert_eq!((end[0], end[2]), (0, 1));
         assert_eq!(end[3], 10f64.to_bits());
         assert_eq!(&end[6..8], &[7, 1]);
-        assert!(destroy(handle));
-        assert!(!destroy(handle));
+        assert!(crate::free(handle));
+        assert!(!crate::free(handle));
     }
 
     fn card_fade(handle: u64, layer: u64, time: f64, from: f64, to: f64) -> Vec<u64> {
@@ -482,7 +469,7 @@ mod tests {
 
     #[test]
     fn a_touch_reads_the_reversed_presentation_on_the_host_clock() {
-        let handle = create();
+        let handle = create().id;
         let layer = layer_of(handle);
         card_fade(handle, layer, 3., 1., 0.);
         let track = window_track(handle, layer, 2, 1).unwrap();
@@ -493,12 +480,12 @@ mod tests {
         assert!((shown - motion.sample(10.05).position).abs() < 1e-8);
         card_frame(handle, 5.);
         assert!(window_track(handle, layer, 2, 1).is_none());
-        assert!(destroy(handle));
+        assert!(crate::free(handle));
     }
 
     #[test]
     fn opening_popover_only_animates_opacity() {
-        let handle = create();
+        let handle = create().id;
         let reply = card_fade(handle, layer_of(handle), 0.0, 0.0, 1.0);
         assert_eq!(card_opacity(&reply).unwrap_or(0.0), 0.0);
         for (time, range, running) in [
@@ -510,12 +497,12 @@ mod tests {
             assert!(range.contains(&card_opacity(&frame).unwrap()), "at {time}: {frame:?}");
             assert_eq!(frame[0], running);
         }
-        assert!(destroy(handle));
+        assert!(crate::free(handle));
     }
 
     #[test]
     fn closing_popover_fades_in_place_until_the_completion() {
-        let handle = create();
+        let handle = create().id;
         let reply = card_fade(handle, layer_of(handle), 1.0, 1.0, 0.0);
         assert_eq!(reply[0], 1);
         for time in [1.0, 1.05, 1.10, 1.15] {
@@ -527,24 +514,24 @@ mod tests {
         assert_eq!(card_opacity(&end), Some(0.0));
         assert_eq!((end[2], end[0]), (1, 0));
         assert_eq!(&end[6..8], &[1, 1]);
-        assert!(destroy(handle));
+        assert!(crate::free(handle));
     }
 
     #[test]
     fn reversing_a_popover_fade_starts_from_the_shown_opacity() {
-        let handle = create();
+        let handle = create().id;
         let layer = layer_of(handle);
         card_fade(handle, layer, 0.0, 0.0, 1.0);
         let shown = card_opacity(&card_frame(handle, 0.05)).unwrap();
         let reverse = card_fade(handle, layer, 0.05, shown, 0.0);
         assert!((card_opacity(&reverse).unwrap_or(shown) - shown).abs() <= 0.004);
         assert!(card_opacity(&card_frame(handle, 0.10)).unwrap() < shown);
-        assert!(destroy(handle));
+        assert!(crate::free(handle));
     }
 
     #[test]
     fn a_short_buffer_a_broken_call_and_an_unknown_timeline_change_nothing() {
-        let handle = create();
+        let handle = create().id;
         let id = layer_of(handle);
         assert!(step_of(handle, &[], 1, 0).is_none());
         assert!(step_of(handle, &[9], 1, 0).is_none());
@@ -560,12 +547,12 @@ mod tests {
         let gone = step_of(handle, &[REMOVE, id], 1, 0).unwrap();
         assert_eq!((gone[0], gone[2]), (0, 0));
         assert_eq!(layer_of(handle) & 0xffff_ffff, 0);
-        destroy(handle);
+        crate::free(handle);
     }
 
     #[test]
     fn two_slots_keep_untouched_axes_across_ticks_and_reuse() {
-        let handle = create();
+        let handle = create().id;
         let mut bytes = [0u8; 14 * 8];
         let word = |output: &[u8], at: usize| u64::from_le_bytes(output[at * 8..at * 8 + 8].try_into().unwrap());
         let send = |input: &[u64], output: &mut [u8]| {
@@ -596,41 +583,41 @@ mod tests {
         send(&[COMMIT, 1f64.to_bits(), 0], &mut bytes);
         assert_eq!([2, 9, 10].map(|i| word(&bytes, i)), [1, 8, 1]);
         assert_eq!(shown(&bytes), [9., 3., 0.5, 9., 7., 0.5]);
-        assert!(destroy(handle));
+        assert!(crate::free(handle));
     }
 
     #[test]
     fn clocks_with_the_same_slot_keep_their_own_tracks_and_lifetimes() {
-        let a = create();
-        let b = create();
+        let a = create().id;
+        let b = create().id;
         let left = layer_of(a);
         let right = layer_of(b);
         assert_eq!(left, right);
         card_fade(a, left, 1., 1., 0.);
         card_fade(b, right, 1., 0., 1.);
         assert_eq!(&step_of(a, &[REMOVE, left], 1, 0).unwrap()[6..8], &[1, 0]);
-        assert!(destroy(a));
+        assert!(crate::free(a));
         assert!(step_of(a, &[COMMIT, 2f64.to_bits(), 0], 1, 0).is_none());
         assert!(window_track(b, right, 2, 1).is_some());
         let frame = card_frame(b, 2.);
         assert_eq!(card_opacity(&frame), Some(1.));
         assert_eq!(&frame[6..8], &[1, 1]);
-        assert!(destroy(b));
+        assert!(crate::free(b));
     }
 
     #[test]
     fn a_timeline_made_on_one_thread_runs_on_any_other() {
-        let handle = std::thread::spawn(create).join().unwrap();
+        let handle = std::thread::spawn(|| create().id).join().unwrap();
         let id = layer_of(handle);
         let other = std::thread::spawn(move || {
             assert!(step_of(handle, &[REMOVE, id], 0, 0).is_some());
-            assert!(destroy(handle));
-            create()
+            assert!(crate::free(handle));
+            create().id
         })
         .join()
         .unwrap();
-        assert!(!destroy(handle));
+        assert!(!crate::free(handle));
         assert!(other != handle);
-        assert!(destroy(other));
+        assert!(crate::free(other));
     }
 }

@@ -12,6 +12,7 @@ pub(crate) struct Tile {
     width: usize,
     height: usize,
     kind: u32,
+    stale: bool,
 }
 
 pub(crate) fn open() -> LoomBridgeAnswer {
@@ -50,7 +51,7 @@ pub(crate) fn next(id: u64) -> Tile {
             kind: if changed { 4 } else { 5 },
             ..Default::default()
         },
-        None => Tile::default(),
+        None => Tile { stale: t.stale(), ..Default::default() },
     })
 }
 

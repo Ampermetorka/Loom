@@ -19,15 +19,9 @@ pub(crate) fn scaling(text: &[u8], output: &mut [u8]) -> bool {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub(crate) struct LoomVectorSample {
-    point: [f64; 2],
-    angle: f64,
-    time: f64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub(crate) struct LoomVectorPlan {
+    pub(crate) samples: LoomBridgeAnswer,
+    pub(crate) frames: usize,
     pub(crate) carried: f64,
     pub(crate) duration: f64,
     pub(crate) state: u32,
@@ -38,36 +32,39 @@ pub(crate) fn plan(
     clusters: &[Cluster],
     animate: bool,
     carried: f64,
-    output: &mut [LoomVectorSample],
-) -> Option<LoomVectorPlan> {
-    let (places, steps) = output.split_at_mut_checked(clusters.len())?;
+) -> LoomVectorPlan {
     let plan = path.plan(clusters, animate, carried);
-    if steps.len() != plan.animation.as_ref().map_or(0, |a| a.steps.len()) {
-        return None;
-    }
-    for (out, place) in places.iter_mut().zip(plan.places) {
-        out.point = place.point;
-        out.angle = place.angle;
-    }
-    let mut result = LoomVectorPlan {
-        carried: plan.carried,
-        ..Default::default()
+    let frames = plan.animation.as_ref().map_or(0, |a| a.steps.len());
+    let total = clusters.len() + frames;
+    let mut out = Vec::with_capacity(4 + total * 32);
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    let mut push = |point: [f64; 2], angle: f64, time: f64| {
+        for v in [point[0], point[1], angle, time] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
     };
+    let duration = plan.animation.as_ref().map_or(0.0, |a| a.duration);
     if let Some(animation) = plan.animation {
-        result.duration = animation.duration;
-        for (out, time) in places.iter_mut().zip(animation.offsets) {
-            out.time = time;
+        for (place, time) in plan.places.into_iter().zip(animation.offsets) {
+            push(place.point, place.angle, time);
         }
-        let count = (steps.len() - 1) as f64;
-        for (i, (out, step)) in steps.iter_mut().zip(animation.steps).enumerate() {
-            *out = LoomVectorSample {
-                point: step.point,
-                angle: step.angle,
-                time: i as f64 / count,
-            };
+        let count = (frames - 1) as f64;
+        for (i, step) in animation.steps.into_iter().enumerate() {
+            push(step.point, step.angle, i as f64 / count);
+        }
+    } else {
+        for place in plan.places {
+            push(place.point, place.angle, 0.0);
         }
     }
-    Some(result)
+    let samples = bytes(|| Some(out));
+    LoomVectorPlan {
+        samples,
+        frames,
+        carried: plan.carried,
+        duration,
+        state: samples.state,
+    }
 }
 
 #[repr(C)]
@@ -645,12 +642,46 @@ mod tests {
             distance: 0.0,
             copy: 7,
         }];
-        let mut output = [LoomVectorSample::default(); 10];
-        assert!(plan(path, &letters, true, 0.0, &mut output[..9]).is_none());
-        let result = plan(path, &letters, true, 0.0, &mut output).unwrap();
-        assert_eq!(result.duration, 8.0);
-        assert_eq!((output[0].point[1], output[0].time), (2.0, 7.0));
-        assert_eq!((output[1].time, output[9].time), (0.0, 1.0));
+        let result = plan(path, &letters, true, 0.0);
+        assert_eq!((result.state, result.frames, result.duration), (DONE, 9, 8.0));
+        let raw = find::<Vec<u8>>(result.samples.id).unwrap();
+        assert!(crate::free(result.samples.id));
+        let count = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
+        assert_eq!(count, 10);
+        let sample = |i: usize| -> [f64; 4] {
+            std::array::from_fn(|j| {
+                let at = 4 + i * 32 + j * 8;
+                f64::from_le_bytes(raw[at..at + 8].try_into().unwrap())
+            })
+        };
+        assert_eq!((sample(0)[1], sample(0)[3]), (2.0, 7.0));
+        assert_eq!((sample(1)[3], sample(9)[3]), (0.0, 1.0));
+    }
+
+    #[test]
+    fn path_frames_match_the_animated_and_stationary_tracks() {
+        let rect = loom_vectors::geometry::Rect {
+            x: 2.,
+            y: -4.,
+            width: 100.,
+            height: 50.,
+        };
+        for speed in [0., 100.] {
+            let input = TextPath {
+                rect,
+                radius: 80.,
+                offset: 0.,
+                speed,
+                inset: -3.,
+                copies: 2,
+            };
+            for animated in [false, true] {
+                let expected = input.plan(&[], animated, 12.).animation.map_or(0, |a| a.steps.len());
+                let result = plan(input, &[], animated, 12.);
+                assert_eq!(result.frames, expected);
+                assert!(crate::free(result.samples.id));
+            }
+        }
     }
 
     fn drawing() -> Picture<'static> {

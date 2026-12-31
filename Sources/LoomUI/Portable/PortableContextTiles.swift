@@ -12,11 +12,10 @@ final class LoomContextPaintTiles {
     private let texts = LoomContextTexts()
     var plan: LoomContextPaint?
     private(set) var paintedPixels = 0
-
-    var isStale: Bool { tiles?.use(loom_picture_tiles_stale) ?? false }
+    private(set) var isStale = false
 
     func invalidate(_ rect: CGRect? = nil) {
-        tiles?.use { loom_picture_tiles_invalidate($0, rect == nil, LoomPictureRect(rect ?? .zero)) }
+        isStale = tiles?.use { loom_picture_tiles_invalidate($0, rect == nil, LoomPictureRect(rect ?? .zero)) } ?? false
     }
 
     func layers(size: CGSize, scale: CGFloat, visible: CGRect) -> [SimpleLayer] {
@@ -51,7 +50,7 @@ final class LoomContextPaintTiles {
                     layers[tile.key] = layer
                 }
                 if layer.contents != nil { shown.append(layer) }
-            default: return shown
+            default: isStale = tile.stale; return shown
             }
         }
     }

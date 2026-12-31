@@ -5,7 +5,7 @@ use super::{
     stage::Stage,
 };
 use crate::split::{
-    self, LoomSplitAct, LoomSplitAsk, LoomSplitHost, LoomSplitInsets, LoomSplitPlan,
+    self, LoomSplitAsk, LoomSplitHost, LoomSplitInsets, LoomSplitPlan,
 };
 use loom_runtime::{
     model::Frame,
@@ -41,8 +41,7 @@ impl Window {
     fn tell(&self, ask: LoomSplitAsk) -> (LoomSplitPlan, Vec<u32>) {
         let host = LoomSplitHost { now: self.now, ..split::tests::host(false) };
         let plan = split::tell(self.id, self.stage.id, host, ask, Some(&[LIVE; 2]));
-        let mut acts = vec![LoomSplitAct::default(); plan.act_count];
-        assert!(split::take_acts(self.id, Some(&mut acts)));
+        let acts = split::decode_acts(plan.acts);
         (plan, acts.iter().map(|act| act.kind).collect())
     }
 

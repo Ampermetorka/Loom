@@ -80,7 +80,4 @@ LoomModalTrack loom_modal_redirect(uint64_t id, LoomControlRect modal, LoomModal
 LoomModalTick loom_modal_advance(uint64_t id, double now, double shadow);
 LoomModalEnding loom_modal_end(uint64_t id, uint64_t generation, bool cancelled);
 
-
-size_t loom_text_path_frames(LoomVectorTextPath input, bool animated);
-
 #endif

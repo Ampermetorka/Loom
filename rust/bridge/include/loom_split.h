@@ -71,8 +71,9 @@ typedef struct {
 } LoomSplitAct;
 typedef struct {
     LoomControlRect handle, slot, backdrop;
-    double fixed_width, corner, resize_x, resize_y;
-    size_t fixed_count, act_count;
+    LoomBridgeAnswer acts;
+    double fixed_width, corner, resize_x, resize_y, available;
+    size_t fixed_count;
     uint64_t current, docked;
     int64_t mode;
     bool is_automatic, is_folding, is_animating, runs, has_handle, has_slot, has_backdrop, asks_cursor, cursor_left;
@@ -81,7 +82,5 @@ typedef struct {
 LoomBridgeAnswer loom_split_new(void);
 void loom_split_tokens(uint64_t id, const uint8_t *_Nonnull names, size_t length, const size_t *_Nonnull sizes, const double *_Nonnull values, size_t count);
 LoomSplitPlan loom_split_tell(uint64_t id, uint64_t page, LoomSplitHost host, LoomSplitAsk ask, const LoomSplitInsets *_Nonnull panes, size_t count);
-bool loom_split_acts(uint64_t id, LoomSplitAct *_Nonnull acts, size_t count);
-bool loom_split_can_show(uint64_t id, double width, double minimum);
 
 #endif

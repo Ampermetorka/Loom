@@ -17,11 +17,10 @@ typedef struct { int64_t lines; double height, origin[2]; bool is_centered; } Lo
 typedef struct { size_t glyph, copy; double center[2], anchor[2], distance; } LoomVectorLayout;
 typedef struct { LoomVectorRect rect; double radius, offset, speed, inset; int64_t copies; } LoomVectorTextPath;
 typedef struct { double distance; int64_t copy; } LoomVectorCluster;
-typedef struct { double point[2], angle, time; } LoomVectorSample;
-typedef struct { double carried, duration; uint32_t state; } LoomVectorPlan;
+typedef struct { LoomBridgeAnswer samples; size_t frames; double carried, duration; uint32_t state; } LoomVectorPlan;
 
 size_t loom_vector_layouts(LoomVectorTextBox box, const LoomVectorPen *_Nonnull pens, size_t pen_count, const LoomVectorGlyph *_Nonnull glyphs, size_t count, double tracking, LoomVectorLayout *_Nonnull output, size_t length);
-LoomVectorPlan loom_vector_plan(LoomVectorTextPath path, const LoomVectorCluster *_Nonnull clusters, size_t count, bool animate, double carried, LoomVectorSample *_Nonnull output, size_t length);
+LoomVectorPlan loom_vector_plan(LoomVectorTextPath path, const LoomVectorCluster *_Nonnull clusters, size_t count, bool animate, double carried);
 
 typedef struct { double x, y; } LoomVectorPoint;
 

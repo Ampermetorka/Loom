@@ -199,6 +199,9 @@ impl StripWheel {
     pub fn needs_target(&self, phase: EventPhase, momentum: EventPhase) -> bool {
         !self.latched || (phase.0 == 0 && momentum.0 == 0) || Self::starts(phase)
     }
+    pub fn is_latched(&self) -> bool {
+        self.latched
+    }
     pub fn starts(phase: EventPhase) -> bool {
         phase.0 & (EventPhase::BEGAN.0 | EventPhase::MAY_BEGIN.0) != 0
     }
