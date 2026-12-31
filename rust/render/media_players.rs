@@ -30,7 +30,7 @@ pub struct MediaPlayers {
     now: f64,
     is_active: bool,
     moves: bool,
-    loops: Vec<(u32, frame_pictures::ResidentLoop, bool)>,
+    loops: Vec<(u32, frame_pictures::ResidentLoop)>,
     reserved: HashMap<u64, frame_pictures::Reservation>,
     retained: bool,
     next_frame: Option<f64>,
@@ -131,11 +131,11 @@ impl MediaPlayers {
                 if slot.fade(&mut cycle, name, [width, height]) {
                     cycle.restages = !streamed;
                     cycle.reduced = self.options & 4 != 0 || !(self.is_active || self.options & 1 != 0);
-                    self.loops.push((image.id, cycle, true));
+                    self.loops.push((image.id, cycle));
                     return image;
                 }
             }
-            if streamed { self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element), in_view)); }
+            if streamed { self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element))); }
         }
         image
     }
@@ -163,7 +163,7 @@ impl MediaPlayers {
                 cycle.reduced = self.options & 4 != 0 || !(self.is_active || self.options & 1 != 0);
                 cycle.restages = !live;
             }
-            self.loops.push((image.id, cycle, true));
+            self.loops.push((image.id, cycle));
         }
         image
     }
@@ -249,8 +249,8 @@ impl MediaPlayers {
     pub(crate) fn retain_loops(&mut self, is_staged: impl Fn(u32) -> bool, mut play: impl FnMut(u32, frame_pictures::ResidentLoop, f64) -> bool) {
         let mut playing = HashSet::new();
         (self.retained, self.next_frame) = (true, None);
-        for &(id, cycle, in_view) in &self.loops {
-            if !in_view && !is_staged(id) { continue; }
+        for &(id, cycle) in &self.loops {
+            if !is_staged(id) { continue; }
             self.retained &= if !playing.insert(id) {
                 cycle.shared()
             } else if cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
@@ -274,7 +274,7 @@ impl MediaPlayers {
     }
 
     pub fn moves(&self) -> bool {
-        self.moves || !self.retained && self.loops.iter().any(|(_, cycle, _)| !cycle.restages && (cycle.arrival.is_some() || !self.reserved.contains_key(&cycle.address().1)))
+        self.moves || !self.retained && self.loops.iter().any(|(_, cycle)| !cycle.restages && (cycle.arrival.is_some() || !self.reserved.contains_key(&cycle.address().1)))
     }
 
     pub fn waits(&self, is_active: bool) -> bool {

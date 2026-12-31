@@ -3364,6 +3364,19 @@ fn a_loop_in_a_hosted_list_repaints_only_its_picture_and_sleeps_out_of_view() {
 }
 
 #[test]
+fn a_loop_outside_its_clip_or_its_window_builds_no_page() {
+    for (y, clip, paints) in [(40, ".clip()", 10), (60, ".clip()", 0), (500, "", 0)] {
+        play_hosted(&format!(r##"ZStack(alignment: .topLeading) {{
+            Rect().fill("#3390ec").frame(width: 60, height: 50)
+            Media("frames:k:loop").frame(width: 16, height: 16).offset(x: 0, y: {y})
+        }}.frame(width: 60, height: 50){clip}"##), |stand| {
+            paints_in_a_second(stand, 1);
+            assert_eq!(paints_in_a_second(stand, 91), (0, paints), "at {y}");
+        });
+    }
+}
+
+#[test]
 fn a_hosted_list_with_still_pictures_asks_for_nothing_for_thirty_seconds() {
     play_hosted(r##"ScrollView { VStack(spacing: 0) {
         Media("frames:k:still").frame(width: 16, height: 16)
