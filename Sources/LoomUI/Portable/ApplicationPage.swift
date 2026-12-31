@@ -130,6 +130,7 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     func updateNow()
     func invalidateMedia(_ matching: (String) -> Bool)
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
+    @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }
 

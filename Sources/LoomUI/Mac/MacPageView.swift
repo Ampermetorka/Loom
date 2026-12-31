@@ -370,6 +370,9 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
     func firstTextInputResponder() -> LoomPlatformResponder? {
         guard let id = firstEditor else { return nil }
         return isEditable || send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) ? self : nil
+    func focusField(id: String, selectAll: Bool) -> Bool {
+        guard !id.isEmpty, let window, send([.int(16), .string(id), .int(selectAll ? 1 : 0)]) else { return false }
+        return window.makeFirstResponder(self)
     }
 
     @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
@@ -400,12 +403,9 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self, event.modifierFlags.contains(.command), let edit = editing else {
-            return super.performKeyEquivalent(with: event)
-        }
+        guard window?.firstResponder === self, event.modifierFlags.contains(.command), let edit = editing else { return super.performKeyEquivalent(with: event) }
         let letter = event.charactersIgnoringModifiers.map(LoomApp.Value.string) ?? .null
-        if send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) { return true }
-        return super.performKeyEquivalent(with: event)
+        return send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) || super.performKeyEquivalent(with: event)
     }
 
     @discardableResult private func command(_ selector: Selector) -> Bool {
@@ -426,12 +426,8 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
         }
     }
 
-    override func doCommand(by selector: Selector) {
-        if !command(selector) { super.doCommand(by: selector) }
-    }
-    override func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
-        command(action) || super.tryToPerform(action, with: object)
-    }
+    override func doCommand(by selector: Selector) { if !command(selector) { super.doCommand(by: selector) } }
+    override func tryToPerform(_ action: Selector, with object: Any?) -> Bool { command(action) || super.tryToPerform(action, with: object) }
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard let selector = item.action else { return false }
         guard let id = editing?.id else {
