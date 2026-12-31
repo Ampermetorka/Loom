@@ -388,7 +388,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         check(plain, true)
         check(plain, false, acceptsMount: false)
-        check(try LoomCompiler.compile("meta sections = \"pages\"\nText(\"Title\")"), false)
+        check(try LoomCompiler.compile("meta sections = \"pages\"\nText(\"Title\")"), true)
         check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), false)
         check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), false)
         check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
