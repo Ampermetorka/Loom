@@ -15,12 +15,13 @@ final class LoomOpeningPress {
     let event: LoomInputEvent
     private weak var source: LoomOpeningPressSource?
     private weak var window: LoomHostWindow?
-    private let start: CGPoint
+    let start: CGPoint
     private var dragged = false
     private var isProtected = false
     private var monitor: LoomEventMonitor?
     private var deactivation: LoomEventMonitor?
     var onRelease: ((CGPoint, Bool) -> Void)?
+    var onDrag: ((CGPoint) -> Void)?
 
     private init(event: LoomInputEvent, source: LoomOpeningPressSource, window: LoomHostWindow) {
         self.event = event
@@ -88,6 +89,7 @@ final class LoomOpeningPress {
         case .primaryDragged:
             let point = screenPoint(of: event)
             dragged = dragged || hypot(point.x - start.x, point.y - start.y) >= 3
+            if isProtected { onDrag?(point) }
             return isProtected
         case .primaryUp:
             let consumed = isProtected
@@ -110,6 +112,7 @@ final class LoomOpeningPress {
         deactivation = nil
         let release = onRelease
         onRelease = nil
+        onDrag = nil
         if isProtected { source?.openingPressDidFinish(at: point) }
         if let point { release?(point, dragged) }
     }

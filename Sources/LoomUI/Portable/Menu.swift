@@ -188,8 +188,19 @@ public final class LoomMenuPresenter {
         LoomMenuWindow.finishDismissals(over: window)
         if appearMode == .click, let press = LoomOpeningPress.current(in: window, event: event) {
             openingPress = press
-            press.onRelease = { [weak self, weak window] point, dragged in
-                self?.releaseOpeningPress(at: window.map { $0.menuPoint($0.convertPoint(fromScreen: point)) } ?? point, dragged: dragged)
+            let inMenu = { [weak window] (point: CGPoint) in window.map { $0.menuPoint($0.convertPoint(fromScreen: point)) } ?? point }
+            let start = inMenu(press.start)
+            var opening: LoomOpeningRow<[Int]>?
+            let picks = { [weak self] (point: CGPoint) -> Bool in
+                guard let self else { return false }
+                var tracked = opening ?? LoomOpeningRow(under: self.openingRow(at: start), covered: self.levels.first?.contains(start) == true)
+                defer { opening = tracked }
+                return tracked.picks(self.openingRow(at: point))
+            }
+            press.onDrag = { point in _ = picks(inMenu(point)) }
+            press.onRelease = { [weak self] point, dragged in
+                let at = inMenu(point)
+                self?.releaseOpeningPress(at: at, dragged: picks(at) && dragged)
             }
             press.protect()
         }
@@ -369,6 +380,12 @@ public final class LoomMenuPresenter {
     }
 
     private var active: Level? { levels.last }
+
+    private func openingRow(at point: CGPoint) -> [Int]? {
+        LoomMenuPointer.openingPressTarget(dragged: true, levels: Array(levels.indices),
+            contains: { levels[$0].content.bounds.contains(levels[$0].content.point(fromScreen: point)) },
+            row: { row(in: levels[$0], at: point) }).map { [$0.0, $0.1] }
+    }
 
     private func releaseOpeningPress(at point: CGPoint, dragged: Bool) {
         (openingPress, interacted) = (nil, true)

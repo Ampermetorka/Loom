@@ -18,7 +18,8 @@ final class PortableOpeningPressTests: XCTestCase {
     state items = []
     VStack(spacing: 0) { for item, i in items { Rect().frame(width: 160, height: 28).onTap { emit("menuPick", i) }.id("menu.\\(i)") } }.frame(width: 160)
     """
-    private let window = LoomViewWindow(size: CGSize(width: 600, height: 400)), start = CGPoint(x: 40, y: 50), beside = CGPoint(x: 500, y: 300)
+    private let window = LoomViewWindow(size: CGSize(width: 600, height: 400)), beside = CGPoint(x: 500, y: 300)
+    private var start = CGPoint(x: 40, y: 50)
     private var view: LoomView!, surface: Surface!
     private var picked: [[Int]] = []
 
@@ -42,8 +43,10 @@ final class PortableOpeningPressTests: XCTestCase {
         super.tearDown()
     }
 
+    private var padding = ""
+
     private func menu() throws -> LoomMenuPresenter {
-        let document = try LoomCompiler.compile(Self.source)
+        let document = try LoomCompiler.compile(Self.source + padding)
         let menu = LoomMenuPresenter(entries: ["Reply", "Copy", "Delete"].map { LoomMenuEntry(title: $0) }, style: .init(backdrop: .veil, dark: false, fill: .white)) { items in
             LoomView(document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["items": items], trust: .app, rendersInitially: false)
         }
@@ -83,6 +86,56 @@ final class PortableOpeningPressTests: XCTestCase {
             XCTAssertEqual(picked, [[index]])
             XCTAssertTrue(menu.isClosed)
             XCTAssertNil(view.pressTapEvent)
+            picked = []
+        }
+    }
+
+    private func covering(below distance: CGFloat) throws -> LoomMenuPresenter {
+        start = CGPoint(x: 300, y: 150)
+        let probe = try opened(), first = try row(0, of: probe), second = try row(1, of: probe)
+        probe.closeAll()
+        LoomView.cancelOpeningPress()
+        let down: CGFloat = second.y > first.y ? 1 : -1
+        let anchor = CGPoint(x: start.x - (first.x - start.x), y: start.y - (first.y - start.y) + down * distance)
+        let menu = try menu()
+        press { [unowned self] in
+            menu.show(event: HostEvent(.primaryDown, in: window, at: anchor), from: view)
+        }
+        let placed = try row(0, of: menu)
+        XCTAssertEqual(placed.x, start.x, accuracy: 0.5)
+        XCTAssertEqual(placed.y, start.y + down * distance, accuracy: 0.5)
+        XCTAssertTrue(try XCTUnwrap(menu.levels.first).contains(window.menuPoint(start)), "the menu covers the press")
+        return menu
+    }
+
+    private func shake(to point: CGPoint) {
+        send(.primaryDragged, point)
+        send(.primaryUp, point)
+    }
+
+    func testAMenuOverItsButtonDoesNotChooseTheRowUnderAShakingHand() throws {
+        let menu = try covering(below: 0)
+        shake(to: CGPoint(x: start.x - 4, y: start.y + 1))
+        XCTAssertEqual(picked, [])
+        XCTAssertFalse(menu.isClosed)
+    }
+
+    func testAPressOnThePaddingOfAMenuOverItsButtonDoesNotChooseTheFirstRow() throws {
+        padding = ".padding(8)"
+        let menu = try covering(below: 17)
+        let first = try row(0, of: menu)
+        shake(to: CGPoint(x: start.x - 4, y: start.y + (first.y - start.y) / 4))
+        XCTAssertEqual(picked, [])
+        XCTAssertFalse(menu.isClosed)
+    }
+
+    func testAMenuOverItsButtonChoosesAnotherRowAndTheFirstOneOnTheWayBack() throws {
+        for path in [[2], [2, 0]] {
+            let menu = try covering(below: 0)
+            let points = try path.map { try row($0, of: menu) }
+            for point in points { send(.primaryDragged, point) }
+            send(.primaryUp, try XCTUnwrap(points.last))
+            XCTAssertEqual(picked, [[try XCTUnwrap(path.last)]])
             picked = []
         }
     }
