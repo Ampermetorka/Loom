@@ -1,7 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomAudio
-import LoomAudioPayload
 import LoomCompiler
 import LoomCore
 import LoomNavigation
@@ -14,7 +13,7 @@ final class DocumentAudioTests: ScreenTestCase {
         var audioAllowed = true
         private(set) var asked: [String] = []
         private let names: Set<String>
-        private let data = LoomAudioPayload(sampleRate: 8000, channels: 1, frames: 800, samples: [Float](repeating: 0.5, count: 800)).encoded()
+        private let data = Data([84, 71, 65, 49, 1, 0, 1, 0, 64, 31, 0, 0, 32, 3, 0, 0] + (0..<800).flatMap { _ in [0, 0, 0, 63] })
 
         init(_ names: Set<String> = ["tone"]) { self.names = names }
 

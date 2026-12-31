@@ -32,3 +32,18 @@ fn adts_checks_the_sync_bits_and_rate_before_accepting() {
         }
     }
 }
+
+#[test]
+fn a_container_is_known_by_its_first_twelve_bytes() {
+    let (wav, caf) = (b"RIFF\0\0\0\0WAVE", b"caff\0\x01\0\0\0\0\0\0");
+    assert_eq!(Container::sniff(wav), Some(Container::Wav));
+    assert_eq!(Container::sniff(caf), Some(Container::Caf));
+    assert!(Container::matches_extension(wav, "WAV"));
+    assert!(!Container::matches_extension(wav, "caf"));
+    assert!(!Container::matches_extension(caf, "mp3"));
+    let program = b"\xcf\xfa\xed\xfe\0\0\0\0\0\0\0\0";
+    for other in [&b"RIFF"[..], b"\0\0\0\x20ftypqt  ", program] {
+        assert_eq!(Container::sniff(other), None);
+    }
+    assert!(Container::looks_executable(&program[..4]));
+}

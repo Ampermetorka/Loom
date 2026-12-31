@@ -80,12 +80,12 @@ Small bitmap snapshots copy the context's known byte count into owned data. The 
 |---|---|---|
 | `.loomb` from the host's compiler | `Document(data:)` in the host process, checked Swift | A validated document |
 | JSON, regex, dates and rich text in documents | `LoomJSON` (safe Rust, `rust/asset-values`: 64 KiB, 8,192 values and depth 24 by default; duplicate keys refused on request), a bounded regex automaton in safe Rust (`rust/regex`), fixed-width date fields | Values within the runtime limits |
-| Model, audio and GID payloads; asset replies | `ModelPreviewSummary` for models, read by `rust/model-payload`; `LoomAudioPayload.decode`, `LoomAssetValuePayload.decode`, `LoomAssetArchivePayload`, all on `LoomWireBytes`: checked `Span` loads on macOS 10.14.4 and later, checked `Data` indexing on 10.13 | Typed payloads whose counts, ranges and lengths are verified (`validate(limits:)`) |
+| Model, audio and GID payloads; asset replies | `ModelPreviewSummary` for models, read by `rust/model-payload`; `Pcm::parse` in `rust/audio-payload` for sounds; `LoomAssetValuePayload.decode`, `LoomAssetArchivePayload`, all on `LoomWireBytes`: checked `Span` loads on macOS 10.14.4 and later, checked `Data` indexing on 10.13 | Typed payloads whose counts, ranges and lengths are verified (`validate(limits:)`) |
 | Plugin archives (ZIP, deflate, CRC), legacy plist packages, JSON and plist metadata, legacy store records, localization tables | `LoomAssetProcessor.answer`, in a sandboxed helper: safe Rust (`rust/asset-values`) for archives, JSON and store records, Foundation for property lists | Files, or a flat value record |
 | CMS signatures | `LoomCMSVerifierServer`, for an XPC helper: checked Swift for the message, the certificate and the RSA or ECDSA signature | Only the signer's signature, algorithm and signed attributes (`LoomCMSSignerRecord`, bounded); the host verifies the signature against its pinned leaf key itself |
 | glTF and GLB | `LoomGLTF`: a nesting-depth scan, Foundation JSON, then checked buffer reads; positions must be finite and within ±10⁹ | Payload bytes the host validates again |
 | Hunspell dictionaries | `loom-spelling` behind `LoomSpelling`: safe Rust over a slice of bytes; at most 16 MiB of rules and 64 MiB of words, 2,000,000 words, 400,000 affix rules and 128 letters for a word (64 for corrections), and a fixed amount of work for one answer | Yes or no for a word, and a list of corrections |
-| M4A, AAC (ADTS), CAF, FLAC, MP3, Ogg Vorbis and AIFF sounds | `LoomAudioPayload.decodeFile`, for a host's decode service: checked Swift for the containers, AAC-LC, Apple Lossless, FLAC, MP3 and Vorbis. The file size, length and payload limits of `LoomAudioLimits` apply to what is decoded, not to what the file declares; the silence before a sound counts too, and packets may not overlap | A `LoomAudioPayload` within the limits, with finite samples of at most ±4 |
+| M4A, AAC (ADTS), CAF, FLAC, MP3, Ogg Vorbis and AIFF sounds | `decode_file` in `rust/audio-payload`, for a host's decode service: safe Rust for the containers, AAC-LC, Apple Lossless, FLAC, MP3 and Vorbis. The file size, length and payload limits of `Limits` apply to what is decoded, not to what the file declares; the silence before a sound counts too, and packets may not overlap | A payload within the limits, with finite samples of at most ±4 |
 | Tiled maps in `tilemap(tiled:)` | The compiler: Foundation JSON, at most 8 MiB | Tilemap values, checked as in [Game data](#physics-2d-game-and-3d) |
 
 The ZIP reader checks header and name ranges, disallows gaps and overlaps, and enforces the per-file and aggregate limits before decompression. For ZIP32 entries written to a non-seekable stream (bit 3), the local CRC and sizes must be zero. The 12-byte data descriptor, optionally preceded by the four-byte marker, must fill the exact space from the end of the declared payload to the next local header or central directory and match the directory CRC and sizes. The reader validates all entry boundaries in physical order before decoding any file. The deflate decoder of `rust/wire-bytes` requires the entire payload to be consumed and exactly the declared length to be produced. The archive CRC must match the returned bytes.
@@ -99,7 +99,7 @@ A sound crosses to Rust as the bytes of a TGA1 payload (`loom_mixer_clip`). Rust
 A host has inputs of its own that never reach the engine's parsers: its own JSON and property lists, network responses, media files outside Loom documents. They are outside this page's guarantee. A host that runs documents, plugins or media it did not ship should, for each such input:
 
 - read structured data that came from outside with `LoomJSON` (safe Rust, bounded) or in a sandboxed helper, rather than with Foundation's parsers in the app process;
-- decode images, models and compressed audio for plugins in a sandboxed helper and accept only the bounded payloads the engine validates again (`ModelPreviewSummary`, `LoomAudioPayload.decode`);
+- decode images, models and compressed audio for plugins in a sandboxed helper and accept only the bounded payloads the engine validates again (`ModelPreviewSummary`, `Pcm::parse`);
 - keep a list of what it still parses in its own process, with the size bound of each.
 
 ## Testing
@@ -107,7 +107,7 @@ A host has inputs of its own that never reach the engine's parsers: its own JSON
 | Test | What it covers |
 |---|---|
 | `loomc fuzz` | Child-process fuzzing of `decoder`, `compiler`, `vm`, `runtime`, `json`, `regex`, `date`, `modelPayload`, `audioPayload`, `gltf`, `shader`, `spelling`, `zstandard`, `soundFile` and `aseprite`; the input and seed of every crash or hang are saved ([security.md](security.md#fuzzing)) |
-| `FuzzTests`; `ModelWireTests`, `AudioPayloadTests`, `cargo test -p loom-gltf` | Fixed slices of the decoder, compiler, VM, runtime, JSON, regex and date targets plus saved regressions; mutation fuzzing of the model, glTF and audio decoders |
+| `FuzzTests`; `ModelWireTests`, `cargo test -p loom-audio-payload -p loom-gltf` | Fixed slices of the decoder, compiler, VM, runtime, JSON, regex and date targets plus saved regressions; mutation fuzzing of the model, glTF and audio decoders |
 | `VMSafetyTests` | About 230,000 random programs per run through the interpreter, the kernel tier and loop actions |
 | `world_fuzz.rs`, `admission_fuzz.rs` | Boundary cases of 3D physics, tilemaps, sprites and navigation |
 | `LoomAssetTests` | Archive, metadata, CMS record and flat-value round trips; CMS messages with wrong parts, Wycheproof signature vectors and, on macOS, a comparison with the system CMS decoder; mutation fuzzing of the archive reader, the JSON parser and the reply decoders; duplicate paths and keys; main-thread and missing-connection refusal; watchdog termination |
@@ -115,7 +115,7 @@ A host has inputs of its own that never reach the engine's parsers: its own JSON
 The test suites in this table and the list-stability fuzzer (`ListStabilityFuzzTests`) pass under AddressSanitizer without diagnostics. `loomc fuzz` runs on a Release build; a ten-minute run generates about 3.8 million cases across the ten targets.
 
 ```sh
-swift test --sanitize=address --scratch-path .build-asan --filter 'FuzzTests|VMSafetyTests|LoomAssetTests|LoomGLTFTests|ModelWireTests|AudioPayloadTests'
+swift test --sanitize=address --scratch-path .build-asan --filter 'FuzzTests|VMSafetyTests|LoomAssetTests|LoomGLTFTests|ModelWireTests'
 loomc fuzz --seconds 600 --seed 12345 --out /tmp/loom-fuzz
 ```
 

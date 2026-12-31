@@ -40,7 +40,7 @@ Build the Rust `loomc` with `cargo build --manifest-path rust/Cargo.toml --locke
 | `LoomTools` | Editor, gallery, developer commands, agent tools |
 | `Loom2D`, `Loom3D`, `LoomGLTF`, `LoomAudio` | Physics, 3D, games, glTF import and audio plugins |
 | `LoomSpelling` | Spelling check and corrections with Hunspell dictionaries, in safe Rust without a C library, or with a spell checker of the system |
-| `LoomModelPayload`, `LoomAudioPayload`, `LoomWireBytes` | Model and audio payload formats with checked decoders |
+| `LoomModelPayload`, `LoomWireBytes` | The check of a model payload, checked reads of bytes |
 | `LoomAssetCore`, `LoomCMSVerifierServer`, `LoomAssetClient`, `LoomAssetWire` | Parsing plugin archives, metadata and signatures in a sandboxed helper process, and the client that checks its replies |
 | `loomc` | The command line: compile, check, test, shot, tree, profile, run, docs, agent tools, fuzz |
 

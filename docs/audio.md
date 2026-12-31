@@ -1,6 +1,6 @@
 # Loom audio
 
-Sound effects, music and positional sound for Loom documents and games: the `.sound` and `.audio` modifiers and `audio.*` actions, the engine behind them, trust limits, the `LoomAudioPayload` format and how plugin sounds are decoded.
+Sound effects, music and positional sound for Loom documents and games: the `.sound` and `.audio` modifiers and `audio.*` actions, the engine behind them, trust limits, the payload format and how plugin sounds are decoded.
 Read it when a document plays sound, when you tune voices or spatial audio, or when a host supplies sounds. The syntax summary is the [audio](../Sources/LoomCompiler/Docs/audio.md) topic (`loomc docs audio`).
 
 Related pages: [Game core](game-core.md) (game loop and pause), [Loom3D](loom3d.md) (the camera as listener), [Security model](security.md) (trust levels).
@@ -82,25 +82,25 @@ The engine needs three things from a system: start, pause, and whether it render
 | Music | no | yes | yes |
 | Sources | builtins | builtins, package sounds | builtins, package sounds, registered, loader |
 
-Decoded payload limits (`LoomAudioLimits`): `standard` 32 MiB file, 600 s, 240 MiB PCM; `plugin` 2 MiB file, 60 s, 24 MiB PCM; `untrusted` 512 KiB, 8 s, 4 MiB. Names are 1–200 bytes without `/`, `\` or a leading dot; names that failed to load are remembered so a missing sound costs one lookup.
+Decoded payload limits (`Limits` in `rust/audio-payload`): `STANDARD` 32 MiB file, 600 s, 240 MiB PCM; `PLUGIN` 2 MiB file, 60 s, 24 MiB PCM; `UNTRUSTED` 512 KiB, 8 s, 4 MiB. Names are 1–200 bytes without `/`, `\` or a leading dot; names that failed to load are remembered so a missing sound costs one lookup.
 
 ## Payload format
 
-`LoomAudioPayload` (TGA1) is the only audio data the engine accepts from outside the app: a 16-byte little-endian header (magic `TGA1`, version 1, 1 or 2 channels, a zero byte, sample rate 8000–48000, frame count) followed by planar Float32 samples. `decode(_:limits:)` rejects bad magic, versions, formats, truncated or trailing bytes, payloads over the limits and any sample that is not finite or exceeds ±4. The container helpers (`LoomAudioContainer.sniff`, `matches(_:fileExtension:)`, `looksExecutable`) recognise WAV, CAF, M4A (`ftyp` with an audio brand) and ADTS AAC by their bytes.
+A TGA1 payload is the only audio data the engine accepts from outside the app: a 16-byte little-endian header (magic `TGA1`, version 1, 1 or 2 channels, a zero byte, sample rate 8000–48000, frame count) followed by planar Float32 samples. `Pcm::parse` in `rust/audio-payload` rejects bad magic, versions, formats, truncated or trailing bytes, payloads over the limits and any sample that is not finite or exceeds ±4. The container helpers (`Container::sniff`, `matches_extension`, `looks_executable`) recognise WAV, CAF, M4A (`ftyp` with an audio brand) and ADTS AAC by their bytes.
 
 ## Importing WAVE in a host or decode service
 
-`LoomAudioPayload.decodeWave(_:limits:)` asks the Rust audio-payload decoder to convert one complete little-endian RIFF/WAVE file to planar Float32 without AVFoundation. Use `encoded()` to send the result across the existing TGA1 boundary.
+`decode_wave` of `rust/audio-payload` converts one complete little-endian RIFF/WAVE file to planar Float32 without AVFoundation. `Payload::encode` writes the TGA1 bytes. A host calls it from its own Rust library; Swift only passes the bytes on.
 
 Import accepts mono or stereo unsigned 8-bit PCM, signed 16/24/32-bit PCM and IEEE Float32/64. WAVE_FORMAT_EXTENSIBLE accepts PCM or IEEE subtypes with unspecified or standard center / left-right speaker masks. Reduced-precision PCM must be left-aligned with zero low bits. Integer negative full scale maps to −1; float samples retain headroom up to ±4. There is no resampling, downmixing or clipping.
 
 The file must have one `fmt ` chunk before a single nonempty, frame-aligned `data` chunk. Other chunks are skipped with RIFF word padding; frame counts come from the audio bytes, not metadata. The decoder checks file size, rate, channels, duration and expanded payload size (including the TGA1 header) before allocating samples. It rejects incomplete chunks, trailing bytes, unsupported formats and invalid samples.
 
-This is an explicit import API, not fallback detection in `decode`. Keep plugin file decoding in the sandbox; only validated TGA1 crosses into playback.
+This is an explicit import API, not fallback detection in `Pcm::parse`. Keep plugin file decoding in the sandbox; only validated TGA1 crosses into playback.
 
 ## Importing M4A, AAC, CAF, FLAC, MP3, Ogg Vorbis and AIFF
 
-`LoomAudioPayload.decodeFile(_:limits:)` recognises the container by its bytes and decodes a complete file to planar Float32 in Rust, on every platform. WAVE files go through `decodeWave`.
+`decode_file` recognises the container by its bytes and decodes a complete file to planar Float32 in Rust, on every platform. WAVE files go through `decode_wave`.
 
 | Container | Contents |
 |---|---|
@@ -129,17 +129,16 @@ Decoding stops at the end that the container names. The limits also apply to the
 
 A plugin package may contain `.wav`, `.caf`, `.m4a` and `.aac` files under `assets/`. Each file must be at most 2 MiB, sniff as its extension's container and not look executable; a package carries at most 32 sounds and 6 MiB of audio (48 MiB decoded), or 64 sounds and 12 MiB (96 MiB decoded) when it declares plugin engine 1.8.0. Using sounds needs the `audio` permission in the manifest.
 
-The files are never decoded in the process that plays them. At import the host sends each one to a sandboxed decode service with no network and no file access. The reference host's service opens the file from memory with AudioToolbox (`AudioFileOpenWithCallbacks` + `ExtAudioFile`), accepts only PCM, AAC and ALAC streams, checks the declared length before decoding, converts to at most two channels of Float32 at up to 48 kHz and replies with a TGA1 payload; it decodes one file at a time (at most 4 queued), with a 10 s watchdog that exits the process. The host validates the reply again with `LoomAudioPayload.validateEncoded(_:limits: .plugin)` before storing it, so a compromised service can only produce a valid, bounded PCM buffer. The reference host writes each validated payload once to a per-plugin cache file named by the source file's SHA-256 and hands the engine the file mapped read-only, and the engine copies the sounds that play; a later launch maps the cached file (validated again) instead of decoding, and removing the plugin deletes its cache.
+The files are never decoded in the process that plays them. At import the host sends each one to a sandboxed decode service with no network and no file access. The reference host's service opens the file from memory with AudioToolbox (`AudioFileOpenWithCallbacks` + `ExtAudioFile`), accepts only PCM, AAC and ALAC streams, checks the declared length before decoding, converts to at most two channels of Float32 at up to 48 kHz and replies with a TGA1 payload; it decodes one file at a time (at most 4 queued), with a 10 s watchdog that exits the process. The host validates the reply again with `Pcm::parse` and the `PLUGIN` limits before storing it, so a compromised service can only produce a valid, bounded PCM buffer. The reference host writes each validated payload once to a per-plugin cache file named by the source file's SHA-256 and hands the engine the file mapped read-only, and the engine copies the sounds that play; a later launch maps the cached file (validated again) instead of decoding, and removing the plugin deletes its cache.
 
 At runtime the package's payloads are the view's `sounds` (`LoomAudioAssetSource`); a plugin without the `audio` grant gets no sound source, and its `audio.*` calls and `.sound` / `.audio` modifiers are rejected at validation.
 
 ## Tests
 
-- `cargo test --manifest-path rust/Cargo.toml -p loom-audio-payload`: portable import of WAVE, M4A, AAC, CAF, FLAC, MP3, Ogg Vorbis and AIFF, format and sample validation, damaged files, and budget boundaries.
-- `swift test --filter LoomAudioPayloadTests`: the budgets and errors that cross from the Rust decoder.
+- `cargo test --manifest-path rust/Cargo.toml -p loom-audio-payload`: portable import of WAVE, M4A, AAC, CAF, FLAC, MP3, Ogg Vorbis and AIFF, format and sample validation, damaged files, mutated payloads, and budget boundaries.
 - `cargo test -p loom-audio-mixer` in `rust/`: sessions (limits, stealing, fades, music, pause, a card that starts late or is lost), the mix of up to 11 voices, the filter and both ears against their formulas, bit by bit, the ends of paused and stopped voices, loops, pitches and rates, and binaural voices against the exact solution for a plane wave around a rigid sphere.
 - `cargo test -p loom-bridge --lib -- audio:: sounds::` in `rust/`: the sound of a page (actions, emitters, triggers, trust, places and listeners), files that arrive late, and pages that are hidden, replaced or closed.
-- `swift test --filter LoomAudioTests` at the repository root on macOS: payload format and fuzzing, the compiler, the mix that the card pulls, binaural voices through Apple's node, and a page that is replaced or closed.
+- `swift test --filter LoomAudioTests` at the repository root on macOS: the compiler, the mix that the card pulls, binaural voices through Apple's node, and a page that is replaced or closed.
 - Demo gallery ([tools/demo.md](tools/demo.md)), Audio section: **Sound effects**, **Music and crossfades**, **Positional sound in 2D**, **Positional sound in 3D**, **Pause with the game**.
 
 ## Rules and pitfalls

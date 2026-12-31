@@ -1,66 +1,56 @@
-use crate::{FAILED_ANSWER, LoomBridgeAnswer, REFUSED_ANSWER, keep};
-use loom_audio_payload::{Error, Limits, decode_file, decode_wave};
+#![forbid(unsafe_code)]
 
-#[repr(C)]
-pub struct LoomAudioBounds {
-    max_file_bytes: i64,
-    max_seconds: f64,
-    max_payload_bytes: i64,
-    min_sample_rate: i64,
-    max_sample_rate: i64,
-    max_channels: i64,
-}
+use crate::{LoomBridgeAnswer, bytes};
+use loom_audio_payload::{Error, Limits, decode_file};
 
-#[repr(C)]
-pub struct LoomAudioResult {
-    samples: LoomBridgeAnswer,
-    rate: i64,
-    channels: i64,
-    error: u32,
-}
-
-impl LoomAudioResult {
-    pub const FAILED: Self = Self {
-        samples: FAILED_ANSWER,
-        rate: 0,
-        channels: 0,
-        error: 4,
+pub fn decode(input: &[u8], room: usize) -> LoomBridgeAnswer {
+    let room = i64::try_from(room).unwrap_or(i64::MAX);
+    let limits = Limits {
+        max_payload_bytes: Limits::STANDARD.max_payload_bytes.min(room),
+        ..Limits::STANDARD
     };
+    bytes(|| {
+        let decoded = decode_file(input, limits).and_then(|payload| payload.encode());
+        Some(decoded.unwrap_or_else(|error| name(error).into()))
+    })
+}
 
-    fn refused(error: Error) -> Self {
-        Self {
-            samples: REFUSED_ANSWER,
-            error: match error {
-                Error::Truncated => 1,
-                Error::BadMagic => 2,
-                Error::UnsupportedVersion => 3,
-                Error::BadFormat => 4,
-                Error::LimitExceeded => 5,
-                Error::BadSamples => 6,
-                Error::TrailingBytes => 7,
-            },
-            ..Self::FAILED
-        }
+fn name(error: Error) -> &'static str {
+    match error {
+        Error::Truncated => "truncated",
+        Error::BadMagic => "badMagic",
+        Error::UnsupportedVersion => "unsupportedVersion",
+        Error::BadFormat => "badFormat",
+        Error::LimitExceeded => "limitExceeded",
+        Error::BadSamples => "badSamples",
+        Error::TrailingBytes => "trailingBytes",
     }
 }
 
-pub fn decode(input: &[u8], bounds: LoomAudioBounds, wave_only: bool) -> LoomAudioResult {
-    let limits = Limits {
-        max_file_bytes: bounds.max_file_bytes,
-        max_seconds: bounds.max_seconds,
-        max_payload_bytes: bounds.max_payload_bytes,
-        min_sample_rate: bounds.min_sample_rate,
-        max_sample_rate: bounds.max_sample_rate,
-        max_channels: bounds.max_channels,
-    };
-    let decode = if wave_only { decode_wave } else { decode_file };
-    match decode(input, limits) {
-        Ok(payload) => LoomAudioResult {
-            rate: payload.rate,
-            channels: payload.channels,
-            samples: keep(Vec::len, || Some(payload.samples)),
-            error: 0,
-        },
-        Err(error) => LoomAudioResult::refused(error),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{find, free};
+
+    #[test]
+    fn a_file_becomes_a_payload_that_fits_or_the_name_of_its_error() {
+        let mut wave =
+            b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0"
+                .to_vec();
+        wave.extend(b"data\x08\0\0\0\0\0\0\x40\0\xc0\0\x80");
+        let answer = |file: &[u8], room| {
+            let id = decode(file, room).id;
+            let bytes = find::<Vec<u8>>(id).unwrap();
+            free(id);
+            bytes.to_vec()
+        };
+        let mut payload = b"TGA1\x01\0\x01\0\x40\x1f\0\0\x04\0\0\0".to_vec();
+        payload.extend([0., 0.5, -0.5, -1f32].iter().flat_map(|v| v.to_le_bytes()));
+        assert_eq!(answer(&wave, 32), payload);
+        assert_eq!(answer(&wave, usize::MAX), payload);
+        assert_eq!(answer(&wave, 31), b"limitExceeded");
+        assert_eq!(answer(&wave[..40], 32), b"truncated");
+        wave[24..28].copy_from_slice(&96000u32.to_le_bytes());
+        assert_eq!(answer(&wave, 32), b"badFormat");
     }
 }

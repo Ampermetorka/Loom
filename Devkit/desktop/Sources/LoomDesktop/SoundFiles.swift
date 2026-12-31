@@ -1,6 +1,7 @@
 #if LOOM_PORTABLE
+import CLoomBridge
 import Foundation
-import LoomAudioPayload
+import LoomBridge
 import LoomRenderer
 import protocol LoomUI.LoomAudioAssetSource
 
@@ -102,13 +103,13 @@ final class SoundFiles: LoomAudioAssetSource {
         while let (path, names) = next() {
             var payload: Data?
             do {
-                var limits = LoomAudioLimits.standard
-                limits.maxPayloadBytes = min(limits.maxPayloadBytes, room)
-                let decoded = try LoomAudioPayload.decodeFile(Self.read(URL(fileURLWithPath: path), limit: limits.maxFileBytes), limits: limits).encoded()
-                payload = decoded
+                let file = try [UInt8](Self.read(URL(fileURLWithPath: path), limit: 32 << 20))
+                let decoded = try loom_audio_decode_file(file, file.count, room).bytes()
+                guard decoded.starts(with: Array("TGA1".utf8)) else { throw Failure(reason(String(decoding: decoded, as: UTF8.self), path)) }
+                payload = Data(decoded)
                 room -= decoded.count
             } catch {
-                Log.warn("no sound for \"\(names.joined(separator: "\", \""))\": " + reason(error, path))
+                Log.warn("no sound for \"\(names.joined(separator: "\", \""))\": " + ((error as? Failure)?.description ?? "cannot read \(path) (\(error))"))
             }
             lock.lock()
             for name in names { payloads[name] = payload }
@@ -119,11 +120,10 @@ final class SoundFiles: LoomAudioAssetSource {
         }
     }
 
-    private func reason(_ error: Error, _ path: String) -> String {
+    private func reason(_ error: String, _ path: String) -> String {
         switch error {
-        case let failure as Failure: return failure.description
-        case LoomAudioPayloadError.limitExceeded: return "\(path) is longer than ten minutes, or it does not fit into \(mostBytes >> 20) MiB of decoded sound with the others"
-        case LoomAudioPayloadError.badFormat: return "cannot read \(path) (badFormat), a sound has 8 to 48 kHz and one or two channels"
+        case "limitExceeded": return "\(path) is longer than ten minutes, or it does not fit into \(mostBytes >> 20) MiB of decoded sound with the others"
+        case "badFormat": return "cannot read \(path) (badFormat), a sound has 8 to 48 kHz and one or two channels"
         default: return "cannot read \(path) (\(error))"
         }
     }
