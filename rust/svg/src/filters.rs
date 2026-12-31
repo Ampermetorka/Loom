@@ -342,13 +342,26 @@ impl Reader<'_, '_> {
     }
 
     fn recolored(&self, step: &Attributes) -> Option<Image> {
-        let values = numbers::list(attribute(step, "values").unwrap_or(""));
         let source = self.input(step, "in");
         if source.is_empty() {
             return Some(Image::Flood(0));
         }
-        if attribute(step, "type").is_some_and(|t| t != "matrix") || values.len() != 20 {
+        if attribute(step, "type").is_some_and(|t| t != "matrix") {
             return None;
+        }
+        let Some(raw) = attribute(step, "values") else {
+            return Some(source);
+        };
+        let values = numbers::list(raw);
+        if values.len() != 20 {
+            return None;
+        }
+        if values
+            .iter()
+            .enumerate()
+            .all(|(i, &v)| v == if i % 6 == 0 { 1.0 } else { 0.0 })
+        {
+            return Some(source);
         }
         let mut shade = source.shape()?;
         let black = matches!(source, Image::Shade(_)) && shade.color & 0xffff_ff00 == 0;
@@ -849,5 +862,23 @@ impl<'a> Builder<'a> {
                 height,
             )
         })
+    }
+}
+
+#[test]
+fn identity_color_matrices_keep_the_input_of_the_next_filter() {
+    for matrix in [
+        "<feColorMatrix/>",
+        "<feColorMatrix type='matrix'/>",
+        "<feColorMatrix values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0'/>",
+    ] {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><filter id='f'>\
+             <feGaussianBlur stdDeviation='2'/>{matrix}</filter>\
+             <rect width='40' height='40' filter='url(#f)'/></svg>"
+        );
+        let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
+        assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+        assert_eq!(compiled.vector.effects[0].blur, 2.0);
     }
 }
