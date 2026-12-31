@@ -209,17 +209,24 @@ impl Canvas {
         places: &[f64],
         parameter: impl Fn(f64, f64) -> Option<f64> + Sync,
     ) {
-        if colors.is_empty() {
+        let area = self.used().clone();
+        if colors.is_empty() || area.is_empty() {
             return;
         }
         let table = ramp_table(colors, Some(places));
-        self.change_with(&self.whole().clone(), 4, |(), row, first, line| {
+        let count = (area.columns.end - area.columns.start) * (area.rows.end - area.rows.start);
+        let opaque: Option<[Level; STEPS]> =
+            (count >= 4 * STEPS as i64).then(|| std::array::from_fn(|i| levels(times(table[i], 255.0))));
+        self.change_with(&area, 4, |(), row, first, line| {
             for (x, pixel) in (first..).zip(line) {
                 if pixel[3] != 0 {
                     let part = parameter(x as f64 + 0.5, row as f64 + 0.5);
                     *pixel = part.map_or([0; 4], |value| {
                         let index = (value.clamp(0., 1.) * (STEPS - 1) as f64).round() as usize;
-                        crate::grid::levels(times(table[index], f32::from(pixel[3])))
+                        match (&opaque, pixel[3]) {
+                            (Some(bytes), 255) => bytes[index],
+                            (_, alpha) => levels(times(table[index], f32::from(alpha))),
+                        }
                     });
                 }
             }
@@ -532,6 +539,31 @@ mod tests {
         }
         fn f64(&mut self) -> f64 {
             ((self.u64() >> 40) as f64) / ((1u32 << 24) as f64)
+        }
+    }
+
+    #[test]
+    fn vector_shades_match_scalar_coverage_and_keep_the_drawn_area() {
+        let colors = [[1., 0., 0., 0.6], [0.3, 0.7, 0., 1.], [0., 0., 1., 0.2]];
+        let places = [0., 0.25, 1.];
+        let table = ramp_table(&colors, Some(&places));
+        for side in [13, 64, 81] {
+            let mut canvas = Canvas::new(-20, 2, 115, 100).unwrap();
+            let area = Area { columns: -7..-7 + side, rows: 9..9 + side };
+            let mask: Vec<_> = (0..side * side).map(|i| [if i % 3 == 0 { 255 } else { i as u8 }; 4]).collect();
+            canvas.replace_rect(&area, mask.as_flattened(), side as usize);
+            let parameter = |x: f64, y: f64| (x > -4.).then_some((x + y - 15.) / 80.);
+            canvas.shade_alpha(&colors, &places, parameter);
+            assert_eq!(canvas.used(), &area);
+            for y in area.rows.clone() {
+                for (x, pixel) in area.columns.clone().zip(canvas.line(y, &area.columns)) {
+                    let alpha = mask[((y - 9) * side + x + 7) as usize][3];
+                    let expected = parameter(x as f64 + 0.5, y as f64 + 0.5).map_or([0; 4], |t| {
+                        levels(times(table[step(t)], f32::from(alpha)))
+                    });
+                    assert_eq!(*pixel, expected);
+                }
+            }
         }
     }
 
