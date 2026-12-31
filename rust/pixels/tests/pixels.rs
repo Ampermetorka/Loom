@@ -62,6 +62,16 @@ fn box_blur_is_the_rounded_mean_of_its_box() {
 }
 
 #[test]
+fn box_blur_handles_kernels_wider_than_a_short_sum() {
+    let source = [0, 255, 100, 255, 1, 254, 101, 255];
+    for kernel in [257, 8193, 65_535, 65_536, 65_537, u32::MAX as usize] {
+        let mut pixels = source;
+        box_blur(&mut pixels, 2, 1, 8, kernel, 3);
+        assert_eq!(pixels, source, "kernel {kernel}");
+    }
+}
+
+#[test]
 fn box_blur_rounds_exactly_with_every_kernel() {
     for kernel in (3..=8193).step_by(2) {
         for first in (1..=u8::MAX).step_by(4) {

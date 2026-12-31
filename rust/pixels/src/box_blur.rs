@@ -60,16 +60,17 @@ struct Short {
 
 impl Short {
     fn new(kernel: usize) -> Option<Self> {
-        let shift = kernel.ilog2().min(16);
+        if kernel > usize::from(u8::MAX) {
+            return None;
+        }
+        let shift = kernel.ilog2();
         let factor = (1usize << (16 + shift)).div_ceil(kernel);
-        let is_exact = |quotient: usize| {
-            let first = quotient * kernel;
-            let mean = |sum: usize| (sum * factor) >> (16 + shift);
-            mean(first) == quotient && mean(first + kernel - 1) == quotient
-        };
-        let half = kernel / 2;
-        let fits = 255 * kernel + half <= usize::from(u16::MAX) && factor <= usize::from(u16::MAX);
-        (fits && (0..256).all(is_exact)).then_some(Self { half: half as u16, factor: factor as u16, shift })
+        let factor = u16::try_from(factor).ok()?;
+        let last = 256 * kernel - 1;
+        if (last * usize::from(factor)) >> (16 + shift) != 255 {
+            return None;
+        }
+        Some(Self { half: (kernel / 2) as u16, factor, shift })
     }
 }
 
@@ -274,5 +275,23 @@ impl Kept {
                 finish(&mut lines[index / LANES * LANES * width..(index + 1) * width]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_reciprocals_round_every_possible_channel_sum() {
+        for kernel in (3..=255).step_by(2) {
+            let Some(short) = Short::new(kernel) else { continue };
+            for sum in 0..=255 * kernel {
+                let rounded = (sum + kernel / 2) / kernel;
+                assert_eq!(short.mean(sum as u16), rounded as u8, "kernel {kernel}, sum {sum}");
+            }
+        }
+        assert!(Short::new(3).is_some());
+        assert!(Short::new(257).is_none());
     }
 }
