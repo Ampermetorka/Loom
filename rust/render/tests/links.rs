@@ -461,3 +461,30 @@ fn a_link_over_the_whole_code_block_keeps_the_header_action() {
     assert!(told.act(0, AccessAction::Link(1)));
     assert_eq!(told.log(), "copy home ");
 }
+
+#[test]
+fn a_foreground_field_shown_during_a_link_press_cancels_the_link() {
+    for (overlay, expected) in [
+        (r#"SearchField(value: "").frame(width: 170, height: 20)"#, ""),
+        (r#"SearchField(value: "").frame(width: 10, height: 20)"#, "a"),
+        ("Rect().frame(width: 170, height: 20)", "a"),
+    ] {
+        let source = format!(r#"state log = ""
+state cover = false
+ZStack(alignment: .topLeading) {{
+    {}
+    if cover {{ {overlay} }}
+}}.frame(width: 200, height: 200)"#, text(".onLink { log = log + url }"));
+        let bytes = compiled(&source);
+        let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Letters::default()).unwrap();
+        send(&mut page, surface, press(FIRST));
+        page.step(&[Event::Set(SlotId(1), Set::Bool(true))], &[], surface, &mut Letters::default()).unwrap();
+        send(&mut page, surface, release(FIRST));
+        assert_eq!(logged(&page), expected, "overlay {overlay}");
+        page.step(&[Event::Set(SlotId(1), Set::Bool(false))], &[], surface, &mut Letters::default()).unwrap();
+        send(&mut page, surface, press(FIRST));
+        send(&mut page, surface, release(FIRST));
+        assert_eq!(logged(&page), format!("{expected}a"), "fresh click with {overlay} gone");
+    }
+}

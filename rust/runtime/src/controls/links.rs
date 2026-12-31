@@ -134,7 +134,7 @@ pub(super) fn text_at(scene: &Scene<'_>, walk: &mut HitWalk, point: Point, press
         })
         .filter(|hit| !scene.targets[hit.instance as usize].control.busy)
     };
-    if pressing && first(|target| target.takes_press_first).is_some() {
+    if first(|target| target.takes_press_first).is_some() {
         return None;
     }
     first(|target| target.takes_text)
