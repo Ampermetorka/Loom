@@ -182,7 +182,12 @@ impl<'a> Builder<'a> {
         let Some(owner) = links
             .iter()
             .copied()
-            .find(|&l| !self.tree[l].children.is_empty())
+            .find(|&l| {
+                self.tree[l].children.iter().any(|&child| {
+                    !matches!(self.tree[child].name.as_ref(), "title" | "desc" | "metadata")
+                })
+            })
+            .or_else(|| links.iter().copied().find(|&l| !self.tree[l].children.is_empty()))
         else {
             return Ok(None);
         };
