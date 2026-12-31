@@ -98,7 +98,8 @@ impl<'a> CodeTyping<'a> {
         let next = self.character(Some(caret));
         let closer = letter.is_some_and(is_closer);
         let same = next.is_some() && next == letter;
-        let free_after = next.is_none_or(|next| next.is_whitespace() || is_closer(next) || next == ',' || next == '.');
+        let free_after = caret == self.units.len()
+            || next.is_some_and(|next| next.is_whitespace() || is_closer(next) || next == ',' || next == '.');
         let is_quote = letter == Some('"');
         let opens = letter.and_then(pair_of);
         let needs_context = (closer && self.syntax != Syntax::Plain && (same || self.character(caret.checked_sub(1)) == Some(' ')))

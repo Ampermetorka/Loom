@@ -80,6 +80,13 @@ fn pairs_close_only_in_code_and_before_free_space() {
 }
 
 #[test]
+fn an_emoji_after_the_caret_is_not_free_space() {
+    check("Text(|👋)", "\"", "Text(\"|👋)");
+    check("|👋", "(", "(|👋");
+    check("👋|", "(", "👋(|)");
+}
+
+#[test]
 fn typing_a_closing_character_steps_over_it_only_in_code() {
     check("Text(|)", ")", "Text()|");
     check(r#"Text("Hi|")"#, "\"", r#"Text("Hi"|)"#);
