@@ -2908,7 +2908,7 @@ pub fn loom_host_run(
         #[cfg(target_os = "windows")]
         super::window_handle::watch(cx);
         #[cfg(target_os = "windows")]
-        super::workspace::watch(cx);
+        super::session::watch_sleep(cx);
         #[cfg(target_os = "linux")]
         super::monitors::watch(cx);
         #[cfg(target_os = "linux")]

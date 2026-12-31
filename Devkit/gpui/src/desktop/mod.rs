@@ -7,6 +7,9 @@ mod answer;
 mod activation;
 #[cfg(target_os = "linux")]
 mod awake;
+#[cfg(target_os = "windows")]
+#[path = "awake/windows.rs"]
+mod awake;
 mod audio;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod camera;
@@ -141,7 +144,7 @@ mod search;
 mod secrets;
 #[cfg(target_os = "linux")]
 mod selection;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod session;
 mod shade;
 mod shader;

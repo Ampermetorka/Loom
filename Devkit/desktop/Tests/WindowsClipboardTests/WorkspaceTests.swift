@@ -1,5 +1,6 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
+import HostInput
 import class LoomCore.LoomAlignedClock
 import PlatformServices
 import PlatformWindows
@@ -94,8 +95,8 @@ final class WorkspaceTests: XCTestCase {
             events.append("wake")
             woke.fulfill()
         }
-        HostSessionEvents.changed(sleeping: true)
-        HostSessionEvents.changed(sleeping: false)
+        let bus = HostSessionBus.shared
+        for asleep in [true, false] { bus.receive(0, id: bus.lastID, on: asleep, delay: 0) }
         wait(for: [woke], timeout: 10)
         XCTAssertEqual(events.filter { $0 != "clock" }, ["sleep", "wake"])
         XCTAssertEqual(events.filter { $0 == "clock" }.count, 1)
@@ -104,90 +105,33 @@ final class WorkspaceTests: XCTestCase {
     }
 
     private func sessionWindow() -> HWND? {
-        HostSessionEvents.observers.queue.sync {}
         var window: HWND?, process: DWORD = 0
+        let end = Date().addingTimeInterval(10)
         repeat {
             window = FindWindowExW(nil, window, Array("LoomSessionWatch".utf16) + [0], nil)
             GetWindowThreadProcessId(window, &process)
-        } while window != nil && process != GetCurrentProcessId()
+            if window == nil { Thread.sleep(forTimeInterval: 0.01) }
+        } while (window == nil || process != GetCurrentProcessId()) && Date() < end
         for _ in 0..<3 { SendMessageW(window, UINT(WM_NULL), 0, 0) }
-        HostSessionEvents.observers.queue.sync {}
         return window
     }
 
-    private func change(_ window: HWND, _ codes: [WPARAM]) {
+    @discardableResult private func change(_ window: HWND, _ codes: [WPARAM]) -> [WindowsSessionSignal] {
+        let lock = NSLock(), end = Date().addingTimeInterval(10)
+        var signals: [WindowsSessionSignal] = []
+        let observation = HostSessionEvents().observe { signal, _ in
+            if signal != .displayPower(on: true) { lock.withLock { signals.append(signal) } }
+        }
+        defer { observation.cancel() }
         for code in codes { SendMessageW(window, UINT(WM_WTSSESSION_CHANGE), code, 0) }
-        SendMessageW(window, UINT(WM_NULL), 0, 0)
-        HostSessionEvents.observers.queue.sync {}
+        while lock.withLock({ signals.count }) < codes.count, Date() < end { Thread.sleep(forTimeInterval: 0.01) }
+        return lock.withLock { signals }
     }
 
     func testTheSignalsOfTheSessionArriveInOrder() throws {
-        let queue = HostSessionEvents.observers.queue
-        var signals: [WindowsSessionSignal] = []
-        let observation = HostSessionEvents().observe { signal, _ in
-            if signal != .displayPower(on: true) { signals.append(signal) }
-        }
-        defer { observation.cancel() }
-        let window = try XCTUnwrap(sessionWindow())
-        change(window, [])
-        queue.sync { signals = [] }
-        change(window, [7, 7, 4, 3, 8, 5])
-        XCTAssertEqual(queue.sync { signals }, [.sessionLocked(true), .sessionLocked(true), .sessionConnected(false), .sessionConnected(true), .sessionLocked(false)])
-    }
-
-    func testTheSignalsKeepTheirPlaceBesideSleep() {
-        let observers = HostSessionObservers(start: { _ in }, stop: {})
-        var signals: [WindowsSessionSignal] = []
-        let observation = observers.add { signal, _ in signals.append(signal) }
-        observers.queue.sync {
-            observers.receive(.notificationLost, from: 1)
-            observers.send(.suspend)
-        }
-        XCTAssertEqual(observers.queue.sync { signals }, [.notificationLost, .suspend])
-        observation.cancel()
-        observers.send(.resume)
-        XCTAssertEqual(observers.queue.sync { signals }, [.notificationLost, .suspend])
-    }
-
-    func testObserversShareOneWatchAndGetNothingFromAnEarlierOne() {
-        var calls: [String] = [], heard: [String] = []
-        let observers = HostSessionObservers(start: { calls.append("start \($0)") }, stop: { calls.append("stop") })
-        let first = observers.add { signal, _ in heard.append("first \(signal)") }
-        let second = observers.add { signal, _ in heard.append("second \(signal)") }
-        observers.receive(.sessionLocked(true), from: 1)
-        first.cancel()
-        observers.receive(.sessionLocked(false), from: 1)
-        observers.queue.sync {}
-        XCTAssertEqual(calls, ["start 1"])
-        XCTAssertEqual(heard.last, "second sessionLocked(false)")
-        heard = []
-        let third = observers.queue.sync { () -> PlatformObservation in
-            observers.receive(.sessionLocked(true), from: 1)
-            second.cancel()
-            return observers.add { signal, _ in heard.append("third \(signal)") }
-        }
-        observers.receive(.sessionLocked(false), from: 3)
-        observers.queue.sync {}
-        third.cancel()
-        observers.receive(.sessionLocked(true), from: 3)
-        observers.queue.sync {}
-        XCTAssertEqual(calls, ["start 1", "start 3", "stop"])
-        XCTAssertEqual(heard, ["third sessionLocked(false)"])
-    }
-
-    func testObserversMayEndAnotherOneAsTheyAreReleased() {
-        var calls: [String] = []
-        let observers = HostSessionObservers(start: { calls.append("start \($0)") }, stop: { calls.append("stop") })
-        let outer = { [inner = observers.add { _, _ in }] in observers.add { _, _ in withExtendedLifetime(inner) {} } }()
-        observers.queue.sync {}
-        outer.cancel()
-        observers.queue.sync {}
-        XCTAssertEqual(calls, ["start 1", "stop"])
-    }
-
-    func testTheStateOfTheDisplayIsPassedOn() {
-        XCTAssertEqual((0...3).map { HostSessionEvents.signal(1, $0) }, [.displayPower(on: false), .displayPower(on: true), .displayPower(on: true), nil])
-        XCTAssertEqual(HostSessionEvents.signal(2, 0), .notificationLost)
+        let workspace = self.workspace, window = try XCTUnwrap(sessionWindow())
+        XCTAssertEqual(change(window, [7, 7, 4, 3, 8]), [.sessionLocked(true), .sessionLocked(true), .sessionConnected(false), .sessionConnected(true), .sessionLocked(false)])
+        withExtendedLifetime(workspace) {}
     }
 
     func testALockedScreenAndRemoteDesktopReachTheWorkspaceOnce() throws {

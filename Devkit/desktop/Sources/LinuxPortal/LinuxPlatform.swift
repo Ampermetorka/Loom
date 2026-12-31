@@ -5,6 +5,8 @@ import PlatformLinux
 import PlatformServices
 import PlatformWindows
 
+extension HostSessionBus: DesktopSessionBus {}
+
 public final class LinuxPlatform: HostServices {
     public static var filmEncoders: PlatformMovieEncoders?
     public let base: PlatformServicing

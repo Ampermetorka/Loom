@@ -92,7 +92,7 @@ public final class WindowsPlatform: HostServices {
         let appHost = items == nil && appearance == nil && window == nil ? nil
             : WindowsHostApplication(base: base.application, makeStatusItem: items?.make, appearance: appearance, control: window ?? HostWindowControl())
         host = appHost
-        application = appHost.map { WindowsApplication(host: $0) } ?? base.application
+        application = appHost.map { WindowsApplication(host: $0, displayAwake: WindowsDisplayAwake { _ in HostAwake() }) } ?? base.application
         accessibility = appearance.map {
             let source = assistive ?? HostAssistive()
             #if os(Windows)

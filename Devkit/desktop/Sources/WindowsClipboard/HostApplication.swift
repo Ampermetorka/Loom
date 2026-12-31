@@ -31,6 +31,22 @@ struct HostWindowControl {
     var icon: (PlatformApplicationIcon?) -> Void = HostWindowIcon.show
 }
 
+final class HostAwake: WindowsPowerRequest {
+    func set(_ kind: WindowsPowerRequestKind) -> Bool {
+        #if os(Windows)
+        return kind == .system || loom_display_awake(true)
+        #else
+        return false
+        #endif
+    }
+    func clear(_ kind: WindowsPowerRequestKind) {
+        #if os(Windows)
+        if kind == .display { _ = loom_display_awake(false) }
+        #endif
+    }
+    func close() {}
+}
+
 final class WindowsHostApplication: WindowsApplicationHost, DesktopWindowWatchHost {
     fileprivate static var changed: ((UInt64, Bool, Bool, Bool) -> Void)?
     fileprivate static var ending: (() -> Void)?

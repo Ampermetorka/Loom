@@ -1,18 +1,17 @@
+#if LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
-import HostInput
-import PlatformLinux
 import PlatformServices
 
-public final class HostSessionBus: DesktopSessionBus {
+public final class HostSessionBus {
     public static let shared = HostSessionBus()
     private let lock = NSLock()
-    private var lastID: UInt64 = 0
-    private let watchers = HostEventObservers<(id: UInt64, signal: DesktopSessionSignal, handled: () -> Void)>()
+    package private(set) var lastID: UInt64 = 0
+    private let watchers = HostEventObservers<(id: UInt64, signal: DesktopSessionChange, handled: () -> Void)>()
 
     private init() {}
 
-    public func observe(_ handler: @escaping (DesktopSessionSignal, @escaping () -> Void) -> Void) -> PlatformObservation {
+    public func observe(_ handler: @escaping (DesktopSessionChange, @escaping () -> Void) -> Void) -> PlatformObservation {
         let id = lock.withLock {
             lastID &+= 1
             return lastID
@@ -27,9 +26,10 @@ public final class HostSessionBus: DesktopSessionBus {
         }
     }
 
-    private func receive(_ signal: UInt32, id: UInt64, on: Bool, delay: UInt64) {
-        let signals: [DesktopSessionSignal] = [.sleeping(on), .screenSaver(on), .active(on), .locked(on), .displaysAsleep(on), .loginServiceLost, .screenSaverServiceLost, .displayServiceLost]
+    package func receive(_ signal: UInt32, id: UInt64, on: Bool, delay: UInt64) {
+        let signals: [DesktopSessionChange] = [.sleeping(on), .screenSaver(on), .active(on), .locked(on), .displaysAsleep(on), .loginServiceLost, .screenSaverServiceLost, .displayServiceLost, .notificationLost]
         guard signals.indices.contains(Int(signal)) else { return }
         watchers.notify((id, signals[Int(signal)], { loom_session_allow_sleep(delay) }))
     }
 }
+#endif

@@ -2,6 +2,7 @@
 
 mod pictures;
 pub mod assistive;
+pub mod awake;
 pub mod caption;
 pub mod clipboard;
 pub mod fault;

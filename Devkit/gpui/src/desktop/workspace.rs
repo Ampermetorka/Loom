@@ -1,19 +1,14 @@
-use super::{audio::lock, dialogs::emit};
-use gpui::App;
-use loom_win32_shell::session::{Event, SessionWatch};
+use super::dialogs::emit;
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
-    sync::{Mutex, mpsc::{self, RecvTimeoutError}},
+    sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::Duration,
 };
 use winsafe::{CoInitializeEx, SHELLEXECUTEINFO, ShellExecuteEx, co};
 
 pub(super) const PATIENCE: Duration = Duration::from_secs(1);
-
-static SLEEPING: Mutex<Option<extern "C" fn(bool)>> = Mutex::new(None);
-static SESSION: Mutex<Option<SessionWatch>> = Mutex::new(None);
 
 pub(super) fn lines(paths: &str) -> Vec<String> {
     paths.split('\n').filter(|path| !path.is_empty()).map(str::to_owned).collect()
@@ -46,43 +41,6 @@ fn recycle(paths: &[String]) -> (Vec<String>, bool) {
     let moved: Vec<_> = paths.iter().filter_map(|path| seen.entry(path).or_insert_with(|| loom_win32_shell::recycle(path).ok()).clone()).collect();
     let all = moved.len() == paths.len();
     (moved, all)
-}
-
-pub fn watch(cx: &mut App) {
-    let report = |sleeping| move |_: &mut App| {
-        let changed = *lock(&SLEEPING);
-        if let Some(changed) = changed {
-            changed(sleeping);
-        }
-    };
-    cx.on_system_sleep(report(true)).detach();
-    cx.on_system_wake(report(false)).detach();
-}
-
-#[ffi_export]
-pub fn loom_workspace_observe(sleeping: extern "C" fn(bool)) {
-    *lock(&SLEEPING) = Some(sleeping);
-}
-
-#[ffi_export]
-pub fn loom_session_observe(id: u32, event: extern "C" fn(u32, u32, u32)) {
-    loom_session_stop();
-    let report = move |change| match change {
-        Event::Session(code) => event(id, 0, code),
-        Event::Display(state) => event(id, 1, state),
-        Event::Lost => event(id, 2, 0),
-    };
-    let watch = SessionWatch::start(report);
-    if watch.is_none() {
-        report(Event::Lost);
-    }
-    *lock(&SESSION) = watch;
-}
-
-#[ffi_export]
-pub fn loom_session_stop() {
-    let previous = lock(&SESSION).take();
-    drop(previous);
 }
 
 #[ffi_export]
