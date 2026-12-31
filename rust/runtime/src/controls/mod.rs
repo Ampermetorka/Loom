@@ -60,6 +60,8 @@ pub mod row_wheel;
 pub mod scroll;
 pub(crate) mod scroll_bar;
 pub mod search;
+pub mod search_input;
+pub mod search_slide;
 pub mod selection_geometry;
 pub mod shown_text;
 pub mod secret;

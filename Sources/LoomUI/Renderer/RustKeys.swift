@@ -93,15 +93,6 @@ extension Screen {
         openInput(e) && pressRustField(p, clicks: clicks, modifiers: modifiers) && rustFieldElement === e
     }
 
-    func pageClears(_ e: Element) -> Bool { drawsRustPage && e.kind == .searchField && typesInPage(e) }
-
-    func pageSearch(_ e: Element) -> Field? {
-        guard e.kind == .searchField, rustFieldElement === e, let shown = spelledField else { return nil }
-        let field = Field(e, texts: painter.texts, session: 0, since: clock.now)
-        _ = field.editor.event(.resetText, shown.text)
-        return field
-    }
-
     var spelledField: RenderedField? { rustFieldElement != nil && !Self.rustField.shown.isSecret ? Self.rustField.shown : nil }
 
     var typedField: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.typesTime ? Self.rustField.shown : nil }
@@ -255,14 +246,9 @@ extension Screen {
             if let focused { hostFocus?(focused) }
             return
         }
-        if Self.rustTypist === self, let editor = Self.rustField.identity {
+        if Self.rustTypist === self, Self.rustField.identity != nil {
             if let pressed, let e = rustFieldElement, let key = FieldTexts.key(e), name != "enter" || modifiers & 5 == 0 || !LoomFieldStep.takesLines(e),
                pressed(key.name, name, fieldSelection ?? 0..<0) { return }
-            if !Self.typesTime, !Self.typesEntry, name != "escape" || rustDragWindow == nil,
-               !composing || name == "enter", let take = hostFieldCommand(name, modifiers: modifiers) {
-                if composing && (!sendRust([[.int(15)]]) || Self.rustField.identity != editor) { return }
-                guard !take(), Self.rustField.identity == editor else { return }
-            }
             let before = rustSelection, hostBusy = name == "enter" && hosting.map { $0.parent.isBusy($0.element) } == true
             sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags) | (hostBusy ? 1 << 31 : 0))]], modifiers: dispatch)
             return offerRustSelection(unless: before)

@@ -16,7 +16,7 @@ const LINE: u8 = 1;
 const CUBIC: u8 = 3;
 const CLOSE: u8 = 4;
 pub const PAINT: u8 = 5;
-const LINE_WIDTH: f64 = 1.5;
+pub const LINE_WIDTH: f64 = 1.5;
 const ROUND: f64 = 0.5522847498;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,6 +208,24 @@ impl SearchIcon {
             left -= 1;
         }
         None
+    }
+
+    pub fn rows(self) -> Vec<[f64; 7]> {
+        let outline = self.outline();
+        let mut points = outline.points.as_slice();
+        outline.verbs.iter().map(|&verb| {
+            let count = match verb {
+                MOVE | LINE => 2,
+                CUBIC => 6,
+                _ => 0,
+            };
+            let (own, rest) = points.split_at(count);
+            points = rest;
+            let mut row = [0.; 7];
+            row[0] = verb.into();
+            row[1..=count].copy_from_slice(own);
+            row
+        }).collect()
     }
 
     fn outline(self) -> &'static Outline {

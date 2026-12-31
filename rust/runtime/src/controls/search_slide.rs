@@ -1,0 +1,59 @@
+use crate::layout::SEARCH_SLIDE;
+use loom_motion::Curve;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Slide {
+    pub target: Option<f64>,
+    pub focused: bool,
+    pub from: f64,
+    pub start: f64,
+    pub drawn: bool,
+}
+
+impl Slide {
+    pub fn offset(&mut self, x: f64, focused: bool, still: bool, time: f64) -> f64 {
+        match self.target {
+            Some(target) if focused != self.focused && !still => {
+                self.from = target + self.remaining(time) - x;
+                self.start = time;
+            }
+            target if target != Some(x) || still => self.from = 0.,
+            _ => {}
+        }
+        (self.target, self.focused, self.drawn) = (Some(x), focused, true);
+        self.remaining(time)
+    }
+
+    pub(crate) fn remaining(&self, time: f64) -> f64 {
+        let elapsed = time - self.start;
+        if self.from == 0. || elapsed / SEARCH_SLIDE >= 1. {
+            return 0.;
+        }
+        self.from * (1. - Curve::named("easeOut", SEARCH_SLIDE, 0.).progress(elapsed.max(0.)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slide_starts_where_the_icon_was_and_turns_back_midway() {
+        let mut slide = Slide::default();
+        assert_eq!(slide.offset(110., false, false, 0.), 0.);
+        assert_eq!(slide.target, Some(110.));
+        assert_eq!(slide.offset(90., false, false, 1.), 0.);
+        assert_eq!(slide.target, Some(90.));
+        assert_eq!(slide.offset(10., true, false, 2.), 80.);
+        assert_eq!((slide.target, slide.from, slide.start, slide.focused), (Some(10.), 80., 2., true));
+        let middle = slide.offset(10., true, false, 2.1);
+        assert!(middle > 1. && middle < 40., "{middle}");
+        assert_eq!(slide.offset(90., false, false, 2.1), middle - 80.);
+        assert_eq!(slide.start, 2.1);
+        assert_eq!(slide.offset(90., false, false, 2.3), 0.);
+        assert_eq!(slide.offset(10., true, true, 3.), 0.);
+        assert_eq!((slide.target, slide.from, slide.focused), (Some(10.), 0., true));
+        slide.offset(60., false, false, 4.);
+        assert_eq!(slide.offset(70., false, false, 4.1), 0.);
+    }
+}

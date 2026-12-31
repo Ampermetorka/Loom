@@ -43,6 +43,7 @@ final class TextDragTests: DesktopTextTestCase {
 
     private func place(_ screen: Screen, _ id: String, _ offset: Int, by shift: CGFloat = 0) throws -> CGPoint {
         let e = try element(screen, id)
+        if e.kind == .searchField { return try searchPlace(screen, id, offset) }
         let caret = FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts).caret(offset)
         return screen.window(e).apply(CGPoint(x: caret.minX + shift, y: caret.midY))
     }

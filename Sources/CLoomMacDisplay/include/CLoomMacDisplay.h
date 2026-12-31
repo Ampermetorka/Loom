@@ -68,7 +68,6 @@ typedef struct { double distance; uint32_t scroll; bool slid, render, due; } Loo
 - (nullable CALayer *)lastLayerOnPage:(uint64_t)page scroll:(uint32_t)scroll NS_SWIFT_NAME(lastLayer(page:scroll:));
 - (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(route(page:index:node:ordinal:));
 @property (nonatomic) BOOL requiresResolvedPictures;
-@property (nonatomic) BOOL providesSearchFields;
 @property (nonatomic) BOOL providesTextFields;
 @property (nonatomic, copy, nullable) CALayer *_Nullable (^resourceLayer)(LoomMacResource resource, uint64_t identity, uint32_t instance, NSString *name, CGRect frame);
 @property (nonatomic, copy, nullable) void (^glassPress)(CALayer *layer, CGFloat scale, CGFloat dx, CGFloat dy);

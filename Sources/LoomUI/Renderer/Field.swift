@@ -198,7 +198,7 @@ public final class Field {
 
     func unsaved() -> String? {
         guard edit.marked == nil || edit.allow.isEmpty && (edit.limit <= 0 || edit.text.count <= edit.limit) else { return nil }
-        let text = element?.kind == .searchField ? LoomSearchFieldText.query(edit.text) : edit.text
+        let text = element?.kind == .searchField ? edit.text.trimmingCharacters(in: .whitespacesAndNewlines) : edit.text
         guard !matchesSyncedText(text) else { return nil }
         synced = text
         return synced
@@ -239,7 +239,6 @@ struct FieldLayout {
     let top: Double
     let align: Align
     let overflow: Double
-    public let search: SearchLayout?
     private let spot: FieldSpot?
     let edit: LoomTextEdit
     private let secure: Bool
@@ -267,8 +266,7 @@ struct FieldLayout {
             : e.rightToLeft && (e.kind == .searchField || e.kind == .tokenField || e.style.textAlign == .end))
         block = Field.block(e, type, width: plain.width, text: edit.text)
         stops = field?.caretStops(block)
-        search = e.kind == .searchField ? SearchLayout(e, block: block, images: type.images, focused: field != nil, hasText: !edit.text.isEmpty) : nil
-        area = search?.area ?? (e.kind == .tokenField ? type.tokens(e).area(e) : plain)
+        area = e.kind == .tokenField ? type.tokens(e).area(e) : plain
         overflow = multiline ? max(0, Double(block.size.height - area.height) + Field.margin * 2) : 0
         let rounding = e.kind == .textField ? type.fieldLine(block.layout.face).rounding : 0
         top = multiline ? Field.margin - min(overflow, field?.scroll ?? 0) : Double(area.minY) + Double(area.height - block.size.height - rounding) / 2

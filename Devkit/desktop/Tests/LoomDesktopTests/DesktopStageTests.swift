@@ -6647,103 +6647,90 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertNil(first())
     }
 
-    func testTheClearButtonOfASearchFieldIsSpoken() throws {
-        let chrome = "state shown = true\non searchChrome(value, animated) { }\nHStack(spacing: 0) { Media(\"search.editor\").fillWidth().height(30); if shown { Rect().frame(width: 20, height: 20).accessibility(role: \"none\").id(\"search-clear\") } }"
-        let (field, presentation) = try shownSearchField(chrome, origin: CGPoint(x: 40, y: 20))
-        func clear() -> Access.Node? { stage.screen.accessNodes().first { $0.label == "Clear" } }
-        field.setString("ab")
+    func testTheClearButtonThatADocumentDrawsInASearchFieldIsSpoken() throws {
+        let clear = "if query != \"\" { Rect().frame(width: 20, height: 20).onTap { query = \"\" }.accessibility(role: \"button\").accessibilityLabel(\"Clear\") }"
+        let (view, _) = try shownSearchField(clear, origin: CGPoint(x: 40, y: 20))
+        func spoken() -> Access.Node? { stage.screen.accessNodes().first { $0.label == "Clear" } }
         settle()
-        XCTAssertNil(clear())
-        field.clearAccessibilityLabel = "Clear"
-        XCTAssertEqual(clear()?.role, .button)
-        XCTAssertEqual(clear()?.frame, CGRect(x: 220, y: 25, width: 20, height: 20))
+        XCTAssertNil(spoken())
+        view.runtime.set("query", .string("ab"))
+        settle()
+        XCTAssertEqual(spoken()?.role, .button)
+        XCTAssertEqual(spoken()?.frame, CGRect(x: 220, y: 25, width: 20, height: 20))
         XCTAssertEqual(stage.screen.accessNodes().filter { $0.text != nil }.map(\.value), ["ab"])
-        presentation.runtime.set("shown", .bool(false))
+        try perform(.press, on: "Clear")
         settle()
-        XCTAssertNil(clear())
-        presentation.runtime.set("shown", .bool(true))
-        settle()
-        for state in [LoomSearchField.State.focus, .none] {
-            try perform(.press, on: "Clear")
-            settle()
-            XCTAssertTrue(field.query.isEmpty && field.state == state)
-        }
-        XCTAssertNil(clear())
+        XCTAssertEqual(view.runtime.value(of: "query"), .string(""))
+        XCTAssertNil(spoken())
     }
 
-    private func shownSearchField(_ chrome: String = "state chrome = null\non searchChrome(value, animated) { chrome = value }\non searchResize(animated) { }\non searchPointerDown(x, y) { }\non searchPointerUp(x, y) { }\nMedia(\"search.editor\").fillWidth().fillHeight().id(\"editor\")", origin: CGPoint = .zero, onEditCommand: ((LoomFieldCommand) -> Bool)? = nil) throws -> (LoomSearchField, LoomView) {
-        let image = try XCTUnwrap(LoomBitmap.image([UInt8](repeating: 255, count: 16), width: 2, height: 2, bytesPerRow: 8, space: LoomRasterSpace.sRGB))
-        let field = LoomSearchField(frame: CGRect(x: 0, y: 0, width: 200, height: 30),
-                                    style: .init(background: .clear, searchImage: image, clearImage: image, placeholder: "Search", textColor: .black, placeholderColor: .black))
-        let presentation = field.makeLoomPresentation(document: try LoomCompiler.compile(chrome))
-        presentation.frame = CGRect(origin: origin, size: CGSize(width: 200, height: 30))
-        try show(presentation)
-        field.onEditCommand = onEditCommand
-        field.focus()
-        return (field, presentation)
+    private func shownSearchField(_ trailing: String = "", head: String = "", origin: CGPoint = .zero) throws -> (LoomView, Screen) {
+        let view = LoomView(document: try LoomCompiler.compile("state query = \"\"\n\(head)\nHStack(spacing: 0) { SearchField(\"Search\", text: $query, chrome: false).fillWidth().height(30).id(\"query\"); \(trailing) }"),
+                            context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: origin, size: CGSize(width: 200, height: 30)), trust: .app)
+        try show(view)
+        XCTAssertTrue(view.focusField(id: "query"))
+        return (view, try XCTUnwrap(view.surface as? Screen))
     }
 
     func testLettersTypedInTheWindowAreTheQueryOfTheFocusedSearchField() throws {
-        let (field, _) = try shownSearchField()
+        let (view, _) = try shownSearchField()
         settle()
         for letter in ["l", "a", "b"] { typeText(0, session: 0, text: letter) }
         settle()
-        XCTAssertEqual(field.query, "lab")
+        XCTAssertEqual(view.runtime.value(of: "query"), .string("lab"))
     }
 
-    func testTheCommandKeysOfASearchFieldReachItsApp() throws {
-        var asked: [LoomFieldCommand] = [], takesThem = true
-        let (field, _) = try shownSearchField { asked.append($0); return takesThem }
+    func testTheCommandKeysOfASearchFieldReachItsDocument() throws {
+        let (view, screen) = try shownSearchField(head: "state asked = \"\"\nstate takes = true\non fieldKey(name) { asked = asked + name + \" \"; if !takes { emit(\"pass\") } }")
+        view.onEmit = { [weak view] name, _ in if name == "pass" { view?.passEvent() } }
+        func texts() -> [String?] { [view.runtime.value(of: "query")?.text, screen.typing?.edit.text] }
+        func asked() -> String? { view.runtime.value(of: "asked")?.asString }
         settle()
-        let typed = try XCTUnwrap((field.textInput as? LoomViewInput)?.view?.surface as? Screen)
-        typed.type(" ")
+        screen.type(" ")
         settle()
-        XCTAssertEqual([field.query, typed.typing?.edit.text], ["", ""])
-        typed.type("a")
-        typed.type(" ")
+        XCTAssertEqual(texts(), ["", ""])
+        screen.type("a")
+        screen.type(" ")
         settle()
-        XCTAssertEqual([field.query, typed.typing?.edit.text], ["a", "a "])
-        field.setString("ab")
+        XCTAssertEqual(texts(), ["a", "a "])
+        view.runtime.set("query", .string("ab"))
         settle()
-        try pressAndSettle("end")
         for name in ["backspace", "enter", "escape"] { try pressAndSettle(name) }
-        XCTAssertEqual(asked, [.deleteBackward, .submit, .cancel])
-        XCTAssertEqual([field.query, field.state == .focus ? "focus" : "none"], ["ab", "focus"])
-        takesThem = false
+        XCTAssertEqual(asked(), "delete return escape ")
+        XCTAssertEqual(texts(), ["ab", "ab"])
+        view.runtime.set("takes", .bool(false))
+        settle()
+        screen.typing?.select(2..<2)
         try pressAndSettle("backspace")
-        XCTAssertEqual(field.query, "a")
-        try pressAndSettle("backspace", 4)
-        try pressAndSettle("backspace", 8 | 16)
-        XCTAssertEqual(asked, [.deleteBackward, .submit, .cancel, .deleteBackward])
-        let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view?.surface as? Screen)
-        editor.edit(1, session: try XCTUnwrap(editor.typing).session, range: nil, text: "ni", selected: nil)
+        XCTAssertEqual(texts(), ["a", "a"])
+        XCTAssertEqual(asked(), "delete return escape delete ")
+        screen.edit(1, session: try XCTUnwrap(screen.typing).session, range: nil, text: "ni", selected: nil)
         settle()
         try pressAndSettle("escape")
-        XCTAssertEqual(asked.count, 4)
-        XCTAssertEqual(field.state, .focus)
-        field.setString("ab")
+        XCTAssertEqual(asked(), "delete return escape delete ")
+        XCTAssertNotNil(screen.typing)
+        view.runtime.set("query", .string("ab"))
         settle()
         try pressAndSettle("escape")
-        XCTAssertEqual(asked.last, .cancel)
-        XCTAssertEqual(field.query, "")
-        XCTAssertEqual(field.state, .none)
-        XCTAssertFalse(field.isResponder)
+        XCTAssertEqual(asked(), "delete return escape delete escape ")
+        XCTAssertEqual(view.runtime.value(of: "query"), .string(""))
+        XCTAssertNil(screen.typing)
     }
 
     func testTheTextOfASearchFieldStartsAtTheEdgeItsFirstLetterAsksFor() throws {
         defer { LoomView.setInterfaceRightToLeft(false) }
-        let (field, _) = try shownSearchField()
+        let (view, editor) = try shownSearchField()
         settle()
-        let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view?.surface as? Screen)
         for rightToLeft in [false, true] {
             LoomView.setInterfaceRightToLeft(rightToLeft)
             for (text, startsRight) in [("שלום", true), ("hello", false), ("سلام", true), ("123", false)] {
-                field.setString("")
+                view.runtime.set("query", .string(""))
+                view.focusField(id: "query")
                 settle()
                 let typed = try XCTUnwrap(editor.typing), name = "\(text) \(rightToLeft)"
                 for letter in text { typeText(0, session: typed.session, text: String(letter)) }
                 settle()
-                XCTAssertEqual(field.query, text, name)
+                XCTAssertEqual(view.runtime.value(of: "query"), .string(text), name)
                 let word = try XCTUnwrap(stage.screen.caret(typed.session, 0..<typed.edit.length), name)
                 XCTAssertEqual(startsRight ? word.maxX : word.minX, startsRight ? 195 : 5, accuracy: 2, name)
                 typed.select(0..<0)
@@ -7011,38 +6998,35 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
-    func testASearchFieldGivesItsIconsTheSizeOfTheThemesPictures() throws {
-        func place(_ theme: LoomTheme) throws -> (icon: CGRect, clear: CGRect) {
-            let (view, screen) = try iconView(theme, "state query = \"a\"\nSearchField(\"Find\", text: $query).frame(width: 200, height: 30).id(\"search\")")
-            let e = try XCTUnwrap(view.element(id: "search")), search = try XCTUnwrap(FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts).search)
-            return (try XCTUnwrap(search.icon), try XCTUnwrap(search.clear(scale: 2)))
+    private func searchPixels(_ theme: LoomTheme, scale: CGFloat) throws -> (Int, Int) -> [UInt8] {
+        let (view, _) = try iconView(theme, "state query = \"a\"\nVStack { SearchField(\"Find\", text: $query).frame(width: 200, height: 30).id(\"search\") }")
+        let field = view.rect(of: try XCTUnwrap(view.element(id: "search"))), image = try XCTUnwrap(view.snapshotImage(scale: scale))
+        return { x, y in
+            let start = (Int(field.minY * scale) + y) * image.bytesPerRow + (Int(field.minX * scale) + x) * 4
+            return Array(image.pixels[start..<(start + 4)])
         }
-        let glyphs = try place(.light)
+    }
+
+    func testASearchFieldGivesItsIconsTheSizeOfTheThemesPictures() throws {
         var theme = LoomTheme.light
         theme.imageScale = 2
         theme.images = { name in
             let side = name == "icon.searchField" ? 24 : name == "icon.searchClear" ? 20 : 0
             return side == 0 ? nil : LoomPixelImage.made(width: side, height: side, bytesPerRow: side * 4, pixels: [UInt8](repeating: 255, count: side * side * 4))
         }
-        let pictures = try place(theme)
-        XCTAssertEqual(glyphs.icon.size, CGSize(width: 20, height: 20))
-        XCTAssertEqual(glyphs.clear.size, CGSize(width: 16, height: 16))
-        XCTAssertEqual(pictures.icon.size, CGSize(width: 12, height: 12))
-        XCTAssertEqual(pictures.clear.size, CGSize(width: 10, height: 10))
-        XCTAssertEqual(pictures.icon.midY, glyphs.icon.midY)
+        let pixel = try searchPixels(theme, scale: 2), ground = pixel(200, 30)
+        func picture(_ columns: Range<Int>) -> [Int] {
+            let inked = columns.flatMap { x in (10..<50).filter { pixel(x, $0) != ground }.map { (x, $0) } }, x = inked.map(\.0), y = inked.map(\.1)
+            return [x.max()! - x.min()! + 1, y.max()! - y.min()! + 1, (y.max()! + y.min()! + 1) / 2]
+        }
+        XCTAssertEqual(picture(20..<72), [24, 24, 30])
+        XCTAssertEqual(picture(330..<390), [20, 20, 30])
     }
 
     func testASearchFieldWithoutThemePicturesDrawsTheSharedOutlines() throws {
-        let (view, screen) = try iconView(.light, "state query = \"a\"\nSearchField(\"Find\", text: $query).frame(width: 200, height: 30).id(\"search\")")
-        let e = try XCTUnwrap(view.element(id: "search")), search = try XCTUnwrap(FieldLayout(e, screen.type, field: nil, texts: screen.painter.texts).search)
-        let icon = try XCTUnwrap(search.icon), clear = try XCTUnwrap(search.clear(scale: 1)), image = try XCTUnwrap(view.snapshotImage(scale: 1)), field = view.rect(of: e)
-        func pixel(_ frame: CGRect, _ x: Int, _ y: Int) -> [UInt8] {
-            let start = (Int(field.minY + frame.minY) + y) * image.bytesPerRow + (Int(field.minX + frame.minX) + x) * 4
-            return Array(image.pixels[start..<(start + 4)])
-        }
-        let ground = pixel(.zero, 100, 15)
-        XCTAssertEqual([pixel(icon, 8, 8), pixel(icon, 17, 17), pixel(clear, 7, 7)], [ground, ground, ground])
-        for inked in [pixel(icon, 12, 8), pixel(icon, 13, 13), pixel(clear, 8, 3)] { XCTAssertNotEqual(inked, ground) }
+        let pixel = try searchPixels(.light, scale: 1), ground = pixel(100, 15)
+        for (x, y) in [(18, 13), (27, 22), (181, 14)] { XCTAssertEqual(pixel(x, y), ground) }
+        for (x, y) in [(22, 13), (23, 18), (182, 10)] { XCTAssertNotEqual(pixel(x, y), ground) }
     }
 
     func testAPageKeepsItsOwnNightThemeInTheWindow() throws {

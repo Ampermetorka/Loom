@@ -5,26 +5,6 @@ import XCTest
 final class SlotRulesTests: XCTestCase {
     private final class View {}
 
-    private func pointer(field: Bool = false, fieldScrolls: Bool = false, presses: Bool = false, releases: Bool = false, blocksScroll: Bool = false) -> LoomSlotPointer {
-        LoomSlotPointer(field: field, fieldScrolls: fieldScrolls, presses: presses, releases: releases, blocksScroll: blocksScroll)
-    }
-
-    func testAFieldTakesThePointerBeforeTheSlot() {
-        XCTAssertEqual(pointer(field: true, presses: true, releases: true).press, .field)
-        XCTAssertEqual(pointer(field: true, presses: true, releases: true).release, .field)
-        XCTAssertEqual(pointer(presses: true).press, .slot)
-        XCTAssertEqual(pointer(presses: true).release, .next)
-        XCTAssertEqual(pointer(releases: true).press, .next)
-        XCTAssertEqual(pointer(releases: true).release, .slot)
-    }
-
-    func testAModalStopsTheScrollBeforeItsField() {
-        XCTAssertEqual(pointer(field: true, fieldScrolls: true, blocksScroll: true).scroll, .nobody)
-        XCTAssertEqual(pointer(field: true, fieldScrolls: true).scroll, .field)
-        XCTAssertEqual(pointer(field: true).scroll, .next)
-        XCTAssertEqual(pointer().scroll, .next)
-    }
-
     func testHitsGoThroughTheRulesInOrder() {
         let slot = View(), child = View(), other = View(), point = CGPoint(x: 5, y: 5)
         func hit(ignored: Bool = false, takesHits: Bool = true, passesBackground: Bool = false, accepts: ((CGPoint) -> Bool)? = nil,

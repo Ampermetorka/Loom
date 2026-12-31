@@ -138,6 +138,17 @@ class DesktopTextTestCase: ScreenTestCase {
         super.setUp()
         hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
     }
+
+    func searchPlace(_ screen: Screen, _ id: String, _ offset: Int) throws -> CGPoint {
+        let other = screen.rustFieldElement?.style.id
+        if other != id {
+            XCTAssertTrue(screen.focus(on: id))
+            screen.frame(size, scale: 1, time: 0)
+        }
+        let caret = try XCTUnwrap(screen.typing.flatMap { screen.caret($0.session, offset..<offset) })
+        if let other, other != id { XCTAssertTrue(screen.focus(on: other)) } else if other == nil { screen.unfocus() }
+        return CGPoint(x: caret.minX, y: caret.midY)
+    }
 }
 
 class TypesetterTestCase: XCTestCase {

@@ -548,7 +548,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
             else { _ = spaces.unbind(layer) }
         }
-        display.providesSearchFields = view.nativeKinds.contains(.searchField)
         display.providesTextFields = view.nativeKinds.contains(.textField)
         display.maskImage = { [weak self] name, use in
             if let image = self?.view.appliedTheme.images?(name) { use(image) }
@@ -1309,8 +1308,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             looseFields.remove(element)
             if inRust { placedFields.setObject(place, forKey: element) } else { placedFields.removeObject(forKey: element) }
             inked?.inkPlace = inRust ? place : nil
-            let host = control?.view.superview ?? view
-            (control as? LoomSearchFieldControl)?.search.attach(to: place, in: host)
         }
     }
 
@@ -2178,7 +2175,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             }
             if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason != .open { view.onUpdate?(view.metrics) } }
             if !afterWork.isEmpty { let after = afterWork; afterWork = []; after.forEach { $0() } }
-            if isLive, view.tokenFieldControls > 0, reason != .scroll, reason != .motion { view.syncTokenFields() }
+            if isLive, view.lineFieldControls > 0, reason != .scroll, reason != .motion { view.syncLineFields() }
         }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
@@ -2336,10 +2333,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func drawAgain() { whenIdle { [weak self] in self?.surface = nil; self?.sync(.update) } }
     func whenIdle(_ body: @escaping () -> Void) { if isWorking { afterWork.append(body) } else { body() } }
     func leave(_ editor: Value) { whenIdle { self.type([.int(16), .int(-1)], in: editor, settles: false) } }
-    @discardableResult func type(_ event: [Value], in editor: Value? = nil, settles: Bool = true) -> LoomRustReader? {
+    @discardableResult func type(_ event: [Value], in editor: Value? = nil, settles: Bool = true, documentAsked: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, let page, let session = view.runtime.pageSession, session.handle === page else { return nil }
         if settles { flushPendingSync(); settleSlide() }
-        let place: [Value] = [.double(0), .double(0), .int(0), .bool(true)] + (editor.map { [$0] } ?? [])
+        let place: [Value] = [.double(0), .double(0), .int(documentAsked ? 1 << 30 : 0), .bool(true)] + (editor.map { [$0] } ?? [])
         let packet = LoomRustPacket(.list([.list(surfaceValues(currentSurface())), .list([]), .list(place), .list([.list(event)])])).bytes
         guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
         if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }

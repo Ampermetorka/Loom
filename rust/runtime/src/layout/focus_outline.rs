@@ -242,16 +242,18 @@ impl PageLayout {
     }
 
     pub(crate) fn search_point(&self, session: &Session<'_>, instance: u32, e: u32, mut local: Point) -> Result<(Search, SearchLayout, Point)> {
-        let (text, focused, _) = self.search_contents(session, instance, self.identity(e))?;
+        let identity = self.identity(e);
+        let (text, focused, _) = self.search_contents(session, instance, identity)?;
         let has_query = !query(&text).is_empty();
         let (node, style) = (self.layout.tree.n(e), self.layout.tree.style(e));
         let bare = style.has(flag::BARE_SEARCH);
-        if node.has(bit::RTL) {
+        if node.has(bit::RTL) && !self.native_loops {
             local.x = node.frame.width - local.x;
         }
+        let clear = self.search_clear_size(identity);
         let layout = SearchLayout {
             size: Point { x: node.frame.width, y: node.frame.height },
-            clear_size: Point { x: 16., y: 16. },
+            clear_size: Point { x: clear.width, y: clear.height },
             left: has_query,
             bare_insets: bare.then_some((style.padding.leading, style.padding.trailing)),
             ..Default::default()
@@ -615,7 +617,7 @@ impl PageLayout {
         if scene.focused_field_seen
             && let Some(FocusOutline::Field { active, instance }) = &self.outline
             && let Some(now) = self.movers.time
-            && !(self.native_loops && self.element(*instance as usize).is_some_and(|e| self.layout.tree.n(e).kind == Element::TokenField))
+            && !(self.native_loops && self.element(*instance as usize).is_some_and(|e| matches!(self.layout.tree.n(e).kind, Element::TokenField | Element::SearchField)))
             && let Some(delay) = active.wake(now)
         {
             if self.answers.is_paused && self.element(*instance as usize)

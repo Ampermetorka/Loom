@@ -102,24 +102,14 @@ final class CacheTests: XCTestCase {
     }
 
     func testPurgeReleasesCachedAnimationImages() throws {
-        let color = CGColor(gray: 0.5, alpha: 1)
-        let key = LoomSpinnerKey(color: ImageLayer.colorKey(color), width: 24, height: 24, scale: 2)
         let colors: [[Float]] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]]
-        let size = CGSize(width: 16, height: 12)
-        func images() throws -> [CGImage] {
-            let spinner = try XCTUnwrap(SpinnerLayer.frames(key, color: color))
-            let still = try XCTUnwrap(LoomWallpaperGradient.still(size: size, colors: colors, phase: 0))
-            return spinner + [still]
-        }
-        let first = try images()
-        XCTAssertTrue(zip(first, try images()).allSatisfy { $0 === $1 })
+        func still() throws -> CGImage { try XCTUnwrap(LoomWallpaperGradient.still(size: CGSize(width: 16, height: 12), colors: colors, phase: 0)) }
+        let first = try still()
+        XCTAssertTrue(first === (try still()))
         LoomCaches.purge()
-        let rebuilt = try images()
-        XCTAssertEqual(first.count, rebuilt.count)
-        for (original, new) in zip(first, rebuilt) {
-            XCTAssertFalse(original === new)
-            XCTAssertEqual(original.dataProvider?.data as Data?, new.dataProvider?.data as Data?)
-        }
+        let rebuilt = try still()
+        XCTAssertFalse(first === rebuilt)
+        XCTAssertEqual(first.dataProvider?.data as Data?, rebuilt.dataProvider?.data as Data?)
     }
 
     func testPurgeClearsPlaceholderImages() {

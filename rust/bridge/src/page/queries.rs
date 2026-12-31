@@ -1606,13 +1606,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("editorWheel")] => w.floats(&[page.take_editor_wheel()?])?,
-        [Input::Text("searchState"), way] => {
+        [Input::Text("searchState"), way, x, y] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
-            let (text, open, responder) = page.search_state(field)?;
-            w.u64(field.0)?;
-            w.string(&text)?;
-            w.byte(open.into())?;
-            w.byte(responder.into())?;
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.byte(page.search_clears(field, point, live.surface.grid.factor).ok()?.into())?;
         }
         [Input::Text("tokenRect"), way, Input::Int(id), Input::List(removed)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
@@ -1796,9 +1793,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let is_focused = page.focused_identity() == Some(id);
             let s = page.snapshot().ok()?;
             let instance = s.layout.mounted_instance(id)?;
-            let state = s.layout.token_state(instance)?;
             let text = s.layout.content(s.session, instance).ok()?.0;
             let text = s.layout.active_field(instance).map_or(text.as_str(), |active| active.edit.text());
+            if let Some(state) = s.layout.search_state(instance) {
+                let editor = state.layout.input();
+                let flags = [state.enabled, is_focused, !state.search.text, false, state.search.shows_text()];
+                w.byte(flags.iter().enumerate().fold(0, |all, (bit, &on)| all | u8::from(on) << bit))?;
+                w.u32(0)?;
+                for _ in 0..2 { w.floats(&[editor.x, editor.y, editor.width, editor.height])?; }
+                w.floats(&[0.])?;
+                w.string(text)?;
+                w.count(0)?;
+                return Some(w.0);
+            }
+            let state = s.layout.token_state(instance)?;
             let shakes = s.display.drawing().and_then(|scene| scene.token_field(instance)).map_or(0, |field| field.shakes);
             let lifted = |area: Frame| Frame { y: area.y - state.offset, ..area };
             let editor = lifted(state.editor);
@@ -3739,22 +3747,21 @@ fn write_slots(w: &mut Writer, slots: &[Frame]) -> Option<()> {
 }
 
 #[test]
-fn only_an_ordinary_search_gives_the_host_its_draft() {
-    use Input::{Int, List, Null, Text};
-    for (field, readable) in [
+fn only_the_cross_of_a_filled_search_is_under_the_pointer() {
+    use Input::{Double, Int, List, Null, Text};
+    for (field, crosses) in [
         (r#"SearchField("Find", text: $word)"#, true),
-        (r#"SearchField("Find", text: $word).secure()"#, false),
+        (r#"SearchField("Find", text: $word).secure()"#, true),
+        (r#"SearchField("Find", text: $none)"#, false),
         (r#"TextField("Name", text: $word)"#, false),
     ] {
-        let id = super::motion_tests::test_page(&format!("state word = \"cat\"\n{field}"));
-        let node = super::with_page_snapshot(id, |s| s.session.instances()[0].node.0).unwrap();
+        let id = super::motion_tests::test_page(&format!("state word = \"cat\"\nstate none = \"\"\n{field}"));
+        let (node, frame) = super::with_page_snapshot(id, |s| {
+            (s.session.instances()[0].node.0, s.layout.layout.tree.n(s.layout.element(0).unwrap()).frame)
+        }).unwrap();
         let path = [Int(node.into()), Int(0), Null];
-        let answer = query(id, &[Text("searchState"), List(&path)]);
-        if readable {
-            assert_eq!(&answer.unwrap()[8..], b"\x03\0\0\0cat\0\0");
-        } else {
-            assert!(answer.is_none());
-        }
+        let at = |x| query(id, &[Text("searchState"), List(&path), Double(x), Double(frame.height / 2.)]).unwrap();
+        assert_eq!((at(frame.width - 18.), at(frame.width / 2.)), (vec![crosses.into()], vec![0]), "{field} {frame:?}");
         assert!(crate::free(id));
     }
 }

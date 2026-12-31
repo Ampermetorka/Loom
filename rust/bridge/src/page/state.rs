@@ -623,7 +623,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         let Change::Uncover { instance, .. } = *change else { return None };
                         Some(snapshot.session.instances().get(instance as usize)?.identity.0)
                     });
-                    let changed = !scene.is_empty()
+                    let mut changed = !scene.is_empty()
                         || revision != snapshot.revision
                         || !changes.is_empty()
                         || live.metrics.missing
@@ -634,6 +634,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
                         _ => false,
                     };
+                    changed |= super::interaction::follow_search(live, &event, surface)?;
                     live.page.miss_layers(Vec::new());
                     if let Some((window, topmost)) = policy {
                         live.page.check_press_target(window, topmost);

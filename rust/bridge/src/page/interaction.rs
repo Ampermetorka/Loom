@@ -462,6 +462,39 @@ pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surfa
     type_into(live, Typed::hit(hit, 1, true), surface).map(|_| ())
 }
 
+pub(super) fn follow_search(live: &mut super::LivePage, event: &Control<'_>, surface: Surface) -> Option<bool> {
+    use loom_runtime::controls::typing::InputTarget;
+    let edit = match *event {
+        Control::ClickPress { point, .. } => {
+            let pressed = live.page.search_press(point, surface.grid.factor).ok()?;
+            live.pressed_search = pressed.and_then(|(field, clears)| clears.then_some(field));
+            match pressed {
+                Some((field, false)) if live.page.focused_identity() != Some(field) => Typed::Find(InputTarget::Mounted(field), Found::Caret),
+                _ => return Some(false),
+            }
+        }
+        Control::Release { point, cancelled, .. } => {
+            let Some(field) = live.pressed_search.take().filter(|_| !cancelled) else { return Some(false) };
+            match live.page.search_clear_release(field, point, surface.grid.factor).ok()? {
+                None => return Some(false),
+                Some(_) if live.page.focused_identity() != Some(field) => Typed::CancelSearch(field),
+                Some((_, true)) => return live.page.write_host_field(field, "", surface, &mut live.metrics).ok(),
+                Some(_) => Typed::Focus(None, None),
+            }
+        }
+        Control::CancelPress => {
+            live.pressed_search = None;
+            return Some(false);
+        }
+        _ => return Some(false),
+    };
+    let rules = field_rules(TYPING.get());
+    let outcome = live.page.edit_input(edit, &rules, &Rows::default(), SYSTEM, surface, &mut live.metrics, true).ok()?;
+    live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
+    track_editor(live);
+    Some(true)
+}
+
 fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surface, modifiers: u32) -> Option<Vec<u8>> {
     match *event {
         Control::ClickPress { point, .. } => {

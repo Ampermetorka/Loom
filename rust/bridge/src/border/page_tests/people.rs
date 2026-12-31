@@ -11,13 +11,13 @@ extern "C" fn wide(_: u64, kind: u32, request: u64, _: usize) {
     let _ = loom_page_answer(request, reply.as_ptr(), reply.len());
 }
 
-extern "C" fn plain(_: u64, kind: u32, request: u64, _: usize) {
+pub(super) extern "C" fn plain(_: u64, kind: u32, request: u64, _: usize) {
     if !matches!(kind, 0 | 1 | 10) { return }
     let reply = packed(&[int(40), int(16)]);
     let _ = loom_page_answer(request, reply.as_ptr(), reply.len());
 }
 
-extern "C" fn iconed(_: u64, kind: u32, request: u64, _: usize) {
+pub(super) extern "C" fn iconed(_: u64, kind: u32, request: u64, _: usize) {
     let size = match kind {
         0 | 1 | 10 => [40, 16],
         3 | 13 => [13, 13],
@@ -59,7 +59,7 @@ const FAILED: i64 = 2;
 const LOCKED: i64 = 3;
 const TEXT: i64 = 4;
 
-const REDUCED: i64 = 4;
+pub(super) const REDUCED: i64 = 4;
 
 #[derive(Debug, PartialEq)]
 struct Person {
@@ -71,43 +71,58 @@ struct Person {
 }
 
 #[derive(Debug)]
-struct State {
-    enabled: bool,
-    focused: bool,
-    hint: bool,
+pub(super) struct State {
+    pub(super) enabled: bool,
+    pub(super) focused: bool,
+    pub(super) hint: bool,
     scrolls: bool,
+    pub(super) open: bool,
     shakes: u32,
-    editor: [f64; 4],
+    pub(super) editor: [f64; 4],
     visible: [f64; 4],
     content: f64,
-    text: String,
+    pub(super) text: String,
     people: Vec<Person>,
 }
 
-struct Field {
-    page: Page,
+pub(super) struct Field {
+    pub(super) page: Page,
     editor: Option<Vec<u8>>,
     flags: i64,
     id: i64,
-    at: u32,
+    pub(super) at: u32,
 }
 
 impl Field {
     fn open() -> Self { Self::of(&source(""), LAYERS, plain) }
 
     fn of(source: &str, flags: i64, measure: extern "C" fn(u64, u32, u64, usize)) -> Self {
+        Self::of_kind(loom_runtime::layout::tree::Kind::TokenField, source, flags, measure)
+    }
+
+    pub(super) fn of_kind(kind: loom_runtime::layout::tree::Kind, source: &str, flags: i64, measure: extern "C" fn(u64, u32, u64, usize)) -> Self {
         let page = Page::measured(source, flags, measure, &[flag(false), string("rawInputs")]);
-        let (at, id) = crate::with_page_snapshot(page.0, |s| {
-            let at = s.session.instances().iter().position(|item| item.kind == loom_runtime::layout::tree::Kind::TokenField as u8)?;
-            Some((at as u32, s.session.instances()[at].identity.0 as i64))
-        }).flatten().unwrap();
-        let field = Self { page, editor: None, flags, id, at };
+        let mut field = Self { page, editor: None, flags, id: 0, at: 0 };
+        assert!(field.find(kind));
         field.render(0.1);
         field
     }
 
-    fn focus(&mut self) {
+    pub(super) fn find(&mut self, kind: loom_runtime::layout::tree::Kind) -> bool {
+        let found = crate::with_page_snapshot(self.page.0, |s| {
+            let at = s.session.instances().iter().position(|item| item.kind == kind as u8)?;
+            Some((at as u32, s.session.instances()[at].identity.0 as i64))
+        }).flatten();
+        found.map(|found| (self.at, self.id) = found).is_some()
+    }
+
+    pub(super) fn focus(&mut self) {
         self.editor = Some(self.page.focus("t"));
+    }
+
+    pub(super) fn leave(&self, time: f64) {
+        self.page.send_at(time, None, &[int(16), int(-1)]).unwrap();
+        self.render(time);
     }
 
     fn advance(&self, command: &[Vec<u8>]) -> Vec<u8> {
@@ -115,12 +130,12 @@ impl Field {
         read(loom_page_advance(self.page.0, command.as_ptr(), command.len()))
     }
 
-    fn render(&self, time: f64) {
+    pub(super) fn render(&self, time: f64) {
         let surface = list(&[int(300), int(480), real(time), int(1), int(1), int(self.flags), vec![0], int(1)]);
         self.advance(&[string("render"), surface, list(&[])]);
     }
 
-    fn set(&self, slot: i64, value: Vec<u8>, time: f64) {
+    pub(super) fn set(&self, slot: i64, value: Vec<u8>, time: f64) {
         self.advance(&[string("send"), real(time), list(&[int(0), int(slot), value]), flag(false)]);
         self.render(time);
     }
@@ -133,11 +148,11 @@ impl Field {
         self.set(FAILED, list(&ids.iter().map(|&id| int(id)).collect::<Vec<_>>()), time);
     }
 
-    fn draw(&self) -> Vec<Shown> {
+    pub(super) fn draw(&self) -> Vec<Shown> {
         crate::mac_display::shown(self.page.0, 1., self.at)
     }
 
-    fn outer(&self) -> Shown { self.draw().swap_remove(0) }
+    pub(super) fn outer(&self) -> Shown { self.draw().swap_remove(0) }
 
     fn container(&self) -> Shown { self.outer().parts.swap_remove(0) }
 
@@ -169,11 +184,11 @@ impl Field {
         self.outer().parts.into_iter().nth(1)
     }
 
-    fn token(&self, name: &str) -> [f64; 4] {
+    pub(super) fn token(&self, name: &str) -> [f64; 4] {
         crate::with_page_snapshot(self.page.0, |s| s.layout.theme.token(name)).unwrap()
     }
 
-    fn state(&self) -> State {
+    pub(super) fn state(&self) -> State {
         let reply = self.page.ask(&[string("tokenField"), int(self.id)]).unwrap();
         let mut rest = reply.as_slice();
         let mut take = |length: usize| {
@@ -204,6 +219,7 @@ impl Field {
             focused: flags & 2 != 0,
             hint: flags & 4 != 0,
             scrolls: flags & 8 != 0,
+            open: flags & 16 != 0,
             shakes, editor, visible, content, text, people,
         }
     }
@@ -226,11 +242,11 @@ impl Field {
         reply
     }
 
-    fn press(&self, x: f64, y: f64) -> Vec<u8> { self.pointer(&[int(0), int(1)], x, y, 0.1) }
+    pub(super) fn press(&self, x: f64, y: f64) -> Vec<u8> { self.pointer(&[int(0), int(1)], x, y, 0.1) }
 
-    fn release(&self, x: f64, y: f64) { self.pointer(&[int(1), vec![0], flag(false)], x, y, 0.1); }
+    pub(super) fn release(&self, x: f64, y: f64) { self.pointer(&[int(1), vec![0], flag(false)], x, y, 0.1); }
 
-    fn click(&self, x: f64, y: f64) {
+    pub(super) fn click(&self, x: f64, y: f64) {
         self.press(x, y);
         self.release(x, y);
     }
@@ -239,24 +255,24 @@ impl Field {
         self.pointer(&[int(3), real(0.), real(by), int(0), int(0), flag(true), int(0), flag(false)], x, y, 0.1)
     }
 
-    fn write(&self, text: &str) {
+    pub(super) fn write(&self, text: &str) {
         self.advance(&[string("writeField"), list(&[int(self.page.0 as i64), int(self.id)]), string(text)]);
         self.render(0.1);
     }
 
-    fn key(&self, code: i64) -> bool {
+    pub(super) fn key(&self, code: i64) -> bool {
         let answer = self.page.send(self.editor.as_deref(), &[int(11), int(code), vec![0], int(0)]).unwrap();
         self.render(0.1);
         answer[4] & 1 != 0
     }
 
-    fn select(&self, from: i64, to: i64) {
+    pub(super) fn select(&self, from: i64, to: i64) {
         self.page.send(self.editor.as_deref(), &[int(18), int(from), int(to)]).unwrap();
     }
 
-    fn log(&self) -> String { self.page.log() }
+    pub(super) fn log(&self) -> String { self.page.log() }
 
-    fn frames(&self, mut now: f64) -> Vec<f64> {
+    pub(super) fn frames(&self, mut now: f64) -> Vec<f64> {
         let mut asked = Vec::new();
         while asked.len() < 100 {
             let answer = crate::page::motion(self.page.0);
@@ -285,18 +301,18 @@ struct Chip {
 const DELETE: i64 = 51;
 const LEFT: i64 = 123;
 const RIGHT: i64 = 124;
-const RETURN: i64 = 36;
+pub(super) const RETURN: i64 = 36;
 
-fn head(shown: &Shown, path: f64) -> Option<[f64; 7]> {
+pub(super) fn head(shown: &Shown, path: f64) -> Option<[f64; 7]> {
     shown.rows.iter().copied().find(|row| row[..2] == [7., path])
 }
 
-fn keys(shown: &Shown, path: f64) -> Vec<[f64; 7]> {
+pub(super) fn keys(shown: &Shown, path: f64) -> Vec<[f64; 7]> {
     let Some(at) = shown.rows.iter().position(|row| row[..2] == [7., path]) else { return Vec::new() };
     shown.rows[at + 1..=at + shown.rows[at][2] as usize].to_vec()
 }
 
-fn value(shown: &Shown, path: f64, time: f64) -> Option<f64> {
+pub(super) fn value(shown: &Shown, path: f64, time: f64) -> Option<f64> {
     let [_, _, _, start, duration, ..] = head(shown, path)?;
     let keys = keys(shown, path);
     let part = ((time - start) / duration).clamp(0., 1.);
@@ -304,17 +320,17 @@ fn value(shown: &Shown, path: f64, time: f64) -> Option<f64> {
     Some(pair[0][2] + (pair[1][2] - pair[0][2]) * (part - pair[0][1]) / (pair[1][1] - pair[0][1]))
 }
 
-fn near(found: Option<f64>, wanted: f64) {
+pub(super) fn near(found: Option<f64>, wanted: f64) {
     let found = found.unwrap();
     let slack = if wanted.abs() > 1.05 { 0.05 } else { 0.01 };
     assert!((found - wanted).abs() < slack, "{found} is not {wanted}");
 }
 
-fn ease() -> loom_motion::Curve { loom_motion::Curve::named("easeOut", 0.2, 0.) }
+pub(super) fn ease() -> loom_motion::Curve { loom_motion::Curve::named("easeOut", 0.2, 0.) }
 
 fn spring() -> loom_motion::Curve { loom_motion::Curve::stiff(1., 420., 30., 0.) }
 
-fn moves(shown: &Shown) -> bool {
+pub(super) fn moves(shown: &Shown) -> bool {
     !shown.rows.is_empty() || shown.parts.iter().any(moves)
 }
 

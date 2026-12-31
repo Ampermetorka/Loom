@@ -383,12 +383,12 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(view.rustDeferredLayout)
         let strip = try XCTUnwrap(view.rustPage?.wheelHit(CGPoint(x: 120, y: 45), horizontal: true, bouncing: false))
         XCTAssertEqual(strip.kind, .hscroll)
-        let search = try XCTUnwrap(view.searchField(at: CGPoint(x: 60, y: 15)))
+        let search = try XCTUnwrap(view.lineField(at: CGPoint(x: 60, y: 15)))
         XCTAssertEqual(search.frame.size, CGSize(width: 180, height: 30))
         view.set("query", .string("term")); view.updateNow(); flush(view)
         XCTAssertEqual(search.query, "term")
         scrollAndFlush(view, scroll, to: 3940)
-        XCTAssertNil(view.searchField(at: CGPoint(x: 60, y: 15)))
+        XCTAssertNil(view.lineField(at: CGPoint(x: 60, y: 15)))
         for count in 1...2 {
             if count == 2 { view.set("token", .int(2)) }
             view.updateNow(); flush(view)
@@ -828,7 +828,7 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView(Self.fixture("token-field"), state: [:], size: CGSize(width: 260, height: 160))
             var seen: [Value?] = [], shown = [try picture(view)]
             func note() throws { view.updateNow(); flush(view); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6)); view.updateNow(); flush(view); seen += ["q", "removed", "count"].map { view.value(of: $0) }; shown.append(try picture(view)) }
-            let tokens = try XCTUnwrap(view.natives.values.compactMap { $0 as? LoomTokenFieldControl }.first), bob = try XCTUnwrap(view.tokenRect(try XCTUnwrap(view.element(id: "tokens")), token: 2))
+            let tokens = try XCTUnwrap(view.natives.values.compactMap { $0 as? LoomLineFieldControl }.first), bob = try XCTUnwrap(view.tokenRect(try XCTUnwrap(view.element(id: "tokens")), token: 2))
             let cross = CGPoint(x: bob.maxX - 12, y: bob.midY)
             try mouse(view, .leftMouseDown, cross.x, cross.y); try mouse(view, .leftMouseUp, cross.x, cross.y); try note()
             tokens.input.insertText("ab", replacementRange: tokens.input.selectedRange()); try note()
@@ -849,8 +849,8 @@ final class RustPageChangeTests: XCTestCase {
             let view = LoomView(document: try LoomCompiler.compile(TokenFieldTests.source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 400, height: 200), trust: .app), window = makeWindow(frame: view.frame)
             window.contentView = view; defer { window.close() }
             view.updateNow()
-            let fields = view.natives.values.compactMap { $0 as? LoomTokenFieldControl }, field = try XCTUnwrap(fields.first), chip = try XCTUnwrap(view.tokenRect(try XCTUnwrap(view.element(id: "t")), token: 1))
-            XCTAssertEqual(fields.count, 1); XCTAssertTrue(view.tokenField(at: CGPoint(x: chip.midX, y: chip.midY)) === field); XCTAssertTrue(field.input.superview === view)
+            let fields = view.natives.values.compactMap { $0 as? LoomLineFieldControl }, field = try XCTUnwrap(fields.first), chip = try XCTUnwrap(view.tokenRect(try XCTUnwrap(view.element(id: "t")), token: 1))
+            XCTAssertEqual(fields.count, 1); XCTAssertTrue(view.lineField(at: CGPoint(x: chip.midX, y: chip.midY)) === field); XCTAssertTrue(field.input.superview === view)
         }
     }
 
@@ -2610,8 +2610,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func fieldLayers(_ view: LoomView) throws -> [(name: String, layer: CALayer)] {
-        let search = view.nativeControl(for: try XCTUnwrap(view.element(id: "search"))) as? LoomSearchFieldControl
-        return [("search", try XCTUnwrap(search?.search.layer))]
+        [("search", try XCTUnwrap(view.searchField(for: try XCTUnwrap(view.element(id: "search")))).layer)]
     }
 
     private func assertFieldsAreSeen(_ view: LoomView, live: Bool = true, _ step: String, line: UInt = #line) throws {
@@ -2620,7 +2619,6 @@ final class RustPageChangeTests: XCTestCase {
             let above = Array(sequence(first: layer, next: \.superlayer))
             XCTAssertTrue(above.contains { $0 === view.layer }, "\(step): \(name) is outside of the view", line: line)
             XCTAssertTrue(above.allSatisfy { $0.opacity > 0 && !$0.isHidden }, "\(step): \(name) is hidden", line: line)
-            XCTAssertEqual(layer.superlayer is FieldLayer, live, "\(step): \(name) is in the wrong layer", line: line)
             let shown = layer.convert(layer.bounds, to: view.content), place = view.rect(of: try XCTUnwrap(view.element(id: name)))
             XCTAssertEqual(shown.minY, place.minY, accuracy: 1, "\(step): \(name)", line: line)
         }
@@ -2654,8 +2652,8 @@ final class RustPageChangeTests: XCTestCase {
     func testAHalfTypedQueryOutlivesUpdatesAndARefusal() throws {
         let (view, window) = try makeHostedView(Self.fixture("rust-page-fields"), state: [:], size: CGSize(width: 300, height: 240))
         let field = try XCTUnwrap(view.searchField(for: try XCTUnwrap(view.element(id: "search"))))
-        field.focus()
-        let input = try XCTUnwrap(field.input), none = NSRange(location: NSNotFound, length: 0)
+        XCTAssertTrue(view.focusField(id: "search"))
+        let input = field.input, none = NSRange(location: NSNotFound, length: 0)
         input.insertText("abc", replacementRange: none)
         input.setMarkedText("ni", selectedRange: NSRange(location: 1, length: 1), replacementRange: none)
         func check(_ step: String, line: UInt = #line) {

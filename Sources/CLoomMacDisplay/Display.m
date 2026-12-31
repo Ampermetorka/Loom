@@ -2067,7 +2067,7 @@ static CALayer *contentLayer(CALayer *root) {
 - (void)setBackgroundColor:(CGColorRef)color { contentLayer(_root).backgroundColor = color; }
 
 static BOOL isHostedField(LoomMacDisplay *display, const LayerStyle *s) {
-    return ((s->flags & 4) && display.providesSearchFields) || ((s->flags & 128) && display.providesTextFields);
+    return (s->flags & 128) && display.providesTextFields;
 }
 
 enum { resizeBottom = 1 << 10, bottomContent = 1 << 12 };

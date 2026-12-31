@@ -35,31 +35,22 @@ final class EditMenuPlaceTests: ScreenTestCase {
 
     private func press(_ name: String, modifiers: UInt32 = 0) throws { key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), modifiers) }
 
-    private func searchField(at origin: CGPoint) throws -> (stage: DesktopStage, field: LoomSearchField, screen: Screen) {
+    private func searchField(at origin: CGPoint) throws -> (stage: DesktopStage, field: LoomView, screen: Screen) {
         prepareDesktopText()
         DesktopStage.install()
-        let icon = try XCTUnwrap(LoomBitmap.image([UInt8](repeating: 0, count: 16), width: 2, height: 2, bytesPerRow: 8, space: LoomRasterSpace.sRGB))
-        let field = LoomSearchField(frame: CGRect(x: 0, y: 0, width: 200, height: 30), style: .init(background: .clear, searchImage: icon, clearImage: icon, placeholder: "Search", textColor: .black, placeholderColor: .black))
-        let view = field.makeLoomPresentation(document: try LoomCompiler.compile("""
-        state width = 200
-        state height = 30
-        state facts = [:]
-        on searchChrome(value, animated) { facts = value }
-        on searchPointerDown(x, y) { }
-        on searchPointerUp(x, y) { emit("searchFocus") }
-        Media("search.editor").frame(width: 200, height: 18)
-        """))
-        view.frame = CGRect(origin: origin, size: CGSize(width: 200, height: 30))
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state query = "hello"
+        SearchField("Search", text: $query, chrome: false).frame(width: 200, height: 30).id("query")
+        """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: origin, size: CGSize(width: 200, height: 30)), trust: .app)
         let window = LoomViewWindow(size: size)
         window.root.addSubview(view)
         let stage = try DesktopStage(window, title: "Search")
         stage.show()
-        field.setString("hello")
-        field.change(state: .focus, animated: false)
         draw()
+        XCTAssertTrue(view.focusField(id: "query"))
         draw()
         func editor(_ screen: Screen) -> Screen? { screen.typing != nil ? screen : screen.nestedScreens.lazy.compactMap(editor).first }
-        return (stage, field, try XCTUnwrap(editor(stage.screen)))
+        return (stage, view, try XCTUnwrap(editor(stage.screen)))
     }
 
     private func draw() { frame(Float(size.width), Float(size.height), 1, LoomHostClock.now) }
@@ -86,7 +77,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
     }
 
     func testTheMenuOfASearchFieldIsInTheLanguageOfTheViewThatShowsIt() throws {
-        let (stage, field, _) = try searchField(at: CGPoint(x: 60, y: 20)), view = field.makeLoomPresentation(document: Document(nodes: []))
+        let (stage, view, _) = try searchField(at: CGPoint(x: 60, y: 20))
         for word in ["Ausschneiden", "Вырезать"] {
             view.update(context: LoomUIContext(theme: .light, localize: { $0 == "uRl-iY-unG.title" ? word : $0 }))
             draw()
@@ -130,7 +121,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         XCTAssertEqual(screen.typing?.edit.text, "")
     }
 
-    private func menu(over under: LoomHostView) throws -> (stage: DesktopStage, field: LoomSearchField, screen: Screen) {
+    private func menu(over under: LoomHostView) throws -> (stage: DesktopStage, field: LoomView, screen: Screen) {
         let shown = try searchField(at: CGPoint(x: 60, y: 20))
         under.frame = CGRect(x: 0, y: 60, width: 420, height: 200)
         shown.stage.window.root.addSubview(under)
@@ -269,7 +260,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
     func testARemovedViewTakesItsMenuWithIt() throws {
         for release in [false, true] {
             for name in ["enter", "escape", "down", "a"] {
-                var (stage, field, screen): (DesktopStage, LoomSearchField?, Screen?) = try searchField(at: CGPoint(x: 60, y: 60))
+                var (stage, field, screen): (DesktopStage, LoomView?, Screen?) = try searchField(at: CGPoint(x: 60, y: 60))
                 weak var owner = screen
                 for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
                 try press("down")

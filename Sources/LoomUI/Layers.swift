@@ -2736,44 +2736,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
     }
 }
 
-enum SpinnerLayer {
-    private static var frameCache = LoomSpinnerFrames<CGImage>()
-    static func purgeFrames() {
-        frameCache.removeAll()
-    }
-
-    static func frames(_ key: LoomSpinnerKey, color: CGColor) -> [CGImage]? {
-        frameCache.frames(key) { drawFins(width: key.width, height: key.height, scale: key.scale, color: color, phase: $0) }
-    }
-
-    static func drawFins(width: CGFloat, height: CGFloat, scale: CGFloat, color: CGColor, phase: Int) -> CGImage? {
-        guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: width, height: height, scale: scale), let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
-        let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
-        ctx.translateBy(x: 0, y: height)
-        ctx.scaleBy(x: 1, y: -1)
-        SpinnerDrawing.draw(in: ctx, size: CGSize(width: width, height: height)) { index in
-            color.copy(alpha: SpinnerDrawing.frameAlpha(fin: index, phase: phase)) ?? color
-        }
-        return bitmap.makeImage()
-    }
-}
-
-extension CALayer {
-    func spin(_ frames: [CGImage], from start: CFTimeInterval = 0) {
-        let cycle = LoomSpinnerCycle(frames: frames.count)
-        contents = frames[0]
-        let a = CAKeyframeAnimation("contents", values: frames, times: cycle.keyTimes.map { NSNumber(value: $0) }, seconds: cycle.duration, mode: .discrete)
-        a.repeatCount = .infinity
-        a.beginTime = start
-        a.isRemovedOnCompletion = false
-        if #available(macOS 12.0, *) {
-            a.preferredFrameRateRange = CAFrameRateRange(minimum: LoomSpinnerCycle.framesPerSecond, maximum: LoomSpinnerCycle.framesPerSecond, preferred: LoomSpinnerCycle.framesPerSecond)
-        }
-        add(a, forKey: "spin")
-    }
-}
-
 final class ScrollLayer: LoomLayer {
     let content = CALayer()
     let indicator = CALayer()

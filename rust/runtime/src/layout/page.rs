@@ -518,6 +518,7 @@ pub struct PageLayout {
     pub(crate) step_scales: crate::display::StepScales,
     pub(crate) charts: crate::controls::charts::Charts,
     pub(crate) tokens: crate::controls::token_input::TokenInput,
+    pub(crate) searches: crate::controls::search_input::SearchInput,
     pub(crate) counters: crate::display::Counters,
     pub(crate) image_fades: crate::display::ImageFades,
     pub(crate) text_morphs: crate::display::TextMorphs,
@@ -740,6 +741,7 @@ impl Default for PageLayout {
             step_scales: Default::default(),
             charts: Default::default(),
             tokens: Default::default(),
+            searches: Default::default(),
             counters: Default::default(),
             image_fades: Default::default(),
             text_morphs: Default::default(),
@@ -1358,6 +1360,7 @@ impl PageLayout {
         let name = if let DraftField::Named(name) = &field { Some(name.clone()) } else { None };
         let search_binding = (Kind::from_code(instance.kind) == Some(Kind::SearchField))
             .then(|| crate::controls::search::query(text).to_owned());
+        self.searches.measured = None;
         match self.drafts.iter_mut().find(|draft| draft.field == field) {
             Some(draft) => {
                 text.clone_into(&mut draft.text);

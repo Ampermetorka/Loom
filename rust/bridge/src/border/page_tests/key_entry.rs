@@ -23,20 +23,21 @@ impl Page {
     }
     pub(super) fn measured(source: &str, flags: i64, measure: extern "C" fn(u64, u32, u64, usize), mode: &[Vec<u8>]) -> Self {
         let doc = crate::page::motion_tests::test_document(source);
-        let mut config = vec![Self::surface(flags), list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]];
+        let mut config = vec![Self::surface(flags, 0.1), list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]];
         config.extend_from_slice(mode);
         let config = packed(&config);
         let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure)).answer;
         assert_eq!(page.state, DONE);
         Self(page.id, flags)
     }
-    fn surface(flags: i64) -> Vec<u8> {
-        list(&[int(300), int(480), real(0.1), int(1), int(1), int(flags), vec![0], int(1)])
+    fn surface(flags: i64, time: f64) -> Vec<u8> {
+        list(&[int(300), int(480), real(time), int(1), int(1), int(flags), vec![0], int(1)])
     }
-    pub(super) fn send(&self, editor: Option<&[u8]>, event: &[Vec<u8>]) -> Option<Vec<u8>> {
+    pub(super) fn send(&self, editor: Option<&[u8]>, event: &[Vec<u8>]) -> Option<Vec<u8>> { self.send_at(0.1, editor, event) }
+    pub(super) fn send_at(&self, time: f64, editor: Option<&[u8]>, event: &[Vec<u8>]) -> Option<Vec<u8>> {
         let mut place = vec![int(0), int(0), int(0), flag(true)];
         place.extend(editor.map(<[u8]>::to_vec));
-        let input = packed(&[Self::surface(self.1), list(&[]), list(&place), list(&[list(event)])]);
+        let input = packed(&[Self::surface(self.1, time), list(&[]), list(&place), list(&[list(event)])]);
         let result = loom_page_input(self.0, input.as_ptr(), input.len());
         (result.state == DONE).then(|| read(result))
     }
@@ -63,7 +64,7 @@ impl Page {
         self.ask(&[string("editing"), editor.to_vec(), string(name)]).unwrap() == [1]
     }
     pub(super) fn set(&self, slot: i64, value: Vec<u8>) {
-        for command in [vec![string("send"), real(0.1), list(&[int(0), int(slot), value]), flag(false)], vec![string("render"), Self::surface(self.1), list(&[])]] {
+        for command in [vec![string("send"), real(0.1), list(&[int(0), int(slot), value]), flag(false)], vec![string("render"), Self::surface(self.1, 0.1), list(&[])]] {
             let command = [b"LPS1".to_vec(), packed(&command)].concat();
             let answer = loom_page_advance(self.0, command.as_ptr(), command.len());
             assert_eq!(answer.state, DONE);

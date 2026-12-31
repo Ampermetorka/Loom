@@ -46,6 +46,8 @@ pub use fire_timer::{Marks as FireTimerMarks, Motion as FireTimerMotion, Timer a
 mod code_digits;
 pub use code_digits::{CodeFieldDigit, CodeFieldSample};
 pub(crate) use code_digits::DecimalCharacters;
+mod search_field;
+pub use search_field::SearchFieldSample;
 mod token_field;
 pub use token_field::{TokenChip, TokenFieldSample};
 mod color_picker;

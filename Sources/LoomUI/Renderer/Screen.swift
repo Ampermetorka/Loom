@@ -1895,7 +1895,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, liftedRow, !buttonPressCancelled { clearRowPress() }
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
-            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && (!clearing || painter.pressed.map(pageClears) == true) && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
+            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || liftedRow || painter.pressed?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
             if hostedPointer([[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText || swipePress ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
@@ -1959,7 +1959,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if gestureMouseUp(p, time: clock.now, modifiers: Self.pointerModifiers(modifiers)) || buttonPressCancelled { return }
         if clearing {
             clearing = false
-            if let (e, local) = hit(p, Self.interactive), e === pressed, !pageClears(e), clears(e, at: local) { cancelSearch(e) }
             return
         }
         let tapsText = clicks == 1 && painter.selection?.range.isEmpty != false
@@ -2650,32 +2649,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         inside(p, of: e).map { FieldLayout(e, type, field: field, texts: painter.texts).character(under: $0) } ?? 0
     }
 
-    func clears(_ e: Element, at local: CGPoint) -> Bool {
-        let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? pageSearch(e)
-        return e.kind == .searchField && FieldLayout(e, type, field: field, texts: painter.texts).search?.cancels(at: local, scale: painter.scale) == true
-    }
-
-    private func cancelSearch(_ e: Element) {
-        guard let field = painter.field, field.element === e else {
-            let field = Field(e, texts: painter.texts, session: 0, since: clock.now)
-            field.edit = LoomTextEdit()
-            save(field)
-            return
-        }
-        if field.edit.text.isEmpty { focus(nil) } else { clear(field) }
-    }
-
-    private func clear(_ field: Field) { edited(field) { $0.replace(0..<$0.length, with: "") } }
-
-    private func escape(_ field: Field) {
-        if field.element?.kind == .searchField { clear(field) }
-        focus(nil)
-    }
-
-    private func refuses(_ text: String, in field: Field) -> Bool {
-        let edit = field.edit, selection = NSRange(location: edit.selection.lowerBound, length: edit.selection.count)
-        return field.element?.kind == .searchField && !LoomSearchFieldReplacement(text, range: selection, fieldIsEmpty: edit.text.isEmpty).isAccepted
-    }
+    func clears(_ e: Element, at local: CGPoint) -> Bool { e.kind == .searchField && drawsRustPage && hostedPage?.clears(e, at: local) == true }
 
     private func edited(_ field: Field, pasting: Bool = false, _ change: (inout LoomTextEdit) -> Void) {
         let before = pasting ? field.edit : nil
@@ -2916,14 +2890,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if kind == 4, e.kind == .codeField { return typeCode(text, into: field, element: e, pasting: true) }
         takeBoundText(field)
         if e.kind == .codeField { return text.isEmpty ? () : typeCode(text, into: field, element: e) }
-        let refused = (kind == 0 || kind == 4) && refuses(text, in: field)
         edited(field, pasting: kind == 4) { edit in
             switch kind {
             case 0, 4:
-                if text.isEmpty, range == nil { edit.cancel() } else if !refused {
-                    let insert = e.kind == .searchField ? LoomSingleLine.flattened(text) : text
-                    edit.replace(range, with: kind == 4 ? edit.pasted(insert) : insert, as: kind == 0 ? .typing : .other)
-                }
+                if text.isEmpty, range == nil { edit.cancel() } else { edit.replace(range, with: kind == 4 ? edit.pasted(text) : text, as: kind == 0 ? .typing : .other) }
             case 1:
                 if marksAgain, selected == nil, let range { edit.compose(range) } else { edit.mark(range, with: text, selected: selected) }
             case 2: edit.unmark()
@@ -2984,10 +2954,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.type(text) }
         guard let field = painter.field else { return }
         takeBoundText(field)
-        guard !refuses(text, in: field) else { return }
         if let e = field.element, e.kind == .codeField { return typeCode(text, into: field, element: e, pasting: true) }
-        let insert = field.element?.kind == .searchField ? LoomSingleLine.flattened(text) : text
-        edited(field, pasting: true) { $0.replace(with: $0.pasted(insert)) }
+        edited(field, pasting: true) { $0.replace(with: $0.pasted(text)) }
     }
 
     static func codeCell(of e: Element, at local: CGPoint) -> Int? { LoomCodeCells(count: Field.limit(e), in: e.frame.size).index(at: local) }
@@ -3287,7 +3255,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             edited(field) { if ["backspace", "escape"].contains(name) { $0.cancel() } else { $0.unmark() } }
             if ["backspace", "escape"].contains(name) { return }
         }
-        if let take = hostFieldCommand(name, modifiers: modifiers), take() { return }
         if e.kind == .codeField, name != "escape" { return codeKey(name, e, field, modifiers: modifiers) }
         let edit = field.edit, selection = edit.selection
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
@@ -3335,7 +3302,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             move(to: layout.edge(extending ? edit.caret : back ? selection.lowerBound : selection.upperBound, end: !back))
         case "pageup": step(-layout.page)
         case "pagedown": step(layout.page)
-        case "escape": escape(field)
+        case "escape": focus(nil)
         case "a": edited(field) { $0.select(0..<edit.length) }
         case "c", "x":
             guard !Field.secret(e), !selection.isEmpty, Self.copyVisible(edit.selected) else { return }
@@ -3504,41 +3471,6 @@ extension Screen: LoomSecretFieldHost {
         guard !name.isEmpty, secretInputs[name]?.field !== field else { return }
         if let previous = secretInputs.updateValue(DesktopSecretInput(screen: self, name: name, field: field), forKey: name) { previous.field.detach(previous) }
         if shown && !drawing { syncInputs() }
-    }
-
-    public func search(in e: Element) -> LoomSurfaceSearch? {
-        guard e.kind == .searchField else { return nil }
-        if drawsRustPage { return hostedPage?.search(in: e)?.state }
-        let field = painter.field.flatMap { $0.element === e ? $0 : nil }
-        return LoomSurfaceSearch(field?.edit.text ?? painter.texts.text(e), isOpen: field != nil, isResponder: field != nil)
-    }
-
-    public func setSearchText(_ text: String, in e: Element) { changeSearch(text, in: e, closing: false) }
-    public func closeSearch(in e: Element) { changeSearch("", in: e, closing: true) }
-
-    private func changeSearch(_ text: String, in e: Element, closing: Bool) {
-        if drawsRustPage {
-            guard let page = hostedPage, let (id, current) = page.search(in: e) else { return }
-            if current.isResponder {
-                guard let session = editorSession else { return }
-                if current.text != text {
-                    let line = text.filter { !$0.isNewline }
-                    rustEdit(0, session: session, range: 0..<current.text.utf16.count, text: line, selected: nil)
-                }
-                if closing, editorSession == session { leaveRust() }
-            } else if current.text != text {
-                page.writeSearch(text, to: id)
-                redraw(259)
-            }
-            return
-        }
-        guard let current = search(in: e) else { return }
-        if current.text != text {
-            let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
-            edited(field) { $0.replace(0..<$0.length, with: text) }
-        }
-        guard closing else { return }
-        if current.isResponder { return focus(nil) }
     }
 }
 #endif

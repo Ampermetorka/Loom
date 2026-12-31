@@ -164,44 +164,29 @@ final class DocumentHostTests: ScreenTestCase {
     }
 
     func testTheHostOpensFillsAndClosesTheSearchOfADocument() throws {
-        let (stage, view, _) = try staged("""
+        let (stage, view, draw) = try staged("""
         state query = ""
         VStack {
             SearchField("Search", text: $query).id("search")
             TextField("Name").id("name")
         }
         """)
-        let window = try XCTUnwrap(view.window)
         defer { withExtendedLifetime(stage) {} }
-        XCTAssertNil(view.searchField(for: try XCTUnwrap(view.element(id: "name"))))
-        let element = try XCTUnwrap(view.element(id: "search")), field = try XCTUnwrap(view.searchField(for: element))
-        XCTAssertTrue(view.searchField(for: element) === field)
-        XCTAssertEqual(field.state, .none)
-        XCTAssertFalse(field.isResponder)
-        field.change(state: .focus, animated: false)
-        XCTAssertEqual(field.state, .focus)
-        XCTAssertTrue(field.isResponder)
-        XCTAssertTrue(field.window === window)
-        XCTAssertNotNil(field.textInput)
-        field.setString("new \nyork ")
-        XCTAssertEqual(field.query, "new york")
-        XCTAssertEqual(view.runtime.value(of: "query"), .string("new york"))
-        try XCTUnwrap(view.surface as? Screen).unfocus()
-        XCTAssertFalse(field.isResponder)
-        XCTAssertEqual(field.state, .focus)
-        field.setString("york")
-        XCTAssertEqual(field.query, "york")
-        field.cancel(true)
-        XCTAssertEqual(field.state, .none)
-        XCTAssertEqual(field.query, "")
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        XCTAssertNil(view.focusedFieldId)
+        XCTAssertTrue(view.focusField(id: "search"))
+        XCTAssertEqual(view.focusedFieldId, "search")
+        view.runtime.set("query", .string("york"))
+        draw()
+        XCTAssertEqual(screen.typing?.edit.text, "york")
+        screen.type(" city")
+        XCTAssertEqual(view.runtime.value(of: "query"), .string("york city"))
+        screen.unfocus()
+        XCTAssertNil(view.focusedFieldId)
+        XCTAssertTrue(view.focusField(id: "search"))
+        screen.key("escape", modifiers: 0)
         XCTAssertEqual(view.runtime.value(of: "query"), .string(""))
-        field.focus()
-        field.setString("again")
-        field.cancelSearch()
-        XCTAssertEqual(field.state, .focus)
-        field.cancelSearch()
-        XCTAssertEqual(field.state, .none)
-        XCTAssertFalse(field.isResponder)
+        XCTAssertNil(view.focusedFieldId)
     }
 
     func testCodeBindingLosesTheOldValueAndReattachesOnlyToASecretField() throws {

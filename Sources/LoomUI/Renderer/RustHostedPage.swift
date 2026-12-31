@@ -662,10 +662,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return observe([.string("scrollsTitles"), .list(path)])?.firstFlag == true
     }
 
-    func search(in e: Element) -> (id: Int, state: LoomSurfaceSearch)? {
-        guard let path = path(e), var reply = observe([.string("searchState"), .list(path)]),
-              let id = reply.integer(8), let text = reply.text(), let open = reply.byte(), let responder = reply.byte() else { return nil }
-        return (Int(truncatingIfNeeded: id), LoomSurfaceSearch(text, isOpen: open != 0, isResponder: responder != 0))
+    func clears(_ e: Element, at local: CGPoint) -> Bool {
+        guard let path = path(e) else { return false }
+        return observe([.string("searchState"), .list(path), .double(local.x), .double(local.y)])?.firstFlag == true
     }
 
     func secretText(_ name: String) -> String? {
@@ -675,12 +674,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func writeSecret(_ text: String, to name: String) {
         if observe([.string("secretField"), .string(name), .string(text)])?.firstFlag == true { _ = tick() }
-    }
-
-    func writeSearch(_ text: String, to id: Int) {
-        guard let handle else { return }
-        let editor = Value.list([.int(Int(truncatingIfNeeded: handle)), .int(id)])
-        _ = session?.accept([.string("writeField"), editor, .string(text)])
     }
 
     func tokenRect(_ e: Element, token id: Int64) -> CGRect? {

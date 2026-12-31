@@ -3477,7 +3477,7 @@ fn compile_plan_returns_a_page_document() {
 
 #[test]
 fn bundled_layout_plans_open_as_pages() {
-    assert_eq!(LAYOUT_PLANS.len(), 10);
+    assert_eq!(LAYOUT_PLANS.len(), 9);
     for &(name, expected) in LAYOUT_PLANS {
         let length = name.len() as u64;
         let refused = compile_plan(length - 1, name.as_bytes());

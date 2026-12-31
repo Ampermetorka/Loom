@@ -61,9 +61,6 @@ public protocol LoomViewSurface: AnyObject {
     func opensMenu(at point: CGPoint) -> Bool?
     func speak(_ element: Element?)
     func bindSecretField(_ name: String, _ field: LoomSecretField)
-    func search(in element: Element) -> LoomSurfaceSearch?
-    func setSearchText(_ text: String, in element: Element)
-    func closeSearch(in element: Element)
     var secretTexts: [String: String] { get }
     func setSecretText(_ text: String?, for name: String)
     var holdsSwipedRow: Bool { get }
@@ -141,13 +138,6 @@ public struct LoomSurfaceSwipe {
     public init(_ id: String, element: Element? = nil, isOpen: Bool, isTracked: Bool) {
         (self.id, self.element, self.isOpen, self.isTracked) = (id, element, isOpen, isTracked)
     }
-}
-
-public struct LoomSurfaceSearch {
-    public let text: String
-    public let isOpen: Bool
-    public let isResponder: Bool
-    public init(_ text: String, isOpen: Bool, isResponder: Bool) { (self.text, self.isOpen, self.isResponder) = (text, isOpen, isResponder) }
 }
 
 public struct LoomSurfaceSelection {
@@ -232,9 +222,6 @@ public extension LoomViewSurface {
     func wantShake(_ id: String, whole: Bool, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
     func bindSecretField(_ name: String, _ field: LoomSecretField) {}
-    func search(in element: Element) -> LoomSurfaceSearch? { nil }
-    func setSearchText(_ text: String, in element: Element) {}
-    func closeSearch(in element: Element) {}
     func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? { nil }
     func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText? { nil }
     func revealsText(of element: Element) -> Bool { false }
@@ -484,7 +471,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostPrimaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostSecondaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
-    @_spi(LoomDesktop) public var onHostFieldCommand: ((LoomFieldCommand) -> Bool)?
     public var onHostAppearanceChange: (() -> Void)?
     private(set) var contextPaint: LoomContextPaintTiles?
     public var onHostMagnify: ((LoomInputEvent) -> Bool)?
@@ -507,7 +493,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
-    private var documentSearches: [DocumentSearchField] = []
     private(set) var secretFields: [String: LoomSecretField] = [:]
     var overlayState: LoomOverlayEffects?
     var plugins: [LoomViewPlugin] = []
@@ -1007,15 +992,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard !name.isEmpty else { return }
         secretFields[name] = field
         surface.bindSecretField(name, field)
-    }
-
-    public func searchField(for element: Element) -> LoomSearchField? {
-        guard surface.search(in: element) != nil else { return nil }
-        documentSearches.removeAll { $0.element == nil }
-        if let field = documentSearches.first(where: { $0.element === element }) { return field }
-        let field = DocumentSearchField(element, in: self)
-        documentSearches.append(field)
-        return field
     }
 
     public func setSecretText(_ text: String?, for name: String) {

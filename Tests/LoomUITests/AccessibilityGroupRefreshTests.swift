@@ -263,9 +263,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         view.updateNow()
         func told() -> [Any] { view.accessibilityChildren() ?? [] }
         func labels(_ items: [Any]) -> [String] { items.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() } }
-        XCTAssertEqual(labels(told()), ["Above"])
+        XCTAssertEqual(labels(told()), ["Above", "Search"])
         includes = true
-        XCTAssertEqual(labels(told()), ["Above", "Row"])
+        XCTAssertEqual(labels(told()), ["Above", "Row", "Search"])
         let native = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "find"))))
         XCTAssertGreaterThan(told().count, 2)
         XCTAssertFalse(told().contains { $0 as AnyObject === native })

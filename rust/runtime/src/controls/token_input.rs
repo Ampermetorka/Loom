@@ -235,7 +235,8 @@ impl PageLayout {
             }
             Ok(())
         })?;
-        self.follow_token_rooms(session, resources, host)
+        self.follow_token_rooms(session, resources, host)?;
+        self.measure_searches(session, resources, host)
     }
 
     pub(crate) fn measure_tokens(&mut self, session: &Session<'_>, host: &mut impl TextHost) -> Result<()> {

@@ -46,11 +46,11 @@ final class ObservedWindowReleaseTests: XCTestCase {
 
     func testASearchFieldDoesNotKeepItsWindow() throws {
         try releasesItsWindow { window in
-            let field = try PortableHostPartsTests.searchField()
-            window.root.addSubview(field.makeLoomPresentation(document: try LoomCompiler.compile("Media(\"search.editor\").fillWidth().fillHeight()")))
-            window.root.subviews.forEach { ($0 as? LoomView)?.updateNow() }
-            XCTAssertTrue(field.window === window)
-            return field
+            let view = try view("state query = \"\"\nSearchField(\"Search\", text: $query).id(\"query\")")
+            window.root.addSubview(view)
+            view.updateNow()
+            XCTAssertTrue(view.focusField(id: "query"))
+            return view
         }
     }
 

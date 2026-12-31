@@ -113,6 +113,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         guard let view, let element else { return value?.native }
         return view.valueWhileBusy(value, of: element, loading: LoomView.busyLoadingText)?.native
     }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? { element?.kind == .searchField ? .searchField : super.accessibilitySubrole() }
     override func accessibilityHelp() -> String? { info?.help }
     override func isAccessibilityEnabled() -> Bool { info?.enabled ?? false }
 
@@ -178,6 +179,12 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         if rights?.focus ?? (element.kind == .textField || element.kind.isFieldInput), view.materialize(element) != nil || view.textField(for: element)?.isEnabled == true { return view.focus(element) }
         if rowProxy == true { _ = view.prepareAccessibilityRowAction(element) }
         else if rights?.reveal != false { view.reveal(element) }
+    }
+
+    override func setAccessibilityValue(_ value: Any?) {
+        guard isAccessibilitySelectorAllowed(#selector(setAccessibilityValue(_:))), let view, let element else { return super.setAccessibilityValue(value) }
+        view.focus(element)
+        (view.nativeControl(for: element) as? LoomLineFieldControl)?.input.setAccessibilityValue((value as? NSAttributedString)?.string ?? value as? String ?? "")
     }
 
     private var isActionlessGroupRowProxy: Bool {
@@ -290,6 +297,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         case #selector(accessibilityPerformPress):
             guard isCurrentLink(element) else { return false }
             return isActionlessGroupRowProxy || (spokenRights.map { $0.press != 0 } ?? (link != nil && !element.style.disabled))
+        case #selector(setAccessibilityValue(_:)) where element.kind == .searchField: return isAccessibilityEnabled()
         default: return super.isAccessibilitySelectorAllowed(selector)
         }
     }
@@ -357,8 +365,7 @@ extension LoomView {
         default: break
         }
         switch natives[ObjectIdentifier(e)] {
-        case let tokens as LoomTokenFieldControl: return tokens.accessibilityChildren()
-        case let search as LoomSearchFieldControl: return search.search.accessibilityChildren(parent: search.view.superview ?? self)
+        case let tokens as LoomLineFieldControl: return tokens.accessibilityChildren()
         default: return []
         }
     }
@@ -368,9 +375,6 @@ extension LoomView {
                 if native.accessibilityFrame().contains(point) { return native.accessibilityHitTest(point) ?? native }
             } else if let element = part as? NSAccessibilityElement, element.accessibilityFrame().contains(point) {
                 if let group = element as? LoomFieldGroupAccessibility { return group.accessibilityHitTest(point) }
-                if let search = element as? LoomSearchAccessibility {
-                    return (search.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first { $0.accessibilityFrame().contains(point) } ?? search
-                }
                 return element
             }
         }
@@ -409,7 +413,7 @@ extension LoomView {
             let previous = ax.groupChildren ?? []
             if let old = ax.groupChildren?.compactMap({ $0 as? LoomSegmentAccessibilityItem }), !old.isEmpty { cachedTabs[id] = old }
             (ax.rustInfo, ax.rustItem, ax.spokenFocus, ax.groupChildren) = (info, item, item.focused, info.role == .tabGroup ? [] : nil)
-            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, own = ownParts(of: element), native = own.isEmpty ? nativeView(for: element) : nil
+            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, own = ownParts(of: element), native = own.isEmpty ? nativeView(for: element).flatMap { element.kind == .searchField && $0.isHidden ? nil : $0 } : nil
             if element.kind == .segments, native == nil, let group, group.rustInfo?.role == .tabGroup {
                 group.groupChildren = (group.groupChildren ?? []) + makeTabs(tabs, of: element, item: item, owner: group)
             } else {

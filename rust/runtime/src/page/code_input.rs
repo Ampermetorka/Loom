@@ -404,9 +404,11 @@ impl Page<'_> {
         let draft;
         let text = if kind == Some(Kind::SearchField) && !crate::access::is_secret(&self.session, at)? {
             use crate::controls::{field::clean, search::query};
-            draft = clean(text, false);
+            let last = self.layout.content(&self.session, at)?.0;
+            let cleaned = clean(text, false);
+            draft = if last.is_empty() && query(&cleaned).is_empty() { Default::default() } else { cleaned };
             let next = query(&draft);
-            let changed = query(&self.layout.content(&self.session, at)?.0) != next;
+            let changed = query(&last) != next;
             self.layout.keep_draft(&self.session, at, &draft)?;
             if let Some(e) = self.layout.element(at as usize) {
                 self.layout.layout.tree.invalidate_from(e);

@@ -482,9 +482,15 @@ fn the_second_of_two_chips_with_one_id_is_found_when_the_first_was_removed() {
 struct Search(&'static str, bool, bool);
 
 fn is_search(app: &App, at: u32, expected: Search) {
-    let answer = app.ask(&[Text("searchState"), List(&app.way(at))]).unwrap();
-    let known = [&app.identity(at).to_le_bytes()[..], &word(expected.0), &[expected.1.into(), expected.2.into()]].concat();
-    assert_eq!(answer, known, "{expected:?}");
+    let identity = loom_runtime::identity::InstanceId(app.identity(at) as u64);
+    crate::with_page_snapshot(app.id, |s| {
+        let instance = s.layout.mounted_instance(identity).unwrap();
+        let active = s.layout.active_field(instance);
+        let draft = s.layout.content(s.session, instance).unwrap().0;
+        let text = active.map_or(draft.as_str(), |field| field.edit.text());
+        let shown = (text, s.layout.search_is_open(instance, identity), active.is_some());
+        assert_eq!(shown, (expected.0, expected.1, expected.2), "{expected:?}");
+    }).unwrap();
 }
 
 impl App {
@@ -524,12 +530,11 @@ fn an_open_search_is_told_apart_from_the_one_with_the_keyboard() {
             TextField("Name").id("name")
         }
     "#, FIELDS, 0, 30);
-    let (find, other, name) = (app.named("search"), app.named("other"), app.named("name"));
+    let (find, other) = (app.named("search"), app.named("other"));
     let said = |reply: &[u8], focused: bool, responder: bool| {
         let call = [&word("search")[..], &2u32.to_le_bytes(), &written(Bool(focused)), &written(Bool(responder))].concat();
         reply.windows(call.len()).filter(|part| *part == call).count()
     };
-    assert!(app.ask(&[Text("searchState"), List(&app.way(name))]).is_none());
     is_search(&app, find, Search("", false, false));
     is_search(&app, other, Search("old", false, false));
     assert_eq!(said(&app.focus(Some(find)), true, true), 1);

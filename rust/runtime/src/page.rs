@@ -3033,15 +3033,9 @@ impl<'doc> Page<'doc> {
         Ok(hit.map(|h| self.session.instances()[h.instance as usize].identity.0))
     }
 
-    pub fn search_state(&self, identity: InstanceId) -> Option<(std::borrow::Cow<'_, str>, bool, bool)> {
-        let instance = self.layout.mounted_instance(identity)?;
-        let node = self.session.instances().get(instance as usize)?;
-        if node.identity != identity || node.kind != Kind::SearchField as u8
-            || access::is_secret(&self.session, instance).ok()?
-        {
-            return None;
-        }
-        self.layout.search_contents(&self.session, instance, identity).ok()
+    pub fn search_clears(&mut self, identity: InstanceId, local: Point, scale: f64) -> Result<bool> {
+        let found = self.search_at(identity, local)?;
+        Ok(found.is_some_and(|(_, search, layout, local)| search.presses_clear(local, layout, scale) || search.presses_spinner(local, layout)))
     }
 
     fn search_at(
@@ -3070,10 +3064,13 @@ impl<'doc> Page<'doc> {
         self.layout.tokens.waiting.map(|(field, _)| field)
     }
 
-    pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
+    pub fn search_press(&mut self, point: Point, scale: f64) -> Result<Option<(InstanceId, bool)>> {
         let Some((identity, local)) = self.search_control_at(point)? else { return Ok(None) };
-        let Some((_, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
-        Ok((search.presses_clear(local, layout, scale) || search.presses_spinner(local, layout)).then_some(identity))
+        Ok(Some((identity, self.search_clears(identity, local, scale)?)))
+    }
+
+    pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
+        Ok(self.search_press(point, scale)?.and_then(|(identity, clears)| clears.then_some(identity)))
     }
 
     pub fn search_clear_release(&mut self, identity: InstanceId, point: Point, scale: f64) -> Result<Option<(u32, bool)>> {
@@ -6000,6 +5997,7 @@ impl<'doc> Page<'doc> {
             .show(&mut self.layout, host, surface.viewport)?;
         self.follow_added_tokens(host, surface.viewport)?;
         self.layout.follow_token_rooms(&self.session, self.resources, host)?;
+        self.layout.measure_searches(&self.session, self.resources, host)?;
         self.layout.place_held_rows(&mut self.session, host, surface.viewport)?;
         self.advance_scrolls(host, surface.viewport, moment, None)?;
         self.slides.start(&mut self.layout, &mut self.session, host, surface.viewport, moment)?;

@@ -380,6 +380,7 @@ pub struct Scene {
     voices: Remembered<Box<super::voice_blob::Motion>>,
     code_digits: Remembered<super::code_digits::CodeDigits>,
     token_fields: Remembered<super::token_field::TokenMemory>,
+    search_fields: Remembered<super::search_field::SearchMemory>,
     voice_serial: u64,
     waves_shown: Vec<(u32, u64)>,
     pub waves_leaving: Vec<super::LeavingWave>,
@@ -485,6 +486,7 @@ impl Scene {
         self.voices.begin(lives);
         self.code_digits.begin(lives);
         self.token_fields.begin(lives);
+        self.search_fields.begin(lives);
         self.timers.begin(lives);
         self.meters.begin(lives);
         self.pickers.begin(lives);
@@ -637,6 +639,10 @@ impl Scene {
 
     pub fn token_field(&self, instance: u32) -> Option<&super::TokenFieldSample> {
         self.token_fields.drawn().find(|field| field.instance == instance).map(|field| &field.sample)
+    }
+
+    pub fn search_field(&self, instance: u32) -> Option<&super::SearchFieldSample> {
+        self.search_fields.drawn().find(|field| field.instance == instance).map(|field| &field.sample)
     }
 
     pub(crate) fn switches(
@@ -6262,6 +6268,16 @@ impl PageLayout {
             field.instance = pen.instance;
             (field.sample.bare, field.sample.background) = (bare, background);
             let end = field.update(&state, time, reduced);
+            pen.into.breaks += 1;
+            if let Some(end) = end {
+                pen.finish_at(end);
+            }
+        }
+        if kind == Kind::SearchField && pen.into.native_loops && let Some(state) = self.search_state(pen.instance) {
+            let (time, still) = (self.movers.time, self.movers.is_calm);
+            let field = pen.into.search_fields.of(self.view(e));
+            field.instance = pen.instance;
+            let end = field.update(&state, time, still);
             pen.into.breaks += 1;
             if let Some(end) = end {
                 pen.finish_at(end);

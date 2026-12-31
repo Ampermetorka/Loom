@@ -1,33 +1,6 @@
 import Foundation
 import LoomGeometry
 
-package enum LoomSlotReceiver: Equatable {
-    case field
-    case slot
-    case next
-    case nobody
-}
-
-package struct LoomSlotPointer {
-    let field: Bool
-    let fieldScrolls: Bool
-    let presses: Bool
-    let releases: Bool
-    let blocksScroll: Bool
-
-    package init(field: Bool, fieldScrolls: Bool, presses: Bool, releases: Bool, blocksScroll: Bool) {
-        self.field = field
-        self.fieldScrolls = fieldScrolls
-        self.presses = presses
-        self.releases = releases
-        self.blocksScroll = blocksScroll
-    }
-
-    package var press: LoomSlotReceiver { field ? .field : presses ? .slot : .next }
-    package var release: LoomSlotReceiver { field ? .field : releases ? .slot : .next }
-    package var scroll: LoomSlotReceiver { blocksScroll ? .nobody : fieldScrolls ? .field : .next }
-}
-
 package struct LoomSlotHit<View: AnyObject> {
     let ignored: Bool
     let takesHits: Bool

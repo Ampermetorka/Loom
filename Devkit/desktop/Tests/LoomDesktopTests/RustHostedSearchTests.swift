@@ -28,100 +28,75 @@ final class RustHostedSearchTests: DesktopStageTextTestCase {
         XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
     }
 
-    func testTheAppDistinguishesAnOpenSearchFromTheOneWithTheKeyboard() throws {
+    private func focus(_ id: String, _ view: LoomView, _ screen: Screen) throws -> Bool {
+        screen.focusInput(try XCTUnwrap(view.element(id: id)), selectAll: false)
+    }
+
+    func testTheDocumentDistinguishesAnOpenSearchFromTheOneWithTheKeyboard() throws {
         try open("""
         state query = ""
         state other = "old"
+        state events = []
         VStack {
-            SearchField("Find", text: $query).id("search").onFocus { emit("search", focused, responder) }
+            SearchField("Find", text: $query).id("search").onFocus { events = events + [[focused, responder]] }
             SearchField("Other", text: $other).id("other")
-            TextField("Name").id("name")
         }
         """) { view, screen in
-            let element = try XCTUnwrap(view.element(id: "search"))
-            let find = try XCTUnwrap(view.searchField(for: element))
-            let other = try XCTUnwrap(view.searchField(for: try XCTUnwrap(view.element(id: "other"))))
-            XCTAssertNil(view.searchField(for: try XCTUnwrap(view.element(id: "name"))))
-            XCTAssertEqual(other.query, "old")
-            XCTAssertEqual(other.state, .none)
-            var duringFocus: [LoomSearchFieldSnapshot] = []
-            view.onEmit = { name, _ in
-                if name == "search" { duringFocus.append(find.snapshot) }
+            func events(_ expected: [[Bool]], line: UInt = #line) {
+                XCTAssertEqual(view.runtime.value(of: "events"), .list(expected.map { .list($0.map(Value.bool)) }), line: line)
             }
-            find.change(state: .focus, animated: false)
-            XCTAssertTrue(find.isResponder)
-            XCTAssertEqual(find.state, .focus)
-            XCTAssertEqual(duringFocus, [find.snapshot])
+            XCTAssertTrue(try focus("search", view, screen))
+            events([[true, true]])
             screen.type("new ")
-            XCTAssertEqual(find.query, "new")
-            XCTAssertEqual(screen.search(in: element)?.text, "new ")
+            XCTAssertEqual(view.runtime.value(of: "query"), .string("new"))
+            XCTAssertEqual(screen.typing?.edit.text, "new ")
             screen.key("tab", modifiers: 0)
-            XCTAssertFalse(find.isResponder)
-            XCTAssertEqual(find.state, .focus)
-            XCTAssertEqual(screen.search(in: element)?.text, "new ")
-            XCTAssertTrue(other.isResponder)
-            XCTAssertEqual(duringFocus.last, find.snapshot)
+            events([[true, true], [true, false]])
+            XCTAssertEqual(screen.rustFieldElement?.style.id, "other")
+            XCTAssertEqual(screen.typing?.edit.text, "old")
             screen.runtime.set("query", .string(""))
             screen.frame(self.size, scale: 1, time: 2)
-            XCTAssertEqual(find.state, .none)
-            XCTAssertTrue(other.isResponder)
+            events([[true, true], [true, false], [false, false]])
+            XCTAssertEqual(screen.rustFieldElement?.style.id, "other")
         }
     }
 
-    func testTheAppReadsAndCancelsTheDraftEvenWithoutABinding() throws {
+    func testTheDraftStaysInAFieldWithoutABindingUntilEscape() throws {
         try open("""
         state changes = []
         VStack { SearchField("Find").id("search").onChange { changes = changes + [newValue] } }
         """) { view, screen in
-            let element = try XCTUnwrap(view.element(id: "search"))
-            let field = try XCTUnwrap(view.searchField(for: element))
-            field.change(state: .focus, animated: false)
+            XCTAssertTrue(try focus("search", view, screen))
             screen.type("one ")
-            XCTAssertEqual(field.query, "one")
             screen.unfocus()
-            XCTAssertEqual(field.state, .focus)
-            XCTAssertFalse(field.isResponder)
-            XCTAssertEqual(screen.search(in: element)?.text, "one ")
-            field.setString("one  ")
-            XCTAssertEqual(screen.search(in: element)?.text, "one  ")
-            XCTAssertTrue(screen.focusInput(element, selectAll: false))
+            XCTAssertFalse(screen.editing)
+            XCTAssertTrue(try focus("search", view, screen))
+            XCTAssertEqual(screen.typing?.edit.text, "one ")
             screen.type("two")
-            XCTAssertEqual(field.query, "one  two")
-            field.cancelSearch()
-            XCTAssertEqual(field.query, "")
-            XCTAssertTrue(field.isResponder)
-            field.cancelSearch()
-            XCTAssertEqual(field.state, .none)
-            XCTAssertFalse(field.isResponder)
-            XCTAssertEqual(view.runtime.value(of: "changes"), .list([.string("one"), .string("one  two"), .string("")]))
+            screen.key("escape", modifiers: 0)
+            XCTAssertFalse(screen.editing)
+            XCTAssertEqual(view.runtime.value(of: "changes"), .list([.string("one"), .string("one two"), .string("")]))
         }
     }
 
-    func testChangingAndDismissingASearchLeavesTheKeyboardInTheOtherField() throws {
+    func testAQueryThatTheAppChangesLeavesTheKeyboardInTheOtherField() throws {
         try open("""
         state query = ""
-        state changes = []
+        state open = false
         VStack {
-            SearchField("Find", text: $query, chrome: false).id("search").onChange { changes = changes + [newValue] }
+            SearchField("Find", text: $query, chrome: false).id("search").onFocus { open = focused }
             TextField("Name").id("name")
         }
         """) { view, screen in
-            let element = try XCTUnwrap(view.element(id: "search"))
-            let field = try XCTUnwrap(view.searchField(for: element))
-            field.change(state: .focus, animated: false)
-            field.setString("new \nyork ")
-            XCTAssertEqual(field.query, "new york")
-            XCTAssertEqual(view.runtime.value(of: "query"), .string("new york"))
-            XCTAssertTrue(screen.focusInput(try XCTUnwrap(view.element(id: "name")), selectAll: false))
-            field.setString("york ")
-            XCTAssertEqual(screen.search(in: element)?.text, "york ")
-            XCTAssertEqual(field.state, .focus)
-            XCTAssertFalse(field.isResponder)
-            field.cancel(true)
-            XCTAssertEqual(field.state, .none)
-            XCTAssertEqual(field.query, "")
-            XCTAssertTrue(screen.editing)
-            XCTAssertEqual(view.runtime.value(of: "changes"), .list([.string("new york"), .string("york"), .string("")]))
+            XCTAssertTrue(try focus("search", view, screen))
+            XCTAssertTrue(try focus("name", view, screen))
+            XCTAssertEqual(view.runtime.value(of: "open"), .bool(false))
+            for (time, query) in [(2.0, "york"), (3, "")] {
+                screen.runtime.set("query", .string(query))
+                screen.frame(self.size, scale: 1, time: time)
+                XCTAssertEqual(screen.accessNodes().first { $0.label == "Find" }?.value, query)
+                XCTAssertEqual(screen.rustFieldElement?.style.id, "name")
+            }
         }
     }
 }

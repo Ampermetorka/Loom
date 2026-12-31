@@ -130,6 +130,7 @@ pub(crate) struct DocumentFacts {
     pub(crate) heard: crate::display::PhysicsHeard,
     pub(crate) has_appearance: bool,
     pub(crate) has_token_fields: bool,
+    pub(crate) has_search_fields: bool,
     pub(crate) loads_more: bool,
     pub(crate) skip_field_labels: bool,
     pub(crate) reads_media: bool,
@@ -266,11 +267,16 @@ impl Document<'_> {
             }
             let mut skip_field_labels = true;
             let mut has_token_fields = false;
+            let mut has_search_fields = false;
             let mut has_segments = false;
             let mut has_media = false;
             for node in &self.tree.nodes {
                 match Kind::from_code(node.kind) {
-                    Some(Kind::TextField | Kind::SearchField) => skip_field_labels = false,
+                    Some(Kind::TextField) => skip_field_labels = false,
+                    Some(Kind::SearchField) => {
+                        skip_field_labels = false;
+                        has_search_fields = true;
+                    }
                     Some(Kind::TokenField) => {
                         skip_field_labels = false;
                         has_token_fields = true;
@@ -296,6 +302,7 @@ impl Document<'_> {
                 heard: crate::display::PhysicsHeard::of(self),
                 has_appearance,
                 has_token_fields,
+                has_search_fields,
                 loads_more,
                 skip_field_labels,
                 reads_media,

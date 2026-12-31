@@ -600,26 +600,30 @@ extension LoomSections {
 }
 
 extension LoomView {
-    func tokenField(at p: CGPoint) -> LoomTokenFieldControl? {
-        guard tokenFieldControls > 0, let e = uncoveredControl(.tokenField, at: p) else { return nil }
-        return natives[ObjectIdentifier(e)] as? LoomTokenFieldControl
+    func lineField(at p: CGPoint) -> LoomLineFieldControl? {
+        guard lineFieldControls > 0, let e = uncoveredControl(.tokenField, at: p) ?? uncoveredControl(.searchField, at: p) else { return nil }
+        return natives[ObjectIdentifier(e)] as? LoomLineFieldControl
     }
 
-    func syncTokenFields() {
-        for field in natives.values.compactMap({ $0 as? LoomTokenFieldControl }) { field.refresh() }
+    func syncLineFields() {
+        for field in natives.values.compactMap({ $0 as? LoomLineFieldControl }) { field.refresh() }
     }
 
-    func tokenFieldScrollWheel(_ event: NSEvent) -> Bool {
+    func lineFieldScrollWheel(_ event: NSEvent) -> Bool {
         let p = convert(event.locationInWindow, from: nil)
-        guard let field = tokenField(at: p), field.state.enabled, field.state.scrolls else { return false }
+        guard let field = lineField(at: p), field.reply.enabled, field.reply.scrolls else { return false }
         _ = rustPage?.pointer(3, at: p, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: pageWheel(event))
         field.refresh()
         return true
     }
 
+    public func searchField(for e: Element) -> LoomLineFieldControl? {
+        e.kind == .searchField ? natives[ObjectIdentifier(e)] as? LoomLineFieldControl : nil
+    }
+
     public func tokenRect(_ e: Element, token id: Int64) -> CGRect? {
-        guard let field = natives[ObjectIdentifier(e)] as? LoomTokenFieldControl, let host = field.input.superview,
-              let person = field.state.people.first(where: { $0.id == id }) else { return nil }
+        guard let field = natives[ObjectIdentifier(e)] as? LoomLineFieldControl, let host = field.input.superview,
+              let person = field.reply.people.first(where: { $0.id == id }) else { return nil }
         let shown = field.shownFrame(of: person)
         return shown.isEmpty ? nil : convert(shown, from: host)
     }

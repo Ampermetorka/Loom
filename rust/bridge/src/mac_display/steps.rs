@@ -4,13 +4,14 @@ use loom_render::{
     TableRange,
     list::{Command, DisplayList, Error, Gradient, Layer, Quad, Surface},
     page_images::PageImages,
+    search_icon::{LINE_WIDTH, SearchIcon},
     step_fills::{Label, StepFills},
 };
 use loom_motion::{CodeDigitMotion, Point, transforms::PixelPivot};
 use loom_runtime::{
     access::shown_time,
-    controls::{code_entry::CodeCells, pickers::TimeLayout, step_slider, tokens},
-    display::{Loop, LoopPart, Pixels, Scene, TokenChip, pie_particle_places},
+    controls::{code_entry::CodeCells, pickers::TimeLayout, search_input::FONT_SIZE, step_slider, tokens},
+    display::{Ink, Loop, LoopPart, Pixels, Scene, TokenChip, pie_particle_places},
     hashing::Map,
     layout::tree::Kind,
     model::{Frame, Value},
@@ -701,6 +702,89 @@ pub(super) fn token_field(
     grows(&mut outer, sample.grows[0].as_ref());
     outer.children = tree.add_parts(held, reserve)?;
     tree.add_parts([Some(outer)], reserve)
+}
+
+pub(super) fn fins(node: &mut Node, frame: Frame, color: [f64; 4], scale: f64, tree: &mut Tree) {
+    use loom_motion::effects::{FIN_COUNT, STEP_ANGLE, STEP_INTERVAL, STOPPED_ALPHA, fin_alpha, spinner};
+    let (_, from, to, width) = spinner(loom_motion::Size { width: frame.width, height: frame.height });
+    node.style.kind = super::FIN_CYCLE;
+    node.style.flags = FIN_COUNT as u32;
+    node.style.rect(frame);
+    node.style.args = [from.y, to.y, width, STEP_ANGLE, STEP_INTERVAL, scale];
+    node.style.color = [color[0], color[1], color[2], 1.];
+    node.operands = tree.take_operands();
+    node.operands.extend((0..FIN_COUNT).map(|i| fin_alpha(i, 0).max(STOPPED_ALPHA)));
+}
+
+pub(super) fn search_field(
+    scene: &Scene,
+    page: &Snapshot<'_, '_>,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    identity: u64,
+    labels: &mut ControlResources<'_>,
+    scale: f64,
+    tree: &mut Tree,
+    reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
+) -> Option<Vec<u64>> {
+    let Some(sample) = scene.search_field(cmd.instance).filter(|sample| !sample.search.bare) else { return Some(Vec::new()) };
+    let (search, layout, instance) = (sample.search, sample.layout, cmd.instance);
+    let (theme, paint) = (&page.layout.theme, page.layout.paint(cmd.element));
+    let tint = paint.tint.shown().map(|ink| theme.rgba(ink));
+    let gray = theme.color_or(Ink::NONE, "grayIcon", "secondary");
+    let within = |outer: Frame, inner: Frame| Frame { x: outer.x + inner.x, y: outer.y + inner.y, ..inner };
+    let part = |at: u64| Node { identity: identity | at << 40, instance, resource: page.resources, ..Node::default() };
+    let picture = |at: u64, name: &str, frame: Frame, tint: Option<[f64; 4]>| {
+        let mut image = Node { name: name.to_owned(), ..part(at) };
+        image.style = Style { kind: super::particles::IMAGE, flags: 2 | u32::from(tint.is_some()), color: tint.unwrap_or([0., 0., 0., 1.]), ..Style::default() };
+        image.style.rect(frame);
+        image
+    };
+    let outline = |at: u64, icon: SearchIcon, frame: Frame, color: [f64; 4]| {
+        let mut node = part(at);
+        node.path = PathRows::Owned(icon.rows());
+        node.style = match icon {
+            SearchIcon::Magnifier => Style { kind: 20, flags: 8 | 1 << 4 | 1 << 6, radii: color, args: [LINE_WIDTH, 0., 1., 0., 0., 0.], ..Style::default() },
+            SearchIcon::Clear => Style { kind: 20, flags: 1 << 1 | 1 << 2, color, ..Style::default() },
+        };
+        node.style.rect(frame);
+        node
+    };
+    let holder = within(frame, layout.holder());
+    let mut held = Vec::with_capacity(2);
+    if !search.text && !sample.hint.is_empty() {
+        let area = within(holder, layout.placeholder());
+        let ink = loom_render::runtime::packed(tint.unwrap_or_else(|| theme.token("secondary")), 1.);
+        let mut hint = part(2);
+        place_label(&mut hint, labels, 0, &sample.hint, FONT_SIZE, None, None, ink, Frame { x: area.x + 2., width: area.width - 4., ..area }, scale, scale == 1., false)?;
+        held.push(Some(hint));
+    }
+    let spot = within(holder, layout.icon());
+    held.push(Some(match labels.icon("icon.searchField") {
+        Some(_) => picture(3, "icon.searchField", spot, tint),
+        None => outline(3, SearchIcon::Magnifier, spot, tint.unwrap_or(gray)),
+    }));
+    let mut pose = posed(identity | 1 << 40, instance, holder, 1., 1., sample.slide.as_ref());
+    pose.children = tree.add_parts(held, reserve)?;
+    let mut parts = vec![Some(pose)];
+    if search.clear() {
+        let spot = within(frame, layout.clear(scale));
+        let icon = match labels.icon("icon.searchClear") {
+            Some(_) => picture(5, "icon.searchClear", spot, None),
+            None => outline(5, SearchIcon::Clear, spot, gray),
+        };
+        let mut fades = posed(identity | 4 << 40, instance, spot, 1., 1., sample.fade.as_ref());
+        fades.children = tree.add_parts([Some(icon)], reserve)?;
+        parts.push(Some(fades));
+    }
+    if search.spinner() {
+        let mut spinner = part(6);
+        fins(&mut spinner, within(frame, layout.spinner()), theme.color(paint.foreground, "text"), scale, tree);
+        parts.push(Some(spinner));
+    }
+    let mut clip = boxed(identity | 7 << 40, instance, frame, None, frame.height / 2., true);
+    clip.children = tree.add_parts(parts, reserve)?;
+    tree.add_parts([Some(clip)], reserve)
 }
 
 pub(super) fn time_picker(

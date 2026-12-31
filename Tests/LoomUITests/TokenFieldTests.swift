@@ -14,10 +14,10 @@ final class TokenFieldTests: XCTestCase {
     """
 
     private struct Screen {
-        let window: NSWindow, view: LoomView, field: LoomTokenFieldControl
+        let window: NSWindow, view: LoomView, field: LoomLineFieldControl
         var input: NSTextView { field.input }
         var responds: Bool { window.firstResponder === input }
-        var chosen: [Int64] { field.state.people.filter(\.chosen).map(\.id) }
+        var chosen: [Int64] { field.reply.people.filter(\.chosen).map(\.id) }
 
         func value(_ name: String) -> Value? { view.updateNow(); return view.runtime.value(of: name) }
 
@@ -66,7 +66,7 @@ final class TokenFieldTests: XCTestCase {
         view.updateNow()
         addTeardownBlock { window.close() }
         let element = try XCTUnwrap(view.element(id: "t"))
-        return Screen(window: window, view: view, field: try XCTUnwrap(view.nativeControl(for: element) as? LoomTokenFieldControl))
+        return Screen(window: window, view: view, field: try XCTUnwrap(view.nativeControl(for: element) as? LoomLineFieldControl))
     }
 
     private func focused(_ source: String = TokenFieldTests.source) throws -> Screen {
@@ -82,7 +82,7 @@ final class TokenFieldTests: XCTestCase {
         let screen = try make()
         let element = try XCTUnwrap(screen.view.element(id: "t"))
         XCTAssertEqual(screen.view.subviews, [screen.input])
-        XCTAssertEqual(screen.input.frame, screen.field.state.editor.offsetBy(dx: element.frame.minX, dy: element.frame.minY))
+        XCTAssertEqual(screen.input.frame, screen.field.reply.editor.offsetBy(dx: element.frame.minX, dy: element.frame.minY))
         XCTAssertEqual(screen.input.font, NSFont.systemFont(ofSize: 13))
         XCTAssertEqual(screen.input.accessibilityLabel(), "Find")
         XCTAssertNil(screen.input.layer?.mask)
@@ -178,7 +178,7 @@ final class TokenFieldTests: XCTestCase {
         screen.type("zz")
         try screen.clickTitle(1)
         XCTAssertTrue(screen.responds)
-        XCTAssertTrue(screen.field.state.focused)
+        XCTAssertTrue(screen.field.reply.focused)
         XCTAssertEqual(screen.chosen, [1])
         XCTAssertEqual(screen.input.string, "zz")
         try screen.clickClear(2)
@@ -209,9 +209,9 @@ final class TokenFieldTests: XCTestCase {
         }
         """
         let screen = try make(source)
-        let second = try XCTUnwrap(screen.view.nativeControl(for: try XCTUnwrap(screen.view.element(id: "u"))) as? LoomTokenFieldControl)
+        let second = try XCTUnwrap(screen.view.nativeControl(for: try XCTUnwrap(screen.view.element(id: "u"))) as? LoomLineFieldControl)
         XCTAssertTrue(screen.window.makeFirstResponder(screen.input))
-        XCTAssertTrue(screen.field.state.focused)
+        XCTAssertTrue(screen.field.reply.focused)
         XCTAssertEqual(screen.value("log"), .string("a+"))
         XCTAssertTrue(screen.window.makeFirstResponder(second.input))
         screen.view.updateNow()
@@ -222,7 +222,7 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertTrue(screen.responds)
         screen.window.makeFirstResponder(nil)
         screen.view.updateNow()
-        XCTAssertFalse(screen.field.state.focused)
+        XCTAssertFalse(screen.field.reply.focused)
         XCTAssertEqual(screen.value("log"), .string("a+a-b+b-a+a-"))
     }
 
@@ -255,14 +255,14 @@ final class TokenFieldTests: XCTestCase {
         let field = try XCTUnwrap(screen.view.element(id: "t")).frame
         let first = try XCTUnwrap(screen.people.first), shown = first.accessibilityFrame()
         XCTAssertEqual(field.height, 108)
-        XCTAssertTrue(screen.field.state.scrolls)
+        XCTAssertTrue(screen.field.reply.scrolls)
         XCTAssertEqual(shown, screen.window.convertToScreen(screen.view.convert(try screen.chip(1), to: nil)))
         XCTAssertEqual((screen.view.accessibilityHitTest(CGPoint(x: shown.midX, y: shown.midY)) as? NSAccessibilityElement)?.accessibilityLabel(), "Person number 1")
         XCTAssertGreaterThan(screen.input.frame.minY, field.maxY - 16)
         XCTAssertNotNil(screen.input.layer?.mask)
         let point = CGPoint(x: field.minX + 20, y: field.minY + 20)
-        XCTAssertTrue(screen.view.tokenField(at: point) === screen.field)
-        XCTAssertNil(screen.view.tokenField(at: CGPoint(x: point.x, y: field.maxY + 20)))
+        XCTAssertTrue(screen.view.lineField(at: point) === screen.field)
+        XCTAssertNil(screen.view.lineField(at: CGPoint(x: point.x, y: field.maxY + 20)))
         screen.wheel(-400, at: point)
         XCTAssertEqual(first.accessibilityFrame(), .zero)
         XCTAssertNil(screen.view.tokenRect(try XCTUnwrap(screen.view.element(id: "t")), token: 1))
@@ -295,7 +295,7 @@ final class TokenFieldTests: XCTestCase {
         XCTAssertEqual(people[1].accessibilityLabel(), "Robert")
         screen.set("shown", .bool(false))
         XCTAssertNil(screen.input.superview)
-        XCTAssertEqual(screen.view.tokenFieldControls, 0)
+        XCTAssertEqual(screen.view.lineFieldControls, 0)
         XCTAssertEqual(people[0].accessibilityFrame(), .zero)
     }
 
