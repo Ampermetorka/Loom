@@ -179,6 +179,20 @@ pub(crate) fn evaluate_checked(
     }
 }
 
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 fn describe(v: &Value) -> String {
     fn limited(items: impl Iterator<Item = String>, len: usize, what: &str) -> String {
         let mut s = items.take(8).collect::<Vec<_>>().join(", ");
@@ -189,7 +203,7 @@ fn describe(v: &Value) -> String {
     }
     match v {
         Value::Null => "nil".into(),
-        Value::String(s) => format!("\"{s}\""),
+        Value::String(s) => format!("\"{}\"", escaped(s)),
         Value::List(items) => limited(items.iter().map(describe), items.len(), "items"),
         Value::Record(fields) if fields.is_empty() => "[:]".into(),
         Value::Record(fields) => limited(
@@ -237,7 +251,7 @@ pub fn source(e: &Expr) -> String {
             parts
                 .iter()
                 .map(|e| match e {
-                    Expr::Literal(Value::String(s)) => s.to_string(),
+                    Expr::Literal(Value::String(s)) => escaped(s),
                     _ => format!("\\({})", source(e)),
                 })
                 .collect::<String>()
@@ -246,11 +260,7 @@ pub fn source(e: &Expr) -> String {
         Expr::Record(fields) if fields.is_empty() => "[:]".into(),
         Expr::Record(fields) => format!(
             "[{}]",
-            fields
-                .iter()
-                .map(|(k, e)| format!("\"{k}\": {}", source(e)))
-                .collect::<Vec<_>>()
-                .join(", ")
+            fields.iter().map(|(k, e)| format!("\"{}\": {}", escaped(k), source(e))).collect::<Vec<_>>().join(", ")
         ),
         Expr::Unary(op, v) => format!(
             "{}{}",
@@ -311,3 +321,13 @@ pub(crate) fn failure_checked(e: &Expr, resolver: &impl Resolver, compute: Compu
     }
 }
 
+#[test]
+fn failed_expectations_keep_string_escapes() {
+    let source = r#"test "title" { expect("A\nB" == "Channel renamed to \"Peers\"\t\\") }"#;
+    let blocks = crate::fixture::parse(source, "test").unwrap();
+    let expr = &blocks[0].steps[0].arguments[0].1;
+    assert_eq!(
+        failure(expr, &Constant, compute).unwrap(),
+        r#""A\nB" == "Channel renamed to \"Peers\"\t\\": "A\nB", expected "Channel renamed to \"Peers\"\t\\""#
+    );
+}
