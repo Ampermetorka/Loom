@@ -3991,6 +3991,26 @@ fn the_scroll_thumb_fades_then_stops_without_advancing_the_page() {
 }
 
 #[test]
+fn a_scroll_thumb_outside_the_clip_fades_without_drawing_the_page() {
+    let _guard = exclusive();
+    let document = r##"ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
+            ScrollView { Rect().fill("#333639").frame(width: 100, height: 600) }.frame(width: 100, height: 80)
+        }.frame(width: 60, height: 80, alignment: .topLeading).clip()
+        Spinner().color("#ffffff").frame(width: 40, height: 40).offset(x: 110)
+    }.fillWidth().fillHeight()"##;
+    let mut stand = PageStand::new(Page { open: open_words, document, ..PAGE }, 2.);
+    SCROLL.set(20);
+    stand.0.repaint();
+    let frames = [10.2, 10.6, 11.05, 11.1, 11.15, 11.2, 11.25, 11.4].map(|time| {
+        let before = STAGED.get();
+        stand.0.pass(time);
+        STAGED.get() - before
+    });
+    assert_eq!(frames, [0; 8]);
+}
+
+#[test]
 fn a_spinner_turns_alone_while_a_scroll_thumb_in_a_rounded_clip_waits_to_fade() {
     let _guard = exclusive();
     let document = r##"ZStack(alignment: .topLeading) {

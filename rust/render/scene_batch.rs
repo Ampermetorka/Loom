@@ -3446,7 +3446,7 @@ impl Painter<'_> {
                 if let (Some(start), Some(clock)) = (start, fade) {
                     let separate = canvas.alpha == 1. && !canvas.mixing && canvas.t.straight()
                         && (batch.depth == 0 || !batch.keeps_wholes) && batch.blend.is_none();
-                    if !separate || !stage(|s| s.put_fade(start, clock)) {
+                    if (!separate || !stage(|s| s.put_fade(start, clock))) && stage(|s| s.frame.items.len()) > start {
                         batch.ask(clock.sample(crate::desktop::window::staged_at()).1);
                     }
                 }
