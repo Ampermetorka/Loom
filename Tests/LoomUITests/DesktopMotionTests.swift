@@ -51,25 +51,47 @@ final class DesktopMotionTests: LoomUITestCase {
         return root
     }
 
+    static func sample(_ keyframes: CAKeyframeAnimation, at progress: Double) -> Double {
+        let times = (keyframes.keyTimes ?? []).map(\.doubleValue)
+        let values = (keyframes.values ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        guard times.count == values.count, !times.isEmpty else { return .nan }
+        if progress <= times[0] { return values[0] }
+        if progress >= times[times.count - 1] { return values[values.count - 1] }
+        for index in 0 ..< times.count - 1 where progress <= times[index + 1] {
+            let span = times[index + 1] - times[index]
+            let part = span > 0 ? (progress - times[index]) / span : 0
+            return values[index] + (values[index + 1] - values[index]) * part
+        }
+        return values.last ?? .nan
+    }
+
     func testEaseOutCircDrawerSlidesAndDimsLikeTheDesktopMainMenu() throws {
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Menu\").fillWidth().fillHeight()"), frame: .zero, trust: .user, rendersInitially: false)
         let drawer = LoomDrawer(content: content, motion: .named("easeOutCirc", milliseconds: 200))
         drawer.rightToLeft = false
         drawer.present(in: parent())
-        let slide = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
-        let scrim = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
+        let slide = try XCTUnwrap(content.layer?.animation(forKey: "position") as? CABasicAnimation)
+        let scrimLayer = try XCTUnwrap(drawer.view.attachmentLayer(id: "scrim"))
+        let scrim = try XCTUnwrap(scrimLayer.animation(forKey: "opacity") as? CAKeyframeAnimation)
         XCTAssertEqual(slide.duration, 0.2)
-        XCTAssertEqual(scrim.duration, 0.2)
+        XCTAssertEqual(scrim.duration, 0.2, accuracy: 0.001)
         for step in 0...20 {
             let t = Double(step) / 20
-            XCTAssertEqual(Self.progress(slide.timingFunction, at: t), Self.easeOutCirc(t), accuracy: 0.002)
-            XCTAssertEqual(Self.progress(scrim.timingFunction, at: t), Self.easeOutCirc(t), accuracy: 0.002)
+            let curve = Self.progress(slide.timingFunction, at: t)
+            XCTAssertEqual(curve, Self.easeOutCirc(t), accuracy: 0.002)
+            XCTAssertEqual(Self.sample(scrim, at: t), 0.32 * curve, accuracy: 0.0005)
         }
+        let settled = Date().timeIntervalSince1970 + 0.5
+        drawer.view.rustPage?.clock = { settled }
         drawer.dismiss()
-        let back = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
-        let fade = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
+        let back = try XCTUnwrap(content.layer?.animation(forKey: "position") as? CABasicAnimation)
+        let fade = try XCTUnwrap(scrimLayer.animation(forKey: "opacity") as? CAKeyframeAnimation)
         XCTAssertEqual(Self.controlPoints(back.timingFunction), [0, 0.55, 0.45, 1], accuracy: 0.0001)
-        XCTAssertEqual(Self.controlPoints(fade.timingFunction), [0, 0, 1, 1], accuracy: 0.0001)
+        XCTAssertEqual(fade.duration, 0.2, accuracy: 0.001)
+        for step in 0...20 {
+            let t = Double(step) / 20
+            XCTAssertEqual(Self.sample(fade, at: t) / 0.32, 1 - t, accuracy: 0.002)
+        }
     }
 
     func testUnfoldGrowsTheMenuClipFromThePointerCornerOnPanelAnimationTiming() throws {
@@ -205,10 +227,11 @@ final class DesktopMotionTests: LoomUITestCase {
     }
 
     func testSectionMotionMovesTheUnderPageByItsShiftOnItsCurve() throws {
-        LoomNavigationStage.sectionMotion = LoomSectionMotion(duration: 0.24, timing: LoomTiming.easeOutCirc.stageTiming, shift: 100)
+        let curve = LoomDrawerMotion.named("easeOutCirc").enter
+        LoomNavigationStage.sectionMotion = LoomSectionMotion(duration: 0.24, timing: curve, shift: 100)
         let page = NSView(frame: NSRect(x: 600, y: 0, width: 600, height: 400))
         page.wantsLayer = true
-        LoomNavigationStage.move(page, to: 0, duration: 0.24, timing: LoomTiming.easeOutCirc.stageTiming)
+        LoomNavigationStage.move(page, to: 0, duration: 0.24, timing: curve)
         let key = try XCTUnwrap(page.layer?.animationKeys()?.first)
         let move = try XCTUnwrap(page.layer?.animation(forKey: key) as? CABasicAnimation)
         XCTAssertFalse(move is CASpringAnimation)

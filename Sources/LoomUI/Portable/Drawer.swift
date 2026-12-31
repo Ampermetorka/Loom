@@ -2,19 +2,23 @@ import Foundation
 import LoomCore
 import LoomNavigation
 
-public struct LoomDrawerMotion: Equatable {
-    let plan: LoomDrawerMotionPlan
+private let drawerPlan = LoomTokenPlan(LoomPlans.drawer)
 
-    public var duration: TimeInterval { plan.duration }
-    public var enter: LoomStageTiming { plan.enter.stageTiming }
-    public var exit: LoomStageTiming { plan.exit.stageTiming }
+public struct LoomDrawerMotion: Equatable {
+    let curve: String?
+    let milliseconds: Double?
+    public let duration: TimeInterval
+    let timing: LoomTiming
+    public var enter: LoomStageTiming { timing.function }
 
     public static func named(_ curve: String?, milliseconds: Double? = nil) -> LoomDrawerMotion {
-        LoomDrawerMotion(plan: .named(curve, milliseconds: milliseconds))
+        let motion = drawerPlan.evaluate("motion", [curve.map(Value.string) ?? .null, milliseconds.map(Value.double) ?? .null])
+        return LoomDrawerMotion(curve: curve, milliseconds: milliseconds, duration: motion["duration"]?.asFiniteDouble ?? 0,
+                                timing: LoomTiming.parse(motion["enter"]) ?? .named("easeOut"))
     }
 
     public func move(_ host: LoomHost, to frame: CGRect) {
-        host.moveDrawer(to: frame, duration: duration, timing: enter)
+        host.move(to: frame, duration: duration, timing: enter)
     }
 }
 
@@ -27,18 +31,18 @@ private final class LoomDrawerSource {
     var presented: LoomDrawer?
 }
 
-public final class LoomDrawer: LoomDrawerHost {
+public final class LoomDrawer {
     public let view: LoomView
     public private(set) var content: LoomView
     public let motion: LoomDrawerMotion
-    public var maximumPanelWidth: CGFloat = 304 { didSet { view.needsLayout = true } }
-    public var minimumGap: CGFloat = 36 { didSet { view.needsLayout = true } }
-    public var scrimOpacity: CGFloat = 0.32
-    public var rightToLeft: Bool = LoomView.interfaceRightToLeft
+    public var maximumPanelWidth: CGFloat { get { number("maximumWidth") } set { set("maximumWidth", .double(Double(newValue))) } }
+    public var minimumGap: CGFloat { get { number("gap") } set { set("gap", .double(Double(newValue))) } }
+    public var scrimOpacity: CGFloat { get { number("dim") } set { set("dim", .double(Double(newValue))) } }
+    public var rightToLeft: Bool { get { flag("rtl") } set { set("rtl", .bool(newValue)) } }
     public var onDismiss: (() -> Void)?
     public static var reducesMotion: () -> Bool = { LoomView.input.reducesMotion }
-    public var isClosing: Bool { state.isClosing }
-    var state = LoomDrawerState()
+    public var isClosing: Bool { flag("closing") }
+    public var panelFrame: CGRect { content.frame }
     private var keyMonitor: LoomEventMonitor?
     private let source = LoomDrawerSource()
 
@@ -46,21 +50,21 @@ public final class LoomDrawer: LoomDrawerHost {
         self.content = content
         self.motion = motion
         let source = self.source
-        view = LoomView(document: LoomPlans.drawer, frame: .zero, media: { _, _ in source.drawer.map { LoomSplitSlot($0.content) } }, trust: .app)
+        let state: [String: Value] = ["curve": motion.curve.map(Value.string) ?? .null, "milliseconds": motion.milliseconds.map(Value.double) ?? .null, "rtl": .bool(LoomView.interfaceRightToLeft)]
+        view = LoomView(document: LoomPlans.drawer, initialState: state, frame: .zero, media: { _, _ in source.drawer.map { LoomViewSlot($0.content) } }, trust: .app, rendersInitially: false)
         source.drawer = self
         view.wantsLayer = true
         view.backgroundToken = "clear"
         view.autoresizingMask = [.width, .height]
         view.acceptsFocus = false
-        view.onHostLayout = { [weak self] in self?.layout() }
         view.hostHitTest = { [weak self] _, fallback in self?.isClosing == true ? nil : fallback() }
         view.onHostPrimaryPointer = { [weak self] event, point in self?.pointer(event, at: point) ?? false }
+        view.onEmit = { [weak self] _, _ in self?.leave() }
         view.onWindowChange = { [weak self] change in
-            guard case .attachment(nil) = change else { return }
-            self?.watchKeys(false)
+            guard case let .attachment(window) = change else { return }
+            self?.attached(window != nil)
         }
         LoomView.liveDrawers.insert(self)
-        render()
     }
 
     deinit {
@@ -71,103 +75,76 @@ public final class LoomDrawer: LoomDrawerHost {
         LoomView.liveDrawers.live.first { $0.view === view }
     }
 
-    public var bounds: CGRect { view.bounds }
+    private func number(_ slot: String) -> CGFloat { CGFloat(view.runtime.value(of: slot)?.asFiniteDouble ?? 0) }
+    private func flag(_ slot: String) -> Bool { view.runtime.value(of: slot) == .bool(true) }
 
-    var geometry: DrawerGeometry {
-        DrawerGeometry(size: bounds.size, maximumPanelWidth: maximumPanelWidth, minimumGap: minimumGap, rightToLeft: rightToLeft)
+    private func set(_ slot: String, _ value: Value) {
+        view.runtime.set(slot, value)
+        view.needsLayout = true
     }
 
-    public var panelWidth: CGFloat { geometry.panelWidth }
-    public var panelFrame: CGRect { geometry.panelFrame }
-
-    private func render() {
-        view.runtime.set("view", .record(["panels": .list([.string(state.panel)])]))
-        view.updateNow()
-    }
-
-    private func layout() {
-        if content.frame != panelFrame { content.frame = panelFrame }
+    private func send(_ event: String, _ arguments: Value...) {
+        view.runtime.set("still", .bool(LoomDrawer.reducesMotion()))
+        _ = view.runtime.handle(event, arguments)
+        if view.superview != nil { view.updateNow() }
     }
 
     public func present(in parent: LoomPlatformView) {
         LoomView.liveDrawers.live.filter { $0 !== self && $0.view.superview === parent }.forEach { $0.removeImmediately() }
         source.presented = self
-        open {
-            view.frame = parent.bounds
-            parent.addSubview(view)
-            content.frame = panelFrame
-            content.layoutSubtreeIfNeeded()
-        }
+        view.frame = parent.bounds
+        parent.addSubview(view)
+        send("place")
+        #if LOOM_PORTABLE
+        content.stopSliding()
+        _ = view.surface.preparePage(scale: view.window?.backingScaleFactor ?? 1)
+        #else
+        content.layer?.removeAnimation(forKey: "position")
+        #endif
+        content.layoutSubtreeIfNeeded()
+        send("open")
     }
 
     public func replaceContent(_ next: LoomView) {
         guard next !== content else { return }
-        let previous = content
         content = next
-        next.frame = panelFrame
-        state.replaceContent()
-        render()
-        Self.passPose(of: previous, to: next)
+        send("replace")
     }
 
-    public func dismiss() { close() }
+    public func dismiss() { send("close") }
 
-    public func removeImmediately() { discard() }
+    public func removeImmediately() { send("remove") }
 
     private func pointer(_ event: LoomPlatformEvent, at point: CGPoint) -> Bool {
-        let pointer: LoomDrawerPointer
         switch event.eventKind {
-        case .primaryDown: pointer = .down
-        case .primaryDragged: pointer = .dragged
-        case .primaryUp: pointer = .up
+        case .primaryDown: send("press", .double(Double(point.x)))
+        case .primaryDragged: view.nextResponder?.mouseDragged(with: event)
+        case .primaryUp: view.nextResponder?.mouseUp(with: event)
         default: return false
         }
-        guard passesPointer(pointer, at: point) else { return true }
-        if pointer == .dragged { view.nextResponder?.mouseDragged(with: event) } else { view.nextResponder?.mouseUp(with: event) }
         return true
     }
 
     func consumesKey(_ event: LoomInputEvent) -> Bool {
-        !passesKey(event.keyCode, hasCommand: event.eventModifiers.contains(.command), sameWindow: view.window != nil && event.eventWindow === view.window)
+        send("typed", .int(Int(event.keyCode)), .bool(event.eventModifiers.contains(.command)), .bool(view.window != nil && event.eventWindow === view.window))
+        return flag("consumed")
     }
 
-    func watchKeys(_ watches: Bool) {
-        guard watches != (keyMonitor != nil) else { return }
-        keyMonitor?.cancel()
-        keyMonitor = watches ? LoomView.input.monitor([.keyDown]) { [weak self] in self?.consumesKey($0) ?? false } : nil
+    private func attached(_ isAttached: Bool) {
+        if !isAttached {
+            keyMonitor?.cancel()
+            keyMonitor = nil
+            if isClosing, source.presented != nil { leave() }
+        } else if keyMonitor == nil {
+            keyMonitor = LoomView.input.monitor([.keyDown]) { [weak self] in self?.consumesKey($0) ?? false }
+        }
     }
 
-    func leave() {
-        view.removeFromSuperview()
+    private func leave() {
         let callback = onDismiss
         onDismiss = nil
         source.presented = nil
+        view.removeFromSuperview()
         callback?()
     }
-
-    var motionDuration: Double { LoomDrawer.reducesMotion() ? 0 : motion.duration }
-
-    static func passPose(of previous: LoomView, to next: LoomView) {
-        previous.layer?.copyDrawerPose(to: next.layer)
-    }
-
-    func play(_ transition: LoomDrawerTransition, completion: (() -> Void)?) {
-        content.wantsLayer = true
-        guard let panel = content.layer, let scrim = view.layer else {
-            completion?()
-            return
-        }
-        let curves = motion.plan.curves(entering: transition.entering)
-        let slideFrom = transition.entering ? transition.slide.start : panel.shownDrawerSlide ?? transition.slide.start
-        let scrimFrom = transition.entering ? transition.scrim.start : scrim.shownDrawerScrim ?? transition.scrim.start
-        let slideCurve = transition.duration > 0 ? LoomCurve.timed(curves.slide, duration: transition.duration, delay: 0) : nil
-        let scrimCurve = transition.duration > 0 ? LoomCurve.timed(curves.scrim, duration: transition.duration, delay: 0) : nil
-        LoomDrawerSurface.animate(animated: transition.duration > 0, completion: completion) { done in
-            scrim.animateDrawerScrim(from: scrimFrom, to: transition.scrim.target, curve: scrimCurve, key: LoomDrawer.scrimKey)
-            panel.animateDrawerSlide(from: slideFrom, to: transition.slide.target, curve: slideCurve, key: LoomDrawer.slideKey, completion: done)
-        }
-    }
-
-    static let slideKey = "loom.drawer.slide"
-    static let scrimKey = "loom.drawer.scrim"
 }

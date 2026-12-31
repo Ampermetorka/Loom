@@ -1,7 +1,7 @@
 #if LOOM_PORTABLE
 import Foundation
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 @testable import LoomNavigation
 @testable import LoomUI
 import XCTest
@@ -10,14 +10,33 @@ final class PortableDrawerTests: HeldMotionTestCase {
     private let window = LoomViewWindow(size: CGSize(width: 800, height: 500))
     private var root: LoomHostView { window.root }
     private var savedReduce = LoomDrawer.reducesMotion
+    private var timers: [(id: Int, due: Double, fire: () -> Void)] = []
+    private var timerCount = 0
 
     override func setUp() {
         super.setUp()
         savedReduce = LoomDrawer.reducesMotion
         LoomDrawer.reducesMotion = { false }
+        LoomActionTimers.scheduleFactory = { [unowned self] _, delay, fire in
+            timerCount += 1
+            let id = timerCount
+            timers.append((id, now + delay, fire))
+            return { [weak self] in self?.timers.removeAll { $0.id == id } }
+        }
+    }
+
+    override func pass(_ seconds: Double, steps: Int? = nil) {
+        let end = now + seconds
+        while let next = timers.filter({ $0.due <= end + 1e-9 }).min(by: { $0.due < $1.due }) {
+            timers.removeAll { $0.id == next.id }
+            super.pass(max(0, next.due - now))
+            next.fire()
+        }
+        super.pass(max(0, end - now), steps: steps)
     }
 
     override func tearDown() {
+        LoomActionTimers.scheduleFactory = nil
         for view in root.subviews { view.removeFromSuperview() }
         LoomDrawer.reducesMotion = savedReduce
         super.tearDown()
@@ -43,25 +62,21 @@ final class PortableDrawerTests: HeldMotionTestCase {
         LoomView.input.deliver(HostEvent(.keyDown, in: other ?? window, key: code, modifiers: modifiers)) { _ in false }
     }
 
-    private func shade(_ drawer: LoomDrawer) -> CGFloat { drawer.view.shownColor.alpha }
+    private func shade(_ drawer: LoomDrawer) -> CGFloat { CGFloat(drawer.view.shownOpacity(id: "scrim") ?? 0) }
 
-    func testThePanelSlidesInOverADarkLayer() throws {
+    func testThePanelSlidesIn() throws {
         let content = try page(), drawer = drawer(content)
         drawer.present(in: root)
         XCTAssertEqual(content.frame, CGRect(x: 0, y: 0, width: 304, height: 500))
         XCTAssertEqual(content.shownFrame.minX, -304)
-        XCTAssertEqual(shade(drawer), 0)
-        var places: [CGFloat] = [], shades: [CGFloat] = []
+        var places: [CGFloat] = []
         for _ in 0 ..< 10 {
             pass(0.02)
             places.append(content.shownFrame.minX)
-            shades.append(shade(drawer))
         }
         XCTAssertEqual(places, places.sorted())
-        XCTAssertEqual(shades, shades.sorted())
         XCTAssertGreaterThan(places[4], -152)
         XCTAssertLessThan(places[4], 0)
-        XCTAssertEqual(shades[4] / 0.32, (places[4] + 304) / 304, accuracy: 0.01)
         pass(0.01)
         XCTAssertEqual(content.shownFrame, content.frame)
         XCTAssertEqual(shade(drawer), 0.32, accuracy: 0.001)
@@ -75,15 +90,13 @@ final class PortableDrawerTests: HeldMotionTestCase {
         drawer.onDismiss = { dismissed += 1 }
         drawer.present(in: root)
         pass(0.04)
-        let midway = content.shownFrame.minX, dim = shade(drawer)
+        let midway = content.shownFrame.minX
         XCTAssertTrue(midway > -304 && midway < 0)
         drawer.dismiss()
         XCTAssertTrue(drawer.isClosing)
         XCTAssertEqual(content.shownFrame.minX, midway, accuracy: 0.01)
-        XCTAssertEqual(shade(drawer), dim, accuracy: 0.001)
         pass(0.1)
         XCTAssertLessThan(content.shownFrame.minX, midway)
-        XCTAssertLessThan(shade(drawer), dim)
         XCTAssertNotNil(drawer.view.superview)
         XCTAssertEqual(dismissed, 0)
         pass(0.11)

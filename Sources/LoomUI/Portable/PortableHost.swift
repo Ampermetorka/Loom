@@ -95,6 +95,10 @@ extension LoomHost {
         guard let view = hostView else { return self.frame = frame }
         view.place(in: frame, curve)
     }
+
+    func move(to frame: CGRect, duration: TimeInterval, timing: LoomStageTiming) {
+        moveSlotFrame(to: frame, curve: LoomAnimationTiming(kind: timing.kind, duration: duration, delay: 0))
+    }
 }
 
 public extension LoomNavigation.LoomHostView {

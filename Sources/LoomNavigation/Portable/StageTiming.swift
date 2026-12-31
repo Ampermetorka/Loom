@@ -29,6 +29,15 @@ public struct LoomStageTiming: Hashable {
     }
 }
 
+package extension LoomTiming {
+    var function: LoomStageTiming {
+        switch self {
+        case let .named(name): return LoomStageTiming(name: LoomStageCurve(rawValue: name))
+        case let .bezier(x1, y1, x2, y2): return LoomStageTiming(controlPoints: Float(x1), Float(y1), Float(x2), Float(y2))
+        }
+    }
+}
+
 typealias LoomStageTransaction = LoomLayerTransactions<LoomImmediateTransaction>
 #else
 import LoomCoreAnimationCA

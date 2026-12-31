@@ -44,7 +44,11 @@ final class DrawerTests: LoomUITestCase {
     }
 
     private func slide(_ view: LoomView) -> CGFloat {
-        (view.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat) ?? .nan
+        view.layer?.presentation()?.frame.minX ?? .nan
+    }
+
+    private func scrimLayer(_ drawer: LoomDrawer) -> CALayer? {
+        drawer.view.attachmentLayer(id: "scrim")
     }
 
     @MainActor func testThePanelSlidesInFromTheLeadingEdgeOnTheMotionCurve() throws {
@@ -55,10 +59,12 @@ final class DrawerTests: LoomUITestCase {
         let clock = try XCTUnwrap(LoomTestAnimationClock(view: content, framesPerSecond: 120))
         drawer.present(in: parent)
         XCTAssertEqual(content.frame, CGRect(x: 0, y: 0, width: 304, height: 500))
-        let slideAnimation = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
+        let slideAnimation = try XCTUnwrap(content.layer?.animation(forKey: "position") as? CABasicAnimation)
         XCTAssertEqual(slideAnimation.duration, 0.25)
         assertCurve(slideAnimation.timingFunction, [0.16, 0.72, 0.24, 1])
-        XCTAssertEqual(slideAnimation.fromValue as? CGFloat, -304)
+        let from = try XCTUnwrap((slideAnimation.fromValue as? NSValue)?.pointValue)
+        let to = try XCTUnwrap((slideAnimation.toValue as? NSValue)?.pointValue)
+        XCTAssertEqual(from.x - to.x, -304, accuracy: 0.01)
         var samples: [CGFloat] = []
         for _ in 0..<32 {
             clock.advance()
@@ -67,9 +73,13 @@ final class DrawerTests: LoomUITestCase {
         XCTAssertLessThan(samples[0], -100)
         XCTAssertEqual(samples.last ?? .nan, 0, accuracy: 0.5)
         XCTAssertEqual(samples, samples.sorted())
-        let scrim = try XCTUnwrap(drawer.view.layer?.animation(forKey: LoomDrawer.scrimKey) as? CABasicAnimation)
-        XCTAssertEqual(scrim.duration, 0.25)
-        XCTAssertEqual(drawer.view.layer?.backgroundColor?.alpha ?? 0, 0.32, accuracy: 0.001)
+        let scrim = try XCTUnwrap(scrimLayer(drawer))
+        let fade = try XCTUnwrap(scrim.animation(forKey: "opacity") as? CAKeyframeAnimation)
+        XCTAssertEqual(fade.duration, 0.25, accuracy: 0.001)
+        XCTAssertEqual((fade.values?.first as? NSNumber)?.doubleValue ?? .nan, 0, accuracy: 0.001)
+        XCTAssertEqual((fade.values?.last as? NSNumber)?.doubleValue ?? .nan, 0.32, accuracy: 0.001)
+        XCTAssertEqual(Double(scrim.opacity), 0.32, accuracy: 0.001)
+        XCTAssertFalse(drawer.view.frameClockRunning)
     }
 
     @MainActor func testDismissReversesFromTheCurrentPositionOnTheExitCurve() throws {
@@ -82,11 +92,100 @@ final class DrawerTests: LoomUITestCase {
         for _ in 0..<6 { clock.advance() }
         let midway = slide(content)
         drawer.dismiss()
-        let back = try XCTUnwrap(content.layer?.animation(forKey: LoomDrawer.slideKey) as? CABasicAnimation)
-        XCTAssertEqual(back.fromValue as? CGFloat ?? .nan, midway, accuracy: 0.5)
-        XCTAssertEqual(back.toValue as? CGFloat, -304)
+        let back = try XCTUnwrap(content.layer?.animation(forKey: "position") as? CABasicAnimation)
+        let from = try XCTUnwrap((back.fromValue as? NSValue)?.pointValue)
+        let to = try XCTUnwrap((back.toValue as? NSValue)?.pointValue)
+        let anchor = (content.layer?.anchorPoint.x ?? 0) * content.bounds.width
+        XCTAssertEqual(from.x - anchor, midway, accuracy: 0.5)
+        XCTAssertEqual(to.x - anchor, -304, accuracy: 0.5)
         assertCurve(back.timingFunction, [0.4, 0, 0.8, 0.4])
         XCTAssertTrue(drawer.isClosing)
+    }
+
+    func testADrawerOpenedAgainWhileItClosesComesFromTheEdge() throws {
+        let parent = makeParent(), content = try page()
+        let drawer = LoomDrawer(content: content, motion: .named("desktop", milliseconds: 200))
+        drawer.rightToLeft = false
+        drawer.present(in: parent)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        drawer.dismiss()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        drawer.present(in: parent)
+        let slide = try XCTUnwrap(content.layer?.animation(forKey: "position") as? CABasicAnimation)
+        let from = try XCTUnwrap((slide.fromValue as? NSValue)?.pointValue), to = try XCTUnwrap((slide.toValue as? NSValue)?.pointValue)
+        XCTAssertEqual(from.x - to.x, -304, accuracy: 0.01)
+        let fade = try XCTUnwrap(scrimLayer(drawer)?.animation(forKey: "opacity") as? CAKeyframeAnimation)
+        XCTAssertEqual((fade.values?.first as? NSNumber)?.doubleValue ?? .nan, 0, accuracy: 0.001)
+        XCTAssertEqual((fade.values?.last as? NSNumber)?.doubleValue ?? .nan, 0.32, accuracy: 0.001)
+        drawer.removeImmediately()
+    }
+
+    func testMotionIsHandedToCoreAnimationOnceWithoutMainThreadFrameWork() throws {
+        let parent = makeParent()
+        let content = try page()
+        let drawer = LoomDrawer(content: content, motion: .named("desktop", milliseconds: 200))
+        drawer.rightToLeft = false
+        drawer.present(in: parent)
+        var asked = 0
+        let page = try XCTUnwrap(drawer.view.rustPage)
+        page.clock = { asked += 1; return Date().timeIntervalSince1970 }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        XCTAssertEqual(asked, 0)
+        XCTAssertFalse(drawer.view.frameClockRunning)
+        drawer.dismiss()
+        XCTAssertGreaterThan(asked, 0)
+        XCTAssertTrue(drawer.isClosing)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        asked = 0
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        XCTAssertEqual(asked, 0)
+        XCTAssertFalse(drawer.view.frameClockRunning)
+        drawer.present(in: parent)
+        XCTAssertGreaterThan(asked, 0)
+        XCTAssertFalse(drawer.isClosing)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.22))
+        XCTAssertTrue(drawer.view.superview === parent)
+        drawer.removeImmediately()
+    }
+
+    func testWorkRightAfterDismissingDoesNotCutTheSlideOut() throws {
+        let parent = makeParent()
+        let drawer = LoomDrawer(content: try page(), motion: .named("desktop", milliseconds: 200))
+        var dismissed: Date?
+        drawer.onDismiss = { dismissed = Date() }
+        drawer.present(in: parent)
+        drawer.dismiss()
+        Thread.sleep(forTimeInterval: 0.3)
+        let shown = Date()
+        RunLoop.main.run(until: shown.addingTimeInterval(0.1))
+        XCTAssertNil(dismissed)
+        RunLoop.main.run(until: shown.addingTimeInterval(1))
+        XCTAssertGreaterThan(try XCTUnwrap(dismissed).timeIntervalSince(shown), 0.19)
+        XCTAssertNil(drawer.view.superview)
+    }
+
+    func testADrawerOutsideAWindowStillLeaves() throws {
+        let parent = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        let drawer = LoomDrawer(content: try page())
+        var dismissed = 0
+        drawer.onDismiss = { dismissed += 1 }
+        drawer.present(in: parent)
+        drawer.dismiss()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertNil(drawer.view.superview)
+    }
+
+    func testTheWindowLeavingWhileTheDrawerClosesRemovesIt() throws {
+        let parent = makeParent()
+        let drawer = LoomDrawer(content: try page())
+        var dismissed = 0
+        drawer.onDismiss = { dismissed += 1 }
+        drawer.present(in: parent)
+        drawer.dismiss()
+        parent.removeFromSuperview()
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertNil(drawer.view.superview)
     }
 
     func testAReopenedDrawerCanBeDismissedAgain() throws {
@@ -113,7 +212,9 @@ final class DrawerTests: LoomUITestCase {
             drawer.view.theme = theme
             drawer.view.updateNow()
             XCTAssertEqual(drawer.view.content.backgroundColor?.alpha ?? 0, 0)
-            XCTAssertEqual(drawer.view.layer?.backgroundColor?.alpha ?? 0, 0.4, accuracy: 0.001)
+            let scrim = try XCTUnwrap(scrimLayer(drawer))
+            XCTAssertEqual(Double(scrim.opacity), 0.4, accuracy: 0.001)
+            XCTAssertEqual(scrim.backgroundColor?.alpha ?? 0, 1, accuracy: 0.001)
             XCTAssertEqual(drawer.content.content.backgroundColor?.alpha, 1)
         }
     }
@@ -125,7 +226,8 @@ final class DrawerTests: LoomUITestCase {
         var dismissed = 0
         drawer.onDismiss = { dismissed += 1 }
         drawer.present(in: parent)
-        XCTAssertNil(drawer.content.layer?.animation(forKey: LoomDrawer.slideKey))
+        XCTAssertNil(drawer.content.layer?.animation(forKey: "position"))
+        XCTAssertNil(scrimLayer(drawer)?.animation(forKey: "opacity"))
         drawer.dismiss()
         XCTAssertNil(drawer.view.superview)
         XCTAssertEqual(dismissed, 1)

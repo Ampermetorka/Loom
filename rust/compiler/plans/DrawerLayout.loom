@@ -1,7 +1,89 @@
-state view = ["panels": []]
+meta widthState = "width"
+meta heightState = "height"
 
-ZStack(alignment: .topLeading) {
-    for panel in view.panels key panel {
-        Media(panel).frame(width: 0, height: 0).id(panel)
+state plan = nil
+state width = 0
+state height = 0
+state maximumWidth = 304
+state gap = 36
+state dim = 0.32
+state rtl = false
+state curve = nil
+state milliseconds = nil
+state still = false
+state openings = 0
+state page = 0
+state closing = false
+state open = false
+state moved = nil
+state leaving = nil
+state consumed = false
+
+func motion(name, length) {
+    let seconds = (length ?? 230) / 1000
+    let circ = "cubic-bezier(0, 0.55, 0.45, 1)"
+    let leave = "cubic-bezier(0.4, 0, 0.8, 0.4)"
+    let curves = name == "easeOutCirc" ? [circ, circ, "linear"]
+        : name == "desktop" ? ["cubic-bezier(0.16, 0.72, 0.24, 1)", leave, leave]
+        : name == "easeInOut" || name == "easeOut" ? [name, name, name]
+        : ["easeOut", "easeIn", "easeIn"]
+    return ["duration": seconds - seconds == 0 ? max(0, seconds) : 0, "enter": curves[0], "exit": curves[1], "fade": curves[2]]
+}
+
+func panel() = min(maximumWidth, max(0, width - gap))
+func room() = [width, height, maximumWidth, gap, rtl]
+func seconds() = still || moved != room() ? 0 : motion(curve, milliseconds).duration
+
+func close() {
+    if closing { return }
+    closing = true
+    open = false
+    moved = room()
+    if seconds() == 0 { emit("closed") } else { leaving = after(0) { leaving = after(seconds()) { emit("closed") } } }
+}
+
+on motion(name, length) { plan = motion(name, length) }
+
+on place() {
+    leaving.cancel()
+    openings += 1
+    closing = false
+    open = false
+    moved = nil
+}
+
+on open() {
+    open = true
+    moved = room()
+}
+
+on close() { close() }
+
+on remove() {
+    leaving.cancel()
+    closing = true
+    emit("closed")
+}
+
+on replace() { page += 1 }
+
+on press(x) {
+    let start = rtl ? width - panel() : 0
+    if x < start || x >= start + panel() { close() }
+}
+
+on typed(code, command, here) {
+    consumed = !closing && here && (code == 53 || !command)
+    if consumed && code == 53 { close() }
+}
+
+ZStack(alignment: rtl ? .topTrailing : .topLeading) {
+    for opening in openings > 0 ? [openings] : [] key opening {
+        Rect().fill("#000000").opacity(open ? dim : 0).fillWidth().fillHeight()
+            .animation(duration: seconds(), curve: open ? motion(curve, milliseconds).enter : motion(curve, milliseconds).fade).id("scrim")
+    }
+    for name in openings > 0 ? ["panel:\(openings):\(page)"] : [] key name {
+        Media(name).frame(width: panel()).fillHeight().offset(x: open ? 0 : rtl ? panel() : -panel()).transition("|")
+            .animation(duration: seconds(), curve: open ? motion(curve, milliseconds).enter : motion(curve, milliseconds).exit).id("panel")
     }
 }.fillWidth().fillHeight().layoutDirection(.leftToRight)

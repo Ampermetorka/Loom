@@ -45,70 +45,92 @@ final class DrawerMotionTests: XCTestCase {
         super.tearDown()
     }
 
-    private func recorded(_ curve: String?, _ milliseconds: Double?, rightToLeft: Bool = false, reduces: Bool = false) throws -> [String] {
+    private func assertScrim(_ drawer: LoomDrawer, duration: Double, from start: Double, to end: Double, curve: LoomTiming?, line: UInt = #line) throws {
+        let layer = try XCTUnwrap(drawer.view.attachmentLayer(id: "scrim"), line: line)
+        guard let curve else {
+            XCTAssertNil(layer.animation(forKey: "opacity"), line: line)
+            return
+        }
+        let fade = try XCTUnwrap(layer.animation(forKey: "opacity") as? CAKeyframeAnimation, line: line)
+        XCTAssertEqual(fade.duration, duration, accuracy: 0.001, line: line)
+        let timing = LoomTimingCurve(curve)
+        for step in 0...10 {
+            let t = Double(step) / 10
+            let expected = start + (end - start) * timing.value(at: t)
+            XCTAssertEqual(DesktopMotionTests.sample(fade, at: t), expected, accuracy: 0.003, line: line)
+        }
+    }
+
+    private func describeSlide(_ drawer: LoomDrawer, line: UInt = #line) throws -> String {
+        guard let animation = try XCTUnwrap(drawer.content.layer, line: line).animation(forKey: "position") else { return "none" }
+        let basic = try XCTUnwrap(animation as? CABasicAnimation, line: line)
+        XCTAssertTrue(type(of: basic) == CABasicAnimation.self, line: line)
+        XCTAssertFalse(basic.isAdditive, line: line)
+        XCTAssertTrue(basic.isRemovedOnCompletion, line: line)
+        XCTAssertEqual(basic.speed, 1, line: line)
+        XCTAssertEqual(basic.timeOffset, 0, line: line)
+        XCTAssertEqual(basic.fillMode, .removed, line: line)
+        var points: [String] = []
+        for index in 1...2 {
+            var point: [Float] = [0, 0]
+            try XCTUnwrap(basic.timingFunction, line: line).getControlPoint(at: index, values: &point)
+            points += point.map { String(format: "%.2f", $0) }
+        }
+        let from = try XCTUnwrap((basic.fromValue as? NSValue)?.pointValue, line: line)
+        let to = try XCTUnwrap((basic.toValue as? NSValue)?.pointValue, line: line)
+        let delta = String(format: "%.2f", from.x - to.x)
+        return "position \(String(format: "%.3f", basic.duration)) \(points.joined(separator: ",")) \(delta)"
+    }
+
+    private func verify(_ curve: String?, _ milliseconds: Double?, expectedDuration: Double, slideCurves: [String], scrimCurves: [LoomTiming?], rightToLeft: Bool = false, reduces: Bool = false, line: UInt = #line) throws {
         LoomDrawer.reducesMotion = { reduces }
         let parent = LoomHostView(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
         let page = LoomView(document: try LoomCompiler.compile("VStack { Text(\"Menu\") }"), frame: .zero, trust: .user, rendersInitially: false)
         let drawer = LoomDrawer(content: page, motion: .named(curve, milliseconds: milliseconds))
         drawer.rightToLeft = rightToLeft
         drawer.present(in: parent)
-        XCTAssertNil(drawer.view.window)
-        var lines = try describe(drawer)
-        drawer.dismiss()
-        lines += try describe(drawer)
-        drawer.removeImmediately()
-        return lines
-    }
-
-    private func describe(_ drawer: LoomDrawer) throws -> [String] {
-        try [(drawer.content.layer, LoomDrawer.slideKey), (drawer.view.layer, LoomDrawer.scrimKey)].map { layer, key in
-            guard let animation = try XCTUnwrap(layer).animation(forKey: key) else { return "none" }
-            let basic = try XCTUnwrap(animation as? CABasicAnimation)
-            XCTAssertTrue(type(of: basic) == CABasicAnimation.self)
-            XCTAssertFalse(basic.isAdditive)
-            XCTAssertTrue(basic.isRemovedOnCompletion)
-            XCTAssertEqual(basic.speed, 1)
-            XCTAssertEqual(basic.timeOffset, 0)
-            XCTAssertEqual(basic.fillMode, .removed)
-            var points: [String] = []
-            for index in 1...2 {
-                var point: [Float] = [0, 0]
-                try XCTUnwrap(basic.timingFunction).getControlPoint(at: index, values: &point)
-                points += point.map { String(format: "%.2f", $0) }
-            }
-            return "\(basic.keyPath ?? "") \(String(format: "%.3f", basic.duration)) \(points.joined(separator: ",")) \(number(basic.fromValue))>\(number(basic.toValue))"
+        XCTAssertNil(drawer.view.window, line: line)
+        let dur = String(format: "%.3f", expectedDuration)
+        let enterDelta = String(format: "%.2f", rightToLeft ? 304.0 : -304.0)
+        let exitDelta = String(format: "%.2f", rightToLeft ? -304.0 : 304.0)
+        if scrimCurves[0] == nil {
+            XCTAssertEqual(try describeSlide(drawer, line: line), "none", line: line)
+        } else {
+            XCTAssertEqual(try describeSlide(drawer, line: line), "position \(dur) \(slideCurves[0]) \(enterDelta)", line: line)
         }
-    }
-
-    private func number(_ value: Any?) -> String {
-        if let value = value as? NSNumber { return String(format: "%.2f", value.doubleValue) }
-        guard let value, CFGetTypeID(value as AnyObject) == CGColor.typeID else { return "nil" }
-        return String(format: "a%.2f", (value as! CGColor).alpha)
-    }
-
-    private func expected(from slide: CGFloat = -304, _ duration: String, _ curves: [String]) -> [String] {
-        let away = String(format: "%.2f", slide)
-        return ["transform.translation.x \(duration) \(curves[0]) \(away)>0.00", "backgroundColor \(duration) \(curves[1]) a0.00>a0.32",
-                "transform.translation.x \(duration) \(curves[2]) 0.00>\(away)", "backgroundColor \(duration) \(curves[3]) a0.32>a0.00"]
+        try assertScrim(drawer, duration: expectedDuration, from: 0, to: 0.32, curve: scrimCurves[0], line: line)
+        let settled = Date().timeIntervalSince1970 + max(0.5, expectedDuration + 0.1)
+        drawer.view.rustPage?.clock = { settled }
+        drawer.dismiss()
+        if scrimCurves[1] == nil {
+            XCTAssertEqual(try describeSlide(drawer, line: line), "none", line: line)
+            XCTAssertNil(drawer.view.superview, line: line)
+        } else {
+            XCTAssertEqual(try describeSlide(drawer, line: line), "position \(dur) \(slideCurves[1]) \(exitDelta)", line: line)
+            try assertScrim(drawer, duration: expectedDuration, from: 0.32, to: 0, curve: scrimCurves[1], line: line)
+        }
+        drawer.removeImmediately()
     }
 
     func testEveryCurveSlidesAndDimsWithItsOwnTiming() throws {
-        let linear = "0.00,0.00,1.00,1.00", easeIn = "0.42,0.00,1.00,1.00", easeOut = "0.00,0.00,0.58,1.00", both = "0.42,0.00,0.58,1.00", circ = "0.00,0.55,0.45,1.00"
-        XCTAssertEqual(try recorded(nil, nil), expected("0.230", [easeOut, easeOut, easeIn, easeIn]))
-        XCTAssertEqual(try recorded("easeOut", 200), expected("0.200", [easeOut, easeOut, easeOut, easeOut]))
-        XCTAssertEqual(try recorded("easeInOut", 300), expected("0.300", [both, both, both, both]))
-        XCTAssertEqual(try recorded("easeOutCirc", 200), expected("0.200", [circ, circ, circ, linear]))
+        let easeIn = "0.42,0.00,1.00,1.00", easeOut = "0.00,0.00,0.58,1.00", both = "0.42,0.00,0.58,1.00", circ = "0.00,0.55,0.45,1.00"
+        let easeOutCirc = LoomTiming.bezier(0, 0.55, 0.45, 1)
+        try verify(nil, nil, expectedDuration: 0.23, slideCurves: [easeOut, easeIn], scrimCurves: [.named("easeOut"), .named("easeIn")])
+        try verify("easeOut", 200, expectedDuration: 0.2, slideCurves: [easeOut, easeOut], scrimCurves: [.named("easeOut"), .named("easeOut")])
+        try verify("easeInOut", 300, expectedDuration: 0.3, slideCurves: [both, both], scrimCurves: [.named("easeInOut"), .named("easeInOut")])
+        try verify("easeOutCirc", 200, expectedDuration: 0.2, slideCurves: [circ, circ], scrimCurves: [easeOutCirc, .named("linear")])
     }
 
     func testTheDesktopCurveInBothDirections() throws {
         let enter = "0.16,0.72,0.24,1.00", exit = "0.40,0.00,0.80,0.40"
-        XCTAssertEqual(try recorded("desktop", 250), expected("0.250", [enter, enter, exit, exit]))
-        XCTAssertEqual(try recorded("desktop", 250, rightToLeft: true), expected(from: 304, "0.250", [enter, enter, exit, exit]))
+        let desktopEnter = LoomTiming.bezier(0.16, 0.72, 0.24, 1), desktopExit = LoomTiming.bezier(0.4, 0, 0.8, 0.4)
+        try verify("desktop", 250, expectedDuration: 0.25, slideCurves: [enter, exit], scrimCurves: [desktopEnter, desktopExit])
+        try verify("desktop", 250, expectedDuration: 0.25, slideCurves: [enter, exit], scrimCurves: [desktopEnter, desktopExit], rightToLeft: true)
     }
 
     func testReducedMotionAndNoDurationPlayNothing() throws {
-        XCTAssertEqual(try recorded("desktop", 250, reduces: true), ["none", "none", "none", "none"])
-        XCTAssertEqual(try recorded("desktop", 0), ["none", "none", "none", "none"])
+        try verify("desktop", 250, expectedDuration: 0, slideCurves: [], scrimCurves: [nil, nil], reduces: true)
+        try verify("desktop", 0, expectedDuration: 0, slideCurves: [], scrimCurves: [nil, nil])
     }
 
     func testKeysAreWatchedWhileTheDrawerIsOpen() throws {
