@@ -257,3 +257,40 @@ ZStack(alignment: .topLeading) {
     assert_eq!(image.get_pixel(540, 360).0, [212, 31, 56, 255]);
     assert_ne!(image.get_pixel(60, 60), image.get_pixel(540, 360));
 }
+
+#[test]
+fn drive_lays_out_with_the_theme_the_icons_and_the_pictures_beside_the_page() {
+    let folder = Folder::new("drive");
+    let file = folder.write("screen.loom", r#"
+VStack {
+    Text("Title").font(.title).id("title")
+    Image("icon.back").id("icon")
+    Image("photo").id("photo")
+}
+"#);
+    for (name, side) in [("", 40), ("given/", 20)] {
+        for part in ["theme", "icons", "media"] {
+            fs::create_dir_all(folder.path(&format!("{name}{part}"))).unwrap();
+        }
+        let theme = format!(r#"{{"Day":{{"colors":{{}},"fonts":{{"title":[{side},"regular"]}},"isDark":false}}}}"#);
+        let icon = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}"><path d="M0 0H8V8H0Z" fill="#000"/></svg>"##);
+        folder.write(&format!("{name}theme/themes.json"), &theme);
+        folder.write(&format!("{name}icons/back.svg"), &icon);
+        folder.write(&format!("{name}media/media.json"), r#"{"photo": "photo.png"}"#);
+        image::RgbImage::new(side, side * 2).save(folder.path(&format!("{name}media/photo.png"))).unwrap();
+    }
+    let sizes = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_loom-tools")).arg(&file).arg("--drive").args(options).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let page = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+        ["title", "icon", "photo"].map(|id| {
+            let row = list(&page, "rows").iter().find(|row| row.as_record().unwrap().get("id") == Some(&Value::string(id)));
+            list(row.unwrap(), "frame")[3].as_double().unwrap()
+        })
+    };
+    let [theme, icons, media] = ["given/theme/themes.json", "given/icons", "given/media/media.json"].map(|name| folder.path(name));
+    let [title, icon, photo] = sizes(&[]);
+    let [small_title, small_icon, small_photo] = sizes(&["--theme", &theme, "--icons", &icons, "--media", &media]);
+    assert_eq!([icon, photo, small_icon, small_photo], [40., 80., 20., 40.]);
+    assert!(title > small_title * 1.8, "{title} {small_title}");
+}

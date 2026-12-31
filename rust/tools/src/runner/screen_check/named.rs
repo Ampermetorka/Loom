@@ -1,4 +1,4 @@
-use crate::{Value, files, json, profile};
+use crate::{Value, files, json, profile, runner::nearby};
 use loom_motion::MediaSource;
 use loom_runtime::host::{NamedPicture, PictureSource};
 use loom_vectors::table::Table;
@@ -14,7 +14,7 @@ const SPREAD: u64 = 10;
 const ICON_SCALE: f64 = 2.;
 
 #[derive(Default)]
-pub(super) struct Named {
+pub(in crate::runner) struct Named {
     folder: PathBuf,
     files: Vec<(String, String)>,
     icons: Icons,
@@ -30,6 +30,15 @@ enum Icons {
 }
 
 impl Named {
+    pub(in crate::runner) fn beside(screen: &Path, media: Option<&str>, icons: Option<&str>) -> Result<Self, String> {
+        let media = media.map(PathBuf::from).or_else(|| nearby(screen, "media/media.json"));
+        let icons = icons.map(PathBuf::from).or_else(|| {
+            let folders = screen.ancestors().skip(1).take(4).flat_map(|folder| [folder.join("icons"), folder.join("assets/icons")]);
+            folders.into_iter().find(|folder| folder.is_dir()).or_else(|| nearby(screen, "icons.lvt"))
+        });
+        Self::load(media.as_deref(), icons.as_deref())
+    }
+
     pub(super) fn load(media: Option<&Path>, icons: Option<&Path>) -> Result<Self, String> {
         let mut named = Self::default();
         if let Some(path) = media {
@@ -59,7 +68,7 @@ impl Named {
         exact.or_else(family).map(|(_, file)| self.folder.join(file))
     }
 
-    fn find(&self, name: &str) -> Option<NamedPicture> {
+    pub(in crate::runner) fn find(&self, name: &str) -> Option<NamedPicture> {
         if let Some(found) = self.found.borrow().get(name) {
             return found.clone();
         }
@@ -113,7 +122,7 @@ fn index(folder: &Path) -> Result<HashMap<String, String>, String> {
             let file = entry.and_then(|entry| entry.get("file")?.as_str());
             let file = file.ok_or_else(|| format!("{}: {name} needs a file", path.display()))?;
             match entry.and_then(|entry| entry.iter().find(|(key, value)| &***key != "file" && **value != Value::Null)) {
-                Some((key, _)) => Err(format!("{}: --check doesn't know {key} of {name}", path.display())),
+                Some((key, _)) => Err(format!("{}: loom-tools doesn't know {key} of {name}", path.display())),
                 None => Ok((name.to_string(), file.to_owned())),
             }
         })

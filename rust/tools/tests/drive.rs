@@ -1494,3 +1494,42 @@ VStack {
     assert!(!refused.status.success() && refused.stdout.is_empty());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("expected none, many or long"));
 }
+
+#[test]
+fn desktop_drive_takes_the_nearest_theme_unless_one_is_given() {
+    let dir = support::Folder::new();
+    for name in ["pages", "theme"] {
+        fs::create_dir(dir.join(name)).unwrap();
+    }
+    let file = dir.join("pages/screen.loom");
+    fs::write(
+        &file,
+        "import theme\nstate accent = [] from theme.components(.accent)\nText(str(accent)).id(\"accent\")",
+    )
+    .unwrap();
+    let theme = |color| {
+        format!(r#"{{"Day":{{"colors":{{"accent":"{color}"}},"fonts":{{}},"isDark":false}}}}"#)
+    };
+    let other = dir.join("other.json");
+    fs::write(dir.join("theme/themes.json"), theme("#ff0000")).unwrap();
+    fs::write(&other, theme("#0000ff")).unwrap();
+    for (args, accent) in [
+        (&[][..], "[1, 0, 0, 1]"),
+        (&["--theme", other.to_str().unwrap()], "[0, 0, 1, 1]"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg(&file)
+            .arg("--drive")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let page = json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+        let rows = page.field("rows").as_list().unwrap();
+        assert_eq!(rows[0].field("text").text(), accent);
+    }
+}

@@ -27,6 +27,7 @@ pub use command::{Request, command, run};
 pub(crate) use command::{command_with_fonts, is_survey};
 use loom_compiler::{Compiled, NodeKind, PropKey, libraries::Libraries};
 use loom_runtime::display::Ink;
+use loom_runtime::host::PictureSource;
 use loom_runtime::model::Frame;
 use loom_runtime::number::parse_double;
 pub use query::{command as query, tool as query_tool};
@@ -36,6 +37,7 @@ pub use report::Finding;
 use std::{
     io::{BufRead, Read, Write},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 pub(crate) use tree::{Query, TOKENS};
 pub use tree::{command as tree, tool as tree_tool};
@@ -80,9 +82,8 @@ fn open<T>(
     file: &Path,
     env: &Environment,
     case: &str,
-    (mut setup, data): (Record, Option<&str>),
-    scale: Option<f64>,
-    theme: Option<&str>,
+    mut setup: Record,
+    desktop: &Desktop<'_>,
     run: impl FnOnce(&mut Screen<'_>, &Scenario) -> Result<T, String>,
 ) -> Result<T, String> {
     with_prepared(file, env, |prepared, scenarios| {
@@ -98,17 +99,24 @@ fn open<T>(
         }
         setup.remove("motion");
         scenario.apply(&setup)?;
-        if let Some(data) = data {
+        if let Some(data) = desktop.data {
             screen_check::prepare_data(data, &prepared.compiled, &mut scenario)?;
         }
         scenario.validate(&prepared.compiled, prepared.registry)?;
-        let palette = theme
-            .map(|value| theme::load(value, &mut scenario))
-            .transpose()?
-            .map(|(colors, _)| colors);
+        let mut palette = None;
+        if desktop.is_themed {
+            let (colors, decoded) =
+                screen_check::load_theme(desktop.theme.as_deref(), &mut scenario)?;
+            palette = Some(colors);
+            prepared.themes = decoded
+                .map(|theme| (scenario.theme.clone().unwrap_or_default(), theme))
+                .into_iter()
+                .collect();
+        }
         let surface = Surface {
-            scale,
+            scale: desktop.scale,
             palette,
+            pictures: desktop.pictures.clone(),
             ..Surface::default()
         };
         Screen::run_on(prepared, &scenario, surface, |screen| {
@@ -122,13 +130,13 @@ fn open<T>(
 fn with_prepared<T>(
     file: &Path,
     env: &Environment,
-    run: impl FnOnce(&Prepared<'_>, &Scenarios) -> Result<T, String>,
+    run: impl FnOnce(&mut Prepared<'_>, &Scenarios) -> Result<T, String>,
 ) -> Result<T, String> {
     let source =
         String::from_utf8(files::bytes(file, 1 << 20, false)?).map_err(|_| "invalid UTF-8")?;
     let (compiled, libraries) = compiled(file, &source, env, true)?;
-    let prepared = located(file, compiled, &libraries, env, None)?;
-    run(&prepared, &Scenarios::load(file)?)
+    let mut prepared = located(file, compiled, &libraries, env, None)?;
+    run(&mut prepared, &Scenarios::load(file)?)
 }
 fn prepared<'a>(file: &Path, env: &'a Environment) -> Result<Prepared<'a>, InspectionError> {
     let source = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
@@ -672,7 +680,9 @@ pub fn serve(
 pub(crate) struct Desktop<'a> {
     data: Option<&'a str>,
     scale: Option<f64>,
-    theme: Option<&'a str>,
+    theme: Option<String>,
+    is_themed: bool,
+    pictures: Option<PictureSource>,
     output: Option<PathBuf>,
     paint: Option<&'a shot::Paint<'a>>,
 }
@@ -687,7 +697,7 @@ impl<'a> Desktop<'a> {
         let output = if let Some(destination) = parsed.values.get("--out") {
             let path = shot::output_path(destination)?;
             let mut protected = shot::protected_inputs(Some(file), parsed, setup);
-            for key in ["--strings", "--theme", "--icons"] {
+            for key in ["--strings", "--theme", "--icons", "--media"] {
                 if let Some(input) = parsed.values.get(key)
                     && let Ok(input) = Path::new(input).canonicalize()
                 {
@@ -705,10 +715,14 @@ impl<'a> Desktop<'a> {
         } else {
             None
         };
+        let get = |name| parsed.values.get(name).copied();
+        let named = screen_check::Named::beside(file, get("--media"), get("--icons"))?;
         Ok(Self {
-            data: parsed.values.get("--data").copied(),
+            data: get("--data"),
             scale: scale(parsed)?,
-            theme: parsed.values.get("--theme").copied(),
+            theme: screen_check::theme_file(file, get("--theme")),
+            is_themed: true,
+            pictures: Some(Rc::new(move |name| named.find(name))),
             output,
             paint,
         })
@@ -744,9 +758,8 @@ pub(crate) fn serve_desktop(
     let setup = read(&mut input)?
         .and_then(|s| s.as_record().cloned())
         .unwrap_or_else(Record::empty);
-    let Desktop { data, scale, theme, .. } = desktop;
     let moves = setup.get("motion").is_some_and(Value::is_truthy);
-    open(file, env, case, (setup, data), scale, theme, |screen, scenario| {
+    open(file, env, case, setup, &desktop, |screen, scenario| {
         let missing = missing(screen, scenario);
         let mut previous = state(screen)?;
         let mut calls = screen.calls.len();

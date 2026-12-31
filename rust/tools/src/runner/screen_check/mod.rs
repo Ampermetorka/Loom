@@ -28,14 +28,15 @@ use loom_runtime::{
     layout::{box_model::Size, tree::Kind},
 };
 use flashes::Flashes;
-use named::{Arrivals, Named};
+use named::Arrivals;
+pub(super) use named::Named;
 use needless_drawing::NeedlessDrawing;
 use rows_jump::RowsJump;
 pub(crate) use set::longer;
 use set::{Folder, Shot, Variant};
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
     time::Instant,
 };
@@ -338,12 +339,7 @@ pub(crate) fn run(file: &Path, env: &Environment, base: &Scenario, request: &Req
     }
     page.themes = themes.into();
     page.simulate_mocks = true;
-    let beside = |given: Option<&str>, name: &str| given.map(PathBuf::from).or_else(|| nearby(file, name));
-    let icons = request.icons.map(PathBuf::from).or_else(|| {
-        let folders = file.ancestors().skip(1).take(4).flat_map(|folder| [folder.join("icons"), folder.join("assets/icons")]);
-        folders.into_iter().find(|folder| folder.is_dir()).or_else(|| nearby(file, "icons.lvt"))
-    });
-    let named = Rc::new(Named::load(beside(request.media, "media/media.json").as_deref(), icons.as_deref())?);
+    let named = Rc::new(Named::beside(file, request.media, request.icons)?);
     let check = Check {
         page: &page,
         base: &base,
@@ -387,7 +383,7 @@ pub(crate) fn run(file: &Path, env: &Environment, base: &Scenario, request: &Req
     Ok(report)
 }
 
-fn theme_file(screen: &Path, given: Option<&str>) -> Option<String> {
+pub(super) fn theme_file(screen: &Path, given: Option<&str>) -> Option<String> {
     if given.is_some_and(|given| given.to_ascii_lowercase().contains(".json")) {
         return given.map(str::to_owned);
     }
@@ -397,9 +393,9 @@ fn theme_file(screen: &Path, given: Option<&str>) -> Option<String> {
     Some(given.into_iter().fold(path.display().to_string(), |path, name| format!("{path}:{name}")))
 }
 
-type Theme = (Vec<(String, loom_runtime::display::Rgba)>, Option<crate::theme_export::Decoded>);
+pub(super) type Theme = (Vec<(String, loom_runtime::display::Rgba)>, Option<crate::theme_export::Decoded>);
 
-fn load_theme(theme: Option<&str>, scenario: &mut Scenario) -> Result<Theme, String> {
+pub(super) fn load_theme(theme: Option<&str>, scenario: &mut Scenario) -> Result<Theme, String> {
     let usual = if scenario.theme.as_deref() == Some("dark") { "Night" } else { "Day" };
     theme::load(theme.unwrap_or(usual), scenario)
 }

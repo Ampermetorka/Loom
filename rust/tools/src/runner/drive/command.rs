@@ -1,7 +1,7 @@
 pub mod survey;
 mod variants;
 use super::report::{Control, controls, difference, json, list_string, quote, resolve};
-use super::{Fields, Record, Row, Screen, Value, dispatch, missing, open, rows, state};
+use super::{Desktop, Fields, Record, Row, Screen, Value, dispatch, missing, open, rows, state};
 use crate::{
     arguments::{Arguments, OPTIONS},
     protocol::object,
@@ -218,9 +218,11 @@ fn run_at_scale(
         file,
         env,
         request.case,
-        (request.setup, None),
-        scale,
-        None,
+        request.setup,
+        &Desktop {
+            scale,
+            ..Desktop::default()
+        },
         |screen, scenario| {
             let missing = missing(screen, scenario);
             let frames = request.frames;

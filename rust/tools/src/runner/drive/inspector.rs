@@ -7,7 +7,7 @@
 //! Time is the fixture clock of `drive`: `wait` and `fling` advance it by the time they
 //! would take, they don't sleep.
 
-use super::{Environment, Row, Screen, located, open, rows};
+use super::{Desktop, Environment, Row, Screen, located, open, rows};
 use crate::{
     Record, Value,
     arguments::{Arguments, OPTIONS},
@@ -192,7 +192,7 @@ impl<'a> Host<'a> {
     ) -> Result<Exit, String> {
         let env = self.env;
         let setup = self.setup.clone();
-        open(file, env, case, (setup, None), None, None, |screen, scenario| {
+        open(file, env, case, setup, &Desktop::default(), |screen, scenario| {
             self.stack.push(Entry {
                 name: name.into(),
                 modal,

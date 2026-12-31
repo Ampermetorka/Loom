@@ -152,6 +152,7 @@ pub fn run_with_desktop(
                 "--icons",
                 "--out",
                 "--data",
+                "--media",
             ]);
             let parsed = Arguments::parse("drive", args, &options, &["--drive"])?;
             parsed.require("drive", 1..=1)?;
