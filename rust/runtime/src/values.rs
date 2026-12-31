@@ -148,6 +148,54 @@ const EMPTY_FIELD_SLOT: FieldSlot = FieldSlot {
 
 const FIELD_CACHE_WAYS: usize = 4;
 
+#[derive(Default)]
+struct FieldCache {
+    by_field: Vec<u32>,
+    entries: Vec<[FieldSlot; FIELD_CACHE_WAYS]>,
+}
+
+impl FieldCache {
+    #[inline]
+    fn position(&mut self, field: StringId, keys: TableRange) -> Option<u32> {
+        let index = *self.by_field.get(field.0 as usize)?;
+        let slots = self.entries.get_mut(index as usize)?;
+        if slots[0].keys == keys {
+            return Some(slots[0].pos);
+        }
+        for way in 1..FIELD_CACHE_WAYS {
+            if slots[way].keys == keys {
+                slots.swap(0, way);
+                return Some(slots[0].pos);
+            }
+        }
+        None
+    }
+
+    fn remember(&mut self, field: StringId, keys: TableRange, pos: u32) {
+        let field = field.0 as usize;
+        if field >= self.by_field.len() {
+            self.by_field.resize(field + 1, u32::MAX);
+        }
+        let index = &mut self.by_field[field];
+        if *index == u32::MAX {
+            *index = self.entries.len() as u32;
+            self.entries.push([EMPTY_FIELD_SLOT; FIELD_CACHE_WAYS]);
+        }
+        let slots = &mut self.entries[*index as usize];
+        slots.copy_within(0..FIELD_CACHE_WAYS - 1, 1);
+        slots[0] = FieldSlot { keys, pos };
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.by_field.clear();
+    }
+}
+
 pub(crate) fn room<T>(table: &mut Vec<T>, more: usize) {
     if table.capacity() - table.len() < more {
         table.reserve_exact(more.max(table.len() / 8).max(64));
@@ -209,7 +257,7 @@ pub(crate) struct Arena {
     spare: usize,
     orders: KnownOrders,
     shapes: shapes::Shapes,
-    field_cache: Vec<[FieldSlot; FIELD_CACHE_WAYS]>,
+    field_cache: FieldCache,
     pub(crate) pending: Vec<Value>,
     moved: Vec<u32>,
     pub(crate) app: bool,
@@ -1968,34 +2016,15 @@ impl Arena {
                 constants.string(field_id).ok_or(Error::InvalidReference)?;
                 return Ok(Value::Null);
             }
-            let idx = field_id.0 as usize;
-            if let Some(slots) = self.field_cache.get_mut(idx) {
-                if slots[0].keys == keys_range {
-                    let pos = slots[0].pos;
-                    if pos == u32::MAX {
-                        return Ok(Value::Null);
-                    }
-                    return self
-                        .items
-                        .get(vals_range.start as usize + pos as usize)
-                        .copied()
-                        .ok_or(Error::InvalidReference);
+            if let Some(pos) = self.field_cache.position(field_id, keys_range) {
+                if pos == u32::MAX {
+                    return Ok(Value::Null);
                 }
-                for way in 1..FIELD_CACHE_WAYS {
-                    if slots[way].keys == keys_range {
-                        let hit = slots[way];
-                        slots.swap(0, way);
-                        let pos = hit.pos;
-                        if pos == u32::MAX {
-                            return Ok(Value::Null);
-                        }
-                        return self
-                            .items
-                            .get(vals_range.start as usize + pos as usize)
-                            .copied()
-                            .ok_or(Error::InvalidReference);
-                    }
-                }
+                return self
+                    .items
+                    .get(vals_range.start as usize + pos as usize)
+                    .copied()
+                    .ok_or(Error::InvalidReference);
             }
             return self.lookup_record_field_miss(constants, keys_range, vals_range, field_id);
         }
@@ -2024,17 +2053,7 @@ impl Arena {
         .field_position(keys, field)?;
         let out = pos.map_or(Value::Null, |i| values[i]);
         let stored_pos = pos.map_or(u32::MAX, |i| i as u32);
-        let idx = field_id.0 as usize;
-        if idx >= self.field_cache.len() {
-            self.field_cache
-                .resize(idx + 1, [EMPTY_FIELD_SLOT; FIELD_CACHE_WAYS]);
-        }
-        let slots = &mut self.field_cache[idx];
-        slots.copy_within(0..FIELD_CACHE_WAYS - 1, 1);
-        slots[0] = FieldSlot {
-            keys: keys_range,
-            pos: stored_pos,
-        };
+        self.field_cache.remember(field_id, keys_range, stored_pos);
         Ok(out)
     }
 
@@ -2127,18 +2146,8 @@ impl Arena {
             constants.string(field_id).ok_or(Error::InvalidReference)?;
             return Ok(u32::MAX);
         }
-        let idx = field_id.0 as usize;
-        if let Some(slots) = self.field_cache.get_mut(idx) {
-            if slots[0].keys == keys_range {
-                return Ok(slots[0].pos);
-            }
-            for way in 1..FIELD_CACHE_WAYS {
-                if slots[way].keys == keys_range {
-                    let hit = slots[way];
-                    slots.swap(0, way);
-                    return Ok(hit.pos);
-                }
-            }
+        if let Some(pos) = self.field_cache.position(field_id, keys_range) {
+            return Ok(pos);
         }
         let field = constants.string(field_id).ok_or(Error::InvalidReference)?;
         let keys = keys_range
@@ -2150,16 +2159,7 @@ impl Arena {
         }
         .field_position(keys, field)?;
         let stored_pos = pos.map_or(u32::MAX, |i| i as u32);
-        if idx >= self.field_cache.len() {
-            self.field_cache
-                .resize(idx + 1, [EMPTY_FIELD_SLOT; FIELD_CACHE_WAYS]);
-        }
-        let slots = &mut self.field_cache[idx];
-        slots.copy_within(0..FIELD_CACHE_WAYS - 1, 1);
-        slots[0] = FieldSlot {
-            keys: keys_range,
-            pos: stored_pos,
-        };
+        self.field_cache.remember(field_id, keys_range, stored_pos);
         Ok(stored_pos)
     }
 
@@ -2772,6 +2772,39 @@ mod tests {
             a.lookup_record_field(&c, DYNAMIC | 999, id_a),
             Err(Error::InvalidReference)
         );
+    }
+
+    #[test]
+    fn sparse_fields_share_positions_across_lookups_and_forget_them_on_rewind() {
+        let mut names = vec!["unused"; 4097];
+        names[1] = "absent";
+        names[4096] = "name";
+        let c = Constants::from_strings(names);
+        let mut a = Arena::default();
+        let mark = a.mark();
+        let name = StringId(4096);
+        let absent = StringId(1);
+        let record = a.record_ordered(&c, &[name], &[Value::Int(17)]).unwrap();
+        let Value::Record(id) = record else { panic!() };
+        let (keys, _) = a.dynamic_record_parts(id).unwrap();
+        assert_eq!(a.lookup_record_field(&c, id, name).unwrap(), Value::Int(17));
+        assert_eq!(a.resolve_field_pos(&c, keys, name).unwrap(), 0);
+        assert_eq!(a.resolve_field_pos(&c, keys, absent).unwrap(), u32::MAX);
+        assert_eq!(a.lookup_record_field(&c, id, absent).unwrap(), Value::Null);
+        assert_eq!(a.field_cache.entries.len(), 2);
+        assert_eq!(a.field_cache.by_field.len(), 4097);
+        assert_eq!(a.resolve_field_pos(&c, keys, StringId(9000)), Err(Error::InvalidReference));
+        assert_eq!(a.field_cache.by_field.len(), 4097);
+
+        a.rewind(mark);
+        assert!(a.field_cache.is_empty());
+        let record = a.record_ordered(&c, &[absent], &[Value::Int(81)]).unwrap();
+        let Value::Record(id) = record else { panic!() };
+        let (keys, _) = a.dynamic_record_parts(id).unwrap();
+        assert_eq!(a.lookup_record_field(&c, id, absent).unwrap(), Value::Int(81));
+        assert_eq!(a.resolve_field_pos(&c, keys, name).unwrap(), u32::MAX);
+        assert_eq!(a.lookup_record_field(&c, id, name).unwrap(), Value::Null);
+        assert_eq!(a.field_cache.entries.len(), 2);
     }
 
     #[test]
