@@ -1411,9 +1411,12 @@ impl PageLayout {
         for draft in &mut given {
             if let Some((_field, binding)) = search_bindings.iter().find(|(field, _)| *field == draft.field) {
                 draft.search_binding_stale |= crate::controls::search::query(&draft.text) != binding;
-                if let Some(previous) = self.drafts.iter().find(|old| old.field == draft.field) {
-                    draft.search_binding_stale |= previous.search_binding_stale
-                        || previous.search_binding.as_deref().is_some_and(|old| old != binding);
+                if !draft.search_binding_stale
+                    && let Some(previous) = self.drafts.iter().find(|old| old.field == draft.field)
+                {
+                    draft.search_binding_stale = (previous.search_binding_stale
+                        || previous.search_binding.as_deref().is_some_and(|old| old != binding))
+                        && previous.text == draft.text;
                 }
                 draft.search_binding = Some(binding.clone());
             }

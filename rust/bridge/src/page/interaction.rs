@@ -8453,10 +8453,18 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 let way = [parent, field].into_iter().flat_map(|item| [Int(item.node.0.into()), Int(0), Null]).collect::<Vec<_>>();
                 (at, way)
             }).unwrap();
-            let fields = [List(&[List(&way), Text(draft)])];
-            assert_eq!(crate::page::queries::query(id, &[Text("drafts"), List(&fields)]), Some(vec![1]));
-            let shown = crate::with_page_snapshot(id, |s| s.layout.content(s.session, at as u32).unwrap().0);
-            assert_eq!(shown.as_deref(), Some(expected));
+            let transfer = |text: &str| {
+                let fields = [List(&[List(&way), Text(text)])];
+                assert_eq!(crate::page::queries::query(id, &[Text("drafts"), List(&fields)]), Some(vec![1]));
+                crate::with_page_snapshot(id, |s| s.layout.content(s.session, at as u32).unwrap().0)
+            };
+            assert_eq!(transfer(draft).as_deref(), Some(expected));
+            write_state(id, 0, Text(""));
+            write_state(id, 0, Text("dog"));
+            assert_eq!(transfer(draft).as_deref(), Some("dog"));
+            write_state(id, 0, Text("dogs"));
+            assert_eq!(transfer("dogs ").as_deref(), Some("dogs "));
+            assert_eq!(transfer("dogs  ").as_deref(), Some("dogs  "));
             assert!(crate::free(id));
         }
     }
