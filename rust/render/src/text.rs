@@ -9,6 +9,7 @@ pub mod line_geometry;
 pub mod line_metrics;
 pub mod paint;
 pub mod stack;
+pub use loom_text_tools::word_seam;
 
 use crate::{
     TableRange,

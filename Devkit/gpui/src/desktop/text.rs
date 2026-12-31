@@ -1219,6 +1219,8 @@ impl<'a> Shaper<'a> {
     }
 
     fn layout(&self, text: &str, styles: &[(usize, Style)]) -> Arc<LineLayout> {
+        #[cfg(test)]
+        SHAPED.with_borrow_mut(|shaped| shaped.push(text.to_owned()));
         let clean = clean_line(text);
         let size = px(styles[0].1.size);
         if let [(len, style)] = styles {
@@ -2321,6 +2323,9 @@ impl Look {
 
 #[cfg(test)]
 thread_local!(pub(super) static GATHERED: Cell<usize> = const { Cell::new(0) });
+
+#[cfg(test)]
+thread_local!(pub(in crate::desktop) static SHAPED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
 
 #[cfg(test)]
 pub fn prepared_lines() -> usize {
