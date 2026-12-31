@@ -2716,7 +2716,7 @@ fn a_turning_part_leaves_the_pictures_of_its_page_and_none_of_its_own() {
         assert!(!still.is_empty() && still.iter().all(|picture| !fresh.contains(picture)), "{look:?}: {fresh:?}, {still:?}");
         stand.change(&page(20.));
         let staged = STAGED.get();
-        let mut most = [0; 34];
+        let mut most = [0; 32];
         for step in 1..=1000 {
             stand.pass(moment(step));
             let things = cached_things();

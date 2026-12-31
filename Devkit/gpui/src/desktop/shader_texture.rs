@@ -69,8 +69,7 @@ pub fn loom_program_input(slot: u32, texture: u32, wrap: u32, linear: bool) {
     });
 }
 
-#[derive_ReprC]
-#[repr(C)]
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomTexel {
     pub r: f32,
@@ -79,7 +78,7 @@ pub struct LoomTexel {
     pub a: f32,
 }
 
-#[ffi_export]
+#[cfg(test)]
 pub fn loom_texture_sample(
     texture: u32,
     wrap: u32,

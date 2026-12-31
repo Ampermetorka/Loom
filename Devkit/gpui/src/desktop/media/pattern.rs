@@ -52,7 +52,6 @@ pub fn texture_id(id: u32) -> Option<u64> {
     STORE.with_borrow(|s| s.items[id as usize - 1].texture.as_ref().map(|texture| texture.id))
 }
 
-#[ffi_export]
 pub fn loom_pattern_paint(
     id: u32,
     mode: u32,

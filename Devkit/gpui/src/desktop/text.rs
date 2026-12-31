@@ -3121,7 +3121,6 @@ pub fn loom_text_ascent(id: u32) -> f32 {
     read(id, |b| b.line_height()[0])
 }
 
-#[ffi_export]
 pub fn loom_text_descent(id: u32) -> f32 {
     read(id, |b| b.line_height()[1])
 }

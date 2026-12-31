@@ -3367,7 +3367,6 @@ pub fn loom_host_low_memory(low: extern "C" fn()) {
     LOW_MEMORY.with_borrow_mut(|heard| heard.push(low));
 }
 
-#[ffi_export]
 pub fn loom_host_activate() {
     activate(stay::comes_back(panes::current() == stay::MAIN));
 }
@@ -3442,7 +3441,6 @@ pub fn loom_host_link(seconds: f64) {
 }
 
 #[cfg(feature = "capture")]
-#[ffi_export]
 pub fn loom_host_on_tick(tick: extern "C" fn() -> f64) {
     TICK.set(Some(tick));
 }

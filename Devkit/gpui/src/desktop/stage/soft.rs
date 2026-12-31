@@ -1,7 +1,6 @@
 mod below;
 mod flat;
 mod glyphs;
-mod lens;
 pub(super) mod panel;
 #[cfg(feature = "desktop")]
 mod spin;
@@ -234,7 +233,6 @@ struct Canvas {
 #[derive(Default)]
 pub(super) struct Layers {
     open: Vec<Capture>,
-    lenses: lens::Lenses,
     drawn: Vec<Drawn>,
     held: FastMap<Vec<u32>, Held<Arc<RenderImage>>>,
     fills: FastMap<ImageId, below::Fill>,
@@ -272,10 +270,10 @@ impl Layers {
     }
 
     #[cfg(test)]
-    pub(super) fn cached_things(&self) -> [usize; 13] {
+    pub(super) fn cached_things(&self) -> [usize; 12] {
         let sources = &self.sources;
         [
-            self.held.len(), self.turned.len(), self.lenses.len(), self.stencils.len(), self.canvases.len(), self.flats.len(), sources.pictures.len(),
+            self.held.len(), self.turned.len(), self.stencils.len(), self.canvases.len(), self.flats.len(), sources.pictures.len(),
             sources.stretched.len(), sources.shadows.len(), sources.alpha_shadows.len(), self.glyphs.len(), self.sprites.len(), self.slid.len(),
         ]
     }
@@ -362,7 +360,6 @@ impl Layers {
         self.open.clear();
         self.panel_crops.clear();
         self.region_page = None;
-        self.lenses.begin();
         self.fill_pixels = 0;
         self.flat_pixels = 0;
         self.turns = [false, self.turns[0]];
@@ -410,7 +407,6 @@ impl Layers {
         }
         self.slid.retain_mut(|slid| std::mem::take(&mut slid.painted));
         self.region_page = None;
-        self.lenses.sweep();
         self.turned.retain(|_, held| std::mem::take(&mut held.painted));
         self.stencils.sweep();
         self.canvases.retain(|_, canvas| std::mem::take(&mut canvas.used));

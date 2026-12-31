@@ -108,7 +108,6 @@ bool loom_text_private_roll_matches(uint64_t page, uint32_t block, const char *_
 void loom_text_free(uint32_t id);
 bool loom_text_is_outdated(uint32_t id);
 float loom_text_ascent(uint32_t id);
-float loom_text_descent(uint32_t id);
 float loom_text_line_width(uint32_t id, uint32_t line);
 float loom_text_x(uint32_t id, uint32_t line, uint32_t byte);
 LoomTextExtent loom_text_extent(uint32_t id, uint32_t line, uint32_t start, uint32_t end);
@@ -249,16 +248,6 @@ typedef struct {
 bool loom_glass_supported(void);
 bool loom_renderer_is_software(void);
 bool loom_glass(LoomGlassProgram program);
-bool loom_glass_content_begin(void);
-bool loom_glass_content_end(float x, float y, uint32_t width, uint32_t height);
-bool loom_glass_content_read(LoomMaskBuffer rgba);
-bool loom_glass_content_apply(LoomGlassProgram program);
-static inline bool loom_glass_content_copy(uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_glass_content_read((LoomMaskBuffer){data, length});
-}
-static inline bool loom_glass_content_paint(const uint8_t *_Nonnull data, size_t length) {
-    return length >= 32 && loom_glass_content_apply((LoomGlassProgram){data, length});
-}
 LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float scale, float x, float y, bool light, const char *_Nonnull tags);
 bool loom_label_mask_read(LoomMaskBuffer pixels);
 static inline bool loom_glass_paint(const uint8_t *_Nonnull data, size_t length) {
@@ -295,8 +284,6 @@ static inline uint32_t loom_texture_load(uint32_t columns, uint32_t rows, const 
     return loom_texture_open(columns, rows, (LoomTextureBytes){bgra, length}, (LoomTextureNumbers){numbers, count}, is_reduced);
 }
 void loom_texture_close(uint32_t texture);
-typedef struct { float r, g, b, a; } LoomTexel;
-LoomTexel loom_texture_sample(uint32_t texture, uint32_t wrap, bool linear, float x, float y, float level);
 
 uint32_t loom_image_open(const char *_Nonnull path);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomImageBytes;
@@ -349,7 +336,6 @@ void loom_image_close_derived(LoomDerivedImage image);
 static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
     return length > 0 ? loom_image_derive((LoomPixels){data, length}, width) : (LoomDerivedImage){0, 0};
 }
-bool loom_pattern_paint(uint32_t id, uint32_t mode, bool linear, float x, float y, float w, float h, float tx, float ty, float tw, float th, uint32_t columns, float tl, float tr, float br, float bl, float opacity);
 typedef struct { float blur, saturation, brightness, edge, opacity; uint32_t tone, darken, tint; } LoomBackdrop;
 typedef struct { const float *_Nonnull data; size_t length; } LoomLevels;
 bool loom_backdrop(float x, float y, float w, float h, float tl, float tr, float br, float bl, LoomBackdrop look, LoomLevels levels);
@@ -437,7 +423,6 @@ void loom_host_text_input(void (*_Nonnull edit)(uint32_t kind, uint32_t session,
 void loom_host_field(uint32_t session, const char *_Nonnull text, bool secure, uint32_t anchor, uint32_t caret, uint32_t marked_start, uint32_t marked_end, float x, float y, float w, float h);
 void loom_host_offer_field(uint32_t session);
 void loom_host_send_text(uint32_t kind, const char *_Nonnull text, uint32_t start, uint32_t end);
-void loom_host_on_tick(double (*_Nonnull tick)(void));
 void loom_host_on_frame_picture(void (*_Nonnull done)(uint32_t id, uint32_t width, uint32_t height, const uint8_t *_Nullable pixels));
 bool loom_host_ask_frame_picture(void);
 void loom_host_cut(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
@@ -606,7 +591,6 @@ bool loom_app_active(void);
 bool loom_window_hidden(uint32_t id);
 void loom_host_presence(void (*_Nonnull changed)(bool active, bool visible));
 void loom_host_low_memory(void (*_Nonnull low)(void));
-void loom_host_activate(void);
 void loom_host_activate_window(uint32_t id);
 void loom_host_activate_main(void);
 void loom_host_activation_token(char const *_Nonnull token);
