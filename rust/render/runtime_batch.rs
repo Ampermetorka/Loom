@@ -223,6 +223,18 @@ impl DustStep {
         matches!(self.dust, Dust::Hosted(..))
     }
 
+    pub(in super::super) fn bounds(&self) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let place = |area| {
+            let [x, y, w, h] = placement(self.transform.bounds(area));
+            host::rect(x, y, w, h)
+        };
+        match &self.dust {
+            Dust::Hosted(_, frame) => Some(place(*frame)),
+            Dust::Words(words) => words.visible.iter().map(|word| place(*word)).reduce(|a, b| a.union(&b)),
+            Dust::Media(cycle, _) => Some(place(cycle.area())),
+        }
+    }
+
     pub(in super::super) fn play(&self, time: f64, by: gpui::Point<gpui::Pixels>) -> f64 {
         let elapsed = (time - self.start).max(0.);
         let mut batch = Batch::new(DisplayList::default(), false);

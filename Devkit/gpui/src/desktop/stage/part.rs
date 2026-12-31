@@ -610,12 +610,12 @@ impl Part {
                 let by = gpui::point(gpui::px(0.), gpui::px((scroll.band.origin - scroll.sample.position) as f32));
                 return (area + by).intersects(&scroll.band.viewport.dilate(gpui::px(1.)));
             }
-            return self.moving_area().is_none_or(|area| {
+            return self.moving_area().or_else(|| self.drawn_area(frame.scale)).is_none_or(|area| {
                 !(area + scroll.translation(frame.scale)).intersect(&scroll.band.viewport).is_empty()
             });
         }
         if let Some(strip) = frame.strip.as_ref().filter(|strip| strip.items.contains(&self.items.start)) {
-            return self.picture_area(frame).or_else(|| self.moving_area())
+            return self.picture_area(frame).or_else(|| self.moving_area()).or_else(|| self.drawn_area(frame.scale))
                 .is_none_or(|area| !area.intersect(&strip.viewport).is_empty());
         }
         self.picture_area(frame).is_none_or(|area| area.intersects(&frame.viewport))
@@ -626,6 +626,16 @@ impl Part {
             Draw::Arc(arc) => Some(arc.area()?.intersect(&self.clip)),
             _ => self.particle_area(),
         }
+    }
+
+    fn drawn_area(&self, scale: f32) -> Option<Bounds<Pixels>> {
+        #[cfg(feature = "desktop")]
+        match &self.draw {
+            Draw::Dust(step, by) => return Some((step.bounds()? + *by).intersect(&self.clip)),
+            Draw::Spin(spin) => return Some(spin.reach(scale).intersect(&self.clip)),
+            _ => {}
+        }
+        None
     }
 
     pub(super) fn overlay_area(&self) -> Option<Bounds<Pixels>> {

@@ -57,7 +57,7 @@ fn avoids_corners(batch: &Batch<'_>, area: Frame, scale: f64) -> bool {
 }
 
 pub(super) struct Words {
-    visible: Vec<Frame>,
+    pub(super) visible: Vec<Frame>,
     density: (f64, f64),
     color: Rgba,
     time: f64,

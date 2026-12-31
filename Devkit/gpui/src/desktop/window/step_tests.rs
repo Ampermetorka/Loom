@@ -3502,12 +3502,13 @@ fn a_loop_in_a_row_prepared_below_the_view_starts_when_it_comes_in() {
 }
 
 #[test]
-fn stationary_strips_pause_offscreen_arcs_and_particles_until_they_return() {
+fn stationary_strips_pause_offscreen_arcs_particles_dust_and_bars_until_they_return() {
     use loom_render::presentation::Motion;
     let _guard = exclusive();
     crate::desktop::text::tests::install_bundled();
     let cut = r##"RadialProgress("fetching", progress: 0.3, cutout: true).background("#3390ec").frame(width: 40, height: 40)"##;
-    for page in [Page { document: ARC, ..PAGE }, Page { document: SMALL_DOTS, ..PAGE }, Page { open: open_words, document: cut, ..PAGE }] {
+    for page in [Page { document: ARC, ..PAGE }, Page { document: SMALL_DOTS, ..PAGE }, Page { open: open_words, document: cut, ..PAGE },
+        Page { open: open_words, document: HIDDEN_WORDS, ..PAGE }, SONG] {
         let mut stand = PageStand::new(page, 1.);
         for tick in 1..=90 { emoji_tick(&mut stand, tick); }
         let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
