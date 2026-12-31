@@ -10,8 +10,9 @@ pub fn open_speller(system: Option<Arc<dyn SystemChecker>>) -> u64 {
 
 pub(crate) fn open(affixes: Option<&[u8]>, words: Option<&[u8]>) -> LoomBridgeAnswer {
     keep(|_| 0, || {
-        let mut letters = words?.utf8_chunks().flat_map(|chunk| chunk.valid().encode_utf16());
-        Some(Speller::of(letters.find_map(Script::of)?, Dictionary::read(affixes?, words?)?))
+        let mut lines = words?.split(|&byte| byte == b'\n').map(String::from_utf8_lossy);
+        let script = lines.find_map(|line| line.encode_utf16().find_map(Script::of))?;
+        Some(Speller::of(script, Dictionary::read(affixes?, words?)?))
     })
 }
 

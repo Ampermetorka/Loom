@@ -3300,6 +3300,9 @@ version = "0.1.0"
 [[package]]
 name = "loom-spelling"
 version = "0.1.0"
+dependencies = [
+ "loom-strings",
+]
 
 [[package]]
 name = "loom-strings"

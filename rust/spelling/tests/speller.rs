@@ -354,6 +354,26 @@ fn nothing_is_marked_until_the_dictionary_is_there() {
 }
 
 #[test]
+fn only_the_work_opens_a_dictionary() {
+    let folder = Folder::new(&[
+        ("en_US.aff", "SET UTF-8\n"),
+        ("en_US.dic", "1\nhello\n"),
+        ("ru_RU.aff", "SET UTF-8\n"),
+        ("ru_RU.dic", "1\nпривет\n"),
+    ]);
+    let speller = Speller::new(folder.surroundings("en_US.UTF-8"), None);
+    let line = units("wrold првиет");
+    let look = || speller.check(&line, &Turn::whole(&line));
+    assert_eq!((look().jobs, look().misspellings), (2, vec![]));
+    speller.ignore(&units("wordl"));
+    speller.learn_word(&units("слово"));
+    assert_eq!(guesses(&speller, "helo", 8), [""; 0]);
+    assert_eq!(look().misspellings, []);
+    std::thread::scope(|scope| scope.spawn(|| speller.finish()).join().unwrap());
+    assert_eq!(look().misspellings, [0..5, 6..12]);
+}
+
+#[test]
 fn suggestions_of_several_dictionaries_take_turns() {
     let folder = Folder::new(&[
         ("de_DE.aff", "SET UTF-8\nTRY abcdt\n"),
@@ -986,4 +1006,92 @@ fn waiting_work_is_told_once_until_somebody_begins_it() {
     assert_eq!([waits(&first), waits(&second)], [false, false]);
     let third = units("γεια");
     assert_eq!([waits(&third), waits(&third)], [true, false]);
+}
+
+#[test]
+fn dots_follow_any_dictionary_of_the_same_script() {
+    let line = "pel·lícula xpel·licula2 pel·licula-pelk";
+    let plain = [
+        ("es_ES.aff", "SET UTF-8\n"),
+        ("es_ES.dic", "1\npel\n"),
+        ("he_IL.aff", "SET UTF-8\nTRY ·\n"),
+        ("he_IL.dic", "1\npel·lícula\n"),
+    ];
+    let catalan = [
+        ("en_US.aff", "SET UTF-8\nTRY ·\n"),
+        ("en_US.dic", "1\npel·lícula\n"),
+    ];
+    let alone = Folder::new(&plain);
+    let speller = Speller::new(alone.surroundings("es_ES.UTF-8"), None);
+    assert_eq!(ranges(&speller, line), [4..10, 11..15, 28..34, 35..39]);
+    let both = Folder::new(&[plain, [catalan[0], catalan[1], plain[2], plain[3]]].concat());
+    let speller = Speller::new(both.surroundings("es_ES.UTF-8"), None);
+    assert_eq!(ranges(&speller, line), [11..22, 24..34, 35..39]);
+}
+
+#[test]
+fn listed_served_and_typed_words_of_a_part_of_a_text() {
+    let folder = Folder::new(&[
+        ("en_US.aff", "SET UTF-8\n"),
+        ("en_US.dic", "2\nhello\nthe\n"),
+    ]);
+    let system = Arc::new(Fake {
+        right: Mutex::new(HashMap::from([("ru-RU", vec!["мри"])])),
+        ..fake()
+    });
+    let line = units("Teh loomy wrold, привет мри hello ");
+    let given = || Speller::new(folder.surroundings("en_US.UTF-8"), Some(system.clone()));
+    let loaded = || {
+        let speller = given();
+        let jobs = speller.check(&line, &Turn::whole(&line)).jobs;
+        (0..jobs).for_each(|_| drop(speller.work(false)));
+        speller
+    };
+    let speller = loaded();
+    let whole = || Turn::whole(&line);
+    let typed = speller.check(
+        &line,
+        &Turn {
+            caret: 20,
+            ..whole()
+        },
+    );
+    assert_eq!((typed.typed, typed.misspellings.len()), (Some(17..23), 3));
+    settle(&speller, typed.jobs);
+    assert_eq!(system.asked(), ["мри"]);
+
+    let speller = loaded();
+    let found = speller.check(&line, &whole());
+    assert_eq!(found.misspellings, [0..3, 4..9, 10..15]);
+    settle(&speller, found.jobs);
+    assert_eq!(system.asked(), ["привет", "мри"]);
+    speller.ignore(&units("loomy"));
+    speller.learn_word(&units("teh"));
+    assert_eq!(ranges(&speller, &text(&line)), [10..15, 17..23]);
+
+    let speller = Speller::of(Script::Latin, dictionary("SET UTF-8\n", "2\nhello\nthe\n"));
+    assert_eq!(ranges(&speller, &text(&line)), [0..3, 4..9, 10..15]);
+    speller.learn_word(&units("loomy"));
+    assert_eq!(ranges(&speller, &text(&line)), [0..3, 10..15]);
+    speller.ignore(&units("Teh"));
+    let part = speller.check(
+        &line,
+        &Turn {
+            range: 11..11,
+            ..whole()
+        },
+    );
+    assert_eq!((part.checked, part.misspellings), (10..16, vec![10..15]));
+    let cut = speller.check(&line, &Turn { most: 5, ..whole() });
+    assert_eq!(cut.checked, 0..9);
+    let one = speller
+        .check(
+            &line,
+            &Turn {
+                longest: Duration::ZERO,
+                ..whole()
+            },
+        )
+        .checked;
+    assert!(one == (0..3) || one == (0..line.len()));
 }

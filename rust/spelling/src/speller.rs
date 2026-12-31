@@ -630,16 +630,17 @@ fn accepts<'a>(
 }
 
 fn merged(lists: Vec<Vec<Vec<u16>>>, limit: usize) -> Vec<Vec<u16>> {
-    let mut result = Vec::new();
+    let mut result: Vec<String> = Vec::new();
     for place in 0..lists.iter().map(Vec::len).max().unwrap_or(0) {
         for word in lists.iter().filter_map(|list| list.get(place)) {
-            if !result.contains(word) {
-                result.push(word.clone());
+            let word = String::from_utf16_lossy(word);
+            if result.len() < limit && !result.iter().any(|known| loom_strings::equal(known, &word))
+            {
+                result.push(word);
             }
         }
     }
-    result.truncate(limit);
-    result
+    result.iter().map(|word| units(word)).collect()
 }
 
 fn plain(word: &[u16]) -> (Vec<u16>, Option<Script>) {
@@ -708,14 +709,12 @@ mod tests {
     }
 
     #[test]
-    fn lists_take_turns() {
+    fn guesses_of_several_lists_take_turns_without_repeats() {
         let list = |words: &[&str]| words.iter().map(|word| units(word)).collect::<Vec<_>>();
-        assert_eq!(
-            merged(
-                vec![list(&["a", "b", "c"]), list(&["b", "d"]), Vec::new()],
-                3
-            ),
-            list(&["a", "b", "d"])
-        );
+        let lists = vec![list(&["a", "b", "c"]), list(&["b", "d"]), Vec::new()];
+        assert_eq!(merged(lists.clone(), 3), list(&["a", "b", "d"]));
+        assert_eq!(merged(lists, 0), list(&[]));
+        let accents = vec![list(&["caf\u{e9}"]), list(&["cafe\u{301}"])];
+        assert_eq!(merged(accents, 8), list(&["caf\u{e9}"]));
     }
 }
