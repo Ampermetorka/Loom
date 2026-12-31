@@ -100,7 +100,12 @@ final class ScrollBarTests: ScreenTestCase {
         XCTAssertEqual(plain.knob.maxY, 160, accuracy: 0.000001)
         LoomScrollIndicator.style = .init(width: 14, radius: 2, inset: 4, day: nil, night: nil, hoverWidth: 5)
         let narrowHover = try XCTUnwrap(ScrollBar.Track(scroll))
-        XCTAssertTrue(narrowHover.contains(CGPoint(x: 183, y: narrowHover.knob.midY)))
+        screen.frame(size, scale: 1, time: 1)
+        for (x, held) in [(181.0, false), (183, true)] {
+            press(screen, x, narrowHover.knob.midY)
+            XCTAssertEqual(screen.bar.held === scroll, held, "\(x)")
+            release(screen, x, narrowHover.knob.midY)
+        }
     }
 
     func testTheSkinSetsTheIndicatorClock() throws {
