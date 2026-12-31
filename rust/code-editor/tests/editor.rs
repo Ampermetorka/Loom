@@ -274,6 +274,20 @@ fn a_late_or_finished_completion_is_not_shown() {
 }
 
 #[test]
+fn a_short_editor_scrolls_to_the_selected_completion() {
+    let mut page = Page::new("V", 1, "loom");
+    page.send("resized", &[Value::Double(600.), Value::Double(128.), Value::Double(7.5)]);
+    page.complete(0, 1, &["Va", "Vb", "Vc", "Vd", "Ve"]);
+    assert_eq!(field(&page.states["completionFrame"], "h"), &Value::Double(128.));
+    page.press("down", &[]);
+    page.press("down", &[]);
+    assert_eq!(page.told("scroll"), None);
+    page.press("down", &[]);
+    assert_eq!(page.states["selected"], Value::Int(3));
+    assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(40.)][..]));
+}
+
+#[test]
 fn a_new_list_of_completions_starts_at_its_top() {
     let mut page = Page::new("V", 1, "loom");
     let labels: Vec<_> = (0..20).map(|index| format!("V{index}")).collect();

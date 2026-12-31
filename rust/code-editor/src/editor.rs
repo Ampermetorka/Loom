@@ -791,7 +791,7 @@ impl CodeEditor {
     fn reveal_completion(&mut self, page: &mut EditorAnswer) {
         let Some(popup) = &self.popup else { return };
         let top = popup.selected as f64 * CompletionList::ROW_HEIGHT;
-        let height = popup.list.size().height - 8.;
+        let height = popup.list.size().height.min(self.size.height) - 8.;
         self.scroll_list(top.min(self.list_offset.max(top + CompletionList::ROW_HEIGHT - height)), page);
     }
 
