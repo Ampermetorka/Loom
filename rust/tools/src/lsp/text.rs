@@ -146,6 +146,33 @@ impl Text {
         (self.text.len(), false)
     }
 
+    fn replace_breaks(
+        &mut self,
+        first: usize,
+        last: usize,
+        mut byte: usize,
+        mut offset: usize,
+        new: &str,
+    ) -> usize {
+        let mut current = self.lines[first];
+        let suffix = self.lines.len() - last;
+        let breaks = new.split_inclusive('\n').filter_map(|part| {
+            let content = part.strip_suffix('\n')?;
+            byte += part.len();
+            offset += part.encode_utf16().count();
+            current.end = offset - 1 - usize::from(content.ends_with('\r'));
+            let line = current;
+            current.byte = byte;
+            current.start = offset;
+            Some(line)
+        });
+        self.lines.splice(first..last, breaks);
+        let changed = self.lines.len() - suffix;
+        self.lines[changed].byte = current.byte;
+        self.lines[changed].start = current.start;
+        changed
+    }
+
     pub fn replace(&mut self, from: Position, to: Position, new: &str) -> bool {
         let start = self.offset(from);
         let end = self.offset(to);
@@ -153,8 +180,9 @@ impl Text {
             return false;
         }
         let line = self.line(start);
+        let last = self.line(end);
         let (a, split_a) = self.boundary(start, self.lines[line]);
-        let (b, split_b) = self.boundary(end, self.lines[self.line(end)]);
+        let (b, split_b) = self.boundary(end, self.lines[last]);
         let after = if split_b {
             b + self.text[b..].chars().next().unwrap().len_utf8()
         } else {
@@ -176,19 +204,26 @@ impl Text {
             self.text.replace_range(a..b, new);
             let units = new.encode_utf16().count();
             let removed = end - start;
-            if end <= self.lines[line].end
+            let changed = if line == last
                 && !new.contains(['\r', '\n'])
                 && self.lines[line].end - self.lines[line].start + units > removed
             {
-                self.units = self.units - removed + units;
-                self.lines[line].end = self.lines[line].end - removed + units;
-                for l in &mut self.lines[line + 1..] {
-                    l.start = l.start - removed + units;
-                    l.end = l.end - removed + units;
-                    l.byte = l.byte - (b - a) + new.len();
-                }
+                line
+            } else if self.has_bare_cr
+                || new.len() >= self.text.len() / 2
+                || new.split('\r').skip(1).any(|part| !part.starts_with('\n'))
+            {
+                self.index();
+                return true;
             } else {
-                self.index()
+                self.replace_breaks(line, last, a, start, new)
+            };
+            self.units = self.units - removed + units;
+            self.lines[changed].end = self.lines[changed].end - removed + units;
+            for l in &mut self.lines[changed + 1..] {
+                l.start = l.start - removed + units;
+                l.end = l.end - removed + units;
+                l.byte = l.byte - (b - a) + new.len();
             }
         }
         true

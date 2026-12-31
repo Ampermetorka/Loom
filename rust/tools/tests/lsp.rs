@@ -280,6 +280,16 @@ fn a_split_terminator_does_not_count_toward_the_header_limit() {
     );
 }
 
+fn check_positions(edited: &Text) {
+    let rebuilt = Text::new(edited.as_str().into());
+    assert_eq!(edited.units(), rebuilt.units());
+    for unit in 0..=rebuilt.units() {
+        let position = rebuilt.position(unit);
+        assert_eq!(edited.position(unit), position);
+        assert_eq!(edited.offset(position), rebuilt.offset(position));
+    }
+}
+
 #[test]
 fn edits_as_ranges_give_the_same_text_as_the_whole_text() {
     let mut state = 2861u64;
@@ -325,6 +335,7 @@ fn edits_as_ranges_give_the_same_text_as_the_whole_text() {
             expected
         );
         assert_eq!(content.units(), expected.len());
+        check_positions(&content);
         if expected.len() > 60 {
             content = Text::new(String::new());
             expected.clear()
@@ -345,6 +356,22 @@ fn edits_as_ranges_give_the_same_text_as_the_whole_text() {
         }),
         5
     );
+}
+
+#[test]
+fn inserting_and_joining_lines_keeps_the_surrounding_positions() {
+    for text in ["α🙂\na\r\n\n👩‍👧", "\r🙂\nα\r\nb\r", "a\nb\nc\n"] {
+        let original = Text::new(text.into());
+        for start in 0..=original.units() {
+            for end in start..=original.units() {
+                for new in ["", "🙂", "\r", "\n", "\r\n", "a\r\nb\nc", "\n\n"] {
+                    let mut edited = original.clone();
+                    assert!(edited.replace(original.position(start), original.position(end), new));
+                    check_positions(&edited);
+                }
+            }
+        }
+    }
 }
 
 #[test]
