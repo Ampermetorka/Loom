@@ -146,10 +146,10 @@ impl MediaPlayers {
         image
     }
 
-    pub(crate) fn reserve_frame(&mut self, element: u64, name: &str, size: [u32; 2], scale: f64, ink: u32, emits: bool) -> HostPicture {
+    pub(crate) fn reserve_frame(&mut self, element: u64, name: &str, size: [u32; 2], scale: f64, ink: u32, emits: bool, in_view: bool) -> HostPicture {
         let live = (self.is_active || self.options & 1 != 0) && !emits
-            && MediaSource::read(name).is_some_and(|s| s.has("loop") && !s.has("tint") && !s.has("paused"));
-        let outline = self.options & 2 != 0 && size.into_iter().all(|v| (1..=2048).contains(&v))
+            && MediaSource::read(name).is_some_and(|s| !s.has("paused"));
+        let outline = in_view && self.options & 2 != 0 && size.into_iter().all(|v| (1..=2048).contains(&v))
             && loom_render::motion::frame_key(name).is_some();
         if !live && !outline { return HostPicture::default(); }
         let ink = if outline { ink } else { 0 };
@@ -165,6 +165,7 @@ impl MediaPlayers {
         if image.id != 0 {
             super::hosted::set_playing(image.id);
             let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
+            cycle.ahead = !in_view;
             if outline {
                 cycle.outline = slot.picture.0;
                 cycle.reduced = self.options & 4 != 0 || !(self.is_active || self.options & 1 != 0);

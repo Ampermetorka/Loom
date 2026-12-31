@@ -3091,6 +3091,45 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
 }
 
 #[test]
+fn a_cold_one_shot_takes_its_first_picture_on_the_next_turn() { first_picture_of_a_one_shot(r#"Media("frames:k:once").frame(width: 16, height: 16)"#, 0); }
+
+#[test]
+fn a_one_shot_that_cannot_play_alone_draws_the_page_only_for_its_answers() { first_picture_of_a_one_shot(r#"Media("frames:k:once").frame(width: 16, height: 16).opacity(0.5)"#, 1); }
+
+fn first_picture_of_a_one_shot(document: &'static str, pages: u32) {
+    use media::frame_pictures::*;
+    let _guard = exclusive();
+    let page = Page { document, open: |doc, scale, flags| {
+        let id = open_words(doc, scale, flags);
+        loom_frames_never_key(id, true, false, false);
+        id
+    }, ..PAGE };
+    let mut stand = PageStand::new(page, 1.);
+    let before = stand.0.pixels();
+    let start = stand.0.painted();
+    let mut key = [0u8; 16];
+    let ask = loom_frames_take_ask(key.as_mut_slice().into());
+    assert_eq!(ask.kind, 1);
+    loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, 2, 10, false);
+    stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+    emoji_tick(&mut stand, 1);
+    let ask = loom_frames_take_ask(key.as_mut_slice().into());
+    assert_eq!((ask.kind, ask.count), (2, 2));
+    let mut pixels = vec![255u8; (ask.width * ask.height * 8) as usize];
+    pixels[0] = 0;
+    assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
+    stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+    assert_eq!(stand.0.painted().0 - start.0, pages);
+    emoji_tick(&mut stand, 2);
+    assert_eq!(stand.0.painted().0 - start.0, pages * 2);
+    let green = stand.0.pixels();
+    assert!(before != green);
+    stand.0.repaint();
+    assert!(stand.0.pixels() == green);
+    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+}
+
+#[test]
 fn a_waiting_sticker_that_cannot_play_alone_leaves_the_others_playing_without_the_page() {
     use media::frame_pictures::*;
     let _guard = exclusive();

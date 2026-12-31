@@ -142,6 +142,7 @@ struct Clock {
 }
 
 struct Element {
+    name: String,
     clock: ClockId,
     frame: FrameKey,
     picture: Option<(FrameKey, usize)>,
@@ -409,7 +410,8 @@ impl<P> FrameStore<P> {
         if is_broken {
             shown.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
         }
-        self.elements.insert(element, Element { clock: id, frame, picture, index, ahead, turn, told, has_failed });
+        let name = self.elements.remove(&element).map(|known| known.name).filter(|known| known == name).unwrap_or_else(|| name.to_owned());
+        self.elements.insert(element, Element { name, clock: id, frame, picture, index, ahead, turn, told, has_failed });
         shown
     }
 
@@ -800,16 +802,16 @@ impl<P> FrameStore<P> {
         self.elements.iter().filter_map(|(&id, item)| (item.frame == *frame).then_some(id)).collect()
     }
 
-    pub fn start_loop(&mut self, owner: u64, element: u64, now: f64) -> Option<bool> {
+    pub fn start_clip(&mut self, owner: u64, element: u64, now: f64, is_shown: bool) -> Option<bool> {
         let item = self.elements.get(&(owner, element))?;
-        let ClockId::Shared(_, name) = &item.clock else { return None };
-        if item.picture.is_some() || self.info(&item.frame.key).is_none() { return None; }
-        let (name, width, height) = (name.clone(), item.frame.width, item.frame.height);
+        let info = self.info(&item.frame.key)?;
+        if item.picture.is_some() || info.tintable && MediaSource::read(&item.name)?.has("tint") { return None; }
+        let (name, width, height) = (item.name.clone(), item.frame.width, item.frame.height);
 
         let request = self.request;
         let previous = (self.now, self.is_active, self.is_reduced);
         (self.now, self.is_active, self.is_reduced) = (now, true, false);
-        self.show(owner, element, &name, width, height, true);
+        self.show(owner, element, &name, width, height, is_shown);
         (self.now, self.is_active, self.is_reduced) = previous;
         Some(self.request != request)
     }
@@ -1564,6 +1566,27 @@ mod tests {
         answer(&mut store);
         let shown = pass(&mut store, 0.41, &[(1, once, 8)]).remove(0);
         assert_eq!((shown.index, shown.events), (Some(0), vec![MediaEvent::Loaded { frames: 60 }]));
+    }
+
+    #[test]
+    fn a_clip_ahead_of_the_view_shows_its_first_picture_and_starts_only_when_it_is_seen() {
+        for name in ["frames:a:once", "frames:a:loop", "frames:a:once:count=2:end=first:tint"] {
+            let mut store: FrameStore = FrameStore::default();
+            store.begin(0, 0., true, false);
+            store.show(0, 1, name, 8, 8, false);
+            store.end(0);
+            store.opened("a", FrameInfo { width: 8, height: 8, frames: 60, rate: 60, tintable: false });
+            assert_eq!(store.start_clip(0, 1, 0.1, false), Some(true));
+            answer(&mut store);
+            assert_eq!(store.start_clip(0, 1, 0.2, false), Some(false));
+            assert!(store.pixels(0, 1).is_some());
+            assert_eq!(store.stream_frame(0, 1, 5.).map(|(_, wait, _)| wait), Some(f64::INFINITY));
+            for (now, index) in [(6., 0), (6.02, 1)] {
+                let shown = pass(&mut store, now, &[(1, name, 8)]).remove(0);
+                answer(&mut store);
+                assert_eq!(shown.index, Some(index), "{name} at {now}");
+            }
+        }
     }
 
     #[test]

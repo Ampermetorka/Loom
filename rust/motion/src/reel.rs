@@ -361,7 +361,8 @@ impl<P> FrameStore<P> {
         }
         let turn = self.turns.get(&owner).copied().unwrap_or(0);
         if !moving { self.budget.stills += width as usize * 4 * height as usize; }
-        self.elements.insert(at, Element { clock: id, frame: frame.clone(), picture: None, index: None, ahead, turn, told, has_failed });
+        let name = self.elements.remove(&at).map(|known| known.name).filter(|known| known == name).unwrap_or_else(|| name.to_owned());
+        self.elements.insert(at, Element { name, clock: id, frame: frame.clone(), picture: None, index: None, ahead, turn, told, has_failed });
         if let Some((first, step, mut count)) = ask {
             let size = frame.width as usize * 4 * frame.height as usize;
             let flight = self.in_flight();

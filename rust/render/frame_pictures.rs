@@ -144,13 +144,14 @@ pub(crate) struct ResidentLoop {
     pub notified: bool,
     pub reduced: bool,
     pub restages: bool,
+    pub ahead: bool,
     pub reports: bool,
     pub arrival: Option<f64>,
 }
 
 impl ResidentLoop {
     pub fn new(owner: u64, element: u64) -> Self {
-        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, reports: false, arrival: None }
+        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, ahead: false, reports: false, arrival: None }
     }
 
     pub fn silhouette(self) -> Option<std::sync::Arc<gpui::RenderImage>> {
@@ -173,7 +174,7 @@ impl ResidentLoop {
     pub fn sample(self, elapsed: f64) -> Option<(u32, f64)> {
         let (id, wait, asked) = STORE.with_borrow_mut(|store| {
             let time = self.start + elapsed;
-            let started = store.start_loop(self.owner, self.element, time);
+            let started = store.start_clip(self.owner, self.element, time, !self.ahead);
             if let Some((picture, wait, asked)) = store.stream_frame(self.owner, self.element, time) {
                 return Some((picture.0.id, wait, asked || started == Some(true)));
             }
@@ -378,7 +379,7 @@ fn outlines_follow_the_visible_reservation_and_never_replace_a_real_frame() {
     let show = |players: &mut MediaPlayers, name: &str, now: f64, ink| {
         players.begin(now, true, [9].into_iter());
         let mut slot = players.frame_picture(9, 0, name, [16, 16], false, true);
-        if slot.id == 0 { slot = players.reserve_frame(9, name, [16, 16], 1., ink, false); }
+        if slot.id == 0 { slot = players.reserve_frame(9, name, [16, 16], 1., ink, false, true); }
         players.finish_frames();
         slot.id
     };

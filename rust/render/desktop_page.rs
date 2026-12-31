@@ -310,8 +310,9 @@ impl NativePage {
                     && place.y < snapshot.viewport.height && place.y + place.height > 0.;
                 let size = media_pixels(requested, scale);
                 let image = players.frame_picture(element, layer.instance, &slot.source, size, emits, in_view);
-                if image.id == 0 && in_view && !media.held {
-                    players.reserve_frame(element, &slot.source, size, scale, packed(snapshot.layout.theme.token("text"), 1.), emits || style.tint.shown().is_some())
+                if image.id == 0 && !media.held {
+                    let is_painted = style.tint.shown().is_some() && !loom_render::motion::MediaSource::read(&slot.source).is_some_and(|source| source.has("tint"));
+                    players.reserve_frame(element, &slot.source, size, scale, packed(snapshot.layout.theme.token("text"), 1.), emits || is_painted, in_view)
                 } else { image }
             } else {
                 pictures.slot(&slot.source, mode, requested.width, requested.height, scale, snapshot.seconds, current)
@@ -519,7 +520,7 @@ impl NativePage {
                     let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
                     let size = [pixels(reel.frame.width), pixels(reel.frame.height)];
                     let image = players.frame_picture(element, 0, &reel.name, size, false, true);
-                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size, scale, reel.ink, false) } else { image };
+                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size, scale, reel.ink, false, true) } else { image };
                     handle = image.id;
                     let tinted = loom_render::motion::MediaSource::read(&reel.name).is_some_and(|source| source.has("tint"));
                     tint = (image.id != 0 && tinted && !image.is_inked()).then_some(reel.ink);
