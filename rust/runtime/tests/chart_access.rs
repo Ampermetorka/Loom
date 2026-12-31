@@ -124,6 +124,13 @@ fn a_chart_is_told_with_its_kind_and_the_number_of_its_series() {
 }
 
 #[test]
+fn a_loading_chart_is_told_in_the_readers_language() {
+    let mut charts = Charts::open_in(BOUND, &[("VoiceOver.Common.Loading", "Lädt")]);
+    charts.set(OPTIONS, Input::Record(&[("loading", Input::Bool(true))]));
+    assert_eq!(charts.said(Role::Image), "Chart: Lädt");
+}
+
+#[test]
 fn the_range_is_made_shorter_longer_and_whole() {
     let mut charts = Charts::open(BOUND);
     assert_eq!(charts.offered(Role::Slider), PERIODS);

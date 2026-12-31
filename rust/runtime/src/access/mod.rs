@@ -588,7 +588,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                         } else {
                             self.string(e, key::CHART_TYPE)?
                         };
-                        charts::plot(values, options, &kind, count)?
+                        charts::plot(self.session, options, &kind, count)?
                     }
                 };
                 if unnamed {

@@ -1,5 +1,6 @@
-use super::{as_string, items, named};
+use super::{as_string, items, named, time_fields::word};
 use crate::model::Value;
+use crate::session::Session;
 use crate::values::{Error, Result, Values};
 
 const SERIES_LIMIT: usize = 256;
@@ -48,13 +49,13 @@ fn type_name(raw: &str) -> &'static str {
     }
 }
 
-pub fn plot(values: Values<'_>, value: Value, kind: &str, count: Option<usize>) -> Result<Said> {
-    let found = options(values, value, 0)?;
+pub fn plot(session: &Session<'_>, value: Value, kind: &str, count: Option<usize>) -> Result<Said> {
+    let found = options(session.values(), value, 0)?;
     let label = if found.title.is_empty() { "Chart".to_owned() } else { found.title };
     let said = if !found.error.is_empty() {
         found.error
     } else if found.loading {
-        "Loading".to_owned()
+        word(session, "Loading")
     } else {
         let name = type_name(kind);
         count.map_or_else(|| name.to_owned(), |count| format!("{name}, {count} series"))
