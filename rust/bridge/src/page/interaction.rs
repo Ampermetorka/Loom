@@ -8523,6 +8523,27 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_time_picker_ignores_keycaps_and_marked_digits_between_two_digits() {
+        let id = open(
+            r#"state time = ["hours": 9, "minutes": 5]
+            state log = ""
+            TimePicker(time: time).frame(width: 120, height: 30)
+                .onChange { time = newValue; log = log + "\(newValue.hours):\(newValue.minutes) " }"#,
+        );
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("⓵"));
+        assert_eq!(slot(id, 1), "1:5 ");
+        for text in ["1\u{fe0f}\u{20e3}", "3\u{301}", "²\u{301}"] {
+            assert_eq!(type_field(id, Typed::Text(text)), 0, "typed {text}");
+            assert_eq!(type_field(id, Typed::Paste(text)), 0, "pasted {text}");
+        }
+        type_field(id, Typed::Paste("٧"));
+        type_field(id, Typed::Text("4"));
+        assert_eq!(slot(id, 1), "1:5 17:5 17:4 ");
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_time_picker_keeps_its_first_digit_when_a_view_comes_above_it() {
         let source = |handler| {
             format!(

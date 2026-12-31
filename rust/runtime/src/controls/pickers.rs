@@ -474,7 +474,7 @@ impl TimePicker {
         let Some((cluster, g)) = it.next() else {
             return Ok(None);
         };
-        if it.next().is_some() {
+        if it.next().is_some() || cluster.chars().nth(1).is_some() {
             return Ok(None);
         }
         Ok(g.decimal.or_else(|| cluster.chars().next().and_then(whole_number_digit))
