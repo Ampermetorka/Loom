@@ -9,6 +9,7 @@ public final class LoomModalTransition {
     public static let allCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
 
     static var shadowRadius: CGFloat { NavigationLayout.shadowRadius }
+    static let trackCapacity = 181
 
     struct Skin {
         let contents: CGImage?
@@ -77,20 +78,24 @@ public final class LoomModalTransition {
         controlLayer.zPosition = 1
     }
 
-    func start() {
+    func start(_ track: LoomModalTrack, _ frames: [ModalMorphFrame]) {
         let reveal = views.attach(controlLayer, prepare: landingLayer == nil ? settings.prepareViews : nil)
         views.holdContent()
-        play()
+        play(track, frames)
         reveal()
         views.hideModal()
     }
 
     public func retarget(to modal: CGRect, contentSize: CGSize) {
         let size = views.contentSize == nil ? modal.size : contentSize
-        let next = player.use { loom_modal_redirect($0, .init(modal), .init(width: size.width, height: size.height), playedTime, style.shadow) }
-        guard next.valid else { return }
-        views.resize(to: modal, contentSize: CGSize(width: next.content.width, height: next.content.height))
-        play()
+        let capacity = Self.trackCapacity
+        var frames = Array(repeating: ModalMorphFrame(), count: capacity)
+        let track = player.use {
+            loom_modal_redirect($0, .init(modal), .init(width: size.width, height: size.height), playedTime, settings.durationScale(), style.shadow, &frames, capacity)
+        }
+        guard track.count > 0 else { return }
+        views.resize(to: modal, contentSize: CGSize(width: frames[0].content.width, height: frames[0].content.height))
+        play(track, Array(frames.prefix(track.count)))
     }
 
     private var playedTime: Double {
@@ -98,21 +103,7 @@ public final class LoomModalTransition {
         return views.bubble.convertTime(CACurrentMediaTime(), from: nil) - move.beginTime
     }
 
-    private func track() -> (LoomModalTrack, [ModalMorphFrame]) {
-        let scale = settings.durationScale()
-        var frames = Array(repeating: ModalMorphFrame(), count: 128)
-        func read(_ capacity: Int) -> LoomModalTrack { player.use { loom_modal_track($0, scale, &frames, capacity) } }
-        var track = read(frames.count)
-        if track.count > frames.count {
-            frames = Array(repeating: ModalMorphFrame(), count: track.count)
-            track = read(track.count)
-        }
-        return (track, Array(frames.prefix(track.count)))
-    }
-
-    private func play() {
-        let (track, frames) = track()
-        guard !frames.isEmpty else { return }
+    private func play(_ track: LoomModalTrack, _ frames: [ModalMorphFrame]) {
         let bubble = views.bubble, shadow = views.shadow, anchor = bubble.anchorPoint
         let keyTimes = frames.map { NSNumber(value: $0.fraction) }
         func keyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {

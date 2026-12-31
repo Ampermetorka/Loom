@@ -26,9 +26,10 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
                                     borderWidth: request.borderWidth, backgroundAlpha: request.background?.alpha, hasControl: request.image != nil)
         let size = request.liveContent.frame.size
         let landing = live.map { LoomModalLanding(frame: .init(request.control), viewport: .init(host.convert($0.host.viewport ?? $0.host.bounds, from: $0.host)), origin: .init(x: 0, y: 0), unit: .init(x: 1, y: 1), live: true) }
-        let answer = loom_modal_player(style, .init(request.control), .init(request.modal), request.opening, .init(request.startingFrame ?? .zero),
-            request.startingFrame != nil, .init(width: size.width, height: size.height), .init(x: 0.5, y: 0.5), landing ?? .init(), reducesMotion)
-        guard let player = try? LoomBridgeObject(answer) else { return nil }
+        var frame = ModalMorphFrame()
+        let start = loom_modal_player(style, .init(request.control), .init(request.modal), request.opening, .init(request.startingFrame ?? .zero),
+            request.startingFrame != nil, .init(width: size.width, height: size.height), .init(x: 0.5, y: 0.5), landing ?? .init(), reducesMotion, false, 1, &frame, 1)
+        guard let player = try? LoomBridgeObject(start.answer) else { return nil }
         (self.request, self.player, content, landingPlace) = (request, player, request.liveContent, live?.layer.position)
         opens = request.opening
         hostDim = live != nil && host.backgroundColor.alpha > 0 ? host.backgroundColor : nil
@@ -45,7 +46,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         lens.takeSubview(content)
         content.frame = CGRect(origin: .zero, size: content.frame.size)
         live?.layer.isHidden = false
-        show(player.use { loom_modal_advance($0, 0, false, NavigationLayout.shadowOpacity) }.frame)
+        show(frame)
         LoomHostMotion.play(self)
     }
 
@@ -55,7 +56,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     var presentedOpeningFrame: CGRect? { opens && shown.width > 0 ? shown : nil }
 
     func advance(to time: TimeInterval) -> Bool {
-        let tick = player.use { loom_modal_advance($0, time, true, NavigationLayout.shadowOpacity) }
+        let tick = player.use { loom_modal_advance($0, time, NavigationLayout.shadowOpacity) }
         guard tick.frame.valid else { return false }
         show(tick.frame)
         guard tick.completed else { return true }
@@ -72,10 +73,11 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     }
 
     func retarget(to modal: CGRect, contentSize: CGSize) {
-        let frame = player.use {
-            loom_modal_redirect($0, .init(modal), .init(width: contentSize.width, height: contentSize.height), LoomHostMotion.now(), NavigationLayout.shadowOpacity)
+        var frame = ModalMorphFrame()
+        let track = player.use {
+            loom_modal_redirect($0, .init(modal), .init(width: contentSize.width, height: contentSize.height), LoomHostMotion.now(), 1, NavigationLayout.shadowOpacity, &frame, 1)
         }
-        guard frame.valid else { return }
+        guard track.count > 0 else { return }
         show(frame)
         content.frame = CGRect(origin: .zero, size: contentSize)
     }

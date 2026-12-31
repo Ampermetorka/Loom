@@ -68,13 +68,14 @@ pub fn answer(d: [f64; 21]) -> Vec<f64> {
             style,
             landing,
             reduced: i % 9 == 1,
+            keyframes: false,
         }) else {
             return vec![];
         };
         let target = Rect::new(d[17], d[18], d[19], d[20]);
         let mut result = parts(player.presented_opening_frame().unwrap_or_default()).to_vec();
         let retarget =
-            player.retarget(target, loom_motion::Size { width: d[10], height: target.height() }, 0.).is_some();
+            player.retarget(target, loom_motion::Size { width: d[10], height: target.height() }, 0., 1., 1).is_some();
         result.extend([retarget as u8 as f64, player.content_size().width, player.content_size().height]);
         for time in [1., 1. + d[10] / 3., 3.] {
             let running = player.advance(time).is_some_and(|t| !t.completed);

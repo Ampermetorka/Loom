@@ -184,8 +184,13 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
 
     func testASourceComesBeforeARegion() {
         recordMorphs()
-        _ = present(source: { [source] in source }, region: { [window] in .init(view: window.root, rect: CGRect(x: 0, y: 0, width: 9, height: 9)) })
+        var asked = false
+        _ = present(source: { [source] in source }, region: { [window] in
+            asked = true
+            return .init(view: window.root, rect: CGRect(x: 0, y: 0, width: 9, height: 9))
+        })
         XCTAssertEqual(morphs.map(\.request.control), [CGRect(x: 40, y: 500, width: 80, height: 30)])
+        XCTAssertFalse(asked)
     }
 
     func testASourceThatIsGoneClosesTheUsualWay() {
@@ -226,6 +231,9 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
         pass(1)
         XCTAssertTrue(content.isDetached)
         XCTAssertNil(modal.rootView.window)
+        var holds: [Bool] = []
+        _ = present(region: { [source] in .init(view: source, rect: source.bounds, onHold: { holds.append($0) }) })
+        XCTAssertTrue(holds.isEmpty)
     }
 
     func testMenuSnapshotMorphsTheNextModalOnce() throws {
@@ -304,14 +312,14 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
     private struct SharedMotion {
         let player: LoomBridgeObject, duration: Double
 
-        func sample(at fraction: Double) -> ModalMorphFrame { player.use { loom_modal_advance($0, duration * fraction, true, 0).frame } }
+        func sample(at fraction: Double) -> ModalMorphFrame { player.use { loom_modal_advance($0, duration * fraction, 0).frame } }
     }
 
     private func motion(opening: Bool, control: CGRect, modal: CGRect) -> SharedMotion {
         let style = ModalMorphStyle(cornerRadius: 0, controlCornerRadius: 0, controlCorners: 0, borderWidth: 0, backgroundAlpha: 1, hasControl: false)
-        let player = try! LoomBridgeObject(loom_modal_player(style, .init(control), .init(modal), opening, .init(modal), false, .init(width: modal.width, height: modal.height), .init(), .init(), false))
         var frame = ModalMorphFrame()
-        return SharedMotion(player: player, duration: player.use { loom_modal_track($0, 1, &frame, 0).duration })
+        let start = loom_modal_player(style, .init(control), .init(modal), opening, .init(modal), false, .init(width: modal.width, height: modal.height), .init(), .init(), false, true, 1, &frame, 1)
+        return SharedMotion(player: try! LoomBridgeObject(start.answer), duration: start.track.duration)
     }
 
     private let control = CGRect(x: 40, y: 500, width: 80, height: 30)

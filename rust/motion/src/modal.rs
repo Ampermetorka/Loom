@@ -1,5 +1,4 @@
 pub mod order;
-pub mod presentation;
 pub mod resize;
 
 use crate::curve::{settle, spring_remaining, spring_response};
@@ -326,7 +325,7 @@ impl Morph {
         motion: &'a ModalMotion,
         count: usize,
     ) -> impl DoubleEndedIterator<Item = ModalMorphFrame> + 'a {
-        (0..count).map(move |i| self.frame(motion, i as f64 / count.saturating_sub(1) as f64))
+        (0..count).map(move |i| self.frame(motion, i as f64 / count.saturating_sub(1).max(1) as f64))
     }
     pub fn frame(&self, motion: &ModalMotion, fraction: f64) -> ModalMorphFrame {
         let (rect, p) = motion.sample(fraction);
@@ -452,6 +451,7 @@ pub struct ModalMorphPlayer {
     run: ModalMorphRun,
     start: Option<f64>,
     scale: f64,
+    keyframes: bool,
     shown: Rect,
     playing: bool,
 }
@@ -477,11 +477,12 @@ pub struct PlayerConfig {
     pub style: ModalMorphStyle,
     pub landing: Option<Landing>,
     pub reduced: bool,
+    pub keyframes: bool,
 }
 
 impl ModalMorphPlayer {
     pub fn new(config: PlayerConfig) -> Option<Self> {
-        let PlayerConfig { opening, control, modal, starting, size, anchor, style, landing, reduced } = config;
+        let PlayerConfig { opening, control, modal, starting, size, anchor, style, landing, reduced, keyframes } = config;
         if !ModalMorphRun::can_start(reduced, ModalMorphRun::moves_content(size), control, modal) {
             return None;
         }
@@ -490,7 +491,7 @@ impl ModalMorphPlayer {
         let motion = ModalMotion::transition(control, modal, opening, starting);
         let shown = motion.sample(0.).0;
         run.play(motion);
-        Some(Self { morph, run, start: None, scale: 1., shown, playing: true })
+        Some(Self { morph, run, start: None, scale: 1., keyframes, shown, playing: true })
     }
     pub fn set_shadow_opacity(&mut self, opacity: f64) {
         self.morph.style.shadow_opacity = opacity;
@@ -501,23 +502,30 @@ impl ModalMorphPlayer {
     pub fn content_size(&self) -> Size {
         self.morph.content_size
     }
-    pub fn first(&self) -> Option<ModalMorphFrame> {
-        Some(self.morph.frame(self.run.motion()?, 0.))
-    }
-    pub fn retarget(&mut self, modal: Rect, size: Size, now: f64) -> Option<ModalMorphFrame> {
+    pub fn retarget(
+        &mut self,
+        modal: Rect,
+        size: Size,
+        now: f64,
+        scale: f64,
+        capacity: usize,
+    ) -> Option<Track<impl Iterator<Item = ModalMorphFrame> + '_>> {
         let next =
             self.run.retargeted(modal, springs(true), || self.start.map_or(0., |t| elapsed(now, t, self.scale)))?;
         self.morph.content_size = content_size(size);
-        self.start = None;
+        self.shown = next.sample(0.).0;
         self.run.play(next);
-        let frame = self.first()?;
-        self.shown = frame.rect;
-        Some(frame)
+        self.track(scale, capacity)
     }
-    pub fn track(&mut self, scale: f64) -> Option<Track<impl Iterator<Item = ModalMorphFrame> + '_>> {
-        (self.start, self.scale) = (Some(0.), scale);
+    pub fn track(
+        &mut self,
+        scale: f64,
+        capacity: usize,
+    ) -> Option<Track<impl Iterator<Item = ModalMorphFrame> + '_>> {
+        (self.start, self.scale) = (self.keyframes.then_some(0.), scale);
         let motion = self.run.motion()?;
         let (duration, count) = motion.playback(scale);
+        let count = count.min(capacity);
         Some(Track { duration, count, generation: self.run.generation, frames: self.morph.frames(motion, count) })
     }
     pub fn end(&mut self, generation: u64) -> (Stop, Option<Finish>) {

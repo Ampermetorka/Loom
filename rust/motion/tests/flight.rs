@@ -182,14 +182,15 @@ fn testEveryOpeningAndClosingFrameKeepsThePictureShape() {
                     style,
                     landing: viewport.map(|v| Landing::new(C, v)),
                     reduced: false,
+                    keyframes: false,
                 })
                 .unwrap();
-                check(player.first().unwrap());
+                check(player.track(1., 1).unwrap().frames.next().unwrap());
                 for i in 0..=181 {
                     let tick = player.advance(i as f64 / 120.).unwrap();
                     check(tick.frame);
                     if i == 3 && opening {
-                        check(player.retarget(TARGET, TARGET.size, 0.025).unwrap())
+                        check(player.retarget(TARGET, TARGET.size, 0.025, 1., 1).unwrap().frames.next().unwrap())
                     }
                     if tick.completed {
                         assert_eq!(tick.finish.is_some(), opening || viewport.is_some());
@@ -395,18 +396,22 @@ fn testOnlyARunningOpeningMorphIsRetargeted() {
     r.play(motion(false));
     no(&r, TARGET)
 }
-fn player(opening: bool, landing: Option<Landing>) -> ModalMorphPlayer {
+fn config(opening: bool, landing: Option<Landing>, keyframes: bool) -> PlayerConfig {
     let Morph { style, anchor, .. } = morph();
-    let config =
-        PlayerConfig { opening, control: C, modal: M, starting: None, size: M.size, anchor, style, landing, reduced: false };
-    ModalMorphPlayer::new(config).unwrap()
+    let (control, modal, size) = (C, M, M.size);
+    PlayerConfig { opening, control, modal, starting: None, size, anchor, style, landing, reduced: false, keyframes }
 }
-fn track(player: &mut ModalMorphPlayer, scale: f64) -> (f64, u64, Vec<ModalMorphFrame>) {
-    let track = player.track(scale).unwrap();
+fn player(opening: bool, landing: Option<Landing>) -> ModalMorphPlayer {
+    ModalMorphPlayer::new(config(opening, landing, true)).unwrap()
+}
+fn played<F: Iterator<Item = ModalMorphFrame>>(track: Track<F>) -> (f64, u64, Vec<ModalMorphFrame>) {
     let (duration, count, generation) = (track.duration, track.count, track.generation);
     let frames: Vec<_> = track.frames.collect();
     assert_eq!(frames.len(), count);
     (duration, generation, frames)
+}
+fn track(player: &mut ModalMorphPlayer, scale: f64) -> (f64, u64, Vec<ModalMorphFrame>) {
+    played(player.track(scale, usize::MAX).unwrap())
 }
 #[test]
 fn a_track_holds_every_frame_of_the_flight() {
@@ -450,16 +455,48 @@ fn a_track_replaced_by_a_retarget_does_not_finish_the_morph() {
     let mut p = player(true, None);
     let (_, first, _) = track(&mut p, 2.);
     let shown = ModalMotion::transition(C, M, true, None).retargeted(TARGET, 0.1, springs(true));
-    assert!(p.retarget(M, M.size, 0.2).is_none());
-    assert!(p.retarget(Rect::new(0., 0., 0., 9.), M.size, 0.2).is_none());
-    assert!(p.retarget(TARGET, s(0.5, 360.), 0.2).is_some());
+    assert!(p.retarget(M, M.size, 0.2, 1., 512).is_none());
+    assert!(p.retarget(Rect::new(0., 0., 0., 9.), M.size, 0.2, 1., 512).is_none());
+    let (duration, second, frames) = played(p.retarget(TARGET, s(0.5, 360.), 0.2, 1., 512).unwrap());
     assert_eq!(p.content_size(), s(1., 360.));
-    let (duration, second, frames) = track(&mut p, 1.);
     assert_eq!(duration, shown.duration);
     assert_eq!((frames[0].rect, frames[frames.len() - 1].rect), (shown.sample(0.).0, TARGET));
     assert_eq!(p.end(first), (Stop::Outdated, None));
     assert_eq!(p.end(second), (Stop::Finishes, finish(true, true)));
-    assert!(p.retarget(M, M.size, 0.2).is_none())
+    assert!(p.retarget(M, M.size, 0.2, 1., 512).is_none())
+}
+#[test]
+fn a_track_limited_by_capacity_still_ends_on_the_target() {
+    let (duration, _, all) = track(&mut player(true, None), 1.);
+    assert!(all.len() > 9);
+    for capacity in [2, 9, all.len() - 1] {
+        let mut p = player(true, None);
+        let (seconds, _, frames) = played(p.track(1., capacity).unwrap());
+        assert_eq!((seconds, frames.len()), (duration, capacity));
+        assert_eq!((frames[0].rect, frames[0].fraction), (C, 0.));
+        assert_eq!((frames[capacity - 1].rect, frames[capacity - 1].fraction), (M, 1.));
+        let (_, _, next) = played(p.retarget(TARGET, TARGET.size, 0.1, 10., capacity).unwrap());
+        assert_eq!((next.len(), next[capacity - 1].rect), (capacity, TARGET));
+    }
+}
+#[test]
+fn a_track_of_one_frame_is_the_first_frame() {
+    let mut p = player(true, None);
+    let (_, _, frames) = played(p.track(1., 1).unwrap());
+    assert_eq!((frames.len(), frames[0].fraction, frames[0].rect), (1, 0., C));
+    assert_eq!(format!("{:?}", frames[0]), format!("{:?}", morph().frame(&ModalMotion::transition(C, M, true, None), 0.)));
+    assert!(played(p.track(1., 0).unwrap()).2.is_empty())
+}
+#[test]
+fn a_retarget_before_the_first_tick_starts_from_the_control_when_the_host_keeps_time() {
+    let mut p = ModalMorphPlayer::new(config(true, None, false)).unwrap();
+    track(&mut p, 1.);
+    let (_, _, frames) = played(p.retarget(TARGET, TARGET.size, 50., 1., usize::MAX).unwrap());
+    assert_eq!(frames[0].rect, C);
+    assert_eq!(p.presented_opening_frame(), Some(C));
+    assert_eq!(p.advance(50.).unwrap().frame.rect, C);
+    let next = ModalMotion::transition(C, M, true, None).retargeted(TARGET, 0., springs(true));
+    assert_eq!(p.advance(50.1).unwrap().frame.rect, next.sample((50.1 - 50.) / next.duration).0)
 }
 #[test]
 fn a_landing_is_measured_in_the_space_of_the_live_control() {

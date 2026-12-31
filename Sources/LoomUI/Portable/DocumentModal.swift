@@ -555,7 +555,7 @@ public final class LoomDocumentModal: NSObject {
                 self?.morph = nil
             })
         morph = Self.host.morph(request)
-        if loom_modal_flight(morph != nil, false, false, false).restoreContainer {
+        if morph == nil {
             restoreContainer(rootView.containerHost)
         }
     }
@@ -608,7 +608,7 @@ public final class LoomDocumentModal: NSObject {
         applySize(plan.layoutName("initial"), rootView.bounds.size)
         layerMotion = plan["layer"]?.asDouble
         let morphSourceView = plan["source"] == .bool(true) ? stage.morphCandidate() : nil
-        let sourceRegion = loom_modal_flight(false, morphSourceView != nil, plan["region"] == .bool(true), false).selectRegion ? stage.morphRegionCandidate() : nil
+        var sourceRegion: Region?
         let morphStaticSource = plan["snapshot"] == .bool(true) ? morphSnapshot ?? Self.host.snapshot() : nil
         rootView.onParentResize = { [weak self] size in self?.applySize(plan.layoutName("resize"), size) }
 
@@ -627,11 +627,12 @@ public final class LoomDocumentModal: NSObject {
             let shape = Self.host.controlShape(morphSourceView)
             morphOrigin.opened(from: .init(rect: sourceRect, radius: shape.radius, corners: shape.corners), image: sourceImage, landsLive: morphSourceView is LoomMorphLiveLandingSource)
             startMorph(from: displayedRect, image: sourceImage, cornerRadius: shape.radius, corners: shape.corners)
-        } else if let sourceRegion {
-            let sourceRect = rootView.loomView.convert(sourceRegion.rect, from: sourceRegion.view)
-            let sourceImage = Self.host.controlImage(sourceRegion.view, sourceRegion.rect)
-            morphOrigin.opened(from: .init(rect: sourceRect, radius: sourceRegion.cornerRadius, corners: LoomModalMorph.allCorners), image: sourceImage, landsLive: sourceRegion.landingLayer != nil)
-            startMorph(from: sourceRect, image: sourceImage, cornerRadius: sourceRegion.cornerRadius, corners: LoomModalMorph.allCorners)
+        } else if let region = plan["region"] == .bool(true) ? stage.morphRegionCandidate() : nil {
+            sourceRegion = region
+            let sourceRect = rootView.loomView.convert(region.rect, from: region.view)
+            let sourceImage = Self.host.controlImage(region.view, region.rect)
+            morphOrigin.opened(from: .init(rect: sourceRect, radius: region.cornerRadius, corners: LoomModalMorph.allCorners), image: sourceImage, landsLive: region.landingLayer != nil)
+            startMorph(from: sourceRect, image: sourceImage, cornerRadius: region.cornerRadius, corners: LoomModalMorph.allCorners)
         } else if let morphStaticSource {
             let sourceRect = stage.rect(fromScreen: morphStaticSource.screenRect, in: rootView.loomView)
             startMorph(from: sourceRect, image: morphStaticSource.image, cornerRadius: 0, corners: LoomModalMorph.allCorners)
@@ -654,12 +655,12 @@ public final class LoomDocumentModal: NSObject {
             hasAppeared = true
             updateCover()
         }
-        let hold = loom_modal_flight(morph != nil, morphSourceView != nil, sourceRegion?.onHold != nil, false)
-        if hold.holdView, let morphSourceView {
+        guard morph != nil else { return }
+        if let morphSourceView {
             releaseHold = stage.hold(morphSourceView)
-        } else if hold.holdRegion, let onHold = sourceRegion?.onHold {
+        } else if let sourceRegion, let onHold = sourceRegion.onHold {
             releaseHold = { onHold(false) }
-            heldRegionLands = sourceRegion?.landingLayer != nil
+            heldRegionLands = sourceRegion.landingLayer != nil
             onHold(true)
         }
     }

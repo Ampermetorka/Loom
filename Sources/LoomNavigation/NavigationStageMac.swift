@@ -151,14 +151,17 @@ extension LoomModalTransition {
             let ends = [0, 1].map { live.host.point(CGPoint(x: $0, y: $0), from: host) }.map { LoomModalPoint(x: $0.x, y: $0.y) }
             return LoomModalLanding(frame: .init(live.host.rect(control, from: host)), viewport: .init(live.host.visibleBounds), origin: ends[0], unit: ends[1], live: true)
         }
-        guard let player = try? LoomBridgeObject(loom_modal_player(skin.style, .init(control), .init(modal), opening, .init(startingFrame ?? .zero), startingFrame != nil,
-                .init(width: size.width, height: size.height), .init(x: anchor.x, y: anchor.y), landing ?? .init(), settings.reduceMotion())),
+        let capacity = trackCapacity
+        var frames = Array(repeating: ModalMorphFrame(), count: capacity)
+        let start = loom_modal_player(skin.style, .init(control), .init(modal), opening, .init(startingFrame ?? .zero), startingFrame != nil,
+            .init(width: size.width, height: size.height), .init(x: anchor.x, y: anchor.y), landing ?? .init(), settings.reduceMotion(), true, settings.durationScale(), &frames, capacity)
+        guard let player = try? LoomBridgeObject(start.answer),
               let views = ModalMorphViews(host: host, modal: modal, realView: realView, content: content, restore: restoreLiveContent) else {
             completion()
             return nil
         }
         let transition = LoomModalTransition(views, player: player, skin: skin, control: control, opening: opening, landingLayer: liveControl?.layer, settings: settings, completion: completion)
-        transition.start()
+        transition.start(start.track, Array(frames.prefix(start.track.count)))
         return transition
     }
 

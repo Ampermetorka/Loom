@@ -242,11 +242,9 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
-use modal::{order, presentation, resize};
+use modal::{order, resize};
 
 control_calls! {
-    fn loom_modal_flight(started:bool,view:bool,region:bool,live:bool) -> presentation::Flight = Default::default(),
-        presentation::flight(started, view, region, live);
     fn loom_modal_resize(size:Size, animated:bool, opening:bool, place:resize::Place) -> resize::Resize = Default::default(),
         resize::resize(size, animated, opening, place);
     fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
@@ -261,6 +259,19 @@ struct Track {
     duration: f64,
     count: usize,
     generation: u64,
+}
+
+impl Track {
+    fn write(track: modal::Track<impl Iterator<Item = ModalMorphFrame>>, frames: *mut Frame, capacity: usize) -> Self {
+        lend_mut(frames, capacity, |out| out.into_iter().flatten().zip(track.frames).for_each(|(out, frame)| *out = frame.into()));
+        Self { duration: track.duration, count: track.count, generation: track.generation }
+    }
+}
+
+#[repr(C)]
+struct Start {
+    answer: crate::LoomBridgeAnswer,
+    track: Track,
 }
 
 #[repr(C)]
@@ -297,26 +308,22 @@ fn player<T: Default>(id: u64, sample: impl FnOnce(&mut ModalMorphPlayer) -> T) 
 control_calls! {
     fn loom_modal_displayed(bounds:Rect, layer:Size, anchor:Point, a:f64, b:f64, c:f64, d:f64, tx:f64, ty:f64) -> Rect = bounds,
         modal::displayed_bounds(bounds, layer, anchor, [a, b, c, d, tx, ty]);
-    fn loom_modal_player(style:Style, control:Rect, modal:Rect, opening:bool, start:Rect, starting:bool, size:Size, anchor:Point, landing:LandingPlace, reduced:bool) -> crate::LoomBridgeAnswer = crate::FAILED_ANSWER, {
-        let config = PlayerConfig { opening, control, modal, starting: starting.then_some(start), size, anchor, style: style.into(), landing: landing.into(), reduced };
-        crate::keep(|_| 0, || ModalMorphPlayer::new(config).map(Mutex::new))
+    fn loom_modal_player(style:Style, control:Rect, modal:Rect, opening:bool, start:Rect, starting:bool, size:Size, anchor:Point, landing:LandingPlace, reduced:bool, keyframes:bool, scale:f64, frames:*mut Frame, capacity:usize) -> Start = Start { answer: crate::FAILED_ANSWER, track: Track::default() }, {
+        let config = PlayerConfig { opening, control, modal, starting: starting.then_some(start), size, anchor, style: style.into(), landing: landing.into(), reduced, keyframes };
+        let mut track = Track::default();
+        let answer = crate::keep(|_| 0, || {
+            let mut player = ModalMorphPlayer::new(config)?;
+            track = player.track(scale, capacity).map(|first| Track::write(first, frames, capacity))?;
+            Some(Mutex::new(player))
+        });
+        Start { answer, track }
     };
-    fn loom_modal_track(id:u64, scale:f64, frames:*mut Frame, capacity:usize) -> Track = Track::default(), player(id, |p| {
-        let Some(track) = p.track(scale) else { return Track::default() };
-        if track.count <= capacity {
-            lend_mut(frames, capacity, |out| out.into_iter().flatten().zip(track.frames).for_each(|(out, frame)| *out = frame.into()));
-        }
-        Track { duration: track.duration, count: track.count, generation: track.generation }
-    });
-    fn loom_modal_redirect(id:u64, modal:Rect, size:Size, now:f64, shadow:f64) -> Frame = Frame::default(), player(id, |p| {
+    fn loom_modal_redirect(id:u64, modal:Rect, size:Size, now:f64, scale:f64, shadow:f64, frames:*mut Frame, capacity:usize) -> Track = Track::default(), player(id, |p| {
         p.set_shadow_opacity(shadow);
-        p.retarget(modal, size, now).map(Frame::from).unwrap_or_default()
+        p.retarget(modal, size, now, scale, capacity).map(|next| Track::write(next, frames, capacity)).unwrap_or_default()
     });
-    fn loom_modal_advance(id:u64, now:f64, running:bool, shadow:f64) -> Tick = Tick::default(), player(id, |p| {
+    fn loom_modal_advance(id:u64, now:f64, shadow:f64) -> Tick = Tick::default(), player(id, |p| {
         p.set_shadow_opacity(shadow);
-        if !running {
-            return Tick { frame: p.first().map(Frame::from).unwrap_or_default(), ..Tick::default() };
-        }
         let Some(tick) = p.advance(now) else { return Tick::default() };
         Tick { frame: tick.frame.into(), finish: tick.finish.into(), completed: tick.completed }
     });

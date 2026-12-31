@@ -1,7 +1,6 @@
 use super::order::{Member, Order};
 use super::{
-    Frame, LandingPlace, Point, Rect, Style, loom_modal_end, loom_modal_flight, loom_modal_order, loom_modal_player, loom_modal_redirect,
-    loom_modal_track,
+    Frame, LandingPlace, Point, Rect, Style, loom_modal_end, loom_modal_order, loom_modal_player, loom_modal_redirect,
 };
 
 #[test]
@@ -15,74 +14,45 @@ fn the_stack_is_read_and_marked_in_place() {
 }
 
 #[test]
-fn a_region_is_selected_only_without_a_source_view() {
-    assert!(loom_modal_flight(false, false, true, false).select_region);
-    assert!(!loom_modal_flight(false, true, true, false).select_region);
-    assert!(!loom_modal_flight(false, false, false, false).select_region);
-}
-
-#[test]
-fn the_container_is_restored_before_a_morph_starts() {
-    assert!(loom_modal_flight(false, false, false, false).restore_container);
-    assert!(!loom_modal_flight(true, false, false, false).restore_container);
-}
-
-#[test]
-fn after_a_morph_the_source_view_is_held_before_the_region() {
-    assert!(!loom_modal_flight(false, true, true, false).hold_view);
-    assert!(!loom_modal_flight(false, true, true, false).hold_region);
-    assert!(loom_modal_flight(true, true, true, false).hold_view);
-    assert!(!loom_modal_flight(true, true, true, false).hold_region);
-    assert!(!loom_modal_flight(true, false, true, false).hold_view);
-    assert!(loom_modal_flight(true, false, true, false).hold_region);
-    assert!(!loom_modal_flight(true, false, false, false).hold_view);
-    assert!(!loom_modal_flight(true, false, false, false).hold_region);
-}
-
-#[test]
-fn a_live_landing_neither_dims_nor_fades() {
-    let landing = |live| {
-        let flight = loom_modal_flight(false, false, false, live);
-        (flight.resumes, flight.dim, flight.fade)
-    };
-    assert_eq!(landing(true), (true, 0., 0.));
-    assert_eq!(landing(false), (false, 0.4, 0.15));
-}
-
-#[test]
 fn only_the_animation_in_play_ends_an_opening_and_only_an_opening_is_retargeted() {
     let control = Rect::new(10., 20., 40., 30.);
     let modal = Rect::new(100., 50., 300., 400.);
     let next = Rect::new(110., 70., 280., 360.);
-    let open = |opening, modal: Rect| {
+    let mut frames = [Frame::default(); 256];
+    let open = |opening, modal: Rect, frames: &mut [Frame]| {
         let style = Style { radius: 18., control_radius: 8., border: 1., alpha: 1., shadow: 0.26, corners: 15, has_control: true };
         let landing =
             LandingPlace { frame: Rect::ZERO, viewport: Rect::ZERO, origin: Point::default(), unit: Point::default(), live: false };
-        loom_modal_player(style, control, modal, opening, modal, false, modal.size, Point::default(), landing, false)
+        loom_modal_player(style, control, modal, opening, modal, false, modal.size, Point::default(), landing, false, true, 1.,
+                          frames.as_mut_ptr(), frames.len())
     };
-    let redirect = |id, to: Rect| loom_modal_redirect(id, to, to.size, 0.1, 0.26);
-    let mut frames = [Frame::default(); 256];
-    assert_ne!(open(true, Rect::ZERO).state, 0);
-    let closing = open(false, modal);
+    let redirect = |id, to: Rect, frames: &mut [Frame]| {
+        loom_modal_redirect(id, to, to.size, 0.1, 1., 0.26, frames.as_mut_ptr(), frames.len())
+    };
+    assert_ne!(open(true, Rect::ZERO, &mut frames).answer.state, 0);
+    let closing = open(false, modal, &mut frames).answer;
     assert_eq!(closing.state, 0);
-    assert!(!redirect(closing.id, next).valid);
-    let player = open(true, modal).id;
-    let mut track = |capacity| loom_modal_track(player, 1., frames.as_mut_ptr(), capacity);
-    let first = track(256);
+    assert_eq!(redirect(closing.id, next, &mut frames).count, 0);
+    let opened = open(true, modal, &mut frames);
+    let (player, first) = (opened.answer.id, opened.track);
     assert!(first.count > 2 && first.duration > 0.);
-    assert_eq!(track(first.count - 1).count, first.count);
-    assert!(!redirect(player, modal).valid);
-    assert!(redirect(player, next).valid);
-    let second = track(256);
+    assert_eq!((frames[0].rect, frames[first.count - 1].rect, frames[first.count].valid), (control, modal, false));
+    let mut short = vec![Frame::default(); first.count - 1];
+    let fitted = open(true, modal, &mut short);
+    assert_eq!((fitted.track.count, fitted.track.duration), (first.count - 1, first.duration));
+    assert_eq!((short[0].rect, short[first.count - 2].rect, short[first.count - 2].fraction), (control, modal, 1.));
+    assert_eq!(redirect(player, modal, &mut frames).count, 0);
+    let second = redirect(player, next, &mut frames);
+    assert!(second.count > 0);
     assert_eq!((frames[0].valid, frames[second.count - 1].valid, frames[second.count].valid), (true, true, false));
     assert_eq!(frames[second.count - 1].rect, next);
     let stale = loom_modal_end(player, first.generation, false);
     assert!(stale.outdated && !stale.restore);
     let ended = loom_modal_end(player, second.generation, false);
     assert!(!ended.outdated && ended.restore && ended.show && ended.remove);
-    assert!(!redirect(player, modal).valid);
+    assert_eq!(redirect(player, modal, &mut frames).count, 0);
     assert!(!loom_modal_end(player, 0, true).restore);
-    for id in [closing.id, player] {
+    for id in [closing.id, player, fitted.answer.id] {
         crate::loom_bridge_free(id);
     }
 }
