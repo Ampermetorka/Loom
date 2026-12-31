@@ -267,8 +267,17 @@ impl Reader<'_> {
                     return Answer::Known;
                 }
                 let mut low = SmallList::<u16, 40>::new();
-                for &letter in word {
-                    low.push(letters.lower(letter));
+                if is_upper
+                    && word.contains(&0x3A3)
+                    && let Ok(text) = String::from_utf16(word)
+                {
+                    for letter in text.to_lowercase().encode_utf16() {
+                        low.push(letter);
+                    }
+                } else {
+                    for &letter in word {
+                        low.push(letters.lower(letter));
+                    }
                 }
                 if is_upper {
                     let answer = self.after_apostrophe(&mut low);

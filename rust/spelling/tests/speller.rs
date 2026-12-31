@@ -208,6 +208,18 @@ impl SystemChecker for Fake {
 }
 
 #[test]
+fn greek_capitals_use_final_sigma_only_at_the_end_of_a_word() {
+    let speller = Speller::of(
+        Script::Greek,
+        dictionary("SET UTF-8\n", "2\nκόσμος\nσχολείο\n"),
+    );
+    assert_eq!(
+        marked(&speller, "ΚΌΣΜΟΣ ΣΧΟΛΕΊΟ Κόσμος κόσμος κόσμοσ"),
+        ["κόσμοσ"]
+    );
+}
+
+#[test]
 fn marks_cover_only_the_wrong_part() {
     let (english, russian) = (
         Speller::of(Script::Latin, english()),
