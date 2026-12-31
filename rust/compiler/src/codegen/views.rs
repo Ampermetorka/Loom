@@ -1919,7 +1919,7 @@ fn literal_identity(elements: &[Ast]) -> LoopIdentity {
 fn default_loop_key(identity: &LoopIdentity, item: &str, index: &str, loc: Location) -> Ast {
     let element = || Ast::Ident(item.into(), loc);
     let position = || Ast::Ident(index.into(), loc);
-    let field = |name: &str| Ast::Field(Box::new(element()), name.into(), Some(loc));
+    let field = |name: &str| Ast::Field(Box::new(element()), name.into(), None);
     let coalesce = |a: Ast, b: Ast| Ast::Binary(BinaryOp::Coalesce, Box::new(a), Box::new(b));
     match identity {
         LoopIdentity::Field(name) => field(name),

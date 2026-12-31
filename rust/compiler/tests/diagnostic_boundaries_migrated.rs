@@ -203,6 +203,36 @@ fn casts_top_level_lets_and_two_block_buttons_get_hints() {
 }
 
 #[test]
+fn an_unknown_field_of_a_text_a_number_or_a_list_is_reported() {
+    let page = |value: &str| {
+        format!("state text: string = \"a\"\nstate number: int = 1\nstate numbers: [int] = [1]\nstate loose: value = 1\nVStack {{\n    Text(str({value}))\n}}")
+    };
+    for (value, expected, at) in [
+        ("text.lenght", "unknown field lenght on string", 19),
+        ("number.value", "unknown field value on int", 21),
+        ("numbers.size", "unknown field size on [int]", 22),
+        ("numbers[0].x", "unknown field x on int", 25),
+    ] {
+        let error = diagnostic(&page(value));
+        assert_eq!((message(&error), line(&error), column(&error)), (expected, 6, at), "{value}");
+    }
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    for value in ["text.count", "text.isEmpty", "text.upper", "text.lower", "numbers.count", "numbers.first", "numbers.last", "numbers.isEmpty", "loose.x"] {
+        assert!(compile(&page(value), &options).is_ok(), "{value}");
+    }
+    for source in [
+        "component Pill(fill = \"card\", tinted = false) {\n    if tinted { Text(\"a\").background(fill.background) } else { Text(\"b\") }\n}\nstate number: int = 1\nPill()",
+        "state rows: [[int]] = [[1, 2], [3]]\nVStack { for row in rows { Text(str(row.count)) } }",
+        "state dark: bool = true\nVStack { for row in [[\"a\", \"b\"], [\"c\", dark ? \"d\" : \"e\"]] { Text(row[0]) } }",
+    ] {
+        assert!(compile(source, &options).is_ok(), "{source}");
+    }
+}
+
+#[test]
 fn null_default_is_rejected_for_non_optional_type() {
     let source = r#"func caption(note: string) -> string = note
 component Row(note = null) { Text(caption(note)) }

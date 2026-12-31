@@ -901,6 +901,7 @@ impl Codegen<'_> {
             return Ok(Some(field.to_owned()));
         }
         let ty = self.type_of(base, scope, 0);
+        let written = loc.is_some();
         let loc = loc.or_else(|| location_of(base));
         if let Some(TypeShape::Record(fields)) = self.declaration(&ty) {
             if field == TypeCompletion::MARKER {
@@ -910,6 +911,24 @@ impl Codegen<'_> {
             if !fields.contains_key(field) {
                 return Err(error(format!("unknown field {field} on {ty}"), loc));
             }
+            return Ok(None);
+        }
+        let known: &[&str] = match ty.unwrapped() {
+            LoomType::List(_) => &["count", "isEmpty", "first", "last"],
+            LoomType::Named(name) => match name.as_str() {
+                "string" => &["count", "isEmpty", "upper", "lower"],
+                "int" | "double" | "number" | "bool" => &[],
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        if written
+            && field != TypeCompletion::MARKER
+            && !known.contains(&field)
+            && self.notes.is_none()
+            && !scope.has_params()
+        {
+            return Err(error(format!("unknown field {field} on {ty}"), loc));
         }
         Ok(None)
     }
