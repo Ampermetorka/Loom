@@ -117,7 +117,7 @@ Commands that open a page show it in the project's exported theme. The folder is
 
 Set `LOOM_SHOT_TREE=1` to write the captured element tree to `<output>.json` and its layout findings to `<output>.layout`. This also works with `--all`, with two reports beside each PNG.
 
-A desktop-tools build of `loom-tools` can put several variants on one labeled PNG sheet. Pass a screen path, or a component like `@Badge` from the catalog in `--profile`, followed by a variant array or JSON file and a PNG destination.
+A desktop-tools build of `loom-tools` can put several variants on one labeled PNG sheet. Pass a screen path, or a component like `@Badge` from the catalog in `--profile`, followed by a variant array or JSON file and an optional PNG destination. Without a destination, the JSON report includes the PNG as Base64, up to 2 MiB before encoding.
 
 ```bash
 loom-tools previews screen.loom '[{"label":"Comparison","theme":"both"}]' sheet.png --json
