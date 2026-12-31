@@ -26,6 +26,7 @@ mod pointer;
 mod press;
 mod press_scale;
 mod radial;
+mod reorder;
 mod rows;
 mod scenes;
 mod scrubs;

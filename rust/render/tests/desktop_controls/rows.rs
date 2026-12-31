@@ -322,3 +322,34 @@ fn the_movable_range_stops_at_its_reach() {
         assert_eq!(view.page.movable_range_for_loop(list, index, reach).unwrap(), range, "{index} {reach}");
     }
 }
+
+#[test]
+fn a_row_dragged_on_takes_the_corners_of_its_card_along_from_where_they_are() {
+    let card = rows("VStack", false, ".clip().cornerRadius(10).background(.surface)").replace("[1, 2]", "[1, 2, 3, 4]");
+    let curve = Curve::named("easeOut", 0.18, 0.);
+    let mut rows = Rows::lift(&card, false);
+    let mut top = |to: Option<f64>, time: f64| {
+        if let Some(y) = to { rows.drag(at(50., y)) }
+        rows.view.frame_at(1. + time);
+        let shown = rows.row(1);
+        shown.card.unwrap().0.y - shown.frame.y
+    };
+    assert!(near(top(Some(60.), 0.), 0.));
+    assert!(near(top(None, 0.09), -40. * curve.progress(0.09)));
+    let shown = top(None, 0.1);
+    assert!((-40. ..-20.).contains(&shown), "{shown}");
+    assert!(near(top(Some(140.), 0.1), shown));
+    assert!(near(top(None, 0.28), -120.));
+    assert!(near(top(Some(20.), 0.28), -120.));
+    assert!(near(top(None, 0.46), 0.));
+}
+
+#[test]
+fn a_held_row_is_not_cut_at_the_corners_of_its_card() {
+    for hold in [false, true] {
+        let mut rows = Rows::lift(&rows("VStack", hold, ".clip().cornerRadius(20).background(.surface)"), hold);
+        rows.drag(at(50., 50.));
+        rows.view.frame_at(3.);
+        assert_eq!(rows.row(1).card.is_none(), hold);
+    }
+}

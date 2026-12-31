@@ -17,7 +17,7 @@ impl Screen {
             .unwrap_or_else(|| panic!("{id}"))
     }
 
-    fn id_of(&self, instance: u32) -> String {
+    pub fn id_of(&self, instance: u32) -> String {
         let session = self.page.session();
         let node = &session.instances()[instance as usize];
         let mut properties = node.properties.slice(session.properties()).unwrap().iter();
