@@ -251,3 +251,36 @@ fn a_mirrored_title_and_clear_mark_move_with_their_parent() {
     assert_eq!(item.clear.x, 284.);
     assert_eq!(item.clear.y, 14.5);
 }
+
+#[path = "desktop_input/mod.rs"]
+#[allow(dead_code)]
+mod desktop_input;
+
+#[test]
+fn a_native_token_field_stops_shaking_when_validation_clears() {
+    use loom_runtime::{page::Surface, layout::box_model::Size, session::Input};
+    let mut screen = desktop_input::Screen::open(
+        r#"state text = ""
+state failed = []
+TokenField("To", text: $text, tokens: [["id": 1, "title": "Alice"]], failed: failed).id("people")"#,
+        Surface { viewport: Size { width: 300., height: 100. }, ..Surface::default() },
+    );
+    screen.page.set_native_loops();
+    screen.page.set_scene_only(true);
+    screen.surface.resources += 1;
+    screen.frame_at(1.);
+    let instance = screen.page.named_instance("people").unwrap();
+    let sample = |screen: &desktop_input::Screen| {
+        let page = screen.page.snapshot().unwrap();
+        let field = page.display.drawing().expect("native scene").token_field(instance).expect("native token field");
+        assert_eq!(field.chips.len(), 1);
+        (field.chips[0].failed, field.chips[0].shake.is_some())
+    };
+    assert_eq!(sample(&screen), (false, false));
+    screen.frame_at(2.);
+    screen.set("failed", Input::List(&[Input::Int(1)]));
+    assert_eq!(sample(&screen), (true, true));
+    screen.frame_at(2.01);
+    screen.set("failed", Input::List(&[]));
+    assert_eq!(sample(&screen), (false, false));
+}

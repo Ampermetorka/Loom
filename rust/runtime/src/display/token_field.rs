@@ -152,7 +152,7 @@ impl Kept {
             }
         }
         let mut shake = Tracks::default();
-        if let Some(start) = self.shake {
+        if let Some(start) = self.shake.filter(|_| self.failed) {
             shake.scalar(5, start, SHAKE, 3., |elapsed| motion::shake(elapsed.min(SHAKE - 1e-9)).unwrap_or(0.));
         }
         TokenChip {
