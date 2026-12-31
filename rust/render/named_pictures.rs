@@ -439,9 +439,9 @@ impl NamedPictures {
         let epoch = ASSET_EPOCH.get();
         let ready: HashSet<_> = self.asked.iter().filter_map(|(key, request)| {
             let answer = request.answer;
-            (key.slot && !answer.is_hosted && !answer.is_lent && answer.ticket == 0
+            (key.slot && (answer.state() == PictureState::Absent || !answer.is_hosted && !answer.is_lent && answer.ticket == 0
                 && answer.state() == PictureState::Ready && request.registration.get()?.epoch == epoch
-                && request.stamp == super::loom_image_stamp(answer.id))
+                && request.stamp == super::loom_image_stamp(answer.id)))
                 .then_some((key.name.as_str(), key.mode.as_str(), key.size, key.scale, key.current))
         }).collect();
         move |name, mode, size, scale, current| ready.contains(&(name, mode, size.map(f64::to_bits), scale.to_bits(), current))
