@@ -33,6 +33,7 @@ impl TextHost for Rects {
 
 const EVEN: &str = "40";
 const UNEVEN: &str = "30 + (abs(row) * 37) % 61";
+const MIXED: &str = "row == 1 ? 52 : row == 7 ? 50 : row == 8 ? 48 : row == 249 ? 60 : row == 250 ? 52 : 40";
 const ACCENT: [f64; 4] = [36. / 255., 129. / 255., 204. / 255., 0.4];
 
 struct Feed {
@@ -758,6 +759,56 @@ fn a_reveal_jumps_where_no_glide_is_wanted() {
             assert_eq!((feed.offset(), feed.remaining()), (800., None));
         }
     }
+}
+
+#[test]
+fn a_minimal_reveal_puts_a_row_at_the_edge_it_came_from() {
+    let mut feed = Feed::open(MIXED);
+    feed.still = true;
+    for (start, name, top, previous, wanted) in [
+        (30., "r8", true, None, 342.),
+        (400., "r8", false, None, 90.),
+        (0., "r8", true, Some("r7"), 292.),
+        (400., "r8", false, Some("r9"), 130.),
+        (0., "r8", true, Some("r250"), 290.),
+        (70., "r5", true, None, 70.),
+        (70., "r5", false, None, 70.),
+        (9000., "r0", false, None, 0.),
+    ] {
+        feed.jump(start);
+        feed.step_after(name, top, previous);
+        assert_eq!((feed.offset(), feed.goal()), (wanted, None), "{name} {top} {previous:?}");
+    }
+    feed.step_to("r399", false);
+    assert_eq!(feed.frame_of("r399")[1..], [260., 400., 40.]);
+}
+
+#[test]
+fn a_minimal_reveal_builds_a_row_far_away_and_meets_the_edge() {
+    for (top, previous, wanted) in [(true, None, 0.), (false, None, 248.), (true, Some("r249"), 60.)] {
+        let mut feed = Feed::open(MIXED);
+        feed.still = true;
+        assert_eq!(feed.page.named_instance("r250"), None);
+        feed.step_after("r250", top, previous);
+        assert_eq!(feed.frame_of("r250")[1..], [wanted, 400., 52.], "{top} {previous:?}");
+    }
+}
+
+#[test]
+fn a_reveal_puts_a_row_in_the_middle() {
+    let mut feed = Feed::open(MIXED);
+    for (name, wanted) in [("r20", 700.), ("r19", 660.), ("r0", 0.), ("r2", 0.), ("r6", 122.)] {
+        feed.reveal(name, false);
+        assert_eq!(feed.offset(), wanted, "{name}");
+    }
+    for name in ["r250", "r40", "r249"] {
+        assert_eq!(feed.page.named_instance(name), None, "{name}");
+        feed.reveal(name, false);
+        assert!(feed.middle(name).abs() <= 0.5, "{name}");
+    }
+    feed.reveal("r399", false);
+    assert_eq!(feed.frame_of("r399")[1..], [260., 400., 40.]);
+    assert!(!feed.page.reveal_row("missing", 1., false, true));
 }
 
 #[test]

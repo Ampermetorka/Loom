@@ -47,12 +47,6 @@ final class PortableMinimalRevealTests: XCTestCase {
         XCTAssertFalse(view.pendingRevealScheduled, line: line)
     }
 
-    private func reveal(_ id: String, _ edge: String, _ previous: String? = nil, in view: LoomView, line: UInt = #line) {
-        view.revealMinimalWhenReady(id: id, edge: edge, previous: previous)
-        settle(view, line: line)
-        XCTAssertNil(view.pendingReveal, line: line)
-    }
-
     func testARevealWaitsForItsRowWhileTheListStays() throws {
         let (view, scroll) = try list(40)
         view.updateNow()
@@ -72,7 +66,6 @@ final class PortableMinimalRevealTests: XCTestCase {
         view.updateNow()
         settle(view)
         XCTAssertNil(view.pendingReveal)
-        XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: "r250"))).maxY, view.rect(of: scroll).maxY)
     }
 
     func testARevealExpiresWhenTheRowsChangeWithoutItsRow() throws {
@@ -89,53 +82,6 @@ final class PortableMinimalRevealTests: XCTestCase {
         view.updateNow()
         settle(view)
         XCTAssertEqual(scroll.scrollOffset.y, 0)
-    }
-
-    func testARevealPutsItsRowAtTheEdgeItCameFrom() throws {
-        let (view, scroll) = try list()
-        for (start, id, edge, previous, offset) in [
-            (30, "r8", "top", nil, 342), (400, "r8", "bottom", nil, 90), (0, "r8", "top", "r7", 292), (400, "r8", "bottom", "r9", 130),
-            (0, "r8", "top", "r250", 290), (70, "r5", "top", nil, 70), (70, "r5", "bottom", nil, 70), (9000, "r0", "bottom", nil, 0)
-        ] as [(CGFloat, String, String, String?, CGFloat)] {
-            view.scroll(scroll, toOffset: start, animated: false)
-            view.updateNow()
-            reveal(id, edge, previous, in: view)
-            XCTAssertEqual(scroll.scrollOffset.y, offset, "\(id) \(edge) \(previous ?? "")")
-        }
-        reveal("r399", "bottom", in: view)
-        XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset)
-    }
-
-    func testARowFarAwayIsBuiltAndMeetsTheEdge() throws {
-        for (edge, previous) in [("top", nil), ("bottom", nil), ("top", "r249")] as [(String, String?)] {
-            let (view, scroll) = try list()
-            XCTAssertNil(view.element(id: "r250"))
-            reveal("r250", edge, previous, in: view)
-            let row = view.rect(of: try XCTUnwrap(view.element(id: "r250"))), viewport = view.rect(of: scroll)
-            XCTAssertEqual(edge == "top" ? row.minY - viewport.minY : viewport.maxY - row.maxY, previous == nil ? 0 : 60, "\(edge) \(previous ?? "")")
-            XCTAssertTrue((view.surface as? LoomPlainSurface)?.session.keptElements.isEmpty == true)
-        }
-    }
-
-    func testARevealPutsItsRowInTheMiddle() throws {
-        let (view, scroll) = try list()
-        for (id, offset) in [("r20", 700), ("r19", 660), ("r0", 0), ("r2", 0)] as [(String, CGFloat)] {
-            XCTAssertTrue(view.reveal(id: id))
-            XCTAssertEqual(scroll.scrollOffset.y, offset, id)
-        }
-        view.revealWhenReady(id: "r6")
-        settle(view)
-        XCTAssertNil(view.pendingReveal)
-        XCTAssertEqual(scroll.scrollOffset.y, 122)
-        for id in ["r250", "r40", "r249"] {
-            XCTAssertNil(view.element(id: id))
-            XCTAssertTrue(view.reveal(id: id))
-            XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: id))).midY, view.rect(of: scroll).midY, accuracy: 0.5, id)
-        }
-        XCTAssertTrue(view.reveal(id: "r399"))
-        XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset)
-        XCTAssertFalse(view.reveal(id: "missing"))
-        XCTAssertTrue((view.surface as? LoomPlainSurface)?.session.keptElements.isEmpty == true)
     }
 
     func testARevealAsksForAGlideOnlyWhereItIsSeenAndWanted() throws {
