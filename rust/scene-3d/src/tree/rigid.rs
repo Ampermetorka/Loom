@@ -304,7 +304,7 @@ impl BodyPiece {
 
 fn thick_part(mut center: V3, mut half: V, rot: Quat, form: Form) -> Part {
     for a in 0..3 {
-        if half[a] < 0.05 {
+        if !matches!(form, Form::Sphere) && half[a] < 0.05 {
             let axis = rotate(
                 rot,
                 V3::new(
@@ -851,7 +851,7 @@ impl Bodies {
             let mut center = mul(scale(add(bounds.lo, bounds.hi), 0.5), axes);
             let mut half = mul(scale(sub(bounds.hi, bounds.lo), 0.5), axes);
             for i in 0..3 {
-                if half[i] < 0.05 {
+                if !matches!(spec.form, Form::Sphere) && half[i] < 0.05 {
                     center[i] -= 0.05 - half[i];
                     half[i] = 0.05;
                 }

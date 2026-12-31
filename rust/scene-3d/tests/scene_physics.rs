@@ -62,6 +62,39 @@ Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
 }
 
 #[test]
+fn a_small_ball_rests_on_the_floor() {
+    let bytes = compile(
+        r#"
+state name = "ball"
+Scene3D(camera: .ortho(size: 2), gravity: [0, -9.8, 0]) {
+    Mesh(.box).size([4, 1, 4]).position([0, -0.5, 0]).body3d(.static).id("floor")
+    Mesh(.sphere).size(0.04).position([0, 0.1, 0]).body3d(.dynamic).id("ball")
+}.frame(width: 400, height: 300)
+"#,
+    );
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    for _ in 0..120 {
+        scene
+            .frame_session(&session, 1, root, 1. / 60., [400., 300.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+    }
+    let Some(GameAnswer::Body(body)) =
+        scene.world_query(session.values(), "g3d.body", &session.state()[..1])
+    else {
+        panic!("missing ball body");
+    };
+    let [x, y, z] = body.position;
+    assert!((y - 0.02).abs() < 0.01, "the ball is at {:?}", body.position);
+    assert!(x.abs() < 0.01 && z.abs() < 0.01, "the ball is at {:?}", body.position);
+}
+
+#[test]
 fn missing_joint_target_keeps_the_bodys_other_joints() {
     let bytes = compile(
         r#"
