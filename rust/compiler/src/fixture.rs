@@ -60,6 +60,11 @@ impl Cursor {
         Ok(name)
     }
 
+    fn starts_block(&self, keyword: &str) -> bool {
+        matches!(&self.token().kind, TokenKind::Ident(name) if name == keyword)
+            && matches!(self.tokens.get(self.pos + 1), Some(Token { kind: TokenKind::String(_), .. }))
+    }
+
     fn step(&mut self, keyword: &str) -> Result<Step, CompileError> {
         let start = self.pos;
         let line = self.token().loc.line;
@@ -129,10 +134,18 @@ impl Cursor {
 }
 
 pub fn parse(source: &str, keyword: &str) -> Result<Vec<Block>, CompileError> {
-    let mut cursor = Cursor {
-        tokens: Lexer::new(source, 0, 1).tokens()?,
-        pos: 0,
-    };
+    let mut lexer = Lexer::new(source, 0, 1);
+    let result = lexer.tokens().and_then(|tokens| blocks(tokens, keyword));
+    result.map_err(|error| {
+        match lexer.broken_string.filter(|at| (at.line, at.column) <= (error.line, error.column)) {
+            Some(at) => CompileError::new("unterminated string", at.line, at.column),
+            None => error,
+        }
+    })
+}
+
+fn blocks(tokens: Vec<Token>, keyword: &str) -> Result<Vec<Block>, CompileError> {
+    let mut cursor = Cursor { tokens, pos: 0 };
     let mut blocks = Vec::new();
     let mut names = HashSet::new();
     while cursor.token().kind != TokenKind::Eof {
@@ -155,9 +168,13 @@ pub fn parse(source: &str, keyword: &str) -> Result<Vec<Block>, CompileError> {
         if cursor.token().kind != TokenKind::Symbol("{") {
             return Err(cursor.error("expected '{'"));
         }
+        let open = cursor.pos;
         cursor.pos += 1;
         let mut steps = Vec::new();
         while cursor.token().kind != TokenKind::Symbol("}") {
+            if cursor.token().kind == TokenKind::Eof || cursor.starts_block(keyword) {
+                return Err(cursor.error_at(open, "expected '}': this { is never closed"));
+            }
             steps.push(cursor.step(keyword)?)
         }
         cursor.pos += 1;
@@ -218,4 +235,21 @@ fn fixture_names_cannot_contain_interpolations() {
         let escaped = format!(r#"{keyword} "🌍 \\(name)" {{}}"#);
         assert_eq!(parse(&escaped, keyword).unwrap()[0].name, r"🌍 \(name)");
     }
+}
+
+#[test]
+fn an_unclosed_block_or_string_is_reported_where_it_opens() {
+    let next = "test \"b\" {\n    tap(\"x\")\n}\n";
+    for (source, message, at) in [
+        (format!("test \"a\" {{\n    tap(\"x\")\n\n{next}"), "expected '}': this { is never closed", (1, 10)),
+        ("test \"a\" {\n    tap(\"x\")\n".into(), "expected '}': this { is never closed", (1, 10)),
+        (format!("test \"a\" {{\n    tap(\"x)\n}}\n{next}"), "unterminated string", (2, 9)),
+        (format!("test \"a\" {{\n    tap(x\")\n}}\n{next}"), "unterminated string", (2, 10)),
+        (format!("test \"a {{\n    tap(\"x\")\n}}\n{next}"), "unterminated string", (1, 6)),
+    ] {
+        let error = parse(&source, "test").unwrap_err();
+        assert_eq!((error.message.as_str(), (error.line, error.column)), (message, at), "{source}");
+    }
+    let lines = format!("test \"a\" {{\n    type(\"x\", \"one\ntwo\")\n}}\n{next}");
+    assert_eq!(parse(&lines, "test").unwrap().len(), 2);
 }

@@ -82,6 +82,7 @@ pub struct Lexer<'a> {
     one_line_strings: bool,
     pub(crate) unclosed_comment: Option<Location>,
     spanning_strings: Vec<Location>,
+    pub(crate) broken_string: Option<Location>,
     pub(crate) warnings: Vec<CompileError>,
     pub(crate) collect_warnings: bool,
     restart_points: Option<Vec<(u64, u32)>>,
@@ -122,6 +123,7 @@ impl<'a> Lexer<'a> {
             one_line_strings: false,
             unclosed_comment: None,
             spanning_strings: Vec::new(),
+            broken_string: None,
             warnings: Vec::new(),
             collect_warnings: false,
             restart_points: None,
@@ -571,6 +573,13 @@ impl<'a> Lexer<'a> {
                     s.push_str(d);
                 }
                 self.step(d);
+            }
+            if self.broken_string.is_none()
+                && self.spanning_strings.last().is_some_and(|l| l.offset == loc.offset)
+                && !self.ended()
+                && self.current().starts_with(|c: char| c.is_alphanumeric() || c == '\\')
+            {
+                self.broken_string = Some(loc);
             }
             let mut token = Token::new(TokenKind::String(s), loc, self.u16);
             token.interpolations = interpolations;
