@@ -79,10 +79,21 @@ impl<T> Plan<T> {
             if l.max(r).max(t).max(b) > MAX_SIDE { return None }
             ([l + r, t + b], [l, t])
         };
-        let columns = count.min(MAX_SIDE / cell[0]).min(16);
-        let rows = 1 + (count - 1).checked_div(columns)?;
-        if !fits(columns * cell[0], rows.checked_mul(cell[1])?) { return None }
-        Some(Self { entries, scale, columns, rows, cell, origin })
+        let widest = count.min(MAX_SIDE / cell[0]).min(16);
+        for columns in (1..=widest).rev() {
+            let rows = count.div_ceil(columns);
+            if fits(columns * cell[0], rows.checked_mul(cell[1])?) {
+                return Some(Self {
+                    entries,
+                    scale,
+                    columns,
+                    rows,
+                    cell,
+                    origin,
+                });
+            }
+        }
+        None
     }
 
     pub fn width(&self) -> usize { self.columns * self.cell[0] }

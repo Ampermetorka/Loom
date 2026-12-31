@@ -82,6 +82,17 @@ fn grid_reduces_columns_to_fit_texture_width() {
 }
 
 #[test]
+fn a_sparse_last_row_does_not_push_the_atlas_over_the_pixel_limit() {
+    let glyph = line(30., 54., 16.);
+    let plan = lines(17, 4., glyph).unwrap();
+    assert_eq!(plan.cell, [128, 288]);
+    assert!(fits(plan.width(), plan.height()));
+    let [x, y] = plan.position(16);
+    assert!(x + 128 <= plan.width() && y + 288 <= plan.height());
+    assert!(lines(29, 4., glyph).is_none());
+}
+
+#[test]
 fn texture_dimension_and_pixel_count_limits() {
     let plan = lines(1, 1., line(2046., 510., 0.)).unwrap();
     assert_eq!([plan.width(), plan.height()], [2048, 512]);
