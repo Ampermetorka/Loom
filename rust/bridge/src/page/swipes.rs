@@ -220,7 +220,7 @@ fn step(live: &mut super::LivePage, now: f64, inputs: &[TimedInput<'_>]) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::{queries::query, stage::{Reply, Stage}};
+    use super::super::{queries::query, stage::{Reply, Stage, within}};
     use loom_runtime::session::Input::*;
 
     const PAGE: &str = r##"
@@ -290,6 +290,104 @@ mod tests {
         assert_eq!(row.shown(), 0);
         row.0.time += 0.016;
         assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).emitted(), ["drag cancelled"]);
+    }
+
+    /// Eight rows of 80 points in a 400 by 330 window, each with a drag of the app's own.
+    fn dragged(sides: &str, content: &str) -> Row {
+        let source = format!(r#"
+            state rows = [1, 2, 3, 4, 5, 6, 7, 8]
+            ScrollView {{
+                List(spacing: 0) {{
+                    for r in rows key r {{
+                        VStack(spacing: 0, alignment: .leading) {{ {content} }}.frame(height: 80).fillWidth().background(.card).id("row\(r)")
+                            .onSwipeDrag({sides}) {{ emit("drag", r, phase, progress, velocity, translation) }}
+                    }}
+                }}
+            }}.fillWidth().fillHeight()
+        "#);
+        let mut stage = Stage::open(&source);
+        stage.size = [400., 330.];
+        stage.draw(0., &[]);
+        Row(stage)
+    }
+
+    impl Row {
+        fn drag(&mut self, at: [f64; 2], dx: f64, phase: i64, momentum: i64) -> (u8, Vec<Vec<String>>) {
+            self.0.time += 0.016;
+            let [x, y] = at.map(Double);
+            let flags = query(self.0.id, &[Text("rowWheel"), x, y, Double(dx), Double(0.), Int(phase), Int(momentum), Bool(false), Bool(true), Bool(false), Bool(false), Double(self.0.time), Null, Double(0.)]).unwrap()[0];
+            let emitted = if flags & 2 != 0 { Reply(&self.0.ask(&[Text("stepRows"), Double(self.0.time)])).emitted() } else { Vec::new() };
+            (flags, emitted.iter().map(|event| event.split(' ').map(str::to_owned).collect()).collect())
+        }
+
+        fn pull(&mut self, at: [f64; 2], dx: f64, lift: bool) -> Vec<Vec<String>> {
+            let mut events = self.drag(at, 0., BEGAN, 0).1;
+            for _ in 0..3 {
+                events.extend(self.drag(at, dx, CHANGED, 0).1);
+            }
+            if lift {
+                events.extend(self.drag(at, 0., ENDED, 0).1);
+            }
+            self.0.time += 10.;
+            events
+        }
+    }
+
+    const ROW: [f64; 2] = [200., 40.];
+
+    fn phases(events: &[Vec<String>]) -> Vec<&str> {
+        events.iter().map(|event| event[2].as_str()).collect()
+    }
+
+    fn told(event: &[String], at: usize) -> f64 {
+        event[at].parse().unwrap()
+    }
+
+    #[test]
+    fn a_drag_of_the_apps_own_reports_signed_progress_and_leaves_the_row_in_place() {
+        let mut row = dragged("leading: true, trailing: true", "");
+        let events = row.pull(ROW, -40., false);
+        assert_eq!(phases(&events), ["began", "changed", "changed", "changed"]);
+        assert_eq!(events[0][1], "1");
+        let last = events.last().unwrap();
+        within(told(last, 5), -120., 0.5);
+        within(told(last, 3), -120. / 400., 0.002);
+        assert!(told(last, 4) < 0.);
+        assert_eq!(crate::mac_display::painted_shifts(row.0.id), Vec::<f64>::new());
+        assert_eq!(row.shown(), 0);
+        let ended = row.drag(ROW, 0., ENDED, 0).1;
+        assert_eq!(phases(&ended), ["ended"]);
+        within(told(&ended[0], 3), -0.3, 0.002);
+        let count: usize = [1, 8].into_iter().map(|momentum| {
+            let (flags, events) = row.drag(ROW, -20. / f64::from(momentum), 0, i64::from(momentum));
+            assert_eq!(flags & 1, 1, "{momentum}");
+            events.len()
+        }).sum();
+        assert_eq!(count, 0);
+
+        let events = dragged("leading: true, trailing: true", "").pull(ROW, 200., true);
+        let changed: Vec<_> = events.iter().filter(|event| event[2] == "changed").collect();
+        assert_eq!(told(changed.last().unwrap(), 3), 1.);
+        assert!(told(changed[0], 3) > 0.);
+        assert_eq!(phases(&events).last(), Some(&"ended"));
+    }
+
+    #[test]
+    fn a_drag_of_the_apps_own_starts_only_on_an_allowed_side_and_never_over_a_strip() {
+        let mut row = dragged("leading: true, trailing: false", "");
+        assert!(row.pull(ROW, -40., true).is_empty());
+        assert_eq!(phases(&row.pull(ROW, 40., true))[0], "began");
+
+        // A vertical swipe reports nothing.
+        let mut row = dragged("leading: true, trailing: true", "");
+        for (dx, dy, phase) in [(0., 0., BEGAN), (2., -30., CHANGED), (0., -30., CHANGED), (0., 0., ENDED)] {
+            assert_eq!(row.wheel(dx, dy, phase, 0).1, Vec::<String>::new());
+        }
+
+        let strip = r#"ScrollView(.horizontal) { HStack(spacing: 0) { for t in range(6) { Rect().fill(.red).frame(width: 150, height: 40) } } }.frame(width: 300, height: 40).id("strip")"#;
+        let mut row = dragged("leading: true, trailing: true", strip);
+        assert!(row.pull([150., 40.], -40., true).is_empty());
+        assert_eq!(phases(&row.pull([350., 70.], -40., true))[0], "began");
     }
 
     #[test]
