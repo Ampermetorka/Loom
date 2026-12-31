@@ -26,6 +26,11 @@ pub fn search_fold(input: &str) -> String {
             continue;
         }
         let c = width(raw);
+        if c.is_ascii() {
+            output.push(c.to_ascii_lowercase());
+            while chars.next_if(|&v| !v.is_ascii() && grapheme_extend(v)).is_some() {}
+            continue;
+        }
         let mut first = None;
         decompose(c, foundation_class(c), |v, _| {
             first.get_or_insert(v);
@@ -55,6 +60,13 @@ pub fn search_fold(input: &str) -> String {
 }
 
 pub fn search_words(text: &str) -> Vec<String> {
+    if text.is_ascii() {
+        return text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+    }
     let folded = search_fold(text);
     let mut words = Vec::new();
     let mut start = 0;
@@ -77,6 +89,15 @@ pub fn search_words(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ascii_words_and_mixed_names_follow_the_same_search_rules() {
+        assert_eq!(search_words("@Dev_Team-42\r\nRust"), ["dev", "team", "42", "rust"]);
+        assert!(search_words(" \r\n._#\0").is_empty());
+        assert_eq!(search_words("Андрей Pe\u{301}trov Ａ\u{301}ＢＣ"), ["андреи", "petrov", "abc"]);
+        assert_eq!(search_fold("Z\u{301}\u{308}É\0\u{301}A"), "ze\0\u{301}a");
+        assert_eq!(search_fold("A\u{fe0f}\u{20e3}中\u{301}"), "a中");
+    }
 
     #[test]
     fn foundation_search_does_not_apply_general_compatibility_decomposition() {
