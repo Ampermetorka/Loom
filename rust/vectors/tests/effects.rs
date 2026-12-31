@@ -1,7 +1,7 @@
 use loom_vectors::effect_pixels::apply;
 use loom_vectors::geometry::Transform;
 use loom_vectors::vector::digest;
-use loom_vectors::vector_effect::{VectorEffect, VectorShadow};
+use loom_vectors::vector_effect::{VectorEffect, VectorEffectBudget, VectorShadow};
 
 const WIDTH: usize = 61;
 const HEIGHT: usize = 47;
@@ -95,13 +95,52 @@ fn extreme_values_and_wrong_sizes_stay_inside() {
             assert!(scale.sqrt() > 0.0 || pixels == source, "{scale}");
         }
     }
-    for (width, height, count) in [(0, 1, 0), (1, 0, 0), (2, 2, 15), (2, 2, 17), (16_385, 1, 65_540)] {
-        let (source, mut pixels) = (vec![0; count], vec![0; count]);
+    for (width, height, count) in
+        [(0, 1, 0), (1, 0, 0), (2, 2, 15), (2, 2, 17), (16_385, 1, 65_540), (1, 16_385, 65_540)]
+    {
+        let (source, mut pixels) = (vec![0; count], vec![7; count]);
         assert!(
             !apply(&source, &mut pixels, [width, height], &effect, &Transform::IDENTITY),
             "{width} {height} {count}"
         );
+        assert!(pixels.iter().all(|&pixel| pixel == 7), "{width} {height} {count}");
     }
+}
+
+#[test]
+fn a_large_transformed_shadow_outside_the_image_leaves_only_the_blur() {
+    let dimensions = [12, 12];
+    let source = [255; 12 * 12 * 4];
+    let blur = VectorEffect { blur: 1e4, ..VectorEffect::default() };
+    let place = scaled(1e6);
+    let mut expected = [0; 12 * 12 * 4];
+    assert!(apply(&source, &mut expected, dimensions, &blur, &place));
+
+    let effect = VectorEffect { shadows: vec![shadow(9e5, -9e5, 1e4, u32::MAX)], ..blur };
+    assert!(effect.is_valid());
+    let mut pixels = [7; 12 * 12 * 4];
+    assert!(apply(&source, &mut pixels, dimensions, &effect, &place));
+    assert_eq!(pixels, expected);
+}
+
+#[test]
+fn effect_validation_rejects_bad_blur_and_too_many_shadows() {
+    for blur in [-1.0, 1e5, f32::NAN] {
+        let effect = VectorEffect { blur, ..VectorEffect::default() };
+        assert!(!effect.is_valid(), "{blur}");
+    }
+    let mut effect = VectorEffect { shadows: vec![VectorShadow::default(); 8], ..VectorEffect::default() };
+    assert!(effect.is_valid());
+    effect.shadows.push(VectorShadow::default());
+    assert!(!effect.is_valid());
+}
+
+#[test]
+fn the_effect_budget_refuses_a_group_one_row_past_the_limit() {
+    let effect = VectorEffect::default();
+    let mut budget = VectorEffectBudget::new(VectorEffectBudget::WHOLE);
+    assert!(!budget.spend(&effect, 2048, 1537, 0));
+    assert!(budget.spend(&effect, 2048, 1536, 0));
 }
 
 #[test]
@@ -157,6 +196,27 @@ fn shadows_lie_below_and_inside() {
     ] {
         assert_eq!(&pixels[(y * 16 + x) * 4..][..4], expected, "{x} {y}");
     }
+}
+
+#[test]
+fn a_shadow_uses_the_linear_part_of_its_transform() {
+    let dimensions = [9, 12];
+    let mut source = [0; 9 * 12 * 4];
+    source[3] = 255;
+    let mut pixels = [7; 9 * 12 * 4];
+    assert!(apply(&source, &mut pixels, dimensions, &VectorEffect::default(), &Transform::IDENTITY));
+    assert_eq!(pixels, source);
+
+    let effect = VectorEffect {
+        draws_source: false,
+        shadows: vec![shadow(1.0, 2.0, 0.0, 0x0000_ffff)],
+        ..VectorEffect::default()
+    };
+    let place = Transform { a: 1.0, b: 2.0, c: 3.0, d: 4.0, tx: 5.0, ty: 6.0 };
+    assert!(apply(&source, &mut pixels, dimensions, &effect, &place));
+    let mut expected = [0; 9 * 12 * 4];
+    expected[(10 * 9 + 7) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]);
+    assert_eq!(pixels, expected);
 }
 
 #[test]

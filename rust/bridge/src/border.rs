@@ -566,23 +566,6 @@ extern "C" fn loom_spelling_suggestions(speller: u64, word: *const u16, length: 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vector_effect(
-    source: *const u8,
-    count: usize,
-    numbers: *const f64,
-    number_count: usize,
-    output: *mut u8,
-    length: usize,
-) -> u32 {
-    fill_from_two(
-        (source, count),
-        (numbers, number_count),
-        (output, length),
-        crate::vectors::effect,
-    )
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_vector_scaling(text: *const u8, length: usize, scaling: *mut u8) -> u32 {
     fill(text, length, scaling, 1, crate::vectors::scaling)
 }

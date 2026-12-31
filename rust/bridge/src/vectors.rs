@@ -2,51 +2,12 @@
 
 use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
 use loom_vectors::{
-    effect_pixels::apply,
-    geometry::Transform,
     table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, is_valid_name, scaling_of_svg},
     text_path::{Cluster, TextPath},
     vector::{Clip, Floats, Gradient, Limits, Node, Paint, Picture, word_digest},
-    vector_effect::{VectorEffect, VectorEffectBudget, VectorShadow},
+    vector_effect::{VectorEffect, VectorShadow},
 };
 use std::ops::Range;
-
-pub(crate) fn effect(source: &[u8], numbers: &[f64], output: &mut [u8]) -> bool {
-    let Some(([width, height, a, b, c, d, blur, kind], shadows)) = numbers.split_first_chunk()
-    else {
-        return false;
-    };
-    let (shadows, rest) = shadows.as_chunks();
-    let has = |kind: f64, flag| kind as u32 & flag != 0;
-    let shadow = |&[dx, dy, blur, color, kind]: &[f64; 5]| VectorShadow {
-        dx: dx as f32,
-        dy: dy as f32,
-        blur: blur as f32,
-        color: color as u32,
-        is_inner: has(kind, 1),
-        is_solid: has(kind, 2),
-        is_cut_out: has(kind, 4),
-    };
-    let effect = VectorEffect {
-        blur: *blur as f32,
-        is_linear: has(*kind, 1),
-        draws_source: has(*kind, 2),
-        shadows: shadows.iter().map(shadow).collect(),
-    };
-    let mut budget = VectorEffectBudget::new(VectorEffectBudget::WHOLE);
-    let is_allowed = rest.is_empty()
-        && effect.is_valid()
-        && budget.spend(&effect, *width as i64, *height as i64, 0);
-    let place = Transform {
-        a: *a,
-        b: *b,
-        c: *c,
-        d: *d,
-        ..Transform::IDENTITY
-    };
-    let size = [*width as usize, *height as usize];
-    is_allowed && apply(source, output, size, &effect, &place)
-}
 
 pub(crate) fn scaling(text: &[u8], output: &mut [u8]) -> bool {
     let scaling = str::from_utf8(text).ok().and_then(scaling_of_svg);
@@ -895,59 +856,6 @@ mod tests {
             read.count
         );
         assert!(words.iter().any(|word| *word != 0));
-    }
-
-    const PLAIN: [f64; 8] = [2.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 2.0];
-    const SOURCE: [u8; 8] = [10, 20, 30, 40, 0, 0, 0, 0];
-
-    fn ask(numbers: &[f64]) -> Option<[u8; 8]> {
-        let mut output = [0; 8];
-        effect(&SOURCE, numbers, &mut output).then_some(output)
-    }
-
-    #[test]
-    fn an_effect_reads_its_numbers() {
-        assert_eq!(ask(&PLAIN), Some(SOURCE));
-        let shadow = [1.0, 0.0, 0.0, f64::from(0xff00_00ff_u32), 2.0];
-        let shown = [10, 20, 30, 40, 0, 0, 255, 255];
-        assert_eq!(ask(&[&PLAIN[..], &shadow].concat()), Some(shown));
-    }
-
-    #[test]
-    fn an_effect_that_swift_never_sends_is_refused() {
-        let with = |place, number| {
-            let mut numbers = PLAIN;
-            numbers[place] = number;
-            ask(&numbers)
-        };
-        for (place, number) in [
-            (0, 0.0),
-            (0, 3.0),
-            (0, f64::NAN),
-            (0, f64::INFINITY),
-            (1, -1.0),
-            (6, -1.0),
-            (6, 1e5),
-            (6, f64::NAN),
-        ] {
-            assert_eq!(with(place, number), None, "{place} {number}");
-        }
-        assert_eq!(ask(&PLAIN[..7]), None);
-        assert_eq!(ask(&[&PLAIN[..], &[0.0; 4]].concat()), None);
-        assert_eq!(ask(&[&PLAIN[..], &[0.0; 45]].concat()), None);
-        assert!(ask(&[&PLAIN[..], &[0.0; 40]].concat()).is_some());
-    }
-
-    #[test]
-    fn an_effect_on_too_many_pixels_is_refused() {
-        let mut large = vec![0; 2048 * 1537 * 4];
-        let source = large.clone();
-        let mut numbers = PLAIN;
-        numbers[..2].copy_from_slice(&[2048.0, 1537.0]);
-        assert!(!effect(&source, &numbers, &mut large));
-        numbers[1] = 1536.0;
-        let length = 2048 * 1536 * 4;
-        assert!(effect(&source[..length], &numbers, &mut large[..length]));
     }
 
     fn take_answer(answer: LoomBridgeAnswer) -> Vec<u8> {

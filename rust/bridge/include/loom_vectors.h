@@ -12,7 +12,6 @@ LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, LoomPathTa
 typedef struct { int32_t verb, count, point; double a, b, c, d, tx, ty; } LoomVectorPathPart;
 LoomVectorRect loom_vector_path_bounds(LoomVectorPathPart part, const uint8_t *_Nonnull verbs, size_t n, const float *_Nonnull points, size_t m, bool moves);
 
-uint32_t loom_vector_effect(const uint8_t *_Nonnull source, size_t count, const double *_Nonnull numbers, size_t number_count, uint8_t *_Nonnull output, size_t length);
 uint32_t loom_vector_scaling(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull scaling);
 
 typedef struct { int64_t line, location; double x, advance, line_start; } LoomVectorPen;

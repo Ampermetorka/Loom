@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -68,24 +67,5 @@ public struct VectorEffectBudget {
         guard width > 0, height > 0, !isTooLarge, area <= Self.largestGroup, share <= left, area <= (left - share) / work else { return false }
         left -= area * work + share
         return true
-    }
-}
-
-public struct VectorEffectPixels {
-    public var bgra: [UInt8]
-    public let width: Int
-    public let height: Int
-
-    public init?(bgra: [UInt8], width: Int, height: Int) {
-        guard width > 0, height > 0, width <= 1 << 14, height <= 1 << 14, bgra.count == width * height * 4 else { return nil }
-        (self.bgra, self.width, self.height) = (bgra, width, height)
-    }
-
-    public mutating func apply(_ effect: VectorEffect, at place: CGAffineTransform) {
-        var numbers = [Double(width), Double(height), place.a, place.b, place.c, place.d, Double(effect.blur), Double(effect.kind)]
-        for shadow in effect.shadows { numbers += [Double(shadow.dx), Double(shadow.dy), Double(shadow.blur), Double(shadow.color), Double(shadow.kind)] }
-        var drawn = [UInt8](repeating: 0, count: bgra.count)
-        guard loom_vector_effect(bgra, bgra.count, numbers, numbers.count, &drawn, drawn.count) == LOOM_BRIDGE_DONE else { return }
-        bgra = drawn
     }
 }
