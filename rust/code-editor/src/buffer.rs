@@ -360,7 +360,10 @@ impl CodeBuffer {
         {
             return self.replace(pair, &[], None, false);
         }
-        let place = self.destination(movement);
+        let place = match movement {
+            Move::LineStart => self.content_of_line(head).start,
+            _ => self.destination(movement),
+        };
         let target = self.boundary(place, place > head);
         if target == head {
             return;

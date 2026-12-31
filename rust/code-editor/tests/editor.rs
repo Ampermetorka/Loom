@@ -188,6 +188,21 @@ fn a_read_only_editor_selects_but_keeps_its_text() {
 }
 
 #[test]
+fn command_backspace_only_removes_text_before_the_caret() {
+    let mut page = Page::new("    Text()", 0, "loom");
+    page.press("delete", &["cmd"]);
+    assert_eq!(page.text(), "    Text()");
+    assert_eq!(page.told("changed"), None);
+    page.select(1, 1);
+    page.press("delete", &["cmd"]);
+    assert_eq!(page.text(), "   Text()");
+    page.answer();
+    assert_eq!(page.selection(), [0, 0]);
+    page.press("home", &[]);
+    assert_eq!(page.selection(), [3, 3]);
+}
+
+#[test]
 fn up_and_down_keep_their_column() {
     let mut page = Page::new("abcdef\nab\nabcdef", 5, "loom");
     for (name, held, selection) in
