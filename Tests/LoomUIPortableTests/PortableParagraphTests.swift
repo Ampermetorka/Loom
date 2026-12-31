@@ -58,7 +58,7 @@ final class PortableParagraphTests: XCTestCase {
         typealias Label = LoomCoreTextBackend.Label
         let label = Label(spans: [.init("ab ", font: font, color: .white), .init("cdefg", font: font, color: .black)])
         func token(_ wrap: Bool) throws -> LoomColor? {
-            let shape = try XCTUnwrap(LoomCoreTextBackend.stacked(label.bridged, width: 50, lineLimit: 1, alignment: .leading, truncation: .end, mode: .standard, wrapsBeforeTruncating: wrap))
+            let shape = try XCTUnwrap(label.stacked(width: 50, lineLimit: 1, alignment: .leading, truncation: .end, mode: .standard, wrapsBeforeTruncating: wrap))
             XCTAssertTrue(shape.truncated)
             return shape.lines.first?.glyphs.first(where: { $0.isToken })?.style.color
         }

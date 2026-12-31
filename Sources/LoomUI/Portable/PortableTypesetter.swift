@@ -17,19 +17,13 @@ extension LoomCoreTextBackend {
 #else
 extension LoomCoreTextBackend {
     static func shaped(_ input: NSAttributedString) -> NSAttributedString { input }
-
-    static func stacked(_ text: NSAttributedString, width: CGFloat, lineLimit: Int?, alignment: LoomTextAlignment, truncation: LoomLineTruncation, mode: LoomTextLineMode, wrapsBeforeTruncating: Bool = false, alignsToSystemBaseline: Bool = true) -> Shaped? {
-        stacked(LoomSpanStorage(text), width: width, lineLimit: lineLimit, alignment: alignment, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, alignsToSystemBaseline: alignsToSystemBaseline)
-    }
 }
 
 extension LoomTypesetter {
     static func line(_ text: NSAttributedString) -> LoomShapedLine { line(LoomSpanStorage(text)) }
     static func line(_ text: LoomSpanStorage) -> LoomShapedLine { clusters(text).breaker().rest(at: 0) }
     static func breaker(_ text: LoomSpanStorage) -> Breaker { clusters(text).breaker() }
-    static func breaker(_ text: NSAttributedString, offset: Double = 0) -> Breaker { clusters(text).breaker() }
-
-    static func clusters(_ text: NSAttributedString) -> LoomClusterText { clusters(LoomSpanStorage(text)) }
+    static func breaker(_ text: NSAttributedString, offset: Double = 0) -> Breaker { breaker(LoomSpanStorage(text)) }
 
     static func clusters(_ text: LoomSpanStorage) -> LoomClusterText {
         var runs: [LoomClusterText.Run] = []
