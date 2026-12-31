@@ -65,6 +65,7 @@ enum Part {
     BlurOpen,
     BlurClose(f32),
     Pattern([f32; 4], bool),
+    Paper([f32; 4]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -242,7 +243,20 @@ fn show(part: &Part, time: f64) {
         Part::Pattern([x, y, w, h], effects) => {
             glass::set_window_effects(effects);
             let (picture, blend) = (INK.with(Rc::clone), blend::Blend::new(8, false).unwrap());
-            assert!(pattern(blend::Pattern { blend, bounds: rect(x, y, w, h), radii: Default::default(), tile: rect(0., 0., 16., 16.), columns: 8, opacity: 1., id: 1, picture, is_covered: false }));
+            assert!(pattern(blend::Pattern { blend, bounds: rect(x, y, w, h), radii: Default::default(), tile: rect(0., 0., 16., 16.), columns: 8, opacity: 1., id: 1, picture, is_covered: false, ground: None }));
+        }
+        Part::Paper([x, y, w, h]) => {
+            let corners = [[219., 221., 187.], [107., 165., 135.], [213., 216., 141.], [136., 184., 132.]];
+            let bgra: Vec<u8> = (0..52 * 44).flat_map(|at| {
+                let (across, down) = ((at % 44) as f32 / 43., (at / 44) as f32 / 51.);
+                let color = [0, 1, 2].map(|c| {
+                    let [top, bottom] = [0, 2].map(|row| corners[row][c] + (corners[row + 1][c] - corners[row][c]) * across);
+                    (top + (bottom - top) * down).round() as u8
+                });
+                [color[2], color[1], color[0], 255]
+            }).collect();
+            let (dx, dy) = (w / 42., h / 50.);
+            assert!(media::pixels::loom_pixels_paint(bgra.as_slice().into(), 44, x, y, w, h, x - dx, y - dy, w + 2. * dx, h + 2. * dy, 0., 0., 0., 0., 1.));
         }
         Part::BlurOpen => loom_blur_begin(),
         Part::BlurClose(sigma) => assert!(loom_blur_end(sigma)),
@@ -1440,6 +1454,24 @@ fn an_occluded_background_stays_skipped_during_partial_steps() {
             })
             .collect();
         assert!(counts[0] < 30 && counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_pattern_over_its_own_picture_shows_what_it_shows_over_the_frame() {
+    let _guard = exclusive();
+    let paper = [0., 0., 120., 90.];
+    let clear = Part::Mixed([0., 0., 1., 1.], 0xff000000);
+    for scale in [1., 1.25, 1.5, 2., 2.625, 3.] {
+        for under in [paper, [3.3, 4.6, 101.4, 71.2]] {
+            let alone = whole(&[Part::Paper(paper)], scale);
+            let read = whole(&[Part::Paper(paper), clear, Part::Pattern(under, true)], scale);
+            let drawn = whole(&[Part::Paper(paper), Part::Pattern(under, true)], scale);
+            assert!(read != alone, "no pattern at {scale}");
+            let rounded = read.iter().zip(&drawn).filter(|(a, b)| a != b).count();
+            assert!(read.iter().zip(&drawn).all(|(a, b)| a.abs_diff(*b) <= 1), "{under:?} at {scale}");
+            assert!(rounded * 500 <= read.len(), "{rounded} of {} at {scale}", read.len());
+        }
     }
 }
 

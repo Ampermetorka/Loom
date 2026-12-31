@@ -46,6 +46,19 @@ pub struct Pattern {
     pub id: u64,
     pub picture: Rc<EffectImage>,
     pub is_covered: bool,
+    pub ground: Option<Below>,
+}
+
+#[derive(Clone)]
+pub struct Below {
+    pub picture: Rc<EffectImage>,
+    pub bounds: Bounds<Pixels>,
+}
+
+impl PartialEq for Below {
+    fn eq(&self, other: &Self) -> bool {
+        self.bounds == other.bounds && Rc::ptr_eq(&self.picture, &other.picture)
+    }
 }
 
 impl PartialEq for Pattern {
@@ -57,6 +70,7 @@ impl PartialEq for Pattern {
             && self.columns == other.columns
             && self.opacity == other.opacity
             && self.is_covered == other.is_covered
+            && self.ground == other.ground
             && Rc::ptr_eq(&self.picture, &other.picture)
     }
 }
@@ -80,11 +94,22 @@ impl Pattern {
         }
         params[20] = self.columns as f32;
         params[21] = self.opacity;
+        let ground = self.ground.as_ref().and_then(|ground| Some((ground, self::area(ground.bounds, scale)?)));
+        let (fragment, below) = match ground {
+            Some((ground, place)) => {
+                let place = [place.origin.x, place.origin.y, place.size.width, place.size.height];
+                for (slot, side) in params[24..].iter_mut().zip(place) {
+                    *slot = side.as_f32();
+                }
+                ("ground_frag", EffectBinding::Image(Rc::clone(&ground.picture)))
+            }
+            None => ("pattern_frag", EffectBinding::FramePixel),
+        };
         let extra = [
             EffectBinding::Image(Rc::clone(&self.picture)),
             EffectBinding::LinearSampler,
         ];
-        draw(PATTERN, "pattern_frag", area, params, extra, window);
+        draw(PATTERN, fragment, area, params, below, extra, window);
     }
 }
 
@@ -105,8 +130,8 @@ pub(super) fn drawing(shader: EffectShader, vertex: &'static str, fragment: &'st
     }
 }
 
-fn draw(shader: EffectShader, fragment: &'static str, area: Bounds<ScaledPixels>, params: Vec<f32>, extra: impl IntoIterator<Item = EffectBinding>, window: &mut Window) {
-    let mut bindings = vec![EffectBinding::FramePixel, EffectBinding::Uniform(params.into())];
+fn draw(shader: EffectShader, fragment: &'static str, area: Bounds<ScaledPixels>, params: Vec<f32>, below: EffectBinding, extra: impl IntoIterator<Item = EffectBinding>, window: &mut Window) {
+    let mut bindings = vec![below, EffectBinding::Uniform(params.into())];
     bindings.extend(extra);
     window.paint_backdrop_effect(Rc::new(drawing(shader, "blend_vert", fragment, area, bindings)));
 }
@@ -179,7 +204,7 @@ impl Blend {
             angle,
             &stops[..stops.len().min(MAX_STOPS)],
         );
-        draw(SHADER, "blend_frag", area, params, [], window);
+        draw(SHADER, "blend_frag", area, params, EffectBinding::FramePixel, [], window);
     }
 }
 
@@ -986,7 +1011,7 @@ mod tests {
                 opacity: 1.,
                 id: 1,
                 picture: std::rc::Rc::new(EffectImage { texture, contents: EffectContents::Pixels(pixels) }),
-                is_covered: false,
+                is_covered: false, ground: None,
             });
         });
         let all = [

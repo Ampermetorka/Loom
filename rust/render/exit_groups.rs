@@ -3643,6 +3643,7 @@ mod tests {
                 id: 1,
                 picture: Rc::clone(&picture),
                 is_covered: false,
+                ground: None,
             }))
         };
         let shown = pattern(rect(10., 20., 200., 100.), rect(10., 20., 80., 100.), 8., 0.5);

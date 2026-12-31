@@ -108,6 +108,7 @@ pub fn loom_pattern_paint(
         id,
         picture,
         is_covered: false,
+        ground: None,
     })
 }
 

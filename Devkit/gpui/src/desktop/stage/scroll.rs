@@ -398,6 +398,7 @@ impl Scene {
             || !band.prepared.contains(&band.origin)
             || !band.origin.is_finite() || !items.iter().all(moves)
             || !self.parts.iter().all(|part| part.can_move_in(&band.items))
+            || self.items().get(band.items.end).is_some_and(|item| matches!(&item.shape, Shape::Pattern(pattern) if pattern.ground.is_some()))
             || self.reads_moving_pixels(&band)
         {
             return None;

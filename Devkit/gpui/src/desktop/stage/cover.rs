@@ -47,10 +47,15 @@ impl Frame {
             || self.behind.binary_search_by_key(&(items.end, items.start), |range| (range.end, range.start)).is_ok()
     }
 
-    pub(super) fn cover_patterns(&mut self, parts: &[Part], scale: f32) {
+    pub(super) fn settle_patterns(&mut self, parts: &[Part], scale: f32, slides: bool) {
         for at in 0..self.items.len() {
-            let (below, above) = self.items.split_at_mut(at + 1);
-            let Shape::Pattern(pattern) = &mut below[at].shape else { continue };
+            let (below, rest) = self.items.split_at_mut(at);
+            let Some((Item { shape: Shape::Pattern(pattern), .. }, above)) = rest.split_first_mut() else { continue };
+            pattern.ground = below.last().filter(|_| !parts.iter().any(|part| part.items.contains(&(at - 1)))).and_then(|item| {
+                let Shape::Image(draw) = &item.shape else { return None };
+                item.covers_viewport(pattern.bounds, scale).then(|| media::ground(draw, scale)).flatten()
+            });
+            if slides { continue; }
             let next = above.iter().zip(at + 1..).find(|(item, at)| {
                 reads_frame(&item.shape) || item.covers_viewport(pattern.bounds, scale) && !parts.iter().any(|part| part.items.contains(at))
             });
@@ -295,7 +300,7 @@ mod tests {
         let texture = EffectTexture { size: [1, 1], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
         let picture = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(vec![0, 0, 0, 255]) });
         let (blend, bounds) = (Blend::new(8, false).unwrap(), rect(10.3, 0., 100.4, 80.7));
-        assert!(super::super::pattern(Pattern { blend, bounds, radii: Corners::default(), tile: bounds, columns: 1, opacity: 1., id: 1, picture, is_covered: false }));
+        assert!(super::super::pattern(Pattern { blend, bounds, radii: Corners::default(), tile: bounds, columns: 1, opacity: 1., id: 1, picture, is_covered: false, ground: None }));
     }
 
     #[test]
@@ -326,6 +331,36 @@ mod tests {
         for scale in [1., 1.5, 2.625] {
             for (at, (over, expected)) in cases.iter().enumerate() {
                 assert_eq!(covered(over, scale), *expected, "{at} at {scale}");
+            }
+        }
+        reset();
+    }
+
+    #[test]
+    fn a_pattern_takes_the_whole_opaque_picture_right_below_it() {
+        let _guard = exclusive();
+        let picture = |alpha: u8, [x, y, w, h]: [f32; 4]| {
+            let bgra = [[10, 20, 30, alpha], [40, 50, 60, alpha]].concat();
+            assert!(crate::desktop::media::pixels::loom_pixels_paint(bgra.as_slice().into(), 2, x, y, w, h, x, y, w, h, 0., 0., 0., 0., 1.));
+        };
+        let page = [0., 0., 120., 90.];
+        let cases: [(&dyn Fn(), bool); 6] = [
+            (&|| picture(255, page), true),
+            (&|| picture(254, page), false),
+            (&|| picture(255, [11., 0., 109., 90.]), false),
+            (&|| { picture(255, page); card(0., 0., 9., 9., 0., SOLID) }, false),
+            (&|| { loom_part_begin(); picture(255, page); assert_ne!(loom_part_end(-0.0, stop), 0) }, false),
+            (&|| card(0., 0., 120., 90., 0., SOLID), false),
+        ];
+        for scale in [1., 1.5, 2.625] {
+            for (at, (below, expected)) in cases.iter().enumerate() {
+                reset();
+                begin(rect(0., 0., 120., 90.), scale);
+                below();
+                wallpaper();
+                let scene = end();
+                let ground = scene.items().iter().find_map(|item| if let Shape::Pattern(pattern) = &item.shape { Some(pattern.ground.clone()) } else { None }).unwrap();
+                assert_eq!(ground.is_some(), *expected, "{at} at {scale}");
             }
         }
         reset();

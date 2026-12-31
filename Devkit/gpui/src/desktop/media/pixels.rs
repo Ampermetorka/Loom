@@ -2,10 +2,11 @@ use super::super::{
     image_cache::{FrameBuckets, bgra_height, mix_word, premultiplied},
     stage::{self, Scene, corners, rect},
 };
-use super::{Draw, enlarged::Enlarged, unit_opacity};
-use gpui::{Bounds, Pixels, RenderImage, Window};
+use super::{Draw, enlarged::Enlarged, swap_red_blue, unit_opacity};
+use crate::desktop::blend::Below;
+use gpui::{Bounds, EffectContents, EffectFormat, EffectImage, EffectTexture, Pixels, RenderImage, Window};
 use safer_ffi::prelude::c_slice;
-use std::{cell::RefCell, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 const MAX_BYTES: usize = 1 << 22;
 
@@ -21,6 +22,7 @@ fn hash_key(width: u32, bgra: &[u8]) -> u64 {
 struct Held {
     width: u32,
     image: Arc<RenderImage>,
+    texture: Option<Rc<EffectImage>>,
 }
 
 impl Held {
@@ -54,7 +56,7 @@ impl Cache {
             return Some(Arc::clone(&entry.image));
         }
         let image = premultiplied(width, height, bgra.to_vec())?;
-        self.buckets.insert(hash, Held { width, image: Arc::clone(&image) });
+        self.buckets.insert(hash, Held { width, image: Arc::clone(&image), texture: None });
         Some(image)
     }
 
@@ -74,6 +76,19 @@ pub fn reset() {
 
 pub fn swap(kept: &mut Cache) {
     HELD.with_borrow_mut(|held| std::mem::swap(held, kept));
+}
+
+pub fn ground(draw: &Draw, scale: f32) -> Option<Below> {
+    HELD.with_borrow_mut(|held| {
+        let (size, bgra) = (draw.data.size(0).map(|side| side.0 as u32), draw.data.as_bytes(0)?);
+        let (entry, _) = held.buckets.find_mut(hash_key(size.width, bgra), |entry| Arc::ptr_eq(&entry.image, &draw.data))?;
+        if entry.texture.is_none() {
+            let texture = EffectTexture { size: [size.width, size.height], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
+            let bytes = swap_red_blue(bgra);
+            entry.texture = Some(Rc::new(EffectImage { texture, contents: EffectContents::Pixels(bytes) }));
+        }
+        Some(Below { picture: Rc::clone(entry.texture.as_ref()?), bounds: stage::settled(draw.image, scale) })
+    })
 }
 
 pub fn sweep() -> Vec<Arc<RenderImage>> {
@@ -183,7 +198,7 @@ mod tests {
         HELD.with_borrow_mut(|cache| {
             let hash = hash_key(1, &first_bgra);
             let other_image = premultiplied(1, 1, second_bgra.to_vec()).unwrap();
-            cache.buckets.insert_unpainted(hash, Held { width: 1, image: other_image });
+            cache.buckets.insert_unpainted(hash, Held { width: 1, image: other_image, texture: None });
             assert_eq!(cache.buckets.bucket_len(hash), 2);
             let retired = cache.sweep();
             assert_eq!(retired.len(), 1);

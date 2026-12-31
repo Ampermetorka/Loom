@@ -532,8 +532,8 @@ pub fn end() -> Scene {
         } else {
             s.frame.hidden = s.frame.covered_prefix(&parts, s.scale);
             s.find_behind(&parts);
-            s.frame.cover_patterns(&parts, s.scale);
         }
+        s.frame.settle_patterns(&parts, s.scale, s.navigation.active());
         let next = s.end_cycles();
         s.end_arcs();
         let cap = s.frame.items.capacity();
