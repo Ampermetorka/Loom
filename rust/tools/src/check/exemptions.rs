@@ -22,6 +22,7 @@ pub(crate) const NAMES: &[&str] = &[
     "bad-constant",
     "terrain-static",
     "svg",
+    "loop-names",
 ];
 
 pub(crate) const FORM: &str = "// loom check: allow <check>: <reason>";

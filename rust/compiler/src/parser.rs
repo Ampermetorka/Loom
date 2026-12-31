@@ -1033,11 +1033,7 @@ impl Parser {
         if inline {
             self.bound_names.insert(item.clone());
         }
-        let mut index = None;
-        if self.is_symbol(",") {
-            self.next();
-            index = Some(self.ident()?);
-        }
+        let index = self.loop_index(&item)?;
         if !self.is_ident("in") {
             return Err(self.error("expected 'in'"));
         }
@@ -1333,15 +1329,27 @@ impl Parser {
         Ok(Stmt::TryCatch { body, error, catch_body, loc: l })
     }
 
+    fn loop_index(&mut self, item: &str) -> Result<Option<String>> {
+        if !self.is_symbol(",") {
+            return Ok(None);
+        }
+        self.next();
+        let at = self.loc();
+        let index = self.ident()?;
+        if self.collect_warnings && index == item && index != "_" {
+            let message = format!(
+                "{index} names both the item and the index of this loop: {index} reads the index, and nothing can read the item. Give them two names"
+            );
+            self.warnings.push(Self::error_at(message, at).linted("loop-names"));
+        }
+        Ok(Some(index))
+    }
+
     #[inline(never)]
     fn for_statement(&mut self, l: Location) -> Result<Stmt> {
         self.next();
         let item = self.ident()?;
-        let mut index = None;
-        if self.is_symbol(",") {
-            self.next();
-            index = Some(self.ident()?);
-        }
+        let index = self.loop_index(&item)?;
         if !self.is_ident("in") {
             return Err(self.error("expected 'in'"));
         }
