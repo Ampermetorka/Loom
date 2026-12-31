@@ -87,4 +87,58 @@ final class HostedMediaRowTests: LoomUITestCase {
         let inner = try XCTUnwrap(rows.first { $0.source == "inner" && $0.view.isDescendant(of: view) })
         XCTAssertNil(inner.view.layer?.mask, "media away from the corners is not masked")
     }
+
+    private func shownPart(_ row: HostedRow, in view: LoomView) throws -> CGRect {
+        guard let mask = row.view.layer?.mask as? CAShapeLayer else { return row.view.convert(row.view.bounds, to: view) }
+        let part = try XCTUnwrap(mask.path).boundingBoxOfPath.intersection(row.view.bounds)
+        return part.isNull || part.isEmpty ? .null : row.view.convert(part, to: view)
+    }
+
+    func testMediaOfAScrolledRowIsCutByTheScrollItStandsIn() throws {
+        var rows: [HostedRow] = []
+        let view = try makeView("""
+        VStack(spacing: 0) {
+            Text("bar").frame(height: 60)
+            ScrollView {
+                List(spacing: 0) {
+                    for i in range(40) key i { ZStack { Media("chat:\\(i)").frame(width: 20, height: 20) }.frame(height: 40).fillWidth() }
+                }
+            }.frame(height: 200).fillWidth().id("feed")
+            Spacer()
+        }
+        """, heights: { _, _ in 0 }, made: { rows.append($0) })
+        view.scroll(try XCTUnwrap(view.element(id: "feed")), toOffset: 20, animated: false)
+        view.updateNow()
+        let viewport = CGRect(x: 0, y: 60, width: 300, height: 200)
+        XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: "feed"))), viewport)
+        let mounted = rows.filter { $0.view.superview != nil }
+        let parts = try mounted.map { try shownPart($0, in: view) }.filter { !$0.isNull }
+        XCTAssertEqual(parts.map(\.height).min(), 10, "the row at the edge shows only the half inside the scroll")
+        for part in parts { XCTAssertTrue(viewport.contains(part), "\(part) leaves the scroll") }
+        XCTAssertTrue(mounted.contains { $0.view.layer?.mask == nil }, "a row inside the scroll has no mask")
+        let edge = try XCTUnwrap(mounted.first { row in (try? shownPart(row, in: view).height) == 10 && row.view.convert(row.view.bounds, to: view).minY < 60 })
+        func hit(_ y: CGFloat) -> NSView? { view.hitTest(view.convert(NSPoint(x: 150, y: y), to: view.superview)) }
+        XCTAssertTrue(hit(65) === edge.view)
+        XCTAssertFalse(hit(55) === edge.view, "the hidden half takes no press")
+    }
+
+    func testMediaOfARowThatArrivesByScrollingStaysUnderTheRaisedBar() throws {
+        var rows: [HostedRow] = []
+        let view = try makeView("""
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                List(spacing: 0) {
+                    for i in range(60) key i { ZStack { Media("chat:\\(i)").frame(width: 20, height: 20) }.frame(height: 40).fillWidth() }
+                }
+            }.fillWidth().fillHeight().contentInsets(top: 60).id("feed")
+            Rect().fill("background").frame(height: 60).fillWidth().zIndex(1).aboveNatives().id("bar")
+        }
+        """, heights: { _, _ in 0 }, made: { rows.append($0) })
+        for offset in stride(from: 0, through: 1200, by: 97) {
+            view.scroll(try XCTUnwrap(view.element(id: "feed")), toOffset: CGFloat(offset), animated: false)
+            view.updateNow()
+            let bar = try XCTUnwrap(view.raisedView), above = view.subviews.drop { $0 !== bar }.dropFirst()
+            XCTAssertFalse(above.contains { view in rows.contains { $0.view === view } }, "at \(offset) a hosted view stands over the bar")
+        }
+    }
 }

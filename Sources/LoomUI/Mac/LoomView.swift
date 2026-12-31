@@ -1694,13 +1694,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] ?? rustPage?.hostedInput(for: e).flatMap { fields[ObjectIdentifier($0)] } }
 
     private func clipToAncestors(_ control: LoomNativeControl, _ e: Element, _ frame: CGRect, in content: CALayer?, followsScroll: Bool, unposed: Bool) {
-        let owners = LoomView.clipNative(control, at: frame, ancestors: e.parent, isFlipped: isFlipped, followsScroll: followsScroll, plane: scenePlane(of: control)) { candidate in
+        let plane = scenePlane(of: control), cuts = plane == nil ? HostedClipPlan.cuts(frame, by: rustPage?.slotClips(e, in: content, strips: control.clipsToScrollViewport) ?? [], overflows: control.drawsOutsideFrame) : []
+        let owners = LoomView.clipNative(control, at: frame, ancestors: e.parent, isFlipped: isFlipped, followsScroll: followsScroll, plane: plane, cuts: cuts) { candidate in
             unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate, in: content) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate)
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
     }
 
-    static func clipNative(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, followsScroll: Bool = false, plane: CALayer? = nil,
+    static func clipNative(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, followsScroll: Bool = false, plane: CALayer? = nil, cuts: [HostedClipPlan.Shape] = [],
                            rectOf: (Element) -> CGRect?) -> [ObjectIdentifier] {
         let view = control.view
         var plan = HostedClipPlan(frame: frame, flipsY: view.isFlipped != isFlipped, overflows: control.drawsOutsideFrame)
@@ -1735,6 +1736,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             paths.append(corners?.path(local) ?? CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
             owners.append(ObjectIdentifier(candidate))
+        }
+        for cut in cuts {
+            guard let local = plan.addBounds(cut.rect, radius: cut.radius, uniform: true, continuous: false) else { continue }
+            paths.append(CGPath(roundedRect: local, cornerWidth: cut.radius, cornerHeight: cut.radius, transform: nil))
         }
         let maskName = LoomNativeFollow.clipMaskName
         if let plane {

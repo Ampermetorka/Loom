@@ -434,6 +434,15 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
     var inputsChanged = false
     func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
+    func slotClips(_ e: Element, in space: CALayer? = nil, strips: Bool) -> [HostedClipPlan.Shape] {
+        guard e.parent == nil, let page, let slot = inputLayer(e) else { return [] }
+        let free = strips ? [] : places.filter { $0.element?.kind == .hscroll && $0.element?.style.pager == false }.flatMap { display.layers(page: page.id, node: .max, ordinal: UInt32($0.instance)) }
+        return sequence(first: slot as CALayer, next: \.superlayer).dropFirst().prefix { $0 !== root && $0 !== display.upperRoot && $0 !== display.lowerRoot }.compactMap { layer in
+            guard layer.masksToBounds || layer.mask is CAShapeLayer, !free.contains(where: { $0 === layer || $0.superlayer === layer }) else { return nil }
+            let rounds = layer.masksToBounds && layer.maskedCorners.rawValue == 15
+            return HostedClipPlan.Shape(rect: layer.convert(layer.bounds, to: space ?? view.content), radius: rounds ? min(layer.cornerRadius, min(layer.bounds.width, layer.bounds.height) / 2) : 0)
+        }
+    }
     func isBusy(_ field: Element) -> Bool? { (inputLayer(field)?.editor?.asList?.last).flatMap { observe([.string("isBusy"), $0]) }?.firstFlag }
     func hostedInput(for e: Element) -> Element? {
         guard NodeKind.pageEditors.contains(e.kind), !fieldLayers.isEmpty else { return nil }

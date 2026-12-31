@@ -87,4 +87,19 @@ final class HostedClipPlanTests: XCTestCase {
         XCTAssertEqual(shape(), HostedClipPlan.Shape(rect: CGRect(origin: .zero, size: frame.size), radius: 6))
         for other in [shape(overflows: false), shape(radius: 0), shape(uniform: false), shape(continuous: false), shape(before: true), shape(after: true)] { XCTAssertNil(other) }
     }
+
+    func testTheClipsOfASlotBecomeOneCut() {
+        func cuts(_ clips: [(CGRect, CGFloat)], overflows: Bool = false) -> [HostedClipPlan.Shape] {
+            HostedClipPlan.cuts(frame, by: clips.map { HostedClipPlan.Shape(rect: $0.0, radius: $0.1) }, overflows: overflows)
+        }
+        let scroll = CGRect(x: 0, y: 60, width: 300, height: 200)
+        XCTAssertEqual(cuts([]), [])
+        XCTAssertEqual(cuts([(scroll.insetBy(dx: 0, dy: -40), 0)]), [], "nothing leaves the clip")
+        XCTAssertEqual(cuts([(scroll, 0), (scroll, 20)]), [HostedClipPlan.Shape(rect: CGRect(x: 100, y: 60, width: 40, height: 10), radius: 0)], "away from the corners one straight cut is enough")
+        XCTAssertEqual(cuts([(scroll.offsetBy(dx: 0, dy: 100), 0)]), [HostedClipPlan.Shape(rect: CGRect(x: 100, y: 50, width: 0, height: 0), radius: 0)], "outside of the clip the cut stays the same while the page scrolls")
+        XCTAssertEqual(cuts([(scroll, 0)], overflows: true), [HostedClipPlan.Shape(rect: scroll, radius: 0)])
+        XCTAssertEqual(cuts([(frame.insetBy(dx: -10, dy: -4), 14)]), [], "a pill around it cuts nothing off")
+        let corner = CGRect(x: 98, y: 48, width: 200, height: 200)
+        XCTAssertEqual(cuts([(corner, 20)]), [HostedClipPlan.Shape(rect: frame, radius: 0), HostedClipPlan.Shape(rect: corner, radius: 20)])
+    }
 }

@@ -34,6 +34,19 @@ struct HostedClipPlan {
         unlimited ? maximum : min(maximum, min(size.width, size.height) / 2)
     }
 
+    static func cuts(_ frame: CGRect, by clips: [Shape], overflows: Bool) -> [Shape] {
+        let visible = clips.dropFirst().reduce(clips.first?.rect ?? frame) { $0.intersection($1.rect) }
+        guard visible.intersects(frame) else { return clips.isEmpty ? [] : [Shape(rect: CGRect(origin: frame.origin, size: .zero), radius: 0)] }
+        let part = visible.intersection(frame), rounded = clips.filter { !holds(part, $0) }
+        guard part != frame || !rounded.isEmpty else { return [] }
+        return [Shape(rect: overflows ? visible : part, radius: 0)] + rounded
+    }
+
+    private static func holds(_ part: CGRect, _ clip: Shape) -> Bool {
+        let x = max(clip.rect.minX + clip.radius - part.minX, part.maxX - clip.rect.maxX + clip.radius, 0), y = max(clip.rect.minY + clip.radius - part.minY, part.maxY - clip.rect.maxY + clip.radius, 0)
+        return x * x + y * y <= clip.radius * clip.radius
+    }
+
     var continuous: Shape? { count == 1 ? smooth : nil }
 
     func place(_ rect: CGRect) -> (origin: CGPoint, scaleY: CGFloat) {
