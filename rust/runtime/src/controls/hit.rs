@@ -897,7 +897,11 @@ impl HitWalk {
         if (node.clips || node.scroll_offset.is_some()) && !inside {
             return false;
         }
-        if self.painted_children(tree, &node, inner, budget) {
+        let content = match node.scroll_offset {
+            Some(offset) => Point { x: inner.x + offset.x, y: inner.y + offset.y },
+            None => inner,
+        };
+        if self.painted_children(tree, &node, content, budget) {
             return true;
         }
         inside && in_shape(&node, inner) && node.paints_at(inner)
@@ -1283,5 +1287,41 @@ mod tests {
             let hit = HitWalk::default().first(&tree, 0, Point { x: 63., y }, |_| true).unwrap();
             assert_eq!((hit.instance, hit.point.x, hit.point.y), expected);
         }
+    }
+
+    #[test]
+    fn painted_hit_applies_scroll_offset_only_to_children() {
+        let mut nodes = [
+            HitNode {
+                frame: rect(0., 0., 100., 100.),
+                children: range(0, 1),
+                ..Default::default()
+            },
+            HitNode {
+                frame: rect(0., 0., 100., 100.),
+                parent: Some(0),
+                children: range(1, 1),
+                scroll_offset: Some(Point { x: 0., y: 200. }),
+                above_natives: true,
+                surface: Surface::Border([4., 0., 0., 0.]),
+                ..Default::default()
+            },
+            HitNode {
+                frame: rect(0., 210., 100., 40.),
+                parent: Some(1),
+                paints_itself: true,
+                ..Default::default()
+            },
+        ];
+        let edges = [
+            HitEdge { child: 1, pinned_shift: None },
+            HitEdge { child: 2, pinned_shift: None },
+        ];
+        let mut walk = HitWalk::default();
+        let ht = tree(&mut nodes, &edges, &[]);
+        assert!(walk.painted_hit(&ht, 1, Point { x: 20., y: 30. }));
+        assert!(walk.foreground_hit(&ht, 0, Point { x: 20., y: 30. }, |i| i == 1));
+        assert!(!walk.painted_hit(&ht, 1, Point { x: 20., y: 80. }));
+        assert!(walk.painted_hit(&ht, 1, Point { x: 20., y: 2. }));
     }
 }
