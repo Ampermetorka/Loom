@@ -5015,7 +5015,7 @@ extern "C" fn loom_shown_range(text: *const u8, count: usize, offset: isize, utf
             shown_text::paragraph(s, offset.max(0) as usize, utf16)
         } else {
             if utf16 && offset < 0 { return None; }
-            shown_text::word(s, offset.max(0) as usize, utf16)?
+            crate::page::interaction::shown_word(s, offset.max(0) as usize, utf16)?
         };
         Some(ShownRange { start: range.start as isize, end: range.end as isize })
     }).unwrap_or(NO_RANGE))

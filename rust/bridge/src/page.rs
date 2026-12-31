@@ -40,7 +40,7 @@ mod native_scroll_tests;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
-pub use interaction::{TypingHost, set_typing_host};
+pub use interaction::{TypingHost, set_dictionary, set_typing_host};
 pub(crate) mod library;
 pub use library::{
     PageFonts, PageStyle, PageText, PageTexts, letters_arrived, letters_measured, page_fonts,

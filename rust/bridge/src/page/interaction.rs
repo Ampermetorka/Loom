@@ -12,6 +12,7 @@ use loom_runtime::{
         actions::Tap,
         batch::{Change, Input as Control, Pinch, TimedInput},
         keyboard::SHIFT,
+        shown_text,
         wheel::Phase,
     },
     display::Sign,
@@ -55,7 +56,6 @@ pub struct FieldRows<'a> {
 #[derive(Clone, Copy)]
 pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
-    pub words: fn(&str) -> Vec<usize>,
     pub rows: fn(FieldRows) -> Rows,
     pub speech: fn(&PageLayout, loom_runtime::identity::InstanceId, &loom_runtime::access::SpokenField<'_>) -> Option<loom_runtime::controls::field_speech::FieldSpeech>,
     pub spot: fn(&PageLayout, Point, bool) -> Option<Caret>,
@@ -63,9 +63,18 @@ pub struct TypingHost {
 }
 
 static TYPING: OnceLock<TypingHost> = OnceLock::new();
+static WORDS: OnceLock<fn(&str) -> Vec<usize>> = OnceLock::new();
 
 pub fn set_typing_host(host: TypingHost) {
     let _ = TYPING.set(host);
+}
+
+pub fn set_dictionary(words: fn(&str) -> Vec<usize>) {
+    let _ = WORDS.set(words);
+}
+
+fn dictionary(text: &str) -> Vec<usize> {
+    WORDS.get().map_or_else(Vec::new, |words| words(text))
 }
 
 fn character_ends(text: &str) -> Vec<usize> {
@@ -76,7 +85,11 @@ fn character_ends(text: &str) -> Vec<usize> {
 }
 
 pub(crate) fn field_rules(host: Option<&TypingHost>) -> Segmented {
-    Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: host.map_or(|_| vec![], |host| host.words) }
+    Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: dictionary }
+}
+
+pub(crate) fn shown_word(text: &str, at: usize, utf16: bool) -> Option<std::ops::Range<usize>> {
+    shown_text::dictionary_word(text, at, utf16, dictionary)
 }
 
 pub(super) fn field_room(page: &loom_runtime::page::Page<'_>) -> Option<FieldRoom> {
@@ -1647,7 +1660,7 @@ pub(crate) fn accessibility_action(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     mod field_affix {
         include!("field_affix_tests.rs");
     }
@@ -7033,9 +7046,9 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             let row = Row { units: 0..field.edit.length(), ..Default::default() };
             Rows { rows: vec![row], ..Default::default() }
         }
+        set_dictionary(|text| if text == "我们明天去北京" { vec![0, 2, 4, 5, 7] } else { vec![] });
         set_typing_host(TypingHost {
             clusters: character_ends,
-            words: |_| vec![],
             rows: single_line_rows,
             speech: |_, _, _| None,
             spot: |_, point, _| {

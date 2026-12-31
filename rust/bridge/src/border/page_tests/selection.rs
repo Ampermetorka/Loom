@@ -369,3 +369,12 @@ fn a_new_translation_clears_copy() {
     assert_eq!(copied(page, 240, CONTROL), None);
     assert!(loom_bridge_free(page));
 }
+
+#[test]
+fn a_double_click_takes_one_word_of_a_text_without_spaces() {
+    crate::page::interaction::tests::install_field_host();
+    let shown = "我们明天去北京";
+    let page = double_click(r#"Text("我们明天去北京").selectable()"#, shown);
+    assert_eq!(copied(page, 240, CONTROL).as_deref(), Some("我们"));
+    assert!(loom_bridge_free(page));
+}
