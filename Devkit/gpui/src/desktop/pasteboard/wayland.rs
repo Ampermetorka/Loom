@@ -214,7 +214,7 @@ macro_rules! data_control {
                         $source_file::Event::Send { mime_type, fd } => {
                             if let Some((_, data)) = contents.iter().find(|(format, _)| *format == mime_type) {
                                 let data = Arc::clone(data);
-                                let _ = thread::Builder::new().name("loom-copy".into()).spawn(move || send(fd.into(), &data));
+                                let _ = thread::Builder::new().name("loom-copy".into()).spawn(move || send(fd.into(), &data, TRANSFER_TIME));
                             }
                         }
                         $source_file::Event::Cancelled => state.lose(source),

@@ -1,4 +1,5 @@
 use super::{Board, Clipboard, Contents, wayland, window, x11};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -6,14 +7,12 @@ use std::{
     io::{ErrorKind, Read, Write},
     os::unix::net::UnixStream,
     sync::{Arc, OnceLock},
-    thread,
     time::{Duration, Instant},
 };
 
 pub(super) const PATIENCE: Duration = Duration::from_secs(2);
 pub(super) const TRANSFER_TIME: Duration = Duration::from_secs(30);
 const SILENCE_LIMIT: usize = 2;
-const SEND_PATIENCE: Duration = Duration::from_secs(30);
 pub(super) const FORMAT_LIMIT: usize = 256;
 
 static CLIPBOARD: OnceLock<Arc<Bounded>> = OnceLock::new();
@@ -186,17 +185,28 @@ pub(super) fn receive(mut stream: UnixStream, limit: usize, time: Duration) -> O
     }
 }
 
-pub(super) fn send(mut file: File, data: &[u8]) {
+pub(super) fn send(mut file: File, data: &[u8], patience: Duration) {
+    if rustix::io::ioctl_fionbio(&file, true).is_err() {
+        return;
+    }
     let mut sent = 0;
-    let mut deadline = Instant::now() + SEND_PATIENCE;
+    let mut deadline = Instant::now() + patience;
     while sent < data.len() {
         match file.write(&data[sent..]) {
             Ok(count) if count > 0 => {
                 sent += count;
-                deadline = Instant::now() + SEND_PATIENCE;
+                deadline = Instant::now() + patience;
             }
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            Err(error) if error.kind() == ErrorKind::Interrupted && Instant::now() < deadline => {}
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let Some(left) = deadline.checked_duration_since(Instant::now()) else { return };
+                let Ok(timeout) = Timespec::try_from(left) else { return };
+                match poll(&mut [PollFd::new(&file, PollFlags::OUT)], Some(&timeout)) {
+                    Ok(0) => return,
+                    Ok(_) | Err(rustix::io::Errno::INTR) => {}
+                    Err(_) => return,
+                }
+            }
             _ => return,
         }
     }
@@ -374,7 +384,7 @@ mod tests {
         for (limit, expected) in [(data.len(), Some(data.clone())), (data.len() - 1, None)] {
             let (reader, writer) = UnixStream::pair().unwrap();
             let sent = data.clone();
-            let sender = thread::spawn(move || send(File::from(OwnedFd::from(writer)), &sent));
+            let sender = thread::spawn(move || send(File::from(OwnedFd::from(writer)), &sent, TRANSFER_TIME));
             assert_eq!(receive(reader, limit, super::TRANSFER_TIME), expected);
             sender.join().unwrap();
         }
@@ -403,11 +413,29 @@ mod tests {
     fn a_full_pipe_that_does_not_block_gets_everything() {
         let (mut reader, writer) = UnixStream::pair().unwrap();
         writer.set_nonblocking(true).unwrap();
-        let sender = thread::spawn(move || send(File::from(OwnedFd::from(writer)), &vec![7; 1_000_000]));
+        let sender = thread::spawn(move || send(File::from(OwnedFd::from(writer)), &vec![7; 1_000_000], TRANSFER_TIME));
         let mut received = Vec::new();
         reader.read_to_end(&mut received).unwrap();
         sender.join().unwrap();
         assert_eq!(received, vec![7; 1_000_000]);
+    }
+
+    #[test]
+    fn a_reader_that_leaves_a_blocking_pipe_full_is_given_up() {
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let wait = std::time::Duration::from_millis(50);
+        let sender = thread::spawn(move || {
+            let start = std::time::Instant::now();
+            send(File::from(OwnedFd::from(writer)), &vec![7; 2_000_000], wait);
+            done.send(start.elapsed()).unwrap();
+        });
+        let stopped = finished.recv_timeout(PATIENCE);
+        let mut received = Vec::new();
+        reader.read_to_end(&mut received).unwrap();
+        sender.join().unwrap();
+        assert!(stopped.unwrap() >= wait);
+        assert!(!received.is_empty() && received.len() < 2_000_000);
     }
 
     #[test]
