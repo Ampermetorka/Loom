@@ -2,6 +2,7 @@ use super::*;
 use crate::binary::Constants;
 
 const REALIGN_BUDGET: usize = 64;
+const NEAR: usize = 8;
 const COMPARED_DEPTH: usize = 128;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -174,6 +175,77 @@ impl Edit {
             }
         }
         edit(start, m - back, n - back)
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Parts {
+    pub edits: Vec<Edit>,
+    pub touched: bool,
+}
+
+impl Parts {
+    fn touched(rows: &[u32], covering: Edit) -> Self {
+        let mut edits: Vec<Edit> = Vec::new();
+        for row in rows.iter().map(|&row| row as usize).take_while(|&row| row < covering.old_end) {
+            match edits.last_mut() {
+                Some(last) if last.new_end == row => (last.old_end, last.new_end) = (row + 1, row + 1),
+                _ => edits.push(Edit { start: row, old_end: row + 1, new_end: row + 1 }),
+            }
+        }
+        let touched = covering.old_end == covering.new_end;
+        if !touched {
+            edits.push(Edit { start: covering.old_end, ..covering });
+        }
+        Self { edits, touched }
+    }
+
+    fn between(old: &[Value], new: &[Value], covering: Edit) -> Self {
+        let Edit { start, old_end, new_end } = covering;
+        let (mut i, mut j) = (start, start);
+        let mut edits = Vec::new();
+        let mut tries = REALIGN_BUDGET * REALIGN_BUDGET + old_end.max(new_end) - start;
+        loop {
+            let kept = super::changes::matching_prefix(&old[i..old_end], &new[j..new_end]);
+            (i, j) = (i + kept, j + kept);
+            if i == old_end && j == new_end {
+                return Self { edits, touched: false };
+            }
+            let (before, now) = (old_end - i, new_end - j);
+            let meets = |&(a, b): &(usize, usize)| {
+                a < before && b < now && super::changes::same_handle(old[i + a], new[j + b])
+            };
+            let reach = REALIGN_BUDGET.min(before.max(now));
+            let near = |far| (0..=far).flat_map(move |less| [(far, less), (less, far)]);
+            let tail = (before.saturating_sub(now), now.saturating_sub(before));
+            let (a, b) = Some(tail)
+                .into_iter()
+                .chain((1..=reach.min(NEAR)).flat_map(near))
+                .chain((NEAR + 1..=reach).map(|far| (far, far)))
+                .chain((NEAR + 1..=reach).flat_map(near))
+                .take(if edits.len() < REALIGN_BUDGET { tries } else { 0 })
+                .inspect(|_| tries -= 1)
+                .find(meets)
+                .unwrap_or((before, now));
+            edits.push(Edit { start: j, old_end: j + a, new_end: j + b });
+            (i, j) = (i + a, j + b);
+        }
+    }
+
+    pub fn joined(self, place: bool, before: bool, count: usize) -> Vec<Edit> {
+        let mut joined: Vec<Edit> = Vec::with_capacity(self.edits.len());
+        for edit in self.edits.into_iter().filter(|edit| !edit.is_nothing()) {
+            match joined.last_mut() {
+                Some(last) if edit.start <= last.new_end || place && last.old_end != last.new_end => {
+                    *last = last.compose(edit);
+                }
+                _ => joined.push(edit),
+            }
+        }
+        for edit in joined.iter_mut().filter(|edit| before && edit.new_end < count) {
+            (edit.old_end, edit.new_end) = (edit.old_end + 1, edit.new_end + 1);
+        }
+        joined
     }
 }
 
@@ -454,10 +526,10 @@ impl Session<'_> {
     }
 
     pub fn row_edit(&mut self, id: InstanceId) -> Result<Option<Edit>> {
-        Ok(self.row_edits(id)?.map(|(edit, _)| edit))
+        Ok(self.row_edits(id)?.map(|(edit, ..)| edit))
     }
 
-    pub(crate) fn row_edits(&mut self, id: InstanceId) -> Result<Option<(Edit, Edit)>> {
+    pub(crate) fn row_edits(&mut self, id: InstanceId) -> Result<Option<(Edit, Edit, Parts)>> {
         let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
         let (seen, patched, pending, now, count) = (
             list.seen,
@@ -466,13 +538,19 @@ impl Session<'_> {
             list.items,
             list.count,
         );
-        if let Some(edits) = pending {
+        if let Some((edit, covering)) = pending {
+            let mut touched = None;
             if let Some(list) = self.frame.lists.get_mut(&id) {
+                touched = list.pending_touched.take();
                 list.pending_edit = None;
                 list.patched = None;
                 list.seen = Some((now, count));
             }
-            return Ok(Some(edits));
+            let parts = touched.map_or_else(
+                || Parts { edits: vec![covering], touched: false },
+                |rows| Parts::touched(&rows, covering),
+            );
+            return Ok(Some((edit, covering, parts)));
         }
         let values = self.values();
         let edits = seen.map(|(seen, before)| {
@@ -481,7 +559,7 @@ impl Session<'_> {
             if m == n && super::changes::same_handle(seen, now) {
                 let mid = m.div_ceil(2);
                 let empty = Edit { start: mid, old_end: mid, new_end: mid };
-                return (empty, empty);
+                return (empty, empty, Parts::default());
             }
             let patched = patched.filter(|(base, range)| {
                 *base == seen && m == n && range.start < range.end && range.end <= m
@@ -494,8 +572,8 @@ impl Session<'_> {
                     super::changes::same_handle(old[i], new[j])
                         || same(values, old[i], values, new[j], 0) == Some(true)
                 };
-                if let Some((_, range)) = patched {
-                    return fast_patched_edit(
+                let (edit, covering) = if let Some((_, range)) = patched {
+                    fast_patched_edit(
                         m,
                         range,
                         |mut r| {
@@ -512,14 +590,16 @@ impl Session<'_> {
                             r
                         },
                         same_at,
-                    );
-                }
-                let edit = Edit::find(m, n, &same_at);
-                return (edit, edit.covering_slices(values, old, new, m));
+                    )
+                } else {
+                    let edit = Edit::find(m, n, &same_at);
+                    (edit, edit.covering_slices(values, old, new, m))
+                };
+                return (edit, covering, Parts::between(old, new, covering));
             }
             let same = equal_rows(values, seen, values, now);
-            if let Some((_, range)) = patched {
-                return fast_patched_edit(
+            let (edit, covering) = if let Some((_, range)) = patched {
+                fast_patched_edit(
                     m,
                     range,
                     |mut r| {
@@ -532,10 +612,12 @@ impl Session<'_> {
                         r
                     },
                     &same,
-                );
-            }
-            let edit = Edit::find(m, n, &same);
-            (edit, edit.covering(m, same))
+                )
+            } else {
+                let edit = Edit::find(m, n, &same);
+                (edit, edit.covering(m, same))
+            };
+            (edit, covering, Parts { edits: vec![covering], touched: false })
         });
         if let Some(list) = self.frame.lists.get_mut(&id) {
             list.seen = Some((now, count));

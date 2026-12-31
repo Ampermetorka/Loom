@@ -175,6 +175,17 @@ impl Stage {
         self.add_part(Draw::Fade(Rc::new(clock), depth), last.clip, end - 1..end, 1. / 60.);
     }
 
+    pub(super) fn put_cross_fade(&mut self, start: usize, progress: f32, rate: f32) -> bool {
+        if !self.can_play() || self.parts.any_after(start) { return false; }
+        let end = self.frame.items.len();
+        let Some(items) = self.frame.items.get(start..) else { return false };
+        let Some(Item { shape: Shape::Group(super::Group::Over(_) | super::Group::Cross(_), _), clip, .. }) = items.last() else { return false };
+        let Some((open, close)) = super::cycle::group_pairs(items).into_iter().find(|pair| pair.1 + 1 == items.len()) else { return false };
+        let clock = loom_render::drawing::FadeTurn::linear(progress.into(), rate.into(), staged_at());
+        self.add_part(Draw::Fade(Rc::new(clock), close - open), *clip, end - 1..end, 1. / 60.);
+        true
+    }
+
     pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
         if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() && let Some(spin) = spin.over(item, self.scale) {
             let clip = item.clip;
@@ -478,6 +489,15 @@ impl Parts {
 }
 
 impl Stage {
+    fn step_items(&mut self, previous: usize) -> Vec<Item> {
+        if previous <= 1 { return Vec::new(); }
+        let capacity = previous.min(super::MIN_SHRUNK_ITEMS).next_power_of_two();
+        if let Some(index) = self.spares.iter().position(|f| f.items.capacity() == capacity && f.stops.capacity() == 0) {
+            return self.spares.swap_remove(index).items;
+        }
+        Vec::with_capacity(capacity)
+    }
+
     pub(super) fn can_play(&self) -> bool {
         self.can_play_in(!self.keeps_groups())
     }
@@ -520,7 +540,7 @@ impl Stage {
         #[cfg(feature = "desktop")]
         if let Draw::Fade(_, length) = part.draw {
             return match items {
-                [Item { shape: Shape::Group(super::Group::Over(_), _), .. }] => part.fade_start()
+                [Item { shape: Shape::Group(super::Group::Over(_) | super::Group::Cross(_), _), .. }] => part.fade_start()
                     .and_then(|at| self.frame.items.get(at)).is_some_and(|item| matches!(item.shape, Shape::Group(super::Group::Keep { .. }, _))),
                 [Item { shape: Shape::Quad(_, _, super::Fill::FadeSheet { .. }, ..), .. }] => length == 0,
                 _ => false,
@@ -807,6 +827,7 @@ impl Part {
             let before = &source.items()[self.items.start];
             let shape = match before.shape {
                 Shape::Group(super::Group::Over(_), area) => Shape::Group(super::Group::Over(alpha), area),
+                Shape::Group(super::Group::Cross(_), area) => Shape::Group(super::Group::Cross(alpha), area),
                 Shape::Quad(area, corners, super::Fill::FadeSheet { mut color, children }, edges, border) => {
                     color.a = 1. - alpha;
                     Shape::Quad(area, corners, super::Fill::FadeSheet { color, children }, edges, border)
@@ -854,7 +875,10 @@ impl Part {
             s.preparing = source.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&self.items.start))
                 .and_then(|_| source.frame.as_ref()?.strip.as_ref()).map(super::scroll::Strip::coverage);
             s.parts.open = Some(0);
-            take(&mut s.frame)
+            let previous = self.shown.as_ref().map_or_else(|| self.items.len(), |last| last.items().len());
+            let kept = take(&mut s.frame);
+            s.frame.items = s.step_items(previous);
+            kept
         });
         self.wait = match &mut self.draw {
             Draw::Replacement | Draw::Arrival(..) => f64::INFINITY,
@@ -1128,6 +1152,51 @@ impl Scene {
         self.parts.iter().filter(is_in).filter_map(|part| Some((&part.items, part.shown.as_ref()?)))
     }
 
+    #[cfg(feature = "desktop")]
+    pub(super) fn leaving(&self, items: &Range<usize>, moves: impl Fn(&Range<usize>) -> bool) -> Option<Self> {
+        let is_in = |part: &Part| !part.items.is_empty() && items.start <= part.items.start && part.items.end <= items.end;
+        let goes_on = |part: &&Part| is_in(part) && match &part.draw {
+            Draw::Particles(step, _) => !step.is_leaf() || !moves(&part.items),
+            Draw::Arc(_) => true,
+            Draw::Dust(step, _) => !step.hosted(),
+            _ => false,
+        };
+        let mut scene = Self::default();
+        scene.parts = self.parts.iter().filter(goes_on).cloned().collect::<Vec<_>>().into();
+        if scene.parts.is_empty() && self.cycles_in(items).is_empty() && !self.arcs().iter().any(|arc| items.contains(&arc.item)) {
+            return None;
+        }
+        scene.frame = self.frame.clone();
+        Some(scene)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn leaves(&self) -> impl Iterator<Item = &Range<usize>> {
+        self.parts.iter().filter(|part| matches!(&part.draw, Draw::Particles(step, _) if step.is_leaf())).map(|part| &part.items)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn played(&self, items: &Range<usize>, time: f64) -> Vec<(Range<usize>, Rc<Frame>)> {
+        let mut turned = Vec::new();
+        for part in self.parts.iter() {
+            let mut part = part.clone();
+            if !part.suspended() && part.play(time, self) && let Some(frame) = part.shown.as_ref().and_then(|shown| shown.frame.clone()) {
+                turned.push((part.items, frame));
+            }
+        }
+        for arc in self.arcs().iter().filter(|arc| items.contains(&arc.item)) {
+            let shown = arc.play_group(time, &self.items()[arc.items()]);
+            turned.extend(shown.and_then(|shown| Some((arc.items(), shown.frame.clone()?))));
+        }
+        for cycling in self.cycles_in(items) {
+            let Some(mut item) = self.items()[cycling.item].copied() else { continue };
+            if let Shape::Path(_, fill) = &mut item.shape { *fill = super::Fill::Solid(cycling.color(self.colors(), time)); }
+            turned.push((cycling.items(), Rc::new(Frame { items: vec![item], ..Default::default() })));
+        }
+        turned.sort_by_key(|(items, _)| items.start);
+        turned
+    }
+
     pub(super) fn shows_part(&self, part: &Part) -> bool {
         !self.is_behind(&part.items) && self.frame.as_ref().is_none_or(|frame| part.in_view(frame, self.scroll.as_ref()))
     }
@@ -1366,6 +1435,57 @@ pub fn loom_part_end(wait: f64, draw: extern "C" fn(u32, f64) -> f64) -> u32 {
         let (Some(start), Some(clip)) = (s.parts.open.take(), clip) else { return 0 };
         s.add_part(Draw::Host(draw), clip, start..s.frame.items.len(), wait)
     })
+}
+
+#[test]
+fn a_step_reuses_a_small_matching_spare_and_leaves_the_page_buffer_alone() {
+    let mut stage = Stage::default();
+    let items = Vec::with_capacity(32);
+    let buffer = items.as_ptr();
+    stage.spares.push(Frame { items, ..Default::default() });
+    stage.spares.push(Frame { items: Vec::with_capacity(1024), ..Default::default() });
+    let next = stage.step_items(30);
+    assert_eq!(next.as_ptr(), buffer);
+    assert!(next.is_empty());
+    assert_eq!(stage.spares.len(), 1);
+    assert_eq!(stage.spares[0].items.capacity(), 1024);
+    assert_eq!(stage.step_items(usize::MAX).capacity(), super::MIN_SHRUNK_ITEMS);
+    assert_eq!(stage.step_items(0).capacity(), 0);
+}
+
+#[test]
+fn a_changing_part_starts_from_its_last_step_and_can_disappear() {
+    use super::{begin, end, loom_quad, rect, reset};
+    thread_local! { static INITIAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn draw(_: u32, elapsed: f64) -> f64 {
+        INITIAL.set(stage(|s| s.frame.items.capacity()));
+        let count = match elapsed.round() as u32 {
+            0 => 30,
+            1 => 12,
+            2 => 0,
+            3 => 80,
+            _ => 1,
+        };
+        for x in 0..count {
+            loom_quad(x as f32, 0., 1., 4., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+        }
+        0.25
+    }
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    reset();
+    begin(rect(0., 0., 100., 10.), 1.);
+    loom_part_begin();
+    assert_ne!(loom_part_end(draw(0, 0.), draw), 0);
+    let original = end();
+    let mut scene = original.clone();
+    for (i, (initial, count)) in [(32, 12), (16, 0), (0, 80), (super::MIN_SHRUNK_ITEMS, 1)].into_iter().enumerate() {
+        scene = scene.step(original.time + (i + 1) as f64).unwrap();
+        assert_eq!(INITIAL.get(), initial);
+        assert_eq!(scene.parts[0].shown.as_ref().unwrap().items().len(), count);
+    }
+    assert_eq!(original.items().len(), 30);
+    reset();
 }
 
 #[test]

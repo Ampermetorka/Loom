@@ -136,6 +136,10 @@ impl ParticleStep {
         host::rect(x, y, w, h)
     }
 
+    pub(in super::super) fn is_leaf(&self) -> bool {
+        matches!(self.playing, drawing::Playing::Leaf(_))
+    }
+
     pub(in super::super) fn fixed_image(&self) -> bool {
         self.asset.is_some() && matches!(&self.playing, drawing::Playing::Particles(particles) if particles.constant_tint())
     }
@@ -860,10 +864,10 @@ fn blurred_pictures(
     (instance, radius): (u32, f64),
 ) -> Result<(), Error> {
     if let [Draw::Group { layer, .. }, faces @ ..] = commands
-        && let Layer::CrossFade { before, progress } = list.layers[*layer as usize]
+        && let Layer::CrossFade { before, progress, rate } = list.layers[*layer as usize]
     {
         let (old, new) = faces.split_at(before as usize);
-        return super::swap_groups::dissolved(batch, progress, canvas.alpha, |batch, leaving, alpha| {
+        return super::swap_groups::dissolved(batch, (progress, rate), canvas.alpha, |batch, leaving, alpha| {
             let face = if leaving { old } else { new };
             blurred_pictures(batch, resources, Canvas { alpha, ..canvas }, list, face, (instance, radius))
         });

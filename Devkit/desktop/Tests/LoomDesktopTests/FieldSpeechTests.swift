@@ -34,7 +34,7 @@ final class FieldSpeechTests: DesktopTextTestCase {
         XCTAssertEqual(texts(speech, "ab שלום 12").first { $0.contains("ש") }?.trimmingCharacters(in: .whitespaces), "שלום")
         XCTAssertEqual(runs.map(\.joinsPrevious), [false] + Array(repeating: true, count: runs.count - 1))
         let box = try XCTUnwrap(speech.boxes[runs.firstIndex(of: hebrew)!])
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         for (at, character) in box.characters.enumerated() where at < 4 {
             let own = try XCTUnwrap(screen.caret(field.session, 3 + at..<4 + at))
             let right = Double(box.frame.maxX) - character.x

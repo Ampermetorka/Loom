@@ -61,7 +61,6 @@ import LoomCompiler
 
     public static let inspectLimit = 5000
     public static let inspectTokens = 8000
-    public static let queryTokens = 2000
 
     public static func disableTimers(on runtime: LoomRustSession) {
         runtime.developerTimerClock = { _, _, _ in nil }
@@ -98,18 +97,6 @@ struct FixtureArgs {
         self.name = name
         self.positional = positional
         self.named = named
-    }
-
-    init(_ step: LoomFixtureStep, functions: Set<String> = [], resolve: (String, [Value]) throws -> Value = { name, _ in
-        throw LoomToolError("expected a constant, got \(name)")
-    }) throws {
-        var positional: [Value] = []
-        var named: [String: Value] = [:]
-        for arg in step.arguments {
-            let value = try arg.expression.evaluate(functions: functions, resolve: resolve)
-            if let label = arg.label { named[label] = value } else { positional.append(value) }
-        }
-        self.init(step.name, positional, named: named)
     }
 
     func identifier(setup: Bool = false) throws -> String {
@@ -160,14 +147,6 @@ extension LoomTestScreen {
             args = FixtureArgs(name, value.asList ?? [value])
         }
         try execute(args)
-    }
-
-    @_spi(LoomDesktop) public func execute(_ step: LoomFixtureStep) throws {
-        if step.name == "expect", step.arguments.count == 1, let argument = step.arguments.first, argument.label == nil {
-            try execute(FixtureArgs(step.name, [expectationValue(argument.expression)]))
-        } else {
-            try execute(FixtureArgs(step, functions: functionNames, resolve: resolve))
-        }
     }
 
     private var functionNames: Set<String> {

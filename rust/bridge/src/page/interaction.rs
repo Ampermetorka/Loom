@@ -378,8 +378,14 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
         w.floats(&[x, y, width, height])?;
         return Some(w.0);
     }
-    if question.is_empty() && live.page.types_time() {
+    if question.is_empty() && let Some(Frame { x, y, width, height }) = live.page.time_frame() {
         w.put(&identity.0.to_le_bytes())?;
+        if live.display_link {
+            for number in [0, 0, 0, 0, u32::MAX, u32::MAX, 0] {
+                w.u32(number)?;
+            }
+            w.floats(&[x, y, width, height])?;
+        }
         return Some(w.0);
     }
     if question.is_empty() {
@@ -397,6 +403,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     match question {
         [] => {
             let secret = live.page.types_secret();
+            let undo = live.page.typing().filter(|typing| typing.identity == identity).map(|typing| typing.editor.edit.undo_depth());
             let edit = live.page.field_edit()?;
             let text = if secret { "" } else { edit.text() };
             let marked = edit.marked().map_or([u32::MAX; 2], |marked| [marked.start as u32, marked.end as u32]);
@@ -404,7 +411,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
             w.count(text.len())?;
             w.put(text.as_bytes())?;
             w.u32(u32::from(secret))?;
-            for number in [edit.anchor() as u32, edit.caret() as u32, marked[0], marked[1], edit.undo_depth() as u32] {
+            for number in [edit.anchor() as u32, edit.caret() as u32, marked[0], marked[1], undo.unwrap_or_else(|| edit.undo_depth()) as u32] {
                 w.u32(number)?;
             }
             w.floats(&frame(edit.selection(), edit.upstream))?;
@@ -5208,6 +5215,7 @@ pub(crate) mod tests {
         for (field, told, answer) in [
             (r#"TextField("Password", text: $word).secure()"#, "[hunter]", 1),
             (r#"TextField("Password").secure().secretField("word")"#, "", 1 | 16),
+            (r#"TextField("Note").secretField("word").lineLimit(4)"#, "", 1 | 16),
         ] {
             let id = hosted(&format!(r#"
                 state word = "hunte"
@@ -7273,6 +7281,11 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 if focuses { type_field(id, Typed::Focus(Some(0), None)); }
                 let told = crate::with_page_snapshot(id, |s| s.layout.content(s.session, 1).unwrap().0).unwrap();
                 assert_eq!((told.as_str(), secret()), ("", None), "{leaves} {focuses}");
+            }
+            for flags in [loom_runtime::controls::keyboard::COMMAND, loom_runtime::controls::keyboard::COMMAND | loom_runtime::controls::keyboard::SHIFT] {
+                type_field(id, Typed::Key { code: 6, letter: Some("z"), flags });
+                let told = crate::with_page_snapshot(id, |s| s.layout.content(s.session, 1).unwrap().0).unwrap();
+                assert_eq!(told, "", "{leaves} undo {flags}");
             }
             assert!(crate::free(id));
         }

@@ -7,9 +7,9 @@ extension Screen {
         LoomElementInspector(
             runtime: runtime,
             bounds: bounds ?? CGRect(origin: .zero, size: size),
-            activeElement: painter.field?.element ?? focused,
+            activeElement: focused,
             pressed: painter.pressed,
-            hovered: painter.hovered,
+            hovered: pointer.flatMap { hit($0) { !$0.kind.isTransparent }?.element },
             drawnFrameInRoot: { element in
                 self.window(element).bounds(CGRect(origin: .zero, size: element.frame.size))
             },

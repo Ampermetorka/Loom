@@ -166,6 +166,10 @@ impl Target {
         }
     }
 
+    fn scrolls_content(&self) -> bool {
+        self.scroll.is_some_and(|s| s.furthest > 0.) && !(self.scroll_policy.pager && self.control.disabled)
+    }
+
     fn keeps_press(&self) -> bool {
         self.takes_press_first || self.control.kind == Kind::Field
     }
@@ -1067,9 +1071,7 @@ impl Controls {
         if let Some(hit) = self.drag_hit(scene, point) {
             targets.draggable = true;
             targets.long_press = scene.targets[hit.instance as usize].control.long_press.is_some();
-            targets.scrolling = in_scroll || self.hit(scene, point, |_, t| {
-                t.scroll.is_some_and(|s| s.furthest > 0.) && !(t.scroll_policy.pager && t.control.disabled)
-            }).is_some();
+            targets.scrolling = in_scroll || self.hit(scene, point, |_, t| t.scrolls_content()).is_some();
             targets.menu = !targets.long_press && !targets.scrolling
                 && self.hit(scene, point, |_, t| t.on_menu.is_some() && !t.control.disabled).is_some();
         }
@@ -3030,6 +3032,22 @@ impl Controls {
         WheelTargets { targets: [container, handler, above], tokens, pager }
     }
 
+    pub(crate) fn scrolls_at(&mut self, scene: &Scene<'_>, point: Point, in_field: bool) -> ScrollsAt {
+        let touch = self.hit(scene, point, |_, t| t.scrolls_content()).is_some();
+        let wheel = touch && self.hit(scene, point, |_, t| {
+            let policy = t.scroll_policy;
+            t.scrolls_content() && (t.scroll.is_some_and(|s| !s.horizontal) || !policy.pager && (!policy.horizontal_only || policy.passes_wheel))
+        }).is_some();
+        let settled = if self.swallower(scene, point).is_some() {
+            Some(false)
+        } else if in_field || self.tokens_under(scene, point, 0., 1.).is_some() {
+            Some(true)
+        } else {
+            self.hit(scene, point, |_, t| t.control.kind == Kind::Slider && t.control.vertical && t.takes_press()).map(|_| false)
+        };
+        ScrollsAt { touch, wheel, settled }
+    }
+
     pub(crate) fn wheel_handler(&mut self, scene: &Scene<'_>, point: Point) -> Option<u32> {
         if scene
             .targets
@@ -4281,6 +4299,13 @@ pub struct PagerTurn {
     pub locked: bool,
     pub consumed: bool,
     pub steps: Vec<super::chain::Step>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollsAt {
+    pub touch: bool,
+    pub wheel: bool,
+    pub settled: Option<bool>,
 }
 
 pub struct WheelTargets {

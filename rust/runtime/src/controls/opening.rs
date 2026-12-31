@@ -139,6 +139,30 @@ impl OpeningPress {
     }
 }
 
+pub struct OpeningRow<T> {
+    under: Option<T>,
+    covered: bool,
+    left: bool,
+}
+
+impl<T: PartialEq + Copy> OpeningRow<T> {
+    pub fn new(under: Option<T>, covered: bool) -> Self {
+        Self {
+            under,
+            covered,
+            left: false,
+        }
+    }
+
+    pub fn picks(&mut self, row: Option<T>) -> bool {
+        if self.covered && self.under.is_none() {
+            self.under = row;
+        }
+        self.left |= row != self.under;
+        self.left && row.is_some()
+    }
+}
+
 pub fn opening_target(
     dragged: bool,
     levels: usize,
@@ -281,6 +305,45 @@ mod tests {
             |s| assert!(!s.current(Some(2), None)),
         );
     }
+    fn release(opened: Option<usize>, path: &[Option<usize>]) -> bool {
+        let mut opening = OpeningRow::new(opened, opened.is_some());
+        path.iter().fold(false, |_, &row| opening.picks(row))
+    }
+
+    #[test]
+    fn a_menu_over_its_button() {
+        assert!(!release(Some(0), &[Some(0), Some(0)]));
+        assert!(!release(Some(0), &[None]));
+        assert!(release(Some(0), &[Some(1), Some(2)]));
+        assert!(release(Some(0), &[None, Some(0)]));
+    }
+
+    #[test]
+    fn a_menu_below_its_button() {
+        assert!(release(None, &[Some(2)]));
+        assert!(!release(None, &[None]));
+    }
+
+    #[test]
+    fn a_press_on_the_padding_takes_the_first_row_reached() {
+        let release = |path: &[Option<usize>]| {
+            let mut opening = OpeningRow::new(None, true);
+            path.iter().fold(false, |_, &row| opening.picks(row))
+        };
+        assert!(!release(&[None, Some(0), Some(0)]));
+        assert!(release(&[Some(0), Some(2)]));
+        assert!(release(&[Some(0), Some(2), Some(0)]));
+    }
+
+    #[test]
+    fn a_menu_flipped_above_its_button() {
+        let row = |y: f64| (100. ..184.).contains(&y).then(|| ((y - 100.) / 28.) as usize);
+        assert!(!release(row(200.), &[row(203.)]));
+        assert!(release(row(200.), &[row(170.)]));
+        assert!(!release(row(175.), &[row(171.)]));
+        assert!(release(row(175.), &[row(140.), row(175.)]));
+    }
+
     #[test]
     fn only_frontmost_containing_level() {
         assert_eq!(opening_target(false, 3, |_| panic!(), |_| panic!()), None);

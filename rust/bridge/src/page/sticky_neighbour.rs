@@ -525,3 +525,144 @@ ScrollView {{ List {{ for item in items key item.id {{
         }
     }
 }
+
+#[test]
+fn a_batch_of_distant_edits_checks_only_its_rows() {
+    fn row(id: i64, title: &str, alternate: bool) -> [(&'static str, Input<'_>); 5] {
+        [
+            ("id", Input::Int(id)),
+            ("title", Input::Text(title)),
+            ("header", Input::Bool(matches!(id, 4 | 9_000 | 10_000))),
+            ("fixed", Input::Bool(id == 4)),
+            ("alternate", Input::Bool(alternate)),
+        ]
+    }
+    let doc = test_document(
+        r#"state rows = []
+state settings = ["enabled": true, "label": ""]
+state showAlternate = false
+ScrollView {
+    List {
+        for row in rows key row.id {
+            if settings.enabled && row.header {
+                Text(row.title + settings.label).frame(height: 40).sticky(row.fixed ? "fixed" : true)
+            } else if showAlternate && row.alternate {
+                Text(row.title).frame(height: 40).section()
+            } else {
+                Text(row.title + settings.label).frame(height: 40).fillWidth()
+            }
+        }
+    }
+}.fillHeight()"#,
+    );
+    let titles: Vec<_> = (0..10_000).map(|id| id.to_string()).collect();
+    let fields: Vec<_> = titles.iter().enumerate().map(|(id, title)| row(id as i64, title, id == 9_500)).collect();
+    let rows: Vec<_> = fields.iter().map(|row| Input::Record(row)).collect();
+    let mut s = Screen::host(&doc, Trust::App, &[(SlotId(0), Input::List(&rows))]);
+    s.layout();
+    assert_eq!(s.current(), Headers { sections: vec![4, 9_000], sticky: vec![4, 9_000], fixed: true });
+    let settings = |enabled| [("enabled", Input::Bool(enabled)), ("label", Input::Text("!"))];
+    let before = s.work();
+    let ops = [
+        ListOp::Remove { key: Input::Int(4), at: Some(4) },
+        ListOp::Insert { at: 2, record: Input::Record(&row(10_000, "10000", false)) },
+        ListOp::Move { key: Input::Int(9_000), to: 50, from: Some(9_000) },
+        ListOp::Patch { key: Input::Int(9_500), fields: &[("title", Input::Text("changed"))], at: Some(9_500) },
+    ];
+    assert!(s.0.page.with_session(|s| s.apply_list_ops(SlotId(0), None, &ops)).unwrap());
+    s.set(SlotId(1), Input::Record(&settings(true)));
+    s.layout();
+    assert_eq!(s.current(), Headers { sections: vec![2, 50], sticky: vec![2, 50], fixed: false });
+    assert!(s.work() - before < 1_000, "{}", s.work() - before);
+    for (slot, value, sections, sticky) in [
+        (SlotId(2), Input::Bool(true), vec![2, 50, 9_500], vec![2, 50]),
+        (SlotId(1), Input::Record(&settings(false)), vec![9_500], vec![]),
+        (SlotId(1), Input::Record(&settings(true)), vec![2, 50, 9_500], vec![2, 50]),
+    ] {
+        s.set(slot, value);
+        s.layout();
+        assert_eq!(s.current(), Headers { sections, sticky, fixed: false });
+    }
+    for id in 20_000..20_003 {
+        let before = s.work();
+        let ops = [
+            ListOp::Patch { key: Input::Int(id - 14_000), fields: &[("title", Input::Text("read"))], at: None },
+            ListOp::Insert { at: id, record: Input::Record(&row(id, "new", false)) },
+        ];
+        assert!(s.0.page.with_session(|s| s.apply_list_ops(SlotId(0), None, &ops)).unwrap());
+        s.layout();
+        assert_eq!(s.current().sections, [2, 50, 9_500]);
+        assert!(s.work() - before < 100, "{}", s.work() - before);
+    }
+}
+
+#[test]
+fn random_batches_of_distant_edits_keep_the_facts_of_all_rows() {
+    let mut dice = 11u64;
+    let mut below = |limit: usize| {
+        dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (dice >> 33) as usize % limit
+    };
+    for (condition, sticky, height, twice) in [
+        ("item.head", r#"item.h % 3 == 0 ? "fixed" : true"#, "", false),
+        ("item.head && show", r#"item.h % 5 == 0 ? "fixed" : true"#, ".rowHeight(item.h % 7 + 20)", false),
+        (DAY_CHANGE, "true", "", false),
+        (DAY_CHANGE, r#"item.head ? "fixed" : true"#, ".rowHeight(item.head ? 40 : 20)", false),
+        ("i % 3 == 0 && item.head", "true", "", false),
+        ("items[i - 2].head || item.head", r#""fixed""#, "", false),
+        (DAY_CHANGE, r#"item.head ? "fixed" : true"#, "", true),
+        ("item.head", r#"item.h % 3 == 0 ? "fixed" : true"#, "", true),
+    ] {
+        let page = source(condition, sticky).replacen("\n        }\n    }", &format!("\n        }}{height}\n    }}"), 1);
+        assert!(page.contains(height));
+        let page = if twice {
+            page.replacen("ScrollView {", "ScrollView {\n    List { for item in items key item.id { Rect().frame(height: 4) } }", 1)
+        } else {
+            page
+        };
+        let doc = test_document(&page);
+        let items: Vec<_> = (0..300).map(|i| Cell::new(i, i % 9 == 0)).collect();
+        let mut s = Screen::open(&doc, &items, &[]);
+        let list = s.list();
+        let mut ids: Vec<_> = (0..300).collect();
+        let mut fresh = 300;
+        for step in 0..150 {
+            let only_appends = below(3) == 0;
+            for _ in 0..1 + below(6) {
+                let kinds: Vec<_> = (0..1 + below(6)).map(|_| if only_appends { [0, 4][below(2)] } else { below(5) }).collect();
+                let cells: Vec<_> = kinds.iter().map(|_| { fresh += 1; Cell::day(fresh, ["a", "b", "c"][below(3)], below(3) == 0) }).collect();
+                let fields: Vec<_> = cells.iter().map(Cell::fields).collect();
+                let ops: Vec<_> = kinds.iter().zip(&fields).zip(&cells).map(|((kind, fields), cell)| {
+                    let at = below(ids.len());
+                    let key = Input::Int(ids[at]);
+                    match kind {
+                        1 => {
+                            ids.insert(at, cell.id);
+                            ListOp::Insert { at: at as i64, record: Input::Record(fields) }
+                        }
+                        2 if ids.len() > 200 => {
+                            ids.remove(at);
+                            ListOp::Remove { key, at: Some(at) }
+                        }
+                        3 => {
+                            let to = below(ids.len());
+                            let id = ids.remove(at);
+                            ids.insert(to, id);
+                            ListOp::Move { key, from: Some(at), to: to as i64 }
+                        }
+                        4 => {
+                            ids.push(cell.id);
+                            ListOp::Insert { at: ids.len() as i64, record: Input::Record(fields) }
+                        }
+                        _ => ListOp::Patch { key, fields: &fields[1..], at: Some(at) },
+                    }
+                }).collect();
+                s.0.page.with_session(|s| s.apply_list_ops(ITEMS, None, &ops)).unwrap();
+            }
+            s.layout();
+            let whole = s.0.page.with_session(|s| s.row_facts(list)).unwrap();
+            assert_eq!(*s.0.page.host_row_facts(list).unwrap(), whole, "{condition} {step}");
+            assert_eq!(whole.keys.len(), ids.len());
+        }
+    }
+}

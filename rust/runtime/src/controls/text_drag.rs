@@ -69,10 +69,10 @@ pub fn dropped(
     moving: Option<Range<usize>>,
     is_search: bool,
 ) -> Result<Option<TextEdit>, FieldError> {
-    let text = if is_search { flattened(text) } else { Cow::Borrowed(text) };
-    if is_search && !search::accepts(Some(&text), edit.selection(), edit.text().is_empty()) {
+    if is_search && !search::accepts(Some(text), edit.selection(), edit.text().is_empty()) {
         return Ok(None);
     }
+    let text = if is_search { flattened(text) } else { Cow::Borrowed(text) };
     let mut next = edit.clone();
     Ok(next.drop_text(rules, &text, offset, moving)?.then_some(next))
 }

@@ -54,7 +54,7 @@ extension Screen {
     }
 
     private func takesDrop(_ e: Element) -> Bool {
-        Field.takes(e) && !Field.takesKeys(e) && !Field.secret(e) && !e.style.disabled && (!e.style.declinesFocus || painter.field?.element === e)
+        Field.takes(e) && !Field.takesKeys(e) && !Field.secret(e) && !e.style.disabled && !e.style.declinesFocus
     }
 
     func fieldDrop(at p: CGPoint) -> (Element, CGPoint)? {
@@ -146,7 +146,7 @@ extension Screen {
         if let under = draggedChild {
             if under.dropFiles(at: under.local(p)) { return true }
         } else if !shielded, acceptsFieldText(at: p, contents: contents), let (e, _) = fieldDrop(at: p) {
-            if typesInPage(e) { if landText(contents.text, on: e, at: p) { return true } }
+            if landText(contents.text, on: e, at: p) { return true }
         }
         return drops.drop(on: hit(p, drops.lands)?.element, in: runtime)
     }

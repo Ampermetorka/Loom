@@ -20,12 +20,6 @@ public struct LoomPreviewSheet {
         public let scale: CGFloat
     }
 
-    public static func decodeVariants(_ text: String) throws -> [Row] {
-        let data = try LoomToolRequest.run("sheet", ["input": text])
-        guard let rows = try JSONSerialization.jsonObject(with: data) as? [Row] else { throw LoomToolError("Expected a JSON array of preview variants") }
-        return rows
-    }
-
     public static func candidates(_ variants: [Row], source: String, scenarios: LoomScenarioFile?, skins: [String],
                                   edit: ([Row], String) throws -> String) throws -> [Candidate] {
         struct Tile: Decodable {

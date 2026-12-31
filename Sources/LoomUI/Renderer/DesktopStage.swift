@@ -877,9 +877,9 @@ public final class DesktopStage: LoomWindowSystem {
             picture = next
         }
 
-        func leaving(at time: Double) -> (id: UInt32, scale: Double, arrival: Double)? {
+        func leaving(at time: Double) -> (id: UInt32, scale: Double, arrival: Double, rate: Double)? {
             if fade?.isRunning(at: time) == false { fade = nil }
-            return fade.map { ($0.old.id, $0.old.scale, $0.progress(at: time)) }
+            return fade.map { ($0.old.id, $0.old.scale, $0.progress(at: time), $0.rate) }
         }
     }
 

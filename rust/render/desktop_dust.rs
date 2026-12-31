@@ -641,24 +641,27 @@ mod tests {
         let _guard = crate::desktop::media::tests::exclusive();
         let mut display = make_display(400., 200.);
         display.set_timer_wall(Some(0.));
-        let word = [Frame { x: 90., y: -60., width: 80., height: 24. }];
-        let (mut scene, _) = run_on_stage(2., None, &[], |batch| {
-            let strip = stage(|s| s.begin_strip(-100., 240.)).unwrap();
-            paint(batch, &display, &word, Affine::IDENTITY, [1.; 4], 1.)?;
-            stage(|s| s.end_strip(strip));
-            Ok(())
-        });
-        let now = crate::desktop::window::staged_at();
-        let viewport = rect(0., 0., 400., 200.);
-        let motion = Motion::to(now, 100., 0., 0., 1.).unwrap();
-        let first = flatten(&scene);
-        assert!(!first.is_empty());
-        assert!(scene.has_parts());
-        scene.carry(ScrollBand { generation: 3, items: 0..1, viewport, prepared: 0. ..=140., origin: 100., motion }, now).unwrap();
-        let moved = scene.step(now + 0.75).unwrap();
-        let dots = flatten(moved.parts_in(&(0..1)).next().unwrap().1);
-        assert!(!dots.is_empty());
-        assert!(dots != first);
+        // A word in the visible strip moves at once, a prepared one above it only when the scroll brings it in.
+        for (y, shown) in [(60., true), (-60., false)] {
+            let word = [Frame { x: 90., y, width: 80., height: 24. }];
+            let (mut scene, _) = run_on_stage(2., None, &[], |batch| {
+                let strip = stage(|s| s.begin_strip(-100., 240.)).unwrap();
+                paint(batch, &display, &word, Affine::IDENTITY, [1.; 4], 1.)?;
+                stage(|s| s.end_strip(strip));
+                Ok(())
+            });
+            let now = crate::desktop::window::staged_at();
+            let viewport = rect(0., 0., 400., 200.);
+            let motion = Motion::to(now, 100., 0., 0., 1.).unwrap();
+            let first = flatten(&scene);
+            assert!(!first.is_empty());
+            assert_eq!(scene.has_parts(), shown, "{y}");
+            scene.carry(ScrollBand { generation: 3, items: 0..1, viewport, prepared: 0. ..=140., origin: 100., motion }, now).unwrap();
+            let moved = scene.step(now + 0.75).unwrap();
+            let dots = flatten(moved.parts_in(&(0..1)).next().unwrap().1);
+            assert!(!dots.is_empty(), "{y}");
+            assert!(dots != first, "{y}");
+        }
     }
 
     #[test]

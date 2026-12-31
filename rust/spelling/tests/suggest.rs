@@ -398,3 +398,16 @@ fn suggested_units_keep_a_spelling_the_dictionary_accepts() {
         assert!(found.iter().all(|word| units.accepts(word)), "{typed}");
     }
 }
+
+#[test]
+fn a_refused_hyphenated_word_is_not_its_own_guess() {
+    let names = dictionary(
+        "SET UTF-8\nTRY a\nBREAK 1\nBREAK ^ex-\n",
+        "3\nSilva\nGonçalves\nex\n",
+    );
+    for typed in ["Silva-Gonçalves", "SILVA-GONÇALVES", "Gonçalves-Silva"] {
+        assert!(!names.accepts(typed), "{typed}");
+        assert!(typed.split('-').all(|part| names.accepts(part)), "{typed}");
+        assert!(names.suggestions(typed, 8).is_empty(), "{typed}");
+    }
+}

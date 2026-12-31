@@ -28,6 +28,7 @@ pub struct Vertical {
     pub first_line: bool,
     pub last_line: bool,
     pub at_edge: bool,
+    pub extending: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,12 +169,45 @@ impl Editor {
             Movement::Right if collapses => self.to(),
             movement => self.target(movement),
         };
+        self.reach(target, extending);
+    }
+
+    fn reach(&mut self, target: usize, extending: bool) {
         if extending {
             self.head = target;
             self.typed_as = None;
+            self.table_selection = None;
         } else {
             self.set_caret(target);
         }
+    }
+
+    /// The keys to the start and the end of a line. `starts` are where the lines of the caret's text start, as the
+    /// layout broke them: a line ends one place before the next one starts, at its space or its new line.
+    pub(crate) fn move_along_line(&mut self, forward: bool, extending: bool, starts: &[usize]) {
+        let target = if let Some((region, local)) = self.document.text(self.head) {
+            let offset = if forward {
+                starts.iter().find(|start| **start > local).map_or(region.length, |start| start - 1)
+            } else {
+                starts.iter().rev().find(|start| **start <= local).copied().unwrap_or(0)
+            };
+            match offset < region.length {
+                true => region.start + self.letter(&region, offset).0,
+                false => region.start + region.length,
+            }
+        } else if self.before_media() {
+            if forward { self.next(self.head) } else { self.previous(self.head) }
+        } else {
+            self.snap(self.head, forward)
+        };
+        self.reach(target, extending);
+    }
+
+    /// Whether the caret is in the place before a photo or a collage.
+    fn before_media(&self) -> bool {
+        self.document
+            .node_starts()
+            .any(|(node, block)| node == self.head && matches!(block.kind, Kind::Media(_) | Kind::Group(_)))
     }
 
     /// Deletes up to where the movement goes, but not past the line.
@@ -237,6 +271,9 @@ impl Editor {
     }
 
     pub(crate) fn move_vertically(&mut self, key: Vertical) {
+        if key.extending {
+            return self.reach(key.place.min(self.document.size()), true);
+        }
         if !self.has_selection() {
             let spot = self.document.resolve(self.head);
             let kind = spot.as_ref().map(|spot| (spot.index, &self.document.at(spot).kind));
@@ -276,18 +313,21 @@ impl Editor {
         let word = words(&self.text_of(&region)).into_iter().find(|word| local >= word.0 && local <= word.1);
         if let Some((from, to)) = word {
             (self.anchor, self.head) = (region.start + from, region.start + to);
+            self.table_selection = None;
         }
     }
 
     pub(crate) fn select_paragraph(&mut self, at: usize) {
         if let Some((region, _)) = self.document.text(at.min(self.document.size())) {
             (self.anchor, self.head) = (region.start, region.start + region.length);
+            self.table_selection = None;
         }
     }
 
     pub(crate) fn select_all(&mut self) {
         let first = self.document.node_starts().next().map_or_else(|| self.snap(0, true), |(node, _)| node);
         (self.anchor, self.head) = (first, self.snap(self.document.size(), false));
+        self.table_selection = None;
     }
 
     pub fn allows(&self, offer: Offer) -> bool {

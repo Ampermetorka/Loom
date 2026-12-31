@@ -320,7 +320,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public struct ThemeStats {
-        public var switches = 0, skipped = 0, recolored = 0, full = 0, boundLayers = 0, boundProperties = 0, reshaped = 0, natives = 0, contextRefreshes = 0
+        public var switches = 0, skipped = 0, recolored = 0, full = 0, natives = 0, contextRefreshes = 0
     }
 
     public private(set) var themeStats = ThemeStats()
@@ -364,11 +364,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var renderPasses: Int { contextInk?.renders ?? renderer.renders }
     public var layerDetaches: Int { renderer.detaches }
-    public var themeBindingCount: Int {
-        renderer.themeBindings.reduce(into: 0) { count, layer in
-            if let layer, !layer.themeBits.isEmpty, layer.owner != nil { count += 1 }
-        }
-    }
     private(set) var appliedTheme: LoomTheme
     let themeListeners = LoomThemeListeners()
     var themeScale: CGFloat { textSystem.scale }
@@ -427,10 +422,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         switch change.step(sameIdentity: next.identity == old.identity, force: request.force, rebuilds: request.rebuilds) {
         case .recolor:
             themeStats.recolored += 1
-            if recolor() || !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
+            recolor()
+            if !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
         case .redraw:
             themeStats.full += 1
-            _ = recolor()
+            recolor()
             update(force: true)
         case let .rebuild(keepsLayout):
             themeStats.full += 1
@@ -443,16 +439,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private func recolor() -> Bool {
+    private func recolor() {
         LoomLayerTransaction.begin(animated: false)
         paintBackground(appliedTheme)
-        let result = pipeline.recolor(appliedTheme, root: runtime.root)
+        pipeline.recolor(appliedTheme, root: runtime.root)
         recolorNatives()
         LoomLayerTransaction.commit()
-        themeStats.boundLayers += result.layers
-        themeStats.boundProperties += result.properties
-        themeStats.reshaped += result.reshaped
-        return result.reshaped > 0
     }
 
     private func recolorNatives() {
@@ -1401,9 +1393,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return parent is LoomMediaScrollContainer.Document ? .scrolledDocument : .screen
     }
 
-    func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false, reordered: Bool = false) {
+    func syncFields(animation: Double = 0, resizeOnly: Bool = false, reordered: Bool = false, isRepeated: Bool = false) {
         defer { (accessibilityGroupContext, retiredSlots) = (nil, []) }
-        let holdsStill: Bool = renderer.suppressesLayoutAnimations
+        let holdsStill: Bool = isRepeated || renderer.suppressesLayoutAnimations
         syncSprites()
         if !editedKeyFields.isEmpty { resyncEditedKeyFields() }
         guard !controlElements.isEmpty || !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !reusableMedia.isEmpty || !lastLiveNatives.isEmpty else {

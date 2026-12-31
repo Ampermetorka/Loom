@@ -22,7 +22,10 @@ final class PageCompositionTests: XCTestCase {
             screen.wakeHostedPage()
             #endif
             let field = try XCTUnwrap(find(screen, id)), shown = try XCTUnwrap(window.field)
-            let place = screen.window(field).bounds(FieldLayout(field, screen.type, field: nil, texts: screen.painter.texts).caret(Int(caret)))
+            let block = screen.fieldBlock(field), lines = (shown.text as NSString).substring(to: Int(caret)).components(separatedBy: "\n")
+            let before = screen.type.line(try XCTUnwrap(lines.last), TokenList.face(field, screen.type.palette), Ink(0, 0, 0)).size.width
+            let top = Field.multiline(field) ? 5 : (field.frame.height - block.size.height) / 2
+            let place = screen.window(field).bounds(CGRect(x: 10 + before, y: top + CGFloat(block.baselines[lines.count - 1] - block.ascent), width: 1, height: CGFloat(block.ascent + block.descent)))
             XCTAssertEqual(shown.text, expected, line: line)
             XCTAssertEqual(text(id), expected, line: line)
             XCTAssertEqual(shown.marked, marked, line: line)

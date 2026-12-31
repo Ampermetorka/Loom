@@ -15,6 +15,7 @@ impl Editor {
 
     pub(crate) fn commit(&mut self, text: &str) {
         self.tile = None;
+        self.table_selection = None;
         let joins = if text == "\n" { Joins::Nothing } else { Joins::Typing };
         let mut in_leaf = false;
         if self.has_selection() {
@@ -174,7 +175,7 @@ impl Editor {
         }
     }
 
-    fn covered_blocks(&self, from: usize, to: usize) -> Vec<BlockId> {
+    pub(crate) fn covered_blocks(&self, from: usize, to: usize) -> Vec<BlockId> {
         if from == to {
             return Vec::new();
         }

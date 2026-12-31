@@ -63,11 +63,11 @@ final class FieldSpellingTests: DesktopTextTestCase {
 
     func testASecretFieldWithSeveralLinesIsNotChecked() throws {
         Screen.speller = try checker()
-        let screen: Screen = try open("TextField(\"Message\").id(\"name\").lineLimit(5).secure().frame(width: 400, height: 90)")
+        let screen: Screen = try open("state word = \"\"\nTextField(\"Message\", text: $word).id(\"name\").lineLimit(5).secure().frame(width: 400, height: 90)")
         XCTAssertTrue(screen.focus(on: "name"))
         for letter in "wrold " { screen.type(String(letter)) }
         draw(screen)
-        XCTAssertEqual(screen.text("name"), "wrold ")
+        XCTAssertEqual(screen.runtime.value(of: "word"), "wrold ")
         XCTAssertEqual(heard.texts, [])
         XCTAssertNil(screen.typing?.spelled)
     }
@@ -90,10 +90,6 @@ final class FieldSpellingTests: DesktopTextTestCase {
         draw(screen)
         XCTAssertEqual(field.edit.text, "worl hello")
         XCTAssertEqual(field.marks, [0..<4])
-    }
-
-    private func layout(_ screen: Screen, _ field: TypedField) throws -> FieldLayout {
-        try FieldLayout(XCTUnwrap(field.element), screen.type, field: nil, texts: screen.painter.texts)
     }
 
     private func assertVisibleWordsAreChecked(_ screen: Screen, _ field: TypedField, _ step: String, wrong most: Int = 2, line: UInt = #line) throws {
@@ -198,7 +194,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         XCTAssertTrue(screen.focus(on: "name"))
         draw(screen)
         let field = try XCTUnwrap(screen.typing)
-        XCTAssertGreaterThan(try layout(screen, field).block.lines, 8)
+        XCTAssertGreaterThan(try screen.fieldBlock(XCTUnwrap(field.element)).lines, 8)
         XCTAssertEqual(try XCTUnwrap(field.spelled).seen, 0..<0)
         var frames = 0
         Screen.speller?.onChange = { frames += 1 }

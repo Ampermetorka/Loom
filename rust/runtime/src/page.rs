@@ -1444,7 +1444,7 @@ impl<'doc> Page<'doc> {
         Ok(self.layout.take_more_requests())
     }
 
-    pub fn set_editor_wheel(&mut self, id: crate::identity::InstanceId, offset: f64, limit: f64) -> Option<()> {
+    fn set_editor_wheel(&mut self, id: crate::identity::InstanceId, offset: f64, limit: f64) -> Option<()> {
         self.sync_controls().ok()?;
         let at = self.layout.instance_of(self.layout.live(id)?);
         self.interaction.as_mut()?.controls.editor_wheel = Some(crate::controls::chain::Target::new(
@@ -1453,7 +1453,7 @@ impl<'doc> Page<'doc> {
         Some(())
     }
 
-    pub fn take_editor_wheel(&mut self) -> Option<f64> {
+    fn take_editor_wheel(&mut self) -> Option<f64> {
         Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
     }
 
@@ -3420,6 +3420,11 @@ impl<'doc> Page<'doc> {
         self.after_slide(None, |controls, scene, _| controls.wheel_targets(scene, point, dx, dy, paging))
     }
 
+    pub fn scrolls_at(&mut self, point: Point, room: Option<FieldRoom>) -> Result<crate::controls::batch::ScrollsAt> {
+        let in_field = self.wheel_is_over_field(room, point)?;
+        self.after_slide(None, |controls, scene, _| controls.scrolls_at(scene, point, in_field))
+    }
+
     pub fn wheel_handler(&mut self, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
         if !self.session.document().facts().has_wheel_handler {
             return Ok(None);
@@ -5262,7 +5267,7 @@ impl<'doc> Page<'doc> {
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
-            Some(typing) if typing.identity == identity && typing.secure() == secure => typing,
+            Some(typing) if typing.identity == identity && typing.secure() == secure && typing.secret == (secure || has_secret_name) => typing,
             slot => slot.insert(Typing::field(identity, &text, multiline, limit, system, secure)),
         };
         typing.is_search = search;
@@ -5319,12 +5324,13 @@ impl<'doc> Page<'doc> {
         let submits = outcome.returned && (search || node.kind == Kind::TextField as u8)
             && props.iter().any(|p| p.key == 35 && p.action.is_some())
             && !has_secret_name;
-        outcome.returned &= !multiline && !submits;
+        outcome.returned &= (!multiline || has_secret_name) && !submits;
         let submit = submits && !interaction.view.targets()[instance as usize].control.busy
             && !matches!(input, Typed::Key { flags, .. } if flags & HOST_BUSY != 0);
         self.layout.field_hold = Some((identity, typing.drag.hold()));
         let saved = if secure {
-            let current = typing.editor.edit.text();
+            let typed = typing.editor.edit.text();
+            let current = if search { crate::controls::search::query(typed) } else { typed };
             (current != text).then_some(current)
         } else {
             typing.synced.unsaved(rules, &typing.editor, search).map_err(|_| Error::InvalidReference)?

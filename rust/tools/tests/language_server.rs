@@ -376,6 +376,50 @@ fn diagnostics_use_the_same_text_as_the_imported_module() {
 }
 
 #[test]
+fn test_command_arguments_are_checked_before_playback() {
+    let bad = r#"test "send" {
+    scenario("default", extra: 1)
+    tap()
+    type("input")
+    expectEvent("sent", times: 1)
+    scroll(20, to: 35)
+    fixture()
+    typo()
+}"#;
+    let root = Folder::new(&[("card.test.loom", bad)]);
+    let uri = root.uri("card.test.loom");
+    let report = loom_tools::check::Environment::default()
+        .check(&root.0.join("card.test.loom"))
+        .unwrap();
+    let check = value(&report.json());
+    let issues = check.field("issues").as_list().unwrap();
+    let mut c = Client::new();
+    c.open(&uri, bad);
+    let editor = c.issues();
+    let errors = &editor[&uri];
+    assert_eq!(issues.len(), 7);
+    assert_eq!(errors.len(), issues.len());
+    for (i, (issue, error)) in issues.iter().zip(errors).enumerate() {
+        assert_eq!(issue.integer("line"), Some(i as i64 + 2));
+        assert_eq!(span(error.field("range"))[0], i as i64 + 1);
+        assert_eq!(error.string("message"), issue.string("message"));
+    }
+    let good = r#"test "send" {
+    fixture("default")
+    set(count: 2)
+    tap("send", x: 1)
+    type("input", "hi")
+    expectEvent("sent", args: [], count: 1)
+    scroll(20, id: "list")
+    scroll(id: "list", to: 35)
+    move("row", to: 2)
+    expect(state("count") == 3)
+}"#;
+    c.change(&uri, &format!(r#"{{"text":{}}}"#, quote(good)));
+    assert!(c.issues()[&uri].is_empty());
+}
+
+#[test]
 fn the_editor_shows_the_warnings_of_loomc_check() {
     let chip = "Text(l10n(\"Count\")).frame(width: 24, height: 24)";
     let allowed = "// loom check: allow";
@@ -1343,6 +1387,39 @@ fn a_broken_prelude_on_disk_reports_its_own_location() {
 }
 
 #[test]
+fn prelude_errors_follow_the_uri_open_in_the_editor() {
+    let broken = "component GlassTile(text) { Text( }";
+    let (dir, mut c) = with_prelude(broken);
+    let saved = dir.uri("host views.loom");
+    let opened = saved.replacen("file://", "file://localhost", 1);
+    let original = &c.issues()[&saved];
+    assert_eq!(
+        original[0].string("message"),
+        Some("expected an expression")
+    );
+
+    c.open(&opened, broken);
+    let issues = c.issues();
+    assert_eq!(&issues[&opened], original);
+    assert!(issues[&saved].is_empty());
+    c.change(&opened, &format!(r#"{{"text":{}}}"#, quote(HOST_VIEWS)));
+    assert!(c.issues()[&opened].is_empty());
+    c.tell("textDocument/didClose", &at(&opened, 0, 0));
+    let issues = c.issues();
+    assert!(issues[&opened].is_empty());
+    assert_eq!(&issues[&saved], original);
+
+    c.open(&opened, HOST_VIEWS);
+    let issues = c.issues();
+    assert!(issues[&saved].is_empty());
+    assert!(issues[&opened].is_empty());
+    fs::write(dir.0.join("host views.loom"), HOST_VIEWS).unwrap();
+    c.tell("textDocument/didSave", &at(&opened, 0, 0));
+    c.tell("textDocument/didClose", &at(&opened, 0, 0));
+    assert!(c.issues().values().all(Vec::is_empty));
+}
+
+#[test]
 fn closing_a_saved_prelude_keeps_the_file_and_watches_it_until_reopened() {
     let (dir, mut c) = with_prelude(HOST_VIEWS);
     let prelude = dir.uri("host views.loom");
@@ -1807,6 +1884,51 @@ fn a_local_library_changed_by_a_watcher_refreshes_language_features() {
             .iter()
             .any(|item| item.string("label") == Some("amount"))
     );
+}
+
+#[test]
+fn losing_a_module_edit_rechecks_its_callers_against_the_saved_file() {
+    let root = Folder::new(&[("parts.loom", "component Tile() { Text(\"ready\") }")]);
+    let parts = root.uri("parts.loom");
+    let page = root.uri("page.loom");
+    let other = root.uri("other.loom");
+    let edited = "component Tile(title) { Text(title) }";
+    let mut c = Client::new();
+    c.open(&parts, edited);
+    c.open(&page, "import \"./parts.loom\"\nTile()");
+    c.open(&other, "import \"./parts.loom\"\nTile(title: \"hi\")");
+    c.open("untitled:unrelated", "Text(\"ok\")");
+    let issues = c.issues();
+    let missing = &issues[&page];
+    assert_eq!(
+        missing[0].string("message"),
+        Some("missing argument title for Tile")
+    );
+    assert!(issues[&other].is_empty());
+
+    c.change(
+        &parts,
+        r#"{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":4}},"text":""}"#,
+    );
+    let issues = c.issues();
+    assert!(
+        issues[&parts][0]
+            .string("message")
+            .unwrap()
+            .contains("lost an edit")
+    );
+    assert!(issues[&page].is_empty());
+    assert_eq!(
+        issues[&other][0].string("message"),
+        Some("unknown parameter title for Tile")
+    );
+    assert!(!issues.contains_key("untitled:unrelated"));
+
+    c.change(&parts, &format!(r#"{{"text":{}}}"#, quote(edited)));
+    let issues = c.issues();
+    assert!(issues[&parts].is_empty());
+    assert_eq!(&issues[&page], missing);
+    assert!(issues[&other].is_empty());
 }
 
 #[test]

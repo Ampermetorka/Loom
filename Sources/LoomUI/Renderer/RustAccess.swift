@@ -49,9 +49,6 @@ extension Screen {
             } else { return [] }
         }
         guard reader.isAtEnd else { return [] }
-        if !protected, let editor = painter.field?.element, editor.kind == .textField || editor.kind == .searchField, let held = owner.handles([editor]).first {
-            for i in nodes.indices where nodes[i].screen === self { nodes[i].focused = nodes[i].hostedInstance == UInt64(truncatingIfNeeded: held.id) && nodes[i].part == 0 }
-        }
         guard !secrets.isEmpty else { return nodes }
         for i in nodes.indices {
             (nodes[i].label, nodes[i].value, nodes[i].help) = (LoomSpokenContent.recite(nodes[i].label, nonce, secrets), LoomSpokenContent.recite(nodes[i].value, nonce, secrets), LoomSpokenContent.recite(nodes[i].help, nonce, secrets))

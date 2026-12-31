@@ -66,6 +66,7 @@ pub struct LeavingPicture {
     pub handle: u32,
     pub size: Size,
     pub progress: f32,
+    pub rate: f32,
 }
 
 pub const THEME_WALLPAPER: &str = "\u{1f}wallpaper";
@@ -581,7 +582,7 @@ impl PageImages {
                     self.drawings.push(ImageDrawing::default());
                 }
                 let drawing = &mut self.drawings[used];
-                drawing.crossfade(progress, |drawing, leaving| {
+                drawing.crossfade((progress, 0.), |drawing, leaving| {
                     let mut face = page.image(snapshot.layout, layer, op)?;
                     if leaving {
                         face.name = old.into();
@@ -668,7 +669,7 @@ impl PageImages {
                 } else {
                     let scale = snapshot.layout.layout.scale;
                     match leaving(source, asset.handle) {
-                        Some(old) => drawing.crossfade(old.progress, |drawing, leaves| {
+                        Some(old) => drawing.crossfade((old.progress, old.rate), |drawing, leaves| {
                             let (handle, size) = if leaves { (old.handle, old.size) } else { (asset.handle, asset.size) };
                             drawing.append(Picture { handle, ..picture }, request.placement, size, place, scale, asset.viewport)
                         })?,

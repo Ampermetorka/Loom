@@ -4,40 +4,6 @@
 #include "loom_bridge.h"
 
 typedef struct {
-    size_t start, end;
-    double lead, baseline, width;
-    bool rtl;
-} LoomFieldHitLine;
-typedef struct {
-    uint32_t byte;
-    float left, right;
-    uint32_t count;
-    bool rtl;
-} LoomFieldGlyph;
-typedef struct {
-    float (*x)(uint32_t, uint32_t, uint32_t);
-    uint32_t (*byte)(uint32_t, uint32_t, float);
-    LoomFieldGlyph (*glyph)(uint32_t, uint32_t, uint32_t);
-    uint32_t (*extents)(uint32_t, uint32_t, uint32_t, uint32_t);
-    float (*edge)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, bool);
-    uint32_t block;
-    bool mixed, secure, wraps, hint, trailing, suffix, multiline;
-    double scroll, shift, overflow, textWidth;
-    double left, hang, top, ascent, descent, areaX, areaY, width, height;
-    size_t held, row;
-    bool atGlyph;
-} LoomFieldShape;
-typedef struct {
-    size_t offset, line;
-    double x, y, width, height, column;
-    bool atGlyph, available;
-    LoomBridgeAnswer parts;
-} LoomFieldHit;
-LoomBridgeAnswer loom_field_stops(void);
-LoomFieldHit loom_field_hit(uint64_t id, uint64_t stops, LoomFieldShape shape, const LoomFieldHitLine *lines, size_t count, const uint8_t *text, size_t size,
-                            const uint8_t *prefix, size_t head, uint32_t kind, size_t offset, int64_t step, double x, double y);
-
-typedef struct {
     uint32_t action;
     bool multiline, checked;
     uint64_t session;

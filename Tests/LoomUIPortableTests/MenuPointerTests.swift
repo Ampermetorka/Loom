@@ -64,6 +64,33 @@ final class MenuPointerTests: XCTestCase {
         XCTAssertNil(hit(width: 50))
     }
 
+    private func openingRelease(opened: Int?, covered: Bool = true, path: [Int?]) -> Bool {
+        var opening = LoomOpeningRow(under: opened, covered: covered)
+        var picks = false
+        for row in path {
+            picks = opening.picks(row)
+        }
+        return picks
+    }
+
+    func testAMenuOverItsButtonPicksOnlyAfterTheRowUnderThePointerWasLeft() {
+        XCTAssertFalse(openingRelease(opened: 0, path: [0, 0]))
+        XCTAssertFalse(openingRelease(opened: 0, path: [nil]))
+        XCTAssertTrue(openingRelease(opened: 0, path: [1, 2]))
+        XCTAssertTrue(openingRelease(opened: 0, path: [nil, 0]))
+    }
+
+    func testAMenuBelowItsButtonPicksTheRowOnRelease() {
+        XCTAssertTrue(openingRelease(opened: nil, covered: false, path: [2]))
+        XCTAssertFalse(openingRelease(opened: nil, covered: false, path: [nil]))
+    }
+
+    func testAPressOnThePaddingTakesTheFirstRowReachedForTheOneUnderIt() {
+        XCTAssertFalse(openingRelease(opened: nil, path: [nil, 0, 0]))
+        XCTAssertTrue(openingRelease(opened: nil, path: [0, 2]))
+        XCTAssertTrue(openingRelease(opened: nil, path: [0, 2, 0]))
+    }
+
     func testOpeningPressUsesOnlyTheFrontmostContainingLevel() throws {
         var checkedLevels: [Int] = []
         var checkedRows: [Int] = []

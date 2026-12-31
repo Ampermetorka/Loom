@@ -439,6 +439,7 @@ pub(crate) struct LetterLayout {
 pub struct PageLayout {
     pub layout: Box<Layout>,
     drafts: Vec<Draft>,
+    private_fields: Vec<InstanceId>,
     pub(crate) codes: Vec<TypedCode>,
     given_drafts: Vec<InstanceId>,
     pub row_generation: u64,
@@ -674,6 +675,7 @@ impl Default for PageLayout {
         Self {
             layout: Box::default(),
             drafts: Vec::new(),
+            private_fields: Vec::new(),
             codes: Vec::new(),
             given_drafts: Vec::new(),
             row_generation: 0,
@@ -2089,12 +2091,15 @@ impl PageLayout {
             }
             let mut known = self.facts.remove(&id);
             let edits = session.row_edits(id)?;
-            let (edit, covering) = edits.unzip();
+            let (edit, covering, parts) = match edits {
+                Some((edit, covering, parts)) => (Some(edit), Some(covering), Some(parts)),
+                None => (None, None, None),
+            };
             let in_place = session.is_edited_in_place(id);
             if let Some(known) = &mut known {
                 let steady = session.environment_revision() <= known.revision;
                 let changed = session.follow_facts(
-                    id, &mut known.facts, covering.filter(|_| steady), &mut known.previous_heights,
+                    id, &mut known.facts, parts.filter(|_| steady), &mut known.previous_heights,
                 )?;
                 known.revision = revision;
                 let mut keeps_rows = in_place
@@ -2430,6 +2435,7 @@ impl PageLayout {
             }
             true
         });
+        self.private_fields.retain(|&id| !self.removed.iter().any(|&e| self.bound[e as usize].identity == id));
         self.codes.retain(|code| !self.removed.iter().any(|&e| self.bound[e as usize].identity == code.identity));
         let has_effects = !self.effects.is_empty();
         let has_row_flights = !self.row_flights.is_empty();
@@ -2559,15 +2565,26 @@ impl PageLayout {
         self.bound.get(e as usize).map(|bound| (bound.identity.0, bound.described))
     }
 
-    fn follow_private_draft(&mut self, id: InstanceId, name: Option<&str>) {
+    fn follow_private_draft(&mut self, session: &Session<'_>, id: InstanceId, props: &[EvaluatedProperty], is_new: bool) {
+        let name = DraftField::secret_name(session.values(), props);
+        let was_private = self.private_fields.contains(&id);
+        if name.is_some() && !was_private {
+            self.private_fields.push(id);
+        } else if name.is_none() && was_private {
+            self.private_fields.retain(|&field| field != id);
+        }
+        if self.drafts.is_empty() {
+            return;
+        }
+        let open = (name.is_some() && !was_private && !is_new).then(|| DraftField::open_key(session.values(), id, props));
         self.drafts.retain_mut(|draft| {
             match &draft.field {
-                DraftField::Private(owner, old) if *owner == id && Some(old.as_str()) != name => {
+                DraftField::Private(owner, old) if *owner == id && Some(old.as_str()) != name.as_deref() => {
                     self.codes.retain(|code| code.identity != id);
                     return false;
                 }
-                DraftField::Nameless(owner) if *owner == id => {
-                    if let Some(name) = name {
+                field if *field == DraftField::Nameless(id) || open.as_ref().is_some_and(|open| field.matches(open)) => {
+                    if let Some(name) = name.as_deref() {
                         draft.field = DraftField::Private(id, name.to_owned());
                     }
                 }
@@ -2580,14 +2597,14 @@ impl PageLayout {
     pub(super) fn refresh(&mut self, session: &Session<'_>, index: usize) -> Result<()> {
         let e = self.elements[index];
         let instance = &session.instances()[index];
-        self.bound[e as usize].described = session.revision() as u32;
+        let is_new = std::mem::replace(&mut self.bound[e as usize].described, session.revision() as u32) == 0;
         let props = instance
             .properties
             .slice(session.properties())
             .ok_or(Error::InvalidReference)?;
         let kind = self.layout.tree.n(e).kind;
-        if kind.is_input() && !self.drafts.is_empty() {
-            self.follow_private_draft(instance.identity, DraftField::secret_name(session.values(), props).as_deref());
+        if kind.is_input() {
+            self.follow_private_draft(session, instance.identity, props, is_new);
         }
         if kind == Kind::SearchField && !self.drafts.is_empty() && let Some(binding) = bound_search_query(session, props) {
             let field = DraftField::of(session.values(), instance.identity, props);

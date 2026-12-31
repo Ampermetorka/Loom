@@ -80,6 +80,8 @@ public struct LoomContentSwap<Content> {
     public func isRunning(at time: Double) -> Bool { time < start + transition.duration }
 
     public func progress(at time: Double) -> Double { transition.progress(at: time - start) }
+
+    public var rate: Double { transition.easesOut || transition.duration <= 0 ? 0 : 1 / transition.duration }
 }
 
 public struct LoomSourceImageChange {

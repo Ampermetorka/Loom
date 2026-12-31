@@ -581,6 +581,12 @@ pub struct FadeTurn {
 }
 
 impl FadeTurn {
+    pub fn linear(progress: f64, rate: f64, time: f64) -> Self {
+        let (start, end) = (time - progress / rate, time + (1. - progress) / rate);
+        let opacity = Track::departing(0., 1., Curve::named("linear", 1. / rate, 0.), start);
+        Self { keys: None, opacity, end, clock: 0. }
+    }
+
     pub fn sample(&self, time: f64) -> Option<f32> {
         let now = time - self.clock;
         if now >= self.end { return None; }

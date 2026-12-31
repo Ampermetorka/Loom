@@ -364,6 +364,8 @@ impl<'a, 'b> Suggester<'a, 'b> {
             }
             result = next;
         }
+        let typed = parts.join(&0x2D);
+        result.retain(|found| *found != typed);
         self.prefer_accepted(&mut result, limit);
         result
     }

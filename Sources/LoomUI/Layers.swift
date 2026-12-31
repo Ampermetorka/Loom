@@ -146,14 +146,12 @@ extension CALayer: LoomPausableLayer {
 
 extension LoomLayer: LoomPauseMarkedLayer {}
 
-class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
+class LoomLayer: LoomMotionLayer {
     private final var ownerLink: ElementLink?
     final var owner: Element? {
         get { ownerLink?.element }
         set { ownerLink = newValue?.link }
     }
-    final var themeSlot: Int32 = -1
-    final var themeBits: ThemeBits = []
     final var surface: LoomSurface?
     final var isDisplacementMap = false {
         didSet {
@@ -2025,8 +2023,6 @@ protocol LoomImageLayerHost: LoomEffectHost {
     var distantImagesResize: Bool { get }
     func trackImagePriority(_ image: ImageLayer)
     func untrackImagePriority(_ image: ImageLayer)
-    func handedOffImage(for key: LoomSourceImageKey, source: LoomImageSource) -> Any?
-    func handedOffResize(for key: LoomSourceImageKey, source: LoomImageSource) -> (key: LoomSourceImageKey, contents: Any)?
     func fliesPastImages(named name: String) -> Bool
     func noteShown(imageNamed name: String)
     func postpone(_ image: ImageLayer)
@@ -2230,7 +2226,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         let space = sourceRasterSpace(e, source)
         let k = LoomSourceImageKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space, tint: tint.map(ImageLayer.colorKey), gray: e.style.linearGray, greyTint: e.style.greyTint)
         guard k != sourceKey else { picture.postponed = nil; return }
-        guard !postpones(k, from: source, tint: tint) else { return }
+        guard !postpones(k, from: source) else { return }
         let sameContent = contents != nil && sourceKey.map { source.contentIdentity($0.name) == source.contentIdentity(name) } == true
         let change = picture.change(to: k, hasPicture: contents != nil, sameContent: sameContent, crossfade: e.style.crossfadesHosted ? e.style.crossfade : nil)
         offersShown = change.offersPicture
@@ -2243,11 +2239,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         picture.start(change)
         sourceTint = tint
         guard size.width > 0, size.height > 0 else { contents = nil; return }
-        let handedOff = imageRenderer?.handedOffImage(for: k, source: source)
-        if let previous = handedOff {
-            if let fade = picture.takeOver() { crossfade(fade) }
-            contents = previous
-        }
         let g = generation
         deliveredNow = false
         let deliver: (CGImage?, Bool) -> Void = { [weak self] image, animated in
@@ -2277,22 +2268,16 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
             transforms ? source.loadImage(name, size: size, scale: scale, options: options, update: deliver) : source.loadImage(name, size: size, scale: scale, update: deliver)
         }
         if request?.tracksViewportPriority == true { imageRenderer?.trackImagePriority(self) }
-        if !deliveredNow, handedOff == nil, change.clearsWhilePending, generation == g, contents != nil { contents = nil }
+        if !deliveredNow, change.clearsWhilePending, generation == g, contents != nil { contents = nil }
     }
 
-    private func postpones(_ k: LoomSourceImageKey, from source: LoomImageSource, tint: CGColor?) -> Bool {
+    private func postpones(_ k: LoomSourceImageKey, from source: LoomImageSource) -> Bool {
         guard let renderer = imageRenderer, renderer.postponesImages else { return false }
         switch picture.turn(of: k, hasPicture: contents != nil) {
         case .loads: return false
         case .waits: break
         case .dependsOnHandoff:
-            if let previous = renderer.handedOffResize(for: k, source: source) {
-                contents = previous.contents
-                picture.borrow(previous.key, for: k)
-                sourceTint = tint
-            } else {
-                guard renderer.distantImagesResize || renderer.fliesPastImages(named: k.name) && !ImageLayer.isReady(k, in: source), renderer.handedOffImage(for: k, source: source) == nil else { return false }
-            }
+            guard renderer.distantImagesResize || renderer.fliesPastImages(named: k.name) && !ImageLayer.isReady(k, in: source) else { return false }
         }
         if picture.wait(for: k) { renderer.postpone(self) }
         return true

@@ -283,7 +283,7 @@ final class KeyTests: ScreenTestCase {
         for modifiers in [0, 1, 4, 19] as [UInt32] {
             XCTAssertEqual(try press("enter", modifiers: modifiers), [], "\(modifiers)")
         }
-        screen.type("a\nb")
+        screen.paste("a\nb")
         XCTAssertEqual(events, ["changed a b"])
         XCTAssertEqual(try press("enter"), [])
     }
@@ -649,7 +649,7 @@ final class KeyTests: ScreenTestCase {
             XCTAssertEqual(take(), ["paste first take", "paste first a", "paste first one\ntwo", "paste first take", "paste first c"])
             XCTAssertEqual(screen.runtime.value(of: "first")?.asString, "abc")
             XCTAssertTrue(screen.focus(on: "code"))
-            screen.edit(4, session: try XCTUnwrap(screen.painter.field).session, range: nil, text: "take", selected: nil)
+            screen.edit(4, session: try XCTUnwrap(screen.editorSession), range: nil, text: "take", selected: nil)
             XCTAssertEqual(take(), ["paste code "])
             XCTAssertEqual(screen.text("code"), "take")
         }
