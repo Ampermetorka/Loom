@@ -1177,6 +1177,11 @@ impl Codegen<'_> {
                 None => None,
             };
             let Some(k) = key else {
+                let known = PropKey::named(&m.name).is_some() || features::find(Kind::Modifier, &m.name).is_some();
+                if !known {
+                    let message = format!("unknown modifier .{}{}", m.name, similar_modifiers(&m.name));
+                    return Err(error(message, Some(m.loc)));
+                }
                 return Err(error(
                     format!("unknown modifier argument .{}({}:)", m.name, a.label.as_deref().unwrap_or("_")),
                     Some(loc),

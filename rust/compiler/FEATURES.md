@@ -80,7 +80,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | `padding`, `paddingH`, `paddingV`, `paddingTop`, `paddingBottom`, `paddingLeading`, `paddingTrailing` | Supported | |
 | `margin`, `marginH`, `marginV`, `marginTop`, `marginBottom`, `marginLeading`, `marginTrailing` | Supported | |
-| `frame`, `width`, `height`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `fillWidth`, `fillHeight`, `grow`, `aspect`, `priority` | Supported | |
+| `frame`, `width`, `height`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `fillWidth`, `fillHeight`, `grow`, `flexible`, `aspect`, `priority` | Supported | |
 | `align`, `alignSelf`, `justify`, `spacing`, `hidden`, `offset`, `offsetX`, `offsetY`, `id` | Supported | |
 | `geometry`, `geometryBinding` | Supported | `geometryBinding` is made from `.geometry($size)`. |
 | `zIndex` | Not yet | Draws a child above or below its siblings. Until then, children are drawn in the order they are written. |
