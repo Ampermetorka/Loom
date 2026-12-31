@@ -121,6 +121,10 @@ and the move of each animated layer above it (its position, and its size about t
 so a reaction chip's emoji stays on its pill while the chip slides or grows, and a custom emoji stays in its row through the row's spring.
 Nothing is walked until such a move starts. A view that is moving on its own curve, a pressed one and a `LoomHostFramedControl` don't follow.
 
+### snapshotSource
+
+The compiler still accepts `.snapshotSource(["amount"], padding: 2)` on `Media`. The Mac host no longer sends the view a bitmap of the named elements.
+
 ### Runtime media data
 
 A host can hand media bytes to a document at run time instead of naming a bundled asset, for example downloaded Lottie JSON.

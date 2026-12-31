@@ -306,6 +306,7 @@ fn new_topics_answer_the_questions_they_own() {
         ("on key", "on key(name, modifiers)"),
         ("keyframes", "### keyframes"),
         ("motion.reduced", "### motion.reduced"),
+        (".snapshotSource", "no longer sends"),
     ] {
         let text = found(query);
         assert!(text.contains(expected), "{query}: {text}");
@@ -598,6 +599,7 @@ fn hover_texts_and_their_places_come_from_the_pages() {
         for (kind, name, topic) in [
             ("view", "Toggle", "controls"),
             ("modifier", "reveal", "lists"),
+            ("modifier", "snapshotSource", "hosting"),
         ] {
             let symbol = &symbols[name];
             assert_eq!(
