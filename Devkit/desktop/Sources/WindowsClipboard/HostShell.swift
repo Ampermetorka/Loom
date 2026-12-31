@@ -16,10 +16,6 @@ final class HostShell: WindowsBrowserShell {
 
     func openBrowserItem(_ uri: String, progID: String) { _ = loom_workspace_visit(uri, progID) }
 
-    func revealItems(_ paths: [String], inFolder folder: String) -> Bool {
-        loom_workspace_reveal(paths.map { URL(fileURLWithPath: $0, isDirectory: false).absoluteString }.joined(separator: "\n"))
-    }
-
     func openFolder(_ folder: String) { _ = openFile(folder) }
 
     func defaultProgID(forURLScheme scheme: String) -> String? {

@@ -16,8 +16,6 @@ public enum LoomEditCommand: Hashable {
 
     public static let editing: [LoomEditCommand] = [.undo, .redo, .cut, .copy, .paste, .delete, .selectAll]
 
-    public var opensGroup: Bool { [.undo, .cut, .selectAll, .ignoreSpelling].contains(self) }
-
     public func title(_ localized: (String) -> String?) -> String {
         switch self {
         case .undo: LoomAppText("VoiceOver.Common.Undo", "Undo").text(localized)

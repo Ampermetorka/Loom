@@ -1,11 +1,13 @@
 import Foundation
 import LoomCore
 @_exported import func LoomCore.detectedTextLinks
+@_exported import enum LoomCore.ColorRef
 @_exported import struct LoomCore.Document
 @_exported import enum LoomCore.LoomAccess
 @_exported import struct LoomCore.LoomBarButtonSpec
 @_exported import struct LoomCore.LoomCall
 @_exported import class LoomCore.LoomCallToken
+@_exported import class LoomCore.LoomClusterLine
 @_exported import typealias LoomCore.LoomColor
 @_exported import typealias LoomCore.LoomColorSpace
 @_exported import struct LoomCore.LoomCompilationFailure
@@ -29,18 +31,23 @@ import LoomCore
 @_exported import class LoomCore.LoomLibraries
 @_exported import struct LoomCore.LoomLibrary
 @_exported import enum LoomCore.LoomListMerge
+@_exported import enum LoomCore.LoomListOp
+@_exported import enum LoomCore.LoomLocaleFormatters
 @_exported import struct LoomCore.LoomModifierFlags
 @_exported import typealias LoomCore.LoomModuleResolver
 @_exported import struct LoomCore.LoomModuleSource
+@_exported import class LoomCore.LoomParsedSpans
 @_exported import enum LoomCore.LoomPageRules
 @_exported import enum LoomCore.LoomPlatform
 @_exported import struct LoomCore.LoomPreludeBundle
 @_exported import enum LoomCore.LoomSensitivity
+@_exported import class LoomCore.LoomShapedLine
 @_exported import struct LoomCore.LoomSourceFix
 @_exported import enum LoomCore.LoomSpans
 @_exported import enum LoomCore.LoomStandardLibrary
 @_exported import enum LoomCore.LoomText
 @_exported import enum LoomCore.LoomTextAlignment
+@_exported import enum LoomCore.LoomTraceClock
 @_exported import enum LoomCore.LoomTrust
 @_exported import struct LoomCore.Node
 @_exported import func LoomCore.textLinkRuns
@@ -50,7 +57,6 @@ public typealias DocumentID = String
 public typealias Rules = LoomCore.LoomRules
 public typealias RowID = String
 public typealias Value = LoomCore.Value
-public typealias LoomCurve = LoomCore.LoomCurve
 public typealias LoomJSON = LoomCore.LoomJSON
 public typealias LoomRecord = LoomCore.LoomRecord
 public typealias LoomShape = LoomCore.LoomShape
