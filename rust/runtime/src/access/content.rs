@@ -26,9 +26,34 @@ pub fn is_chevron(c: char) -> bool {
     matches!(c, '>' | '›' | '→' | '❯')
 }
 
+fn last_closing_mark(text: &str) -> usize {
+    let (mut angles, mut quotes, mut end) = (0, 0, 0);
+    for (at, c) in text.char_indices() {
+        match c {
+            '<' => angles += 1,
+            '‹' => quotes += 1,
+            '>' if angles > 0 => {
+                angles -= 1;
+                end = at + c.len_utf8();
+            }
+            '›' if quotes > 0 => {
+                quotes -= 1;
+                end = at + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    end
+}
+
 pub fn trimmed(text: &str) -> String {
     let mut left = trim(text);
-    while let Some(last) = left.chars().next_back()
+    if !left.ends_with(is_chevron) {
+        return left.to_owned();
+    }
+    let keep = last_closing_mark(left);
+    while left.len() > keep
+        && let Some(last) = left.chars().next_back()
         && is_chevron(last)
         && left.len() > last.len_utf8()
     {
@@ -51,6 +76,19 @@ mod tests {
             ("\u{200b} x \n", "x"),
         ] {
             assert_eq!(trimmed(text), want);
+        }
+    }
+
+    #[test]
+    fn a_chat_title_keeps_its_closing_bracket_before_a_disclosure_arrow() {
+        for (text, want) in [
+            ("<dev>", "<dev>"),
+            ("News ‹local›", "News ‹local›"),
+            ("  ‹Київ› › ", "‹Київ›"),
+            ("Chat <team> >", "Chat <team>"),
+            ("<one> two >", "<one> two"),
+        ] {
+            assert_eq!(trimmed(text), want, "{text}");
         }
     }
 
