@@ -539,6 +539,24 @@ Circle().frame(width: 36, height: 36).offset(x: 224, y: 318).body(.dynamic, fric
 }
 
 #[test]
+fn the_renderer_drives_a_position_source_after_a_velocity_change() {
+    let source = r#"
+import p2d
+state position = [0, 0] from p2d.position("ball", 0)
+on go() { p2d.velocity("ball", 100, 0) }
+Physics(gravity: [0, 0]) {
+    Circle().frame(width: 40, height: 40).offset(x: 20, y: 20).body(.dynamic).id("ball")
+}.frame(width: 320, height: 400)
+"#;
+    let mut page = stage(source, Trust::App, 320., 400.);
+    page.run(4, 2.);
+    assert_eq!(page.state("position").list()[0].number(), 40.);
+    page.handle("go", &[]);
+    page.run(8, 60.);
+    assert!(page.state("position").list()[0].number() > 40.);
+}
+
+#[test]
 fn places_are_read_back_a_few_times_a_second_and_once_more_at_rest() {
     let mut page = opened(
         r#"

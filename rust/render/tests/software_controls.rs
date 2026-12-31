@@ -146,6 +146,100 @@ fn compiled(source: &str) -> Vec<u8> {
     loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap()
 }
 
+fn search_pixels(scale: f32, themed: bool) -> impl Fn(usize, usize) -> [u8; 4] {
+    use loom_render::{page_text::PageText, search_field::SearchField};
+
+    struct Icons;
+    impl PictureSource for Icons {
+        fn pixels(&self, handle: u32, draw: &mut dyn FnMut(Bitmap<'_>) -> Result<(), PaintError>) -> Result<(), PaintError> {
+            let side = handle as usize;
+            let pixels = vec![255; side * side * 4];
+            draw(Bitmap::new(&pixels, side, side, side * 4).unwrap())
+        }
+    }
+
+    let bytes = compiled(r#"state query = "a"
+VStack { SearchField("Find", text: $query).frame(width: 200, height: 30).id("search") }"#);
+    let viewport = Size { width: 200., height: 40. };
+    let surface = PageSurface { viewport, grid: Grid { backing: scale.into(), ..Grid::default() }, ..PageSurface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let mut rows = PageText::default();
+    let mut field = None;
+    rows.prepare_layers(&snapshot, |layer, _, request, output| {
+        field = Some(layer.frame);
+        let search = SearchField::read(&snapshot, layer, &request)?.unwrap();
+        let assets = PageImages::resolve_inline(search.requests(&request), |batch| {
+            batch.answer_inline(|request| {
+                if !themed {
+                    return Ok(None);
+                }
+                let side = match request.name.as_ref() {
+                    "icon.searchField" => 24,
+                    "icon.searchClear" => 20,
+                    _ => return Ok(None),
+                };
+                let points = f64::from(side) / 2.;
+                let size = Size { width: points, height: points };
+                Ok(Some(ImageAsset { handle: side, size, tint: request.tint_rgba, time: 0., grows: 1., viewport: None }))
+            }).map(|_| ())
+        })?;
+        search.paint([32., 16.], scale.into(), &assets, output).map(|_| ())
+    })
+    .unwrap();
+    let bindings = Prepared { text_rows: Some((&rows, Revision::from(&snapshot))), ..Prepared::default() };
+    let scene = PageScene::new(&snapshot, bindings);
+    let runtime = scene.frame();
+    let list = DisplayList {
+        commands: &[Command::Layers(TableRange { start: 0, count: runtime.display.layers.len() as u32 })],
+        ..DisplayList::default()
+    };
+    let target = Surface { width: viewport.width as f32, height: viewport.height as f32, scale, effects: true };
+    let image = paint_with_pictures(target, list, runtime, Some(&Ink), &Icons).unwrap();
+    let field = field.unwrap();
+    let width = (target.width * scale) as usize;
+    let [left, top] = [field.x, field.y].map(|v| (v * f64::from(scale)) as usize);
+    move |x, y| {
+        let at = ((top + y) * width + left + x) * 4;
+        image.bgra()[at..at + 4].try_into().unwrap()
+    }
+}
+
+#[test]
+fn a_search_field_gives_its_icons_the_size_of_the_theme_pictures() {
+    let pixel = search_pixels(2., true);
+    let ground = pixel(200, 30);
+    let picture = |columns: std::ops::Range<usize>| {
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        for x in columns {
+            for y in 10..50 {
+                if pixel(x, y) != ground {
+                    xs.push(x);
+                    ys.push(y);
+                }
+            }
+        }
+        let (left, right) = (xs.iter().min().unwrap(), xs.iter().max().unwrap());
+        let (top, bottom) = (ys.iter().min().unwrap(), ys.iter().max().unwrap());
+        [right - left + 1, bottom - top + 1, (bottom + top + 1) / 2]
+    };
+    assert_eq!(picture(20..72), [24, 24, 30]);
+    assert_eq!(picture(330..390), [20, 20, 30]);
+}
+
+#[test]
+fn a_search_field_without_theme_pictures_draws_the_shared_outlines() {
+    let pixel = search_pixels(1., false);
+    let ground = pixel(100, 15);
+    for (x, y) in [(18, 13), (27, 22), (181, 14)] {
+        assert_eq!(pixel(x, y), ground, "at {x},{y}");
+    }
+    for (x, y) in [(22, 13), (23, 18), (182, 10)] {
+        assert_ne!(pixel(x, y), ground, "at {x},{y}");
+    }
+}
+
 #[test]
 fn a_slider_with_steps_a_time_and_a_code_are_drawn_from_their_prepared_lists() {
     let bytes = compiled(PAGE);

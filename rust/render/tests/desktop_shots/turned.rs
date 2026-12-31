@@ -38,6 +38,59 @@ fn halves(stack: &str, colors: [&str; 2]) -> Picture {
 }
 
 #[test]
+fn reduced_motion_drops_the_previous_opacity_sample() {
+    let source = r#"Rect().frame(width: 20, height: 20).opacity(0.75).keyframes(opacity: [0, 1], duration: 1, curve: "linear").id("item")"#;
+    let mut screen = Screen::open(source, surface(40., 40.));
+    screen.frame_at(0.25);
+    let item = loom_runtime::identity::InstanceId(screen.identity("item"));
+    assert!((screen.page.shown_opacity(item).unwrap() - 0.25).abs() <= 0.001);
+    screen.surface.reduces_motion = true;
+    screen.frame_at(0.5);
+    assert_eq!(screen.page.shown_opacity(item), Some(0.75));
+}
+
+#[test]
+fn a_view_mirrors_when_its_layout_direction_changes() {
+    let source = r##"HStack(spacing: 0) { Rect().fill("#ff0000").frame(width: 20, height: 40) Spacer() }.fillWidth()"##;
+    let mut screen = Screen::open(source, surface(100., 40.));
+    for rtl in [false, true, false] {
+        screen.surface.right_to_left = rtl;
+        let image = screen.picture_at(1.);
+        assert_eq!(screen.page.snapshot().unwrap().layout.layout.right_to_left, rtl);
+        let reds = [5, 95].map(|x| {
+            let [_, g, r, a] = image.pixels[20 * image.width + x];
+            r > 200 && g < 60 && a > 200
+        });
+        assert_eq!(reds, [!rtl, rtl]);
+    }
+}
+
+#[test]
+fn host_insets_keep_both_ends_of_a_list_in_place() {
+    use crate::desktop_input::Host;
+    use loom_runtime::page::Scroll;
+
+    let source = r##"Scroll { VStack(spacing: 0) {
+        Rect().fill("#0000ff").frame(width: 40, height: 20)
+        Spacer().frame(height: 360)
+        Rect().fill("#0000ff").frame(width: 40, height: 20)
+    } }.frame(width: 80, height: 100).id("list").background("#ffffff")"##;
+    let mut screen = Screen::open(source, surface(80., 100.));
+    let edges = |image: Picture, y: usize| {
+        let colors = [y - 1, y, y + 19, y + 20].map(|row| image.pixels[row * image.width + 20]);
+        let blue = [255, 0, 0, 255];
+        assert_eq!(colors, [[255; 4], blue, blue, [255; 4]]);
+    };
+    screen.page.set_host_insets(Some([62., 0.])).unwrap();
+    edges(screen.picture_at(1.), 62);
+    screen.page.set_host_insets(Some([32., 12.])).unwrap();
+    screen.settle();
+    let instance = screen.page.scroll_instance(Some("list")).unwrap();
+    screen.page.step(&[], &[Scroll { instance, distance: 1000. }], screen.surface, &mut Host).unwrap();
+    edges(screen.picture_at(1.), 68);
+}
+
+#[test]
 fn a_gradient_turns_with_its_view() {
     let gradient = r##"Rect().gradient(colors: ["#ff0000", "#ff0000", "#0000ff", "#0000ff"], stops: [0, 0.5, 0.5, 1], angle: 0).frame(width: 80, height: 40)"##;
     let reversed = halves("HStack", ["#0000ff", "#ff0000"]);

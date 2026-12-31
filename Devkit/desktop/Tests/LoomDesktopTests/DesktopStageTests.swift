@@ -526,22 +526,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(view.shownOpacity(of: copy), 0)
     }
 
-    func testShownOpacityDropsThePreviousSampleWithReducedMotion() throws {
-        hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
-        let source = """
-            Rect().frame(width: 20, height: 20).opacity(0.75).keyframes(opacity: [0, 1], duration: 1, curve: "linear").id("item")
-            """
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
-        let screen = try XCTUnwrap(view.surface as? Screen)
-        screen.frame(view.frame.size, scale: 1, time: 0)
-        screen.frame(view.frame.size, scale: 1, time: 0.25)
-        let item = try XCTUnwrap(view.element(id: "item"))
-        XCTAssertEqual(try XCTUnwrap(view.shownOpacity(of: item)), 0.25, accuracy: 0.001)
-        LoomStandardLibrary.reduceMotionOverride = true
-        screen.frame(view.frame.size, scale: 1, time: 0.5)
-        XCTAssertEqual(view.shownOpacity(of: item), 0.75)
-    }
-
     func testALabelBecomesAPicture() throws {
         prepareDesktopText()
         let label = LoomCoreTextBackend.Label("Hi", font: LoomFont.systemFont(ofSize: 20), color: LoomColor(red: 1, green: 0, blue: 0, alpha: 1))
@@ -5298,21 +5282,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
-    func testATurnedViewIsDrawnMirrored() throws {
-        prepareDesktopText()
-        let view = try shownView("HStack(spacing: 0) { Rect().fill(\"#ff0000\").frame(width: 20, height: 40) Spacer() }.fillWidth()", CGRect(x: 0, y: 0, width: 100, height: 40))
-        func isRed(_ x: Int) throws -> Bool {
-            let image = try XCTUnwrap(view.snapshotImage(scale: 1)), at = 20 * image.bytesPerRow + x * 4
-            return image.pixels[at + 2] > 200 && image.pixels[at + 1] < 60 && image.pixels[at + 3] > 200
-        }
-        XCTAssertEqual([try isRed(5), try isRed(95)], [true, false])
-        view.userInterfaceLayoutDirection = .rightToLeft
-        XCTAssertEqual([try isRed(5), try isRed(95)], [false, true])
-        XCTAssertEqual((view.surface as? Screen)?.rightToLeft, true)
-        view.userInterfaceLayoutDirection = .leftToRight
-        XCTAssertEqual([try isRed(5), try isRed(95)], [true, false])
-    }
-
     func testAnOpenPageIsDrawnAndClickedMirroredWhenTheInterfaceTurns() throws {
         defer { LoomView.setInterfaceRightToLeft(false) }
         prepareDesktopText()
@@ -5379,16 +5348,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         field.setAccessibilitySubrole(nil)
         settle()
         XCTAssertEqual(read(), open)
-    }
-
-    func testPageKeepsTheHostInsetsAtBothEndsOfAList() throws {
-        let view = try shownView(##"Scroll { VStack(spacing: 0) { Rect().fill("#0000ff").frame(width: 40, height: 20); Spacer().frame(height: 360); Rect().fill("#0000ff").frame(width: 40, height: 20) } }.frame(width: 80, height: 100).id("list").background("#ffffff")"##, CGRect(x: 0, y: 0, width: 80, height: 100))
-        func edges(_ y: Int) throws -> [String] { settle(); return try colors([y - 1, y, y + 19, y + 20].map { (20, $0) }) }
-        view.setScrollInsets(top: 62, bottom: 0)
-        XCTAssertEqual(try edges(62), ["paper", "blue", "blue", "paper"])
-        view.setScrollInsets(top: 32, bottom: 12); settle()
-        XCTAssertTrue(view.scroll(id: "list", toOffset: 1000, animated: false))
-        XCTAssertEqual(try edges(68), ["paper", "blue", "blue", "paper"])
     }
 
     func testAHostScrollsItsDocumentAndHearsAboutIt() throws {
@@ -6865,22 +6824,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, 1)
     }
 
-    func testTheRendererDrivesHostedPhysics() throws {
-        let view = try shownView("""
-        import p2d
-        state position = [0, 0] from p2d.position("ball", 0)
-        on go() { p2d.velocity("ball", 100, 0) }
-        Physics(gravity: [0, 0]) {
-            Circle().frame(width: 40, height: 40).offset(x: 20, y: 20).body(.dynamic).id("ball")
-        }.frame(width: 320, height: 400)
-        """, CGRect(x: 0, y: 0, width: 320, height: 400))
-        func x() -> Double? { view.runtime.value(of: "position")?.asList?.first?.asDouble }
-        XCTAssertEqual(x(), 40)
-        XCTAssertTrue(view.handle("go"))
-        for _ in 0..<8 { draw(after: 1.0 / 60) }
-        XCTAssertGreaterThan(try XCTUnwrap(x()), 40)
-    }
-
     func testAHostDecidesWhetherItsDocumentTakesKeys() throws {
         let source = "state keys = 0\non key(name) { keys = keys + 1 }\nRect().frame(width: 40, height: 40)"
         let view = try shownView(source, CGRect(x: 0, y: 0, width: 40, height: 40), context: LoomUIContext(theme: .light, localize: { $0 }))
@@ -6973,37 +6916,6 @@ final class DesktopStageTests: LayerWindowTestCase {
             let row = (0..<4).flatMap { _ in ink } + [UInt8](repeating: 0, count: 16)
             XCTAssertEqual(bytes, (0..<4).flatMap { _ in row }, name)
         }
-    }
-
-    private func searchPixels(_ theme: LoomTheme, scale: CGFloat) throws -> (Int, Int) -> [UInt8] {
-        let (view, _) = try iconView(theme, "state query = \"a\"\nVStack { SearchField(\"Find\", text: $query).frame(width: 200, height: 30).id(\"search\") }")
-        let field = view.rect(of: try XCTUnwrap(view.element(id: "search"))), image = try XCTUnwrap(view.snapshotImage(scale: scale))
-        return { x, y in
-            let start = (Int(field.minY * scale) + y) * image.bytesPerRow + (Int(field.minX * scale) + x) * 4
-            return Array(image.pixels[start..<(start + 4)])
-        }
-    }
-
-    func testASearchFieldGivesItsIconsTheSizeOfTheThemesPictures() throws {
-        var theme = LoomTheme.light
-        theme.imageScale = 2
-        theme.images = { name in
-            let side = name == "icon.searchField" ? 24 : name == "icon.searchClear" ? 20 : 0
-            return side == 0 ? nil : LoomPixelImage.made(width: side, height: side, bytesPerRow: side * 4, pixels: [UInt8](repeating: 255, count: side * side * 4))
-        }
-        let pixel = try searchPixels(theme, scale: 2), ground = pixel(200, 30)
-        func picture(_ columns: Range<Int>) -> [Int] {
-            let inked = columns.flatMap { x in (10..<50).filter { pixel(x, $0) != ground }.map { (x, $0) } }, x = inked.map(\.0), y = inked.map(\.1)
-            return [x.max()! - x.min()! + 1, y.max()! - y.min()! + 1, (y.max()! + y.min()! + 1) / 2]
-        }
-        XCTAssertEqual(picture(20..<72), [24, 24, 30])
-        XCTAssertEqual(picture(330..<390), [20, 20, 30])
-    }
-
-    func testASearchFieldWithoutThemePicturesDrawsTheSharedOutlines() throws {
-        let pixel = try searchPixels(.light, scale: 1), ground = pixel(100, 15)
-        for (x, y) in [(18, 13), (27, 22), (181, 14)] { XCTAssertEqual(pixel(x, y), ground) }
-        for (x, y) in [(22, 13), (23, 18), (182, 10)] { XCTAssertNotEqual(pixel(x, y), ground) }
     }
 
     func testAPageKeepsItsOwnNightThemeInTheWindow() throws {
