@@ -58,6 +58,26 @@ fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
 }
 
 #[test]
+fn the_direct_mac_host_defers_new_images_until_the_display_settles() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let document = motion_tests::test_document(r#"Image("peer:1").frame(width: 40, height: 40)"#);
+    let page = host::tests::hosted_document(&document, 1);
+    let display = open_with_controls(true).id;
+    let show = || crate::border::loom_ca_present(display, page, 2., 0, Some(accept), 0.);
+    let surface = list(&[300, 300, 0, 1, 2, 1 << 25, 0, 1].map(int));
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    host::DISPLAY_TICK.set(true);
+    let first = show();
+    let second = show();
+    host::DISPLAY_TICK.set(false);
+    assert_eq!((first, second), (9, 8));
+    assert_eq!(show(), 1);
+    assert_eq!(show(), 0);
+    assert!(crate::free(page));
+    assert!(crate::free(display));
+}
+
+#[test]
 fn flat_tabs_do_not_enable_the_switch_lens() {
     for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
         let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);

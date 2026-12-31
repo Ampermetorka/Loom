@@ -110,18 +110,77 @@ final class PageTests: XCTestCase, PageEvents {
         }
     }
     @available(macOS 14.0, *)
-    func testMacPageRefusesUntrustedAndMediaDestinations() throws {
+    func testMacPageRefusesUntrustedDestinations() throws {
         let document = try LoomCompiler.compile("Text(\"page\")")
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.platform.directPage = "edit"
-        for trust in [LoomTrust.untrusted, .app] {
-            let version: ((String) -> UInt64?)? = trust == .app ? { _ in 1 } : nil
-            let destination = LoomView.destination(id: "edit", document: document, context: context, frame: .zero, trust: trust,
+        for version: ((String) -> UInt64?)? in [nil, { _ in 1 }] {
+            let destination = LoomView.destination(id: "edit", document: document, context: context, frame: .zero, trust: .untrusted,
                                                    mediaVersion: version) { (_: LoomPlatformView) in XCTFail("unexpected mount") }
             XCTAssertThrowsError(try LoomApp.open(document: "edit", in: destination, values: [:], environment: .init(), events: self)) {
                 XCTAssertEqual(($0 as? PageFailure)?.reason, .refused)
             }
         }
+    }
+    @available(macOS 14.0, *)
+    func testMacPageDeliversPictures() throws {
+        let doc = try LoomCompiler.compile(#"Image("peer:1").frame(width: 30, height: 30)"#)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "photos"
+        var host: LoomPlatformView?
+        let destination = LoomView.destination(id: "photos", document: doc, context: context,
+                                               frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app,
+                                               mediaVersion: { $0 == "peer:1" ? 7 : nil }) { (view: LoomPlatformView) in host = view }
+        let page = try LoomApp.open(document: "photos", in: destination, values: [:], environment: .init(), events: self)
+        XCTAssertTrue(host is LoomMacPageView)
+        drain()
+        XCTAssertEqual(tickets.count, 1)
+        XCTAssertEqual(readyCount, 0)
+        let ticket = try XCTUnwrap(tickets.first)
+        let root = try XCTUnwrap(host?.layer)
+        let native = (scale: CGFloat(2), space: CGColorSpaceCreateDeviceRGB())
+        let before = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+        let pixels = Data([0, 0, 255, 255])
+        fails(.stale, try page.deliver(ticket, result: .success(Media(width: 1, height: 1, stride: 4, format: .premultipliedBGRA8, version: 6, pixels: pixels))))
+        try page.deliver(ticket, result: .success(Media(width: 1, height: 1, stride: 4, format: .premultipliedBGRA8, version: 7, pixels: pixels)))
+        let after = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+        XCTAssertNotEqual(before, after)
+        XCTAssertEqual(readyCount, 1)
+        page.close()
+        XCTAssertEqual(releases.count, 1)
+        XCTAssertTrue(releases.first === ticket)
+    }
+    @available(macOS 14.0, *)
+    func testApplicationPageMountsDecodedImage() throws {
+        let doc = try LoomCompiler.compile("""
+            state key = 1
+            on show() { emit("seen", key) }
+            Image("avatar").frame(width: 30, height: 30)
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "photos"
+        let images = LoomSnapshotImages()
+        let image = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
+        images.set(image, for: "avatar")
+        let app = LoomApplicationPage(id: "photos", document: doc, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 90, height: 90), images: images, trust: .app)
+        XCTAssertNil(app.view)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        var ready = 0, seen: [LoomApp.Value] = []
+        app.onReady = { ready += 1 }
+        app.onFailure = { XCTFail(String(describing: $0)) }
+        app.onEvent = { _, args in seen += args }
+        app.startSources()
+        drain()
+        XCTAssertEqual(ready, 1)
+        func containsImage(_ layer: CALayer) -> Bool {
+            layer.contents as AnyObject? === image || layer.sublayers?.contains(where: containsImage) == true
+        }
+        XCTAssertTrue(containsImage(try XCTUnwrap(host.layer)))
+        app.set(["key": .int(23)])
+        XCTAssertTrue(app.handle("show"))
+        XCTAssertEqual(seen, [.int(23)])
+        app.page?.close()
     }
     @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {

@@ -101,6 +101,21 @@ public struct Media: Sendable {
     public let format: MediaRequest.Format
     public let version: UInt64
     public let pixels: Data
+    #if canImport(CoreGraphics)
+    package private(set) var decoded: LoomPixelImage?
+    package init(decoded: LoomPixelImage, version: UInt64) {
+        self.init(width: decoded.width, height: decoded.height, stride: decoded.bytesPerRow, format: .premultipliedBGRA8, version: version, pixels: Data())
+        self.decoded = decoded
+    }
+    #endif
+    func fits(_ spec: MediaRequest) -> Bool {
+        guard format == spec.format, width > 0, height > 0, width <= LoomRuntimeLimits.bitmapPixels / height else { return false }
+        #if canImport(CoreGraphics)
+        if decoded != nil { return stride > 0 && stride <= 4 * LoomRuntimeLimits.bitmapPixels / height }
+        #endif
+        return width <= spec.width && height <= spec.height && stride >= width * 4 &&
+            pixels.count <= 4 * LoomRuntimeLimits.bitmapPixels && stride <= pixels.count / height && stride * height == pixels.count
+    }
     public init(width: Int, height: Int, stride: Int, format: MediaRequest.Format, version: UInt64, pixels: Data) {
         self.width = width; self.height = height; self.stride = stride
         self.format = format; self.version = version; self.pixels = pixels

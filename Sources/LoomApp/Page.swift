@@ -66,6 +66,8 @@ public final class Request {
 }
 
 public final class Ticket {
+    package var provider: AnyObject?
+    package var pending: Bool { finish != nil }
     fileprivate let request: MediaRequest
     fileprivate var finish: ((Media?) -> Bool)?
     fileprivate var sent = false
@@ -216,11 +218,7 @@ public final class Page {
             _ = finish(nil)
             events?.failed(self, failure: PageFailure(error.reason, .deliver, ticket: ticket))
         case let .success(media):
-            let spec = ticket.request
-            guard media.format == spec.format, media.width > 0, media.width <= spec.width,
-                  media.height > 0, media.height <= spec.height, media.stride >= media.width * 4,
-                  media.pixels.count <= 4 * LoomRuntimeLimits.bitmapPixels, media.stride <= media.pixels.count / media.height,
-                  media.stride * media.height == media.pixels.count, finish(media) else {
+            guard media.fits(ticket.request), finish(media) else {
                 _ = finish(nil)
                 let failure = PageFailure(.invalid, .deliver, ticket: ticket)
                 events?.failed(self, failure: failure)

@@ -1817,6 +1817,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
         uint32_t d = dl->_dirty;
+        if ((d & LoomDirtySublayers) && dl->_poolKind == 3 && !display.resourceContent) retireObject(dl.sublayers.firstObject);
         if (!(d & LoomDirtyUnpoolable)) {
             uint32_t bucket = dl->_poolKind;
             if (bucket == 1 && !(d & (LoomDirtyContents | LoomDirtyMask | LoomDirtySublayers | LoomDirtyBorder | LoomDirtyClip | LoomDirtyShadow | LoomDirtyTransform)) && display->_pool28.count < 256) {
@@ -2361,6 +2362,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 return true;
             }
             BOOL mask = s->kind == 18;
+            if ((mask || s->kind == LoomMacResourcePicture || s->kind == LoomMacResourceMedia) && (s->flags & (1u << 31))) {
+                setObj(display->_prepared, identifier, CALayer.layer);
+                return true;
+            }
             uint32_t resource = s->kind == displacementGroup ? LoomMacResourceGlass : s->kind == shaderGroup ? LoomMacResourceShader : s->kind;
             if (!mask && resource != LoomMacResourceShader && resource != LoomMacResourceGlass && resource != LoomMacResourceGlassGroup && (resource < LoomMacResourceText || resource > LoomMacResourceControl)) return true;
             id prepared;
@@ -2376,7 +2381,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             NSString *name = nil;
             if (!prepared) {
                 name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-                content = resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"] && display.resourceLayer
+                BOOL picture = !display.resourceContent && (resource == LoomMacResourcePicture || resource == LoomMacResourceMedia);
+                content = (picture || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer
                     ? display.resourceLayer(resource,identity,instance,name,frame) : nil;
                 if (!content && (mask || s->kind == LoomMacResourcePicture) && display.decodedPicture) {
                     content = decodedLayer(display.decodedPicture(name),mask ? display->_presentingPage : 0,(uint32_t)s->args[0],s->args[1]);
@@ -3571,6 +3577,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 content.frame = bounds;
             }
             if (layer.sublayers.count != 1 || layer.sublayers.firstObject != content) {
+                if (!display.resourceContent && layer.sublayers.count) retireObject(layer.sublayers.firstObject);
                 layer.sublayers = @[content];
             }
             if (dl) {
@@ -3618,6 +3625,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     }
     uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,link.targetTimestamp);
     if (!(result & 4)) {
+        if (result & 8) view.needsLayout = YES;
         if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
         [link invalidate];
         _link = nil;

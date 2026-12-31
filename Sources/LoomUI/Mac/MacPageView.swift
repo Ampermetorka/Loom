@@ -14,7 +14,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private var reducedMotion = false
     private var composition: LoomApp.Value?
 
-    init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect) {
+    init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?) {
         self.page = page
         let environment = ContextEnvironment(context)
         text = TextSystem(theme: context.theme)
@@ -32,6 +32,25 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             layer?.addSublayer(plane)
         }
         session.delegate = self
+        display.maskImage = { [weak self] name, use in
+            if let image = self?.text.theme.images?(name) { use(image) }
+        }
+        display.resourceLayer = { [weak self] _, _, _, name, frame in
+            guard let self else { return nil }
+            let layer = CALayer()
+            layer.contentsScale = text.scale
+            layer.actions = ["contents": NSNull()]
+            if let images, images.handles(name) {
+                let request = images.loadImage(name, size: frame.size, scale: text.scale) { [weak layer] image, _ in
+                    layer?.contents = image
+                    if image == nil { layer?.setValue(nil, forKey: "loomMediaRequest") }
+                }
+                layer.setValue(request, forKey: "loomMediaRequest")
+            } else {
+                layer.contents = text.theme.images?(name)
+            }
+            return layer
+        }
         if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) }
     }
 
