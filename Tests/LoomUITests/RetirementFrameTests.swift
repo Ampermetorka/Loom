@@ -142,27 +142,6 @@ final class RetirementFrameTests: LoomUITestCase {
         XCTAssertEqual(clippedLayers(in: root), clipped, "the row is still clipped")
     }
 
-    func testALeavingLayerGoesWithItsRecycledRow() throws {
-        for effect in ["", ".layerEffect(\"pixellate\", 4)"] {
-            let view = try makeView("""
-            state show = true
-            ScrollView {
-                List(spacing: 0) {
-                    VStack { if show { Rect().fill(.red).frame(width: 40, height: 40).transition("slideRight|slideLeft").animation(duration: 60, curve: "easeOut").id("gone") } }.fill(.blue).frame(width: 300, height: 50)\(effect).id("row")
-                    for i in range(40) { Text("\\(i)").frame(height: 40) }
-                }
-            }.id("list")
-            """)
-            let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? LoomLayer)
-            let gone = try XCTUnwrap(view.element(id: "gone")?.renderObject as? LoomLayer)
-            set(view, "show", .bool(false))
-            XCTAssertTrue(gone.superlayer === row.contentHost)
-            view.scroll(try XCTUnwrap(view.element(id: "list")), by: 900)
-            XCTAssertNil(row.owner)
-            XCTAssertNil(gone.superlayer)
-        }
-    }
-
     func testExitsThatStartLateAreShownToTheirEnd() throws {
         try XCTSkipIf(NSScreen.screens.isEmpty, "Core Animation starts no animation without a display")
         for (transition, length, stall) in [("", 0.3, 0.2), ("", 0.3, 0.4), (".transition(\"|fade/1/spring\")", 1, 0.4)] {

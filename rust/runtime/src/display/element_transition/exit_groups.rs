@@ -3,6 +3,7 @@ use crate::display::{
     ExitColor, ExitOpacity, ExitSlides, MaskKind, Op, Rgba, Turn,
     affine::Affine,
     keyframes::{Channel, ExitScale, Playing},
+    list::{crossing, empty},
     motion::{ExitGeometry, SlideScratch, Track},
 };
 use crate::{
@@ -11,7 +12,7 @@ use crate::{
     model::Frame,
     page::hosted::HostedExit,
 };
-use loom_motion::element_transition::Pose;
+use loom_motion::element_transition::{Moving, Pose};
 use std::{ops::Range, sync::Arc};
 
 mod memory;
@@ -208,6 +209,7 @@ struct Active {
     origin: [f64; 2],
     waves: Vec<u64>,
     is_moved: bool,
+    lifts: bool,
     front: Option<[f64; 2]>,
 }
 
@@ -788,6 +790,38 @@ impl PageLayout {
             && (self.holds_row_key(row.list.0, row.key) || !self.partings.showed(row.list.1, row.child.1))
     }
 
+    /// Whether a view leaves in a place that has been scrolled away, further than it still travels.
+    fn leaves_unseen(&self, active: &Active, moving: &Moving, sample: &Sample) -> bool {
+        let Some((parent, id)) = active.parent.filter(|_| !active.lifts && active.motion.is_none() && active.scale.is_none()) else { return false };
+        if !self.present(parent, id) {
+            return false;
+        }
+        let (shown, last) = (moving.pose(sample.time), moving.pose(moving.end()));
+        let grown = (shown.scale.max(last.scale) - 1.).max(0.) * (sample.frame.width + sample.frame.height);
+        let reach = (last.offset.x - shown.offset.x).abs() + (last.offset.y - shown.offset.y).abs() + grown;
+        let tree = &self.layout.tree;
+        let mut at = parent;
+        while at != NIL {
+            let turn = self.movers.shown_pose(at).map_or_else(|| self.turn(at), |(_, turn)| turn);
+            if turn.angle != 0. || turn.scale != [1., 1.] {
+                return false;
+            }
+            if matches!(tree.n(at).kind, Kind::Scroll | Kind::HScroll) {
+                let [x, y] = self.content_origin(tree.n(at).parent, true);
+                let own = tree.n(at).frame;
+                let own = Frame { x: x + own.x, y: y + own.y, ..own };
+                let clip = self.seen_through(at, own, own);
+                let clip = Frame { x: clip.x - reach, y: clip.y - reach, width: clip.width + 2. * reach, height: clip.height + 2. * reach };
+                let Frame { x, y, width, height } = sample.frame;
+                if empty(crossing(clip, Frame { x: x + sample.pose.offset.x, y: y + sample.pose.offset.y, width: width.max(1.), height: height.max(1.) })) {
+                    return true;
+                }
+            }
+            at = tree.n(at).parent;
+        }
+        false
+    }
+
     pub(in crate::display) fn present(&self, element: u32, id: u64) -> bool {
         self.instance(element)
             .and_then(|n| self.element(n as usize))
@@ -1127,6 +1161,7 @@ impl ExitGroups {
                 origin,
                 waves: std::mem::take(&mut source.waves),
                 is_moved: moved.is_some(),
+                lifts: lifts && !is_lifted,
                 front,
             };
             if let Some(exit) = HostedExit::start(departure, data, now) {
@@ -1291,11 +1326,15 @@ impl ExitGroups {
                 self.taken_parts.retain(|&(id, _, _)| self.active.iter().any(|entry| entry.exit.id() == id));
             }
         }
+        let mut samples = self.samples.iter().peekable();
         for entry in &self.active {
+            let sample = samples.next_if(|sample| sample.id == entry.exit.id());
             if page.entrances.hosted && let Some((_, [_, end])) = entry.playback() {
                 self.cleanup = Some(self.cleanup.map_or(end, |t| t.min(end)));
             } else {
-                *wake = Some(wake.map_or(FRAME, |t| t.min(FRAME)));
+                let unseen = entry.exit.moving().filter(|(moving, active)| sample.is_some_and(|sample| page.leaves_unseen(active, moving, sample)));
+                let next = unseen.map_or(FRAME, |(moving, _)| (moving.end() - now).max(FRAME));
+                *wake = Some(wake.map_or(next, |t| t.min(next)));
             }
         }
         if !tracks && self.samples.is_empty() && self.taken.is_empty() && self.taken_parts.is_empty() {

@@ -1586,3 +1586,60 @@ fn a_fixture_shows_its_last_state_at_once() {
     assert_eq!(stage.drawn(2., &[("on", Bool(false))]), []);
     assert_eq!(stage.wake(), None);
 }
+
+#[test]
+fn a_view_that_leaves_in_a_row_out_of_sight_asks_for_no_frames() {
+    let leaving = r#"if show { Image("gone").frame(width: 40, height: 40).transition("slideRight|slideLeft").animation(duration: 10, curve: "easeOut") }"#;
+    let texts = r#"Text("\(i)").frame(height: 40)"#;
+    for (rows, effect) in [
+        (format!("List(spacing: 0) {{ VStack {{ {leaving} }}.frame(height: 40)EFFECT for i in range(40) {{ {texts} }} }}"), ""),
+        (format!("List(spacing: 0) {{ VStack {{ {leaving} }}.frame(height: 40)EFFECT for i in range(40) {{ {texts} }} }}"), r#".layerEffect("pixellate", 4)"#),
+        (format!("VStack(spacing: 0) {{ for i in range(41) {{ VStack {{ if i == 0 {{ {leaving} }} }}.frame(height: 40)EFFECT }} }}"), ""),
+        (format!("VStack(spacing: 0) {{ ScrollView(.horizontal) {{ HStack {{ {leaving} }} }}.frame(height: 40)EFFECT for i in range(40) {{ {texts} }} }}"), ""),
+    ] {
+        let rows = rows.replace("EFFECT", effect);
+        let mut stage = Stage::open(&format!(r#"state show = true
+            ScrollView {{ {rows} }}.scrollIndicators(false).fillWidth().fillHeight().id("list")"#));
+        let gone = |stage: &mut Stage, time| named(&stage.drawn(time, &[]), &["gone"]).len();
+        stage.drawn(0., &[]);
+        stage.drawn(1., &[("show", Bool(false))]);
+        assert_eq!((gone(&mut stage, 2.), stage.wake()), (1, Some(1. / 60.)), "{rows}");
+        stage.scroll("list", 900.);
+        assert_eq!(gone(&mut stage, 3.), 0, "{rows}");
+        assert!(stage.wake().is_some_and(|wake| (7.9..=8.).contains(&wake)), "{:?} {rows}", stage.wake());
+        stage.scroll("list", 0.);
+        assert_eq!((gone(&mut stage, 4.), stage.wake()), (1, Some(1. / 60.)), "{rows}");
+        stage.scroll("list", 900.);
+        assert_eq!(gone(&mut stage, 5.), 0, "{rows}");
+        assert_eq!(gone(&mut stage, 11.1), 0, "{rows}");
+        assert!(stage.wake().is_none() && !stage.transitioning(), "{rows}");
+        stage.scroll("list", 0.);
+        assert_eq!((gone(&mut stage, 12.), stage.wake()), (0, None), "{rows}");
+    }
+}
+
+#[test]
+fn a_view_that_leaves_near_the_shown_rows_or_travels_to_them_keeps_its_frames() {
+    let tall = "Rect().frame(width: 40, height: 3000)";
+    for (exit, above, below, scale, offset) in [
+        ("fade/10/linear", "", tall, "", 100.),
+        ("fade/10/linear+y2000", "", tall, "", 1900.),
+        ("fade/10/linear+lift", "", tall, "", 1900.),
+        ("fade/10/linear", tall, "", ".anchor(.top).scale(0.1)", 150.),
+    ] {
+        let mut stage = Stage::open(&format!(r#"
+            state show = true
+            ScrollView {{ VStack(spacing: 0) {{
+                {above}
+                VStack {{ if show {{ Image("gone").frame(width: 40, height: 40).transition("fade|{exit}") }} }}.frame(height: 40)
+                {below}
+            }}{scale} }}.scrollIndicators(false).fillWidth().fillHeight().id("list")"#));
+        stage.drawn(0., &[]);
+        stage.scroll("list", if above.is_empty() { 0. } else { offset });
+        stage.drawn(1., &[]);
+        stage.drawn(2., &[("show", Bool(false))]);
+        stage.scroll("list", offset);
+        stage.drawn(3., &[]);
+        assert_eq!(stage.wake(), Some(1. / 60.), "{exit} {scale}");
+    }
+}
