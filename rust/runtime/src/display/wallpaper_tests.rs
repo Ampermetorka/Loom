@@ -36,6 +36,16 @@ fn turning_rises_to_the_end_and_short_turns_have_no_steps() {
 }
 
 #[test]
+fn the_line_stays_finite_for_degenerate_sizes_and_rotations() {
+    for size in [[0.0, 0.0], [100.0, 0.0], [0.0, 100.0], [f64::NAN, 10.0], [10.0, f64::INFINITY]] {
+        for rotation in [0.0, 45.0, 90.0, 180.0, f64::NAN, f64::INFINITY] {
+            let (start, end) = ends(size, rotation);
+            assert!(start.into_iter().chain(end).all(f64::is_finite));
+        }
+    }
+}
+
+#[test]
 fn a_line_starts_at_the_bottom_and_corrects_its_angle_for_the_shape() {
     let slant = 0.5f64.sqrt() / 2.0;
     for (size, rotation, from, to) in [

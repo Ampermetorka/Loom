@@ -23,10 +23,3 @@ public enum LoomWallpaperGradient {
         return bytes
     }
 }
-
-public enum LoomWallpaperLayout {
-    public static func points(size: CGSize, rotation: CGFloat) -> (CGPoint, CGPoint) {
-        let line = loom_wallpaper_ends(size.width, size.height, rotation)
-        return (CGPoint(x: line.x, y: line.y), CGPoint(x: line.width, y: line.height))
-    }
-}

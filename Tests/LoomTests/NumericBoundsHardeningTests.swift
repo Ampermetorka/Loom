@@ -3,23 +3,6 @@ import XCTest
 @testable import LoomCore
 
 final class NumericBoundsHardeningTests: XCTestCase {
-    func testWallpaperLayoutPointsStayFiniteForDegenerateSizesAndRotations() {
-        let sizes = [
-            CGSize.zero,
-            CGSize(width: 100, height: 0),
-            CGSize(width: 0, height: 100),
-            CGSize(width: CGFloat.nan, height: 10),
-            CGSize(width: 10, height: CGFloat.infinity),
-        ]
-        for size in sizes {
-            for angle in [CGFloat(0), 45, 90, 180, CGFloat.nan, CGFloat.infinity] {
-                let (start, end) = LoomWallpaperLayout.points(size: size, rotation: angle)
-                XCTAssertTrue(start.x.isFinite && start.y.isFinite)
-                XCTAssertTrue(end.x.isFinite && end.y.isFinite)
-            }
-        }
-    }
-
     func testFormatFileSizeHandlesNonFiniteInputSafely() {
         for size in [Double.infinity, .nan] { XCTAssertEqual(VM.call(.formatFileSize, [.double(size)], nil), .null) }
     }
