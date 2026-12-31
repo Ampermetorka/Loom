@@ -286,4 +286,32 @@ mod tests {
         assert!(line.cut && 0 < line.head && line.head < line.tail && line.tail < 32);
         assert!([line.start, line.head, line.tail, line.end].iter().all(|at| at % 4 == 0));
     }
+
+    #[test]
+    fn a_grown_text_shapes_only_its_new_end() {
+        text::tests::install_bundled();
+        let base = resources::Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        for (quoted, head) in [(false, "Answer:\n"), (true, "Quoted:\n")] {
+            let mut cache = resources::Paragraphs::default();
+            let mut body = String::from("opening");
+            let mut lines = vec![LoomLaidLine::default(); 512];
+            let mut boxes = vec![LoomLaidQuote::default(); 1];
+            for step in 0..90 {
+                body += [" words", " keep", " coming", " into", " this", " reply"][step % 6];
+                let text = format!("{head}{body}");
+                let spans = vec![resources::Span { bytes: TableRange { start: 0, count: text.len() as u32 }, face: base, gap: 0., kern: 0., attachment: None }];
+                let asked = [LoomLayQuote { start: head.len() as u32, end: text.len() as u32, space: 4., ..Default::default() }];
+                let ask = LoomLayAsk { width: 300., line_height: -1., ..Default::default() };
+                text::SHAPED.take();
+                let answer = lay(&mut cache, &text, spans, base, ask, &asked[..usize::from(quoted)], &mut lines, &mut boxes).unwrap();
+                assert_eq!(answer.boxes, u32::from(quoted));
+                let shaped = text::SHAPED.take();
+                if step < 30 {
+                    continue;
+                }
+                let end = &text[text.len() - 120..];
+                assert!(!shaped.is_empty() && shaped.iter().all(|part| end.contains(part.trim_end())), "{quoted} {step} {shaped:?}");
+            }
+        }
+    }
 }

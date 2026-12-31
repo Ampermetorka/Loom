@@ -356,6 +356,7 @@ impl Part {
 }
 
 const RECENT_BLOCKS: usize = 512;
+const RELEASED_CANDIDATES: usize = 4;
 const RECENT_BREAKS: usize = 512;
 const RECENT_CLUSTERS: usize = 512;
 const MAX_CACHED_TEXT: usize = 4096;
@@ -2776,6 +2777,14 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
             }
         }
         found
+    });
+    let best = best.or_else(|| {
+        let released = s.recent_order.iter().rev().take(RELEASED_CANDIDATES).filter_map(|key| s.recent.get(key));
+        released.into_iter().find_map(|candidate| {
+            let source = candidate.source.as_ref().filter(|source| source.base == base)?;
+            let unchanged = shaper.unchanged(source);
+            (unchanged > first_end?).then_some((candidate, unchanged))
+        })
     });
     let (known, kept) = best.map_or((None, 0), |(candidate, unchanged)| (Some(&**candidate), unchanged));
     let mut block = shaper.block_with_kept(&s.rows, &base, known, kept);
