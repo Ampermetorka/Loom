@@ -4170,24 +4170,6 @@ control_calls! {
     };
 }
 
-control_calls! {
-    fn loom_stroke_outlines() -> LoomBridgeAnswer = FAILED_ANSWER, crate::vectors::new_tracer();
-    fn loom_stroke_shifted(dash:*const f64,count:usize,phase:f64,scale:f64) -> bool = false,
-        lend(dash, count, |dash| dash.is_some_and(|dash| loom_render::stroke::Trim { dash, phase, scale, ..Default::default() }.is_shifted()));
-    fn loom_stroke_trace(id:u64,part:crate::vectors::StrokePart,verbs:*const u8,n:usize,points:*const f32,m:usize,dash:*const f64,count:usize,commands:*mut u8,v:usize,coordinates:*mut f32,p:usize) -> crate::vectors::StrokeSize = Default::default(),
-    {
-        if overlaps(verbs, n, coordinates, p) || overlaps(points, m, coordinates, p)
-            || overlaps(dash, count, coordinates, p) || overlaps(commands, v, coordinates, p)
-            || overlaps(verbs, n, commands, v) || overlaps(points, m, commands, v)
-            || overlaps(dash, count, commands, v) { return Default::default(); }
-        lend(verbs, n, |verbs| lend(points, m, |points| lend(dash, count, |dash| {
-            lend_written(commands, v, |commands| lend_written(coordinates, p, |coordinates| {
-                crate::vectors::trace(id, part, verbs?, points?, dash?, commands?, coordinates?)
-            }))
-        }))).unwrap_or_default()
-    };
-}
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct VectorPathPart {
