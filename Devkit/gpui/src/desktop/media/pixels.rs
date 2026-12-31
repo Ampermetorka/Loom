@@ -1,6 +1,6 @@
 use super::super::{
     image_cache::{FrameBuckets, bgra_height, mix_word, premultiplied},
-    stage::{self, corners, rect},
+    stage::{self, Scene, corners, rect},
 };
 use super::{Draw, enlarged::Enlarged, unit_opacity};
 use gpui::{Bounds, Pixels, RenderImage, Window};
@@ -78,6 +78,10 @@ pub fn swap(kept: &mut Cache) {
 
 pub fn sweep() -> Vec<Arc<RenderImage>> {
     HELD.with_borrow_mut(Cache::sweep)
+}
+
+pub fn keep(scene: &Scene) {
+    HELD.with_borrow_mut(|held| held.buckets.keep(|entry| scene.holds_picture(entry.image.id)));
 }
 
 pub fn enlarged(draw: &Draw, window: &Window) -> Option<(Bounds<Pixels>, Arc<RenderImage>)> {

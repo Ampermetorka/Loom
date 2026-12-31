@@ -77,7 +77,7 @@ impl<T> FrameBuckets<T> {
     }
 
     pub(super) fn keep(&mut self, is_kept: impl Fn(&T) -> bool) {
-        self.entries.iter_mut().for_each(|entry| entry.painted |= is_kept(&entry.value));
+        self.entries.iter_mut().for_each(|entry| entry.painted = entry.painted || is_kept(&entry.value));
     }
 
     pub(super) fn sweep(&mut self, mut retire: impl FnMut(T)) {

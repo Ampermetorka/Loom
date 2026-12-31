@@ -4966,3 +4966,52 @@ fn a_fling_carries_hidden_words_and_their_clock_without_staging_the_page() {
         REFUSES.set(false);
     }
 }
+
+fn open_wallpaper(document: &str, scale: f64, _: u8) -> u64 {
+    extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == 1 {
+            let reply = [b"LPI1\x06\x02\0\0\0".to_vec(), [200_i64, 100].map(|side| [vec![3], side.to_le_bytes().to_vec()].concat()).concat()].concat();
+            loom_bridge::loom_page_answer(request, reply.as_ptr(), reply.len());
+        }
+    }
+    let int = |value: i64| [vec![3], value.to_le_bytes().to_vec()].concat();
+    let num = |value: f64| [vec![4], value.to_le_bytes().to_vec()].concat();
+    let list = |items: &[Vec<u8>]| [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    let bytes = loom_compiler::compile(document, &options).unwrap().document.encoded().unwrap();
+    let colors = [[0.5, 0.6, 0.5, 1.], [1., 0.9, 0.7, 1.], [0.2, 0.4, 0.3, 1.], [0.9, 0.8, 0.4, 1.]].map(|color| list(&color.map(num)));
+    let paper = list(&[int(2), int(0), int(90), int(60), int(40), int(50), list(&colors)]);
+    let surface = list(&[int(200), int(100), num(10.), num(scale), int(1), int(4096 | 512), vec![0], int(1)]);
+    let config = [b"LPI1".to_vec(), list(&[surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], paper])].concat();
+    let page = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len(), 1, Some(measure)).answer;
+    assert_eq!((page.state, page.reason), (0, 0));
+    page.id
+}
+
+#[test]
+fn a_wallpaper_keeps_its_pictures_over_a_frame_in_which_its_page_rests() {
+    let _guard = exclusive();
+    let document = r##"ZStack(alignment: .topLeading) {
+        Rect().gradient(type: "wallpaper").fillWidth().fillHeight()
+        ScrollView { Rect().fill("#333639").frame(width: 60, height: 600) }.frame(width: 60, height: 80)
+    }.fillWidth().fillHeight()"##;
+    star_picture(true);
+    for scale in [1., 2.] {
+        let mut stand = PageStand::new(Page { open: open_wallpaper, document, ..PAGE }, scale);
+        let mut scroll = |distance| {
+            SCROLL.set(distance);
+            stand.0.repaint();
+            SHOWN.with_borrow(|shown| shown.as_ref().unwrap().scene.pictures())
+        };
+        let first = scroll(5);
+        assert!(!first.is_empty());
+        for round in 0..3 {
+            assert_eq!(scroll(0), first, "round {round}");
+            assert_eq!(scroll(5), first, "round {round}");
+        }
+    }
+    star_picture(false);
+}

@@ -618,6 +618,24 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
     });
 }
 
+impl Scene {
+    pub fn holds_picture(&self, picture: gpui::ImageId) -> bool {
+        self.items().iter().any(|item| item.shape.holds_picture(picture))
+    }
+
+    #[cfg(test)]
+    pub fn pictures(&self) -> Vec<gpui::ImageId> {
+        self.items().iter().filter_map(|item| match &item.shape {
+            Shape::Image(draw) => Some(draw.data.id),
+            _ => None,
+        }).collect()
+    }
+
+    pub fn holds_pattern(&self, picture: &Rc<gpui::EffectImage>) -> bool {
+        self.items().iter().any(|item| matches!(&item.shape, Shape::Pattern(pattern) if Rc::ptr_eq(&pattern.picture, picture)))
+    }
+}
+
 pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
     let mut scene = source.clone();
     scene.keep_overlays(window.scale_factor(), true);
@@ -1312,6 +1330,15 @@ impl Scene {
 }
 
 impl Shape {
+    fn holds_picture(&self, picture: gpui::ImageId) -> bool {
+        match self {
+            Shape::Masked(inner, _) => inner.holds_picture(picture),
+            Shape::Image(draw) => draw.data.id == picture,
+            Shape::Row(row, _) => row.pictures.contains(&picture),
+            _ => false,
+        }
+    }
+
     fn paint(&self, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
         self.paint_at(Point::default(), stops, window, cx, last_text, letters);
     }

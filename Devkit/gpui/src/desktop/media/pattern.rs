@@ -1,8 +1,7 @@
 use super::super::{
     blend::{Blend, Pattern},
     panes::Showing,
-    stage::{self, corners, rect},
-    turn::next_id,
+    stage::{self, Scene, corners, rect},
 };
 use super::{Media, Pixmap, STORE, swap_red_blue};
 use gpui::{EffectContents, EffectFormat, EffectImage, EffectTexture};
@@ -33,11 +32,17 @@ impl Media {
         let tick = self.tick;
         if self.texture.as_ref().is_none_or(|texture| texture.tick != tick) {
             let image = upload(self.pixels.as_ref()?)?;
-            self.texture = Some(Texture { tick, id: next_id(), image, painted: Showing::default() });
+            self.texture = Some(Texture { tick, id: u64::from(self.content), image, painted: Showing::default() });
         }
         let texture = self.texture.as_mut()?;
         texture.painted.show();
         Some(Rc::clone(&texture.image))
+    }
+
+    pub(super) fn keep_texture(&mut self, scene: &Scene) {
+        if let Some(texture) = &mut self.texture && !texture.painted.is_here() && scene.holds_pattern(&texture.image) {
+            texture.painted.show();
+        }
     }
 
     pub(super) fn retire_texture(&mut self) {
@@ -108,7 +113,8 @@ pub fn loom_pattern_paint(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{reset, still::image_from, tests::exclusive};
+    use super::super::{hosted::{loom_image_create, loom_image_push}, reset, retire_idle, still::image_from, tests::exclusive};
+    use crate::desktop::glass::set_window_effects;
     use super::*;
 
     fn bytes(image: &EffectImage) -> &[u8] {
@@ -154,6 +160,55 @@ mod tests {
         reset();
         let id = image_from(&[0u8, 0, 0, 255], 1);
         assert!(loom_pattern_paint(id, 1, false, 0., 0., 4., 4., 0., 0., 4., 4., 1, 0., 0., 0., 0., 1.));
+        reset();
+        stage::reset();
+    }
+
+    fn pieces(id: u32) -> usize {
+        stage::begin(rect(0., 0., 8., 8.), 1.);
+        assert!(loom_pattern_paint(id, 8, false, 0., 0., 8., 8., 0., 0., 8., 8., 1, 0., 0., 0., 0., 1.));
+        stage::held_pictures().len()
+    }
+
+    fn frames_without_the_pattern(id: u32) {
+        STORE.with_borrow_mut(|s| {
+            retire_idle(s);
+            retire_idle(s);
+        });
+        assert_eq!(texture_id(id), None);
+    }
+
+    #[test]
+    fn a_pattern_finds_its_piece_after_a_frame_that_did_not_paint_it() {
+        let _guard = exclusive();
+        reset();
+        stage::reset();
+        set_window_effects(false);
+        let id = image_from(&[0u8, 0, 0, 200], 1);
+        for _ in 0..3 {
+            assert_eq!(pieces(id), 1);
+            frames_without_the_pattern(id);
+        }
+        reset();
+        stage::reset();
+    }
+
+    #[test]
+    fn new_pixels_never_get_the_piece_of_the_old_ones() {
+        let _guard = exclusive();
+        reset();
+        stage::reset();
+        set_window_effects(false);
+        let id = loom_image_create();
+        for (alpha, count) in [(200, 1), (90, 2), (90, 2), (200, 3)] {
+            assert!(loom_image_push(id, 1, 1, Some([0, 0, 0, alpha].as_slice().into())));
+            assert_eq!(pieces(id), count);
+            frames_without_the_pattern(id);
+        }
+        for (alpha, count) in [(90, 4), (200, 5)] {
+            assert!(loom_image_push(id, 1, 1, Some([0, 0, 0, alpha].as_slice().into())));
+            assert_eq!(pieces(id), count);
+        }
         reset();
         stage::reset();
     }

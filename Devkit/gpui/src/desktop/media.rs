@@ -1,4 +1,4 @@
-use super::{blur::reduce_to, panes::Showing, stage::{self, corners, rect}, window};
+use super::{blur::reduce_to, panes::Showing, stage::{self, Scene, corners, rect}, window};
 use crate::budget::CLOSED_PICTURES_BUDGET;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{App, BgraImage, Bounds, Corners, ImageFrame, ImageId, Pixels, RenderImage, Window};
@@ -993,6 +993,11 @@ fn remove_live_retirements(store: &Store, retired: &mut Vec<Arc<RenderImage>>) {
     retired.retain(|image| !shared.contains_key(&image.id) || candidates.remove(&image.id));
 }
 
+pub fn keep(scene: &Scene) {
+    pixels::keep(scene);
+    STORE.with_borrow_mut(|s| s.items.iter_mut().for_each(|media| media.keep_texture(scene)));
+}
+
 pub fn sweep(cx: &mut App, window: &mut Window) {
     pixels::ask_renderer(window);
     let done = POOL.done.lock().map(|mut s| std::mem::take(&mut s.1)).unwrap_or_default();
@@ -1386,6 +1391,11 @@ pub mod tests {
 
     pub fn take_painted(id: u32) -> bool {
         STORE.with_borrow_mut(|s| std::mem::take(&mut s.items[id as usize - 1].painted).is_here())
+    }
+
+    pub fn let_go_of_unpainted() -> usize {
+        STORE.with_borrow_mut(retire_idle);
+        super::pixels::sweep().len()
     }
 
     pub fn exclusive() -> std::sync::MutexGuard<'static, ()> {

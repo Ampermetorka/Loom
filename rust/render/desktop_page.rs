@@ -1513,6 +1513,7 @@ impl DesktopPages {
             if matches!(seen, Ok(true)) {
                 // A held page can be placed again without rebuilding its scene.
                 for frames in &page.presenter.effect_frames { frames.presented(); }
+                if let Some(scene) = &page.presenter.scene { crate::desktop::media::keep(scene); }
             }
             page.turn(split.part);
             let seen = seen?;
@@ -2550,7 +2551,7 @@ pub(super) mod font_tests;
 mod tests {
     use super::*;
     use super::super::Shape;
-    use crate::desktop::media::{named_pictures::{HostPicture, loom_host_page_image_source}, tests::exclusive};
+    use crate::desktop::media::{named_pictures::{HostPicture, loom_host_page_image_source}, tests::{exclusive, let_go_of_unpainted}, texture_id};
     use loom_render::{
         list::Trust,
         runtime::{Page, PageSurface, Scroll, Size},
@@ -2872,6 +2873,38 @@ mod tests {
             let _replacement = stripes();
             assert!(!Rc::ptr_eq(&first, &show(2, 60).unwrap()));
             assert!(show(1, 0).is_none());
+            loom_host_page_image_source(None);
+            READY.take();
+        }
+
+        #[test]
+        fn the_pictures_of_a_wallpaper_stay_while_its_page_is_placed_again_and_go_with_it() {
+            let _guard = exclusive();
+            crate::desktop::media::reset();
+            loom_host_page_image_source(Some(answer));
+            let _image = stripes();
+            let page = Hosted::open(PAPER);
+            let mut pages = DesktopPages::default();
+            let mut frame = || {
+                assert_eq!(let_go_of_unpainted(), 0);
+                pages.frame();
+                draw(&mut pages, &page, Split::default(), None).unwrap()
+            };
+            page.theme(4, 60, 0, 0.);
+            let first = frame();
+            for intensity in [30, 60, 30] {
+                assert!(Rc::ptr_eq(&first, &frame()));
+                assert!(Rc::ptr_eq(&first, &frame()));
+                page.theme(4, intensity, 0, 0.);
+                assert!(Rc::ptr_eq(&first, &frame()));
+            }
+            let other = Hosted::open("Rect().fillWidth().fillHeight()");
+            for count in [0, 1, 0] {
+                assert_eq!(let_go_of_unpainted(), count);
+                pages.frame();
+                assert!(draw(&mut pages, &other, Split::default(), None).is_none());
+            }
+            assert_eq!(texture_id(READY.get().id), None);
             loom_host_page_image_source(None);
             READY.take();
         }
