@@ -931,6 +931,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return (session.engine.measurePage(runtime, CGSize(width: width, height: .infinity)).height, list)
     }
 
+    public func preparePage(scale: CGFloat) -> Bool {
+        guard let view = hostingView else { return false }
+        let window = RenderWindows.all.first { $0.stage?.window === view.window } ?? RenderWindows.current
+        if !shown, let screen = window.screen { clock.advance(to: screen.clock.now, resumingFrames: true, joining: true) }
+        return updateHostedPage(view.bounds.size, scale: scale, time: clock.now) == nil
+    }
+
     private(set) weak var fittedList: Element?
 
     public func fitList(in room: CGSize, inset: CGFloat, scale: Double, time: Double) -> (root: Element, list: Element?) {
