@@ -11,11 +11,11 @@ extension LoomLayerScrollMotion {
         return LoomScrollGlideTimingPlan.advancedFrameTarget(target: clock.frameTarget, now: now, period: clock.framePeriod)
     }
 
-    func glideFrames(at t: TimeInterval) -> LoomGlideFrames {
-        if glide.now != nil { return LoomGlideFrames(phase: t, period: LoomGlidePlan.replayFramePeriod) }
+    func glideFrames(at t: TimeInterval) -> (phase: TimeInterval, period: TimeInterval) {
+        if glide.now != nil { return (t, LoomGlidePlan.replayFramePeriod) }
         let rate = view?.screenRate ?? LoomView.mainScreenRate, period = loom_glide_period(Double(rate))
-        guard let clock = view?.frameClock, clock.frameTarget > 0 else { return LoomGlideFrames(phase: t, period: period) }
-        return LoomGlideFrames(phase: clock.frameTarget, period: period)
+        guard let clock = view?.frameClock, clock.frameTarget > 0 else { return (t, period) }
+        return (clock.frameTarget, period)
     }
 
     func tickGlide() -> Bool {

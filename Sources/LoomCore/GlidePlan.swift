@@ -5,37 +5,27 @@ import LoomGeometry
 
 package let loomRustControls = loomRustGeometry
 
-package struct LoomGlideFrames: Equatable {
-    static let fallbackPeriod: TimeInterval = 1.0 / 60
-
-    package let phase: TimeInterval, period: TimeInterval
-
-    package init(phase: TimeInterval, period: TimeInterval) {
-        (self.phase, self.period) = (phase, period.isFinite && period > 0 ? period : Self.fallbackPeriod)
-    }
-}
-
 package struct LoomGlidePlan {
     package static let replayFramePeriod: TimeInterval = 1.0 / 120
 
-    package let anchorTime: TimeInterval, frames: LoomGlideFrames, finish: TimeInterval, rest: CGFloat, bounceTime: TimeInterval?
+    package let anchorTime: TimeInterval, finish: TimeInterval, rest: CGFloat, bounceTime: TimeInterval?
     package let anchor: CGFloat
     let initialVelocity: Double
     private let rust: LoomBridgeObject?
 
-    package init(at time: TimeInterval, from anchor: CGFloat, velocity v: CGFloat, maxY: CGFloat, clipHeight: CGFloat, bounceTop: Bool, bounceBottom: Bool, scale: CGFloat, frames: LoomGlideFrames? = nil) {
-        let frames = frames ?? LoomGlideFrames(phase: time, period: Self.replayFramePeriod), scale = max(1, scale)
+    package init(at time: TimeInterval, from anchor: CGFloat, velocity v: CGFloat, maxY: CGFloat, clipHeight: CGFloat, bounceTop: Bool, bounceBottom: Bool, scale: CGFloat, frames: (phase: TimeInterval, period: TimeInterval)? = nil) {
+        let frames = frames ?? (time, Self.replayFramePeriod), scale = max(1, scale)
         let result = loom_glide_new(time, anchor, v, .init(limit: maxY, length: clipHeight, top: bounceTop, bottom: bounceBottom), scale, frames.phase, frames.period)
-        self.init(time, frames, result)
+        self.init(time, result)
     }
 
     init?(_ snapshot: LoomStretchPlan) {
         guard snapshot.glide.plan.state == LOOM_BRIDGE_DONE else { return nil }
-        self.init(snapshot.time, .init(phase: snapshot.time, period: Self.replayFramePeriod), snapshot.glide)
+        self.init(snapshot.time, snapshot.glide)
     }
 
-    private init(_ time: Double, _ frames: LoomGlideFrames, _ result: LoomGlideResult) {
-        (anchorTime, self.frames) = (time, frames)
+    private init(_ time: Double, _ result: LoomGlideResult) {
+        anchorTime = time
         rust = try? LoomBridgeObject(result.plan)
         (anchor, initialVelocity, finish, rest) = (result.anchor, result.velocity, result.finish, result.rest)
         bounceTime = result.bounce.isNaN ? nil : result.bounce
@@ -43,7 +33,7 @@ package struct LoomGlidePlan {
 
     package func translated(by moved: CGFloat, maxY newMaxY: CGFloat) -> LoomGlidePlan {
         guard let result = rust?.use({ loom_glide_translate($0, moved, newMaxY) }), result.plan.state == LOOM_BRIDGE_DONE else { return self }
-        return LoomGlidePlan(anchorTime, frames, result)
+        return LoomGlidePlan(anchorTime, result)
     }
 
     package func momentumEndSampleTime(at time: TimeInterval) -> TimeInterval {

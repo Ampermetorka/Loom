@@ -3,10 +3,6 @@ import XCTest
 @testable @_spi(LoomTools) import LoomUI
 
 final class ScrollGlidePlanTests: XCTestCase {
-    func testBrokenFramePeriodsBecomeASixtieth() {
-        for period in [0, -1, Double.nan, .infinity] { XCTAssertEqual(LoomGlideFrames(phase: 3, period: period).period, 1.0 / 60) }
-    }
-
     func testAPageStepLeavesASliverOfTheOldPageAndFollowsTheAxis() {
         func element(_ kind: NodeKind) -> Element {
             let e = Element(node: 0, kind: kind)
