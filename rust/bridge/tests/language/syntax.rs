@@ -252,3 +252,29 @@ fn a_tiled_map_outside_the_limits_of_a_page_does_not_compile() {
     compile(&Tiles { image: "", tile: [4096, 4096], margin: 4096, spacing: 4096, columns: 65536, kind: "solid", ..LARGEST }.page());
     compile(&Tiles { kind: "solid", shapes: 9, ..LARGEST }.page());
 }
+
+#[test]
+fn a_module_that_does_not_parse_is_named_with_its_own_place() {
+    let source = "import \"./panel.loom\"; Heading()";
+    let panel = "import \"./labels.loom\"; component Heading { Text(label()) }";
+    let error = built(source, None, &[("./panel.loom", panel), ("./labels.loom", "\n\nfunc label() = )")]).err().unwrap();
+    assert_eq!((error.file.as_deref(), error.line, error.column), (Some("./labels.loom"), 3, 16));
+    assert_eq!(error.message, "expected an expression");
+    let error = built(source, None, &[]).err().unwrap();
+    assert_eq!((error.file.as_deref(), error.line, error.column), (None, 1, 8));
+    assert!(error.message.starts_with("./panel.loom:"), "{}", error.message);
+}
+
+#[test]
+fn a_document_requires_an_account_or_its_own_slots() {
+    let document = compile("requires account, peerId\nstate peerId = nil\nText(\"Gift\")");
+    assert_eq!(document.meta.get("requires"), Some(&list(["account", "peerId"])));
+    for (source, expected) in [
+        ("requires peerId\nText(\"Gift\")", "requires peerId needs `state peerId = …`"),
+        ("requires account, account\nText(\"Gift\")", "account is required twice"),
+        ("meta requires = [\"account\"]\nText(\"Gift\")", "meta requires is written by the compiler"),
+    ] {
+        let message = refusal(source);
+        assert!(message.contains(expected), "{message}");
+    }
+}

@@ -131,3 +131,139 @@ fn folder_build_restores_missing_cache_files_with_escaped_names() {
         assert_eq!(fs::read(cache.join(&binary)).unwrap(), expected);
     }
 }
+
+fn read_paths(inputs: &Path) -> Vec<String> {
+    let bytes = fs::read(inputs).unwrap();
+    let record = json::read(&bytes, 1 << 12, 8, true).unwrap();
+    let inputs = record.as_record().unwrap().get("inputs").unwrap().as_list().unwrap();
+    inputs.iter().map(|input| input.as_record().unwrap().get("path").unwrap().text()).collect()
+}
+
+#[test]
+fn a_file_that_two_modules_import_is_an_input_once() {
+    let root = Folder::new();
+    let (source, output, cache) = (root.join("Loom"), root.join("Output"), root.join("Cache"));
+    let parts = source.join("Parts");
+    fs::create_dir_all(&parts).unwrap();
+    for branch in ["left", "right"] {
+        fs::write(parts.join(format!("{branch}.loom")), "import shared from \"./leaf.loom\"; func label() = shared.caption()").unwrap();
+    }
+    let screen = "import left from \"./Parts/left.loom\"\nimport right from \"./Parts/right.loom\"\nText(left.label() + right.label())";
+    for name in ["a", "b"] {
+        fs::write(source.join(format!("{name}.loom")), screen).unwrap();
+    }
+    let prelude = root.join("prelude.loom");
+    fs::write(&prelude, "").unwrap();
+    let profile = Profile::load(None, None, Some(&prelude), &[]).unwrap();
+    for caption in ["One", "Two"] {
+        fs::write(parts.join("leaf.loom"), format!("func caption() = \"{caption}\"")).unwrap();
+        for compiled in [2, 0] {
+            let result = profile.build_folder(&source, &output, &cache, "test", |_| Ok(()));
+            assert!(result.errors.is_empty(), "{:?}", result.errors);
+            assert_eq!(result.compiled.len(), compiled);
+        }
+        for name in ["a", "b"] {
+            let screen = profile.compile_screen(&source.join(format!("{name}.loom")), |_| Ok(())).unwrap();
+            let names = |paths: Vec<String>| -> Vec<String> {
+                paths.iter().filter_map(|path| Some(Path::new(path).file_name()?.to_str()?.to_owned())).collect()
+            };
+            let page = format!("{name}.loom");
+            let read = screen.inputs.iter().map(|input| input.path.clone()).collect();
+            assert_eq!(names(read), [&page, "left.loom", "leaf.loom", "right.loom", "leaf.loom"]);
+            let kept = read_paths(&cache.join(format!("{name}.inputs")));
+            assert_eq!(names(kept)[..4], [&page, "left.loom", "leaf.loom", "right.loom"]);
+            assert_eq!(text(&output.join(format!("{name}.loomb"))), caption.repeat(2));
+        }
+    }
+}
+
+#[test]
+fn a_module_that_changes_during_a_build_is_read_again_by_the_next_screen() {
+    let root = Folder::new();
+    let (source, output, cache) = (root.join("Loom"), root.join("Output"), root.join("Cache"));
+    fs::create_dir_all(source.join("Parts")).unwrap();
+    let (module, middle) = (source.join("Parts/title.loom"), source.join("b.loom"));
+    let library = |title: &str| format!("component Title {{ Text(\"{title}\") }}\n{}", " ".repeat(4096));
+    let (first, second) = ("Café/Cafe\u{301}", "Cafe\u{301}/Café");
+    let (original, replacement) = (library(first), library(second));
+    assert_eq!(original.len(), replacement.len());
+    fs::write(&module, &original).unwrap();
+    for id in ["a", "c"] {
+        fs::write(source.join(format!("{id}.loom")), "import cards from \"./Parts/title.loom\"\ncards.Title()").unwrap();
+    }
+    fs::write(&middle, "Text(\"Before\")").unwrap();
+    let prelude = root.join("prelude.loom");
+    fs::write(&prelude, "").unwrap();
+    let profile = Profile::load(None, None, Some(&prelude), &[]).unwrap();
+    let build = |change: Option<&str>| {
+        profile.build_folder(&source, &output, &cache, "test", |_| {
+            change.iter().for_each(|text| fs::write(&module, text).unwrap());
+            Ok(())
+        })
+    };
+    let compiled = |change| {
+        let result = build(change);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        result.compiled
+    };
+    let title = |id: &str| text(&output.join(format!("{id}.loomb")));
+    assert_eq!(compiled(None), ["a.loom", "b.loom", "c.loom"]);
+    assert!(compiled(None).is_empty());
+    fs::write(&middle, "Text(\"After\")").unwrap();
+    assert_eq!(compiled(Some(&replacement)), ["b.loom", "c.loom"]);
+    assert_eq!((title("a"), title("c")), (first.into(), second.into()));
+    assert_eq!(compiled(None), ["a.loom"]);
+    assert!(compiled(None).is_empty());
+
+    fs::write(&middle, "Text(\"Retry\")").unwrap();
+    let failed = build(Some(&replacement.replace("Text(", "Text)")));
+    assert_eq!(failed.compiled, ["b.loom"]);
+    assert_eq!(failed.errors.len(), 1);
+    assert!(failed.errors[0].contains("title.loom:1:"), "{:?}", failed.errors);
+    assert!(!output.join("c.loomb").exists() && !cache.join("c.inputs").exists());
+    fs::write(&module, &replacement).unwrap();
+    assert_eq!(compiled(None), ["c.loom"]);
+}
+
+#[test]
+fn a_changed_family_builds_only_the_screens_that_name_it_through_their_modules() {
+    let root = Folder::new();
+    let (source, output, cache) = (root.join("Loom"), root.join("Output"), root.join("Cache"));
+    fs::create_dir_all(source.join("Shared")).unwrap();
+    for (name, text) in [
+        ("chat", "ChatBubble(text: \"hi\")"),
+        ("plain", "Card(title: \"plain\")"),
+        ("rows", "import badges from \"./Shared/badges.loom\"\ncomponent Row(n) { badges.Badge(n: n) }"),
+        ("screen", "import rows from \"./rows.loom\"\nrows.Row(n: 4)"),
+        ("Shared/badges", "component Badge(n) { StarBadge(count: n) }"),
+    ] {
+        fs::write(source.join(format!("{name}.loom")), text).unwrap();
+    }
+    let build = |core: &str, chat: &str, stars: &str| {
+        let prelude = root.join("prelude.loom");
+        fs::write(&prelude, format!("{core}\n//@family chat\n{chat}\n//@family stars\n{stars}")).unwrap();
+        let profile = Profile::load(None, None, Some(&prelude), &[]).unwrap();
+        let result = profile.build_folder(&source, &output, &cache, "test", |_| Ok(()));
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        result.compiled
+    };
+    let families = |name: &str| {
+        let paths = read_paths(&cache.join(format!("{name}.inputs")));
+        paths.into_iter().filter(|path| path.starts_with("prelude:")).collect::<Vec<_>>()
+    };
+    let core = "component Card(title) { Text(title).padding(20) }";
+    let (chat, stars) = ("component ChatBubble(text) { Card(title: text) }", "component StarBadge(count) { Text(\"\\(count)\") }");
+    assert_eq!(build(core, chat, stars), ["chat.loom", "plain.loom", "rows.loom", "screen.loom"]);
+    assert_eq!(families("plain"), ["prelude:"]);
+    for name in ["rows", "screen"] {
+        assert_eq!(families(name), ["prelude:", "prelude:stars"]);
+    }
+    assert_eq!(text(&output.join("screen.loomb")), "4");
+    assert!(build(core, chat, stars).is_empty());
+    let star = "component StarBadge(count) { Text(\"★\") }";
+    assert_eq!(build(core, chat, star), ["rows.loom", "screen.loom"]);
+    assert_eq!(text(&output.join("screen.loomb")), "★");
+    let plain_chat = "component ChatBubble(text) { Text(text) }";
+    assert_eq!(build(core, plain_chat, star), ["chat.loom"]);
+    assert_eq!(build(&core.replace("20", "16"), plain_chat, star), ["chat.loom", "plain.loom", "rows.loom", "screen.loom"]);
+}

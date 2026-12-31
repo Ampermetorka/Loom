@@ -5,50 +5,6 @@ import XCTest
 @testable import LoomCore
 
 final class CoreAndCompilerFixesTests: XCTestCase {
-    func testSVGEmAndExLengthsFollowFontSize() throws {
-        let icon = try LoomSVG.compile("""
-        <svg font-size="24" width="1em" height="1em" viewBox="0 0 24 24">
-          <path d="M4 4h16v16H4z"/>
-        </svg>
-        """).vector.content
-        XCTAssertEqual(icon.width, 24)
-        XCTAssertEqual(icon.height, 24)
-
-        let nested = try LoomSVG.compile("""
-        <svg viewBox="0 0 100 100">
-          <defs>
-            <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="2em" y2="1ex">
-              <stop offset="0" stop-color="red"/>
-              <stop offset="1" stop-color="blue"/>
-            </linearGradient>
-          </defs>
-          <g font-size="10">
-            <rect width="2em" height="1em" fill="url(#g)" stroke="black" stroke-width="0.5em" stroke-dasharray="1em 0.5em" stroke-dashoffset="0.2ex"/>
-          </g>
-        </svg>
-        """).vector.content
-        XCTAssertEqual(nested.nodes.count, 1)
-        let rect = nested.nodes[0]
-        let rectPoints = Array(nested.points[Int(rect.pointStart)..<Int(rect.pointStart) + 8])
-        XCTAssertEqual(rectPoints, [0, 0, 20, 0, 20, 10, 0, 10])
-        XCTAssertEqual(rect.strokeWidth, 5)
-        XCTAssertEqual(Array(nested.dashes[Int(rect.dashStart)..<Int(rect.dashStart + rect.dashCount)]), [10, 5])
-        XCTAssertEqual(rect.dashOffset, 1)
-        XCTAssertEqual(nested.gradients.count, 1)
-        XCTAssertEqual(nested.gradients[0].coords, [0, 0, 20, 5])
-
-        let styled = try LoomSVG.compile("""
-        <svg width="1em" height="1em" viewBox="0 0 20 20">
-          <style>svg { font-size: 20px; } rect { font-size: 12px; }</style>
-          <rect width="2em" height="1rem"/>
-        </svg>
-        """).vector.content
-        XCTAssertEqual(styled.width, 20)
-        XCTAssertEqual(styled.height, 20)
-        let styledRect = styled.nodes[0]
-        XCTAssertEqual(Array(styled.points[Int(styledRect.pointStart)..<Int(styledRect.pointStart) + 8]), [0, 0, 24, 0, 24, 20, 0, 20])
-    }
-
     func testGlyphCaretRules() {
         XCTAssertTrue(LoomGlyphCaretRules.isPlain(0x41))
         XCTAssertTrue(LoomGlyphCaretRules.isPlain(0x20))

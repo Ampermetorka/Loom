@@ -183,35 +183,4 @@ final class UsedModifiersTests: XCTestCase {
             XCTAssertEqual(document.tooltipNodeScans, 1)
         }
     }
-
-    func testAReloadedScreenUsesItsOwnModifiersAndHandlers() throws {
-        func screen(_ row: String) throws -> Document {
-            try LoomCompiler.compile("""
-            state n = 1
-            state shown = 0
-            ScrollView { List { for r in [1, 2, 3] key r { \(row) } } }
-            """)
-        }
-        func opened(_ document: Document, n: Int) -> (heights: [CGFloat], shown: Int?) {
-            let session = LoomLayoutSession(document: document, measurer: FixedMeasurer(), trust: .app), size = CGSize(width: 100, height: 400)
-            _ = session.layout(in: size)
-            session.runtime.set("n", .int(n))
-            let root = session.layout(in: size)
-            var heights: [CGFloat] = []
-            root.forEachDescendant { if $0.kind == .rect { heights.append($0.frame.height) } }
-            return (heights, session.runtime.value(of: "shown")?.asInt)
-        }
-        let old = try screen("Rect().frame(height: 10 * n)"), new = try screen("Rect().frame(height: 7 * n + r).onAppear { shown = shown + 1 }")
-        for _ in 0..<2 {
-            XCTAssertEqual(opened(old, n: 2).heights, [20, 20, 20])
-            XCTAssertEqual(opened(old, n: 2).shown, 0)
-            XCTAssertEqual(opened(new, n: 2).heights, [15, 16, 17])
-            XCTAssertEqual(opened(new, n: 2).shown, 3)
-        }
-        var edited = old
-        (edited.exprs, edited.actions, edited.nodes, edited.root) = (new.exprs, new.actions, new.nodes, new.root)
-        XCTAssertEqual(opened(edited, n: 3).heights, [22, 23, 24])
-        XCTAssertEqual(opened(edited, n: 3).shown, 3)
-        XCTAssertEqual(opened(old, n: 3).shown, 0)
-    }
 }

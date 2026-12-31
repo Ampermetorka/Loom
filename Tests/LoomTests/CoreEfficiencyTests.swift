@@ -63,22 +63,6 @@ final class CoreEfficiencyTests: XCTestCase {
         XCTAssertFalse(slider.insetsLayer)
     }
 
-    func testStringTableRejectsInvalidUTF8OfAnyLength() throws {
-        let doc = try LoomCompiler.compile("Text(\"QQQQ\")\n")
-        let bytes = [UInt8](doc.encoded())
-        let marker = Array("QQQQ".utf8)
-        guard let at = (0...(bytes.count - marker.count)).first(where: { Array(bytes[$0..<$0 + marker.count]) == marker }) else { return XCTFail("no string") }
-        for bad: [UInt8] in [[0xF0, 0x90, 0x80, 0x41], [0xC3, 0x41, 0x41, 0x41], [0x41, 0x41, 0x41, 0x80], [0xED, 0xA0, 0x80, 0x41]] {
-            var mutated = bytes
-            mutated.replaceSubrange(at..<at + 4, with: bad)
-            XCTAssertThrowsError(try Document(data: Data(mutated)), "\(bad)")
-        }
-        var valid = bytes
-        valid.replaceSubrange(at..<at + 4, with: [0xC3, 0xA9, 0x41, 0x42])
-        let decoded = try Document(data: Data(valid))
-        XCTAssertTrue(decoded.nodes.contains { $0.props.contains { $0.value == .constant(.string("éAB")) } })
-    }
-
     func testColourParsingKeepsItsResults() {
         XCTAssertEqual(ColorRef(string: "accent"), .token("accent"))
         XCTAssertEqual(ColorRef(string: "#ff0000"), .rgba(0xff0000ff))
