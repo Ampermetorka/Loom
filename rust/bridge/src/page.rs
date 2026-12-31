@@ -4802,6 +4802,8 @@ mod sliding_rows;
 #[cfg(test)]
 mod split_frames;
 #[cfg(test)]
+mod confetti_and_letters;
+#[cfg(test)]
 mod row_transitions;
 #[cfg(test)]
 mod side_transitions;
