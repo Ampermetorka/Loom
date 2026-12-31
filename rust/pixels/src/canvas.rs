@@ -1,7 +1,7 @@
 use crate::blocks::{Colors, LANES, Levels, colors, in_blocks, over as over_block, padded, put_over, rounded, same};
 use crate::grid::{Color, Level, color, levels, mix, times};
 use crate::runs::{Run, Runs};
-use crate::strips::{share, workers};
+use crate::strips::{AREA_PER_WORKER, share, workers};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -199,7 +199,31 @@ impl Canvas {
         if !coverage.is_sound() {
             return;
         }
-        self.change(&self.used.clone(), |row, first, line| {
+        let Area { columns, rows } = &self.used;
+        let width = (columns.end - columns.start) as usize;
+        let mut effort = 1;
+        if width * (rows.end - rows.start) as usize >= 2 * AREA_PER_WORKER {
+            let mut changed = 0;
+            for row in rows.clone() {
+                let kept = match coverage.row(row) {
+                    [run] if run.value == 1.0 => {
+                        let first = run.start.max(columns.start);
+                        let last = run.end.min(columns.end);
+                        (last.max(first) - first) as usize
+                    }
+                    _ => 0,
+                };
+                changed += width - kept;
+                if changed >= AREA_PER_WORKER {
+                    break;
+                }
+            }
+            if changed == 0 {
+                return;
+            }
+            effort = usize::from(changed >= AREA_PER_WORKER);
+        }
+        self.change_with(&self.used.clone(), effort, |(), row, first, line| {
             let (last, mut next) = (first + line.len() as i64, 0);
             for run in coverage.row(row) {
                 let columns = run.start.max(first)..run.end.min(last);
