@@ -221,6 +221,9 @@ pub struct ControlPage {
     templates: ControlTemplates,
 }
 
+const PLAIN_LIMIT: usize = 32;
+type PlainShape = (Element, u16, bool);
+
 const CTL_EMPTY: u32 = 0;
 const CTL_FALLBACK: u32 = u32::MAX;
 
@@ -256,6 +259,7 @@ struct ControlTemplates {
     doc_tag: (u64, bool),
     slots: TemplateSlots,
     entries: Vec<ControlEntry>,
+    plain: Vec<(PlainShape, u32)>,
     indices: Vec<u16>,
 }
 
@@ -265,6 +269,7 @@ impl ControlTemplates {
             self.doc_tag = tag;
             self.slots.clear();
             self.entries.clear();
+            self.plain.clear();
             self.indices.clear();
         }
     }
@@ -380,6 +385,12 @@ fn build_control_template(
             }
         }
     }
+    let plain = !has_dynamic && start == templates.indices.len();
+    let shape = (element_kind, doc_props.len() as u16, has_id_prop);
+    if plain && let Some(&(_, slot)) = templates.plain.iter().find(|(key, _)| *key == shape) {
+        *entry_slot = slot;
+        return Ok(slot);
+    }
     let entry = if !has_dynamic {
         let mut node = HitNode {
             transparent: element_kind.transparent(),
@@ -470,6 +481,9 @@ fn build_control_template(
     };
     templates.entries.push(entry);
     let slot = templates.entries.len() as u32;
+    if plain && templates.plain.len() < PLAIN_LIMIT {
+        templates.plain.push((shape, slot));
+    }
     *entry_slot = slot;
     Ok(slot)
 }
@@ -4591,6 +4605,61 @@ mod tests {
         cached.sync(&narrow_session, &mut narrow_page).unwrap();
         assert_ne!(cached.templates.doc_tag, prev_tag);
         assert_eq!(cached.written(), sync_fallback(&narrow_session, &mut narrow_page));
+    }
+
+    #[test]
+    fn plain_controls_share_only_matching_defaults_until_the_document_changes() {
+        use crate::{
+            document::Document,
+            model::{Node, NodeId, NodeTable, Property, PropertyValue, StringId, TableRange},
+            values::Arena,
+        };
+
+        let mut doc = Document {
+            title: StringId(0),
+            slots: Vec::new(),
+            functions: Vec::new(),
+            constants: Default::default(),
+            program: Default::default(),
+            tree: NodeTable::default(),
+            root: NodeId(0),
+            handlers: Vec::new(),
+            sources: Vec::new(),
+            meta: None,
+        };
+        let arena = Arena::default();
+        let mut templates = ControlTemplates::default();
+        let mut add = |templates: &mut ControlTemplates, kind: Element, keys: &[u16]| {
+            let node = NodeId(doc.tree.nodes.len() as u32);
+            let start = doc.tree.properties.len() as u32;
+            let mut props = Vec::new();
+            for &key in keys {
+                doc.tree.properties.push(Property {
+                    key,
+                    value: PropertyValue::Constant(Value::Null),
+                });
+                props.push(EvaluatedProperty { key, value: Value::Null, action: None, binding: None });
+            }
+            doc.tree.nodes.push(Node {
+                kind: kind as u8,
+                locals: 0,
+                properties: TableRange { start, count: keys.len() as u32 },
+                children: TableRange { start: 0, count: 0 },
+            });
+            let values = Values { constants: &doc.constants, arena: &arena };
+            build_control_template(templates, &doc, values, node, kind, &props, false).unwrap()
+        };
+
+        let rect = add(&mut templates, Element::Rect, &[1]);
+        assert_eq!(add(&mut templates, Element::Rect, &[2]), rect);
+        assert_ne!(add(&mut templates, Element::Circle, &[1]), rect);
+        assert_ne!(add(&mut templates, Element::Rect, &[]), rect);
+        assert_ne!(add(&mut templates, Element::Rect, &[48]), rect);
+        assert_ne!(add(&mut templates, Element::Rect, &[58]), rect);
+        assert_eq!(templates.entries.len(), 5);
+        templates.sync((1, false));
+        assert_eq!(add(&mut templates, Element::Rect, &[1]), 1);
+        assert_eq!(templates.entries.len(), 1);
     }
 
     #[test]
