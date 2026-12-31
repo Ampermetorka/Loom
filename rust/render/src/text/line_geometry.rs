@@ -1,4 +1,4 @@
-use super::line_fit::{LineRange, Reading, Shaped, index_at, line_range, resolve_tabs, splits};
+use super::line_fit::{LineRange, Reading, Shaped, Widths, index_at, line_range, resolve_tabs, splits, widths};
 use super::line_metrics::{measure, settle};
 use super::stack::{self, Clip};
 
@@ -203,6 +203,7 @@ pub struct Found {
     pub length: isize,
     pub end: usize,
     pub reshape: bool,
+    pub keeps: Widths,
 }
 
 pub struct Paragraph<'a> {
@@ -231,13 +232,15 @@ pub fn found(text: Paragraph, asked: Question, levels: &mut [isize], moved: &mut
     if exact {
         let taken = count.min(length.saturating_sub(start)).max(0);
         let Measured { line, first, count, splits_run } = read(clusters, parts, start, taken, levels, moved, placed);
-        return Found { line, first, count, length: taken, end: 0, reshape: splits_run };
+        let ends = [start.saturating_add(taken)];
+        let keeps = Some(width).filter(|&width| width != 0.).and_then(|width| widths(clusters, first, &ends, width));
+        return Found { line, first, count, length: taken, end: 0, reshape: splits_run, keeps: keeps.unwrap_or_default() };
     }
     let mut limit = if reshaped { asked.limit } else { clusters.len() };
     loop {
         let LineRange { first, end, length: taken, recheck } = line_range(clusters, parts, length, start, width, wraps, limit);
         let unread = Laid { kept: -1, ..Default::default() };
-        let answer = Found { line: unread, first, count: end.saturating_sub(first), length: taken, end, reshape: false };
+        let answer = Found { line: unread, first, count: end.saturating_sub(first), length: taken, end, reshape: false, keeps: Widths::default() };
         if !(wraps && recheck && end > first + 1 && width != f64::INFINITY) {
             return answer;
         }

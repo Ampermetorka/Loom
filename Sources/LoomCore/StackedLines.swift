@@ -133,16 +133,15 @@ public struct LoomStackedLines {
                     continue
                 }
                 let rest = breaker.rest(at: start), mark = token(start + count - 1)
-                var result = rest, limit = Double(maxWidth), attempt = 0
-                while true {
-                    limit = loom_label_cut_width(Double(maxWidth), limit, Double(result.metrics.width), attempt)
-                    guard limit > 0 else { break }
-                    guard let narrower = cut(rest, CGFloat(limit), mark) else {
-                        if attempt == 0 { return nil }
-                        break
+                var result = rest, limit = maxWidth
+                if rest.metrics.width > maxWidth {
+                    guard let first = cut(rest, limit, mark) else { return nil }
+                    result = first
+                    for _ in 0..<4 {
+                        let overflow = result.metrics.width - maxWidth
+                        guard overflow > 0, limit - overflow > 1, let narrower = cut(rest, limit - overflow, mark) else { break }
+                        (result, limit) = (narrower, limit - overflow)
                     }
-                    result = narrower
-                    attempt += 1
                 }
                 lines.append(result)
                 truncated = true

@@ -65,8 +65,6 @@ double loom_text_font_size(double n);
 LoomTextFontInfo loom_text_font(double n, double kern, size_t name, size_t style, size_t markdown, const uint8_t *_Nonnull design, size_t d, const uint8_t *_Nonnull truncation, size_t t);
 LoomBridgeAnswer loom_text_feature_tags(uint64_t reserved, const uint8_t *_Nonnull data, size_t count);
 LoomBridgeAnswer loom_text_weights(uint64_t options, const uint8_t *_Nonnull data, size_t count);
-LoomClusterWidths loom_cluster_widths(const LoomShapedCluster *_Nonnull clusters, size_t count, intptr_t location,
-                                      const intptr_t *_Nonnull ends, size_t lines, double width);
 
 typedef struct {
     intptr_t location, length, style, logical;
@@ -74,7 +72,7 @@ typedef struct {
     bool isRightToLeft, isToken, hasColor;
 } LoomPlacedGlyph;
 typedef struct { double width, trailing; intptr_t kept; bool containsRTL, startsRTL, ordered, readsRTL; } LoomLabelMetrics;
-typedef struct { LoomLabelMetrics line; size_t first, count; intptr_t length; size_t end; bool reshape; } LoomLabelLine;
+typedef struct { LoomLabelMetrics line; size_t first, count; intptr_t length; size_t end; bool reshape; LoomClusterWidths keeps; } LoomLabelLine;
 typedef struct {
     intptr_t start;
     double width;
@@ -136,11 +134,6 @@ bool loom_block_advance(LoomBlockFlow *_Nonnull flow, LoomBlockOptions options, 
                         size_t count, intptr_t length, double width, bool rtl);
 
 double loom_label_lift(double height, double spacing, double cap, double referenceHeight, double referenceCap);
-double loom_label_cut_width(double width, double limit, double measured, size_t attempt);
-#define LOOM_LABEL_FITS 0u
-#define LOOM_LABEL_CLIPPED 1u
-#define LOOM_LABEL_MARK_ONLY 2u
-uint32_t loom_label_last(double ink, double width, double room, double mark);
 LoomLabelClip loom_label_clip(const LoomShapedCluster *_Nonnull clusters, size_t count, const intptr_t *_Nonnull levels, size_t directions,
                               const LoomShapedCluster *_Nonnull mark, size_t marks, intptr_t styles,
                               double room, uint8_t truncation, bool rtl, intptr_t location, intptr_t length,

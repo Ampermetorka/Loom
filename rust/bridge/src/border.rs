@@ -5194,10 +5194,6 @@ control_calls! {
         stack.stacking(alignment, height, spacing, lift);
     fn loom_label_lift(height:f64, spacing:f64, cap:f64, reference_height:f64, reference_cap:f64) -> f64 = 0.,
         label_stack::lift(height, spacing, cap, reference_height, reference_cap);
-    fn loom_label_cut_width(width:f64, limit:f64, measured:f64, attempt:usize) -> f64 = 0.,
-        label_stack::cut_width(width, limit, measured, attempt);
-    fn loom_label_last(ink:f64, width:f64, room:f64, mark:f64) -> u32 = label_stack::FITS,
-        label_stack::last_line(ink, width, room, mark);
     fn loom_label_clip(clusters:*const line_fit::Shaped, count:usize, levels:*const isize, directions:usize,
                        mark:*const line_fit::Shaped, marks:usize, styles:isize, room:f64, truncation:u8, rtl:bool,
                        location:isize, length:isize, kept:*mut line_fit::Shaped, order:*mut isize, capacity:usize,
@@ -5324,11 +5320,25 @@ fn loom_label_line_uses_only_the_requested_slice() {
 
 use loom_runtime::access::Role;
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpokenRole {
+    role: u8,
+    hidden: bool,
+    secret: bool,
+}
+
 #[unsafe(no_mangle)]
-extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
-    guard(255, || {
-        if length > 32 { return 255; }
-        shown_string(name, length, Role::named).map_or(255, |r| r as u8)
+extern "C" fn loom_access_role(name: *const u8, length: usize) -> SpokenRole {
+    let unknown = SpokenRole { role: 255, hidden: false, secret: false };
+    let unreadable = SpokenRole { hidden: true, ..unknown };
+    guard(unreadable, || {
+        if length > 32 { return unknown; }
+        shown_string(name, length, |name| Some(SpokenRole {
+            role: Role::named(name).map_or(255, |role| role as u8),
+            hidden: name == "none",
+            secret: name == "sensitive",
+        })).unwrap_or(unreadable)
     })
 }
 
@@ -5411,11 +5421,6 @@ control_calls! {
     fn loom_text_font(n:f64,kern:f64,name:usize,style:usize,markdown:usize,design:*const u8,d:usize,truncation:*const u8,t:usize)
         -> crate::page::fonts::Font = Default::default(),
         lend(design,d,|a|lend(truncation,t,|b|crate::page::fonts::font(n,kern,name,style,markdown,a.unwrap_or_default(),b.unwrap_or_default())));
-    fn loom_cluster_widths(clusters:*const line_fit::Shaped, count:usize, location:isize,
-                           ends:*const isize, lines:usize, width:f64) -> line_fit::Widths = Default::default(),
-        lend(clusters, count, |cs| lend(ends, lines, |ends| {
-            cs.zip(ends).and_then(|(cs, ends)| line_fit::widths(cs, line_fit::index_at(cs, location), ends, width)).unwrap_or_default()
-        }));
 }
 
 #[cfg(test)]
@@ -5491,9 +5496,13 @@ mod cluster_tests {
     #[test]
     fn loom_cluster_reuse_requires_readable_clusters() {
         let cs = [line_fit::Shaped { length: 1, advance: 7., ..Default::default() }];
-        let ends = [1];
-        assert_eq!(loom_cluster_widths(cs.as_ptr(), 1, 0, null(), 1, 7.).upper, 0.);
-        assert_eq!(loom_cluster_widths(cs.as_ptr(), 1, 0, ends.as_ptr(), 1, 7.).lower, 7.);
+        let keeps = |clusters| {
+            let question = line_geometry::Question { width: 7., count: 1, exact: true, ..Default::default() };
+            loom_label_line(clusters, 1, null(), 0, NonNull::dangling().as_ptr(), 0, 1, question,
+                            std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).keeps
+        };
+        assert_eq!(keeps(null()).upper, 0.);
+        assert_eq!(keeps(cs.as_ptr()).lower, 7.);
         let line = |limit| {
             let question = line_geometry::Question { width: 100., wraps: true, reshaped: true, limit, ..Default::default() };
             loom_label_line(cs.as_ptr(), 1, null(), 0, NonNull::dangling().as_ptr(), 0, 1, question,
@@ -5508,18 +5517,6 @@ use crate::find_text;
 control_calls! {
     fn loom_shown_unit(clicks:isize,whole:bool) -> u8 = 0, find_text::unit(clicks,whole);
     fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
-    guard(1, || {
-        if length>32 {return 0;}
-        shown_string(name,length,|s|Some(match s {
-            "none"=>1,
-            "sensitive"=>2,
-            _=>0,
-        })).unwrap_or(1)
-    })
 }
 
 use crate::flight;

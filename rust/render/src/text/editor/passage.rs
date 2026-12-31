@@ -5,7 +5,7 @@ use super::{
 use crate::text::{
     line_fit::{Reading, Scalar, Shaped, index_at, line_range, prepare, resolve_tabs_from, splits},
     line_geometry::{Laid, Placed, lay},
-    stack::{FITS, clip, last_line},
+    stack::clip,
 };
 use loom_text_tools::composed_sequence;
 use std::{borrow::Cow, ops::Range, sync::Arc};
@@ -50,7 +50,7 @@ impl Shown {
     }
 
     fn cut(self, width: f64, mark: &Self) -> Self {
-        if last_line(self.ink(), width, width, 0.) == FITS {
+        if !(self.ink() > width) {
             return self;
         }
         let clip = clip(

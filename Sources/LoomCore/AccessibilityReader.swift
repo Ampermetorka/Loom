@@ -5,17 +5,12 @@ import Foundation
 public enum LoomAccessibilityRole: UInt8 {
     case button, checkBox, radioButton, toggle, staticText, link, image, slider, levelIndicator, progressIndicator, group, row, menuItem, tabGroup, textField, radioGroup, scrollBar, codeField, timePicker, tokens, scrollArea
 
-    static func decoded(_ code: UInt8) -> Self? { Self(rawValue: code) }
-    public init?(named name: String) {
-        guard !name.isEmpty else { return nil }
-        guard name.utf8.count <= 32, let role = Self.decoded(loom_access_named(Array(name.utf8), name.utf8.count)) else { return nil }
-        self = role
-    }
-
-    private static func flags(_ name: String) -> UInt8 { name.isEmpty ? 0 : loom_access_flags(Array(name.utf8.prefix(33)), name.utf8.prefix(33).count) }
+    public init?(named name: String) { self.init(rawValue: Self.read(name).role) }
+    private static func read(_ name: String) -> LoomSpokenRole { loom_access_role(Array(name.utf8.prefix(33)), name.utf8.prefix(33).count) }
     public static func isWithheld(_ role: String?, readsSensitive: @autoclosure () -> Bool) -> Bool {
-        let bits = flags(role ?? "")
-        return bits == 1 || bits == 2 && !readsSensitive()
+        guard let role, !role.isEmpty else { return false }
+        let found = read(role)
+        return found.hidden || found.secret && !readsSensitive()
     }
     #if DEBUG
     package static var crossing: ((StaticString, String) -> Void)?

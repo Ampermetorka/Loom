@@ -340,7 +340,7 @@ pub fn retreat<C: Cluster>(cs: &[C], start: usize, end: usize) -> usize {
 }
 
 #[repr(C)]
-#[derive(Default, Debug, PartialEq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Widths {
     pub lower: f64,
     pub upper: f64,

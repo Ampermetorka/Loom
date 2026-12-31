@@ -71,18 +71,6 @@ pub fn lift(height: f64, spacing: f64, cap: f64, reference_height: f64, referenc
     font(height, cap).lift(height, spacing, Some(font(reference_height, reference_cap)))
 }
 
-pub fn cut_width(width: f64, limit: f64, measured: f64, attempt: usize) -> f64 {
-    if attempt == 0 {
-        return if measured > width { width } else { 0. };
-    }
-    let overflow = measured - width;
-    if attempt <= 4 && overflow > 0. && limit - overflow > 1. {
-        limit - overflow
-    } else {
-        0.
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub enum Cut {
     End,
@@ -114,18 +102,6 @@ pub fn edges<T: Cluster>(clusters: &[T], room: f64, cut: Cut) -> (usize, usize) 
         }
     }
     (head, tail)
-}
-
-pub const FITS: u32 = 0;
-pub const CLIPPED: u32 = 1;
-pub const MARK_ONLY: u32 = 2;
-
-pub fn last_line(ink: f64, width: f64, room: f64, mark: f64) -> u32 {
-    if ink > width {
-        if mark > room { MARK_ONLY } else { CLIPPED }
-    } else {
-        FITS
-    }
 }
 
 #[repr(C)]
@@ -183,17 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn retries_subtract_the_overflow_and_stop_at_one_point_or_four_corrections() {
-        assert_eq!(cut_width(50., 50., 50., 0), 0.);
-        assert_eq!(cut_width(50., 50., 85., 0), 50.);
-        assert_eq!(cut_width(50., 50., 52., 1), 48.);
-        assert_eq!(cut_width(50., 48., 51., 4), 47.);
-        assert_eq!(cut_width(50., 47., 51., 5), 0.);
-        assert_eq!(cut_width(50., 4., 53., 1), 0.);
-        assert_eq!(cut_width(50., 45., 49., 2), 0.);
-    }
-
-    #[test]
     fn the_last_natural_line_uses_all_runs_unless_it_wraps_first() {
         let lifted = rows(STANDARD, 0, false).stacking(0, 15., 1., lift(15., 1., 9., 20., 14.));
         assert_eq!((lifted.first, lifted.first + lifted.advance), (11., 27.));
@@ -245,30 +210,6 @@ mod tests {
         assert_eq!(clip(&cs, &[2, 1, 1, 1, 1], 10., 1, false).level, 1);
         assert_eq!(clip(&cs, &[0, 1, 2, 3, 4], 5., 0, false).level, 1);
         assert_eq!(clip(&cs, &[0, 1, 2, 3, 4], 5., 2, false).level, 3);
-    }
-
-    #[test]
-    fn a_last_line_is_cut_only_when_its_ink_is_wider_than_its_box() {
-        assert_eq!(last_line(80., 80., 80., 10.), FITS);
-        assert_eq!(last_line(79.75, 80., 80., 10.), FITS);
-        assert_eq!(last_line(80.25, 80., 80., 10.), CLIPPED);
-        assert_eq!(last_line(80. + f64::EPSILON * 64., 80., 80., 10.), CLIPPED);
-        assert_eq!(last_line(60., 70., 70., 10.), FITS);
-        assert_eq!(last_line(0., 0., 0., 10.), FITS);
-        assert_eq!(last_line(f64::NAN, 80., 80., 10.), FITS);
-        assert_eq!(last_line(80., f64::NAN, 80., 10.), FITS);
-    }
-
-    #[test]
-    fn a_mark_wider_than_the_room_stands_alone() {
-        assert_eq!(last_line(80., 5., 5., 10.), MARK_ONLY);
-        assert_eq!(last_line(80., 10., 10., 10.), CLIPPED);
-        assert_eq!(last_line(80., 50., 30., 30.), CLIPPED);
-        assert_eq!(last_line(80., 50., 30., 30.25), MARK_ONLY);
-        assert_eq!(last_line(80., 50., -1., 0.), MARK_ONLY);
-        assert_eq!(last_line(40., 50., 5., 10.), FITS);
-        assert_eq!(last_line(80., 50., 50., f64::NAN), CLIPPED);
-        assert_eq!(last_line(80., 50., 50., 0.), CLIPPED);
     }
 
     #[test]
