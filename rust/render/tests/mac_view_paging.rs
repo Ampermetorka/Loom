@@ -1,5 +1,3 @@
-//! The Rust page answers what the Mac's tests of paging and of scroll reports asked through a LoomView.
-//! Each test keeps the document and the numbers of the Swift test it replaces.
 #![forbid(unsafe_code)]
 
 pub mod desktop_input;
@@ -19,10 +17,6 @@ fn open(source: &str, width: f64, height: f64, right_to_left: bool) -> Screen {
     Screen::open(source, surface)
 }
 
-fn read(screen: &Screen, name: &str) -> String {
-    screen.page.session().values().text(screen.value(name)).unwrap()
-}
-
 fn edge(screen: &mut Screen, name: &str) {
     screen.page.step(&[Event::Handler("edge", &[Input::Text(name)])], &[], screen.surface, &mut desktop_input::Host).unwrap();
     screen.frame();
@@ -35,7 +29,6 @@ fn put(screen: &mut Screen, values: &[(&str, Input<'_>)]) {
     screen.frame();
 }
 
-// HorizontalLoadMoreTests.testHorizontalScrollPagesAtItsOwnTrailingEnd
 #[test]
 fn a_horizontal_scroll_pages_at_its_own_trailing_end() {
     for right_to_left in [false, true] {
@@ -58,17 +51,16 @@ on loadMore(id) { loads = loads + 1 }"#,
             60.,
             right_to_left,
         );
-        assert_eq!(read(&screen, "loads"), "0", "at rest, rtl {right_to_left}");
+        assert_eq!(screen.value("loads"), Value::Int(0), "at rest, rtl {right_to_left}");
         edge(&mut screen, "bottom");
-        assert_eq!(read(&screen, "loads"), "0", "page at the bottom, rtl {right_to_left}");
+        assert_eq!(screen.value("loads"), Value::Int(0), "page at the bottom, rtl {right_to_left}");
         edge(&mut screen, "top");
         screen.scroll(at(50., 5.), if right_to_left { 900. } else { -900. }, 0., true);
         screen.frame();
-        assert_eq!(read(&screen, "loads"), "1", "strip at the trailing end, rtl {right_to_left}");
+        assert_eq!(screen.value("loads"), Value::Int(1), "strip at the trailing end, rtl {right_to_left}");
     }
 }
 
-// HorizontalLoadMoreTests.testVerticalContentInsideAHorizontalScrollPagesWithThePage
 #[test]
 fn vertical_content_inside_a_horizontal_scroll_pages_with_the_page() {
     let mut screen = open(
@@ -87,30 +79,28 @@ on loadMore(id) { loads = loads + 1 }"#,
         60.,
         false,
     );
-    assert_eq!(read(&screen, "loads"), "0");
+    assert_eq!(screen.value("loads"), Value::Int(0));
     edge(&mut screen, "bottom");
-    assert_eq!(read(&screen, "loads"), "1");
+    assert_eq!(screen.value("loads"), Value::Int(1));
 }
 
-// HiddenLoadMoreTests.testHiddenScrollDoesNotLoadPagesUntilItIsShown
 #[test]
 fn a_hidden_scroll_loads_no_page_until_it_is_shown() {
     let mut screen = open(include_str!("../../../Tests/Fixtures/hidden-scroll-load-more.loom"), 300., 240., false);
-    assert_eq!(read(&screen, "loads"), "0");
+    assert_eq!(screen.value("loads"), Value::Int(0));
     put(&mut screen, &[("hidden", Input::Bool(false))]);
-    assert_eq!(read(&screen, "loads"), "1");
+    assert_eq!(screen.value("loads"), Value::Int(1));
     put(&mut screen, &[("hidden", Input::Bool(true)), ("loading", Input::Bool(true))]);
     put(&mut screen, &[("loading", Input::Bool(false))]);
-    assert_eq!(read(&screen, "loads"), "1");
+    assert_eq!(screen.value("loads"), Value::Int(1));
     put(&mut screen, &[("hidden", Input::Bool(false))]);
-    assert_eq!(read(&screen, "loads"), "2");
+    assert_eq!(screen.value("loads"), Value::Int(2));
     put(&mut screen, &[("hidden", Input::Bool(true)), ("revision", Input::Int(1))]);
-    assert_eq!(read(&screen, "loads"), "2");
+    assert_eq!(screen.value("loads"), Value::Int(2));
     put(&mut screen, &[("hidden", Input::Bool(false))]);
-    assert_eq!(read(&screen, "loads"), "3");
+    assert_eq!(screen.value("loads"), Value::Int(3));
 }
 
-// HiddenLoadMoreTests.testListsWithoutIdsInOneScrollViewLoadTogether
 #[test]
 fn lists_without_ids_in_one_scroll_view_load_together() {
     for second in ["rows", "rows + 100"] {
@@ -128,31 +118,29 @@ on loadMore(id) {{ if id == "list" {{ loads = loads + 1 }} }}"#
         let mut screen = open(&source, 300., 240., false);
         screen.frame();
         screen.frame();
-        assert_eq!(read(&screen, "loads"), "1", "{second}");
+        assert_eq!(screen.value("loads"), Value::Int(1), "{second}");
         put(&mut screen, &[("rows", Input::Int(2))]);
         screen.frame();
-        assert_eq!(read(&screen, "loads"), "2", "{second}");
+        assert_eq!(screen.value("loads"), Value::Int(2), "{second}");
     }
 }
 
-// HiddenLoadMoreTests.testAListKeepsItsPageWhenTheOneBeforeItLeaves
 #[test]
 fn a_list_keeps_its_page_when_the_one_before_it_leaves() {
     let mut screen = open(include_str!("../../../Tests/Fixtures/conditional-load-more.loom"), 300., 240., false);
     screen.frame();
-    assert_eq!(read(&screen, "loads"), "2");
+    assert_eq!(screen.value("loads"), Value::Int(2));
     put(&mut screen, &[("first", Input::Bool(false))]);
     screen.frame();
-    assert_eq!(read(&screen, "loads"), "2");
+    assert_eq!(screen.value("loads"), Value::Int(2));
 }
 
-// HiddenLoadMoreTests.testListsWithoutIdsEachLoadOnce
 #[test]
 fn lists_without_ids_each_load_once() {
     let mut screen = open(include_str!("../../../Tests/Fixtures/two-pages-load-more.loom"), 300., 240., false);
     screen.frame();
     screen.frame();
-    assert_eq!(read(&screen, "loads"), "2");
+    assert_eq!(screen.value("loads"), Value::Int(2));
 }
 
 const FEED: &str = r#"state phases = []
@@ -165,7 +153,6 @@ ScrollView {
     }
 }.id("feed")"#;
 
-/// The reports of `on liveScroll`, each as the texts of its values.
 fn phases(screen: &Screen) -> Vec<Vec<String>> {
     let values = screen.page.session().values();
     let list = |value| {
@@ -189,7 +176,6 @@ fn feed(source: &str) -> Screen {
     screen
 }
 
-// DocumentEventsTests.testLiveScrollReportsTheUsersGestureWithItsOffset
 #[test]
 fn live_scroll_reports_the_users_gesture_with_its_offset() {
     let (mut screen, p) = (feed(FEED), at(100., 100.));
@@ -204,7 +190,6 @@ fn live_scroll_reports_the_users_gesture_with_its_offset() {
     assert!((offset(changed) - 30.).abs() < 0.5);
 }
 
-// DocumentEventsTests.testAPullPastTheTopReportsNegativeOffsetsAndEndsAfterTheSpringBack
 #[test]
 fn a_pull_past_the_top_reports_negative_offsets_and_ends_after_the_spring_back() {
     let (mut screen, p) = (feed(FEED), at(100., 100.));
@@ -223,7 +208,6 @@ fn a_pull_past_the_top_reports_negative_offsets_and_ends_after_the_spring_back()
     assert!(offset(&last).abs() < 0.5);
 }
 
-// DocumentEventsTests.testLiveScrollOffsetStartsAtZeroUnderATopContentInset
 #[test]
 fn a_live_scroll_offset_starts_at_zero_under_a_top_content_inset() {
     let (mut screen, p) = (feed(&FEED.replace("}.id(", "}.contentInsets(top: 100).id(")), at(100., 200.));
@@ -237,7 +221,6 @@ fn a_live_scroll_offset_starts_at_zero_under_a_top_content_inset() {
     assert!((offset(last) - 30.).abs() < 0.5);
 }
 
-// DocumentEventsTests.testAWheelThatMovesToAnotherScrollViewEndsTheFirstLiveScroll
 #[test]
 fn a_wheel_that_moves_to_another_scroll_view_ends_the_first_live_scroll() {
     let mut screen = feed(
@@ -249,7 +232,6 @@ HStack(spacing: 0) {
     }
 }"#,
     );
-    // One line of a wheel that is not precise, as the helper divides by its line.
     screen.scroll(at(50., 100.), 0., -40., false);
     screen.scroll(at(200., 100.), 0., -40., false);
     screen.frame();
