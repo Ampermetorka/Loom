@@ -968,11 +968,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             return keep(layer, [])
         }
         var leaf = reader
-        if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
-            let layer = old?.layer as? LoomLayer ?? LoomLayer(), sprite = view.effectBudget == nil && LoomParticles.usesSpriteKit(element)
+        if kind == .control, raw.first == NodeKind.particles.rawValue, let tail = leaf.splitTail(), let element = leaf.hostedLeaf(size: frame.size), let made = LoomHostedEmitter.read(tail) {
+            let layer = old?.layer as? LoomLayer ?? LoomLayer(), sprite = view.effectBudget == nil && made.isSprite
             layer.bounds.size = frame.size; layer.owner = element; element.renderObject = layer
             sprites[ObjectIdentifier(layer)] = sprite ? element : nil
-            view.renderer.applyEmitter(layer, element, hosted: !sprite)
+            view.renderer.applyEmitter(layer, element, sprite ? nil : made.emitter)
             return keep(layer, [element])
         }
         if kind == .media {
@@ -1110,7 +1110,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         guard let session = runtime.pageSession else { return false }
         session.owner = self
         page = session.handle
-        _ = page?.observe([.string("hostsEmitters"), .bool(view.effectBudget != nil)])
+        let budget = view.effectBudget.map { [$0.emitterSeconds, $0.emitterLifetime, Double($0.emitterParticles)] } ?? []
+        _ = page?.observe([.string("hostsEmitters")] + budget.map(Value.double))
         if view.structuralAnimation > 0 { session.setStructuralAnimation(view.structuralAnimation) }
         if view.listMoveBackdrop != nil || view.rigidListRows { view.configureRowMoves() }
         return session.render(surfaceValues(current), [], theme: (colors, wallpaper), pins: view.plugin(LoomRowPins.self)?.prepare())
@@ -3013,11 +3014,13 @@ final class LoomRustLayerPage {
         if kind == .shader, raw.first == 255, let layer = pipeline.pageShader(&reader, shader, size: frame.size, reusing: old) {
             parts[key] = (layer, nil); return layer
         }
-        if kind == .media || (kind == .control && raw.first == NodeKind.particles.rawValue), let element = reader.hostedLeaf(size: frame.size) {
+        let isParticles = kind == .control && raw.first == NodeKind.particles.rawValue
+        let tail = isParticles ? reader.splitTail() : nil
+        if kind == .media || isParticles, let element = reader.hostedLeaf(size: frame.size) {
             let layer = old ?? LoomLayer()
             layer.owner = element; layer.bounds.size = frame.size
             if kind == .media { pipeline.renderer.hostMedia(element, layer); (layer.hosted as? LoomFramesLayer)?.tell({ [weak host] in host?.runtime }, as: instance) }
-            else { pipeline.renderer.applyEmitter(layer, element, hosted: true) }
+            else { pipeline.renderer.applyEmitter(layer, element, LoomHostedEmitter.read(tail)?.emitter) }
             parts[key] = (layer, element); return layer
         }
         if kind == .text || kind == .picture, let leaf = reader.readLeaf(into: &style),

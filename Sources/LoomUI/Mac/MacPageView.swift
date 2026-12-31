@@ -152,10 +152,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
                 if resource == .control {
-                    guard let element = reader.hostedLeaf(size: frame.size), element.kind == .particles else { return nil }
+                    guard bytes.first == NodeKind.particles.rawValue, let tail = reader.splitTail(), let element = reader.hostedLeaf(size: frame.size) else { return nil }
                     let layer = LoomLayer()
                     layer.bounds.size = frame.size
-                    renderer.applyEmitter(layer, element, hosted: true)
+                    renderer.applyEmitter(layer, element, LoomHostedEmitter.read(tail)?.emitter)
                     return layer
                 }
                 if resource == .glass || resource == .glassGroup {

@@ -65,7 +65,7 @@ final class DocumentMenu {
                 Text(row.badge.text).font(size: 11, weight: .medium).color(row.badge.color).padding(h: 4).frame(minWidth: 16, height: 16).textAlign(.center).background(.accent).cornerRadius(8).margin(leading: 8, trailing: row.badge.gap)
             }
             if row.spinner != nil { Spinner().color(row.spinner.color).frame(width: row.spinner.width, height: row.spinner.height).margin(leading: 8, trailing: row.spinner.gap) }
-            if row.key != "" { Text(row.key).font(size: 13).color(.secondary).lineLimit(1).margin(leading: 20) }
+            if row.key != "" { Text(keyLabel(row.key)).font(size: 13).color(.secondary).lineLimit(1).margin(leading: 20) }
             if row.checked || row.preset != nil {
                 Path("M0 4.5L3 8L9 0.5").border(.accent, width: 1.5).lineCap("round").frame(width: 9, height: 8.5).opacity(!on(row) ? 0 : row.enabled ? 1 : 0.4).margin(leading: 14)
             }
@@ -101,7 +101,7 @@ final class DocumentMenu {
             Row(row: row, i: i).id("menu.\(i)")
         } else {
             Row(row: row, i: i).disabled(!row.enabled).pressOpacity(1).onTap { emit("menuPick", i) }.onMenu { if row.opens { emit("menuOpen", i) } }
-                .accessibility(row.name, role: "menuItem", value: row.detail, help: row.key, selected: row.checked || row.preset != nil ? on(row) : nil).id("menu.\(i)")
+                .accessibility(row.name, role: "menuItem", value: row.detail, help: keyLabel(row.key), selected: row.checked || row.preset != nil ? on(row) : nil).id("menu.\(i)")
         }
     }
     component Rows() { VStack(spacing: 0) { for row, i in items key i { Entry(row: row, i: i) } }.padding(v: 5).frame(minWidth: least).fillWidth() }
@@ -257,7 +257,7 @@ final class DocumentMenu {
         var data: [String: Value] = [
             "id": id, "title": .string(shown), "name": .string(name), "separator": .bool(flag("separator")), "heading": .bool(heading), "enabled": .bool(enabled), "quiet": .bool(heading || !enabled),
             "red": .bool(flag("destructive")), "checked": .bool(flag("checked")), "picks": .bool(flag("picks", true)), "opens": .bool(!submenu.isEmpty), "strong": .bool(text("detail").isEmpty && !text("subtitle").isEmpty),
-            "detail": .string(text("detail").isEmpty ? text("subtitle") : text("detail")), "key": .string(LoomKeyNames.label(text("key"))), "wrap": .double(wrap), "lines": .int(wrap > 0 ? 0 : name.contains("\n") ? 2 : 1),
+            "detail": .string(text("detail").isEmpty ? text("subtitle") : text("detail")), "key": .string(text("key")), "wrap": .double(wrap), "lines": .int(wrap > 0 ? 0 : name.contains("\n") ? 2 : 1),
         ]
         (data["spans"], data["badge"], data["spinner"], data["slider"], data["strip"]) = (spans ?? .null, badge ?? .null, spinner, slider ?? .null, strip.map(Value.list) ?? .null)
         (data["follow"], data["preset"]) = (text("follow").isEmpty ? .null : fields["follow"], fields["sliderPreset"] ?? .null)

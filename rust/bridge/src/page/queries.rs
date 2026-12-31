@@ -2,7 +2,7 @@
 use super::{PageHandle, find};
 use super::projection::{Projection, shared_key};
 use super::{LivePage, Reason, frame::Writer, host, input::integer, number, row_ways};
-use loom_runtime::{controls::Point, display::FoundMark, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
+use loom_runtime::{controls::Point, display::{EmitterBudget, FoundMark}, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
 use loom_motion::element_transition::Pose;
 use loom_runtime::display::Affine;
@@ -1361,7 +1361,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("takesDrops")] => w.byte(page.takes_drops().ok()?.into())?,
-        [Input::Text("hostsEmitters"), Input::Bool(hosts)] => page.set_hosts_emitters(hosts),
+        [Input::Text("hostsEmitters")] => page.set_hosts_emitters(None),
+        [Input::Text("hostsEmitters"), seconds, lifetime, particles] => {
+            page.set_hosts_emitters(Some(EmitterBudget { seconds: number(seconds)?, lifetime: number(lifetime)?, particles: number(particles)? }));
+        }
         [Input::Text("dropShield"), x, y, width, height] => {
             let area = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
             if let Some(shield) = page.drop_shield(area).ok()? {

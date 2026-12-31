@@ -793,7 +793,7 @@ impl<'doc> Page<'doc> {
     }
 
     /// A page under an effect budget leaves its emitters to the host, which holds them to it.
-    pub fn set_hosts_emitters(&mut self, hosts: bool) {
+    pub fn set_hosts_emitters(&mut self, hosts: Option<crate::display::EmitterBudget>) {
         if self.layout.hosts_emitters != hosts {
             self.layout.hosts_emitters = hosts;
             self.invalidate_host_layout();

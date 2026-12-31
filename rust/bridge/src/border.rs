@@ -1410,37 +1410,7 @@ pub(super) extern "C" fn loom_pixels_blur(
     )
 }
 
-use crate::terrain_particles::rules::{
-    self, LoomParticleArea, LoomParticleCellRates, LoomParticleFade, LoomParticleKeyframe,
-    LoomParticleRate,
-};
-
-const _: () = {
-    assert!(size_of::<LoomParticleCellRates>() == 3 * size_of::<f64>());
-    assert!(size_of::<LoomParticleKeyframe>() == 5 * size_of::<f64>());
-    assert!(size_of::<LoomParticleRate>() == 2 * size_of::<f64>());
-};
-
-numbers!(LoomParticleCellRates LoomParticleKeyframe LoomParticleRate);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_area(
-    width: f64,
-    height: f64,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-) -> LoomParticleArea {
-    guard(LoomParticleArea::default(), || {
-        rules::area(width, height, x, y, w, h)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_radians(degrees: f64) -> f64 {
-    guard(0.0, || rules::radians(degrees))
-}
+use crate::terrain_particles::rules;
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_sprite_emitter(rate: f64, life: f64, count: usize, limit: usize, strength: f64) -> rules::LoomSpriteEmitter {
@@ -1450,70 +1420,6 @@ extern "C" fn loom_sprite_emitter(rate: f64, life: f64, count: usize, limit: usi
 #[unsafe(no_mangle)]
 extern "C" fn loom_sprite_change(playing: bool, next: bool, count: usize, requested: f64, archive: bool, rate: f64) -> rules::LoomSpriteChange {
     guard(Default::default(), || rules::sprite_change(playing, next, count, requested, archive, rate))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_duration(value: f64) -> f64 {
-    guard(0.0, || rules::duration(value))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_clamp_cells(
-    input: *const LoomParticleCellRates,
-    count: usize,
-    max_duration: f64,
-    has_max_life: bool,
-    max_life: f64,
-    output: *mut LoomParticleCellRates,
-) -> u32 {
-    fill(input, count, output, count, |cells, output| {
-        rules::clamp_cells(
-            cells,
-            max_duration,
-            has_max_life.then_some(max_life),
-            output,
-        )
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_cell_rate_scale(
-    input: *const LoomParticleRate,
-    count: usize,
-    limit: f64,
-) -> f64 {
-    guard(0.0, || {
-        lend(input, count, |rates| {
-            rates.map_or(0.0, |rates| rules::cell_rate_scale(rates, limit))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_keyframes(
-    input: *const LoomParticleKeyframe,
-    count: usize,
-    has_times: bool,
-    output: *mut LoomParticleKeyframe,
-) -> u32 {
-    fill(input, count, output, count, |frames, output| {
-        rules::keyframes(has_times, frames, output)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_particle_fade(
-    input: *const LoomParticleKeyframe,
-    count: usize,
-    lifetime: f64,
-) -> LoomParticleFade {
-    guard(LoomParticleFade::default(), || {
-        lend(input, count, |frames| {
-            frames.map_or_else(LoomParticleFade::default, |frames| {
-                rules::fade(frames, lifetime)
-            })
-        })
-    })
 }
 
 #[unsafe(no_mangle)]
