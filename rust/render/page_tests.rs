@@ -7227,7 +7227,7 @@ fn a_frames_picture_asks_to_be_drawn_again_only_when_an_answer_arrives() {
     let (kind, request, _) = taken_ask();
     assert_eq!(kind, 2);
     assert!(players.waits(true));
-    assert!(!loom_frames_deliver(request, 8, [255u8; 15].as_slice().into()));
+    assert!(!loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, 8, [255u8; 15].as_slice().into()));
     assert!(!players.waits(true));
     assert_eq!(shown_frames(&mut players, true), 0);
     assert_eq!(taken_ask().0, 0);
@@ -7261,7 +7261,7 @@ fn identical_loop_frames_only_keep_pace_when_the_player_emits_events() {
         let mut pixels = vec![255; row * 2 * frames.min(4) as usize];
         if changes { pixels[row * 2] = 0; }
         if row > 8 { pixels[8..row].fill(0); }
-        assert!(loom_frames_deliver(request, stride, pixels.as_slice().into()));
+        assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, stride, pixels.as_slice().into()));
         let (id, moves, waits) = show(name, false);
         assert_ne!(id, 0);
         assert_eq!((moves, waits), (!idle, idle));
@@ -7273,7 +7273,7 @@ fn identical_loop_frames_only_keep_pace_when_the_player_emits_events() {
             show(name, false);
             let (kind, request, _) = taken_ask();
             assert_eq!(kind, 2);
-            assert!(loom_frames_deliver(request, stride, pixels[..row * 2].into()));
+            assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, stride, pixels[..row * 2].into()));
             let (_, moves, waits) = show(name, false);
             assert!(!moves && waits);
             assert!(show(name, true).1);
@@ -7307,7 +7307,7 @@ fn only_the_frames_in_the_selected_range_and_rate_need_to_be_equal() {
         assert_eq!(kind, 2);
         let mut pixels = vec![255; count * 16];
         if changes { pixels[(count - 1) * 16] = 0; }
-        assert!(loom_frames_deliver(request, 8, pixels.as_slice().into()), "{name}");
+        assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, 8, pixels.as_slice().into()), "{name}");
         let (id, moves) = show(name, false);
         assert_ne!(id, 0);
         assert_eq!(moves, changes, "{name}");
@@ -7326,7 +7326,7 @@ fn a_frames_picture_is_released_after_its_element() {
     shown_frames(&mut players, true);
     let (kind, request, _) = taken_ask();
     assert_eq!(kind, 2);
-    assert!(loom_frames_deliver(request, 8, [255u8; 16].as_slice().into()));
+    assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, 8, [255u8; 16].as_slice().into()));
     assert!(shown_frames(&mut players, true) != 0);
     assert!(!players.moves() && players.waits(true));
     assert_eq!(taken_ask().0, 0);
@@ -7346,7 +7346,7 @@ fn a_frames_source_is_closed_after_the_page_that_showed_it_is_gone() {
     assert_eq!(taken_ask().0, 1);
     loom_frames_opened(b"k".as_slice().into(), 2, 2, 1, 30, false);
     shown_frames(&mut players, true);
-    assert!(media::frame_pictures::loom_frames_deliver(taken_ask().1, 8, [255u8; 16].as_slice().into()));
+    assert!(media::frame_pictures::loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request: taken_ask().1, ..Default::default() }, 8, [255u8; 16].as_slice().into()));
     drop(players);
     let mut other = resources::MediaPlayers::default();
     other.finish_frames();
@@ -7373,7 +7373,7 @@ fn a_frames_picture_takes_a_tint_only_when_its_source_says_so() {
         taken_ask();
         loom_frames_opened(key.as_bytes().into(), 2, 2, 1, 30, tintable);
         show(&mut players);
-        assert!(loom_frames_deliver(taken_ask().1, 8, [255u8; 16].as_slice().into()));
+        assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request: taken_ask().1, ..Default::default() }, 8, [255u8; 16].as_slice().into()));
         let image = show(&mut players);
         assert!(image.id != 0);
         assert_eq!(image.is_inked(), !tintable, "{key}");
@@ -7400,7 +7400,7 @@ fn answer_frames(tintable: bool) -> Asked {
             2 => {
                 asked.frames += 1;
                 let pixels = [0, 255, 0, 255].repeat(ask.width as usize * ask.height as usize * ask.count as usize);
-                assert!(loom_frames_deliver(ask.request, ask.width * 4, pixels.as_slice().into()));
+                assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
             }
             0 => return asked,
             _ => {}

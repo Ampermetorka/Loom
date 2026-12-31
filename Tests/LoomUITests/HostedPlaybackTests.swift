@@ -527,3 +527,138 @@ final class HostedPlaybackTests: XCTestCase {
         XCTAssertFalse(view.renderer.hasPlayableMedia)
     }
 }
+
+final class FrameOutlineTests: LoomUITestCase, LoomFrameSource {
+    private var pending: [String: (LoomPixelImage?) -> Void] = [:]
+    private var opened: (@Sendable (LoomFrameInfo?) -> Void)?
+    private var colors: [LoomColor] = []
+    var providesOutlines: Bool { true }
+    func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void) { opened = reply }
+    func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
+        reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4)))
+    }
+    func close(_ key: String) {}
+    func outline(_ key: String, size: CGSize, color: LoomColor, reply: @escaping (LoomPixelImage?) -> Void) -> LoomImageRequest? {
+        colors.append(color)
+        pending[key] = reply
+        return LoomImageRequest(cancel: {})
+    }
+
+    func testVisibleUntilFirstPictureAndNeverOnAHit() throws {
+        let old = (LoomFrames.source, LoomFramesLayer.reducesMotion)
+        defer { (LoomFrames.source, LoomFramesLayer.reducesMotion) = old }
+        LoomFrames.source = self
+        LoomFramesLayer.reducesMotion = { false }
+        let size = CGSize(width: 24, height: 24)
+        let image = try XCTUnwrap(LoomBitmap.image([0, 0, 0, 255], width: 1, height: 1, bytesPerRow: 4, space: LoomRasterSpace.sRGB))
+        func show(_ key: String, _ previous: LoomFramesLayer? = nil, _ ink: LoomColor = LoomTheme.rgb(0)) throws -> LoomFramesLayer {
+            try XCTUnwrap(LoomFramesLayer.inline("frames:\(key):still:keep", after: previous, size: size, scale: 1, tint: ink) as? LoomFramesLayer)
+        }
+        let player = try show("outlineOld"), layer = player.layer
+        XCTAssertTrue(pending.isEmpty)
+        player.setPlayable(true)
+        let stale = try XCTUnwrap(pending["outlineOld"])
+        stale(image)
+        XCTAssertTrue((layer.contents as AnyObject?) === image)
+        XCTAssertEqual(layer.animationKeys(), ["loom.outline"])
+        player.setPlayable(false)
+        stale(image)
+        XCTAssertNil(layer.contents)
+        XCTAssertNil(layer.animation(forKey: "loom.outline"))
+        player.setPlayable(true)
+        let blank = try XCTUnwrap(pending["outlineOld"])
+        blank(nil)
+        XCTAssertEqual(layer.cornerRadius, 4)
+        XCTAssertNotNil(layer.backgroundColor)
+        _ = try show("outlineNew", player)
+        XCTAssertNil(layer.backgroundColor)
+        stale(image)
+        XCTAssertNil(layer.contents)
+        let first = try XCTUnwrap(pending["outlineNew"])
+        LoomFramesLayer.reducesMotion = { true }
+        let white = LoomTheme.rgb(0xffffff)
+        _ = try show("outlineNew", player, white)
+        XCTAssertEqual(colors.last, white)
+        first(image)
+        XCTAssertNil(layer.contents)
+        let latest = try XCTUnwrap(pending["outlineNew"])
+        latest(image)
+        XCTAssertEqual(layer.opacity, 0.2)
+        XCTAssertTrue(layer.animationKeys()?.isEmpty ?? true)
+        layer.speed = 0
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        opened?(.init(width: 24, height: 24, frames: 1, rate: 30))
+        let limit = Date().addingTimeInterval(2)
+        while layer.opacity != 1 && Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        latest(image)
+        XCTAssertEqual(layer.opacity, 1)
+        XCTAssertEqual((try XCTUnwrap(layer.contents) as! CGImage).width, 24)
+        XCTAssertEqual(layer.animation(forKey: kCATransition)?.duration, 0.2)
+        let requests = colors.count
+        let hit = try show("outlineNew")
+        hit.setPlayable(true)
+        XCTAssertNotNil(hit.layer.contents)
+        XCTAssertEqual(colors.count, requests)
+    }
+    func testLoadingGridDoesNotUpdateThePage() throws {
+        let old = (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion)
+        defer { (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion) = old }
+        LoomFrames.source = self
+        LoomFrameClock.assumeVisible = true
+        LoomFramesLayer.reducesMotion = { true }
+        let document = try LoomCompiler.compile("""
+        state rows = []
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                for r in [1, 2, 3, 4, 5] key r { Media("frames:pack\\(r):loop").frame(width: 56, height: 56) }
+            }
+            ScrollView {
+                LazyGrid(columns: 10, spacing: 4, rowSpacing: 4) {
+                    for r in rows key r { Media("frames:tile\\(r):loop:tint").frame(width: 24, height: 24) }
+                }
+            }.fillHeight()
+        }.padding(12).background(.background)
+        """, trust: .app)
+        let view = LoomView(document: document, initialState: ["rows": .list((0..<300).map { .int($0) })],
+                            frame: CGRect(x: 0, y: 0, width: 360, height: 264), trust: .app, rendersInitially: false)
+        view.pacesHostedStartsWhileScrolling = false
+        keepWindow(view)
+        view.updateNow()
+        let scroller = try XCTUnwrap(view.firstScroll())
+        let paths = ["M12 22 L3 13 C-3 5 6 -1 12 6 C18 -1 27 5 21 13 Z",
+                     "M12 1 L15 8 L23 9 L17 15 L19 23 L12 19 L5 23 L7 15 L1 9 L9 8 Z",
+                     "M2 20 L2 3 L8 7 Q12 5 16 7 L22 3 L22 16 Q22 24 2 20 Z",
+                     "M14 0 L2 14 L10 14 L8 24 L22 9 L14 9 Z"]
+        var seen = Set<String>()
+        for step in 0...32 {
+            if step == 1 { view.theme = .dark; view.updateNow() }
+            if step > 1 { view.scroll(scroller, by: 28) }
+            view.refreshInlinePlayback()
+            let counts = [view.renderPasses, view.layoutMeasures]
+            let ink = view.theme.color(nil, default: "text")
+            let batch = pending
+            pending.removeAll()
+            if step < 2 {
+                XCTAssertFalse(batch.isEmpty)
+                XCTAssertEqual(colors.last, ink)
+            }
+            for (name, deliver) in batch {
+                if name.hasPrefix("tile") { seen.insert(name) }
+                let index = Int(name.dropFirst(4)) ?? 0
+                if index % 5 == 0 { deliver(nil); continue }
+                var shape = LoomPictureDrawing(size: CGSize(width: 56, height: 56), scale: 2)
+                shape.clip(to: shape.bounds, path: paths[index % 5 - 1], box: CGSize(width: 24, height: 24))
+                shape.fill(shape.bounds, ink)
+                deliver(try XCTUnwrap(shape.image()))
+            }
+            XCTAssertEqual([view.renderPasses, view.layoutMeasures], counts)
+            if step < 2, let folder = ProcessInfo.processInfo.environment["LOOM_FRAME_OUTLINE_SHOTS"] {
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(view.layer)))
+                let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(step == 0 ? "day.png" : "night.png"))
+            }
+        }
+        XCTAssertEqual(seen.count, 300)
+    }
+}

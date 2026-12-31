@@ -1,3 +1,6 @@
+import Foundation
+import LoomCore
+
 public struct LoomFrameInfo: Sendable {
     public let width, height, frames, rate: Int
     public let tintable: Bool
@@ -17,9 +20,16 @@ public struct LoomFrameBytes: Sendable {
 }
 
 public protocol LoomFrameSource: AnyObject {
+    var providesOutlines: Bool { get }
+    func outline(_ key: String, size: CGSize, color: LoomColor, reply: @escaping (LoomPixelImage?) -> Void) -> LoomImageRequest?
     func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void)
     func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void)
     func close(_ key: String)
+}
+
+public extension LoomFrameSource {
+    var providesOutlines: Bool { false }
+    func outline(_ key: String, size: CGSize, color: LoomColor, reply: @escaping (LoomPixelImage?) -> Void) -> LoomImageRequest? { nil }
 }
 
 public enum LoomFrames {

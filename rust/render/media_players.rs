@@ -31,11 +31,11 @@ pub struct MediaPlayers {
     is_active: bool,
     moves: bool,
     loops: Vec<(u32, frame_pictures::ResidentLoop, bool)>,
-    reserved: HashMap<u64, frame_pictures::Picture>,
+    reserved: HashMap<u64, frame_pictures::Reservation>,
     retained: bool,
     generation: u64,
     owner: u64,
-    pub never_key: bool,
+    pub options: u8,
     frames: HashMap<u64, u32>,
     shown: HashSet<u64>,
     arrived: u64,
@@ -100,16 +100,17 @@ impl MediaPlayers {
         self.arrived = frame_pictures::arrived();
         self.shown.clear();
         self.loops.clear();
+        for slot in self.reserved.values_mut() { slot.shown = false; }
         self.retained = false;
         if self.owner != 0 {
-            frame_pictures::begin(self.owner, is_active || self.never_key);
+            frame_pictures::begin(self.owner, is_active || self.options & 1 != 0);
         }
     }
 
     pub fn frame_picture(&mut self, element: u64, instance: u32, name: &str, [width, height]: [u32; 2], emits: bool, in_view: bool) -> HostPicture {
         if self.owner == 0 {
             self.owner = frame_pictures::owner();
-            frame_pictures::begin(self.owner, self.is_active || self.never_key);
+            frame_pictures::begin(self.owner, self.is_active || self.options & 1 != 0);
         }
         let (image, shown) = frame_pictures::show(self.owner, element, name, width, height);
         if emits {
@@ -119,28 +120,48 @@ impl MediaPlayers {
             self.generation = self.generation.wrapping_add(1);
         }
         self.shown.insert(element);
-        if shown.moves && (emits || !shown.identical_frames) {
-            if !emits && image.id != 0 {
-                self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element), in_view));
-            } else {
-                self.moves = true;
+        let moving = shown.moves && (emits || !shown.identical_frames);
+        self.moves |= moving && (emits || image.id == 0);
+        if image.id != 0 {
+            let streamed = moving && !emits;
+            if in_view && let Some(slot) = self.reserved.get_mut(&element) {
+                let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
+                if slot.fade(&mut cycle, name, [width, height]) {
+                    cycle.restages = !streamed;
+                    cycle.reduced = self.options & 4 != 0 || !(self.is_active || self.options & 1 != 0);
+                    self.loops.push((image.id, cycle, true));
+                    return image;
+                }
             }
+            if streamed { self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element), in_view)); }
         }
         image
     }
 
-    pub(crate) fn reserve_frame(&mut self, element: u64, name: &str, size: [u32; 2]) -> HostPicture {
-        if !(self.is_active || self.never_key)
-            || !MediaSource::read(name).is_some_and(|source| source.has("loop") && !source.has("tint") && !source.has("paused"))
-        {
-            return HostPicture::default();
+    pub(crate) fn reserve_frame(&mut self, element: u64, name: &str, size: [u32; 2], scale: f64, ink: u32, emits: bool) -> HostPicture {
+        let live = (self.is_active || self.options & 1 != 0) && !emits
+            && MediaSource::read(name).is_some_and(|s| s.has("loop") && !s.has("tint") && !s.has("paused"));
+        let outline = self.options & 2 != 0 && size.into_iter().all(|v| (1..=2048).contains(&v))
+            && loom_render::motion::frame_key(name).is_some();
+        if !live && !outline { return HostPicture::default(); }
+        let ink = if outline { ink } else { 0 };
+        if self.reserved.get(&element).is_some_and(|r| r.name != name || r.size != size || r.ink != ink || r.scale != scale) {
+            self.reserved.remove(&element);
         }
-        let image = self.reserved.entry(element).or_insert_with(|| {
+        let slot = self.reserved.entry(element).or_insert_with(|| {
             self.generation = self.generation.wrapping_add(1);
-            frame_pictures::Picture::empty()
-        }).slot(size);
+            frame_pictures::Reservation::new(self.owner, element, name, size, scale, ink)
+        });
+        slot.shown = true;
+        let image = slot.picture.slot(size);
         if image.id != 0 {
-            self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element), true));
+            let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
+            if outline {
+                cycle.outline = slot.picture.0;
+                cycle.reduced = self.options & 4 != 0 || !(self.is_active || self.options & 1 != 0);
+                cycle.restages = !live;
+            }
+            self.loops.push((image.id, cycle, true));
         }
         image
     }
@@ -163,7 +184,7 @@ impl MediaPlayers {
         }
         let shown = &self.shown;
         self.frames.retain(|element, _| shown.contains(element));
-        self.reserved.retain(|element, _| self.frames.get(element) == Some(&0));
+        self.reserved.retain(|_, slot| slot.shown);
         frame_pictures::end(self.owner);
     }
 
@@ -230,7 +251,7 @@ impl MediaPlayers {
             if !in_view && !is_staged(id) { continue; }
             self.retained &= if !playing.insert(id) {
                 cycle.shared()
-            } else if self.reserved.contains_key(&cycle.address().1) {
+            } else if cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
                 play(id, cycle, f64::INFINITY)
             } else {
                 let wait = match cycle.sample(0.) {
@@ -244,7 +265,7 @@ impl MediaPlayers {
     }
 
     pub fn moves(&self) -> bool {
-        self.moves || !self.retained && self.loops.iter().any(|(_, cycle, _)| !self.reserved.contains_key(&cycle.address().1))
+        self.moves || !self.retained && self.loops.iter().any(|(_, cycle, _)| !cycle.restages && (cycle.arrival.is_some() || !self.reserved.contains_key(&cycle.address().1)))
     }
 
     pub fn waits(&self, is_active: bool) -> bool {

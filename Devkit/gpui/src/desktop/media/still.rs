@@ -118,6 +118,19 @@ pub(super) fn derived(bgra: Cow<'_, [u8]>, width: u32) -> DerivedImage {
     STORE.with_borrow_mut(|s| derive(s, media))
 }
 
+#[cfg(feature = "desktop")]
+pub(super) fn replace_outline(image: DerivedImage, width: u32, bgra: &[u8]) -> bool {
+    if !(1..=2048).contains(&width) || bgra.len() > width as usize * 2048 * 4 { return false; }
+    STORE.with_borrow_mut(|s| {
+        let Some(index) = image.live_index(&s.items) else { return false };
+        if s.items[index as usize].size != (1, 1) { return false; }
+        let Some(mut media) = image_from_bgra(Cow::Borrowed(bgra), width) else { return false };
+        media.derived_ticket = image.ticket;
+        s.items[index as usize] = media;
+        true
+    })
+}
+
 fn derive(store: &mut Store, mut media: Media) -> DerivedImage {
     let Ok(ticket) = NEXT_DERIVED_TICKET.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
         next.checked_add(1)

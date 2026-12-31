@@ -1308,13 +1308,13 @@ pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Ar
 }
 
 #[cfg(feature = "desktop")]
-pub(super) fn received_frames(watching: &[(u64, u64)], delivered: bool) -> bool {
+pub(super) fn received_frames(watching: &[(u64, u64)], delivered: bool, outline: bool) -> bool {
     if PENDING.with_borrow(|p| p.drawing || p.placing_rows) { return false; }
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
     let Some(visible) = target.with_borrow_mut(|shown| {
         let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
-        s.scene.received_frames(watching, delivered)
+        s.scene.received_frames(watching, delivered, outline)
     }) else { return false };
     if visible && !queued && !FOLLOWING.get() && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
         loom_host_signal();

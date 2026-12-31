@@ -1287,6 +1287,11 @@ typedef struct {
     uint32_t step;
     uint64_t request;
     uint32_t key_length;
+    uint32_t ink;
+    LoomDerivedImage image;
+    uint64_t owner;
+    uint64_t element;
+    double scale;
 } LoomFrameAsk;
 
 typedef struct { uint8_t *data; size_t length; } LoomFrameKeyBuffer;
@@ -1294,9 +1299,9 @@ typedef struct { uint8_t *data; size_t length; } LoomFrameKeyBuffer;
 LoomFrameAsk loom_frames_take_ask(LoomFrameKeyBuffer key);
 void loom_frames_opened(LoomPixels key, uint32_t width, uint32_t height, uint32_t frames, uint32_t rate, bool tintable);
 void loom_frames_open_failed(LoomPixels key);
-bool loom_frames_deliver(uint64_t request, uint32_t row_bytes, LoomPixels bytes);
+bool loom_frames_deliver(LoomFrameAsk ask, uint32_t row_bytes, LoomPixels bytes);
 void loom_frames_failed(uint64_t request);
-void loom_frames_never_key(uint64_t page, bool never_key);
+void loom_frames_never_key(uint64_t page, bool never_key, bool outlines, bool reduced);
 static inline LoomFrameAsk loom_frames_ask_into(uint8_t *_Nonnull data, size_t length) {
     return loom_frames_take_ask((LoomFrameKeyBuffer){data, length});
 }
@@ -1306,8 +1311,8 @@ static inline void loom_frames_source_opened(const uint8_t *_Nonnull key, size_t
 static inline void loom_frames_source_failed(const uint8_t *_Nonnull key, size_t length) {
     loom_frames_open_failed((LoomPixels){key, length});
 }
-static inline bool loom_frames_answer(uint64_t request, uint32_t row_bytes, const uint8_t *_Nonnull data, size_t length) {
-    return loom_frames_deliver(request, row_bytes, (LoomPixels){data, length});
+static inline bool loom_frames_answer(LoomFrameAsk ask, uint32_t row_bytes, const uint8_t *_Nonnull data, size_t length) {
+    return loom_frames_deliver(ask, row_bytes, (LoomPixels){data, length});
 }
 
 #endif

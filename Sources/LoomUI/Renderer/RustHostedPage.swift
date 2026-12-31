@@ -121,7 +121,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func update(palette: Palette, theme: Int, type: Typesetter, names: (version: UInt64, list: Value)?, hostText: (String) -> HostedText?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null) -> Bool {
-        defer { if let page { loom_frames_never_key(page.id, (runtime.delegate as? Screen)?.hostingView?.window?.canBecomeKey == false) } }
+        defer {
+            if let page {
+                loom_frames_never_key(page.id, (runtime.delegate as? Screen)?.hostingView?.window?.canBecomeKey == false,
+                                      LoomFrames.source?.providesOutlines == true, flags & 4 != 0)
+            }
+        }
         let forward = time >= now
         now = time
         guard let handle = runtime.handle, handle.id == generation else { return false }

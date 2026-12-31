@@ -5,11 +5,11 @@ use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{HashMap, HashSet, VecDeque},
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub(super) struct Picture(still::DerivedImage);
+pub(super) struct Picture(pub still::DerivedImage);
 
 impl Picture {
     pub fn empty() -> Self {
@@ -33,8 +33,62 @@ thread_local! {
     static STORE: RefCell<FrameStore<Picture>> = RefCell::default();
     static ARRIVED: Cell<u64> = const { Cell::new(0) };
     static FORGOTTEN: Cell<u64> = const { Cell::new(0) };
-    static NEVER_KEY: RefCell<HashSet<u64>> = RefCell::default();
+    static OPTIONS: RefCell<HashMap<u64, u8>> = RefCell::default();
+    static OUTLINES: RefCell<VecDeque<(LoomFrameAsk, String)>> = const { RefCell::new(VecDeque::new()) };
     static REFUSED: RefCell<HashSet<String>> = RefCell::default();
+}
+
+pub(super) struct Reservation {
+    pub picture: Picture,
+    pub name: String,
+    pub size: [u32; 2],
+    pub ink: u32,
+    pub scale: f64,
+    pub shown: bool,
+    arrival: Option<f64>,
+}
+
+impl Reservation {
+    pub fn new(owner: u64, element: u64, name: &str, size: [u32; 2], scale: f64, ink: u32) -> Self {
+        let picture = Picture::empty();
+        if let Some(key) = frame_key(name).filter(|key| key.len() <= MAX_KEY_BYTES)
+            && ink != 0 && picture.0.id != 0
+        {
+            let ask = LoomFrameAsk { kind: 4, width: size[0], height: size[1], image: picture.0, owner, element, ink, scale, ..Default::default() };
+            OUTLINES.with_borrow_mut(|q| q.push_back((ask, key.to_owned())));
+        }
+        Self { picture, name: name.to_owned(), size, ink, scale, shown: true, arrival: None }
+    }
+
+    pub fn fade(&mut self, cycle: &mut ResidentLoop, name: &str, size: [u32; 2]) -> bool {
+        if self.name != name || self.size != size { return false; }
+        if self.arrival.is_none() {
+            if self.ink == 0 { return false; }
+            self.cancel();
+            cycle.outline = self.picture.0;
+            if cycle.silhouette().is_none() { return false; }
+            self.arrival = Some(cycle.start);
+        }
+        if self.arrival.is_some_and(|start| cycle.start - start >= 0.2) { return false; }
+        self.shown = true;
+        cycle.outline = self.picture.0;
+        cycle.arrival = self.arrival;
+        true
+    }
+
+    fn cancel(&mut self) {
+        if self.ink != 0 {
+            self.ink = 0;
+            let ask = LoomFrameAsk { kind: 5, image: self.picture.0, ..Default::default() };
+            let _ = OUTLINES.try_with(|q| q.borrow_mut().push_back((ask, String::new())));
+        }
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }
 
 static OWNERS: AtomicU64 = AtomicU64::new(1);
@@ -87,11 +141,21 @@ pub(crate) struct ResidentLoop {
     owner: u64,
     element: u64,
     start: f64,
+    pub outline: still::DerivedImage,
+    pub notified: bool,
+    pub reduced: bool,
+    pub restages: bool,
+    pub arrival: Option<f64>,
 }
 
 impl ResidentLoop {
     pub fn new(owner: u64, element: u64) -> Self {
-        Self { owner, element, start: picture_time() }
+        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, arrival: None }
+    }
+
+    pub fn silhouette(self) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        if !still::loom_image_derived_exists(self.outline) { return None; }
+        super::still(self.outline.id).filter(|image| image.size(0).width.0 > 1)
     }
 
     pub fn address(self) -> (u64, u64) {
@@ -132,23 +196,24 @@ pub fn close(owner: u64) {
 }
 
 #[ffi_export]
-pub fn loom_frames_never_key(page: u64, never_key: bool) {
-    NEVER_KEY.with_borrow_mut(|pages| {
-        if !never_key {
+pub fn loom_frames_never_key(page: u64, never_key: bool, outlines: bool, reduced: bool) {
+    let flags = u8::from(never_key) | u8::from(outlines) << 1 | u8::from(reduced) << 2;
+    OPTIONS.with_borrow_mut(|pages| {
+        if flags == 0 {
             pages.remove(&page);
-        } else if pages.insert(page) {
-            pages.retain(|&known| known == page || loom_bridge::is_kept(known));
+        } else if pages.insert(page, flags).is_none() {
+            pages.retain(|&known, _| known == page || loom_bridge::is_kept(known));
         }
     });
 }
 
-pub fn is_never_key(page: u64) -> bool {
-    NEVER_KEY.with_borrow(|pages| pages.contains(&page))
+pub fn options(page: u64) -> u8 {
+    OPTIONS.with_borrow(|pages| pages.get(&page).copied().unwrap_or_default())
 }
 
 fn answered(watching: &[(u64, u64)], delivered: bool) {
     if watching.is_empty() { return; }
-    if crate::desktop::window::received_frames(watching, delivered) { return; }
+    if crate::desktop::window::received_frames(watching, delivered, false) { return; }
     ARRIVED.set(ARRIVED.get().wrapping_add(1));
     if delivered {
         crate::desktop::window::redraw_from_host(114);
@@ -169,16 +234,23 @@ pub struct LoomFrameAsk {
     pub step: u32,
     pub request: u64,
     pub key_length: u32,
+    pub ink: u32,
+    pub image: still::DerivedImage,
+    pub owner: u64,
+    pub element: u64,
+    pub scale: f64,
 }
 
 #[ffi_export]
 pub fn loom_frames_take_ask(mut key: c_slice::Mut<'_, u8>) -> LoomFrameAsk {
-    let Some(ask) = STORE.with_borrow_mut(FrameStore::take_ask) else {
-        return LoomFrameAsk::default();
-    };
-    let (mut answer, name) = match ask {
-        FrameAsk::Open { key } => (LoomFrameAsk { kind: 1, ..Default::default() }, key),
-        FrameAsk::Frames { request, frame, first, count, step } => {
+    let (mut answer, name) = match STORE.with_borrow_mut(FrameStore::take_ask) {
+        None => OUTLINES.with_borrow_mut(|queue| {
+            std::iter::from_fn(|| queue.pop_front())
+                .find(|(ask, _)| ask.kind != 4 || still::loom_image_derived_exists(ask.image))
+                .unwrap_or_default()
+        }),
+        Some(FrameAsk::Open { key }) => (LoomFrameAsk { kind: 1, ..Default::default() }, key),
+        Some(FrameAsk::Frames { request, frame, first, count, step }) => {
             let answer = LoomFrameAsk {
                 kind: 2,
                 request,
@@ -187,11 +259,11 @@ pub fn loom_frames_take_ask(mut key: c_slice::Mut<'_, u8>) -> LoomFrameAsk {
                 first: first as u32,
                 count: count as u32,
                 step: step as u32,
-                key_length: 0,
+                ..Default::default()
             };
             (answer, frame.key)
         }
-        FrameAsk::Close { key } => (LoomFrameAsk { kind: 3, ..Default::default() }, key),
+        Some(FrameAsk::Close { key }) => (LoomFrameAsk { kind: 3, ..Default::default() }, key),
     };
     let length = name.len().min(key.len());
     key[..length].copy_from_slice(&name.as_bytes()[..length]);
@@ -223,7 +295,13 @@ pub fn loom_frames_open_failed(key: c_slice::Ref<'_, u8>) {
 }
 
 #[ffi_export]
-pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_, u8>) -> bool {
+pub fn loom_frames_deliver(ask: LoomFrameAsk, row_bytes: u32, bytes: c_slice::Ref<'_, u8>) -> bool {
+    if ask.kind == 4 {
+        if row_bytes % 4 != 0 || !still::replace_outline(ask.image, row_bytes / 4, &bytes) { return false; }
+        crate::desktop::window::received_frames(&[(ask.owner, ask.element)], false, true);
+        return true;
+    }
+    let request = ask.request;
     let row_bytes = row_bytes as usize;
     let (accepted, retained, watching) = STORE.with_borrow_mut(|store| {
         let watching = store.awaiting(request);
@@ -280,10 +358,68 @@ pub fn answer_frames(frames: u32, rate: u32) {
                     let colour = if (ask.first + at * ask.step) % 2 == 0 { [0, 255, 0, 255] } else { [255, 0, 0, 255] };
                     pixels.extend(colour.repeat(ask.width as usize * ask.height as usize));
                 }
-                assert!(loom_frames_deliver(ask.request, ask.width * 4, pixels.as_slice().into()));
+                assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
             }
             0 => return,
             _ => {}
         }
     }
+}
+
+#[test]
+fn outlines_follow_the_visible_reservation_and_never_replace_a_real_frame() {
+    use super::media_players::MediaPlayers;
+    let _guard = super::tests::exclusive();
+    super::reset();
+    let mut players = MediaPlayers::default();
+    players.options = 2;
+    let mut key = [0u8; 128];
+    let mut ask = || loom_frames_take_ask(key.as_mut_slice().into());
+    let show = |players: &mut MediaPlayers, name: &str, now: f64, ink| {
+        players.begin(now, true, [9].into_iter());
+        let mut slot = players.frame_picture(9, 0, name, [16, 16], false, true);
+        if slot.id == 0 { slot = players.reserve_frame(9, name, [16, 16], 1., ink, false); }
+        players.finish_frames();
+        slot.id
+    };
+    let first = show(&mut players, "frames:pending:still", 0., 0x101010ff);
+    assert_eq!(ask().kind, 1);
+    let old = ask();
+    assert_eq!((old.kind, old.image.id, old.ink), (4, first, 0x101010ff));
+    let second = show(&mut players, "frames:fresh:still", 0.1, 0xffffffff);
+    assert_eq!(ask().kind, 1);
+    assert_eq!(ask().kind, 3);
+    assert_eq!(ask().kind, 5);
+    let fresh = ask();
+    assert_eq!((fresh.kind, fresh.ink, fresh.image.id), (4, 0xffffffff, second));
+    let bytes = [255u8; 16 * 16 * 4];
+    assert!(!loom_frames_deliver(old, 64, bytes.as_slice().into()));
+    assert!(loom_frames_deliver(fresh, 64, bytes.as_slice().into()));
+    assert!(still::loom_image_visible(second));
+    loom_frames_opened(b"fresh".as_slice().into(), 16, 16, 1, 30, false);
+    assert_eq!(show(&mut players, "frames:fresh:still", 0.2, 0xffffffff), second);
+    let batch = ask();
+    assert_eq!(batch.kind, 2);
+    assert!(loom_frames_deliver(batch, 64, bytes.as_slice().into()));
+    crate::desktop::window::set_test_time(Some(1.));
+    assert_ne!(show(&mut players, "frames:fresh:still", 0.3, 0xffffffff), second);
+    assert_eq!(ask().kind, 5);
+    assert!(!loom_frames_deliver(fresh, 64, bytes.as_slice().into()));
+    assert_eq!(ask().kind, 0);
+    for (time, fading) in [(1., true), (1.19, true), (1.21, false)] {
+        crate::desktop::window::set_test_time(Some(time));
+        assert_ne!(show(&mut players, "frames:fresh:still", time, 0xffffffff), second);
+        let mut staged = false;
+        players.retain_loops(|_| true, |_, cycle, _| {
+            assert!(cycle.restages);
+            assert_eq!(cycle.arrival, Some(1.));
+            assert_eq!(cycle.outline.id, second);
+            staged = true;
+            true
+        });
+        assert_eq!(staged, fading);
+        assert!(!players.moves());
+        assert_eq!(ask().kind, 0);
+    }
+    crate::desktop::window::set_test_time(None);
 }

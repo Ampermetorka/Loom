@@ -304,8 +304,8 @@ impl NativePage {
                     && place.y < snapshot.viewport.height && place.y + place.height > 0.;
                 let size = media_pixels(requested, scale);
                 let image = players.frame_picture(element, layer.instance, &slot.source, size, emits, in_view);
-                if image.id == 0 && in_view && !emits && !media.held && style.tint.shown().is_none() {
-                    players.reserve_frame(element, &slot.source, size)
+                if image.id == 0 && in_view && !media.held {
+                    players.reserve_frame(element, &slot.source, size, scale, packed(snapshot.layout.theme.token("text"), 1.), emits || style.tint.shown().is_some())
                 } else { image }
             } else {
                 pictures.slot(&slot.source, mode, requested.width, requested.height, scale, snapshot.seconds, current)
@@ -512,7 +512,7 @@ impl NativePage {
                     let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
                     let size = [pixels(reel.frame.width), pixels(reel.frame.height)];
                     let image = players.frame_picture(element, 0, &reel.name, size, false, true);
-                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size) } else { image };
+                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size, scale, reel.ink, false) } else { image };
                     handle = image.id;
                     let tinted = loom_render::motion::MediaSource::read(&reel.name).is_some_and(|source| source.has("tint"));
                     tint = (image.id != 0 && tinted && !image.is_inked()).then_some(reel.ink);
@@ -1934,10 +1934,10 @@ impl DesktopPage {
             }
         }
         self.pending = None;
-        let never_key = crate::desktop::media::frame_pictures::is_never_key(handle);
-        self.root.players.never_key = never_key;
+        let options = crate::desktop::media::frame_pictures::options(handle);
+        self.root.players.options = options;
         for (_, _, page) in &mut self.children {
-            page.players.never_key = never_key;
+            page.players.options = options;
         }
         let redacting = self.root.redacting;
         if !redacting {
