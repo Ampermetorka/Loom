@@ -11,7 +11,7 @@ use std::{
     thread,
 };
 use winsafe::{
-    CoCreateInstance, CoInitializeEx, EnumThreadWindows, EnumWindows, GetCurrentProcessId, GetCurrentThreadId, HWND, HrResult, IBindCtx,
+    CoCreateInstance, CoInitializeEx, EnumThreadWindows, EnumWindows, GetCurrentProcessId, GetCurrentThreadId, GetLongPathName, HWND, HrResult, IBindCtx,
     IFileOpenDialog, IFileSaveDialog, IShellItem, IUnknown, SHCreateItemFromParsingName, co, prelude::*,
 };
 
@@ -116,7 +116,11 @@ fn show(id: u32, dialog: &impl shell_IFileDialog, request: &Request) -> HrResult
 }
 
 fn path(item: IShellItem) -> HrResult<String> {
-    item.GetDisplayName(co::SIGDN::FILESYSPATH)
+    let path = item.GetDisplayName(co::SIGDN::FILESYSPATH)?;
+    if path.as_bytes().get(1..3) == Some(b":\\") {
+        return Ok(GetLongPathName(&path).unwrap_or(path));
+    }
+    Ok(path)
 }
 
 fn run(id: u32, request: &Request) -> HrResult<Option<Vec<String>>> {
@@ -124,7 +128,7 @@ fn run(id: u32, request: &Request) -> HrResult<Option<Vec<String>>> {
     let (outer, context) = (None::<&IUnknown>, co::CLSCTX::INPROC_SERVER);
     if request.save {
         let dialog = CoCreateInstance::<IFileSaveDialog>(&co::CLSID::FileSaveDialog, outer, context)?;
-        return if show(id, &dialog, request)? { Ok(Some(vec![path(dialog.GetResult()?)?])) } else { Ok(None) };
+        return if show(id, &dialog, request)? { Ok(Some(vec![dialog.GetResult()?.GetDisplayName(co::SIGDN::FILESYSPATH)?])) } else { Ok(None) };
     }
     let dialog = CoCreateInstance::<IFileOpenDialog>(&co::CLSID::FileOpenDialog, outer, context)?;
     if !show(id, &dialog, request)? {
@@ -215,6 +219,34 @@ pub fn loom_file_association(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::test_folder::TestFolder;
+    use winsafe::{HFINDFILE, WIN32_FIND_DATA};
+
+    #[test]
+    fn a_long_selection_keeps_the_filesystem_name_instead_of_its_dos_alias() {
+        let folder = TestFolder::new();
+        let directories = "a long directory name for a Windows file dialog selection/".repeat(5);
+        let name = format!("{directories}отчёт.версия 2 🧪.txt");
+        folder.write(&name, "selected");
+        let file = std::fs::canonicalize(folder.path(&name)).unwrap();
+        let verbatim = file.to_str().unwrap();
+        let expected = verbatim.strip_prefix(r"\\?\").unwrap();
+        assert!(expected.encode_utf16().count() > 260);
+
+        let mut data = WIN32_FIND_DATA::default();
+        let (_search, found) = HFINDFILE::FindFirstFile(verbatim, &mut data).unwrap();
+        assert!(found);
+        if data.cAlternateFileName().is_empty() {
+            return;
+        }
+
+        let _apartment = CoInitializeEx(co::COINIT::APARTMENTTHREADED).unwrap();
+        let parent = expected.rsplit_once('\\').unwrap().0;
+        for expected in [expected, parent] {
+            let item = SHCreateItemFromParsingName::<IShellItem>(expected, None::<&IBindCtx>).unwrap();
+            assert_eq!(path(item).unwrap(), expected);
+        }
+    }
 
     #[test]
     fn a_dialog_answers_once_for_the_whole_selection_or_for_no_selection() {

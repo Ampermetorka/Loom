@@ -57,7 +57,7 @@ mod file_types;
 mod files;
 #[cfg(target_os = "linux")]
 mod icon_theme;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod test_folder;
 #[cfg(target_os = "linux")]
 mod entries;
