@@ -30,10 +30,13 @@ impl Scene {
 }
 
 impl Tables {
-    pub(super) fn stood(&self, i: usize, local: Matrix) -> Matrix {
+    pub(super) fn standing_basis(&self, i: usize) -> Option<Matrix> {
         let parent = self.placed.get(self.links[i].parent).map(|p| p.world);
-        let base = self.attachments.bases.get(&self.id(i)).copied().or(parent);
-        base.map_or(local, |base| multiply(base, local))
+        self.attachments.bases.get(&self.id(i)).copied().or(parent)
+    }
+
+    pub(super) fn stood(&self, i: usize, local: Matrix) -> Matrix {
+        self.standing_basis(i).map_or(local, |base| multiply(base, local))
     }
 
     pub(super) fn resting(&self, mut i: usize) -> Matrix {

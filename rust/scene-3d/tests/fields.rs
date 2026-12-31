@@ -220,3 +220,27 @@ fn a_platform_on_a_looping_path_comes_back_to_its_start() {
         assert!(rider[2] > 4., "the way back throws nobody: {rider:?}");
     }
 }
+
+#[test]
+fn a_platform_in_a_scaled_group_wraps_without_a_velocity_spike() {
+    let document = compile(
+        r#"state lift = "lift"
+        Scene3D(gravity: [0, 0, 0], shadows: false) {
+            Group {
+                Mesh(.box).body3d(.kinematic, velocity: [0, 0, 1.2])
+                    .move([0, 0, 1.2], wrap: [-6, 6]).id("lift")
+            }.scale([1, 1, 0.25])
+        }.frame(width: 64, height: 64)"#,
+    );
+    for ticking in [false, true] {
+        let mut stage = Stage::new(&document);
+        stage.run(295, ticking);
+        assert!(stage.position(0)[2] > 1.4);
+        for _ in 0..12 {
+            stage.run(1, ticking);
+            let velocity = stage.velocity(0)[2];
+            assert!(velocity.abs() < 1., "velocity {velocity}, ticking {ticking}");
+        }
+        assert!(stage.position(0)[2] < -1.4);
+    }
+}

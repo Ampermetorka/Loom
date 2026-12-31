@@ -659,6 +659,24 @@ impl Tables {
         self.movements.get(self.links[i].motion).map(|(_, motion)| *motion)
     }
 
+    fn crossed_wrap(&self, i: usize, displacement: V3) -> bool {
+        let Some(motion) = self.movement(i) else { return false };
+        let width = motion.wrap[1] - motion.wrap[0];
+        if width <= 0. {
+            return false;
+        }
+        let [x, y, z] = displacement.to_array();
+        let local = if let Some(basis) = self.standing_basis(i) {
+            let Some(inv) = inverse(basis) else { return false };
+            xyz(transform(inv, [x, y, z, 0.]))
+        } else {
+            [x, y, z]
+        };
+        local.into_iter().zip(motion.velocity).any(|(delta, speed)| {
+            speed != 0. && delta.abs() * 2. > width
+        })
+    }
+
     fn footing(&self, i: usize) -> Matrix {
         let is_land = self.keys[i].is_some_and(|key| self.lands.contains_key(&key));
         if is_land { self.standing(i).world } else { self.resting(i) }
@@ -974,7 +992,7 @@ impl Bodies {
             let now = world.transform(item.handle);
             let to = V3::from_array(xyz(place[3]));
             let way = to - now.p;
-            if t.movement(i).is_some_and(|motion| motion.wrapped(way.len())) {
+            if t.crossed_wrap(i, way) {
                 world.set_transform(item.handle, to, rotation(place));
                 world.set_linear_velocity(item.handle, V3::ZERO);
                 world.set_angular_velocity(item.handle, V3::ZERO);
