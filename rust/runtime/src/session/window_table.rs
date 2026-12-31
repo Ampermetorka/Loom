@@ -56,14 +56,14 @@ impl<T: Copy> WindowTable<T> {
 
     pub(super) fn push(&mut self, value: T) {
         if self.storage.len() == self.storage.capacity() && self.start != 0 {
-            let _ = self.packed_with_scratch();
+            self.pack();
         }
         self.storage.push(value);
     }
 
     pub(super) fn extend_from_slice(&mut self, values: &[T]) {
         if values.len() > self.storage.capacity() - self.storage.len() && self.start != 0 {
-            let _ = self.packed_with_scratch();
+            self.pack();
         }
         self.storage.extend_from_slice(values);
     }
@@ -71,7 +71,7 @@ impl<T: Copy> WindowTable<T> {
     pub(super) fn extend_from_within(&mut self, range: std::ops::Range<usize>) {
         let len = range.end - range.start;
         if len > self.storage.capacity() - self.storage.len() && self.start != 0 {
-            let _ = self.packed_with_scratch();
+            self.pack();
         }
         let s = self.start;
         self.storage.extend_from_within(s + range.start..s + range.end);
@@ -79,19 +79,24 @@ impl<T: Copy> WindowTable<T> {
 
     pub(super) fn reserve(&mut self, additional: usize) {
         if additional > self.storage.capacity() - self.storage.len() && self.start != 0 {
-            let _ = self.packed_with_scratch();
+            self.pack();
         }
         self.storage.reserve(additional);
     }
 
-    pub(super) fn packed_with_scratch(&mut self) -> (&mut Vec<T>, &mut Vec<T>) {
-        if self.start != 0 {
-            let len = self.len();
-            self.storage.copy_within(self.start.., 0);
-            self.storage.truncate(len);
-            self.start = 0;
+    fn pack(&mut self) {
+        let len = self.len();
+        self.storage.copy_within(self.start.., 0);
+        self.storage.truncate(len);
+        self.start = 0;
+    }
+
+    pub(super) fn for_reorder(&mut self, len: usize) -> (&mut [T], &mut Vec<T>) {
+        if len > self.len() {
+            self.reserve(len - self.len());
+            self.storage.resize(self.start + len, self.storage[self.start]);
         }
-        (&mut self.storage, &mut self.scratch)
+        (&mut self.storage[self.start..], &mut self.scratch)
     }
 
     pub(super) fn slide(&mut self, prefix: usize, spans: &[(u32, u32)], len: usize) -> bool {
@@ -113,8 +118,9 @@ impl<T: Copy> WindowTable<T> {
                     return false;
                 }
                 let end = self.storage.len();
-                self.storage.resize(end + room, self.storage[0]);
-                self.storage.copy_within(self.start..end, self.start + room);
+                let split = end - room;
+                self.storage.extend_from_within(split..);
+                self.storage.copy_within(self.start..split, self.start + room);
                 self.start += room;
             }
             let start = self.start;
