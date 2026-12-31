@@ -4,6 +4,7 @@ import LoomCore
 extension LoomDropContents {
     init(_ board: NSPasteboard) {
         let types = Set(board.types ?? [])
+        if types.contains(LoomDropContents.appDrag) { self.init(kinds: DropKinds.app, text: board.string(forType: LoomDropContents.appDrag) ?? ""); return }
         var files: [String] = []
         if types.contains(.fileURL), let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
             files = urls.map { $0.path }
@@ -16,13 +17,15 @@ extension LoomDropContents {
     }
 
     static let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
-    static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string]
+    static let appDrag = NSPasteboard.PasteboardType("org.loom.app-drag")
+    static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string, appDrag]
 
     static func types(_ kinds: UInt8) -> [NSPasteboard.PasteboardType] {
         var types: [NSPasteboard.PasteboardType] = []
         if kinds & DropKinds.files != 0 { types += [.fileURL, filenames] }
         if kinds & DropKinds.image != 0 { types += [.tiff, .png] }
         if kinds & DropKinds.text != 0 { types.append(.string) }
+        if kinds & DropKinds.app != 0 { types.append(appDrag) }
         return types
     }
 }

@@ -222,6 +222,8 @@ public extension LoomView {
     func pointerPosesChanged() { callPointerObservers() }
 
     @discardableResult func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)? = nil) -> Bool { surface.dragFiles(paths, picture: picture) }
+    /// The app's own drag over views with `dropKinds("app")`: `point` in the view, nil once it has left; `lands` drops it there.
+    @discardableResult func dragApp(_ token: String, to point: CGPoint?, lands: Bool = false) -> Bool { surface.dragApp(token, to: point, lands: lands) }
 }
 
 @_spi(LoomDesktop) extension LoomView {

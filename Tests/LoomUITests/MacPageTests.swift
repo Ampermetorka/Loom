@@ -105,6 +105,32 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
     @available(macOS 14.0, *)
+    func testTheAppsOwnDragDropsOnAViewThatNamesIt() throws {
+        let document = try LoomCompiler.compile(#"state note = ""; Rect().frame(width: 80, height: 40).dropKinds("app").onDrop { note = text }"#)
+        for direct in [false, true] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = direct ? "drop" : "another"
+            let app = LoomApplicationPage(id: "drop", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            app.startSources()
+            let host: NSView = app.platformView
+            XCTAssertEqual(host is LoomMacPageView, direct)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            app.platformView.updateNow()
+            let drag = ShieldDraggingInfo(files: [], location: host.convert(CGPoint(x: 40, y: 20), to: nil), window: window)
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.setString("token", forType: NSPasteboard.PasteboardType("org.loom.app-drag"))
+            XCTAssertEqual(host.draggingEntered(drag), .copy)
+            XCTAssertTrue(host.performDragOperation(drag))
+            XCTAssertEqual(app.value(of: "note"), .string("token"))
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageRefusesUntrustedDestinations() throws {
         let document = try LoomCompiler.compile("Text(\"page\")")
         for version: ((String) -> UInt64?)? in [nil, { _ in 1 }] {

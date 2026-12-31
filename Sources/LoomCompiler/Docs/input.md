@@ -360,6 +360,7 @@ Only the chosen `ViewThatFits` alternative and `Pager` page have stops; switchin
 ### dropKinds
 
 `dropKinds("files,image,text")` sets accepted kinds for a view with `onDropHover` or `onDrop` (default all three).
+`dropKinds("app")` takes the app's own drag, only when named and only in a page with `app` trust; `text` is the app's token. On macOS the app puts it on the drag pasteboard as `org.loom.app-drag`; on Linux and Windows it calls `LoomView.dragApp`. Lists under it scroll near their edges while the pointer rests.
 
 ### onDropHover
 

@@ -1136,7 +1136,8 @@ public enum DropKinds {
     public static let image: UInt8 = 2
     public static let text: UInt8 = 4
     public static let all: UInt8 = 7
-    public static let names: [(String, UInt8)] = [("files", files), ("image", image), ("text", text)]
+    public static let app: UInt8 = 8
+    public static let names: [(String, UInt8)] = [("files", files), ("image", image), ("text", text), ("app", app)]
 
     public static func parse(_ v: Value) -> UInt8 {
         let bytes = LoomRustPacket(v).bytes

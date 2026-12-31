@@ -8,7 +8,7 @@ use crate::{
         field_style::FieldHost,
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, Pinch, TimedInput},
-        drops::{DropContents, DropShield, DropTargets, accepts, lands},
+        drops::{DropContents, DropKinds, DropShield, DropTargets, accepts, lands},
         edit_menu::{Correction, EditMenu, EditMenus, EditOffer, ShownEditMenu},
         hover::{CursorName, cursor_kind},
         page::ControlPage,
@@ -4471,6 +4471,10 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.drop_shield(bounds, |_| true)))
     }
 
+    fn refuses_drag(&self, contents: &DropContents) -> bool {
+        contents.kinds.overlaps(DropKinds::APP) && self.session.trust() != crate::model::Trust::App
+    }
+
     pub fn drag_over(
         &mut self,
         point: Point,
@@ -4479,7 +4483,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<bool> {
         self.catch_up(surface, host)?;
-        if contents.kinds.is_empty() {
+        if contents.kinds.is_empty() || self.refuses_drag(contents) {
             if let Some(state) = &mut self.interaction {
                 state.drops.rest();
             }
@@ -4601,6 +4605,9 @@ impl<'doc> Page<'doc> {
             state.drops.rest();
         }
         self.catch_up(surface, host)?;
+        if self.refuses_drag(contents) {
+            return Ok(false);
+        }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let target = state
