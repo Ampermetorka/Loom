@@ -150,6 +150,25 @@ fn a_model_with_only_a_dds_texture_shows_it() {
 }
 
 #[test]
+fn a_centered_occlusion_stays_centered_on_a_wider_finish_map() {
+    let mut w = mapped(
+        r#"{"occlusionTexture":{"index":0},"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":1}}}"#,
+    );
+    let shade = png(3, 1, &[255, 0, 0, 255, 0, 0, 0, 255, 255, 0, 0, 255]);
+    let gloss = png(4, 1, &[255; 16]);
+    w.images = vec![embedded("png", &shade), embedded("png", &gloss)];
+    w.textures = vec![r#"{"source":0}"#.into(), r#"{"source":1}"#.into()];
+    let bytes = payload(w.document(true).as_bytes()).unwrap();
+    let model = model(&bytes);
+    let finish = model.materials()[0].finish.unwrap();
+    let pixels = model.textures()[finish as usize].rgba;
+    assert_eq!(
+        [pixels[0], pixels[4], pixels[8], pixels[12]],
+        [255, 0, 0, 255]
+    );
+}
+
+#[test]
 fn normal_maps_of_two_channels_get_their_height() {
     let half = |value: u8| [value, value, 0, 0, 0, 0, 0, 0];
     let map = dds(&[half(204), half(128)].concat(), b"ATI2");

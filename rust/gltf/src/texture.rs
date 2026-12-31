@@ -85,6 +85,10 @@ impl Mapping {
     }
 }
 
+fn texel(at: usize, source: usize, target: usize) -> usize {
+    (at * source + source / 2) / target
+}
+
 pub(super) struct Textures<'r, 'a> {
     root: &'r Object<'a>,
     pub entries: Vec<&'r Object<'a>>,
@@ -364,7 +368,8 @@ impl<'r, 'a> Textures<'r, 'a> {
             for x in 0..width {
                 let [ink, surface, light] = images.map(|img| {
                     img.map_or([255; 4], |img| {
-                        let at = y * img.height / height * img.width + x * img.width / width;
+                        let at =
+                            texel(y, img.height, height) * img.width + texel(x, img.width, width);
                         img.pixels.as_chunks::<4>().0[at]
                     })
                 });
@@ -462,9 +467,9 @@ impl<'r, 'a> Textures<'r, 'a> {
         for (i, source) in sources.iter().enumerate() {
             let Some(img) = source else { continue };
             for y in 0..height {
-                let row = y * img.height / height * img.width;
+                let row = texel(y, img.height, height) * img.width;
                 for x in 0..width {
-                    let from = (row + x * img.width / width) * 4;
+                    let from = (row + texel(x, img.width, width)) * 4;
                     let to = (y * width + x) * 4;
                     if i == 0 {
                         pixels[to] =
