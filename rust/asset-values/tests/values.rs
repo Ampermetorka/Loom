@@ -125,6 +125,14 @@ fn every_kind_of_value_inside_lists_and_records() {
 }
 
 #[test]
+fn widget_state_keeps_the_same_integer_in_each_number_form() {
+    is(
+        widget(r#"{"counts":[9007199254740993,9007199254740993.0,90071992547409930e-1,-9007199254740993.0,2.5]}"#),
+        r#"{"counts":[9007199254740993,9007199254740993,9007199254740993,-9007199254740993,2.5]}"#,
+    );
+}
+
+#[test]
 fn whole_numbers_become_integers() {
     is(
         parsed(

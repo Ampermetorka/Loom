@@ -12,6 +12,7 @@ pub fn json(input: &[u8], limits: Limits, requires_record: bool, unique_keys: bo
     let mut parser = Parser {
         scanner: Scanner::from_text(text, true),
         remaining: limits.nodes,
+        widget_state: limits == Limits::WIDGET_STATE,
         requires_record,
         unescaped: String::new(),
         end: input.len(),
@@ -34,6 +35,7 @@ pub fn json(input: &[u8], limits: Limits, requires_record: bool, unique_keys: bo
 struct Parser<'a> {
     scanner: Scanner<'a>,
     remaining: usize,
+    widget_state: bool,
     requires_record: bool,
     unescaped: String,
     end: usize,
@@ -43,10 +45,19 @@ struct Parser<'a> {
 impl Parser<'_> {
     fn value(&mut self, depth: usize) -> Option<()> {
         self.remaining = self.remaining.checked_sub(1)?;
+        let mut start = self.scanner.clone();
         match self.scanner.read_value_start(depth > 0 || self.requires_record, NumberMode::SafeIntegers, false)? {
             ValueStart::Null => self.writer.node(tag::NULL, 0, 0, 0),
             ValueStart::Bool(flag) => self.writer.node(if flag { tag::YES } else { tag::NO }, 0, 0, 0),
-            ValueStart::Number(Number::Int(integer)) => self.writer.node(tag::INT, 0, 0, integer as u64),
+            ValueStart::Number(Number::Int(mut integer)) => {
+                if self.widget_state
+                    && integer.unsigned_abs() >= 1 << 53
+                    && let Some(Number::Int(exact)) = start.read_number(NumberMode::ExactIntegers)
+                {
+                    integer = exact;
+                }
+                self.writer.node(tag::INT, 0, 0, integer as u64);
+            }
             ValueStart::Number(Number::Double(number)) => self.writer.node(tag::DOUBLE, 0, 0, number.to_bits()),
             ValueStart::String(text) => {
                 let [start, size] = self.text(text);
