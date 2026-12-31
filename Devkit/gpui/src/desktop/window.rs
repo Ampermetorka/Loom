@@ -1815,6 +1815,13 @@ fn typed(event: &KeyDownEvent) -> Option<&str> {
 fn canonical(stroke: &Keystroke, shift_held: bool, shifted: impl Fn(&str) -> String) -> (&str, Modifiers) {
     let (control, shift) = (Modifiers::control(), Modifiers::shift());
     match stroke.key.as_str() {
+        "+" if cfg!(target_os = "macos")
+            && stroke.modifiers.platform
+            && !stroke.modifiers.alt
+            && !stroke.modifiers.control =>
+        {
+            ("=", stroke.modifiers)
+        }
         _ if cfg!(target_os = "macos") => (&stroke.key, stroke.modifiers),
         "y" if stroke.modifiers == control && field::active() => ("z", Modifiers::control_shift()),
         "copy" if stroke.modifiers == Modifiers::none() => ("c", control),
@@ -4682,6 +4689,24 @@ pub(crate) mod tests {
         assert_eq!(
             received(&["ctrl-y", "ctrl-insert", "shift-insert", "shift-delete"]),
             [vec![], vec![], vec![], vec![Received::Key("delete", 1)]]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_plus_reaches_the_interface_scale_shortcut() {
+        assert_eq!(
+            received(&["cmd-+", "cmd-=", "cmd-shift-="]),
+            [
+                [Received::Key("=", 24)],
+                [Received::Key("=", 24)],
+                [Received::Key("=", 25)],
+            ]
+        );
+        assert!(
+            received(&["+", "alt-+", "ctrl-+"])
+                .iter()
+                .all(Vec::is_empty)
         );
     }
 
