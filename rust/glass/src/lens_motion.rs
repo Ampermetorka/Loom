@@ -311,6 +311,11 @@ impl LensSprings {
             .last()
             .map_or(self.progress.target(), |q| q.progress);
         if progress > last {
+            if self.follows_tabs {
+                while self.queued.last().is_some_and(|q| q.receipt > receipt) {
+                    self.queued.pop();
+                }
+            }
             self.lifted = receipt;
         }
         let receipt = if self.follows_tabs && progress < last {

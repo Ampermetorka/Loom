@@ -269,6 +269,26 @@ fn a_tab_tap_stays_lifted_and_drops_the_size_before_the_optics() {
 }
 
 #[test]
+fn another_tab_press_moves_the_lens_before_the_previous_hold_ends() {
+    let mut springs = LensSprings::new(true);
+    let first = rect(10.0, 4.0, 40.0, 20.0);
+    let next = rect(110.0, 4.0, 40.0, 20.0);
+    springs.place(first, 0.0);
+    springs.move_to(first, 1.0, 5.0);
+    springs.start(5.0);
+    springs.move_to(first, 0.0, 5.05);
+    springs.move_to(next, 1.0, 5.1);
+    springs.start(5.2);
+    assert!(springs.frame(5.2, None).x > first.x);
+    springs.move_to(next, 0.0, 5.21);
+    springs.start(5.3);
+    assert!(springs.progress(5.3, None) > 0.9);
+    springs.start(6.0);
+    assert!(springs.progress(6.0, None) < 0.01);
+    assert_eq!(springs.frame(9.0, None), next);
+}
+
+#[test]
 fn a_lens_without_a_frame_grid_starts_each_move_when_it_came() {
     let still = rect(10.0, 4.0, 40.0, 20.0);
     let hold = 5.0 + 0.22;
