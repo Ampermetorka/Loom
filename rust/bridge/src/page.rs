@@ -2979,9 +2979,9 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SpokenSurface {
-    bounds: crate::scroll::ControlRect,
-    shown: f64,
-    slide: u32,
+    pub(crate) bounds: crate::scroll::ControlRect,
+    pub(crate) shown: f64,
+    pub(crate) slide: u32,
 }
 
 const SPOKEN_ADJUSTS: u8 = 1;

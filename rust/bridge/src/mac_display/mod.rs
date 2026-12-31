@@ -3219,7 +3219,7 @@ impl Presenter {
                             style.kind = 11;
                             style.rect(frame);
                             style.flags = kind as u32;
-                        } else {
+                        } else if !self.direct_controls || kind != Kind::KeyEntry {
                             style.control(frame, kind as u8);
                         }
                         node.resource = s.resources;

@@ -1041,6 +1041,21 @@ mod tests {
     }
 
     #[test]
+    fn the_direct_page_draws_a_key_entry_without_a_host_control() {
+        let id = hosted_document(&test_document(r#"KeyEntry(text: "12", selection: [0, 0]).frame(width: 200, height: 30)"#), 1);
+        for (direct, hosted) in [(true, false), (false, true)] {
+            let mut presenter = Presenter::default();
+            presenter.direct_controls = direct;
+            let tree = crate::page::with_display(id, |s, labels| {
+                labels.direct = direct;
+                presenter.collect_frame(s, 2., &mut None, Some(labels))
+            }).flatten().unwrap();
+            assert_eq!(tree.nodes.iter().any(|(_, node)| node.style.kind == 13), hosted);
+        }
+        crate::free(id);
+    }
+
+    #[test]
     fn a_chart_is_painted_again_only_when_its_drawing_size_or_scale_changes() {
         use std::sync::Arc;
         let open = |last: u32, height: u32| {

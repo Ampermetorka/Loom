@@ -370,6 +370,11 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
         if question.is_empty() {
             w.put(&identity.0.to_le_bytes())?;
         }
+        if question.is_empty() && live.display_link {
+            for number in [0, 0, 0, 0, u32::MAX, u32::MAX, 0] {
+                w.u32(number)?;
+            }
+        }
         w.floats(&[x, y, width, height])?;
         return Some(w.0);
     }

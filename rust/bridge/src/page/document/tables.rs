@@ -514,7 +514,7 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     }) {
         return Some(PrivateInput);
     }
-    if has(Kind::TimePicker) || has(Kind::KeyEntry) { return Some(SegmentedInput); }
+    if has(Kind::TimePicker) { return Some(SegmentedInput); }
     if has(Kind::TextField) && uses(Rich) { return Some(RichEditor); }
     if uses(SnapshotSource) || uses(OnFlight) { return Some(SnapshotFlight); }
     if let Some(Value::Record(id)) = doc.meta

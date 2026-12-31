@@ -220,7 +220,9 @@ fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
     assert_eq!(exception("TextField(\"\").contentType(\"oneTimeCode\")"), Some(PrivateInput));
     assert_eq!(exception("TextField(\"\").rich([:])"), Some(RichEditor));
     assert_eq!(exception("TimePicker(time: 600)"), Some(SegmentedInput));
-    assert_eq!(exception("KeyEntry(text: \"1\")"), Some(SegmentedInput));
+    assert_eq!(exception("KeyEntry(text: \"1\")"), None);
+    assert_eq!(exception("VStack { KeyEntry(text: \"1\")\n CodeField(count: 4) }"), Some(PrivateInput));
+    assert_eq!(exception("VStack { KeyEntry(text: \"1\")\n TextField(\"\").secure() }"), Some(PrivateInput));
     assert_eq!(exception("meta nativesFollowPaintOrder = true\nText(\"tabs\")"), Some(NativePaintOrder));
     assert_eq!(exception("meta nativesFollowPaintOrder = false\nText(\"tabs\")"), None);
     assert_eq!(exception("Button(\"Close\") {}.glass(radius: 18, interactive: true)"), None);
