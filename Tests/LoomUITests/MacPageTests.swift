@@ -222,6 +222,49 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testApplicationPicturesFollowTheSource() throws {
+        let doc = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 30, height: 20) }"#)
+        for direct in [true, false] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = direct ? "photos" : "other"
+            let first = FakeImageSource(), next = FakeImageSource()
+            first.synchronous = false
+            let app = LoomApplicationPage(id: "photos", document: doc, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 90, height: 90), images: first, trust: .app)
+            app.startSources()
+            XCTAssertEqual(app.view == nil, direct)
+            app.platformView.updateNow()
+            drain()
+            let root = try XCTUnwrap(app.platformView.layer)
+            func shows(_ image: CGImage, in layer: CALayer) -> Bool {
+                layer.contents as AnyObject? === image || layer.sublayers?.contains { shows(image, in: $0) } == true
+            }
+            let load = try XCTUnwrap(first.loads.last)
+            XCTAssertEqual(load.name, "peer:1")
+            XCTAssertEqual(load.size, CGSize(width: 30, height: 20))
+            if direct { XCTAssertEqual(load.scale, 2) }
+            let a = FakeImageSource.image("a"), b = FakeImageSource.image("b")
+            load.update(a, false)
+            XCTAssertTrue(shows(a, in: root))
+            load.update(nil, false)
+            load.update(b, true)
+            XCTAssertTrue(shows(b, in: root))
+            XCTAssertEqual(first.loads.count, 1)
+            app.platformView.images = next
+            app.platformView.updateNow()
+            drain()
+            XCTAssertEqual(first.cancelled, ["peer:1"], "direct = \(direct)")
+            XCTAssertEqual(next.loads.count, 1)
+            load.update(a, false)
+            XCTAssertTrue(shows(FakeImageSource.image("peer:1"), in: root))
+            app.platformView.images = nil
+            app.platformView.updateNow()
+            drain()
+            XCTAssertEqual(next.cancelled, ["peer:1"], "direct = \(direct)")
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1

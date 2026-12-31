@@ -13,11 +13,11 @@ private final class PageImages: LoomImageSource {
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
         guard let page, let version = version(name),
               let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
-        let spec = MediaRequest(width: pixels.width, height: pixels.height, scale: scale, version: version)
-        return LoomImageRequest(cancel: page.media(name, request: spec) { media in
-            guard let media else { update(nil, false); return true }
+        let spec = MediaRequest(width: pixels.width, height: pixels.height, size: size, scale: scale, version: version)
+        return LoomImageRequest(cancel: page.media(name, request: spec) { media, picture, animated in
+            guard let media else { update(picture, animated); return true }
             #if os(macOS) && !LOOM_PORTABLE
-            guard let image = media.decoded ?? LoomBitmap.image(media.pixels, width: media.width, height: media.height, bytesPerRow: media.stride,
+            guard let image = LoomBitmap.image(media.pixels, width: media.width, height: media.height, bytesPerRow: media.stride,
                                                space: LoomRasterSpace.sRGB, bits: 8, format: LoomBitmap.bgra) else { return false }
             #else
             guard let image = LoomPixelGrid(width: media.width, height: media.height, bytesPerRow: media.stride, pixels: Array(media.pixels)).image else { return false }
@@ -288,19 +288,16 @@ public final class LoomApplicationPage: PageEvents {
     }
     public func cancel(_ page: Page, request: Request) { requests?.cancel(page, request: request) }
     public func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {
-        #if os(macOS) && !LOOM_PORTABLE
-        let scale = request.scale
-        let size = CGSize(width: CGFloat(request.width) / scale, height: CGFloat(request.height) / scale)
-        ticket.provider = platformView.images?.loadImage(source, size: size, scale: scale) { [weak page, weak ticket] image, _ in
-            guard let page, let ticket, image != nil || !ticket.pending else { return }
-            let result: Result<Media, PageFailure> = image.map { .success(Media(decoded: $0, version: request.version)) } ?? .failure(PageFailure(.missing, .deliver))
-            try? page.deliver(ticket, result: result)
+        let load = platformView.images?.loadImage(source, size: request.size, scale: request.scale) { [weak page, weak ticket] image, animated in
+            guard let ticket else { return }
+            if Thread.isMainThread { page?.deliver(ticket, picture: image, animated: animated) }
+            else { DispatchQueue.main.async { page?.deliver(ticket, picture: image, animated: animated) } }
         }
-        if ticket.provider == nil, ticket.pending { try? page.deliver(ticket, result: .failure(PageFailure(.missing, .deliver))) }
-        #endif
+        ticket.provider = load
+        if load == nil, ticket.pending { try? page.deliver(ticket, result: .failure(PageFailure(.missing, .deliver))) }
     }
     public func mediaReleased(_ page: Page, ticket: Ticket) {
-        (ticket.provider as? LoomImageRequest)?.cancel()
+        ticket.provider?.cancel()
         ticket.provider = nil
     }
     public func failed(_ page: Page, failure: PageFailure) { onFailure?(failure) }

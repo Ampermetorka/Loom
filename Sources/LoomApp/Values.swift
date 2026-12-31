@@ -113,10 +113,10 @@ public struct MediaRequest: Sendable {
     public let format: Format
     public let version: UInt64
     public let samples: Range<Int>?
-    package let scale: CGFloat
-    package init(width: Int, height: Int, scale: CGFloat, version: UInt64, samples: Range<Int>? = nil) {
+    public let size: CGSize, scale: CGFloat
+    package init(width: Int, height: Int, size: CGSize, scale: CGFloat, version: UInt64, samples: Range<Int>? = nil) {
         self.width = width; self.height = height; self.version = version
-        self.scale = scale; self.samples = samples; self.format = .premultipliedBGRA8
+        self.size = size; self.scale = scale; self.samples = samples; self.format = .premultipliedBGRA8
     }
 }
 
@@ -125,18 +125,8 @@ public struct Media: Sendable {
     public let format: MediaRequest.Format
     public let version: UInt64
     public let pixels: Data
-    #if canImport(CoreGraphics)
-    package private(set) var decoded: LoomPixelImage?
-    package init(decoded: LoomPixelImage, version: UInt64) {
-        self.init(width: decoded.width, height: decoded.height, stride: decoded.bytesPerRow, format: .premultipliedBGRA8, version: version, pixels: Data())
-        self.decoded = decoded
-    }
-    #endif
     func fits(_ spec: MediaRequest) -> Bool {
         guard format == spec.format, width > 0, height > 0, width <= LoomRuntimeLimits.bitmapPixels / height else { return false }
-        #if canImport(CoreGraphics)
-        if decoded != nil { return stride > 0 && stride <= 4 * LoomRuntimeLimits.bitmapPixels / height }
-        #endif
         return width <= spec.width && height <= spec.height && stride >= width * 4 &&
             pixels.count <= 4 * LoomRuntimeLimits.bitmapPixels && stride <= pixels.count / height && stride * height == pixels.count
     }

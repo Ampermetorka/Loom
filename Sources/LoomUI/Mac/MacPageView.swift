@@ -105,9 +105,14 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             layer.contentsScale = text.scale
             layer.actions = ["contents": NSNull()]
             if let images = images ?? imageSource, images.handles(name) {
-                let request = images.loadImage(name, size: frame.size, scale: text.scale) { [weak layer] image, _ in
-                    layer?.contents = image
-                    if image == nil { layer?.setValue(nil, forKey: "loomMediaRequest") }
+                let request = images.loadImage(name, size: frame.size, scale: text.scale) { [weak self, weak layer] image, animated in
+                    guard let layer else { return }
+                    layer.contents = image
+                    if animated, image != nil, self?.reducedMotion == false {
+                        let fade = CABasicAnimation(keyPath: "contents")
+                        fade.duration = LoomSourceImageState<CGImage>.arrivalFade
+                        layer.add(fade, forKey: "contents")
+                    }
                 }
                 layer.setValue(request, forKey: "loomMediaRequest")
             } else if resource == .picture, !name.isEmpty, let page = session.handle {
@@ -273,6 +278,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         get { imageSource }
         set {
             guard imageSource !== newValue else { return }
+            page?.replacePictures()
             imageSource = newValue
             text.images = newValue
             resourcesChanged()
