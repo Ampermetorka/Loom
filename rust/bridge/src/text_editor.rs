@@ -310,6 +310,7 @@ pub fn open(previous: u64, _: &[u8]) -> LoomBridgeAnswer {
         edit(previous, |old| {
             editor.marks = std::mem::take(&mut old.marks);
             editor.corrections = std::mem::take(&mut old.corrections);
+            editor.wheel = std::mem::take(&mut old.wheel);
         });
     }
     keep(|_: &Kept| 0, || Some(Mutex::new(editor)))

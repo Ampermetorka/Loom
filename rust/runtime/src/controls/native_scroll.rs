@@ -199,6 +199,56 @@ pub fn release_bounce(value: f64, limit: f64, velocity: f64) -> f64 {
     }
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct EditorScroll {
+    pub offset: f64,
+    pub recovery: f64,
+    pub handled: bool,
+    pub stop: bool,
+}
+
+#[derive(Default)]
+pub struct EditorWheel {
+    owned: bool,
+}
+
+impl EditorWheel {
+    pub fn turn(&mut self, offset: f64, limit: f64, delta: f64, phase: u64, momentum: u64, bouncing: bool) -> EditorScroll {
+        let policy = WheelPolicy::event(phase, momentum, true, false, false);
+        let proposed = offset - delta;
+        let mut step = EditorScroll { offset, recovery: f64::NAN, ..Default::default() };
+        if policy.clear_touch {
+            step.offset = clamped(proposed, limit);
+            step.handled = step.offset != offset;
+            step.stop = step.handled;
+            return step;
+        }
+        if policy.touch_down {
+            self.owned = limit > 0.;
+        }
+        if !self.owned {
+            return step;
+        }
+        step.handled = true;
+        if momentum == 0 {
+            step.stop = true;
+            step.offset = if (0.0..=limit).contains(&proposed) {
+                proposed
+            } else {
+                let overshoot = (offset - clamped(offset, limit)).abs();
+                offset - delta * 0.5 / (1. + overshoot / 40.)
+            };
+        } else if !bouncing && (0.0..=limit).contains(&offset) {
+            step.offset = clamped(proposed, limit);
+        }
+        if policy.lifted || policy.momentum_ended {
+            step.recovery = release_bounce(step.offset, limit, 0.);
+        }
+        step
+    }
+}
+
 #[derive(Default)]
 struct Batch {
     amount: f64,
@@ -1121,6 +1171,33 @@ impl Turn<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_wheel_passes_the_whole_gesture_and_only_consumes_legacy_movement() {
+        let mut wheel = EditorWheel::default();
+        assert!(!wheel.turn(0., 0., -4., Phase::MAY_BEGIN.0, 0, false).handled);
+        assert!(!wheel.turn(0., 10., -4., Phase::CHANGED.0, 0, false).handled);
+        assert!(!wheel.turn(0., 10., -4., 0, Phase::BEGAN.0, false).handled);
+        assert!(!wheel.turn(0., 10., 4., 0, 0, false).handled);
+        let step = wheel.turn(0., 10., -20., 0, 0, true);
+        assert!(step.handled && step.stop && step.recovery.is_nan());
+        assert_eq!(step.offset, 10.);
+    }
+
+    #[test]
+    fn editor_wheel_softens_pull_and_recovers_on_release_or_cancellation() {
+        let mut wheel = EditorWheel::default();
+        let pull = wheel.turn(0., 20., 80., Phase::BEGAN.0, 0, true);
+        assert!(pull.handled && pull.stop);
+        assert_eq!(pull.offset, -40.);
+        let lift = wheel.turn(pull.offset, 20., 8., Phase::ENDED.0, 0, false);
+        assert_eq!((lift.offset, lift.recovery), (-42., 0.));
+        let coast = wheel.turn(-12., 20., 10., 0, Phase::CHANGED.0, true);
+        assert!(coast.handled && !coast.stop && coast.recovery.is_nan());
+        assert_eq!(coast.offset, -12.);
+        assert_eq!(wheel.turn(8., 20., -40., 0, Phase::CHANGED.0, false).offset, 20.);
+        assert_eq!(wheel.turn(24., 20., 0., 0, Phase::CANCELLED.0, true).recovery, 20.);
+    }
 
     #[test]
     fn coalescing_keeps_the_reversed_distance_at_edges() {

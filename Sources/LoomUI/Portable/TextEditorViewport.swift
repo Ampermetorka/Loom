@@ -4,11 +4,6 @@ import LoomCore
 import LoomGeometry
 
 extension LoomTextEditor {
-    enum WheelGesture {
-        case owned
-        case passed
-    }
-
     var textOriginY: CGFloat {
         textInset.height - (scrollsWithinBounds ? scrollOffset : 0)
     }
@@ -62,41 +57,18 @@ extension LoomTextEditor {
 
     func handleScrollWheel(_ event: LoomInputEvent) -> Bool {
         guard scrollsWithinBounds else { return false }
-        let legacy = event.eventPhase.isEmpty && event.eventMomentum.isEmpty
-        let begins = event.eventPhase.contains(.began) || event.eventPhase.contains(.mayBegin)
+        let phase = UInt64(event.eventPhase.rawValue), momentum = UInt64(event.eventMomentum.rawValue)
         let maximum = maximumScrollOffset
-        if legacy {
-            let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : lines.typedHeight)
-            let target = min(max(0, scrollOffset - delta), maximum)
-            guard target != scrollOffset else { return false }
-            scroll(to: target)
-            return true
-        }
-        if begins { wheelGesture = maximum > 0 ? .owned : .passed }
-        guard wheelGesture == .owned else { return false }
-        let delta = event.scrollingDeltaY
-        if event.eventMomentum.isEmpty {
-            stopBounce()
-            let proposed = scrollOffset - delta
-            if proposed >= 0, proposed <= maximum {
-                setScrollOffset(proposed)
-            } else {
-                let overshoot = scrollOffset < 0 ? -scrollOffset : max(0, scrollOffset - maximum)
-                setScrollOffset(scrollOffset - delta * 0.5 / (1 + overshoot / 40))
-            }
-        } else if bounceTimer == nil, scrollOffset >= 0, scrollOffset <= maximum {
-            setScrollOffset(min(max(0, scrollOffset - delta), maximum))
-        }
-        let finished = event.eventPhase.contains(.ended) || event.eventPhase.contains(.cancelled) || event.eventMomentum.contains(.ended) || event.eventMomentum.contains(.cancelled)
-        if finished { bounceBack() }
+        let unit = phase == 0 && momentum == 0 && !event.hasPreciseScrollingDeltas ? lines.typedHeight : 1
+        let step = loom_editor_wheel(lines.session, scrollOffset, maximum, event.scrollingDeltaY * unit, phase, momentum, bounceTimer != nil)
+        guard step.handled else { return false }
+        if step.stop { stopBounce() }
+        setScrollOffset(step.offset)
+        if step.recovery.isFinite { bounceBack(to: step.recovery) }
         return true
     }
 
-    func bounceBack() {
-        let recovered = loom_wheel_release(scrollOffset, maximumScrollOffset, 0)
-        guard recovered.isFinite else { return }
-        let target = CGFloat(recovered)
-        guard target != scrollOffset else { return }
+    private func bounceBack(to target: CGFloat) {
         stopBounce()
         let from = scrollOffset
         let start = ProcessInfo.processInfo.systemUptime

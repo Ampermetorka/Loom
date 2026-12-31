@@ -63,6 +63,7 @@ pub struct Editor {
     pub editing: Editing,
     pub marks: loom_runtime::controls::text_checking::Marks,
     pub corrections: Corrections,
+    pub wheel: loom_runtime::controls::native_scroll::EditorWheel,
 }
 
 pub struct Place {
@@ -146,6 +147,7 @@ impl Editor {
             editing: Editing::default(),
             marks: Default::default(),
             corrections: Default::default(),
+            wheel: Default::default(),
         }
     }
 

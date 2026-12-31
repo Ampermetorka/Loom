@@ -109,7 +109,6 @@ public class LoomTextEditor: NSObject {
     var compositionWasReplaced = false
     var reportedContentSize: CGSize?
     var reportedAttachmentFrames: [LoomTextAttachmentFrame] = []
-    var wheelGesture: WheelGesture?
     var bounceTimer: Timer?
 
     init(_ lines: TextEditorLines, history: TextEditorHistory, attributes: [NSAttributedString.Key: Any], substitutions: LoomTextCheckingSession.SubstitutionSettings) {

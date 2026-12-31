@@ -318,6 +318,21 @@ final class TextEditorTests: XCTestCase {
         XCTAssertEqual(editor.revealed, CGRect(x: 10, y: 60, width: 1, height: 20))
     }
 
+    func testWheelKeepsItsOwnerWhenTheDocumentChangesDuringTheGesture() {
+        let editor = GridEditor()
+        editor.size.height = 50
+        editor.scrollsWithinBounds = true
+        XCTAssertFalse(editor.handleScrollWheel(InputEventStub(phase: .began)))
+        editor.type("1\n2\n3\n4")
+        XCTAssertFalse(editor.handleScrollWheel(InputEventStub(dy: 2, momentum: .began)))
+        XCTAssertTrue(editor.handleScrollWheel(InputEventStub(dy: 1, precise: false)))
+        XCTAssertEqual(editor.scrollOffset, 10)
+        XCTAssertTrue(editor.handleScrollWheel(InputEventStub(phase: .began)))
+        editor.setAttributedText(NSAttributedString(string: "1"))
+        XCTAssertTrue(editor.handleScrollWheel(InputEventStub(momentum: .ended)))
+        XCTAssertEqual(editor.scrollOffset, 0)
+    }
+
     func testAMisspelledWordIsMarkedWhenTheCaretLeavesIt() {
         let editor = GridEditor(columns: 20)
         editor.isContinuousSpellCheckingEnabled = true

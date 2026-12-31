@@ -2,6 +2,19 @@ use super::*;
 
 const DEFLATE: u32 = 0;
 
+#[test]
+fn a_retained_drawing_leaves_the_wheel_with_the_live_editor() {
+    use loom_motion::Phase;
+    let old = crate::text_editor::open(0, &[]).id;
+    assert!(loom_editor_wheel(old, 0., 20., -5., Phase::BEGAN.0, 0, false).handled);
+    let live = crate::text_editor::open(old, &[]).id;
+    let coast = |id| loom_editor_wheel(id, 5., 20., -2., 0, Phase::CHANGED.0, false);
+    assert!(!coast(old).handled);
+    assert_eq!(coast(live).offset, 7.);
+    assert!(loom_bridge_free(old));
+    assert!(loom_bridge_free(live));
+}
+
 fn checked(speller: u64, text: &str) -> Vec<u32> {
     let letters = text.encode_utf16().collect::<Vec<u16>>();
     numbers(loom_spelling_check(speller, letters.as_ptr(), letters.len(), 0, letters.len(), usize::MAX, usize::MAX, u64::MAX, true, 0))

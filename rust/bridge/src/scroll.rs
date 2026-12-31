@@ -1,6 +1,6 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, find, keep, with};
 use loom_motion::{Edges, GlideFrames, GlidePlan, GlideSamples};
-pub use loom_runtime::controls::native_scroll::release_bounce;
+pub use loom_runtime::controls::native_scroll::EditorScroll;
 use loom_runtime::controls::{
     paging::{self, Paging},
     Point,
