@@ -42,6 +42,18 @@ VStack { Text("\(n)").counter() }"#, false, |stage| {
 }
 
 #[test]
+fn a_counter_rolls_beside_letters_of_any_language() {
+    for rest in [" ab", " комментария", " ük", "\u{a0}000", " टिप्पणियाँ", "条评论", "\u{2212}"] {
+        run(&format!("state n = 3\nVStack {{ Text(\"\\(n){rest}\").counter() }}"), false, |stage| {
+            stage.paint(1., &[]);
+            stage.paint(4., &[(0, Int(4))]);
+            let moving: Vec<_> = stage.roll().unwrap().glyphs(4.1).filter(|glyph| glyph.pose.offset != 0.).map(|glyph| glyph.text.to_owned()).collect();
+            assert_eq!(moving, ["3", "4"], "{rest}");
+        });
+    }
+}
+
+#[test]
 fn a_counter_keeps_its_place_when_its_view_moves_again() {
     let source = r#"state n = 128
 VStack { Text("\(n)").counter().frame(width: n == 129 ? 40 : 20).animation(duration: 1, curve: "linear") }.fillWidth()"#;

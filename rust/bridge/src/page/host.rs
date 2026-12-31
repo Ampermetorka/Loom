@@ -1238,6 +1238,22 @@ pub(crate) mod tests {
             assert!(answer(request, Some(&w.0)));
             return;
         }
+        // Hosts from 1000 on place as many carets as their number says, those from 2000 on with a step back.
+        if kind == LINE_CARETS && host >= 1000 {
+            let mut places: Vec<_> = (0..host % 1000).map(|at| at as f64 * 8.).collect();
+            if host >= 2000 {
+                places.swap(3, 4);
+            }
+            let width = places.len() as f64 * 8.;
+            w.byte(6).unwrap();
+            w.count(places.len() + 2).unwrap();
+            for value in [width, 16.].into_iter().chain(places) {
+                w.byte(4).unwrap();
+                w.floats(&[value]).unwrap();
+            }
+            assert!(answer(request, Some(&w.0)));
+            return;
+        }
         if kind == TRANSLATION && host == 17 {
             assert!(answer(request, Some(b"word")));
             return;

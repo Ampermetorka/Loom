@@ -1,7 +1,7 @@
 use super::{Frame, Map, Node, Place, Snapshot, Style, Tree};
 use crate::page::{ControlResources, host::counter_text};
-use loom_runtime::display::{Loop, LoopPart, RollTiming};
-use loom_motion::{COUNTER_ROLL, ContentPose, CounterSegment, CurveKind, RollingDigit, is_nondecreasing};
+use loom_runtime::display::{Loop, LoopPart, RollTiming, contains_right_to_left};
+use loom_motion::{COUNTER_ROLL, ContentPose, CounterSegment, CurveKind, RollingDigit, digit, is_nondecreasing};
 
 const DIGIT: u32 = 512;
 const DECREASING: u32 = 1024;
@@ -16,6 +16,27 @@ pub(super) fn transition(old: &Node, new: &Node) -> Option<Style> {
     let direction = if new.style.flags & DECREASING != 0 { -1. } else { 1. };
     let pose = ContentPose::away(direction);
     Some(Style { color, args: [COUNTER_ROLL.duration, pose.offset, pose.scale, pose.opacity, 0., 0.], ..Style::default() })
+}
+
+/// The places where a text with letters outside ASCII is cut: beside a digit, and in a separate
+/// count wherever two letters don't meet. Letters stay together, since many scripts join them.
+fn breaks(text: &str, whole: bool) -> Vec<usize> {
+    let mut at = 0;
+    let mut before = None;
+    let mut found = Vec::new();
+    for character in loom_strings::characters(text) {
+        let mut letters = character.chars();
+        let first = letters.next();
+        let is_digit = letters.next().is_none() && first.and_then(digit).is_some();
+        let is_letter = first.is_some_and(char::is_alphabetic);
+        if let Some((was_digit, was_letter)) = before.replace((is_digit, is_letter))
+            && if whole { was_digit || is_digit } else { !(was_letter && is_letter) }
+        {
+            found.push(at);
+        }
+        at += character.len();
+    }
+    found
 }
 
 struct Glyph {
@@ -66,7 +87,7 @@ impl Cache {
         turns: Option<u32>,
     ) -> Option<&mut Run> {
         if text.encode_utf16().take(129).count() > 128
-            || turns.is_none() && (!text.is_ascii() || text.len() < 2)
+            || turns.is_none() && (text.len() < 2 || contains_right_to_left(text))
         {
             return None;
         }
@@ -92,9 +113,14 @@ impl Cache {
             count()
         };
         let whole = count == text;
-        let breaks: Vec<_> = (1..text.len())
-            .filter(|&i| !whole || text.as_bytes()[i - 1..=i].iter().any(u8::is_ascii_digit))
-            .collect();
+        let plain = turns.is_some() || text.is_ascii();
+        let breaks = if plain {
+            (1..text.len())
+                .filter(|&i| !whole || text.as_bytes()[i - 1..=i].iter().any(u8::is_ascii_digit))
+                .collect()
+        } else {
+            breaks(text, whole)
+        };
         let pieces = loom_motion::segments(text, &count, &breaks);
         if pieces.len() < 2 && turns.is_none() {
             return None;
@@ -105,7 +131,7 @@ impl Cache {
         };
         if edges.len() != text.encode_utf16().count()
             || *height <= 0.
-            || edges.windows(2).any(|w| w[0] > w[1])
+            || plain && edges.windows(2).any(|w| w[0] > w[1])
         {
             return None;
         }
@@ -119,6 +145,10 @@ impl Cache {
             byte += piece.text.len();
             from += piece.text.encode_utf16().count();
             let advance = edges.get(from).unwrap_or(width) - edge;
+            // Inside a letter with marks the places may go back, between the pieces they may not.
+            if !plain && advance < 0. {
+                return None;
+            }
             let bytes = counter_text(page, instance, &piece.text, Some(edge - at))?;
             glyphs.push(Glyph {
                 bytes,
@@ -387,6 +417,114 @@ fn only_changed_digits_roll_and_carries_keep_the_direction_of_the_whole_count() 
         presenter.previous = tree;
     }
     assert!(crate::free(page));
+}
+
+/// The labels and the rolls of a counter that goes from one text to the other, and how often the page asked for a frame.
+#[cfg(test)]
+fn turned(old: &str, new: &str, count: &str, host: u64) -> (Vec<String>, Vec<f64>, usize) {
+    use super::Presenter;
+    use crate::page::{Output, host::tests::hosted_document, motion_tests, step};
+    let document = motion_tests::test_document(&format!(r#"
+        state high = false
+        Text(high ? "{new}" : "{old}").counter({count}).frame(width: 600)
+    "#));
+    let page = motion_tests::hosted(hosted_document(&document, host + old.encode_utf16().count() as u64));
+    let mut presenter = Presenter::default();
+    let (mut names, mut rolls, mut wakes) = (Vec::new(), Vec::new(), 0);
+    for high in [Some(false), Some(true), None, None] {
+        let packet = motion_tests::packet(high, None);
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        let tree = crate::page::with_display(page, |s, labels| {
+            wakes += usize::from(s.moves_on);
+            presenter.collect_frame(s, 2., &mut None, Some(labels))
+        }).flatten().unwrap();
+        rolls.extend(presenter.previous.nodes.iter().zip(&tree.nodes)
+            .filter_map(|((_, old), (_, new))| transition(old, new).map(|roll| roll.args[1])));
+        names = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.style.kind == 9).map(|n| n.name.clone()).collect();
+        presenter.previous = tree;
+    }
+    assert!(crate::free(page));
+    (names, rolls, wakes)
+}
+
+#[test]
+fn digits_roll_beside_letters_of_any_language_and_the_words_stay_whole() {
+    for (old, new, pieces, rolls) in [
+        ("3 comments", "4 comments", &["4", " comments"][..], &[0.6][..]),
+        ("3 комментария", "4 комментария", &["4", " комментария"], &[0.6]),
+        ("12 комментариев", "11 комментариев", &["1", "1", " комментариев"], &[-0.6]),
+        ("3 ük", "4 ük", &["4", " ük"], &[0.6]),
+        ("1\u{a0}239", "1\u{a0}240", &["1", "\u{a0}", "2", "4", "0"], &[0.6, 0.6]),
+        ("\u{2212}123", "\u{2212}124", &["\u{2212}", "1", "2", "4"], &[-0.6]),
+        ("3条评论", "4条评论", &["4", "条评论"], &[0.6]),
+        ("3 टिप्पणियाँ", "4 टिप्पणियाँ", &["4", " टिप्पणियाँ"], &[0.6]),
+        ("३ टिप्पणियाँ", "४ टिप्पणियाँ", &["४", " टिप्पणियाँ"], &[0.6]),
+        ("e\u{301}3e\u{301}", "e\u{301}4e\u{301}", &["e\u{301}", "4", "e\u{301}"], &[0.6]),
+        ("🇷🇺3👨‍👩‍👧", "🇷🇺4👨‍👩‍👧", &["🇷🇺", "4", "👨‍👩‍👧"], &[0.6]),
+    ] {
+        // The second host steps back inside a word, as a letter with marks does.
+        for host in [1000, 2000] {
+            if host == 2000 && !new.ends_with("टिप्पणियाँ") {
+                continue;
+            }
+            let (names, found, wakes) = turned(old, new, "", host);
+            assert_eq!(names, pieces, "{new}");
+            assert_eq!(found, rolls, "{new}");
+            assert_eq!(wakes, 0, "{new}");
+        }
+    }
+}
+
+#[test]
+fn a_text_that_cannot_be_cut_stays_one_label() {
+    for (old, new) in [
+        ("3 تعليقات", "4 تعليقات"),
+        ("٣ تعليقات", "٤ تعليقات"),
+        ("3 תגובות", "4 תגובות"),
+        ("\u{200f}3 a", "\u{200f}4 a"),
+        ("3\u{fe0f}\u{20e3}é", "4\u{fe0f}\u{20e3}é"),
+    ] {
+        let (names, rolls, wakes) = turned(old, new, "", 1000);
+        assert_eq!((names, rolls, wakes), (vec![new.to_owned()], vec![], 0), "{new}");
+    }
+    // A place that goes back between two pieces.
+    assert_eq!(turned("1234é", "1235é", "", 2000).0, ["1235é"]);
+}
+
+#[test]
+fn a_separate_count_rolls_and_never_divides_joined_letters() {
+    let counted = |old: &str, new: &str, a: &str, b: &str| turned(old, new, &format!(r#"count: high ? "{b}" : "{a}""#), 1000);
+    let (names, rolls, wakes) = counted("Ещё 12 тыс. é", "Ещё 13 тыс. é", "12 тыс.", "13 тыс.");
+    assert_eq!(names, ["Ещё ", "1", "3", " ", "тыс", ".", " é"]);
+    assert_eq!((rolls, wakes), (vec![0.6], 0));
+    // The count ends inside a word, so the text stays whole.
+    let (names, rolls, _) = counted("Уже 12раз", "Уже 13раз", "12р", "13р");
+    assert_eq!((names, rolls), (vec!["Уже 13раз".to_owned()], vec![]));
+}
+
+#[test]
+fn cuts_stand_only_between_whole_characters() {
+    let parts = [
+        "3", "12", "٣", "३", " ", "\u{a0}", ".", "\u{2212}", "é", "e\u{301}", "й", "и\u{306}", "क्षि", "टिप्पणी", "กำ", "한", "\u{1112}\u{1161}\u{11ab}",
+        "👍🏽", "🇷🇺", "👨‍👩‍👧", "3\u{fe0f}\u{20e3}", "\u{301}", "\u{200d}", "\u{fe0f}", "🇷", "\u{0}", "𝟛", "ش", "ß",
+    ];
+    for a in parts {
+        for b in parts {
+            for c in parts {
+                let text = format!("{a}{b}{c}");
+                let mut ends: Vec<_> = loom_strings::characters(&text).map(str::len).scan(0, |at, n| { *at += n; Some(*at) }).collect();
+                ends.pop();
+                for whole in [true, false] {
+                    let cuts = breaks(&text, whole);
+                    assert!(cuts.iter().all(|cut| ends.contains(cut)), "{text:?} {cuts:?}");
+                    for count in [text.as_str(), a, b, c] {
+                        let pieces = loom_motion::segments(&text, count, &cuts);
+                        assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<String>(), text);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
