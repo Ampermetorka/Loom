@@ -9,7 +9,6 @@ public extension Loom3D {
         guard !installed else { return }
         installed = true
         LoomPlugins.sceneModel = { name, complete in
-            if let data = ModelLibrary.payload(name) { return complete(data) }
             guard let load = Loom3D.modelLoader else { return complete(nil) }
             load(name, complete)
         }

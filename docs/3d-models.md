@@ -32,7 +32,7 @@ Scene3D(camera: .perspective(fov: 45, position: [0, 2.2, 5], target: [0, 1, 0]))
 }.frame(height: 420)
 ```
 
-`hero.usdz` here is the engine's demo character: a host or test makes it available with `ModelLibrary.registerPayload(name: "hero.usdz", data: DemoCharacter3D.payload().encoded())`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
+`hero.usdz` here is the engine's demo character: a host or test makes it available by answering `Loom3D.modelLoader` for that name with `DemoCharacter3D.payload().encoded()`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
 
 ## Pipeline
 
@@ -56,9 +56,7 @@ model in the page's Rust library (shared, cached) ──▶ player (per node) �
 | API | Use |
 |---|---|
 | `LoomView(…, models:)` (a `LoomModelAssetSource`: `modelAssetScope`, `modelPayloadData(named:)`) | Per-view source, set when the view is created; used for plugin packages. When set, it is the only source for that view; assets are cached under its scope (a package digest, for example). |
-| `ModelLibrary.registerPayload(name:data:)` | Registers a model for app-trusted documents. |
 | `Loom3D.modelLoader` | Asynchronous loader for app-trusted documents: called with a name, answers with payload bytes. At most 64 requests per scene; the scene redraws when the model arrives. LoomDesktop asks it too. |
-| `ModelLibrary.unregister(name:)` | Removes a registration. |
 
 Model names are 1–200 bytes. Below app trust, a view without a `models` source resolves no models.
 

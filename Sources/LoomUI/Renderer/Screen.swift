@@ -34,7 +34,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let data = scenes?.models?.modelPayloadData(named: name) { return deliver(data) }
         guard trust == .app else { return }
-        if let data = ModelLibrary.payload(name) { deliver(data) } else { Loom3D.modelLoader?(name, deliver) }
+        Loom3D.modelLoader?(name, deliver)
     }
 
     private func resourceOwner(_ handle: UInt64) -> Screen? {
