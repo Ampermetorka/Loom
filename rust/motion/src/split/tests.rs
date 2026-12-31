@@ -424,6 +424,66 @@ fn a_point_is_told_from_the_side_of_the_list() {
     assert_eq!(scene.split.resize_point(point), Point { x: 380., y: 3. });
 }
 
+#[test]
+fn opted_in_drags_tell_the_list_width_but_fold_at_the_pointer() {
+    let minimums = Some(ColumnMinimums { list: 300., content: 380. });
+    let resize = |x| Act::Resize(Point { x, y: 87. });
+    for (width, limits, rail, collapsed, pointer, expected) in [
+        (1000., None, false, false, 420.5, vec![resize(420.5)]),
+        (1000., minimums, false, false, 420.5, vec![resize(421.)]),
+        (650., minimums, false, false, 600., vec![resize(270.)]),
+        (1000., minimums, true, false, 489.5, vec![resize(421.)]),
+        (1000., minimums, true, false, 250., vec![resize(530.)]),
+        (1000., minimums, true, false, 810., vec![resize(300.), Act::Fold(true)]),
+        (1000., minimums, true, true, 800., vec![Act::Fold(false)]),
+    ] {
+        let mut scene = Scene::dual(width, 300.);
+        if rail {
+            scene.rail(90., 56., false);
+        }
+        scene.change(|host| {
+            host.column_minimums = limits;
+            host.right_to_left = rail;
+            host.folds = collapsed;
+        });
+        scene.lay_out();
+        let grab = Point { x: 5., y: 100. };
+        scene.tell(Ask::Drag(Drag { begins: true, grab, ..Drag::default() }, true));
+        let moved = Point { x: pointer - (scene.split.handle().min_x() + grab.x), y: -13. };
+        let acts = scene.tell(Ask::Drag(Drag { moved, ..Drag::default() }, true));
+        let resize_and_fold: Vec<_> =
+            acts.into_iter().filter(|act| matches!(act, Act::Resize(_) | Act::Fold(_))).collect();
+        assert_eq!(resize_and_fold, expected, "{width} {rail} {collapsed} {pointer}");
+    }
+}
+
+#[test]
+fn the_resize_cursor_keeps_its_direction_and_reserves_the_content_minimum() {
+    for (trails, rtl) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut scene = Scene::dual(1000., 300.);
+        scene.change(|host| {
+            host.list_trails = trails;
+            host.right_to_left = rtl;
+        });
+        let on_right = trails != rtl;
+        let cursor = |scene: &Scene, logical_x| {
+            let x = if on_right { 1000. - logical_x } else { logical_x };
+            scene.split.resize_cursor(scene.split.resize_point(Point { x, y: 3. }))
+        };
+        assert_eq!(cursor(&scene, 620.), (true, !on_right));
+        scene.change(|host| host.column_minimums = Some(ColumnMinimums { list: 300., content: 380. }));
+        assert_eq!(cursor(&scene, 619.5), (true, !on_right));
+        assert_eq!(cursor(&scene, 620.), (false, !on_right));
+        assert_eq!(cursor(&scene, 620.5), (false, !on_right));
+        scene.split.set_mode(Mode::Minimized);
+        assert_eq!(cursor(&scene, 619.5), (true, on_right));
+        scene.change(|host| host.folds = true);
+        assert_eq!(cursor(&scene, 619.5), (false, on_right));
+        scene.change(|host| host.column_minimums = None);
+        assert_eq!(cursor(&scene, 620.), (true, on_right));
+    }
+}
+
 fn folds_at(x: f64, mode: Mode, host: Host, rail: Option<(bool, f64, f64)>) -> Option<bool> {
     let mut scene = Scene::dual(1000., 300.);
     scene.change(|own| (own.list_trails, own.right_to_left) = (host.list_trails, host.right_to_left));
@@ -1081,6 +1141,7 @@ fn a_pane_that_closes_during_a_resize_is_told_everything_once() {
     told.extend(scene.tell(Ask::Drag(Drag { begins: false, moved, ..Drag::default() }, true)));
     told.extend(scene.lay_out());
     told.extend(scene.tell(Ask::Release));
+    assert_eq!(scene.tell(Ask::Release), []);
     told.extend(scene.lay_out());
     let told = without_drawing(told);
     let expected = [
@@ -1093,7 +1154,6 @@ fn a_pane_that_closes_during_a_resize_is_told_everything_once() {
         Act::Resize(Point { x: 335., y: 0. }),
         unmount(9, |removal| removal.animated = true),
         Act::Forget(9),
-        Act::Release,
         Act::EndResize,
     ];
     assert_eq!(told, expected);

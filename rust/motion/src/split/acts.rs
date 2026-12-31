@@ -1,6 +1,6 @@
 use super::{
     Accessory, Docked, Drag, Drawing, Host, Insets, Mode, Point, Proportion, Rect, Request, Size, Split, Step,
-    TrailingHost,
+    TrailingHost, max, min,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,7 +28,6 @@ pub enum Act {
     Cursor,
     Resize(Point),
     Fold(bool),
-    Release,
     Forget(u64),
 }
 
@@ -106,7 +105,6 @@ impl Split {
             Ask::Drag(drag, is_allowed) => self.drag_acts(drag, is_allowed),
             Ask::Release => {
                 if self.release() {
-                    self.acts.push(Act::Release);
                     self.finish_steps(false);
                     self.draw_acts();
                 }
@@ -304,8 +302,18 @@ impl Split {
             self.acts.push(Act::Cursor);
         }
         if dragged.resizes {
-            self.acts.push(Act::Resize(dragged.point));
-            self.acts.extend(self.folds_at(dragged.point.x).map(Act::Fold));
+            let raw = dragged.point;
+            match self.host.column_minimums {
+                Some(minimums) if !self.host.folds => {
+                    let fixed = self.fixed_leading_width();
+                    let maximum = self.host.size.width - minimums.content - fixed;
+                    let width = min(max(raw.x - fixed, minimums.list), maximum);
+                    self.acts.push(Act::Resize(Point { x: width.round(), y: raw.y }));
+                }
+                Some(_) => {}
+                None => self.acts.push(Act::Resize(raw)),
+            }
+            self.acts.extend(self.folds_at(raw.x).map(Act::Fold));
         }
     }
 

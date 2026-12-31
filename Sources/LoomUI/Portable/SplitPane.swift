@@ -81,12 +81,10 @@ public protocol LoomSplitDelegate: AnyObject {
     func splitViewIsCanMinimisize() -> Bool
     func splitViewShouldResize(at point: CGPoint)
     func splitResizeCursor(at point: CGPoint) -> LoomSplitCursor?
-    func splitViewDidEndResize()
 }
 
 public extension LoomSplitDelegate {
     func splitViewIsCanMinimisize() -> Bool { false }
     func splitViewShouldResize(at point: CGPoint) {}
     func splitResizeCursor(at point: CGPoint) -> LoomSplitCursor? { nil }
-    func splitViewDidEndResize() {}
 }

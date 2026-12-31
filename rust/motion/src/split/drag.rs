@@ -1,5 +1,11 @@
 use super::{Mode, Point, Rect, Split, Step, max};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnMinimums {
+    pub list: f64,
+    pub content: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drag {
     pub begins: bool,
@@ -45,6 +51,15 @@ impl Split {
         }
         let accessory = self.accessory_width(self.mode == Mode::Minimized);
         Point { x: self.host.size.width - point.x + self.fixed_leading_width() - accessory, y: point.y }
+    }
+
+    pub fn resize_cursor(&self, point: Point) -> (bool, bool) {
+        let offers_cursor = self
+            .host
+            .column_minimums
+            .is_none_or(|minimums| !self.host.folds && self.host.size.width - point.x > minimums.content);
+        let points_left = (self.mode == Mode::Minimized) == self.list_on_right();
+        (offers_cursor, points_left)
     }
 
     pub(super) fn drag(&mut self, drag: Drag, is_allowed: bool) -> Dragged {

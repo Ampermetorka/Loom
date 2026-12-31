@@ -489,13 +489,7 @@ extension LoomSplit.Host {
 }
 
 extension LoomSplit {
-    public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        get { rightToLeft ? .rightToLeft : .leftToRight }
-        set {
-            host.explicitRightToLeft = newValue == .rightToLeft
-            needsLayout = true
-        }
-    }
+    public typealias LayoutDirection = NSUserInterfaceLayoutDirection
 
     func configurePlatformHost() {
         view.userInterfaceLayoutDirection = .leftToRight

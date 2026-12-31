@@ -28,6 +28,7 @@ public final class LoomSplit {
 
     public let view: LoomView
     public weak var delegate: LoomSplitDelegate?
+    public var columnMinimums: (list: CGFloat, content: CGFloat)?
     public var mustMinimisize = false
     public var canChangeState = true
     public var sidebarSide: LoomSplitSidebarSide = .leading { didSet { if oldValue != sidebarSide { needsLayout = true } } }
@@ -113,13 +114,16 @@ public final class LoomSplit {
         (ask.kind, ask.pane) = (kind, pane)
         fill(&ask)
         let host = LoomSplitHost(
-            width: frame.width, height: frame.height, now: clockNow?() ?? .nan, folds: mustMinimisize, changes: canChangeState,
+            width: frame.width, height: frame.height, now: clockNow?() ?? .nan,
+            list_minimum: Double(columnMinimums?.list ?? 0), content_minimum: Double(columnMinimums?.content ?? 0),
+            folds: mustMinimisize, changes: canChangeState,
             hides_list: collapseToSingle, list_trails: sidebarSide == .trailing, right_to_left: rightToLeft, resizes: view.inLiveResize,
             reduces_motion: Host.reducesMotion, has_window: window != nil, is_shown: animationsVisible, awaits_layout: needsLayout, has_owner: trailingOwner != nil,
             dock_insets: docked[plan.docked].map { LoomSplitInsets($0.pane.splitPaneInsets) } ?? LoomSplitInsets())
         let panes = insets ? entries.map { $0.pane.map { LoomSplitInsets($0.splitPaneInsets) } ?? LoomSplitInsets() } : []
         return split.use {
             plan = loom_split_tell($0, view.runtime.handle?.id ?? 0, host, ask, panes, panes.count)
+            guard plan.act_count > 0 else { return [] }
             var acts = [LoomSplitAct](repeating: LoomSplitAct(), count: plan.act_count)
             return loom_split_acts($0, &acts, acts.count) ? acts : []
         }
@@ -199,7 +203,6 @@ public final class LoomSplit {
         case LOOM_SPLIT_CURSOR: showResizeCursor()
         case LOOM_SPLIT_RESIZE: delegate?.splitViewShouldResize(at: CGPoint(x: act.frame.x, y: act.frame.y))
         case LOOM_SPLIT_FOLD: slide(animated: true, folds: true, act.is_on ? needMinimisize : needFullsize)
-        case LOOM_SPLIT_RELEASE: delegate?.splitViewDidEndResize()
         case LOOM_SPLIT_FORGET: docked[act.pane] = nil
         default: break
         }
@@ -358,13 +361,15 @@ public final class LoomSplit {
         switch name {
         case "step": step()
         case "dismiss": docked[plan.current]?.pane.splitPaneDismissOverlay()
-        case "drag" where arguments.count >= 6 && !arguments[0].isTruthy:
-            let numbers = arguments[2...5].map { $0.asFiniteDouble ?? 0 }, allowed = delegate?.splitViewIsCanMinimisize() == true
-            tell(LOOM_SPLIT_ASK_DRAG) {
-                $0.frame = LoomControlRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
-                ($0.animated, $0.is_on) = (arguments[1].isTruthy, allowed)
+        case "grab" where arguments.count == 4, "drag" where arguments.count == 2:
+            let allowed = delegate?.splitViewIsCanMinimisize() == true
+            tell(LOOM_SPLIT_ASK_DRAG, insets: columnMinimums != nil) {
+                $0.is_on = allowed
+                $0.animated = name == "grab"
+                if $0.animated { ($0.frame.x, $0.frame.y) = (arguments[2].asFiniteDouble ?? 0, arguments[3].asFiniteDouble ?? 0) }
+                ($0.frame.width, $0.frame.height) = (arguments[0].asFiniteDouble ?? 0, arguments[1].asFiniteDouble ?? 0)
             }
-        case "release", "drag" where arguments.count >= 6: tell(LOOM_SPLIT_ASK_RELEASE)
+        case "release": tell(LOOM_SPLIT_ASK_RELEASE)
         default: break
         }
     }
@@ -440,7 +445,8 @@ extension LoomSplit {
 
     var resizeCursor: LoomSplitCursor {
         let plan = look()
-        return delegate?.splitResizeCursor(at: CGPoint(x: plan.resize_x, y: plan.resize_y)) ?? ((state == .minimisize) == plan.list_on_right ? Host.leftCursor : Host.rightCursor)
+        if plan.asks_cursor, let cursor = delegate?.splitResizeCursor(at: CGPoint(x: plan.resize_x, y: plan.resize_y)) { return cursor }
+        return plan.cursor_left ? Host.leftCursor : Host.rightCursor
     }
 
     final class Host {
@@ -457,6 +463,14 @@ extension LoomSplit {
     }
 
     var rightToLeft: Bool { host.explicitRightToLeft ?? LoomView.interfaceRightToLeft }
+
+    public var userInterfaceLayoutDirection: LayoutDirection {
+        get { rightToLeft ? .rightToLeft : .leftToRight }
+        set {
+            host.explicitRightToLeft = newValue == .rightToLeft
+            needsLayout = true
+        }
+    }
 
     public var isHidden: Bool {
         get { view.isHidden }

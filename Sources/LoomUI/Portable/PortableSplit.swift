@@ -21,13 +21,7 @@ extension LoomSplit.Host {
 }
 
 extension LoomSplit {
-    public var userInterfaceLayoutDirection: LoomInterfaceDirection {
-        get { rightToLeft ? .rightToLeft : .leftToRight }
-        set {
-            host.explicitRightToLeft = newValue == .rightToLeft
-            needsLayout = true
-        }
-    }
+    public typealias LayoutDirection = LoomInterfaceDirection
 
     func configurePlatformHost() {
         view.setPointerCursor { [weak self] point in self?.hoverCursor(at: point) }

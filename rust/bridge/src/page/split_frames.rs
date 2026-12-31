@@ -1,6 +1,16 @@
-use super::{accessibility_in, input::{list, number, packet, text}, motion, stage::Stage};
-use crate::split::{self, LoomSplitAct, LoomSplitAsk, LoomSplitHost, LoomSplitInsets, LoomSplitPlan};
-use loom_runtime::{model::Frame, session::Input::{Bool, Double, Int, List, Record, Text as Words}};
+use super::{
+    accessibility_in,
+    input::{list, number, packet, text},
+    motion,
+    stage::Stage,
+};
+use crate::split::{
+    self, LoomSplitAct, LoomSplitAsk, LoomSplitHost, LoomSplitInsets, LoomSplitPlan,
+};
+use loom_runtime::{
+    model::Frame,
+    session::Input::{Bool, Double, Int, List, Null, Record, Text as Words},
+};
 
 const SPLIT: &str = include_str!("../../../compiler/plans/SplitLayout.loom");
 const LIVE: LoomSplitInsets = LoomSplitInsets { top: 0., leading: 0., bottom: 0., trailing: 0., is_live: true };
@@ -70,6 +80,62 @@ fn the_page_places_the_panes_and_rests() {
     assert_eq!(window.stage.draw(0., &[]), None);
     assert_eq!((window.list(), window.steps()), (Frame { x: 0., y: 0., width: 300., height: 300. }, 0));
     assert!(!window.moves());
+}
+
+#[test]
+fn the_divider_reports_one_grab_then_movement_and_release() {
+    let mut window = Window::open(0.);
+    window.tell(LoomSplitAsk {
+        kind: 4,
+        mode: 1,
+        ..Default::default()
+    });
+    window.lay_out();
+    window.stage.draw(0., &[]);
+    let stage = &window.stage;
+    let press = |point: [f64; 2]| {
+        let [x, y] = point.map(Double);
+        stage
+            .events(point, &[&[Int(0), x, y, Int(1)], &[Int(17), x, y]])
+            .1
+    };
+    let move_pointer = |point: [f64; 2]| {
+        let [x, y] = point.map(Double);
+        stage
+            .events(
+                point,
+                &[
+                    &[Int(18), x, y, Double(3.), Int(0)],
+                    &[Int(6), x, y, Double(3.)],
+                ],
+            )
+            .1
+    };
+    let release = |point: [f64; 2]| {
+        let [x, y] = point.map(Double);
+        stage
+            .events(
+                point,
+                &[
+                    &[Int(19), x, y, Double(3.), Int(0)],
+                    &[Int(1), x, y, Null, Bool(false)],
+                ],
+            )
+            .1
+    };
+
+    let divider = [300., 100.];
+    assert!(press(divider).is_empty());
+    assert_eq!(move_pointer([318., 107.]), ["grab 18 7 5 100"]);
+    assert_eq!(move_pointer([1020., 114.]), ["drag 720 14"]);
+    assert_eq!(move_pointer(divider), ["drag 0 0"]);
+    assert_eq!(release(divider), ["release"]);
+    assert!(press(divider).is_empty());
+    assert_eq!(release(divider), ["release"]);
+
+    assert!(press([200., 100.]).is_empty());
+    assert!(move_pointer(divider).is_empty());
+    assert!(release(divider).is_empty());
 }
 
 #[test]

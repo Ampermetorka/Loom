@@ -19,7 +19,11 @@ ZStack(alignment: .topLeading) {
     }
     if view.handle != nil {
         Rect().frame(width: view.handle[2], height: view.handle[3]).offset(x: view.handle[0], y: view.handle[1])
-            .accessibility(role: "none").dragThreshold(0).onDrag { emit("drag", ended, began, x, y, dx, dy) }.onTap { emit("release") }.aboveNatives().id("handle")
+            .accessibility(role: "none").dragThreshold(0).onDrag {
+                if ended { emit("release") }
+                else if began { emit("grab", dx, dy, x, y) }
+                else { emit("drag", dx, dy) }
+            }.onTap { emit("release") }.aboveNatives().id("handle")
     }
     if view.trailing != nil {
         Media("trailing").frame(width: view.trailing[2], height: view.trailing[3]).offset(x: view.trailing[0], y: view.trailing[1])

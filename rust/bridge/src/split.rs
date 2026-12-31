@@ -1,7 +1,10 @@
 use crate::{LoomBridgeAnswer, find, keep, scroll::ControlRect};
 use loom_motion::{
     Insets, Point, Rect, Size,
-    split::{Accessory, Act, Ask, Docked, Drag, Drawing, Host, Mode, Proportion, Request, Split, Tokens, TrailingHost},
+    split::{
+        Accessory, Act, Ask, ColumnMinimums, Docked, Drag, Drawing, Host, Mode, Proportion,
+        Request, Split, Tokens, TrailingHost,
+    },
 };
 use loom_runtime::{
     document::Document,
@@ -18,6 +21,8 @@ pub struct LoomSplitHost {
     pub(crate) width: f64,
     pub(crate) height: f64,
     pub(crate) now: f64,
+    pub(crate) list_minimum: f64,
+    pub(crate) content_minimum: f64,
     pub(crate) folds: bool,
     pub(crate) changes: bool,
     pub(crate) hides_list: bool,
@@ -34,7 +39,10 @@ pub struct LoomSplitHost {
 
 impl From<LoomSplitHost> for Host {
     fn from(host: LoomSplitHost) -> Self {
+        let (list, content) = (host.list_minimum, host.content_minimum);
         Self {
+            column_minimums: (list.is_finite() && content.is_finite() && list > 0. && content > 0.)
+                .then_some(ColumnMinimums { list, content }),
             size: Size { width: host.width, height: host.height },
             now: host.now,
             folds: host.folds,
@@ -239,7 +247,6 @@ impl From<Act> for LoomSplitAct {
                 Self { frame: ControlRect { x: point.x, y: point.y, ..Default::default() }, ..make(23) }
             }
             Act::Fold(is_on) => Self { is_on, ..make(24) },
-            Act::Release => make(25),
         }
     }
 }
@@ -266,7 +273,8 @@ pub struct LoomSplitPlan {
     pub(crate) has_handle: bool,
     pub(crate) has_slot: bool,
     pub(crate) has_backdrop: bool,
-    pub(crate) list_on_right: bool,
+    pub(crate) asks_cursor: bool,
+    pub(crate) cursor_left: bool,
 }
 
 const MODES: [Mode; 5] = [Mode::None, Mode::Single, Mode::Dual, Mode::Triple, Mode::Minimized];
@@ -418,6 +426,7 @@ fn plan(split: &Split) -> LoomSplitPlan {
     let (slot, backdrop) = (split.slot(), split.backdrop());
     let handle = rect(split.handle());
     let resize = split.resize_point(Point { x: handle.x + handle.width / 2., y: handle.y + handle.height / 2. });
+    let (asks_cursor, cursor_left) = split.resize_cursor(resize);
     LoomSplitPlan {
         handle,
         slot: slot.map(rect).unwrap_or_default(),
@@ -438,7 +447,8 @@ fn plan(split: &Split) -> LoomSplitPlan {
         has_handle: split.mode().has_handle(),
         has_slot: slot.is_some(),
         has_backdrop: backdrop.is_some(),
-        list_on_right: split.list_on_right(),
+        asks_cursor,
+        cursor_left,
     }
 }
 
@@ -473,6 +483,8 @@ pub(crate) mod tests {
             width: 1000.,
             height: 300.,
             now: 0.,
+            list_minimum: 0.,
+            content_minimum: 0.,
             folds: false,
             changes: true,
             hides_list: false,

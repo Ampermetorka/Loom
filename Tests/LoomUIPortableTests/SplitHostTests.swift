@@ -26,6 +26,7 @@ final class SplitHostTests: XCTestCase {
         init(width total: CGFloat) {
             window = LoomViewWindow(size: CGSize(width: total, height: 300))
             split = LoomSplit(frame: window.root.bounds)
+            split.columnMinimums = (300, 380)
             split.collapseToSingle = true
             split.setProportion(LoomSplitProportion(min: 650, max: 1250), state: .dual)
             split.delegate = self
@@ -81,15 +82,13 @@ final class SplitHostTests: XCTestCase {
         func splitResizeCursor(at point: CGPoint) -> LoomSplitCursor? { cursors.popLast() }
 
         func splitViewShouldResize(at point: CGPoint) {
-            guard split.state == .dual else { return }
-            width = min(max(point.x, 300), split.bounds.width - 380)
+            width = point.x
             split.updateStartSize(size: CGSize(width: width, height: width), pane: list)
         }
 
         func drag(by distance: CGFloat, during: () -> Void = {}) {
-            for (starts, x) in [(true, 0), (false, Double(distance))] {
-                split.view.onEmit?("drag", [.bool(false), .bool(starts), .double(5), .double(100), .double(x), .double(0)])
-            }
+            split.view.onEmit?("grab", [.double(0), .double(0), .double(5), .double(100)])
+            split.view.onEmit?("drag", [.double(Double(distance)), .double(0)])
             during()
             split.view.onEmit?("release", [])
             split.layout()
@@ -176,7 +175,7 @@ final class SplitHostTests: XCTestCase {
         columns.drag(by: 250) {
             XCTAssertEqual([0, 9, 0.1].map { columns.seam(after: $0) }, [90, 90, 195])
             for (x, seams) in [(0, [195, 195, 142]), (260, [142, 142, 221]), (330, [281, 420]), (300, [390, 390])] as [(Double, [CGFloat])] {
-                columns.split.view.onEmit?("drag", [.bool(false), .bool(false), .double(5), .double(100), .double(x), .double(0)])
+                columns.split.view.onEmit?("drag", [.double(x), .double(0)])
                 XCTAssertEqual((seams.count == 3 ? [0, 0, 0.1] : [0, 0.2]).map { columns.seam(after: $0) }, seams, "a slide turns where it stands and ends under the pointer")
             }
         }
@@ -189,11 +188,11 @@ final class SplitHostTests: XCTestCase {
     }
 
     func testADragThatLeavesTheWindowGoesOnWhenItComesBack() {
-        let columns = Columns(width: 1000), emit = { columns.split.view.onEmit?("drag", [.bool(false), .bool($0), .double(5), .double(100), .double($1), .double(-900)]) }
+        let columns = Columns(width: 1000)
         columns.split.clockNow = { columns.time }
-        emit(true, 0)
+        columns.split.view.onEmit?("grab", [.double(0), .double(-900), .double(5), .double(100)])
         for (x, state, width) in [(-900, .minimisize, 90), (2000, .dual, 300), (2000, .dual, 620), (100, .dual, 400)] as [(Double, LoomSplitState, CGFloat)] {
-            emit(false, x)
+            columns.split.view.onEmit?("drag", [.double(x), .double(-900)])
             XCTAssertEqual([0, 0, 9].map { columns.seam(after: $0) }.last, width, "\(x)")
             XCTAssertEqual(columns.split.state, state, "\(x)")
         }

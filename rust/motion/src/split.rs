@@ -15,7 +15,7 @@ mod tests;
 
 pub use acts::{Act, Ask, Removal};
 pub use columns::{Accessory, PanePlace, Proportion, Tokens};
-pub use drag::{Drag, Dragged};
+pub use drag::{ColumnMinimums, Drag, Dragged};
 pub use trailing::{Docked, Request, Trailing, TrailingHost};
 
 use columns::{Columns, Pane};
@@ -75,6 +75,7 @@ pub struct Host {
     pub awaits_layout: bool,
     pub has_owner: bool,
     pub dock_insets: Insets,
+    pub column_minimums: Option<ColumnMinimums>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
