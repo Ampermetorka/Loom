@@ -72,7 +72,7 @@ fn is_paint(value: &str) -> bool {
     let lower = text::lowercased(value);
     matches!(
         lower.as_str(),
-        "none" | "inherit" | "initial" | "context-fill" | "context-stroke"
+        "none" | "inherit" | "initial" | "unset" | "context-fill" | "context-stroke"
     ) || ["url(", "var("].iter().any(|p| text::starts_with(&lower, p))
         || color(value, Some(0)).is_some()
 }
