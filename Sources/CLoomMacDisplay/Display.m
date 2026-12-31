@@ -1255,6 +1255,12 @@ static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMac
     if (display.loopChanged) display.loopChanged(mask, YES);
 }
 
+@interface LoomPlainTextLayer : CATextLayer
+@end
+@implementation LoomPlainTextLayer
+- (void)drawInContext:(CGContextRef)context { CGContextSetAllowsFontSmoothing(context, false); [super drawInContext:context]; }
+@end
+
 @interface LoomLetterLayer : CALayer
 @end
 @implementation LoomLetterLayer
@@ -3515,7 +3521,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             CALayer *content = prepared;
             if (!content || [content isKindOfClass:CATextLayer.class]) {
-                CATextLayer *text = (CATextLayer *)content ?: CATextLayer.layer;
+                CATextLayer *text = (CATextLayer *)content ?: LoomPlainTextLayer.layer;
                 text.contentsScale = s->args[5];
                 text.allowsFontSubpixelQuantization = YES;
                 if (!content) {
