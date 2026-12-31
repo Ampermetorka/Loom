@@ -20,6 +20,7 @@ use zbus::{
     zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
+mod camera;
 mod dialogs;
 mod events;
 mod handler;
@@ -42,7 +43,6 @@ const SERVICE: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const OPEN: &str = "org.freedesktop.portal.OpenURI";
 const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
-const CAMERA: &str = "org.freedesktop.portal.Camera";
 const MEMORY: &str = "org.freedesktop.portal.MemoryMonitor";
 const IDLE: u32 = 8;
 const KEEP_RETRY: Duration = Duration::from_secs(1);
@@ -56,12 +56,12 @@ const COUNT_LIMIT: usize = 4096;
 
 #[derive(Clone)]
 enum Reply {
-    Handle(u32, &'static str, String),
     Dialog(u32),
     Awake(String),
     Appearance(u64),
     LocationCreate(u32),
     LocationStart(u32),
+    Camera(u64),
 }
 
 enum Timeout {
@@ -72,29 +72,27 @@ enum Timeout {
 impl Reply {
     fn client_id(&self) -> Option<u32> {
         match self {
-            Self::Handle(id, ..)
-            | Self::Dialog(id)
+            Self::Dialog(id)
             | Self::LocationCreate(id)
             | Self::LocationStart(id) => Some(*id),
-            Self::Awake(_) | Self::Appearance(_) => None,
+            Self::Awake(_) | Self::Appearance(_) | Self::Camera(_) => None,
         }
     }
 
     fn is_managed(&self) -> bool {
-        matches!(self, Self::Dialog(_) | Self::LocationCreate(_) | Self::LocationStart(_))
+        matches!(self, Self::Dialog(_) | Self::LocationCreate(_) | Self::LocationStart(_) | Self::Camera(_))
     }
 
     fn request(&self) -> Option<(&'static str, &str)> {
         match self {
-            Self::Handle(_, interface, token) => Some((*interface, token)),
             Self::Awake(token) => Some((REQUEST, token)),
-            Self::Dialog(_) | Self::Appearance(_) | Self::LocationCreate(_) | Self::LocationStart(_) => None,
+            Self::Dialog(_) | Self::Appearance(_) | Self::LocationCreate(_) | Self::LocationStart(_) | Self::Camera(_) => None,
         }
     }
 
     fn late_interface(&self) -> Option<&'static str> {
         match self {
-            Self::Dialog(_) => Some(REQUEST),
+            Self::Dialog(_) | Self::Camera(_) => Some(REQUEST),
             Self::LocationCreate(_) => Some(SESSION),
             Self::LocationStart(_) => None,
             other => other.request().map(|(interface, _)| interface),
@@ -118,6 +116,11 @@ impl Reply {
                     run_location(actions);
                 }
             }
+            Self::Camera(call) => {
+                if let Some(actions) = portal(|p| p.camera.timeout(call)) {
+                    run_camera(actions);
+                }
+            }
             other => {
                 if let Some((interface, token)) = other.request()
                     && let Some(handle) = expected(interface, token)
@@ -131,15 +134,13 @@ impl Reply {
 
     fn fail(self) {
         match self {
-            Self::Handle(id, ..) => tell(Event::failure(id)),
             Self::Awake(_) | Self::Appearance(_) => self.finish(None),
-            Self::Dialog(_) | Self::LocationCreate(_) | Self::LocationStart(_) => {}
+            Self::Dialog(_) | Self::LocationCreate(_) | Self::LocationStart(_) | Self::Camera(_) => {}
         }
     }
 
     fn finish(self, message: Option<&Message>) {
-        let (id, (code, handle)) = match self {
-            Self::Handle(id, ..) => (id, handle(message)),
+        match self {
             Self::Dialog(id) => {
                 let (code, path) = handle(message);
                 let actual = (code == 1).then_some(path);
@@ -147,14 +148,13 @@ impl Reply {
                 if let Some(actions) = portal(|p| p.dialogs.on_reply(id, actual, missing)) {
                     run_dialogs(actions);
                 }
-                return;
             }
             Self::Awake(token) => {
                 let (code, handle) = match handle(message) {
                     (0 | 1, handle) => awake::hold(handle),
                     refused => refused,
                 };
-                return kept(&token, (code == 1).then_some(handle));
+                kept(&token, (code == 1).then_some(handle));
             }
             Self::Appearance(generation) => {
                 let reply = message.filter(|message| message.message_type() == Type::MethodReturn);
@@ -165,7 +165,6 @@ impl Reply {
                 if settings::apply_portal(generation, snapshot) {
                     tell(Event::new(Kind::AppearanceChanged));
                 }
-                return;
             }
             Self::LocationCreate(id) => {
                 let (code, path) = handle(message);
@@ -177,7 +176,6 @@ impl Reply {
                 if let Some(actions) = actions {
                     run_location(actions);
                 }
-                return;
             }
             Self::LocationStart(id) => {
                 let (code, path) = handle(message);
@@ -185,10 +183,15 @@ impl Reply {
                 if let Some(actions) = portal(|p| p.location.start_replied(id, actual)) {
                     run_location(actions);
                 }
-                return;
             }
-        };
-        tell(if code == 1 { Event { text: Some(handle), ..Event::answer(id) } } else { Event::failure(id) });
+            Self::Camera(call) => {
+                let (code, path) = handle(message);
+                let actual = (code == 1).then_some(path);
+                if let Some(actions) = portal(|p| p.camera.replied(call, actual)) {
+                    run_camera(actions);
+                }
+            }
+        }
     }
 }
 
@@ -223,6 +226,7 @@ struct Portal {
     asked: BTreeSet<u32>,
     location: location::Manager,
     dialogs: dialogs::Manager,
+    camera: camera::Manager,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -331,6 +335,10 @@ fn receive(message: &Message) {
                     run_dialogs(actions);
                     return;
                 }
+                if let Some(actions) = portal(|p| p.camera.on_response(path, code)).flatten() {
+                    run_camera(actions);
+                    return;
+                }
                 tell(Event { code, ..about(Kind::Answered, path) });
             }
             (Some(SESSION), Some("Closed")) if genuine => {
@@ -365,7 +373,7 @@ fn receive(message: &Message) {
                     return;
                 };
                 if name == SERVICE {
-                    let Some((lost, replies, asked, location_actions, dialog_actions)) = portal(|p| {
+                    let Some((lost, replies, asked, location_actions, dialog_actions, camera_actions)) = portal(|p| {
                         let lost = owner_changed(&mut p.owner, &old, &new)?;
                         Some(if lost {
                             (
@@ -374,6 +382,7 @@ fn receive(message: &Message) {
                                 std::mem::take(&mut p.asked),
                                 p.location.service_lost(),
                                 p.dialogs.service_lost(),
+                                p.camera.service_lost(),
                             )
                         } else {
                             Default::default()
@@ -389,6 +398,7 @@ fn receive(message: &Message) {
                         replies.into_iter().filter(|reply| !matches!(reply, Reply::Appearance(_))).for_each(Reply::fail);
                         run_location(location_actions);
                         run_dialogs(dialog_actions);
+                        run_camera(camera_actions);
                     }
                     if !new.is_empty() {
                         refresh_appearance();
@@ -461,6 +471,7 @@ fn connect(connection: Connection) -> zbus::Result<()> {
         asked: BTreeSet::new(),
         location: location::Manager::default(),
         dialogs: dialogs::Manager::default(),
+        camera: camera::Manager::default(),
     };
     let connected = || tell(Event { text: Some(name), ..Event::new(Kind::Connected) });
     let spawn = |task: Box<dyn FnOnce() + Send + 'static>| {
@@ -505,6 +516,7 @@ fn lose() {
     p.pending.reset().into_iter().filter(|reply| !reply.is_managed()).filter_map(|reply| reply.client_id()).map(Event::failure).for_each(tell);
     run_location(p.location.service_lost());
     run_dialogs(p.dialogs.connection_lost());
+    run_camera(p.camera.service_lost());
     if settings::clear_portal() {
         tell(Event::new(Kind::AppearanceChanged));
     }
@@ -532,11 +544,6 @@ fn open(member: &str, target: impl serde::Serialize + zbus::zvariant::Type, dire
         Ok(reply) => reply.body().deserialize::<OwnedObjectPath>().is_ok(),
         Err(error) => handler::is_missing(&error) && fallback(),
     }
-}
-
-
-fn call(id: u32, interface: &str, member: &str, token: &str, body: &(impl serde::Serialize + DynamicType)) {
-    request(Reply::Handle(id, REQUEST, token.to_owned()), interface, member, body);
 }
 
 fn send_location(reply: Reply, member: &str, body: &(impl serde::Serialize + DynamicType)) {
@@ -593,6 +600,19 @@ fn run_dialogs(actions: Vec<dialogs::Action>) {
             }
             dialogs::Action::CancelFallback(handle) => handle.cancel(),
             dialogs::Action::Finish(outcome) => tell(outcome.into_event()),
+        }
+    }
+}
+
+fn run_camera(actions: Vec<camera::Action>) {
+    for action in actions {
+        match action {
+            camera::Action::AccessCamera { call, token } => {
+                let options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
+                request(Reply::Camera(call), camera::INTERFACE, "AccessCamera", &(options,));
+            }
+            camera::Action::CloseRequest(handle) => close(&handle, REQUEST),
+            camera::Action::Finish(outcome) => tell(outcome.into_event()),
         }
     }
 }
@@ -730,14 +750,20 @@ pub(super) fn camera_remote() -> Option<std::os::fd::OwnedFd> {
     let (connection, owner) = portal(|p| (p.connection.clone(), p.owner.clone()))?;
     if owner.is_empty() { return None; }
     let options = HashMap::<&str, Value<'_>>::new();
-    let reply = connection.call_method(Some(owner.as_str()), PATH, Some(CAMERA), "OpenPipeWireRemote", &(options,)).ok()?;
+    let reply = connection.call_method(Some(owner.as_str()), PATH, Some(camera::INTERFACE), "OpenPipeWireRemote", &(options,)).ok()?;
     reply.body().deserialize::<zbus::zvariant::OwnedFd>().ok().map(Into::into)
 }
 
 #[ffi_export]
-pub fn loom_portal_access_camera(id: u32, token: char_p::Ref<'_>) {
-    let options = HashMap::from([("handle_token", Value::from(token.to_str()))]);
-    call(id, CAMERA, "AccessCamera", token.to_str(), &(options,));
+pub fn loom_portal_access_camera(id: u32) {
+    let actions = portal(|p| {
+        let name = p.connection.unique_name().map(|name| name.as_str()).unwrap_or_default().to_owned();
+        p.camera.start(id, &name)
+    });
+    match actions {
+        Some(actions) => run_camera(actions),
+        None => tell(Event::failure(id)),
+    }
 }
 
 fn close(handle: &str, interface: &str) {
@@ -908,24 +934,22 @@ mod tests {
         }
     }
 
-    fn handle_answer(id: u32, handle: Option<String>) -> Event {
-        Event { text: handle, ..Event::answer(id) }
-    }
-
     #[test]
     fn a_silent_portal_fails_only_the_unanswered_request() {
         let desktop = Desktop::new();
         let (file, expected_handle) = desktop.open(1);
-        loom_portal_access_camera(2, c"camera".into());
+        loom_portal_access_camera(2);
         desktop.accept(&desktop.call("AccessCamera"), "/camera");
-        assert_eq!(desktop.event(), handle_answer(2, Some("/camera".into())));
+        desktop.signal("/camera", REQUEST, "Response", &(1u32, HashMap::<&str, Value>::new()));
+        assert_eq!(desktop.event(), Event { code: camera::CODE_DENIED, ..Event::answer(2) });
         assert_eq!(desktop.event(), Event::failure(1));
         assert_eq!(desktop.call("Close").header().path().unwrap().as_str(), expected_handle);
         desktop.accept(&file, "/request");
         assert_eq!(desktop.call("Close").header().path().unwrap().as_str(), "/request");
-        loom_portal_access_camera(3, c"again".into());
+        loom_portal_access_camera(3);
         desktop.accept(&desktop.call("AccessCamera"), "/again");
-        assert_eq!(desktop.event(), handle_answer(3, Some("/again".into())));
+        desktop.signal("/again", REQUEST, "Response", &(0u32, HashMap::<&str, Value>::new()));
+        assert_eq!(desktop.event(), Event { code: camera::CODE_GRANTED, ..Event::answer(3) });
     }
 
     #[test]
@@ -947,7 +971,7 @@ mod tests {
         loom_portal_location(3, 3);
         refuse(&desktop.call("CreateSession"), "org.freedesktop.portal.Error.NotAllowed");
         assert_eq!(desktop.event(), Event { code: location::CODE_DISABLED, ..Event::answer(3) });
-        loom_portal_access_camera(4, c"four".into());
+        loom_portal_access_camera(4);
         refuse(&desktop.call("AccessCamera"), "org.freedesktop.portal.Error.NotAllowed");
         assert_eq!(desktop.event(), Event::failure(4));
     }
@@ -1036,11 +1060,11 @@ mod tests {
         assert_eq!((flags, text("reason")), (IDLE, "Video Playing".into()));
         let handle = expected(REQUEST, &text("handle_token")).unwrap();
         next.reply(&again.header(), &ObjectPath::try_from(handle.as_str()).unwrap()).unwrap();
-        loom_portal_access_camera(99, c"after".into());
-        let camera = expected(REQUEST, "after").unwrap();
+        loom_portal_access_camera(99);
         let asked = calls.find(|call| call.header().member().is_some_and(|member| member.as_str() == "AccessCamera")).unwrap();
-        next.reply(&asked.header(), &ObjectPath::try_from(camera.as_str()).unwrap()).unwrap();
-        assert_eq!(desktop.event(), Event { text: Some(camera), ..Event::answer(99) });
+        next.reply(&asked.header(), &ObjectPath::try_from("/after").unwrap()).unwrap();
+        next.emit_signal(None::<&str>, "/after", REQUEST, "Response", &(0u32, HashMap::<&str, Value>::new())).unwrap();
+        assert_eq!(desktop.event(), Event { code: camera::CODE_GRANTED, ..Event::answer(99) });
         loom_portal_close(c"video".into());
         let close = calls.find(|call| call.header().member().is_some_and(|member| member.as_str() == "Close")).unwrap();
         assert_eq!(close.header().path().unwrap().as_str(), handle);
@@ -1289,7 +1313,7 @@ mod tests {
         desktop.call("Start");
         loom_portal_inhibit(c"idle".into(), c"Video".into());
         desktop.call("Inhibit");
-        loom_portal_access_camera(13, c"cam".into());
+        loom_portal_access_camera(13);
         desktop.call("AccessCamera");
 
         desktop.daemon.0.kill().unwrap();
@@ -1313,7 +1337,7 @@ mod tests {
 
         loom_portal_location(20, 3);
         loom_portal_inhibit(c"after".into(), c"Video".into());
-        loom_portal_access_camera(22, c"after".into());
+        loom_portal_access_camera(22);
         for id in [20, 22] {
             assert_eq!(desktop.event(), Event::failure(id));
         }
@@ -1431,5 +1455,21 @@ mod tests {
         assert_eq!(shown.len(), 2);
         assert!(shown[0].contains("%D0%9E%D1%82%D1%87%D1%91%D1%82%20%231%25.txt"));
         assert!(shown[1].ends_with(".bak"));
+    }
+
+    #[test]
+    fn camera_request_coalesces_and_handles_switched_handle_through_dbus() {
+        let desktop = Desktop::new();
+        loom_portal_access_camera(1);
+        loom_portal_access_camera(2);
+        let call = desktop.call("AccessCamera");
+        desktop.accept(&call, "/other/camera");
+        desktop.signal("/other/camera", REQUEST, "Response", &(0u32, HashMap::<&str, Value>::new()));
+        assert_eq!(desktop.event(), Event { code: camera::CODE_GRANTED, ..Event::answer(1) });
+        assert_eq!(desktop.event(), Event { code: camera::CODE_GRANTED, ..Event::answer(2) });
+        loom_portal_access_camera(3);
+        assert_eq!(desktop.event(), Event { code: camera::CODE_GRANTED, ..Event::answer(3) });
+        assert!(desktop.calls.try_recv().is_err());
+        assert!(desktop.events.try_recv().is_err());
     }
 }

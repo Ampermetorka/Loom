@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalCameraBus, PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
     static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -28,10 +28,6 @@ public final class HostPortalBus: PortalCameraBus, PortalMemoryBus, PortalProxyB
     public var observationCount: Int { events.count }
     var pendingReplyCount: Int { replies.count }
 
-    public func onResponse(handle: String, _ handler: @escaping (UInt32) -> Void) -> PlatformObservation {
-        events.add { if $0.kind == .answered, $0.string == handle { handler($0.code) } }
-    }
-
     public func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
         settings.add { if $0.kind == .lowMemory { handler(UInt8(clamping: $0.code)) } }
     }
@@ -44,7 +40,6 @@ public final class HostPortalBus: PortalCameraBus, PortalMemoryBus, PortalProxyB
         return observation
     }
 
-    public func accessCamera(token: String, reply: @escaping (String?) -> Void) { askHandle(reply) { loom_portal_access_camera($0, token) } }
     func watchNetwork(_ handler: @escaping (LoomPortalNetwork?) -> Void) -> PlatformObservation {
         guard let id = lock.withLock({ isConnected ? replies.add { _ in } : nil }) else {
             handler(nil)
@@ -83,10 +78,6 @@ public final class HostPortalBus: PortalCameraBus, PortalMemoryBus, PortalProxyB
         event.kind = .replied
         event.code = .max
         return event
-    }
-
-    private func askHandle(_ reply: @escaping (String?) -> Void, _ send: (UInt32) -> Void) {
-        ask({ reply($0.text.map { String(cString: $0) }) }, send)
     }
 
     @discardableResult
@@ -236,6 +227,44 @@ enum HostFilePanels {
         case .cancelled: return .cancelled
         case .failed: return .failed
         }
+    }
+}
+
+public final class HostCapturePermissions: PlatformCapturePermissions {
+    private let bus: HostPortalBus?
+    private let base: PlatformCapturePermissions?
+    private let deliver: (@escaping () -> Void) -> Void
+    private let lock = NSLock()
+    private var camera = PlatformPermissionStatus.undetermined
+
+    init(bus: HostPortalBus?, base: PlatformCapturePermissions? = nil, deliver: @escaping (@escaping () -> Void) -> Void = HostMainQueue.async) {
+        self.bus = bus
+        self.base = base
+        self.deliver = deliver
+    }
+
+    public func status(of device: PlatformCaptureDevice) -> PlatformPermissionStatus {
+        guard device != .audio else { return .granted }
+        guard bus != nil else { return base?.status(of: device) ?? .undetermined }
+        return lock.withLock { camera }
+    }
+
+    public func request(_ device: PlatformCaptureDevice, completion: @escaping (_ granted: Bool) -> Void) {
+        guard device != .audio else { return deliver { completion(true) } }
+        guard let bus else {
+            guard let base else { return deliver { completion(false) } }
+            return base.request(device, completion: completion)
+        }
+        if lock.withLock({ camera == .granted }) { return deliver { completion(true) } }
+        bus.ask({ [weak self, deliver] event in
+            let status: PlatformPermissionStatus = switch event.code {
+            case 0: .granted
+            case 1: .denied
+            default: .undetermined
+            }
+            if let self { self.lock.withLock { self.camera = status } }
+            deliver { completion(status == .granted) }
+        }) { loom_portal_access_camera($0) }
     }
 }
 

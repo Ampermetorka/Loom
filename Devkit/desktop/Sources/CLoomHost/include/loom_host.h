@@ -934,7 +934,7 @@ void loom_portal_dialog(uint32_t id, bool save, bool modal, bool multiple, bool 
 void loom_portal_location(uint32_t id, uint32_t accuracy);
 void loom_portal_cancel(uint32_t id);
 void loom_portal_inhibit(const char *_Nonnull token, const char *_Nonnull reason);
-void loom_portal_access_camera(uint32_t id, const char *_Nonnull token);
+void loom_portal_access_camera(uint32_t id);
 LoomPortalAppearance loom_portal_appearance(void);
 void loom_portal_network(uint32_t id);
 void loom_portal_screencast(uint32_t id);

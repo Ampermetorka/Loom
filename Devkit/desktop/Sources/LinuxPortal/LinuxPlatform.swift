@@ -45,7 +45,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: (PortalCameraBus & PortalMemoryBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, filePanelsHost: PlatformFilePanels? = nil, workspaceHost: PlatformWorkspace? = nil, locationHost: PlatformLocation? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
+    init(portal: (PortalMemoryBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, filePanelsHost: PlatformFilePanels? = nil, workspaceHost: PlatformWorkspace? = nil, locationHost: PlatformLocation? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }
@@ -67,7 +67,10 @@ public final class LinuxPlatform: HostServices {
         location = locationHost ?? (portal as? HostPortalBus).map { HostLocation(bus: $0) } ?? base.location
         network = (portal as? HostPortalBus).map { HostNetwork(bus: $0, address: address) } ?? base.network
         systemProxy = LinuxSystemProxy(bus: portal)
-        capturePermissions = permissions ?? portal.map { PortalCapturePermissions(bus: $0) } ?? base.capturePermissions
+        capturePermissions = permissions
+            ?? (portal as? HostPortalBus).map { HostCapturePermissions(bus: $0) }
+            ?? (portal as? PortalCameraBus).map { PortalCapturePermissions(bus: $0, deliver: HostMainQueue.async) }
+            ?? base.capturePermissions
         self.devices = devices
         self.camera = camera ?? { device, receive in CameraFrames.observe(receive) { loom_camera_start($0, device, CameraFrames.frame, CameraFrames.finish) } }
         self.notifications = notifications ?? base.notifications
@@ -150,8 +153,8 @@ public final class LinuxPlatform: HostServices {
         return changed
     }
 
-    static func capturePermissions(portal: PortalCameraBus?, base: PlatformCapturePermissions) -> PlatformCapturePermissions {
-        portal.map { PortalCapturePermissions(bus: $0) } ?? CapturePermissionsWithoutPortal(camera: base)
+    static func capturePermissions(portal: HostPortalBus?, base: PlatformCapturePermissions) -> PlatformCapturePermissions {
+        HostCapturePermissions(bus: portal, base: base)
     }
 
     @discardableResult public static func install(app: String? = nil, icon: String? = nil, searchProvider: (busName: String, objectPath: String)? = nil) -> Bool {
