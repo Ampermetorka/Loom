@@ -692,6 +692,7 @@ pub struct LoomKeptPicture {
 pub struct LoomHostPagePlacement {
     pub success: bool,
     pub guarded: bool,
+    pub played: bool,
 }
 
 #[cfg(feature = "desktop")]
@@ -747,9 +748,9 @@ fn show_rust_page(
     RUST_PAGE.set(page);
     let Some((guarded, pace, wait)) = shown else {
         note_rust_page_shield(true);
-        return LoomHostPagePlacement { success: false, guarded: true };
+        return LoomHostPagePlacement { success: false, guarded: true, played: false };
     };
-    let placement = LoomHostPagePlacement { success: true, guarded };
+    let placement = LoomHostPagePlacement { success: true, guarded, played: false };
     note_rust_page_shield(guarded);
     if pace.is_some() { frame_log::source(84); }
     if wait.is_finite() { frame_log::source(85); }
@@ -916,33 +917,6 @@ pub fn loom_host_page_chip(handle: u64, index: u32) -> LoomPresentedChip {
     }
 }
 
-#[cfg(feature = "desktop")]
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct LoomMediaEvent {
-    pub instance: u32,
-    pub kind: u32,
-    pub value: i64,
-}
-
-#[cfg(feature = "desktop")]
-#[ffi_export]
-pub fn loom_host_page_take_media_event(handle: u64) -> LoomMediaEvent {
-    use loom_render::motion::MediaEvent;
-    let Some((instance, event)) = RUST_PAGE.with_borrow_mut(|pages| pages.take_media_event(handle)) else {
-        return LoomMediaEvent::default();
-    };
-    let (kind, value) = match event {
-        MediaEvent::Loaded { frames } => (1, frames as i64),
-        MediaEvent::Reached { frame } => (2, frame as i64),
-        MediaEvent::Looped { frame } => (3, frame as i64),
-        MediaEvent::Ended { frame } => (4, frame as i64),
-        MediaEvent::Failed => (5, 0),
-    };
-    LoomMediaEvent { instance, kind, value }
-}
-
 #[derive_ReprC]
 #[repr(C)]
 pub struct LoomHostEditMenu {
@@ -976,7 +950,13 @@ pub fn loom_host_page_place<'a>(
 ) -> LoomHostPagePlacement {
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
     frame_log::count(frame_log::Work::Placed);
-    let placement = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
+    let mut placement = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
+    if placement.success {
+        for (page, instance, event) in RUST_PAGE.with_borrow_mut(|pages| pages.take_media_events(handle)) {
+            loom_bridge::media_played(page, instance, event);
+            placement.played = true;
+        }
+    }
     if edits.is_some() || !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
     stage::runtime_render::queue_edit_menus(handle, edits.filter(|_| placement.success), [x, y, zoom], opacity);
     stage::runtime_render::queue_tooltip(handle, placement.success.then(|| tooltip.to_str()).unwrap_or(""),

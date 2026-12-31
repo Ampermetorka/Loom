@@ -122,6 +122,7 @@ struct LivePage {
     told_swipes: swipes::Swipes,
     key_calls: Vec<swipes::KeyCall>,
     activation: Option<(u64, u32)>,
+    played: Vec<(u32, loom_motion::MediaEvent)>,
     told: Option<(u64, u64, bool)>,
     recited: Vec<u32>,
     told_runs: Vec<(u32, loom_text_tools::FieldTextRuns)>,
@@ -252,6 +253,7 @@ impl LivePage {
             told_swipes: swipes::Swipes::default(),
             key_calls: Vec::new(),
             activation: None,
+            played: Vec::new(),
             told: None,
             recited: Vec::new(),
             told_runs: Vec::new(),
@@ -302,6 +304,12 @@ pub fn page_presented(id: u64, revision: u64) -> bool {
             Some(())
         })
         .is_some()
+}
+
+pub fn media_played(id: u64, instance: u32, event: loom_motion::MediaEvent) {
+    if let Some(handle) = find::<PageHandle>(id) && let Ok(mut guard) = handle.try_lock() && let Some(live) = guard.as_mut() {
+        live.played.push((instance, event));
+    }
 }
 
 pub use pointer::{window_finger, window_pointer, window_scroll};

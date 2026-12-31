@@ -68,7 +68,6 @@ public final class Painter {
     var reusesRows = true
     var reusesChildren = true
     public var watch: DrawingWatch?
-    var artworks: [String: UInt32] = [:]
     var toggleDrag: LoomToggleDrag.Session?
     var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]
     let texts = FieldTexts()

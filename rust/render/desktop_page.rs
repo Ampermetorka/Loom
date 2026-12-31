@@ -1807,18 +1807,12 @@ impl DesktopPages {
         Some((instance, chip, page.token_wake().unwrap_or(f64::INFINITY)))
     }
 
-    pub(crate) fn take_media_event(&mut self, handle: u64) -> Option<(u32, loom_render::motion::MediaEvent)> {
-        for (id, _, page) in &mut self.pages {
-            if *id == handle && let Some(event) = page.root.players.take_event() {
-                return Some(event);
-            }
-            for (_, child_id, child) in &mut page.children {
-                if *child_id == handle && let Some(event) = child.players.take_event() {
-                    return Some(event);
-                }
-            }
-        }
-        None
+    pub(crate) fn take_media_events(&mut self, handle: u64) -> Vec<(u64, u32, loom_render::motion::MediaEvent)> {
+        let Some((_, _, page)) = self.pages.iter_mut().find(|p| p.0 == handle) else { return Vec::new() };
+        let children = page.children.iter_mut().map(|(_, id, child)| (*id, &mut child.players));
+        std::iter::once((handle, &mut page.root.players)).chain(children)
+            .flat_map(|(id, players)| std::iter::from_fn(move || players.take_event()).map(move |(instance, event)| (id, instance, event)))
+            .collect()
     }
 
     pub(crate) fn is_guarded(&self) -> bool {
@@ -2843,9 +2837,7 @@ mod tests {
                 pages.begin_at(time);
                 pages.presented_scene("moving", child.0, root, [0.; 2], [0.; 2], false);
                 pages.draw(host.0, Surface { width: 120., height: 100., scale: 1., effects: false }).unwrap();
-                while let Some((_, event)) = pages.take_media_event(child.0) {
-                    events.push(event);
-                }
+                events.extend(pages.take_media_events(host.0).into_iter().inspect(|event| assert_eq!(event.0, child.0)).map(|event| event.2));
                 assert_eq!(events.len(), count, "at {time}");
             }
             loom_host_page_image_source(None);

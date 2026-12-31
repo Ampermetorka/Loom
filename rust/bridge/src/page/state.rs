@@ -51,6 +51,30 @@ fn keyed_splice<'a>(session: &Session<'_>, slot: Input<'_>, field: Input<'_>, ch
     Some(ops)
 }
 
+fn hear_media(live: &mut LivePage, now: f64, wall: Option<f64>, hosted: bool, tracing: bool) -> loom_runtime::values::Result<bool> {
+    use loom_motion::MediaEvent;
+    const ON_CHANGE: u16 = 36;
+    let played = std::mem::take(&mut live.played);
+    if played.is_empty() { return Ok(false); }
+    let count = |n: usize| Input::Int(n as i64);
+    let records: Vec<_> = played.iter().map(|&(_, event)| match event {
+        MediaEvent::Loaded { frames } => vec![("event", Input::Text("load")), ("frames", count(frames))],
+        MediaEvent::Reached { frame } => vec![("event", Input::Text("frame")), ("frame", count(frame))],
+        MediaEvent::Looped { frame } => vec![("event", Input::Text("loop")), ("frame", count(frame))],
+        MediaEvent::Ended { frame } => vec![("event", Input::Text("end")), ("frame", count(frame))],
+        MediaEvent::Failed => vec![("event", Input::Text("failed"))],
+    }).collect();
+    let values: Vec<_> = records.iter().map(|record| [Input::Record(record)]).collect();
+    let events = played.iter().zip(&values)
+        .map(|(&(instance, _), arguments)| Event::ActivateWith { instance, property: ON_CHANGE, arguments })
+        .collect();
+    live.page.with_session(|s| {
+        s.set_wall(now, wall);
+        s.step_at(now, events, hosted, tracing, false)
+    })?;
+    Ok(true)
+}
+
 fn row_heights(hints: &[Input<'_>]) -> Option<Vec<(u32, Vec<f64>)>> {
     hints.iter().map(|&entry| {
         let &[node, Input::List(values)] = list(entry)? else { return None };
@@ -1113,6 +1137,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             if live.page.begin_idle_effects(before) {
                                 super::effects::sync(&mut live.page);
                             }
+                        }
+                    } else if let [Input::Int(14)] = list(input)? {
+                        verdict = Some(hear_media(live, now, wall, hosted, tracing).map_err(|error| limit_reason(error, false, reason)).ok()?);
+                        if live.page.begin_idle_effects(before) {
+                            super::effects::sync(&mut live.page);
                         }
                     } else {
                     let (input, asked) = match list(input)? {

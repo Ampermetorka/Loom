@@ -101,7 +101,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                                     tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
                                     tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0,
                                     edits.menus, edits.menus.count, edits.rows, edits.rows.count, edits.titles, edits.titles.count)
-        pageGuarded = placement.guarded
+        (pageGuarded, mediaPlayed) = (placement.guarded, placement.played)
         return placement.success || decline("display or native resource unavailable", reported: true)
     }
 
@@ -540,7 +540,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var routesKeys = true, routesShortcutKeys = true
     var isAccessibilityHidden = false
     var viewSpeech: (() -> (role: LoomAccessibilityRole?, label: String?))?
-    var isSecret = false, isShielded = false, pageGuarded = false
+    var isSecret = false, isShielded = false, pageGuarded = false, mediaPlayed = false
     public var dragThreshold = LoomPressTravel.dragThreshold
     var accessHost: () -> (isOutside: Bool, screen: Screen?) = { (false, nil) }
     var isWithheld: (_ readsSensitive: Bool) -> Bool = { _ in false }
