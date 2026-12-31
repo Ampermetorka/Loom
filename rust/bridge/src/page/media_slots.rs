@@ -295,7 +295,7 @@ pub(super) fn requested(kinds: &[Input<'_>]) -> Option<[bool; 256]> {
     Some(wanted)
 }
 
-fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool) -> Option<Vec<u32>> {
+fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool, shields: bool) -> Option<Vec<u32>> {
     let mut wanted = requested(kinds)?;
     if !controls { wanted[Kind::TextField as usize] = true; }
     let snapshot = page.snapshot().ok()?;
@@ -307,7 +307,8 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool) -> Option<V
             if wanted[kind as usize] { order.push(at) }
         });
     }
-    order.retain(|&at| !loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize));
+    order.retain(|&at| shields && snapshot.session.instances()[at as usize].kind == Kind::Media as u8
+        || !loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize));
     order.retain(|&at| if controls {
         snapshot.layout.element(at as usize).is_some_and(|e| !snapshot.layout.is_hidden(e))
             && ancestry_within(&snapshot, at as usize, true, &[]).is_some()
@@ -371,10 +372,10 @@ pub(super) struct Changes {
 type Reads = std::collections::HashMap<(ActionId, usize), bool>;
 
 impl Changes {
-    pub(super) fn write(&mut self, page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], mode: &str, w: &mut Writer) -> Option<()> {
+    pub(super) fn write(&mut self, page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], shields: bool, mode: &str, w: &mut Writer) -> Option<()> {
         let moves = mode == "mediaUpdates";
         let apart = mode == "movingMedia";
-        let order = if apart { moving(&page.snapshot().ok()?, now)? } else { ordered(page, kinds, controls)?.into_iter().map(|at| (at, Key::default())).collect() };
+        let order = if apart { moving(&page.snapshot().ok()?, now)? } else { ordered(page, kinds, controls, shields)?.into_iter().map(|at| (at, Key::default())).collect() };
         let snapshot = page.snapshot().ok()?;
         let instances = snapshot.session.instances();
         let mut live = std::collections::HashSet::with_capacity(order.len());
@@ -447,7 +448,7 @@ impl Changes {
 }
 
 pub(super) fn write(page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], w: &mut Writer) -> Option<()> {
-    let order = ordered(page, kinds, false)?;
+    let order = ordered(page, kinds, false, false)?;
     w.count(order.len())?;
     let mut reads = Reads::new();
     for at in order { record(page, now, at, false, false, &[], &mut reads, w)?; }
@@ -1426,6 +1427,45 @@ fn the_host_never_gets_an_unshielded_child_of_a_closed_group() {
 }
 
 #[test]
+fn only_a_host_that_shields_gets_a_protected_slot_and_it_is_marked() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    for (own, around) in [(".preventsCapture(closed)", ""), ("", ".preventsCapture(closed)"), (".preventsCapture(false)", ".preventsCapture(closed)")] {
+        let id = test_page(&format!(r#"state closed = false
+            ZStack {{
+                ZStack {{ ZStack {{ Media("private:child"){own} }} }}{around}
+                Media("public:child")
+            }}"#));
+        let kinds = [Input::Int(Kind::Media as i64)];
+        for controls in [true, false] {
+            for host in [&[][..], &[Input::Bool(false)], &[Input::Bool(true)]] {
+                let shields = matches!(host, [Input::Bool(true)]);
+                let mut cursor = 0;
+                for (closed, given, removed) in [(false, 2, 0), (true, 1, usize::from(!shields)), (true, 0, 0), (false, if shields { 1 } else { 2 }, 0)] {
+                    assert_eq!(step(id, Some(&packet(Some(closed), None)), Output::Advance).state, crate::DONE);
+                    let request = [&[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(cursor), Input::Bool(controls), Input::List(&[])][..], host].concat();
+                    let sent = queries::query(id, &request).unwrap();
+                    let case = format!("{own} {around} {controls} {shields} {closed}");
+                    let count = |at: usize| u32::from_le_bytes(sent[at..at + 4].try_into().unwrap()) as usize;
+                    if cursor != 0 { assert_eq!((count(8), count(12)), (given, removed), "{case}"); }
+                    let (mut at, mut private) = (16 + if cursor == 0 { 0 } else { removed * 8 }, 0);
+                    while at < sent.len() {
+                        let slot = &sent[at + 4..at + 4 + count(at)];
+                        at += 4 + slot.len();
+                        let is_private = slot.windows(13).any(|part| part == b"private:child");
+                        private += usize::from(is_private);
+                        let marks = slot.windows(3).rev().find(|part| matches!(part, [164, 0, 1 | 2]));
+                        assert_eq!(marks == Some(&[164, 0, 2]), is_private && closed, "{case}");
+                    }
+                    assert!(private == 0 || shields || !closed, "{case}");
+                    cursor = i64::from_le_bytes(sent[..8].try_into().unwrap());
+                }
+            }
+        }
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
 fn hosted_controls_stay_mounted_while_an_ancestor_is_busy() {
     use super::{Output, motion_tests::{packet, test_page}, queries, step};
     let kinds = [Input::Int(Kind::Media as i64), Input::Int(Kind::TextField as i64)];
@@ -1923,11 +1963,11 @@ fn a_failed_answer_leaves_no_hosted_view_behind() {
     let live = guard.as_mut().unwrap();
     let mut changes = Changes::default();
     let kinds = [Input::Int(Kind::Media as i64)];
-    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], "movingMedia", w);
+    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], false, "movingMedia", w);
     let mut whole = Writer(Vec::new());
     ask(&mut whole).unwrap();
     let mut changes = Changes::default();
-    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], "movingMedia", w);
+    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], false, "movingMedia", w);
     assert!(ask(&mut Writer(vec![0; (32 << 20) - whole.0.len() + 1])).is_none());
     let mut again = Writer(Vec::new());
     ask(&mut again).unwrap();

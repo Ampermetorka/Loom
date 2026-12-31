@@ -961,7 +961,9 @@ fn append_rows(
                     w.put(&HOSTED_MOTION_KEY.to_le_bytes())?;
                     motion.write(&mut w)?;
                 }
-                if page.is_protected(item.identity) {
+                if page.is_protected(item.identity)
+                    || matches!(rows, Rows::Target(Some(_))) && loom_runtime::controls::field_capture::protected_ancestor(page, instance as usize)
+                {
                     count = count.checked_add(1)?;
                     w.put(&164u16.to_le_bytes())?;
                     w.value(page.values(), Value::Bool(true), 0)?;

@@ -989,9 +989,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, live.surface.now, &[Input::Int(loom_runtime::layout::tree::Kind::Media as i64)], &mut w)?,
         [Input::Text(mode @ ("mediaSlots" | "mediaUpdates" | "movingMedia")), Input::List(kinds), Input::Int(since), Input::Bool(controls), ref rest @ ..] => {
-            let presented = match rest { [] => &[], [Input::List(presented)] => *presented, _ => return None };
+            let (presented, shields) = match rest {
+                [] => (&[][..], false),
+                [Input::List(presented)] => (*presented, false),
+                [Input::List(presented), Input::Bool(shields)] => (*presented, *shields),
+                _ => return None,
+            };
             let changes = if mode == "movingMedia" { &mut live.moving_media } else { &mut live.media };
-            changes.write(page, live.surface.now, kinds, since as u64, controls, presented, mode, &mut w)?
+            changes.write(page, live.surface.now, kinds, since as u64, controls, presented, shields, mode, &mut w)?
         }
         [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, live.surface.now, kinds, &mut w)?,
         [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {

@@ -318,24 +318,13 @@ final class PortableViewPictureTests: HeldMotionTestCase {
         XCTAssertFalse(LoomHostMotion.isRunning)
     }
 
-    func testAProtectedElementKeepsItsViewAndItsLayerOutOfThePicture() throws {
-        for (source, isProtected) in [("Media(\"video\").frame(width: 60, height: 60)", false), ("Media(\"video\").frame(width: 60, height: 60).preventsCapture()", true),
-                                      ("ZStack { ZStack { Media(\"video\").frame(width: 60, height: 60) } }.preventsCapture()", true)] {
-            let slot = LoomHostView(frame: .zero), inside = LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-            slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
-            inside.backgroundColor = .white
-            slot.addSubview(inside)
-            let native = try document(source, CGRect(x: 0, y: 0, width: 60, height: 60), media: { _, _ in LoomViewSlot(slot) })
-            native.updateNow()
-            XCTAssertTrue(slot.superview === native)
-            XCTAssertEqual(try shown(native, 30, 30), isProtected ? [0, 0, 200, 255] : green, source)
-            XCTAssertEqual(try region(slot).transitionImage() == nil, isProtected, source)
-            XCTAssertEqual(try region(inside).transitionImage() == nil, isProtected, source)
-            let layer = filled(CGRect(x: 0, y: 0, width: 60, height: 60)), drawn = try document(source, CGRect(x: 0, y: 0, width: 60, height: 60), layers: { _ in Mounted(layer) })
-            drawn.updateNow()
-            let mounted = try XCTUnwrap(drawn.subviews.first)
-            XCTAssertEqual(try shown(drawn, 30, 30), isProtected ? [0, 0, 200, 255] : green, source)
-            XCTAssertEqual(try region(mounted).transitionImage() == nil, isProtected, source)
+    func testAnElementHasItsViewAndItsLayerInThePicture() throws {
+        let source = "Media(\"video\").frame(width: 60, height: 60)", frame = CGRect(x: 0, y: 0, width: 60, height: 60), slot = LoomHostView(frame: .zero)
+        slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
+        for view in [try document(source, frame, media: { _, _ in LoomViewSlot(slot) }), try document(source, frame, layers: { [filled] _ in Mounted(filled(frame, SimpleLayer())) })] {
+            view.updateNow()
+            XCTAssertEqual(try shown(view, 30, 30), green)
+            XCTAssertNotNil(try region(XCTUnwrap(view.subviews.first)).transitionImage())
         }
     }
 
@@ -640,41 +629,34 @@ final class PortableViewPictureTests: HeldMotionTestCase {
         XCTAssertEqual([try shown(page, 10, 10), try onScreen()], [white, green])
     }
 
-    func testAProtectedVideoOfAWindowOverlayStaysOutBeforeAndAfterItsHandOff() throws {
+    func testAVideoOfAWindowOverlayIsInThePictureBeforeAndAfterItsHandOff() throws {
         window.root.backgroundColor = .white
-        for isProtected in [false, true] {
-            let slot = LoomHostView(frame: .zero), end = isProtected ? ".preventsCapture()" : "", media: LoomNativeControlFactory = { element, _ in element.style.id == "video" ? LoomViewSlot(slot) : nil }
-            slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
-            let page = try document("Media(\"place\").id(\"place\").frame(width: 60, height: 60)\(end)", CGRect(x: 0, y: 0, width: 60, height: 60), media: { _, _ in nil })
-            page.updateNow()
-            (page.surface as? Surface)?.hidden = true
-            let overlay = try XCTUnwrap(page.presentWindowOverlay(try LoomCompiler.compile("Media(\"video\").id(\"video\").frame(width: 60, height: 60)\(end)"), media: media))
-            (overlay.view.surface as? Surface)?.hidden = true
-            XCTAssertTrue(slot.superview === overlay.view)
-            XCTAssertEqual(try shown(window.root, 100, 100), isProtected ? white : green)
-            XCTAssertTrue(overlay.handOff(elementId: "video", to: page, elementId: "place"))
-            XCTAssertTrue(slot.superview === page)
-            XCTAssertEqual(try shown(window.root, 30, 30), isProtected ? white : green)
-            overlay.close()
-            page.removeFromSuperview()
-        }
+        let slot = LoomHostView(frame: .zero), media: LoomNativeControlFactory = { element, _ in element.style.id == "video" ? LoomViewSlot(slot) : nil }
+        slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
+        let page = try document("Media(\"place\").id(\"place\").frame(width: 60, height: 60)", CGRect(x: 0, y: 0, width: 60, height: 60), media: { _, _ in nil })
+        page.updateNow()
+        (page.surface as? Surface)?.hidden = true
+        let overlay = try XCTUnwrap(page.presentWindowOverlay(try LoomCompiler.compile("Media(\"video\").id(\"video\").frame(width: 60, height: 60)"), media: media))
+        (overlay.view.surface as? Surface)?.hidden = true
+        XCTAssertTrue(slot.superview === overlay.view)
+        XCTAssertEqual(try shown(window.root, 100, 100), green)
+        XCTAssertTrue(overlay.handOff(elementId: "video", to: page, elementId: "place"))
+        XCTAssertTrue(slot.superview === page)
+        XCTAssertEqual(try shown(window.root, 30, 30), green)
+        overlay.close()
     }
 
-    func testAProtectedViewThatItsElementHasReleasedStaysOut() throws {
-        for isProtected in [false, true] {
-            let page = whitePage(), slot = LoomHostView(frame: .zero)
-            slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
-            let view = try document("Media(\"video\").id(\"video\").frame(width: 60, height: 60)" + (isProtected ? ".preventsCapture()" : ""), page.bounds, media: { _, _ in LoomViewSlot(slot) })
-            view.updateNow()
-            (view.surface as? Surface)?.hidden = true
-            page.addSubview(view)
-            XCTAssertTrue(view.releaseNative(id: "video") === slot)
-            XCTAssertTrue(slot.superview === view)
-            XCTAssertEqual(try shown(page, 30, 30), isProtected ? white : green)
-            page.addSubview(slot)
-            XCTAssertEqual(try shown(page, 30, 30), green)
-            page.removeFromSuperview()
-        }
+    func testAViewThatItsElementHasReleasedStaysInThePicture() throws {
+        let page = whitePage(), slot = LoomHostView(frame: .zero)
+        slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
+        let view = try document("Media(\"video\").id(\"video\").frame(width: 60, height: 60)", page.bounds, media: { _, _ in LoomViewSlot(slot) })
+        view.updateNow()
+        (view.surface as? Surface)?.hidden = true
+        page.addSubview(view)
+        XCTAssertTrue(view.releaseNative(id: "video") === slot)
+        XCTAssertEqual(try shown(page, 30, 30), green)
+        page.addSubview(slot)
+        XCTAssertEqual(try shown(page, 30, 30), green)
     }
 
     func testAHostedViewOfAListIsCutToTheListInThePicture() throws {

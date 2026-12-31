@@ -209,7 +209,7 @@ ZStack {
 
 ### preventsCapture
 
-`preventsCapture()` (or `preventsCapture(cond)`) hides the view from screenshots, screen recordings and window captures while it looks the same on screen, for protected content.
+`preventsCapture()` (or `preventsCapture(cond)`) hides the view from screenshots, screen recordings and window captures, for protected content. A `Media` under it is shown only by a host that says it can keep it out of captures; everywhere else its place stays empty. Linux has no such protection.
 
 ## Backdrops and glass
 
