@@ -230,7 +230,7 @@ final class OverrideAccessTests: XCTestCase {
         let record = try XCTUnwrap(host.resolver.record(id: "player"))
         XCTAssertEqual(record.request, "falling snow\nmore snow")
         XCTAssertTrue(record.diff.contains("-    Text(\"Track\")") == false && record.diff.contains("+    Text(\"more snow\")"), record.diff)
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
+        XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(base))
     }
 
     func testEditScreenRefusesAmbiguousMissingAndSensitiveEdits() throws {

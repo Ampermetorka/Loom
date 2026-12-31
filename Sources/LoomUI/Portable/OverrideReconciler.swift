@@ -3,8 +3,7 @@ import LoomCore
 
 public final class LoomOverrideReconciler {
     public typealias Outcome = LoomOverrideOutcome
-    public static let maxOverrides = LoomOverrideReconciliationPolicy.maxOverrides
-    public static let sourceUnavailable = LoomOverrideReconciliationPolicy.sourceUnavailable
+    public static let sourceUnavailable = "the new screen's source is not available yet"
 
     public let resolver: LoomScreenResolver
     public var baseSource: (String) -> String?
@@ -17,19 +16,11 @@ public final class LoomOverrideReconciler {
     }
 
     public func overrideIDs() -> [String] {
-        guard let directory = resolver.directory else { return [] }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let ids = names.filter { $0.hasSuffix(".loom") && !LoomOverrideFileRules.isTemplate($0) && $0 != "components.loom" }
-            .map { String($0.dropLast(".loom".count)) }
-            .filter { LoomScreenResolver.isValidScreenId($0) }
-        return Array(ids.sorted().prefix(LoomOverrideReconciler.maxOverrides))
+        (try? resolver.edit("ids", id: LoomOverrideHistory.componentsID, signs: false))?["ids"] as? [String] ?? []
     }
 
     public func needsWork(id: String) -> Bool {
-        guard resolver.tracksVersions, let current = resolver.currentBase(id: id), !resolver.isLocked(id), let directory = resolver.directory,
-              let data = try? resolver.readSource(directory.appendingPathComponent(id + ".loom")) else { return false }
-        let policy = LoomOverrideReconciliationPolicy(stored: resolver.record(id: id), hash: LoomOverrideRecord.sha256(data))
-        return policy.outcome(for: current) == nil
+        resolver.tracksVersions && (try? resolver.edit("stale", id: id, signs: resolver.requireSignatures))?["stale"] as? Bool == true
     }
 
     public func staleIDs(_ ids: Set<String>? = nil) -> [String] {
@@ -60,7 +51,8 @@ public final class LoomOverrideReconciler {
     }
 
     public func records() -> [LoomOverrideRecord] {
-        overrideIDs().compactMap { resolver.record(id: $0) }
+        let answer = try? resolver.edit("records", id: LoomOverrideHistory.componentsID, signs: resolver.requireSignatures)
+        return (answer?["records"] as? [[String: Any]] ?? []).compactMap(LoomOverrideRecord.init)
     }
 
     public func pending() -> [LoomOverrideRecord] {

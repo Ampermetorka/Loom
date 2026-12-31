@@ -211,8 +211,7 @@ public struct LoomScreenResolver {
     }
 
     public func record(id: String) -> LoomOverrideRecord? {
-        let text = (try? edit("record", id: id, signs: requireSignatures))?["record"] as? String
-        return text.flatMap { try? LoomOverrideRecord(data: Data($0.utf8)) }
+        (try? edit("record", id: id, signs: requireSignatures)).flatMap(LoomOverrideRecord.init)
     }
 
     public static let outdatedPrefix = "outdated: "

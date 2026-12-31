@@ -57,10 +57,10 @@ prelude.install(resolver: resolver, abi: hostABI, cacheDirectory: cachesFolder, 
 
 ## History
 
-Every override id, and `components`, keeps its versions in `<overrides>/<id>.loom.history` (`LoomOverrideHistory`, `LoomOverrideHistoryStore`), signed like an override, so a strict host rejects a history another program wrote or changed.
+Every override id, and `components`, keeps its versions in `<overrides>/<id>.loom.history` (`changes::storage` in `rust/compiler` reads and writes it, `LoomOverrideHistory` is what the app gets), signed like an override, so a strict host rejects a history another program wrote or changed.
 - Version 0 is the bundled screen and is never stored. Every installed change (`loom_write_screen`, `loom_edit_screen`, `loom_write_components`) adds a version with the request, the date, a short summary, the full source, and the base and diff it was made against. The last 50 are kept.
 - `loom_undo`, `loom_redo` and `loom_goto` move a cursor and install that version through `writeOverride` (with its record) or `writeComponents`. Version 0 removes the override and keeps the history, so redo still works. A new change after an undo drops the versions ahead of it.
-- A version made for an older base is merged onto the current base (`LoomTextMerge`) and checked with `validate(id:source:bundled:)` before it is installed. A re-applied override keeps its version number.
+- A version made for an older base is merged onto the current base (`changes::merge`) and checked with `validate(id:source:bundled:)` before it is installed. A re-applied override keeps its version number.
 - An override that existed before its history becomes version 1 the first time the history is read or a change is made.
 
 ## Live reload

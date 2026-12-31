@@ -210,9 +210,8 @@ final class ModuleOverrideTests: XCTestCase {
         }
 
         XCTAssertEqual(try importedText(), custom)
-        var record = try XCTUnwrap(resolver.record(id: "news.post"))
-        record.state = .pending
-        let recordURL = resolver.recordURL(id: "news.post"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        let waiting = try XCTUnwrap(resolver.record(id: "news.post")).json.merging(["state": "pending"]) { $1 }
+        let recordURL = resolver.recordURL(id: "news.post"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
         try data.write(to: recordURL)
         if let signature = resolver.signer?.signature(fileName: recordURL.lastPathComponent, data: data) {
             try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(recordURL))

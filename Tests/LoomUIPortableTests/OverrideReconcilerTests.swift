@@ -8,8 +8,6 @@ final class OverrideReconcilerTests: XCTestCase {
     let key = Data((0..<32).map { UInt8($0 &* 5 &+ 1) })
     var build = "100"
     var abi = String(repeating: "a", count: 64)
-    var revision: Int64 = 0
-    var served: [String: String] = [:]
     var bases: [String: String] = [:]
 
     let v1 = """
@@ -30,21 +28,17 @@ final class OverrideReconcilerTests: XCTestCase {
         LoomCompilation.useCompiler { _ in nil }
         build = "100"
         abi = String(repeating: "a", count: 64)
-        revision = 0
-        served = [:]
         bases = ["s": v1]
-        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "100", abi: abi, revision: { [unowned self] in self.revision }, screen: { [unowned self] in self.served[$0] ?? "" })
         refreshVersioning()
     }
 
     override func tearDown() {
         LoomScreenResolver.versioning = nil
-        LoomScreenResolver.lockedScreen = nil
         super.tearDown()
     }
 
     func refreshVersioning() {
-        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: build, abi: abi, revision: { [unowned self] in self.revision }, screen: { [unowned self] in self.served[$0] ?? "" })
+        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: build, abi: abi)
     }
 
     func tempDir() -> URL {
@@ -73,49 +67,6 @@ final class OverrideReconcilerTests: XCTestCase {
 
     func mine(_ base: String) -> String { base.replacingOccurrences(of: "Text(\"title\")", with: "Text(\"my title\")") }
 
-    func testNeverShowsAChangeWhoseBaseChanged() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        XCTAssertTrue(try shown(resolver))
-        build = "101"
-        refreshVersioning()
-        let origin = resolver.resolve(id: "s", bundled: try bundled()).1
-        guard case let .rejectedOverride(_, why) = origin else { return XCTFail("a stale copy was shown") }
-        XCTAssertTrue(why.contains("beta 100"), why)
-        XCTAssertTrue(LoomScreenResolver.isOutdated(origin), "hosts switch to the new screen for an outdated copy")
-        XCTAssertFalse(LoomScreenResolver.isOutdated(.rejectedOverride(URL(fileURLWithPath: "/x"), "signature does not match")))
-        build = "100"
-        refreshVersioning()
-        served["s"] = String(repeating: "c", count: 64)
-        revision = 7
-        XCTAssertFalse(try shown(resolver), "a channel revision that changed the screen hides the stale copy")
-        served["s"] = nil
-        XCTAssertTrue(try shown(resolver), "a revision that didn't touch the screen keeps it")
-        abi = String(repeating: "b", count: 64)
-        refreshVersioning()
-        XCTAssertFalse(try shown(resolver), "an ABI change hides the copy until it is checked again")
-    }
-
-    func testUnknownBaseIsHiddenAndQueued() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        let versioning = LoomScreenResolver.versioning
-        LoomScreenResolver.versioning = nil
-        try resolver.writeOverride(id: "s", source: mine(v1))
-        LoomScreenResolver.versioning = versioning
-        XCTAssertNil(resolver.record(id: "s"))
-        guard case let .rejectedOverride(_, why) = resolver.resolve(id: "s", bundled: try bundled()).1 else { return XCTFail("an override without a record was shown") }
-        XCTAssertTrue(why.contains("unknown"), why)
-        let reconciler = reconciler(resolver)
-        guard case .pending = reconciler.reconcile(id: "s") else { return XCTFail("an unknown base must queue a redo") }
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertEqual(record.state, .pending)
-        XCTAssertNil(record.base)
-        XCTAssertEqual(reconciler.pending().map { $0.id }, ["s"])
-        XCTAssertFalse(try shown(resolver))
-    }
-
     func testCleanMergeIsReapplied() throws {
         let dir = tempDir()
         let resolver = resolver(dir)
@@ -135,24 +86,11 @@ final class OverrideReconcilerTests: XCTestCase {
         XCTAssertEqual(merged, mine(v2))
         let record = try XCTUnwrap(resolver.record(id: "s"))
         XCTAssertEqual(record.state, .reapplied)
-        XCTAssertEqual(record.base?.build, "101")
+        XCTAssertEqual((record.json["base"] as? [String: Any])?["build"] as? String, "101")
         XCTAssertEqual(record.request, "rename the title")
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(v2))
+        XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(v2))
         XCTAssertTrue(try shown(resolver))
         XCTAssertEqual(reconciler.reconcile(id: "s"), .current)
-    }
-
-    func testUnchangedSourceFollowsABuildOrABIChange() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        abi = String(repeating: "d", count: 64)
-        build = "102"
-        refreshVersioning()
-        let reconciler = reconciler(resolver)
-        XCTAssertEqual(reconciler.reconcile(id: "s"), .reapplied)
-        XCTAssertEqual(resolver.record(id: "s")?.base?.abi, abi)
-        XCTAssertTrue(try shown(resolver))
     }
 
     func testABIChangeThatBreaksTheChangeQueuesARedo() throws {
@@ -192,10 +130,10 @@ final class OverrideReconcilerTests: XCTestCase {
         let queued = reconciler.pending()
         XCTAssertEqual(queued.map { $0.id }, ["s"])
         XCTAssertEqual(queued.first?.request, "rename the title")
-        XCTAssertEqual(queued.first?.base?.build, "100")
+        XCTAssertEqual((queued.first?.json["base"] as? [String: Any])?["build"] as? String, "100")
 
         reconciler.markRedoRequested(id: "s")
-        XCTAssertEqual(resolver.record(id: "s")?.attempts, 1)
+        XCTAssertEqual(resolver.record(id: "s")?.json["attempts"] as? Int, 1)
         XCTAssertNotNil(resolver.record(id: "s")?.redoRequested)
 
         try reconciler.markFailed(id: "s", reason: "could not find the title")
@@ -209,59 +147,10 @@ final class OverrideReconcilerTests: XCTestCase {
         try resolver.writeOverride(id: "s", source: redone, request: "rename the title", baseSource: v2)
         let record = try XCTUnwrap(resolver.record(id: "s"))
         XCTAssertEqual(record.state, .current)
-        XCTAssertEqual(record.attempts, 0)
+        XCTAssertEqual(record.json["attempts"] as? Int, 0)
         XCTAssertEqual(record.request, "rename the title")
-        XCTAssertEqual(record.base?.build, "101")
+        XCTAssertEqual((record.json["base"] as? [String: Any])?["build"] as? String, "101")
         XCTAssertTrue(try shown(resolver))
         XCTAssertTrue(reconciler.pending().isEmpty)
-    }
-
-    func testMissingNewSourceKeepsTheNewScreen() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        served["s"] = String(repeating: "9", count: 64)
-        revision = 12
-        bases["s"] = nil
-        let reconciler = reconciler(resolver)
-        guard case let .pending(reason) = reconciler.reconcile(id: "s") else { return XCTFail() }
-        XCTAssertTrue(reason.contains("not available"), reason)
-        XCTAssertFalse(try shown(resolver))
-        served["s"] = nil
-        bases["s"] = v1
-        XCTAssertEqual(reconciler.reconcile(id: "s"), .reapplied, "when the old screen returns, the change comes back")
-        XCTAssertTrue(try shown(resolver))
-    }
-
-    func testLockedScreensStayLocked() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        bases["auth.phone"] = v1
-        try resolver.writeOverride(id: "auth.phone", source: mine(v1), baseSource: v1)
-        LoomScreenResolver.lockedScreen = { $0.hasPrefix("auth.") }
-        build = "101"
-        refreshVersioning()
-        let reconciler = reconciler(resolver)
-        XCTAssertEqual(reconciler.reconcile(id: "auth.phone"), .skipped("locked screen"))
-        XCTAssertEqual(resolver.resolve(id: "auth.phone", bundled: try bundled("auth.phone")).1, .bundled)
-    }
-
-    func testLegacyPendingRecordRecoversWhenNewBuildHasTheSameBaseSource() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let resolver = resolver(dir)
-        try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        let url = resolver.recordURL(id: "s")
-        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        (record["diff"], record["state"]) = ("", "pending")
-        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
-        try data.write(to: url)
-        let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
-        try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
-        build = "101"
-        refreshVersioning()
-        XCTAssertEqual(reconciler(resolver).reconcile(id: "s"), .reapplied)
-        XCTAssertEqual(resolver.activeOverrideSource(id: "s"), mine(v1))
-        XCTAssertFalse(try XCTUnwrap(resolver.record(id: "s")).diff.isEmpty)
     }
 }

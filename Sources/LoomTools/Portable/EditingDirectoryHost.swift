@@ -4,8 +4,6 @@ import LoomCore
 @_spi(LoomTools) import LoomUI
 
 public class LoomEditingDirectoryHost: LoomReadingDirectoryHost, LoomEditingHost {
-    public var historyStore: LoomOverrideHistoryStore { LoomOverrideHistoryStore(resolver: resolver) }
-
     public func writeDraft(id: String, source: String) -> Bool { false }
 
     private func edit(_ op: String, id: String, _ fields: [String: Any?] = [:], signs: Bool = true) throws -> [String: Any] {
@@ -39,12 +37,10 @@ public class LoomEditingDirectoryHost: LoomReadingDirectoryHost, LoomEditingHost
     public func revertComponents() throws -> LoomScreenChange { change(try edit("remove", id: LoomOverrideHistory.componentsID)) }
 
     public func history(id: String) throws -> LoomOverrideHistory {
-        guard LoomOverrideHistory.isValidID(id) else { throw LoomToolError("bad screen id") }
-        do { return try historyStore.history(id: id) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
+        do { return try LoomOverrideHistory(resolver.edit("history", id: id)) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
     }
 
     public func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> LoomScreenChange {
-        guard LoomOverrideHistory.isValidID(id) else { throw LoomToolError("bad screen id") }
         if id != LoomOverrideHistory.componentsID, let problem = changeRefusal(id: id) { throw LoomToolError(problem) }
         let (op, count): (String, Int) = switch move {
         case let .undo(count): ("undo", count)

@@ -79,6 +79,6 @@ final class PortableDeveloperCommandsTests: XCTestCase {
         let new = old.replacingOccurrences(of: "Text", with: "Label")
         let diff = LoomPortableAST.shortDiff(from: old, to: new, name: "screen")
         XCTAssertTrue(diff.hasSuffix("more diff lines"), String(diff.suffix(80)))
-        XCTAssertEqual(LoomTextMerge.lines(diff).count, LoomPortableAST.maxDiffLines + 1)
+        XCTAssertEqual(diff.utf8.filter { $0 == 10 }.count, LoomPortableAST.maxDiffLines)
     }
 }

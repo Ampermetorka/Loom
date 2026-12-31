@@ -119,16 +119,16 @@ final class ScreenResolverTests: XCTestCase {
         let resolver = resolver()
         try resolver.writeOverride(id: "news", source: changed, request: "bigger", baseSource: base)
         XCTAssertEqual(try origin(resolver), .override(change))
-        var record = try XCTUnwrap(resolver.record(id: "news"))
+        let record = try XCTUnwrap(resolver.record(id: "news"))
         XCTAssertEqual(record.request, "bigger")
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
+        XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(base))
         screen = "2"
         let outdated = try origin(resolver)
         XCTAssertTrue(LoomScreenResolver.isOutdated(outdated))
         XCTAssertNil(resolver.activeOverrideSource(id: "news"))
         screen = "1"
-        record.state = .pending
-        let url = resolver.recordURL(id: "news"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        let waiting = record.json.merging(["state": "pending"]) { $1 }
+        let url = resolver.recordURL(id: "news"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
         try data.write(to: url)
         let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
         try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))

@@ -11,7 +11,11 @@ extension LoomScreenResolver {
             "id": isComponents ? nil : id, "components": isComponents, "locked": !isComponents && isLocked(id),
             "base": isComponents ? nil : currentBase(id: id)?.json, "key": signs ? signer?.signingKey?.base64EncodedString() : nil,
         ]
-        let request: [String: Any] = ["operation": "edits", "edits": [], "index": 0, "source": "", "screen": screen.merging(fields) { $1 }.compactMapValues { $0 }]
+        return try Self.answer(screen.merging(fields) { $1 })
+    }
+
+    static func answer(_ fields: [String: Any?]) throws -> [String: Any] {
+        let request: [String: Any] = ["operation": "edits", "edits": [], "index": 0, "source": "", "screen": fields.compactMapValues { $0 }]
         let input = try [UInt8](JSONSerialization.data(withJSONObject: request))
         let result = try loom_cli_request(0, input, input.count).bytes()
         let text = Data(result.dropFirst())
@@ -20,7 +24,13 @@ extension LoomScreenResolver {
     }
 }
 
-extension LoomOverrideOutcome {
+public enum LoomOverrideOutcome: Equatable {
+    case current
+    case reapplied
+    case pending(String)
+    case failed(String)
+    case skipped(String)
+
     init(_ answer: [String: Any]) {
         let reason = answer["reason"] as? String ?? ""
         switch answer["outcome"] as? String {

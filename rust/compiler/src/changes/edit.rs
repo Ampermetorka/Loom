@@ -7,7 +7,7 @@ use super::{
     history::{self, COMPONENTS_ID, History, Move},
     merge,
     policy::Outcome,
-    record::{Date, State, Versioning, base64, number_date, number_int, object, sha256_text},
+    record::{Date, OverrideRecord, State, Versioning, base64, number_date, number_int, object, sha256_text},
     signing::{OverrideError, Signature, Signer},
     storage::{Folder, HistoryStore},
     waiting::Step,
@@ -26,6 +26,10 @@ struct Edit<'a> {
 
 fn invalid() -> OverrideError {
     OverrideError::new("invalid change of a screen")
+}
+
+fn recorded(record: &OverrideRecord) -> Record {
+    object(vec![("record", Value::Record(record.json())), ("report", record.report())])
 }
 
 impl<'a> Edit<'a> {
@@ -96,25 +100,24 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    fn changed(&self, store: &HistoryStore, id: &str, before: &str, history: Option<&History>) -> Record {
-        let after = self.shown(store, id);
+    fn difference(&self, before: &str, after: &str, name: &str) -> Value {
+        if before == after {
+            return Value::string("");
+        }
+        let Some(diff) = merge::unified_diff(before, after, name, 3) else { return Value::Null };
         let limit = self.fields.get("limit").and_then(number_int).and_then(|limit| usize::try_from(limit).ok());
-        let diff = (before != after).then(|| {
-            merge::unified_diff(before, &after, &format!("{id}.loom"), 3).map(|diff| {
-                let lines = merge::lines(&diff);
-                match limit.filter(|&limit| lines.len() > limit) {
-                    Some(limit) => format!("{}\n… {} more diff lines", lines[..limit].join("\n"), lines.len() - limit),
-                    None => diff,
-                }
-            })
-        });
+        let lines = merge::lines(&diff);
+        Value::string(&match limit.filter(|&limit| lines.len() > limit) {
+            Some(limit) => format!("{}\n… {} more diff lines", lines[..limit].join("\n"), lines.len() - limit),
+            None => diff,
+        })
+    }
+
+    fn changed(&self, store: &HistoryStore, id: &str, before: &str, history: Option<&History>) -> Record {
         let mut fields = history.map_or_else(Vec::new, |history| {
             vec![("report", history.report()), ("cursor", history.cursor())]
         });
-        fields.push(("diff", match diff {
-            None => Value::string(""),
-            Some(diff) => diff.map_or(Value::Null, |diff| Value::string(&diff)),
-        }));
+        fields.push(("diff", self.difference(before, &self.shown(store, id), &format!("{id}.loom"))));
         object(fields)
     }
 
@@ -251,11 +254,27 @@ impl<'a> Edit<'a> {
 
     /// The record of a screen as its file holds it, when it may be trusted.
     fn record(&self) -> Reply {
-        let Some(record) = self.folder().record(self.id()?) else {
-            return Ok(Record::empty());
-        };
-        let text = String::from_utf8(record.encoded()?).map_err(|_| invalid())?;
-        Ok(object(vec![("record", Value::string(&text))]))
+        Ok(self.folder().record(self.id()?).as_ref().map_or_else(Record::empty, recorded))
+    }
+
+    fn records(&self) -> Reply {
+        let records = self.folder().records().iter().map(|record| Value::Record(recorded(record))).collect();
+        Ok(object(vec![("records", Value::list(records))]))
+    }
+
+    fn ids(&self) -> Reply {
+        let ids = self.folder().override_ids().iter().map(|id| Value::string(id)).collect();
+        Ok(object(vec![("ids", Value::list(ids))]))
+    }
+
+    fn stale(&self) -> Reply {
+        Ok(object(vec![("stale", Value::Bool(self.folder().needs_work(self.id()?)))]))
+    }
+
+    fn history(&self) -> Reply {
+        let history = self.store().history(self.id()?)?;
+        let sources = history.versions.iter().map(|version| Value::string(&version.source)).collect();
+        Ok(object(vec![("report", history.report()), ("sources", Value::list(sources))]))
     }
 
     fn parameter(&self, name: &str) -> Option<&'a str> {
@@ -320,6 +339,14 @@ impl<'a> Edit<'a> {
                 Ok(object(vec![("source", Value::string(&source))]))
             }
             "record" => self.record(),
+            "records" => self.records(),
+            "ids" => self.ids(),
+            "stale" => self.stale(),
+            "history" => self.history(),
+            "diff" => {
+                let diff = self.difference(self.need("before")?, self.need("after")?, self.need("name")?);
+                Ok(object(vec![("diff", diff)]))
+            }
             "bytes" => self.bytes(),
             "check" => self.check(),
             "signature" => self.signature(),

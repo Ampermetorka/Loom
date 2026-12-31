@@ -7,10 +7,6 @@ import XCTest
 final class OverrideVersioningTests: XCTestCase {
     let key = Data((0..<32).map { UInt8($0 &* 5 &+ 1) })
     var build = "100"
-    var abi = String(repeating: "a", count: 64)
-    var revision: Int64 = 0
-    var served: [String: String] = [:]
-    var bases: [String: String] = [:]
 
     let v1 = """
     state on = false
@@ -29,11 +25,6 @@ final class OverrideVersioningTests: XCTestCase {
         super.setUp()
         LoomCompilation.useInProcessCompiler()
         build = "100"
-        abi = String(repeating: "a", count: 64)
-        revision = 0
-        served = [:]
-        bases = ["s": v1]
-        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "100", abi: abi, revision: { [unowned self] in self.revision }, screen: { [unowned self] in self.served[$0] ?? "" })
         refreshVersioning()
     }
 
@@ -44,66 +35,10 @@ final class OverrideVersioningTests: XCTestCase {
     }
 
     func refreshVersioning() {
-        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: build, abi: abi, revision: { [unowned self] in self.revision }, screen: { [unowned self] in self.served[$0] ?? "" })
-    }
-
-    func resolver(_ dir: URL) -> LoomScreenResolver {
-        let signer = LoomOverrideSigner { [key] in key }
-        return LoomScreenResolver(directory: dir, prelude: nil, signer: signer, requireSignatures: true)
-    }
-
-    func reconciler(_ resolver: LoomScreenResolver) -> LoomOverrideReconciler {
-        LoomOverrideReconciler(resolver: resolver, baseSource: { [unowned self] in self.bases[$0] }, bundledDocument: { [unowned self] id in
-            self.bases[id].flatMap { try? LoomCompiler.compile($0) }
-        })
-    }
-
-    func bundled(_ id: String = "s") throws -> Document { try LoomCompiler.compile(bases[id] ?? v1) }
-
-    func shown(_ resolver: LoomScreenResolver, _ id: String = "s") throws -> Bool {
-        if case .override = resolver.resolve(id: id, bundled: try bundled(id)).1 { return true }
-        return false
+        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: build, abi: String(repeating: "a", count: 64))
     }
 
     func mine(_ base: String) -> String { base.replacingOccurrences(of: "Text(\"title\")", with: "Text(\"my title\")") }
-
-    func testRecordIsSignedAndBoundToItsCopy() throws {
-        let dir = tempDir()
-        let resolver = resolver(dir)
-        try resolver.writeOverride(id: "s", source: mine(v1), request: "rename the title", baseSource: v1)
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertEqual(record.state, .current)
-        XCTAssertEqual(record.request, "rename the title")
-        XCTAssertEqual(record.base, LoomOverrideBase(flavour: "beta", build: "100", revision: 0, abi: abi, screen: ""))
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(v1))
-        XCTAssertFalse(record.diff.isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: LoomScreenResolver.signatureURL(resolver.recordURL(id: "s")).path))
-        XCTAssertTrue(try shown(resolver))
-
-        try resolver.writeOverride(id: "s", source: mine(v1), request: "make the toggle bigger", baseSource: v1)
-        XCTAssertEqual(resolver.record(id: "s")?.request, "rename the title\nmake the toggle bigger")
-        XCTAssertEqual(resolver.record(id: "s")?.created, record.created)
-
-        let url = resolver.recordURL(id: "s")
-        var tampered = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
-        tampered.append(32)
-        try tampered.write(to: url)
-        XCTAssertNil(resolver.record(id: "s"))
-        XCTAssertFalse(try shown(resolver))
-        try (mine(v1) + "\n").write(to: dir.appendingPathComponent("s.loom"), atomically: true, encoding: .utf8)
-        XCTAssertFalse(try shown(resolver), "a copy that doesn't match its record is never shown")
-
-        try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        try FileManager.default.copyItem(at: dir.appendingPathComponent("s.loom"), to: dir.appendingPathComponent("t.loom"))
-        try FileManager.default.copyItem(at: dir.appendingPathComponent("s.loom.sig"), to: dir.appendingPathComponent("t.loom.sig"))
-        try FileManager.default.copyItem(at: url, to: resolver.recordURL(id: "t"))
-        try FileManager.default.copyItem(at: LoomScreenResolver.signatureURL(url), to: LoomScreenResolver.signatureURL(resolver.recordURL(id: "t")))
-        XCTAssertNil(resolver.record(id: "t"), "a record moved to another screen does not verify")
-
-        try resolver.removeOverride(id: "s")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: LoomScreenResolver.signatureURL(url).path))
-    }
 
     func testSignatureSidecarWithANonASCIICharacterIsRejected() {
         let sidecar = Data((String(repeating: "0", count: 62) + "é\n").utf8)
@@ -156,38 +91,6 @@ final class OverrideVersioningTests: XCTestCase {
         let result = fresh.resolver.resolve(id: "s", bundled: bundled)
         XCTAssertEqual(result.1, origin)
         XCTAssertTrue(result.0.encoded().range(of: Data("Custom".utf8)) != nil)
-    }
-
-    func testLargeOverrideRecordsAndMergesAcrossBuildAndRevision() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let resolver = resolver(dir)
-        let padding = (0 ..< 2200).map { "// original line \($0)" }.joined(separator: "\n")
-        let base = v1 + "\n" + padding
-        let ours = base.replacingOccurrences(of: "// original line", with: "// customized line")
-        try resolver.writeOverride(id: "s", source: ours, baseSource: base)
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertFalse(record.diff.isEmpty)
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
-        build = "101"
-        revision = 2
-        served["s"] = "new-screen"
-        bases["s"] = mine(base)
-        refreshVersioning()
-        XCTAssertEqual(reconciler(resolver).reconcile(id: "s"), .reapplied)
-        XCTAssertEqual(resolver.activeOverrideSource(id: "s").map(LoomOverrideRecord.sha256), LoomOverrideRecord.sha256(mine(ours)))
-    }
-
-    func testLargeEscapedDiffRoundTripsWithinTheSignedRecordLimit() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let resolver = resolver(dir)
-        let base = "//" + String(repeating: "\"", count: 850_000) + "\nText(\"old\")"
-        let ours = "//" + String(repeating: "\\", count: 850_000) + "\nText(\"old\")"
-        try resolver.writeOverride(id: "s", source: ours, baseSource: base)
-        let record = try XCTUnwrap(resolver.record(id: "s"))
-        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
-        XCTAssertFalse(record.diff.isEmpty)
     }
 
     func testAgentToolsRecordTheRequestAndReportVersions() throws {

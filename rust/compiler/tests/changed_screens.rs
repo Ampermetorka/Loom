@@ -376,7 +376,7 @@ fn a_change_of_another_screen_or_version_is_not_read() {
     assert_eq!(folder.read(&[]).unwrap_err(), unknown);
     folder.restore(&good);
     let record = folder.run("record", &[]).unwrap();
-    assert_eq!(record.get("record").unwrap().as_str().unwrap().as_bytes(), &good["home.loom.record"][..]);
+    assert_eq!(json::printed(record.get("record").unwrap()).as_bytes(), &good["home.loom.record"][..]);
     let update = [("base", base("101")), ("base source", text(&BASE.replace("five", "cinque")))];
     folder.write(&BASE.replace("one", "uno"));
     let first = folder.run("follow", &update).unwrap();
@@ -422,4 +422,184 @@ fn a_module_is_checked_by_the_bytes_that_are_used() {
     assert_eq!(folder.about("check", "parts.txt", b"Text(1)").unwrap_err(), "only .loom source files are accepted");
     let broken = [("path", text(folder.0.join("parts.loom").to_str().unwrap())), ("data", text("!"))];
     assert!(folder.run("check", &broken).is_err());
+}
+
+fn reported(history: &Record, field: &str) -> Vec<Value> {
+    let versions = history.get("report").and_then(Value::as_record).and_then(|report| report.get("versions"));
+    let versions = versions.and_then(Value::as_list).unwrap();
+    versions.iter().map(|version| version.as_record().unwrap().get(field).unwrap().clone()).collect()
+}
+
+fn current(folder: &Folder) -> Value {
+    let history = folder.run("history", &[]).unwrap();
+    history.get("report").and_then(Value::as_record).unwrap().get("current").unwrap().clone()
+}
+
+fn difference(answer: &Record) -> &str {
+    answer.get("diff").and_then(Value::as_str).unwrap()
+}
+
+#[test]
+fn the_versions_of_a_screen_are_answered_with_their_texts() {
+    let folder = Folder::new();
+    let (one, two) = (BASE.replace("one", "uno"), BASE.replace("one", "eins"));
+    for (source, request) in [(&one, "translate one"), (&two, "in German")] {
+        folder.run("write", &[("source", text(source)), ("request", text(request))]).unwrap();
+    }
+    let undone = folder.step("undo", &[]).unwrap();
+    assert!(difference(&undone).contains("-Text(\"eins\")\n+Text(\"uno\")\n"), "{undone:?}");
+    let before = folder.files();
+    let history = folder.run("history", &[]).unwrap();
+    assert_eq!(folder.files(), before, "reading changes nothing");
+    assert_eq!(current(&folder), Value::Int(1));
+    assert_eq!(reported(&history, "version"), [0, 1, 2].map(Value::Int));
+    assert_eq!(reported(&history, "request"), ["", "translate one", "in German"].map(text));
+    assert_eq!(reported(&history, "summary"), ["Original", "Changed 1 line", "Changed 1 line"].map(text));
+    assert_eq!(reported(&history, "date"), ["2023-11-14T22:13:20Z"; 3].map(text));
+    assert_eq!(history.get("sources"), Some(&Value::list(vec![text(&one), text(&two)])));
+}
+
+#[test]
+fn a_history_of_another_program_is_refused_until_the_screen_is_reverted() {
+    let folder = Folder::new();
+    assert_eq!(reported(&folder.run("history", &[]).unwrap(), "version"), [Value::Int(0)]);
+    folder.write(&BASE.replace("one", "1"));
+    let own = folder.files()["home.loom.history"].clone();
+    let refused = |more: &[(&str, Value)]| folder.run("history", more).unwrap_err();
+    folder.sign("news.loom.history", &own);
+    assert_eq!(refused(&[("id", text("news"))]), "the change history belongs to another screen");
+    folder.put("home.loom.history", &own[1..]);
+    assert_eq!(refused(&[]), "the change history of home failed its signature check");
+    assert_eq!(folder.run("undo", &[]).unwrap_err(), "the change history of home failed its signature check");
+    folder.sign("home.loom.history", b"{}");
+    assert_eq!(refused(&[]), "not a Loom change history");
+    fs::remove_file(folder.0.join("home.loom.history.sig")).unwrap();
+    assert_eq!(refused(&[]), "the change history of home is not signed");
+    for id in ["../home", "", "components"] {
+        assert_eq!(refused(&[("id", text(id))]), "bad screen id", "{id}");
+    }
+    assert_eq!(version(&folder.run("remove", &[]).unwrap()), 0);
+    assert_eq!(reported(&folder.run("history", &[]).unwrap(), "version"), [Value::Int(0)]);
+}
+
+#[test]
+fn reverting_tells_what_it_took_away() {
+    let folder = Folder::new();
+    folder.write(&BASE.replace("one", "1"));
+    folder.run("remove", &[]).unwrap();
+    let outside = [("source", text(&BASE.replace("one", "uno"))), ("noted", Value::Bool(false))];
+    folder.run("write", &outside).unwrap();
+    let reverted = folder.run("remove", &[]).unwrap();
+    assert!(difference(&reverted).contains("-Text(\"uno\")\n+Text(\"one\")\n"), "{reverted:?}");
+    assert!(!folder.0.join("home.loom").exists());
+}
+
+#[test]
+fn a_change_that_followed_an_update_keeps_its_version_and_still_moves() {
+    let folder = Folder::new();
+    let one = BASE.replace("one", "1");
+    folder.write(&one);
+    folder.write(&one.replace("two", "2"));
+    let update = [("base", base("101")), ("base source", text(&format!("{BASE}Text(\"six\")\n")))];
+    let shows = |words: [&str; 3]| {
+        let source = folder.read(&update).unwrap();
+        assert!(words.iter().all(|word| source.contains(&format!("Text(\"{word}\")"))), "{source}");
+    };
+    assert_eq!(folder.step("follow", &update).unwrap().get("outcome"), Some(&text("reapplied")));
+    shows(["1", "2", "six"]);
+    assert_eq!(current(&folder), Value::Int(2));
+    assert_eq!(version(&folder.step("undo", &update).unwrap()), 1);
+    shows(["1", "two", "six"]);
+    assert_eq!(version(&folder.step("redo", &update).unwrap()), 2);
+    shows(["1", "2", "six"]);
+}
+
+#[test]
+fn a_change_of_thousands_of_lines_follows_an_update() {
+    let folder = Folder::new();
+    let padding: String = (0..2_200).map(|line| format!("// original line {line}\n")).collect();
+    let old = format!("{BASE}{padding}");
+    let customized = |text: &str| text.replace("// original", "// customized");
+    folder.run("write", &[("source", text(&customized(&old))), ("base source", text(&old))]).unwrap();
+    let new = old.replace("one", "uno");
+    let update = [("base", base("101")), ("base source", text(&new))];
+    assert_eq!(folder.step("follow", &update).unwrap().get("outcome"), Some(&text("reapplied")));
+    assert_eq!(folder.read(&update).unwrap(), customized(&new));
+}
+
+#[test]
+fn a_waiting_change_is_answered_with_its_request_its_reason_and_its_base() {
+    let folder = Folder::new();
+    folder.run("write", &[("source", text(&BASE.replace("one", "1"))), ("request", text("wider"))]).unwrap();
+    let clash = [("base", base("101")), ("base source", text(&BASE.replace("one", "uno")))];
+    assert_eq!(folder.run("follow", &clash).unwrap().get("outcome"), Some(&text("pending")));
+    folder.run("requested", &[]).unwrap();
+    let answer = folder.run("record", &[]).unwrap();
+    let part = |name: &str| answer.get(name).and_then(Value::as_record).unwrap();
+    for name in ["record", "report"] {
+        assert_eq!(part(name).get("id"), Some(&text("home")));
+        assert_eq!(part(name).get("state"), Some(&text("pending")));
+        assert_eq!(part(name).get("request"), Some(&text("wider")));
+        assert_eq!(part(name).get("reason"), Some(&text("the change conflicts with 1 part of the new screen")));
+        let base = part(name).get("base").and_then(Value::as_record).unwrap();
+        assert_eq!((base.get("build"), base.get("revision")), (Some(&text("100")), Some(&Value::Int(3))));
+    }
+    assert_eq!(part("record").get("attempts"), Some(&Value::Int(1)));
+    assert_eq!(part("record").get("redoRequested"), Some(&Value::Double(1_700_000_000.25)));
+    assert_eq!(part("report").get("redoAttempts"), Some(&Value::Int(1)));
+    assert_eq!(part("report").get("changed"), Some(&text("2023-11-14T22:13:20Z")));
+}
+
+#[test]
+fn the_changed_screens_are_listed_with_what_has_to_follow_the_app() {
+    let folder = Folder::new();
+    let listed = |op: &str| folder.run(op, &components()).unwrap().get(op).unwrap().clone();
+    let stale = |more: &[(&str, Value)]| folder.run("stale", more).unwrap().get("stale") == Some(&Value::Bool(true));
+    assert_eq!((listed("ids"), listed("records")), (Value::list(vec![]), Value::list(vec![])));
+    assert!(!stale(&[]), "there is no change");
+    folder.write("Text(1)");
+    folder.sign("components.loom", b"let pad = 1");
+    folder.sign("home.default.loom", b"Text(1)");
+    folder.sign("a.loom", b"Text(1)");
+    assert_eq!(listed("ids"), Value::list(vec![text("a"), text("home")]));
+    let record = folder.run("record", &[]).unwrap();
+    assert_eq!(listed("records"), Value::list(vec![Value::Record(record)]), "only one of them has a record");
+    assert!(!stale(&[]));
+    assert!(!stale(&[("base", Value::Null)]), "versions are not tracked");
+    assert!(stale(&[("base", base("101"))]));
+    assert!(!stale(&[("base", base("101")), ("locked", Value::Bool(true))]));
+    assert!(stale(&[("id", text("a"))]), "its base is unknown");
+    folder.sign("home.loom", b"Text(2)");
+    assert!(stale(&[]), "the record is of another text");
+}
+
+fn compared(before: &str, after: &str, limit: Value) -> Result<Record, String> {
+    let texts = [("before", before), ("after", after), ("name", "home.loom"), ("op", "diff")];
+    let mut fields = Record::from_pairs(texts.map(|(name, value)| (name.into(), text(value))));
+    fields.set("limit", limit);
+    let mut request = String::new();
+    json::write_value(&Value::Record(fields), &mut request);
+    change(json::read(request.as_bytes(), 2_000_032, 52, true).unwrap().as_record().unwrap())
+}
+
+#[test]
+fn the_difference_of_two_texts_ends_with_how_many_more_lines_there_are() {
+    let whole = compared(BASE, &BASE.replace("one", "1"), Value::Null).unwrap();
+    let hunk = "@@ -1,4 +1,4 @@\n-Text(\"one\")\n+Text(\"1\")\n Text(\"two\")\n Text(\"three\")\n Text(\"four\")\n";
+    assert_eq!(difference(&whole), format!("--- a/home.loom\n+++ b/home.loom\n{hunk}"));
+    assert_eq!(difference(&compared(BASE, BASE, Value::Int(80)).unwrap()), "");
+    let old: String = (1..=200).map(|line| format!("Text(\"{line}\")\r\n")).collect();
+    let cut = compared(&old, &old.replace("Text", "Label"), Value::Int(80)).unwrap();
+    assert!(difference(&cut).ends_with("\n-Text(\"77\")\r\n… 325 more diff lines"), "{cut:?}");
+    assert_eq!(difference(&cut).split('\n').count(), 81);
+    assert!(change(&Record::from_pairs([("op".into(), text("diff"))])).is_err());
+}
+
+#[test]
+fn two_texts_too_large_to_compare_line_by_line_differ_as_a_whole() {
+    let [old, new] = ["a", "b"].map(|letter| format!("{}\n", letter.repeat(19)).repeat(52_000));
+    let cut = compared(&old, &new, Value::Int(80)).unwrap();
+    let start = format!("--- a/home.loom\n+++ b/home.loom\n@@ -1,52001 +1,52001 @@\n-{}\n", "a".repeat(19));
+    assert!(difference(&cut).starts_with(&start));
+    assert!(difference(&cut).ends_with("\n… 103925 more diff lines"));
 }
