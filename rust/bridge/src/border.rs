@@ -5249,7 +5249,7 @@ fn loom_label_open_refuses_missing_storage() {
     assert!(loom_bridge_free(text.id));
 }
 
-use crate::navigation::{self as nav, DragInput};
+use crate::navigation as nav;
 use loom_motion::pages::StageGeometry;
 
 use loom_runtime::controls::text_drop::{self, Transfer};
@@ -5276,10 +5276,6 @@ control_calls! {
     fn loom_route_duration(stage:nav::Stage,base:f64) -> f64 = base, StageGeometry::from(stage).scaled(base);
     fn loom_route_x(x:f64,width:f64,container:f64,rtl:bool) -> f64 = x, StageGeometry::new(container).page_x(x,width,rtl);
     fn loom_reveal_center(viewport:f64,top:f64,bottom:f64,content:f64,scale:f64,row:f64,height:f64) -> f64 = f64::NAN, nav::center(viewport,top,bottom,content,scale,row,height);
-    fn loom_reorder_lift(drag:DragInput,x:f64,y:f64) -> bool = false, drag.lift(x,y);
-    fn loom_reorder_hold(drag:DragInput,x:f64,y:f64) -> bool = false, drag.finish(x,y);
-    fn loom_reorder_position(drag:DragInput,x:f64,y:f64,ox:f64,oy:f64,cx:f64,cy:f64,start:f64) -> ControlRect = ControlRect::default(), drag.position(x,y,ox,oy,cx,cy,start);
-    fn loom_reorder_scroll(drag:DragInput,x:f64,y:f64,frame:ControlRect) -> f64 = 0., drag.scroll(x,y,frame);
 }
 
 use loom_render::text::line_fit;
@@ -5334,11 +5330,6 @@ use crate::flight;
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
 const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
 numbers!(ControlRect DustWord);
-
-control_calls! {
-    fn loom_reorder_offset(index:isize,delta:isize,low:isize,high:isize) -> isize = -1, nav::reorder_offset(index,delta,low,high);
-    fn loom_reorder_spring(drag:DragInput,followed:bool) -> bool = false, drag.springs(followed);
-}
 
 control_calls! {
     fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
@@ -5438,31 +5429,6 @@ control_calls! {
 
 control_calls! {
     fn loom_nav_moves(w:f64,h:f64) -> bool = false, loom_motion::modal::ModalMorphRun::moves_content(loom_motion::Size{width:w,height:h});
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_row_range(index:isize,count:isize,reach:isize,first:isize,rows:*const u8,n:usize,lazy:bool,headers:*const usize,h:usize)->nav::RowRange {
-    guard(nav::NO_RANGE,||lend(rows,n,|rows|lend(headers,h,|headers|{
-        let (Some(rows),Some(headers))=(rows,headers) else{return nav::NO_RANGE};
-        nav::row_range(index,count,reach,first,rows,lazy.then_some(headers))
-    })))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_row_target(x:f64,y:f64,mirror:f64,leading:f64,top:f64,horizontal:bool,grid:bool,lazy:bool,hole:isize,slots:*const ControlRect,n:usize)->nav::RowHit {
-    guard(nav::NO_HIT,||lend(slots,n,|slots|slots.map_or(nav::NO_HIT,|slots|nav::row_target(x,y,mirror,leading,top,horizontal,grid,lazy,hole,slots))))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_lift_extent(slots:*const ControlRect,n:usize)->ControlRect {
-    guard(ControlRect::default(),||lend(slots,n,|slots|slots.map_or_else(ControlRect::default,nav::lift_extent)))
-}
-
-control_calls! {
-    fn loom_next_row(index:isize,hole:isize,low:isize,high:isize,lazy:bool) -> isize = hole, nav::next_row(index,hole,low,high,lazy);
-    fn loom_row_fate(busy:bool,current:bool,phase:u8) -> u8 = 0, nav::row_fate(busy,current,phase);
-    fn loom_row_emit(emit:bool,from:isize,to:isize,current:bool) -> bool = false, emit && from!=to && current;
-    fn loom_lift_shift(x:f64,y:f64,dx:f64,dy:f64) -> ControlRect = ControlRect::default(), ControlRect{x:x-dx,y:y-dy,..ControlRect::default()};
 }
 
 control_calls! {
@@ -5580,19 +5546,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_row_group(row:u8,parent:u8,handler:bool) -> bool = false, handler && loom_runtime::controls::reorder::row_group(row,parent);
-    fn loom_row_descend(kind:u8) -> bool = false, nav::descendant(kind);
-    fn loom_row_horizontal(kind:u8) -> bool = false, nav::row_direction(kind);
-    fn loom_row_slot(slot:ControlRect,frame:ControlRect,mirror:f64) -> ControlRect = slot, nav::row_slot(slot,frame,mirror);
-    fn loom_row_empty(slot:ControlRect,end:f64,horizontal:bool) -> ControlRect = slot, nav::row_empty(slot,end,horizontal);
-    fn loom_row_state(phase:u8,from:isize,hole:isize) -> nav::DragState = nav::DragState::default(), nav::drag_state(phase,from,hole);
-    fn loom_row_grid(lazy:bool,grid:bool,count:usize) -> bool = false, lazy || grid && count==1;
-    fn loom_row_current(parent:bool,index:isize,hole:isize,order:bool,root:bool) -> bool = false, parent && index==hole && order && root;
-    fn loom_row_start(horizontal:bool,frame:ControlRect,x:f64,y:f64) -> f64 = 0., if horizontal {frame.x-x}else{frame.y-y};
-    fn loom_row_corner(radius:f64,width:f64,height:f64) -> f64 = 0., radius.min(width/2.).min(height/2.);
-}
-
-control_calls! {
 }
 
 control_calls! {
@@ -5641,12 +5594,6 @@ extern "C" fn loom_reveal_ready(page:u64,id:*const u8,count:usize)->bool{
 control_calls! {
     fn loom_reveal_pending(minimal:bool,same:bool,matching:bool,waiting:bool,answer:u8) -> u8 = 0, nav::pending(minimal,same,matching,waiting,answer);
     fn loom_reveal_due(minimal:bool,waiting:bool) -> bool = false, minimal && !waiting;
-}
-
-control_calls! {
-    fn loom_row_content(page:u64,instance:u32,slide:crate::page::Slide) -> ControlRect = ControlRect::default(), nav::row_content(page,instance,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
-    fn loom_row_gap(animated:bool,old:ControlRect,new:ControlRect) -> bool = false, animated && old.width==new.width && old.height==new.height;
-    fn loom_row_timer(current:bool,phase:u8) -> bool = false, current && phase==0;
 }
 
 numbers!(scroll::PathFrame);

@@ -286,17 +286,6 @@ extension LoomGlassHost {
         return visible == LoomGlassPlacementGeometry.frame(ghost) ? nil : visible
     }
 
-    func nearestBlendingGlassGroup(_ e: Element) -> LoomHostedGlassGroupSlot? {
-        guard let group = (LoomGlassMembership.boundary(above: e)?.renderObject as? LoomLayer)?.surface?.glassGroup, group.blends else { return nil }
-        return group
-    }
-
-    func observeBlendingGlassChange(_ e: Element) {
-        guard blendingGlassGroupCount > 0, !pluginsMoveGlass else { return }
-        if LoomGlassMembership.isPlainLeaf(e) { return }
-        nearestBlendingGlassGroup(e)?.membershipDirty = true
-    }
-
     func reconcileGlassMembers(_ group: LoomHostedGlassGroupSlot) {
         let ordered = group.blends && pluginsMoveGlass ? [] : group.layer?.sublayers?.last?.sublayers?.compactMap { $0.rustGlassLayer?.surface?.hostedGlass } ?? []
         if group.blends, !group.membershipDirty, let tier = group.tiers.first, tier.members.elementsEqual(ordered, by: { $0 === $1 }) { return }

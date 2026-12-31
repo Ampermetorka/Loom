@@ -46,8 +46,8 @@ extension LoomView {
     @_spi(LoomTools) public func automationMove(_ element: Element, to index: Int) -> String? {
         let row = element.reorderableRow
         let from = row.flatMap { $0.loop.reorderIndex(of: $0.row) }
-        let range: ClosedRange<Int>? = if let row, let from { moveRange(row.loop, around: from) } else { nil }
-        switch AutomationActionPolicy.moveDecision(reordering: reorder != nil, busy: isBusy(element), hasRow: row != nil, from: from, range: range, index: index) {
+        let range: ClosedRange<Int>? = if let row, let from { row.loop.movableRange(around: from) } else { nil }
+        switch AutomationActionPolicy.moveDecision(reordering: isReordering, busy: isBusy(element), hasRow: row != nil, from: from, range: range, index: index) {
         case let .failure(message): return message
         case .noChange: return nil
         case .proceed: break

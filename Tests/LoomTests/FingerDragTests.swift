@@ -1,4 +1,4 @@
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class FingerDragTests: XCTestCase {
@@ -20,6 +20,11 @@ final class FingerDragTests: XCTestCase {
     }
 
     private func point(_ dx: CGFloat) -> CGPoint { CGPoint(x: start.x + dx, y: start.y) }
+
+    func testAControlThatFollowsThePointerItselfKeepsThePress() {
+        XCTAssertEqual(NodeKind.allCases.filter { LoomFingerReach.leavesPress(to: $0) },
+                       [.toggle, .textField, .slider, .segments, .colorPicker, .timePicker, .codeField, .stepSlider, .searchField, .tokenField, .keyEntry].sorted { $0.rawValue < $1.rawValue })
+    }
 
     func testAFingerThatDragsAtOncePressesMovesAndReleases() {
         XCTAssertEqual(follow(.down, 0, .dragsAtOnce), [.press(start, lifts: false)])

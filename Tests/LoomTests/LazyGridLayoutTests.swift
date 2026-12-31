@@ -20,20 +20,24 @@ final class LazyGridLayoutTests: XCTestCase {
 
     private func forEach(_ rt: LoomRustSession) throws -> Element { try XCTUnwrap(rt.lazyForEaches.first) }
 
-    private let source = """
-    state items = []
-    ScrollView {
-        LazyGrid(columns: 4, spacing: 8, rowSpacing: 12) {
-            for item in items key item.id {
-                if item.head {
-                    Rect().frame(height: 24).section()
-                } else {
-                    Rect().frame(height: item.h)
-                }
+    private var source: String { gridSource() }
+
+    private func gridSource(_ modifier: String = "") -> String {
+        """
+        state items = []
+        ScrollView {
+            LazyGrid(columns: 4, spacing: 8, rowSpacing: 12) {
+                for item in items key item.id {
+                    if item.head {
+                        Rect().frame(height: 24).section()
+                    } else {
+                        Rect().frame(height: item.h)
+                    }
+                }\(modifier)
             }
         }
+        """
     }
-    """
 
     private func cell(_ id: Int, h: Double = 50, head: Bool = false) -> Value {
         .record(["id": .int(id), "h": .double(h), "head": .bool(head)])
@@ -448,8 +452,13 @@ final class LazyGridLayoutTests: XCTestCase {
             cell(8, head: true),
             cell(9)
         ]
-        let (rt, engine) = try runtime(source, items: items)
+        let rt = LoomRustSession(document: try LoomCompiler.compile(gridSource(".onMove { }")))
+        let engine = LoomHostLayout(measurer: FixedMeasurer())
+        rt.set("items", .list(items))
+        _ = rt.flush()
         let fe = try forEach(rt)
+        XCTAssertNil(fe.movableRange(around: 5))
+        realiseAll(rt, engine)
         XCTAssertEqual(fe.sectionRows, [2, 8])
         XCTAssertEqual(fe.gridSectionStart(0).start, 0)
         XCTAssertFalse(fe.gridSectionStart(0).header)

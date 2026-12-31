@@ -323,6 +323,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private var page: LoomRustHandle?, opening: Opening?, surface: Surface?, resources = 1
     var reason: String?
     private var cleanup: Timer? { didSet { oldValue?.invalidate() } }
+    private(set) var hasRowDrag = false
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, afterWork: [() -> Void] = [], waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
@@ -507,12 +508,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         view.retiredSlots.append(element)
     }
     func overlayHost() -> LoomMediaScrollContainer? {
-        guard view.mediaFollowsScroll || view.hostedViewsFollowScroll,
+        guard isLive, view.mediaFollowsScroll || view.hostedViewsFollowScroll,
               let place = places.first(where: { p in
                   guard p.element?.kind == .scroll else { return false }
                   return view.hostsPageMedia ? places.count == 1 || p.row != nil : mediaScrolls.values.contains { $0.first == p.instance }
-              }), let scroll = place.element, let frame = shownFrame(of: scroll), let origin = rowContent(scroll) else { return nil }
-        let host = view.mediaContainer(scroll: scroll), document = CGRect(origin: origin, size: place.content).offsetBy(dx: -frame.minX, dy: -frame.minY)
+              }), let scroll = place.element, let frame = shownFrame(of: scroll) else { return nil }
+        let host = view.mediaContainer(scroll: scroll)
+        let document = CGRect(origin: CGPoint(x: -place.offset.x, y: -place.offset.y - (slid == place.instance ? shown : 0)), size: place.content)
         if host.frame != frame { host.frame = frame }
         if host.document.frame != document { host.document.frame = document }
         return host
@@ -1147,6 +1149,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
     private func readMotion() -> [LoomRustScroll]? {
         guard let motion = page?.motion else { return nil }
+        hasRowDrag = motion.flags & 32 != 0
         (isMoving, hasBusy, scrollingToRow, deadline) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline)
         cleanup = motion.flags & 128 != 0 && clock == nil ? cleanupTimer(deadline) { [weak self] in self?.tick() } : nil
         return motion.scrolls
@@ -1721,11 +1724,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         let r = loom_scroll_frame(page.id, UInt32(place.instance), slide)
         return r.x.isFinite ? CGRect(x: r.x, y: r.y, width: r.width, height: r.height) : nil
     }
-    func rowContent(_ e: Element) -> CGPoint? {
-        guard isLive, let page, let i = places.first(where: { $0.element === e })?.instance else { return nil }
-        let p = loom_row_content(page.id, UInt32(i), slide)
-        return p.x.isFinite ? CGPoint(x: p.x, y: p.y) : nil
-    }
     func jumpLayers(_ e: Element) -> [CALayer] {
         guard let page, let place = places.first(where: { $0.element === e }) else { return [] }
         return display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))
@@ -2034,9 +2032,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     func stop() {
         forgetMediaSlots()
+        liftHost?.removeFromSuperview()
+        liftHost = nil
         pinnedLayers.removeAll()
         placeFields(inRust: false)
         moveLayers.removeAll(); capturedMoves = false
+        hasRowDrag = false
         page = nil; isLive = false; view.scrollIndex.live = nil; view.pageRow = nil; view.heldRowWheel = nil; view.dropRowIcons()
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         LoomLayerTransaction.still { hosted.indices.forEach(detachRoute); paintSwift(opacity: 1) }; hosted = []
@@ -2540,7 +2541,26 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         pointer(kind.rawValue, at: p, window: view.convert(p, to: nil), flags: 0, extra: extra, time: time)?.handled
     }
 
-    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
+    private func missedLayers(at p: CGPoint) -> Value {
+        .list(drawn.compactMap { key, item in
+            guard let layer = item.layer as? LoomLayer, let shape = layer.hosted as? LoomHostedHitShape, isShown(layer),
+                  !shape.takesPointer(at: layer.convert(p, from: view.layer)) else { return nil }
+            return .int(Int(truncatingIfNeeded: key >> 8))
+        })
+    }
+
+    func rowPress(at p: CGPoint, event: NSEvent) -> Value? {
+        guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession else { return nil }
+        flushPendingSync()
+        settleSlide()
+        let point = view.projectedPoint(fromView: p), missed = missedLayers(at: p)
+        let input: [Value] = [.int(29), .double(point.x), .double(point.y), .int(event.clickCount), missed]
+        guard let reply = session.pointer(input, window: point, flags: event.modifierFlags.rawValue, time: frameTime, down: event),
+              reply.flags & 4 != 0 else { return nil }
+        return missed
+    }
+
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil, missed: Value? = nil) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession else { return nil }
         flushPendingSync(); settleSlide()
         let location = visiblePointer.flatMap { probe in kind == 1 || kind == 12 ? probe(kind == 1 ? window : nil) : p }
@@ -2552,14 +2572,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             let target = lentRows[id]?.row ?? hit
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
-        if kind == 0 {
-            input.append(.list(drawn.compactMap { key, item in
-                guard let layer = item.layer as? LoomLayer, let shape = layer.hosted as? LoomHostedHitShape, isShown(layer),
-                      !shape.takesPointer(at: layer.convert(p, from: view.layer)) else { return nil }
-                return .int(Int(truncatingIfNeeded: key >> 8))
-            }))
-        }
+        if kind == 0 { input.append(missed ?? missedLayers(at: p)) }
         guard let result = session.pointer(input, window: point, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        if (kind == 0 || kind == 1 || kind == 7), view.runtime.document.uses(.onMove) { _ = readMotion() }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(at: p, phase: kind) }
         var reply = result.glass

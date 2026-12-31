@@ -47,6 +47,7 @@ final class ScrollState {
     var contentSize: CGSize = CGSize.zero
     var pageInstance: UInt64?
     var hostedPage: UInt64?
+    var rowMoves: [RowMoves]?
     var pinsHeaders = false
     var pageHeader: (index: Int, dy: CGFloat)?
     weak var headerPage: LoomRustSession?

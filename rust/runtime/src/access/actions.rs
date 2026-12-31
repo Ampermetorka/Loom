@@ -153,6 +153,35 @@ pub(crate) fn moving(session: &Session<'_>, layout: &PageLayout, instance: u32, 
     Ok(range.map(|range| Move { list, row, from, range }))
 }
 
+pub fn row_ranges(session: &Session<'_>, layout: &PageLayout, list: u32) -> Result<Option<Vec<RowMoveRange>>> {
+    if layout.revision() != session.revision() || !acts(session, list, key::ON_MOVE)? {
+        return Ok(None);
+    }
+    let Some(e) = layout.element(list as usize) else { return Ok(None) };
+    let mut runs: Vec<RowMoveRange> = Vec::new();
+    let tree = &layout.layout.tree;
+    for &row in tree.children(e) {
+        let instance = layout.instance_of(row);
+        let Some(index) = session.instances()[instance as usize].row_index.map(|index| index as usize) else { continue };
+        if let Some(last) = runs.last_mut()
+            && last.end + 1 == index && last.range.contains(&index)
+        {
+            last.end = index;
+            continue;
+        }
+        if let Some(found) = moving(session, layout, instance, usize::MAX)? {
+            runs.push(RowMoveRange { start: index, end: index, range: found.range });
+        }
+    }
+    Ok(Some(runs))
+}
+
+pub struct RowMoveRange {
+    pub start: usize,
+    pub end: usize,
+    pub range: RangeInclusive<usize>,
+}
+
 pub fn offered_actions(
     session: &Session<'_>,
     layout: &PageLayout,

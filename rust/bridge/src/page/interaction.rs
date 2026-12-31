@@ -6253,6 +6253,31 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn pressing_a_row_keeps_the_editor_until_lift() {
+        use Input::{Bool, Int, Null, Text};
+        install_field_host();
+        let rows = MOVE_ROWS.replace("for row", "TextField(\"Name\", text: $draft).frame(width: 200, height: 40)\nfor row");
+        let id = hosted(&format!("state draft = \"\"\n{rows}"));
+        let down = |y| {
+            row_input(id, 0., &[Int(0), Int(100), Int(y), Int(1)]);
+            row_input(id, 0., &[Int(16), Null, Int(100), Int(y), Int(1), Bool(false)]);
+        };
+        let up = |y| row_input(id, 0., &[Int(1), Int(100), Int(y), Null, Bool(false)]);
+        let editing = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        down(20);
+        up(20);
+        let field = editing();
+        assert!(!field.is_empty());
+        down(60);
+        assert_eq!(editing(), field);
+        row_input(id, 0., &[Int(6), Int(100), Int(112), Int(4)]);
+        assert!(lifted_frames(id).is_some());
+        up(112);
+        assert!(lifted_frames(id).is_some());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn row_lift_follows_the_pointer_then_lands_in_the_gap() {
         use Input::{Bool, Int, Null};
         use loom_runtime::display::Step;
@@ -6286,6 +6311,47 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 .map(|e| s.layout.shifted_frame(e).y)
         }).unwrap();
         assert_eq!(y, Some(40.));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn row_lift_and_gap_stay_aligned_below_a_pinned_section_header() {
+        use Input::{Bool, Int, Null, Text};
+        let id = hosted(r#"VStack(alignment: .leading, spacing: 0) {
+            ScrollView { List(spacing: 0) {
+                for n in range(12) key n {
+                    if n == 0 { Rect().fill(.accent).fillWidth().frame(height: 30).sticky().id("header").moveDisabled(true) }
+                    else { Rect().fill(.card).fillWidth().frame(height: 40).id("\(n)") }
+                }.onMove {}
+            }.background(.card) }.frame(width: 200, height: 160)
+            Spacer()
+        }"#);
+        let y = |name| {
+            let frame = crate::page::queries::query(id, &[Text("rect"), Text(name), Bool(true)]).unwrap();
+            f64::from_le_bytes(frame[8..16].try_into().unwrap())
+        };
+        row_input(id, 0., &[]);
+        let header = y("header");
+        let before = y("2");
+        row_input(id, 0., &[Int(3), Int(100), Int(55), Int(0), Int(-50), Int(0), Int(0), Bool(true), Int(0), Bool(false)]);
+        row_input(id, 0.1, &[]);
+        assert_eq!(y("header"), header);
+        let start = y("2");
+        assert!(start < before);
+        let target = y("4");
+        row_input(id, 0.1, &[Int(0), Int(100), Input::Double(start + 20.), Int(1)]);
+        row_input(id, 0.1, &[Int(6), Int(100), Input::Double(target + 26.), Int(4)]);
+        row_input(id, 0.4, &[]);
+        assert_eq!(row_motion(id), (true, Some(4)));
+        let (gap, lifted) = lifted_frames(id).unwrap();
+        let scroll = before - start;
+        assert!((gap.y - scroll - target).abs() < 0.01, "{gap:?}, scrolled by {scroll}, expected {target}");
+        assert!((lifted.y - scroll - target - 6.).abs() < 0.01, "{lifted:?}, scrolled by {scroll}, expected {}", target + 6.);
+        assert_eq!(y("header"), header);
+        row_input(id, 0.4, &[Int(1), Int(100), Input::Double(target + 26.), Null, Bool(false)]);
+        row_input(id, 0.8, &[]);
+        assert!(lifted_frames(id).is_none());
+        assert_eq!(y("header"), header);
         assert!(crate::free(id));
     }
 
@@ -6350,25 +6416,63 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         use Input::Int;
         use loom_runtime::display::{Effect, Step};
         install_field_host();
-        let id = hosted(&MOVE_ROWS.replace("Rect()", "Rect().fill(.accent)"));
-        row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
-        row_input(id, 0., &[Int(6), Int(100), Int(60), Int(4)]);
-        row_input(id, 0., &[]);
-        let shifts = || crate::with_page_snapshot(id, |s| {
-            s.display.drawing().unwrap().commands.iter().filter_map(|cmd| match cmd.step {
-                Step::Group { effect: Effect::Transform(t), .. } if t.ty > 0. => {
-                    let key = s.session.instances()[cmd.instance as usize].row_key.unwrap();
-                    assert_eq!(s.session.values().text(key).unwrap(), "b");
-                    Some(t.ty)
+        for held in [false, true] {
+            let source = MOVE_ROWS.replace("Rect()", "Rect().fill(.accent)")
+                .replace(".onMove {", &format!(".onMove(hold: {held}) {{"));
+            let id = hosted(&source);
+            let now = if held { 1. } else { 0. };
+            row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
+            row_input(id, now, &[Int(6), Int(100), Int(60), Int(4)]);
+            row_input(id, now, &[]);
+            let shifts = || crate::with_page_snapshot(id, |s| {
+                s.display.drawing().unwrap().commands.iter().filter_map(|cmd| match cmd.step {
+                    Step::Group { effect: Effect::Transform(t), .. } if t.ty > 0. => {
+                        let key = s.session.instances()[cmd.instance as usize].row_key.unwrap();
+                        assert_eq!(s.session.values().text(key).unwrap(), "b");
+                        Some(t.ty)
+                    }
+                    _ => None,
+                }).collect::<Vec<_>>()
+            }).unwrap();
+            assert_eq!(shifts(), [40.], "held: {held}");
+            row_input(id, now + 0.21, &[]);
+            if held { assert!(shifts().is_empty()); } else { assert!(matches!(shifts().as_slice(), [t] if *t < 40.)); }
+            row_input(id, now + 0.26, &[]);
+            assert!(shifts().is_empty());
+            assert!(!crate::with_page_snapshot(id, |s| s.moves_on).unwrap());
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn row_drag_uses_the_matching_scroll_ancestor() {
+        use Input::Int;
+        use loom_runtime::layout::tree::Kind;
+        install_field_host();
+        for (stack, vertical, height) in [("VStack", true, 800), ("HStack", false, 40)] {
+            let id = hosted(&format!(r#"ScrollView {{ VStack(alignment: .leading, spacing: 0) {{
+                ScrollView(.horizontal) {{ {stack}(spacing: 0) {{
+                    for n in range(20) key n {{ Rect().frame(width: 40, height: 40) }}.onMove {{}}
+                }} }}.frame(width: 160, height: {height})
+                Rect().frame(width: 160, height: 400)
+            }} }}.frame(width: 200, height: 200)"#));
+            row_input(id, 0., &[Int(0), Int(20), Int(20), Int(1)]);
+            let (x, y) = if vertical { (20, 210) } else { (170, 20) };
+            row_input(id, 0., &[Int(6), Int(x), Int(y), Int(4)]);
+            let handle = find::<PageHandle>(id).unwrap();
+            {
+                let guard = handle.lock().unwrap();
+                let page = &guard.as_ref().unwrap().page;
+                assert!(page.lifted_row_hole().is_some(), "{stack}");
+                let snapshot = page.snapshot().unwrap();
+                for (axis, kind) in [(true, Kind::Scroll), (false, Kind::HScroll)] {
+                    let scroll = snapshot.session.instances().iter().find(|item| item.kind == kind as u8).unwrap();
+                    let offset = page.scroll_offsets(scroll.identity).unwrap().0;
+                    assert_eq!(if axis { offset.y > 0. } else { offset.x > 0. }, axis == vertical, "{stack}, {kind:?}");
                 }
-                _ => None,
-            }).collect::<Vec<_>>()
-        }).unwrap();
-        assert_eq!(shifts(), [40.]);
-        row_input(id, 1., &[]);
-        assert!(shifts().is_empty());
-        assert!(!crate::with_page_snapshot(id, |s| s.moves_on).unwrap());
-        assert!(crate::free(id));
+            }
+            assert!(crate::free(id));
+        }
     }
 
     #[test]
@@ -6433,6 +6537,112 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             }).unwrap();
         }
         assert!(slides > 0);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn row_lift_draws_the_card_over_its_background_and_clips_at_the_nearest_rounded_parent() {
+        use Input::Int;
+        use loom_runtime::display::{Effect, Step};
+        install_field_host();
+        let rows = MOVE_ROWS.split_once("VStack").unwrap().1;
+        let head = MOVE_ROWS.split_once("VStack").unwrap().0;
+        for (outer, inner, expected, radius) in [
+            ("", "", &["background"][..], 0.),
+            (".background(.accent)", ".background(.card)", &["accent", "card"], 0.),
+            (".background(.accent)", ".background(.unknownRowCard)", &["background", "accent"], 0.),
+            ("", ".background(.accent)", &["background", "accent"], 0.),
+            (".clip().cornerRadius(9)", ".cornerRadius(5)", &["background"], 9.),
+            ("", ".clip().cornerRadius(3)", &["background"], 3.),
+        ] {
+            let id = hosted(&format!("{head}VStack(spacing: 0) {{ VStack{rows}{inner} }}{outer}"));
+            let card = || crate::with_page_snapshot(id, |s| {
+                s.display.drawing().unwrap().commands.iter().rev().find_map(|cmd| match cmd.step {
+                    Step::Group { effect: Effect::Clip(shell), .. } if shell.radii[0] > 0. => Some(shell),
+                    _ => None,
+                })
+            }).unwrap();
+            row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
+            row_input(id, 0., &[Int(6), Int(100), Int(70), Int(4)]);
+            row_input(id, 0.1, &[]);
+            crate::with_page_snapshot(id, |s| {
+                let commands = &s.display.drawing().unwrap().commands;
+                let fills = commands.iter().filter_map(|cmd| match cmd.step {
+                    Step::Fill { shell, color } if shell.frame.height == 40. => Some(color),
+                    _ => None,
+                }).collect::<Vec<_>>();
+                assert_eq!(fills, expected.iter().map(|name| s.layout.theme.token(name)).collect::<Vec<_>>());
+            }).unwrap();
+            let clip = card();
+            assert_eq!(clip.map_or(0., |c| c.radii[0]), radius);
+            if let Some(clip) = clip {
+                let progress = loom_motion::Curve::named("easeOut", 0.18, 0.).progress(0.1);
+                row_input(id, 0.25, &[]);
+                let settled = card().unwrap();
+                assert_eq!(settled.radii, clip.radii);
+                let shift = clip.frame.y - settled.frame.y;
+                assert!((shift - 40. * (1. - progress)).abs() < 0.001, "{clip:?} {settled:?}");
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn row_lift_leaves_held_rows_and_horizontal_chips_clear() {
+        use Input::Int;
+        use loom_runtime::display::Step;
+        install_field_host();
+        for (stack, hold, x, y) in [("HStack", false, 158, 20), ("VStack", true, 20, 70)] {
+            let id = hosted(&format!(r#"VStack(spacing: 0) {{
+                {stack}(spacing: 0) {{
+                    for n in range(3) key n {{ Rect().frame(width: 50, height: 40) }}.onMove(hold: {hold}) {{ }}
+                }}.background(.accent)
+                Spacer()
+            }}"#));
+            row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
+            if hold { row_input(id, 1., &[Int(6), Int(100), Int(20), Int(4)]); }
+            row_input(id, 1., &[Int(6), Int(x), Int(y), Int(4)]);
+            row_input(id, 2., &[]);
+            assert!(lifted_frames(id).is_some(), "{stack}");
+            crate::with_page_snapshot(id, |s| {
+                assert!(!s.display.drawing().unwrap().commands.iter().any(|cmd| {
+                    matches!(cmd.step, Step::Fill { shell, .. } if shell.frame.width == 50. && shell.frame.height == 40.)
+                }));
+            }).unwrap();
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn row_lift_cancellation_releases_the_temporary_order() {
+        use Input::Int;
+        install_field_host();
+        let id = hosted(MOVE_ROWS);
+        row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
+        row_input(id, 0., &[Int(6), Int(100), Int(100), Int(4)]);
+        let order = || crate::with_page_snapshot(id, |s| s.session.instances().iter()
+            .find_map(|item| s.session.display_order(item.identity).map(<[u32]>::to_vec))).unwrap();
+        assert_eq!(order(), Some(vec![1, 2, 0, 3]));
+        row_input(id, 0.1, &[Int(7)]);
+        row_input(id, 1., &[]);
+        assert!(lifted_frames(id).is_none());
+        assert_eq!(order(), None);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn ending_the_press_after_release_commits_the_row_before_its_landing_deadline() {
+        use Input::{Bool, Int, Null};
+        let document = MOVE_ROWS.replace("emit(\"move\", from, to)", "destination = to");
+        let id = hosted(&format!("state destination = -1\n{document}"));
+        row_input(id, 0., &[Int(0), Int(100), Int(20), Int(1)]);
+        row_input(id, 0., &[Int(6), Int(100), Int(100), Int(4)]);
+        row_input(id, 0.1, &[Int(1), Int(100), Int(100), Null, Bool(false)]);
+        assert!(lifted_frames(id).is_some());
+        assert_eq!(slot(id, 0), "-1");
+        row_input(id, 0.1, &[Int(7)]);
+        assert_eq!(slot(id, 0), "2");
+        assert!(lifted_frames(id).is_none());
         assert!(crate::free(id));
     }
 
@@ -6548,30 +6758,217 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(crate::free(id));
     }
 
+    fn host_row_ranges(id: u64) -> Option<Vec<[usize; 4]>> {
+        let list = crate::with_page_snapshot(id, |s| {
+            s.session.instances().iter().position(|item| item.kind == loom_runtime::layout::tree::Kind::ForEach as u8).unwrap()
+        }).unwrap();
+        let packet = crate::page::queries::query(id, &[Input::Text("hostElements"), Input::Null]).unwrap();
+        let mut rows = &packet[25..];
+        assert!(count(&mut rows) > list);
+        for _ in 0..list {
+            assert_eq!(rows[12] & 0b110101, 0);
+            rows = &rows[13..];
+        }
+        let flags = rows[12];
+        rows = &rows[13..];
+        assert_eq!(flags & 17, 0);
+        if flags & 4 != 0 {
+            let order = count(&mut rows);
+            rows = &rows[4 * order..];
+        }
+        (flags & 32 != 0).then(|| (0..count(&mut rows)).map(|_| std::array::from_fn(|_| count(&mut rows))).collect())
+    }
+
+    #[test]
+    fn row_ranges_arrive_after_layout_even_when_the_host_already_read_the_tree() {
+        use crate::page::{Output, motion_tests::packet, step};
+        let document = test_document(r#"VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                for chip in [30, 60, 90] key chip {
+                    Rect().frame(width: chip, height: 40)
+                }.onMove { emit("move", from, to) }
+            }
+            Spacer()
+        }.frame(width: 200)"#);
+        let id = crate::page::host::tests::deferred_document(&document, 1);
+        assert_eq!(host_row_ranges(id), None);
+        let query = |args: &[Input<'_>]| crate::page::queries::query(id, args).unwrap();
+        let snapshot = query(&[Input::Text("hostElements"), Input::Null]);
+        let revision = i64::from_le_bytes(snapshot[16..24].try_into().unwrap());
+        let list = crate::with_page_snapshot(id, |s| s.session.instances().iter()
+            .position(|item| item.kind == loom_runtime::layout::tree::Kind::ForEach as u8).unwrap()).unwrap();
+        let indices = [Input::Int(list as i64)];
+        let retry = || query(&[Input::Text("hostElements"), Input::Int(revision), Input::List(&indices)]);
+        assert_eq!(retry().len(), 24);
+        assert_eq!(step(id, Some(&packet(None, None)), Output::Advance).state, crate::DONE);
+        let reply = retry();
+        assert_eq!(&reply[16..24], &snapshot[16..24]);
+        let mut ranges = &reply[24..];
+        assert_eq!((count(&mut ranges), count(&mut ranges)), (list, 1));
+        assert_eq!(std::array::from_fn::<_, 4, _>(|_| count(&mut ranges)), [0, 2, 0, 2]);
+        assert!(ranges.is_empty());
+        assert!(crate::free(id));
+    }
+
+    fn host_ranges_after_resizing_a_displayed_list(size: usize) {
+        use crate::page::{Output, motion_tests::packet, step};
+        use loom_runtime::{model::SlotId, session::Event};
+        let document = test_document(r#"state rows = 3
+            ScrollView { List(spacing: 0) {
+                for n in range(rows) key n { Rect().frame(width: 100, height: 20) }.onMove {}
+            } }.frame(width: 200, height: 120)"#);
+        let id = crate::page::host::tests::deferred_document(&document, 1);
+        let layout = || assert_eq!(step(id, Some(&packet(None, None)), Output::Advance).state, crate::DONE);
+        layout();
+        assert_eq!(host_row_ranges(id), Some(vec![[0, 2, 0, 2]]));
+        let third = crate::with_page_snapshot(id, |s| {
+            let at = s.session.instances().len() - 1;
+            let frame = s.layout.shifted_frame(s.layout.element(at).unwrap());
+            Point { x: frame.x + 10., y: frame.y + 10. }
+        }).unwrap();
+        let handle = find::<PageHandle>(id).unwrap();
+        let keeps = || handle.lock().unwrap().as_mut().unwrap().page.row_keeps_focus(third).unwrap();
+        let finger = || crate::page::queries::query(id, &[
+            Input::Text("finger"), Input::Double(third.x), Input::Double(third.y), Input::Bool(false)
+        ]).unwrap();
+        assert!(keeps());
+        assert_eq!(finger(), [3]);
+        handle.lock().unwrap().as_mut().unwrap().page.with_session(|s| {
+            s.step(&[Event::Set(SlotId(0), Input::Int(size as i64))])
+        }).unwrap();
+        assert!(!keeps());
+        assert_eq!(finger(), [0]);
+        assert_eq!(host_row_ranges(id), None);
+        layout();
+        assert_eq!(host_row_ranges(id), Some(vec![[0, size - 1, 0, size - 1]]));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn row_ranges_wait_for_layout_after_a_displayed_list_shrinks() {
+        host_ranges_after_resizing_a_displayed_list(1);
+    }
+
+    #[test]
+    fn row_ranges_wait_for_layout_after_a_displayed_list_grows() {
+        host_ranges_after_resizing_a_displayed_list(5);
+    }
+
+    #[test]
+    fn move_ranges_separate_fixed_rows_and_action_names_follow_the_list_axis() {
+        let id = open(r#"HStack(spacing: 0) {
+            for n in range(8) key n {
+                Rect().frame(width: 20, height: 40).moveDisabled(n == 6)
+            }.onMove { }
+        }"#);
+        crate::with_page_snapshot(id, |s| {
+            let runs = (0..s.session.instances().len()).find_map(|i| {
+                loom_runtime::access::row_ranges(s.session, s.layout, i as u32).unwrap()
+            }).unwrap();
+            let parts = runs.iter().map(|r| (r.start, r.end, r.range.clone())).collect::<Vec<_>>();
+            assert_eq!(parts, [(0, 5, 0..=5), (7, 7, 7..=7)]);
+            for (index, names) in [(0, vec!["Move Later"]), (1, vec!["Move Earlier", "Move Later"]), (5, vec!["Move Earlier"]), (7, vec![])] {
+                let row = s.session.instances().iter().position(|item| item.row_index == Some(index)).unwrap();
+                let offered = loom_runtime::access::offered_actions(s.session, s.layout, row as u32).unwrap();
+                assert_eq!(offered.into_iter().map(|action| action.name).collect::<Vec<_>>(), names);
+            }
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn pressing_another_row_after_typing_keeps_the_draft_through_the_drop() {
+        use Input::{Bool, Int, List, Null, Text};
+        install_field_host();
+        let id = test_page(r#"state draft = ""
+            state log = ""
+            VStack(spacing: 0) {
+                TextField("Name", text: $draft).frame(width: 200, height: 40)
+                for n in [0, 1] key n {
+                    Rect().frame(width: 200, height: 30).onTap { log += "tap" }.onMenu { log += "menu" }
+                }.onMove { log += draft }
+            }"#);
+        let surface = [Int(200), Int(100), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+        let send = |y: i64, event: &[Input<'_>]| hosted_input(id, &surface, 100., y as f64, &[List(event)]).unwrap()[4];
+        let down = |y| {
+            send(y, &[Int(0), Int(100), Int(y), Int(1)]);
+            send(y, &[Int(16), Null, Int(100), Int(y), Int(1), Bool(false)]);
+        };
+        let up = |y| send(y, &[Int(1), Int(100), Int(y), Null, Bool(false)]);
+        down(20);
+        up(20);
+        send(20, &[Int(12), Text("Ada")]);
+        assert_eq!(field_state(id).0, "Ada");
+        down(55);
+        assert_eq!(field_state(id).2, Some((3..3, None)));
+        let drag = || crate::page::queries::query(id, &[Text("editing"), Text("drag")]).unwrap()[12];
+        assert_eq!(drag(), 0);
+        send(85, &[Int(6), Int(100), Int(85), Int(3)]);
+        assert_eq!(row_motion(id), (true, Some(1)));
+        assert_eq!(drag(), 0);
+        send(85, &[Int(16), Int(-1)]);
+        assert!(field_state(id).2.is_none());
+        up(85);
+        let mut landed = surface;
+        landed[2] = Int(1);
+        requested(id, &[Text("render"), List(&landed), List(&[])]);
+        let (draft, _, field) = field_state(id);
+        assert_eq!(draft, "Ada");
+        assert_eq!(slot(id, 1), "Ada");
+        assert!(field.is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_finger_waits_for_a_movable_row_but_leaves_its_slider_and_fixed_neighbor_alone() {
+        use Input::{Bool, Int, Text};
+        let id = open(r#"VStack(spacing: 0) {
+            for n in [0, 1] key n {
+                HStack(spacing: 0) {
+                    Rect().frame(width: 100, height: 50)
+                    Slider(0.5).frame(width: 100, height: 50).onChange { }
+                }.moveDisabled(n == 1)
+            }.onMove { }
+            Rect().frame(width: 200, height: 50).onDrag { }.onMenu { }
+        }"#);
+        let reach = |x, y| crate::page::queries::query(id, &[Text("finger"), Int(x), Int(y), Bool(false)]).unwrap();
+        assert_eq!(reach(150, 25), [2]);
+        assert_eq!(reach(50, 75), [0]);
+        assert_eq!(reach(50, 125), [3]);
+        assert_eq!(reach(50, 25), [3]);
+        let handle = find::<PageHandle>(id).unwrap();
+        let keeps = |x, y| handle.lock().unwrap().as_mut().unwrap().page.row_keeps_focus(Point { x, y }).unwrap();
+        assert!(keeps(50., 25.));
+        assert!(!keeps(150., 25.));
+        assert!(!keeps(50., 75.));
+        assert!(crate::free(id));
+    }
+
+    fn row_motion(id: u64) -> (bool, Option<usize>) {
+        let answer = crate::page::motion(id);
+        assert_eq!(answer.state, crate::DONE);
+        let bytes = find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        let lifted = bytes[17..].ends_with(&(u32::MAX - 4).to_le_bytes());
+        let hole = crate::page::queries::query(id, &[Input::Text("rowHole")])
+            .filter(|record| !record.is_empty())
+            .map(|record| count(&mut &record[..]));
+        assert_eq!(lifted, hole.is_some());
+        (bytes[0] & 32 != 0, hole)
+    }
+
     #[test]
     fn a_held_move_over_a_row_keeps_its_drop_position() {
-        use Input::{Int, Text};
+        use Input::Int;
         let id = open(r#"VStack(spacing: 0) {
             for n in [0, 1, 2] key n { Rect().frame(width: 200, height: 30) }.onMove {}
         }"#);
-        let read = |key| crate::page::queries::query(id, &[Text(key)]).unwrap();
-        let tells_lift = || {
-            let answer = crate::page::motion(id);
-            let told = find::<Vec<u8>>(answer.id).unwrap().ends_with(&(u32::MAX - 4).to_le_bytes());
-            assert!(crate::free(answer.id));
-            told
-        };
         asked(id, &[Int(0), Int(100), Int(15), Int(1)]);
-        assert_eq!(read("reordering"), [1]);
-        assert!(!tells_lift());
+        assert_eq!(row_motion(id), (true, None));
         asked(id, &[Int(6), Int(100), Int(75), Int(3)]);
-        assert_eq!(read("reordering"), [1]);
-        assert_eq!(read("rowHole"), 2u32.to_le_bytes());
-        assert!(tells_lift());
+        assert_eq!(row_motion(id), (true, Some(2)));
         asked(id, &[Int(7)]);
-        assert_eq!(read("reordering"), [0]);
-        assert!(read("rowHole").is_empty());
-        assert!(!tells_lift());
+        assert_eq!(row_motion(id), (false, None));
         assert!(crate::free(id));
     }
 

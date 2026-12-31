@@ -119,7 +119,35 @@ fn stay_in_range_and_stop_at_lazy_barrier() {
     assert_eq!(d.destination(1, |_| panic!()), 1);
 }
 #[test]
+fn lazy_row_checks_the_next_neighbor_before_advancing() {
+    for (target, hole, next) in [(1, 6, Some(5)), (1, 3, None), (12, 5, Some(6))] {
+        let mut row = drag(8);
+        row.range = 3..=9;
+        row.hole = hole;
+        let mut asked = None;
+        assert_eq!(row.destination(target, |i| { asked = Some(i); false }), hole);
+        assert_eq!(asked, next);
+    }
+    let mut row = drag(0);
+    row.range = 3..=9;
+    row.hole = 5;
+    assert_eq!(row.destination(12, |_| panic!()), 9);
+    let list = Mode { lazy: true, ..Mode::default() };
+    assert_eq!(list.target(p(20., 32.), Some(100.), p(3., 5.), &[], 0, |point| {
+        assert_eq!(point, p(77., 27.));
+        Some(0)
+    }), Some(0));
+}
+
+#[test]
 fn movable_ranges() {
+    let sections = [40, 60];
+    for (fixed, expected) in [(46, 41..=45), (44, 45..=59)] {
+        let loaded = |i| (44..=46).contains(&i).then_some(i != fixed);
+        assert_eq!(movable_range(45, 100, 2, Some(&sections), loaded), Some(expected));
+    }
+    assert_eq!(movable_range(40, 100, 2, Some(&[40]), |_| Some(true)), None);
+    assert_eq!(movable_range(0, 2, 1, None, |i| (i == 1).then_some(true)), None);
     for (index, reach, expect) in [
         (3, usize::MAX, Some(0..=5)),
         (3, 1, Some(2..=4)),

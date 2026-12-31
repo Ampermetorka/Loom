@@ -27,6 +27,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private(set) var hasLiftedRow = false
+    private var rowEditor: UInt32?
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
@@ -862,6 +863,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             _ = session?.adoptFrames(runtime)
             (runtime.delegate as? Screen)?.hostingView?.hostIsBehind = true
         }
+        if hasRow != (motion.flags & 32 != 0) { rowEditor = hasRow ? nil : (runtime?.delegate as? Screen)?.editorSession }
         (hasRow, hasLiftedRow, clearsTokens) = (motion.flags & 32 != 0, motion.hasLiftedRow, motion.flags & 64 != 0)
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
@@ -881,7 +883,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                 }
             }
         }
+        finishRowLift()
         return true
+    }
+
+    func finishRowLift() {
+        guard let editor = rowEditor, hasLiftedRow, let screen = runtime.delegate as? Screen, screen.drawsRustPage else { return }
+        rowEditor = nil
+        if screen.editorSession == editor { screen.leaveRust() }
     }
 }
 

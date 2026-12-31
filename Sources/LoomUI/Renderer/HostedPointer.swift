@@ -193,7 +193,7 @@ extension Screen {
         if let child = child(p) { return child.fingerReach(at: child.local(p), isInScroll: isInScroll || scrollsContent(at: p)) }
         #if LOOM_PORTABLE
         if drawsRustPage, let hostedPage {
-            if !document.uses(.onMove), let reach = hostedPage.fingerReach(at: p, isInScroll: isInScroll) { return reach }
+            if let reach = hostedPage.fingerReach(at: p, isInScroll: isInScroll) { return reach }
             wakeHostedPage()
         }
         #endif
@@ -202,9 +202,9 @@ extension Screen {
 
     public func liftHeldRow() {
         if let pressedChild { return pressedChild.liftHeldRow() }
+        guard rustHoldsRow, !isLiftingRow else { return }
         let p = gestures.pressedPoint
-        guard rustHoldsRow, !isLiftingRow, RowDrag.row(isInteractive: Self.interactive, hit: { hit(p, $0)?.element })?.loop.style.hold == true else { return }
-        hostedPointer([[.int(12), .double(p.x), .double(p.y), .bool(true)]], at: p, modifiers: 0)
+        hostedPointer([[.int(12), .double(p.x), .double(p.y), .bool(true), .bool(true)]], at: p, modifiers: 0)
         if isLiftingRow { clearRowPress() }
     }
 }

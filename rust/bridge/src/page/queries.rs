@@ -1396,7 +1396,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.count(hole)?;
             }
         }
-        [Input::Text("reordering")] => w.byte(u8::from(page.is_reordering()))?,
         [Input::Text("surface"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
@@ -3170,7 +3169,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
-        [Input::Text(mode @ ("elements" | "hostElements")), since] => {
+        [Input::Text(mode @ ("elements" | "hostElements")), since, ref tail @ ..] => {
+            let retry: &[Input<'_>] = match tail {
+                [] => &[][..],
+                [Input::List(indices)] if mode == "hostElements" => *indices,
+                _ => return None,
+            };
             let snapshot = page.snapshot().ok()?;
             let session = snapshot.session;
             let prior = match since {
@@ -3182,7 +3186,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u64(session.row_updates())?;
             let unchanged = prior.filter(|&since| session.elements_unchanged_since(since));
             w.u64(unchanged.unwrap_or_else(|| session.revision()))?;
-            if unchanged.is_some() { return Some(w.0); }
+            if unchanged.is_some() {
+                for input in retry {
+                    let &Input::Int(index) = input else { return None };
+                    let at = u32::try_from(index).ok()?;
+                    if session.instances().get(at as usize).is_some_and(|item| item.kind == Kind::ForEach as u8)
+                        && let Some(ranges) = loom_runtime::access::row_ranges(session, snapshot.layout, at).ok()? {
+                        w.u32(at)?;
+                        write_row_ranges(&mut w, &ranges)?;
+                    }
+                }
+                return Some(w.0);
+            }
             let immediate = prior.is_some_and(|since| session.elements_follow(since));
             let previous = session.previous_elements(prior);
             let delta = session.host_changes(prior);
@@ -3230,13 +3245,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let inserted = item.row_index.zip(item.parent).is_some_and(|(row, at)| {
                     snapshot.layout.gained_row(session.instances()[at as usize].identity, row)
                 });
-                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(order.is_some()) << 2) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4))?;
+                let moves = if item.kind == Kind::ForEach as u8 {
+                    loom_runtime::access::row_ranges(session, snapshot.layout, at as u32).ok()?
+                } else { None };
+                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(order.is_some()) << 2) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4) | (u8::from(moves.is_some()) << 5))?;
                 if let Some(id) = origin { w.u64(id.0)?; }
                 if let Some(key) = item.row_key { w.value(session.values(), key, 0)?; }
                 if let Some(order) = order {
                     w.count(order.len())?;
                     for &index in order { w.u32(index)?; }
                 }
+                if let Some(runs) = moves { write_row_ranges(&mut w, &runs)?; }
             }
             if hosting { w.byte(pointer_census)?; }
             let placement = (!hosting).then_some(snapshot.layout);
@@ -3345,6 +3364,17 @@ mod wheel_tests {
             assert_eq!(wheel_turns_field(dx, dy), expected, "{dx}, {dy}");
         }
     }
+}
+
+fn write_row_ranges(w: &mut Writer, runs: &[loom_runtime::access::RowMoveRange]) -> Option<()> {
+    w.count(runs.len())?;
+    for run in runs {
+        w.count(run.start)?;
+        w.count(run.end)?;
+        w.count(*run.range.start())?;
+        w.count(*run.range.end())?;
+    }
+    Some(())
 }
 
 fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usize, limit: usize, details: bool, w: &mut Writer) -> Option<()> {

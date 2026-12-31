@@ -1051,7 +1051,7 @@ impl Controls {
         (!self.yields(scene, hit.instance, point, false)).then_some(hit)
     }
 
-    pub(crate) fn finger_reach(&mut self, scene: &Scene<'_>, point: Point, in_scroll: bool, session: &crate::session::Session<'_>) -> Reach {
+    pub(crate) fn finger_targets(&mut self, scene: &Scene<'_>, point: Point, in_scroll: bool, session: &crate::session::Session<'_>) -> super::gesture::Targets {
         let control = pressed(&mut self.walk, scene, point).and_then(|hit| {
             let at = hit.instance as usize;
             Some((crate::layout::tree::Kind::from_code(session.instances()[at].kind)?, scene.targets[at].control.disabled))
@@ -1066,7 +1066,7 @@ impl Controls {
             targets.menu = !targets.long_press && !targets.scrolling
                 && self.hit(scene, point, |_, t| t.on_menu.is_some() && !t.control.disabled).is_some();
         }
-        targets.reach()
+        targets
     }
 
     pub(crate) fn menu_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {

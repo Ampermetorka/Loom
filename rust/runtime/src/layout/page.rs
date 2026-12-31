@@ -2041,7 +2041,7 @@ impl PageLayout {
         self.dirty.all
     }
 
-    pub(super) fn revision(&self) -> u64 {
+    pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 

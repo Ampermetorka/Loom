@@ -477,27 +477,39 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 [Input::Text("rowIcons"), Input::List(icons)] => super::swipes::give_icons(live, icons)?,
                 [Input::Text("stepRows"), now] => super::swipes::step_rows(live, number(now)?)?,
                 [Input::Text("closeRows"), now, Input::Bool(animated), Input::Bool(drops)] => super::swipes::close_rows(live, number(now)?, animated, drops)?,
-                [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
+                [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => 'press: {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
                     let (parts, missed) = match list(event)? {
-                        [parts @ .., Input::List(ids)] if matches!(parts, [Input::Int(0), ..]) => (parts, super::interaction::missed_layers(ids)?),
+                        [parts @ .., Input::List(ids)] if matches!(parts, [Input::Int(0 | 29), ..]) => (parts, super::interaction::missed_layers(ids)?),
                         parts => (parts, Vec::new()),
                     };
+                    if command == "pointerDown" { prefix.count(0)?; }
+                    restore_missed = !missed.is_empty();
+                    live.page.miss_layers(missed);
                     let mut policy = None;
                     let mut fired = false;
                     let mut event = match *parts {
+                        [Input::Int(29), x, y, _] => {
+                            let point = Point { x: number(x)?, y: number(y)? };
+                            let revision = live.page.snapshot().ok()?.revision;
+                            let surface = loom_runtime::page::Surface { now: number(now)?, ..live.surface };
+                            let eligible = live.page.takes_row_press(point, surface, &mut live.metrics).ok()?;
+                            let changed = live.page.snapshot().ok()?.revision != revision;
+                            live.page.miss_layers(Vec::new());
+                            pointer_result = Some((changed, u8::from(eligible) << 2, String::new(), None, None, None, None));
+                            break 'press;
+                        }
                         [Input::Int(0), _, _, _, Input::Bool(window), Input::Bool(topmost)] => {
                             policy = Some((window, topmost));
                             super::interaction::control(Input::List(&parts[..4]))?
                         }
-                        [Input::Int(12), x, y, Input::Bool(shown)] => {
+                        [Input::Int(12), x, y, Input::Bool(shown), ref hold @ ..] if matches!(hold, [] | [Input::Bool(true)]) => {
+                            if !hold.is_empty() && live.page.row_hold().is_none() { return None; }
                             fired = true;
                             Control::CheckHold { point: Point { x: number(x)?, y: number(y)? }, window_hit: shown, shown }
                         }
                         _ => super::interaction::control(Input::List(parts))?,
                     };
-                    restore_missed = !missed.is_empty();
-                    live.page.miss_layers(missed);
                     if live.page.checks_window() {
                         match &mut event {
                             Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,
@@ -527,7 +539,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let glass = if let Control::ClickPress { point, .. } = event {
                         let (glass, opening) = live.page.press_targets(point).ok()?;
                         if command == "pointerDown" {
-                            prefix.count(0)?;
                             if let Some(hit) = opening {
                                 super::queries::write_hit(&mut live.page, hit, &mut prefix, false)?;
                                 let size = u32::try_from(prefix.0.len() - 4).ok()?;

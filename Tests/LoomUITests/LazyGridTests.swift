@@ -394,14 +394,24 @@ final class LazyGridTests: LoomUITestCase {
         var moves: [String] = []
         view.onEmit = { name, args in moves.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
         let start = try center(view, 0)
+        func liftedOrigin() throws -> CGPoint {
+            let page = try XCTUnwrap(view.rustPage)
+            page.flushPendingSync()
+            let host = try XCTUnwrap(page.liftHost)
+            let layer = try XCTUnwrap(page.layers(id: "c0").first { $0.isDescendant(of: host.content) })
+            return layer.convert(layer.bounds, to: host.content).origin
+        }
         view.mouseDown(with: mouse(.leftMouseDown, start, in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: start.x + 6, y: start.y), in: view))
-        let lift = try XCTUnwrap(view.reorder?.lift)
-        let origin = lift.plate.position
+        XCTAssertEqual(rowHole(view), 0)
+        let before = try liftedOrigin()
         let target = try center(view, 4)
         view.mouseDragged(with: mouse(.leftMouseDragged, target, in: view))
-        XCTAssertEqual(lift.plate.position.x - origin.x, target.x - start.x, accuracy: 1)
-        XCTAssertEqual(lift.plate.position.y - origin.y, target.y - start.y, accuracy: 1)
+        XCTAssertEqual(rowHole(view), 4)
+        let after = try liftedOrigin()
+        XCTAssertEqual(after.x - before.x, target.x - start.x - 6, accuracy: 1)
+        XCTAssertEqual(after.y - before.y, target.y - start.y, accuracy: 1)
+        view.updateNow()
         let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
         XCTAssertEqual(fe.displayOrder, [1, 2, 3, 4, 0, 5, 6, 7, 8])
         XCTAssertEqual(frame(view, 1)?.origin, CGPoint(x: 0, y: 0))
@@ -429,9 +439,9 @@ final class LazyGridTests: LoomUITestCase {
         view.mouseDown(with: mouse(.leftMouseDown, start, in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: start.x + 6, y: start.y), in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, sameRow, in: view))
-        XCTAssertEqual(try rowHole(view), 2)
+        XCTAssertEqual(rowHole(view), 2)
         view.mouseDragged(with: mouse(.leftMouseDragged, nextRow, in: view))
-        XCTAssertEqual(try rowHole(view), 4)
+        XCTAssertEqual(rowHole(view), 4)
         view.mouseUp(with: mouse(.leftMouseUp, nextRow, in: view))
         let end = Date().addingTimeInterval(5)
         while Date() < end, moves.isEmpty { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
@@ -450,7 +460,7 @@ final class LazyGridTests: LoomUITestCase {
         view.mouseDragged(with: mouse(.leftMouseDragged, target, in: view))
         XCTAssertEqual(try displayedKeys(view, gridRows(view)), [1, 2, 3, 4, 5, 0, 6, 7, 8])
         XCTAssertEqual(frame(view, 0)?.origin, CGPoint(x: 0, y: 110))
-        view.cancelReorder(revert: true)
+        view.cancelPressForReorder()
     }
 
     func testDragStaysInsideItsSection() throws {
@@ -469,9 +479,9 @@ final class LazyGridTests: LoomUITestCase {
         }
         """, keys: [0, 1, 2, 3, 10, 11, 12])
         let fe = try gridRows(view)
-        XCTAssertEqual(view.moveRange(fe, around: 2), 1...3)
-        XCTAssertEqual(view.moveRange(fe, around: 5), 5...6)
-        XCTAssertNil(view.moveRange(fe, around: 4))
+        XCTAssertEqual(fe.movableRange(around: 2), 1...3)
+        XCTAssertEqual(fe.movableRange(around: 5), 5...6)
+        XCTAssertNil(fe.movableRange(around: 4))
         XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 130, y: 10)), 0)
         XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 130, y: 60)), 2)
         XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 300, y: 160)), 4)
@@ -488,20 +498,17 @@ final class LazyGridTests: LoomUITestCase {
         let start = try center(view, 2)
         view.mouseDown(with: mouse(.leftMouseDown, start, in: view))
         view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 25), in: view))
-        XCTAssertNotNil(view.reorder?.lift)
+        XCTAssertNotNil(rowHole(view))
         let target = try center(view, 5)
         view.mouseDragged(with: mouse(.leftMouseDragged, target, in: view))
+        view.rustPage?.flushPendingSync()
+        view.updateNow()
         XCTAssertEqual(fe.displayOrder?.prefix(7).map { $0 }, [0, 1, 3, 4, 5, 2, 6])
         XCTAssertEqual(frame(view, 3)?.minY, 80)
         view.mouseUp(with: mouse(.leftMouseUp, target, in: view))
         let end = Date().addingTimeInterval(5)
         while Date() < end, moves.isEmpty { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
         XCTAssertEqual(moves, ["move:2,5"])
-    }
-
-    private func rowHole(_ view: LoomView) throws -> Int {
-        var reply = try XCTUnwrap(view.runtime.pageSession?.handle?.observe([.string("rowHole")]))
-        return try XCTUnwrap(reply.count())
     }
 
     private func displayedKeys(_ view: LoomView, _ fe: Element, all: Bool = false) throws -> [Int] {
@@ -545,7 +552,7 @@ final class LazyGridTests: LoomUITestCase {
             view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: 100, y: -100), in: view))
         }
         XCTAssertEqual(scroll.scrollOffset.y, 0)
-        XCTAssertEqual(try rowHole(view), 1)
+        XCTAssertEqual(rowHole(view), 1)
         XCTAssertEqual(try displayedKeys(view, fe).prefix(3).map { $0 }, [0, 105, 1])
     }
 
@@ -554,7 +561,7 @@ final class LazyGridTests: LoomUITestCase {
             let view = try makeListWithFixedEnds()
             let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
             view.mouseDragged(with: mouse(.leftMouseDragged, NSPoint(x: 100, y: y), in: view))
-            XCTAssertEqual(try rowHole(view), hole)
+            XCTAssertEqual(rowHole(view), hole)
             let displayed = try displayedKeys(view, fe, all: true)
             var expected = Array(0..<500)
             expected.insert(expected.remove(at: 105), at: hole)

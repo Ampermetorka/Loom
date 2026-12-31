@@ -3064,10 +3064,6 @@ impl<'doc> Page<'doc> {
         }))
     }
 
-    pub fn finger_reach(&mut self, point: Point, in_scroll: bool) -> Result<crate::controls::gesture::Reach> {
-        self.after_slide(None, |controls, scene, session| controls.finger_reach(scene, point, in_scroll, session))
-    }
-
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         self.hit_where(None, point, |_, control| control.interactive() && !control.busy)
     }
@@ -5057,8 +5053,14 @@ impl<'doc> Page<'doc> {
         let (mut committed, mut takes_press, mut part, mut cell) = (None, None, None, None);
         let was = self.focus();
         if let Typed::Focus(place, press) = input {
+            if let (None, Some(press)) = (place, press) && was.is_some() && self.row_preserves_editor(press.point)? {
+                return Ok(Outcome::default());
+            }
             if let (None, Some(press)) = (place, press) && self.search_clear_press(press.point, surface.grid.factor)?.is_some() {
                 return Ok(Outcome { left: was.is_none(), ..Outcome::default() });
+            }
+            if press.is_some() && was.is_some() && self.is_reordering() {
+                return Ok(Outcome::default());
             }
             let (next, is_under) = self.field_to_focus(place, press)?;
             if press.is_some() && self.layout.holds_token() {

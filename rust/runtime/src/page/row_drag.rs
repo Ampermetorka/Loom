@@ -191,6 +191,17 @@ fn mirror(page: &PageLayout, row: u32, container: u32) -> Option<f64> {
     first.filter(|&view| page.layout.tree.n(view).has(bit::MIRRORED)).map(|_| page.layout.mirror_width(container))
 }
 
+fn row_frame(mut frame: Frame, mirror: Option<f64>) -> Frame {
+    if let Some(width) = mirror {
+        frame.x = width - (frame.x + frame.width);
+    }
+    frame
+}
+
+fn empty_slot(end: f64, horizontal: bool) -> Frame {
+    if horizontal { Frame { x: end, ..Frame::default() } } else { Frame { y: end, ..Frame::default() } }
+}
+
 fn slots(page: &PageLayout, list: u32, container: u32) -> Vec<Frame> {
     let tree = &page.layout.tree;
     let horizontal = reorder::horizontal(tree.n(container).kind);
@@ -199,16 +210,10 @@ fn slots(page: &PageLayout, list: u32, container: u32) -> Vec<Frame> {
         let mut slot = None;
         views(tree, row, &mut |view| {
             let node = tree.n(view);
-            let mut frame = node.frame;
-            if node.has(bit::MIRRORED) {
-                frame.x = page.layout.mirror_width(container) - (frame.x + frame.width);
-            }
-            slot = joined(slot, frame);
+            let width = node.has(bit::MIRRORED).then(|| page.layout.mirror_width(container));
+            slot = joined(slot, row_frame(node.frame, width));
         });
-        let slot = slot.unwrap_or(match horizontal {
-            true => Frame { x: end, ..Frame::default() },
-            false => Frame { y: end, ..Frame::default() },
-        });
+        let slot = slot.unwrap_or_else(|| empty_slot(end, horizontal));
         end = if horizontal { slot.x + slot.width } else { slot.y + slot.height };
         slot
     });
@@ -219,6 +224,12 @@ fn leaves_press(kind: Option<Kind>) -> bool {
     kind.is_some_and(|kind| {
         kind.is_input() || matches!(kind, Kind::Toggle | Kind::Slider | Kind::StepSlider | Kind::Segments | Kind::ColorPicker)
     })
+}
+
+enum RowPress {
+    Outside,
+    Disabled,
+    Move(access::Move),
 }
 
 fn earlier(index: usize, from: usize, to: usize) -> usize {
@@ -255,7 +266,11 @@ impl Page<'_> {
     pub(super) fn takes_rows(&self, inputs: &[TimedInput<'_>]) -> bool {
         self.is_reordering()
             || inputs.iter().any(|input| matches!(input.event, Input::Press { .. } | Input::ClickPress { .. }))
-                && self.session.properties().iter().any(|property| property.key == key::ON_MOVE)
+                && self.has_row_moves()
+    }
+
+    fn has_row_moves(&self) -> bool {
+        self.session.properties().iter().any(|property| property.key == key::ON_MOVE)
     }
 
     pub(super) fn control_rows(
@@ -298,7 +313,8 @@ impl Page<'_> {
                 }
                 Input::MovePress { point, .. } => page.drag_row(point, time, surface, host, &mut changes),
                 Input::Release { cancelled: false, .. } => page.drop_row(time, surface, host),
-                Input::Release { .. } | Input::CancelPress => page.cancel_row(surface, host).map(|_| ()),
+                Input::Release { .. } => page.cancel_row(surface, host).map(|_| ()),
+                Input::CancelPress => page.finish_row(surface, host),
                 _ => Ok(()),
             })?;
         }
@@ -377,16 +393,19 @@ impl Page<'_> {
         (at != NIL).then_some(at)
     }
 
-    fn press_row(&mut self, point: Point, time: f64) -> Result<()> {
+    fn row_press_at(&mut self, point: Point, reach: usize) -> Result<RowPress> {
+        if !self.layout.follows(&self.session) {
+            return Ok(RowPress::Outside);
+        }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         if state.controls.holds_link() {
-            return Ok(());
+            return Ok(RowPress::Outside);
         }
         let scene = state.view.scene().ok_or(Error::PageFault)?;
         let mut walk = HitWalk::default();
         if scene.bar_at(&mut walk, point).is_some() {
-            return Ok(());
+            return Ok(RowPress::Outside);
         }
         let instances = self.session.instances();
         let kind = |at: u32| Kind::from_code(instances[at as usize].kind);
@@ -397,18 +416,54 @@ impl Page<'_> {
             && leaves_press(kind(control.instance))
             && !access::waits(&self.session, control.instance)?
         {
-            return Ok(());
+            return Ok(RowPress::Outside);
         }
         let hit = walk.first(&scene.tree, scene.root, point, |hit| {
             !matches!(access::list_and_row(&self.session, hit.instance), Ok(None))
                 || scene.targets[hit.instance as usize].control.interactive()
                 || stops_click(&scene.tree, scene.targets, hit.instance)
         });
-        let Some(hit) = hit else { return Ok(()) };
+        let Some(hit) = hit else { return Ok(RowPress::Outside) };
         if access::waits(&self.session, hit.instance)? {
-            return Ok(());
+            return Ok(RowPress::Outside);
         }
-        let Some(found) = access::moving(&self.session, &self.layout, hit.instance, usize::MAX)? else { return Ok(()) };
+        if access::list_and_row(&self.session, hit.instance)?.is_none() {
+            return Ok(RowPress::Outside);
+        }
+        if scene.targets[hit.instance as usize].control.disabled {
+            return Ok(RowPress::Disabled);
+        }
+        Ok(access::moving(&self.session, &self.layout, hit.instance, reach)?.map_or(RowPress::Disabled, RowPress::Move))
+    }
+
+    pub fn row_keeps_focus(&mut self, point: Point) -> Result<bool> {
+        Ok(self.has_row_moves() && matches!(self.row_press_at(point, 0)?, RowPress::Move(_)))
+    }
+
+    pub fn takes_row_press(&mut self, point: Point, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        if self.has_row_moves() && !self.layout.follows(&self.session) {
+            self.catch_up(surface, host)?;
+        }
+        self.row_keeps_focus(point)
+    }
+
+    pub(super) fn row_preserves_editor(&mut self, point: Point) -> Result<bool> {
+        Ok(self.is_reordering() || self.has_row_moves() && !matches!(self.row_press_at(point, 0)?, RowPress::Outside))
+    }
+
+    pub fn finger_reach(&mut self, point: Point, in_scroll: bool) -> Result<crate::controls::gesture::Reach> {
+        if !self.layout.follows(&self.session) {
+            return Ok(crate::controls::gesture::Reach::Scroll);
+        }
+        let mut targets = self.after_slide(None, |controls, scene, session| controls.finger_targets(scene, point, in_scroll, session))?;
+        let row = if self.has_row_moves() { self.row_press_at(point, 0)? } else { RowPress::Outside };
+        targets.movable_row = matches!(row, RowPress::Move(_));
+        Ok(targets.reach())
+    }
+
+    fn press_row(&mut self, point: Point, time: f64) -> Result<()> {
+        let RowPress::Move(found) = self.row_press_at(point, usize::MAX)? else { return Ok(()) };
+        let instances = self.session.instances();
         let (list, id) = (instances[found.list as usize].identity, instances[found.row as usize].identity);
         let (Some(row), Some(loops)) = (self.layout.element(found.row as usize), self.layout.element(found.list as usize)) else {
             return Ok(());
@@ -839,4 +894,37 @@ impl Page<'_> {
         self.layout.row_drag = Some(drag);
         Ok(())
     }
+}
+
+#[test]
+fn horizontal_rows_and_mirrored_empty_slots() {
+    assert!(reorder::horizontal(Kind::HList));
+    assert!(!reorder::horizontal(Kind::VStack));
+    assert!(reorder::descends(Kind::Group));
+    assert_eq!(empty_slot(18., true).x, 18.);
+    let frame = Frame { x: 5., y: 3., width: 9., height: 15. };
+    let slot = row_frame(frame, Some(55.));
+    assert_eq!((slot.x, slot.width), (41., 9.));
+    let union = joined(Some(slot), row_frame(frame, None)).unwrap();
+    assert_eq!((union.x, union.width), (5., 45.));
+}
+
+#[test]
+fn row_follow_progress_at_mac_frame_times() {
+    let curve = slide_curve(0.2);
+    for (time, share) in [(0., 0.), (0.025, 0.316), (0.05, 0.665), (0.07, 0.828), (0.1, 0.942), (0.15, 0.992), (0.2, 1.), (1., 1.)] {
+        assert!((curve.progress(time) - share).abs() <= 0.001, "{time}");
+    }
+}
+
+#[test]
+fn the_lift_covers_both_slots_and_keeps_the_grab_offset() {
+    let a = Frame { x: 10., y: 20., width: 30., height: 10. };
+    let b = Frame { x: 25., y: 5., width: 40., height: 50. };
+    let rect = joined(joined(None, a), b).unwrap();
+    assert_eq!((rect.x, rect.y, rect.width, rect.height), (10., 5., 55., 50.));
+    let grabbed = Slide::new(Point { x: 40., y: 120. }, Point { x: 15., y: 90. }, slide_curve(0.2), 0.).unwrap();
+    assert_eq!((grabbed.from.x, grabbed.from.y), (25., 30.));
+    let origin = Slide::new(Point { x: 100., y: 200. }, grabbed.from, slide_curve(0.2), 0.).unwrap();
+    assert_eq!((origin.from.x, origin.from.y), (75., 170.));
 }

@@ -2276,12 +2276,17 @@ fn a_scroll_view_is_where_a_slid_page_shows_it() {
     let hit = |y| wheel_hit(id, 80., y, false, false, Slide::default()).unwrap() as u32;
     let (outer, inner) = (hit(20.), hit(250.));
     let top = |scroll, distance, instance| scroll_frame(id, scroll, Slide { distance, instance }).unwrap().y;
-    let rows = |scroll, distance, instance| crate::navigation::row_content(id, scroll, Slide { distance, instance }).unwrap().y;
     let (page, list) = (top(outer, 0., 0), top(inner, 0., 0));
     assert_eq!(list - page, 190.);
     assert_eq!([top(inner, 90., outer), top(outer, 90., outer), top(inner, 90., inner)], [list - 90., page, list]);
-    assert_eq!([rows(inner, 0., 0), rows(inner, 90., outer), rows(inner, 90., inner)], [list, list - 90., list - 90.]);
-    assert_eq!(rows(outer, 90., outer), page - 90.);
+    let child = |scroll: u32| with_page_snapshot(id, |s| {
+        let e = s.layout.element(scroll as usize).unwrap();
+        let first = s.layout.layout.tree.children(e)[0];
+        (0..s.session.instances().len()).find(|&i| s.layout.element(i) == Some(first)).unwrap() as u32
+    }).unwrap();
+    let (column, row) = (child(outer), child(inner));
+    assert_eq!([top(row, 0., 0), top(row, 90., outer), top(row, 90., inner)], [list, list - 90., list - 90.]);
+    assert_eq!(top(column, 90., outer), page - 90.);
     assert!(scroll_frame(id, u32::MAX, Slide::default()).is_none());
     assert!(crate::free(id));
 }

@@ -254,6 +254,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func finishRustPointer(_ time: Double) {
+        hostedPage?.finishRowLift()
         for child in nested.values where child.drawsRustPage { child.finishRustPointer(time) }
         yieldToRow()
         pendingRowPress?()

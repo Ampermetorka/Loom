@@ -1374,6 +1374,119 @@ fn a_press_carries_its_anchor_before_an_opening_action_removes_it() {
 }
 
 #[test]
+fn a_declined_row_press_leaves_the_anchor_empty_and_keeps_the_timer_deadline() {
+    extern "C" fn host_input(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        on arm() { after(10) { emit("timer") } }
+        VStack(spacing: 0) {
+            for n in [0, 1] key n { Rect().frame(width: 100, height: 20).id("\(n)") }.onMove {}
+            Rect().onTap { emit("button") }.frame(width: 100, height: 20).id("other")
+        }
+    "#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host_input));
+    assert_eq!(page.state, crate::DONE);
+    let id = page.id;
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    ask(id, &[text("render"), surface, list(&[])]).unwrap();
+    ask(id, &[text("send"), num(3.), list(&[int(1), text("arm"), list(&[])])]).unwrap();
+    let press = |name| {
+        let target = super::queries::query(id, &[Input::Text("rect"), Input::Text(name), Input::Bool(true)]).unwrap();
+        let [x, y, width, height]: [f64; 4] = std::array::from_fn(|i| f64::from_le_bytes(target[8 * i..8 * i + 8].try_into().unwrap()));
+        let (x, y) = (num(x + width / 2.), num(y + height / 2.));
+        let event = list(&[int(29), x.clone(), y.clone(), int(1), list(&[])]);
+        ask(id, &[text("pointerDown"), event, x, y, int(0), num(4.), vec![2], int(3), int(0)]).unwrap_or_else(|| panic!("no pointer reply for {name}"))
+    };
+    let declined = press("other");
+    assert_eq!(&declined[..8], &[0; 8]);
+    assert_eq!(f64::from_le_bytes(declined[8..16].try_into().unwrap()), 13.);
+    assert_eq!(&declined[16..26], &[0; 10]);
+    let row = press("0");
+    let anchor = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+    let outcome = &row[4 + anchor..];
+    let changed = u32::from_le_bytes(outcome[12..16].try_into().unwrap()) as usize;
+    assert_eq!(outcome[21 + 4 * changed] & 5, 4);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_row_takes_the_press_right_after_a_letter_is_typed_above_it() {
+    extern "C" fn host_input(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        state draft = ""
+        VStack(spacing: 0) {
+            TextField("Name", text: $draft).frame(width: 100, height: 20).id("name")
+            for row in ["a", "b", "c"] key row {
+                Rect().frame(width: 100, height: 20).id(row).disabled(row == "b").onTap { emit("tap") }.onMenu { emit("menu") }
+            }.onMove { emit("move", from, to, draft) }
+        }
+    "#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host_input));
+    assert_eq!(page.state, crate::DONE);
+    let id = page.id;
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    ask(id, &[text("render"), surface, list(&[])]).unwrap();
+    let press = |y| {
+        let event = list(&[int(29), int(50), int(y), int(1), list(&[])]);
+        let reply = ask(id, &[text("pointerDown"), event, int(50), int(y), int(0), num(0.), vec![2], int(3), int(0)]).unwrap();
+        let anchor = u32::from_le_bytes(reply[..4].try_into().unwrap()) as usize;
+        let outcome = &reply[4 + anchor..];
+        let changed = u32::from_le_bytes(outcome[12..16].try_into().unwrap()) as usize;
+        outcome[21 + 4 * changed] & 4 != 0
+    };
+    let rows = [30, 50, 70];
+    assert_eq!(rows.map(press), [true, false, true]);
+    for (y, draft) in rows.into_iter().zip(["A", "Ad", "Ada"]) {
+        ask(id, &[text("send"), num(0.), list(&[int(0), int(0), text(draft)])]).unwrap();
+        assert_eq!(press(y), y != 50, "{draft}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_row_only_press_can_pass_through_a_missed_host_layer() {
+    extern "C" fn host_input(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                for n in [0, 1] key n { Rect().frame(width: 100, height: 20) }.onMove {}
+            }
+            Rect().frame(width: 100, height: 80).onTap { emit("overlay") }
+        }
+    "#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host_input));
+    assert_eq!(page.state, crate::DONE);
+    let id = page.id;
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    ask(id, &[text("render"), surface, list(&[])]).unwrap();
+    let overlay = crate::with_page_snapshot(id, |s| s.session.instances().last().unwrap().identity.0).unwrap();
+    let press = |kind, y, missed| {
+        let reply = ask(id, &[text("pointerDown"), list(&[int(kind), int(50), int(y), int(1), list(missed)]),
+            int(50), int(y), int(0), num(0.), vec![2], int(3), int(0)]).unwrap();
+        let motion = crate::page::motion(id);
+        assert_eq!(motion.state, crate::DONE);
+        let armed = crate::find::<Vec<u8>>(motion.id).unwrap()[0] & 32 != 0;
+        assert!(crate::free(motion.id));
+        if kind == 29 {
+            assert!(!armed);
+            return reply[25] & 4 != 0;
+        }
+        armed
+    };
+    assert!(!press(29, 10, &[]));
+    let missed = [int(overlay as usize)];
+    assert!(!press(29, 70, &missed));
+    let handle = crate::find::<super::PageHandle>(id).unwrap();
+    assert!(!handle.lock().unwrap().as_mut().unwrap().page
+        .row_keeps_focus(loom_runtime::controls::Point { x: 50., y: 10. }).unwrap());
+    assert!(press(29, 10, &missed));
+    assert!(press(0, 10, &missed));
+    assert!(crate::free(id));
+}
+
+#[test]
 fn a_press_on_a_spacer_row_draws_and_releases_the_wave_without_a_native_layer() {
     extern "C" fn call(_: u64, _: u32, _: u64, _: usize) {}
     let document = motion_tests::test_document(r##"
@@ -2686,13 +2799,18 @@ fn pending_reorder_is_visible_to_other_gestures_until_release() {
             Rect().frame(height: 50).fillWidth().background(.accent).id(row).onTap {}
         }.onMove {} }
     }"#);
-    let status = || super::queries::query(page.0, &[loom_runtime::session::Input::Text("reordering")]);
-    assert_eq!(status(), Some(vec![0]));
+    let status = || {
+        let answer = super::motion(page.0);
+        let moving = crate::find::<Vec<u8>>(answer.id).unwrap()[0] & 32 != 0;
+        assert!(crate::free(answer.id));
+        moving
+    };
+    assert!(!status());
     let point = [20., 20.];
     page.send(0, point, &[int(1)]);
-    assert_eq!(status(), Some(vec![1]));
+    assert!(status());
     page.send(1, point, &[vec![0], vec![1]]);
-    assert_eq!(status(), Some(vec![0]));
+    assert!(!status());
 }
 
 #[test]

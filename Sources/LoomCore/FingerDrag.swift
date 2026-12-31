@@ -6,15 +6,18 @@ public enum LoomFingerReach: UInt8 {
     case dragsAtOnce = 2
     case dragsAfterHold = 3
 
+    static func leavesPress(to control: NodeKind) -> Bool {
+        switch control {
+        case .toggle, .slider, .stepSlider, .segments, .colorPicker, .timePicker, .textField, .searchField, .tokenField, .codeField, .keyEntry: return true
+        default: return false
+        }
+    }
+
     public init(isInScroll: Bool, isInteractive: @escaping (Element) -> Bool, hit: ((Element) -> Bool) -> Element?) {
         let control = hit(isInteractive)
-        if let control, control.kind == .chartPreview || RowDrag.leavesPress(to: control.kind) {
+        if let control, control.kind == .chartPreview || Self.leavesPress(to: control.kind) {
             let slides = [.slider, .stepSlider, .colorPicker, .chartPreview].contains(control.kind) && !control.style.disabled
             self = slides ? .dragsAtOnce : .scrolls
-            return
-        }
-        if let (loop, row) = RowDrag.row(isInteractive: isInteractive, hit: hit), let index = loop.reorderIndex(of: row), loop.movableRange(around: index) != nil {
-            self = .dragsAfterHold
             return
         }
         let dragged = hit { $0.style.onDrag != nil && !$0.style.disabled }

@@ -21,7 +21,10 @@ extension LoomView {
     func raisedLayerHost(forLift: Bool = false, below: Bool = false) -> LoomRaisedView {
         if !forLift, let view = below ? belowView : raisedView { return view }
         let v = LoomRaisedView(frame: bounds, plane: below ? .below : .above)
-        if forLift { return v }
+        if forLift {
+            if focusedInputElement != nil, window?.makeFirstResponder(self) == true { focus(nil) }
+            return v
+        }
         v.owner = self
         if rustPage?.isLive == true { v.content.opacity = 0 }
         v.fit(bounds)
@@ -54,7 +57,7 @@ extension LoomView {
 
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
-        let lift = rustPage?.liftHost ?? reorder?.lift?.host ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
+        let lift = rustPage?.liftHost ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
         let overlay = rustDeferredLayout ? mediaScrollOverlay?.superview?.superview as? LoomMediaScrollContainer : nil
         if let overlay { restack(overlay, below: lift) }
         restack(v, below: overlay ?? lift)

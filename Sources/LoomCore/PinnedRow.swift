@@ -1,6 +1,7 @@
 import LoomGeometry
 
 extension Element {
+    var passesRowModifiers: Bool { kind.isTransparent && kind != .forEach }
     public var mayHoldHeader: Bool {
         guard kind.isTransparent else { return false }
         var loop = self
@@ -26,7 +27,7 @@ extension Element {
         var views: [Element] = [], isMixed = false
         func visit(_ e: Element) {
             for child in e.children where !child.style.hidden {
-                if child.kind.isTransparent, child.kind != .forEach {
+                if child.passesRowModifiers {
                     visit(child)
                 } else if stickyNodes.contains(child.node) {
                     views.append(child)

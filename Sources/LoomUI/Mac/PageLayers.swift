@@ -46,14 +46,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     func offersHostedLayer(_ e: Element) -> Bool {
         hostedLayers != nil && (hostedLayerFilter?(e) ?? true)
     }
-    weak var lifted: Element? {
-        didSet {
-            guard lifted !== oldValue else { return }
-            if let oldValue { observeBlendingGlassChange(oldValue) }
-            if let lifted { observeBlendingGlassChange(lifted) }
-        }
-    }
-    weak var liftHost: CALayer?
     var presentations: [ObjectIdentifier: LoomHostedPresentation] = [:] { didSet { noteRoutes() } }
     var raised: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRoutes() } }
     var raisedHost: (() -> CALayer?)?
@@ -66,7 +58,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     let followHub = LoomFollowHub()
     private(set) lazy var pausedLayers = NSHashTable<CALayer>.weakObjects()
     var createdSincePause: [CALayer] = []
-    weak var reorderGap: CALayer?
     var slideCurve: LoomCurve?
     var slideSerial = 0
     var controls: [ObjectIdentifier: Element] = [:]
@@ -95,7 +86,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var blendingGlassGroupCount = 0
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
-
     var glassMotionPassStart: CFTimeInterval?
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void = { delay, work in
@@ -194,8 +184,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         LoomLayerTransaction.still { root.frame = frame }
         updatePostponedImages()
     }
-
-    func isLifted(_ e: Element) -> Bool { lifted.map { LoomShakeMotion.isDescendant(e, of: $0) } == true }
 
     func presentationHost(for element: Element) -> LoomPresentationHost? {
         LoomPresentationPlan.route(around: element, in: presentations, outermost: false)?.host

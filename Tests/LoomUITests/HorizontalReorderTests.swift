@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class HorizontalReorderTests: LoomUITestCase {
     private var events: [String] = []
@@ -47,8 +47,6 @@ final class HorizontalReorderTests: LoomUITestCase {
         return try XCTUnwrap(found).children.map { $0.key.text }
     }
 
-    private func lift(_ view: LoomView) -> LoomLift? { view.reorder?.lift }
-
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() && Date() < deadline {
@@ -56,28 +54,332 @@ final class HorizontalReorderTests: LoomUITestCase {
         }
     }
 
-    func testATapWhileADroppedRowSettlesStillRuns() throws {
-        let view = try makeView("""
-        state rows = ["a", "b", "c"]
+    private func editingRows(held: Bool) throws -> LoomView {
+        let direct = #".disabled(row == "b").onTap { emit("tap") }.onMenu { emit("menu") }"#
+        return try makeView("""
+        state draft = "\(held ? "Ada" : "")"
         VStack(spacing: 0) {
-            for row in rows key row {
-                Rect().frame(height: 20).fillWidth().background(.accent).id(row)
-            }.onMove { emit("move", from, to) }
-            Rect().frame(height: 20).fillWidth().background(.accent).id("button").onTap { emit("tap") }
+            TextField("Name", text: $draft).frame(height: 30).id("name")
+            for row in ["a", "b", "c"] key row {
+                Rect().frame(height: 20).fillWidth().id(row)\(held ? "" : direct)
+            }.onMove(hold: \(held)) { emit("move", from, to, draft) }
+            \(held ? #"Rect().frame(height: 20).onLook { emit("look") }"# : "")
         }
         """)
-        let first = try center(view, "a")
-        let second = try center(view, "b")
-        let third = try center(view, "c")
-        let button = try center(view, "button")
-        view.mouseDown(with: event(.leftMouseDown, first, in: view))
-        view.mouseDragged(with: event(.leftMouseDragged, second, in: view))
-        view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: third.x, y: third.y + 5), in: view))
-        view.mouseUp(with: event(.leftMouseUp, NSPoint(x: third.x, y: third.y + 5), in: view))
-        XCTAssertTrue(view.reorder?.landing == true)
-        view.mouseDown(with: event(.leftMouseDown, button, in: view))
-        view.mouseUp(with: event(.leftMouseUp, button, in: view))
-        XCTAssertEqual(events, ["move:0,2", "tap:"])
+    }
+
+    func testPressReleaseAndEscapeKeepTheProgrammaticallyFocusedFieldSelection() throws {
+        let view = try editingRows(held: true)
+        let window = try XCTUnwrap(view.window)
+        window.orderFrontRegardless()
+        XCTAssertTrue(view.focusField(id: "name", selectAll: true))
+        XCTAssertNil(view.focused)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let selected = NSRange(location: 1, length: 2)
+        editor.setSelectedRange(selected)
+        let point = try center(view, "a")
+        view.onKeyboardFocus = { _ in }
+        let schedule = LoomView.scheduleLongPressWork
+        var hold: DispatchWorkItem?
+        LoomView.scheduleLongPressWork = { _, work in hold = work }
+        defer { LoomView.scheduleLongPressWork = schedule }
+        for cancel in [false, true] {
+            hold = nil
+            NSApplication.shared.sendEvent(event(.leftMouseDown, point, in: view))
+            XCTAssertTrue(view.isReordering)
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertEqual(editor.selectedRange(), selected)
+            if cancel {
+                let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53))
+                NSApplication.shared.sendEvent(escape)
+                XCTAssertFalse(view.isReordering)
+                XCTAssertTrue(try XCTUnwrap(hold).isCancelled)
+            }
+            NSApplication.shared.sendEvent(event(.leftMouseUp, point, in: view))
+            XCTAssertFalse(view.isReordering)
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertEqual(editor.selectedRange(), selected)
+        }
+        XCTAssertEqual(editor.string, "Ada")
+        XCTAssertEqual(events, [])
+    }
+
+    func testAPassiveCaptionInAMovableRowKeepsTheFieldSelection() throws {
+        let view = try makeView("""
+        state draft = "Ada"
+        VStack(spacing: 0) {
+            TextField("Name", text: $draft).frame(height: 30).id("name")
+            for row in ["a", "b"] key row {
+                Text("Plain caption").onLink { emit("link") }.frame(height: 30).id(row)
+            }.onMove { emit("move", from, to) }
+        }
+        """)
+        view.textMenu = { _, _ in }
+        view.selectionOnlyTextMenu = { _ in true }
+        view.window?.makeFirstResponder(view)
+        XCTAssertTrue(view.automationKey("tab"))
+        let editor = try XCTUnwrap(view.window?.firstResponder as? NSTextView)
+        let selected = NSRange(location: 1, length: 2)
+        editor.setSelectedRange(selected)
+        let start = try center(view, "a"), end = try center(view, "b")
+        XCTAssertTrue(view.preservesResponderForSelectionOnlyMenu(at: start, passiveOnly: true))
+        send(.leftMouseDown, to: view, start, at: 0)
+        XCTAssertFalse(view.isReordering)
+        send(.leftMouseDragged, to: view, end, at: 0)
+        send(.leftMouseUp, to: view, end, at: 0)
+        XCTAssertTrue(view.window?.firstResponder === editor)
+        XCTAssertEqual(editor.selectedRange(), selected)
+        XCTAssertEqual(events, [])
+    }
+
+    func testADecliningPagePluginSeesOnePressWithAProgrammaticallyFocusedField() throws {
+        final class Plugin: LoomPagePressPlugin {
+            var presses = 0
+            func didRender(_ view: LoomView) {}
+            func detach(_ view: LoomView) {}
+            func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool {
+                presses += 1
+                return false
+            }
+        }
+        for look in [false, true] {
+            let view = try makeView("""
+            state draft = "Ada"
+            VStack(spacing: 0) {
+                TextField("Name", text: $draft).frame(height: 30).id("name")
+                Rect().frame(height: 40).fillWidth().id("button").onTap { emit("tap") }
+                \(look ? #"Rect().frame(height: 20).onLook { emit("look") }"# : "")
+            }
+            """)
+            let plugin = Plugin()
+            view.plugins.append(plugin)
+            XCTAssertTrue(view.focusField(id: "name", selectAll: true))
+            XCTAssertNil(view.focused)
+            XCTAssertNotNil(view.focusedInputElement)
+            let point = try center(view, "button")
+            send(.leftMouseDown, to: view, point, at: 0)
+            XCTAssertEqual(plugin.presses, 1)
+            XCTAssertEqual(view.rustPress, !look)
+            send(.leftMouseUp, to: view, point, at: 0)
+        }
+    }
+
+    func testDoubleClickDragSelectsWordsInAFixedRow() throws {
+        let view = try makeView("""
+        VStack {
+            for row in ["a", "b"] key row {
+                Text("alpha bravo gamma").font(size: 14).selectable().moveDisabled(row == "a").id(row)
+            }.onMove { }
+        }
+        """)
+        let text = try chip(view, "a")
+        let box = try XCTUnwrap(view.textBox(text))
+        let frame = view.rect(of: text)
+        func point(_ index: Int) -> CGPoint {
+            let x = frame.minX + box.origins[0].x + CTLineGetOffsetForStringIndex(box.lines[0], index, nil) + 1
+            return CGPoint(x: x, y: frame.midY)
+        }
+        send(.leftMouseDown, to: view, point(1), clicks: 2, at: 0)
+        send(.leftMouseDragged, to: view, point(14), clicks: 2, at: 0.1)
+        send(.leftMouseUp, to: view, point(14), clicks: 2, at: 0.2)
+        XCTAssertEqual(view.selectedText, "alpha bravo gamma")
+    }
+
+    func testAListeningPluginOnlyTakesTheRowPressItWants() throws {
+        final class Plugin: LoomViewPlugin {
+            var blocksScrollFastPath: Bool { false }
+            var wants = false
+            var presses = 0
+            func didRender(_ view: LoomView) {}
+            func detach(_ view: LoomView) {}
+            func wantsPress(_ view: LoomView, at point: CGPoint) -> Bool { wants }
+            func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool {
+                presses += 1
+                return true
+            }
+        }
+        let view = try makeView("""
+        state value = 0.5
+        VStack(spacing: 0) {
+            for row in ["a", "b"] key row {
+                HStack(spacing: 0) {
+                    Rect().frame(width: 60, height: 40)
+                    Slider(value: $value).frame(width: 200).id(row)
+                }
+            }.onMove { }
+        }
+        """)
+        let plugin = Plugin()
+        view.plugins.append(plugin)
+        let slider = try center(view, "a")
+        let grip = CGPoint(x: slider.x - 130, y: slider.y)
+        let end = CGPoint(x: slider.x + 65, y: slider.y)
+        send(.leftMouseDown, to: view, slider, at: 0)
+        send(.leftMouseDragged, to: view, end, at: 0.1)
+        send(.leftMouseUp, to: view, end, at: 0.2)
+        XCTAssertGreaterThan(view.runtime.value(of: "value")?.asDouble ?? 0, 0.5)
+        send(.leftMouseDown, to: view, grip, at: 0.3)
+        XCTAssertTrue(view.isReordering)
+        XCTAssertEqual(plugin.presses, 0)
+        send(.leftMouseUp, to: view, grip, at: 0.4)
+        plugin.wants = true
+        send(.leftMouseDown, to: view, grip, at: 0.5)
+        XCTAssertFalse(view.isReordering)
+        XCTAssertEqual(plugin.presses, 1)
+        send(.leftMouseUp, to: view, grip, at: 0.6)
+    }
+
+    func testPressPoliciesRunOnceBesideAMovableList() throws {
+        let view = try makeView("""
+        VStack(spacing: 0) {
+            for row in ["a", "b"] key row { Rect().frame(height: 20) }.onMove { }
+            Rect().frame(width: 100, height: 40).id("button").onTap { emit("tap") }
+        }
+        """)
+        var windowChecks = 0, topmostChecks = 0
+        view.usesWindowPointerForPressTarget = { _ in
+            windowChecks += 1
+            return false
+        }
+        view.requiresTopmostPressTarget = { _ in
+            topmostChecks += 1
+            return false
+        }
+        let point = try center(view, "button")
+        send(.leftMouseDown, to: view, point, at: 0)
+        XCTAssertEqual(windowChecks, 1)
+        XCTAssertEqual(topmostChecks, 1)
+        send(.leftMouseUp, to: view, point, at: 0.1)
+        XCTAssertEqual(events, ["tap:"])
+    }
+
+    func testRowPressWithALookHandlerTakesFocusWhenThereIsNoEditor() throws {
+        for callback in [false, true] {
+            let view = try editingRows(held: true)
+            let window = try XCTUnwrap(view.window)
+            window.makeFirstResponder(nil)
+            var focused = false
+            if callback { view.onKeyboardFocus = { focused = $0 } }
+            let point = try center(view, "a")
+            send(.leftMouseDown, to: view, point, at: 0)
+            XCTAssertTrue(view.isReordering)
+            XCTAssertTrue(window.firstResponder === view)
+            XCTAssertEqual(focused, callback)
+            send(.leftMouseUp, to: view, point, at: 0)
+        }
+    }
+
+    func testLiftingAnotherRowAfterTabCommitsMarkedTextAndDropsOnce() throws {
+        let view = try editingRows(held: false)
+        view.window?.makeFirstResponder(view)
+        XCTAssertTrue(view.automationKey("tab"))
+        XCTAssertEqual(view.focused?.style.id, "name")
+        let editor = try XCTUnwrap(view.window?.firstResponder as? NSTextView)
+        editor.insertText("Ada", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let start = try center(view, "a"), end = try center(view, "c")
+        let selected = NSRange(location: 1, length: 2)
+        editor.setSelectedRange(selected)
+        view.onKeyboardFocus = { _ in }
+        let disabled = try center(view, "b")
+        send(.leftMouseDown, to: view, disabled, at: 0)
+        XCTAssertFalse(view.isReordering)
+        send(.leftMouseUp, to: view, disabled, at: 0)
+        XCTAssertTrue(view.window?.firstResponder === editor)
+        XCTAssertEqual(editor.selectedRange(), selected)
+        XCTAssertEqual(editor.string, "Ada")
+        view.nativeParagraphText = LoomCoreTextBackend.Label(input: NSAttributedString(string: "Plain"))
+        editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: selected)
+        send(.leftMouseDown, to: view, start, at: 0)
+        XCTAssertTrue(view.rustPress)
+        XCTAssertTrue(view.isReordering)
+        XCTAssertTrue(view.window?.firstResponder === editor)
+        XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertEqual(view.focused?.style.id, "name")
+        send(.leftMouseDragged, to: view, end, at: 0)
+        view.rustPage?.flushPendingSync()
+        XCTAssertEqual(rowHole(view), 2)
+        XCTAssertNil(view.focused)
+        XCTAssertTrue(view.window?.firstResponder === view)
+        XCTAssertFalse(editor.hasMarkedText())
+        send(.leftMouseUp, to: view, end, at: 0)
+        waitUntil { !view.isReordering }
+        XCTAssertEqual(events, ["move:0,2,Aに"])
+    }
+
+    func testSliderDragsWithAProgrammaticallyFocusedEditor() throws {
+        for movable in [false, true] {
+            let view = try makeView("""
+            state draft = "Ada"
+            state value = 0.5
+            VStack {
+                TextField("Name", text: $draft).frame(height: 30).id("name")
+                Slider(value: $value).frame(width: 200).id("slider")
+                \(movable ? #"for row in [1, 2] key row { Rect().frame(height: 8) }.onMove { emit("move", from, to) }"# : "")
+            }
+            """)
+            view.window?.orderFrontRegardless()
+            XCTAssertTrue(view.focusField(id: "name", selectAll: true))
+            XCTAssertNil(view.focused)
+            let start = try center(view, "slider")
+            let end = NSPoint(x: start.x + 65, y: start.y)
+            NSApplication.shared.sendEvent(event(.leftMouseDown, start, in: view))
+            XCTAssertTrue(view.rustPress)
+            NSApplication.shared.sendEvent(event(.leftMouseDragged, end, in: view))
+            XCTAssertGreaterThan(view.runtime.value(of: "value")?.asDouble ?? 0, 0.5)
+            NSApplication.shared.sendEvent(event(.leftMouseUp, end, in: view))
+        }
+    }
+
+    func testNextPressFinishesTheDropBeforeCallingAPluginOrTapping() throws {
+        final class Plugin: LoomPagePressPlugin {
+            let point: CGPoint
+            let onPress: () -> Void
+            init(point: CGPoint, onPress: @escaping () -> Void) {
+                self.point = point
+                self.onPress = onPress
+            }
+            func didRender(_ view: LoomView) {}
+            func detach(_ view: LoomView) {}
+            func wantsPress(_ view: LoomView, at point: CGPoint) -> Bool { abs(self.point.y - point.y) < 1 }
+            func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool {
+                guard wantsPress(view, at: point) else { return false }
+                onPress()
+                return true
+            }
+        }
+
+        for claimed in [false, true] {
+            events.removeAll()
+            let view = try makeView("""
+            state rows = ["a", "b", "c"]
+            VStack(spacing: 0) {
+                for row in rows key row {
+                    Rect().frame(height: 20).fillWidth().background(.accent).id(row)
+                }.onMove { emit("move", from, to) }
+                Rect().frame(height: 20).fillWidth().background(.accent).id("button").onTap { emit("tap") }
+            }
+            """)
+            view.window?.orderFrontRegardless()
+            let now = Date().timeIntervalSince1970
+            view.rustPage?.clock = { now }
+            let first = try center(view, "a")
+            let second = try center(view, "b")
+            let third = try center(view, "c")
+            let button = try center(view, "button")
+            if claimed { view.plugins.append(Plugin(point: button) { [weak self] in self?.events.append("plugin") }) }
+            let end = CGPoint(x: third.x, y: third.y + 5)
+            for (type, point) in [(.leftMouseDown, first), (.leftMouseDragged, second), (.leftMouseDragged, end), (.leftMouseUp, end)] as [(NSEvent.EventType, CGPoint)] {
+                NSApplication.shared.sendEvent(event(type, point, in: view))
+            }
+            XCTAssertTrue(view.isReordering)
+            XCTAssertFalse(view.rustPress)
+            XCTAssertTrue(events.isEmpty)
+            NSApplication.shared.sendEvent(event(.leftMouseDown, button, in: view))
+            XCTAssertEqual(events, claimed ? ["move:0,2", "plugin"] : ["move:0,2"])
+            NSApplication.shared.sendEvent(event(.leftMouseUp, button, in: view))
+            XCTAssertEqual(events, claimed ? ["move:0,2", "plugin"] : ["move:0,2", "tap:"])
+        }
     }
 
     func testAChipFixedInsideAnIfDoesNotLift() throws {
@@ -89,39 +391,30 @@ final class HorizontalReorderTests: LoomUITestCase {
         let start = try center(view, "all")
         view.mouseDown(with: event(.leftMouseDown, start, in: view))
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x + 35, y: start.y), in: view))
-        XCTAssertNil(lift(view))
+        XCTAssertNil(rowHole(view))
         view.mouseUp(with: event(.leftMouseUp, NSPoint(x: start.x + 35, y: start.y), in: view))
     }
 
     func testAChipDragsAlongXWithAClearPlateAndNoGap() throws {
         let view = try makeView()
         let a = try chip(view, "a")
-        let aRect = view.rect(of: a)
+        let initialY = view.rect(of: a).minY
         let start = try center(view, "a")
         view.mouseDown(with: event(.leftMouseDown, start, in: view))
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 40), in: view))
-        XCTAssertNil(lift(view), "moving across the strip doesn't start a horizontal drag")
+        XCTAssertNil(rowHole(view), "moving across the strip doesn't start a horizontal drag")
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x + 35, y: start.y), in: view))
-        let lifted = try XCTUnwrap(lift(view))
-        XCTAssertTrue((a.renderObject as? CALayer)?.superlayer === lifted.content)
-        XCTAssertNil(lifted.plate.backgroundColor, "a horizontal lift draws only the chip")
         let c = try center(view, "c")
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: c.x, y: start.y + 12), in: view))
+        XCTAssertEqual(rowHole(view), 3)
+        view.rustPage?.flushPendingSync()
+        XCTAssertNotNil(view.rustPage?.liftHost)
+        XCTAssertEqual(view.rect(of: a).minY, initialY)
         XCTAssertEqual(try keys(view), ["all", "b", "c", "a", "add"])
-        XCTAssertEqual(lifted.plate.frame.minX, (aRect.minX + c.x - start.x).rounded())
-        XCTAssertEqual(lifted.plate.frame.minY, aRect.minY, "the chip moves in x only")
-        let spring = try XCTUnwrap(lifted.plate.animation(forKey: "loom.reorder.follow") as? CASpringAnimation)
-        XCTAssertTrue(spring.isAdditive)
-        XCTAssertEqual((spring.fromValue as? NSValue)?.pointValue, CGPoint(x: start.x - c.x, y: 0))
-        XCTAssertNil(view.renderer.reorderGap?.superlayer, "no gap: the strip's own background shows through the empty slot")
-        let bLayer = try XCTUnwrap(try chip(view, "b").renderObject as? CALayer)
-        let slide = try XCTUnwrap((bLayer.animationKeys() ?? []).compactMap { bLayer.animation(forKey: $0) as? CABasicAnimation }.first { $0.keyPath == "position" })
-        XCTAssertEqual(slide.duration, 0.25)
-        XCTAssertNotEqual((slide.fromValue as? NSValue)?.pointValue.x, 0, "the neighbours slide sideways")
         view.mouseUp(with: event(.leftMouseUp, NSPoint(x: c.x, y: start.y), in: view))
         XCTAssertEqual(events, [])
-        waitUntil { self.lift(view) == nil }
-        XCTAssertNil(lift(view))
+        waitUntil { rowHole(view) == nil }
+        XCTAssertNil(rowHole(view))
         XCTAssertEqual(events, ["move:1,3"])
         XCTAssertEqual(view.rect(of: a).minX, view.rect(of: try chip(view, "c")).maxX + 8)
     }
@@ -138,11 +431,11 @@ final class HorizontalReorderTests: LoomUITestCase {
             view.mouseDown(with: event(.leftMouseDown, start, in: view))
             view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x - 35, y: start.y), in: view))
             view.mouseDragged(with: event(.leftMouseDragged, b, in: view))
-            XCTAssertEqual(view.reorder?.hole, 2)
+            XCTAssertEqual(rowHole(view), 2)
             view.mouseDragged(with: event(.leftMouseDragged, c, in: view))
-            XCTAssertEqual(view.reorder?.hole, 3)
+            XCTAssertEqual(rowHole(view), 3)
             view.mouseUp(with: event(.leftMouseUp, c, in: view))
-            waitUntil { self.lift(view) == nil }
+            waitUntil { rowHole(view) == nil }
             XCTAssertEqual(events, ["move:1,3"])
         }
     }
@@ -156,12 +449,12 @@ final class HorizontalReorderTests: LoomUITestCase {
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: first.x - 20, y: start.y), in: view))
         XCTAssertEqual(try keys(view), ["all", "b", "a", "c", "add"], "the hole stops at the first movable chip")
         view.mouseUp(with: event(.leftMouseUp, NSPoint(x: first.x - 20, y: start.y), in: view))
-        waitUntil { self.lift(view) == nil }
+        waitUntil { rowHole(view) == nil }
         XCTAssertEqual(events, ["move:2,1"])
         let add = try center(view, "add")
         view.mouseDown(with: event(.leftMouseDown, add, in: view))
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: add.x - 80, y: add.y), in: view))
-        XCTAssertNil(lift(view), "a fixed chip doesn't lift")
+        XCTAssertNil(rowHole(view), "a fixed chip doesn't lift")
         view.mouseUp(with: event(.leftMouseUp, NSPoint(x: add.x - 80, y: add.y), in: view))
         XCTAssertEqual(try keys(view), ["all", "b", "a", "c", "add"])
     }
@@ -178,7 +471,7 @@ final class HorizontalReorderTests: LoomUITestCase {
         view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: 212, y: p.y), in: view))
         XCTAssertEqual(scroll.scrollOffset.x, 12)
         view.mouseUp(with: event(.leftMouseUp, NSPoint(x: 212, y: p.y), in: view))
-        waitUntil { self.lift(view) == nil }
+        waitUntil { rowHole(view) == nil }
     }
 
     func testVoiceOverMovesEarlierAndLater() throws {

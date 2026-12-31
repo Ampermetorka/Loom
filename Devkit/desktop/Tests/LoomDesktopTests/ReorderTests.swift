@@ -1,5 +1,5 @@
 @testable import LoomDesktop
-@testable import LoomRenderer
+@_spi(LoomDesktop) @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -58,6 +58,115 @@ final class ReorderTests: ScreenTestCase {
         return screen
     }
 
+    private func editingList(hold: Bool = false) throws -> Screen {
+        let screen = try open("""
+        state draft = ""
+        VStack(spacing: 0) {
+            TextField("Name", text: $draft).frame(width: 200, height: 40).id("name")
+            for n in [0, 1, 2, 3] key n {
+                Rect().frame(width: 200, height: 40).disabled(n == 3).onTap { emit("tap") }.onMenu { emit("menu") }
+            }.onMove(hold: \(hold)) { emit("move", from, to, draft) }
+            Spacer()
+        }
+        """)
+        screen.click(CGPoint(x: 20, y: 20))
+        screen.edit(0, session: try XCTUnwrap(screen.editorSession), range: nil, text: "Ada", selected: nil)
+        return screen
+    }
+
+    func testAPressWithoutALiftKeepsTheFieldAndSelection() throws {
+        for (hold, y, dy) in [(false, 60, 0), (true, 60, 0), (false, 60, 1), (false, 180, 0)] {
+            let screen = try editingList(hold: hold)
+            let session = try XCTUnwrap(screen.editorSession)
+            screen.edit(3, session: session, range: 1..<3, text: "", selected: nil)
+            press(screen, 100, Double(y))
+            XCTAssertEqual(screen.rustHoldsRow, y != 180)
+            if hold { screen.frame(size, scale: 1, time: 0.1) }
+            if dy != 0 { drag(screen, 100, Double(y + dy)) }
+            XCTAssertFalse(screen.isLiftingRow)
+            XCTAssertEqual(screen.editorSession, session)
+            release(screen, 100, Double(y + dy))
+            XCTAssertEqual(screen.editorSession, session)
+            XCTAssertEqual(screen.fieldSelection, 1..<3)
+            XCTAssertEqual(screen.activeEditor?.text ?? screen.painter.field?.edit.text, "Ada")
+        }
+    }
+
+    func testDraggingAnotherRowEndsEditingAndKeepsTheText() throws {
+        for hold in [false, true] {
+            let screen = try editingList(hold: hold)
+            let session = try XCTUnwrap(screen.editorSession)
+            screen.edit(1, session: session, range: nil, text: "に", selected: 1..<1)
+            press(screen, 100, 60)
+            XCTAssertTrue(screen.rustHoldsRow)
+            XCTAssertEqual(screen.editorSession, session)
+            XCTAssertTrue(screen.isComposingText)
+            if hold { settle(screen) } else { drag(screen, 100, 140) }
+            XCTAssertTrue(screen.isLiftingRow)
+            XCTAssertNil(screen.editorSession)
+            if hold { drag(screen, 100, 140) }
+            drop(screen, 100, 140)
+            XCTAssertEqual(events, ["move 0 2 Adaに"])
+            XCTAssertFalse(screen.rustHoldsRow)
+            XCTAssertFalse(screen.showsMenu)
+        }
+    }
+
+    func testAFieldInsideAMovableRowOwnsClicksAndSelectionDrags() throws {
+        prepareDesktopText()
+        let screen = try open("""
+        state draft = "Ada Lovelace"
+        VStack(spacing: 0) {
+            for n in [0, 1] key n {
+                HStack { TextField("Name", text: $draft).frame(width: 180, height: 40) }
+            }.onMove { emit("move") }
+            Spacer()
+        }
+        """)
+        let p = CGPoint(x: 24, y: 20)
+        screen.click(p)
+        XCTAssertFalse(screen.rustHoldsRow)
+        let session = try XCTUnwrap(screen.editorSession)
+        press(screen, p.x, p.y)
+        drag(screen, 130, 65)
+        XCTAssertFalse(screen.rustHoldsRow)
+        release(screen, 130, 65)
+        XCTAssertFalse(try XCTUnwrap(screen.fieldSelection).isEmpty)
+        screen.down(p, button: 0, clicks: 2, modifiers: 0)
+        XCTAssertFalse(screen.rustHoldsRow)
+        screen.up(p, button: 0, clicks: 2, modifiers: 0)
+        XCTAssertEqual(screen.fieldSelection, 0..<3)
+        XCTAssertEqual(screen.editorSession, session)
+        XCTAssertEqual(events, [])
+    }
+
+    func testAnEmbeddedFieldKeepsEditingUntilTheRowLifts() throws {
+        let child = try make(Self.list
+            .replacingOccurrences(of: "for row", with: #"TextField("Name", text: $fixed).frame(width: 200, height: 40)"# + "\nfor row")
+            .replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {")
+            .replacingOccurrences(of: "from, to)", with: "from, to, fixed)"), ["fixed": .string("Ada")])
+        let screen = try make(#"Media("screen:child").frame(width: 200, height: 200)"#)
+        screen.embedded = { _ in child }
+        screen.frame(size, scale: 1, time: 0)
+        let field = CGPoint(x: 100, y: 20)
+        screen.click(field)
+        let session = try XCTUnwrap(child.editorSession)
+        screen.edit(3, session: session, range: 1..<3, text: "", selected: nil)
+        screen.click(CGPoint(x: 100, y: 60))
+        XCTAssertEqual(child.editorSession, session)
+        XCTAssertEqual(child.fieldSelection, 1..<3)
+        screen.click(field)
+        screen.edit(1, session: try XCTUnwrap(child.editorSession), range: 3..<3, text: "に", selected: 1..<1)
+        XCTAssertTrue(child.isComposingText)
+        press(screen, 100, 60)
+        XCTAssertTrue(child.isComposingText)
+        settle(screen)
+        XCTAssertNil(child.editorSession)
+        drag(screen, 100, 140)
+        drop(screen, 100, 140)
+        XCTAssertEqual(events, ["tap a", "move 0 2 Adaに"])
+    }
+
     func testARowFollowsThePointerAndMovesOnceWhenItLands() throws {
         let screen = try open(Self.list)
         press(screen, 100, 10)
@@ -93,7 +202,7 @@ final class ReorderTests: ScreenTestCase {
         press(screen, 100, 20)
         drag(screen, 100, 60)
         XCTAssertEqual(try top(at: 0), 0, accuracy: 0.01)
-        XCTAssertEqual(try top(at: 0.09), -40 * RowDrag.cornersCurve.progress(at: 0.09), accuracy: 0.51)
+        XCTAssertEqual(try top(at: 0.09), -40 * LoomCurve(kind: .timing("easeOut"), duration: 0.18, delay: 0).progress(at: 0.09), accuracy: 0.51)
         let shown = try top(at: 0.1)
         XCTAssertLessThan(shown, -20)
         XCTAssertGreaterThan(shown, -40)
@@ -319,13 +428,39 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(ids(screen, [CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50), CGPoint(x: 50, y: 150), CGPoint(x: 150, y: 150)]), "bcda")
     }
 
-    private func openLongList(_ list: String, count: Int) throws -> Screen {
+    private func openLongList(_ list: String, count: Int, fixed: Int = -1) throws -> Screen {
         try open("""
         VStack(spacing: 0) {
-            ScrollView { \(list)(spacing: 0) { for row in range(\(count)) key row { Rect().frame(width: 200, height: 40).id("\\(row)") }.onMove { emit("move", from, to) } } }.frame(width: 200, height: 160)
+            ScrollView { \(list)(spacing: 0) { for row in range(\(count)) key row { Rect().frame(width: 200, height: 40).id("\\(row)").moveDisabled(row == \(fixed)) }.onMove { emit("move", from, to) } } }.frame(width: 200, height: 160)
             Rect().frame(width: 200, height: 40)
         }
         """)
+    }
+
+    func testMovingPastTheRealizedRowsChecksWhetherTheNeighborIsMovable() throws {
+        func boundary(in screen: Screen) throws -> (Element, Element, Int) {
+            screen.wakeForReading()
+            let loop = try XCTUnwrap(screen.runtime.lazyForEaches.first)
+            let row = try XCTUnwrap(loop.children.last)
+            let from = try XCTUnwrap(loop.reorderIndex(of: row))
+            XCTAssertLessThan(from + 1, loop.rowCount)
+            XCTAssertNil(loop.lazyRows?[from + 1])
+            XCTAssertTrue(loop.movableRange(around: from)?.contains(from + 1) == true)
+            return (loop, row, from)
+        }
+
+        let screen = try openLongList("List", count: 100)
+        let (_, row, from) = try boundary(in: screen)
+        screen.moveRow(of: row, by: 1)
+        XCTAssertEqual(events, ["move \(from) \(from + 1)"])
+
+        events.removeAll()
+        let fixed = try openLongList("List", count: 100, fixed: from + 1)
+        let (loop, last, index) = try boundary(in: fixed)
+        XCTAssertEqual(index, from)
+        fixed.moveRow(of: last, by: 1)
+        XCTAssertEqual(loop.lazyRows?[from + 1]?.isMovableRow, false)
+        XCTAssertTrue(events.isEmpty)
     }
 
     func testAListScrollsWhileThePointerIsPastItsEdge() throws {
