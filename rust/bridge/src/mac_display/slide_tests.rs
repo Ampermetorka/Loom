@@ -480,7 +480,8 @@ fn a_frame_that_only_scrolled_is_slid_by_the_page() {
     let moved = |distance| SlideMove { distance, scroll, vertical: true, ..SlideMove::default() };
     let frame = |moves: &[SlideMove], shown| turn(id.id, page, moves, shown, 2., 0., 0, accept);
     let still = (u32::MAX, 0.);
-    let slid = |distance| SlideTurn { distance, scroll, slid: true, render: false, due: false };
+    let revision = crate::with_page_snapshot(page, |s| s.revision).unwrap();
+    let slid = |distance| SlideTurn { distance, revision, scroll, slid: true, render: false, due: false };
     assert_eq!(frame(&[moved(-40.)], still), slid(-40.));
     assert_eq!(frame(&[moved(-40.)], (scroll, -40.)), SlideTurn { slid: false, ..slid(-40.) });
     assert_eq!(frame(&[moved(0.)], (scroll, -40.)), slid(0.));
@@ -498,8 +499,12 @@ fn a_frame_that_only_scrolled_is_slid_by_the_page() {
 #[test]
 fn a_slide_says_when_the_page_has_work_due() {
     use super::{SlideTurn, turn};
-    let asked = |page, now| turn(0, page, &[], (u32::MAX, 0.), 2., now, 0, accept);
-    let idle = SlideTurn { distance: 0., scroll: u32::MAX, slid: false, render: false, due: false };
+    let asked = |page, now| {
+        let turn = turn(0, page, &[], (u32::MAX, 0.), 2., now, 0, accept);
+        assert_eq!(Some(turn.revision), crate::with_page_snapshot(page, |s| s.revision));
+        SlideTurn { revision: 0, ..turn }
+    };
+    let idle = SlideTurn { distance: 0., revision: 0, scroll: u32::MAX, slid: false, render: false, due: false };
     let due = SlideTurn { due: true, ..idle };
     let timed = motion_tests::test_page("state shown = false\nif shown { Rect().frame(height: 10).onAppear { after(2) { emit(\"done\", 1) } } }\nSpacer()");
     assert_eq!(asked(timed, 100.), idle);

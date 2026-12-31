@@ -616,15 +616,15 @@ fn detaching_during_a_scroll_ends_the_notice_and_clears_the_wake() {
         let mut pair = Pair::new(fixture!("motion-notices"), native);
         pair.at(0.);
         pair.at(40.);
-        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.19), Some(false));
-        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.2), Some(true));
+        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.19).map(|turn| turn.0), Some(false));
+        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.2).map(|turn| turn.0), Some(true));
         assert_eq!(pair.log(), list(&[vec![2]]));
         pair.source = None;
         pair.follow(false, 0.);
         assert_eq!(pair.log(), list(&[vec![2], vec![1]]));
         assert_eq!(pair.motion(), (false, f64::INFINITY));
         assert_eq!(pair.wake("frameWake"), None);
-        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.2), Some(false));
+        assert_eq!(crate::page::slide_due(pair.overlay, pair.now + 0.2).map(|turn| turn.0), Some(false));
         pair.now += 0.3;
         pair.follow(false, 0.);
         assert_eq!(pair.log(), list(&[vec![2], vec![1]]));

@@ -485,7 +485,7 @@ extension LoomView {
             let id = ObjectIdentifier(element), ax: LoomAccessibilityElement
             if let policy, policy.id == element.style.id, wantsAccessibilityRowProxy(element) {
                 guard policy.includes, let model = policy.model else { nodes.append(LoomAccessibilityElement()); continue }
-                ax = spokenProxy(model, id: policy.id, virtual: live ? rustPage?.spokenRect(item, clipped: true) == nil : isOffscreenAccessibilityRowProxy(element))
+                ax = spokenProxy(model, id: policy.id, virtual: live ? !item.shown : isOffscreenAccessibilityRowProxy(element))
             } else { ax = accessibilityElements[id].flatMap { $0.element === element && $0.rustInfo != nil && !$0.hasRowProxyModel ? $0 : nil } ?? LoomAccessibilityElement() }
             let previous = ax.groupChildren ?? []
             if let old = ax.groupChildren?.compactMap({ $0 as? LoomSegmentAccessibilityItem }), !old.isEmpty { cachedTabs[id] = old }

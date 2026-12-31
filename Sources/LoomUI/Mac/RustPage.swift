@@ -66,7 +66,7 @@ struct LoomSpokenSegment {
 }
 
 struct LoomSpokenItem {
-    let place: LoomSpokenPlace, focused: Bool, sensitive: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
+    let place: LoomSpokenPlace, focused: Bool, shown: Bool, sized: Bool, sensitive: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
     var page: UInt64 { place.page }
     var identity: UInt64 { place.identity }
     var revision: UInt64 { place.revision }
@@ -104,7 +104,7 @@ struct LoomSpokenItem {
             } else { return nil }
         }
         let place = LoomSpokenPlace(page: page, identity: identity, revision: revision, instance: UInt32(index))
-        return (node, parent, info, .init(place: place, focused: focused != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links)
+        return (node, parent, info, .init(place: place, focused: focused != 0, shown: kinds & 4 != 0, sized: kinds & 8 != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links)
     }
 }
 
@@ -1150,12 +1150,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private func readMotion() -> [LoomRustScroll]? {
         guard let motion = page?.motion else { return nil }
         hasRowDrag = motion.flags & 32 != 0
-        (isMoving, hasBusy, scrollingToRow, deadline) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline)
+        (isMoving, hasBusy, scrollingToRow, deadline, drawnRevision) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline, motion.revision)
         cleanup = motion.flags & 128 != 0 && clock == nil ? cleanupTimer(deadline) { [weak self] in self?.tick() } : nil
         return motion.scrolls
     }
 
-    private var pageStrips: [Int32: Element] = [:], contentResized = false, slipped: [Element] = []
+    private var pageStrips: [Int32: Element] = [:], contentResized = false, slipped: [Element] = [], drawnRevision: UInt64 = 0
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
@@ -2201,7 +2201,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             }
             if isLive, reason == .update, view.usesAccessibilityRowProxy != nil {
                 for (id, ax) in view.accessibilityElements {
-                    guard let item = ax.rustItem, let row = ax.element, view.wantsAccessibilityRowProxy(row), spokenRect(item, clipped: false) == nil else { continue }
+                    guard let item = ax.rustItem, let row = ax.element, view.wantsAccessibilityRowProxy(row), !item.sized || !view.ownsSpoken(item) || item.revision != drawnRevision else { continue }
                     view.accessibilityElements[id] = nil; spokenItems[item.identity] = nil
                     lentRows[item.identity] = nil; retiredSpoken.add(row)
                 }
@@ -2267,7 +2267,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 scroll: UInt32(place.instance), missing: !deferred && place.row != nil && place.rows == nil, vertical: place.element?.kind == .scroll) : nil
         }
         guard let turned = slide(moves, from: shown), !turned.render else { return false }
-        let distance = CGFloat(turned.distance)
+        let distance = CGFloat(turned.distance); drawnRevision = turned.revision
         if turned.slid {
             (slid, shown) = (Int(turned.scroll), distance)
             placeHostedLayers()

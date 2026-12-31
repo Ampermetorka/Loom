@@ -141,6 +141,7 @@ pub struct SlideMove {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SlideTurn {
     pub(crate) distance: f64,
+    pub(crate) revision: u64,
     pub(crate) scroll: u32,
     pub(crate) slid: bool,
     pub(crate) render: bool,
@@ -148,7 +149,7 @@ pub struct SlideTurn {
 }
 
 impl SlideTurn {
-    pub(crate) const RENDER: Self = Self { distance: 0., scroll: u32::MAX, slid: false, render: true, due: false };
+    pub(crate) const RENDER: Self = Self { distance: 0., revision: 0, scroll: u32::MAX, slid: false, render: true, due: false };
 }
 
 pub(crate) fn turn(handle: u64, page: u64, moves: &[SlideMove], (slid, shown): (u32, f64), scale: f64, now: f64, ctx: usize, sink: Sink) -> SlideTurn {
@@ -167,7 +168,7 @@ pub(crate) fn turn(handle: u64, page: u64, moves: &[SlideMove], (slid, shown): (
         return SlideTurn::RENDER;
     }
     match crate::page::slide_due(page, now) {
-        Some(due) => SlideTurn { distance, scroll, slid: turns, render: false, due },
+        Some((due, revision)) => SlideTurn { distance, revision, scroll, slid: turns, render: false, due },
         None => SlideTurn::RENDER,
     }
 }

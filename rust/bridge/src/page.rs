@@ -2303,12 +2303,12 @@ pub(crate) fn multiple_fields(id: u64) -> Option<bool> {
     Some(guard.as_mut()?.page.editor_stop(None, true).ok()?.1)
 }
 
-pub(crate) fn slide_due(id: u64, now: f64) -> Option<bool> {
+pub(crate) fn slide_due(id: u64, now: f64) -> Option<(bool, u64)> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;
     let live = guard.as_ref()?;
     let (moving, due) = live.with_pins(live.page.host_motion_schedule());
-    Some(moving || crate::split::moves(live.split) || due.is_finite() && due <= now)
+    Some((moving || crate::split::moves(live.split) || due.is_finite() && due <= now, live.page.revision().ok()?))
 }
 
 pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool, slide: Slide) -> Option<isize> {
@@ -3027,17 +3027,25 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
         let mut nodes=live.page.spoken_nodes(&host).ok()?;
         let snapshot=live.page.snapshot().ok()?;
         if !snapshot.layout.follows(snapshot.session) { nodes.clear(); }
+        let identities = {
+            let instances = live.page.snapshot().ok()?.session.instances();
+            nodes.iter().map(|node| Some(instances.get(node.instance as usize)?.identity)).collect::<Option<Vec<_>>>()?
+        };
+        let frames = nodes.iter().zip(&identities).map(|(node, &identity)| {
+            let mut frame = |clipped| live.page.spoken_frame(node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), clipped, None).ok();
+            let full = frame(false)?;
+            let crosses = full.is_some_and(|r| loom_runtime::controls::popover::clipped_anchor(r, surface.bounds.into()).is_some());
+            let shown = if crosses { frame(true)? } else { None };
+            Some((shown, full.is_some_and(|r| r.width > 0. && r.height > 0.)))
+        }).collect::<Option<Vec<_>>>()?;
         let mut hit = u32::MAX;
         let mut local = None;
         if x.is_finite() && y.is_finite() {
             let mut inside = Vec::with_capacity(nodes.len());
             let mut candidates = HashMap::new();
             for (i, node) in nodes.iter().enumerate() {
-                let identity = live.page.snapshot().ok()?.session.instances().get(node.instance as usize)?.identity;
                 let offered = node.parent.is_none_or(|parent| inside.get(parent as usize) == Some(&true));
-                let found = offered && live.page.spoken_frame(
-                    node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), true, None,
-                ).ok()?.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+                let found = offered && frames[i].0.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
                 inside.push(found);
                 if found {
                     hit = i.try_into().ok()?;
@@ -3050,8 +3058,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
                 });
             }
             if let Some(node) = nodes.get(hit as usize) {
-                let identity = live.page.snapshot().ok()?.session.instances().get(node.instance as usize)?.identity;
-                local = live.page.spoken_frame(node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), false, None)
+                local = live.page.spoken_frame(node.instance, identities[hit as usize], (surface.slide, surface.shown), surface.bounds.into(), false, None)
                     .ok()?.map(|f| (x - f.x, y - f.y));
             }
         }
@@ -3081,7 +3088,8 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
                 Some((true, text, links)) => loom_runtime::access::is_shown_link(snapshot.session, node.instance, text, links).ok()?,
                 _ => false,
             };
-            out.byte(u8::from(is_link) | u8::from(lists_tabs) << 1)?;
+            let (shown, is_sized) = frames[row];
+            out.byte(u8::from(is_link) | u8::from(lists_tabs) << 1 | u8::from(shown.is_some()) << 2 | u8::from(is_sized) << 3)?;
             out.string(&node.help)?;
             if let Some(on)=node.on {
                 out.string(&spoken_label(node))?;

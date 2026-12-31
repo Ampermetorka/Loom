@@ -42,7 +42,7 @@ void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, Loom
                       NSArray *fills, LoomMacMorphCurve curve);
 
 typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertical; } LoomMacSlideMove;
-typedef struct { double distance; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
+typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
 
 @interface LoomMacDisplay : NSObject
 @property (nonatomic, weak, nullable) NSView *frameView;
