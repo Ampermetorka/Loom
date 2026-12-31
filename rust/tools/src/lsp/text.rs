@@ -246,6 +246,10 @@ impl Text {
             };
             self.units = self.units - removed + units;
             self.lines[changed].end = self.lines[changed].end - removed + units;
+            // Later lines move only if a byte or UTF-16 offset changes.
+            if b - a == new.len() && removed == units {
+                return true;
+            }
             for l in &mut self.lines[changed + 1..] {
                 l.start = l.start - removed + units;
                 l.end = l.end - removed + units;

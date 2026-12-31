@@ -383,6 +383,30 @@ fn ranged_edits_use_utf16_from_either_end_of_a_line() {
 }
 
 #[test]
+fn replacements_shift_following_lines_in_bytes_and_utf16_independently() {
+    let pos = |line, character| Position { line, character };
+    for (old, new) in [
+        ("alpha", "omega"),
+        ("🙂", "éé"),
+        ("é", "ab"),
+        ("ab", "🙂"),
+        ("a\r\nb", "abcd"),
+        ("abcd", "a\nbc"),
+    ] {
+        let mut edited = Text::new(format!("{old}\r\n🙂target\nlast"));
+        let end = edited.position(old.encode_utf16().count());
+        assert!(edited.replace(pos(0, 0), end, new));
+        check_positions(&edited);
+
+        // A second edit also checks the byte index of the following line.
+        let next = new.lines().count();
+        assert!(edited.replace(pos(next, 2), pos(next, 8), "done"));
+        assert_eq!(edited.as_str(), format!("{new}\r\n🙂done\nlast"));
+        check_positions(&edited);
+    }
+}
+
+#[test]
 fn inserting_and_joining_lines_keeps_the_surrounding_positions() {
     for text in ["α🙂\na\r\n\n👩‍👧", "\r🙂\nα\r\nb\r", "a\nb\nc\n"] {
         let original = Text::new(text.into());
