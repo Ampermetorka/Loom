@@ -917,3 +917,25 @@ fn lines_fade_with_their_weight_and_filled_kinds_stay_opaque() {
         );
     }
 }
+
+#[test]
+fn area_fills_lie_below_all_lines() {
+    let charts = Charts::open(
+        240.,
+        160.,
+        r##"Chart(type: "area", x: [1704067200, 1704153600, 1704240000, 1704326400], header: false, animated: false,
+    series: [["id": "a", "color": "#00FF00", "values": [53, 53, 53, 53]], ["id": "b", "color": "#FF0000", "values": [100, 100, 100, 100]]])"##,
+    );
+    let filled: Vec<_> = charts.drawn(0, |list| {
+        let paths = list.commands.iter().filter_map(|command| match *command {
+            loom_render::list::Command::Path(index) => Some(list.paths[index as usize]),
+            _ => None,
+        });
+        paths.map(|path| (matches!(path.style, PathStyle::Fill { .. }), path.color)).collect()
+    });
+    let fills = filled.iter().filter(|path| path.0).count();
+    assert!(fills >= 2 && filled.len() >= fills + 2, "{filled:?}");
+    assert!(filled[..fills].iter().all(|path| path.0), "{filled:?}");
+    assert_eq!(filled[fills - 1], (true, 0x00ff_00ff), "the fill of the first series lies over the others: {filled:?}");
+    assert!(filled[fills..].contains(&(false, 0x00ff_00ff)), "{filled:?}");
+}

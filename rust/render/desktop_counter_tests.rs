@@ -73,6 +73,12 @@ fn fitted_total(stage: &Stage<'_>) -> (bool, Vec<[f64; 2]>, Option<Vec<(String, 
     (pie.rolls, line.cells.clone(), line.rolling.clone())
 }
 
+fn shown_total(stage: &Stage<'_>) -> String {
+    let snapshot = stage.page.snapshot().unwrap();
+    let scene = snapshot.display.drawing().unwrap();
+    scene.commands.iter().find_map(|command| command.pie_labels(snapshot.layout, scene)).unwrap().text.to_owned()
+}
+
 #[test]
 fn the_total_of_a_pie_rolls_from_the_digits_that_were_shown() {
     let source = r##"state total = "1.2 GB"
@@ -83,6 +89,7 @@ ZStack { PieChart([["id": "a", "count": 1, "color": "#FF3B30"]], text: total).fr
         assert!(!rolls && rolling.is_none());
         assert!(stage.paint(4.05, &[(0, Text("1.3 GB"))]));
         let (_, after, rolling) = fitted_total(stage);
+        assert_eq!(shown_total(stage), "1.3 GB");
         assert_eq!(after.len(), 6);
         let glyphs = rolling.unwrap();
         let one = glyphs.iter().find(|(text, _)| text == "1").unwrap().1;

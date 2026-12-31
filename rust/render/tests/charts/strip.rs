@@ -435,3 +435,20 @@ fn glass_handles_have_a_border_and_a_shadow_and_flat_ones_have_none() {
         });
     }
 }
+
+#[test]
+fn a_grouped_bar_preview_fits_the_visible_stack() {
+    let seen = |kind, visible: &[bool]| {
+        let inputs = Inputs {
+            rows: vec![vec![10, 50, 20], vec![20, 40, 10], vec![30, 25, 30]],
+            visible: visible.into(),
+            ..inputs(kind)
+        };
+        miniature(&inputs.open(), 0)
+    };
+    let (all, filtered) = ([true; 3], [true, false, true]);
+    for visible in [all, filtered] {
+        assert_eq!(seen("bars", &visible), seen("stacked_bars", &visible), "{visible:?}");
+    }
+    assert_ne!(seen("bars", &filtered), seen("bars", &all));
+}

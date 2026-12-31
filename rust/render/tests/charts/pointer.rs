@@ -444,3 +444,20 @@ fn a_pointer_in_the_first_bucket_highlights_the_drawn_bar_after_repeated_times()
         });
     }
 }
+
+#[test]
+fn clicking_the_tooltip_opens_the_day_it_names() {
+    let mut charts = chart("line", ", zoomable: true");
+    charts.hover(216., 139.);
+    let tooltip = charts.drawn(0, |list| list.shadows[0].shape.frame);
+    let point = at(tooltip.x + 4., tooltip.y + tooltip.height / 2.);
+    assert!(point.x < 166., "{tooltip:?}");
+    charts.hover(point.x, point.y);
+    charts.click(point);
+    assert_eq!(charts.calls(), ["zoom 3 2"]);
+    charts.touch(Touch::Leave);
+    charts.settle();
+    assert!(shown(&charts).is_none());
+    charts.click(point);
+    assert_eq!(charts.calls(), ["zoom 2 1"]);
+}

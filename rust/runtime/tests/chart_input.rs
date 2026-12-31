@@ -5,6 +5,7 @@ use loom_runtime::{
         Point,
         batch::{Input as Touch, TimedInput},
     },
+    display::Step,
     host::Effect,
     layout::{
         box_model::Size,
@@ -399,4 +400,148 @@ fn charts_without_bindings_follow_their_strip_and_legend() {
     assert!(charts.calls().is_empty());
     charts.click(JOINED);
     assert_eq!(charts.calls(), ["visible [y0, y1]"]);
+}
+
+fn chip_frames(charts: &Charts) -> Vec<Frame> {
+    let shown = charts.page.snapshot().unwrap();
+    let commands = &shown.display.drawing().unwrap().commands;
+    let legend = commands.iter().rfind(|command| matches!(command.step, Step::Control { .. })).unwrap();
+    let Step::Control { frame, .. } = legend.step else { unreachable!() };
+    let chips = shown.layout.chart_chips(legend.element);
+    chips.iter().map(|chip| Frame { x: chip.x + frame.x, y: chip.y + frame.y, ..*chip }).collect()
+}
+
+#[test]
+fn clicking_a_legend_chip_hides_the_series_but_never_the_last() {
+    let data = bytes(BOUND);
+    let mut charts = Charts::open(&data, &[]);
+    charts.click(JOINED);
+    assert_eq!(charts.calls(), ["visible [y1]"]);
+    charts.wait(2.);
+    assert!(charts.calls().is_empty());
+    charts.click(LEFT);
+    charts.wait(1.);
+    assert!(charts.calls().is_empty());
+    assert_eq!(charts.state(VISIBLE), "[y1]");
+    charts.click(JOINED);
+    assert_eq!(charts.calls(), ["visible [y0, y1]"]);
+}
+
+#[test]
+fn a_chip_is_held_while_the_pointer_stays_on_it() {
+    let data = bytes(BOUND);
+    let frame = chip_frames(&Charts::open(&data, &[]))[1];
+    let middle = frame.y + frame.height / 2.;
+    let start = Point { x: frame.x + 1., y: middle };
+    let inside = Point { x: frame.x + frame.width / 2., y: middle };
+    let outside = Point { x: frame.x - 1.5, y: middle };
+    for (to, held, released) in [(inside, &["visible [y1]"][..], "[y1]"), (outside, &[], "[y0]")] {
+        let mut charts = Charts::open(&data, &[]);
+        charts.down(start);
+        charts.drag(to);
+        charts.drag(start);
+        charts.wait(5.);
+        let mut calls = charts.calls();
+        assert_eq!(calls, held);
+        charts.up(start);
+        calls.extend(charts.calls());
+        assert_eq!(calls, [format!("visible {released}")]);
+    }
+}
+
+#[test]
+fn moving_on_a_legend_chip_keeps_the_hold_and_leaving_it_ends_it() {
+    let data = bytes(BOUND);
+    let mut charts = Charts::open(&data, &[]);
+    let beside = Point { x: LEFT.x + 6., y: LEFT.y + 4. };
+    charts.down(LEFT);
+    charts.drag(beside);
+    charts.wait(0.5);
+    assert_eq!(charts.calls(), ["visible [y1]"]);
+    charts.up(beside);
+    assert!(charts.calls().is_empty());
+    let above = Point { x: LEFT.x, y: LEFT.y - 60. };
+    charts.wait(0.5);
+    charts.down(LEFT);
+    charts.drag(above);
+    charts.wait(1.);
+    charts.up(above);
+    assert_eq!(charts.state(VISIBLE), "[y1]");
+    assert!(charts.calls().is_empty());
+}
+
+#[test]
+fn a_loading_or_failed_chart_takes_no_clicks() {
+    let data = bytes(BOUND);
+    for reason in [("loading", Input::Bool(true)), ("error", Input::Text("No data"))] {
+        let options = [("zoomable", Input::Bool(true)), reason];
+        let mut charts = Charts::open(&data, &[(OPTIONS, Input::Record(&options))]);
+        charts.click(MIDDLE);
+        assert_eq!(charts.calls(), ["tapped"], "{}", options[1].0);
+    }
+}
+
+fn many<'a>(charts: &mut Charts<'a>, count: i64) {
+    let days: Vec<_> = (0..count).map(|day| Input::Double((1_704_067_200 + day * 86_400) as f64)).collect();
+    let values: Vec<_> = (1..=count).map(|day| Input::Double(day as f64 * 10.)).collect();
+    let series = ["y0", "y1"].map(|id| [("id", Input::Text(id)), ("values", Input::List(&values))]);
+    charts.set(SlotId(0), Input::List(&days));
+    charts.set(SERIES, Input::List(&[Input::Record(&series[0]), Input::Record(&series[1])]));
+}
+
+#[test]
+fn clicking_any_part_of_a_bar_or_step_zooms_into_that_interval() {
+    let data = bytes(BOUND);
+    for (kind, names) in [
+        ("bars", &["zoomable"][..]),
+        ("stackedBars", &["zoomable"]),
+        ("step", &["zoomable", "dualAxis"]),
+    ] {
+        let options = options(names);
+        let state = [(OPTIONS, Input::Record(&options)), (KIND, Input::Text(kind))];
+        let mut charts = Charts::open(&data, &state);
+        many(&mut charts, 7);
+        for index in 0..7 {
+            for part in [0.1, 0.4, 0.6, 0.9] {
+                charts.click(Point { x: 16. + 368. * (f64::from(index) + part) / 7., y: 100. });
+            }
+            let day = 1_704_067_200 + index * 86_400;
+            assert_eq!(charts.calls(), vec![format!("zoom {day} {index}"); 4], "{kind}");
+        }
+    }
+}
+
+#[test]
+fn dragging_across_the_chart_does_not_zoom() {
+    let data = bytes(BOUND);
+    let zoomable = options(&["zoomable"]);
+    let mut charts = Charts::open(&data, &[(OPTIONS, Input::Record(&zoomable))]);
+    for path in [[100., 200., 300.], [200., 300., 200.]] {
+        let [from, through, to] = path.map(|x| Point { x, y: 100. });
+        charts.down(from);
+        charts.drag(through);
+        charts.drag(to);
+        charts.up(to);
+        assert!(charts.calls().is_empty(), "{path:?}");
+    }
+}
+
+#[test]
+fn a_percent_chart_zooms_into_a_pie_and_back() {
+    let data = bytes(BOUND);
+    let pie = options(&["zoomToPie"]);
+    let half = [Input::Double(0.), Input::Double(0.5)];
+    let state = [(OPTIONS, Input::Record(&pie)), (KIND, Input::Text("percent")), (RANGE, Input::List(&half))];
+    let mut charts = Charts::open(&data, &state);
+    many(&mut charts, 10);
+    charts.click(MIDDLE);
+    charts.wait(1.);
+    assert!(charts.calls().is_empty());
+    charts.click(strip(0.97));
+    assert!(charts.calls().is_empty());
+    charts.click(Point { x: 24., y: 20. });
+    assert!(charts.calls().is_empty());
+    charts.wait(1.);
+    charts.click(strip(0.97));
+    assert_eq!(charts.calls(), ["range [0.5, 1]"]);
 }

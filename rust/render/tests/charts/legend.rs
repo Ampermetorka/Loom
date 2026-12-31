@@ -797,3 +797,20 @@ ChartLegend(series: series, visible: $shown).onChange {{ emit("shown", newValue)
     charts.up(point);
     assert_eq!(charts.calls(), ["shown [b, c]"]);
 }
+
+#[test]
+fn a_legend_wraps_in_a_narrow_window() {
+    let source = r#"state shown = null
+ChartLegend(series: [["id": "y0", "name": "A"], ["id": "y1", "name": "B"]], visible: $shown).frame(width: 100)"#;
+    let mut host = Names::new(|_: &str| 5.);
+    let second_row = at(38., 53.);
+    let mut narrow = host.open(100., source);
+    host.click(&mut narrow, second_row);
+    assert_eq!(narrow.state(0), "[y0]");
+    let mut wide = host.open(300., &source.replace("width: 100", "width: 300"));
+    let before = wide.state(0);
+    host.click(&mut wide, second_row);
+    assert_eq!(wide.state(0), before);
+    host.click(&mut wide, at(38., 15.));
+    assert_eq!(wide.state(0), "[y1]");
+}
