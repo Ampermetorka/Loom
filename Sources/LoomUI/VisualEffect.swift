@@ -2,8 +2,6 @@ import LoomCore
 
 final class LoomMaterialLayer: LoomActionlessCALayer {}
 
-final class LoomGroupBand: LoomActionlessCALayer {}
-
 extension LoomGlassTemplates {
     static var available: Bool = {
         #if arch(x86_64)

@@ -166,7 +166,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     }
     final var inactivePauseMark: UInt32 = 0
     var rasterSpace = LoomRasterSpace.sRGB
-    var groupBackground: CGColor?
     var hosted: LoomHostedLayer?
     var hostedKey: String?
     var hostedPlaying = false
