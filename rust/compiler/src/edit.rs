@@ -210,11 +210,19 @@ impl<'a> Tree<'a> {
                                     .filter(|m| m.name == "id")
                                     .flat_map(|m| &m.args),
                             );
-                        if (id.strip_prefix('@').is_some_and(|s|s==name||s==format!("{}:{}",loc.line,loc.column)) ||
-                            ids.into_iter().any(|a|matches!(&a.value,ArgValue::Expr(Expr::Literal(v)) if v.as_str()==Some(id))))
-                            && let Some(&end)=self.ast.spans.get(&loc.offset){
-                            result=Some(Node{name,range:self.byte(loc.offset)..self.byte(end),modifiers,children});
-                            count+=1;
+                        let by_id = ids.into_iter().any(|a| match &a.value {
+                            ArgValue::Expr(Expr::Literal(v)) => v.as_str().is_some_and(|s| loom_strings::equal(s, id)),
+                            _ => false,
+                        });
+                        if (by_id
+                            || id
+                                .strip_prefix('@')
+                                .is_some_and(|s| s == name || s == format!("{}:{}", loc.line, loc.column)))
+                            && let Some(&end) = self.ast.spans.get(&loc.offset)
+                        {
+                            result =
+                                Some(Node { name, range: self.byte(loc.offset)..self.byte(end), modifiers, children });
+                            count += 1;
                         }
                     }
                     View::Conditional(_, yes, no) => {

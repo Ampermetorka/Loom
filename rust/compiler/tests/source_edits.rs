@@ -52,6 +52,17 @@ fn rename(name: &str, source: &str) -> Result<String, String> {
 }
 
 #[test]
+fn structural_edits_match_equivalent_ids_and_refuse_ambiguous_ones() {
+    let source = "Text(\"a\").id(\"cafe\u{301}\")";
+    let edit = [("op", "set"), ("element", "café"), ("parameter", "0"), ("value", r#""b""#)];
+    assert_eq!(edit_source(source, &edit).unwrap(), "Text(\"b\").id(\"cafe\u{301}\")");
+    let prior = r#"Text("old").id("café")"#;
+    assert_eq!(edit::restore(source, "café", None, prior).unwrap(), prior);
+    let both = format!("VStack {{ {source}; {prior} }}");
+    assert!(edit_source(&both, &edit).unwrap_err().contains("found 2"));
+}
+
+#[test]
 fn removes_any_modifier_of_a_multiline_chain() {
     for line in [".font(.title)", ".color(.red)", ".padding(4)"] {
         let name = line[1..].split('(').next().unwrap();
