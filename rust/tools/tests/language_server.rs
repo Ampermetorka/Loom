@@ -669,6 +669,34 @@ fn excluding_the_declaration_leaves_room_for_the_last_reference() {
 }
 
 #[test]
+fn names_that_resolve_elsewhere_do_not_fill_the_reference_limit() {
+    let mut c = Client::new();
+    let page = "untitled:shadowed";
+    let rows = "    Text(title)\n".repeat(5000);
+    c.open(
+        page,
+        &format!("state title = \"page\"\ncomponent Card(title) {{\n{rows}}}\nText(title)"),
+    );
+    assert_eq!(
+        local_references(&mut c, page, 0, 7, false),
+        [[5003, 5, 5003, 10]]
+    );
+
+    let page = "untitled:labels";
+    let calls = "Left(title: \"L\")\n".repeat(5000);
+    c.open(
+        page,
+        &format!(
+            "component Left(title) {{ Text(title) }}\ncomponent Right(title) {{ Text(title) }}\n{calls}Right(title: \"R\")"
+        ),
+    );
+    assert_eq!(
+        local_references(&mut c, page, 1, 17, true),
+        [[1, 16, 1, 21], [1, 30, 1, 35], [5002, 6, 5002, 11]]
+    );
+}
+
+#[test]
 fn event_literals_lead_to_the_local_handler_and_back() {
     let mut c = Client::new();
     let page = "untitled:events";
