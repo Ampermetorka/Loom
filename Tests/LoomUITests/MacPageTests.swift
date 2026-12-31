@@ -332,10 +332,63 @@ final class MacPageTests: XCTestCase, PageEvents {
         check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), false)
         check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), false)
         check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
-        check(try LoomCompiler.compile(#"Button("Close") {}.glass(radius: 18)"#), false)
-        check(try LoomCompiler.compile(#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), false)
+        check(try LoomCompiler.compile(#"Button("Close") {}.glass(radius: 18)"#), true)
+        check(try LoomCompiler.compile(#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), true)
+        check(try LoomCompiler.compile("meta host = \"Test.Host\"\nmeta containerBackground = \"card\"\nText(\"Title\")"), false)
         context.platform.directPage = "off"
         check(plain, false)
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectGlassMatchesTheOriginalSurfaceAndReleasesItsHost() throws {
+        let document = try LoomCompiler.compile("""
+        state shown = true
+        ZStack {
+            if shown {
+                HStack {
+                    Text("Label").frame(width: 84, height: 32).glass(radius: 14, tint: .accent, interactive: true)
+                    Rect().frame(width: 68, height: 32).glass(radius: 16, look: "baked")
+                }.glassGroup(spacing: 4)
+            }
+        }.fillWidth().fillHeight()
+        """)
+        let frame = CGRect(x: 0, y: 0, width: 220, height: 64)
+        for theme in [LoomTheme.light, .dark] {
+            var images: [Data] = []
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let app = LoomApplicationPage(id: "glass", document: document, context: context, initialState: [:], frame: frame, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                app.platformView.updateNow()
+                app.view?.waitForBackgroundWork()
+                app.view?.rustPage?.prepareSnapshot()
+                let layer = try XCTUnwrap(app.platformView.layer)
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
+                images.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+            }
+            XCTAssertTrue(images[0].contains { $0 != images[0][0] })
+            XCTAssertEqual(images[0], images[1])
+        }
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        let pane = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
+        let child = LoomView(document: pane)
+        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: child) }
+        context.platform.directPage = nil
+        let app = LoomApplicationPage(id: "glass", document: document, context: context, initialState: [:], frame: frame, trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        autoreleasepool {
+            app.startSources()
+            host.updateNow()
+            XCTAssertTrue(child.isDescendant(of: host))
+            app.set(["shown": false])
+            host.updateNow()
+        }
+        drain()
+        XCTAssertFalse(child.isDescendant(of: host))
     }
 
     @available(macOS 14.0, *)

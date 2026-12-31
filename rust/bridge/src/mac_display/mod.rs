@@ -2861,7 +2861,7 @@ impl Presenter {
                             let (mut shaped, mut simple) = (false, true);
                             for p in props.iter().filter(|p| p.action.is_none()) {
                                 if (24..=27).contains(&p.key) { font[usize::from(p.key - 24)] = p.value; }
-                                shaped |= matches!(p.key, 26..=28 | 54..=56 | 107 | 108 | 139 | 172 | 271)
+                                shaped |= matches!(p.key, 11 | 14 | 15 | 26..=28 | 54..=56 | 107 | 108 | 139 | 172 | 271)
                                     || p.key == 145 && p.value == Value::Bool(true);
                                 simple &= matches!(p.key, 0..=28 | 38..=48 | 57 | 111)
                                     || p.key == 145 && matches!(p.value, Value::Null | Value::Bool(false));
@@ -4144,13 +4144,14 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
         Text("Aligned").textAlign(.center)
         Text("Wrapped").lineLimit(2)
         Text("Marked").markdown().selectable()
+        Text("Centered").frame(height: 32)
     }"#), 1);
     let tree = crate::page::with_display(page, |s, labels| {
         labels.direct = true;
         Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
     }).flatten().unwrap();
     let flags = tree.nodes.iter().filter(|(_, n)| n.style.kind == 9).map(|(_, n)| n.style.flags & SHAPED_TEXT != 0);
-    assert!(flags.eq([false, true, true, true, true]));
+    assert!(flags.eq([false, true, true, true, true, true]));
     assert!(crate::free(page));
 }
 

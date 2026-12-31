@@ -438,7 +438,7 @@ pub(super) enum MacPageException {
     SectionControllers,
     NativePaintOrder,
     PinnedHeader,
-    BackdropSurface,
+    HostedContainer,
     ShaderSource,
     Simulation,
     AudioPlayback,
@@ -446,7 +446,7 @@ pub(super) enum MacPageException {
 
 pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_WORDS]) -> Option<MacPageException> {
     use MacPageException::*;
-    use loom_compiler::PropKey::{AlongPath, Audio, Backdrop, ContentType, Game, GlassGroup, OnFlight, Physics,
+    use loom_compiler::PropKey::{AlongPath, Audio, ContentType, Game, OnFlight, Physics,
         Rich, RowPin, SecretField, SecretFormat, SecretText, Secure, Shader, SnapshotSource, Sound};
     use loom_runtime::layout::tree::Kind;
     let has = |kind: Kind| usage[kind as usize / 32] & (1 << (kind as usize % 32)) != 0;
@@ -475,16 +475,12 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     if let Some(Value::Record(id)) = doc.meta
         && let Some((keys, values)) = doc.constants.record(id)
     {
-        for (&key, &value) in keys.iter().zip(values) {
-            match doc.constants.string(key) {
-                Some("sections") => return Some(SectionControllers),
-                Some("nativesFollowPaintOrder") if doc.truth(value) => return Some(NativePaintOrder),
-                _ => {}
-            }
-        }
+        let value = |name: &str| keys.iter().zip(values).find(|&(&key, _)| doc.constants.string(key) == Some(name)).map(|(_, &value)| value);
+        if value("sections").is_some() { return Some(SectionControllers); }
+        if value("nativesFollowPaintOrder").is_some_and(|value| doc.truth(value)) { return Some(NativePaintOrder); }
+        if value("containerBackground").is_some() && value("host").is_some() { return Some(HostedContainer); }
     }
     if uses(RowPin) { return Some(PinnedHeader); }
-    if uses(Backdrop) || uses(GlassGroup) { return Some(BackdropSurface); }
     if uses(Shader) { return Some(ShaderSource); }
     if has(Kind::Scene3D) || has(Kind::Particles) || uses(Physics) || uses(Game) { return Some(Simulation); }
     if uses(Sound) || uses(Audio) { return Some(AudioPlayback); }

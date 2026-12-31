@@ -26,6 +26,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
+    private let renderer: LoomPageLayers
     private var imageSource: LoomImageSource?
     private var mediaFactory: LoomNativeControlFactory?
     private var layerFactory: LoomHostedLayerFactory?
@@ -52,6 +53,14 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                                   maximumElements: context.maximumElements,
                                   spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
         display = LoomMacDisplay(root: content, enabled: true)
+        renderer = LoomPageLayers(theme: context.theme, root: content)
+        renderer.textSystem = text
+        renderer.scale = text.scale
+        renderer.trust = .app
+        renderer.images = source
+        renderer.hostedLayers = layers
+        renderer.glassFactory = context.makeGlass
+        renderer.glassGroupFactory = context.makeGlassGroup
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
         super.init(frame: frame)
         wantsLayer = true
@@ -61,6 +70,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             layer?.addSublayer(plane)
         }
         session.delegate = self
+        renderer.hostView = self
+        display.glassPress = LoomPageLayers.pressPane
         session.onPageRetired = { [weak self, weak page] in
             self?.display.frameView = nil
             self?.dropReveal()
@@ -76,23 +87,24 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint in
+        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags in
             guard let self else { return nil }
             if !rowIcons.isEmpty, let button = rowIcons[name] { return button.holder }
-            if resource == .text || paint {
+            if resource == .text || paint || resource == .glass || resource == .glassGroup {
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
+                if resource == .glass || resource == .glassGroup {
+                    guard let rows = reader.rows() else { return nil }
+                    let pane = renderer.pageSurface(rows, frame, group: resource == .glassGroup, scale: text.scale)
+                    pane?.surface?.page = renderer
+                    return pane
+                }
                 if paint {
                     var style = Style()
                     guard let leaf = reader.readLeaf(into: &style) else { return nil }
-                    if resource == .text {
-                        let box = text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: frame.width)
-                        let image = TextRasterizer.raster(box, color: text.theme.color(leaf.foreground, default: "text"), size: frame.size,
-                                                         scale: text.scale, inset: Insets(), align: style.pageTextFlow.align, space: LoomRasterSpace.of(window), direct: true)
-                        return LoomMacPaintImage(image, text.scale, .center, false, ImageLayer.fullCenter, true)
-                    }
-                    return ImageLayer.checkboxPaint(style, leaf.font, leaf.foreground, frame.size, text.theme, text.scale)
+                    return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size,
+                                                   textFlags, slides: loom_page_text_slides(page.id, instance))
                 }
                 let label = CATextLayer()
                 guard let leaf = reader.hostedLeaf() else { return label }
@@ -153,6 +165,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     deinit { display.frameView = nil; releaseSlots() }
 
     override var isFlipped: Bool { true }
+    override func makeBackingLayer() -> CALayer { LoomRootLayer() }
     var allowsHitTest: ((CGPoint) -> Bool)?
     override func hitTest(_ point: CGPoint) -> LoomPlatformView? { allowsHitTest?(convert(point, from: superview)) == false ? nil : super.hitTest(point) }
     override var acceptsFirstResponder: Bool { true }
@@ -168,6 +181,9 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         reducedMotion = environment.reducedMotion
         if let context {
             text.theme = context.theme
+            renderer.theme = context.theme
+            renderer.glassFactory = context.makeGlass
+            renderer.glassGroupFactory = context.makeGlassGroup
             (session.environment as? ContextEnvironment)?.refresh(context)
             session.refreshEnvironment()
         }
@@ -179,6 +195,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        renderer.space = LoomRasterSpace.of(window)
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
         if window != nil { needsLayout = true }
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
@@ -186,7 +203,12 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     override func viewDidHide() { super.viewDidHide(); display.frameView = nil; onHostHide?() }
     override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true; onHostUnhide?() }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        renderer.space = LoomRasterSpace.of(window)
+        needsLayout = true
+        if let window { onWindowChange?(.backingProperties(window)) }
+    }
     override func layout() { super.layout(); present() }
     var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
     func updateNow() {
@@ -247,7 +269,10 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     private func present(appearance: Bool = false) {
         guard let handle = session.handle, !bounds.isEmpty, page?.closed == false else { return }
-        text.scale = window?.backingScaleFactor ?? text.scale
+        if let window, text.scale != window.backingScaleFactor {
+            text.scale = window.backingScaleFactor
+            renderer.scale = text.scale
+        }
         if content.bounds.size != bounds.size {
             let previous = content.bounds.size
             for plane in [display.lowerRoot, content, display.upperRoot] { plane.bounds.size = bounds.size }
@@ -271,6 +296,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         let changedSlots = session.document.has(.media) ? slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, [:],
             follows: { _ in true }, remove: Self.releaseSlot) : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
+        if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
         if !shown { releaseSlots() }
         let mounted = shown && (changedSlots != true || mountSlots())
         session.onPagePresentation?(mounted)
@@ -298,6 +324,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             page?.replacePictures()
             imageSource = newValue
             text.images = newValue
+            renderer.images = newValue
             resourcesChanged()
         }
     }
@@ -307,7 +334,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
     var hostedLayers: LoomHostedLayerFactory? {
         get { layerFactory }
-        set { layerFactory = newValue; releaseSlots(); resourcesChanged() }
+        set { layerFactory = newValue; renderer.hostedLayers = newValue; releaseSlots(); resourcesChanged() }
     }
     var mediaMeasure: LoomNativeControlMeasure? {
         get { text.measureMedia }
