@@ -3,14 +3,14 @@ use loom_runtime::layout::text::{BaselineFont, LineGrid};
 
 const STANDARD: u8 = 0;
 const COMPACT: u8 = 1;
-const SINGLE: u8 = 3;
+pub const SINGLE: u8 = 3;
 
 pub const WHOLE: u32 = 1;
 pub const LAST: u32 = 2;
 pub const FIT: u32 = 3;
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Stack {
     pub limit: isize,
     pub mode: u8,

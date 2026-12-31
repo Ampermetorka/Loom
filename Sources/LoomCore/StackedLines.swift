@@ -157,37 +157,24 @@ public struct LoomStackedLines {
                  truncation: LoomTextTruncation = .end, mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false,
                  alignsToSystemBaseline: Bool = true) {
         guard let font = text.firstFont else { return nil }
-        let breaker = text.breaker(), string = text.string as NSString
-        func ellipsis(at index: Int, styled: Bool) -> LoomClusterLine {
+        let height = LoomTextBaseline.lineHeight(font), spacing = LoomTextBaseline.spacing(lineHeight: height)
+        var ask = LoomLabelAsk()
+        (ask.length, ask.width, ask.height, ask.spacing) = (-1, Double(maxWidth), Double(height), Double(spacing))
+        ask.lift = alignsToSystemBaseline ? Double(LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)) : 0
+        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue, wraps: wrapsBeforeTruncating)
+        (ask.alignment, ask.truncation) = (alignment.rawValue, truncation.rawValue)
+        let rows = max(0, min(text.length, lineLimit.flatMap { $0 > 0 ? $0 : nil } ?? 64))
+        guard let stacked = text.breaker().lay(ask, rows: rows, places: text.length + 8, mark: { index, styled in
             var range = NSRange()
             let style = text.style(at: index, effectiveRange: &range)
             if styled, let style { return text.mark("…", style: style) }
             return text.mark("…", font: mode == .standard ? font : style?.font ?? font, color: style?.color ?? .black)
-        }
-        guard let stacked = Self.stack(
-            breaker, text: string, font: font, maxWidth: maxWidth, lineLimit: lineLimit, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating,
-            alignment: alignment, alignsToSystemBaseline: alignsToSystemBaseline,
-            singleLine: { breaker.rest(at: 0) },
-            token: { ellipsis(at: $0, styled: true) },
-            cut: { $0.cut(to: $1, truncation: truncation, mark: $2) },
-            last: { start in
-                let count = LoomTypesetter.lineBreakLength(breaker.suggestedCount(at: start, width: maxWidth), in: string, at: start)
-                let last = breaker.lastLine(at: start, count: count, width: maxWidth, truncation: truncation) {
-                    ellipsis(at: min(text.length - 1, breaker.clusterEnd(at: start, width: maxWidth)), styled: false)
-                }
-                return (last.line, last.line !== last.source)
-            }
-        ) else { return nil }
-        var width = stacked.width
-        if mode != .singleLine, width > 0 {
-            width = breaker.size(width, width: maxWidth, keeping: stacked.lines.filter { $0.cut == nil }.map { line in
-                (line.characterRange, 0, breaker.widths(keeping: [line.characterRange], at: maxWidth).map { min(maxWidth, ceil($0.lowerBound)) })
-            })
-        }
+        }) else { return nil }
         lines = stacked.lines
-        truncated = stacked.truncated
-        lineHeight = stacked.lineHeight
-        (size, origins) = Self.placement(lines, width: width, stacking: stacked.stacking)
+        truncated = stacked.answer.truncated
+        lineHeight = height
+        size = CGSize(width: stacked.answer.width, height: stacked.answer.height)
+        origins = stacked.rows.map { CGPoint(x: $0.x, y: $0.y) }
     }
 
     package static func placement<Line: LoomLineGeometry>(_ lines: [Line], width: CGFloat, stacking: LoomLabelStacking) -> (CGSize, [CGPoint]) {

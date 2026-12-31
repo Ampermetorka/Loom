@@ -6,6 +6,7 @@ mod border;
 mod code_editor;
 mod compiler;
 mod editor_history;
+mod labels;
 mod language_server;
 mod mac_display;
 pub mod scene_files;

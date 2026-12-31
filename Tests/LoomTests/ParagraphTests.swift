@@ -245,9 +245,10 @@ final class ParagraphTests: XCTestCase {
     }
 
     func testALineIsAsWideAsItsGlyphs() {
-        func check(_ line: LoomClusterLine, _ note: String) {
+        func check(_ line: LoomClusterLine, of string: String, _ note: String) {
             let fonts = line.glyphs.map(\.style.font), end = line.glyphs.last.map { $0.x + $0.advance } ?? 0
-            let trailing = line.clusters.reversed().prefix { $0.isWhitespace }.reduce(0) { $0 + $1.advance }
+            let trailing = line.glyphs.sorted { $0.range.location < $1.range.location }.reversed()
+                .prefix { !$0.isToken && (string as NSString).substring(with: $0.range).unicodeScalars.allSatisfy(\.properties.isWhitespace) }.reduce(0) { $0 + $1.advance }
             XCTAssertEqual(line.metrics, LoomLineMetrics(width: end - (line.glyphs.first?.x ?? 0), trailingWhitespace: trailing, ascent: fonts.map(\.ascender).max() ?? 0,
                                                          descent: fonts.map { -$0.descender }.max() ?? 0, leading: fonts.map(\.leading).max() ?? 0), note)
             XCTAssertEqual(line.containsRightToLeft, line.glyphs.contains(where: \.isRightToLeft), note)
@@ -261,23 +262,14 @@ final class ParagraphTests: XCTestCase {
                 var start = 0
                 while start < content.length {
                     let count = breaker.count(at: start, width: width)
-                    check(breaker.line(at: start, count: count), "\(text) \(start) \(width)")
+                    check(breaker.line(at: start, count: count), of: content.string, "\(text) \(start) \(width)")
                     for truncation in [.end, .middle, .start] as [LoomTextTruncation] {
                         let line = breaker.lastLine(at: start, count: count, width: width, truncation: truncation) { self.content("\u{2026}").breaker().rest(at: 0) }
-                        check(line.line, "\(text) \(start) \(width) \(truncation)")
+                        check(line.line, of: content.string, "\(text) \(start) \(width) \(truncation)")
                     }
                     start += count
                 }
             }
-        }
-    }
-
-    func testOnlyALineOfMixedDirectionsIsOrderedToMeasureIt() {
-        for (text, ordered) in [("plain words, 12 ", false), ("\u{05D0}\u{05D1} \u{05D2}. ", false), ("one \u{05D0}", true), ("\u{05D0} 12", true), ("\u{05D0} one", true)] {
-            let line = content(text).breaker().rest(at: 0)
-            let measure = LoomClusterLine.Measure(line.clusters, at: NSRange(location: 0, length: text.utf16.count), styles: [LoomClusterStyle(font: font)], readings: shaper.readingParts(of: text), draws: false, tabs: false)
-            XCTAssertEqual(measure.levels.count, ordered ? text.utf16.count : 0, text)
-            XCTAssertEqual(measure.metrics, line.metrics, text)
         }
     }
 
@@ -401,12 +393,6 @@ final class ParagraphTests: XCTestCase {
             }
             let again = line.cut(to: 50, truncation: truncation, mark: mark)
             XCTAssertEqual(again.glyphs.last { $0.isToken }?.style.color, ink)
-        }
-    }
-
-    func testSpacesAreToldFromOtherCharactersByTheirProperties() {
-        for unit in UInt16.min ... .max {
-            XCTAssertEqual(LoomClusterText.isWhitespace(unit), Unicode.Scalar(unit)?.properties.isWhitespace ?? false, String(unit, radix: 16))
         }
     }
 
