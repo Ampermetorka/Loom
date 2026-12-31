@@ -46,6 +46,8 @@ use loom_render::{Frame, clip::RoundedRect, geometry::Edges,
 
 #[path = "desktop_scenes.rs"]
 mod desktop_scenes;
+pub use desktop_scenes::{OwnModels, set_own_models};
+pub use desktop_text::page_styles;
 #[path = "desktop_tokens.rs"]
 mod desktop_tokens;
 #[path = "desktop_steps.rs"]
@@ -1439,6 +1441,11 @@ impl DesktopPages {
         if let Some((_, _, page)) = self.asked.children[..self.asked.used].iter_mut().find(|child| child.1 == owner) {
             page.attached.insert(occurrence);
         }
+    }
+
+    pub(crate) fn open_edit_menu(&mut self, handle: u64, click: Point, offer: EditOffer) -> Result<(), Error> {
+        let root = &mut self.page(handle)?.root;
+        loom_bridge::with_page(handle, |page| root.open_edit_menu(page, click, offer)).ok_or(Error::Index)?
     }
 
     fn page(&mut self, handle: u64) -> Result<&mut DesktopPage, Error> {

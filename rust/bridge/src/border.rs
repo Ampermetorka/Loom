@@ -388,27 +388,6 @@ extern "C" fn loom_wire_sha256_hmac(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_audio_files_open(
-    path: *const u8,
-    length: usize,
-    is_found: bool,
-    starts: bool,
-    most_bytes: usize,
-    advice: *const u8,
-    advice_length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(path, length, |path| {
-            lend(advice, advice_length, |advice| {
-                path.map_or(REFUSED_ANSWER, |path| {
-                    audio::open(path, is_found, starts, most_bytes, advice.unwrap_or_default())
-                })
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_wire_bytes_unpack_into(
     kind: u32,
     input: *const u8,

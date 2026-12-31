@@ -25,16 +25,16 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-struct Hooks {
-    frame: extern "C" fn(f32, f32, f32, f64),
-    input: Option<Input>,
+pub(super) struct Hooks {
+    pub(super) frame: extern "C" fn(f32, f32, f32, f64),
+    pub(super) input: Option<Input>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Input {
     pub(super) mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
-    key: extern "C" fn(u32, u32, u32),
+    pub(super) scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
+    pub(super) key: extern "C" fn(u32, u32, u32),
 }
 
 #[derive(Default, PartialEq)]
@@ -775,6 +775,10 @@ fn show_rust_page(
     #[cfg(feature = "capture")]
     PAGE_PACE.set(pace);
     placement
+}
+
+pub(super) fn open_edit_menu(handle: u64, click: loom_bridge::Point, offer: loom_bridge::edit_menu::EditOffer) -> bool {
+    RUST_PAGE.with_borrow_mut(|pages| pages.open_edit_menu(handle, click, offer).is_ok())
 }
 
 #[cfg(feature = "desktop")]
@@ -1763,6 +1767,10 @@ const NAMED: [&str; 63] = [
     "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu",
     "'", ",", "-", ".", "/", ";", "=", "[", "\\", "]", "`", "f11", "v",
 ];
+
+pub(super) fn key_name(code: u32) -> Option<&'static str> {
+    NAMED.get(code as usize).copied()
+}
 
 fn letter_shortcut(modifiers: Modifiers) -> bool {
     secondary(modifiers) && (cfg!(target_os = "macos") || !modifiers.alt)
@@ -2890,13 +2898,16 @@ pub fn loom_host_run(
     scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 ) -> bool {
-    HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
+    run(title.to_str().to_owned(), [width, height], Hooks { frame, input: Some(Input { mouse, scroll, key }) })
+}
+
+pub(super) fn run(title: String, [width, height]: [f32; 2], hooks: Hooks) -> bool {
+    HOOKS.set(Some(hooks));
     loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
     #[cfg(target_os = "windows")]
     super::trace::install();
     #[cfg(target_os = "windows")]
     loom_win32_shell::fault::tell_the_program();
-    let title = title.to_str().to_owned();
     let extent = place::extent(width, height);
     REFUSED.set(false);
     let Ok(platform) = std::panic::catch_unwind(platform) else {
@@ -3071,16 +3082,29 @@ pub fn loom_host_capture(
     key: extern "C" fn(u32, u32, u32),
     step: extern "C" fn(u32) -> bool,
 ) -> bool {
+    let hooks = Hooks { frame, input: Some(Input { mouse, scroll, key }) };
+    let result = capture([width, height], scale, hooks, |index| step(index)).and_then(|image| {
+        if let Some(image) = image { image.save(path.to_str())?; }
+        Ok(())
+    });
+    if let Err(e) = &result {
+        eprintln!("Loom capture: {e:#}");
+    }
+    result.is_ok()
+}
+
+#[cfg(feature = "capture")]
+pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut step: impl FnMut(u32) -> bool) -> gpui::Result<Option<image::RgbaImage>> {
     let _capturing = Capturing::begin();
     HOOKS.set(None);
     CUT.set(None);
     drag_out::released();
-    let result = (|| -> gpui::Result<()> {
+    let result = (|| -> gpui::Result<Option<image::RgbaImage>> {
         let mut cx = capture_context();
         let extent = size(px(width.clamp(16., 8192.)), px(height.clamp(16., 8192.)));
         let window: gpui::AnyWindowHandle = cx.open_headless_window(extent, screen)?.into();
         cx.platform().window(window).unwrap().simulate_scale_factor_change(scale.clamp(1., 4.));
-        HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
+        HOOKS.set(Some(hooks));
         let draw = |cx: &mut gpui::TestAppContext| -> gpui::Result<()> {
             for _ in 0..16 {
                 cx.update_window(window, |_, window, cx| {
@@ -3124,21 +3148,20 @@ pub fn loom_host_capture(
             p.swap(0, 2);
         }
         let (width, height) = (extent.width.0 as u32, extent.height.0 as u32);
-        let Some([x, y, w, h]) = CUT.take() else {
-            image::save_buffer(path.to_str(), &pixels, width, height, image::ColorType::Rgba8)?;
-            return Ok(());
-        };
-        if w > 0 && h > 0 {
-            let whole = image::RgbaImage::from_raw(width, height, pixels).ok_or_else(|| std::io::Error::other("a frame without all of its pixels"))?;
-            image::imageops::crop_imm(&whole, x, y, w, h).to_image().save(path.to_str())?;
-        }
-        Ok(())
+        let whole = image::RgbaImage::from_raw(width, height, pixels).ok_or_else(|| std::io::Error::other("a frame without all of its pixels"))?;
+        Ok(match CUT.take() {
+            None => Some(whole),
+            Some([_, _, 0, _] | [_, _, _, 0]) => None,
+            Some([x, y, w, h]) => Some(image::imageops::crop_imm(&whole, x, y, w, h).to_image()),
+        })
     })();
     surface::recycle();
-    if let Err(e) = &result {
-        eprintln!("Loom capture: {e:#}");
-    }
-    result.is_ok()
+    result
+}
+
+#[cfg(feature = "capture")]
+pub(super) fn queue_input(input: gpui::PlatformInput) {
+    QUEUE.with_borrow_mut(|queue| queue.push(Step::Input(input)));
 }
 
 #[cfg(feature = "capture")]
@@ -3494,6 +3517,12 @@ fn swipe_sample() -> LoomScrollState {
 #[ffi_export]
 pub fn loom_host_on_scroll_reset(reset: extern "C" fn(bool, bool, LoomScrollState)) {
     SCROLL_RESET.set(Some(reset));
+}
+
+pub(super) fn forget_scrolls() {
+    STEP.take();
+    LIFT.take();
+    SCROLL_RESET.take();
 }
 
 #[ffi_export]

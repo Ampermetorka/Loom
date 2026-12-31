@@ -247,6 +247,7 @@ pub struct SearchedText {
     pub limited: bool,
 }
 
+#[derive(Clone)]
 pub struct TextSpot {
     pub layout: [u64; 3],
     pub press_index: Option<usize>,

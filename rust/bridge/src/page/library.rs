@@ -6,11 +6,13 @@ use super::{
 };
 use loom_render::page_font::{self, PageFont};
 use loom_runtime::{
+    access::TextLink,
+    model::Frame,
     environment::{Answer, FactHost, FormatBatch, Query, asks_letters},
     host::{LibraryCall, LibraryHost, TextQueries},
-    layout::box_model::Size,
+    layout::{box_model::Size, engine::TextAnswer, page::{ShownText, TextItem, TextPress, TextSpot}},
     model::{Trust, Value},
-    session::{Input, Session},
+    session::{EvaluatedProperty, Input, Session},
     values::{Error, Result, Values},
 };
 use std::{
@@ -23,6 +25,7 @@ use std::{
 
 static LETTERS: OnceLock<TextQueries> = OnceLock::new();
 static TEXTS: OnceLock<(PageTexts, PageTitles)> = OnceLock::new();
+static SPOTS: OnceLock<PageSpots> = OnceLock::new();
 static ARRIVED: RwLock<ArrivedLetters> = RwLock::new(ArrivedLetters {
     letters: VecDeque::new(),
     count: 0,
@@ -231,6 +234,22 @@ pub fn set_page_texts(texts: PageTexts, titles: PageTitles) {
     let _ = TEXTS.set((texts, titles));
 }
 
+pub struct PageSpots {
+    pub shown: fn(&super::Hosted, TextSpot, &Session<'_>) -> Option<ShownText>,
+    pub press: fn(&super::Hosted, TextSpot, &Session<'_>) -> Option<TextPress>,
+    pub links: fn(&super::Hosted, TextSpot, &Session<'_>, &[TextLink]) -> Option<Vec<Option<Frame>>>,
+    pub field: fn(TextItem<'_>, f64, &Session<'_>, &[EvaluatedProperty]) -> Option<TextAnswer>,
+    pub field_baseline: fn(&Session<'_>, u32, f64) -> Option<f64>,
+}
+
+pub fn set_page_spots(spots: PageSpots) {
+    let _ = SPOTS.set(spots);
+}
+
+pub(super) fn page_spots() -> Option<&'static PageSpots> {
+    SPOTS.get()
+}
+
 pub(super) fn page_texts() -> Option<PageTexts> {
     TEXTS.get().map(|hooks| hooks.0)
 }
@@ -392,6 +411,7 @@ pub(super) struct Library {
     measured: Arc<Mutex<MeasuredLetters>>,
     sound: Option<std::sync::Arc<super::audio::Seat>>,
     draws_texts: bool,
+    has_own_pictures: bool,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -528,8 +548,21 @@ impl Library {
         Self { sound, ..self }
     }
 
+    pub(super) fn with_sound_files(self, trust: Trust, files: Option<u64>) -> Self {
+        let seat = self.asker.map(|asker| super::audio::Seat::new(asker, trust).with_files(files));
+        Self { sound: seat.map(std::sync::Arc::new), ..self }
+    }
+
     pub(super) fn with_drawn_texts(self, draws_texts: bool) -> Self {
         Self { draws_texts, ..self }
+    }
+
+    pub(super) fn with_own_pictures(self) -> Self {
+        Self { has_own_pictures: true, ..self }
+    }
+
+    pub(super) fn has_own_pictures(&self) -> bool {
+        self.has_own_pictures
     }
 
     pub(super) fn draws_texts(&self) -> bool {
