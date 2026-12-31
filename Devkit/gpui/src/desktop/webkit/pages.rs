@@ -1038,6 +1038,72 @@ pub mod tests {
     }
 
     #[test]
+    fn dialogs_files_and_captures_are_asked_about_and_refused_when_the_page_closes() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let ask = |helper: &mut Helper, name: &str, rest: &str| helper.hear(page, name, rest).remove(0);
+        let alert = ask(&mut helper, "alert", ",\"question\":0,\"text\":\"Hi\"");
+        let confirm = ask(&mut helper, "confirm", ",\"question\":1,\"text\":\"Hi\"");
+        let files = ask(&mut helper, "files", ",\"question\":2,\"multiple\":true");
+        let captures = [0, 1, 2].map(|kind| ask(&mut helper, "capture", &format!(",\"question\":{},\"kind\":{kind}", kind + 3)));
+        assert_eq!([&alert, &confirm].map(|event| (event.kind, event.text.as_deref())), [(Kind::Alert, Some("Hi")), (Kind::Confirm, Some("Hi"))]);
+        assert_eq!((files.kind, files.flag), (Kind::Files, true));
+        assert_eq!(captures.each_ref().map(|event| (event.kind, event.code)), [0, 1, 2].map(|kind| (Kind::Capture, kind)));
+        for (event, value) in [(&alert, "true"), (&confirm, "false"), (&files, "[]"), (&captures[0], "true"), (&captures[1], "false")] {
+            assert!(send(page, "answer", event.ticket, &format!("{{\"value\":{value}}}")));
+        }
+        let answers = ["true", "false", "[]", "true", "false"].iter().enumerate().map(|(question, value)| asks(page, "answer", &format!(",\"question\":{question},\"value\":{value}")));
+        assert_eq!(helper.commands::<5>().to_vec(), answers.collect::<Vec<_>>());
+        loom_webkit_close(page);
+        assert!(!send(page, "answer", captures[2].ticket, "{\"value\":true}"));
+        assert_eq!(helper.command(), asks(page, "close", ""));
+    }
+
+    #[test]
+    fn scripts_reach_the_page_and_bring_values_and_errors_back() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        assert!(send(page, "call", 1, "{\"arguments\":{\"a\":\"x\"},\"function\":\"return a\",\"isolated\":false}"));
+        assert!(send(page, "run", 2, "{\"script\":\"1\"}"));
+        assert!(send(page, "find", 3, "{\"backwards\":true,\"text\":\"text\"}"));
+        let sent = [
+            asks(page, "call", ",\"call\":1,\"arguments\":{\"a\":\"x\"},\"function\":\"return a\",\"isolated\":false"),
+            asks(page, "run", ",\"call\":2,\"script\":\"1\""),
+            asks(page, "find", ",\"call\":3,\"backwards\":true,\"text\":\"text\""),
+        ];
+        assert_eq!(helper.commands(), sent);
+        let mut answer = |rest: &str| {
+            let event = helper.hear(page, "answer", rest).remove(0);
+            (event.kind, event.ticket, event.text, event.detail)
+        };
+        assert_eq!(answer(",\"call\":1,\"value\":5"), (Kind::Answer, 1, Some("5".into()), None));
+        assert_eq!(answer(",\"call\":2,\"error\":\"Error: no\""), (Kind::Answer, 2, None, Some("Error: no".into())));
+        loom_webkit_close(page);
+        assert!(["call", "run", "find"].iter().all(|action| !send(page, action, 4, "{}")));
+    }
+
+    #[test]
+    fn an_own_scheme_is_asked_about_and_answered_by_its_ticket() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let ask = |helper: &mut Helper, question: u32, url: &str| helper.hear(page, "resource", &format!(",\"question\":{question},\"url\":\"{url}\"")).remove(0);
+        let [first, second] = [(0, "site://a/b"), (1, "site://a/c")].map(|(question, url)| ask(&mut helper, question, url));
+        assert_eq!([&first, &second].map(|event| (event.kind, event.text.as_deref())), [(Kind::Resource, Some("site://a/b")), (Kind::Resource, Some("site://a/c"))]);
+        assert!(send(page, "answer", second.ticket, "{\"value\":{}}"));
+        assert!(send(page, "answer", first.ticket, "{\"value\":{\"status\":201}}"));
+        assert_eq!(helper.commands(), [asks(page, "answer", ",\"question\":1,\"value\":{}"), asks(page, "answer", ",\"question\":0,\"value\":{\"status\":201}")]);
+    }
+
+    #[test]
+    fn a_load_names_its_cache_and_referrer() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let values = "{\"cached\":true,\"referrer\":\"https://a.test/two\",\"url\":\"https://a.test/one\"}";
+        assert!(send(page, "load", 1, values));
+        assert_eq!(helper.command(), asks(page, "load", &format!(",{}", &values[1..values.len() - 1])));
+    }
+
+    #[test]
     fn a_held_button_ends_with_its_release_focus_picture_or_page() {
         use LoomWebkitInputKind::*;
         let mut helper = Helper::new();
