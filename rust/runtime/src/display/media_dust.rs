@@ -305,4 +305,52 @@ mod tests {
         let still = sample(1., true, None, &[]);
         assert!(!still.is_empty() && still.iter().all(|speck| inside(bounds, speck)));
     }
+
+    #[test]
+    fn dust_is_born_by_area_and_never_passes_its_limits() {
+        let whole = Frame { x: 0., y: 0., width: 5000., height: 5000. };
+        let near = Frame { width: 50., height: 50., ..whole };
+        let sample = |bounds, clip, stationary, limit| {
+            let mut found = Vec::new();
+            MediaDust { stationary, limit, ..DUST }.specks(bounds, 40., &[], clip, |speck| found.push(speck));
+            found
+        };
+        for (bounds, clip, stationary, most) in [
+            (AREA, whole, true, 100. * 80. * 0.016 * 8.),
+            (AREA, whole, false, 140. * 120. * 0.02 * 8.),
+            (whole, near, false, 800_000.),
+        ] {
+            let free = sample(bounds, clip, stationary, None);
+            assert!(!free.is_empty());
+            assert_eq!(free, sample(bounds, clip, stationary, Some(most + 1.)));
+            assert_ne!(free, sample(bounds, clip, stationary, Some(most - 1.)));
+        }
+    }
+
+    #[test]
+    fn dust_grows_for_four_tenths_of_a_second_and_twinkles_once_per_second() {
+        assert_eq!([0., 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.].map(twinkle), [0., 0., 0., 0.5, 1., 0.5, 0., -0.5, -1.]);
+        let sample = |time| {
+            let mut found = Vec::new();
+            DUST.specks(AREA, time, &[], AREA, |speck| found.push(speck));
+            found
+        };
+        let pairs = |later: f64| {
+            let next = sample(40. + later);
+            sample(40.).into_iter().filter_map(|speck| {
+                let middle = |speck: &Speck| [speck.x + speck.side / 2., speck.y + speck.side / 2.];
+                let [x, y] = middle(&speck);
+                next.iter().find(|next| {
+                    let at = middle(next);
+                    (at[0] - x).abs() < 1e-9 && (at[1] - y).abs() < 1e-9
+                }).map(|next| (speck, *next))
+            }).collect::<Vec<_>>()
+        };
+        let grown = pairs(0.1);
+        assert!(grown.iter().any(|(speck, _)| speck.side < SIDE * 0.5));
+        assert!(grown.iter().all(|(speck, next)| (next.side - (speck.side + SIDE / 4.).min(SIDE)).abs() < 1e-9));
+        let twinkled = pairs(1.);
+        assert!(twinkled.len() > 100 && twinkled.iter().all(|(speck, next)| (speck.alpha - next.alpha).abs() < 1e-9));
+        assert!(pairs(0.5).iter().any(|(speck, next)| (speck.alpha - next.alpha).abs() > 0.4));
+    }
 }

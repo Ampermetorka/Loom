@@ -276,7 +276,7 @@ Members must be free of clipping, masks, transforms and opacity between them and
 `cells` gives several particle kinds. The other `CAEmitterCell` names (`lifetimeRange`, `velocityRange`, `spin`, `spinRange`, `scaleRange`, `scaleSpeed`, `alphaRange`, `xAcceleration`, `yAcceleration`, `colorRange`, `width`, `height`, `mode`, `renderMode`) are accepted too.
 `playing: false` sets the birth rate to 0 without rebuilding cells. Live particles finish their lifetimes and fade out. `playing: true` resumes emission. A one-shot emitter bursts again for its `duration`. Changing only `playing` never restarts the emitter.
 Changing only `x`, `y`, `width` or `height` moves the origin of new particles without moving existing ones. This lets an emitter follow a playhead every frame.
-`particles(style: "spoiler", revealed: r)` is hidden-media dust that fades out when `revealed`. Untrusted documents keep at most 300 live particles. A native host shows the same dust with the public `LoomMediaDustLayer`: `layout(in:particles:)`, `cut(_:)` for holes, `setRevealed(_:animated:)` and `windowFrozen`.
+`particles(style: "spoiler", revealed: r)` is hidden-media dust that fades out when `revealed`. Untrusted documents keep at most 300 live particles.
 
 ### replicate
 

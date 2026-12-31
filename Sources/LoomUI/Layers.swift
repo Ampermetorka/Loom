@@ -245,7 +245,6 @@ protocol LoomSurfaceHost: LoomMaterialHost {
     var effectBudget: LoomEffectBudget? { get }
     var emitterGate: LoomUserActionGate { get set }
     var particleEmitters: NSHashTable<LoomEmitterLayer>? { get set }
-    var mediaDust: NSHashTable<LoomMediaDustLayer>? { get set }
     var dustFrozen: Bool { get }
     func applyGlass(_ layer: LoomLayer, _ style: LoomBackdropStyle)
 }
@@ -276,19 +275,12 @@ extension LoomSurfaceHost {
     func applyEmitter(_ l: LoomLayer, _ e: Element, hosted enabled: Bool) {
         guard enabled || l.surface?.emitter != nil else { return }
         let v = e.style.particles
-        let dustMode: LoomMediaDustLayer.Mode? = LoomSurfaceValues.field(v, "style")?.text == "spoiler"
-            ? (LoomSurfaceValues.field(v, "stationary")?.isTruthy == true ? .stationary : .moving)
-            : nil
-        if let old = l.surface?.emitter, !enabled || (old as? LoomMediaDustLayer)?.mode != dustMode {
+        if let old = l.surface?.emitter, !enabled {
             old.retireFromSuperlayer()
             l.surface?.emitter = nil
         }
         guard enabled else { return }
         let surface = l.surfaceIfNeeded()
-        if let dustMode {
-            applyMediaDust(l, surface, mode: dustMode, revealed: LoomSurfaceValues.field(v, "revealed")?.isTruthy ?? false)
-            return
-        }
         let emitter = surface.emitter ?? LoomEmitterLayer()
         if surface.emitter == nil {
             l.addSublayer(emitter)
@@ -338,36 +330,6 @@ extension LoomSurfaceHost {
         emitter.add(a, forKey: Self.burstKey)
     }
 
-    private func applyMediaDust(_ l: LoomLayer, _ surface: LoomSurface, mode: LoomMediaDustLayer.Mode, revealed: Bool) {
-        let existing = surface.emitter as? LoomMediaDustLayer
-        let dust = existing ?? LoomMediaDustLayer(mode: mode)
-        if existing == nil {
-            dust.windowFrozen = dustFrozen
-            l.addSublayer(dust)
-            surface.emitter = dust
-            if mediaDust == nil { mediaDust = .weakObjects() }
-            mediaDust?.add(dust)
-        }
-        dust.layout(in: l.bounds, particles: trust == .untrusted ? limits.particles : nil)
-        dust.setRevealed(revealed, animated: existing != nil)
-        if existing == nil { cutMediaDust(dust) }
-    }
-
-    private func cutMediaDust(_ dust: LoomMediaDustLayer) {
-        guard dust.mode == .moving, let host = dust.superlayer as? LoomLayer, let e = host.owner else { return }
-        var rects: [(CGRect, CGFloat)] = []
-        func collect(_ x: Element) {
-            for c in x.children {
-                if c.kind.isTransparent {
-                    collect(c)
-                } else if let cl = c.renderObject as? CALayer, cl.superlayer === host, !cl.isHidden {
-                    rects.append((cl.frame, cl.cornerRadius))
-                }
-            }
-        }
-        collect(e)
-        dust.cut(rects)
-    }
 }
 
 extension LoomParticleCell {

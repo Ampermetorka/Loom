@@ -37,12 +37,6 @@ final class SpoilerDustPlanTests: XCTestCase {
         XCTAssertEqual(tall.falloff, -75)
     }
 
-    func testMediaBirthRateHonorsDensityCapAndMaxLimit() {
-        XCTAssertEqual(SpoilerDustPlan.mediaBirthRate(size: CGSize(width: 100, height: 50), density: 0.02, cap: nil, lifetime: 8), 100)
-        XCTAssertEqual(SpoilerDustPlan.mediaBirthRate(size: CGSize(width: 100, height: 50), density: 0.02, cap: 400, lifetime: 8), 50)
-        XCTAssertEqual(SpoilerDustPlan.mediaBirthRate(size: CGSize(width: 5000, height: 5000), density: 0.02, cap: nil, lifetime: 8), 100000)
-    }
-
     func testFreezeStepReadsResumeTimeOnlyAfterLayerTimingReset() {
         var speed: Float = 1
         var timeOffset: Double = 0
@@ -83,10 +77,5 @@ final class SpoilerDustPlanTests: XCTestCase {
         XCTAssertEqual(beginTime, 7.5, accuracy: 0.0001)
         XCTAssertEqual(convertTime(20.0), 12.5, accuracy: 0.0001)
         XCTAssertEqual(convertTime(21.0), 13.5, accuracy: 0.0001)
-    }
-
-    func testShimmerKeyframeStopsMatchExpectedAnimation() {
-        XCTAssertEqual(SpoilerDustPlan.shimmerFromLocations, [-0.6, -0.3, 0.0])
-        XCTAssertEqual(SpoilerDustPlan.shimmerToLocations, [1.0, 1.3, 1.6])
     }
 }

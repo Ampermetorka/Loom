@@ -1,42 +1,5 @@
 use crate::scroll::ControlRect;
-use loom_render::word_dust::native::{self, Change, Playback};
-
-#[derive(Default)]
-#[repr(C)]
-pub struct Decision {
-    state: Playback,
-    duration: f64,
-    until: f64,
-    opacity: f32,
-    kind: u8,
-}
-
-pub fn change(mut state: Playback, action: u8, value: bool, animated: bool, generation: u64) -> Decision {
-    let mut result = Decision::default();
-    match action {
-        0 => result.kind = u8::from(state.freeze_window(value)),
-        1 => match state.reveal(value, animated) {
-            Change::None => {}
-            Change::Cut(opacity) => {
-                result.opacity = opacity;
-                result.kind = 1;
-            }
-            Change::Out(duration, until) => {
-                result.duration = duration;
-                result.until = until;
-                result.kind = 2;
-            }
-            Change::In(duration) => {
-                result.duration = duration;
-                result.kind = 3;
-            }
-        },
-        2 => result.kind = u8::from(state.finish(generation)),
-        _ => {}
-    }
-    result.state = state;
-    result
-}
+use loom_render::word_dust::native;
 
 #[derive(Default)]
 #[repr(C)]

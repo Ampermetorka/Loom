@@ -57,36 +57,6 @@ final class SurfaceTests: XCTestCase {
         _ = window
     }
 
-    func testStationaryDustMatchesTheMediaBoundsAndFreezesWithTheWindow() throws {
-        let (view, window) = try render("""
-        state stationary = true
-        ZStack { Rect().frame(width: 80, height: 80).particles(style: "spoiler", stationary: stationary).id("dust") }
-        """)
-        let host = try layer(view, "dust")
-        let dust = try XCTUnwrap(host.surface?.emitter as? LoomMediaDustLayer)
-        let cell = try XCTUnwrap(dust.emitterCells?.first)
-        XCTAssertEqual(dust.frame, host.bounds)
-        XCTAssertEqual(dust.emitterPosition, CGPoint(x: 40, y: 40))
-        XCTAssertEqual(dust.emitterShape, .rectangle)
-        XCTAssertEqual(cell.birthRate, 102.4, accuracy: 0.01)
-        XCTAssertEqual(cell.lifetime, 8)
-        XCTAssertNil(dust.mask)
-        XCTAssertTrue(dust.animationKeys()?.isEmpty ?? true)
-
-        dust.windowFrozen = true
-        XCTAssertEqual(dust.speed, 0)
-        dust.windowFrozen = false
-        XCTAssertEqual(dust.speed, 1)
-
-        view.runtime.set("stationary", .bool(false))
-        view.updateNow()
-        let moving = try XCTUnwrap(host.surface?.emitter as? LoomMediaDustLayer)
-        XCTAssertNil(dust.superlayer)
-        XCTAssertEqual(moving.frame, host.bounds.insetBy(dx: -20, dy: -20))
-        XCTAssertNotNil(moving.mask)
-        _ = window
-    }
-
     func testParticlesNodeUsesCoreAnimationByDefaultAndSpriteKitForAFile() throws {
         let (view, window) = try render("""
         state sprite = false

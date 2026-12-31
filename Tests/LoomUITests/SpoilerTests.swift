@@ -329,4 +329,37 @@ final class SpoilerTests: XCTestCase {
         XCTAssertNil(weakView)
         XCTAssertNil(weakLayer)
     }
+
+    func testTextDustReactsToThePointerAndTwinklesOnceInItsLife() throws {
+        let dust = SpoilerDust.make()
+        let cell = try XCTUnwrap(dust.emitterCells?.first)
+        XCTAssertEqual(cell.lifetime, 1)
+        XCTAssertEqual(cell.velocityRange, 20)
+        XCTAssertEqual(cell.value(forKey: "mass") as? Double, 3)
+        XCTAssertEqual(cell.value(forKey: "massRange") as? Double, 2)
+        let behaviors = try XCTUnwrap(dust.value(forKey: "emitterBehaviors") as? [NSObject])
+        XCTAssertEqual(behaviors.count, 2)
+        XCTAssertEqual(behaviors.first?.value(forKey: "name") as? String, "fingerAttractor")
+        XCTAssertEqual(dust.value(forKeyPath: "emitterBehaviors.fingerAttractor.stiffness") as? Double, 4)
+        XCTAssertEqual(dust.value(forKeyPath: "emitterBehaviors.fingerAttractor.enabled") as? Bool, false)
+        let twinkle = try XCTUnwrap(behaviors.last)
+        XCTAssertEqual(twinkle.value(forKey: "keyPath") as? String, "color.alpha")
+        XCTAssertEqual(twinkle.value(forKey: "values") as? [Double], [0, 0, 1, 0, -1])
+        XCTAssertEqual(twinkle.value(forKey: "additive") as? Bool, true)
+    }
+
+    func testSpeckleMatchesTheLegacyTextSpeckleAsset() throws {
+        let speckle = try XCTUnwrap(SpoilerDust.speckle)
+        var pixels = [UInt8](repeating: 0, count: 64)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(speckle, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        let asset: [UInt8] = [
+            73, 73, 73, 73, 229, 229, 229, 230, 229, 229, 229, 230, 73, 73, 73, 73,
+            229, 229, 229, 230, 255, 255, 255, 255, 255, 255, 255, 255, 229, 229, 229, 230,
+            229, 229, 229, 230, 255, 255, 255, 255, 255, 255, 255, 255, 230, 230, 230, 231,
+            74, 74, 74, 74, 230, 230, 230, 231, 228, 228, 228, 228, 74, 74, 74, 74,
+        ]
+        XCTAssertEqual(pixels, asset)
+    }
 }

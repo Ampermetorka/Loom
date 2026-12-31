@@ -122,7 +122,7 @@ final class PortableDustTests: HeldMotionTestCase {
     }
 
     func testAMillionBirthsStayWithinTheLimit() {
-        cover([CGRect(x: 0, y: 0, width: 120, height: 9000)], rate: Float(SpoilerDustPlan.maxBirthRate))
+        cover([CGRect(x: 0, y: 0, width: 120, height: 9000)], rate: 100_000)
         XCTAssertEqual(dust.words.reduce(0) { $0 + $1.births }, 6000, accuracy: 0.01)
     }
 }

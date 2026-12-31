@@ -9,12 +9,8 @@ public enum SpoilerDustPlan {
          255, 74, 254, 231, 255, 228, 255, 74]
     }
 
-    public static let maxBirthRate = 100000.0
     public static let wordDensity = 0.35
     public static let fadeDuration = 0.2
-
-    public static let shimmerFromLocations: [Double] = [-0.6, -0.3, 0.0]
-    public static let shimmerToLocations: [Double] = [1.0, 1.3, 1.6]
 
     public enum FreezeStep: Equatable {
         case pause(speed: Float, timeOffset: Double)
@@ -30,12 +26,6 @@ public enum SpoilerDustPlan {
         let e = loom_dust_emitter(size.width, size.height)
         return (CGFloat(e.radius), CGFloat(e.falloff))
     }
-
-    public static func mediaBirthRate(size: CGSize, density: Double, cap: Float?, lifetime: Float) -> Double {
-        loom_dust_births(size.width, size.height, density, Double(cap ?? .infinity), Double(lifetime))
-    }
-
-    public static func twinkle(at age: Double) -> Double { loom_dust_twinkle(age) }
 
     public static func freezeStep(
         frozen: Bool,

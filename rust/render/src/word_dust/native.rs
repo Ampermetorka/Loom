@@ -3,77 +3,18 @@ use super::HostedWord;
 const MAX_BIRTHS: f64 = 100_000.;
 const WORD_LIMIT: f64 = 6000.;
 const WORD_DENSITY: f64 = 0.35;
-const REVEAL: f64 = 0.3;
-const HIDE: f64 = 0.4;
 
 pub fn word(width: f64, height: f64) -> ([f64; 4], f32) {
     let (width, height) = (width - 4., height - 4.);
     if width < 0. || height < 0. {
         return ([0.; 4], 0.);
     }
-    ([2., 2., width, height], births(width, height, WORD_DENSITY, f64::INFINITY, 1.) as f32)
-}
-
-pub fn births(width: f64, height: f64, density: f64, cap: f64, lifetime: f64) -> f64 {
-    MAX_BIRTHS.min(width * height * density).min(cap / lifetime)
+    ([2., 2., width, height], MAX_BIRTHS.min(width * height * WORD_DENSITY) as f32)
 }
 
 pub fn attractor(width: f64, height: f64) -> (f64, f64) {
     let radius = width.max(height);
     (radius, radius * -0.5)
-}
-
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct Playback {
-    pub generation: u64,
-    pub revealed: bool,
-    pub window_frozen: bool,
-    faded: bool,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Change {
-    None,
-    Cut(f32),
-    Out(f64, f64),
-    In(f64),
-}
-
-impl Playback {
-    pub fn frozen(self) -> bool {
-        self.faded || self.window_frozen
-    }
-
-    pub fn freeze_window(&mut self, frozen: bool) -> bool {
-        std::mem::replace(&mut self.window_frozen, frozen) != frozen
-    }
-
-    pub fn reveal(&mut self, next: bool, animated: bool) -> Change {
-        if self.revealed == next {
-            return Change::None;
-        }
-        self.revealed = next;
-        self.generation = self.generation.wrapping_add(1);
-        if !animated {
-            self.faded = next;
-            return Change::Cut(if next { 0. } else { 1. });
-        }
-        if next {
-            Change::Out(REVEAL, REVEAL + 0.05)
-        } else {
-            self.faded = false;
-            Change::In(HIDE)
-        }
-    }
-
-    pub fn finish(&mut self, generation: u64) -> bool {
-        if !self.revealed || self.generation != generation {
-            return false;
-        }
-        self.faded = true;
-        true
-    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -172,7 +113,6 @@ impl Update {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Change::*;
 
     #[test]
     fn word_update_insets_two_points_and_clamps_birth_rate() {
@@ -185,74 +125,6 @@ mod tests {
     fn attractor_radius_and_falloff_follow_the_longest_side() {
         assert_eq!(attractor(240., 80.), (240., -120.));
         assert_eq!(attractor(40., 150.), (150., -75.));
-    }
-
-    #[test]
-    fn media_birth_rate_honors_density_cap_and_max_limit() {
-        assert_eq!(births(100., 50., 0.02, f64::INFINITY, 8.), 100.);
-        assert_eq!(births(100., 50., 0.02, 400., 8.), 50.);
-        assert_eq!(births(5000., 5000., 0.02, f64::INFINITY, 8.), 100000.);
-    }
-
-    #[test]
-    fn dust_stops_only_after_its_fade_out_ended() {
-        let mut p = Playback::default();
-        assert!(!p.frozen());
-        assert_eq!(p.reveal(true, true), Out(0.3, 0.35));
-        assert!(p.revealed && !p.frozen());
-        assert!(p.finish(p.generation));
-        assert!(p.frozen());
-        assert_eq!(p.reveal(false, true), In(0.4));
-        assert!(!p.revealed && !p.frozen());
-    }
-
-    #[test]
-    fn a_timer_of_an_older_fade_does_not_stop_the_dust() {
-        let mut p = Playback::default();
-        p.reveal(true, true);
-        let first = p.generation;
-        p.reveal(false, true);
-        assert!(!p.finish(p.generation));
-        p.reveal(true, true);
-        assert!(!p.finish(first));
-        assert!(!p.frozen());
-        assert!(p.finish(p.generation));
-        assert!(p.frozen());
-    }
-
-    #[test]
-    fn a_repeated_reveal_keeps_its_timer() {
-        let mut p = Playback::default();
-        assert_eq!(p.reveal(false, true), None);
-        p.reveal(true, true);
-        let fade = p.generation;
-        assert_eq!(p.reveal(true, false), None);
-        assert_eq!(p.generation, fade);
-        assert!(p.finish(fade));
-    }
-
-    #[test]
-    fn a_change_without_animation_stops_or_starts_the_dust_at_once() {
-        let mut p = Playback::default();
-        assert_eq!(p.reveal(true, false), Cut(0.));
-        assert!(p.frozen());
-        assert_eq!(p.reveal(false, false), Cut(1.));
-        assert!(!p.frozen());
-    }
-
-    #[test]
-    fn a_hidden_window_stops_the_dust_until_it_returns() {
-        let mut p = Playback::default();
-        assert!(!p.freeze_window(false));
-        assert!(p.freeze_window(true));
-        assert!(!p.freeze_window(true));
-        assert!(p.window_frozen && p.frozen());
-        assert!(p.freeze_window(false));
-        assert!(!p.frozen());
-        p.reveal(true, false);
-        assert!(p.freeze_window(true));
-        assert!(p.freeze_window(false));
-        assert!(p.frozen());
     }
 
     type Rect = [f64; 4];
