@@ -25,6 +25,7 @@ pub(crate) mod fits;
 mod leaving;
 mod places;
 mod scenes;
+mod shades;
 mod slide;
 mod tree;
 mod vectors;
@@ -199,6 +200,7 @@ struct Node {
     children: Vec<u64>,
     rgba: Option<std::sync::Arc<[u8]>>,
     list: Option<scenes::List>,
+    shade: Option<shades::Shade>,
     stops: Vec<[f64; 5]>,
     operands: Vec<f64>,
     path: PathRows,
@@ -385,6 +387,9 @@ thread_local! {
 }
 
 fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
+    if let Some(shade) = node.shade.as_ref().filter(|_| event == 0) {
+        return shade.send(sink, context, id, node);
+    }
     if let Some(list) = node.list.as_ref().filter(|_| event == 2) {
         return scenes::draw(sink, context, id, node, &list.0);
     }
@@ -2323,6 +2328,7 @@ impl Presenter {
                     };
                     style.shell(snap_shell(shell));
                     style.args[5] = scale;
+                    node.shade = Some(shades::Shade::new(program));
                     if style.kind == 41 && program.name.as_ref() == "identity"
                         && let [blur] = program.blurs.as_slice()
                     {
@@ -2337,8 +2343,6 @@ impl Presenter {
                             (node.resource_instance, node.look) = labels.shader(s.session, prop_value(135), program)?;
                         }
                         node.name = program.name.to_string();
-                        node.operands.push(f64::from(program.seconds));
-                        node.operands.extend(program.arguments.iter().flatten().copied().map(f64::from));
                     }
                 }
                 Step::Group { effect, end: stop } => {
@@ -3849,6 +3853,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
                     && o.looped == n.looped
                     && o.rgba == n.rgba
                     && o.list == n.list
+                    && o.shade == n.shade
                     && o.stops == n.stops
                     && o.operands == n.operands
                     && o.name == n.name

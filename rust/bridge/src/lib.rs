@@ -37,7 +37,6 @@ mod reels;
 mod signatures;
 mod split;
 mod shader;
-mod shader_chain;
 mod shapes;
 mod spelling;
 pub use loom_spelling::{Surroundings, SystemChecker, report as spelling_report};

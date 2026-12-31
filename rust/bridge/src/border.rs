@@ -1634,47 +1634,6 @@ pub(super) extern "C" fn loom_shader_glyph_plan(
     })
 }
 
-use crate::shader_chain::{LoomShaderChainDraw, LoomShaderChainPass};
-
-numbers!(LoomShaderChainPass LoomShaderChainDraw);
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn loom_shader_chain_plan(
-    input: *const LoomShaderChainPass,
-    count: usize,
-    width: usize,
-    height: usize,
-    size_width: f64,
-    size_height: f64,
-    scale: f64,
-    output: *mut LoomShaderChainDraw,
-    capacity: usize,
-    uniforms: *mut f32,
-    floats: usize,
-) -> usize {
-    guard(0, || {
-        if !floats.is_multiple_of(loom_render::shader_chain::UNIFORM) {
-            return 0;
-        }
-        let mut needed = 0;
-        let planned = fill(input, count, output, capacity, |input, output| {
-            let size = [size_width, size_height];
-            needed = crate::shader_chain::chain_plan(input, [width, height], size, scale, output);
-            needed <= output.len()
-        });
-        let filled = planned != DONE
-            || needed == 0
-            || fill(
-                output.cast_const(),
-                needed,
-                uniforms,
-                floats,
-                crate::shader_chain::chain_uniforms,
-            ) == DONE;
-        if filled { needed } else { 0 }
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_program(
     words: *const u64,
@@ -4136,7 +4095,6 @@ control_calls! {
         compiler_call(call, crate::compiler::screens::build);
 }
 
-use crate::shader::Grid;
 use crate::surface_menu;
 
 control_calls! {
@@ -4144,11 +4102,6 @@ control_calls! {
         surface_menu::create(source,destination,radius,count,reduced,height,inset);
     fn loom_surface_menu_step(id:u64,presented:bool,delta:f64,copy:bool) -> surface_menu::Status = surface_menu::Status::failed(),
         surface_menu::step(id,presented,delta,copy);
-}
-
-control_calls! {
-    fn loom_shader_scatter(w:f64,h:f64,b:f64,requested:f32,trusted:bool) -> Grid = Grid::default(),
-        Grid::new(w,h,b,loom_runtime::display::scatter_limit(requested, trusted));
 }
 
 use crate::code_editor as code;
