@@ -726,7 +726,7 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Linked, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool), Cold, Redraw { night: bool, refresh: bool } }
+enum RowBinding { Plain, Linked, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -784,8 +784,8 @@ fn a_page_with_repeated_media_places_rows_without_requesting_the_image_again() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
-fn vectors_buttons_and_progress_rings_enter_a_child_list_in_the_refill() {
-    for binding in [RowBinding::Vector, RowBinding::Button, RowBinding::Ring] {
+fn vectors_buttons_progress_rings_and_particles_enter_a_child_list_in_the_refill() {
+    for binding in [RowBinding::Vector, RowBinding::Button, RowBinding::Ring, RowBinding::Sparks] {
         let expected = scroll_rows(Source::Drag, false, false, true, false, binding);
         let actual = scroll_rows(Source::Drag, false, false, false, false, binding);
         assert_eq!(actual.len(), 5);
@@ -938,6 +938,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     } else if binding == RowBinding::Ring {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##,
             r##"if i == 22 { InfiniteProgress(nil, lineWidth: 4).color("#076d42").frame(width: 24, height: 24) }"##)
+    } else if binding == RowBinding::Sparks {
+        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##,
+            r##"if i == 22 { Particles(birthRate: 60, lifetime: 2, velocity: 0, scale: 4, color: "#076d42", colors: ["#076d42", "#076d42"]).frame(width: 24, height: 24) }"##)
     } else if binding == RowBinding::Hosted {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
     } else if matches!(binding, RowBinding::Redraw { night: true, .. }) {
@@ -1168,7 +1171,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 }
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
-                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Frames(_) => 274, _ => 14 });
+                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Sparks => 21, RowBinding::Frames(_) => 274, _ => 14 });
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });
