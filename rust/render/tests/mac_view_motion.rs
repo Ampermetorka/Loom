@@ -191,6 +191,39 @@ fn a_removed_keyed_child_shrinks_to_a_fifth_and_fades() {
     assert!(screen.at(2.3, "").leaving.is_empty());
 }
 
+// testClusterShapedSegmentsMoveAndShrinkTheirIcon: the row only lays out, so its icon leaves on its own
+#[test]
+fn an_icon_shrinks_away_when_the_row_around_it_is_removed() {
+    let source = r#"state items = ["a", "b", "c"]
+on drop() { items = ["b", "c"] }
+HStack(spacing: 0) {
+    for b in items key b {
+        HStack(spacing: 0) {
+            ZStack { Rect().frame(width: 20, height: 20).fill(.accent) }.frame(width: 40, height: 40).transition("|shrink").animation(duration: 0.2, curve: "linear")
+        }ROW.id(b)
+    }
+}"#;
+    let mut screen = open(&source.replace("ROW", ""), 300., 100.);
+    let shown = screen.at(1., "").fills()[0].frame;
+    let start = screen.at(2., "drop");
+    assert_eq!(start.leaving.len(), 1);
+    near(start.leaving[0].frame.x, shown.x - 10.);
+    near(start.leaving[0].frame.y, shown.y - 10.);
+    near(start.leaving[0].scale, 1.);
+    near(screen.at(2.1, "").leaving[0].scale, 0.6);
+    assert!(screen.at(2.3, "").leaving.is_empty());
+
+    // The same with a structural animation, where the row could fade by itself but the update is not animated.
+    let mut screen = open(&format!("meta structuralAnimation = 0.2\n{}", source.replace("ROW", "")), 300., 100.);
+    screen.at(1., "");
+    assert_eq!(screen.at(2., "drop").leaving.len(), 1);
+
+    // A row that draws takes its icon with it, as it did.
+    let mut screen = open(&source.replace("ROW", ".background(.card)"), 300., 100.);
+    screen.at(1., "");
+    assert!(screen.at(2., "drop").leaving.is_empty());
+}
+
 // testRemainingKeyedChildrenMoveInsteadOfJumping
 #[test]
 fn the_remaining_keyed_children_move_to_their_new_places() {
