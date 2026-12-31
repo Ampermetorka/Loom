@@ -10,19 +10,6 @@ extension LoomTextEditor {
         _ = edit(.other, replacing: range, with: NSAttributedString(string: ""), checks: true)
     }
 
-    func followDraggedText(editedRange: NSRange, changeInLength delta: Int) {
-        func follow(_ dragged: NSRange) -> NSRange? {
-            LoomTextDrop.range(dragged, afterEditing: editedRange, changeInLength: delta)
-        }
-        if let range = draggedRange {
-            draggedRange = follow(range)
-            if draggedRange == nil { endDrag() }
-        }
-        pendingDrag = pendingDrag.flatMap { pending in
-            follow(pending.range).map { (pending.event, $0, pending.index + $0.location - pending.range.location) }
-        }
-    }
-
     func beginTextDrag(range: NSRange, event: LoomInputEvent) {
         guard viewport != nil else { return }
         draggedRange = range

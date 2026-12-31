@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use loom_runtime::controls::text_drop;
+use loom_runtime::controls::{text_checking::{NOT_FOUND, Span}, text_drop};
 use loom_text_tools::LinkKinds;
 
 pub fn dragged(start: isize, count: usize) -> Option<std::ops::Range<usize>> {
@@ -8,11 +8,79 @@ pub fn dragged(start: isize, count: usize) -> Option<std::ops::Range<usize>> {
     Some(start..start.checked_add(count)?)
 }
 
-pub fn follow_drag(start: usize, count: usize, location: usize, length: usize, delta: isize) -> Option<isize> {
+fn follow_drag(start: usize, count: usize, location: usize, length: usize, delta: isize) -> Option<isize> {
     let old = length.checked_add_signed(delta.checked_neg()?)?;
     let edited = location..location.checked_add(old)?;
     let next = text_drop::follow(start..start.checked_add(count)?, &edited, length)?;
     isize::try_from(next.start).ok()
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EditorPositions {
+    pub anchor: isize,
+    pub head: isize,
+    pub caret: isize,
+    pub press: isize,
+    pub marked: Span,
+    pub saved: Span,
+    pub dragged: Span,
+    pub pending: Span,
+    pub replacement: Span,
+}
+
+impl EditorPositions {
+    pub fn follow(mut self, delta: isize, length: isize, original: isize, external: bool) -> Self {
+        let edit = self.replacement;
+        let shift = |span: Span| {
+            if span.location == NOT_FOUND { return span }
+            let moved = follow_drag(span.location as usize, span.length as usize, edit.location as usize, edit.length as usize, delta);
+            moved.map_or(Span::new(NOT_FOUND, 0), |start| Span::new(start, span.length))
+        };
+        self.dragged = shift(self.dragged);
+        let pressed = self.pending.location;
+        self.pending = shift(self.pending);
+        if self.pending.location != NOT_FOUND {
+            self.press = self.press.saturating_add(self.pending.location.saturating_sub(pressed));
+        }
+        if !external { return self }
+
+        let old_end = edit.end().saturating_sub(delta);
+        let follow = |at: isize| {
+            let moved = if at >= old_end { at.saturating_add(delta) } else if at > edit.location { edit.end() } else { at };
+            moved.clamp(0, length.max(0))
+        };
+        let left = self.anchor.min(self.head);
+        let right = self.anchor.max(self.head);
+        if edit.location < old_end && left < old_end && right > edit.location {
+            self.anchor = edit.end().min(length);
+            self.head = self.anchor;
+        } else {
+            self.anchor = follow(self.anchor);
+            self.head = follow(self.head);
+        }
+        if self.caret >= 0 { self.caret = follow(self.caret) }
+        if original < 0 { return self }
+
+        if self.marked.length > 0 && self.marked.location < old_end && edit.location < self.marked.end() {
+            self.marked = Span::new(NOT_FOUND, 0);
+            return self;
+        }
+        let precedes = old_end <= self.marked.location;
+        let start = if precedes {
+            self.marked.location = self.marked.location.saturating_add(delta);
+            edit.location
+        } else {
+            edit.location.saturating_add(original.saturating_sub(length.saturating_sub(delta)))
+        };
+        self.replacement = Span::new(start, edit.length.saturating_sub(delta)).clamp(original);
+        let start = self.replacement.location;
+        if self.saved.location > start || (precedes && self.saved.location == start) {
+            self.saved.location = self.saved.location.saturating_add(delta).max(start);
+        }
+        self.saved = self.saved.clamp(original.saturating_sub(self.replacement.length).saturating_add(edit.length));
+        self
+    }
 }
 
 pub(crate) fn link_batch(

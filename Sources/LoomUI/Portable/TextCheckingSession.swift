@@ -142,7 +142,7 @@ public struct LoomTextCheckingSession: Equatable {
     }
 }
 
-private extension NSRange {
+extension NSRange {
     var checking: LoomCheckingRange { LoomCheckingRange(location: location, length: length) }
 
     init(_ range: LoomCheckingRange) { self.init(location: range.location, length: range.length) }

@@ -261,6 +261,17 @@ final class TextEditorTests: XCTestCase {
         XCTAssertEqual(editor.allowsAction("undo:"), false)
     }
 
+    func testCancellingMarkedTextKeepsOutsideEditsOnBothSides() {
+        let editor = GridEditor("abcde")
+        editor.select(NSRange(2, 1))
+        editor.mark("日本語", selecting: NSRange(3), replacing: .none)
+        editor.grid.replace(NSRange(5), with: NSAttributedString(string: "🦆"))
+        editor.grid.replace(NSRange(2), with: NSAttributedString(string: "🙂"))
+        editor.cancelComposition()
+        XCTAssertEqual(editor.string, "ab🙂c🦆de")
+        XCTAssertEqual(editor.selection, NSRange(4, 1))
+    }
+
     func testAnOutsideEditMovesTheSelectionAndClearsTheHistory() {
         let editor = GridEditor()
         editor.type("draft")

@@ -2,6 +2,7 @@
 #define LOOM_TEXT_TOOLS_H
 
 #include "loom_bridge.h"
+#include "loom_text_checking.h"
 
 const char *_Nullable loom_editor_command(bool mac, bool windows, uint16_t code, uint8_t letter, uint32_t flags);
 size_t loom_field_key_count(void);
@@ -26,7 +27,11 @@ uint8_t loom_drop_action(bool copy, bool move, bool generic, bool same);
 bool loom_drop_inside(size_t index, intptr_t start, size_t count);
 intptr_t loom_drop_target(size_t index, intptr_t start, size_t count, bool same);
 bool loom_drop_removed(intptr_t start, size_t count, bool moved, size_t length);
-intptr_t loom_drop_follow(size_t start, size_t count, size_t location, size_t length, intptr_t delta);
+typedef struct {
+    intptr_t anchor, head, caret, press;
+    LoomCheckingRange marked, saved, dragged, pending, replacement;
+} LoomEditorPositions;
+LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, intptr_t delta, intptr_t length, intptr_t original, bool external);
 LoomDropTransfer loom_drop_begin(size_t index, intptr_t start, size_t count, bool moving, size_t length);
 LoomDropTransfer loom_drop_reply(LoomDropTransfer step, bool accepted);
 bool loom_text_service(bool sends, bool send_ok, bool returns, bool return_ok, bool selected, bool editable);

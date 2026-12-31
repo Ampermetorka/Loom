@@ -117,58 +117,50 @@ extension LoomTextEditor {
     func processEdit(range: NSRange, delta: Int, characters charactersChanged: Bool, attributes: Bool, report: () -> Void = {}) {
         if charactersChanged {
             characterRevision += 1
-            followDraggedText(editedRange: range, changeInLength: delta)
+            if ownedStorageEdits == 0 || draggedRange != nil || pendingDrag != nil { followEdit(range, delta: delta) }
         }
-        if ownedStorageEdits == 0 { followExternalEdit(range: range, delta: delta, charactersChanged: charactersChanged) }
+        if ownedStorageEdits == 0 { refreshExternalEdit() }
         if charactersChanged || attributes { alignParagraphs(around: range) }
         report()
         guard charactersChanged, isContinuousSpellCheckingEnabled || isGrammarCheckingEnabled || lines.hasFlags || length == 0 else { return }
         textChecking.recordEdit(range: range, delta: delta, textLength: length, in: self)
     }
 
-    func followExternalEdit(range: NSRange, delta: Int, charactersChanged: Bool) {
-        if charactersChanged {
-            closeUndoGroup()
-            history.removeActions(of: self)
-            let replacedEnd = NSMaxRange(range) - delta
-            let length = self.length
-            func follow(_ index: Int) -> Int {
-                let moved = index >= replacedEnd ? index + delta : (index > range.location ? NSMaxRange(range) : index)
-                return min(max(0, moved), length)
-            }
-            let previous = selection
-            let replaced = NSRange(location: range.location, length: replacedEnd - range.location)
-            let overlaps = NSIntersectionRange(previous, replaced).length > 0 || (previous.location > replaced.location && previous.location < replacedEnd)
-            if overlaps {
-                anchor = min(NSMaxRange(range), length)
-                head = anchor
-            } else {
-                anchor = follow(anchor)
-                head = follow(head)
-            }
-            let insideMarked = NSIntersectionRange(markedRange, replaced).length > 0 || (replaced.location > markedRange.location && replaced.location < NSMaxRange(markedRange))
-            if composition != nil, insideMarked {
-                composition = nil
-                markedRange = NSRange(location: NSNotFound, length: 0)
-                compositionWasReplaced = true
-            } else if var original = composition {
-                let text = NSMutableAttributedString(attributedString: original.text)
-                let precedes = replacedEnd <= markedRange.location
-                let location = precedes ? range.location : range.location + text.length - (length - delta)
-                let start = min(max(0, location), text.length)
-                text.replaceExactly(in: NSRange(location: start, length: min(replaced.length, text.length - start)), with: lines.text.attributedSubstring(from: range))
-                if original.selection.location > start || (precedes && original.selection.location == start) {
-                    original.selection.location = max(start, original.selection.location + delta)
-                }
-                original.selection.length = min(original.selection.length, text.length - original.selection.location)
-                if precedes { markedRange.location += delta }
-                original.text = text
-                composition = original
-            }
-            if let drop = dropCaretIndex { dropCaretIndex = follow(drop) }
-            upstreamIndex = nil
-            verticalGoal = nil
+    private func followEdit(_ range: NSRange, delta: Int) {
+        let none = NSRange(location: NSNotFound, length: 0)
+        let positions = LoomEditorPositions(anchor: anchor, head: head, caret: dropCaretIndex ?? -1, press: pendingDrag?.index ?? 0,
+                                           marked: markedRange.checking, saved: (composition?.selection ?? none).checking,
+                                           dragged: (draggedRange ?? none).checking, pending: (pendingDrag?.range ?? none).checking, replacement: range.checking)
+        let next = loom_editor_follow(positions, delta, length, composition?.text.length ?? -1, ownedStorageEdits == 0)
+        if draggedRange != nil {
+            draggedRange = next.dragged.location == NSNotFound ? nil : NSRange(next.dragged)
+            if draggedRange == nil { endDrag() }
         }
+        if let pending = pendingDrag {
+            pendingDrag = next.pending.location == NSNotFound ? nil : (pending.event, NSRange(next.pending), next.press)
+        }
+        guard ownedStorageEdits == 0 else { return }
+        closeUndoGroup()
+        history.removeActions(of: self)
+        (anchor, head) = (next.anchor, next.head)
+        if let original = composition {
+            markedRange = NSRange(next.marked)
+            if markedRange.location == NSNotFound {
+                composition = nil
+                compositionWasReplaced = true
+            } else {
+                let text = NSMutableAttributedString(attributedString: original.text)
+                text.replaceExactly(in: NSRange(next.replacement), with: lines.text.attributedSubstring(from: range))
+                composition?.text = text
+                composition?.selection = NSRange(next.saved)
+            }
+        }
+        if dropCaretIndex != nil { dropCaretIndex = next.caret }
+        upstreamIndex = nil
+        verticalGoal = nil
+    }
+
+    private func refreshExternalEdit() {
         paintIsCurrent = false
         needsFullRedraw = true
         guard !externalRefreshPending else { return }

@@ -1,8 +1,10 @@
 use super::{
-    loom_drag_offer, loom_drop_action, loom_drop_follow, loom_drop_inside, loom_drop_removed,
+    loom_drag_offer, loom_drop_action, loom_editor_follow, loom_drop_inside, loom_drop_removed,
     loom_text_service,
 };
 use loom_runtime::controls::text_drop::DragOffer;
+use loom_runtime::controls::text_checking::{NOT_FOUND, Span};
+use crate::text_tools::EditorPositions;
 
 #[test]
 fn only_a_place_within_the_dragged_text_is_inside() {
@@ -42,13 +44,52 @@ fn a_read_only_editor_offers_only_a_copy() {
 
 #[test]
 fn dragged_text_follows_edits_around_it_and_is_lost_when_edited() {
-    let start = |location, length, delta| loom_drop_follow(4, 3, location, length, delta);
+    let start = |location, length, delta| {
+        let state = EditorPositions {
+            dragged: Span::new(4, 3),
+            pending: Span::new(4, 3),
+            press: 5,
+            replacement: Span::new(location, length),
+            ..Default::default()
+        };
+        let next = loom_editor_follow(state, delta, 10, -1, false);
+        assert_eq!(next.dragged, next.pending);
+        if next.dragged.location == NOT_FOUND { return -1 }
+        assert_eq!(next.press, next.pending.location + 1);
+        next.dragged.location
+    };
     assert_eq!(start(0, 2, 2), 6);
     assert_eq!(start(1, 0, -2), 2);
     assert_eq!(start(4, 1, 1), 5);
     assert_eq!(start(7, 5, 5), 4);
     assert!(start(5, 1, 1) < 0);
     assert!(start(3, 1, -1) < 0);
+}
+
+#[test]
+fn outside_changes_preserve_direction_and_only_collapse_overlapping_selections() {
+    let state = EditorPositions { anchor: 7, head: 3, caret: 5, replacement: Span::new(4, 2), ..Default::default() };
+    let inserted = loom_editor_follow(state, 2, 10, -1, true);
+    assert_eq!((inserted.anchor, inserted.head, inserted.caret), (9, 3, 7));
+    let replaced = loom_editor_follow(state, -1, 7, -1, true);
+    assert_eq!((replaced.anchor, replaced.head, replaced.caret), (6, 6, 6));
+    let caret = EditorPositions { anchor: 5, head: 5, ..state };
+    assert_eq!(loom_editor_follow(caret, -1, 7, -1, true).head, 6);
+}
+
+#[test]
+fn composition_keeps_edits_on_both_sides_and_discards_an_interior_insertion() {
+    let state = EditorPositions { marked: Span::new(2, 3), saved: Span::new(2, 1), ..Default::default() };
+    let insert = |at| loom_editor_follow(EditorPositions { replacement: Span::new(at, 2), ..state }, 2, 9, 5, true);
+    let before = insert(2);
+    assert_eq!(before.marked, Span::new(4, 3));
+    assert_eq!(before.saved, Span::new(4, 1));
+    assert_eq!(before.replacement, Span::new(2, 0));
+    let after = insert(5);
+    assert_eq!(after.marked, state.marked);
+    assert_eq!(after.saved, state.saved);
+    assert_eq!(after.replacement, Span::new(3, 0));
+    assert_eq!(insert(3).marked.location, NOT_FOUND);
 }
 
 #[test]
