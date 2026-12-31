@@ -367,11 +367,15 @@ fn character(entity: &str) -> Option<char> {
 
 fn normalize_space(raw: &[u8]) -> Cow<'_, [u8]> {
     if raw.iter().any(|&b| b != b' ' && is_space(b)) {
-        Cow::Owned(
-            raw.iter()
-                .map(|&b| if is_space(b) { b' ' } else { b })
-                .collect(),
-        )
+        let mut out = Vec::with_capacity(raw.len());
+        let mut bytes = raw.iter().copied().peekable();
+        while let Some(b) = bytes.next() {
+            if b == b'\r' {
+                bytes.next_if_eq(&b'\n');
+            }
+            out.push(if is_space(b) { b' ' } else { b });
+        }
+        Cow::Owned(out)
     } else {
         Cow::Borrowed(raw)
     }
@@ -593,6 +597,12 @@ impl<'a> Reader<'a> {
                     source.text(from, i)
                 } else {
                     let normal = normalize_space(&bytes[from..i]);
+                    let folded = i - from - normal.len();
+                    attrs.folded_bytes += if known == Some(Name::Style) {
+                        2 * folded
+                    } else {
+                        folded
+                    };
                     let mut out = String::new();
                     self.decoded(&normal, 0, &mut out)?;
                     Text::from(out)
@@ -742,6 +752,24 @@ pub(crate) fn parse(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn attribute_selectors_match_across_xml_line_endings() {
+        let fill = |gap: &str| {
+            let svg = format!(
+                "<svg viewBox='0 0 10 10'><style>[class='status active']{{fill:red}}</style>\
+                 <rect class='status{gap}active' width='8' height='8'/></svg>"
+            );
+            let vector = crate::compile(&svg, &crate::Limits::APP).unwrap().vector;
+            vector.nodes.iter().find(|n| !n.group).unwrap().fill
+        };
+        for gap in ["\n", "\r", "\t", "\r\n"] {
+            assert_eq!(fill(gap), crate::vector::Paint::Color(0xff00_00ff));
+        }
+        for gap in ["  ", "\r\n\n", "&#13;&#10;"] {
+            assert_eq!(fill(gap), crate::vector::Paint::Color(0x0000_00ff));
+        }
+    }
+
     #[test]
     fn the_language_of_an_element_is_read_once() {
         let source = r#"<svg><g systemLanguage="fr, en"/></svg>"#;

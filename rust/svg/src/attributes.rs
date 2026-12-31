@@ -241,6 +241,7 @@ impl<'a> Others<'a> {
 #[derive(Default)]
 pub(crate) struct Attributes<'a> {
     present: u64,
+    pub folded_bytes: usize,
     values: Vec<(Name, Text<'a>)>,
     pub others: Others<'a>,
 }
@@ -251,6 +252,7 @@ impl Clone for Attributes<'_> {
         values.extend(self.values.iter().cloned());
         Self {
             present: self.present,
+            folded_bytes: self.folded_bytes,
             values,
             others: self.others.clone(),
         }
@@ -287,7 +289,12 @@ impl<'a> Attributes<'a> {
     pub fn steps(&self, extra: usize) -> usize {
         let known: usize = self.values.iter().map(|(_, v)| 1 + v.len()).sum();
         let others: usize = self.others.iter().map(|(k, v)| 1 + k.len() + v.len()).sum();
-        1 + ((extra + known + others + self.get(Name::Style).map_or(0, str::len)) >> 2)
+        1 + ((extra
+            + self.folded_bytes
+            + known
+            + others
+            + self.get(Name::Style).map_or(0, str::len))
+            >> 2)
     }
 
     pub fn get(&self, name: Name) -> Option<&str> {
