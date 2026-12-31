@@ -1944,6 +1944,58 @@ fn the_direct_mac_host_returns_short_pages_to_the_top_and_keeps_real_travel() {
 }
 
 #[test]
+fn the_direct_mac_host_hands_off_pinned_rows_and_commits_once_on_release() {
+    let page = PointerPage::at_size(r#"
+        state result = ""
+        ScrollView {
+            List(spacing: 0) {
+                Rect().frame(height: 20).fillWidth()
+                for row in ["a", "b", "c", "pending"] key row {
+                    Rect().fill(.accent).frame(height: 60).fillWidth().id(row).moveDisabled(row == "pending")
+                }.rowHeight(60).onMove { result = result + "\(from)>\(to)" }
+            }
+        }.fillWidth().fillHeight()
+    "#, 0, [300, 320], 1., (1 << 24) | (1 << 25));
+    motion_tests::hosted(page.0);
+    let moving = || {
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let guard = handle.lock().unwrap();
+        let page = &guard.as_ref().unwrap().page;
+        (page.lifted_row_hole(), page.host_motion_schedule().0)
+    };
+    let result = || ask(page.0, &[text("read"), int(0)]).unwrap();
+    let display = crate::mac_display::open_with_controls(true).id;
+    let handoff = || {
+        let shown = crate::border::loom_ca_present(display, page.0, 2., 0, Some(crate::mac_display::slide_tests::accept), 0.);
+        assert_ne!(shown, crate::FAILED);
+        assert_eq!(shown & 4, 0, "a native row flight must not keep the display link running");
+    };
+    page.send_at(0, [150., 50.], &[int(1)], 2.);
+    page.send_at(6, [150., 120.], &[int(3)], 2.1);
+    assert_eq!(moving(), (Some(1), false));
+    handoff();
+    assert!(crate::mac_display::painted_tracks(page.0).contains(&6));
+    page.send_at(6, [150., 232.], &[int(3)], 2.35);
+    assert_eq!(moving(), (Some(2), false));
+    assert_eq!(result(), text(""));
+    page.send_at(1, [150., 232.], &[vec![0], vec![1]], 2.62);
+    assert_eq!(moving(), (None, false));
+    assert_eq!(result(), text("0>2"));
+    handoff();
+    let tracks = crate::mac_display::painted_tracks(page.0);
+    assert!(tracks.contains(&6), "{tracks:?}");
+    super::advance_display(page.0, 3.).unwrap();
+    assert_eq!(result(), text("0>2"));
+    assert!(!crate::mac_display::painted_tracks(page.0).contains(&6));
+    page.send_at(0, [150., 50.], &[int(1)], 4.);
+    page.send_at(6, [150., 120.], &[int(3)], 4.1);
+    page.send_at(1, [150., 120.], &[vec![0], vec![2]], 4.2);
+    assert_eq!(moving(), (None, false));
+    assert_eq!(result(), text("0>2"));
+    assert!(crate::free(display));
+}
+
+#[test]
 fn the_direct_mac_host_holds_one_row_and_plays_its_release_on_the_display() {
     let page = PointerPage::at_size(r#"
         state picked = ""

@@ -78,6 +78,7 @@ pub struct Surface {
     pub accessibility: bool,
     pub rests: bool,
     pub host_window_input: bool,
+    pub host_row_tracks: bool,
 }
 
 pub struct HostPlacement {
@@ -1812,7 +1813,13 @@ impl<'doc> Page<'doc> {
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
             self.session.next_frame(self.surface.now),
-            scene.and_then(|s| s.next(self.surface.now, turns)),
+            scene.and_then(|s| {
+                if self.surface.host_row_tracks && self.layout.plays_row_tracks() && !self.layout.has_entrances() && !s.exits.is_leaving() {
+                    wake.map(|delay| crate::display::next_frame(self.surface.now, delay))
+                } else {
+                    s.next(self.surface.now, turns)
+                }
+            }),
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
             self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),

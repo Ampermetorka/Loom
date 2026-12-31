@@ -436,7 +436,7 @@ pub(super) enum MacPageException {
     PathText,
     SnapshotFlight,
     SectionControllers,
-    RowInteraction,
+    PinnedHeader,
     BackdropSurface,
     ShaderSource,
     Simulation,
@@ -445,7 +445,7 @@ pub(super) enum MacPageException {
 
 pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_WORDS]) -> Option<MacPageException> {
     use MacPageException::*;
-    use loom_compiler::PropKey::{AlongPath, Audio, Backdrop, ContentType, Game, GlassGroup, OnFlight, OnMove, Physics,
+    use loom_compiler::PropKey::{AlongPath, Audio, Backdrop, ContentType, Game, GlassGroup, OnFlight, Physics,
         Rich, RowPin, SecretField, SecretFormat, SecretText, Secure, Shader, SnapshotSource, Sound};
     use loom_runtime::layout::tree::Kind;
     let has = |kind: Kind| usage[kind as usize / 32] & (1 << (kind as usize % 32)) != 0;
@@ -477,7 +477,7 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     {
         return Some(SectionControllers);
     }
-    if uses(OnMove) || uses(RowPin) { return Some(RowInteraction); }
+    if uses(RowPin) { return Some(PinnedHeader); }
     if uses(Backdrop) || uses(GlassGroup) { return Some(BackdropSurface); }
     if uses(Shader) { return Some(ShaderSource); }
     if has(Kind::Scene3D) || has(Kind::Particles) || uses(Physics) || uses(Game) { return Some(Simulation); }

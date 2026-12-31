@@ -366,6 +366,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         collecting_pins: false,
         rests: flags & 256 != 0,
         host_window_input: flags & 16777216 != 0,
+        host_row_tracks: flags & (1 << 25) != 0,
         fields: fields(value, flags & 128 != 0)?,
         indicator: indicator(value)?,
         row_keep: match row_keep {

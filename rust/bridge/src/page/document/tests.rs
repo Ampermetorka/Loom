@@ -223,7 +223,7 @@ fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
     assert_eq!(exception("Button(\"Close\") {}.glass(radius: 18, interactive: true)"), Some(BackdropSurface));
     assert_eq!(exception(r#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), Some(BackdropSurface));
     assert_eq!(exception("meta sections = \"tabs\"\nText(\"title\")"), Some(SectionControllers));
-    assert_eq!(exception("state rows = [1]\nList { for r in rows key r { Text(\"row\") }.onMove { rows = [] } }"), Some(RowInteraction));
+    assert_eq!(exception("state rows = [1]\nList { for r in rows key r { Text(\"row\") }.onMove { rows = [] } }"), None);
 }
 
 #[test]
