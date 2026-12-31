@@ -591,6 +591,32 @@ Physics(gravity: [0, 0], bounds: false, world: [1000, 200], camera: .follow("her
 }
 
 #[test]
+fn a_follow_camera_keeps_the_last_view_until_the_new_target_appears() {
+    let mut page = stage(
+        r##"
+state next = false
+state ready = false
+Physics(bounds: false, camera: .follow(next ? "ball" : "hero", zoom: 2), tickHz: 15) {
+    Rectangle().fill("#ff0000").frame(width: 10, height: 10).offset(x: 135, y: 45).body(.static).id("hero")
+    if ready {
+        Rectangle().fill("#00ff00").frame(width: 10, height: 10).offset(x: 295, y: 45).id("ball")
+    }
+}.frame(width: 200, height: 100).id("world")
+"##,
+        Trust::Untrusted,
+        200.,
+        100.,
+    );
+    page.run(2, 15.);
+    close(page.drawn("hero")[0], 100., 0.01);
+    page.set("next", Input::Bool(true));
+    close(page.drawn("hero")[0], 100., 0.01);
+    assert_eq!(camera(&page, "world")[2], 2.);
+    page.set("ready", Input::Bool(true));
+    close(page.drawn("ball")[0], 100., 0.01);
+}
+
+#[test]
 fn a_camera_keeps_its_point_in_the_middle_of_a_resized_view() {
     for paused in [true, false] {
         let mut page = opened(

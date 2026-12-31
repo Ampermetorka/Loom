@@ -151,17 +151,20 @@ impl CameraState {
             self.shown = None;
             return;
         };
-        let c = Camera::new(options, world, &mut self.rig);
-        self.rig.seed(seed);
         let restart = self
             .camera
             .as_ref()
-            .is_none_or(|old| old.target != c.target);
-        let moved = self.camera.as_ref().and_then(|c| c.fixed) != c.fixed;
-        if restart || moved {
-            self.shown = None
+            .is_none_or(|old| old.target != options.target);
+        if restart {
+            self.rig = CameraRig::default();
         }
+        let c = Camera::new(options, world, &mut self.rig);
+        self.rig.seed(seed);
+        let moved = self.camera.as_ref().and_then(|c| c.fixed) != c.fixed;
         self.camera = Some(c);
+        if (restart || moved) && self.target(size, position).is_some() {
+            self.shown = None;
+        }
         self.place(size, position, restart || moved && paused, moved);
     }
     fn target(&self, size: Point, position: Option<Point>) -> Option<[f32; 3]> {
@@ -222,7 +225,9 @@ impl CameraState {
     ) -> Option<CameraView> {
         let c = self.camera.as_ref()?;
         if !self.rig.started() {
-            let p = self.target(size, position)?;
+            let Some(p) = self.target(size, position) else {
+                return self.shown;
+            };
             self.rig.view_half = c.half(size);
             self.rig.reset(p);
         }

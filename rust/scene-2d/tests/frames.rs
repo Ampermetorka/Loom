@@ -112,6 +112,29 @@ fn testWorldSizeMustBePositiveAndIsBounded() {
     }
 }
 #[test]
+fn follow_waits_for_the_new_target_and_starts_at_its_first_position() {
+    let mut camera = CameraState::default();
+    let size = [320., 180.];
+    let hero = Some([240., 90.]);
+    let follow = |target| {
+        Some(CameraOptions {
+            target,
+            ..Default::default()
+        })
+    };
+    camera.configure(follow("hero"), None, size, 1, false, hero);
+    let first = camera.show(1., size, hero, 1.).unwrap();
+    camera.configure(follow("hero"), None, size, 1, false, None);
+    assert_eq!(camera.show(1., size, None, 1.), Some(first));
+
+    camera.configure(follow("ball"), None, size, 1, false, None);
+    assert_eq!(camera.show(1., size, None, 1.), Some(first));
+    let ball = [720., 120.];
+    camera.step(1. / 60., size, Some(ball), [0.; 2]);
+    assert_eq!(camera.show(0., size, Some(ball), 1.).unwrap().center, ball);
+}
+
+#[test]
 fn testCameraViewMapsPointsBothWays() {
     let view = CameraView {
         center: [100., 50.],
