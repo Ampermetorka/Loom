@@ -10,6 +10,7 @@ use super::theme::{Ink, Theme};
 use super::timing::{self, MotionLimits};
 use super::wallpaper::Wallpaper;
 use crate::layout::page::input;
+use crate::controls::field_label::{SECRET_FIELD, SECRET_TEXT};
 use crate::layout::style::{Input, or};
 use crate::layout::tree::Kind;
 use crate::model::Value;
@@ -1325,7 +1326,7 @@ impl Effects {
                 | key::COLOR_ANIMATION
                 | key::GAME
                 | key::PHYSICS | key::BODY | key::JOINT
-                | key::PREVENTS_CAPTURE
+                | key::PREVENTS_CAPTURE | SECRET_FIELD | SECRET_TEXT
                 | key::LOADING
                 | key::ALONG_PATH
                 | key::ROLL
@@ -1357,6 +1358,7 @@ impl Effects {
             key::BLUR => or(value.finite(), 0.0) > 0.0,
             key::TIME_OFFSET => or(value.finite(), 0.0) != 0.0,
             key::MASK_CONTENT | key::PREVENTS_CAPTURE => value.truthy(),
+            SECRET_FIELD | SECRET_TEXT => value.text().is_none_or(|name| !name.is_empty()),
             key::LOADING => kind == Kind::SearchField && value.truthy(),
             key::BENDS_BOTTOM => kind == Kind::Scroll && value.truthy(),
             key::BACKFACE => !value.truthy(),
@@ -1722,7 +1724,8 @@ impl Effects {
                 key::ROLL if matches!((kind, prop.value), (Kind::Text, Value::Record(_))) => {
                     found.extra_mut().text_roll = Some(Box::new(super::text_roll::Spec::read(&fields)?));
                 }
-                key::PREVENTS_CAPTURE => found.guarded = value.truthy(),
+                key::PREVENTS_CAPTURE => found.guarded |= value.truthy(),
+                SECRET_FIELD | SECRET_TEXT => found.guarded |= value.text().is_none_or(|name| !name.is_empty()),
                 key::LOADING => found.loading = kind == Kind::SearchField && value.truthy(),
                 key::BENDS_BOTTOM => found.bends_bottom = kind == Kind::Scroll && value.truthy(),
                 key::BACKFACE => found.one_sided = !value.truthy(),

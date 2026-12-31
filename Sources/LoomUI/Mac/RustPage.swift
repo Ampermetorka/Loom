@@ -660,25 +660,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         switch kind {
         case 0, 1, 10, 25: return textSystem.measurement(kind, request, keeping: keptSpans)
         case 18: return [LoomGlassWaves.available && LoomGlassWaves.enabled() ? 1 : 0]
-        case 14, 17, 19:
-            var style = Style()
-            let hit = kind == 14 ? nil : request.rect()
-            guard let leaf = request.readLeaf(into: &style), hit != nil || style.rawText.utf16.count <= 128 else { return nil }
-            let box = view.textSystem.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: hit?.width ?? .greatestFiniteMagnitude)
-            if let hit {
-                let o = TextLayer.origin(box, bounds: hit, inset: Insets(), align: style.pageTextFlow.align)
-                let p = CGPoint(x: hit.minX - o.x, y: hit.minY - o.y), hidden = box.spoiler(at: p)
-                if kind == 17 { return [hidden ? 1 : 0] }
-                let actions = box.actions.enumerated().map { index, action -> Value in
-                    let frames = box.actionRects(index).map { Value.list([.double($0.minX), .double($0.minY), .double($0.width), .double($0.height)]) }
-                    return .list([.bool(action.range == nil), .string(action.id), action.payload, .string(action.cursor), .list(frames)])
-                }
-                let geometry: Value = actions.isEmpty ? .null : .list([.double(o.x), .double(o.y), .list(actions)])
-                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, geometry])).bytes
-            }
-            guard let line = box.lines.first, let origin = box.origins.first else { return nil }
-            let offsets = (0 ..< box.string.length).map { Value.double(Double(line.caret(at: $0).primary)) }
-            return LoomRustPacket(.list([.double(box.size.width), .double(box.size.height), .double(origin.x), .list(offsets)])).bytes
+        case 14, 17, 19: return textSystem.measurement(kind, request)
         case 5:
             guard let width = request.double(), let height = request.double(), let id = request.integer(8), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)

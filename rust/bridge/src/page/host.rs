@@ -51,6 +51,7 @@ pub(super) const HOSTED_ACTIONS: u32 = 26;
 pub(super) const FORMATTED: u32 = 21;
 const GRADIENT_COLORS: u32 = 24;
 pub(super) const LINE_CARETS: u32 = 14;
+pub(super) const TEXT_ROWS: u32 = 28;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
 pub(super) const CONTROL_RESOURCE: u32 = 1 << 30;
@@ -791,6 +792,13 @@ pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, p
     let mut bytes = Vec::new();
     let indent = phase.map(|x| (216, Value::Double(x)));
     append_rows(page.session, instance, Some((text, None)), indent, false, Rows::Counter, &mut bytes)?;
+    Some(bytes)
+}
+
+pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area: loom_runtime::model::Frame) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for value in [area.x, area.y, area.width, area.height] { bytes.extend_from_slice(&value.to_le_bytes()); }
+    append_rows(page.session, instance, Some((text, None)), None, false, Rows::Counter, &mut bytes)?;
     Some(bytes)
 }
 

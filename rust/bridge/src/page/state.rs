@@ -636,6 +636,17 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => false,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;
+                    if live.display_link {
+                        match event {
+                            Control::MovePress { point, .. } if live.pressed_search.is_none() => {
+                                changed |= super::interaction::select_to(live, point, surface).is_some();
+                            }
+                            Control::Release { .. } | Control::CancelPress => {
+                                if let Some(typing) = live.page.typing() { typing.release_press(); }
+                            }
+                            _ => {}
+                        }
+                    }
                     live.page.miss_layers(Vec::new());
                     if let Some((window, topmost)) = policy {
                         live.page.check_press_target(window, topmost);
@@ -846,6 +857,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let shown = live.page.snapshot().ok()?;
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;
+                    }
+                    if live.display_link && super::interaction::mark_field(live).is_none() {
+                        live.page.mark_text(None, Vec::new());
                     }
                     if let Some(settings) = pins { pins::render(live, surface, settings, &mut layers)?; }
                 }

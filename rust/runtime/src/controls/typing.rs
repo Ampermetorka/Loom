@@ -639,7 +639,8 @@ impl Typing {
                     }
                     _ => {}
                 }
-                let Some(command) = editor_command(system, code, letter, flags) else {
+                let selector = letter.filter(|name| code == u16::MAX && name.ends_with(':'));
+                let Some(command) = selector.or_else(|| editor_command(system, code, letter, flags)) else {
                     out.handled = false;
                     return Ok(out);
                 };

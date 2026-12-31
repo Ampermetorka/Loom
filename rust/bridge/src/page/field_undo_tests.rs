@@ -45,6 +45,11 @@ fn a_word_goes_with_the_space_behind_it_on_windows_only() {
         "state note = \"one two three\"\nSearchField(\"Note\", text: $note).frame(width: 200)",
     );
     let is_windows = cfg!(windows);
+    if cfg!(target_os = "macos") {
+        type_field(id, Typed::Select([0, 0]));
+        key(id, 124, None, COMMAND);
+        assert_eq!(shown(id).1.end, 13);
+    }
     type_field(id, Typed::Select([0, 0]));
     key(id, 124, None, WORD);
     assert_eq!(shown(id).1.end, if is_windows { 4 } else { 3 });

@@ -243,7 +243,9 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
 }
 
-extension LoomMacPageView: NSTextInputClient {
+extension LoomMacPageView: NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
+    var isEditable: Bool { editing != nil }
+
     @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
         guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor),
               let flags = reply.byte() else { return false }
@@ -271,6 +273,47 @@ extension LoomMacPageView: NSTextInputClient {
         } else { super.keyDown(with: event) }
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self, event.modifierFlags.contains(.command), let edit = editing else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let letter = event.charactersIgnoringModifiers.map(LoomApp.Value.string) ?? .null
+        if send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    @discardableResult private func command(_ selector: Selector) -> Bool {
+        guard let edit = editing else { return false }
+        let name = NSStringFromSelector(selector)
+        switch name {
+        case "insertTab:", "insertBacktab:": return send([.int(5), .bool(name == "insertTab:")])
+        case "paste:", "pasteAsPlainText:":
+            guard let text = LoomHostPasteboard.text else { return false }
+            return send([.int(13), .string(text)], editor: edit.id)
+        default:
+            return send([.int(11), .string(""), .string(name), .int(0)], editor: edit.id)
+        }
+    }
+
+    override func doCommand(by selector: Selector) {
+        if !command(selector) { super.doCommand(by: selector) }
+    }
+    override func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
+        command(action) || super.tryToPerform(action, with: object)
+    }
+    func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        guard let selector = item.action, let id = editing?.id else { return false }
+        var reply = session.handle?.observe([.string("editing"), id, .string(NSStringFromSelector(selector))])
+        return reply?.byte() == 1
+    }
+    @objc func cut(_ sender: Any?) { command(#selector(cut(_:))) }
+    @objc func copy(_ sender: Any?) { command(#selector(copy(_:))) }
+    @objc func paste(_ sender: Any?) { command(#selector(paste(_:))) }
+    @objc func undo(_ sender: Any?) { command(#selector(undo(_:))) }
+    @objc func redo(_ sender: Any?) { command(#selector(redo(_:))) }
+    @objc(delete:) func deleteSelection(_ sender: Any?) { command(#selector(deleteSelection(_:))) }
+    override func selectAll(_ sender: Any?) { command(#selector(selectAll(_:))) }
+
     private func edit(_ raw: Any, _ range: NSRange, marking selected: NSRange? = nil) {
         defer { if selected == nil { composition = nil } }
         guard let text = raw as? String ?? (raw as? NSAttributedString)?.string, let id = editing?.id,
@@ -297,15 +340,20 @@ extension LoomMacPageView: NSTextInputClient {
     func markedRange() -> NSRange { ranges?.marked ?? NSRange(location: NSNotFound, length: 0) }
     func selectedRange() -> NSRange { ranges?.selected ?? NSRange(location: NSNotFound, length: 0) }
     func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
-        guard var reply = editing?.body, let text = reply.text(), reply.count() == 0, let span = Range(range),
-              span.upperBound <= text.utf16.count else { return nil }
-        return NSAttributedString(string: (text as NSString).substring(with: range))
+        guard let id = editing?.id, let span = Range(range),
+              var reply = session.handle?.observe([.string("editing"), id, .string("substring"), .int(span.lowerBound), .int(span.upperBound)]),
+              let location = reply.count(), let length = reply.count(), let text = reply.text() else { return nil }
+        actualRange?.pointee = NSRange(location: location, length: length)
+        return NSAttributedString(string: text)
     }
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard let window, let span = Range(range), let id = editing?.id, let handle = session.handle else { return .zero }
         var reply = handle.observe([.string("editing"), id, .int(span.lowerBound), .int(span.upperBound)])
         if reply == nil { reply = handle.observe([.string("editing"), id, .string("bounds")]) }
         guard let box = reply?.rect() else { return .zero }
+        if let start = reply?.count(), let length = reply?.count() {
+            actualRange?.pointee = NSRange(location: start, length: length)
+        } else { actualRange?.pointee = range }
         return window.convertToScreen(convert(box, to: nil))
     }
     func characterIndex(for screenPoint: NSPoint) -> Int {

@@ -161,6 +161,80 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectPageHidesSecretAndProtectedGroupsWithoutAShield() throws {
+        let document = try LoomCompiler.compile("""
+            VStack {
+                TextField("Password").secretField("pin").frame(width: 200, height: 30)
+                Text("Private").preventsCapture()
+                Text("Public")
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "protected"
+        let app = LoomApplicationPage(id: "protected", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        func guarded(_ layer: CALayer) -> Int {
+            if NSStringFromClass(type(of: layer)).hasSuffix("LoomProtectedLayer") {
+                XCTAssertTrue(layer.isHidden)
+                return 1
+            }
+            return layer.sublayers?.reduce(0) { $0 + guarded($1) } ?? 0
+        }
+        XCTAssertEqual(guarded(try XCTUnwrap(host.layer)), 2)
+    }
+
+    @available(macOS 14.0, *)
+    func testMacPageInputClientRangesCommandsAndGeometry() throws {
+        let document = try LoomCompiler.compile("""
+            state name = ""
+            TextField("Name", text: $name).id("name").frame(width: 230, height: 40)
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "edit"
+        let app = LoomApplicationPage(id: "edit", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 80), trust: .app)
+        let field = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: field.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = field
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertTrue(field.send([.int(16), .string("name"), .int(0)]))
+        let current = NSRange(location: NSNotFound, length: 0)
+        field.insertText(NSAttributedString(string: "abc👋"), replacementRange: current)
+        field.setMarkedText("漢", selectedRange: NSRange(location: 0, length: 1), replacementRange: NSRange(location: 1, length: 1))
+        XCTAssertEqual(field.markedRange(), NSRange(location: 1, length: 1))
+        field.unmarkText()
+        var actual = current
+        let part = field.attributedSubstring(forProposedRange: NSRange(location: 1, length: 32), actualRange: &actual)
+        XCTAssertEqual(part?.string, "漢c👋")
+        XCTAssertEqual(actual, NSRange(location: 1, length: 4))
+        field.layoutSubtreeIfNeeded()
+        let region = field.firstRect(forCharacterRange: NSRange(location: 0, length: 1), actualRange: &actual)
+        XCTAssertEqual(actual, NSRange(location: 0, length: 1))
+        XCTAssertGreaterThan(region.width, 1)
+        XCTAssertLessThan(region.width, 30)
+        XCTAssertGreaterThan(region.height, 1)
+        XCTAssertEqual(field.characterIndex(for: CGPoint(x: region.maxX, y: region.midY)), 1)
+        field.selectAll(nil)
+        XCTAssertEqual(field.selectedRange(), NSRange(location: 0, length: 5))
+        field.insertText("testing", replacementRange: current)
+        field.doCommand(by: #selector(NSResponder.moveLeftAndModifySelection(_:)))
+        XCTAssertEqual(field.selectedRange(), NSRange(location: 6, length: 1))
+        field.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        XCTAssertEqual(field.session.value(of: "name"), .string("testin"))
+        field.undo(nil)
+        XCTAssertEqual(field.session.value(of: "name"), .string("testing"))
+        field.redo(nil)
+        XCTAssertEqual(field.session.value(of: "name"), .string("testin"))
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""

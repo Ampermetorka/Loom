@@ -33,6 +33,40 @@ extension TextSystem: LoomRustMeasurer {
             guard let height = request.double(), let leaf = request.hostedLeaf() else { return nil }
             if leaf.kind != .textField { _ = measureText(leaf, maxWidth: .greatestFiniteMagnitude) }
             return (leaf.kind == .textField ? fieldBaseline(leaf, height: height) : firstBaseline(leaf)).map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
+        case 14, 17, 19, 28:
+            var style = Style()
+            let hit = kind == 17 || kind == 19 ? request.rect() : nil
+            let area = kind == 28 ? request.rect() : nil
+            guard let leaf = request.readLeaf(into: &style) else { return nil }
+            guard hit != nil || style.rawText.utf16.count <= (area == nil ? 128 : 4096) else { return nil }
+            let box = self.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: hit?.width ?? area?.width ?? .greatestFiniteMagnitude)
+            if let hit {
+                let o = TextLayer.origin(box, bounds: hit, inset: Insets(), align: style.pageTextFlow.align)
+                let p = CGPoint(x: hit.minX - o.x, y: hit.minY - o.y), hidden = box.spoiler(at: p)
+                if kind == 17 { return [hidden ? 1 : 0] }
+                let actions = box.actions.enumerated().map { index, action -> Value in
+                    let frames = box.actionRects(index).map { Value.list([.double($0.minX), .double($0.minY), .double($0.width), .double($0.height)]) }
+                    return .list([.bool(action.range == nil), .string(action.id), action.payload, .string(action.cursor), .list(frames)])
+                }
+                let geometry: Value = actions.isEmpty ? .null : .list([.double(o.x), .double(o.y), .list(actions)])
+                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, geometry])).bytes
+            }
+            if let area {
+                let offset = TextLayer.origin(box, bounds: area, inset: Insets(), align: style.pageTextFlow.align)
+                let rows: [Value] = zip(box.lines, box.origins).map { line, origin in
+                    let range = line.characterRange
+                    let places = (range.location ... NSMaxRange(range)).map { unit in
+                        Value.double(area.minX + offset.x + origin.x + line.caret(at: unit).primary)
+                    }
+                    let metrics = line.metrics
+                    return .list([.int(range.location), .double(area.minY + offset.y + origin.y - metrics.ascent),
+                                  .double(metrics.ascent + metrics.descent), .list(places)])
+                }
+                return LoomRustPacket(.list(rows)).bytes
+            }
+            guard let line = box.lines.first, let origin = box.origins.first else { return nil }
+            let offsets = (0 ..< box.string.length).map { Value.double(Double(line.caret(at: $0).primary)) }
+            return LoomRustPacket(.list([.double(box.size.width), .double(box.size.height), .double(origin.x), .list(offsets)])).bytes
         case 25:
             var style = Style()
             guard let area = request.rect(), let bytes = request.counts(), bytes.count.isMultiple(of: 2),

@@ -3412,6 +3412,21 @@ impl Presenter {
                 node = wrapper;
             }
             let progress = slider_linear && matches!(cmd.step, Step::Fill { .. }) && groups.last()?.0 == i + 1;
+            if labels.as_ref().is_some_and(|l| l.direct)
+                && matches!(cmd.step, Step::Content(Op::Text { .. }) | Step::Control { kind: Kind::SearchField | Kind::TokenField, .. })
+                && let Some(mark) = s.layout.marked_text(cmd.element)
+            {
+                let origin = frame_on_page(&s.layout.layout.tree, cmd.element);
+                for rect in s.layout.marked_rects(cmd.element) {
+                    let mut color = s.layout.theme.token("accent");
+                    if mark.from != mark.to && rect.height > 1. { color[3] *= 0.25; }
+                    let mut style = Style { kind: 28, color, ..Style::default() };
+                    style.rect(snapped(Frame { x: origin.x + rect.x, y: origin.y + rect.y, ..*rect }, scale));
+                    let (place, id) = reserve(node.identity, style.kind)?;
+                    tree.add(id, Node { identity: node.identity, instance: cmd.instance, style, ..Node::default() }, place);
+                    tree.push_child(parent, id)?;
+                }
+            }
             let kind = if progress { node.style.kind | PROGRESS_FILL } else { node.style.kind };
             let (place, id) = reserve(node.identity, kind)?;
             if node.style.kind == 42 && node.style.args[1] != 0. {

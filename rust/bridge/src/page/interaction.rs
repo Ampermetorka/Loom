@@ -88,6 +88,20 @@ const DOCUMENT_ASKED: u32 = 1 << 30;
 
 fn typed(v: Input<'_>) -> Option<Typed<'_>> {
     Some(match list(v)? {
+        &[Input::Int(11), Input::Text(""), Input::Text(command), Input::Int(0)] if command.ends_with(':') => {
+            use loom_runtime::controls::keyboard::COMMAND;
+            let code = match command {
+                "cancelOperation:" => 53,
+                "insertNewline:" | "insertLineBreak:" => 36,
+                _ => u16::MAX,
+            };
+            let flags = match command {
+                "copy:" | "cut:" => COMMAND,
+                "insertLineBreak:" => SHIFT,
+                _ => 0,
+            };
+            Typed::Key { code, letter: Some(command), flags }
+        }
         &[Input::Int(11), key, letter, flags] => Typed::Key {
             code: match key {
                 Input::Text(name) => code(name).unwrap_or(u16::MAX),
@@ -157,6 +171,17 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             *reason = super::Reason::Stale;
             None
         }
+        [Input::List(_), Input::Text("substring"), start, end] if !live.page.types_secret() => {
+            let edit = live.page.field_edit()?;
+            let (start, end): (usize, usize) = (integer(start)?, integer(end)?);
+            if end < start || start > edit.length() { return None }
+            let (from, to) = (edit.snapped(start), edit.snapped(end.min(edit.length())));
+            let mut w = frame::Writer(Vec::new());
+            w.count(from)?;
+            w.count(to - from)?;
+            w.string(edit.text().get(edit.byte(from)..edit.byte(to))?)?;
+            Some(w.0)
+        }
         [Input::List(_), Input::Text("paste")] => {
             let mut w = frame::Writer(Vec::new());
             if let Some((id, secret)) = live.page.paste_target().ok()? {
@@ -166,7 +191,13 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             Some(w.0)
         }
         [Input::List(_), Input::Text(command)] if command.ends_with(':') => {
-            let allowed = live.page.entry_allows(command, &field_rules(TYPING.get())).ok()??;
+            let allowed = if let Some(allowed) = live.page.entry_allows(command, &field_rules(TYPING.get())).ok()? {
+                allowed
+            } else {
+                let offered = live.page.offered_edits().ok()??;
+                let index = ["undo:", "redo:", "cut:", "copy:", "paste:", "delete:", "selectAll:"].iter().position(|&name| name == command)?;
+                offered[index]
+            };
             Some(vec![allowed.into()])
         }
         [Input::List(_), Input::Text("menu")] => Some(live.page.offered_edits().ok()??.map(u8::from).to_vec()),
@@ -225,6 +256,88 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
     field_reply(live, question, b"LPU1".to_vec())
 }
 
+pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
+    use loom_runtime::layout::page::MarkedText;
+    let rows = mac_rows(live)?;
+    let identity = live.page.focused_identity()?;
+    let instance = live.page.snapshot().ok()?.layout.mounted_instance(identity)?;
+    let origin = live.page.visible_frame(instance, None, 0.).ok()??;
+    let edit = live.page.field_edit()?;
+    let selection = edit.selection();
+    let mut rects = Vec::new();
+    let mut put = |mut frame: Frame, underline: bool| {
+        frame.x -= origin.x;
+        frame.y -= origin.y;
+        if underline {
+            frame.y += frame.height - 1.;
+            frame.height = 1.;
+        }
+        rects.push(frame);
+    };
+    if selection.is_empty() {
+        put(rows.frame(selection.clone(), edit.upstream), false);
+    }
+    for (range, underline) in [(Some(selection.clone()), false), (edit.marked(), true)] {
+        let Some(range) = range.filter(|r| !r.is_empty()) else { continue };
+        for row in &rows.rows {
+            let part = range.start.max(row.units.start)..range.end.min(row.units.end);
+            if !part.is_empty() { put(rows.frame(part, false), underline); }
+        }
+    }
+    let mark = MarkedText { from: selection.start as u32, to: selection.end as u32, color: 0, stamp: 0 };
+    live.page.mark_text(Some((identity, mark)), rects);
+    Some(())
+}
+
+pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
+    use loom_runtime::controls::field_label::FieldLabel;
+    use loom_runtime::display::DisplayLayer;
+    if !live.display_link || live.page.types_secret() { return None }
+    let focused = live.page.focused_identity()?;
+    let instance = live.page.snapshot().ok()?.layout.mounted_instance(focused)?;
+    let frame = live.page.visible_frame(instance, None, 0.).ok()??;
+    let snap = live.page.snapshot().ok()?;
+    let element = snap.layout.element(instance as usize)?;
+    let layer = DisplayLayer { instance, element, frame, clip: frame, opacity: 1., ops: 0 };
+    let label = FieldLabel::read(snap.layout, snap.session, &layer).ok()??;
+    let text = live.page.field_edit()?.text();
+    measured_rows(&snap, &live.metrics, instance, label.frame, text)
+}
+
+pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics: &Measurements, instance: u32, area: Frame, text: &str) -> Option<Rows> {
+    use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, typing::Row};
+    if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
+    if text.is_empty() {
+        let place = Letter { start: 0, end: 0, leading: area.x, trailing: area.x, rtl: false };
+        let row = Row { y: area.y, height: area.height, places: CaretPlaces::new(&[place], false, false), ..Row::default() };
+        return Some(Rows { rows: vec![row], area });
+    }
+    let mut bytes = super::host::text_rows(snap, instance, text, area)?;
+    metrics.hosted.as_ref()?.asker.ask_with(super::host::TEXT_ROWS, &mut bytes, |reply| packet(reply, |value| {
+        let mut rows = Vec::new();
+        let mut characters = loom_strings::characters(text);
+        let mut unit = 0;
+        for &line in list(value)? {
+            let &[at, y, height, positions] = list(line)? else { return None };
+            let first: usize = integer(at)?;
+            let xs = list(positions)?;
+            let last = first.checked_add(xs.len().checked_sub(1)?)?;
+            let mut letters = Vec::new();
+            while unit < last {
+                let start = unit;
+                unit += characters.next()?.encode_utf16().count();
+                if start < first { continue }
+                let leading = scalar(*xs.get(start - first)?)?;
+                let trailing = scalar(*xs.get(unit - first)?)?;
+                letters.push(Letter { start, end: unit, leading, trailing, rtl: leading > trailing });
+            }
+            let rtl = letters.first().is_some_and(|l| l.rtl);
+            rows.push(Row { units: first..last, y: scalar(y)?, height: scalar(height)?, right_to_left: rtl, places: CaretPlaces::new(&letters, rtl, false) });
+        }
+        Some(Rows { rows, area })
+    }))
+}
+
 fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u8>) -> Option<Vec<u8>> {
     let mut w = frame::Writer(header);
     let question = if let [Input::Text("drag")] = question {
@@ -261,11 +374,10 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     if question.is_empty() {
         live.page.follow_field_text(&field_rules(TYPING.get())).ok()?;
     }
-    let layout = live.page.snapshot().ok()?.layout;
     let rows = match TYPING.get() {
-        Some(host) => (host.rows)(FieldRows { layout, other: None }),
+        Some(host) => (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None }),
         None if question.is_empty() => Default::default(),
-        None => return None,
+        None => mac_rows(live)?,
     };
     let frame = |units, upstream| {
         let Frame { x, y, width, height } = rows.frame(units, upstream);
@@ -286,9 +398,26 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
             }
             w.floats(&frame(edit.selection(), edit.upstream))?;
         }
-        &[start, end] => w.floats(&frame(integer(start)?..integer(end)?, false))?,
+        &[start, end] => {
+            let units = integer(start)?..integer(end)?;
+            if live.display_link {
+                let edit = live.page.field_edit()?;
+                if units.start > edit.length() || units.end < units.start { return None }
+                let first = edit.snapped(units.start);
+                let stop = rows.rows.iter().find(|row| row.units.end > first).map_or(edit.length(), |row| row.units.end);
+                let last = edit.snapped(units.end.min(stop)).max(first);
+                w.floats(&frame(first..last, false))?;
+                w.count(first)?;
+                w.count(last - first)?;
+            } else { w.floats(&frame(units, false))?; }
+        }
         &[x, y, Input::Null] => {
-            w.count((TYPING.get()?.spot)(layout, point(x, y)?, false)?.index)?
+            let p = point(x, y)?;
+            let index = match TYPING.get() {
+                Some(host) => (host.spot)(live.page.snapshot().ok()?.layout, p, false)?.index,
+                None => rows.caret_at(p)?,
+            };
+            w.count(index)?
         }
         _ => return None,
     }
@@ -332,11 +461,12 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     let host = TYPING.get();
     let rules = field_rules(host);
     let selected = press.is_some_and(|p| p.clicks == 1 && !p.extends) && live.page.field_edit().is_some_and(|edit| !edit.selection().is_empty() && edit.marked().is_none());
-    let rows = host
-        .filter(|_| selected || matches!(input, Typed::Key { .. }))
-        .zip(live.page.snapshot().ok())
-        .map(|(host, snap)| (host.rows)(FieldRows { layout: snap.layout, other: None }))
-        .unwrap_or_default();
+    let rows = if selected || matches!(input, Typed::Key { .. }) {
+        match host {
+            Some(host) => (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None }),
+            None => mac_rows(live).unwrap_or_default(),
+        }
+    } else { Rows::default() };
     let focused = live.page.focused_identity();
     let snap = live.page.snapshot().ok()?;
     let held_token = press.is_some() && snap.layout.holds_token();
@@ -364,7 +494,11 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     if let Some(press @ Press { point, clicks, extends }) = press.filter(|_| outcome.handled && !held_token && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
         live.page.press_field(room, focused, true, surface.now);
-        if let Some(hit) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
+        let hit = match host {
+            Some(host) => (host.spot)(live.page.snapshot().ok()?.layout, point, !single),
+            None => mac_rows(live).and_then(|rows| rows.caret_at(point)).map(|index| Caret { index, upstream: false }),
+        };
+        if let Some(hit) = hit {
             let moving = selected && focused == live.page.focused_identity()
                 && live.page.typing().is_some_and(|field| field.hold_selection(press, hit.index, &rows));
             if !moving {
@@ -457,6 +591,14 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
 }
 
 pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surface) -> Option<()> {
+    if live.display_link && TYPING.get().is_none() {
+        if !live.page.typing()?.drag.is_held() { return None }
+        let index = mac_rows(live)?.caret_at(point)?;
+        let rules = field_rules(None);
+        let hit = Typed::hit(Caret { index, upstream: false }, 1, true);
+        live.page.edit_input(hit, &rules, &Rows::default(), SYSTEM, surface, &mut live.metrics, true).ok()?;
+        return Some(());
+    }
     let host = TYPING.get()?;
     let hit = live
         .page
