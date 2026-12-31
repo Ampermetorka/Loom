@@ -75,7 +75,7 @@ impl<S: System + 'static> Host<S> {
     }
 
     pub(in crate::desktop::pasteboard) fn declare_types(&self, types: Vec<String>) -> usize {
-        self.desk(|desk| desk.declare(&names(&types))) as usize
+        self.desk(|desk| desk.begin(&names(&types))) as usize
     }
 
     pub(in crate::desktop::pasteboard) fn add_types(&self, types: Vec<String>) -> usize {
@@ -83,7 +83,7 @@ impl<S: System + 'static> Host<S> {
     }
 
     pub(in crate::desktop::pasteboard) fn set_data(&self, data: Option<Vec<u8>>, kind: &str) -> bool {
-        self.desk(|desk| desk.set(kind, data.as_deref()))
+        self.desk(|desk| desk.part(kind, data.as_deref()))
     }
 
     pub(in crate::desktop::pasteboard) fn write_files_and_png(&self, files: Vec<FileEntry>, png: Option<Vec<u8>>) -> bool {

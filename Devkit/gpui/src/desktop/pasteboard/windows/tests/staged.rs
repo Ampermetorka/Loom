@@ -222,6 +222,73 @@ fn a_copy_and_a_read_give_up_while_another_program_keeps_the_clipboard() {
     assert_eq!(finish(&board, || desk.text(STRING)).as_deref(), Some("theirs"));
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn a_copy_of_the_app_is_one_change_and_waits_for_a_busy_clipboard() {
+    use super::super::host::Host;
+
+    thread_local!(static APP: Board<Fake> = board());
+    let host = Host(&APP);
+    let call = |cancelled: bool, attempt: &dyn Fn() -> bool| {
+        let mut result = false;
+        while APP.with(|board| board.turn(cancelled)) == Turn::Try {
+            result = attempt();
+        }
+        result
+    };
+    let declare = |kinds: &[&str]| call(false, &|| host.declare_types(kinds.iter().copied().map(String::from).collect()) < usize::MAX);
+    let set = |kind: &str, data: &[u8]| call(false, &|| host.set_data(Some(data.to_vec()), kind));
+    let copy = |parts: &[(&str, &[u8])]| {
+        assert!(declare(&parts.iter().map(|(kind, _)| *kind).collect::<Vec<_>>()));
+        parts.iter().fold(true, |whole, (kind, data)| set(kind, data) && whole)
+    };
+    let busy = |time| APP.with(|board| board.system.state().busy_until = Some(Instant::now() + Duration::from_millis(time)));
+    let state = || APP.with(|board| (board.sequence(), names(board)));
+    let text = || APP.with(|board| held(board, "CF_UNICODETEXT"));
+    let parts: [(&str, &[u8]); 4] = [(HTML, b"<b>hi</b>"), (RTF, b"rtf"), (STRING, b"hi"), (RICH, &[0, 0xff, 1])];
+    let formats = ["HTML Format", "Rich Text Format", "CF_UNICODETEXT", RICH].map(String::from);
+    for time in [0, 50, 150] {
+        APP.with(theirs);
+        let count = state().0;
+        busy(time);
+        assert!(copy(&parts), "{time} ms");
+        assert_eq!(state(), (count + 1, formats.to_vec()), "{time} ms");
+    }
+
+    APP.with(theirs);
+    let (before, start) = (state(), Instant::now());
+    busy(3_600_000);
+    assert!(!copy(&parts));
+    assert!(start.elapsed() < Duration::from_secs(1));
+    busy(0);
+    assert_eq!((state(), text()), (before.clone(), Some(encode_unicode("theirs"))));
+
+    assert!(declare(&[STRING]));
+    busy(3_600_000);
+    assert_eq!(APP.with(|board| board.turn(false)), Turn::Try);
+    assert!(!host.set_data(Some(b"cancelled".to_vec()), STRING));
+    assert!(!call(true, &|| unreachable!()));
+    busy(0);
+    assert_eq!(state(), before);
+    assert!(set(HTML, b"<b>next</b>"));
+    assert_eq!(state().1, ["HTML Format"]);
+
+    assert!(copy(&[(STRING, b"s3cr3t!"), (CONCEALED, b"s3cr3t!")]));
+    assert!(APP.with(marked));
+    assert!(!copy(&[(STRING, b"hi"), (RICH, &[0; 5 << 20]), (HTML, b"<b>hi</b>")]));
+    assert_eq!(state().1, ["CF_UNICODETEXT", "HTML Format"]);
+
+    assert!(declare(&[STRING, HTML]) && set(STRING, b"half"));
+    assert_eq!(text(), Some(encode_unicode("hi")));
+    busy(50);
+    call(false, &|| host.add_types(vec![CONCEALED.into()]) > 0);
+    assert_eq!(text(), Some(encode_unicode("half")));
+    assert!(APP.with(marked) && set(HTML, b"<b>half</b>"));
+    assert!(state().1.contains(&"HTML Format".into()) && state().1.contains(&"CF_UNICODETEXT".into()));
+    assert!(declare(&[]));
+    assert!(state().1.is_empty());
+}
+
 #[test]
 fn a_repeated_set_after_a_busy_turn_and_another_program_keeps_the_marks_or_is_refused() {
     let (board, mut copy) = (board(), Copy::default());

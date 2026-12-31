@@ -2,6 +2,7 @@ use super::{
     Board, System, bitmap,
     files::{PAYLOAD_LIMIT, allowed, decode_files, encode_files, narrowed},
     html::{decode_html, encode_html},
+    taken,
     text::{TEXT_LIMIT, decode_ansi, decode_unicode, encode_unicode},
     types::{self, BITMAPS, CLOUD, CONCEALED, EXCLUDED, FILE_URL, FILES, HISTORY, HTML, JPEG, NARROW, PNG, STRING, UNICODE, URL},
 };
@@ -16,6 +17,23 @@ pub(super) struct Copy {
     pieces: Pieces,
     concealed: bool,
     asked: bool,
+    begun: Option<Begun>,
+}
+
+struct Begun {
+    sequence: u32,
+    kinds: Vec<String>,
+    parts: Vec<(String, Vec<u8>)>,
+}
+
+impl Begun {
+    fn whole(&self) -> bool {
+        self.kinds.iter().all(|kind| self.parts.iter().any(|(known, _)| known == kind))
+    }
+
+    fn contents(&self) -> Vec<(&str, &[u8])> {
+        self.parts.iter().map(|(kind, data)| (kind.as_str(), data.as_slice())).collect()
+    }
 }
 
 pub(super) struct Picture<'a> {
@@ -166,8 +184,41 @@ impl<S: System> Desk<'_, S> {
         self.board.sequence()
     }
 
+    pub(super) fn begin(&mut self, kinds: &[&str]) -> u32 {
+        self.copy.begun = None;
+        if kinds.is_empty() {
+            return self.declare(kinds);
+        }
+        let (sequence, kinds) = (self.board.sequence(), kinds.iter().copied().map(String::from).collect());
+        self.copy.begun = Some(Begun { sequence, kinds, parts: Vec::new() });
+        sequence
+    }
+
+    pub(super) fn part(&mut self, kind: &str, data: Option<&[u8]>) -> bool {
+        let begun = self.copy.begun.take_if(|begun| data.is_some() && begun.kinds.iter().any(|known| known == kind));
+        let (Some(mut begun), Some(data)) = (begun, data) else {
+            self.settle();
+            return self.set(kind, data);
+        };
+        begun.parts.retain(|(known, _)| known != kind);
+        begun.parts.push((kind.into(), data.into()));
+        let whole = begun.whole();
+        let wrote = !whole || self.write(&begun.contents());
+        self.copy.begun = (!whole || self.board.waits()).then_some(begun);
+        wrote
+    }
+
+    fn settle(&mut self) {
+        let sequence = self.board.sequence();
+        if let Some(begun) = self.copy.begun.take().filter(|begun| begun.sequence == sequence && !begun.whole()) {
+            let pieces = begun.contents().into_iter().filter_map(|(kind, data)| piece(kind, data)).filter(|(name, data)| taken(name, data)).collect();
+            self.publish(pieces, begun.kinds.iter().any(|kind| kind == CONCEALED));
+            self.copy.begun = self.board.waits().then_some(begun);
+        }
+    }
+
     pub(super) fn write(&mut self, contents: &[(&str, &[u8])]) -> bool {
-        let pieces: Pieces = contents.iter().filter_map(|(kind, data)| piece(kind, data)).collect();
+        let pieces: Pieces = contents.iter().filter_map(|(kind, data)| piece(kind, data)).filter(|(name, data)| taken(name, data)).collect();
         let text: Pieces = pieces.iter().filter(|(format, _)| format == UNICODE).cloned().collect();
         let concealed = contents.iter().any(|(kind, _)| *kind == CONCEALED);
         let whole = pieces.len() == contents.len();
@@ -176,6 +227,7 @@ impl<S: System> Desk<'_, S> {
     }
 
     pub(super) fn add(&mut self, kinds: &[&str]) -> u32 {
+        self.settle();
         let before = self.board.sequence();
         if !kinds.contains(&CONCEALED) {
             return before;
@@ -280,6 +332,7 @@ impl<S: System> Desk<'_, S> {
     }
 
     pub(super) fn write_files(&mut self, addresses: &[&str], pictures: &[Picture]) -> bool {
+        self.copy.begun = None;
         let Some(list) = drop_list(addresses) else { return false };
         let mut pieces: Pieces = Vec::new();
         if !list.is_empty() {
