@@ -46,6 +46,11 @@ final class HostWorkspace: DesktopWorkspace {
         super.init(base: windows, browserScheme: "windows-browser", deliver: windows.deliver)
     }
 
+    override func runningApplication(processIdentifier: Int32) -> PlatformRunningApplication? {
+        UInt32(exactly: processIdentifier).flatMap { HostRunningApplication(loom_process_find($0)) }
+    }
+    override var frontmostApplication: PlatformRunningApplication? { HostRunningApplication(loom_process_foreground()) }
+
     override func openURI(_ uri: String) -> Bool { windows.openURI(uri) }
     override func openWithBrowser(_ urls: [URL], application: URL) { windows.openWithBrowser(urls, application: application) }
     override func openDocument(_ file: URL) -> Bool { windows.openDocument(file) }

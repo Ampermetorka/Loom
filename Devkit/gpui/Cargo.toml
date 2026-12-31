@@ -73,7 +73,7 @@ windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Data
 windows-collections = { version = "0.3", optional = true }
 windows-future = { version = "0.3", optional = true }
 windows-registry = { version = "0.6", optional = true }
-winsafe = { version = "0.0.29", features = ["advapi", "comctl", "dwm", "gdi", "gui", "shell", "version"], optional = true }
+winsafe = { version = "0.0.29", features = ["advapi", "comctl", "dwm", "gdi", "gui", "psapi", "shell", "version"], optional = true }
 loom_win32_shell = { path = "windows_shell" }
 
 [dev-dependencies]

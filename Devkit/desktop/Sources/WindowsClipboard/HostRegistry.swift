@@ -8,7 +8,7 @@ final class HostRegistry: WindowsRegistryDriver {
 
     var hasPackageIdentity: Bool {
         Self.isPackaged = false
-        loom_process_app(GetCurrentProcessId()) { _ in HostRegistry.isPackaged = true }
+        loom_process_app(loom_process_find(GetCurrentProcessId())) { _ in HostRegistry.isPackaged = true }
         return Self.isPackaged
     }
 

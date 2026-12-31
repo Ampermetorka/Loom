@@ -1,50 +1,36 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
 import PlatformServices
-import PlatformWindows
 import XCTest
 @testable import WindowsClipboard
 
 final class SpeechTests: XCTestCase {
-    private let host = HostSpeech()
-    private let missing = WindowsSpeechEngine(token: #"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Recognizers\Tokens\loom-missing"#, attributes: [:])
-
     func testThePlatformOffersTheInstalledRecognizers() {
         let speech = WindowsPlatform(FakeOwner()).speech
-        let engines = host.engines()
-        XCTAssertTrue(speech is WindowsSpeech)
-        XCTAssertEqual(speech.isSupported, engines.contains { $0.attributes["Dictation"] != nil })
-        XCTAssertEqual(Set(engines.map(\.token)).count, engines.count)
-        for engine in engines { XCTAssertNotNil(engine.attributes["Language"], engine.token) }
+        XCTAssertTrue(speech is HostSpeech)
+        XCTAssertEqual(speech.isSupported, !speech.supportedLocales.isEmpty)
+        for locale in speech.supportedLocales { XCTAssertTrue(speech.isAvailable(locale: locale, requiresOnDevice: true)) }
+        speech.makeRecognizer(locale: "loom-missing", requiresOnDevice: true, punctuates: { false }) { XCTAssertNil($0) }
     }
 
-    func testLanguagesHaveTheNamesOfWindows() {
-        XCTAssertEqual([0x409, 0x804, 0x9, 0xFFF1].map(host.localeName), ["en-US", "zh-CN", "en", nil])
-    }
-
-    func testAMissingRecognizerEndsOnceWithAnError() throws {
+    func testAMissingRecognizerEndsOnceAndNothingArrivesAfterCancelling() {
+        let recognizer = HostSpeechRecognizer("loom-missing"), task = recognizer.makeTask(sampleRate: 16_000), cancelled = recognizer.makeTask(sampleRate: 16_000)
         let ended = expectation(description: "end")
-        let stream = try XCTUnwrap(host.open(missing, sampleRate: 16_000) {
-            XCTAssertEqual($0.kind, WindowsSpeechEventKind.endOfStream.rawValue)
-            XCTAssertLessThan($0.status, 0)
-            ended.fulfill()
-        })
-        stream.write([1])
-        stream.finish()
-        wait(for: [ended], timeout: 10)
-        stream.write([1])
-        stream.close()
-        stream.close()
-    }
-
-    func testNothingArrivesAfterClosing() throws {
-        for _ in 0..<50 {
-            var isClosed = false
-            let stream = try XCTUnwrap(host.open(missing, sampleRate: 16_000) { _ in XCTAssertFalse(isClosed) })
-            stream.close()
-            isClosed = true
+        task.append([1])
+        for _ in 0..<2 {
+            task.start {
+                XCTAssertTrue(Thread.isMainThread)
+                XCTAssertEqual($0, .ended(.failed))
+                ended.fulfill()
+            }
         }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+        cancelled.start { XCTFail("\($0)") }
+        cancelled.cancel()
+        cancelled.start { XCTFail("\($0)") }
+        wait(for: [ended], timeout: 10)
+        task.append([1])
+        task.endAudio()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
     }
 
     func testASpokenSentence() throws {

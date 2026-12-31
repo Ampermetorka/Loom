@@ -8,7 +8,7 @@ import PlatformWindows
 final class HostScreenShare: WindowsShareHost {
     private let shell = HostProcessShell()
 
-    var currentProcessIdentifier: Int32 { shell.currentProcessIdentifier }
+    var currentProcessIdentifier: Int32 { ProcessInfo.processInfo.processIdentifier }
 
     func monitorsOfDisplayDevices() -> [WindowsMonitor?] { HostDisplays.monitorsOfDisplayDevices() }
     func windowsFromFrontToBack() -> [WindowsShareWindow] { shell.visibleWindows() }

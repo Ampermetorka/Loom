@@ -276,7 +276,19 @@ pub fn is_safe_regular_file(path: &str) -> bool {
 }
 
 pub fn sanitize_title(title: &str, path: &str) -> String {
-    let cleaned: String = title.chars().filter(|ch| !ch.is_control()).collect();
+    let (mut cleaned, mut is_broken) = (String::new(), false);
+    for letter in title.chars() {
+        match letter {
+            '\n' | '\r' | '\t' => is_broken = true,
+            _ if letter.is_control() || is_broken && letter == ' ' => {}
+            _ => {
+                if mem::take(&mut is_broken) && !cleaned.ends_with(' ') {
+                    cleaned.push(' ');
+                }
+                cleaned.push(letter);
+            }
+        }
+    }
     let trimmed = cleaned.trim();
     let base = if !trimmed.is_empty() {
         trimmed
@@ -1111,10 +1123,13 @@ mod tests {
 
     #[test]
     fn sanitize_title_strips_control_chars_falls_back_to_filename_and_bounds_length() {
-        assert_eq!(
-            sanitize_title("  Quarter\r\nReport\0  ", r"C:\docs\q1.pdf"),
-            "QuarterReport"
-        );
+        for (title, shown) in [
+            ("  Quarter\r\nReport\0  ", "Quarter Report"),
+            ("Report\0\u{301}\r\n1", "Report\u{301} 1"),
+            ("\n one \n two\u{85}  three\t", "one two  three"),
+        ] {
+            assert_eq!(sanitize_title(title, r"C:\docs\q1.pdf"), shown);
+        }
         assert_eq!(sanitize_title("   \t\n ", r"C:\docs\q1.pdf"), "q1.pdf");
         let long = "a".repeat(MAX_TITLE_UTF16 + 40);
         assert_eq!(sanitize_title(&long, r"C:\docs\q1.pdf").len(), MAX_TITLE_UTF16);

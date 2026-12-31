@@ -29,7 +29,7 @@ fn opens(open: impl FnOnce() -> bool + Send + 'static) -> bool {
     worker(move || _ = send.send(open())) && opened.recv_timeout(PATIENCE).unwrap_or_else(|error| error == RecvTimeoutError::Timeout)
 }
 
-fn workspace_path(address: &str) -> Option<String> {
+pub(super) fn workspace_path(address: &str) -> Option<String> {
     if let Some(rest) = address.get(5..).and_then(|rest| rest.strip_prefix("//")) {
         let host = rest.split('/').next()?.to_ascii_lowercase();
         if host.contains(['@', ':']) || host.contains("%40") || host.contains("%3a") {

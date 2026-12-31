@@ -26,7 +26,10 @@ use windows::{
     core::{GUID, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Ref, Result, implement, w},
 };
 
-pub const ENDED: i32 = SPEI_END_SR_STREAM.0;
+pub const RECOGNITION: i32 = SPEI_RECOGNITION.0;
+pub const HYPOTHESIS: i32 = SPEI_HYPOTHESIS.0;
+pub const REJECTION: i32 = SPEI_FALSE_RECOGNITION.0;
+const ENDED: i32 = SPEI_END_SR_STREAM.0;
 const EVENTS: u64 = 1 << SPEI_RESERVED1.0
     | 1 << SPEI_RESERVED2.0
     | 1 << SPEI_END_SR_STREAM.0

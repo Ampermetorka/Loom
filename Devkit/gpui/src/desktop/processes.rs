@@ -1,9 +1,10 @@
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, path::Path};
-use winsafe::{DwmAttr, EnumWindows, HPROCESS, HVERSIONINFO, HWND, RECT, co};
+use std::{ops::Deref, path::Path};
+use winsafe::{DwmAttr, EnumWindows, FILETIME, HPROCESS, HVERSIONINFO, HWND, RECT, co};
 
 const STILL_ACTIVE: u32 = 259;
 const FRAME: &str = "ApplicationFrameWindow";
+const TICKS_IN_A_SECOND: f64 = 10_000_000.0;
 
 #[derive_ReprC]
 #[repr(C)]
@@ -27,13 +28,23 @@ pub struct LoomProcessWindow {
     app: bool,
 }
 
-struct Listed {
-    described: LoomProcessWindow,
-    class: Option<String>,
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoomProcess {
+    started: i64,
+    window: u64,
+    process: u32,
 }
 
-thread_local! {
-    static WINDOWS: RefCell<Vec<Listed>> = const { RefCell::new(Vec::new()) };
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LoomProcessUsage {
+    seconds: f64,
+    memory: u64,
+    timed: bool,
+    measured: bool,
 }
 
 pub(super) fn handle(window: &HWND) -> u64 {
@@ -77,12 +88,15 @@ pub(super) fn find(handle: u64) -> Option<HWND> {
     found
 }
 
+fn ticks(time: &FILETIME) -> u64 {
+    u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
+}
+
 fn start(process: &HPROCESS) -> Option<i64> {
     if process.GetExitCodeProcess().ok()? != STILL_ACTIVE {
         return None;
     }
-    let created = process.GetProcessTimes().ok()?.0;
-    Some(i64::from(created.dwHighDateTime) << 32 | i64::from(created.dwLowDateTime))
+    i64::try_from(ticks(&process.GetProcessTimes().ok()?.0)).ok()
 }
 
 fn description(path: &str) -> Option<String> {
@@ -97,7 +111,7 @@ fn name(process: &HPROCESS) -> Option<String> {
     description(&path).or_else(|| Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned()))
 }
 
-fn open(process: u32) -> Option<impl std::ops::Deref<Target = HPROCESS>> {
+fn open(process: u32) -> Option<impl Deref<Target = HPROCESS>> {
     HPROCESS::OpenProcess(co::PROCESS::QUERY_LIMITED_INFORMATION, false, process).ok()
 }
 
@@ -107,54 +121,136 @@ fn tell(text: Option<String>, found: extern "C" fn(char_p::Raw)) {
     }
 }
 
-fn running(process: u32) -> Option<(i64, Option<String>)> {
-    let process = open(process)?;
-    Some((start(&process)?, name(&process)))
+fn program(process: u32, window: u64) -> Option<LoomProcess> {
+    let started = start(&*open(process)?)?;
+    Some(LoomProcess { started, window, process })
+}
+
+fn running(program: LoomProcess) -> Option<impl Deref<Target = HPROCESS>> {
+    open(program.process).filter(|process| start(process) == Some(program.started))
+}
+
+fn frame_title(window: u64) -> Option<String> {
+    if window == 0 {
+        return None;
+    }
+    let framed = find(window).filter(|window| window.GetClassName().is_ok_and(|class| class == FRAME))?;
+    Some(loom_win32_shell::window_title(handle(&framed))).filter(|title| !title.is_empty())
+}
+
+fn program_name(program: LoomProcess) -> Option<String> {
+    frame_title(program.window).or_else(|| name(&*running(program)?))
+}
+
+fn program_app(program: LoomProcess) -> Option<String> {
+    let framed = (program.window != 0).then(|| loom_win32_shell::window_app(program.window).ok()).flatten().filter(|app| !app.is_empty());
+    framed.or_else(|| loom_win32_shell::process_app(running(program)?.ptr() as u64))
+}
+
+fn takes_focus(window: &&LoomProcessWindow) -> bool {
+    window.handle != 0 && window.process != 0 && window.enabled && window.visible && !window.cloaked && !window.tool && window.top_level
+}
+
+fn activation_window(windows: &[LoomProcessWindow], front: u64) -> Option<LoomProcessWindow> {
+    let able = || windows.iter().filter(takes_focus);
+    let ready = || able().filter(|window| !window.minimized);
+    let chosen = ready().find(|window| window.handle == front).or_else(|| ready().find(|window| window.last_active)).or_else(|| ready().next());
+    chosen.or_else(|| able().find(|window| window.last_active)).or_else(|| able().next()).copied()
+}
+
+fn activate(window: LoomProcessWindow, restore: impl FnOnce(u64) -> bool, focus: impl FnOnce(u64) -> bool) -> bool {
+    (!window.minimized || restore(window.handle)) && focus(window.handle)
+}
+
+fn activation(program: LoomProcess) -> Option<LoomProcessWindow> {
+    running(program)?;
+    activation_window(&list(|window| window.GetWindowThreadProcessId().1 == program.process, describe), program.window)
+}
+
+fn restore(window: u64) -> bool {
+    find(window).is_some_and(|window| window.ShowWindowAsync(co::SW::RESTORE).is_ok())
+}
+
+fn focus(window: u64) -> bool {
+    find(window).is_some_and(|window| window.SetForegroundWindow())
 }
 
 #[ffi_export]
-pub fn loom_process_start(process: u32, found: extern "C" fn(char_p::Raw)) -> i64 {
-    let Some((started, name)) = running(process) else { return -1 };
-    tell(name, found);
-    started
+pub fn loom_process_find(process: u32) -> LoomProcess {
+    program(process, 0).unwrap_or_default()
 }
 
 #[ffi_export]
-pub fn loom_process_app(process: u32, found: extern "C" fn(char_p::Raw)) {
-    tell(open(process).and_then(|process| loom_win32_shell::process_app(process.ptr() as u64)), found);
+pub fn loom_process_foreground() -> LoomProcess {
+    HWND::GetForegroundWindow().and_then(|window| program(window.GetWindowThreadProcessId().1, handle(&window))).unwrap_or_default()
 }
 
-fn list(is_wanted: impl Fn(&HWND) -> bool) -> u32 {
+#[ffi_export]
+pub fn loom_process_running(program: LoomProcess) -> bool {
+    running(program).is_some()
+}
+
+#[ffi_export]
+pub fn loom_process_name(program: LoomProcess, found: extern "C" fn(char_p::Raw)) {
+    tell(program_name(program), found);
+}
+
+#[ffi_export]
+pub fn loom_process_app(program: LoomProcess, found: extern "C" fn(char_p::Raw)) {
+    tell(program_app(program), found);
+}
+
+#[ffi_export]
+pub fn loom_process_can_activate(program: LoomProcess) -> bool {
+    activation(program).is_some()
+}
+
+#[ffi_export]
+pub fn loom_process_activate(program: LoomProcess) {
+    if let Some(window) = activation(program) {
+        activate(window, restore, focus);
+    }
+}
+
+fn seconds(kernel: &FILETIME, user: &FILETIME) -> f64 {
+    (ticks(kernel) as f64 + ticks(user) as f64) / TICKS_IN_A_SECOND
+}
+
+#[ffi_export]
+pub fn loom_process_usage() -> LoomProcessUsage {
+    let process = HPROCESS::GetCurrentProcess();
+    let time = process.GetProcessTimes().ok().map(|(_, _, kernel, user)| seconds(&kernel, &user));
+    let memory = process.GetProcessMemoryInfo().ok().map(|memory| memory.PrivateUsage as u64);
+    LoomProcessUsage {
+        seconds: time.unwrap_or_default(),
+        memory: memory.unwrap_or_default(),
+        timed: time.is_some(),
+        measured: memory.is_some(),
+    }
+}
+
+fn list<T>(is_wanted: impl Fn(&HWND) -> bool, read: impl Fn(&HWND) -> T) -> Vec<T> {
     let mut windows = Vec::new();
     let _ = EnumWindows(|window| {
         if is_wanted(&window) {
-            windows.push(Listed { described: describe(&window), class: window.GetClassName().ok() });
+            windows.push(read(&window));
         }
         true
     });
-    let count = windows.len() as u32;
-    WINDOWS.set(windows);
-    count
+    windows
+}
+
+fn visible() -> Vec<(LoomProcessWindow, String)> {
+    list(HWND::IsWindowVisible, |window| (describe(window), window.GetClassName().unwrap_or_default()))
 }
 
 #[ffi_export]
-pub fn loom_process_windows(process: u32) -> u32 {
-    list(|window| window.GetWindowThreadProcessId().1 == process)
-}
-
-#[ffi_export]
-pub fn loom_process_visible_windows() -> u32 {
-    list(HWND::IsWindowVisible)
-}
-
-#[ffi_export]
-pub fn loom_process_window(index: u32) -> LoomProcessWindow {
-    WINDOWS.with_borrow(|windows| windows.get(index as usize).map(|listed| listed.described).unwrap_or_default())
-}
-
-#[ffi_export]
-pub fn loom_process_window_class(index: u32, found: extern "C" fn(char_p::Raw)) {
-    tell(WINDOWS.with_borrow(|windows| windows.get(index as usize).and_then(|listed| listed.class.clone())), found);
+pub fn loom_process_visible_windows(found: extern "C" fn(LoomProcessWindow, char_p::Raw)) {
+    for (window, class) in visible() {
+        if let Ok(class) = char_p::Box::try_from(class) {
+            found(window, class.as_ref().into());
+        }
+    }
 }
 
 #[ffi_export]
@@ -163,21 +259,8 @@ pub fn loom_process_find_window(window: u64) -> LoomProcessWindow {
 }
 
 #[ffi_export]
-pub fn loom_process_foreground() -> LoomProcessWindow {
-    HWND::GetForegroundWindow().map(|window| describe(&window)).unwrap_or_default()
-}
-
-fn display_name(frame: Option<String>, fallback: u32) -> Option<String> {
-    frame.filter(|title| !title.is_empty()).or_else(|| {
-        if fallback == 0 { None } else { running(fallback)?.1 }
-    })
-}
-
-#[ffi_export]
 pub fn loom_process_frame_title(window: u64, fallback: u32, found: extern "C" fn(char_p::Raw)) {
-    let framed = find(window).filter(|window| window.GetClassName().is_ok_and(|class| class == FRAME));
-    let frame = framed.map(|window| loom_win32_shell::window_title(handle(&window)));
-    tell(display_name(frame, fallback), found);
+    tell(frame_title(window).or_else(|| program_name(program(fallback, 0)?)), found);
 }
 
 #[ffi_export]
@@ -185,54 +268,110 @@ pub fn loom_process_window_title(window: u64, found: extern "C" fn(char_p::Raw))
     tell(Some(loom_win32_shell::window_title(window)), found);
 }
 
-#[ffi_export]
-pub fn loom_process_window_app(window: u64, found: extern "C" fn(char_p::Raw)) {
-    tell(loom_win32_shell::window_app(window).ok(), found);
-}
-
-#[ffi_export]
-pub fn loom_process_restore(window: u64) -> bool {
-    find(window).is_some_and(|window| window.ShowWindowAsync(co::SW::RESTORE).is_ok())
-}
-
-#[ffi_export]
-pub fn loom_process_focus(window: u64) -> bool {
-    find(window).is_some_and(|window| window.SetForegroundWindow())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{process, sync::mpsc, thread};
+    use std::{
+        process,
+        sync::mpsc,
+        thread,
+        time::{Duration, Instant},
+    };
     use winsafe::{
         HPROCESSLIST, HwndPlace, POINT, PostQuitMessage, SIZE,
         gui::{WindowMain, WindowMainOpts},
         prelude::*,
     };
 
-    #[test]
-    fn only_a_running_process_has_a_start() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NAMES: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn named(_: char_p::Raw) {
-            NAMES.fetch_add(1, Ordering::Relaxed);
-        }
-        let own = loom_process_start(process::id(), named);
-        assert!(own > 0);
-        assert_eq!(own, loom_process_start(process::id(), named));
-        assert_eq!((loom_process_start(0, named), loom_process_start(u32::MAX, named)), (-1, -1));
-        assert_eq!(NAMES.load(Ordering::Relaxed), 2);
+    fn window(handle: u64) -> LoomProcessWindow {
+        LoomProcessWindow { handle, process: 42, enabled: true, visible: true, top_level: true, ..Default::default() }
+    }
+
+    fn activated(windows: &[LoomProcessWindow], restores: bool, focuses: bool) -> (Vec<u64>, Vec<u64>) {
+        let (mut restored, mut focused) = (Vec::new(), Vec::new());
+        let restore = |window| {
+            restored.push(window);
+            restores
+        };
+        let focus = |window| {
+            focused.push(window);
+            focuses
+        };
+        assert_eq!(activate(activation_window(windows, 0).unwrap(), restore, focus), restores && focuses);
+        (restored, focused)
     }
 
     #[test]
-    fn only_window_details_fall_back_to_the_running_program() {
-        let own = process::id();
-        let name = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
-        assert_eq!(display_name(Some("frame".into()), own).as_deref(), Some("frame"));
-        assert_eq!(display_name(Some(String::new()), own), Some(name.clone()));
-        assert_eq!(display_name(None, own), Some(name));
-        assert_eq!(display_name(None, 0), None);
-        assert_eq!(display_name(None, u32::MAX), None);
+    fn missing_invalid_and_inaccessible_processes_stay_missing() {
+        let own = loom_process_find(process::id());
+        assert!(own.started > 0 && own.process == process::id() && own.window == 0);
+        assert_eq!(own, loom_process_find(process::id()));
+        for missing in [0, u32::MAX] {
+            let missing = loom_process_find(missing);
+            assert_eq!(missing, LoomProcess::default());
+            assert!(!loom_process_running(missing) && !loom_process_can_activate(missing));
+        }
+    }
+
+    #[test]
+    fn a_reused_number_does_not_replace_the_program() {
+        let own = loom_process_find(process::id());
+        let earlier = LoomProcess { started: own.started - 1, ..own };
+        assert!(loom_process_running(own) && !loom_process_running(earlier));
+        assert!(program_name(own).is_some());
+        assert_eq!((program_name(earlier), program_app(earlier)), (None, None));
+        assert!(!loom_process_can_activate(earlier));
+        loom_process_activate(earlier);
+    }
+
+    #[test]
+    fn activation_skips_windows_that_cannot_take_focus() {
+        let windows = [
+            LoomProcessWindow { enabled: false, ..window(1) },
+            LoomProcessWindow { visible: false, ..window(2) },
+            LoomProcessWindow { cloaked: true, ..window(3) },
+            LoomProcessWindow { tool: true, ..window(4) },
+            LoomProcessWindow { top_level: false, ..window(5) },
+            window(0),
+            LoomProcessWindow { process: 0, ..window(6) },
+            window(7),
+        ];
+        assert_eq!(activated(&windows, true, true), (vec![], vec![7]));
+        assert!(activation_window(&windows[..7], 1).is_none());
+    }
+
+    #[test]
+    fn activation_prefers_a_visible_window_then_the_last_active_one() {
+        let hidden = LoomProcessWindow { minimized: true, last_active: true, ..window(1) };
+        let windows = [hidden, window(2), LoomProcessWindow { last_active: true, ..window(3) }, LoomProcessWindow { last_active: true, ..window(4) }];
+        let chosen = |windows: &[LoomProcessWindow], front| activation_window(windows, front).map(|window| window.handle);
+        assert_eq!(chosen(&windows, 0), Some(3));
+        assert_eq!((chosen(&windows, 2), chosen(&windows, 1), chosen(&windows, 9)), (Some(2), Some(3), Some(3)));
+        assert_eq!((chosen(&windows[..2], 0), chosen(&windows[..1], 0)), (Some(2), Some(1)));
+        assert_eq!(chosen(&[LoomProcessWindow { minimized: true, ..window(5) }, hidden], 0), Some(1));
+    }
+
+    #[test]
+    fn a_minimized_window_is_restored_before_focus() {
+        let windows = [LoomProcessWindow { minimized: true, ..window(4) }];
+        assert_eq!(activated(&windows, true, true), (vec![4], vec![4]));
+        assert_eq!(activated(&windows, false, true), (vec![4], vec![]));
+    }
+
+    #[test]
+    fn denied_focus_does_not_try_another_window() {
+        let windows = [LoomProcessWindow { last_active: true, ..window(2) }, window(3)];
+        assert_eq!(activated(&windows, true, false), (vec![], vec![2]));
+    }
+
+    #[test]
+    fn kernel_and_user_time_become_seconds() {
+        let time = |high, low| FILETIME { dwHighDateTime: high, dwLowDateTime: low };
+        assert_eq!(seconds(&time(0, 15_000_000), &time(0, 5_000_000)), 2.0);
+        assert_eq!(seconds(&time(1, 0), &time(0, 0)), 429.496_729_6);
+        let (first, later) = (loom_process_usage(), loom_process_usage());
+        assert!(first.timed && first.measured && first.memory > 0);
+        assert!(later.seconds >= first.seconds);
     }
 
     #[test]
@@ -246,10 +385,11 @@ mod tests {
 
     #[test]
     fn a_missing_window_is_neither_restored_nor_focused() {
-        assert!(!loom_process_restore(0) && !loom_process_focus(0));
-        assert!(!loom_process_restore(u64::MAX) && !loom_process_focus(u64::MAX));
-        assert_eq!(loom_process_window(u32::MAX).handle, 0);
-        assert_eq!(loom_process_find_window(u64::MAX).handle, 0);
+        for missing in [0, u64::MAX] {
+            assert!(!restore(missing) && !focus(missing));
+            assert_eq!(frame_title(missing), None);
+            assert_eq!(loom_process_find_window(missing).handle, 0);
+        }
     }
 
     #[test]
@@ -289,20 +429,11 @@ mod tests {
     }
 
     #[test]
-    fn listed_windows_belong_to_the_process_and_can_be_found() {
-        let mut owner = 0;
-        EnumWindows(|window| {
-            owner = window.GetWindowThreadProcessId().1;
-            owner == 0
-        })
-        .ok();
-        for index in 0..loom_process_windows(owner) {
-            let window = loom_process_window(index);
-            assert!(window.process == owner && window.top_level && window.handle != 0);
-        }
-        for index in 0..loom_process_visible_windows() {
-            assert_ne!(loom_process_window(index).handle, 0);
-        }
+    fn listed_windows_belong_to_the_process() {
+        let all = list(|_| true, describe);
+        let owner = all.first().map_or(0, |window| window.process);
+        let owned = list(|window| window.GetWindowThreadProcessId().1 == owner, describe);
+        assert!(owned.iter().all(|window| window.process == owner && window.top_level && window.handle != 0));
     }
 
     #[test]
@@ -331,9 +462,16 @@ mod tests {
         let found = find(window).unwrap();
         found.ShowWindow(co::SW::SHOWNOACTIVATE);
         let shown = found.IsWindowVisible();
-        let class = |index: u32| WINDOWS.with_borrow(|windows| windows[index as usize].class.clone());
-        let listed = (0..loom_process_visible_windows()).find(|index| loom_process_window(*index).handle == window);
-        let described = listed.map(|index| (loom_process_window(index), class(index)));
+        let described = visible().into_iter().find(|(described, _)| described.handle == window);
+        let front = LoomProcess { window, ..loom_process_find(process::id()) };
+        let (able, name) = (loom_process_can_activate(front), program_name(front));
+        found.ShowWindow(co::SW::SHOWMINNOACTIVE);
+        let minimized = found.IsIconic() && restore(window);
+        let begun = Instant::now();
+        while found.IsIconic() && begun.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let restored = minimized && !found.IsIconic();
         found.EnableWindow(false);
         owner.join().unwrap();
         if !shown {
@@ -342,6 +480,8 @@ mod tests {
         }
         let (described, class) = described.unwrap();
         assert!(described.visible && !described.owned && described.app);
-        assert_eq!(class.as_deref(), Some("LoomListedWindow"));
+        assert_eq!(class, "LoomListedWindow");
+        assert!(able && restored);
+        assert_eq!(name, open(process::id()).and_then(|process| super::name(&process)));
     }
 }

@@ -608,6 +608,8 @@ typedef struct {
     int32_t left, top, right, bottom;
     bool enabled, visible, cloaked, tool, topmost, top_level, minimized, last_active, owned, app;
 } LoomProcessWindow;
+typedef struct { int64_t started; uint64_t window; uint32_t process; } LoomProcess;
+typedef struct { double seconds; uint64_t memory; bool timed, measured; } LoomProcessUsage;
 bool loom_notify_icon_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code));
 typedef struct { const LoomNotifyIconEntry *_Nonnull data; size_t length; } LoomNotifyIconEntries;
 bool loom_notify_icon_add(uint32_t id, const char *_Nonnull icon, const char *_Nonnull tooltip, LoomNotifyIconEntries entries, LoomClipboardBytes text);
@@ -664,19 +666,18 @@ int32_t loom_capability_access(const char *_Nonnull name);
 void loom_capability_request(uint32_t id, const char *_Nonnull name, void (*_Nonnull reply)(uint32_t id, int32_t status));
 void loom_location_find(uint32_t id, uint32_t meters, void (*_Nonnull reply)(uint32_t id, LoomPlace place));
 void loom_location_cancel(uint32_t id);
-int64_t loom_process_start(uint32_t process, void (*_Nonnull found)(const char *_Nonnull name));
-void loom_process_app(uint32_t process, void (*_Nonnull found)(const char *_Nonnull app));
-uint32_t loom_process_windows(uint32_t process);
-uint32_t loom_process_visible_windows(void);
-LoomProcessWindow loom_process_window(uint32_t index);
-void loom_process_window_class(uint32_t index, void (*_Nonnull found)(const char *_Nonnull name));
+LoomProcess loom_process_find(uint32_t process);
+LoomProcess loom_process_foreground(void);
+bool loom_process_running(LoomProcess process);
+void loom_process_name(LoomProcess process, void (*_Nonnull found)(const char *_Nonnull name));
+void loom_process_app(LoomProcess process, void (*_Nonnull found)(const char *_Nonnull app));
+bool loom_process_can_activate(LoomProcess process);
+void loom_process_activate(LoomProcess process);
+LoomProcessUsage loom_process_usage(void);
+void loom_process_visible_windows(void (*_Nonnull found)(LoomProcessWindow window, const char *_Nonnull className));
 LoomProcessWindow loom_process_find_window(uint64_t window);
-LoomProcessWindow loom_process_foreground(void);
 void loom_process_frame_title(uint64_t window, uint32_t fallbackProcess, void (*_Nonnull found)(const char *_Nonnull title));
 void loom_process_window_title(uint64_t window, void (*_Nonnull found)(const char *_Nonnull title));
-void loom_process_window_app(uint64_t window, void (*_Nonnull found)(const char *_Nonnull app));
-bool loom_process_restore(uint64_t window);
-bool loom_process_focus(uint64_t window);
 bool loom_shield_window(uint64_t window, uint32_t affinity);
 int64_t loom_protection_run(bool opens, LoomClipboardBytes data, LoomClipboardBytes entropy);
 bool loom_protection_take(LoomClipboardBuffer bytes);
@@ -684,21 +685,22 @@ LoomAppearance loom_appearance_state(void);
 void loom_appearance_observe(void (*_Nonnull changed)(void));
 void loom_time_zone(void (*_Nonnull found)(const char *_Nonnull name));
 void loom_region_observe(void (*_Nonnull changed)(void));
-bool loom_file_preview_observe(void (*_Nonnull changed)(bool visible));
-void loom_file_preview_stop(void);
-void loom_file_preview_show(uint32_t id, uint64_t owner, const char *_Nonnull path, const char *_Nonnull title,
-                            void (*_Nonnull reply)(uint32_t id, bool shown));
+void loom_file_preview_show(uint32_t id, uint64_t owner, const char *_Nonnull address, const char *_Nonnull title,
+                            void (*_Nonnull ended)(uint32_t id, bool refused));
 void loom_file_preview_hide(void);
 void loom_sound_beep(void);
-typedef struct { const int16_t *_Nonnull data; size_t length; } LoomSpeechSamples;
-void loom_speech_engines(void (*_Nonnull attribute)(const char *_Nonnull engine, const char *_Nonnull name, const char *_Nonnull value));
-void loom_speech_locale(uint32_t language, void (*_Nonnull found)(const char *_Nonnull name));
-bool loom_speech_open(uint32_t id, const char *_Nonnull engine, uint32_t rate,
-                      void (*_Nonnull event)(uint32_t id, int32_t kind, int32_t status, const char *_Nonnull words));
+typedef struct { const float *_Nonnull data; size_t length; } LoomSpeechSamples;
+typedef enum : uint32_t {
+    LoomSpeechPartial, LoomSpeechPhrase, LoomSpeechStopped, LoomSpeechFailed,
+} __attribute__((enum_extensibility(closed))) LoomSpeechEvent;
+void loom_speech_locales(void (*_Nonnull found)(const char *_Nonnull locale));
+bool loom_speech_supports(const char *_Nonnull locale);
+uint32_t loom_speech_open(const char *_Nonnull locale, double rate);
+bool loom_speech_start(uint32_t id, void (*_Nonnull event)(uint32_t id, LoomSpeechEvent event, const char *_Nonnull text));
 void loom_speech_write(uint32_t id, LoomSpeechSamples samples);
 void loom_speech_finish(uint32_t id);
 void loom_speech_close(uint32_t id);
-static inline void loom_speech_samples(uint32_t id, const int16_t *_Nonnull data, size_t length) {
+static inline void loom_speech_samples(uint32_t id, const float *_Nonnull data, size_t length) {
     if (length > 0) { loom_speech_write(id, (LoomSpeechSamples){data, length}); }
 }
 typedef struct { uint32_t rate, end; } LoomMicrophone;

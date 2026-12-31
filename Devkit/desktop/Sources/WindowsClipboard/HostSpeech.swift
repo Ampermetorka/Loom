@@ -1,70 +1,71 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
-import PlatformWindows
+import PlatformServices
 
-final class HostSpeech: WindowsSpeechHost {
-    private static let lock = NSRecursiveLock()
-    private static var installed: [(token: String, attributes: [String: String])] = []
-    private static var name: String?
-    private static var lastID: UInt32 = 0
-    private static var receivers: [UInt32: (WindowsSpeechEvent) -> Void] = [:]
+final class HostSpeech: PlatformSpeech {
+    private static let lock = NSLock()
+    private static var locales: [String] = []
 
-    func engines() -> [WindowsSpeechEngine] {
+    var isSupported: Bool { !supportedLocales.isEmpty }
+    var supportedLocales: [String] {
         Self.lock.withLock {
-            Self.installed = []
-            loom_speech_engines { HostSpeech.add(String(cString: $0), String(cString: $1), String(cString: $2)) }
-            return Self.installed.map { WindowsSpeechEngine(token: $0.token, attributes: $0.attributes) }
+            Self.locales = []
+            loom_speech_locales { HostSpeech.locales.append(String(cString: $0)) }
+            return Self.locales
         }
     }
 
-    func localeName(_ language: UInt32) -> String? {
-        Self.lock.withLock {
-            Self.name = nil
-            loom_speech_locale(language) { HostSpeech.name = String(cString: $0) }
-            return Self.name
-        }
-    }
-
-    func open(_ engine: WindowsSpeechEngine, sampleRate: UInt32, receive: @escaping (WindowsSpeechEvent) -> Void) -> WindowsSpeechStream? {
-        let id = Self.lock.withLock { () -> UInt32 in
-            Self.lastID &+= 1
-            Self.receivers[Self.lastID] = receive
-            return Self.lastID
-        }
-        let stream = HostSpeechStream(id)
-        let opened = loom_speech_open(id, engine.token, sampleRate) { id, kind, status, text in
-            HostSpeech.receive(id, WindowsSpeechEvent(kind: UInt16(truncatingIfNeeded: kind), text: String(cString: text), status: status))
-        }
-        return opened ? stream : nil
-    }
-
-    fileprivate static func close(_ id: UInt32) {
-        lock.withLock { receivers[id] = nil }
-        loom_speech_close(id)
-    }
-
-    private static func add(_ token: String, _ name: String, _ value: String) {
-        if installed.last?.token != token { installed.append((token, [:])) }
-        installed[installed.count - 1].attributes[name] = value
-    }
-
-    private static func receive(_ id: UInt32, _ event: WindowsSpeechEvent) {
-        lock.withLock { receivers[id]?(event) }
+    func requestAuthorization(_ completion: @escaping (Bool) -> Void) { completion(isSupported) }
+    func isAvailable(locale: String, requiresOnDevice: Bool) -> Bool { loom_speech_supports(locale) }
+    func makeRecognizer(locale: String, requiresOnDevice: Bool, punctuates: @escaping () -> Bool, completion: @escaping (PlatformSpeechRecognizer?) -> Void) {
+        completion(loom_speech_supports(locale) ? HostSpeechRecognizer(locale) : nil)
     }
 }
 
-private final class HostSpeechStream: WindowsSpeechStream {
+final class HostSpeechRecognizer: PlatformSpeechRecognizer {
+    private let locale: String
+
+    init(_ locale: String) { self.locale = locale }
+
+    func makeTask(sampleRate: Double) -> PlatformSpeechTask { HostSpeechTask(loom_speech_open(locale, sampleRate)) }
+}
+
+private final class HostSpeechTask: PlatformSpeechTask {
+    private static let lock = NSLock()
+    private static var handlers: [UInt32: (PlatformSpeechEvent) -> Void] = [:]
+    let audioLimit: TimeInterval? = nil
     private let id: UInt32
 
     init(_ id: UInt32) { self.id = id }
 
-    deinit { close() }
+    deinit { cancel() }
 
-    func write(_ samples: [Int16]) { loom_speech_samples(id, samples, samples.count) }
+    func start(_ handler: @escaping (PlatformSpeechEvent) -> Void) {
+        Self.lock.withLock {
+            guard loom_speech_start(id, { HostSpeechTask.receive($0, $1, String(cString: $2)) }) else { return }
+            Self.handlers[id] = handler
+        }
+    }
 
-    func finish() { loom_speech_finish(id) }
+    func append(_ samples: [Float]) { loom_speech_samples(id, samples, samples.count) }
+    func endAudio() { loom_speech_finish(id) }
+    func cancel() {
+        loom_speech_close(id)
+        _ = Self.lock.withLock { Self.handlers.removeValue(forKey: id) }
+    }
 
-    func close() { HostSpeech.close(id) }
+    private static func receive(_ id: UInt32, _ event: LoomSpeechEvent, _ text: String) {
+        WindowsPlatform.onMain {
+            let handler = Self.lock.withLock { Self.handlers[id] }
+            switch event {
+            case .partial: handler?(.transcript(text, confidence: nil, isFinal: false))
+            case .phrase: handler?(.transcript(text, confidence: nil, isFinal: true))
+            case .stopped, .failed:
+                _ = Self.lock.withLock { Self.handlers.removeValue(forKey: id) }
+                handler?(.ended(event == .stopped ? .stopped : .failed))
+            }
+        }
+    }
 }
 #endif

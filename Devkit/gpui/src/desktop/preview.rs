@@ -1,26 +1,87 @@
-use super::processes;
+use super::{audio::lock, pictures::local_item, processes, workspace::workspace_path};
 use loom_win32_shell::{
     assistive::owned_window,
     preview::{PreviewHost, is_safe_regular_file, preview_handler_clsid, validate_path},
 };
 use safer_ffi::prelude::*;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::{mem, sync::Mutex};
 use winsafe::HWND;
 
-type VisibilityChanged = extern "C" fn(bool);
-type ShowReply = extern "C" fn(u32, bool);
+type Ended = extern "C" fn(u32, bool);
 
-static CALLBACK: Mutex<Option<VisibilityChanged>> = Mutex::new(None);
 static HOST: Mutex<Option<PreviewHost>> = Mutex::new(None);
+static PREVIEWS: Mutex<Previews> = Mutex::new(Previews { shown: None, waits: false, visible: false });
 
-fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Debug, PartialEq)]
+enum Place {
+    Previewer(String),
+    Folder,
 }
 
-fn emit_visibility(visible: bool) {
-    let callback = *lock(&CALLBACK);
-    if let Some(callback) = callback {
-        callback(visible);
+#[derive(Clone, Copy)]
+struct Preview {
+    id: u32,
+    ended: Ended,
+}
+
+impl Preview {
+    fn end(self, refused: bool) {
+        (self.ended)(self.id, refused);
+    }
+}
+
+struct Previews {
+    shown: Option<Preview>,
+    waits: bool,
+    visible: bool,
+}
+
+impl Previews {
+    fn finish(&mut self) -> Option<Preview> {
+        self.shown.take()
+    }
+
+    fn open(&mut self, preview: Preview) -> Option<Preview> {
+        self.waits = true;
+        self.shown.replace(preview)
+    }
+
+    fn replied(&mut self, id: u32, accepted: bool) -> Option<Preview> {
+        self.shown.filter(|shown| shown.id == id && mem::take(&mut self.waits) && !accepted)?;
+        self.finish()
+    }
+
+    fn changed(&mut self, visible: bool) -> Option<Preview> {
+        let closed = mem::replace(&mut self.visible, visible) && !visible;
+        if closed { self.finish() } else { None }
+    }
+
+    fn hide(&mut self) -> Option<Preview> {
+        let hidden = self.finish();
+        self.visible &= hidden.is_none();
+        hidden
+    }
+}
+
+fn share_item(path: &str) -> bool {
+    let Some(names) = path.strip_prefix(r"\\") else { return false };
+    let mut folders = names.split('\\').skip(1);
+    let share = folders.next().unwrap_or_default().to_ascii_lowercase();
+    folders.next().is_some() && share != "pipe" && share != "mailslot" && local_item(&format!(r"C:\{names}"))
+}
+
+fn place(address: &str) -> Option<Place> {
+    let path = workspace_path(address).filter(|_| !address.ends_with('/'))?;
+    if share_item(&path) {
+        return Some(Place::Folder);
+    }
+    local_item(&path).then_some(Place::Previewer(path))
+}
+
+fn visibility_changed(visible: bool) {
+    let closed = lock(&PREVIEWS).changed(visible);
+    if let Some(preview) = closed {
+        preview.end(false);
     }
 }
 
@@ -32,184 +93,282 @@ fn dpi(owner: u64) -> u32 {
         .max(96)
 }
 
-#[ffi_export]
-pub fn loom_file_preview_observe(changed: VisibilityChanged) -> bool {
-    *lock(&CALLBACK) = Some(changed);
-    true
-}
-
-#[ffi_export]
-pub fn loom_file_preview_stop() {
-    *lock(&CALLBACK) = None;
-    let previous = lock(&HOST).take();
-    drop(previous);
-}
-
-#[ffi_export]
-pub fn loom_file_preview_show(
-    id: u32,
-    owner: u64,
-    path: char_p::Ref<'_>,
-    title: char_p::Ref<'_>,
-    reply: ShowReply,
-) {
-    let path = path.to_str();
-    let can_preview = validate_path(path)
-        .is_some_and(|ext| is_safe_regular_file(path) && preview_handler_clsid(&ext).is_some());
+fn show_file(path: String, title: String, owner: u64, reply: impl FnOnce(bool) + Send + Clone + 'static) {
+    let can_preview = validate_path(&path).is_some_and(|extension| is_safe_regular_file(&path) && preview_handler_clsid(&extension).is_some());
     let mut host = lock(&HOST);
     if host.is_none() && can_preview {
-        *host = PreviewHost::start(emit_visibility);
+        *host = PreviewHost::start(visibility_changed);
     }
-    let started = host.as_ref().is_some_and(|host| {
-        host.show(path.to_owned(), title.to_string(), owner, dpi(owner), move |shown| reply(id, shown))
-    });
+    let answer = reply.clone();
+    let started = host.as_ref().is_some_and(|host| host.show(path, title, owner, dpi(owner), reply));
     drop(host);
     if !started {
-        reply(id, false);
+        answer(false);
     }
+}
+
+#[ffi_export]
+pub fn loom_file_preview_show(id: u32, owner: u64, address: char_p::Ref<'_>, title: char_p::Ref<'_>, ended: Ended) {
+    let preview = Preview { id, ended };
+    let path = match place(address.to_str()) {
+        Some(Place::Previewer(path)) => path,
+        elsewhere => {
+            loom_file_preview_hide();
+            return preview.end(elsewhere.is_some());
+        }
+    };
+    let previous = lock(&PREVIEWS).open(preview);
+    if let Some(previous) = previous {
+        previous.end(false);
+    }
+    show_file(path, title.to_string(), owner, move |accepted| {
+        let refused = lock(&PREVIEWS).replied(id, accepted);
+        if let Some(preview) = refused {
+            preview.end(true);
+        }
+    });
 }
 
 #[ffi_export]
 pub fn loom_file_preview_hide() {
+    let Some(preview) = lock(&PREVIEWS).hide() else { return };
     if let Some(host) = lock(&HOST).as_ref() {
         host.hide();
     }
+    preview.end(false);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::{media::tests::exclusive, pasteboard::windows::file_address};
     use std::{
-        fs,
-        sync::{
-            atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
-            mpsc,
-        },
-        time::{Duration, SystemTime, UNIX_EPOCH},
+        env, fs,
+        path::{Path, PathBuf},
+        process,
+        sync::mpsc::{Receiver, Sender, channel},
+        thread,
+        time::{Duration, Instant},
     };
     use winsafe::co;
 
-    static REPLY_ID: AtomicU32 = AtomicU32::new(0);
-    static REPLY_SHOWN: AtomicBool = AtomicBool::new(false);
-    static VISIBILITY_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static LAST_VISIBLE: AtomicBool = AtomicBool::new(false);
-    static REPLY_TX: Mutex<Option<mpsc::Sender<(u32, bool)>>> = Mutex::new(None);
-    static VIS_TX: Mutex<Option<mpsc::Sender<bool>>> = Mutex::new(None);
+    static ENDS: Mutex<Option<Sender<(u32, bool)>>> = Mutex::new(None);
 
-    extern "C" fn on_reply(id: u32, shown: bool) {
-        REPLY_ID.store(id, Ordering::SeqCst);
-        REPLY_SHOWN.store(shown, Ordering::SeqCst);
-        if let Some(tx) = lock(&REPLY_TX).as_ref() {
-            let _ = tx.send((id, shown));
+    extern "C" fn ended(id: u32, refused: bool) {
+        if let Some(ends) = lock(&ENDS).as_ref() {
+            let _ = ends.send((id, refused));
         }
     }
 
-    extern "C" fn on_visibility(visible: bool) {
-        VISIBILITY_CALLS.fetch_add(1, Ordering::SeqCst);
-        LAST_VISIBLE.store(visible, Ordering::SeqCst);
-        if let Some(tx) = lock(&VIS_TX).as_ref() {
-            let _ = tx.send(visible);
+    fn fresh() -> Previews {
+        Previews { shown: None, waits: false, visible: false }
+    }
+
+    fn preview(id: u32) -> Preview {
+        Preview { id, ended }
+    }
+
+    fn id(preview: Option<Preview>) -> Option<u32> {
+        preview.map(|preview| preview.id)
+    }
+
+    fn stop() {
+        let host = lock(&HOST).take();
+        drop(host);
+        *lock(&PREVIEWS) = fresh();
+    }
+
+    fn listen() -> Receiver<(u32, bool)> {
+        stop();
+        let (send, ends) = channel();
+        *lock(&ENDS) = Some(send);
+        ends
+    }
+
+    fn show(id: u32, address: &str, title: &str) {
+        let (address, title) = (char_p::Box::try_from(address.to_owned()).unwrap(), char_p::Box::try_from(title.to_owned()).unwrap());
+        loom_file_preview_show(id, 0, address.as_ref(), title.as_ref(), ended);
+    }
+
+    fn file(name: &str, content: &[u8]) -> (PathBuf, String) {
+        let file = env::temp_dir().join(format!("loom-preview-{}-{name}", process::id()));
+        fs::write(&file, content).unwrap();
+        let address = address(&file);
+        (file, address)
+    }
+
+    fn address(file: &Path) -> String {
+        file_address(file.to_str().unwrap()).unwrap()
+    }
+
+    fn becomes(done: impl Fn() -> bool) -> bool {
+        let begun = Instant::now();
+        while !done() && begun.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        done()
+    }
+
+    fn accepted() -> bool {
+        becomes(|| {
+            let previews = lock(&PREVIEWS);
+            !previews.waits && previews.visible
+        })
+    }
+
+    #[test]
+    fn a_closed_window_ends_the_preview_once() {
+        let mut previews = fresh();
+        assert_eq!(id(previews.open(preview(1))), None);
+        assert_eq!(id(previews.replied(1, true)), None);
+        assert_eq!([false, true, false, false].map(|visible| id(previews.changed(visible))), [None, None, Some(1), None]);
+    }
+
+    #[test]
+    fn replacing_a_preview_closes_the_previous_and_ignores_its_late_answer() {
+        let mut previews = fresh();
+        previews.open(preview(1));
+        previews.changed(true);
+        assert_eq!(id(previews.open(preview(2))), Some(1));
+        assert_eq!(id(previews.replied(1, false)), None);
+        assert_eq!(id(previews.changed(false)), Some(2));
+    }
+
+    #[test]
+    fn hiding_ends_the_preview_once_and_ignores_its_late_answer() {
+        let mut previews = fresh();
+        assert_eq!(id(previews.hide()), None);
+        previews.open(preview(1));
+        assert_eq!(id(previews.hide()), Some(1));
+        assert_eq!(id(previews.replied(1, false)), None);
+        assert_eq!(id(previews.hide()), None);
+    }
+
+    #[test]
+    fn closing_the_hidden_window_does_not_end_the_next_preview() {
+        let mut previews = fresh();
+        previews.open(preview(1));
+        previews.changed(true);
+        assert_eq!(id(previews.hide()), Some(1));
+        previews.open(preview(2));
+        assert_eq!(id(previews.changed(false)), None);
+        assert_eq!(id(previews.hide()), Some(2));
+    }
+
+    #[test]
+    fn only_the_first_answer_can_refuse_a_file() {
+        let mut previews = fresh();
+        previews.open(preview(1));
+        assert_eq!(id(previews.replied(1, false)), Some(1));
+        assert_eq!(id(previews.replied(1, false)), None);
+        previews.open(preview(2));
+        assert_eq!(id(previews.replied(2, true)), None);
+        assert_eq!(id(previews.replied(2, false)), None);
+        assert_eq!(id(previews.shown), Some(2));
+    }
+
+    #[test]
+    fn local_files_are_previewed_and_network_files_are_shown_in_their_folder() {
+        for (address, path) in [("file:///C:/Docs/a%20%231.pdf", r"C:\Docs\a #1.pdf"), ("file://localhost/D:/Media/photo.png", r"D:\Media\photo.png")] {
+            assert_eq!(place(address), Some(Place::Previewer(path.to_owned())), "{address}");
+        }
+        for address in ["file://Mac/Home/Downloads/a%20b.pdf", "file:////Mac/Home/Downloads/a%20b.pdf"] {
+            assert_eq!(place(address), Some(Place::Folder), "{address}");
         }
     }
 
     #[test]
-    fn fast_path_rejects_unsafe_paths_and_unknown_extensions() {
-        let _guard = crate::desktop::media::tests::exclusive();
-        loom_file_preview_stop();
-        assert!(loom_file_preview_observe(on_visibility));
-        let title = char_p::Box::try_from("Title".to_owned()).unwrap();
-        let (send, replies) = mpsc::channel();
-        *lock(&REPLY_TX) = Some(send);
-        VISIBILITY_CALLS.store(0, Ordering::SeqCst);
-        let unknown = std::env::temp_dir().join(format!("loom-{}.loom_nonexistent_ext_999", std::process::id()));
-        fs::write(&unknown, "unknown").unwrap();
-        for bad in [
-            unknown.to_str().unwrap(),
-            r"\\server\share\doc.pdf",
-            r"C:\folder\..\doc.pdf",
-            r"C:\nonexistent\missing.rtf",
-        ] {
-            let path = char_p::Box::try_from(bad.to_owned()).unwrap();
-            loom_file_preview_show(1, 0, path.as_ref(), title.as_ref(), on_reply);
+    fn folders_shares_and_remote_addresses_are_rejected() {
+        let mut rejected = ["https://telegram.org/a.pdf", "file:///C:/", "file://server/share", "file://server/pipe/a.pdf", "file:///tmp/a.pdf", "file:///C:/Docs/"]
+            .map(str::to_owned)
+            .to_vec();
+        for folder in ["file://server/share/", "file:///C:/Docs/"] {
+            for name in [
+                "folder/", "CON.txt", "../a.pdf", "a%2Fb.pdf", "a.pdf:stream", "a%00b.pdf", "a%7Fb.pdf", "a%5Cb.pdf", "%2e%2e/a.pdf", "./a.pdf", "a.pdf?x=1",
+                "a.pdf#top",
+            ] {
+                rejected.push(format!("{folder}{name}"));
+            }
+        }
+        for address in rejected {
+            assert_eq!(place(&address), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_previewed_ends_the_open_preview_first() {
+        let _guard = exclusive();
+        let ends = listen();
+        for (id, address, refused) in [(2, "file://server/mailslot/b.pdf", false), (3, "file://Mac/Home/b.pdf", true)] {
+            *lock(&PREVIEWS) = Previews { shown: Some(preview(1)), waits: false, visible: true };
+            show(id, address, "b");
+            assert_eq!(ends.try_iter().collect::<Vec<_>>(), [(1, false), (id, refused)]);
+            assert!(!lock(&PREVIEWS).visible);
+        }
+        stop();
+    }
+
+    #[test]
+    fn files_that_no_previewer_reads_are_refused_without_a_window() {
+        let _guard = exclusive();
+        let ends = listen();
+        let (unknown, unknown_address) = file("a.loom_nonexistent_ext_999", b"unknown");
+        for address in [unknown_address.as_str(), "file:///C:/nonexistent/missing.rtf"] {
+            show(1, address, "Title");
         }
         fs::remove_file(unknown).unwrap();
-        *lock(&REPLY_TX) = None;
-        assert_eq!(replies.try_iter().collect::<Vec<_>>(), [(1, false); 4]);
-        assert_eq!(VISIBILITY_CALLS.load(Ordering::SeqCst), 0);
-        assert!(lock(&HOST).is_none());
-        loom_file_preview_stop();
+        assert_eq!(ends.try_iter().collect::<Vec<_>>(), [(1, true); 2]);
+        assert!(lock(&HOST).is_none() && lock(&PREVIEWS).shown.is_none());
+        stop();
     }
 
     #[test]
     fn a_minimized_preview_comes_back_for_the_next_file() {
-        let _guard = crate::desktop::media::tests::exclusive();
+        let _guard = exclusive();
         if preview_handler_clsid(".rtf").is_none() {
             return;
         }
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let name = format!("loom_minimized_preview_{stamp}");
-        let file = std::env::temp_dir().join(format!("{name}.rtf"));
-        fs::write(&file, br"{\rtf1\ansi Hello again.\par}").unwrap();
-        let (reply_tx, reply_rx) = mpsc::channel();
-        *lock(&REPLY_TX) = Some(reply_tx);
-        loom_file_preview_stop();
-        let path = char_p::Box::try_from(file.to_string_lossy().into_owned()).unwrap();
-        let title = char_p::Box::try_from(name.clone()).unwrap();
-        let show = |id| {
-            loom_file_preview_show(id, 0, path.as_ref(), title.as_ref(), on_reply);
-            assert_eq!(reply_rx.recv_timeout(Duration::from_secs(10)), Ok((id, true)));
-        };
+        let ends = listen();
+        let (file, address) = file("minimized.rtf", br"{\rtf1\ansi Hello again.\par}");
+        let name = format!("loom_minimized_preview_{}", process::id());
 
-        show(1);
+        show(1, &address, &name);
+        assert!(accepted());
         let window = HWND::FindWindow(None, Some(&name)).unwrap().unwrap();
         window.ShowWindow(co::SW::SHOWMINNOACTIVE);
         assert!(window.IsIconic());
-        show(2);
+        show(2, &address, &name);
+        assert!(accepted());
         let minimized = window.IsIconic();
 
-        loom_file_preview_stop();
-        *lock(&REPLY_TX) = None;
+        stop();
         let _ = fs::remove_file(&file);
         assert!(!minimized);
+        assert_eq!(ends.try_iter().collect::<Vec<_>>(), [(1, false)]);
     }
 
     #[test]
     fn ffi_previews_real_rtf_and_hides_cleanly() {
-        let _guard = crate::desktop::media::tests::exclusive();
+        let _guard = exclusive();
         if preview_handler_clsid(".rtf").is_none() {
             return;
         }
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let file = std::env::temp_dir().join(format!("loom_ffi_preview_{stamp}.rtf"));
-        fs::write(&file, br"{\rtf1\ansi Hello FFI preview.\par}").unwrap();
+        let ends = listen();
+        let (file, address) = file("real.rtf", br"{\rtf1\ansi Hello FFI preview.\par}");
+        let name = format!("loom_real_preview_{}", process::id());
 
-        let (reply_tx, reply_rx) = mpsc::channel();
-        let (vis_tx, vis_rx) = mpsc::channel();
-        *lock(&REPLY_TX) = Some(reply_tx);
-        *lock(&VIS_TX) = Some(vis_tx);
-        VISIBILITY_CALLS.store(0, Ordering::SeqCst);
-        LAST_VISIBLE.store(false, Ordering::SeqCst);
-
-        loom_file_preview_stop();
-        assert!(loom_file_preview_observe(on_visibility));
-
-        let path = char_p::Box::try_from(file.to_string_lossy().into_owned()).unwrap();
-        let title = char_p::Box::try_from("FFI Preview".to_owned()).unwrap();
-        loom_file_preview_show(42, 0, path.as_ref(), title.as_ref(), on_reply);
-        assert_eq!(reply_rx.recv_timeout(Duration::from_secs(10)), Ok((42, true)));
-        assert_eq!(vis_rx.recv_timeout(Duration::from_secs(5)), Ok(true));
-        assert_eq!(REPLY_ID.load(Ordering::SeqCst), 42);
-        assert!(REPLY_SHOWN.load(Ordering::SeqCst));
-        assert!(LAST_VISIBLE.load(Ordering::SeqCst));
-
+        show(42, &address, &name);
+        assert!(accepted());
+        let window = HWND::FindWindow(None, Some(&name)).unwrap().unwrap();
+        assert!(window.IsWindowVisible());
         loom_file_preview_hide();
-        assert_eq!(vis_rx.recv_timeout(Duration::from_secs(5)), Ok(false));
-        assert!(!LAST_VISIBLE.load(Ordering::SeqCst));
-        assert_eq!(VISIBILITY_CALLS.load(Ordering::SeqCst), 2);
+        assert!(becomes(|| !window.IsWindowVisible()));
+        show(43, &address, &name);
+        assert!(accepted());
+        assert!(window.IsWindowVisible());
 
-        loom_file_preview_stop();
-        *lock(&REPLY_TX) = None;
-        *lock(&VIS_TX) = None;
+        stop();
         let _ = fs::remove_file(&file);
+        assert_eq!(ends.try_iter().collect::<Vec<_>>(), [(42, false)]);
     }
 }

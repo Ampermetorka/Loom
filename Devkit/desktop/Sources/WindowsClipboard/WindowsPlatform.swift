@@ -77,7 +77,7 @@ public final class WindowsPlatform: HostServices {
 
     init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
          secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
-         filePreviews: WindowsFilePreviewBus? = nil, links: WindowsLinkHandler? = nil, microphone: WindowsMicrophoneHost? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
+         links: WindowsLinkHandler? = nil, microphone: WindowsMicrophoneHost? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
          base: PlatformServicing = Platform.current, isolatedHelpers: IsolatedBackend? = nil) {
         self.base = base
         helpers = isolatedHelpers.map { Platform.headless(isolatedHelpers: $0) } ?? base
@@ -107,15 +107,14 @@ public final class WindowsPlatform: HostServices {
         devices = WindowsCaptureDevices(microphone: microphoneHost)
         let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
                                      base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain),
-                                     fileIcons: HostFileIcons(), processShell: HostProcessShell(), deliver: Self.onMain)
+                                     fileIcons: HostFileIcons(), deliver: Self.onMain)
         shell.linkHandler = links
         workspace = HostWorkspace(shell)
         screens = HostDisplays().makeScreens()
         screenSharing = WindowsScreenSharing(host: HostScreenShare(), makeSurface: Self.makeSharePreview, schedule: { Self.repeating(every: 2, $0) })
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = HostFileDialogs(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }, deliver: Self.onMain)
-        let previewBus = filePreviews ?? HostFilePreviews(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
-        self.filePreviews = WindowsFilePreviews(bus: previewBus, workspace: workspace, deliver: Self.onMain)
+        filePreviews = HostFilePreviews(workspace: workspace, window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
         sharing = DesktopSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
         network = HostNetwork(address: address)
@@ -123,12 +122,12 @@ public final class WindowsPlatform: HostServices {
         memoryPressure = HostMemory()
         capturePermissions = WindowsCapturePermissions(host: HostCapture(), deliver: Self.onMain)
         location = HostLocation()
-        processUsage = WindowsProcessUsage(times: HostProcessUsage.times, privateBytes: HostProcessUsage.privateBytes)
+        processUsage = HostProcessUsage()
         let feedback = WindowsFeedback(cursorHost: HostSounds(), soundHost: HostSounds())
         sounds = feedback
         audio = base.audio is UnavailableAudio ? WindowsAudio() : base.audio
         codeSigning = WindowsCodeSigning()
-        speech = WindowsSpeech(host: HostSpeech(), onMain: Self.onMain)
+        speech = HostSpeech()
         self.callSound = callSound.map { WindowsCallSound(host: $0, microphone: microphoneHost) } ?? WindowsCallSound(microphone: microphoneHost)
         userVerification = WindowsUserVerification(host: HostHello(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }), onMain: Self.onMain)
         passkeys = WindowsPasskeys(host: HostPasskeys(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }), onMain: Self.onMain)
@@ -137,7 +136,7 @@ public final class WindowsPlatform: HostServices {
         workspace = base.workspace
         screens = base.screens
         filePanels = base.filePanels
-        self.filePreviews = filePreviews.map { [workspace] in WindowsFilePreviews(bus: $0, workspace: workspace) } ?? base.filePreviews
+        filePreviews = base.filePreviews
         mediaControls = base.mediaControls
         network = base.network
         power = base.power

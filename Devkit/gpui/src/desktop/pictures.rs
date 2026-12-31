@@ -321,7 +321,7 @@ fn hold(picture: Option<Picture>) -> LoomShellPicture {
     LoomShellPicture { width, height }
 }
 
-fn local_item(path: &str) -> bool {
+pub(super) fn local_item(path: &str) -> bool {
     let Some((root, name)) = path.split_at_checked(3) else { return false };
     root.as_bytes()[0].is_ascii_alphabetic() && root.ends_with(r":\")
         && !name.is_empty() && path.encode_utf16().count() < 32768
