@@ -6,8 +6,8 @@ import LoomBridge
 public enum LoomAssetProcessor {
     public static func answer(_ requestData: Data) -> Data? {
         guard let request = LoomAssetWireMessage.decodeRequest(requestData) else { return nil }
-        let payload = try? autoreleasepool { try payload(request.input, operation: request.operation) }
-        return payload.flatMap {
+        let body = try? autoreleasepool { try payload(request.input, operation: request.operation) }
+        return body.flatMap {
             LoomAssetEnvelope(kind: .reply, operation: request.operation, requestId: request.requestId,
                               generation: request.generation, body: $0)?.encode()
         } ?? LoomAssetWireMessage.encodeFailureReply(.malformed, operation: request.operation, requestId: request.requestId,
