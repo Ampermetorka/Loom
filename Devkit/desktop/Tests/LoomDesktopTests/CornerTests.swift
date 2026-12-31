@@ -1,52 +1,8 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-import CLoomHost
-import LoomCompiler
 import XCTest
 
-final class CornerTests: PictureTestCase {
-    private func clipped(_ content: String, _ radius: Int) -> String {
-        "ZStack { ZStack { \(content) }.frame(width: 80, height: 40).cornerRadius(\(radius)).clip() }"
-    }
-
-    func testARoundedClipCutsEveryKindOfContent() throws {
-        let contents = [
-            "Path(\"M0 0 L80 0 L80 40 L0 40 Z\").fill(\"#2060c0\").frame(width: 80, height: 40)",
-            "Rect().gradient(type: \"radial\", colors: [\"#ffff00\", \"#c03020\"]).frame(width: 80, height: 40)",
-            "Rect().frame(width: 80, height: 40).border(\"#2060c0\", 6, dash: [500, 1])",
-            "Text(\"🙂\").font(50).offset(x: -24)", "Text(\"M\").font(40).weight(.bold).offset(x: -28)",
-            "Circle().fill(\"#2060c0\").frame(width: 20, height: 20).shadow(color: \"#000000\", radius: 14, x: 30, y: 10, opacity: 1)",
-        ]
-        for content in contents + [Self.glass] {
-            XCTAssertNotEqual(try shot(clipped(content, 20)), try shot(clipped(content, 0)), content)
-        }
-    }
-
-    private static let glass = "ZStack {}.frame(width: 80, height: 40).glass(radius: 0, tint: \"#c03020\")"
-
-    func testAGlassGroupIsCutByItsOwnRoundedClip() throws {
-        try XCTSkipUnless(loom_glass_supported())
-        let below = "Rect().fill(\"#ffffff\").frame(width: 120, height: 80)"
-        func group(_ radius: Int) -> String { "\(below) ZStack { \(Self.glass) }.frame(width: 80, height: 40).cornerRadius(\(radius)).clip().glassGroup(spacing: 4)" }
-        XCTAssertNotEqual(try shot(group(20)), try shot(group(0)))
-        XCTAssertEqual(try shot(group(20)), try shot("\(below) \(clipped(Self.glass, 20))"))
-    }
-
-    func testAScaledViewCutsItsGlassWhereItsCornersAreDrawn() throws {
-        try XCTSkipUnless(loom_glass_supported())
-        func scaled(_ radius: Int, _ cover: String = "") -> String {
-            "Rect().fill(\"#ffffff\").frame(width: 120, height: 80) ZStack { \(Self.glass) }.frame(width: 80, height: 40).cornerRadius(\(radius)).clip().scale(0.75) \(cover)"
-        }
-        let corner = "Rect().fill(\"#ffffff\").frame(width: 4, height: 4).offset(x: -28, y: -13)"
-        XCTAssertEqual(try shot(scaled(20)), try shot(scaled(20, corner)))
-        XCTAssertNotEqual(try shot(scaled(0)), try shot(scaled(0, corner)))
-    }
-
-    func testContentAwayFromTheCornersIsDrawnAsBefore() throws {
-        let inside = "Text(\"abc\").font(12)"
-        XCTAssertEqual(try shot(clipped(inside, 6)), try shot(clipped(inside, 0)))
-    }
-
+final class CornerTests: XCTestCase {
     func testFillAndCenterImagesRoundCornersWithoutExplicitClip() throws {
         let folder = try temporaryFolder()
         let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../media/fixtures/sample.jpg").standardizedFileURL

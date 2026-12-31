@@ -8,64 +8,13 @@ final class GameTests: SteppedScreenTestCase {
     override var size: CGSize { CGSize(width: 160, height: 120) }
     override var holdsClock: Bool { true }
 
-    private static let art = """
-    import p2d
-    state picked = 0
-    on tile(x, y, gid) { p2d.setTile(x, y, gid) }
-    on checkTile(x, y) { picked = p2d.tile(x, y) }
-    pixels heroArt(palette: ["r": "#ff0000", "b": "#0000ff", "g": "#00ff00"], size: [4, 2], data: "rbgg rbgg")
-    pixels tiles(palette: ["g": "#00ff00", "y": "#ffff00"], size: [4, 2], data: "ggyy ggyy")
-    spritesheet hero(image: "heroArt", frame: 2, clips: ["idle": ["frames": [0], "fps": 0], "walk": ["frames": [0, 1], "fps": 10], "hop": ["frames": [1], "fps": 10, "loop": false], "turn": ["frames": [0, 1], "fps": 2, "loop": false]])
-    tilemap level(tileset: "tiles", tile: 2, legend: ["#": 0, "=": 1], collision: ["#": .solid], data: "#=\n..\n##")
-
-    """
-
     private func open(_ source: String) throws -> Screen {
         GlassHost.capturing = false
         return try super.open(source)
     }
 
-    private func shot(_ body: String, scale: Int = 1, _ steps: [String] = []) throws -> Data {
-        let screen = try open(Self.art + "ZStack(align: .topLeading) { \(body) }.frame(width: 160, height: 120)")
-        return try pictureData(screen, ["--scale", "\(scale)"] + steps)
-    }
-
-    private func world(_ children: String, _ arguments: String = "") -> String {
-        "Physics(gravity: [0, 0], bounds: false\(arguments)) { \(children) }.frame(width: 160, height: 120)"
-    }
-
     private func rect(_ color: String, _ x: Double, _ y: Double, _ width: Double, _ height: Double) -> String {
         "Rect().fill(\"\(color)\").frame(width: \(width), height: \(height)).offset(x: \(x), y: \(y))\n"
-    }
-
-    func testASpriteShowsItsFrameInWholePixels() throws {
-        let red = rect("#ff0000", 20, 10, 24, 48), blue = rect("#0000ff", 44, 10, 24, 48)
-        for scale in [1, 2] {
-            XCTAssertEqual(try shot("Sprite(\"hero\", scale: 24).offset(x: 20, y: 10)", scale: scale), try shot(red + blue, scale: scale))
-        }
-        XCTAssertEqual(try shot("Sprite(\"hero\", scale: 24, flip: true).offset(x: 20, y: 10)"), try shot(rect("#0000ff", 20, 10, 24, 48) + rect("#ff0000", 44, 10, 24, 48)))
-        XCTAssertEqual(try shot(world("Sprite(\"hero\", scale: 24, clip: \"hop\").offset(x: 20, y: 10).body(.static)")), try shot(rect("#00ff00", 20, 10, 48, 48)))
-        XCTAssertEqual(try shot("Sprite(\"hero\", scale: 24).opacity(0.8).offset(x: 20, y: 10)"), try shot("ZStack(align: .topLeading) { \(red + blue) }.opacity(0.8)"))
-    }
-
-    func testASpriteInAListKeepsPlaying() throws {
-        func list(_ row: String) -> String { "ScrollView { VStack(align: .leading, spacing: 0) { for i in [0, 1, 2, 3] { HStack(spacing: 0) { \(row) } } } }.frame(width: 160, height: 120)" }
-        func frames(_ count: Int) -> [String] { Array(repeating: ["--wait", "0.1"], count: count).flatMap { $0 } }
-        let sprite = list("Sprite(\"hero\", scale: 12, clip: \"turn\")")
-        XCTAssertEqual(try shot(sprite, frames(1)), try shot(list("Rect().fill(\"#ff0000\").frame(width: 12, height: 24); Rect().fill(\"#0000ff\").frame(width: 12, height: 24)")))
-        XCTAssertEqual(try shot(sprite, frames(24)), try shot(list("Rect().fill(\"#00ff00\").frame(width: 24, height: 24)")))
-    }
-
-    func testAMapShowsItsTilesUnderTheCamera() throws {
-        let tiles = rect("#00ff00", 0, 0, 20, 20) + rect("#ffff00", 20, 0, 20, 20) + rect("#00ff00", 0, 40, 40, 20)
-        XCTAssertEqual(try shot(world("Tilemap(\"level\", scale: 10)")), try shot(tiles))
-        let camera = ", camera: .fixed(at: [10, 15], zoom: 2)"
-        let zoomed = rect("#00ff00", 60, 30, 40, 40) + rect("#ffff00", 100, 30, 40, 40) + rect("#00ff00", 60, 110, 80, 40) + rect("#ff0000", 90, 80, 10, 10)
-        for scale in [1, 2] {
-            XCTAssertEqual(try shot(world("Tilemap(\"level\", scale: 10); \(rect("#ff0000", 15, 25, 5, 5))", camera), scale: scale), try shot(zoomed, scale: scale))
-        }
-        XCTAssertEqual(try shot(world("Tilemap(\"level\", scale: 60)")), try shot(rect("#00ff00", 0, 0, 120, 120) + rect("#ffff00", 120, 0, 40, 120)))
-        XCTAssertNotEqual(try shot(tiles), try shot(zoomed))
     }
 
     func testAPictureFromAFileIsShownOnceItIsRead() throws {

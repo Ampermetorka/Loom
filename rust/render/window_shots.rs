@@ -2,8 +2,14 @@ use super::*;
 use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}};
 use loom_render::runtime::{Grid, Page, PageEvent, PageSurface, Size, StateInput};
 
+#[path = "window_shots/bands.rs"]
+mod bands;
 #[path = "window_shots/bend.rs"]
 mod bend;
+#[path = "window_shots/effects.rs"]
+mod effects;
+#[path = "window_shots/game.rs"]
+mod game;
 #[path = "window_shots/glyphs.rs"]
 mod glyphs;
 #[path = "window_shots/masks.rs"]
@@ -14,6 +20,8 @@ mod matched;
 mod replicate;
 #[path = "window_shots/roll.rs"]
 mod roll;
+#[path = "window_shots/shapes.rs"]
+mod shapes;
 #[path = "window_shots/turned.rs"]
 mod turned;
 #[path = "window_shots/vector.rs"]
@@ -63,17 +71,24 @@ impl Shown {
         Self::open_at(source, [width, height], scale, 0.)
     }
 
-    pub(super) fn open_at(source: &str, [width, height]: [f64; 2], scale: f32, now: f64) -> Self {
+    pub(super) fn open_at(source: &str, size: [f64; 2], scale: f32, now: f64) -> Self {
+        Self::trusted(source, size, scale, now, Trust::App)
+    }
+
+    pub(super) fn trusted(source: &str, [width, height]: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
         if crate::desktop::text::platform().is_none() {
             crate::desktop::text::tests::install_bundled();
         }
         let grid = Grid { backing: scale.into(), ..Grid::default() };
         let surface = PageSurface { viewport: Size { width, height }, now, grid, flat_glass: true, renders_frames: true, ..PageSurface::default() };
         let mut measure = DesktopMeasurer::new(scale.into());
-        let mut page = Page::open_owned(&compiled(source), Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut page = Page::open_owned(&compiled(source), trust, &[], &[], surface, &mut measure).unwrap();
         page.set_scene_only(true);
         let window = Capture::open(width as f32, height as f32, scale).unwrap();
-        Self { page, measure, native: NativePage::default(), surface, window }
+        let mut shown = Self { page, measure, native: NativePage::default(), surface, window };
+        shown.surface.resources += 1;
+        shown.at(now);
+        shown
     }
 
     pub(super) fn at(&mut self, now: f64) -> &mut Self {
@@ -98,10 +113,20 @@ impl Shown {
         self.at(self.surface.now)
     }
 
+    pub(super) fn lit(&mut self) -> &mut Self {
+        self.surface.flat_glass = false;
+        self.surface.resources += 1;
+        self.at(self.surface.now)
+    }
+
     pub(super) fn moves(&mut self, now: f64) -> bool {
         self.at(now);
         self.shot();
         self.page.snapshot().unwrap().moves_on
+    }
+
+    pub(super) fn wake(&self) -> Option<f64> {
+        self.page.snapshot().unwrap().display.drawing().and_then(|scene| scene.next_wake())
     }
 
     pub(super) fn shots(&mut self, times: &[f64]) -> Shot {
@@ -109,6 +134,11 @@ impl Shown {
             self.at(now).shot();
         }
         self.at(times[times.len() - 1]).shot()
+    }
+
+    pub(super) fn send_at(&mut self, now: f64, name: &str, values: &[StateInput<'_>]) -> &mut Self {
+        self.surface.now = now;
+        self.send(name, values)
     }
 
     pub(super) fn send(&mut self, name: &str, values: &[StateInput<'_>]) -> &mut Self {

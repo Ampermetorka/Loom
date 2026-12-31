@@ -6,10 +6,6 @@ import LoomCore
 import XCTest
 
 final class GradientStopTests: XCTestCase {
-    private func shot(source: String, scale: Int) throws -> Data {
-        return try pictureData(source, CGSize(width: 100, height: 100), ["--scale", String(scale)])
-    }
-
     #if !os(Android)
     func testLargeStartAngleKeepsItsDirection() {
         let angle = 1e18
@@ -17,18 +13,6 @@ final class GradientStopTests: XCTestCase {
         XCTAssertEqual(plan.kind, .conic)
         XCTAssertEqual(cos(plan.conicAngle), cos(angle), accuracy: 1e-12)
         XCTAssertEqual(sin(plan.conicAngle), sin(angle), accuracy: 1e-12)
-    }
-
-    func testARadialGradientStaysInsideTheCornersOfItsView() throws {
-        func radial(_ color: String, _ look: String) throws -> Data {
-            try shot(source: ##"ZStack { Rect().frame(width: 80, height: 60).gradient(type: "radial", colors: ["\##(color)", "\##(color)"], start: [0.1, 0.1], end: [1, 1])\##(look) }.fillWidth().fillHeight()"##, scale: 2)
-        }
-        func plain(_ look: String) throws -> Data {
-            try shot(source: ##"ZStack { Rect().frame(width: 80, height: 60).gradient(type: "conic", colors: ["#ff0000", "#ff0000"])\##(look) }.fillWidth().fillHeight()"##, scale: 2)
-        }
-        for look in [".cornerRadius(22)", ".cornerRadius(topLeading: 22, bottomTrailing: 8)", ".cornerRadius(22).rotation(30)"] {
-            XCTAssertEqual(try radial("#ff0000", look), try plain(look), look)
-        }
     }
 
     func testConicRejectsNonFiniteCoordinatesAndPreservesTransparentStops() throws {

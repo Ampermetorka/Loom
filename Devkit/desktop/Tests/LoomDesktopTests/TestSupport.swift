@@ -215,12 +215,6 @@ let twoFields = """
     }
     """
 
-class PictureTestCase: XCTestCase {
-    func shot(_ body: String) throws -> Data {
-        return try pictureData("ZStack { \(body) }.fillWidth().fillHeight().background(\"#ffffff\")", CGSize(width: 120, height: 80))
-    }
-}
-
 class OpenStageTestCase: DesktopStageTextTestCase {
     var window: LoomViewWindow!
     var stage: DesktopStage!
