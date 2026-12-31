@@ -20,6 +20,18 @@ pub fn read(bytes: &[u8], nodes: usize, depth: usize, unique_keys: bool) -> Opti
     read_with(bytes, nodes, depth, unique_keys, false)
 }
 
+pub fn error_position(bytes: &[u8], nodes: usize, depth: usize) -> (usize, usize) {
+    let start = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
+    let mut reader = Reader { bytes, cursor: start, nodes, unique_keys: false, exact_numbers: false };
+    if reader.value(depth).is_some() {
+        reader.skip_whitespace();
+    }
+    let read = String::from_utf8_lossy(&bytes[start..reader.cursor.min(bytes.len())]);
+    let line = read.matches('\n').count() + 1;
+    let column = read.rsplit('\n').next().unwrap_or_default().chars().count() + 1;
+    (line, column)
+}
+
 pub fn read_exact(bytes: &[u8], nodes: usize, depth: usize, unique_keys: bool) -> Option<Value> {
     read_with(bytes, nodes, depth, unique_keys, true)
 }

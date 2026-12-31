@@ -755,3 +755,25 @@ fn exemption_json_names_the_check() {
     let issues = parsed.get_field("issues").unwrap();
     assert_eq!(issues[0].string("check"), Some("fixed-text"));
 }
+
+#[test]
+fn broken_mock_files_point_at_the_fault() {
+    let folder = support::Folder::new();
+    let screen = folder.join("screen.loom");
+    fs::write(&screen, "state n = 1\nText(\"{n}\")\n").unwrap();
+    let mock = folder.join("screen.mock.json");
+    for (source, line, column, message) in [
+        ("{\n  \"state\": {\"n\": 2}\n  \"theme\": \"dark\"\n}\n", Some(3), Some(3), "Invalid JSON"),
+        ("\u{feff}{\"strings\": {\"é🙂\": \"x\" \"y\"}}", Some(1), Some(24), "Invalid JSON"),
+        ("{\"colour\": 1}", None, None, "screen.mock.json: unknown scenario field colour"),
+    ] {
+        fs::write(&mock, source).unwrap();
+        let report = Environment::default().check(folder.join("").as_path()).unwrap();
+        let parsed = json::parse(&report.json()).unwrap();
+        let issues = parsed.get_field("issues").unwrap();
+        assert_eq!(issues.len(), 1, "{}", report.json());
+        assert_eq!(issues[0].integer("line"), line, "{}", report.json());
+        assert_eq!(issues[0].integer("column"), column, "{}", report.json());
+        assert!(issues[0].string("message").is_some_and(|found| found.ends_with(message)));
+    }
+}

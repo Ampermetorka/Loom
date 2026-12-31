@@ -528,7 +528,11 @@ impl Scenarios {
     }
 
     pub fn json(bytes: &[u8]) -> Result<Self, String> {
-        Self::from_value(json::read(bytes, 65536, 24, false).ok_or("Invalid JSON")?)
+        let Some(value) = json::read(bytes, 65536, 24, false) else {
+            let (line, column) = loom_compiler::json::error_position(bytes, 65536, 24);
+            return Err(format!("line {line} column {column}: Invalid JSON"));
+        };
+        Self::from_value(value)
     }
     pub fn from_value(input: Value) -> Result<Self, String> {
         let Value::Record(mut base) = input else {

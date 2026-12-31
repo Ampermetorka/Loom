@@ -40,6 +40,27 @@ impl Issue {
         }
     }
 
+    fn scenario(file: &Path, error: &str) -> Self {
+        let named = format!("{}: ", crate::files::readable(&file.to_string_lossy()));
+        let message = error.strip_prefix(&named).unwrap_or(error);
+        let position = message.strip_prefix("line ").and_then(|rest| {
+            let (position, message) = rest.split_once(": ")?;
+            let (line, column) = match position.split_once(" column ") {
+                Some((line, column)) => (line, Some(column.parse().ok()?)),
+                None => (position, None),
+            };
+            Some((line.parse().ok()?, column, message))
+        });
+        match position {
+            Some((line, column, message)) => Self {
+                line: Some(line),
+                column,
+                ..Self::new(file, "error", message)
+            },
+            None => Self::new(file, "error", error),
+        }
+    }
+
     fn compiler(file: &Path, severity: &'static str, error: CompileError) -> Self {
         let foreign = error.file.is_some();
         let lint = error.lint();
@@ -662,7 +683,7 @@ impl Environment {
             let doc = &previous.as_ref().unwrap().1;
             crate::scenario::Scenarios::load(&screen)
                 .and_then(|s| s.validate(doc, libraries))
-                .map_err(|e| Issue::new(file, "error", e))?;
+                .map_err(|e| Issue::scenario(file, &e))?;
             report.checked += 1;
             return Ok(());
         }
