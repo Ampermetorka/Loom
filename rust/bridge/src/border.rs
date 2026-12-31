@@ -4551,9 +4551,6 @@ control_calls! {
             let mark = (start != isize::MAX as usize).then_some(start..start.saturating_add(length));
             compare_text(old, old_count, new, new_count, |a, b| loom_text_tools::unit_window(a, b, mark))
         };
-    fn loom_text_mark_ranges(total: usize, start: isize, length: isize, fallback: usize, count: usize, inserted: usize, clause: isize, span: isize)
-        -> text_tools::LoomTextWindow = text_tools::LoomTextWindow::default(),
-        text_tools::mark_ranges(total, (start, length), (fallback, count), inserted, (clause, span));
 }
 
 use loom_runtime::span_storage::{SpanFields, span_plan};
@@ -4572,7 +4569,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_wheel_distance(x:f64,y:f64,precise:bool,strip:bool,offset:f64,limit:f64,horizontal_only:bool,passes:bool,rtl:bool,pager:bool) -> f64 = 0., scroll::distance(x,y,precise,strip,offset,limit,horizontal_only,passes,rtl,pager);
     fn loom_stretch_advance(id:u64,tick:scroll::StretchTick) -> scroll::StretchStep = scroll::StretchStep::EMPTY, scroll::advance(id,tick);
     fn loom_stretch_settling(id:u64) -> bool = false, scroll::settling(id);
     fn loom_glide_new(time:f64,anchor:f64,velocity:f64,edges:ScrollEdges,scale:f64,phase:f64,period:f64) -> GlideResult = GlideResult::MISSING, scroll::glide(time,anchor,velocity,edges,scale,phase,period);
@@ -5247,11 +5243,8 @@ extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
 }
 
 use crate::editor_history::{self, State as HistoryState};
-use loom_runtime::controls::field::{EditRun, EditStep};
 
 control_calls! {
-    fn loom_history_edit(run:EditRun,kind:u8,start:usize,length:usize,inserted:usize) -> EditStep = EditStep::default(),
-        editor_history::edit(run,kind,start,length,inserted);
     fn loom_history_group(id:u64,limit:usize,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(editor_history::opened(id,limit), |s| s.group(begin));
     fn loom_history_add(id:u64,limit:usize,owner:u64,action:u64,edit:editor_history::Edit,text:*const u8,bytes:usize,runs:*const usize,count:usize)
         -> HistoryState = HistoryState::default(), lend_optional(text, bytes, |text| lend_optional(runs, count, |runs| {
@@ -5320,10 +5313,6 @@ control_calls! {
 
 control_calls! {
     fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool,slide:crate::page::Slide) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row,slide).unwrap_or(u64::MAX);
-}
-
-control_calls! {
-    fn loom_view_swipe(phase:u64,dx:f64,dy:f64,distance:f64,active:bool,enabled:bool,rtl:bool) -> scroll::ViewSwipe = scroll::ViewSwipe::default(), scroll::view_swipe(phase,dx,dy,distance,active,enabled,rtl);
 }
 
 numbers!(find_text::Line);

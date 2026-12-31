@@ -40,7 +40,6 @@ struct Schedule {
 }
 
 control_calls! {
-    fn loom_pacer_new() -> FramePacer = FramePacer::default(), FramePacer::default();
     fn loom_pacer_resume(state:*mut FramePacer, now:f64) -> () = (), {
         lend_written(state, 1, |states| {
             if let Some([pacer]) = states { pacer.resume(now) }
@@ -127,8 +126,6 @@ control_calls! {
     fn loom_residual_elapsed(begin:f64, now:f64) -> f64 = 0., ResidualMotion::elapsed(begin, now);
     fn loom_residual_disturbs(path:*const u8, length:usize) -> bool = false, lend(path, length, ResidualMotion::disturbs);
     fn loom_clock_bezier(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::bezier(a, b, c, d, progress);
-    fn loom_clock_residual(mass:f64, stiffness:f64, damping:f64, velocity:f64, time:f64) -> f64 = 0.,
-        clock::residual_spring(mass, stiffness, damping, velocity, time);
 }
 
 use loom_motion::{Point, Size, modal::{Corners, Landing, ModalMorphFrame, ModalMorphPlayer, ModalMorphStyle, PlayerConfig}};
@@ -283,8 +280,6 @@ fn player<T: Default>(id: u64, sample: impl FnOnce(&mut ModalMorphPlayer) -> T) 
 }
 
 control_calls! {
-    fn loom_modal_displayed(bounds:Rect, layer:Size, anchor:Point, a:f64, b:f64, c:f64, d:f64, tx:f64, ty:f64) -> Rect = bounds,
-        modal::displayed_bounds(bounds, layer, anchor, [a, b, c, d, tx, ty]);
     fn loom_modal_player(style:Style, control:Rect, modal:Rect, opening:bool, start:Rect, starting:bool, size:Size, anchor:Point, landing:LandingPlace, reduced:bool, keyframes:bool, scale:f64, frames:*mut Frame, capacity:usize) -> Start = Start { answer: crate::FAILED_ANSWER, track: Track::default() }, {
         let config = PlayerConfig { opening, control, modal, starting: starting.then_some(start), size, anchor, style: style.into(), landing: landing.into(), reduced, keyframes };
         let mut track = Track::default();
@@ -313,20 +308,7 @@ control_calls! {
     });
 }
 
-#[derive(Default)]
-#[repr(C)]
-struct Capture {
-    screen: Rect,
-    width: isize,
-    height: isize,
-}
-
 control_calls! {
-    fn loom_modal_capture(rect:Rect,known:bool,height:f64,scale:f64) -> Capture = Capture::default(), {
-        let screen = modal::cg_screen_rect(rect, known.then_some(height));
-        let (width, height) = modal::snapshot_pixel_size(rect.size, scale).unwrap_or_default();
-        Capture { screen, width: width as isize, height: height as isize }
-    };
     fn loom_modal_blank(pixels:*const u8,count:usize,width:isize,height:isize,stride:isize,threshold:u8) -> bool = false,
         width > 0 && height > 0 && stride > 0 && super::lend(pixels, count, |input| input.is_some_and(|data|
             modal::is_mostly_blank(data, width as usize, height as usize, stride as usize, threshold)));
@@ -556,7 +538,7 @@ fn a_clock_bracket_holds_its_snapshot_until_the_host_finishes() {
 #[test]
 fn the_pacer_clamps_the_period_of_a_link() {
     for delta in [f64::NAN, f64::NEG_INFINITY, -1., 0., 1e-4, 1. / 480., 0.004, 1. / 60., 0.1, 0.2, 3., f64::INFINITY] {
-        let (mut raw, mut clamped) = (loom_pacer_new(), loom_pacer_new());
+        let (mut raw, mut clamped) = (FramePacer::default(), FramePacer::default());
         let period = clock::clamped_frame_period(delta);
         for frame in 0..200 {
             let start = 1. + f64::from(frame) / 120.;

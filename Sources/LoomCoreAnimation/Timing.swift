@@ -56,10 +56,10 @@ public struct LoomAnimationTiming: Hashable {
 
     private static let presetPoints: [(Double, Double, Double, Double)] = [(0, 0, 1, 1), (0.42, 0, 1, 1), (0, 0, 0.58, 1), (0.42, 0, 0.58, 1), (0.25, 0.1, 0.25, 1)]
 
-    package static func springRemaining(omega: Double, damping: Double, at time: Double) -> Double {
-        if !(damping < 1) { return exp(-omega * time) * (1 + omega * time) }
+    package static func springRemaining(omega: Double, damping: Double, velocity: Double = 0, at time: Double) -> Double {
+        if !(damping < 1) { return exp(-omega * time) * (1 + (omega - velocity) * time) }
         let turn = omega * (1 - damping * damping).squareRoot()
-        return exp(-damping * omega * time) * (cos(turn * time) + damping * omega / turn * sin(turn * time))
+        return exp(-damping * omega * time) * (cos(turn * time) + (damping * omega - velocity) / turn * sin(turn * time))
     }
 
     public func progress(at elapsed: Double) -> Double {

@@ -20,7 +20,7 @@ final class LoomFrameClock {
     private var animationsPaused = false
     private var batchesFrames = false
     private(set) var frames = 0
-    private var pacer = loom_pacer_new()
+    private var pacer: LoomPacer = { var p = LoomPacer(); p.divisor = 1; p.recovery_delay = 2; p.changed_at = -.infinity; return p }()
     private(set) var paces = false
     private var extraWork: Double = 0
     private(set) var rateDivisor = 1

@@ -187,9 +187,6 @@ typedef struct {
     uint64_t text;
     size_t bytes;
 } LoomHistoryState;
-typedef struct { size_t end; bool typing, deleting; } LoomEditRun;
-typedef struct { LoomEditRun run; bool begin, finish; } LoomEditStep;
-LoomEditStep loom_history_edit(LoomEditRun run, uint8_t kind, size_t start, size_t length, size_t inserted);
 LoomHistoryState loom_history_group(uint64_t id, size_t limit, bool begin);
 LoomHistoryState loom_history_add(uint64_t id, size_t limit, uint64_t owner, uint64_t action, LoomHistoryEdit edit,
                                   const char *_Nullable text, size_t bytes, const size_t *_Nonnull runs, size_t count);
@@ -199,8 +196,6 @@ LoomHistoryState loom_history_next(uint64_t id, bool undo);
 typedef struct { size_t old_start, old_end, new_start, new_end; } LoomTextWindow;
 
 LoomTextWindow loom_text_commit_window(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, size_t start, size_t length);
-LoomTextWindow loom_text_mark_ranges(size_t total, intptr_t start, intptr_t length, size_t fallback, size_t count,
-                                    size_t inserted, intptr_t clause, intptr_t span);
 
 typedef struct { size_t start, end; double x, baseline, ascent, descent; bool mixed; } LoomTextMorphLine;
 typedef struct { size_t width, height; double scale, outset_x, outset_y; } LoomTextMorphRaster;

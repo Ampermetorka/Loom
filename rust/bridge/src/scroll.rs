@@ -25,33 +25,6 @@ impl From<ScrollEdges> for Edges {
     }
 }
 
-pub fn distance(
-    x: f64,
-    y: f64,
-    precise: bool,
-    strip: bool,
-    offset: f64,
-    furthest: f64,
-    horizontal_only: bool,
-    passes_wheel: bool,
-    rtl: bool,
-    pager: bool,
-) -> f64 {
-    stretch::wheel_distance(
-        Point { x, y },
-        precise,
-        strip.then_some(Strip {
-            offset,
-            furthest,
-            horizontal_only,
-            passes_wheel,
-            rtl,
-            pager,
-            rendered: true,
-        }),
-    )
-}
-
 #[repr(C)]
 pub struct GlideResult {
     plan: LoomBridgeAnswer,
@@ -1318,71 +1291,6 @@ fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
         let speed = motion.velocity(1.04);
         assert_eq!(frame.release(&mut motion, speed), expected);
     }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct ViewSwipe {
-    distance: f64,
-    direction: i32,
-    probe: bool,
-    keep: bool,
-    consumed: bool,
-}
-
-pub fn view_swipe(
-    phase: u64,
-    dx: f64,
-    dy: f64,
-    distance: f64,
-    active: bool,
-    enabled: bool,
-    rtl: bool,
-) -> ViewSwipe {
-    let mut step = ViewSwipe {
-        distance,
-        keep: active,
-        ..Default::default()
-    };
-    match phase {
-        1 => {
-            step.distance = 0.;
-            step.probe = !(dy.abs() > dx.abs());
-            step.keep = false;
-            step.consumed = dy == 0.;
-        }
-        4 if active => {
-            step.keep = distance != 0. || !(dy.abs() > dx.abs());
-            if step.keep {
-                step.distance += dx;
-                step.consumed = step.distance != 0.;
-            }
-        }
-        8 if active => {
-            step.direction =
-                loom_runtime::controls::swipe::view_direction(distance, enabled, rtl).unwrap_or(0);
-            step.distance = 0.;
-            step.keep = false;
-            step.consumed = true;
-        }
-        16 => return ViewSwipe::default(),
-        _ => {}
-    }
-    step
-}
-
-#[test]
-fn view_swipe_waits_for_changes_and_rechecks_the_target_on_lift() {
-    let step = |phase, x, y, distance| view_swipe(phase, x, y, distance, true, true, false);
-    assert!(!step(1, 0., 1., 0.).probe);
-    assert!(step(1, 0., 0., 0.).probe);
-    assert!(!step(4, 1., 2., 0.).keep);
-    assert_eq!(step(4, 1., 2., 50.).distance, 51.);
-    assert_eq!(step(8, 0., 0., 50.).direction, 0);
-    assert_eq!(step(8, 0., 0., 51.).direction, -1);
-    assert_eq!(view_swipe(8, 0., 0., 51., true, true, true).direction, 1);
-    assert_eq!(view_swipe(8, 0., 0., 51., true, false, true).direction, 0);
-    assert!(!step(16, 0., 0., 51.).consumed);
 }
 
 #[cfg(test)]

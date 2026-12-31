@@ -35,7 +35,10 @@ extension LoomModalFrame {
     }
 
     static func displayedBounds(_ bounds: CGRect, layerSize: CGSize, anchor: CGPoint, transform t: CGAffineTransform) -> CGRect {
-        loom_modal_displayed(.init(bounds), .init(width: layerSize.width, height: layerSize.height),
-                             .init(x: anchor.x, y: anchor.y), t.a, t.b, t.c, t.d, t.tx, t.ty).tokenRect
+        let x = layerSize.width * (0.5 - anchor.x), y = layerSize.height * (0.5 - anchor.y)
+        guard abs(t.b) < 0.001, abs(t.c) < 0.001, t.a > 0, t.d > 0,
+              abs(t.a * x + t.c * y + t.tx - x) < 1, abs(t.b * x + t.d * y + t.ty - y) < 1 else { return bounds }
+        let dx = bounds.width * (1 - t.a) / 2, dy = bounds.height * (1 - t.d) / 2
+        return CGRect(x: bounds.minX + dx, y: bounds.minY + dy, width: bounds.width - 2 * dx, height: bounds.height - 2 * dy)
     }
 }

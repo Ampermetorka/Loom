@@ -14,7 +14,6 @@ LoomPagingStep loom_paging_handle(uint64_t id, uint64_t phase, uint64_t momentum
 LoomBridgeAnswer loom_horizontal_open(void);
 bool loom_horizontal_lookup(uint64_t id, uint64_t phase, uint64_t momentum);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
-double loom_wheel_distance(double x, double y, bool precise, bool strip, double offset, double limit, bool horizontalOnly, bool passes, bool rtl, bool pager);
 
 typedef struct { LoomBridgeAnswer plan; double anchor, velocity, finish, rest, bounce; } LoomGlideResult;
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
@@ -46,8 +45,6 @@ LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double cu
 typedef struct { bool consumed, changed, hold, release, first; } LoomSegmentStep;
 typedef struct { double distance; uint32_t instance; } LoomPageSlide;
 LoomSegmentStep loom_segment_turn(uint64_t page, double x, double y, LoomPageSlide slide, uint64_t phase, uint64_t momentum, double dx, double dy, bool shift, bool continuing);
-typedef struct { double distance; int32_t direction; bool probe, keep, consumed; } LoomViewSwipeStep;
-LoomViewSwipeStep loom_view_swipe(uint64_t phase, double dx, double dy, double distance, bool active, bool enabled, bool rtl);
 uint64_t loom_swipe_target(uint64_t page, double x, double y, bool row, LoomPageSlide slide);
 typedef struct { double offset, recovery; bool handled, stop; } LoomEditorScroll;
 LoomEditorScroll loom_editor_wheel(uint64_t id, double offset, double limit, double delta, uint64_t phase, uint64_t momentum, bool bouncing);

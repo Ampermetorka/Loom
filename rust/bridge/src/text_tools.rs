@@ -147,28 +147,6 @@ impl From<LoomTextWindow> for loom_text_tools::Window {
     }
 }
 
-pub(crate) fn mark_ranges(
-    total: usize,
-    requested: (isize, isize),
-    fallback: (usize, usize),
-    inserted: usize,
-    clause: (isize, isize),
-) -> LoomTextWindow {
-    let bounded = |(start, count): (isize, isize), limit: usize| {
-        let start = (start.max(0) as usize).min(limit);
-        (start, (count.max(0) as usize).min(limit - start))
-    };
-    let (old_start, length) = if requested.0 == isize::MAX { fallback } else { bounded(requested, total) };
-    let (offset, span) = bounded(clause, inserted);
-    let new_start = old_start.saturating_add(offset);
-    LoomTextWindow {
-        old_start,
-        old_end: old_start.saturating_add(length),
-        new_start,
-        new_end: new_start.saturating_add(span),
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct LoomPieceGlyph {
@@ -357,19 +335,6 @@ mod tests {
         assert_eq!(follow_drag(4, 3, 3, 1, -1), None);
         assert_eq!(follow_drag(4, 3, 0, 1, 2), None);
         assert_eq!(follow_drag(4, 3, 0, 0, isize::MIN), None);
-    }
-
-    #[test]
-    fn a_mark_replaces_the_fallback_or_clamped_request_and_keeps_the_clause_inside() {
-        let absent = (isize::MAX, 0);
-        let ranges = |requested, clause| {
-            let r = mark_ranges(12, requested, (3, 5), 4, clause);
-            (r.old_start..r.old_end, r.new_start..r.new_end)
-        };
-        assert_eq!(ranges(absent, absent), (3..8, 7..7));
-        assert_eq!(ranges((10, 7), (1, 8)), (10..12, 11..14));
-        assert_eq!(ranges((-2, 1), (-1, 2)), (0..1, 0..2));
-        assert_eq!(ranges((15, -1), (2, -3)), (12..12, 14..14));
     }
 
     #[test]

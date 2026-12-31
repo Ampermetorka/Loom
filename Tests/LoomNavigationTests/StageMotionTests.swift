@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCoreAnimation
 @testable import LoomNavigation

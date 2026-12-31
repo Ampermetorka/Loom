@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public enum LoomPinchRule {
@@ -30,11 +29,20 @@ public struct LoomViewSwipe {
     public private(set) var deltaX: CGFloat = 0
     public init() {}
     public mutating func wheel(phase: LoomEventPhase, dx: CGFloat, dy: CGFloat, hit: () -> Element?) -> (consumed: Bool, fired: (Element, Int32, Int)?) {
-        let old = target, step = loom_view_swipe(UInt64(phase.rawValue), dx, dy, deltaX, old != nil, old?.style.disabled == false, old?.rightToLeft ?? false)
-        deltaX = step.distance
-        target = step.probe ? hit() : step.keep ? old : nil
-        if step.direction != 0, let old, let action = old.style.onSwipe { return (step.consumed, (old, action, Int(step.direction))) }
-        return (step.consumed && (!step.probe || target != nil), nil)
+        switch phase {
+        case .began:
+            reset()
+            guard !(abs(dy) > abs(dx)), let found = hit() else { return (false, nil) }
+            target = found; return (dy == 0, nil)
+        case .changed where target != nil:
+            guard deltaX != 0 || !(abs(dy) > abs(dx)) else { target = nil; return (false, nil) }
+            deltaX += dx; return (deltaX != 0, nil)
+        case .ended where target != nil:
+            let old = target, dx = deltaX; reset()
+            return (true, old.flatMap { e in Self.triggered(e, dx: dx).map { (e, $0.action, $0.direction) } })
+        case .cancelled: reset(); return (false, nil)
+        default: return (false, nil)
+        }
     }
 
     public mutating func reset() { target = nil; deltaX = 0 }

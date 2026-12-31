@@ -4,7 +4,7 @@ import LoomCore
 import LoomGeometry
 
 public class LoomTextEditor: NSObject {
-    enum EditKind: UInt8 { case typing = 1, deleting, other }
+    enum EditKind { case typing, deleting, other }
 
     enum Granularity { case character, word, paragraph }
 
@@ -76,7 +76,7 @@ public class LoomTextEditor: NSObject {
     var anchor = 0
     var head = 0
     var verticalGoal: CGPoint?
-    var openGroup: LoomEditRun?
+    var openGroup: (kind: EditKind, end: Int)?
     var composition: Composition?
     var focused = false
     var isInKeyWindow = true {
@@ -378,15 +378,14 @@ public class LoomTextEditor: NSObject {
     func edit(_ kind: EditKind, replacing range: NSRange, with text: NSAttributedString, checks: Bool) -> Bool {
         guard isEditable else { return false }
         if checks, let shouldChangeText, !shouldChangeText(range, text) { return false }
-        let step = groupsEdits ? nil : loom_history_edit(openGroup ?? .init(), kind.rawValue, range.location, range.length, text.length)
-        if step?.begin == true {
-            breakUndoCoalescing()
-            history.beginUndoGrouping()
-        }
-        openGroup = step?.run
+        if !groupsEdits {
+            let continues = openGroup.map { kind == .typing ? $0.kind == .typing && range.location == $0.end && range.length == 0 : kind == .deleting && text.length == 0 && $0.kind == .deleting && (range.location == $0.end || NSMaxRange(range) == $0.end) } ?? false
+            if !continues { breakUndoCoalescing(); history.beginUndoGrouping() }
+            openGroup = (kind, range.location + text.length)
+        } else { openGroup = nil }
         change(range, to: text)
         upstreamIndex = nil
-        if step?.finish == true { breakUndoCoalescing() }
+        if !groupsEdits, kind == .other { breakUndoCoalescing() }
         anchor = range.location + text.length
         head = anchor
         verticalGoal = nil

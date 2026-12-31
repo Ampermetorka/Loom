@@ -4,9 +4,9 @@ import LoomCore
 
 extension LoomTextEditor {
     func markRanges(_ requested: NSRange, inserting count: Int, selecting clause: NSRange) -> (NSRange, NSRange) {
-        let fallback = markedRange.location == NSNotFound ? selection : markedRange
-        let r = loom_text_mark_ranges(length, requested.location, requested.length, fallback.location, fallback.length, count, clause.location, clause.length)
-        return (NSRange(r.old_start..<r.old_end), NSRange(r.new_start..<r.new_end))
+        func bound(_ r: NSRange, _ n: Int) -> NSRange { let s = min(max(r.location, 0), n); return NSRange(location: s, length: min(max(r.length, 0), n - s)) }
+        let old = requested.location == NSNotFound ? (markedRange.location == NSNotFound ? selection : markedRange) : bound(requested, length), sel = bound(clause, count)
+        return (old, NSRange(location: old.location + sel.location, length: sel.length))
     }
 
     public func mark(_ text: String, selecting selectedRange: NSRange, replacing replacementRange: NSRange) {

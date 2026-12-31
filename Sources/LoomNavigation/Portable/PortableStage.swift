@@ -62,8 +62,7 @@ public final class LoomNavigationStage: LoomStageView {
 
     public static func fade(_ host: LoomHost, to value: Float, duration: TimeInterval, animated: Bool = true, curve: LoomStageCurve? = nil, timing: LoomStageTiming? = nil) {
         guard let view = host.stageView else { return }
-        let running = view.isFading
-        let step = loom_nav_fade(host.stageOpacity, value, view.hasStageLayer, running, running ? view.shownOpacity : 0, duration, animated)
+        let step = LoomStageUpdate(from: Double(host.stageOpacity), to: Double(value), layer: view.hasStageLayer, running: view.isFading, shown: view.shownOpacity, duration: duration, animated: animated, fade: true)
         guard step.accepted else { return }
         if step.run { return view.fade(from: step.from, to: step.to, animation(step.duration, curve, timing), completion: nil) }
         if step.stop { view.stopFading() }

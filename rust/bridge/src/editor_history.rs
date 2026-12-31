@@ -1,19 +1,6 @@
 use crate::{LoomBridgeAnswer, keep, with};
-use loom_runtime::controls::{
-    field::{EditKind, EditRun, EditStep},
-    history::{History, Phase},
-};
+use loom_runtime::controls::history::{History, Phase};
 use std::sync::{Arc, Mutex};
-
-pub fn edit(run: EditRun, kind: u8, start: usize, length: usize, inserted: usize) -> EditStep {
-    let kind = match kind {
-        1 => EditKind::Typing,
-        2 => EditKind::Deleting,
-        _ => EditKind::Other,
-    };
-    let run = if kind == EditKind::Deleting && inserted != 0 { EditRun::default() } else { run };
-    run.record(kind, start..start.saturating_add(length), start.saturating_add(inserted))
-}
 
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
@@ -165,26 +152,6 @@ impl Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn runs_follow_utf16_carets_and_only_join_adjacent_edits() {
-        let typed = edit(EditRun::default(), 1, 3, 0, 2);
-        assert!(typed.begin && typed.run.typing && !typed.finish);
-        assert_eq!(typed.run.end, 5);
-        assert!(!edit(typed.run, 1, 5, 0, 1).begin);
-        assert!(edit(typed.run, 1, 4, 0, 1).begin);
-        assert!(edit(typed.run, 1, 5, 1, 1).begin);
-        let deleted = edit(typed.run, 2, 3, 2, 0);
-        assert!(deleted.begin && deleted.run.deleting && !deleted.run.typing);
-        assert!(!edit(deleted.run, 2, 1, 2, 0).begin);
-        assert!(!edit(deleted.run, 2, 3, 1, 0).begin);
-        assert!(edit(deleted.run, 2, 0, 2, 0).begin);
-        assert!(edit(deleted.run, 2, 3, 1, 1).begin);
-        let paste = edit(deleted.run, 3, 3, 0, 2);
-        assert!(paste.begin && paste.finish);
-        assert_eq!(paste.run, EditRun::default());
-        assert!(edit(paste.run, 1, 5, 0, 1).begin);
-    }
 
     #[test]
     fn edits_keep_selection_and_exact_utf16_runs() {

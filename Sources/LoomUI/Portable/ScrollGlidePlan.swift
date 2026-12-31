@@ -10,9 +10,13 @@ public enum LoomScrollElasticity { case automatic, none }
 
 public enum LoomLayerScrolling {
     @_spi(LoomTools) public static func wheelDistance(_ event: LoomInputEvent, strip: Element? = nil) -> CGFloat {
-        loom_wheel_distance(event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas, strip != nil,
-                            Double(strip?.scrollPosition ?? 0), Double(strip?.furthestScrollOffset ?? 0), strip?.style.stripWheel ?? false,
-                            strip?.style.stripPassesWheel ?? false, strip?.rightToLeft ?? false, strip?.isPager ?? false)
+        let x = event.scrollingDeltaX, y = event.scrollingDeltaY, precise = event.hasPreciseScrollingDeltas
+        guard let s = strip else { return -(precise ? y : y * 24) }
+        let plain = s.rightToLeft && !s.isPager ? y : -y
+        if !precise && abs(y) >= abs(x) && s.style.stripPassesWheel && y != 0
+            && min(s.furthestScrollOffset, max(0, s.scrollPosition + plain)) != s.scrollPosition { return plain * 12 }
+        if s.style.stripWheel || s.isPager || y == 0 { return -(precise ? x : x * 12) }
+        return precise ? -y : plain * 12
     }
 }
 
