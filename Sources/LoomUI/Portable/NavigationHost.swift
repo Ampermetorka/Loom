@@ -216,7 +216,7 @@ open class LoomNavigationHost: LoomScreenHost {
 
     public func hasHeader(_ slot: HeaderSlot) -> Bool { headers.contains(slot) }
 
-    public func showHeader(_ slot: HeaderSlot, view: LoomView, height: CGFloat, realHeight: CGFloat? = nil) {
+    public func showHeader(_ slot: HeaderSlot, view: any LoomPageView, height: CGFloat, realHeight: CGFloat? = nil) {
         let actual = realHeight ?? height
         switch headers.show(view, in: slot, height: height, realHeight: actual) {
         case .unchanged: return
