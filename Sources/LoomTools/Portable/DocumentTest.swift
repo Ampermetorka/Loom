@@ -25,7 +25,6 @@ import LoomCompiler
 }
 
 @_spi(LoomDesktop) public final class LoomTestState {
-    @_spi(LoomDesktop) public var observeCommand: ((String, [Value], [String: Value]) -> Void)?
     let scenario: LoomScenario
     let mocks: LoomMockSession
     private(set) var events: [LoomMockSession.Call] = []
@@ -34,12 +33,6 @@ import LoomCompiler
         self.scenario = scenario
         mocks = LoomMockSession(recordCalls: recordCalls)
         try scenario.validate(document: document, registry: registry)
-    }
-
-    @_spi(LoomDesktop) public var recordedCalls: [LoomMockSession.Call] { mocks.calls }
-
-    @_spi(LoomDesktop) public func recorded(since call: Int, event: Int) -> (calls: [(String, [Value], Value?)], events: [(String, [Value], Value?)]) {
-        (mocks.calls.dropFirst(call).map { ($0.name, $0.arguments, $0.answer) }, events.dropFirst(event).map { ($0.name, $0.arguments, $0.answer) })
     }
 
     public var seconds: Double { mocks.time / 1000 }
@@ -192,7 +185,6 @@ extension LoomTestScreen {
     }
 
     func execute(_ args: FixtureArgs, target: Element? = nil) throws {
-        test.observeCommand?(args.name, args.positional, args.named)
         let plan = try args.plan()
         let id = plan.id
         func existing() throws -> Element {

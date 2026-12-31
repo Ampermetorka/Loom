@@ -1,7 +1,6 @@
 use super::HostPicture;
 use crate::desktop::media::{loom_image_session, still};
 use loom_media::{loom_media_clock, loom_media_close, loom_media_duration, loom_media_open_path, loom_media_take_frame};
-use safer_ffi::prelude::*;
 use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 
 #[path = "bench_frames.rs"]
@@ -70,11 +69,6 @@ fn sample(name: &str, edge: f64, seconds: f64) -> Option<HostPicture> {
         cache.images.insert(key, (image, value));
         Some(value)
     })
-}
-
-#[ffi_export]
-pub fn loom_host_fixture_animation(name: char_p::Ref<'_>, edge: f64, seconds: f64) -> HostPicture {
-    sample(name.to_str(), edge, seconds).unwrap_or_default()
 }
 
 pub(super) fn fixture(name: &str, edge: f64, seconds: f64) -> HostPicture {

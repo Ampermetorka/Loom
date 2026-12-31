@@ -5535,7 +5535,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         (layer.layer.backgroundColor, pane.backgroundColor) = (.clear, .clear)
         XCTAssertEqual(try colors(points), ["paper", "green", "green"])
         screen.images.host = { _, _ in nil }
-        screen.images.unboundMedia = { XCTFail($0) }
         draw()
     }
 

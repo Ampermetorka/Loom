@@ -30,10 +30,6 @@ public final class LoomDeveloperTools {
         return try testReport(fields, source: screenSource, registry: registry, trust: trust, prelude: nil, context: nil)
     }
 
-    @_spi(LoomDesktop) public func openFixture(_ document: Document, scenario: LoomScenario, registry: LoomLibraries) throws -> LoomTestScreen {
-        try makeSession(document, scenario: scenario, registry: registry)
-    }
-
     @_spi(LoomDesktop) public func fixtureRegistry(for screen: URL) throws -> LoomLibraries {
         try LoomPortableCheck.fixtureRegistry(for: screen, base: registry)
     }

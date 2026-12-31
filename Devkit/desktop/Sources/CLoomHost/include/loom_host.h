@@ -329,11 +329,6 @@ float loom_host_frame_inset(const char *_Nonnull title, uint32_t color);
 float loom_host_content_inset_bottom(void);
 void loom_host_full_screen(uint32_t wanted);
 uint32_t loom_host_select_window(uint32_t id);
-#if defined(_WIN32) || defined(__linux__)
-typedef struct { size_t width, height, bytesPerRow; LoomImageBytes pixels; } LoomProofImage;
-LoomProofImage loom_proof_png(const char *_Nonnull path);
-void loom_proof_png_free(LoomProofImage image);
-#endif
 bool loom_host_capture(const char *_Nonnull path, float width, float height, float scale,
                        void (*_Nonnull frame)(float width, float height, float scale, double time),
                        void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
@@ -387,7 +382,6 @@ static inline LoomPageImage loom_page_vector(LoomDerivedImage made, double width
     return (LoomPageImage){.id = made.id, .width = width, .height = height, .ticket = made.ticket, .is_template = is_template, .has_tint = has_tint, .fallback_tint = tint};
 }
 LoomPageImage loom_host_page_borrowed_picture(uint32_t id, double scale, bool is_template, bool hosted, bool lent, uint32_t leaving, double leaving_scale, double arrival);
-LoomPageImage loom_proof_catalog_picture(const char *_Nonnull name, bool dark);
 typedef LoomPageImage (*LoomPageImageSource)(const char *_Nonnull name, const char *_Nonnull mode, double width, double height, double scale, uint32_t current);
 typedef struct { double x, y, width, height, scale, r, g, b, a; } LoomPageTextImageRequest;
 typedef struct { double x, y, width, height; uint32_t handle; bool in_line, covered; } LoomPageTextImage;
@@ -415,7 +409,6 @@ typedef LoomRegisteredAsset (*LoomPageImageVersion)(const char *_Nonnull name);
 void loom_host_page_image_versions(LoomPageImageVersion _Nullable source);
 void loom_host_page_registered_image_changed(void);
 void loom_host_page_media_source(LoomPageImageSource _Nullable source);
-LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge, double seconds);
 void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
 typedef struct { uint32_t rows, count, id, tint, stamp; } LoomKeptPicture;
 LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);

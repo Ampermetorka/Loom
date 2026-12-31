@@ -1,6 +1,5 @@
 use super::{HostPicture, still, super::{Pixmap, frame}};
 use loom_media::{loom_media_close, loom_media_open_bytes};
-use safer_ffi::prelude::*;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -130,11 +129,6 @@ pub(super) fn picture(name: &str, dark: bool) -> Option<HostPicture> {
         name,
         dark,
     )
-}
-
-#[ffi_export]
-pub fn loom_proof_catalog_picture(name: char_p::Ref<'_>, dark: bool) -> HostPicture {
-    picture(name.to_str(), dark).unwrap_or_default()
 }
 
 #[cfg(test)]

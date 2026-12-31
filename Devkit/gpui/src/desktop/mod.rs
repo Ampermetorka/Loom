@@ -86,8 +86,6 @@ mod layouts;
 mod location;
 #[cfg(feature = "capture")]
 mod lifecycle;
-#[cfg(all(feature = "capture", any(target_os = "windows", target_os = "linux")))]
-mod proof_png;
 mod loom_shader;
 mod media;
 #[cfg(target_os = "linux")]

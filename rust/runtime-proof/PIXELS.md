@@ -1,5 +1,7 @@
 # Whole-page pixel comparison
 
+The Swift recorder `loom-runtime-record` is no longer in the repository, so the commands below that call it can't be run.
+
 Run the existing corpus preparation and projection preparation from FORMAT.md. Keep results.jsonl, bundles, telegram/profile and projection together. Each entry uses its original page.loomb, mock scripts and expected number of checkpoints. Projection supplies input events, strings, host replies and script boundaries to the Rust runtime. Its display transcript never supplies pixels.
 
 Build the Swift recorder target loom-runtime-record with LOOM_PORTABLE=1, LOOM_RUNTIME_PROOF=1 and LOOM_PIXEL_PROOF=1 in Release. Set LOOM_RUST_LIBRARY and LOOM_PHYSICS_LIBRARY to the directories containing the bridge and physics libraries. Add -Xlinker -L/absolute/path/to/gpui/lib -Xlinker -lloom_gpui to the Swift build for the capture-enabled desktop library. On the farm run the Swift build through fw. macOS ImageIO remains the authoritative reference. Supplementary Windows and Linux runs require rebuilding the capture-enabled desktop library from this checkout. Its PNG reader accepts only straight RGBA8 without color conversion. All platforms use the same frame protocol and comparisons. Build the Rust adapter with the installed desktop renderer dependencies and its pinned toolchain.

@@ -1,5 +1,7 @@
 # Still images of hosted children
 
+The Swift recorder `loom-runtime-record` is no longer in the repository, so the commands below that call it can't be run.
+
 A host can supply a static child page to both renderers through the existing picture catalog. The host chooses the child document, its mock at the requested point size, the parent binding and the appearance. The mock should describe a complete child state at open. The slot name is the value the parent gives to Media.
 
 Run from the Loom checkout with the same profile, strings, animations, picture catalog and locale host as the parent replay.

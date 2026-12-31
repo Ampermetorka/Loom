@@ -194,20 +194,12 @@ public enum LoomTextMeasure {
         return .record(result)
     }
 
-    @_spi(PixelProof) public static var measured: ((String, [Value], Value) -> Void)?
-
-    public static func hostMeasurement(_ name: String, _ args: [Value], layout: LoomSpanTextLayout) -> Value? {
-        let answer = laidOut(name, args, layout: layout)
-        if let measured, let answer { measured(name, args, answer) }
-        return answer
-    }
-
     private static let plans = ["text.measure", "text.size", "text.drawingSize"].map { name in
         func plan(_ list: Bool, _ rendered: Bool) -> LoomTextMeasurement { loom_text_measurement(name, name.utf8.count, list, rendered) }
         return (plain: plan(false, false), spans: plan(true, false), rendered: plan(true, true))
     }
 
-    private static func laidOut(_ name: String, _ args: [Value], layout: LoomSpanTextLayout) -> Value? {
+    public static func hostMeasurement(_ name: String, _ args: [Value], layout: LoomSpanTextLayout) -> Value? {
         guard var spans = args.first else { return nil }
         let empty: Bool
         switch spans {

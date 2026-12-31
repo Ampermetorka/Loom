@@ -1,5 +1,7 @@
 # Runtime proof v1
 
+The Swift recorder `loom-runtime-record` is no longer in the repository, so the commands below that call it can't be run.
+
 From the checkout on macOS or Linux, build one tool at a time.
 
 ```sh
