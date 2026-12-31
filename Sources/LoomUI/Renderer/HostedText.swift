@@ -56,7 +56,7 @@ public final class HostedText {
     let generation: UInt64
     let text: String
     let character: (CGPoint) -> (nearest: Int, under: Int, isInside: Bool)
-    let frames: (NSRange) -> [CGRect]
+    var frames: (NSRange) -> [CGRect]
     let size: CGSize, baseline: CGFloat?, lines: Int
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool

@@ -48,6 +48,31 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
 
     private func words(_ count: Int, _ word: String = "word") -> String { (0..<count).map { "\(word)\($0)" }.joined(separator: " ") }
 
+    func testASelectedHostTextAsksItsBoxesOnlyForAnotherSelectionOrLayout() throws {
+        let screen = try Screen(document: LoomCompiler.compile("Text(spans: [[\"text\": \"hello world\"]]).selectable()"), title: "", size: size, state: [:])
+        var asked: [NSRange] = []
+        func laid() throws -> HostedText {
+            let text = HostedText(try layout("hello world"), generation: 1, palette: screen.painter.palette), frames = text.frames
+            text.frames = { asked.append($0); return frames($0) }
+            return text
+        }
+        var hosted = try laid()
+        screen.type.hostedText = { _ in hosted }
+        func pass(_ time: Double) { XCTAssertNil(screen.updateHostedPage(size, scale: 1, time: time)) }
+        pass(1)
+        XCTAssertEqual(asked, [])
+        let words = try XCTUnwrap(screen.runtime.root)
+        screen.painter.selection = TextSelection(words, "hello world", 0..<5)
+        (2...5).forEach { pass(Double($0)) }
+        XCTAssertEqual(asked, [NSRange(location: 0, length: 5)])
+        screen.painter.selection = TextSelection(words, "hello world", 6..<11)
+        (6...7).forEach { pass(Double($0)) }
+        XCTAssertEqual(asked.dropFirst(), [NSRange(location: 6, length: 5)])
+        hosted = try laid()
+        (8...9).forEach { pass(Double($0)) }
+        XCTAssertEqual(asked.dropFirst(2), [NSRange(location: 6, length: 5)])
+    }
+
     #if os(Linux) || os(Windows)
     func testOnlyRegisteredTextUsesTheAppLayout() throws {
         let document = try LoomCompiler.compile("state text = []\nScrollView { VStack { Text(spans: text); Spacer().frame(height: 600) } }")
