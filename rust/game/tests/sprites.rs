@@ -237,6 +237,33 @@ fn a_single_run_ends_only_at_the_boundary() {
 }
 
 #[test]
+fn decimal_holds_end_on_the_last_millisecond() {
+    let clip = SpriteClip::new("jump", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 0.0).with_holds(&[0.016; 12]);
+    let sheet = walk(SpriteClip { repeats: false, ..clip });
+    let mut heard = Heard::default();
+    let mut player = SpriteAnimator::new(0);
+    advance(&mut player, 0.191, &sheet, &mut heard);
+    assert_eq!(player.index(), 11);
+    assert!(heard.ends.is_empty());
+    advance(&mut player, 0.001, &sheet, &mut heard);
+    assert_eq!(heard.ends, [0]);
+    assert!(player.finished());
+    player.seek(0.192, &sheet);
+    assert!(player.finished());
+}
+
+#[test]
+fn frame_events_stay_on_time_across_loops_with_decimal_holds() {
+    let clip = SpriteClip::new("walk", &[0, 1, 2], 0.0).with_holds(&[0.016; 3]);
+    let sheet = walk(SpriteClip { events: vec![event(0, "step")], ..clip });
+    let mut heard = Heard::default();
+    let mut player = SpriteAnimator::new(0);
+    advance(&mut player, 0.192, &sheet, &mut heard);
+    assert_eq!(heard.events, ["step"; 4]);
+    assert_eq!(player.index(), 0);
+}
+
+#[test]
 fn each_frame_keeps_its_own_hold() {
     let sheet = held(true, None, vec![]);
     let mut animator = SpriteAnimator::default();

@@ -103,12 +103,30 @@ impl SpriteSheet {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct HoldTime {
+    seconds: f64,
+    correction: f64,
+}
+
+impl HoldTime {
+    fn add(&mut self, hold: f64) {
+        let sum = self.seconds + hold;
+        self.correction += if self.seconds >= hold { (self.seconds - sum) + hold } else { (hold - sum) + self.seconds };
+        self.seconds = sum;
+    }
+
+    fn boundary(&self) -> f64 {
+        self.seconds + self.correction
+    }
+}
+
 #[derive(Clone, Debug)]
 struct FrameClock {
     seconds: f64,
     error: f64,
     frame_start: f64,
-    frame_end: f64,
+    frame_end: HoldTime,
     frames: u32,
     rate: f32,
     holds: Arc<[f64]>,
@@ -118,6 +136,7 @@ impl FrameClock {
     fn start(clip: &SpriteClip, index: usize, seconds: f64) -> Self {
         let frame_end = clip.hold(index);
         let frame_start = if frame_end.is_finite() { 0.0 } else { f64::NAN };
+        let frame_end = HoldTime { seconds: frame_end, correction: 0.0 };
         Self { seconds, error: 0.0, frame_start, frame_end, frames: 0, rate: clip.fps, holds: clip.holds.clone() }
     }
 
@@ -134,12 +153,12 @@ impl FrameClock {
 
     fn enter(&mut self, clip: &SpriteClip, index: usize) {
         if clip.holds.is_empty() {
-            self.frame_start = self.frame_end;
-            self.frame_end = f64::from(self.frames + 1) / f64::from(clip.fps);
+            self.frame_start = self.frame_end.seconds;
+            self.frame_end.seconds = f64::from(self.frames + 1) / f64::from(clip.fps);
         } else {
             let hold = clip.hold(index);
-            self.frame_end += hold;
-            self.frame_start = self.frame_end - hold;
+            self.frame_end.add(hold);
+            self.frame_start = self.frame_end.seconds - hold;
         }
     }
 }
@@ -229,19 +248,27 @@ impl SpriteAnimator {
     }
 
     fn seek_holds(&mut self, seconds: f64, clip: &SpriteClip) {
-        let total = clip.holds.iter().fold(0.0, |total, hold| total + hold);
+        let mut total = HoldTime::default();
+        for &hold in clip.holds.iter() {
+            total.add(hold);
+        }
         let last = clip.holds.len() - 1;
-        let time = if clip.repeats { seconds % total } else { seconds };
-        if time.next_up() >= total {
+        let time = if clip.repeats { seconds % total.boundary() } else { seconds };
+        if time.next_up() >= total.boundary() {
             self.index = if clip.repeats { 0 } else { last };
             self.time = 0.0;
             self.finished = !clip.repeats;
             return;
         }
+        let mut end = HoldTime::default();
         let mut start = 0.0;
         self.index = 0;
-        while self.index < last && time.next_up() >= start + clip.holds[self.index] {
-            start += clip.holds[self.index];
+        for &hold in clip.holds.iter().take(last) {
+            end.add(hold);
+            if time.next_up() < end.boundary() {
+                break;
+            }
+            start = end.seconds;
             self.index += 1;
         }
         self.time = max(0.0, time - start);
@@ -279,8 +306,8 @@ impl SpriteAnimator {
                 self.clock = None;
                 return before != (self.clip, self.index);
             }
-            let end = clock.frame_end;
-            if clock.seconds.next_up() < end || end.is_nan() {
+            let end = clock.frame_end.seconds;
+            if clock.seconds.next_up() < clock.frame_end.boundary() || end.is_nan() {
                 break;
             }
             clock.frames += 1;
