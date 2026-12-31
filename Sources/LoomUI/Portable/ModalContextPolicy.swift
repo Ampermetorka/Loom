@@ -1,20 +1,5 @@
 import Foundation
 
-final class ModalContextPolicy<Value> {
-    private(set) var current: (() -> Value?)?
-
-    func withSource<Result>(_ source: (() -> Value?)?, perform action: () throws -> Result) rethrows -> Result {
-        let previous = current
-        current = source
-        defer { current = previous }
-        return try action()
-    }
-
-    func withSource<Result>(host: AnyObject?, perform action: () throws -> Result) rethrows -> Result where Value: AnyObject {
-        try withSource((host as? Value).map { view in { [weak view] in view } } ?? current, perform: action)
-    }
-}
-
 extension InteractionContentAnchor {
     static func isValid(_ rect: CGRect) -> Bool {
         !rect.isEmpty && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite

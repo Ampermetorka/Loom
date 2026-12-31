@@ -7,43 +7,27 @@ protocol ModalHeldSource: AnyObject {
     var hostsVisualEffect: Bool { get }
 }
 
-private enum ModalRestoration {
-    case hidden(Bool)
-    case opacity(Float?)
-}
+private var heldSources = LoomWeakMap<AnyObject, (count: Int, restore: () -> Void)>()
 
-private var heldSources = LoomWeakMap<AnyObject, (holds: Int, restoration: ModalRestoration)>()
-
-final class ModalSourceHold<Source: ModalHeldSource> {
-    private(set) weak var source: Source?
-
-    func hold(_ view: Source) {
-        release()
-        source = view
+extension LoomDocumentModal {
+    static func hideSource(_ view: ModalHeldSource) -> () -> Void {
         if let held = heldSources[view] {
-            heldSources[view] = (held.holds + 1, held.restoration)
-            return
-        }
-        if view.hostsVisualEffect {
-            heldSources[view] = (1, .hidden(view.isHidden))
+            heldSources[view] = (held.count + 1, held.restore)
+        } else if view.hostsVisualEffect {
+            heldSources[view] = (1, { [weak view, hidden = view.isHidden] in view?.isHidden = hidden })
             view.isHidden = true
         } else {
-            heldSources[view] = (1, .opacity(view.heldOpacity))
+            heldSources[view] = (1, { [weak view, opacity = view.heldOpacity] in
+                if let opacity { view?.heldOpacity = opacity }
+            })
             view.heldOpacity = 0
         }
-    }
-
-    func release() {
-        guard let view = source, let held = heldSources[view] else { return }
-        source = nil
-        guard held.holds == 1 else {
-            heldSources[view] = (held.holds - 1, held.restoration)
-            return
-        }
-        heldSources[view] = nil
-        switch held.restoration {
-        case let .hidden(hidden): view.isHidden = hidden
-        case let .opacity(opacity): if let opacity { view.heldOpacity = opacity }
+        weak var source = view
+        return {
+            guard let view = source, let held = heldSources[view] else { return }
+            source = nil
+            heldSources[view] = held.count == 1 ? nil : (held.count - 1, held.restore)
+            if held.count == 1 { held.restore() }
         }
     }
 }

@@ -66,6 +66,30 @@ on modalLanding(common, animated, reduced, full, below, layer, source, region) {
     plan = ["source": live && source, "region": live && region, "stored": live]
 }
 
+func modalExtent(w, h) = abs(w) >= 1 && abs(h) >= 1
+
+on modalSource(w, h) {
+    plan = ["accept": modalExtent(w, h)]
+}
+
+on modalSnapshot(age, w, h) {
+    plan = ["accept": age < 0.4 && modalExtent(w, h)]
+}
+
+on modalOwner(age) {
+    plan = ["accept": age < 60]
+}
+
+on modalLive(held, w, h) {
+    plan = ["ask": held && modalExtent(w, h)]
+}
+
+on modalLandingTarget(control, live, layer, saved, picture) {
+    let target = !control ? (saved && picture ? "picture" : "none")
+        : !live ? "shape" : layer ? "live" : "none"
+    plan = ["target": target]
+}
+
 func fadeLayer(start, end, seconds, curve) = ["property": "opacity", "from": start, "to": end, "duration": seconds, "curve": curve]
 
 func moveLayer(source, target, seconds) = ["property": "position", "source": source, "target": target, "duration": seconds, "curve": "presentCurve"]

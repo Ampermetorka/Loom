@@ -13,50 +13,79 @@ public enum LoomModalMorphContext {
         }
     }
 
-    static let sources = ModalContextPolicy<AnyObject>()
-    private static let regions = ModalContextPolicy<InteractionContentAnchor.Region>()
-
-    public static var currentRegion: (() -> InteractionContentAnchor.Region?)? { regions.current }
+    public private(set) static var currentRegion: (() -> InteractionContentAnchor.Region?)?
+    private(set) static var source: (() -> AnyObject?)?
+    private static var pending: (snapshot: Snapshot, time: TimeInterval)?
+    private static var generation = 0
+    private static weak var owner: LoomHost?
+    private(set) static var ownerTime: TimeInterval = 0
 
     public static func withRegion<Result>(_ region: (() -> InteractionContentAnchor.Region?)?, perform action: () throws -> Result) rethrows -> Result {
-        try regions.withSource(region, perform: action)
+        let previous = currentRegion
+        currentRegion = region
+        defer { currentRegion = previous }
+        return try action()
     }
 
-    private static let handoff = ModalMorphHandoff<LoomPixelImage, AnyObject>()
-
     public static func withSource<Result>(_ source: (() -> AnyObject?)?, perform action: () throws -> Result) rethrows -> Result {
-        try sources.withSource(source, perform: action)
+        let previous = self.source
+        self.source = source
+        defer { self.source = previous }
+        return try action()
     }
 
     public static func withSource<Result>(host: AnyObject?, perform action: () throws -> Result) rethrows -> Result {
-        try sources.withSource(host: host as? LoomHost, perform: action)
+        guard let host = host as? LoomHost else { return try action() }
+        return try withSource({ [weak host] in host }, perform: action)
     }
 
     public static func register(image: LoomPixelImage, screenRect: CGRect) {
-        let registration = handoff.register(image: image, screenRect: screenRect, at: Date.timeIntervalSinceReferenceDate)
-        DispatchQueue.main.asyncAfter(deadline: .now() + ModalMorphSource.snapshotExpiry) {
-            handoff.expire(registration)
+        let expire = store(Snapshot(image: image, screenRect: screenRect))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: expire)
+    }
+
+    static func store(_ snapshot: Snapshot, at time: TimeInterval = Date.timeIntervalSinceReferenceDate) -> () -> Void {
+        generation += 1
+        pending = (snapshot, time)
+        return { [generation] in
+            if generation == self.generation { clear() }
         }
     }
 
-    public static func clear() {
-        handoff.clear()
-    }
+    public static func clear() { pending = nil }
 
     public static func consumeSnapshot() -> Snapshot? {
-        handoff.consumeSnapshot(at: Date.timeIntervalSinceReferenceDate).map { Snapshot(image: $0.image, screenRect: $0.screenRect) }
+        consumeSnapshot(at: Date.timeIntervalSinceReferenceDate)
+    }
+
+    static func consumeSnapshot(at time: TimeInterval) -> Snapshot? {
+        guard let pending else { return nil }
+        self.pending = nil
+        let size = pending.snapshot.screenRect.size
+        let plan = LoomDocumentModal.evaluate("modalSnapshot", [.double(time - pending.time),
+            .double(size.width), .double(size.height)])
+        return plan["accept"] == .bool(true) ? pending.snapshot : nil
     }
 
     public static func registerOwner(_ host: LoomHost) {
-        handoff.registerOwner(host.ownsMorphs ? host : nil, at: Date.timeIntervalSinceReferenceDate)
+        owner = host.ownsMorphs ? host : nil
+        ownerTime = Date.timeIntervalSinceReferenceDate
     }
 
     public static func clearOwner(_ host: LoomHost) {
-        handoff.clearOwner(host)
+        if owner === host { owner = nil }
     }
 
-    static func takeOwner() -> AnyObject? {
-        handoff.consumeOwner(at: Date.timeIntervalSinceReferenceDate) { ($0 as? LoomHost)?.attachedBounds }
+    public static func consumeOwner() -> LoomPlatformView? {
+        consumeOwner(at: Date.timeIntervalSinceReferenceDate) { $0.attachedBounds }
+    }
+
+    static func consumeOwner(at time: TimeInterval, attachedBounds: (LoomHost) -> CGRect?) -> LoomPlatformView? {
+        guard let owner else { return nil }
+        defer { self.owner = nil }
+        guard LoomDocumentModal.evaluate("modalOwner", [.double(time - ownerTime)])["accept"] == .bool(true),
+              let bounds = attachedBounds(owner), LoomDocumentModal.usable(bounds) else { return nil }
+        return owner as? LoomPlatformView
     }
 
     static func picture(of host: LoomHost, _ rect: CGRect) -> LoomPixelImage? {
@@ -64,16 +93,17 @@ public enum LoomModalMorphContext {
     }
 
     public static var current: (() -> LoomPlatformView?)? {
-        sources.current.map { source in { source() as? LoomPlatformView } }
+        source.map { source in { source() as? LoomPlatformView } }
     }
+}
 
-    public static func consumeOwner() -> LoomPlatformView? { takeOwner() as? LoomPlatformView }
+extension LoomDocumentModal {
+    static func usable(_ rect: CGRect) -> Bool {
+        evaluate("modalSource", [.double(rect.size.width), .double(rect.size.height)])["accept"] == .bool(true)
+    }
 }
 
 extension LoomHost {
     package var ownsMorphs: Bool { self is LoomAttributedText || self is LoomPresentationHost }
-}
-
-extension LoomHost {
     package var attachedBounds: CGRect? { owningWindow == nil ? nil : bounds }
 }

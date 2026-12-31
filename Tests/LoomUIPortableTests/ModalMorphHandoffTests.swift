@@ -1,117 +1,83 @@
-import Foundation
-import XCTest
+import LoomApp
 @testable import LoomUI
+import XCTest
 
 final class ModalMorphHandoffTests: XCTestCase {
-    private final class Owner {}
-    private typealias Handoff = ModalMorphHandoff<Int, Owner>
-    private let rect = CGRect(x: -20.5, y: 14.25, width: 1, height: 3.5)
+    private typealias Context = LoomModalMorphContext
 
     func testOldTimerCannotExpireNewSnapshot() throws {
-        let handoff = Handoff()
-        let old = handoff.register(image: 1, screenRect: .zero, at: 0)
-        _ = handoff.register(image: 2, screenRect: rect, at: 0.3)
-        handoff.expire(old)
-        XCTAssertTrue(handoff.hasSnapshot)
-        let snapshot = try XCTUnwrap(handoff.consumeSnapshot(at: 0.45))
-        XCTAssertEqual(snapshot.image, 2)
-        XCTAssertEqual(snapshot.screenRect, rect)
-        XCTAssertFalse(handoff.hasSnapshot)
-        XCTAssertNil(handoff.consumeSnapshot(at: 0.45))
-    }
-
-    func testSnapshotDeadlineAndExplicitCleanup() {
-        let handoff = Handoff()
-        _ = handoff.register(image: 1, screenRect: rect, at: 0)
-        XCTAssertNotNil(handoff.consumeSnapshot(at: 0.4.nextDown))
-        _ = handoff.register(image: 2, screenRect: rect, at: 0)
-        XCTAssertNil(handoff.consumeSnapshot(at: 0.4))
-        XCTAssertFalse(handoff.hasSnapshot)
-        let current = handoff.register(image: 3, screenRect: rect, at: 0)
-        handoff.expire(current)
-        XCTAssertFalse(handoff.hasSnapshot)
-        _ = handoff.register(image: 4, screenRect: rect, at: 0)
-        handoff.clear()
-        XCTAssertNil(handoff.consumeSnapshot(at: 0))
-    }
-
-    func testRejectedOrDetachedOwnerDoesNotSurviveConsumption() {
-        let handoff = Handoff()
-        let owner = Owner()
-        handoff.registerOwner(owner, at: 0)
-        handoff.registerOwner(nil, at: 1)
-        XCTAssertNil(handoff.consumeOwner(at: 2) { _ in rect })
-        handoff.registerOwner(owner, at: 3)
-        XCTAssertNil(handoff.consumeOwner(at: 4) { _ in nil })
-        XCTAssertNil(handoff.consumeOwner(at: 5) { _ in rect })
-    }
-
-    func testOwnerIsWeakAndClearedByIdentity() {
-        let handoff = Handoff()
-        let first = Owner()
-        let second = Owner()
-        handoff.registerOwner(first, at: 0)
-        handoff.registerOwner(second, at: 20)
-        handoff.clearOwner(first)
-        XCTAssertTrue(handoff.consumeOwner(at: 79.99) { _ in rect } === second)
-        XCTAssertNil(handoff.consumeOwner(at: 79.99) { _ in rect })
-        handoff.registerOwner(first, at: 90)
-        handoff.clearOwner(first)
-        XCTAssertNil(handoff.consumeOwner(at: 90) { _ in rect })
-        var temporary: Owner? = Owner()
-        weak var weakOwner = temporary
-        handoff.registerOwner(temporary, at: 91)
-        temporary = nil
-        XCTAssertNil(weakOwner)
-        XCTAssertNil(handoff.consumeOwner(at: 91) { _ in rect })
-    }
-
-    func testExpiredOwnerIsNotInspected() {
-        let handoff = Handoff()
-        let owner = Owner()
-        handoff.registerOwner(owner, at: 10)
-        XCTAssertNil(handoff.consumeOwner(at: 70) { _ in
-            XCTFail("Expired owner queried")
-            return rect
-        })
-    }
-
-    func testReversedRectUsesItsExtentAndKeepsItsCoordinates() throws {
-        let handoff = Handoff()
-        let reversed = CGRect(x: 12, y: 4, width: -3, height: -1)
-        XCTAssertTrue(ModalMorphSource.accepts(inWindow: true, hidden: false, bounds: reversed))
-        _ = handoff.register(image: 1, screenRect: reversed, at: 0)
-        let snapshot = try XCTUnwrap(handoff.consumeSnapshot(at: 0))
+        defer { Context.clear() }
+        let rect = CGRect(x: 12, y: 4, width: -3, height: -1)
+        let old = Context.store(.init(image: try image(), screenRect: .zero), at: 0)
+        let next = try image()
+        _ = Context.store(.init(image: next, screenRect: rect), at: 0.3)
+        old()
+        let snapshot = try XCTUnwrap(Context.consumeSnapshot(at: 0.45))
+        XCTAssertTrue(snapshot.image === next)
         XCTAssertEqual(snapshot.screenRect.origin.x, 12)
         XCTAssertEqual(snapshot.screenRect.size.width, -3)
+        XCTAssertNil(Context.consumeSnapshot(at: 0.45))
+        var picture: LoomPixelImage? = try image()
+        weak var retained = picture
+        let expire = Context.store(.init(image: try XCTUnwrap(picture), screenRect: rect), at: 0)
+        picture = nil
+        XCTAssertNotNil(retained)
+        expire()
+        XCTAssertNil(retained)
+        _ = Context.store(.init(image: next, screenRect: rect), at: 0.3)
+        Context.clear()
+        XCTAssertNil(Context.consumeSnapshot(at: 0.45))
     }
 
-    func testSubpointSourcesAreRejectedEvenWhenHeld() {
-        let handoff = Handoff()
-        let owner = Owner()
+    func testRejectedSnapshotsReleaseTheirPictures() throws {
+        defer { Context.clear() }
+        for (width, age) in [(0.99, 0.0), (1.0, 0.4)] {
+            var picture: LoomPixelImage? = try image()
+            weak var retained = picture
+            let rect = CGRect(x: 0, y: 0, width: width, height: 1)
+            _ = Context.store(.init(image: try XCTUnwrap(picture), screenRect: rect), at: 0)
+            picture = nil
+            XCTAssertNotNil(retained)
+            XCTAssertNil(Context.consumeSnapshot(at: age))
+            XCTAssertNil(retained)
+        }
+    }
+
+    func testExpiredOwnerIsNotInspectedAndSmallOwnersAreRejected() throws {
+        let window = modalTestWindow(), root = try XCTUnwrap(window.contentView)
+        let owner = LoomPresentationHost(frame: root.bounds)
+        root.addSubview(owner)
+        Context.registerOwner(owner)
+        XCTAssertNil(Context.consumeOwner(at: Context.ownerTime + 60) { _ in
+            XCTFail("Expired owner queried")
+            return owner.bounds
+        })
         for size in [CGSize(width: 0.99, height: 1), CGSize(width: 1, height: 0.99)] {
-            let small = CGRect(origin: .zero, size: size)
-            _ = handoff.register(image: 1, screenRect: small, at: 0)
-            XCTAssertNil(handoff.consumeSnapshot(at: 0))
-            XCTAssertFalse(handoff.hasSnapshot)
-            handoff.registerOwner(owner, at: 0)
-            XCTAssertNil(handoff.consumeOwner(at: 0) { _ in small })
-            XCTAssertFalse(ModalMorphSource.accepts(inWindow: true, held: true, hidden: false, bounds: small))
+            owner.frame.size = size
+            Context.registerOwner(owner)
+            XCTAssertNil(Context.consumeOwner())
         }
+        XCTAssertTrue(owner.window === window)
     }
 
-    func testOnlyHeldSourcesMayBeHiddenAndNeitherMayCrossWindows() {
-        for sameWindow in [false, true] {
-            for held in [false, true] {
-                for hidden in [false, true] {
-                    var reads: [String] = []
-                    func visibility() -> Bool { reads.append("hidden"); return hidden }
-                    func bounds() -> CGRect { reads.append("bounds"); return rect }
-                    let accepted = ModalMorphSource.accepts(inWindow: sameWindow, held: held, hidden: visibility(), bounds: bounds())
-                    XCTAssertEqual(accepted, sameWindow && (held || !hidden))
-                    XCTAssertEqual(reads, !sameWindow ? [] : held ? ["bounds"] : hidden ? ["hidden"] : ["hidden", "bounds"])
-                }
-            }
-        }
+    func testOwnerIsWeakAndDetachedOwnersAreConsumed() throws {
+        let window = modalTestWindow(), root = try XCTUnwrap(window.contentView)
+        let owner = LoomPresentationHost(frame: root.bounds)
+        Context.registerOwner(owner)
+        XCTAssertNil(Context.consumeOwner())
+        root.addSubview(owner)
+        XCTAssertNil(Context.consumeOwner())
+        var temporary: LoomPresentationHost? = LoomPresentationHost(frame: owner.bounds)
+        weak var removed = temporary
+        if let temporary { Context.registerOwner(temporary) }
+        temporary = nil
+        XCTAssertNil(removed)
+        let replacement = LoomPresentationHost(frame: root.bounds)
+        root.addSubview(replacement)
+        Context.registerOwner(owner)
+        Context.registerOwner(replacement)
+        Context.clearOwner(owner)
+        XCTAssertTrue(Context.consumeOwner() === replacement)
+        XCTAssertTrue(owner.window === window)
     }
 }

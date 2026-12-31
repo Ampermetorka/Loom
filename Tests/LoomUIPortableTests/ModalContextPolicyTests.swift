@@ -1,12 +1,12 @@
 import XCTest
+@testable import LoomNavigation
 @testable import LoomUI
 
 final class ModalContextPolicyTests: XCTestCase {
     func testNestedSourcesRestoreAfterThrowAndHostsStayWeak() throws {
         enum Stop: Error { case now }
-        final class View: NSObject {}
-        let context = ModalContextPolicy<View>()
-        let outer = View()
+        let context = LoomModalMorphContext.self
+        let outer = LoomPlatformView(frame: .zero)
         try context.withSource({ outer }) {
             context.withSource(host: NSObject()) { XCTAssertTrue(context.current?() === outer) }
             context.withSource(host: nil) { XCTAssertTrue(context.current?() === outer) }
@@ -17,7 +17,7 @@ final class ModalContextPolicyTests: XCTestCase {
             XCTAssertTrue(context.current?() === outer)
         }
         XCTAssertNil(context.current)
-        var view: View? = View()
+        var view: LoomPlatformView? = LoomPlatformView(frame: .zero)
         let source = context.withSource(host: view) { context.current }
         XCTAssertTrue(source?() === view)
         view = nil
@@ -54,12 +54,12 @@ final class ModalContextPolicyTests: XCTestCase {
 
     func testAnyObjectCanBeASource() {
         final class View {}
-        let context = ModalContextPolicy<AnyObject>()
+        let context = LoomModalMorphContext.self
         let view = View()
-        context.withSource(host: view) {
-            XCTAssertTrue(context.current?() === view)
-            context.withSource(host: nil) { XCTAssertTrue(context.current?() === view) }
+        context.withSource({ view }) {
+            XCTAssertTrue(context.source?() === view)
+            context.withSource(host: nil) { XCTAssertTrue(context.source?() === view) }
         }
-        XCTAssertNil(context.current)
+        XCTAssertNil(context.source)
     }
 }

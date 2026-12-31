@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+use std::sync::LazyLock;
+
 use loom_compiler::{Options, libraries::Libraries};
 use loom_runtime::{
     binary::DecodeProfile,
@@ -33,7 +35,7 @@ fn field(record: &Record, name: &str) -> Value {
 struct Plan(Session<'static>);
 
 impl Plan {
-    fn new() -> Self {
+    fn compile() -> Vec<u8> {
         let options = Options {
             trust: loom_compiler::Trust::App,
             prelude: None,
@@ -44,14 +46,18 @@ impl Plan {
             pixels: false,
         };
         let source = include_str!("../../compiler/plans/ModalLayout.loom");
-        let bytes = loom_compiler::compile(source, &options)
+        loom_compiler::compile(source, &options)
             .unwrap()
             .document
             .encoded()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn new() -> Self {
+        static BYTES: LazyLock<Vec<u8>> = LazyLock::new(Plan::compile);
         Self(
             Session::open(
-                decode(bytes.leak(), DecodeProfile::Bundled).unwrap(),
+                decode(&BYTES, DecodeProfile::Bundled).unwrap(),
                 Trust::App,
             )
             .unwrap(),
@@ -646,4 +652,73 @@ fn only_an_ordinary_animated_sheet_returns_to_its_control() {
         assert_eq!(lands(bits, false, false, false), "");
         assert_eq!(lands(bits, true, true, true), "");
     }
+}
+
+#[test]
+fn a_control_lands_here_or_at_its_saved_picture() {
+    let mut plan = Plan::new();
+    let mut landing = |control, live, layer, saved, picture| {
+        let args = [control, live, layer, saved, picture].map(Input::Bool);
+        let answer = plan.ask("modalLandingTarget", &args);
+        plan.word(&answer, "target")
+    };
+    for saved in [true, false] {
+        for picture in [true, false] {
+            assert_eq!(landing(true, false, false, saved, picture), "shape");
+            assert_eq!(landing(true, true, true, saved, picture), "live");
+            assert_eq!(landing(true, true, false, saved, picture), "none");
+            assert_eq!(
+                landing(false, false, false, saved, picture),
+                if saved && picture { "picture" } else { "none" }
+            );
+        }
+    }
+}
+
+#[test]
+fn a_live_landing_asks_for_a_layer_only_when_it_can_land() {
+    let mut plan = Plan::new();
+    let mut asks = |held, w, h| {
+        let args = [Input::Bool(held), Input::Double(w), Input::Double(h)];
+        chosen(&plan.ask("modalLive", &args)) == ["ask"]
+    };
+    assert!(asks(true, 302., 202.));
+    assert!(asks(true, 1., 1.));
+    assert!(!asks(false, 302., 202.));
+    assert!(!asks(true, 0.99, 202.));
+    assert!(!asks(true, 302., 0.99));
+}
+
+#[test]
+fn sources_use_the_magnitude_of_both_extents() {
+    let mut plan = Plan::new();
+    let mut accepts = |w, h| {
+        chosen(&plan.ask("modalSource", &[w, h].map(Input::Double))) == ["accept"]
+    };
+    assert!(accepts(1., 3.5));
+    assert!(accepts(-3., -1.));
+    assert!(!accepts(0.99, 1.));
+    assert!(!accepts(1., 0.99));
+}
+
+#[test]
+fn a_snapshot_needs_a_recent_picture_and_a_place() {
+    let mut plan = Plan::new();
+    let mut accepts = |age, w, h| {
+        chosen(&plan.ask("modalSnapshot", &[age, w, h].map(Input::Double))) == ["accept"]
+    };
+    assert!(accepts(0.45 - 0.3, 1., 3.5));
+    assert!(accepts(0.4_f64.next_down(), 1., 3.5));
+    assert!(!accepts(0.4, 1., 3.5));
+    assert!(accepts(0., -3., -1.));
+    assert!(!accepts(0., 0.99, 1.));
+    assert!(!accepts(0., 1., 0.99));
+}
+
+#[test]
+fn an_expired_owner_is_not_inspected() {
+    let mut plan = Plan::new();
+    let mut accepts = |age| chosen(&plan.ask("modalOwner", &[Input::Double(age)])) == ["accept"];
+    assert!(accepts(79.99 - 20.));
+    assert!(!accepts(70. - 10.));
 }

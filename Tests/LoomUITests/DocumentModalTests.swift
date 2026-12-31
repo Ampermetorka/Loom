@@ -57,9 +57,11 @@ final class DocumentModalTests: XCTestCase {
     }
 
     private let previous = LoomDocumentModal.host
+    private let previousMotion = LoomModalMorph.reduceMotion
 
     override func tearDown() {
         LoomDocumentModal.host = previous
+        LoomModalMorph.reduceMotion = previousMotion
         super.tearDown()
     }
 
@@ -287,19 +289,11 @@ final class DocumentModalTests: XCTestCase {
         let control = NSView(frame: NSRect(x: 20, y: 30, width: 80, height: 40))
         control.wantsLayer = true
         root.addSubview(control)
-        let image = try XCTUnwrap(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)?.makeImage())
         var requests: [LoomDocumentModal.MorphRequest] = []
-        var held: [String] = []
         let morph = Morph()
         var host = LoomDocumentModal.Host()
-        host.reduceMotion = { false }
-        host.controlImage = { _, _ in image }
         host.controlShape = { _ in (7, LoomModalMorph.allCorners) }
-        host.hold = { view in
-            held.append(view === control ? "hold" : "other")
-            return { held.append("release") }
-        }
+        LoomModalMorph.reduceMotion = { false }
         host.morph = {
             requests.append($0)
             return morph
@@ -311,7 +305,7 @@ final class DocumentModalTests: XCTestCase {
         XCTAssertEqual(requests.first?.opening, true)
         XCTAssertEqual(requests.first?.control, modal.rootView.loomView.convert(control.bounds, from: control))
         XCTAssertEqual(requests.first?.controlCornerRadius, 7)
-        XCTAssertEqual(held, ["hold"])
+        XCTAssertEqual(control.layer?.opacity, 0)
         modal.resize(to: NSSize(width: 240, height: 160))
         XCTAssertEqual(morph.log, ["retarget"])
         XCTAssertEqual(content.log.suffix(2), ["layout 240x160 false", "didResize 240x160 false"])
@@ -322,7 +316,7 @@ final class DocumentModalTests: XCTestCase {
         XCTAssertNil(requests.last?.liveControl)
         XCTAssertEqual(morph.log, ["retarget", "cancel"])
         requests.last?.completion()
-        XCTAssertEqual(held, ["hold", "release"])
+        XCTAssertEqual(control.layer?.opacity, 1)
         XCTAssertEqual(content.log.suffix(2), ["didDisappear", "detached"])
         requests = []
     }
@@ -334,8 +328,7 @@ final class DocumentModalTests: XCTestCase {
         window.contentView?.addSubview(control)
         var landings: [() -> Void] = []
         var host = LoomDocumentModal.Host()
-        host.reduceMotion = { false }
-        host.controlImage = { _, _ in nil }
+        LoomModalMorph.reduceMotion = { false }
         host.morph = {
             landings.append($0.completion)
             return Morph()

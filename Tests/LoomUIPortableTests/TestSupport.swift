@@ -61,6 +61,10 @@ func pixel(_ image: LoomPixelImage?, _ x: Int, _ y: Int) throws -> [UInt8] {
 }
 
 #if LOOM_PORTABLE
+func modalTestWindow() -> LoomPlatformWindow {
+    LoomPlatformWindow(size: CGSize(width: 100, height: 100))
+}
+
 func view(_ source: String) throws -> LoomView {
     LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
 }
@@ -217,6 +221,12 @@ final class TestWindowSystem: LoomWindowSystem {
         performed.append(ObjectIdentifier(window))
         work()
     }
+}
+#else
+import AppKit
+
+func modalTestWindow() -> LoomPlatformWindow {
+    LoomPlatformWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100), styleMask: .borderless, backing: .buffered, defer: true)
 }
 #endif
 

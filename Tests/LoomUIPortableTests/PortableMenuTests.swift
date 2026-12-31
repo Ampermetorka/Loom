@@ -529,9 +529,11 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         let host = LoomDocumentModal.host
         defer { LoomDocumentModal.host = host }
         func entrance(from picture: LoomPixelImage?) throws -> Value? {
-            LoomDocumentModal.host.snapshot = { picture.map { ($0, CGRect(x: 40, y: 40, width: 100, height: 28)) } }
             content = TestModalContent(try LoomCompiler.compile(Self.chrome))
-            let modal = present(), steps = modal.rootView.loomView.runtime.value(of: "entrance")
+            let snapshot = picture.map { ($0, CGRect(x: 40, y: 40, width: 100, height: 28)) }
+            let modal = LoomDocumentModal(content: content, window: window, morphSnapshot: snapshot)
+            modal.show()
+            let steps = modal.rootView.loomView.runtime.value(of: "entrance")
             modal.dismiss(.noneDelayed(duration: 0))
             pass(5)
             return steps
@@ -645,9 +647,9 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
     }
 
     func testReducedMotionLeavesTheBoxStillAsTheDocumentAnswers() {
-        let previous = LoomDocumentModal.host.reduceMotion
-        defer { LoomDocumentModal.host.reduceMotion = previous }
-        LoomDocumentModal.host.reduceMotion = { true }
+        let previous = LoomModalMorph.reduceMotion
+        defer { LoomModalMorph.reduceMotion = previous }
+        LoomModalMorph.reduceMotion = { true }
         let modal = present()
         let box = modal.rootView.containerHost
         let rest = modal.rootView.containerFrame
