@@ -117,9 +117,6 @@ impl Tree<'_> {
         {
             return Err(conflict.into());
         }
-        interpolations(&self.tokens, |name| {
-            if name == old { Err("1:1: Rename would leave an interpolation unresolved".into()) } else { Ok(()) }
-        })?;
         let declared: BTreeSet<_> =
             file.handlers.iter().map(|h| h.loc.offset).chain(file.meta.iter().map(|m| m.loc.offset)).collect();
         let types: BTreeSet<_> = file.types.values().map(|t| t.loc.offset).collect();
@@ -129,6 +126,11 @@ impl Tree<'_> {
         let mut start = 0;
         for (i, token) in self.tokens.iter().enumerate() {
             let (local, shadow) = events.last().copied().unwrap_or_default();
+            if !local && !token.interpolations.is_empty() {
+                interpolations(std::slice::from_ref(token), |name| {
+                    if name == old { Err("1:1: Rename would leave an interpolation unresolved".into()) } else { Ok(()) }
+                })?;
+            }
             if types.contains(&token.loc.offset) {
                 in_type = true;
             }
@@ -281,6 +283,22 @@ impl Tree<'_> {
 #[cfg(test)]
 mod tests {
     use super::Tree;
+
+    #[test]
+    fn rename_distinguishes_event_interpolations_from_state_reads() {
+        let src = r#"state hovering = false
+Text(hovering).onHover { emit("hover", "\(hovering)") }"#;
+        assert_eq!(
+            Tree::parse(src).unwrap().rename("hovering", "over").unwrap(),
+            r#"state over = false
+Text(over).onHover { emit("hover", "\(hovering)") }"#
+        );
+        let outside = format!(
+            r#"{src}
+Text("\(hovering)")"#
+        );
+        assert!(Tree::parse(&outside).unwrap().rename("hovering", "over").is_err());
+    }
 
     #[test]
     fn event_values_and_members_keep_their_names() {
