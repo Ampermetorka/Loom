@@ -248,7 +248,8 @@ impl Plan {
                 };
                 let revived = find(glyph.x).or_else(|| {
                     let prior = view(&old[replaced?]);
-                    (prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
+                    let digit = glyph.segment.text.chars().all(char::is_numeric);
+                    (digit && prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
                 });
                 if let Some(i) = replaced {
                     if revived.is_none() && view(&old[i]).animates {
