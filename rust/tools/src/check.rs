@@ -63,7 +63,7 @@ impl Issue {
     }
 
     fn place(&self) -> String {
-        let mut place = self.file.display().to_string();
+        let mut place = crate::files::readable(&self.file.to_string_lossy()).into_owned();
         if let Some(line) = self.line {
             place.push_str(&format!(":{line}"));
             if let Some(column) = self.column.filter(|&c| c > 0) {
@@ -96,7 +96,7 @@ impl Issue {
         if let Some(column) = self.column {
             fields.push(format!("\"column\":{column}"))
         }
-        fields.push(format!("\"file\":{}", quote(&self.file.to_string_lossy())));
+        fields.push(format!("\"file\":{}", quote(&crate::files::readable(&self.file.to_string_lossy()))));
         if let Some(line) = self.line {
             fields.push(format!("\"line\":{line}"))
         }
@@ -209,7 +209,10 @@ impl Report {
         for issue in self.issues.iter_mut().chain(&mut self.repaired) {
             if let Some(path) = paths.get(&issue.file) {
                 if let Some(old) = issue.file.to_str()
-                    && let Some(rest) = issue.message.strip_prefix(old)
+                    && let Some(rest) = issue
+                        .message
+                        .strip_prefix(old)
+                        .or_else(|| issue.message.strip_prefix(crate::files::readable(old).as_ref()))
                     && rest.starts_with(": ")
                 {
                     issue.message = format!("{}{rest}", path.display());
@@ -271,7 +274,7 @@ impl Report {
                         .into_iter()
                         .map(|(path, cost)| format!(
                             "{}:{}",
-                            quote(&path.to_string_lossy()),
+                            quote(&crate::files::readable(&path.to_string_lossy())),
                             cost.json(detailed || self.regressions.contains_key(path))
                         ))
                         .collect::<Vec<_>>()
@@ -291,7 +294,7 @@ impl Report {
                     "{{{}}}",
                     values
                         .into_iter()
-                        .map(|(file, v)| format!("{}:{v}", quote(&file.to_string_lossy())))
+                        .map(|(file, v)| format!("{}:{v}", quote(&crate::files::readable(&file.to_string_lossy()))))
                         .collect::<Vec<_>>()
                         .join(",")
                 )
@@ -393,7 +396,7 @@ impl Report {
             for i in self.repaired.iter().take(12) {
                 lines.push(format!(
                     "  {}:{}:{}",
-                    i.file.display(),
+                    crate::files::readable(&i.file.to_string_lossy()),
                     i.line.unwrap_or(0),
                     i.column.unwrap_or(0)
                 ))
@@ -461,7 +464,7 @@ impl Report {
             .iter()
             .filter(|(file, _)| self.costs.len() == 1 || self.regressions.contains_key(*file))
         {
-            lines.push(cost.text(&file.to_string_lossy()));
+            lines.push(cost.text(&crate::files::readable(&file.to_string_lossy())));
             lines.extend(cost.top.iter().map(|c| c.text()));
         }
         lines.join("\n")

@@ -1,5 +1,6 @@
 use loom_compiler::ModuleSource;
 use std::{
+    borrow::Cow,
     fs,
     io::Read,
     path::{Component, Path, PathBuf},
@@ -13,6 +14,77 @@ pub(crate) fn shown_path(path: &str) -> &str {
                 .any(|folder| Path::new(path).starts_with(folder))
     });
     short.unwrap_or(path)
+}
+
+pub(crate) fn readable(path: &str) -> Cow<'_, str> {
+    match plain_form(path) {
+        Some(plain) if cfg!(windows) => plain.into(),
+        _ => path.into(),
+    }
+}
+
+fn plain_form(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    let (plain, names) = if let Some(share) = rest.strip_prefix(r"UNC\") {
+        share.split_once('\\').filter(|(server, name)| !server.is_empty() && !name.is_empty())?;
+        (format!(r"\\{share}"), share)
+    } else {
+        let (drive, names) = rest.split_once(r":\")?;
+        if drive.len() != 1 || !drive.as_bytes()[0].is_ascii_alphabetic() {
+            return None;
+        }
+        (rest.to_owned(), names)
+    };
+    let names = names.strip_suffix('\\').unwrap_or(names);
+    let fits = plain.encode_utf16().count() < 260;
+    (fits && (names.is_empty() || names.split('\\').all(plain_name))).then_some(plain)
+}
+
+fn plain_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|port| matches!(port, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"));
+    !device
+        && !name.is_empty()
+        && !name.ends_with(['.', ' '])
+        && !name.contains(['/', '<', '>', ':', '"', '|', '?', '*'])
+}
+
+#[test]
+fn a_verbatim_prefix_is_left_out_where_the_plain_path_names_the_same_file() {
+    let long = "a".repeat(260);
+    for (path, plain) in [
+        (r"\\?\C:\pages\ok.loom", r"C:\pages\ok.loom"),
+        (r"\\?\c:\", r"c:\"),
+        (r"\\?\C:\Page files\Café.v2\a.loom", r"C:\Page files\Café.v2\a.loom"),
+        (r"\\?\UNC\server\share\ok.loom", r"\\server\share\ok.loom"),
+    ] {
+        assert_eq!(plain_form(path).as_deref(), Some(plain), "{path}");
+        assert_eq!(readable(path), if cfg!(windows) { plain } else { path });
+    }
+    for path in [
+        &format!(r"\\?\C:\{long}\ok.loom"),
+        &format!(r"\\?\UNC\server\share\{long}"),
+        r"\\?\C:\pages\nul.loom",
+        r"\\?\C:\com1\ok.loom",
+        r"\\?\C:\pages.\ok.loom",
+        r"\\?\C:\pages \ok.loom",
+        r"\\?\C:\pages\..\ok.loom",
+        r"\\?\C:\a/b.loom",
+        r"\\?\Volume{0f8a}\ok.loom",
+        r"\\?\GLOBALROOT\SystemRoot",
+        r"\\?\UNC\server",
+        r"C:\pages\ok.loom",
+        r"\\server\share\ok.loom",
+        "pages/ok.loom",
+        "/tmp/ok.loom",
+    ] {
+        assert_eq!(plain_form(path), None, "{path}");
+        assert_eq!(readable(path), path);
+    }
 }
 
 pub(crate) fn report_path(path: PathBuf) -> PathBuf {

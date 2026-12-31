@@ -77,10 +77,10 @@ impl Report {
         let mut lines = vec![format!("{} passed, {failed} failed", self.0.len() - failed)];
         for test in &self.0 {
             if let Some(e) = &test.error {
-                lines.push(format!("{}:{} {}: {e}", test.file, test.line, test.name))
+                lines.push(format!("{}:{} {}: {e}", files::readable(&test.file), test.line, test.name))
             }
             for note in test.notes() {
-                lines.push(format!("{}:{} {}: {note}", test.file, test.line, test.name))
+                lines.push(format!("{}:{} {}: {note}", files::readable(&test.file), test.line, test.name))
             }
         }
         lines.join("\n")
@@ -92,7 +92,7 @@ impl Report {
             .iter()
             .map(|test| {
                 let mut data = object([
-                    ("file", Value::string(&test.file)),
+                    ("file", Value::string(&files::readable(&test.file))),
                     ("name", Value::string(&test.name)),
                     ("line", Value::Int(test.line.into())),
                 ]);
@@ -397,7 +397,10 @@ fn compiled_with(
 
 fn placed(error: &loom_compiler::CompileError) -> String {
     match &error.file {
-        Some(file) => format!("{}:{error}", files::report_path(file.into()).display()),
+        Some(file) => {
+            let file = files::report_path(file.into());
+            format!("{}:{error}", files::readable(&file.to_string_lossy()))
+        }
         None => error.to_string(),
     }
 }

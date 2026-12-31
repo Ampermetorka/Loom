@@ -75,6 +75,11 @@ fn cli_tests_report_named_files_and_directory_entries_separately() {
     let test = pages.join("page.test.loom");
     fs::write(&test, r#"test "page" { expect(true) }"#).unwrap();
     let physical = test.canonicalize().unwrap();
+    let physical = if cfg!(windows) {
+        std::path::PathBuf::from(physical.to_str().unwrap().strip_prefix(r"\\?\").unwrap())
+    } else {
+        physical
+    };
     let named = if cfg!(target_os = "macos") {
         let path = dir
             .canonicalize()
