@@ -19,16 +19,18 @@ struct Gate {
     saw_loading: bool,
 }
 
-struct Offer {
-    id: Option<String>,
+struct Offer<'a> {
+    id: Option<&'a str>,
+    start_id: Option<&'a str>,
     threshold: f64,
     has_more: bool,
     loading: bool,
     token: u64,
 }
 
-struct Group {
-    id: Option<String>,
+struct Group<'a> {
+    id: Option<&'a str>,
+    start: bool,
     threshold: f64,
     has_more: bool,
     loading: bool,
@@ -70,7 +72,7 @@ fn distinct(tokens: &[u64]) -> Vec<u64> {
 }
 
 impl Gate {
-    fn fires(&mut self, group: &Group, remaining: f64) -> bool {
+    fn fires(&mut self, group: &Group<'_>, remaining: f64) -> bool {
         if group.changed {
             self.in_flight = None;
         } else if !group.loading && !self.saw_loading && let Some(before) = &mut self.in_flight {
@@ -97,18 +99,27 @@ impl Gate {
     }
 }
 
-impl Offer {
-    fn read(values: Values<'_>, value: Value) -> Result<Option<Self>> {
+impl<'a> Offer<'a> {
+    fn nearest(&self, (start, end): (f64, f64)) -> (Option<&'a str>, bool) {
+        if self.start_id.is_some() && (!self.has_more || start <= end.max(0.)) {
+            (self.start_id, true)
+        } else {
+            (self.id, false)
+        }
+    }
+
+    fn read(values: Values<'a>, value: Value) -> Result<Option<Self>> {
         let Value::Record(id) = value else { return Ok(None) };
         let (keys, items) = values.record(id)?;
-        let mut offer = Self { id: None, threshold: THRESHOLD, has_more: true, loading: false, token: fingerprint(values, Value::Null)? };
+        let mut window = false;
+        let mut offer = Self { id: None, start_id: None, threshold: THRESHOLD, has_more: true, loading: false, token: fingerprint(values, Value::Null)? };
         for (&key, &item) in keys.iter().zip(items) {
             match values.string(key)? {
                 "enabled" if !values.truth(item)? => return Ok(None),
-                "id" => {
-                    if let Value::String(text) = item {
-                        offer.id = Some(values.string(text)?.to_owned());
-                    }
+                "id" => if let Value::String(text) = item { offer.id = Some(values.string(text)?) },
+                "startId" => {
+                    window = true;
+                    if let Value::String(text) = item { offer.start_id = Some(values.string(text)?); }
                 }
                 "threshold" => offer.threshold = values.double(item).unwrap_or(THRESHOLD),
                 "hasMore" => offer.has_more = values.truth(item)?,
@@ -117,6 +128,7 @@ impl Offer {
                 _ => {}
             }
         }
+        if window { offer.threshold = offer.threshold.next_down(); }
         Ok(Some(offer))
     }
 }
@@ -171,15 +183,15 @@ impl PageLayout {
         nearest
     }
 
-    fn remaining(&self, scroll: u32) -> f64 {
+    fn distances(&self, scroll: u32) -> (f64, f64) {
         let tree = &self.layout.tree;
         let (frame, content, offset) = (tree.n(scroll).frame, tree.content(scroll), tree.offset(scroll));
         if tree.n(scroll).kind == Kind::HScroll {
             let leads = tree.n(scroll).has(super::tree::bit::RTL) && !tree.is_pager(scroll);
             let shown = if leads { (content.width - frame.width).max(0.) - offset.x } else { offset.x };
-            return content.width - shown - frame.width;
+            return (shown, content.width - shown - frame.width);
         }
-        content.height - tree.scroll(scroll).map_or(0., |state| state.inset_bottom) - offset.y - frame.height
+        (offset.y, content.height - tree.scroll(scroll).map_or(0., |state| state.inset_bottom) - offset.y - frame.height)
     }
 
     pub fn look_for_more(&mut self, session: &Session<'_>) -> Result<()> {
@@ -219,14 +231,21 @@ impl PageLayout {
             let id = self.identity(scroll);
             let offer = Offer::read(session.values(), value)?;
             if self.load_more.indices.len() == 1 && let Some(offer) = &offer
-                && offer.id.is_none() && !offer.loading
                 && let [target] = self.load_more.targets.as_slice()
                 && target.id == node && target.scroll == id && target.token == Some(offer.token)
-                && let [source] = self.load_more.scrolls.as_slice()
-                && source.id == id && source.gate.in_flight.is_none() && !source.gate.saw_loading
-                && self.remaining(scroll) > offer.threshold
+                && let [source] = self.load_more.scrolls.as_slice() && source.id == id
             {
-                return Ok(());
+                let distances = self.distances(scroll);
+                let (key, leading) = offer.nearest(distances);
+                let gate = match key {
+                    Some(key) => self.load_more.gates.get(key),
+                    None => Some(&source.gate),
+                };
+                let loading = gate.is_some_and(|gate| gate.saw_loading);
+                let reached = if leading { distances.0 <= offer.threshold } else { offer.has_more && distances.1 <= offer.threshold };
+                if loading == offer.loading && (loading || !reached || gate.and_then(|gate| gate.in_flight.as_deref()) == Some(&[offer.token])) {
+                    return Ok(());
+                }
             }
             found.push((node, id));
             offers.push((element, scroll, offer));
@@ -236,7 +255,7 @@ impl PageLayout {
             tracker.settle(found);
         }
         for scroll in &mut tracker.scrolls {
-            let mut groups: Vec<Group> = Vec::new();
+            let mut groups: Vec<Group<'_>> = Vec::new();
             let mut remaining = None;
             for (target, (element, place, offer)) in tracker.targets.iter_mut().zip(&mut offers) {
                 if target.scroll != scroll.id {
@@ -246,14 +265,15 @@ impl PageLayout {
                     target.token = None;
                     continue;
                 };
-                remaining.get_or_insert_with(|| (*place, self.remaining(*place)));
+                let (_, distances) = *remaining.get_or_insert_with(|| (*place, self.distances(*place)));
+                let (id, leading) = offer.nearest(distances);
                 let hidden = self.is_left_out(*element, true) || self.layout.tree.hidden_page(*element).is_some();
-                let has_more = offer.has_more && !hidden;
+                let has_more = (leading || offer.has_more) && !hidden;
                 let known = target.token.filter(|_| hidden);
                 let token = known.unwrap_or(offer.token);
                 let changed = target.token.is_some_and(|old| old != token);
                 target.token = Some(token);
-                if let Some(group) = groups.iter_mut().find(|group| group.id == offer.id) {
+                if let Some(group) = groups.iter_mut().find(|group| group.id == id) {
                     let threshold = if group.has_more { group.threshold } else { 0. };
                     group.threshold = threshold.max(if has_more { offer.threshold } else { 0. });
                     group.has_more |= has_more;
@@ -261,22 +281,26 @@ impl PageLayout {
                     group.changed |= changed;
                     group.tokens.push(token);
                 } else {
-                    let (id, threshold, loading) = (offer.id, offer.threshold, offer.loading);
-                    groups.push(Group { id, threshold, has_more, loading, tokens: vec![token], changed });
+                    let (threshold, loading) = (offer.threshold, offer.loading);
+                    groups.push(Group { id, start: leading, threshold, has_more, loading, tokens: vec![token], changed });
                 }
             }
-            let Some((place, remaining)) = remaining else { continue };
+            let Some((place, (start, end))) = remaining else { continue };
             for group in groups {
-                let gate = match &group.id {
-                    Some(id) => tracker.gates.entry(id.clone()).or_default(),
+                let remaining = if group.start { start } else { end };
+                let gate = match group.id {
+                    Some(id) => match tracker.gates.get_mut(id) {
+                        Some(gate) => gate,
+                        None => tracker.gates.entry(id.to_owned()).or_default(),
+                    },
                     None => &mut scroll.gate,
                 };
                 if gate.fires(&group, remaining) {
-                    if self.layout.tree.n(place).kind == Kind::Scroll {
+                    if !group.start && self.layout.tree.n(place).kind == Kind::Scroll {
                         let state = self.layout.tree.own_scroll(place);
                         state.loading_at_end = state.elastic && remaining < -state.inset_bottom;
                     }
-                    tracker.asked.push(group.id.unwrap_or_else(|| "list".to_owned()));
+                    tracker.asked.push(group.id.unwrap_or("list").to_owned());
                 }
             }
         }

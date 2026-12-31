@@ -86,6 +86,9 @@ final class PageTests: XCTestCase, PageEvents {
     func testOrderedRowsAndCoalescedDemand() throws {
         let page = try start("""
             state rows = []
+            state sections = ["width": 320, "rest": []]
+            on page() { emit("needRows", "sections.rest", nil, 24) }
+            on tail() { emit("needRows", "sections.rest", "a", 24) }
             on more() { emit("needRows", "rows", nil, 10) }
             on show() { emit("keys", rows) }
             Text("\\(count(rows))")
@@ -108,6 +111,22 @@ final class PageTests: XCTestCase, PageEvents {
         fails(.stale, try page.replaceRows("rows", after: nil, removing: ["c", "a"], inserting: []))
         fails(.ambiguous, try page.replaceRows("rows", after: nil, removing: ["c", "c"], inserting: []))
         XCTAssertEqual(view.value(of: "rows"), .list(["b", "x", "y", "c"].map { .record(["id": .string($0), "value": .string($0)]) }))
+        let row = Row(key: "a", value: ["id": "a", "title": "one"])
+        view.handle("page")
+        view.handle("page")
+        fails(.invalid, try page.replaceRows("sections.rest", after: nil, removing: [], inserting: [Row(key: "wrong", value: row.value)]))
+        try page.replaceRows("sections.rest", after: nil, removing: [], inserting: [row])
+        XCTAssertEqual(view.value(of: "sections"), ["width": 320, "rest": [row.value]])
+        let edits: [Row] = [.insert(at: 1, record: ["id": "b"]), .move(key: "b", to: 0, from: 1), .patch(key: "a", fields: ["title": "two"], at: 1)]
+        fails(.stale, try page.replaceRows("sections.rest", after: "a", removing: [], inserting: edits))
+        view.handle("tail")
+        try page.replaceRows("sections.rest", after: "a", removing: [], inserting: edits)
+        XCTAssertEqual(view.value(of: "sections"), ["width": 320, "rest": [["id": "b"], ["id": "a", "title": "two"]]])
+        fails(.stale, try page.replaceRows("sections.rest", after: "a", removing: [], inserting: edits))
+        view.handle("page")
+        try page.set(["sections": ["rest": []]])
+        view.handle("page")
+        XCTAssertEqual(slices.filter { $0.0 == "sections.rest" && $0.1 == nil }.count, 3)
     }
 
     private var library: LoomLibraries {

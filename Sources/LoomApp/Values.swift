@@ -56,10 +56,27 @@ extension Value {
     }
 }
 
-public struct Row: Sendable {
-    public let key: RowID
-    public let value: Value
-    public init(key: RowID, value: Value) { self.key = key; self.value = value }
+public typealias Row = LoomCore.LoomListOp
+
+extension Row {
+    public init(key: RowID, value: Value) { self = .keyed(key, value) }
+
+    public var key: RowID {
+        switch self {
+        case let .keyed(key, _): return key
+        case let .insert(_, .record(fields)): return fields["id"]?.text ?? ""
+        case .insert: return ""
+        case let .update(key, _, _), let .patch(key, _, _), let .move(key, _, _), let .remove(key, _): return key.text
+        }
+    }
+
+    public var value: Value {
+        switch self {
+        case let .keyed(_, value), let .insert(_, value), let .update(_, value, _): return value
+        case let .patch(_, fields, _): return .record(fields)
+        case .move, .remove: return .null
+        }
+    }
 }
 
 public struct Environment: Sendable {

@@ -668,7 +668,7 @@ public final class LoomRustSession {
         document.slot(named: slotName).map { applyListOps(slot: $0, field: field, ops) } ?? false
     }
 
-    func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp], request: UInt64? = nil) -> Bool {
+    package func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp], request: UInt64? = nil, event: [Value]? = nil) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
         if collectingHeights {
             for list in lazyForEaches where document.node(list.node, is: LOOM_NODE_ROWS_SIZED) {
@@ -676,7 +676,7 @@ public final class LoomRustSession {
             }
         }
         let moves = captureMoves(slot: slot, field: field, ops)
-        guard send(Self.listEvent(slot, field, ops, request) + (askedCurve?.event ?? [])).contains(slot) else { return false }
+        guard send((event ?? Self.listEvent(slot, field, ops, request)) + (askedCurve?.event ?? [])).contains(slot) else { return false }
         pending.lazyRowMoves += moves
         return true
     }
@@ -1890,9 +1890,10 @@ public final class LoomRustSession {
 }
 
 extension LoomRustSession {
-    static func listEvent(_ slot: Int, _ field: String?, _ ops: [LoomListOp], _ request: UInt64? = nil) -> [Value] {
+    package static func listEvent(_ slot: Int, _ field: String?, _ ops: [LoomListOp], _ request: UInt64? = nil) -> [Value] {
         let changes = ops.map { op -> Value in
             switch op {
+            case .keyed: return .null
             case let .insert(at, value): return .list([.int(0), .int(at), value])
             case let .update(key, value, at): return .list([.int(1), key, value, at.map(Value.int) ?? .null])
             case let .patch(key, fields, at): return .list([.int(2), key, .record(fields), at.map(Value.int) ?? .null])

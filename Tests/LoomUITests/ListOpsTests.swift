@@ -53,6 +53,7 @@ final class ListOpsTests: XCTestCase {
         }
         for op in ops {
             switch op {
+            case let .keyed(_, rec): out.append(rec)
             case let .insert(at, rec):
                 out.insert(rec, at: max(0, min(out.count, at)))
             case let .remove(key, at):

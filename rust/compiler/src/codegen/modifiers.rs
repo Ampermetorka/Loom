@@ -10,7 +10,7 @@ const REVEAL_LABELS: [&str; 9] =
     ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"];
 const SWIPE_DRAG_LABELS: [&str; 3] = ["leading", "trailing", "edge"];
 const SWIPE_DRAG_FIELDS: [&str; 4] = ["phase", "progress", "velocity", "translation"];
-const LOAD_MORE_LABELS: [&str; 6] = ["id", "threshold", "hasMore", "loading", "token", "enabled"];
+const LOAD_MORE_LABELS: [&str; 7] = ["id", "startId", "threshold", "hasMore", "loading", "token", "enabled"];
 const CORNER_LABELS: [&str; 7] =
     ["topLeading", "topTrailing", "bottomLeading", "bottomTrailing", "all", "curve", "clamp"];
 const COLOR_MODIFIERS: [&str; 14] = [
@@ -951,7 +951,7 @@ impl Codegen<'_> {
                 let fields = labelled_fields(
                     m,
                     &LOAD_MORE_LABELS,
-                    "loadMore takes id:, threshold:, hasMore:, loading:, token: and enabled:; handle it in on loadMore(id)",
+                    "loadMore takes id:, startId:, threshold:, hasMore:, loading:, token: and enabled:; handle it in on loadMore(id)",
                 )?;
                 props.push(Prop::new(PropKey::LoadMore, self.prop_value(&Ast::Record(fields), scope)?));
                 return Ok(());

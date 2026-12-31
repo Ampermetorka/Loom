@@ -1,7 +1,6 @@
 meta analytics = "chat_list"
 meta chatListFolderDrag = true
 meta background = "clear"
-meta scrollEndDistance = 1200
 meta accessibilityLinkFrames = true
 
 import app
@@ -22,7 +21,7 @@ import marks from "./chatlist.row-marks.loom"
 import rowFields from "./chatlist.row-fields.loom"
 import rowMenus from "./chatlist.row-menu.loom"
 
-state rows = ["head": [], "pinned": [], "rest": []] from chats.dialogRows()
+state rows = ["head": [], "pinned": [], "rest": []]
 state smoothText = false
 state tokens = [:]
 state reduceMotion = false from motion.reduced()
@@ -66,7 +65,6 @@ on rowMenuItems(items) { ui.menu("rowMenuPick", items, "rowMenuHover") }
 on rowMenu(m) { ui.menu("rowMenuPick", rowMenus.rowMenu(m), "rowMenuHover") }
 on rowMenuPick(id) { app.rowMenuChoice(id, false) }
 on rowMenuHover(id) { app.rowMenuChoice(id, true) }
-on scrollEnd() { chats.pageDialogs("bottom") }
 on emptyLink(id, url) { if url == "filter" { emit("editFilter", id) } }
 on createTopic(id) { emit("newTopic", id) }
 on disableForum(peerId) {

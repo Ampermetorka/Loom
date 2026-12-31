@@ -6,7 +6,8 @@ public enum LoomListOps {
     public static var offMain: Bool = ProcessInfo.processInfo.environment["TG_LOOM_OFFMAIN_LIST_OPS"] == "1"
 }
 
-public enum LoomListOp: Equatable {
+public enum LoomListOp: Equatable, Sendable {
+    case keyed(String, Value)
     case insert(at: Int, record: Value)
     case update(key: Value, record: Value, at: Int? = nil)
     case patch(key: Value, fields: [String: Value], at: Int? = nil)
@@ -15,7 +16,7 @@ public enum LoomListOp: Equatable {
 
     public var changesStructure: Bool {
         switch self {
-        case .insert, .remove, .move: return true
+        case .keyed, .insert, .remove, .move: return true
         case .update, .patch: return false
         }
     }

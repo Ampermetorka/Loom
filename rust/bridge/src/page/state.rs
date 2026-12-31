@@ -1,15 +1,22 @@
 use super::*;
 use loom_runtime::model::{ActionId, ExprId, Value};
 
-fn keyed_splice<'a>(session: &Session<'_>, slot: Input<'_>, change: &[Input<'a>], reason: &mut Reason) -> Option<Vec<ListOp<'a>>> {
+fn keyed_splice<'a>(session: &Session<'_>, slot: Input<'_>, field: Input<'_>, change: &[Input<'a>], reason: &mut Reason) -> Option<Vec<ListOp<'a>>> {
     let &[Input::Int(5), after, Input::List(removing), Input::List(records)] = change else { return None };
-    let Value::List(rows) = *session.state().get(integer::<usize>(slot)?)? else { return None };
     let values = session.values();
+    let data = *session.state().get(integer::<usize>(slot)?)?;
+    let rows = match (data, field) {
+        (Value::List(rows), Input::Null) => rows,
+        (Value::Record(_), Input::Text(name)) => match values.lookup(data, name).ok()? {
+            Value::List(rows) => rows,
+            Value::Null => { *reason = Reason::Absent; return None }
+            _ => return None,
+        },
+        _ => return None,
+    };
     let mut keys = HashMap::with_capacity(rows.count as usize);
     for (index, &row) in values.list(rows).ok()?.iter().enumerate() {
-        let Value::Record(record) = row else { return None };
-        let (fields, data) = values.record(record).ok()?;
-        let Value::String(id) = data[fields.iter().position(|&k| values.string(k).ok() == Some("id"))?] else { return None };
+        let Value::String(id) = values.lookup(row, "id").ok()? else { return None };
         if keys.insert(values.string(id).ok()?, index).is_some() {
             *reason = Reason::Ambiguous;
             return None;
@@ -1133,8 +1140,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => input,
                     };
                     let ops = match *list(input)? {
-                        [Input::Int(7), slot, Input::Null, Input::Null, Input::List([Input::List(change @ [Input::Int(5), _, Input::List(_), _])])] =>
-                            keyed_splice(session, slot, change, reason)?,
+                        [Input::Int(7), slot, field, Input::Null, Input::List([Input::List(change @ [Input::Int(5), _, Input::List(_), _])])] =>
+                            keyed_splice(session, slot, field, change, reason)?,
                         [Input::Int(7), _, _, _, entries] => list(entries)?
                             .iter()
                             .copied()

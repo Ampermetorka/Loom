@@ -175,20 +175,39 @@ public final class Page {
         else { event = try values.compactMap { try change($0, $1).map(Value.list) } }
         if event.isEmpty { return }
         guard active.deliver(event) != nil else { throw PageFailure(active.failure, operation: .set) }
-        for key in values.keys { slices[key] = nil }
+        for list in slices.keys where values[Self.root(list)] != nil { slices[list] = nil }
     }
+
+    private static func root(_ list: String) -> String { list.firstIndex(of: ".").map { String(list[..<$0]) } ?? list }
 
     public func replaceRows(_ list: String, after: RowID?, removing: [RowID], inserting: [Row]) throws {
         let active = try current(.replaceRows)
-        guard let slot = active.document.slot(named: list) else { throw PageFailure(.missing, .replaceRows) }
-        guard Set(removing).count == removing.count else { throw PageFailure(.ambiguous, .replaceRows) }
-        let rows = inserting.map { Value.record(["id": .string($0.key), "value": $0.value]) }
-        let change = Value.list([.int(5), after.map(Value.string) ?? .null, .list(removing.map(Value.string)), .list(rows)])
-        try change.checked(.replaceRows)
-        guard active.deliver([.int(7), .int(slot), .null, .null, .list([change])]) != nil else {
-            throw PageFailure(active.failure, operation: .replaceRows)
+        let root = Self.root(list)
+        guard let slot = active.document.slot(named: root) else { throw PageFailure(.missing, .replaceRows) }
+        let field = root == list ? nil : String(list.dropFirst(root.count + 1))
+        switch inserting.first {
+        case .none, .keyed:
+            guard Set(removing).count == removing.count else { throw PageFailure(.ambiguous, .replaceRows) }
+            let rows = try inserting.map { row -> Value in
+                guard case let .keyed(key, value) = row else { throw PageFailure(.invalid, .replaceRows) }
+                if field == nil { return .record(["id": .string(key), "value": value]) }
+                guard case let .record(fields) = value, fields["id"] == .string(key) else { throw PageFailure(.invalid, .replaceRows) }
+                return value
+            }
+            let change = Value.list([.int(5), after.map(Value.string) ?? .null, .list(removing.map(Value.string)), .list(rows)])
+            try change.checked(.replaceRows)
+            guard active.deliver([.int(7), .int(slot), field.map(Value.string) ?? .null, .null, .list([change])]) != nil else {
+                throw PageFailure(active.failure, operation: .replaceRows)
+            }
+        default:
+            guard removing.isEmpty else { throw PageFailure(.invalid, .replaceRows) }
+            if let after, slices[list]?.contains(after) != true { throw PageFailure(.stale, .replaceRows) }
+            let event = LoomRustSession.listEvent(slot, field, inserting)
+            try Value.list(event).checked(.replaceRows)
+            guard active.applyListOps(slot: slot, field: field, inserting, event: event) else { throw PageFailure(active.failure, operation: .replaceRows) }
         }
         slices[list]?.remove(after)
+        if slices[list]?.isEmpty == true { slices[list] = nil }
     }
 
     public func reply(to request: Request, result: Result<Value, PageFailure>) throws {
@@ -252,7 +271,7 @@ public final class Page {
     }
 
     package func needRows(_ list: String, after: RowID?, limit: Int) {
-        guard let session, session.document.slot(named: list) != nil, (1...4096).contains(limit) else {
+        guard let session, session.document.slot(named: Self.root(list)) != nil, (1...4096).contains(limit) else {
             if session != nil { events?.failed(self, failure: PageFailure(.invalid, .needRows)) }
             return
         }

@@ -233,6 +233,129 @@ impl Drop for App {
 const LISTS: [f64; 2] = [240., 120.];
 
 #[test]
+fn a_cursor_changes_only_its_list_field_and_rejects_stale_and_duplicate_keys() {
+    let mut app = App::open(r#"
+        state rows = ["head": [["id": "a"]], "rest": [["id": "a"], ["id": "b"], ["id": "c"]], "width": 240]
+        state seen = []
+        on check() { seen = [rows.head[0].id, rows.rest[0].id, rows.rest[1].id, rows.rest[2].id, str(rows.width)] }
+        ScrollView {
+            List(spacing: 0) {
+                for item in rows.head key item.id { Text(item.id).frame(height: 40) }
+                for item in rows.rest key item.id { Text(item.id).frame(height: 40) }
+            }
+        }.fillWidth().fillHeight()
+    "#, LISTS, 0, 0);
+    let replace = |after, removed, inserted| {
+        let delta = [Int(5), Text(after), List(&[Text(removed)]), List(&[Record(&[("id", Text(inserted))])])];
+        let event = [Int(7), Int(0), Text("rest"), Null, List(&[List(&delta)])];
+        step(app.id, Some(&sent("LPS1LPI1", &[Text("send"), Double(1.), List(&event), Bool(false)])), Output::Advance)
+    };
+    assert!(read(replace("b", "a", "x")).is_some());
+    for (cursor, removed, inserted, reason) in [
+        ("a", "b", "z", super::Reason::Stale),
+        ("b", "b", "z", super::Reason::Stale),
+        ("b", "x", "c", super::Reason::Ambiguous),
+    ] {
+        let answer = replace(cursor, removed, inserted);
+        assert_eq!((answer.state, answer.reason), (crate::REFUSED, reason as u32));
+    }
+    app.draw(1.1);
+    app.event(&[Int(1), Text("check"), List(&[])]);
+    assert_eq!(app.slot(1), "a|b|x|c|240|");
+}
+
+#[test]
+fn a_window_pages_strictly_within_the_threshold_and_only_where_more_rows_exist() {
+    for (start, end, more, expected) in [
+        (0, 0, true, "start|"),
+        (950, 100, true, "end|"),
+        (1600, 1500, true, ""),
+        (0, 0, false, ""),
+        (1200, 1500, true, ""),
+        (1500, 1200, true, ""),
+        (1199, 1500, true, "start|"),
+        (1500, 1199, true, "end|"),
+    ] {
+        let source = format!(r#"
+            state calls = []
+            state enabled = false
+            on loadMore(id) {{ calls = calls + [id] }}
+            ScrollView {{ Rect().frame(height: {}).fillWidth() }}
+                .loadMore(id: "end", startId: {more} ? "start" : nil, threshold: 1200, hasMore: {more}, enabled: enabled)
+                .fillWidth().fillHeight()
+        "#, start + end + LISTS[1] as i32);
+        let mut app = App::open(&source, LISTS, 0, 0);
+        app.draw(1.01);
+        if start > 0 { app.scroll(0., -(start as f64)); }
+        app.event(&[Int(0), Int(1), Bool(true)]);
+        app.draw(1.02);
+        assert_eq!(app.slot(0), expected, "start {start}, end {end}, more {more}");
+    }
+}
+
+#[test]
+fn a_window_loads_once_at_the_nearest_available_edge() {
+    let mut app = App::open(r#"
+        state calls = []
+        state earlier = true
+        state later = true
+        state revision = 1
+        state loading = false
+        on loadMore(id) { calls = calls + [id] }
+        ScrollView { Rect().frame(height: 440).fillWidth() }
+            .loadMore(id: "end", startId: earlier ? "start" : nil, threshold: 110, hasMore: later, loading: loading, token: revision)
+            .fillWidth().fillHeight()
+    "#, LISTS, 0, 0);
+    app.draw(1.01);
+    assert_eq!(app.slot(0), "start|");
+    app.scroll(0., -20.);
+    app.draw(1.02);
+    app.scroll(0., -140.);
+    app.event(&[Int(0), Int(3), Int(2)]);
+    app.draw(1.03);
+    assert_eq!(app.slot(0), "start|");
+    app.scroll(0., -140.);
+    app.draw(1.04);
+    app.draw(1.05);
+    assert_eq!(app.slot(0), "start|end|");
+    app.event(&[Int(0), Int(4), Bool(true)]);
+    app.draw(1.06);
+    app.event(&[Int(0), Int(3), Int(3)]);
+    app.draw(1.07);
+    assert_eq!(app.slot(0), "start|end|");
+    app.event(&[Int(0), Int(4), Bool(false)]);
+    app.draw(1.08);
+    assert_eq!(app.slot(0), "start|end|end|");
+    app.event(&[Int(0), Int(1), Bool(false)]);
+    app.scroll(0., 300.);
+    app.draw(1.09);
+    assert_eq!(app.slot(0), "start|end|end|");
+}
+
+#[test]
+fn a_short_window_requests_only_one_edge_and_prefers_the_start_on_ties() {
+    let mut app = App::open(r#"
+        state calls = []
+        state earlier = true
+        state later = true
+        on loadMore(id) { calls = calls + [id] }
+        ScrollView { Rect().frame(height: 40) }
+            .loadMore(id: "end", startId: earlier ? "start" : nil, threshold: 1200, hasMore: later, token: [earlier, later])
+    "#, LISTS, 0, 0);
+    app.draw(1.1);
+    assert_eq!(app.slot(0), "start|");
+    app.event(&[Int(0), Int(1), Bool(false)]);
+    app.draw(1.2);
+    assert_eq!(app.slot(0), "start|end|");
+    app.event(&[Int(0), Int(2), Bool(false)]);
+    app.draw(1.3);
+    assert_eq!(app.slot(0), "start|end|");
+    app.event(&[Int(0), Int(1), Bool(true)]);
+    app.draw(1.4);
+    assert_eq!(app.slot(0), "start|end|start|");
+}
+
+#[test]
 fn a_glide_goes_on_from_the_shown_offset_when_rows_arrive() {
     let mut app = App::open(r#"
         state rows = 5
