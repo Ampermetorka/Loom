@@ -42,15 +42,17 @@ pub fn scan(
         {
             continue;
         }
-        let [open, literal, end, ..] = &tokens[i + 1..] else {
-            continue;
-        };
-        let TokenKind::String(key) = &literal.kind else {
-            continue;
-        };
-        if open.kind != TokenKind::Symbol("(")
-            || !matches!(end.kind, TokenKind::Symbol(")" | ","))
-            || key.contains('\u{1}')
+        let mut args = &tokens[i + 1..];
+        let mut opens = 0;
+        while args.first().is_some_and(|t| t.kind == TokenKind::Symbol("(")) {
+            opens += 1;
+            args = &args[1..];
+        }
+        let Some((literal, rest)) = args.split_first() else { continue };
+        let TokenKind::String(key) = &literal.kind else { continue };
+        if opens == 0 || key.contains('\u{1}') || rest.len() < opens
+            || !rest[..opens - 1].iter().all(|t| t.kind == TokenKind::Symbol(")"))
+            || !matches!(rest[opens - 1].kind, TokenKind::Symbol(")" | ","))
         {
             continue;
         }
@@ -64,4 +66,17 @@ pub fn scan(
         found(key, token.loc.line);
     }
     Ok(())
+}
+
+#[test]
+fn grouped_localization_keys_are_still_literals() {
+    let source = r#"Text(l10n(("Missing")))
+Text(tr((("Done"))))
+Text(l10nPlural(("Files"), count))
+Text(l10n(("Prefix") + suffix))
+Text(l10n((key)))
+Text(host.tr(("Skip")))"#;
+    let mut keys = Vec::new();
+    scan(source, |key, line| keys.push((key.to_owned(), line)), |_| {}).unwrap();
+    assert_eq!(keys, [("Missing".into(), 1), ("Done".into(), 2), ("Files_other".into(), 3)]);
 }
