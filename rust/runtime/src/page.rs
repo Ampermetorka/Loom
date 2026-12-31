@@ -915,7 +915,7 @@ impl<'doc> Page<'doc> {
         let mut size = surface.viewport;
         let unbounded = size.width.is_infinite() || size.height.is_infinite();
         self.layout.ensure_by_identity();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hashing::Set::default();
         for &(node, id, [x, y, shown, keep, offset, reveal], elastic, stuck) in previous {
             let e = match id {
                 Some(id) => self.layout.live(InstanceId(id)),
@@ -1166,7 +1166,7 @@ impl<'doc> Page<'doc> {
         let cache = &mut self.layout.host_text_layouts;
         let limit = cache.limit();
         let needed = &mut self.layout.needed_host_texts;
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hashing::Set::default();
         let mut visit = |instance: u32| {
             let Some(item) = instances.get(instance as usize) else {
                 return;
@@ -1947,19 +1947,24 @@ impl<'doc> Page<'doc> {
         let Some(control_page) = self.interaction.as_ref().map(|state| &state.view) else {
             return nodes;
         };
-        let mut remap = vec![None; nodes.len()];
+        let Some(first_skip) = nodes.iter().position(|node| control_page.skips_access(node.instance)) else {
+            return nodes;
+        };
+        let mut remap = vec![u32::MAX; nodes.len()];
         let mut visible = Vec::with_capacity(nodes.len());
         for (old, node) in nodes.into_iter().enumerate() {
-            if control_page.skips_access(node.instance) {
-                continue;
+            if old < first_skip {
+                remap[old] = old as u32;
+                visible.push(node);
+            } else if old > first_skip && !control_page.skips_access(node.instance) {
+                remap[old] = visible.len() as u32;
+                visible.push(node);
             }
-            remap[old] = Some(visible.len() as u32);
-            visible.push(node);
         }
         for node in &mut visible {
             node.parent = node
                 .parent
-                .and_then(|parent| remap.get(parent as usize).copied().flatten());
+                .and_then(|parent| remap.get(parent as usize).copied().filter(|&mapped| mapped != u32::MAX));
         }
         visible
     }
