@@ -6,6 +6,7 @@ use loom_runtime::{
         keyboard::{COMMAND, OPTION, SHIFT},
         wheel::Phase,
     },
+    identity::InstanceId,
     session::Input,
 };
 
@@ -40,6 +41,10 @@ impl Screen {
 
     fn pinch(&mut self, x: f64, y: f64, phase: Phase) {
         self.input(&[Touch::Pinch { kind: Pinch::Magnify, point: Point { x, y }, phase, amount: 0. }]);
+    }
+
+    fn searched(&mut self, x: f64, y: f64) -> Option<InstanceId> {
+        self.page.search_press(Point { x, y }, 1.).unwrap().map(|(field, _)| field)
     }
 
     fn turn_to(&mut self, time: f64, name: &str, on: bool) {
@@ -688,4 +693,49 @@ fn an_empty_counter_says_nothing() {
 fn a_rolling_text_is_read_as_its_end() {
     let mut screen = open("VStack { Text(\"$1,234.56\").roll(pending: true, at: 0) }", 200., 100.);
     assert_eq!(screen.spoken_rows().iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["$1,234.56"]);
+}
+
+#[test]
+fn other_views_leave_the_press_to_the_control_under_them() {
+    let button = r##"Rect().fill("#336699").frame(width: 200, height: 100).onTap { emit("button") }"##;
+    for (control, x) in [
+        (r#"SearchField("Find")"#, 60.),
+        (r#"TokenField("To", text: $text, tokens: [])"#, 60.),
+        (r##"ColorPicker(color: "#ff0000").onChange { emit("color") }"##, 60.),
+        (r#"TimePicker(time: ["hours": 9, "minutes": 5])"#, 160.),
+        ("CodeField(count: 2)", 60.),
+        (r#"KeyEntry(text: "12", selection: [0, 0]).onChange { emit("entry") }"#, 60.),
+    ] {
+        for cover in [
+            button.to_owned(),
+            format!("{button}.aboveNatives().hitThrough()"),
+            format!("{button}.opacity(0).aboveNatives()"),
+            "HStack { Spacer() }.frame(width: 200, height: 100).aboveNatives()".to_owned(),
+        ] {
+            let source = format!("state text = \"\"\nZStack {{ {control}.frame(width: 200, height: 100)\n{cover} }}");
+            let mut screen = open(&source, 200., 100.);
+            screen.tap(x, 50.);
+            assert!(!screen.events.iter().any(|event| event == "button"), "{control} {cover}");
+            assert!(screen.edits() || !screen.events.is_empty() || screen.searched(x, 50.).is_some(), "{control} {cover}");
+        }
+    }
+}
+
+#[test]
+fn a_field_inside_a_view_above_natives_takes_its_press() {
+    let stack = |content: &str| format!(r##"VStack(spacing: 0) {{ {content} }}.background("#336699").aboveNatives()"##);
+    let labelled = |field: &str| format!(r##"ZStack {{ {field}.id("inside").frame(width: 200, height: 100); Text("Name").frame(width: 200, height: 100) }}.background("#336699").aboveNatives()"##);
+    for cover in [
+        stack(r#"SearchField("Name").id("inside").frame(width: 200, height: 100)"#),
+        labelled(r#"TextField("")"#),
+        labelled(r#"SearchField("")"#),
+    ] {
+        let source = format!("ZStack {{ SearchField(\"Find\").frame(width: 200, height: 100)\n{cover} }}");
+        let mut screen = open(&source, 200., 100.);
+        screen.tap(60., 50.);
+        let inside = screen.page.named_instance("inside").unwrap() as usize;
+        let inside = screen.page.session().instances()[inside].identity;
+        let taken = screen.page.focused_identity().or(screen.searched(60., 50.));
+        assert_eq!(taken, Some(inside), "{cover}");
+    }
 }

@@ -38,51 +38,6 @@ final class HiddenFieldTests: DesktopTextTestCase {
         XCTAssertTrue(screen.text("field").isEmpty, name, line: line)
     }
 
-    func testATextStaysWhenItsFieldIsHiddenAndShownAgain() throws {
-        for (modifiers, binding) in secure {
-            for way in ways {
-                let screen = try page(modifiers, binding, way), name = "\(modifiers) \(binding) \(way)"
-                XCTAssertEqual(length(screen), 4, name)
-                hide(true, screen)
-                assertTellsNothing(screen, name)
-                type("xy", screen)
-                assertTellsNothing(screen, name)
-                for hidden in [false, true, false] {
-                    hide(hidden, screen)
-                    if hidden { assertTellsNothing(screen, name) } else { XCTAssertEqual(length(screen), 6, name) }
-                }
-            }
-        }
-    }
-
-    func testUndoAfterHidingTellsNothing() throws {
-        for (modifiers, binding) in secure + role {
-            for way in ways {
-                let screen = try page(modifiers, binding, way), name = "\(modifiers) \(binding) \(way)"
-                hide(true, screen)
-                for modifiers: UInt32 in [18, 18, 19] {
-                    screen.key("z", modifiers: modifiers)
-                    draw(screen)
-                    assertTellsNothing(screen, name)
-                }
-            }
-        }
-    }
-
-    func testAHiddenFieldKeepsItsTextWithoutTheFocus() throws {
-        for (modifiers, binding) in secure {
-            for way in ways {
-                let screen = try page(modifiers, binding, way), name = "\(modifiers) \(binding) \(way)"
-                hide(true, screen)
-                XCTAssertTrue(screen.focus(on: "other"))
-                draw(screen)
-                assertTellsNothing(screen, name)
-                hide(false, screen)
-                XCTAssertEqual(length(screen), 4, name)
-            }
-        }
-    }
-
     func testAFieldThatTurnsSecretKeepsItsTextToItselfAndIsEmptyWhenItTurnsOpen() throws {
         for (modifiers, binding) in role {
             for way in ways {

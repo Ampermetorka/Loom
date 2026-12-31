@@ -39,25 +39,6 @@ final class ElasticEdgeTests: ScreenTestCase {
         "ScrollView { Rect().frame(width: 200, height: \(height)) }\(modifiers).id(\"list\").frame(width: 200, height: 200)"
     }
 
-    func testAPullToRefreshReadsTheOffset() throws {
-        let screen = try open("""
-        state y = 0
-        state refreshed = 0
-        VStack(spacing: 0) {
-            Text("\\(refreshed)").id("count").frame(height: 20)
-            ScrollView(offset: $y) { Rect().frame(width: 200, height: 1000) }.elastic("top").id("list").grow()
-        }.onChange(of: y < -30) { if y < -30 { refreshed += 1 } }
-        """)
-        for _ in 0..<15 { pull(screen, 40) }
-        frame(screen, after: 0.1)
-        XCTAssertLessThan(try offset(screen), -30)
-        XCTAssertEqual(find(screen, "count")?.style.text, "1")
-        XCTAssertTrue(screen.lift())
-        for _ in 0..<15 { frame(screen, after: 0.1) }
-        XCTAssertEqual(try offset(screen), 0)
-        XCTAssertEqual(find(screen, "count")?.style.text, "1")
-    }
-
     func testAFastLiftAndAStillLiftReturnFromTheEdgeDifferently() throws {
         func release(_ velocity: CGFloat) throws -> CGFloat {
             let screen = try open(page(1000)), window = HostWindow(id: 42)

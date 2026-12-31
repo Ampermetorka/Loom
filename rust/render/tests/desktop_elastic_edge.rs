@@ -434,3 +434,29 @@ fn rows_that_arrive_while_a_list_is_pulled_leave_the_others_where_they_are() {
         }
     }
 }
+
+#[test]
+fn a_pull_to_refresh_reads_the_offset() {
+    let mut edge = EdgeScreen::open(
+        r#"state y = 0
+        state refreshed = 0
+        VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 20)
+            ScrollView(offset: $y) { Rect().frame(width: 200, height: 1000) }.elastic("top").id("list").grow()
+        }.onChange(of: y < -30) { if y < -30 { refreshed += 1; emit("refreshed", refreshed) } }"#,
+        false,
+        false,
+    );
+    for _ in 0..15 {
+        edge.pull(40., 0., true);
+    }
+    edge.frame(0.1);
+    assert!(edge.y() < -30., "{}", edge.y());
+    assert_eq!(edge.screen.take(), ["refreshed 1"]);
+    assert!(edge.lift(at(0., 0.)));
+    for _ in 0..15 {
+        edge.frame(0.1);
+    }
+    assert_eq!(edge.y(), 0.);
+    assert!(edge.screen.take().is_empty());
+}

@@ -61,21 +61,6 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         XCTAssertEqual(try heard(among: ["Anna", "Last"]).id, row.id)
     }
 
-    func testTabMovesBetweenFieldsInsideATappableView() throws {
-        let screen = try open("""
-        VStack(spacing: 0) {
-            Button("Before") { }
-            VStack(spacing: 0) { TextField("First").id("first"); TextField("Second").id("second") }.onTap { }
-        }
-        """)
-        XCTAssertTrue(screen.hasMultipleFields)
-        XCTAssertTrue(screen.focus(on: "first"))
-        for (modifiers, expected) in [(UInt32(0), "second"), (1, "first")] {
-            screen.key("tab", modifiers: modifiers)
-            XCTAssertEqual(screen.rustFieldElement?.style.id, expected)
-        }
-    }
-
     func testGlassControlsTakeTheSameKeys() throws {
         hold(GlassSetting.requested, .gpui) { GlassSetting.requested = $0 }
         hold(GlassSetting.supported, { true }) { GlassSetting.supported = $0 }

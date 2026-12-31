@@ -15,6 +15,7 @@ mod field_undo;
 mod focus;
 mod frames;
 mod gestures;
+mod hidden_fields;
 mod holds;
 mod hover;
 mod lenses;

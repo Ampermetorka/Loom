@@ -30,49 +30,11 @@ final class ClickTests: ScreenTestCase {
         }
     }
 
-    private let controls: [(source: String, x: CGFloat)] = [
-        ("SearchField(\"Find\")", 60), ("TokenField(\"To\", text: $text, tokens: [])", 60), ("ColorPicker(color: \"#ff0000\").onChange { emit(\"color\") }", 60),
-        ("TimePicker(time: [\"hours\": 9, \"minutes\": 5])", 160), ("CodeField(count: 2)", 60), ("KeyEntry(text: \"12\", selection: [0, 0]).onChange { emit(\"entry\") }", 60),
-    ]
     private let button = "Rect().fill(\"#336699\").frame(width: 200, height: 100).onTap { emit(\"button\") }"
 
     private func covering(_ control: String, _ cover: String) throws -> Screen {
         prepareDesktopText()
         return try open("state text = \"\"\nZStack { \(control).frame(width: 200, height: 100)\n\(cover) }")
-    }
-
-    private func click(_ screen: Screen, x: CGFloat) -> (events: [String], isFocused: Bool) {
-        let p = CGPoint(x: x, y: 50)
-        events = []
-        down(screen, p)
-        up(screen, p)
-        return (events, screen.painter.field != nil || screen.isRustTyping)
-    }
-
-    func testOtherViewsLeaveThePressToTheControlUnderThem() throws {
-        for (control, x) in controls {
-            for cover in [button, button + ".aboveNatives().hitThrough()", button + ".opacity(0).aboveNatives()", "HStack { Spacer() }.frame(width: 200, height: 100).aboveNatives()"] {
-                let result = try click(covering(control, cover), x: x)
-                XCTAssertFalse(result.events.contains("button"), control + cover)
-                XCTAssertTrue(result.isFocused || !result.events.isEmpty, control + cover)
-            }
-        }
-    }
-
-    func testAFieldInsideAViewAboveNativesTakesItsPress() throws {
-        for content in ["SearchField(\"Name\").id(\"inside\").frame(width: 200, height: 100)", "Rect().frame(width: 200, height: 80); TextField(\"Name\").id(\"inside\").frame(width: 200, height: 20)"] {
-            let screen = try covering("SearchField(\"Find\")", "VStack(spacing: 0) { \(content) }.background(\"#336699\").aboveNatives()")
-            XCTAssertTrue(click(screen, x: 60).isFocused, content)
-            XCTAssertEqual((screen.rustFieldElement)?.style.id, "inside", content)
-        }
-    }
-
-    func testALabelInAViewAboveNativesLeavesThePressToItsOwnField() throws {
-        for field in ["TextField(\"\")", "SearchField(\"\")"] {
-            let screen = try covering("SearchField(\"Find\")", "ZStack { \(field).id(\"inside\").frame(width: 200, height: 100); Text(\"Name\").frame(width: 200, height: 100) }.background(\"#336699\").aboveNatives()")
-            XCTAssertTrue(click(screen, x: 60).isFocused, field)
-            XCTAssertEqual((screen.rustFieldElement)?.style.id, "inside", field)
-        }
     }
 
     func testARightClickAboveNativesDoesNotOpenTheMenuOfTheFieldUnderIt() throws {

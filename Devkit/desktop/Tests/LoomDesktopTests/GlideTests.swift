@@ -85,12 +85,6 @@ final class GlideTests: ScreenTestCase {
 
     private let long = "ScrollView { Rect().frame(width: 200, height: 9000) }.id(\"list\")"
 
-    func testAFlickWithReducedMotionStops() throws {
-        hold(LoomStandardLibrary.reduceMotionOverride, true) { LoomStandardLibrary.reduceMotionOverride = $0 }
-        let screen = try open(long)
-        XCTAssertTrue(flick(screen, dy: -32 * 12))
-        XCTAssertEqual(offset(screen, "list"), 12 * 32)
-    }
     private func drag(_ screen: Screen, dx: Double, dy: Double, steps: Int, size: CGSize, scale: CGFloat) {
         for _ in 0..<steps {
             now += 0.016

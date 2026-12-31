@@ -57,6 +57,8 @@ mod symbols;
 mod tab_lens;
 #[path = "window_shots/textures.rs"]
 mod textures;
+#[path = "window_shots/transition_sides.rs"]
+mod transition_sides;
 #[path = "window_shots/turned.rs"]
 mod turned;
 #[path = "window_shots/vector.rs"]

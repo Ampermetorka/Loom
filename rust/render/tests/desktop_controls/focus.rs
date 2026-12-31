@@ -368,3 +368,20 @@ fn rows_are_visited_in_the_order_of_the_document_however_they_came() {
     screen.frame();
     assert_eq!(screen.order()[..5], ["r100", "r0", "r1", "r2", "r3"]);
 }
+
+#[test]
+fn tab_moves_between_fields_inside_a_tappable_view() {
+    let mut screen = show(
+        r#"VStack(spacing: 0) {
+            Button("Before") { }.id("before")
+            VStack(spacing: 0) { TextField("First").id("first"); TextField("Second").id("second") }.onTap { }.id("around")
+        }"#,
+    );
+    let first = screen.named("first");
+    screen.input(&[Touch::Focus(Some(first))]);
+    for (forward, expected) in [(true, "second"), (false, "first")] {
+        screen.traverse(forward);
+        let named = screen.named(expected);
+        assert_eq!(screen.page.focused_identity(), Some(screen.page.session().instances()[named as usize].identity), "{expected}");
+    }
+}
