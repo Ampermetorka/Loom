@@ -4714,7 +4714,7 @@ pub mod tests {
         for (face, expected) in [(face, height), (Face { family: ".SystemUIFont", ..face }, system)] {
             let measured = batch::metrics(face);
             assert_eq!([measured.ascent, measured.descent], expected);
-            let id = batch::prepare("Ag", face, &[Span { face, ..span }], &[Row { bytes, cut: None }]);
+            let id = batch::prepare("Ag", face, &[Span { face, ..span }], &[Row { bytes, cut: None }], false);
             assert_ne!(id, 0);
             assert_eq!([loom_text_ascent(id), loom_text_descent(id)], expected);
             loom_text_free(id);
@@ -4749,7 +4749,7 @@ pub mod tests {
         for (family, weight) in [(".SystemUIFont", 500.), ("IBMPlexSans-Italic", 500.), ("DejaVu Serif", 400.), ("DejaVu Sans Mono", 700.)] {
             let face = Face { family, size: 14., weight, flags: 0, color: 255 };
             let bytes = TableRange { start: 0, count: family.len() as u32 };
-            let [first, second] = [(); 2].map(|()| super::batch::prepare(family, face, &[Span { bytes, face, gap: 0., kern: 0., attachment: None }], &[Row { bytes, cut: None }]));
+            let [first, second] = [(); 2].map(|()| super::batch::prepare(family, face, &[Span { bytes, face, gap: 0., kern: 0., attachment: None }], &[Row { bytes, cut: None }], false));
             let chosen = super::text_font(family.into(), weight, 0, 0.);
             STATE.with_borrow(|s| {
                 assert!(first != second && Rc::ptr_eq(&s.blocks[&first], &s.blocks[&second]), "{family}");
