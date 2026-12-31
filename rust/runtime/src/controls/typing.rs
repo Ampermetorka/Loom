@@ -263,7 +263,6 @@ pub enum Typed<'a> {
         marked: Option<[usize; 2]>,
     },
     Select([usize; 2]),
-    /// As Select, with the caret on the preceding visual line at a soft wrap.
     SelectUpstream([usize; 2]),
     Unmark,
     Focus(Option<usize>, Option<Press>),

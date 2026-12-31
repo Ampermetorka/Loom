@@ -2366,12 +2366,12 @@ fn selecting_either_side_of_a_soft_wrap_is_read_back_on_that_line() {
         let mut told = Reader(&bytes);
         let revision = told.whole().unwrap() as u64;
         let count = told.count().unwrap();
-        told.take(count).unwrap(); // rows followed by the field's speech
+        told.take(count).unwrap();
         let len = told.count().unwrap();
         let mut runs = Reader(told.take(len).unwrap());
-        assert_eq!(runs.count(), Some(0)); // first visual line
-        runs.take(3 * 4).unwrap(); // byte bounds and UTF-16 offset
-        assert_eq!(runs.count().unwrap() & 4, 0); // soft, not an explicit break
+        assert_eq!(runs.count(), Some(0));
+        runs.take(3 * 4).unwrap();
+        assert_eq!(runs.count().unwrap() & 4, 0);
         let letters = runs.count().unwrap();
         let words = runs.count().unwrap();
         runs.take(2 * letters + words).unwrap();
