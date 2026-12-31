@@ -34,16 +34,30 @@ pub(crate) fn url_close(raw: &str, start: usize) -> Option<usize> {
     None
 }
 
-fn url_reference(raw: &str) -> Option<&str> {
+fn is_clip_box(raw: &str) -> bool {
+    const BOXES: [&str; 7] = [
+        "fill-box",
+        "stroke-box",
+        "view-box",
+        "border-box",
+        "padding-box",
+        "content-box",
+        "margin-box",
+    ];
+    BOXES.iter().any(|name| raw.eq_ignore_ascii_case(name))
+}
+
+fn url_reference(raw: &str, allow_clip_box: bool) -> Option<&str> {
     let raw = text::trimmed(raw);
     if !text::starts_with(&text::lowercased(raw), "url(") {
         return None;
     }
     let inner = text::trimmed(raw.get(text::offset(raw, 4)..)?);
-    if let Some((_, quote @ ("\"" | "'"))) = text::clusters(inner).next() {
+    let (reference, rest) = if let Some((_, quote @ ("\"" | "'"))) = text::clusters(inner).next() {
         let q = quote.as_bytes()[0];
         let bytes = inner.as_bytes();
         let mut at = 1;
+        let mut found = None;
         while at < bytes.len() {
             let b = bytes[at];
             if b == b'\\' && at + 1 < bytes.len() {
@@ -51,23 +65,32 @@ fn url_reference(raw: &str) -> Option<&str> {
                 continue;
             }
             if b == q {
-                let rest = text::trimmed(&inner[at + 1..]);
-                return (rest == ")").then_some(&inner[1..at]);
+                let after = text::trimmed(&inner[at + 1..]);
+                found = after
+                    .strip_prefix(')')
+                    .map(|tail| (&inner[1..at], text::trimmed(tail)));
+                break;
             }
             at += 1;
         }
-        return None;
+        found?
+    } else {
+        let close = text::find_char(inner, ')')?;
+        (
+            text::trimmed(inner.get(..close).unwrap_or("")),
+            text::trimmed(inner.get(close + 1..).unwrap_or("")),
+        )
+    };
+    if rest.is_empty() || (allow_clip_box && is_clip_box(rest)) {
+        Some(reference)
+    } else {
+        None
     }
-    let close = text::find_char(inner, ')')?;
-    if close + 1 != inner.len() {
-        return None;
-    }
-    Some(text::trimmed(inner.get(..close).unwrap_or("")))
 }
 
 impl<'a> Builder<'a> {
     pub fn reference(&mut self, raw: Option<&str>, kind: &str) -> Option<usize> {
-        let reference = url_reference(raw?)?;
+        let reference = url_reference(raw?, kind == "clipPath")?;
         if !text::starts_with(reference, "#") {
             self.warn("external references are ignored");
             return None;
@@ -377,16 +400,50 @@ mod tests {
     fn trailing_text_after_clip_and_marker_urls_is_rejected() {
         for clip in [
             r##""url(#clip1) extra""##,
-            r##""url(#clip1) fill-box""##,
+            r##""url(#clip1) fill-box extra""##,
+            r##""url(#clip1) foo-box""##,
             r##""url(#clip1))""##,
             r##""url(#clip(1))""##,
             r##"'url("#clip1") extra'"##,
+            r##"'url("#clip1") fill-box extra'"##,
+            r##"'url("#clip1") foo-box'"##,
             r##""url('#clip1' ) extra""##,
             r##"'url("#clip)1") extra'"##,
             r##"'url("#clip1"))'"##,
+            r##""url(#clip1) fill-box)""##,
+            r##""url(#clip1) fıll-box""##,
         ] {
             assert_eq!(clip_width(clip), None, "{clip}");
         }
+        for box_name in [
+            "fill-box",
+            "stroke-box",
+            "view-box",
+            "border-box",
+            "padding-box",
+            "content-box",
+            "margin-box",
+        ] {
+            assert_eq!(
+                clip_width(&format!(r##""url(#clip1) {box_name}""##)),
+                Some(5.0),
+                "{box_name}"
+            );
+            assert_eq!(
+                clip_width(&format!(r##"'url("#clip1") {box_name}'"##)),
+                Some(5.0),
+                "{box_name}"
+            );
+            assert_eq!(
+                clip_width(&format!(r##""url('#clip1') {box_name}""##)),
+                Some(5.0),
+                "{box_name}"
+            );
+        }
+        assert_eq!(clip_width(r##""url(#clip1)  FILL-BOX  ""##), Some(5.0));
+        assert_eq!(clip_width("'url(\"#clip1\")\tView-Box '"), Some(5.0));
+        assert_eq!(clip_width(r##""url(#clip1)fill-box""##), Some(5.0));
+        assert_eq!(clip_width(r##"'url("#clip)1") border-box'"##), Some(7.0));
         let marker_nodes = |attr: &str, value: &str| {
             let svg = format!(
                 concat!(
@@ -405,6 +462,27 @@ mod tests {
             assert!(marker_nodes(attr, r##"'url("#m")'"##) > baseline, "{attr}");
             assert_eq!(marker_nodes(attr, r##""url(#m) extra""##), baseline, "{attr}");
             assert_eq!(marker_nodes(attr, r##"'url("#m") extra'"##), baseline, "{attr}");
+            assert_eq!(marker_nodes(attr, r##""url(#m) fill-box""##), baseline, "{attr}");
+            assert_eq!(marker_nodes(attr, r##"'url("#m") fill-box'"##), baseline, "{attr}");
         }
+        let mask_in_clip_warns = |value: &str| {
+            let svg = format!(
+                concat!(
+                    r#"<svg viewBox="0 0 10 10"><defs>"#,
+                    r#"<mask id="msk"><rect width="5" height="5" fill="white"/></mask>"#,
+                    r#"<clipPath id="c"><rect width="5" height="5" mask={}/></clipPath>"#,
+                    r#"</defs><rect width="10" height="10" clip-path="url(#c)"/></svg>"#
+                ),
+                value
+            );
+            compile(&svg, &Limits::APP)
+                .unwrap()
+                .warnings
+                .iter()
+                .any(|w| w.contains("mask inside a clipPath"))
+        };
+        assert!(mask_in_clip_warns(r##""url(#msk)""##));
+        assert!(!mask_in_clip_warns(r##""url(#msk) fill-box""##));
+        assert!(!mask_in_clip_warns(r##"'url("#msk") fill-box'"##));
     }
 }
