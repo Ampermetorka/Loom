@@ -193,6 +193,19 @@ struct ItemField {
     compared: Option<(u8, Value)>,
 }
 
+#[derive(Clone, Copy)]
+enum OperandSource {
+    Local(u8),
+    Fixed(Value),
+    Slot(SlotId, Value),
+}
+
+struct CollectionOperand {
+    left: u8,
+    field: Option<StringId>,
+    comparison: Option<(OperandSource, u8)>,
+}
+
 impl Machine<'_, '_> {
     fn values(&self) -> Values<'_> {
         Values {
@@ -870,11 +883,10 @@ impl Machine<'_, '_> {
         Ok(v)
     }
 
-    fn collection_operand(
-        &mut self,
+    fn resolve_collection_operand(
+        &self,
         code: &[Instruction],
-        locals: std::ops::Range<usize>,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<CollectionOperand>> {
         use Instruction::*;
         let (left, field, comparison) = match code {
             [Local(i), Field(id)] => (*i, Some(*id), None),
@@ -882,24 +894,40 @@ impl Machine<'_, '_> {
             [Local(i), rhs, Binary(op @ 5..=10)] => (*i, None, Some((rhs, *op))),
             _ => return Ok(None),
         };
-        let right = match comparison {
-            Some((Push(v), op)) => Some((*v, op)),
-            Some((Local(i), op)) => Some((self.local(&locals, *i), op)),
+        let comparison = match comparison {
+            Some((Push(v), op)) => Some((OperandSource::Fixed(*v), op)),
+            Some((Local(i), op)) => Some((OperandSource::Local(*i), op)),
             Some((Slot(id), op)) => {
-                self.reads.push(*id);
-                Some((
-                    *self
-                        .slots
-                        .get(id.0 as usize)
-                        .ok_or(Error::InvalidReference)?,
-                    op,
-                ))
+                let value = *self
+                    .slots
+                    .get(id.0 as usize)
+                    .ok_or(Error::InvalidReference)?;
+                Some((OperandSource::Slot(*id, value), op))
             }
             Some(_) => return Ok(None),
             None => None,
         };
-        let value = self.local(&locals, left);
-        let value = match (field, value) {
+        Ok(Some(CollectionOperand { left, field, comparison }))
+    }
+
+    fn eval_collection_operand(
+        &mut self,
+        operand: &CollectionOperand,
+        locals: std::ops::Range<usize>,
+    ) -> Result<Value> {
+        let right = operand.comparison.map(|(source, op)| {
+            let value = match source {
+                OperandSource::Fixed(v) => v,
+                OperandSource::Local(i) => self.local(&locals, i),
+                OperandSource::Slot(id, v) => {
+                    self.reads.push(id);
+                    v
+                }
+            };
+            (value, op)
+        });
+        let value = self.local(&locals, operand.left);
+        let value = match (operand.field, value) {
             (None, _) => value,
             (Some(id), Value::Record(rec)) => {
                 self.arena
@@ -914,14 +942,18 @@ impl Machine<'_, '_> {
                     .ok_or(Error::InvalidReference)?,
             )?,
         };
-        let result = if let Some((rhs, op)) = right {
+        if let Some((rhs, op)) = right {
+            let mut cost = 0;
+            if let Some(result) = fast::compare_fast(self.values(), op, value, rhs, &mut cost)? {
+                self.budget.instruction(cost)?;
+                return Ok(result);
+            }
             self.budget
                 .instruction(self.value_cost(value, false)? + self.value_cost(rhs, false)?)?;
-            binary(&self.document.constants, self.arena, op, value, rhs)?
+            binary(&self.document.constants, self.arena, op, value, rhs)
         } else {
-            value
-        };
-        Ok(Some(result))
+            Ok(value)
+        }
     }
 
     fn item_field(
@@ -976,6 +1008,125 @@ impl Machine<'_, '_> {
             }
         };
         Ok((result, field.steps + cost))
+    }
+
+    #[inline(always)]
+    fn eval_each_step(
+        op: u8,
+        item: Value,
+        result: Value,
+        i: usize,
+        constants: &crate::binary::Constants<'_>,
+        arena: &mut Arena,
+        out: &mut Vec<Value>,
+        acc: &mut Value,
+        hits: &mut i64,
+        best: &mut Value,
+    ) -> Result<Option<Value>> {
+        use Value::*;
+        let v = Values { constants, arena };
+        match op {
+            0 | 3 => out.push(result),
+            12 => {
+                if matches!(result, Null | List(_) | Record(_)) {
+                    return Ok(Some(Null));
+                }
+                out.push(result);
+            }
+            1 => {
+                if v.truth(result)? {
+                    out.push(item);
+                }
+            }
+            2 => *acc = binary(constants, arena, 0, *acc, result)?,
+            4 => {
+                if v.truth(result)? {
+                    return Ok(Some(Bool(true)));
+                }
+            }
+            5 => {
+                if !v.truth(result)? {
+                    return Ok(Some(Bool(false)));
+                }
+            }
+            6 => *hits += i64::from(v.truth(result)?),
+            7 => {
+                if v.truth(result)? {
+                    return Ok(Some(item));
+                }
+            }
+            8 => {
+                if v.truth(result)? {
+                    return Ok(Some(Int(i as i64)));
+                }
+            }
+            9 | 10 => {
+                if !matches!(result, Null) {
+                    let order = if op == 9 {
+                        std::cmp::Ordering::Less
+                    } else {
+                        std::cmp::Ordering::Greater
+                    };
+                    if matches!(*best, Null) || v.compare(result, *best)? == Some(order) {
+                        *best = result;
+                        *acc = item;
+                    }
+                }
+            }
+            11 => *acc = result,
+            _ => return Err(Error::Unsupported("collection operation")),
+        }
+        Ok(None)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn run_each_operand(
+        &mut self,
+        operand: &CollectionOperand,
+        op: u8,
+        range: crate::model::TableRange,
+        count: usize,
+        start: usize,
+        acc_slot: Option<usize>,
+        item_slot: usize,
+        idx_slot: usize,
+        body_base: usize,
+        out: &mut Vec<Value>,
+        acc: &mut Value,
+        hits: &mut i64,
+        best: &mut Value,
+    ) -> Result<Option<Value>> {
+        for i in 0..count {
+            let item = self.values().list(range)?[i];
+            if let Some(at) = acc_slot {
+                self.stack[at] = *acc;
+            }
+            self.stack[item_slot] = item;
+            self.stack[idx_slot] = Value::Int(i as i64);
+            let result = self.eval_collection_operand(operand, start..body_base)?;
+            let cost = if matches!(result, Value::Null | Value::Bool(_) | Value::Int(_) | Value::Double(_)) {
+                2
+            } else {
+                2 + self.value_cost(result, true)?
+            };
+            self.budget.instruction(cost)?;
+            if let Some(early) = Self::eval_each_step(
+                op,
+                item,
+                result,
+                i,
+                &self.document.constants,
+                self.arena,
+                out,
+                acc,
+                hits,
+                best,
+            )? {
+                return Ok(Some(early));
+            }
+        }
+        Ok(None)
     }
 
     fn each(
@@ -1071,92 +1222,119 @@ impl Machine<'_, '_> {
                 } else {
                     self.item_field(body_code, start..item_slot)?
                 };
-                for i in 0..count {
-                    let item = self.values().list(range)?[i];
-                    if let Some(at) = acc_slot {
-                        self.stack[at] = acc;
+                if field.is_none()
+                    && let Some(operand) = self.resolve_collection_operand(body_code)?
+                {
+                    let early = self.run_each_operand(
+                        &operand,
+                        op,
+                        range,
+                        count,
+                        start,
+                        acc_slot,
+                        item_slot,
+                        idx_slot,
+                        body_base,
+                        &mut out,
+                        &mut acc,
+                        &mut hits,
+                        &mut best,
+                    )?;
+                    self.stack.truncate(start);
+                    if let Some(value) = early {
+                        return Ok(value);
                     }
-                    self.stack[item_slot] = item;
-                    self.stack[idx_slot] = Int(i as i64);
-                    let (result, work) = if let (Some(field), Record(record)) = (&field, item) {
-                        self.field_of(field, record)?
-                    } else if let Some(value) =
-                        self.collection_operand(body_code, start..body_base)?
-                    {
-                        (value, 2)
-                    } else if let Some(value) = fast::try_eval::<true>(
-                        self.document,
-                        self.arena,
-                        self.hosts,
-                        self.slots,
-                        &self.stack[start..body_base],
-                        self.budget,
-                        self.reads,
-                        body_plan,
-                    )? {
-                        (value, 1)
-                    } else {
-                        (
-                            self.run_from(f, start, &[], depth, 0, usize::MAX, 0, true)?,
-                            1,
-                        )
-                    };
-                    self.budget
-                        .instruction(work + self.value_cost(result, true)?)?;
-                    let v = self.values();
-                    match op {
-                        0 | 3 => out.push(result),
-                        12 => {
-                            if matches!(result, Null | List(_) | Record(_)) {
-                                self.stack.truncate(start);
-                                return Ok(Null);
-                            }
-                            out.push(result);
+                } else if let Some(field) = field {
+                    let fallback_operand = self.resolve_collection_operand(body_code)?;
+                    for i in 0..count {
+                        let item = self.values().list(range)?[i];
+                        if let Some(at) = acc_slot {
+                            self.stack[at] = acc;
                         }
-                        1 => {
-                            if v.truth(result)? {
-                                out.push(item);
-                            }
-                        }
-                        2 => acc = binary(&self.document.constants, self.arena, 0, acc, result)?,
-                        4 => {
-                            if v.truth(result)? {
-                                self.stack.truncate(start);
-                                return Ok(Bool(true));
-                            }
-                        }
-                        5 => {
-                            if !v.truth(result)? {
-                                self.stack.truncate(start);
-                                return Ok(Bool(false));
-                            }
-                        }
-                        6 => hits += i64::from(v.truth(result)?),
-                        7 => {
-                            if v.truth(result)? {
-                                self.stack.truncate(start);
-                                return Ok(item);
-                            }
-                        }
-                        8 => {
-                            if v.truth(result)? {
-                                self.stack.truncate(start);
-                                return Ok(Int(i as i64));
-                            }
-                        }
-                        9 | 10 => {
-                            if improves(v, result)? {
-                                acc = item;
-                            }
-                        }
-                        11 => acc = result,
-                        _ => {
+                        self.stack[item_slot] = item;
+                        self.stack[idx_slot] = Int(i as i64);
+                        let (result, work) = if let Record(record) = item {
+                            self.field_of(&field, record)?
+                        } else if let Some(operand) = &fallback_operand {
+                            (self.eval_collection_operand(operand, start..body_base)?, 2)
+                        } else if let Some(value) = fast::try_eval::<true>(
+                            self.document,
+                            self.arena,
+                            self.hosts,
+                            self.slots,
+                            &self.stack[start..body_base],
+                            self.budget,
+                            self.reads,
+                            body_plan,
+                        )? {
+                            (value, 1)
+                        } else {
+                            (
+                                self.run_from(f, start, &[], depth, 0, usize::MAX, 0, true)?,
+                                1,
+                            )
+                        };
+                        self.budget
+                            .instruction(work + self.value_cost(result, true)?)?;
+                        if let Some(early) = Self::eval_each_step(
+                            op,
+                            item,
+                            result,
+                            i,
+                            &self.document.constants,
+                            self.arena,
+                            &mut out,
+                            &mut acc,
+                            &mut hits,
+                            &mut best,
+                        )? {
                             self.stack.truncate(start);
-                            return Err(Error::Unsupported("collection operation"));
+                            return Ok(early);
                         }
                     }
+                    self.stack.truncate(start);
+                } else {
+                    for i in 0..count {
+                        let item = self.values().list(range)?[i];
+                        if let Some(at) = acc_slot {
+                            self.stack[at] = acc;
+                        }
+                        self.stack[item_slot] = item;
+                        self.stack[idx_slot] = Int(i as i64);
+                        let result = if let Some(value) = fast::try_eval::<true>(
+                            self.document,
+                            self.arena,
+                            self.hosts,
+                            self.slots,
+                            &self.stack[start..body_base],
+                            self.budget,
+                            self.reads,
+                            body_plan,
+                        )? {
+                            value
+                        } else {
+                            self.run_from(f, start, &[], depth, 0, usize::MAX, 0, true)?
+                        };
+                        self.budget
+                            .instruction(1 + self.value_cost(result, true)?)?;
+                        if let Some(early) = Self::eval_each_step(
+                            op,
+                            item,
+                            result,
+                            i,
+                            &self.document.constants,
+                            self.arena,
+                            &mut out,
+                            &mut acc,
+                            &mut hits,
+                            &mut best,
+                        )? {
+                            self.stack.truncate(start);
+                            return Ok(early);
+                        }
+                    }
+                    self.stack.truncate(start);
                 }
-                self.stack.truncate(start);
             } else {
                 let shown = locals.start..locals.end.min(locals.start + offset);
                 for i in 0..count {

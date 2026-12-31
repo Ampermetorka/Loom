@@ -8,7 +8,22 @@ use crate::values::{Arena, COLLECTION_LIMIT, Error, Result, Values};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
+
+#[derive(Default)]
+struct Prehashed(u64);
+
+impl Hasher for Prehashed {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!()
+    }
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 fn place(
     forms: &super::canonical::Forms,
@@ -23,6 +38,18 @@ fn place(
     for (at, &item) in items.iter().enumerate() {
         let is_same = match (item, text) {
             (String(id), Some(text)) => forms.same(v.string(id)?, text),
+            (Int(a), _) => match wanted {
+                Int(b) => a == b,
+                Double(_) => forms.equal(v, item, wanted)?,
+                _ => false,
+            },
+            (Bool(a), _) => matches!(wanted, Bool(b) if a == b),
+            (Null, _) => wanted == Null,
+            (Double(_), _) => match wanted {
+                Double(_) => item == wanted,
+                Int(_) => forms.equal(v, item, wanted)?,
+                _ => false,
+            },
             _ => forms.equal(v, item, wanted)?,
         };
         if is_same {
@@ -126,7 +153,11 @@ fn unique_integers(items: &[Value]) -> Option<Vec<Value>> {
 
 fn unique(forms: &super::canonical::Forms, v: Values<'_>, items: &[Value]) -> Result<Vec<Value>> {
     let hasher = std::collections::hash_map::RandomState::new();
-    let mut seen = HashMap::<u64, usize>::with_capacity(items.len());
+    let mut seen =
+        HashMap::<u64, usize, BuildHasherDefault<Prehashed>>::with_capacity_and_hasher(
+            items.len(),
+            Default::default(),
+        );
     let mut previous = Vec::with_capacity(items.len());
     let mut out = Vec::with_capacity(items.len());
     for &value in items {
