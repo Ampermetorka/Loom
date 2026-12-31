@@ -318,6 +318,10 @@ impl TabGroup {
         };
         self.group = element(self.elements.group.filter(|_| is_found));
         self.container = element(self.elements.container.filter(|_| is_found));
+        if self.elements.items.len() < self.keys.len() && self.bar.state.gesture().is_some() {
+            self.bar.cancel(false);
+            self.apply();
+        }
         self.items.clear();
         self.ids.clear();
         self.keys.clear();

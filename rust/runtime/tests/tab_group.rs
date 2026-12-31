@@ -522,6 +522,41 @@ fn a_drag_carries_the_marker_and_a_lost_press_returns_it() {
 }
 
 #[test]
+fn a_returning_bar_places_its_items_as_well_as_its_marker() {
+    let bytes = document();
+    let mut bar = Bar::open(&bytes, false);
+    bar.show(0.);
+    let before = bar.painted(TAB);
+    bar.set("shown", Input::Bool(false));
+    bar.group(0, false, true);
+    bar.show(0.1);
+    bar.set("shown", Input::Bool(true));
+    bar.group(0, false, false);
+    bar.show(0.2);
+    assert_eq!(bar.painted(TAB), before);
+}
+
+#[test]
+fn interrupted_press_when_the_bar_leaves() {
+    let bytes = document();
+    let mut bar = Bar::open(&bytes, false);
+    bar.show(0.);
+    bar.press(item(3));
+    bar.show(0.05);
+    bar.set("shown", Input::Bool(false));
+    bar.group(0, false, true);
+    bar.show(0.1);
+    assert!(bar.pill().is_none());
+    bar.set("shown", Input::Bool(true));
+    bar.group(0, false, false);
+    bar.show(0.2);
+    let mut fresh = Bar::open(&bytes, false);
+    fresh.show(0.2);
+    assert_eq!(bar.painted(TAB), fresh.painted(TAB));
+    assert_eq!(bar.pill(), fresh.pill());
+}
+
+#[test]
 fn disabled_busy_and_hidden_groups_let_presses_through_and_end_a_drag() {
     let bytes = document();
     let close = |bar: &mut Bar<'_>, name: &str| match name {
