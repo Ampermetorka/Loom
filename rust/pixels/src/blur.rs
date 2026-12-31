@@ -100,7 +100,15 @@ pub fn blur_reduced(bytes: &[u8], [source_width, source_height]: [usize; 2], [wi
     if width == 0 || height == 0 || width > source_width || height > source_height {
         return None;
     }
-    let mut pixels = floats(bytes, source_width, source_height, source_width.checked_mul(4)?)?;
+    let stride = source_width.checked_mul(4)?;
+    let smaller = source_width != width || source_height != height;
+    let direct = smaller && !look.linear_light && look.within.is_none();
+    let mut pixels = if direct {
+        float_count(bytes, source_width, source_height, stride)?;
+        vec![0.; width * height * 4]
+    } else {
+        floats(bytes, source_width, source_height, stride)?
+    };
     let linear = look.linear_light;
     if linear {
         to_linear(&mut pixels);
@@ -109,7 +117,8 @@ pub fn blur_reduced(bytes: &[u8], [source_width, source_height]: [usize; 2], [wi
     if let Some(within) = look.within.take() {
         extend(&mut pixels, source_width, source_height, within);
     }
-    if source_width != width || source_height != height {
+    if smaller {
+        let input = bytes.as_chunks::<4>().0;
         let across = source_width as f32 / width as f32;
         let down = source_height as f32 / height as f32;
         let source = pixels.as_chunks_mut::<4>().0;
@@ -124,7 +133,9 @@ pub fn blur_reduced(bytes: &[u8], [source_width, source_height]: [usize; 2], [wi
                 for x in left.floor() as usize..(right.ceil() as usize).min(source_width) {
                     let dx = right.min(x as f32 + 1.) - left.max(x as f32);
                     let weight = dx * dy / (across * down);
-                    for (sum, component) in color.iter_mut().zip(source[y * source_width + x]) {
+                    let at = y * source_width + x;
+                    let pixel = if direct { crate::grid::color(input[at]) } else { source[at] };
+                    for (sum, component) in color.iter_mut().zip(pixel) {
                         *sum += weight * component;
                     }
                 }
