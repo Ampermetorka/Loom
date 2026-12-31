@@ -1174,7 +1174,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var focusHandle: Value? { .null }
     var skipsTextInputLookup: Bool { false }
     func flushForTextInputLookup() { updateIfPending() }
-    func directTextInputResponder(for element: Element) -> LoomFocusTarget? { slots?.focusTarget(of: element) }
+    func directTextInputResponder(for element: Element) -> LoomFocusTarget? { slots?.focusTarget(of: pageSlot(element) ?? element) }
     func fallbackTextInputResponder(for element: Element) -> LoomFocusTarget? { inputTarget(of: element) }
 
     func regain(_ element: Element) { released[ObjectIdentifier(element)] = nil }

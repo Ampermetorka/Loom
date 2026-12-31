@@ -45,7 +45,7 @@ extension LoomView {
 
     var focusedInputElement: Element? { focusedInput }
 
-    func inputTarget(of element: Element) -> LoomFocusTarget { slots?.focusTarget(of: element) ?? focusTarget(of: element) }
+    func inputTarget(of element: Element) -> LoomFocusTarget { slots?.focusTarget(of: pageSlot(element) ?? element) ?? focusTarget(of: element) }
 
     public func hostsControl(_ element: Element) -> Bool { element.kind != .media && nativeView(for: element) != nil }
 

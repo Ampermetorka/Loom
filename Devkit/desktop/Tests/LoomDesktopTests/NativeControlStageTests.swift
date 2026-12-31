@@ -120,6 +120,65 @@ final class NativeControlStageTests: OpenStageTestCase {
         XCTAssertEqual(view.focusedFieldId, "city")
     }
 
+    func testTheHostFindsAndFocusesEachOfItsControlsByName() throws {
+        var made: [String: Input] = [:]
+        func hosting(_ theme: LoomTheme) -> LoomUIContext {
+            LoomUIContext(theme: theme, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { element, _ in
+                guard element.kind == .textField else { return nil }
+                let input = Input()
+                made[element.style.id] = input
+                return input
+            })
+        }
+        let (view, _) = try show("""
+        state name = ""
+        state city = ""
+        VStack { Text(focusedField); TextField("Name", text: $name).id("name"); TextField("City", text: $city).id("city") }
+        """, hosting(.light))
+        draw()
+        XCTAssertTrue(view.firstTextInputResponder() === made["name"]?.field)
+        for id in ["name", "city", "name"] {
+            XCTAssertTrue(view.textInputResponder(id: id) === made[id]?.field, id)
+            XCTAssertTrue(view.focusField(id: id), id)
+            XCTAssertTrue(view.window?.focusTarget === made[id]?.field, id)
+            draw()
+            XCTAssertTrue(view.window?.focusTarget === made[id]?.field, "\(id) after a frame")
+            XCTAssertEqual(view.focusedFieldId, id)
+            XCTAssertEqual(view.runtime.value(of: "$focusedField"), .string(id))
+        }
+        let old = try XCTUnwrap(made["name"])
+        view.update(context: hosting(.dark))
+        draw()
+        XCTAssertFalse(made["name"] === old)
+        XCTAssertTrue(view.window?.focusTarget === made["name"]?.field)
+    }
+
+    func testASecretFieldIsNeverAskedOfTheHostAndThePageTakesItsText() throws {
+        var made: [String] = []
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { element, _ in
+            made.append(element.style.id)
+            return Input()
+        })
+        let (view, screen) = try show("""
+        state log = []
+        TextField("Password").secretField("password").onChange { log = log + [newValue] }.onTap { log = log + ["sent"] }.id("password")
+        """, context)
+        draw()
+        let secret = view.secretField("password")
+        var sent: [String] = []
+        secret.onSubmit = { sent.append($0) }
+        XCTAssertEqual(made, [])
+        XCTAssertTrue(secret.isAttached)
+        XCTAssertTrue(secret.focus())
+        draw()
+        XCTAssertEqual(view.focusedFieldId, "password")
+        screen.type("hunter2")
+        XCTAssertEqual(secret.text, "hunter2")
+        XCTAssertEqual(view.runtime.value(of: "log"), .list([LoomSecretEdit.report("hunter2")]))
+        secret.submit()
+        XCTAssertEqual(sent, ["hunter2"])
+    }
+
     func testAPageInASlotKeepsTheCaretWhenThePageAroundItChanges() throws {
         let slot = #"Media("editor").fillWidth().fillHeight()"#
         let (page, _) = try show("state row = false\nif row { HStack { \(slot) } } else { \(slot) }", context(hosted: nil))
