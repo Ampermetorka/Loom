@@ -718,3 +718,26 @@ async func take(x: int) { n = x }
         assert_eq!(build(&source, Trust::App).err().map(|e| e.to_string()), None, "{source}");
     }
 }
+
+#[test]
+fn statements_after_a_return_are_checked() {
+    for (body, expected) in [
+        ("return\n    n = \"bad\"", "5:5: expected int, got string"),
+        ("return\n    missing = 1", "5:5: unknown state missing"),
+        ("return\n    api.ping(1)", "5:5: api.ping() takes 0 arguments"),
+        ("if n > 0 {\n        return\n        n = \"bad\"\n    }", "6:9: expected int, got string"),
+        ("return\n    return\n    n = \"bad\"", "6:5: expected int, got string"),
+    ] {
+        rejects(&format!("import api\nstate n: int = 0\non go() {{\n    {body}\n}}\nText(str(n))"), expected);
+    }
+    rejects(
+        "state n: int = 0\nasync func load() -> int { return 1 }\nasync func twice() -> int {\n    return await load()\n    n = \"bad\"\n}\nButton(\"Go\") { n = await twice() }\nText(str(n))",
+        "5:5: expected int, got string",
+    );
+    run("state n: int = 0\non go() {\n    n = 1\n    return\n    n = 2\n}\nText(str(n))", "go", |page| {
+        assert_eq!(language::state(page, "n"), loom_compiler::Value::Int(1));
+    });
+    let source = |tail: &str| format!("state n: int = 0\non go() {{\n    n = 1\n    return\n{tail}}}\nText(str(n))");
+    let compiled = |tail: &str| build(&source(tail), Trust::App).unwrap().encoded().unwrap();
+    assert_eq!(compiled("    n = 2\n    if n > 1 { n = 3 }\n"), compiled(""));
+}

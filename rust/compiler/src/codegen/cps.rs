@@ -526,6 +526,7 @@ impl Codegen<'_> {
                     return Ok(ops);
                 }
                 Stmt::Return(value, loc) => {
+                    self.compile_tail(tail, &scope, ctx)?;
                     if let Some(e) = value {
                         if ctx.helper_depth == 0 {
                             return Err(error("only functions can return a value", Some(*loc)));
