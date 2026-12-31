@@ -388,6 +388,9 @@ impl System<'_> {
             let local = (day_of([year, month, day.min(month_length(year, month))]) + days) as f64 * DAY as f64 + clock;
             let Some((_, near)) = self.segment(local - first as f64, Null)? else { return Ok(None) };
             let at = local - near as f64;
+            if near != first && self.offset(at, Null)? != Some(near) {
+                return Ok(None);
+            }
             Ok(Some(if elapsed < 0. { at >= date } else { at <= date }))
         };
         let goal = civil(to.div_euclid(DAY));

@@ -990,6 +990,9 @@ mod tests {
             if question == 16 { places(2080, arguments, say) } else { offsets(question, arguments, say) }
         }
         let at = |year, month, date, seconds| (day(year, month, date) + seconds) as f64;
+        let before = at(2022, 3, 26, 5_400);
+        let early = at(2022, 3, 27, 2_700);
+        assert_eq!(system(&host).since(early, before).unwrap(), None);
         for (date, reference, expected) in [
             (at(2021, 6, 1, 0), at(2021, 6, 1, 0), (6, 0)),
             (at(2021, 6, 1, 59), at(2021, 6, 1, 0), (6, 59)),
