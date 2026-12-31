@@ -83,10 +83,14 @@ impl Dispatch<WlKeyboard, ()> for State {
         if state.keyboard.as_ref() != Some(keyboard) {
             return;
         }
-        if let wl_keyboard::Event::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } = event
-            && let Some(keymap) = read(&fd.into(), size)
-        {
-            state.changes.publish(names(&keymap));
+        match event {
+            wl_keyboard::Event::Keymap { format: WEnum::Value(KeymapFormat::NoKeymap), .. } => state.changes.publish(Vec::new()),
+            wl_keyboard::Event::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } => {
+                if let Some(keymap) = read(&fd.into(), size) {
+                    state.changes.publish(names(&keymap));
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -254,6 +258,30 @@ mod tests {
 
         keyboard_event(&mut state, &second_keyboard, 4, "German");
         assert_eq!(super::super::keyboard().names, ["German"]);
+        assert!(received.try_recv().is_ok());
+
+        let no_keymap = |state: &mut State, keyboard: &WlKeyboard| {
+            let fd = fs::File::open("/dev/null").unwrap().into();
+            <State as Dispatch<WlKeyboard, ()>>::event(
+                state,
+                keyboard,
+                wl_keyboard::Event::Keymap { format: WEnum::Value(KeymapFormat::NoKeymap), fd, size: 0 },
+                &(),
+                &connection,
+                &handle,
+            );
+        };
+        no_keymap(&mut state, &first_keyboard);
+        assert_eq!(super::super::keyboard().names, ["German"]);
+        assert!(received.try_recv().is_err());
+        no_keymap(&mut state, &second_keyboard);
+        assert!(super::super::keyboard().names.is_empty());
+        assert!(received.try_recv().is_ok());
+        no_keymap(&mut state, &second_keyboard);
+        assert!(received.try_recv().is_err());
+        keyboard_event(&mut state, &second_keyboard, 5, "German");
+        assert_eq!(super::super::keyboard().names, ["German"]);
+        assert!(received.try_recv().is_ok());
 
         registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 1 });
         assert_eq!(state.seat.as_ref().map(|(id, _)| *id), Some(2));
