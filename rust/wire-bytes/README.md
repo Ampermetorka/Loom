@@ -33,7 +33,7 @@ A new caller adds its line here.
 
 ## From Swift
 
-`LoomInflater` and `LoomZstandard` in `Sources/LoomWireBytes` call this crate through `rust/bridge`. If `expected` is at most 16 bytes for each byte of input and 128 KB more, Swift reserves the whole result at once and Rust writes straight into it: nothing is copied. This buffer is `ROOM` bytes longer than the result, because short copies are always done with full width. For a larger `expected`, Rust checks the bound of the format and keeps the memory itself, and Swift copies the result once.
+`LoomBase64` in `Sources/LoomWireBytes` calls this crate through `rust/bridge`: Swift gives the buffer and Rust writes into it. Tests in Swift unpack compressed fixtures through the same function, `loom_wire_bytes_unpack_into`. For deflate, zlib and Zstandard the buffer is `ROOM` bytes longer than the result, because short copies are always done with full width.
 
 ## A whole JSON document in one call
 
@@ -48,4 +48,4 @@ Swift gives the limits: the most values and the greatest depth. `decodeUTF8` all
 
 ## Compared with Swift
 
-`python3 -B rust/wire-bytes/compare.py <folder>` gives Swift and Rust the same input, ordinary, damaged and random, and shows every difference. The unpackers of Swift are this crate now, so for them it compares both sides of the border. With `--swift-tree <folder>` it takes the Swift files of another checkout: ec8a79513 is the last commit with the old Swift unpackers. Their answers are recorded in `tests/recorded.txt` too.
+`python3 -B rust/wire-bytes/compare.py <folder>` gives Swift and Rust the same input, ordinary, damaged and random, and shows every difference. The unpackers of Swift are this crate now, so a tree without them is compared with the files of ec8a79513, the last commit with the old Swift unpackers. With `--swift-tree <folder>` it takes the Swift files of another checkout. Their answers are recorded in `tests/recorded.txt` too.

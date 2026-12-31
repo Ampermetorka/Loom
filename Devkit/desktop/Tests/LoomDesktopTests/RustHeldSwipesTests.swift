@@ -4,7 +4,6 @@
 import LoomCompiler
 import LoomCore
 import LoomUI
-import LoomWireBytes
 import XCTest
 
 final class RustHeldSwipesTests: XCTestCase {

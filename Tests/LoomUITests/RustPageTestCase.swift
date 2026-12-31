@@ -1,9 +1,9 @@
 #if DEBUG && os(macOS)
 import AppKit
+import CLoomBridge
 @testable import LoomCompiler
 import LoomCore
 @_spi(LoomTools) @testable import LoomUI
-import LoomWireBytes
 import XCTest
 
 private let recordings = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/swift-drawing")
@@ -14,7 +14,15 @@ func swiftDrawing<T: Decodable>(_ key: String) throws -> T {
 
 func swiftPixels(_ key: String, count: Int) throws -> Data {
     let data = try Data(contentsOf: recordings.appendingPathComponent(key + ".zlib"))
-    return try Data(XCTUnwrap(LoomInflater.zlib(Array(data), expected: count)))
+    return try Data(XCTUnwrap(inflated(Array(data), expected: count)))
+}
+
+private func inflated(_ input: [UInt8], expected: Int) -> [UInt8]? {
+    let room = Int(LOOM_WIRE_BYTES_ROOM)
+    var output = [UInt8](repeating: 0, count: expected + room)
+    guard loom_wire_bytes_unpack_into(LOOM_WIRE_BYTES_ZLIB, input, input.count, &output, output.count) == LOOM_BRIDGE_DONE else { return nil }
+    output.removeLast(room)
+    return output
 }
 
 extension XCTestCase {

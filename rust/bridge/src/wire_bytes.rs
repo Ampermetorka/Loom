@@ -1,19 +1,8 @@
 #![forbid(unsafe_code)]
 
-use crate::{LoomBridgeAnswer, bytes};
 use loom_wire_bytes::{
-    decode_base64_into, decode_zstandard, decode_zstandard_into, inflate_raw, inflate_raw_into,
-    inflate_zlib, inflate_zlib_into,
+    decode_base64_into, decode_zstandard_into, inflate_raw_into, inflate_zlib_into,
 };
-
-pub(crate) fn unpack(kind: u32, input: Option<&[u8]>, expected: usize) -> LoomBridgeAnswer {
-    bytes(|| match kind {
-        0 => inflate_raw(input?, expected),
-        1 => inflate_zlib(input?, expected),
-        2 => decode_zstandard(input?, expected),
-        _ => None,
-    })
-}
 
 pub(crate) fn unpack_into(kind: u32, input: &[u8], output: &mut [u8]) -> bool {
     let unpacked = match kind {
@@ -40,7 +29,6 @@ pub(crate) fn write_digest(output: &mut [u8], digest: impl FnOnce() -> [u8; 32])
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DONE, REFUSED, free};
     use loom_wire_bytes::ROOM;
 
     const STORED: [u8; 8] = [1, 3, 0, 0xFC, 0xFF, b'a', b'b', b'c'];
@@ -59,17 +47,6 @@ mod tests {
             }
         }
         assert_eq!(buffer[..3], *b"abc");
-    }
-
-    #[test]
-    fn an_answer_has_exactly_the_expected_size() {
-        for (kind, expected) in [(0, 2), (0, 4), (0, usize::MAX), (1, 3), (2, 3), (3, 3)] {
-            assert_eq!(unpack(kind, Some(&STORED), expected).state, REFUSED);
-        }
-        assert_eq!(unpack(0, None, 3).state, REFUSED);
-        let answer = unpack(0, Some(&STORED), 3);
-        assert_eq!((answer.length, answer.state), (3, DONE));
-        assert!(free(answer.id));
     }
 
     #[test]

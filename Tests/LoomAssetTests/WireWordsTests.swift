@@ -17,13 +17,10 @@ final class WireWordsTests: XCTestCase {
         }
         for offset in 0..<9 {
             let data = Data(bytes).dropFirst(offset)
-            for length in stride(from: 0, through: 200, by: 2) {
+            for length in stride(from: 0, through: 200, by: 4) {
                 let range = (offset + 3)..<(offset + 3 + length)
-                XCTAssertEqual(LoomWireBytes.words16(data, in: range).map(UInt32.init), words(bytes[range], 2), "\(offset) \(length)")
-                guard length % 4 == 0 else { continue }
                 let expected = words(bytes[range], 4)
                 XCTAssertEqual(LoomWireBytes.words32(data, in: range), expected, "\(offset) \(length)")
-                XCTAssertEqual(LoomWireBytes.floats(data, in: range).map(\.bitPattern), expected, "\(offset) \(length)")
                 XCTAssertEqual(LoomWireBytes.signedWords32(data[range]).map { UInt32(bitPattern: $0) }, expected, "\(offset) \(length)")
             }
         }

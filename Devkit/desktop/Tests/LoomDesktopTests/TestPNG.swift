@@ -1,5 +1,4 @@
 import Foundation
-import LoomWireBytes
 
 enum TestPNG {
     struct Picture {

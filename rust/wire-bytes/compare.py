@@ -119,7 +119,13 @@ if swift_tree != root:
 if source is None or source.returncode:
     source = subprocess.run(["git", "show", "a161a3227a80528e7664168632847f24fd3495be:Sources/LoomWireBytes/JSONScanner.swift"], cwd=root, capture_output=True, check=True)
 scanner.write_bytes(source.stdout)
-modules = [scanner, *sorted(path for path in (swift_tree / "Sources/LoomWireBytes").glob("*.swift") if path.name != scanner.name)]
+files = swift_tree / "Sources/LoomWireBytes"
+if not (files / "LoomInflater.swift").exists():
+    archive = subprocess.run(["git", "archive", "ec8a79513", "Sources/LoomWireBytes"], cwd=root, capture_output=True, check=True)
+    (out / "unpackers").mkdir(exist_ok=True)
+    subprocess.run(["tar", "-x", "-C", out / "unpackers"], input=archive.stdout, check=True)
+    files = out / "unpackers/Sources/LoomWireBytes"
+modules = [scanner, *sorted(path for path in files.glob("*.swift") if path.name != scanner.name)]
 swift = [os.environ.get("SWIFTC", "swiftc"), "-O", "-package-name", "loom", "-module-cache-path", out / "modules", *swift_bridge.include(out / "target")]
 subprocess.run([*swift, *modules, reference, *swift_bridge.build(out / "target", swift), "-o", swift_program], check=True, cwd=out)
 subprocess.run(["cargo", "build", "--release", "--offline", "--manifest-path", crate / "Cargo.toml", "--example", "compare"], env=env, check=True)

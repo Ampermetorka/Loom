@@ -394,20 +394,6 @@ extern "C" fn loom_audio_decode_file(input: *const u8, length: usize, room: usiz
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_wire_bytes_unpack(
-    kind: u32,
-    input: *const u8,
-    count: usize,
-    expected: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(input, count, |input| {
-            wire_bytes::unpack(kind, input, expected)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_wire_bytes_unpack_into(
     kind: u32,
     input: *const u8,

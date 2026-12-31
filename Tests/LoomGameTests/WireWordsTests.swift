@@ -36,10 +36,7 @@ final class WireWordsTests: XCTestCase {
         for count in Array(0...17) + [255, 1024, 4099] {
             let bits = (0..<count).map { _ in UInt32(truncatingIfNeeded: random()) }
             check(bits, { LoomWireBytes.appendWords($0, to: &$1) }, { $0 })
-            check(bits.map { UInt16(truncatingIfNeeded: $0) }, { LoomWireBytes.appendWords($0, to: &$1) }, { $0 })
-            check(bits.map { Float(bitPattern: $0) }, { LoomWireBytes.appendWords($0, to: &$1) }, { $0.bitPattern })
         }
-        check([0, -0.0, 1, -1.5, .infinity, .nan, .leastNonzeroMagnitude], { LoomWireBytes.appendWords($0, to: &$1) }, { $0.bitPattern })
     }
 
     func testWrittenWordsAreReadBack() {

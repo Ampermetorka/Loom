@@ -1,7 +1,5 @@
 use super::*;
 
-const DEFLATE: u32 = 0;
-
 #[test]
 fn field_keys_and_commands_come_from_the_same_complete_selector() {
     let read = |name: &[u8]| loom_field_key(name.as_ptr().cast(), name.len());
@@ -68,11 +66,10 @@ fn is_refused(answer: LoomBridgeAnswer) -> bool {
 #[test]
 fn numbers_are_the_whole_words_of_the_bytes() {
     for length in (0..=9usize).chain([254, 255]) {
-        let input = (0..length).map(|at| (((at + length) as u64).wrapping_mul(0x9E37_79B9) >> 13) as u8).collect::<Vec<u8>>();
-        let mut stored = vec![1, length as u8, 0, !(length as u8), 0xFF];
-        stored.extend(&input);
-        let unpacked = loom_wire_bytes_unpack(DEFLATE, stored.as_ptr(), stored.len(), length);
-        assert_eq!(numbers(unpacked), whole_words(&input), "{length}");
+        let input = (0..length).map(|at| (((at + length) as u64).wrapping_mul(0x9E37_79B9) >> 13) as u8 & 0x7F);
+        let input = input.collect::<Vec<u8>>();
+        let copied = loom_shown_copy(input.as_ptr(), input.len(), 0, length as isize, false);
+        assert_eq!(numbers(copied), whole_words(&input), "{length}");
     }
 }
 

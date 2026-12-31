@@ -614,7 +614,6 @@
     "loom_wheel_hit",
     "loom_wheel_track",
     "loom_wire_bytes_json",
-    "loom_wire_bytes_unpack",
     "loom_wire_bytes_unpack_into",
     "loom_wire_sha256_digest",
     "loom_wire_sha256_hmac"
@@ -1198,7 +1197,6 @@
     "loom_wheel_hit",
     "loom_wheel_track",
     "loom_wire_bytes_json",
-    "loom_wire_bytes_unpack",
     "loom_wire_bytes_unpack_into",
     "loom_wire_sha256_digest",
     "loom_wire_sha256_hmac"

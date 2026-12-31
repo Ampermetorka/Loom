@@ -1,7 +1,6 @@
 #if os(Linux) || os(Windows)
 import CLoomHost
 import LoomUI
-import LoomWireBytes
 @testable import LoomDesktop
 @_spi(LoomDesktop) @testable import LoomRenderer
 import LoomCompiler

@@ -29,7 +29,8 @@ class ReferenceTests(unittest.TestCase):
                 if command[0] != "git":
                     raise CompilerReached()
                 exists = ((cwd == other and command[1:] == ["cat-file", "blob", BLOB] and has_blob)
-                          or (cwd == ROOT and command[1:] == ["show", REVISION] and has_history))
+                          or (cwd == ROOT and command[1:] == ["show", REVISION] and has_history)
+                          or (cwd == ROOT and command[1] == "archive"))
                 result = subprocess.CompletedProcess(command, 0 if exists else 128, b"pinned scanner" if exists else b"")
                 if check:
                     result.check_returncode()

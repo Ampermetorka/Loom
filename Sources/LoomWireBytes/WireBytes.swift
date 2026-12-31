@@ -2,32 +2,9 @@ import Foundation
 
 public enum LoomWireBytes {
     @inlinable
-    public static func text(_ bytes: ArraySlice<UInt8>) -> String? {
-        var bits: UInt8 = 0
-        for byte in bytes { bits |= byte }
-        let text = String(decoding: bytes, as: UTF8.self)
-        if bits < 0x80 { return text }
-        return text.utf8.elementsEqual(bytes) ? text : nil
-    }
-
-    @inlinable
     public static func text(_ data: Data) -> String? {
         let text = String(decoding: data, as: UTF8.self)
         return text.utf8.elementsEqual(data) ? text : nil
-    }
-
-    @inlinable
-    @inline(__always)
-    public static func u64(_ bytes: [UInt8], at start: Int) -> UInt64 {
-        precondition(start >= 0 && start < bytes.count - 7)
-        return UInt64(bytes[start])
-            | UInt64(bytes[start &+ 1]) << 8
-            | UInt64(bytes[start &+ 2]) << 16
-            | UInt64(bytes[start &+ 3]) << 24
-            | UInt64(bytes[start &+ 4]) << 32
-            | UInt64(bytes[start &+ 5]) << 40
-            | UInt64(bytes[start &+ 6]) << 48
-            | UInt64(bytes[start &+ 7]) << 56
     }
 
     @inlinable
@@ -54,29 +31,16 @@ public enum LoomWireBytes {
         #endif
     }
 
-    @available(macOS 10.14.4, *)
     @inlinable
     @inline(__always)
-    public static func u16(_ bytes: Span<UInt8>, at index: Int) -> UInt16 {
-        #if compiler(>=6.4) && canImport(Swift, _version: 6.4)
-        return UInt16(littleEndian: bytes.bytes.load(fromByteOffset: index, as: UInt16.self))
-        #else
-        return UInt16(bytes[index]) | (UInt16(bytes[index + 1]) << 8)
-        #endif
-    }
-
-    @inlinable
-    @inline(__always)
-    static func words<Element, Word: FixedWidthInteger & UnsignedInteger>(
-        _ data: Data, in range: Range<Int>, as: Word.Type, convert: (Word) -> Element
-    ) -> [Element] {
-        let width = MemoryLayout<Word>.size
+    static func words<Element>(_ data: Data, in range: Range<Int>, convert: (UInt32) -> Element) -> [Element] {
+        let width = 4
         precondition(range.lowerBound >= data.startIndex && range.upperBound <= data.endIndex && range.count % width == 0)
         if range.isEmpty { return [] }
-        guard #available(macOS 10.14.4, *) else { return fallbackWords(data, in: range, as: Word.self, convert: convert) }
+        guard #available(macOS 10.14.4, *) else { return fallbackWords(data, in: range, as: UInt32.self, convert: convert) }
         let bytes = data.span.extracting((range.lowerBound - data.startIndex)..<(range.upperBound - data.startIndex))
         func word(_ source: Span<UInt8>, _ index: Int) -> Element {
-            convert(width == 2 ? Word(truncatingIfNeeded: u16(source, at: index)) : Word(truncatingIfNeeded: u32(source, at: index)))
+            convert(u32(source, at: index))
         }
         let count = bytes.count / width
         #if compiler(>=6.4)
@@ -112,23 +76,13 @@ public enum LoomWireBytes {
     }
 
     @inlinable
-    public static func words16(_ data: Data, in range: Range<Int>) -> [UInt16] {
-        words(data, in: range, as: UInt16.self) { $0 }
-    }
-
-    @inlinable
     public static func words32(_ data: Data, in range: Range<Int>) -> [UInt32] {
-        words(data, in: range, as: UInt32.self) { $0 }
+        words(data, in: range) { $0 }
     }
 
     @inlinable
     public static func signedWords32(_ data: Data) -> [Int32] {
-        words(data, in: data.startIndex..<data.endIndex, as: UInt32.self) { Int32(bitPattern: $0) }
-    }
-
-    @inlinable
-    public static func floats(_ data: Data, in range: Range<Int>) -> [Float] {
-        words(data, in: range, as: UInt32.self) { Float(bitPattern: $0) }
+        words(data, in: data.startIndex..<data.endIndex) { Int32(bitPattern: $0) }
     }
 
     @inlinable
@@ -164,16 +118,6 @@ public enum LoomWireBytes {
             UInt8(truncatingIfNeeded: value >> 16),
             UInt8(truncatingIfNeeded: value >> 24)
         ])
-    }
-
-    @inlinable
-    public static func appendWords(_ values: [Float], to data: inout Data) {
-        appendWords(values, to: &data) { $0.bitPattern }
-    }
-
-    @inlinable
-    public static func appendWords(_ values: [UInt16], to data: inout Data) {
-        appendWords(values, to: &data) { $0 }
     }
 
     @inlinable

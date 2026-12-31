@@ -3,7 +3,6 @@
 import Foundation
 import LoomCompiler
 @testable import LoomCore
-import LoomWireBytes
 import XCTest
 
 final class DocumentShaderTests: XCTestCase {
