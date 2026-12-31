@@ -170,6 +170,7 @@ pub(super) struct Mark {
     pub restless: usize,
     pub naps: [u32; 2],
     pub guarded: bool,
+    pub shows_secret: bool,
     pub focused_field_seen: bool,
 }
 
@@ -264,6 +265,7 @@ impl Scene {
             restless: movers.restless,
             naps: movers.naps.count(),
             guarded: self.guarded,
+            shows_secret: self.shows_secret,
             focused_field_seen: self.focused_field_seen,
         }
     }
@@ -326,7 +328,7 @@ impl Scene {
             && mark_len(self.scrubbers.len()) == mark.scrubbers
             && mark_len(self.icons.len()) == mark.icons
             && self.swaps.table[mark.swaps as usize..].iter().all(|swap| swap.motion.is_none() && !swap.live)
-            && self.guarded == mark.guarded
+            && (self.guarded, self.shows_secret) == (mark.guarded, mark.shows_secret)
             && self.focused_field_seen == mark.focused_field_seen
             && self.is_pure_from(mark.cmd_first as usize);
         if !clean {

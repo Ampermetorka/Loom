@@ -412,6 +412,7 @@ pub struct Effects {
     pub(super) is_attached: bool,
     pub anchor: Option<Anchor>,
     pub guarded: bool,
+    pub(crate) only_secret: bool,
     pub(super) one_sided: bool,
     pub time_offset: f64,
     pub missing: u16,
@@ -448,6 +449,7 @@ static EMPTY_EFFECTS: Effects = Effects {
     is_attached: false,
     anchor: None,
     guarded: false,
+    only_secret: false,
     one_sided: false,
     time_offset: 0.0,
     missing: 0,
@@ -1720,8 +1722,13 @@ impl Effects {
                 key::ROLL if matches!((kind, prop.value), (Kind::Text, Value::Record(_))) => {
                     found.extra_mut().text_roll = Some(Box::new(super::text_roll::Spec::read(&fields)?));
                 }
-                key::PREVENTS_CAPTURE => found.guarded |= value.truthy(),
-                SECRET_FIELD | SECRET_TEXT => found.guarded |= value.text().is_none_or(|name| !name.is_empty()),
+                key::PREVENTS_CAPTURE if value.truthy() => (found.guarded, found.only_secret) = (true, false),
+                key::PREVENTS_CAPTURE => {}
+                SECRET_FIELD | SECRET_TEXT => {
+                    if !found.guarded && value.text().is_none_or(|name| !name.is_empty()) {
+                        (found.guarded, found.only_secret) = (true, true);
+                    }
+                }
                 key::LOADING => found.loading = kind == Kind::SearchField && value.truthy(),
                 key::BENDS_BOTTOM => found.bends_bottom = kind == Kind::Scroll && value.truthy(),
                 key::BACKFACE => found.one_sided = !value.truthy(),

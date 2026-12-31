@@ -120,7 +120,7 @@ impl Panels {
         let Some(scene) = display.drawing() else {
             return Ok(None);
         };
-        if scene.guarded
+        if scene.is_shielded()
             || scene.commands.iter().any(|c| {
                 matches!(
                     c.step,

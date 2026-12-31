@@ -2684,9 +2684,9 @@ impl PageLayout {
         if self.is_pointed {
             self.wear_state(session, instance, e, kind, props, &mut next.paint)?;
         }
-        if session.is_protected(instance.identity) && next.effects.as_ref().is_none_or(|fx| !fx.guarded) {
+        if session.is_protected(instance.identity) && next.effects.as_ref().is_none_or(|fx| !fx.guarded || fx.only_secret) {
             let mut fx = next.effects.as_deref().cloned().unwrap_or_default();
-            fx.guarded = true;
+            (fx.guarded, fx.only_secret) = (true, false);
             next.effects = Some(std::sync::Arc::new(fx));
         }
         self.bound[e as usize].dynamic_layer = next.dynamic_layer;

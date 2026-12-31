@@ -414,6 +414,7 @@ pub struct Scene {
     /// Views whose backdrop bends. Without a window they draw nothing.
     pub bent_backdrops: Vec<u32>,
     pub guarded: bool,
+    pub shows_secret: bool,
     guarded_before: bool,
     pub(crate) focused_field_seen: bool,
     pub(crate) field_wake: Option<f64>,
@@ -638,6 +639,10 @@ impl Scene {
         Some((0..usize::from(field.sample.count)).map(|cell| {
             field.cells.digits(cell, time).into_iter().find(|digit| digit.pose.opacity == 1.).map_or(u8::MAX, |digit| digit.digit)
         }).collect())
+    }
+
+    pub fn is_shielded(&self) -> bool {
+        self.guarded || self.shows_secret
     }
 
     pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
@@ -1111,8 +1116,8 @@ impl Scene {
         self.order.clear();
         self.open.clear();
         self.seen.clear();
-        self.guarded_before = self.guarded;
-        (self.guarded, self.focused_field_seen, self.overflow, self.depth) = (false, false, false, 0);
+        self.guarded_before = self.is_shielded();
+        (self.guarded, self.shows_secret, self.focused_field_seen, self.overflow, self.depth) = (false, false, false, false, 0);
         (self.breaks, self.kept, self.listed) = (0, 0, 0);
         #[cfg(test)]
         self.visited.clear();
@@ -2755,7 +2760,7 @@ impl PageLayout {
 
     pub fn native_display_scene<'a>(&self, display: &'a super::Display, into: &'a mut Scene) -> Option<&'a Scene> {
         if let Some(scene) = display.drawing()
-            && !scene.guarded
+            && !scene.is_shielded()
             && (!scene.is_complete() || !scene.missing.iter().any(|&(e, key)| key == key::BACKDROP && self.displaces_backdrop(e)))
         {
             return Some(scene);
@@ -4179,8 +4184,9 @@ impl Traversal<'_> {
         };
         let wide = widened_clip(room, spread);
         let inky = if effects.is_some() { widened_clip(room, spread - CULL_MARGIN) } else { wide };
-        if effects.is_some_and(|fx| fx.guarded) {
-            pen.into.guarded = true;
+        if let Some(fx) = effects.filter(|fx| fx.guarded) {
+            pen.into.guarded |= !fx.only_secret;
+            pen.into.shows_secret |= fx.only_secret;
             if pen.into.native_loops {
                 pen.open(Effect::Capture(frame));
             }
@@ -4703,7 +4709,7 @@ impl Traversal<'_> {
                 _ => None,
             };
             pen.into.swaps.close(swap, pen.into.commands.len(), shell, snapshot);
-            let is_live = self.swaps_children(e) && (pen.into.guarded || pen.into.is_layered(e, first));
+            let is_live = self.swaps_children(e) && (pen.into.is_shielded() || pen.into.is_layered(e, first));
             pen.into.swaps.table[swap].live = is_live;
             if is_live || pen.into.guarded_before || pen.into.swaps.table[swap].motion.is_some() {
                 let Scene { swaps, commands, .. } = &mut *pen.into;
