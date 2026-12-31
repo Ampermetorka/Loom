@@ -1171,7 +1171,6 @@ pub fn loom_image_height(id: u32) -> u32 {
     read(id, |m| m.size.1)
 }
 
-#[ffi_export]
 pub fn loom_image_duration(id: u32) -> f64 {
     read(id, |m| m.duration)
 }
@@ -1181,7 +1180,6 @@ pub fn loom_image_frame_count(id: u32) -> u32 {
     read(id, |m| m.frames)
 }
 
-#[ffi_export]
 pub fn loom_image_frame_starts(id: u32, mut seconds: c_slice::Mut<'_, f64>) -> bool {
     read(id, |m| loom_media_frame_starts(m.handle, &mut seconds))
 }
@@ -1372,7 +1370,6 @@ pub(super) fn unit_opacity(opacity: f32) -> f32 {
     if opacity.is_finite() { opacity.clamp(0., 1.) } else { 0. }
 }
 
-#[ffi_export]
 pub fn loom_image_keep(id: u32, tint: u32) -> u32 {
     STORE.with_borrow_mut(|s| {
         let Some(media) = s.items.get_mut(id.wrapping_sub(1) as usize) else { return 0 };

@@ -441,7 +441,6 @@ pub fn loom_cross_end(progress: f32) -> bool {
     })
 }
 
-#[ffi_export]
 pub fn loom_round_begin() {
     stage(|s| {
         let start = s.frame.items.len();
@@ -449,7 +448,6 @@ pub fn loom_round_begin() {
     });
 }
 
-#[ffi_export]
 pub fn loom_round_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, smooth: bool) {
     finish_round(rect(x, y, w, h), corners(a, b, c, d), smooth);
 }

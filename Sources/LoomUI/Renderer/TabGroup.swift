@@ -15,10 +15,6 @@ extension Screen {
 }
 #endif
 
-extension CGRect: Blended {
-    func blended(_ to: CGRect, _ t: Double) -> CGRect { CGRect(origin: origin.blended(to.origin, t), size: size.blended(to.size, t)) }
-}
-
 enum TabGroup {
     static var holdHand: (Bool) -> Void = { RenderWindows.current.hold(cursor: $0 ? UInt32(LOOM_CURSOR_CLOSED_HAND) : nil) }
 

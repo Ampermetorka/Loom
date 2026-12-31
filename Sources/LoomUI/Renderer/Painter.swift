@@ -130,10 +130,6 @@ public final class Painter {
         wake = min(wake ?? seconds, seconds)
     }
 
-    func pace(_ seconds: Double) {
-        if seconds > 0.05 { wake = min(wake ?? seconds, seconds) } else { paced = min(paced ?? seconds, seconds) }
-    }
-
     func holdRaised(_ holds: Bool, over scrolls: Set<RaisedPlane> = []) {
         (holdsRaised, scrollPlanes) = (holds, scrolls)
     }

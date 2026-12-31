@@ -2317,12 +2317,10 @@ fn shade(s: &mut super::Stage, start: usize, offset: [f32; 2], sigma: f32, color
     Some(media::Draw::whole(place, data))
 }
 
-#[ffi_export]
 pub fn loom_shade_begin() {
     begin_layer(Some(vec![boundless()]));
 }
 
-#[ffi_export]
 pub fn loom_shade_end(dx: f32, dy: f32, sigma: f32, color: u32) -> bool {
     stage(|s| {
         if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {

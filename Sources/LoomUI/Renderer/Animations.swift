@@ -4,35 +4,6 @@ import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
 
-protocol Blended: Equatable {
-    func blended(_ to: Self, _ t: Double) -> Self
-}
-
-extension Double: Blended {
-    func blended(_ to: Double, _ t: Double) -> Double { self + (to - self) * t }
-}
-
-extension CGPoint: Blended {
-    func blended(_ to: CGPoint, _ t: Double) -> CGPoint { CGPoint(x: Double(x).blended(Double(to.x), t), y: Double(y).blended(Double(to.y), t)) }
-}
-
-extension CGSize: Blended {
-    func blended(_ to: CGSize, _ t: Double) -> CGSize {
-        CGSize(width: max(0, Double(width).blended(Double(to.width), t)), height: max(0, Double(height).blended(Double(to.height), t)))
-    }
-}
-
-extension LoomRotation3D: Blended {
-    func blended(_ to: LoomRotation3D, _ t: Double) -> LoomRotation3D {
-        var out = to
-        for axis in 0..<3 {
-            out.degrees[axis] = to.degrees[axis] - (to.degrees[axis] - degrees[axis]).remainder(dividingBy: 360) * (1 - t)
-        }
-        out.depth = (isZero ? to.depth : depth).blended(to.isZero ? depth : to.depth, t)
-        return out
-    }
-}
-
 struct Turn {
     var sx = 1.0, sy = 1.0, angle = 0.0, x = 0.0, y = 0.0
     var spin = LoomRotation3D()

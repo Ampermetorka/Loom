@@ -69,17 +69,4 @@ final class Rotation3DTests: ScreenTestCase {
         XCTAssertNil(screen.hit(CGPoint(x: 55, y: 100)) { $0.style.onTap != nil })
         XCTAssertNotNil(screen.hit(CGPoint(x: 80, y: 100)) { $0.style.onTap != nil })
     }
-
-    func testATurnTakesTheShortWayAndKeepsItsPerspective() throws {
-        func turn(_ x: Double, _ y: Double, perspective: Double = 500) throws -> LoomRotation3D {
-            var out = try XCTUnwrap(LoomRotation3D(.record(["value": .double(1), "perspective": .double(perspective)])))
-            out.degrees = SIMD3(x, y, 0)
-            return out
-        }
-        XCTAssertEqual(try turn(0, 350).blended(turn(0, 10), 0.5).degrees.y, 0, accuracy: 1e-9)
-        XCTAssertEqual(try turn(0, 40).blended(turn(20, 0), 0.5).degrees, SIMD3(10, 20, 0))
-        XCTAssertEqual(try LoomRotation3D().blended(turn(0, 40), 0.25), try turn(0, 10))
-        XCTAssertEqual(try turn(0, 40).blended(LoomRotation3D(), 0.25), try turn(0, 30))
-        XCTAssertEqual(try turn(0, 40, perspective: 100).blended(turn(0, 40, perspective: 200), 0.5).depth, -0.0075, accuracy: 1e-12)
-    }
 }

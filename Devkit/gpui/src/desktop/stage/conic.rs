@@ -4,7 +4,6 @@ use crate::{
     gradient::{self, Eval, Sampler, SamplerBuilder},
 };
 use gpui::{Bounds, RenderImage, Rgba, point};
-use safer_ffi::prelude::*;
 use std::{f32::consts::TAU, sync::Arc};
 
 const MAX_SIDE: f32 = 2048.;
@@ -14,7 +13,6 @@ const FRAME_IMAGES: usize = 128;
 const CENTER_CODES_PER_TEXEL: f32 = 2.;
 const CODES_PER_TEXEL: f32 = 4.;
 
-#[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomConic {
@@ -796,7 +794,6 @@ impl Cache {
     }
 }
 
-#[ffi_export]
 pub fn loom_conic(x: f32, y: f32, w: f32, h: f32, fill: LoomConic) -> bool {
     stage(|s| {
         let bounds = keep_thin(rect(x, y, w, h), s.scale);

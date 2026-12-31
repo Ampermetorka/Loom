@@ -66,22 +66,4 @@ public enum LoomSegmentsGeometry {
     public static func nearestSlot(to x: CGFloat, frames: [CGRect]) -> Int? {
         frames.indices.min { abs(frames[$0].midX - x) < abs(frames[$1].midX - x) }
     }
-
-    private static func recordField(_ v: Value, _ key: String) -> Value? {
-        if case let .record(r) = v { return r[key] }
-        return nil
-    }
-
-    public static func isTinted(_ backdrop: Value) -> Bool {
-        guard let tint = recordField(backdrop, "tint") else { return false }
-        return tint != .null
-    }
-
-    public static func glass(_ v: Value) -> Value {
-        var fields: [String: Value] = [:]
-        if case let .record(r) = v { fields = r.dictionary }
-        fields["material"] = .string("glass")
-        if fields["radius"] == nil && fields["cornerRadius"] == nil { fields["radius"] = .int(999) }
-        return .record(fields)
-    }
 }

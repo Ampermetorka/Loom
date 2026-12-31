@@ -33,16 +33,6 @@ final class GlassSegmentsLayoutTests: XCTestCase {
         XCTAssertEqual(LoomSegmentsGeometry.contentSize(labelWidths: [90, 90], fits: false, compact: true, maxWidth: .infinity)?.height, 30)
     }
 
-    func testGlassBackdropAndTint() {
-        XCTAssertFalse(LoomSegmentsGeometry.isTinted(.record([:])))
-        XCTAssertFalse(LoomSegmentsGeometry.isTinted(.record(["tint": .null])))
-        XCTAssertTrue(LoomSegmentsGeometry.isTinted(.record(["tint": .string("accent")])))
-        let wrapped = LoomSegmentsGeometry.glass(.record(["tint": .string("accent")]))
-        guard case let .record(fields) = wrapped else { return XCTFail() }
-        XCTAssertEqual(fields["material"]?.asString, "glass")
-        XCTAssertEqual(fields["radius"]?.asInt, 999)
-    }
-
     func testCompactStyleSlotWidths() {
         let style = LoomCompactSegmentStyle(height: 30, fontSize: 13, minimumSlotWidth: 50, titleInset: 8, selectionInset: 2, springDuration: 0.25, track: .token("bg"), selection: .token("sel"), inactiveText: .token("fg"))
         XCTAssertEqual(style.slotWidths([CGSize(width: 10, height: 14), CGSize(width: 40.2, height: 14)]), [50, 57])

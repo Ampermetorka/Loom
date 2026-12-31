@@ -169,7 +169,6 @@ final class MediaPlayerTests: XCTestCase {
 
     func testAPlainNameLoopsAsBefore() throws {
         XCTAssertNil(MediaPlayers().source("photo"))
-        XCTAssertEqual(MediaPlayers().source("gif:wave:tint")?.controlsPlayback, false)
         XCTAssertNotEqual(try shot(wave("")), try shot("ZStack { }"))
     }
 

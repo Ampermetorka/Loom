@@ -4,7 +4,7 @@ use super::super::{
 };
 use super::{Draw, enlarged::Enlarged, unit_opacity};
 use gpui::{Bounds, Pixels, RenderImage, Window};
-use safer_ffi::prelude::*;
+use safer_ffi::prelude::c_slice;
 use std::{cell::RefCell, sync::Arc};
 
 const MAX_BYTES: usize = 1 << 22;
@@ -106,7 +106,6 @@ fn image(width: u32, bgra: &[u8]) -> Option<Arc<RenderImage>> {
     HELD.with_borrow_mut(|held| held.get_or_insert(width, height, bgra))
 }
 
-#[ffi_export]
 pub fn loom_pixels_paint(
     bgra: c_slice::Ref<'_, u8>,
     width: u32,

@@ -2,14 +2,6 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
-extension ElementStyle {
-    var desktopBackdrop: Value {
-        let value = backdrop
-        if case let .record(fields) = value, fields["material"]?.asString == "variableBlur" || displacesBackdrop { return .null }
-        return value
-    }
-}
-
 public final class Look {
     enum Surface {
         case none

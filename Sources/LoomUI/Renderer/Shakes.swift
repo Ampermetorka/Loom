@@ -17,15 +17,6 @@ struct Shakes {
         shakes.removeAll { $0.link.element === e && $0.cell == cell }
         shakes.append(Shake(link: e.link, cell: cell, start: time))
     }
-
-    mutating func removeSettled(at time: Double) {
-        shakes.removeAll { $0.link.element == nil || time - $0.start >= LoomShakeMotion.duration }
-    }
-
-    func offset(_ e: Element, cell: Int? = nil, at time: Double) -> Double? {
-        guard let shake = shakes.first(where: { $0.link.element === e && $0.cell == cell }) else { return nil }
-        return LoomShakeMotion.offset(at: max(0, time - shake.start))
-    }
 }
 
 extension Screen {

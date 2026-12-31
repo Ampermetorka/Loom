@@ -52,7 +52,6 @@ final class FramesByKeyTests: DesktopStageTestCase {
         for _ in 0..<3 {
             time += 0.01
             screen.frame(Self.size, scale: 1, time: time)
-            screen.sendMediaEvents()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
         }
     }
@@ -62,7 +61,6 @@ final class FramesByKeyTests: DesktopStageTestCase {
             self.time += 0.01
             screen.frame(Self.size, scale: scale, time: self.time)
         }) { step in
-            screen.sendMediaEvents()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             return step < 4
         }

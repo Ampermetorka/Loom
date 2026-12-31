@@ -1593,7 +1593,6 @@ pub fn loom_clip_pop() {
     });
 }
 
-#[ffi_export]
 pub fn loom_gradient(angle: f32) {
     stage(|s| {
         s.angle = finite(angle);
@@ -1601,7 +1600,6 @@ pub fn loom_gradient(angle: f32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_gradient_stop(at: f32, color: u32) {
     stage(|s| {
         if s.stops.len() < 256 {
@@ -1732,7 +1730,6 @@ impl Stage {
     }
 }
 
-#[ffi_export]
 pub fn loom_shadow(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, dx: f32, dy: f32, blur: f32, spread: f32, inset: bool, color: u32) {
     let shadow = BoxShadow {
         color: rgba(color).into(),

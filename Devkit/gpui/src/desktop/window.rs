@@ -579,7 +579,6 @@ pub(super) fn image_pace(wait: f64) {
 }
 
 #[cfg(feature = "desktop")]
-#[ffi_export]
 pub fn loom_host_page_clip(left: f64, top: f64, right: f64, bottom: f64, a: f64, b: f64, c: f64, d: f64, smooth: bool) -> bool {
     let rect = loom_render::geometry::Edges { left, top, right, bottom };
     RUST_PAGE.with_borrow_mut(|page| page.clip(loom_render::clip::RoundedRect { rect, radii: [a, b, c, d], smooth }))

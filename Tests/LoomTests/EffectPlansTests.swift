@@ -28,24 +28,6 @@ final class EffectPlansTests: XCTestCase {
         XCTAssertEqual(conicEnd.conicAngle, .pi / 2, accuracy: 1e-9)
     }
 
-    func testFittedBorderSidesClampOverlappingAndOverflowingEdges() {
-        let normal = Insets(borderSides: .record(["top": .double(2), "bottom": .double(4), "leading": .double(3), "trailing": .double(5)]))
-        XCTAssertEqual(normal.fittedBorderRects(in: CGSize(width: 100, height: 40)), normal.borderRects(in: CGSize(width: 100, height: 40)))
-
-        let overlap = Insets(borderSides: .record(["top": .double(30), "bottom": .double(30), "leading": .double(20), "trailing": .double(40)]))
-        XCTAssertEqual(overlap.fittedBorderSides(in: CGSize(width: 50, height: 40)), Insets(top: 30, leading: 20, bottom: 10, trailing: 30))
-        XCTAssertEqual(overlap.fittedBorderRects(in: CGSize(width: 50, height: 40)), [
-            CGRect(x: 0, y: 0, width: 50, height: 30),
-            CGRect(x: 0, y: 30, width: 50, height: 10),
-            CGRect(x: 0, y: 30, width: 20, height: 0),
-            CGRect(x: 20, y: 30, width: 30, height: 0),
-        ])
-
-        let thick = Insets(borderSides: .record(["top": .double(42)]))
-        XCTAssertEqual(thick.fittedBorderRects(in: CGSize(width: 60, height: 18)), [CGRect(x: 0, y: 0, width: 60, height: 18)])
-        XCTAssertEqual(thick.fittedBorderRects(in: .zero), [])
-    }
-
     func testUniformCornerRadius() {
         XCTAssertEqual(LoomCornerGeometry(topLeading: 0, topTrailing: 0, bottomLeading: 0, bottomTrailing: 0).uniform, 0)
         XCTAssertEqual(LoomCornerGeometry(topLeading: 8, topTrailing: 0, bottomLeading: 8, bottomTrailing: 0).uniform, 8)

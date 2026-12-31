@@ -6,7 +6,7 @@ use super::{
 use gpui::{
     BackdropEffect, Bounds, Corners, EffectBinding, EffectBlend, EffectFormat, EffectShader, EffectStep, EffectTarget, EffectTexture, Pixels, ScaledPixels, Window, point, px, size,
 };
-use safer_ffi::prelude::*;
+use safer_ffi::prelude::c_slice;
 use std::{ops::Range, rc::Rc};
 
 static SHADER: EffectShader = EffectShader { label: "backdrop", source: include_str!("backdrop.wgsl"), half_source: None };
@@ -16,7 +16,6 @@ const SIDE: f32 = 32.;
 pub const MAX_SIGMA: f32 = 400.;
 const MIN_SIGMA: f32 = 0.1;
 
-#[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct LoomBackdrop {
@@ -364,7 +363,6 @@ impl Look for Backdrop {
     }
 }
 
-#[ffi_export]
 pub fn loom_backdrop(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, look: LoomBackdrop, levels: c_slice::Ref<'_, f32>) -> bool {
     let numbers = [look.blur, look.saturation, look.brightness, look.edge, look.opacity];
     if numbers.iter().chain(levels.iter()).any(|v| !v.is_finite()) {

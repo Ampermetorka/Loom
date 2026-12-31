@@ -66,9 +66,4 @@ public struct PressScales {
         guard !motions.isEmpty else { return }
         motions.removeAll { $0.element == nil || $0.change.to == 1 && !$0.isMoving(at: time) }
     }
-
-    func current(_ e: Element, at time: Double) -> (scale: Double, isMoving: Bool)? {
-        guard !motions.isEmpty, let motion = motions.first(where: { $0.element === e }) else { return nil }
-        return (motion.scale(at: time), motion.isMoving(at: time))
-    }
 }

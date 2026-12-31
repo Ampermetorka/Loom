@@ -62,15 +62,6 @@ final class SegmentsTests: ScreenTestCase {
         XCTAssertEqual(shown, try shot(source))
     }
 
-    func testAGlassControlIsACapsule() throws {
-        effects()
-        let (screen, segments) = try open("ZStack { Segments(titles: [\"One\", \"Two\"], selected: 0).glass(appearance: \"dark\") }")
-        XCTAssertEqual(try XCTUnwrap(GlassLook.of(segments, screen.type.palette, keyWindow: true, pressed: false)).radius, 999)
-        XCTAssertEqual(segments.glassBackdrop.fields?["appearance"]?.text, "dark")
-        let plain = try open("ZStack { Segments(titles: [\"One\"], selected: 0) }")
-        XCTAssertEqual(try XCTUnwrap(GlassLook.of(plain.segments, plain.screen.type.palette, keyWindow: true, pressed: false)).radius, 999)
-    }
-
     func testVariableBlurUsesTheTintOnlyWithGlass() throws {
         keepGlass()
         GlassSetting.requested = .flat
@@ -80,14 +71,7 @@ final class SegmentsTests: ScreenTestCase {
         func draw(_ modifiers: String) throws -> Data {
             try shot("ZStack { \(control)\(modifiers) }")
         }
-        let segments = try open("ZStack { \(control)\(tinted) }").segments
-        XCTAssertEqual(segments.glassBackdrop, .null)
         XCTAssertEqual(try draw(tinted), try draw(blur))
         XCTAssertEqual(try draw(tinted + ".rotation(10)"), try draw(".rotation(10)"))
-        effects()
-        XCTAssertTrue(LoomSegmentsGeometry.isTinted(segments.segmentBackdrop))
-        XCTAssertEqual(segments.glassBackdrop.fields?["material"]?.text, "glass")
-        GlassSetting.systemReducesTransparency = true
-        XCTAssertEqual(segments.glassBackdrop, .null)
     }
 }
