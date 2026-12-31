@@ -63,11 +63,13 @@ impl Turn<'_, '_> {
             if keys.len() == COLLECTION_LIMIT {
                 return Ok(Value::Record(id));
             }
-            keys.push(key);
-            items.push(value);
+            let name = v.key(key)?;
+            let place = keys.partition_point(|&other| v.key(other).is_ok_and(|other| other < name));
+            keys.insert(place, key);
+            items.insert(place, value);
         }
         self.budget.charge(items.len())?;
-        self.state.arena.record(&self.doc.constants, &keys, &items)
+        self.state.arena.record_ordered(&self.doc.constants, &keys, &items)
     }
 
     fn count_nodes(&mut self, value: Value, depth: usize) -> Result<usize> {
