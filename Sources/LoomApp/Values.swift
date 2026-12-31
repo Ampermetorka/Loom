@@ -3,16 +3,21 @@ import LoomCore
 @_exported import struct LoomCore.Document
 @_exported import struct LoomCore.LoomBarButtonSpec
 @_exported import struct LoomCore.LoomCall
+@_exported import class LoomCore.LoomCallToken
 @_exported import struct LoomCore.LoomCompilationFailure
+@_exported import class LoomCore.LoomDebugSymbols
 @_exported import class LoomCore.LoomDocumentEvaluator
 @_exported import class LoomCore.LoomDocumentValue
 @_exported import protocol LoomCore.LoomEnvironment
 @_exported import class LoomCore.LoomLibraries
 @_exported import typealias LoomCore.LoomModuleResolver
 @_exported import struct LoomCore.LoomModuleSource
+@_exported import enum LoomCore.LoomPageRules
 @_exported import enum LoomCore.LoomPlatform
+@_exported import struct LoomCore.LoomSourceFix
 @_exported import enum LoomCore.LoomTrust
 @_exported import struct LoomCore.Node
+@_exported import func LoomCore.detectedTextLinks
 public typealias DocumentID = String
 public typealias Rules = LoomCore.LoomRules
 public typealias RowID = String
