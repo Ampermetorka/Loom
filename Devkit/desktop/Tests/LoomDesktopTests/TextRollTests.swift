@@ -95,7 +95,8 @@ final class TextRollTests: DesktopTextTestCase {
         """), title: "", size: size, state: [:])
         var uptime = 5000.0
         screen.clock.uptime = { uptime }
-        func roll(at time: Double) throws -> TextRollPlayback.Phase {
+        enum Phase: Equatable { case text, pending, rolling(Double) }
+        func roll(at time: Double) throws -> Phase {
             uptime = 5000 + time
             screen.frame(size, scale: 1, time: time)
             let page = try XCTUnwrap(screen.hostedPage), item = try XCTUnwrap(page.handles([element(screen)]).first)

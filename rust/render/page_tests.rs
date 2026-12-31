@@ -3774,6 +3774,58 @@ fn digit_roll_keeps_the_colors_background_and_inline_picture() {
 }
 
 #[test]
+fn rolling_digits_stand_where_they_end_in_right_to_left_text() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let shot = |text: &str, roll: &str, now: f64| {
+        let bytes = scroll_document(&format!(r##"VStack {{ Text("{text}").font(size: 32, design: .monospaced).color("#ff0000"){roll} }}.padding(20)"##));
+        let surface = PageSurface { viewport: Size { width: 320., height: 160. }, now, ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut capture = Capture::open(320., 160., 1.).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    for (before, after) in [("", " הודעות"), ("הודעות ", "")] {
+        let text = |digits: &str| format!("{before}{digits}{after}");
+        let plain = |digits: &str| shot(&text(digits), "", 0.);
+        let half = r#".roll(at: 10, duration: 1, turns: 0, curve: "linear")"#;
+        assert!(plain("13") != plain("31"));
+        assert!(shot(&text("57"), ".roll(pending: true, at: 0)", 0.) == plain("00"), "pending {before}{after}");
+        assert!(shot(&text("26"), half, 10.5) == plain("13"), "half {before}{after}");
+        assert!(shot(&text("57"), half, 11.) == plain("57"), "end {before}{after}");
+    }
+}
+
+#[test]
+fn a_roll_on_a_path_draws_only_the_letters_of_the_path() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let shot = |modifiers: &str, now: f64| {
+        let bytes = scroll_document(&format!(r##"ZStack {{ Text("2657").font(size: 24).color("#ff0000").frame(width: 200, height: 100){modifiers} }}.padding(20)"##));
+        let surface = PageSurface { viewport: Size { width: 320., height: 160. }, now, ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut capture = Capture::open(320., 160., 1.).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let path = ".alongPath(radius: 20, speed: 0)";
+    for (roll, now) in [(".roll(pending: true, at: 0)", 0.), (r#".roll(at: 10, duration: 1, turns: 0, curve: "linear")"#, 10.5)] {
+        let letters = shot(path, now);
+        assert!(shot(roll, now) != shot("", now), "{roll} rolls without a path");
+        assert!(shot("", now) != letters, "the path moves the letters");
+        assert!(shot(&format!("{path}{roll}"), now) == letters, "{roll} on a path");
+    }
+}
+
+#[test]
 fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

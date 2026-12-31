@@ -5,54 +5,6 @@ import XCTest
 @testable import LoomUI
 
 final class LayerTransitionsTests: XCTestCase {
-    func testTextRollSpecClampsAndSanitizesFields() {
-        XCTAssertNil(TextRollSpec(.null))
-        let spec = TextRollSpec(.record([
-            "pending": .bool(true),
-            "at": .double(.infinity),
-            "duration": .double(25),
-            "delay": .double(-4),
-            "turns": .double(9),
-            "curve": .string("easeOut")
-        ]))
-        XCTAssertEqual(spec?.pending, true)
-        XCTAssertEqual(spec?.at, 0)
-        XCTAssertEqual(spec?.duration, 10)
-        XCTAssertEqual(spec?.delay, 0)
-        XCTAssertEqual(spec?.turns, 5)
-        XCTAssertEqual(spec?.curve, LoomTiming.parse(.string("easeOut")))
-    }
-
-    func testTextRollSpecClampsTurnsOutsideTheRangeOfInt() {
-        func turns(_ value: Double) -> Int? { TextRollSpec(.record(["turns": .double(value)]))?.turns }
-        XCTAssertEqual(turns(1e19), 5)
-        XCTAssertEqual(turns(1e30), 5)
-        XCTAssertEqual(turns(-1e30), 0)
-        XCTAssertEqual(turns(3.9), 3)
-        XCTAssertEqual(turns(.infinity), 2)
-        XCTAssertEqual(turns(.nan), 2)
-    }
-
-    func testTextRollModelMorphAndDigitStepsAndBezier() {
-        let rest = TextRollModel.morph(0, height: 20)
-        XCTAssertEqual(rest.offsetY, 0, accuracy: 1e-6)
-        XCTAssertEqual(rest.scale, 1, accuracy: 1e-6)
-        XCTAssertEqual(rest.opacity, 1, accuracy: 1e-6)
-
-        let half = TextRollModel.morph(0.5, height: 20)
-        XCTAssertEqual(half.offsetY, 6, accuracy: 1e-6)
-        XCTAssertEqual(half.scale, 0.65, accuracy: 1e-6)
-        XCTAssertEqual(half.opacity, 0.5, accuracy: 1e-6)
-
-        let clamped = TextRollModel.morph(-2.5, height: 20)
-        XCTAssertEqual(clamped.offsetY, -12, accuracy: 1e-6)
-        XCTAssertEqual(clamped.scale, 0.3, accuracy: 1e-6)
-        XCTAssertEqual(clamped.opacity, 0, accuracy: 1e-6)
-
-        XCTAssertEqual(TextRollModel.sampleCount(duration: 0.001), 2)
-        XCTAssertEqual(TextRollModel.sampleCount(duration: 0.5), 60)
-    }
-
     func testRippleGeometryRadiusAndWaveFrame() {
         let bounds = LoomRect(x: 0, y: 0, width: 200, height: 40)
         XCTAssertEqual(LoomRippleGeometry.radius(from: LoomPoint(x: 30, y: 10), in: bounds), hypot(170, 30), accuracy: 1e-4)

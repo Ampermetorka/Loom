@@ -255,6 +255,10 @@ mod tests {
         assert_eq!(shown(Some(spec(100., 0., false)), 1.5, 99.), (Some((Some(100.), 0.25)), true, true));
         rolls.forget(3);
         assert!(!rolls.tick(Stage::at(1.6), &ViewClocks::default(), &Tree::default()) && !rolls.moving);
+        let again = spec(100., 0., false);
+        rolls.update(3, Some(&again), None);
+        assert!(rolls.tick(Stage { media_offset: 99., ..Stage::at(1.5) }, &ViewClocks::default(), &Tree::default()));
+        assert_eq!(rolls.tracks[&3].shown.map(|roll| roll.progress), Some(0.25));
     }
 
     #[test]

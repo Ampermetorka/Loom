@@ -111,20 +111,6 @@ LoomModalTick loom_modal_advance(uint64_t id, double now, bool running, double s
 LoomModalEnding loom_modal_end(uint64_t id, uint64_t generation, bool cancelled);
 
 
-#define LOOM_ROLL_DIGIT_LIMIT 32
-typedef struct { intptr_t start, end; } LoomRollRange;
-typedef struct { size_t byte, unit; intptr_t value, steps; } LoomRollDigit;
-typedef struct { double offset, scale; float opacity; } LoomRollPose;
-typedef struct { double y, height, baseline; } LoomRollWindow;
-typedef struct { double x, width, anchor_x, anchor_y; } LoomRollColumn;
-LoomRollWindow loom_roll_window(double height, double origin);
-LoomRollColumn loom_roll_column(LoomRollWindow window, double pen, double start, double end, double cap, double *_Nonnull advances, size_t count);
-size_t loom_roll_digits(const char *_Nonnull text, size_t length, const LoomRollRange *_Nullable ranges, size_t byte_count, size_t unit_count, intptr_t turns, LoomRollDigit *_Nonnull result, size_t capacity);
-size_t loom_roll_samples(double duration);
-void loom_roll_progress(double a, double b, double c, double d, double *_Nonnull values, size_t count);
-LoomRollPose loom_roll_pose(double distance, double height);
-bool loom_roll_frames(size_t step, size_t steps, double height, const double *_Nonnull progress, size_t count, LoomRollPose *_Nonnull output);
-
 size_t loom_text_path_frames(LoomVectorTextPath input, bool animated);
 
 #endif

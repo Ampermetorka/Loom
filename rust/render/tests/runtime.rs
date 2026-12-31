@@ -3022,6 +3022,35 @@ VStack(alignment: .leading) { Text("128").roll(pending: waits, at: start, delay:
 }
 
 #[test]
+fn a_text_roll_keeps_its_numbers_inside_their_limits() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let surface = Surface { viewport: Size { width: 320., height: 160. }, ..Surface::default() };
+    let bytes = drawing_document(r#"
+state waits = true
+state start = 0.0
+state turns = 2.0
+state lasts = 25.0
+VStack(alignment: .leading) { Text("128").roll(pending: waits, at: start, turns: turns, delay: -4.0, duration: lasts, curve: "linear") }.padding(20)
+"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut roll = |now, events: &[Event<'_>]| {
+        let snapshot = page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        (0..snapshot.layout.layout.tree.nodes.len() as u32).find_map(|element| snapshot.layout.text_roll(element))
+            .map(|roll| (roll.turns, roll.at, roll.progress))
+    };
+    let set = |slot, value| Event::Set(SlotId(slot), Input::Double(value));
+    for (turns, kept) in [(9., 5), (1e19, 5), (1e30, 5), (-1e30, 0), (3.9, 3), (f64::INFINITY, 2), (f64::NAN, 2)] {
+        assert_eq!(roll(1., &[set(2, turns)]), Some((kept, None, 0.)), "{turns}");
+    }
+    let shown = [Event::Set(SlotId(0), Input::Bool(false)), set(1, f64::INFINITY)];
+    assert_eq!(roll(2., &shown), None);
+    assert_eq!(roll(10., &[set(1, 10.)]), Some((2, Some(10.), 0.)));
+    assert_eq!(roll(15., &[]), Some((2, Some(10.), 0.5)));
+    assert_eq!(roll(20., &[]), None);
+    assert_eq!(roll(21., &[set(1, 21.), set(3, 0.)]), None);
+}
+
+#[test]
 fn text_along_a_path_keeps_its_distance_for_color_and_restarts_for_inset() {
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
     let bytes = drawing_document(r##"

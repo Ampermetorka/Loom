@@ -191,36 +191,6 @@ extension LoomCoreTextBackend {
     }
 }
 
-struct LoomDrawnLine {
-    private let line: CTLine
-
-    init(_ line: CTLine) { self.line = line }
-
-    static func capHeight(of font: CTFont) -> CGFloat { CTFontGetCapHeight(font) }
-    static func height(of font: CTFont) -> CGFloat { CTFontGetAscent(font) + CTFontGetDescent(font) }
-
-    var extent: LoomLineExtent {
-        var ascent: CGFloat = 0, descent: CGFloat = 0
-        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-        return LoomLineExtent(width: CGFloat(width), ascent: ascent, descent: descent)
-    }
-
-    func draw(in context: CGContext) { CTLineDraw(line, context) }
-
-    func image(scale: CGFloat) -> (CGImage?, CGSize) {
-        let extent = extent, plan = LoomLineBitmapPlan(extent, scale: scale)
-        guard let context = LoomRasterSpace.context(width: plan.width, height: plan.height, space: CGColorSpaceCreateDeviceRGB()) else { return (nil, plan.size) }
-        context.setAllowsAntialiasing(true)
-        context.setShouldAntialias(true)
-        context.setAllowsFontSmoothing(false)
-        context.setShouldSmoothFonts(false)
-        context.scaleBy(x: plan.scale, y: plan.scale)
-        context.textPosition = CGPoint(x: 0, y: extent.descent)
-        draw(in: context)
-        return (context.makeImage(), plan.size)
-    }
-}
-
 extension LoomCoreTextBackend.Label {
     public func apply(to field: NSTextField) {
         field.attributedStringValue = storage
@@ -264,57 +234,6 @@ extension LoomCoreTextBackend.Label.Span {
 extension LoomCoreTextBackend {
     static func wordRange(_ text: String, at index: Int) -> NSRange {
         NSAttributedString(string: text).doubleClick(at: index)
-    }
-
-    struct DigitSource {
-        private let attributed: NSAttributedString
-        private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
-
-        init(box: TextBox, line: CTLine, color: CGColor) {
-            let fromContext = Self.fromContext
-            func applyFallbackInk(_ attributes: inout [NSAttributedString.Key: Any]) {
-                if attributes[fromContext] != nil || (attributes[.foregroundColor] ?? attributes[LoomCoreTextBackend.colorKey]) == nil {
-                    attributes[fromContext] = nil
-                    attributes[.foregroundColor] = nil
-                    attributes[LoomCoreTextBackend.colorKey] = color
-                }
-            }
-
-            let reconstructed = NSMutableAttributedString(string: box.string as String)
-            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                let range = run.characterRange
-                guard range.length > 0, NSMaxRange(range) <= reconstructed.length else { continue }
-                var attributes: [NSAttributedString.Key: Any] = [:]
-                for (k, v) in CTRunGetAttributes(run) as NSDictionary {
-                    guard let key = k as? String else { continue }
-                    attributes[NSAttributedString.Key(key)] = v
-                }
-                applyFallbackInk(&attributes)
-                reconstructed.setAttributes(attributes, range: range)
-            }
-            for ink in box.colorRanges { reconstructed.addAttribute(LoomCoreTextBackend.colorKey, value: ink.color, range: ink.range) }
-            attributed = reconstructed
-        }
-
-        private static func clear(_ text: NSMutableAttributedString, _ range: NSRange) {
-            text.removeAttribute(fromContext, range: range)
-            text.removeAttribute(.foregroundColor, range: range)
-            text.addAttribute(LoomCoreTextBackend.colorKey, value: CGColor.clear, range: range)
-        }
-
-        func excluding(_ indices: [Int]) -> CTLine {
-            let rest = NSMutableAttributedString(attributedString: attributed)
-            for index in indices { Self.clear(rest, NSRange(location: index, length: 1)) }
-            return CTLineCreateWithAttributedString(rest)
-        }
-
-        func variants(at index: Int, through last: Int) -> (font: CTFont?, cacheIndex: Int, lines: [CTLine]) {
-            var run = NSRange()
-            let glyphAttributes = attributed.attributes(at: index, effectiveRange: &run)
-            let font: CTFont? = glyphAttributes[.font].flatMap { CFGetTypeID($0 as CFTypeRef) == CTFontGetTypeID() ? ($0 as! CTFont) : nil }
-            let lines = (0...last).map { CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: glyphAttributes)) }
-            return (font, run.location, lines)
-        }
     }
 }
 

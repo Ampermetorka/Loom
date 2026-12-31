@@ -129,6 +129,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pose_and_the_sample_count_stay_inside_their_limits() {
+        for (distance, expected) in [(0., [0., 1., 1.]), (0.5, [6., 0.65, 0.5]), (-2.5, [-12., 0.3, 0.])] {
+            let pose = RollingDigit::morph(distance, 20.);
+            for (value, expected) in [pose.offset, pose.scale, pose.opacity].into_iter().zip(expected) {
+                assert!((value - expected).abs() < 1e-6, "{distance}: {value} {expected}");
+            }
+        }
+        let counts = [0.001, 0.5, 1e20, f64::INFINITY, f64::NAN].map(RollingDigit::samples);
+        assert_eq!(counts, [2, 60, 1200, 2, 2]);
+    }
+
+    #[test]
     fn visible_steps_clamp_to_the_turn_bounds_and_non_finite_values() {
         assert_eq!(RollingDigit::visible(5, 0.5), (2, 3));
         assert_eq!(RollingDigit::visible(5, 0.0), (0, 0));
