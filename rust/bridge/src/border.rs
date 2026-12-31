@@ -4345,7 +4345,6 @@ mod portable_png;
 #[cfg(test)]
 mod text_selection;
 mod frame_clock;
-mod inline_media;
 mod image_cache;
 mod ink;
 mod inspection;
@@ -4372,9 +4371,6 @@ control_calls! {
     };
     fn loom_overlay_plan(input:*const u8,count:usize,start:crate::scroll::ControlRect,target:crate::scroll::ControlRect,flies:bool,rtl:bool) -> crate::overlay::LoomOverlayPlan = Default::default(), {
         lend(input, count, |input| crate::overlay::prepare(input?, start, target, flies, rtl)).unwrap_or_default()
-    };
-    fn loom_overlay_limit(app:bool) -> usize = 0, {
-        crate::overlay::limit(app)
     };
     fn loom_layer_tracks(input:*const u8,count:usize,surface:loom_runtime::display::layer_tracks::LayerSurface,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         short_answer(lend(input, count, |input| crate::page::keyframes::tracks(input?, surface)), out, capacity)
@@ -4615,14 +4611,6 @@ mod token_renderer {
         added: bool,
     }
 
-    #[repr(C)]
-    #[derive(Default)]
-    struct Scroll {
-        overflow: f64,
-        origin: f64,
-        reveal: f64,
-    }
-
     control_calls! {
         fn loom_chip_strip(previous: *const PreviousPart, before: usize, labels: *const Label, count: usize,
                            last: u32, width: f64, mirrored: bool, output: *mut Slot, capacity: usize)
@@ -4640,11 +4628,6 @@ mod token_renderer {
                 });
                 strip
             };
-        fn loom_chip_scroll(height: f64, padding: f64, top: f64, visible: f64, offset: f64, y: f64)
-            -> Scroll = Scroll::default(), {
-                let (offset, overflow) = token_input::scroll(height, padding, visible, offset);
-                Scroll { overflow, origin: top - offset, reveal: token_input::reveal(offset, overflow, top, y, visible) }
-            };
     }
 }
 
@@ -4657,12 +4640,6 @@ control_calls! {
     fn loom_text_mark_ranges(total: usize, start: isize, length: isize, fallback: usize, count: usize, inserted: usize, clause: isize, span: isize)
         -> text_tools::LoomTextWindow = text_tools::LoomTextWindow::default(),
         text_tools::mark_ranges(total, (start, length), (fallback, count), inserted, (clause, span));
-}
-
-
-control_calls! {
-    fn loom_glass_group_update(existing:f64,present:bool,spacing:f64,factory:bool,host:bool) -> loom_glass::group::Update = Default::default(),
-        loom_glass::group::update(present.then_some(existing), spacing, factory, host);
 }
 
 use loom_runtime::span_storage::{SpanFields, span_plan};
@@ -4994,32 +4971,6 @@ mod text_checking {
     }
 }
 
-mod search_field {
-    use super::{guard, lend_optional};
-    use loom_runtime::controls::search::CaretMove;
-
-    #[repr(C)]
-    struct Movement { location: usize, length: usize, head: usize, anchor: isize, moving: isize }
-
-    control_calls! {
-        fn loom_search_step(text:*const u8,count:usize) -> u8 = 0, lend_optional(text, count, |bytes| {
-            let step = bytes.and_then(|b| std::str::from_utf8(b).ok()).and_then(CaretMove::step);
-            step.map_or(0, |(right, extending)| 1 + u8::from(right) + 2 * u8::from(extending))
-        });
-        fn loom_search_move(start:usize,length:usize,anchor:isize,forward:bool,extending:bool,neighbor:isize) -> Movement = Movement { location: start, length, head: start, anchor, moving: -1 }, {
-            let mut moving = -1;
-            let step = CaretMove::new(start..start.saturating_add(length), anchor.try_into().ok(), forward, extending, |index| {
-                moving = index as isize;
-                neighbor.try_into().ok()
-            });
-            Movement {
-                location: step.selection.start, length: step.selection.len(), head: step.head,
-                anchor: step.anchor.map_or(-1, |a| a as isize), moving,
-            }
-        };
-    }
-}
-
 control_calls! {
     fn loom_menu_route(stack:u64,code:u32,context:menu::Context,interacted:bool) -> menu::Route = menu::Route::default(), crate::menu_stack::route(stack,code,context,interacted);
 }
@@ -5079,29 +5030,6 @@ mod menu_exports {
         };
         fn loom_menu_stack_child(stack: u64, level: usize, row: isize, empty: bool, can_load: bool, keyboard: bool) -> Step = Step::NONE, menu_stack::child(stack, level, row, empty, can_load, keyboard);
         fn loom_menu_stack_loaded(stack: u64, level: usize, row: isize, arrival: Arrival) -> Step = Step::NONE, menu_stack::loaded(stack, level, row, arrival);
-    }
-}
-
-mod token_input {
-    use super::{ControlRect, guard};
-    use loom_runtime::controls::tokens::Caret;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Character { location: usize, length: usize }
-
-    control_calls! {
-        fn loom_token_forward(previous:isize,start:usize) -> bool = false, {
-            let mut caret = Caret::default();
-            caret.moved(usize::try_from(previous).ok().map(|p| p..p), start..start);
-            caret.forward
-        };
-        fn loom_token_character(forward:bool,start:usize,length:usize,focused:bool,count:usize) -> Character = Character::default(), {
-            let range = Caret { forward }.character(start..start.saturating_add(length), focused, count);
-            Character { location: range.start, length: range.len() }
-        };
-        fn loom_token_line(text:f64,width:f64,padding:f64) -> f64 = width, Caret::line_width(text, width, padding);
-        fn loom_token_offset(character:ControlRect,padding:f64,from:f64,width:f64,line:f64) -> f64 = from, Caret::offset(character.into(), padding, from, width, line);
     }
 }
 
