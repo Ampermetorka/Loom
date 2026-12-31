@@ -1,12 +1,11 @@
-use super::{Clipboard, Contents, report, wayland, window, x11};
-use safer_ffi::prelude::*;
+use super::{Board, Clipboard, Contents, wayland, window, x11};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     fs::File,
     io::{ErrorKind, Read, Write},
     os::unix::net::UnixStream,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -17,7 +16,8 @@ const SILENCE_LIMIT: usize = 2;
 const SEND_PATIENCE: Duration = Duration::from_secs(30);
 pub(super) const FORMAT_LIMIT: usize = 256;
 
-static CLIPBOARD: OnceLock<Bounded> = OnceLock::new();
+static CLIPBOARD: OnceLock<Arc<Bounded>> = OnceLock::new();
+static BOARD: OnceLock<Board> = OnceLock::new();
 
 thread_local! {
     static SILENCES: Cell<Option<usize>> = const { Cell::new(None) };
@@ -137,22 +137,30 @@ impl Clipboard for Bounded {
         self.clipboard.offer(contents)
     }
 
+    fn release(&self) {
+        self.clipboard.release();
+    }
+
     fn keep(&self) {
         self.clipboard.keep();
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Changes(pub(super) extern "C" fn(char_p::Raw));
+pub(super) struct Changes(pub(super) fn(&[String]));
 
 impl Changes {
     pub(super) fn publish(self, formats: &[String]) {
-        report(formats, self.0);
+        (self.0)(formats);
     }
 }
 
 pub(super) fn clipboard() -> Option<&'static dyn Clipboard> {
-    CLIPBOARD.get().map(|clipboard| clipboard as _)
+    CLIPBOARD.get().map(|clipboard| clipboard.as_ref() as _)
+}
+
+pub(super) fn board() -> Option<&'static Board> {
+    BOARD.get()
 }
 
 fn fits_within(current: usize, added: usize, limit: usize) -> bool {
@@ -212,9 +220,36 @@ pub(in crate::desktop) fn png(width: u32, height: u32, premultiplied: &[u8]) -> 
     Some(encoded)
 }
 
-pub(super) fn connect(changes: Changes) -> bool {
+fn on_change(formats: &[String]) {
+    if let Some(board) = BOARD.get() {
+        board.taken(formats.to_vec());
+    }
+}
+
+extern "C" fn flush_offer() {
+    if let Some(board) = BOARD.get() {
+        let _ = board.offer();
+    }
+}
+
+pub(super) fn connect(schedule: extern "C" fn(extern "C" fn())) -> bool {
+    if BOARD.get().is_some() {
+        return true;
+    }
+    let changes = Changes(on_change);
     let found = || wayland::connect(changes).or_else(|| x11::connect(changes)).or_else(|| window::connect(changes));
-    CLIPBOARD.get().is_some() || found().is_some_and(|clipboard| CLIPBOARD.set(Bounded::new(clipboard)).is_ok())
+    let Some(raw) = found() else {
+        return false;
+    };
+    let bounded = Arc::new(Bounded::new(raw));
+    let _ = CLIPBOARD.set(Arc::clone(&bounded));
+    let board = Board::unseeded(bounded, move || schedule(flush_offer));
+    if BOARD.set(board).is_ok()
+        && let Some(installed) = BOARD.get()
+    {
+        installed.seed_initial_formats();
+    }
+    BOARD.get().is_some()
 }
 
 #[cfg(test)]

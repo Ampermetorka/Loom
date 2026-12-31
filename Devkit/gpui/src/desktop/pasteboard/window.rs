@@ -62,7 +62,6 @@ fn join(changes: Changes, clipboard: Rc<dyn ClipboardFormats>) {
 mod tests {
     use super::*;
     use gpui::Task;
-    use safer_ffi::prelude::char_p;
     use std::{cell::Cell, time::Duration};
 
     type Formats = Vec<(String, Arc<[u8]>)>;
@@ -111,7 +110,7 @@ mod tests {
         thread_local! {
             static HEARD: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
         }
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             HEARD.with_borrow_mut(|heard| heard.push(Window.formats()));
         }
         assert!(!Window.offer(vec![("text/html".into(), b"early"[..].into())]));

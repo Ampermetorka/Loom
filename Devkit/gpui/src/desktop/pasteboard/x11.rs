@@ -301,7 +301,6 @@ pub fn connect(changes: Changes) -> Option<Box<dyn Clipboard>> {
 #[cfg(test)]
 mod tests {
     use super::{Changes, PATIENCE, Peer, connect, read_incr_chunk, read_within, take_property};
-    use safer_ffi::prelude::char_p;
     use std::{
         env, fs,
         sync::mpsc,
@@ -446,7 +445,7 @@ mod tests {
     #[test]
     #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
     fn formats_of_a_busy_program_arrive_until_somebody_else_copies() {
-        extern "C" fn changed(_: char_p::Raw) {}
+        fn changed(_: &[String]) {}
         assert_eq!(env::var("GPUI_TEST_ISOLATED_DISPLAY").unwrap(), env::var("DISPLAY").unwrap());
         let (busy, start, moment) = (copy("busy"), Instant::now(), Duration::from_millis(500));
         let clipboard = connect(Changes(changed)).unwrap();

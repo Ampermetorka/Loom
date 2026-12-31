@@ -6,8 +6,7 @@ import XCTest
 final class ClipboardTests: XCTestCase {
     func testAnotherProgramReturnsWhatWasCopied() throws {
         guard let folder = ProcessInfo.processInfo.environment["LOOM_CLIPBOARD_SMOKE"] else { throw XCTSkip("LOOM_CLIPBOARD_SMOKE is not set") }
-        let bus = try XCTUnwrap(HostClipboardBus.connect())
-        let board = DesktopPasteboard(bus: bus, encodePNG: HostClipboardBus.png, schedule: { $0() })
+        let board = try XCTUnwrap(HostPasteboard.connect(schedule: { $0() }))
         var turn = 0
         func exchange(_ format: String) throws {
             let count = board.changeCount
@@ -34,11 +33,10 @@ final class ClipboardTests: XCTestCase {
         XCTAssertTrue(board.setData(large, forType: .png))
         try exchange("image/png")
         XCTAssertEqual(board.data(forType: .png), large)
-        XCTAssertNil(bus.read("image/png", limit: large.count - 1))
-        XCTAssertNil(bus.read("image/gif", limit: large.count))
+        XCTAssertNil(board.data(forType: PlatformPasteboardType("com.compuserve.gif")))
 
         let before = descriptors()
-        for _ in 0..<100 { XCTAssertEqual(bus.read("image/png", limit: large.count)?.count, large.count) }
+        for _ in 0..<100 { XCTAssertEqual(board.data(forType: .png)?.count, large.count) }
         XCTAssertLessThanOrEqual(descriptors(), before)
 
         let picture = try XCTUnwrap(PlatformImage(width: 1, height: 1, pixels: PlatformPixels(premultipliedRGBA: Data([128, 0, 0, 128]))))

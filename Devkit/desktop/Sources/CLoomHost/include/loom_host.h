@@ -1179,6 +1179,7 @@ static inline bool loom_secrets_take(size_t index, uint8_t *_Nonnull data, size_
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPasteboardBytes;
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomPasteboardBuffer;
+#ifdef _WIN32
 void loom_pasteboard_formats(void (*_Nonnull found)(const char *_Nonnull formats));
 void loom_pasteboard_add(const char *_Nonnull format, LoomPasteboardBytes bytes);
 bool loom_pasteboard_offer(void);
@@ -1190,16 +1191,45 @@ static inline void loom_pasteboard_give(const char *_Nonnull format, const uint8
 static inline bool loom_pasteboard_take(uint8_t *_Nonnull data, size_t length) {
     return loom_pasteboard_result((LoomPasteboardBuffer){data, length});
 }
-#ifdef _WIN32
 enum { LOOM_PASTEBOARD_OVER = 0, LOOM_PASTEBOARD_TRY = 1, LOOM_PASTEBOARD_DONE = 2 };
 uint32_t loom_pasteboard_turn(bool cancelled);
 uint32_t loom_pasteboard_sequence(void);
 bool loom_pasteboard_replace(uint32_t sequence);
 #else
-bool loom_pasteboard_connect(void (*_Nonnull changed)(const char *_Nonnull formats));
-int64_t loom_pasteboard_png(uint32_t width, uint32_t height, LoomPasteboardBytes bytes);
-static inline int64_t loom_pasteboard_encode(uint32_t width, uint32_t height, const uint8_t *_Nonnull data, size_t length) {
-    return loom_pasteboard_png(width, height, (LoomPasteboardBytes){data, length});
+typedef struct {
+    int64_t change_count;
+    int64_t available;
+    bool has_string;
+    bool can_read_image;
+} LoomPasteboardState;
+typedef void (*LoomPasteboardOffer)(void);
+typedef void (*LoomPasteboardFound)(LoomPasteboardBytes bytes);
+bool loom_pasteboard_connect(void (*_Nonnull schedule)(LoomPasteboardOffer _Nonnull offer));
+LoomPasteboardState loom_pasteboard_query(LoomPasteboardBytes wanted, LoomPasteboardFound _Nullable items);
+bool loom_pasteboard_read(const char *_Nonnull kind, bool text, LoomPasteboardFound _Nonnull found);
+int64_t loom_pasteboard_declare(LoomPasteboardBytes types, bool replace);
+bool loom_pasteboard_set(const char *_Nonnull kind, bool has_data, LoomPasteboardBytes bytes);
+bool loom_pasteboard_write(LoomPasteboardBytes files, LoomPasteboardBytes png);
+bool loom_pasteboard_png(uint32_t width, uint32_t height, LoomPasteboardBytes bytes, LoomPasteboardFound _Nonnull found);
+static inline LoomPasteboardState loom_pasteboard_query_bytes(const uint8_t *_Nullable data, size_t length, LoomPasteboardFound _Nullable items) {
+    static const uint8_t empty = 0;
+    return loom_pasteboard_query((LoomPasteboardBytes){data && length ? data : &empty, data ? length : 0}, items);
+}
+static inline int64_t loom_pasteboard_declare_bytes(const uint8_t *_Nullable data, size_t length, bool replace) {
+    static const uint8_t empty = 0;
+    return loom_pasteboard_declare((LoomPasteboardBytes){data && length ? data : &empty, data ? length : 0}, replace);
+}
+static inline bool loom_pasteboard_set_bytes(const char *_Nonnull kind, bool has_data, const uint8_t *_Nullable data, size_t length) {
+    static const uint8_t empty = 0;
+    return loom_pasteboard_set(kind, has_data, (LoomPasteboardBytes){data && length ? data : &empty, data ? length : 0});
+}
+static inline bool loom_pasteboard_write_bytes(const uint8_t *_Nullable files, size_t files_length, const uint8_t *_Nullable png, size_t png_length) {
+    static const uint8_t empty = 0;
+    return loom_pasteboard_write((LoomPasteboardBytes){files && files_length ? files : &empty, files ? files_length : 0},
+                                 (LoomPasteboardBytes){png && png_length ? png : &empty, png ? png_length : 0});
+}
+static inline bool loom_pasteboard_encode(uint32_t width, uint32_t height, const uint8_t *_Nonnull data, size_t length, LoomPasteboardFound _Nonnull found) {
+    return loom_pasteboard_png(width, height, (LoomPasteboardBytes){data, length}, found);
 }
 #endif
 #endif

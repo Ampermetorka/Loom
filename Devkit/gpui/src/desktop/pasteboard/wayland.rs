@@ -303,7 +303,6 @@ pub fn connect(changes: Changes) -> Option<Box<dyn Clipboard>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use safer_ffi::prelude::char_p;
     use std::{
         io::{Read, Write},
         os::unix::net::UnixStream,
@@ -357,7 +356,7 @@ mod tests {
     }
 
     fn found<const N: usize>(offered: [&'static str; N]) -> Vec<String> {
-        extern "C" fn changed(_: char_p::Raw) {}
+        fn changed(_: &[String]) {}
         let (client, server) = UnixStream::pair().unwrap();
         thread::spawn(move || compositor(server, &offered));
         let connection = wayland_client::Connection::from_socket(client).unwrap();
@@ -437,7 +436,7 @@ mod tests {
         };
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -555,7 +554,7 @@ mod tests {
     }
 
     fn run_script(
-        changed: extern "C" fn(char_p::Raw),
+        changed: fn(&[String]),
         before_cancel: &'static [Step],
         after_cancel: &'static [Step],
     ) -> (Box<dyn Clipboard>, std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
@@ -585,7 +584,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -600,7 +599,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -624,7 +623,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -640,7 +639,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -656,7 +655,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -673,7 +672,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         PUBLISHED.store(0, Ordering::SeqCst);
@@ -847,7 +846,7 @@ mod tests {
         manager_iface: &'static str,
         connect_fn: fn(&wayland_client::Connection, Changes) -> Option<Box<dyn Clipboard>>,
         published: &'static std::sync::atomic::AtomicUsize,
-        changed: extern "C" fn(char_p::Raw),
+        changed: fn(&[String]),
     ) {
         use std::sync::{Arc, atomic::Ordering, mpsc};
         use std::time::Duration;
@@ -994,7 +993,7 @@ mod tests {
     fn ext_globals_destroy_release_and_rebind() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         verify_globals_lifecycle("ext_data_control_manager_v1", ext::connect, &PUBLISHED, changed);
@@ -1004,7 +1003,7 @@ mod tests {
     fn wlr_globals_destroy_release_and_rebind() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn changed(_: char_p::Raw) {
+        fn changed(_: &[String]) {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         verify_globals_lifecycle("zwlr_data_control_manager_v1", wlr::connect, &PUBLISHED, changed);

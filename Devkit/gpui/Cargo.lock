@@ -3218,6 +3218,7 @@ dependencies = [
  "gpui_renderer_wgpu",
  "icu_properties",
  "icu_segmenter",
+ "idna",
  "image",
  "jiff",
  "linuxvideo",

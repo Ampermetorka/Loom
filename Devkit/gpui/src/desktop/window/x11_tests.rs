@@ -298,12 +298,14 @@ fn a_window_opens_with_the_chosen_icon_and_gives_it_back() {
 }
 
 fn quit_with_a_copy(manager: &Desktop, answers: bool) -> (Option<Vec<u8>>, Duration) {
-    extern "C" fn changed(_: safer_ffi::prelude::char_p::Raw) {}
+    extern "C" fn schedule(offer: extern "C" fn()) {
+        offer();
+    }
     let (connection, atoms) = (&manager.connection, &manager.atoms);
     let own = connection.generate_id().unwrap();
     connection.create_window(0, own, manager.root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new()).unwrap().check().unwrap();
     connection.set_selection_owner(own, atoms.CLIPBOARD_MANAGER, CURRENT_TIME).unwrap().check().unwrap();
-    assert!(pasteboard::loom_pasteboard_connect(changed));
+    assert!(pasteboard::loom_pasteboard_connect(schedule));
     thread::scope(|scope| {
         let keeper = scope.spawn(|| {
             let end = Instant::now() + PATIENCE;
@@ -328,8 +330,8 @@ fn quit_with_a_copy(manager: &Desktop, answers: bool) -> (Option<Vec<u8>>, Durat
             None
         });
         let closed = run("Keep", |_, _| {
-            pasteboard::loom_pasteboard_add(c"UTF8_STRING".into(), CELL.as_bytes().into());
-            assert!(pasteboard::loom_pasteboard_offer());
+            assert!(pasteboard::loom_pasteboard_declare((&[][..]).into(), true) > 0);
+            assert!(pasteboard::loom_pasteboard_set(c"public.utf8-plain-text".into(), true, CELL.as_bytes().into()));
             Instant::now()
         });
         let took = closed.elapsed();
