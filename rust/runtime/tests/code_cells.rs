@@ -112,6 +112,16 @@ fn cells_have_the_translated_name() {
 }
 
 #[test]
+fn a_blank_translation_keeps_each_digit_position_audible() {
+    for blank in ["", "  ", "\u{200b}\t"] {
+        let page = open(&[("VoiceOver.Common.DigitOf", blank)]);
+        let code = cells(&page, 0);
+        assert_eq!(code.items[0].label, "Digit 1 of 4");
+        assert_eq!(code.items[3].label, "Digit 4 of 4");
+    }
+}
+
+#[test]
 fn the_edited_cell_is_the_focused_one_and_the_row_is_not() {
     let mut page = open(&[]);
     for (text, caret, focused) in [("12", 2, 2), ("12", 0, 0), ("1234", 4, 3), ("1234", 3, 3)] {

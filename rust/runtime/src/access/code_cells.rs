@@ -43,7 +43,10 @@ pub fn code_cells(session: &Session<'_>, page: &PageLayout, node: &AccessNode) -
     let entry = entry(session, page, node.instance, node.element)?;
     let (key, fallback) = ("VoiceOver.Common.DigitOf", "Digit %d of %d");
     let translation = session.translated_text(key);
-    let format = translation.as_deref().filter(|&name| name != key).unwrap_or(fallback);
+    let format = translation
+        .as_deref()
+        .filter(|&name| name != key && !super::trim(name).is_empty())
+        .unwrap_or(fallback);
     let size = page.layout.tree.n(node.element).frame;
     let count = page.layout.tree.style(node.element).columns.max(1);
     let places = Places::new(Frame { x: 0., y: 0., ..size }, count);
