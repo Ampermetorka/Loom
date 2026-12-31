@@ -590,9 +590,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     package func attachmentLayer(id: String) -> LoomPlatformLayer? {
-        guard let layers = namedLayers(id: id), layers.count == 1 else { return nil }
-        return layers.first
+        let layers = attachmentLayers(id: id)
+        return layers.count == 1 ? layers[0] : nil
     }
+    package func attachmentLayers(id: String) -> [LoomPlatformLayer] { namedLayers(id: id) ?? [] }
 
     package func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage? {
         let scale = scale ?? text.scale
