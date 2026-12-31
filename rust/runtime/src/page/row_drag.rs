@@ -13,6 +13,7 @@ use crate::{
     identity::InstanceId,
     layout::{
         page::{PageLayout, TextHost},
+        rows::known,
         style::flag,
         tree::{Kind, NIL, Tree, bit},
     },
@@ -21,7 +22,10 @@ use crate::{
     values::{Error, Result},
 };
 use loom_motion::{Curve, slide_curve};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    cmp::Ordering,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
 
 const HOLD: f64 = 0.35;
 
@@ -651,7 +655,17 @@ impl Page<'_> {
             if drag.mode.grid {
                 rows.cell_at(crate::layout::tree::Point { x: point.x, y: point.y })
             } else {
-                rows.index_at(if drag.mode.horizontal { point.x } else { point.y })
+                let at = if drag.mode.horizontal { point.x } else { point.y };
+                rows.index_at(at).map(|found| {
+                    let height = |i: usize| rows.heights.get(i).map(|&h| known(h, rows.resolved_estimate())).unwrap_or_default();
+                    let (held, spare) = (height(hole), height(found) - height(hole));
+                    let into = at - rows.offsets[found];
+                    match found.cmp(&hole) {
+                        Ordering::Greater if into < spare => found - 1,
+                        Ordering::Less if spare > 0. && into >= held => found + 1,
+                        _ => found,
+                    }
+                })
             }
         });
         let Some(found) = found else { return Ok(None) };

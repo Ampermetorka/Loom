@@ -246,3 +246,47 @@ fn a_header_condition_on_the_index_uses_the_new_positions() {
         assert_eq!(view.current().sticky, sticky);
     }
 }
+
+#[test]
+fn a_row_held_over_a_taller_row_of_a_list_trades_places_once() {
+    let open = |heights: [i64; 3], at: f64| {
+        let mut stage = super::stage::Stage::open(r#"
+            state rows = []
+            ScrollView {
+                List(spacing: 0) {
+                    for r in rows key r.id {
+                        Image("p\(r.id)").fillWidth().frame(height: r.h)
+                    }.onMove { emit("moved", from, to) }
+                }
+            }.fillWidth().fillHeight()
+        "#);
+        let rows: Vec<_> = heights.iter().enumerate().map(|(id, &h)| [("id", Input::Int(id as i64)), ("h", Input::Int(h))]).collect();
+        let records: Vec<_> = rows.iter().map(|row| Input::Record(row)).collect();
+        stage.draw(0., &[("rows", Input::List(&records))]);
+        stage.press([50., at]);
+        stage
+    };
+    let drag = |stage: &mut super::stage::Stage, y: i64, row: &str| {
+        stage.touch(6, [50., y as f64], &[Input::Double(4.)]);
+        for _ in 0..2 {
+            stage.draw(stage.time + 0.5, &[]);
+        }
+        stage.pictures()[row].y
+    };
+    let mut down = open([57, 70, 57], 5.);
+    for y in 40..90 {
+        assert_eq!(drag(&mut down, y, "p1"), if y < 70 { 57. } else { 0. }, "down to {y}");
+    }
+    drag(&mut down, 75, "p1");
+    assert_eq!(down.release([50., 75.]), ["moved 0 1"]);
+    let mut up = open([70, 57, 57], 75.);
+    for y in (40..72).rev() {
+        assert_eq!(drag(&mut up, y, "p0"), if y >= 57 { 0. } else { 57. }, "up to {y}");
+    }
+    drag(&mut up, 5, "p0");
+    assert_eq!(up.release([50., 5.]), ["moved 1 0"]);
+    let mut past = open([57, 57, 70], 5.);
+    assert_eq!((drag(&mut past, 120, "p1"), drag(&mut past, 121, "p2")), (0., 114.));
+    drag(&mut past, 62, "p2");
+    assert_eq!(past.release([50., 62.]), ["moved 0 1"]);
+}
