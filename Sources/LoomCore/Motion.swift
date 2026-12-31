@@ -226,7 +226,7 @@ public struct LoomKeyframes: Hashable {
     }
 }
 
-public struct LoomTimingCurve {
+public struct LoomTimingCurve: Equatable {
     private static let points = (["linear"] + LoomTiming.names.dropFirst()).map { loom_curve_name($0, $0.utf8.count, true) }
     @usableFromInline let x1: Double, y1: Double, x2: Double, y2: Double
 

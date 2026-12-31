@@ -1,2 +1,1 @@
-mod sampling;
 mod wallpaper;

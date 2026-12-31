@@ -1,32 +1,29 @@
-import CLoomBridge
 import Foundation
 
 public struct LoomKeyframeSegments: Equatable {
     public let keys: [Double]
-    private let curves: [Float]
+    private let curves: [LoomTimingCurve]
     private let ordered: Bool
 
-    public static func == (a: Self, b: Self) -> Bool { a.keys == b.keys && a.curves == b.curves }
-
     public init(count: Int, in k: LoomKeyframes, named name: String? = nil) {
-        let supplied = k.times(for: count)
-        let last = Double(max(1, count - 1))
+        let supplied = k.times(for: count), last = Double(max(1, count - 1))
         keys = supplied ?? (0..<max(0, count)).map { Double($0) / last }
         ordered = supplied.map { zip($0, $0.dropFirst()).allSatisfy(<=) } ?? true
-        curves = LoomSegmentCurves(k).selected(for: name).flatMap { timing -> [Float] in
-            let c = LoomTimingCurve(timing)
-            return [Float(c.x1), Float(c.y1), Float(c.x2), Float(c.y2)]
-        }
+        curves = LoomSegmentCurves(k).selected(for: name).map(LoomTimingCurve.init)
     }
 
     public func sample(at progress: Double) -> (from: Int, to: Int, fraction: Double)? {
-        guard !keys.isEmpty else { return nil }
-        let part = sample([], progress)
-        return (part.from, part.to, part.fraction)
-    }
-
-    fileprivate func sample(_ values: [Double], _ progress: Double) -> LoomSamplingPart {
-        loom_sampling_part(keys, keys.count, ordered, curves, curves.count, values, values.count, progress)
+        guard let first = keys.first, let last = keys.last else { return nil }
+        let end = keys.count - 1
+        if !(progress >= first) { return (0, 0, 0) }
+        if !(progress < last) { return (end, end, 0) }
+        var low = 1, high = end
+        if ordered && end > 17 {
+            while low < high { let mid = low + (high - low) / 2; if progress >= keys[mid] { low = mid + 1 } else { high = mid } }
+        } else { low = (1..<end).first { !(progress >= keys[$0]) } ?? end }
+        let index = low - 1, start = keys[index], stop = keys[low]
+        let raw = stop > start ? (progress - start) / (stop - start) : 1
+        return (index, low, curves.isEmpty ? raw : curves[min(index, curves.count - 1)].value(at: raw))
     }
 }
 
@@ -36,12 +33,13 @@ public struct LoomKeyframeTrack {
     private let segments: LoomKeyframeSegments
 
     public init(_ values: [Double], in k: LoomKeyframes, named name: String? = nil) {
-        self.values = values
-        segments = LoomKeyframeSegments(count: values.count, in: k, named: name)
+        (self.values, segments) = (values, LoomKeyframeSegments(count: values.count, in: k, named: name))
     }
 
     public func value(at progress: Double) -> Double {
-        segments.sample(values, progress).value
+        guard let part = segments.sample(at: progress), part.to < values.count else { return values.last ?? 0 }
+        let start = values[part.from]
+        return part.from == part.to ? start : start + (values[part.to] - start) * part.fraction
     }
 }
 
