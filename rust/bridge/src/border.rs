@@ -539,20 +539,6 @@ extern "C" fn loom_mixer_render(source: usize, samples: *mut f32, count: usize) 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_spelling_open(
-    affixes: *const u8,
-    affixes_length: usize,
-    words: *const u8,
-    words_length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(affixes, affixes_length, |affixes| {
-            lend(words, words_length, |words| spelling::open(affixes, words))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_spelling_check(
     speller: u64,
     text: *const u16,
@@ -3991,9 +3977,7 @@ mod spelling_tests {
     #[test]
     fn spelling_c_entry_points_refuse_null_and_round_trip() {
         let (aff, dic) = (b"SET UTF-8\nTRY aehlorstw\n", b"2\nhello\nworld\n");
-        assert_eq!(loom_spelling_open(null(), 0, dic.as_ptr(), dic.len()).state, REFUSED);
-        assert_eq!(loom_spelling_open(aff.as_ptr(), aff.len(), null(), 0).state, REFUSED);
-        let opened = loom_spelling_open(aff.as_ptr(), aff.len(), dic.as_ptr(), dic.len());
+        let opened = spelling::given(aff, dic);
         assert_eq!(opened.state, DONE);
 
         let word: Vec<u16> = "wrold".encode_utf16().collect();

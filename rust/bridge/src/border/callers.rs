@@ -78,7 +78,7 @@ fn numbers_are_the_whole_words_of_the_bytes() {
 
 #[test]
 fn answers_of_many_threads_stay_apart() {
-    let opened = loom_spelling_open(b"SET UTF-8\n".as_ptr(), 10, b"1\nhello\n".as_ptr(), 8).id;
+    let opened = spelling::given(b"SET UTF-8\n", b"1\nhello\n").id;
     assert_eq!(checked(opened, "word ")[6..], [0, 4]);
     std::thread::scope(|scope| {
         for thread in 0..8 {
@@ -167,10 +167,10 @@ fn blur_stops_arrive_as_ordered_location_and_alpha_pairs() {
 fn dictionary_open_check_and_free_cross_the_border_cleanly() {
     let affixes = "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n".as_bytes();
     let list = "2\nhello\nworld/S\n".as_bytes();
-    let opened = loom_spelling_open(affixes.as_ptr(), affixes.len(), list.as_ptr(), list.len());
+    let opened = spelling::given(affixes, list);
     assert_eq!((opened.length, opened.state, opened.reason), (0, DONE, 0));
     let bad = "SET KLINGON\n".as_bytes();
-    assert!(is_refused(loom_spelling_open(bad.as_ptr(), bad.len(), list.as_ptr(), list.len())));
+    assert!(is_refused(spelling::given(bad, list)));
     let text = "hello worlds wrold world-wrold привет";
     assert_eq!(checked(opened.id, text), [1, 0, 0, 37, u32::MAX, u32::MAX, 13, 18, 25, 30]);
     let wrold = "wrold".encode_utf16().collect::<Vec<u16>>();

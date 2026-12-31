@@ -15,12 +15,12 @@ final class FieldSpellingTests: DesktopTextTestCase {
 
     private func checker(work: @escaping LoomSpellingChecker.Work = { find, done in done(find()) }, _ asked: @escaping () -> Void = {}) throws -> LoomSpellingChecker {
         var isReady = false
-        return try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n") { find, done in
+        return try dictionaryChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n") { find, done in
             asked()
             if isReady { return work(find, done) }
             isReady = true
             done(find())
-        })
+        }
     }
 
     private func open(_ modifiers: String = ".lineLimit(5)", speller: LoomSpellingChecker? = nil, width: String = "width: 400, ") throws -> (Screen, TypedField) {
@@ -182,7 +182,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
     }
 
     func testWithoutADictionaryAPastedTextAsksForNoFrames() throws {
-        let (screen, field) = try open(speller: LoomSpellingChecker(affixes: "SET UTF-8\n", words: "1\nпривет\n"))
+        let (screen, field) = try open(speller: dictionaryChecker(affixes: "SET UTF-8\n", words: "1\nпривет\n", language: "ru_RU"))
         screen.paste(String(repeating: "hello wrold ", count: 5_000))
         for _ in 0..<3 { draw(screen) }
         XCTAssertFalse(field.spelling.waits(in: try XCTUnwrap(field.spelled).seen))
@@ -519,7 +519,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
 
     func testTheMenuKeepsItsLastRowInsideASmallWindow() throws {
         let words = (0..<20).map { "wa\(String(UnicodeScalar(UInt8(97 + $0))))d" }.joined(separator: "\n")
-        Screen.speller = try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY abcdefghijklmnopqrst\n", words: "20\n\(words)\n"))
+        Screen.speller = try dictionaryChecker(affixes: "SET UTF-8\nTRY abcdefghijklmnopqrst\n", words: "20\n\(words)\n")
         let small = CGSize(width: 300, height: 360)
         let screen = try Screen(document: LoomCompiler.compile("TextField(\"Message\").id(\"name\").lineLimit(5).frame(width: 300, height: 90)"), title: "", size: small, state: [:])
         screen.frame(small, scale: 1, time: 0)

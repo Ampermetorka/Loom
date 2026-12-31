@@ -1,19 +1,16 @@
 #![forbid(unsafe_code)]
 
 use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep};
-use loom_spelling::{Dictionary, QuoteMarks, Script, Speller, Surroundings, SystemChecker, Turn};
+use loom_spelling::{QuoteMarks, Script, Speller, Surroundings, SystemChecker, Turn};
 use std::{sync::Arc, thread};
 
 pub fn open_speller(system: Option<Arc<dyn SystemChecker>>) -> u64 {
     keep(|_| 0, || Some(Speller::new(Surroundings::current(), system))).id
 }
 
-pub(crate) fn open(affixes: Option<&[u8]>, words: Option<&[u8]>) -> LoomBridgeAnswer {
-    keep(|_| 0, || {
-        let mut lines = words?.split(|&byte| byte == b'\n').map(String::from_utf8_lossy);
-        let script = lines.find_map(|line| line.encode_utf16().find_map(Script::of))?;
-        Some(Speller::of(script, Dictionary::read(affixes?, words?)?))
-    })
+#[cfg(test)]
+pub(crate) fn given(affixes: &[u8], words: &[u8]) -> LoomBridgeAnswer {
+    keep(|_| 0, || Some(Speller::of(Script::Latin, loom_spelling::Dictionary::read(affixes, words)?)))
 }
 
 pub(crate) fn check(speller: u64, text: Option<&[u16]>, turn: &Turn, waits: bool) -> LoomBridgeAnswer {
@@ -141,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_speller_loads_checks_suggests_and_accepts() {
-        let opened = open(Some(b"SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n"), Some(b"3\nhello\nworld/S\nthe\n"));
+        let opened = given(b"SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", b"3\nhello\nworld/S\nthe\n");
         let (speller, text) = (opened.id, units("hello worlds wrold world-wrold \u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}"));
         let none = u32::MAX;
         let whole = |waits| take(check(speller, Some(&text), &Turn::whole(&text), waits));
@@ -162,18 +159,5 @@ mod tests {
             assert_eq!(answer.state, REFUSED);
         }
         assert_ne!(opened.state, FAILED);
-    }
-
-    #[test]
-    fn what_cannot_be_read_is_refused() {
-        for (affixes, words) in [(None, Some(&b"1\nhello\n"[..])), (Some(&b"SET UTF-8\n"[..]), None), (Some(b"SET KLINGON\n"), Some(b"1\nhello\n")), (Some(b""), Some(b"1\n12\n"))] {
-            assert_eq!(open(affixes, words).state, REFUSED);
-        }
-        let mut largest = vec![b' '; Dictionary::LARGEST_WORD_FILE];
-        largest[..7].copy_from_slice(b"1\nhello");
-        let opened = open(Some(b"SET UTF-8\n"), Some(&largest));
-        assert!(opened.state == DONE && free(opened.id));
-        largest.push(b' ');
-        assert_eq!(open(Some(b"SET UTF-8\n"), Some(&largest)).state, REFUSED);
     }
 }

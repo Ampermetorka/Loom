@@ -7,7 +7,16 @@ import LoomSpelling
 @testable import LoomUI
 import XCTest
 
-final class EditorSpellingTests: XCTestCase {
+final class PortableEditorSpellingTests: XCTestCase {
+    private struct Random: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state ^ (state >> 29)
+        }
+    }
+
     private let window = LoomViewWindow(size: CGSize(width: 300, height: 200))
     private var view: LoomView!
     private var editor: LoomTypesetEditor!
@@ -27,7 +36,7 @@ final class EditorSpellingTests: XCTestCase {
     }
 
     private func checker(_ work: LoomSpellingChecker.Work? = nil) throws -> LoomSpellingChecker {
-        try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n", work: work))
+        try dictionaryChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n", work: work)
     }
 
     private func use(_ speller: LoomSpellingChecker) {
@@ -123,7 +132,7 @@ final class EditorSpellingTests: XCTestCase {
 
     func testDotsPaintedAfterEditsEqualAFreshPicture() {
         func pixels() -> [[UInt8]] { page.contextPaintLayers(visible: page.bounds).compactMap { $0.picture.flatMap(LoomBitmap.packedRows) } }
-        var random = TextEditorSample.Random(state: 104_729)
+        var random = Random(state: 104_729)
         for step in 0..<80 {
             editor.select(NSRange(location: Int.random(in: 0...editor.length, using: &random), length: 0))
             if step % 4 == 3 {

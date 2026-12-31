@@ -422,6 +422,7 @@ fn old_encodings() {
     let dict = Dictionary::read(&affixes, &words).expect("valid KOI8-R dictionary");
     check(&dict, "лампа лампы Лампа", "лампу");
     assert!(Dictionary::read(b"SET ISCII-DEVANAGARI\n", &words).is_none());
+    assert!(Dictionary::read(b"SET KLINGON\n", b"1\nhello\n").is_none());
     let latin = Dictionary::read(&[], &[0x31, 0x0A, 0x63, 0x61, 0x66, 0xE9, 0x0A])
         .expect("valid Latin-1 dictionary");
     check(&latin, "café Café", "cafe");

@@ -15,17 +15,9 @@ public final class LoomSpellingChecker {
     private let speller: LoomBridgeObject
     private let work: Work?
 
-    private init(_ speller: LoomBridgeObject, _ work: Work?) { (self.speller, self.work) = (speller, work) }
-
-    public convenience init?(_ id: UInt64, work: Work? = nil) {
+    public init?(_ id: UInt64, work: Work? = nil) {
         guard let speller = try? LoomBridgeObject(LoomBridgeAnswer(id: id, length: 0, state: LOOM_BRIDGE_DONE)) else { return nil }
-        self.init(speller, work)
-    }
-
-    public convenience init?(affixes: String, words: String, work: Work? = nil) {
-        let (affixes, words) = (Array(affixes.utf8), Array(words.utf8))
-        guard let speller = try? LoomBridgeObject(loom_spelling_open(affixes, affixes.count, words, words.count)) else { return nil }
-        self.init(speller, work)
+        (self.speller, self.work) = (speller, work)
     }
 
     public func misspellings(in text: String) -> [Range<Int>] {
