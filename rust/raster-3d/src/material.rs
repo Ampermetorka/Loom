@@ -2,7 +2,10 @@ use crate::{Coverage, Frame, Projected, ShadowMap, Surface, Triangle, Wrap, math
 
 pub(crate) fn opacity(v: [&Projected; 3], surface: &Surface, weight: [f32; 3]) -> f32 {
     let w = shares(weight);
-    let own = dot(v.map(|p| p.color[3]), w).min(1.);
+    let [a, b, c] = v.map(|p| p.color[3]);
+    // Rounded weights can move a constant alpha to either side of an exact mask cutoff.
+    let constant_mask = matches!(surface.coverage, Coverage::Mask(_)) && a == b && b == c;
+    let own = if constant_mask { a } else { dot([a, b, c], w) }.min(1.);
     if let Some(texture) = &surface.texture {
         own * texture.sample(interpolate(v.map(|p| p.uv), w), surface.wrap)[3]
     } else {
