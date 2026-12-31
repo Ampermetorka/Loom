@@ -199,6 +199,7 @@ pub struct Tiles {
     dirty: Vec<usize>,
     codes: Option<CodeTable>,
     blocked: Option<Vec<u8>>,
+    planned: HashMap<(usize, Cell), u32>,
     triggers: Triggers,
     physics_scale: Option<f32>,
     cache: Cache,
@@ -236,6 +237,7 @@ impl Tiles {
             dirty: (0..n).collect(),
             codes: None,
             blocked: None,
+            planned: HashMap::new(),
             triggers: Triggers::default(),
             physics_scale: None,
             cache: Cache::default(),
@@ -310,8 +312,43 @@ impl Tiles {
         self.slots.get(index).map_or(0, |slot| slot.change)
     }
     pub fn tile(&self, p: Point, layer: Option<&str>) -> Option<u32> {
-        let (i, [x, y]) = self.hit(p, layer)?;
-        Some(self.map.layers[i].gid(x as i64, y as i64) & GID_MASK)
+        let (i, cell) = self.hit(p, layer)?;
+        let [x, y] = cell.map(i64::from);
+        let planned = self.planned.get(&(i, cell)).copied();
+        Some(planned.unwrap_or_else(|| self.map.layers[i].gid(x, y)) & GID_MASK)
+    }
+    pub fn plan(&mut self, p: Point, layer: Option<&str>, gid: u32) -> bool {
+        let Some(place) = self.hit(p, layer) else {
+            return false;
+        };
+        self.planned.insert(place, gid);
+        true
+    }
+    pub fn forget(&mut self) {
+        self.planned.clear();
+    }
+    fn swap_planned(&mut self) {
+        let mut planned = std::mem::take(&mut self.planned);
+        for (&(i, cell), gid) in &mut planned {
+            let [x, y] = cell.map(i64::from);
+            let kept = self.map.layers[i].gid(x, y);
+            self.map.set_gid(i, x, y, std::mem::replace(gid, kept));
+            self.refresh_blocked(i, cell);
+        }
+        self.planned = planned;
+    }
+    fn refresh_blocked(&mut self, layer: usize, cell: Cell) {
+        let [x, y] = cell.map(i64::from);
+        if let Some(blocked) = &mut self.blocked
+            && self.map.layers[layer].collides
+            && let Some(v) = blocked.get_mut((y * self.map.width + x) as usize)
+        {
+            *v = if self.map.cell_blocks_path(x, y) {
+                BLOCKED
+            } else {
+                0
+            };
+        }
     }
     pub fn edit(&mut self, p: Point, layer: Option<&str>, gid: u32) -> bool {
         let Some((i, cell)) = self.hit(p, layer) else {
@@ -331,16 +368,7 @@ impl Tiles {
             self.slots[k].dirty = true;
             self.dirty.push(k);
         }
-        if let Some(blocked) = &mut self.blocked
-            && self.map.layers[i].collides
-            && let Some(v) = blocked.get_mut((y * self.map.width + x) as usize)
-        {
-            *v = if self.map.cell_blocks_path(x, y) {
-                BLOCKED
-            } else {
-                0
-            };
-        }
+        self.refresh_blocked(i, cell);
         true
     }
     pub fn release(&mut self, world: &mut impl Physics) {
@@ -573,6 +601,7 @@ impl Paths {
     ) -> Option<&[Point]> {
         let from = t.layout.cell(a)?;
         let to = t.layout.cell(b)?;
+        t.swap_planned();
         let grid = t.blocked.get_or_insert_with(|| {
             let mut blocked = t.map.blocked_grid();
             for v in &mut blocked {
@@ -587,7 +616,7 @@ impl Paths {
         } else {
             1 << 20
         };
-        if !self.finder.find_path(
+        let found = self.finder.find_path(
             t.map.width,
             t.map.height,
             grid,
@@ -597,7 +626,9 @@ impl Paths {
             true,
             budget,
             &mut self.cells,
-        ) {
+        );
+        t.swap_planned();
+        if !found {
             return None;
         }
         self.points.clear();

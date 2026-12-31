@@ -1477,6 +1477,12 @@ impl<'a> Turn<'a, '_> {
                         if name == "time.cancelAwaits" && args.is_empty() {
                             self.cancel_awaits();
                         }
+                        if name == "p2d.setTile"
+                            && let Some(link) = &self.hosts.game_queries
+                            && let Ok(game) = link.lock()
+                        {
+                            game.plan(&args, Values { constants: &self.doc.constants, arena: &self.state.arena });
+                        }
                     }
                     #[cfg(feature = "probe")]
                     let clock_order = self.next_clock_order()?;
@@ -3108,6 +3114,9 @@ impl<'a> Session<'a> {
             true => self.play(&mut turn, events, leaving, prior),
             false => self.build_tree(&mut turn, prior, true),
         };
+        if let Some(link) = &self.hosts.game_queries && let Ok(game) = link.lock() {
+            game.forget();
+        }
         turn.budget.swap_calls_with(calls);
         outcome
     }

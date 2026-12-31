@@ -152,6 +152,26 @@ fn testTileEditsRefreshAlreadyComputedPaths() {
     assert_eq!(path(&mut maps, &mut paths), Some(original));
 }
 #[test]
+fn a_planned_tile_answers_queries_until_it_is_forgotten() {
+    let mut maps = [tiles(board(3, 1, 8))];
+    let mut paths = Paths::default();
+    let mut path = |m: &mut [Tiles]| {
+        paths
+            .path(m, [4., 4.], [20., 4.], true, Trust::Untrusted)
+            .map(<[_]>::to_vec)
+    };
+    let change = maps[0].change(0);
+    assert!(!maps[0].plan([400., 4.], None, 1));
+    assert!(maps[0].plan([12., 4.], None, 1));
+    assert_eq!(maps[0].tile([12., 4.], None), Some(1));
+    assert_eq!(path(&mut maps), None);
+    assert_eq!(maps[0].map().layers[0].gid(1, 0), 0);
+    maps[0].forget();
+    assert_eq!(maps[0].tile([12., 4.], None), Some(0));
+    assert!(path(&mut maps).is_some());
+    assert_eq!(maps[0].change(0), change);
+}
+#[test]
 fn testTileEditsRefreshPathsAcrossCollidingLayers() {
     let mut m = board(4, 1, 8);
     m.layers[0].name = "floor".into();

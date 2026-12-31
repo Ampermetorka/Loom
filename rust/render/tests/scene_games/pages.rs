@@ -121,6 +121,24 @@ fn the_pathfinding_page_finds_a_route() {
 }
 
 #[test]
+fn a_wall_built_by_a_click_turns_the_route_at_once() {
+    let bytes = compile(gallery!("gamecore-pathfinding"));
+    let mut game = Game::sized(&bytes, Trust::User, 720., 600.);
+    let mut arguments = numbers(&[24., 24., 440., 140.]);
+    arguments.push(Input::Bool(true));
+    let before = game.ask("p2d.path", &arguments);
+    let corner = &before.list()[1];
+    let click = [0, 1].map(|i| corner.list()[i].number());
+    game.set("build", Input::Bool(true));
+    game.send("tap", &numbers(&click));
+    let built = game.ask("p2d.path", &arguments);
+    assert_ne!(built, before);
+    assert_eq!(game.state("route"), built);
+    game.send("tap", &numbers(&click));
+    assert_eq!(game.state("route"), before);
+}
+
+#[test]
 fn the_hero_of_the_character_page_climbs_the_stairs() {
     let bytes = compile(gallery!("physics-character-3d"));
     let mut game = Game::sized(&bytes, Trust::User, 600., 600.);

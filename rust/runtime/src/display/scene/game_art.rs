@@ -114,6 +114,17 @@ pub(crate) struct GameQueries {
     pub(super) simulations: std::sync::Weak<std::sync::Mutex<super::physics::Simulations>>,
 }
 
+fn tile_edit<'a>(args: &[Value], values: crate::values::Values<'a>) -> Option<([f64; 2], u32, Option<&'a str>)> {
+    let [x, y, gid, extra @ ..] = args else { return None };
+    let gid = values.integer(*gid).and_then(|n| u32::try_from(n).ok())?;
+    let layer = match extra {
+        [Value::String(id)] => values.string(*id).ok(),
+        [] => None,
+        _ => return None,
+    };
+    Some(([values.double(*x)?, values.double(*y)?], gid, layer))
+}
+
 impl GameQueries {
     pub(crate) fn needed(document: &crate::document::Document<'_>) -> bool {
         use crate::display::effects::key;
@@ -249,16 +260,10 @@ impl GameQueries {
             if name == "p2d.play" {
                 sims.changed |= self.clips.play(args, values);
             } else if name == "p2d.setTile" {
-                let [x, y, gid, extra @ ..] = args else { return };
-                let (Some(x), Some(y), Some(gid)) = (values.double(*x), values.double(*y), values.integer(*gid).and_then(|n| u32::try_from(n).ok())) else { return };
-                let layer = match extra {
-                    [Value::String(id)] => values.string(*id).ok(),
-                    [] => None,
-                    _ => return,
-                };
+                let Some((point, gid, layer)) = tile_edit(args, values) else { return };
                 for shared in &self.maps {
-                    if let Ok(mut tiles) = shared.lock() && tiles.tile([x, y], layer).is_some() {
-                        if tiles.edit([x, y], layer, gid) {
+                    if let Ok(mut tiles) = shared.lock() && tiles.tile(point, layer).is_some() {
+                        if tiles.edit(point, layer, gid) {
                             sims.changed = true;
                             if let Some(src) = self.colliders.iter().find(|s| Arc::ptr_eq(&s.tiles, shared)) {
                                 sims.edit_map(src, &mut tiles);
@@ -270,6 +275,19 @@ impl GameQueries {
             } else {
                 sims.perform(name, args, values);
                 sims.changed = true;
+            }
+        }
+    }
+
+    pub(crate) fn plan(&self, args: &[Value], values: crate::values::Values<'_>) {
+        let Some((point, gid, layer)) = tile_edit(args, values) else { return };
+        self.maps.iter().any(|map| map.lock().is_ok_and(|mut tiles| tiles.plan(point, layer, gid)));
+    }
+
+    pub(crate) fn forget(&self) {
+        for map in &self.maps {
+            if let Ok(mut tiles) = map.lock() {
+                tiles.forget();
             }
         }
     }
