@@ -273,7 +273,7 @@ fn leaves(expr: &Expr, visitor: &mut impl FnMut(&Expr)) {
 }
 
 impl Codegen<'_> {
-    fn push_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool, lint: Option<&'static str>) {
+    pub(super) fn push_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool, lint: Option<&'static str>) {
         if !self.lints {
             return;
         }

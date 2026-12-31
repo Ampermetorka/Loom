@@ -739,6 +739,10 @@ impl Codegen<'_> {
         }
         let count = args.len();
         f.check_count(name, count).map_err(|message| error(message, Some(l)))?;
+        if matches!(f, Builtin::Min | Builtin::Max) && matches!(args, [] | [Ast::Literal(_)]) {
+            let message = format!("{name} has nothing to compare and is empty; write {name}(a, b) or {name}(list)");
+            self.push_input(message, l, scope, false, Some("bad-constant"));
+        }
         if self.lints
             && matches!(f, Builtin::RegexMatches | Builtin::RegexExtract | Builtin::RegexFindAll)
             && let Some(pattern) = args.get(1)

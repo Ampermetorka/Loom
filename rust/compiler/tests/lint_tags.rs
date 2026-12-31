@@ -152,3 +152,16 @@ fn all_compiler_lint_warnings_carry_expected_tags() {
     .unwrap();
     assert_eq!(checked.warnings.first().and_then(|w| w.lint()), Some("timeline-end"));
 }
+
+#[test]
+fn a_smallest_or_largest_of_nothing_is_reported() {
+    for call in ["max()", "min()", "max(1)", "min(\"a\")"] {
+        let source = format!("Rectangle().frame(width: {call}, height: 10)");
+        assert_eq!(lints(&source, Trust::App), ["bad-constant"], "{call}");
+        assert_eq!(lints(&format!("Text(str({call}))"), Trust::App), ["bad-constant"], "{call}");
+    }
+    for call in ["max(1, 2)", "min([3, 1])", "max([])", "min(sizes)", "max(sizes[0], 4)"] {
+        let source = format!("state sizes = [1, 2]\nText(str({call}))");
+        assert!(lints(&source, Trust::App).is_empty(), "{call}");
+    }
+}
