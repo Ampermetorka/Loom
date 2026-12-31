@@ -3686,13 +3686,22 @@ fn the_parts_of_a_page_with_a_secret_go_when_a_lock_screen_replaces_it() {
 
 #[test]
 fn a_loop_outside_its_clip_or_its_window_builds_no_page() {
-    for (y, clip, paints) in [(40, ".clip()", 10), (60, ".clip()", 0), (500, "", 0)] {
+    for (y, clip, pixels, paints) in [
+        (40, ".clip()", 16 * 10, 10),
+        (60, ".clip()", 0, 0),
+        (60, "", 16 * 16, 10),
+        (500, "", 0, 0),
+    ] {
         play_hosted(&format!(r##"ZStack(alignment: .topLeading) {{
-            Rect().fill("#3390ec").frame(width: 60, height: 50)
-            Media("frames:k:loop").frame(width: 16, height: 16).offset(x: 0, y: {y})
-        }}.frame(width: 60, height: 50){clip}"##), |stand| {
+            ZStack(alignment: .topLeading) {{
+                Rect().fill("#3390ec").frame(width: 60, height: 50)
+                Media("frames:k:loop").frame(width: 16, height: 16).offset(x: 0, y: {y})
+            }}.frame(width: 60, height: 50){clip}
+        }}"##), |stand| {
+            let green = stand.pixels().chunks_exact(4).filter(|pixel| *pixel == [0, 255, 0, 255]).count();
+            assert_eq!(green, pixels, "at {y} {clip}");
             paints_in_a_second(stand, 1);
-            assert_eq!(paints_in_a_second(stand, 91), (0, paints), "at {y}");
+            assert_eq!(paints_in_a_second(stand, 91), (0, paints), "at {y} {clip}");
         });
     }
 }
