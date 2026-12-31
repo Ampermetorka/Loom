@@ -1213,17 +1213,12 @@ impl Controls {
                     if let Some(hit) = self.menu_hit(scene, point) {
                         let t = scene.targets[hit.instance as usize];
                         if let Some(action) = t.on_menu {
-                            let segment = segments
-                                .filter(|(id, _, _)| {
-                                    *id == hit.instance && t.control.kind == Kind::Segments
-                                })
-                                .and_then(|(_, x, slots)| {
-                                    slots.iter().position(|f| x >= f.x && x < f.x + f.width)
-                                })
-                                .or_else(|| {
-                                    let choice = ChoiceInput::find(scene.choices, hit.instance).filter(|_| t.control.kind == Kind::Segments)?;
-                                    choice.title(choice.on_titles(mirrored(scene, hit.instance, t.control, hit.point)))
-                                });
+                            let segment = match segments.filter(|(id, ..)| *id == hit.instance) {
+                                _ if t.control.kind != Kind::Segments => None,
+                                Some((_, x, slots)) => slots.iter().position(|f| x >= f.x && x < f.x + f.width),
+                                None => ChoiceInput::find(scene.choices, hit.instance)
+                                    .and_then(|choice| choice.title(choice.on_titles(mirrored(scene, hit.instance, t.control, hit.point)))),
+                            };
                             self.changes.push(Change::ContextMenu {
                                 instance: hit.instance,
                                 action,
