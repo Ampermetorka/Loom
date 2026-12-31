@@ -2365,6 +2365,7 @@ fn names_below_an_open_bracket_stay_known() {
         "type Point {\n    x: number",
         "enum Side {\n    left",
         "state list = [1, 2",
+        "func area(width, height) = [width, hei",
     ] {
         for (below, expected) in [
             ("component Row(kind) { Text(kind) }\n\nRo‸w(1)", "Row(kind)"),

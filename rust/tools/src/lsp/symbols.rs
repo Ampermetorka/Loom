@@ -702,7 +702,7 @@ impl Symbols {
             return tokens.string(i + 1).map(|_| i + 2);
         }
         let name = next?.to_owned();
-        let range = name_range(&tokens[i + 1]);
+        let range = name_range(tokens.get(i + 1)?);
         match word {
             "type" if tokens.is_symbol(i + 2, "{") => {
                 let mut fields = Vec::new();
