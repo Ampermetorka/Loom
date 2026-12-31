@@ -1952,6 +1952,7 @@ pub(crate) fn open_with_facts(
 
 pub(crate) struct ControlResources<'a> {
     pub(crate) direct: bool,
+    pub(crate) reduces_motion: bool,
     pub(crate) fonts: Option<&'a PageFonts>,
     pub(crate) next_frame: bool,
     hosted: Option<&'a mut Hosted>,
@@ -2052,6 +2053,7 @@ pub(crate) fn with_display<T>(
     let fonts = if live.display_link { Some(live.library.fonts.read().ok()?) } else { None };
     let mut labels = ControlResources {
         direct: live.display_link,
+        reduces_motion: live.surface.reduces_motion,
         fonts: fonts.as_deref().map(AsRef::as_ref),
         next_frame,
         hosted: live.metrics.hosted.as_mut(),

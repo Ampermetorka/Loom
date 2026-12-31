@@ -117,6 +117,40 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 if paint {
                     var style = Style()
                     guard let leaf = reader.readLeaf(into: &style) else { return nil }
+                    if resource == .text, let spec = style.textPath {
+                        let box = text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: frame.width)
+                        let color = text.theme.color(leaf.foreground, default: "text")
+                        let space = LoomRasterSpace.of(window), scale = text.scale
+                        let animate = !reducedMotion && !TextLayer.reducesMotion()
+                        let align = style.textAlign, fallbackAlign = style.pageTextFlow.align
+                        return LoomMacPaintGrown(scale, .center, false) { layer, kept in
+                            let bounds = CGRect(origin: .zero, size: frame.size)
+                            guard bounds.width > 0, bounds.height > 0 else {
+                                (kept as? TextPathLetters)?.remove()
+                                layer.contents = nil
+                                return nil
+                            }
+                            var current = kept as? TextPathLetters
+                            var carried: CGFloat = 0
+                            if let old = current, !old.matches(box, color, frame.size, scale) || !old.builtFor(spec) || old.moves != animate {
+                                carried = old.travelled(spec, on: layer) ?? 0
+                                old.remove()
+                                current = nil
+                            }
+                            if current == nil {
+                                guard let made = TextPathLetters(box: box, spec: spec, color: color, bounds: bounds, scale: scale, inset: Insets(), align: align, space: space) else {
+                                    layer.contents = TextRasterizer.raster(box, color: color, size: frame.size, scale: scale, inset: Insets(), align: fallbackAlign, space: space, direct: true)
+                                    return box
+                                }
+                                current = made
+                            }
+                            guard let letters = current else { return nil }
+                            layer.contents = nil
+                            if letters.container.superlayer !== layer { layer.addSublayer(letters.container) }
+                            letters.place(spec, bounds: bounds, animate: animate, carried: carried)
+                            return letters
+                        }
+                    }
                     return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size,
                                                    textFlags, slides: loom_page_text_slides(page.id, instance))
                 }

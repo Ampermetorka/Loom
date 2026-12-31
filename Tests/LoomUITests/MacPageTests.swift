@@ -920,4 +920,75 @@ final class MacPageTests: XCTestCase, PageEvents {
         field.layoutSubtreeIfNeeded()
         XCTAssertTrue(failures.isEmpty)
     }
+
+    @available(macOS 14.0, *)
+    func testPathTextMatchesTheOriginalPageInBothThemesAndAnimatesOnCoreAnimation() throws {
+        let still = try LoomCompiler.compile("""
+            ZStack(alignment: .topLeading) {
+                Text("UQAR EBVW · 0421")
+                    .font(size: 13, weight: "semibold")
+                    .monospaced()
+                    .color(.accent)
+                    .lineLimit(1)
+                    .frame(width: 240, height: 180)
+                    .alongPath(rect: [16, 12, 208, 156], radius: 28, offset: 36, anchor: "center", repeat: 2, tracking: 2, inset: 4, speed: 0)
+            }.frame(width: 240, height: 180)
+            """)
+        let rect = CGRect(x: 0, y: 0, width: 240, height: 180)
+        for theme in [LoomTheme.light, .dark] {
+            var pictures = [Data]()
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let app = LoomApplicationPage(id: "path-text", document: still, context: context, initialState: [:], frame: rect, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                XCTAssertEqual(app.platformView is LoomMacPageView, !original)
+                app.startSources()
+                app.platformView.updateNow()
+                app.view?.waitForBackgroundWork()
+                app.view?.rustPage?.prepareSnapshot()
+                let layer = try XCTUnwrap(app.platformView.layer)
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
+                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+            }
+            XCTAssertEqual(pictures[0].count, pictures[1].count)
+            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
+            let maxDiff = zip(pictures[0], pictures[1]).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            XCTAssertEqual(maxDiff, 0)
+        }
+        let moving = try LoomCompiler.compile("""
+            state tint = "#0052b3"
+            ZStack(alignment: .topLeading) {
+                Text("UQAR EBVW").font(size: 13).color(tint).frame(width: 240, height: 180)
+                    .alongPath(rect: [16, 12, 208, 156], radius: 28, speed: 18)
+            }.frame(width: 240, height: 180)
+            """)
+        let context = LoomUIContext(theme: .light, localize: { $0 })
+        let app = LoomApplicationPage(id: "path-moving", document: moving, context: context, initialState: [:], frame: rect, trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.updateNow()
+        func animatedLetters(in root: CALayer) -> [CALayer] {
+            var stack = [root], found = [CALayer]()
+            while let layer = stack.popLast() {
+                if layer.animation(forKey: TextPathLetters.animationKey) != nil { found.append(layer) }
+                stack += layer.sublayers ?? []
+            }
+            return found
+        }
+        let root = try XCTUnwrap(host.layer)
+        let first = animatedLetters(in: root)
+        XCTAssertGreaterThan(first.count, 4)
+        for layer in first {
+            let move = try XCTUnwrap(layer.animation(forKey: TextPathLetters.animationKey) as? CAKeyframeAnimation)
+            XCTAssertEqual(move.repeatCount, .infinity)
+            XCTAssertNotNil(layer.animation(forKey: LoomTextPathLayout.rotationAnimationKey))
+        }
+        try app.page?.update(.init(reducedMotion: true))
+        host.updateNow()
+        XCTAssertTrue(animatedLetters(in: root).isEmpty)
+        XCTAssertTrue(failures.isEmpty)
+    }
 }
