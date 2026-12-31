@@ -34,6 +34,18 @@ pub fn parse(source: &str) -> Result<FileAst> {
     Parser::new(tokens, false).file(false)
 }
 
+#[test]
+fn module_paths_must_be_static_strings() {
+    for prefix in ["import ", "import dates from "] {
+        let source = format!(r#"{prefix}"./calendar.\(period).loom""#);
+        let error = parse(&source).err().unwrap();
+        assert_eq!((error.line, error.column), (1, prefix.len() as u32 + 1));
+        assert_eq!(error.message, "module paths cannot contain interpolations");
+        let source = format!(r#"{prefix}"./calendar.month.loom""#);
+        assert_eq!(parse(&source).unwrap().module_imports[0].path, "./calendar.month.loom");
+    }
+}
+
 pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<(FileAst, Vec<CompileError>, usize, bool)> {
     let mut lexer = Lexer::new(source, 0, 1);
     lexer.collect_warnings = lints;
@@ -485,6 +497,9 @@ impl Parser {
             let TokenKind::String(path) = &self.tok().kind else {
                 return Err(self.error("expected library name or relative module path"));
             };
+            if !self.tok().interpolations.is_empty() {
+                return Err(self.error("module paths cannot contain interpolations"));
+            }
             let path = path.clone();
             self.next();
             f.module_imports.push(ModuleImport { path, alias, loc: l });
