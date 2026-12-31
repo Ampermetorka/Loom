@@ -99,18 +99,6 @@ struct FixtureArgs {
         self.named = named
     }
 
-    init(_ step: LoomFixtureStep, functions: Set<String> = [], resolve: (String, [Value]) throws -> Value = { name, _ in
-        throw LoomToolError("expected a constant, got \(name)")
-    }) throws {
-        var positional: [Value] = []
-        var named: [String: Value] = [:]
-        for arg in step.arguments {
-            let value = try arg.expression.evaluate(functions: functions, resolve: resolve)
-            if let label = arg.label { named[label] = value } else { positional.append(value) }
-        }
-        self.init(step.name, positional, named: named)
-    }
-
     func identifier(setup: Bool = false) throws -> String {
         let packet = LoomRustPacket(.list([.bool(setup), .string(name), .list(positional), .record(named)]))
         return String(decoding: try LoomToolRequest.send(3, packet.bytes), as: UTF8.self)
@@ -159,14 +147,6 @@ extension LoomTestScreen {
             args = FixtureArgs(name, value.asList ?? [value])
         }
         try execute(args)
-    }
-
-    @_spi(LoomDesktop) public func execute(_ step: LoomFixtureStep) throws {
-        if step.name == "expect", step.arguments.count == 1, let argument = step.arguments.first, argument.label == nil {
-            try execute(FixtureArgs(step.name, [expectationValue(argument.expression)]))
-        } else {
-            try execute(FixtureArgs(step, functions: functionNames, resolve: resolve))
-        }
     }
 
     private var functionNames: Set<String> {
