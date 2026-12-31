@@ -1423,6 +1423,7 @@ impl Controls {
                         };
                         if still
                             && let Some(t) = scene.targets.get(press.instance as usize)
+                            && scene.above(press.instance).all(|id| !scene.tree.nodes[id as usize].hidden)
                             && let Some(action) = press.state.hold(t.control, shown)
                         {
                             if t.control.delay.is_some()

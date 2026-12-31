@@ -603,3 +603,35 @@ fn scroll_handlers_receive_logical_coordinates() {
         assert_eq!(screen.take(), [expected], "{modifier}");
     }
 }
+
+#[test]
+fn a_hidden_view_does_not_complete_a_hold_while_transparent_targets_do() {
+    let mut seen = Vec::new();
+    for (suffix, parent) in [(".hidden(gone)", ""), ("", ".hidden(gone)"), (".opacity(gone ? 0 : 1)", ""), ("", ".opacity(gone ? 0 : 1)")] {
+        let source = format!(r#"
+state gone = false
+ZStack {{ Rect().frame(width: 200, height: 200).onLongPress {{ emit("hold") }}{suffix} }}{parent}
+"#);
+        let mut screen = open(&source, 200., 200.);
+        screen.down(100., 100.);
+        screen.turn_to(0.1, "gone", true);
+        screen.hold_until(100., 100., 1.);
+        seen.push(screen.take());
+        screen.up(100., 100.);
+        screen.turn_to(2., "gone", false);
+        screen.down(100., 100.);
+        screen.hold_until(100., 100., 3.);
+        assert_eq!(screen.take(), ["hold"]);
+        screen.up(100., 100.);
+    }
+    assert_eq!(seen, [Vec::<String>::new(), vec![], vec!["hold".to_owned()], vec!["hold".to_owned()]]);
+}
+
+#[test]
+fn an_explicit_long_press_on_a_transparent_target_still_works() {
+    let mut screen = open(r#"Rect().frame(width: 200, height: 200).opacity(0).onLongPress { emit("hold") }"#, 200., 200.);
+    screen.down(100., 100.);
+    screen.hold_until(100., 100., 1.);
+    assert_eq!(screen.take(), ["hold"]);
+    screen.up(100., 100.);
+}
