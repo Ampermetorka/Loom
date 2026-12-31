@@ -31,6 +31,10 @@ pub fn may_change(word: &str, starts_sentence: bool) -> bool {
     may_change_utf16(&units, starts_sentence)
 }
 
+fn is_separator(letter: u16) -> bool {
+    crate::text::is_space(letter) || matches!(letter, 0x2D | 0x2010 | 0x2011)
+}
+
 pub fn choice_utf16(written: &[u16], found: &[&[u16]]) -> Option<Vec<u16>> {
     let letters = Letters::usual();
     let source = letters.lowered(written);
@@ -40,15 +44,12 @@ pub fn choice_utf16(written: &[u16], found: &[&[u16]]) -> Option<Vec<u16>> {
     let mut splits = false;
     let mut lowered = Vec::new();
     for &candidate in found {
-        if candidate
-            .iter()
-            .any(|&letter| matches!(letter, 0x20 | 0x2D))
-        {
+        if candidate.iter().copied().any(is_separator) {
             if !splits {
                 splits = candidate
                     .iter()
                     .copied()
-                    .filter(|&letter| !matches!(letter, 0x20 | 0x2D))
+                    .filter(|&letter| !is_separator(letter))
                     .map(|letter| letters.lower(letter))
                     .eq(source.iter().copied());
             }

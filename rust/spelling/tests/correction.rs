@@ -41,6 +41,18 @@ fn only_a_clearly_meant_word_is_chosen() {
 }
 
 #[test]
+fn a_split_blocks_automatic_correction_even_when_it_cannot_wrap() {
+    for split in ["a lot", "a\u{a0}lot", "a\u{202f}lot"] {
+        assert_eq!(pick("alot", &[split, "allot"]), None);
+        assert_eq!(pick("alot", &["allot", split]), None);
+    }
+    for split in ["well-known", "well\u{2010}known", "well\u{2011}known"] {
+        assert_eq!(pick("wellknown", &[split]), None);
+    }
+    assert_eq!(pick("alot", &["allot"]).as_deref(), Some("allot"));
+}
+
+#[test]
 fn the_order_of_the_suggestions_does_not_matter() {
     let found = ["tech", "the", "eh", "ten", "tea"];
     for shift in 0..found.len() {
