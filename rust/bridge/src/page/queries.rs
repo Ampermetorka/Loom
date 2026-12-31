@@ -2696,6 +2696,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let f = page.visible_frame(placed, slide(scroll, distance)?, None).ok()??;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
+        [Input::Text("openingId")] => {
+            let snapshot = page.snapshot().ok()?;
+            let items = snapshot.session.instances();
+            let pressed = page.activated().and_then(|pressed| snapshot.layout.mounted_instance(pressed));
+            let mut above = std::iter::successors(pressed, |&at| items.get(at as usize)?.parent);
+            let name = above.find_map(|at| {
+                let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at as usize)?);
+                (!name.is_empty()).then_some(name)
+            });
+            w.string(name.as_deref().unwrap_or(""))?;
+        }
         [Input::Text("highlighted")] => {
             let snapshot = page.snapshot().ok()?;
             let layout = snapshot.layout;

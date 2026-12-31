@@ -16,6 +16,17 @@ extension LoomPageView {
 
     public func visiblePopoverAnchor(_ id: String) -> CGRect? { try? popoverTarget(id).rect }
 
+    public var openingID: String? {
+        guard rowSession?.isHandlingDirectInput == true else { return nil }
+        #if os(macOS) && !LOOM_PORTABLE
+        if let direct = self as? LoomMacPageView {
+            guard var reader = direct.session.handle?.observe([.string("openingId")]), let id = reader.text(), !id.isEmpty else { return nil }
+            return id
+        }
+        #endif
+        return (self as? LoomView)?.activeElement.flatMap { $0.style.id.isEmpty ? nil : $0.style.id }
+    }
+
     public func popoverLocation(_ id: String) -> (() -> CGRect?)? { try? requiredPopoverLocation(id) }
 
     public func requiredPopoverLocation(_ id: String) throws -> () -> CGRect? {

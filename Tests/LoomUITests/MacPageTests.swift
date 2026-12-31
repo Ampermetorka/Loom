@@ -798,6 +798,38 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesNameThePressedRowAndFollowItsPlace() throws {
+        let document = try LoomCompiler.compile("""
+            state gap = 0
+            VStack(spacing: 0) {
+                Rect().fill(.surface).frame(width: 200, height: gap)
+                for row in [0, 1, 2] key row {
+                    Rect().fill(.accent).frame(width: 200, height: 40).id("row").onTap { gap = 20 emit("open", row) }
+                }
+            }.frame(width: 200, height: 160, alignment: .top)
+            """)
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "rows", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 160), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            var opened: String?, place: (() -> CGRect?)?
+            app.onEvent = { _, _ in opened = host.openingID; place = opened.flatMap(host.popoverLocation) }
+            app.startSources()
+            host.updateNow()
+            XCTAssertNil(host.openingID)
+            for (type, press) in [(NSEvent.EventType.leftMouseDown, host.mouseDown), (.leftMouseUp, host.mouseUp)] {
+                press(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: host.convert(CGPoint(x: 100, y: 60), to: nil), modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            }
+            host.updateNow()
+            XCTAssertEqual(opened, "row", "\(original)")
+            XCTAssertEqual(place?(), CGRect(x: 0, y: 70, width: 200, height: 40), "\(original)")
+            XCTAssertNil(host.openingID)
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testBothPagesScrollWhereTheirDocumentAsks() throws {
         let document = try LoomCompiler.compile("""
             import scroll
