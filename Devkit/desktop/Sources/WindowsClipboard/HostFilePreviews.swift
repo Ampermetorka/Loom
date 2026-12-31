@@ -15,7 +15,7 @@ final class HostFilePreviews: PlatformFilePreviews {
         WindowsPlatform.onMain { [workspace, window] in
             guard let preview = preview() else { return }
             let id = Self.ends.add { isRefused in isRefused ? preview.showInFolder(workspace) : preview.closed() }
-            loom_file_preview_show(id, window(), preview.file.absoluteString, preview.title.replacingOccurrences(of: "\0", with: "")) { id, isRefused in
+            loom_file_preview_show(id, window(), preview.file.absoluteString, preview.title.replacingOccurrences(of: "\0", with: "", options: .literal)) { id, isRefused in
                 WindowsPlatform.onMain { HostFilePreviews.ends.answer(id, isRefused) }
             }
         }

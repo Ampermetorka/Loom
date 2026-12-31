@@ -106,17 +106,16 @@ public final class WindowsPlatform: HostServices {
         let microphoneHost = microphone ?? HostMicrophone()
         devices = WindowsCaptureDevices(microphone: microphoneHost)
         let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
-                                     base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain),
-                                     fileIcons: HostFileIcons(), deliver: Self.onMain)
+                                     base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain), deliver: Self.onMain)
         shell.linkHandler = links
         workspace = HostWorkspace(shell)
-        screens = HostDisplays().makeScreens()
+        screens = HostDisplays()
         screenSharing = WindowsScreenSharing(host: HostScreenShare(), makeSurface: Self.makeSharePreview, schedule: { Self.repeating(every: 2, $0) })
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = HostFileDialogs(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }, deliver: Self.onMain)
         filePreviews = HostFilePreviews(workspace: workspace, window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
         sharing = DesktopSharing(transport: HostShare())
-        mediaControls = WindowsMediaControls(host: HostMediaControls())
+        mediaControls = HostMediaControls.connect(deliver: Self.onMain) ?? base.mediaControls
         network = HostNetwork(address: address)
         power = HostPowerBus.shared
         memoryPressure = HostMemory()
@@ -198,7 +197,7 @@ public final class WindowsPlatform: HostServices {
     public static func install(app: String = "org.telegram.loom.desktop", name: String = "LoomDesktop", program: String? = nil, earlier: String? = nil, icon: String? = nil,
                                microphone: WindowsMicrophoneHost? = nil, address: @escaping () -> Data? = HostAddress.current) {
         if let shaders = place("Shaders", of: app) { loom_host_keep_shaders(shaders.path) }
-        let notifications = HostToastBus.connect(app: app, name: name, icon: icon).map { WindowsNotificationCenter(bus: $0, deliver: onMain) }
+        let notifications = HostNotifications.connect(app: app, name: name, icon: icon)
         let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { loom_idle_time() }, tray: NativeTray.shared,
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
@@ -206,7 +205,6 @@ public final class WindowsPlatform: HostServices {
                                        links: program.map { WindowsLinkHandler(executable: $0, registry: HostRegistry()) }, microphone: microphone, address: address,
                                        base: (Platform.current as? WindowsPlatform)?.base ?? Platform.current, isolatedHelpers: ProcessIsolatedBackend(directory: IsolatedHelper.programs))
         Platform.install(platform)
-        HostDisplays.follow()
     }
     #endif
 }

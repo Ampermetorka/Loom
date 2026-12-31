@@ -34,16 +34,9 @@ final class HostRunningApplication: PlatformRunningApplication {
     func activate() { loom_process_activate(process) }
 }
 
-final class HostProcessShell: WindowsWindowSource {
+final class HostProcessShell {
     private static let lock = NSLock()
     private static var listed: [WindowsShareWindow] = []
-
-    func window(_ handle: UInt) -> WindowsWindowDetails? {
-        let window = loom_process_find_window(UInt64(handle))
-        guard var found = Self.described(window) else { return nil }
-        found.displayName = HostProcessText.read { loom_process_frame_title(window.handle, window.process) { HostProcessText.found = String(cString: $0) } }
-        return WindowsWindowDetails(window: found, title: title(of: handle), visibleBounds: Self.bounds(window), isTopmost: window.topmost)
-    }
 
     func title(of handle: UInt) -> String? {
         HostProcessText.read { loom_process_window_title(UInt64(handle)) { HostProcessText.found = String(cString: $0) } }
@@ -58,19 +51,12 @@ final class HostProcessShell: WindowsWindowSource {
     }
 
     private static func list(_ window: LoomProcessWindow, _ className: String) {
-        guard let found = described(window) else { return }
-        listed.append(WindowsShareWindow(window: found, className: className, bounds: bounds(window), hasOwner: window.owned, isAppWindow: window.app))
-    }
-
-    private static func described(_ window: LoomProcessWindow) -> WindowsWindowRecord? {
-        guard window.handle != 0, let process = Int32(exactly: window.process) else { return nil }
-        return WindowsWindowRecord(handle: UInt(window.handle), processIdentifier: process, isEnabled: window.enabled, isVisible: window.visible,
-                                   isCloaked: window.cloaked, isToolWindow: window.tool, isTopLevel: window.top_level, isMinimized: window.minimized,
-                                   isLastActive: window.last_active)
-    }
-
-    private static func bounds(_ window: LoomProcessWindow) -> WindowsRect {
-        WindowsRect(left: Int(window.left), top: Int(window.top), right: Int(window.right), bottom: Int(window.bottom))
+        guard window.handle != 0, let process = Int32(exactly: window.process) else { return }
+        let record = WindowsWindowRecord(handle: UInt(window.handle), processIdentifier: process, isEnabled: window.enabled, isVisible: window.visible,
+                                         isCloaked: window.cloaked, isToolWindow: window.tool, isTopLevel: window.top_level, isMinimized: window.minimized,
+                                         isLastActive: window.last_active)
+        let bounds = WindowsRect(left: Int(window.left), top: Int(window.top), right: Int(window.right), bottom: Int(window.bottom))
+        listed.append(WindowsShareWindow(window: record, className: className, bounds: bounds, hasOwner: window.owned, isAppWindow: window.app))
     }
 }
 #endif

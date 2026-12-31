@@ -1,3 +1,4 @@
+use super::{arrangement::Rect, displays};
 use safer_ffi::prelude::*;
 use std::{ops::Deref, path::Path};
 use winsafe::{DwmAttr, EnumWindows, FILETIME, HPROCESS, HVERSIONINFO, HWND, RECT, co};
@@ -5,6 +6,7 @@ use winsafe::{DwmAttr, EnumWindows, FILETIME, HPROCESS, HVERSIONINFO, HWND, RECT
 const STILL_ACTIVE: u32 = 259;
 const FRAME: &str = "ApplicationFrameWindow";
 const TICKS_IN_A_SECOND: f64 = 10_000_000.0;
+const FLOATING: i32 = 3;
 
 #[derive_ReprC]
 #[repr(C)]
@@ -26,6 +28,18 @@ pub struct LoomProcessWindow {
     last_active: bool,
     owned: bool,
     app: bool,
+}
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoomScreenWindow {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    process: i32,
+    layer: i32,
 }
 
 #[derive_ReprC]
@@ -115,8 +129,12 @@ fn open(process: u32) -> Option<impl Deref<Target = HPROCESS>> {
     HPROCESS::OpenProcess(co::PROCESS::QUERY_LIMITED_INFORMATION, false, process).ok()
 }
 
+fn written(text: Option<String>) -> Option<char_p::Box> {
+    text.filter(|text| !text.is_empty()).and_then(|text| char_p::Box::try_from(text).ok())
+}
+
 fn tell(text: Option<String>, found: extern "C" fn(char_p::Raw)) {
-    if let Some(text) = text.filter(|text| !text.is_empty()).and_then(|text| char_p::Box::try_from(text).ok()) {
+    if let Some(text) = written(text) {
         found(text.as_ref().into());
     }
 }
@@ -145,6 +163,19 @@ fn program_name(program: LoomProcess) -> Option<String> {
 fn program_app(program: LoomProcess) -> Option<String> {
     let framed = (program.window != 0).then(|| loom_win32_shell::window_app(program.window).ok()).flatten().filter(|app| !app.is_empty());
     framed.or_else(|| loom_win32_shell::process_app(running(program)?.ptr() as u64))
+}
+
+fn on_screen(window: &LoomProcessWindow, frame: impl FnOnce(Rect) -> Option<[f64; 4]>) -> Option<LoomScreenWindow> {
+    let process = i32::try_from(window.process).ok().filter(|process| *process > 0)?;
+    if !window.visible || !window.top_level || window.cloaked || window.minimized {
+        return None;
+    }
+    let [x, y, width, height] = frame(Rect { start: [window.left, window.top], end: [window.right, window.bottom] })?;
+    Some(LoomScreenWindow { x, y, width, height, process, layer: if window.topmost || window.tool { FLOATING } else { 0 } })
+}
+
+fn owner_name(window: &LoomProcessWindow) -> Option<String> {
+    frame_title(window.handle).or_else(|| program_name(program(window.process, 0)?))
 }
 
 fn takes_focus(window: &&LoomProcessWindow) -> bool {
@@ -254,13 +285,11 @@ pub fn loom_process_visible_windows(found: extern "C" fn(LoomProcessWindow, char
 }
 
 #[ffi_export]
-pub fn loom_process_find_window(window: u64) -> LoomProcessWindow {
-    find(window).map(|window| describe(&window)).unwrap_or_default()
-}
-
-#[ffi_export]
-pub fn loom_process_frame_title(window: u64, fallback: u32, found: extern "C" fn(char_p::Raw)) {
-    tell(frame_title(window).or_else(|| program_name(program(fallback, 0)?)), found);
+pub fn loom_process_screen_window(window: u64, found: extern "C" fn(LoomScreenWindow, Option<char_p::Raw>, Option<char_p::Raw>)) {
+    let Some(window) = find(window).map(|window| describe(&window)) else { return };
+    let Some(shown) = on_screen(&window, displays::frame) else { return };
+    let (name, title) = (written(owner_name(&window)), written(Some(loom_win32_shell::window_title(window.handle))));
+    found(shown, name.as_ref().map(|name| name.as_ref().into()), title.as_ref().map(|title| title.as_ref().into()));
 }
 
 #[ffi_export]
@@ -388,8 +417,43 @@ mod tests {
         for missing in [0, u64::MAX] {
             assert!(!restore(missing) && !focus(missing));
             assert_eq!(frame_title(missing), None);
-            assert_eq!(loom_process_find_window(missing).handle, 0);
+            assert!(find(missing).is_none());
         }
+    }
+
+    #[test]
+    fn only_a_window_that_can_be_seen_is_on_a_screen() {
+        let bounds = Rect { start: [2120, 200], end: [3720, 1400] };
+        let seen = LoomProcessWindow { left: 2120, top: 200, right: 3720, bottom: 1400, ..window(1) };
+        let shown = |window: LoomProcessWindow| on_screen(&window, |rect| (rect == bounds).then_some([2020., 380., 800., 600.]));
+        let expected = LoomScreenWindow { x: 2020., y: 380., width: 800., height: 600., process: 42, layer: 0 };
+        assert_eq!(shown(seen), Some(expected));
+        assert_eq!(shown(LoomProcessWindow { enabled: false, last_active: false, owned: true, ..seen }), Some(expected));
+        for floating in [LoomProcessWindow { topmost: true, ..seen }, LoomProcessWindow { tool: true, ..seen }] {
+            assert_eq!(shown(floating), Some(LoomScreenWindow { layer: 3, ..expected }));
+        }
+        let unseen = [
+            LoomProcessWindow { visible: false, ..seen },
+            LoomProcessWindow { cloaked: true, ..seen },
+            LoomProcessWindow { minimized: true, ..seen },
+            LoomProcessWindow { top_level: false, ..seen },
+            LoomProcessWindow { process: 0, ..seen },
+            LoomProcessWindow { process: u32::MAX, ..seen },
+            LoomProcessWindow { left: 2121, ..seen },
+        ];
+        assert!(unseen.into_iter().all(|window| shown(window).is_none()));
+    }
+
+    #[test]
+    fn missing_windows_are_not_described_and_empty_texts_are_missing() {
+        extern "C" fn found(window: LoomScreenWindow, _: Option<char_p::Raw>, _: Option<char_p::Raw>) {
+            panic!("{window:?}");
+        }
+        for missing in [0, u64::MAX] {
+            loom_process_screen_window(missing, found);
+        }
+        assert!(written(None).is_none() && written(Some(String::new())).is_none());
+        assert_eq!(written(Some("Новое окно 👋".into())).unwrap().as_ref().to_str(), "Новое окно 👋");
     }
 
     #[test]
@@ -397,7 +461,13 @@ mod tests {
         let (opened, windows) = mpsc::channel();
         let (release, released) = mpsc::channel::<()>();
         let owner = thread::spawn(move || {
-            let window = WindowMain::new(WindowMainOpts { title: "Loom 👋", style: co::WS::POPUP, size: (300, 200), ..Default::default() });
+            let window = WindowMain::new(WindowMainOpts {
+                title: "Loom 👋",
+                style: co::WS::POPUP,
+                ex_style: co::WS_EX::TOOLWINDOW,
+                size: (300, 200),
+                ..Default::default()
+            });
             let created = window.clone();
             window.on().wm_create(move |_| {
                 opened.send(handle(created.hwnd())).unwrap();
@@ -408,14 +478,14 @@ mod tests {
             window.run_main(Some(co::SW::HIDE)).unwrap();
         });
         let window = windows.recv().unwrap();
-        let found = loom_process_find_window(window);
+        let found = describe(&find(window).unwrap());
         let texts = (loom_win32_shell::window_title(window), loom_win32_shell::window_app(window).unwrap());
         drop(release);
         owner.join().unwrap();
         assert_eq!((found.handle, found.process), (window, process::id()));
-        assert!(found.top_level && !found.visible && !found.topmost);
+        assert!(found.top_level && found.tool && !found.visible && !found.topmost);
         assert_eq!(texts, ("Loom 👋".into(), String::new()));
-        assert_eq!(loom_process_find_window(window).handle, 0);
+        assert!(find(window).is_none());
         assert_eq!(loom_win32_shell::window_title(window), "");
     }
 
@@ -466,7 +536,7 @@ mod tests {
         let front = LoomProcess { window, ..loom_process_find(process::id()) };
         let (able, name) = (loom_process_can_activate(front), program_name(front));
         found.ShowWindow(co::SW::SHOWMINNOACTIVE);
-        let minimized = found.IsIconic() && restore(window);
+        let minimized = describe(&found).minimized && restore(window);
         let begun = Instant::now();
         while found.IsIconic() && begun.elapsed() < Duration::from_secs(5) {
             thread::sleep(Duration::from_millis(5));
@@ -480,6 +550,9 @@ mod tests {
         }
         let (described, class) = described.unwrap();
         assert!(described.visible && !described.owned && described.app);
+        assert!(described.enabled && described.top_level && described.last_active);
+        assert!(!described.tool && !described.minimized && !described.cloaked);
+        assert_eq!(owner_name(&described), name);
         assert_eq!(class, "LoomListedWindow");
         assert!(able && restored);
         assert_eq!(name, open(process::id()).and_then(|process| super::name(&process)));

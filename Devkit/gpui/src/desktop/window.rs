@@ -5466,7 +5466,6 @@ pub(crate) mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn a_window_reopens_on_the_screen_where_it_was_left() {
-        use super::super::displays::{loom_displays_place, loom_displays_reset};
         thread_local! { static SEEN: RefCell<Vec<(gpui::DisplayId, Bounds<Pixels>, Option<gpui::DisplayId>, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) }; }
         gpui_platform::application().run(|cx| {
             let screens = cx.displays();
@@ -5482,13 +5481,12 @@ pub(crate) mod tests {
                     (screen, left, place::LoomWindowPlace { state: 0, x: left.origin.x.into(), y: left.origin.y.into(), width: 500., height: 400. })
                 });
                 let shifted = primary.into_iter().map(|screen| {
-                    let app = |frame: Bounds<Pixels>| place::LoomWindowPlace {
-                        state: 0, x: f32::from(frame.left()) + 300., y: frame.top().into(), width: frame.size.width.into(), height: frame.size.height.into(),
-                    };
+                    let app = |frame: Bounds<Pixels>| Bounds::new(frame.origin + gpui::point(px(300.), px(0.)), frame.size);
                     let work = screen.visible_bounds();
-                    loom_displays_place(0, 0, 1., app(screen.bounds()), app(work));
+                    place::SCREENS.set(vec![place::Screen { id: screen.id(), frame: app(screen.bounds()), work: app(work), offset: gpui::point(px(-300.), px(0.)) }]);
                     let left = Bounds::new(work.origin + gpui::point(px(40.), px(40.)), size(px(300.), px(200.)));
-                    (screen, left, app(left))
+                    let asked = app(left).origin;
+                    (screen, left, place::LoomWindowPlace { state: 0, x: asked.x.into(), y: asked.y.into(), width: 300., height: 200. })
                 });
                 for (screen, left, place) in kept.chain(recovered).chain(shifted) {
                     let window = cx.update(|cx| {
@@ -5503,7 +5501,7 @@ pub(crate) mod tests {
                         });
                     }
                 }
-                loom_displays_reset();
+                place::SCREENS.take();
                 cx.update(|cx| cx.quit());
             })
             .detach();

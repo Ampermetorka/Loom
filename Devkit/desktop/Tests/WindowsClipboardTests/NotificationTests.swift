@@ -10,10 +10,21 @@ final class NotificationTests: XCTestCase {
         let previous = Platform.current
         defer { Platform.install(previous) }
         WindowsPlatform.install()
-        guard let bus = HostToastBus.connect(app: "another", name: "Another") else { throw XCTSkip("this session has no notifications") }
-        XCTAssertTrue(Platform.current.notifications is WindowsNotificationCenter)
-        XCTAssertTrue(bus === HostToastBus.connect(app: "third", name: "Third"))
-        XCTAssertEqual(try bus.shownTags(in: UUID().uuidString), [])
+        guard let center = HostNotifications.connect(app: "another", name: "Another") else { throw XCTSkip("this session has no notifications") }
+        XCTAssertTrue(Platform.current.notifications === center)
+        let answered = expectation(description: "answered")
+        answered.expectedFulfillmentCount = 3
+        center.authorizationStatus { [supported = center.isSupported] in
+            XCTAssertEqual(supported, $0 != .unsupported)
+            answered.fulfill()
+        }
+        for list in [center.delivered, center.pending] {
+            list {
+                XCTAssertTrue(Thread.isMainThread && $0.isEmpty)
+                answered.fulfill()
+            }
+        }
+        wait(for: [answered], timeout: 20)
     }
 
     func testAnotherProviderKeepsItsNotifications() {

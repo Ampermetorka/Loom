@@ -59,7 +59,7 @@ final class HostFileDialogs: OpenPanelPhotoPicker {
         }
         let started = list(extensions ?? []).withCString { allowed in
             loom_dialog_show(id, save, handle == 0 ? window() : handle, files, folders, multiple,
-                             label(title), label(button), folder?.absoluteString ?? "", name.replacingOccurrences(of: "\0", with: "_"),
+                             label(title), label(button), folder?.absoluteString ?? "", name.replacingOccurrences(of: "\0", with: "_", options: .literal),
                              extensions == nil ? nil : allowed, list(types)) { id, kind, text in
                 HostFileDialogs.replies.answer(id, (kind, String(cString: text)))
             }

@@ -35,7 +35,7 @@ public final class HostEventObservers<Event> {
     }
 
     public func notify(_ event: Event) {
-        for handler in lock.withLock({ Array(handlers.values) }) { handler(event) }
+        for id in lock.withLock({ handlers.keys.sorted() }) { lock.withLock { handlers[id] }?(event) }
     }
 }
 

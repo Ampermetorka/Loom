@@ -192,6 +192,10 @@ pub fn loom_sound_start(bytes: c_slice::Ref<'_, u8>, volume: f32, repeats: i32) 
     id
 }
 
+pub(super) fn play_once(bytes: &[u8]) {
+    let _ = loom_sound_start(bytes.into(), 1., 0);
+}
+
 #[ffi_export]
 pub fn loom_sound_volume(id: u32, volume: f32) {
     if !SPEAKER.change(id, volume) {

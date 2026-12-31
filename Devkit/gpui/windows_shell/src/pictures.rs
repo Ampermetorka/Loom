@@ -5,7 +5,7 @@ use windows::Win32::{
     System::SystemServices::SFGAO_LINK,
     UI::{
         Controls::{IImageList, ILD_TRANSPARENT},
-        Shell::{IShellItemImageFactory, SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SIIGBF},
+        Shell::{IShellItemImageFactory, SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL, SIIGBF},
         WindowsAndMessaging::{GetIconInfo, ICONINFO},
     },
 };
@@ -121,5 +121,9 @@ pub fn icon(index: i32, side: u32) -> Result<Picture> {
             return Ok(picture);
         }
     }
-    listed(index, SHIL_EXTRALARGE)
+    listed(index, match side {
+        ..=16 => SHIL_SMALL,
+        ..=32 => SHIL_LARGE,
+        _ => SHIL_EXTRALARGE,
+    })
 }

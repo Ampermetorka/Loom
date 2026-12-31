@@ -1,7 +1,14 @@
+use super::{
+    audio::lock,
+    sounds::play_once,
+    toast_rules::{Answer, Center, Host, INPUT, Image, Reply, Request},
+};
 use safer_ffi::prelude::*;
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    env, fs,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -19,8 +26,22 @@ const DISABLED: u32 = 2;
 const NOTHING_SHOWN_YET: HRESULT = HRESULT::from_win32(1168);
 const SWEPT_EVERY: usize = 32;
 const GONE_AFTER: Duration = Duration::from_secs(5);
+const QUIT_PATIENCE: Duration = Duration::from_secs(1);
+const LARGEST_SOUND: u64 = 16 << 20;
+const CONNECTION: u32 = 1;
 
-type Activated = extern "C" fn(char_p::Raw, char_p::Raw);
+type Activated = fn(String, String);
+type Event = extern "C" fn(u64, LoomToastAnswer, char_p::Raw);
+
+#[derive_ReprC]
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoomToastAnswer {
+    Opened,
+    Dismissed,
+    Replied,
+    Forgotten,
+}
 
 struct Shown {
     tag: String,
@@ -45,15 +66,39 @@ struct Toasts {
     shown: Arc<Mutex<Vec<Shown>>>,
 }
 
-static TOASTS: Mutex<Option<Toasts>> = Mutex::new(None);
-
-fn lock() -> MutexGuard<'static, Option<Toasts>> {
-    TOASTS.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Clone)]
+struct Connected {
+    toasts: Toasts,
+    center: Arc<Mutex<Center<Toasts>>>,
+    event: Event,
 }
 
-fn toasts<T>(f: impl FnOnce(Toasts) -> Result<T>) -> Option<T> {
-    let toasts = lock().clone()?;
-    f(toasts).ok()
+static CONNECTED: Mutex<Option<Connected>> = Mutex::new(None);
+
+fn connected() -> Option<Connected> {
+    lock(&CONNECTED).clone()
+}
+
+impl Connected {
+    fn tell(&self, ticket: u64, answer: Answer) {
+        let (answer, text) = match answer {
+            Answer::Opened => (LoomToastAnswer::Opened, String::new()),
+            Answer::Dismissed => (LoomToastAnswer::Dismissed, String::new()),
+            Answer::Replied(text) => (LoomToastAnswer::Replied, text),
+            Answer::Forgotten => (LoomToastAnswer::Forgotten, String::new()),
+        };
+        if let Ok(text) = char_p::Box::try_from(text.replace('\0', "")) {
+            (self.event)(ticket, answer, text.as_ref().into());
+        }
+    }
+}
+
+fn respond(arguments: String, typed: String) {
+    let Some(connected) = connected() else { return };
+    let answer = lock(&connected.center).respond(&arguments, &typed);
+    if let Some((ticket, answer)) = answer {
+        connected.tell(ticket, answer);
+    }
 }
 
 fn key(app: &str) -> String {
@@ -69,6 +114,15 @@ fn register(app: &str, name: &str, icon: &str) -> Result<()> {
     }
 }
 
+fn reported(setting: Result<NotificationSetting>) -> u32 {
+    match setting {
+        Ok(NotificationSetting::Enabled) => ENABLED,
+        Ok(_) => DISABLED,
+        Err(error) if error.code() == NOTHING_SHOWN_YET => ENABLED,
+        Err(_) => UNAVAILABLE,
+    }
+}
+
 fn activate(event: &IInspectable, input: &HSTRING, activated: Activated) -> Result<()> {
     let event: ToastActivatedEventArgs = event.cast()?;
     let typed = event
@@ -77,9 +131,8 @@ fn activate(event: &IInspectable, input: &HSTRING, activated: Activated) -> Resu
         .and_then(|value| value.cast::<IPropertyValue>())
         .and_then(|value| value.GetString())
         .unwrap_or_default();
-    if let (Ok(arguments), Ok(typed)) = (char_p::Box::try_from(event.Arguments()?.to_string()), char_p::Box::try_from(typed.to_string())) {
-        activated(arguments.as_ref().into(), typed.as_ref().into());
-    }
+    let arguments = event.Arguments()?.to_string();
+    thread::spawn(move || activated(arguments, typed.to_string()));
     Ok(())
 }
 
@@ -97,12 +150,7 @@ impl Toasts {
     }
 
     fn setting(&self) -> u32 {
-        match self.notifier.Setting() {
-            Ok(NotificationSetting::Enabled) => ENABLED,
-            Ok(_) => DISABLED,
-            Err(error) if error.code() == NOTHING_SHOWN_YET => ENABLED,
-            Err(_) => UNAVAILABLE,
-        }
+        reported(self.notifier.Setting())
     }
 
     fn show(&self, xml: &str, tag: &str, group: &str) -> Result<()> {
@@ -129,7 +177,7 @@ impl Toasts {
     }
 
     fn shown(&self) -> MutexGuard<'_, Vec<Shown>> {
-        self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.shown)
     }
 
     fn forget(&self, gone: impl Fn(&mut Shown) -> bool) {
@@ -170,6 +218,40 @@ impl Toasts {
     }
 }
 
+impl Host for Toasts {
+    fn unrestricted(&self) -> bool {
+        loom_win32_shell::toasts_unrestricted()
+    }
+
+    fn show(&mut self, xml: &str, tag: &str, group: &str) -> bool {
+        Toasts::show(self, xml, tag, group).is_ok()
+    }
+
+    fn tags(&self, group: &str) -> Option<HashSet<String>> {
+        Some(Toasts::tags(self, group).ok()?.into_iter().collect())
+    }
+
+    fn remove(&mut self, tag: &str, group: &str) {
+        let _ = Toasts::remove(self, tag, group);
+    }
+
+    fn clear(&mut self) {
+        let _ = Toasts::clear(self);
+    }
+
+    fn play(&mut self, file: &str) {
+        if fs::metadata(file).is_ok_and(|file| file.len() <= LARGEST_SOUND)
+            && let Ok(sound) = fs::read(file)
+        {
+            play_once(&sound);
+        }
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
 fn connect_once<T>(connected: &mut Option<T>, connect: impl FnOnce() -> Option<T>) -> bool {
     if connected.is_none() {
         *connected = connect();
@@ -177,45 +259,100 @@ fn connect_once<T>(connected: &mut Option<T>, connect: impl FnOnce() -> Option<T
     connected.is_some()
 }
 
+fn within(patience: Duration, work: impl FnOnce() + Send + 'static) -> bool {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    finished.recv_timeout(patience).is_ok()
+}
+
+fn pictures() -> PathBuf {
+    let program = env::current_exe().unwrap_or_default();
+    let name = program.file_stem().unwrap_or_default().display();
+    env::temp_dir().join(format!("{name} notifications"))
+}
+
 #[ffi_export]
-pub fn loom_toasts_connect(app: char_p::Ref<'_>, name: char_p::Ref<'_>, icon: char_p::Ref<'_>, input: char_p::Ref<'_>, activated: extern "C" fn(char_p::Raw, char_p::Raw)) -> bool {
-    connect_once(&mut lock(), || Toasts::connect(app.to_str(), name.to_str(), icon.to_str(), input.to_str(), activated).ok())
+pub fn loom_toasts_connect(app: char_p::Ref<'_>, name: char_p::Ref<'_>, icon: char_p::Ref<'_>, event: extern "C" fn(u64, LoomToastAnswer, char_p::Raw)) -> bool {
+    connect_once(&mut lock(&CONNECTED), || {
+        let toasts = Toasts::connect(app.to_str(), name.to_str(), icon.to_str(), INPUT, respond).ok()?;
+        let center = Arc::new(Mutex::new(Center::new(toasts.clone(), pictures())));
+        Some(Connected { toasts, center, event })
+    })
 }
 
 #[ffi_export]
 pub fn loom_toasts_setting() -> u32 {
-    toasts(|toasts| Ok(toasts.setting())).unwrap_or(UNAVAILABLE)
-}
-
-#[ffi_export]
-pub fn loom_toasts_unrestricted() -> bool {
-    loom_win32_shell::toasts_unrestricted()
-}
-
-#[ffi_export]
-pub fn loom_toasts_show(xml: char_p::Ref<'_>, tag: char_p::Ref<'_>, group: char_p::Ref<'_>) -> bool {
-    toasts(|toasts| toasts.show(xml.to_str(), tag.to_str(), group.to_str())).is_some()
-}
-
-#[ffi_export]
-pub fn loom_toasts_list(group: char_p::Ref<'_>, tag: extern "C" fn(char_p::Raw)) -> bool {
-    let Some(tags) = toasts(|toasts| toasts.tags(group.to_str())) else { return false };
-    for shown in tags {
-        if let Ok(shown) = char_p::Box::try_from(shown) {
-            tag(shown.as_ref().into());
-        }
-    }
-    true
-}
-
-#[ffi_export]
-pub fn loom_toasts_remove(tag: char_p::Ref<'_>, group: char_p::Ref<'_>) {
-    toasts(|toasts| toasts.remove(tag.to_str(), group.to_str()));
+    connected().map_or(UNAVAILABLE, |connected| connected.toasts.setting())
 }
 
 #[ffi_export]
 pub fn loom_toasts_clear() {
-    toasts(|toasts| toasts.clear());
+    if let Some(connected) = connected() {
+        lock(&connected.center).clear_earlier();
+    }
+}
+
+#[ffi_export]
+#[allow(clippy::too_many_arguments)]
+pub fn loom_toasts_post(
+    has_account: bool,
+    account: i64,
+    identifier: char_p::Ref<'_>,
+    title: char_p::Ref<'_>,
+    subtitle: char_p::Ref<'_>,
+    body: char_p::Ref<'_>,
+    sound: Option<char_p::Ref<'_>>,
+    dismiss: Option<char_p::Ref<'_>>,
+    reply: Option<char_p::Ref<'_>>,
+    placeholder: char_p::Ref<'_>,
+    width: u32,
+    height: u32,
+    premultiplied: c_slice::Ref<'_, u8>,
+) -> u64 {
+    let request = Request {
+        account: has_account.then_some(account),
+        identifier: identifier.to_str(),
+        title: title.to_str(),
+        subtitle: subtitle.to_str(),
+        body: body.to_str(),
+        sound: sound.as_ref().map(|sound| sound.to_str()),
+        dismiss: dismiss.as_ref().map(|title| title.to_str()),
+        reply: reply.as_ref().map(|button| Reply { button: button.to_str(), placeholder: placeholder.to_str() }),
+        image: Image { width, height, premultiplied: &premultiplied },
+    };
+    connected().and_then(|connected| lock(&connected.center).post(&request)).unwrap_or(0)
+}
+
+#[ffi_export]
+pub fn loom_toasts_list(shown: extern "C" fn(u64)) {
+    let Some(connected) = connected() else { return };
+    let (tickets, forgotten) = lock(&connected.center).list();
+    for ticket in tickets {
+        shown(ticket);
+    }
+    for ticket in forgotten {
+        connected.tell(ticket, Answer::Forgotten);
+    }
+}
+
+#[ffi_export]
+pub fn loom_notifications_remove_delivered(connection: u32, identifiers: c_slice::Ref<'_, u8>) {
+    let Some(connected) = connected().filter(|_| connection == CONNECTION) else { return };
+    let identifiers: Vec<&str> = identifiers.split(|&byte| byte == 0xFF).filter_map(|part| std::str::from_utf8(part).ok()).collect();
+    let removed = lock(&connected.center).remove(&identifiers);
+    for ticket in removed {
+        connected.tell(ticket, Answer::Forgotten);
+    }
+}
+
+#[ffi_export]
+pub fn loom_notifications_remove_shown(connection: u32) {
+    if let Some(connected) = connected().filter(|_| connection == CONNECTION) {
+        within(QUIT_PATIENCE, move || lock(&connected.center).quit());
+    }
 }
 
 #[cfg(test)]
@@ -232,7 +369,25 @@ mod tests {
         assert_eq!(connection, Some("first"));
     }
 
-    extern "C" fn ignore(_: char_p::Raw, _: char_p::Raw) {}
+    #[test]
+    fn the_windows_setting_is_reported() {
+        assert_eq!(reported(Ok(NotificationSetting::Enabled)), ENABLED);
+        assert_eq!(reported(Err(NOTHING_SHOWN_YET.into())), ENABLED);
+        for refused in [NotificationSetting::DisabledForApplication, NotificationSetting::DisabledForUser, NotificationSetting::DisabledByGroupPolicy] {
+            assert_eq!(reported(Ok(refused)), DISABLED);
+        }
+        assert_eq!(reported(Err(HRESULT::from_win32(5).into())), UNAVAILABLE);
+    }
+
+    #[test]
+    fn quitting_does_not_wait_for_a_stuck_notification_service() {
+        let (release, stuck) = mpsc::channel::<()>();
+        assert!(within(Duration::from_secs(30), || {}));
+        assert!(!within(Duration::from_millis(20), move || _ = stuck.recv()));
+        drop(release);
+    }
+
+    fn ignore(_: String, _: String) {}
 
     #[test]
     fn connecting_names_the_app_for_the_user_and_bad_xml_is_refused() {

@@ -1,17 +1,24 @@
 use super::{
+    arrangement::{Arrangement, LoomScreen, Monitor, Rect},
     panes,
-    place::{self, LoomWindowPlace, SCREENS, Screen},
+    place::{self, SCREENS, Screen},
 };
 use display_info::DisplayInfo;
-use gpui::{App, DisplayId, point, px};
+use gpui::{App, Bounds, DisplayId, point, px, size};
 use safer_ffi::prelude::*;
-use std::{cell::Cell, time::Duration};
-use winsafe::{DEVMODE, EnumDisplayDevices, EnumDisplaySettings, GmidxEnum, HDC, HMONITOR, HWND, MONITORINFOEX, POINT, RECT, co, prelude::*};
+use std::{
+    cell::Cell,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
+use winsafe::{DEVMODE, EnumDisplayDevices, EnumDisplaySettings, GmidxEnum, HDC, HMONITOR, HWND, MONITORINFOEX, RECT, co, prelude::*};
 
 const SETTLE: Duration = Duration::from_millis(100);
 
+static ARRANGED: Mutex<Option<Arrangement>> = Mutex::new(None);
+static CHANGED: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
+
 thread_local! {
-    static CHANGED: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static BURST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -29,9 +36,7 @@ pub struct LoomDisplay {
     work_bottom: i32,
     dpi: u32,
     refresh: u32,
-    device: i32,
     primary: bool,
-    active: bool,
 }
 
 fn path(device: &str) -> String {
@@ -59,25 +64,22 @@ fn dpi(bounds: RECT) -> u32 {
     DisplayInfo::from_point(center.0, center.1).map_or(0, |info| (info.scale_factor * 96.).round() as u32)
 }
 
-fn describe(info: &MONITORINFOEX, active: bool) -> (String, LoomDisplay) {
+fn rect(area: RECT) -> Rect {
+    Rect { start: [area.left, area.top], end: [area.right, area.bottom] }
+}
+
+fn describe(info: &MONITORINFOEX, id: u64) -> Monitor {
     let device = info.szDevice();
-    let (bounds, work) = (info.rcMonitor, info.rcWork);
-    let display = LoomDisplay {
-        left: bounds.left,
-        top: bounds.top,
-        right: bounds.right,
-        bottom: bounds.bottom,
-        work_left: work.left,
-        work_top: work.top,
-        work_right: work.right,
-        work_bottom: work.bottom,
-        dpi: dpi(bounds),
+    Monitor {
+        id,
+        path: path(&device),
+        device: number(&device),
+        bounds: rect(info.rcMonitor),
+        work: rect(info.rcWork),
+        dpi: dpi(info.rcMonitor),
         refresh: refresh(&device),
-        device: number(&device).map_or(-1, |place| place as i32),
         primary: info.dwFlags == co::MONITORINFOF::PRIMARY,
-        active,
-    };
-    (path(&device), display)
+    }
 }
 
 fn monitors() -> Vec<HMONITOR> {
@@ -98,12 +100,45 @@ pub(super) fn bounds(name: &str) -> Option<RECT> {
     infos.find(|info| info.szDevice() == name).map(|info| info.rcMonitor)
 }
 
-fn displays() -> Vec<(String, LoomDisplay)> {
-    let active = HWND::GetForegroundWindow().map(|window| window.MonitorFromWindow(co::MONITOR::DEFAULTTONEAREST));
-    monitors()
-        .iter()
-        .filter_map(|monitor| monitor.GetMonitorInfo().ok().map(|info| describe(&info, active.as_ref() == Some(monitor))))
-        .collect()
+fn displays() -> Vec<Monitor> {
+    monitors().iter().filter_map(|monitor| monitor.GetMonitorInfo().ok().map(|info| describe(&info, monitor.ptr() as u64))).collect()
+}
+
+fn arranged<T>(read: impl FnOnce(&Arrangement) -> T) -> T {
+    let mut arrangement = ARRANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    read(arrangement.get_or_insert_with(|| Arrangement::new(displays())))
+}
+
+pub(super) fn frame(window: Rect) -> Option<[f64; 4]> {
+    arranged(|arrangement| arrangement.window(window))
+}
+
+fn places(arrangement: &Arrangement) -> Vec<Screen> {
+    if arrangement.has_one_scale() {
+        return Vec::new();
+    }
+    let corner = |x: f64, y: f64| point(px(x as f32), px(y as f32));
+    let area = |x: f64, y: f64, width: f64, height: f64| Bounds::new(corner(x, arrangement.top() - y - height), size(px(width as f32), px(height as f32)));
+    let placed = arrangement.placed().map(|(monitor, screen)| {
+        let frame = area(screen.x, screen.y, screen.width, screen.height);
+        let [left, top] = monitor.bounds.start.map(|side| f64::from(side) / monitor.scale());
+        let work = area(screen.work_x, screen.work_y, screen.work_width, screen.work_height);
+        Screen { id: DisplayId::new(monitor.id), frame, work, offset: corner(left, top) - frame.origin }
+    });
+    placed.collect()
+}
+
+fn arrange(monitors: Vec<Monitor>) {
+    let arrangement = Arrangement::new(monitors);
+    SCREENS.set(places(&arrangement));
+    let mut kept = ARRANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    let is_changed = kept.as_ref().is_some_and(|earlier| !earlier.is_like(&arrangement));
+    *kept = Some(arrangement);
+    drop(kept);
+    let changed = *CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(changed) = changed.filter(|_| is_changed) {
+        changed();
+    }
 }
 
 fn tell_windows(cx: &mut App) {
@@ -117,15 +152,18 @@ fn tell_windows(cx: &mut App) {
 }
 
 pub fn watch(cx: &mut App) {
-    cx.observe_displays(|_, cx| {
+    follow(displays, cx);
+}
+
+fn follow(read: fn() -> Vec<Monitor>, cx: &mut App) {
+    arrange(read());
+    cx.observe_displays(move |_, cx| {
         let burst = BURST.get() + 1;
         BURST.set(burst);
         cx.spawn(async move |cx| {
             cx.background_executor().timer(SETTLE).await;
-            if BURST.get() == burst
-                && let Some(changed) = CHANGED.get()
-            {
-                changed();
+            if BURST.get() == burst {
+                arrange(read());
                 cx.update(tell_windows);
             }
         })
@@ -136,49 +174,42 @@ pub fn watch(cx: &mut App) {
 
 #[ffi_export]
 pub fn loom_displays_observe(changed: extern "C" fn()) {
-    CHANGED.set(Some(changed));
+    *CHANGED.lock().unwrap_or_else(PoisonError::into_inner) = Some(changed);
 }
 
 #[ffi_export]
-pub fn loom_displays_reset() {
-    SCREENS.take();
-}
-
-#[ffi_export]
-pub fn loom_displays_place(left: i32, top: i32, scale: f32, frame: LoomWindowPlace, work: LoomWindowPlace) {
-    let monitor = HMONITOR::MonitorFromPoint(POINT { x: left, y: top }, co::MONITOR::DEFAULTTONULL);
-    if let (Some(frame), Some(work)) = (frame.bounds(), work.bounds())
-        && monitor != HMONITOR::NULL
-        && scale > 0.
-    {
-        let offset = point(px(left as f32 / scale), px(top as f32 / scale)) - frame.origin;
-        SCREENS.with_borrow_mut(|screens| screens.push(Screen { id: DisplayId::new(monitor.ptr() as u64), frame, work, offset }));
+pub fn loom_displays_screens(screen: extern "C" fn(LoomScreen)) {
+    let front = HWND::GetForegroundWindow().map(|window| window.MonitorFromWindow(co::MONITOR::DEFAULTTONEAREST).ptr() as u64);
+    for value in arranged(|arrangement| arrangement.screens(front)) {
+        screen(value);
     }
 }
 
-fn listed(monitors: Vec<(String, LoomDisplay)>, device_order: bool) -> Vec<Option<(String, LoomDisplay)>> {
-    if !device_order {
-        return monitors.into_iter().map(Some).collect();
-    }
+fn by_device(monitors: Vec<Monitor>) -> Vec<Option<Monitor>> {
     let mut devices = Vec::new();
-    for (path, display) in monitors {
-        if let Ok(index) = usize::try_from(display.device) {
+    for monitor in monitors {
+        if let Some(index) = monitor.device {
             devices.resize_with(devices.len().max(index + 1), || None);
-            devices[index] = Some((path, display));
+            devices[index] = Some(monitor);
         }
     }
     devices
 }
 
 #[ffi_export]
-pub fn loom_displays_list(device_order: bool, display: extern "C" fn(Option<char_p::Raw>, LoomDisplay)) {
-    for entry in listed(displays(), device_order) {
-        let Some((path, value)) = entry else {
+pub fn loom_displays_list(display: extern "C" fn(Option<char_p::Raw>, LoomDisplay)) {
+    for monitor in by_device(displays()) {
+        let Some(Monitor { path, bounds, work, dpi, refresh, primary, .. }) = monitor else {
             display(None, LoomDisplay::default());
             continue;
         };
+        let ([left, top], [right, bottom]) = (bounds.start, bounds.end);
+        let ([work_left, work_top], [work_right, work_bottom]) = (work.start, work.end);
         if let Ok(path) = char_p::Box::try_from(path) {
-            display(Some(path.as_ref().into()), value);
+            display(
+                Some(path.as_ref().into()),
+                LoomDisplay { left, top, right, bottom, work_left, work_top, work_right, work_bottom, dpi, refresh, primary },
+            );
         }
     }
 }
@@ -186,20 +217,24 @@ pub fn loom_displays_list(device_order: bool, display: extern "C" fn(Option<char
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::window::screen_view;
-    use gpui::{Bounds, Pixels, TestAppContext, size};
+    use crate::desktop::{place::LoomWindowPlace, window::screen_view};
+    use gpui::TestAppContext;
     use std::{cell::RefCell, sync::mpsc, thread};
     use winsafe::SetLastError;
 
-    fn area(x: f32, width: f32, height: f32) -> Bounds<Pixels> {
-        Bounds::new(point(px(x), px(0.)), size(px(width), px(height)))
+    fn monitor(id: u64, [x, y, width, height]: [i32; 4], taskbar: i32, dpi: u32) -> Monitor {
+        let bounds = Rect { start: [x, y], end: [x + width, y + height] };
+        let work = Rect { end: [x + width, y + height - taskbar], ..bounds };
+        Monitor { id, path: id.to_string(), bounds, work, dpi, primary: x == 0 && y == 0, ..Default::default() }
     }
 
     #[test]
-    fn every_window_learns_its_work_area_and_corner_once_the_app_has_arranged_the_screens() {
+    fn every_window_learns_its_work_area_and_corner_and_the_app_hears_of_a_change_once() {
         thread_local! {
             static AREAS: RefCell<Vec<(u32, [f32; 3])>> = const { RefCell::new(Vec::new()) };
             static CORNERS: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+            static MONITORS: RefCell<Vec<Monitor>> = const { RefCell::new(Vec::new()) };
+            static CHANGES: RefCell<Vec<Option<[f64; 4]>>> = const { RefCell::new(Vec::new()) };
         }
         extern "C" fn told(id: u32, area: LoomWindowPlace) {
             AREAS.with_borrow_mut(|areas| areas.push((id, [area.x, area.width, area.height])));
@@ -207,19 +242,19 @@ mod tests {
         extern "C" fn moved(x: f32, _: f32) {
             CORNERS.with_borrow_mut(|corners| corners.push(x));
         }
-        fn arrange(x: f32, width: f32, height: f32) {
-            let (frame, work) = (area(x, width, height), area(x, width, height - 40.));
-            SCREENS.set(vec![Screen { id: DisplayId::new(1), frame, work, offset: point(px(-x), px(0.)) }]);
-        }
         extern "C" fn changed() {
-            arrange(2560., 1280., 720.);
+            let window = Rect { start: [2600, 0], end: [2800, 100] };
+            CHANGES.with_borrow_mut(|changes| changes.push(frame(window)));
+        }
+        fn read() -> Vec<Monitor> {
+            MONITORS.with_borrow(Vec::clone)
         }
         place::loom_host_on_work_area(told);
         place::loom_host_on_corner(moved);
-        loom_displays_observe(changed);
-        arrange(1920., 1920., 1080.);
+        MONITORS.set(vec![monitor(9, [0, 0, 1920, 1080], 0, 96), monitor(1, [1920, 0, 3840, 2160], 80, 192)]);
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
-        cx.update(watch);
+        cx.update(|cx| follow(read, cx));
+        loom_displays_observe(changed);
         let windows = [0, 1].map(|_| cx.open_window(size(px(480.), px(320.)), screen_view));
         assert_eq!(AREAS.take(), [0, 1].map(|id| (id, [1920., 1920., 1040.])));
         for window in windows {
@@ -229,13 +264,31 @@ mod tests {
             }).unwrap();
         }
         let corners = CORNERS.take();
-        cx.platform().simulate_display_added(DisplayId::new(2), None);
-        cx.advance_clock(SETTLE);
-        cx.run_until_parked();
-        assert_eq!(AREAS.take(), [0, 1].map(|id| (id, [2560., 1280., 680.])));
         assert_eq!(corners.len(), 2);
-        assert_eq!(CORNERS.take(), corners.iter().map(|x| x + 640.).collect::<Vec<_>>());
+        MONITORS.set(vec![monitor(9, [0, 0, 2560, 1440], 0, 96), monitor(1, [2560, 0, 2560, 1440], 80, 192)]);
+        for added in [2, 3] {
+            cx.platform().simulate_display_added(DisplayId::new(added), None);
+            cx.advance_clock(SETTLE);
+            cx.run_until_parked();
+            assert_eq!(AREAS.take(), [0, 1].map(|id| (id, [2560., 1280., 680.])));
+        }
+        assert_eq!(CORNERS.take(), corners.iter().map(|x| x + 320.).collect::<Vec<_>>());
+        assert_eq!(CHANGES.take(), [Some([2580., 1390., 100., 50.])]);
         SCREENS.take();
+    }
+
+    #[test]
+    fn windows_of_gpui_are_moved_only_between_different_scales() {
+        let first = monitor(1, [0, 0, 1920, 1080], 40, 96);
+        let beside = |dpi| Arrangement::new(vec![first.clone(), monitor(2, [1920, -540, 3840, 2160], 80, dpi)]);
+        assert!(places(&beside(96)).is_empty());
+        let found = places(&beside(192));
+        let area = |x: f32, y: f32, width: f32, height: f32| Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+        let shown: Vec<_> = found.iter().map(|screen| (screen.id, screen.frame, screen.work, screen.offset)).collect();
+        assert_eq!(shown, [
+            (DisplayId::new(1), area(0., 0., 1920., 1080.), area(0., 0., 1920., 1040.), point(px(0.), px(0.))),
+            (DisplayId::new(2), area(1920., -270., 1920., 1080.), area(1920., -270., 1920., 1040.), point(px(-960.), px(0.))),
+        ]);
     }
 
     #[test]
@@ -250,23 +303,21 @@ mod tests {
 
     #[test]
     fn display_devices_keep_gaps_and_the_last_monitor_at_each_number() {
-        let monitor = |name: &str, device| (name.to_owned(), LoomDisplay { device, ..Default::default() });
-        let unnumbered = monitor("WinDisc", -1);
-        assert!(listed(vec![unnumbered.clone()], true).is_empty());
-        let monitors = vec![monitor("old", 2), unnumbered, monitor("first", 0), monitor("last", 2)];
-        assert_eq!(listed(monitors.clone(), false).into_iter().flatten().collect::<Vec<_>>(), monitors);
-        let devices = listed(monitors, true);
-        assert_eq!(devices, [Some(monitor("first", 0)), None, Some(monitor("last", 2))]);
+        let monitor = |path: &str, device| Monitor { path: path.into(), device, ..Default::default() };
+        let unnumbered = monitor("WinDisc", None);
+        assert!(by_device(vec![unnumbered.clone()]).is_empty());
+        let devices = by_device(vec![monitor("old", Some(2)), unnumbered, monitor("first", Some(0)), monitor("last", Some(2))]);
+        assert_eq!(devices, [Some(monitor("first", Some(0))), None, Some(monitor("last", Some(2)))]);
     }
 
     #[test]
     fn every_monitor_has_the_number_of_its_display_device() {
         let monitors = displays();
-        let count = monitors.iter().filter(|(path, _)| path != "WinDisc").count();
-        let devices = listed(monitors, true);
+        let count = monitors.iter().filter(|monitor| monitor.path != "WinDisc").count();
+        let devices = by_device(monitors);
         assert_eq!(devices.iter().flatten().count(), count);
-        for (index, entry) in devices.into_iter().enumerate() {
-            let Some((path, _)) = entry else { continue };
+        for (index, monitor) in devices.into_iter().enumerate() {
+            let Some(Monitor { path, .. }) = monitor else { continue };
             let device = EnumDisplayDevices(None, None).nth(index).unwrap().unwrap();
             assert!(device.StateFlags.has(co::DISPLAY_DEVICE::ATTACHED_TO_DESKTOP));
             let name = device.DeviceName();
@@ -279,21 +330,14 @@ mod tests {
     fn the_session_has_one_primary_display_with_usable_values() {
         let found = displays();
         println!("{found:#?}");
-        assert_eq!(found.iter().filter(|(_, display)| display.primary).count(), 1);
-        for (path, display) in &found {
+        assert_eq!(found.iter().filter(|monitor| monitor.primary).count(), 1);
+        for Monitor { path, device, bounds: area, work, dpi, .. } in &found {
             assert!(!path.is_empty());
-            assert!(display.right > display.left && display.bottom > display.top);
-            assert!(display.work_left >= display.left && display.work_right <= display.right);
-            assert!(display.work_top >= display.top && display.work_bottom <= display.bottom);
-            assert!(display.dpi >= 96);
-            if path == "WinDisc" {
-                continue;
+            assert!((0..2).all(|axis| area.start[axis] < area.end[axis] && work.start[axis] >= area.start[axis] && work.end[axis] <= area.end[axis]));
+            assert!(*dpi >= 96);
+            if path != "WinDisc" {
+                assert_eq!(name(device.expect(path) as u32).and_then(|name| bounds(&name)).map(rect), Some(*area));
             }
-            let bounds = name(u32::try_from(display.device).expect(path)).and_then(|name| bounds(&name)).unwrap();
-            assert_eq!(
-                (bounds.left, bounds.top, bounds.right, bounds.bottom),
-                (display.left, display.top, display.right, display.bottom)
-            );
         }
         assert!(name(u32::MAX).is_none() && bounds("no such display").is_none());
     }

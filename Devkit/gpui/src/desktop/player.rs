@@ -1,8 +1,10 @@
 mod cover;
 
-use super::bus;
+use super::{
+    bus,
+    now_playing::{Artwork, LoomPlayerAvailable, LoomPlayerEvent, LoomPlayerEventKind as Kind, LoomPlayerItem, LoomPlayerState, NowPlaying, Position, strip_nul},
+};
 use cover::Cover;
-use LoomPlayerEventKind as Kind;
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
@@ -32,80 +34,6 @@ const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 const SHUTDOWN: u32 = u32::MAX;
 const SCALE: f64 = 1_000_000.0;
 
-#[derive_ReprC]
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoomPlayerEventKind {
-    Play,
-    Pause,
-    TogglePlayPause,
-    NextTrack,
-    PreviousTrack,
-    Seek,
-    Lost,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LoomPlayerEvent {
-    kind: LoomPlayerEventKind,
-    connection: u32,
-    seconds: f64,
-}
-
-#[derive_ReprC]
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoomPlayerKind {
-    Audio,
-    Video,
-}
-
-#[derive_ReprC]
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoomPlayerState {
-    Playing,
-    Paused,
-    Stopped,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomPlayerArtwork<'a> {
-    fresh: bool,
-    width: u32,
-    height: u32,
-    pixels: c_slice::Ref<'a, u8>,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-pub struct LoomPlayerItem<'a> {
-    title: c_slice::Ref<'a, u8>,
-    artist: c_slice::Ref<'a, u8>,
-    has_artist: bool,
-    kind: LoomPlayerKind,
-    state: LoomPlayerState,
-    duration: f64,
-    elapsed: f64,
-    rate: f64,
-    track_identity: c_slice::Ref<'a, u8>,
-    has_track_identity: bool,
-    artwork: LoomPlayerArtwork<'a>,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LoomPlayerAvailable {
-    next: bool,
-    previous: bool,
-    seek: bool,
-}
-
 impl LoomPlayerAvailable {
     fn allows(self, command: Command) -> bool {
         match command {
@@ -125,10 +53,6 @@ struct Listener {
 
 type Fields = HashMap<&'static str, Value<'static>>;
 
-fn strip_nul(text: &str) -> String {
-    text.chars().filter(|&c| c != '\0').collect()
-}
-
 fn ticks(seconds: f64) -> i64 {
     let scaled = (seconds * SCALE).round();
     if !scaled.is_finite() || scaled >= 9_223_372_036_854_775_808.0 {
@@ -137,75 +61,6 @@ fn ticks(seconds: f64) -> i64 {
         i64::MIN
     } else {
         scaled as i64
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct NowPlaying {
-    title: String,
-    artist: Option<String>,
-    kind: LoomPlayerKind,
-    state: LoomPlayerState,
-    duration: f64,
-    elapsed: f64,
-    rate: f64,
-    track_identity: Option<Vec<u8>>,
-    artwork_version: u64,
-}
-
-impl NowPlaying {
-    fn new(
-        title: String,
-        artist: Option<String>,
-        kind: LoomPlayerKind,
-        state: LoomPlayerState,
-        duration: f64,
-        elapsed: f64,
-        rate: f64,
-        track_identity: Option<Vec<u8>>,
-        artwork_version: u64,
-    ) -> Self {
-        let duration = if duration.is_finite() { duration.max(0.0) } else { 0.0 };
-        let elapsed = if elapsed.is_finite() { elapsed.max(0.0).min(duration) } else { 0.0 };
-        let rate = if rate.is_finite() { rate.max(0.0) } else { 0.0 };
-        Self { title, artist, kind, state, duration, elapsed, rate, track_identity, artwork_version }
-    }
-
-    fn current_position(&self, published_at: f64, now: f64) -> f64 {
-        if self.state == LoomPlayerState::Playing {
-            let next = self.elapsed + (now - published_at).max(0.0) * self.rate;
-            if next.is_finite() { next.max(0.0).min(self.duration) } else { 0.0 }
-        } else {
-            self.elapsed
-        }
-    }
-
-    fn is_new_track(&self, previous: Option<&Self>) -> bool {
-        let Some(previous) = previous else { return true };
-        if previous.track_identity.is_some() || self.track_identity.is_some() {
-            previous.track_identity != self.track_identity
-        } else {
-            previous.title != self.title || previous.artist != self.artist || previous.kind != self.kind
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Position {
-    value: f64,
-    at: f64,
-    advance: f64,
-    limit: Option<f64>,
-}
-
-impl Position {
-    fn expected(self, time: f64) -> f64 {
-        let next = self.value + (time - self.at).max(0.0) * self.advance;
-        self.limit.map_or(next, |limit| next.min(limit))
-    }
-
-    fn jumped(self, next: f64, time: f64, is_playing: bool) -> bool {
-        (next - self.expected(time)).abs() > if is_playing { 0.5 } else { 0.01 }
     }
 }
 
@@ -223,6 +78,16 @@ struct Snapshot {
     artwork_version: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Command {
+    Play,
+    Pause,
+    TogglePlayPause,
+    NextTrack,
+    PreviousTrack,
+    Seek(f64),
+}
+
 impl Snapshot {
     fn publication<'a>(&'a self, artwork: &'a str) -> Publication<'a> {
         Publication {
@@ -238,16 +103,6 @@ impl Snapshot {
             seek: self.seek,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Command {
-    Play,
-    Pause,
-    TogglePlayPause,
-    NextTrack,
-    PreviousTrack,
-    Seek(f64),
 }
 
 enum Input<'a> {
@@ -540,7 +395,7 @@ struct Player {
     start: Instant,
     lifecycle: Lifecycle,
     shown: Content,
-    desired_artwork: Option<(u32, u32, Vec<u8>)>,
+    desired_artwork: Option<Artwork>,
     cover: Option<Cover>,
     exported: bool,
     hold: Option<String>,
@@ -1075,31 +930,20 @@ pub fn loom_player_publish<'a>(
     if STOPPED.load(Ordering::SeqCst) || connection == 0 {
         return false;
     }
-    let parsed_item = item.map(|item| {
-        let title = String::from_utf8_lossy(item.title.as_slice()).into_owned();
-        let artist = item.has_artist.then(|| String::from_utf8_lossy(item.artist.as_slice()).into_owned());
-        let track_identity = item.has_track_identity.then(|| item.track_identity.as_slice().to_vec());
-        let artwork = item.artwork.fresh.then(|| {
-            (item.artwork.width > 0 && item.artwork.height > 0 && !item.artwork.pixels.is_empty())
-                .then(|| (item.artwork.width, item.artwork.height, item.artwork.pixels.as_slice().to_vec()))
-        });
-        (title, artist, item.kind, item.state, item.duration, item.elapsed, item.rate, track_identity, artwork)
-    });
+    let item = item.map(LoomPlayerItem::read);
     let available = available.copied();
     let Some(step) = player(connection, |p| {
         let now = p.now();
         if let Some(available) = available {
             p.lifecycle.available = available;
         }
-        if let Some((title, artist, kind, state, duration, elapsed, rate, track_identity, artwork)) = parsed_item {
-            let artwork_version = if let Some(artwork) = artwork {
+        if let Some((mut item, artwork)) = item {
+            if let Some(artwork) = artwork {
                 p.desired_artwork = artwork;
-                p.lifecycle.bump_artwork()
-            } else {
-                p.lifecycle.artwork_version
-            };
-            let now_playing = NowPlaying::new(title, artist, kind, state, duration, elapsed, rate, track_identity, artwork_version);
-            p.lifecycle.publish(now_playing, now)
+                p.lifecycle.bump_artwork();
+            }
+            item.artwork_version = p.lifecycle.artwork_version;
+            p.lifecycle.publish(item, now)
         } else if let Some(available) = available {
             p.lifecycle.set_available(available, now)
         } else {
@@ -1137,6 +981,7 @@ pub fn loom_player_withdraw(connection: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::now_playing::{LoomPlayerArtwork, LoomPlayerKind};
 
     static ONE_PLAYER: Mutex<()> = Mutex::new(());
     static EVENTS: Mutex<Vec<(Kind, f64)>> = Mutex::new(Vec::new());

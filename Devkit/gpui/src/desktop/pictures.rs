@@ -1,4 +1,5 @@
-use super::{clipboard::file_path, workspace::{PATIENCE, worker}};
+use super::{clipboard::file_path, dialog_rules::disallowed, workspace::{PATIENCE, worker}};
+use icu_properties::{CodePointMapData, props::GeneralCategory};
 use loom_win32_shell::Picture;
 use safer_ffi::prelude::*;
 use std::{
@@ -10,7 +11,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use winsafe::{GetDriveType, HFILE, co};
+use winsafe::{GetDriveType, HFILE, SHGetFileInfo, co};
 
 const WORKERS: usize = 2;
 const MAX_NATIVE_CALLS: usize = 2 * WORKERS;
@@ -380,11 +381,46 @@ fn find_thumbnail(
     (same(final_state) && active()).then_some(picture)
 }
 
+fn icon_side(width: f64, height: f64) -> Option<u32> {
+    let edge = width.max(height);
+    let is_drawn = width > 0. && height > 0. && edge.is_finite();
+    is_drawn.then(|| [16, 32, 48].into_iter().find(|side| edge <= f64::from(*side)).unwrap_or(256))
+}
+
+fn icon_item(path: &str) -> Option<String> {
+    let path = path.replace('/', r"\");
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    let item = path.strip_suffix('\\').unwrap_or(path);
+    local_item(item).then(|| item.to_owned())
+}
+
+fn icon_type(extension: &str) -> Option<String> {
+    let category = CodePointMapData::<GeneralCategory>::new();
+    let is_unfit = |letter: char| letter == '.' || letter.is_whitespace() || disallowed(letter) || category.get(letter) == GeneralCategory::Format;
+    let name = extension.strip_prefix('.').unwrap_or(extension).to_lowercase();
+    (!name.is_empty() && name.encode_utf16().count() < 255 && !name.contains(is_unfit)).then(|| format!("file.{name}"))
+}
+
+fn icon(item: Option<String>, flags: co::SHGFI, side: Option<u32>) -> LoomShellPicture {
+    let picture = item.zip(side).and_then(|(item, side)| {
+        let (send, answer) = mpsc::channel();
+        worker(move || {
+            let found = SHGetFileInfo(&item, co::FILE_ATTRIBUTE::NORMAL, co::SHGFI::SYSICONINDEX | flags).ok();
+            _ = send.send(found.and_then(|(_, found)| loom_win32_shell::icon(found.iIcon, side).ok()));
+        });
+        answer.recv_timeout(PATIENCE).ok().flatten()
+    });
+    hold(picture)
+}
+
 #[ffi_export]
-pub fn loom_file_icon_picture(index: i32, side: u32) -> LoomShellPicture {
-    let (send, answer) = mpsc::channel();
-    worker(move || _ = send.send(loom_win32_shell::icon(index, side).ok()));
-    hold(answer.recv_timeout(PATIENCE).ok().flatten())
+pub fn loom_shell_file_icon(path: char_p::Ref<'_>, width: f64, height: f64) -> LoomShellPicture {
+    icon(icon_item(path.to_str()), co::SHGFI::default(), icon_side(width, height))
+}
+
+#[ffi_export]
+pub fn loom_shell_type_icon(extension: char_p::Ref<'_>, width: f64, height: f64) -> LoomShellPicture {
+    icon(icon_type(extension.to_str()), co::SHGFI::USEFILEATTRIBUTES, icon_side(width, height))
 }
 
 fn thumbnail_path(address: &str) -> Option<String> {
@@ -423,7 +459,7 @@ mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
     use std::{env, path::PathBuf, process, sync::Once};
-    use winsafe::{CoCreateInstance, IPersistFile, IShellLink, IUnknown, SHGetFileInfo, SetFileAttributes, prelude::*};
+    use winsafe::{CoCreateInstance, IPersistFile, IShellLink, IUnknown, SetFileAttributes, prelude::*};
 
     const ONLY: i32 = 0x08;
 
@@ -565,7 +601,74 @@ mod tests {
         }
         let small = drawn(&folder.picture("small.ico", 48, 48), 256);
         assert_eq!((small.width, ends(&small)), (48, vec![255, 0, 0, 255, 0, 0, 128, 128]));
-        assert_eq!(loom_file_icon_picture(-1, 48), LoomShellPicture::default());
+        assert!(shell(|| loom_win32_shell::icon(-1, 48).is_err()));
+    }
+
+    #[test]
+    fn an_icon_comes_from_the_smallest_list_that_is_large_enough() {
+        let sides = [1., 16., 16.5, 32., 33., 48., 49., 512.].map(|edge| icon_side(10., edge));
+        assert_eq!(sides, [16, 16, 32, 32, 48, 48, 256, 256].map(Some));
+        assert_eq!((icon_side(40., 20.), icon_side(20., 40.)), (Some(48), Some(48)));
+        for edge in [0., -1., f64::NAN, f64::INFINITY] {
+            assert_eq!((icon_side(16., edge), icon_side(edge, 16.)), (None, None), "{edge}");
+        }
+    }
+
+    #[test]
+    fn only_local_files_and_folders_have_icons() {
+        for (path, item) in [
+            (r"C:\a.txt", r"C:\a.txt"),
+            (r"C:\Docs\", r"C:\Docs"),
+            ("C:/Docs/a.txt", r"C:\Docs\a.txt"),
+            (r"\\?\C:\Docs", r"C:\Docs"),
+            ("C:\\\u{301}NUL.txt", "C:\\\u{301}NUL.txt"),
+            (r"C:\COM四.txt", r"C:\COM四.txt"),
+            (r"C:\LPT④.txt", r"C:\LPT④.txt"),
+            (r"C:\COM١.txt", r"C:\COM١.txt"),
+        ] {
+            assert_eq!(icon_item(path).as_deref(), Some(item));
+        }
+        for path in [
+            "", "relative", r"C:\", r"\\host\share\a", r"\\?\UNC\host\share\a", r"C:\a:stream", r"C:\NUL.pdf", r"C:\COM1", r"C:\com9.txt", r"C:\LPT².txt",
+            r"C:\CONIN$", r"C:\conout$.txt", "C:\\a\n", "C:\\Docs\\a\u{7f}b.html", "C:\\bad.\\\u{301}photo.jpg",
+        ] {
+            assert_eq!(icon_item(path), None, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_type_is_a_plain_extension_in_any_case() {
+        for (extension, item) in [(".PdF", "file.pdf"), ("PDF", "file.pdf"), ("\u{301}PDF", "file.\u{301}pdf"), (".\u{301}PDF", "file.\u{301}pdf")] {
+            assert_eq!(icon_type(extension).as_deref(), Some(item));
+        }
+        assert!(icon_type(&"z".repeat(254)).is_some());
+        for extension in ["", ".", "..txt", "a/b", r"a\b", "a:b", "a*", "a b", "a\u{a0}b", "a\u{202e}b", "a\n", &"z".repeat(255)] {
+            assert_eq!(icon_type(extension), None, "{extension:?}");
+        }
+    }
+
+    #[test]
+    fn files_folders_and_types_have_icons_of_every_size() {
+        let folder = Folder::new("types");
+        let text = folder.path("текст.txt");
+        fs::write(&text, "text").unwrap();
+        drawn(&text, 48);
+        let [text, own] = [text, folder.0.to_str().unwrap().to_owned()].map(char_p::new);
+        let [known, unknown] = ["PNG", ".unknownloomtype"].map(char_p::new);
+        for edge in [16, 32, 48, 256] {
+            for (is_type, item) in [(false, &text), (false, &own), (true, &known), (true, &unknown)] {
+                let ask = if is_type { loom_shell_type_icon } else { loom_shell_file_icon };
+                let picture = ask(item.as_ref(), f64::from(edge), 10.);
+                let pixels = PIXELS.take();
+                assert!(picture.width == picture.height && (picture.width == edge || edge == 256 && picture.width == 48), "{item:?} {picture:?}");
+                assert_eq!(pixels.len(), picture.width as usize * picture.height as usize * 4);
+                let alpha = || pixels.iter().skip(3).step_by(4);
+                assert!(alpha().any(|alpha| *alpha == 255) && alpha().any(|alpha| *alpha == 0), "{item:?} {edge}");
+            }
+        }
+        let missing = char_p::new(folder.path("missing.txt"));
+        assert_eq!(loom_shell_file_icon(missing.as_ref(), 48., 48.), LoomShellPicture::default());
+        assert_eq!(loom_shell_file_icon(text.as_ref(), 0., 48.), LoomShellPicture::default());
     }
 
     #[test]

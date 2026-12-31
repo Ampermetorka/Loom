@@ -7,13 +7,7 @@ import XCTest
 @testable import WindowsClipboard
 
 final class ProcessTests: XCTestCase {
-    private let shell = HostProcessShell(), own = ProcessInfo.processInfo.processIdentifier
-
-    override func setUp() {
-        super.setUp()
-        let before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
-        addTeardownBlock { SetThreadDpiAwarenessContext(before) }
-    }
+    private let own = ProcessInfo.processInfo.processIdentifier
 
     private func open(style: Int32, extended: Int32 = 0) throws -> HWND {
         let name = Array("STATIC".utf16) + [0]
@@ -21,10 +15,6 @@ final class ProcessTests: XCTestCase {
         let opened = try XCTUnwrap(window)
         addTeardownBlock { DestroyWindow(opened) }
         return opened
-    }
-
-    private func record(_ window: HWND) throws -> WindowsWindowRecord {
-        try XCTUnwrap(shell.window(UInt(bitPattern: window))).window
     }
 
     func testTheCurrentProcessIsRunning() throws {
@@ -36,44 +26,9 @@ final class ProcessTests: XCTestCase {
         for missing in [Int32(-1), 0, .max] { XCTAssertNil(workspace.runningApplication(processIdentifier: missing)) }
     }
 
-    func testAWindowIsDescribedAsItIs() throws {
-        let plain = try open(style: Int32(bitPattern: UInt32(WS_POPUP)))
-        XCTAssertFalse(try record(plain).isVisible)
-        ShowWindow(plain, SW_SHOWNOACTIVATE)
-        let shown = try record(plain)
-        XCTAssertTrue(shown.isVisible && shown.isEnabled && shown.isTopLevel && shown.isLastActive)
-        XCTAssertFalse(shown.isToolWindow || shown.isMinimized || shown.isCloaked)
-        EnableWindow(plain, false)
-        XCTAssertFalse(try record(plain).isEnabled)
-        ShowWindow(plain, SW_SHOWMINNOACTIVE)
-        XCTAssertTrue(try record(plain).isMinimized)
-        XCTAssertTrue(try record(open(style: Int32(bitPattern: UInt32(WS_POPUP)), extended: WS_EX_TOOLWINDOW)).isToolWindow)
-    }
-
-    func testAWindowOnAScreenIsDescribedInLogicalPixels() throws {
-        let bounds = WindowsRect(left: -6000, top: -5000, right: -2000, bottom: -3000)
-        let monitor = WindowsMonitor(devicePath: "far", bounds: bounds, workArea: bounds, dpi: 192, refreshRate: 60, isPrimary: true)
-        let screens = HostDisplays { [(monitor, true)] }.makeScreens()
-        let window = try open(style: Int32(bitPattern: UInt32(WS_POPUP)))
-        let number = Int(bitPattern: window)
-        XCTAssertNil(screens.windowInfo(number: number))
-        ShowWindow(window, SW_SHOWNOACTIVATE)
-        let name = WindowsPlatform(FakeOwner()).workspace.runningApplication(processIdentifier: own)?.localizedName
-        XCTAssertEqual(screens.windowInfo(number: number), PlatformWindowInfo(processIdentifier: own, layer: 0, ownerName: name, title: "STATIC",
-                                                                              frame: CGRect(x: 1000, y: 460, width: 40, height: 40)))
-        SetWindowTextW(window, Array("Новое окно 👋".utf16) + [0])
-        XCTAssertEqual(screens.windowInfo(number: number)?.title, "Новое окно 👋")
-        XCTAssertNil(HostDisplays().makeScreens().windowInfo(number: number))
-        ShowWindow(window, SW_SHOWMINNOACTIVE)
-        XCTAssertNil(screens.windowInfo(number: number))
-        let floating = try open(style: Int32(bitPattern: UInt32(WS_POPUP)) | WS_VISIBLE, extended: WS_EX_TOPMOST)
-        XCTAssertEqual(screens.windowInfo(number: Int(bitPattern: floating))?.layer, 3)
-        DestroyWindow(floating)
-        for missing in [Int(bitPattern: floating), 0, -1, .max] { XCTAssertNil(screens.windowInfo(number: missing)) }
-        let framed = try open(style: Int32(WS_OVERLAPPEDWINDOW) | WS_VISIBLE)
-        var outer = RECT()
-        GetWindowRect(framed, &outer)
-        XCTAssertLessThan(try XCTUnwrap(screens.windowInfo(number: Int(bitPattern: framed))).frame.width * 2, CGFloat(outer.right - outer.left))
+    func testAWindowOutsideEveryScreenHasNoInfo() throws {
+        let window = try open(style: Int32(bitPattern: UInt32(WS_POPUP)) | WS_VISIBLE)
+        for number in [Int(bitPattern: window), 0, -1, .max] { XCTAssertNil(HostDisplays().windowInfo(number: number)) }
     }
 
     func testAProtectedWindowIsLeftOutOfCaptures() throws {

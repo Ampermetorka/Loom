@@ -58,6 +58,12 @@ final class HostWorkspace: DesktopWorkspace {
         DispatchQueue.global(qos: .userInitiated).async { super.openDocumentOrReveal(file) }
     }
 
+    override func iconImage(forFile path: String, pixelSize: CGSize) -> PlatformImage? {
+        path.utf8.contains(0) ? nil : shellImage(loom_shell_file_icon(path, Double(pixelSize.width), Double(pixelSize.height)))
+    }
+    override func iconImage(forFileExtension ext: String, pixelSize: CGSize) -> PlatformImage? {
+        ext.utf8.contains(0) ? nil : shellImage(loom_shell_type_icon(ext, Double(pixelSize.width), Double(pixelSize.height)))
+    }
     override func openLocalFile(_ url: URL) -> Bool { loom_workspace_open(url.absoluteString, true) }
     override func openFile(_ path: String) -> Bool { !path.utf8.contains(0) && loom_workspace_open(path, false) }
     override func activateFileViewerSelecting(_ urls: [URL]) {

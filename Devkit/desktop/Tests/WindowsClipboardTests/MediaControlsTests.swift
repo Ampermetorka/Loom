@@ -1,7 +1,7 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
+import HostInput
 import PlatformServices
-import PlatformWindows
 import WinSDK
 import XCTest
 @testable import WindowsClipboard
@@ -11,12 +11,12 @@ final class MediaControlsTests: XCTestCase {
         let saved = Platform.current
         defer { Platform.install(saved) }
         WindowsPlatform.install()
-        XCTAssertTrue(Platform.current.mediaControls is WindowsMediaControls)
+        XCTAssertTrue(Platform.current.mediaControls === HostMediaControls.connect(deliver: WindowsPlatform.onMain))
     }
 
     func testMediaKeysReachTheHandlers() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LOOM_MEDIA_SMOKE"] == "1")
-        let controls = WindowsMediaControls(host: HostMediaControls())
+        let controls = try XCTUnwrap(HostMediaControls.connect(deliver: WindowsPlatform.onMain))
         var commands: [PlatformMediaCommand] = []
         let observation = controls.observeCommands {
             XCTAssertTrue(Thread.isMainThread)

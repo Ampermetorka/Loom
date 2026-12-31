@@ -1,5 +1,6 @@
 import CLoomHost
 import Foundation
+import HostInput
 import PlatformLinux
 import PlatformServices
 import XCTest
@@ -43,7 +44,7 @@ final class HostMainQueueTests: XCTestCase {
     }
 
     func testTheTrayAndMediaKeysWakeTheWindow() {
-        let tray = HostStatusItem(), player = HostMediaControls()
+        let tray = HostStatusItem(), player = HostMediaControls(deliver: HostMainQueue.async)
         assertWakes("tray click") { tray.receive(2) }
         assertWakes("tray menu") { tray.receive(4, name: "open") }
         assertWakes("media key") { player.receive(LoomPlayerEvent(kind: .nextTrack, connection: 0, seconds: 0)) }

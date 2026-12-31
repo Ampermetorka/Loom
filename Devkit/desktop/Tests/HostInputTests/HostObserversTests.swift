@@ -17,8 +17,7 @@ final class HostObserversTests: XCTestCase {
         second.cancel()
         XCTAssertEqual(observers.count, 0)
         XCTAssertEqual(steps.first, "start")
-        XCTAssertEqual(steps.dropFirst().prefix(2).sorted(), ["first 1", "second 1"])
-        XCTAssertEqual(Array(steps.dropFirst(3)), ["second 2", "stop"])
+        XCTAssertEqual(steps.dropFirst(), ["first 1", "second 1", "second 2", "stop"])
         observers.add { _ in }.cancel()
         XCTAssertEqual(Array(steps.dropFirst(5)), ["start", "stop"])
     }
@@ -33,6 +32,14 @@ final class HostObserversTests: XCTestCase {
         outer.cancel()
         XCTAssertEqual(observers.count, 0)
         XCTAssertEqual(steps, ["start", "stop"])
+    }
+
+    func testAnObserverCancelledDuringAnEventIsSkipped() {
+        let observers = HostObservers()
+        var kept: [PlatformObservation] = [], seen = 0
+        kept = (0..<2).map { _ in observers.add { seen += 1; kept.forEach { $0.cancel() } } }
+        observers.notify()
+        XCTAssertEqual(seen, 1)
     }
 
     func testWaitingRepliesAreHandedOverOnce() {

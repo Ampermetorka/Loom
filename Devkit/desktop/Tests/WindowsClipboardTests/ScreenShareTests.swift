@@ -23,36 +23,8 @@ final class ScreenShareTests: XCTestCase {
         return window
     }
 
-    private func characters<Text>(of text: Text) -> [WCHAR] {
-        Array(Mirror(reflecting: text).children.compactMap { $0.value as? WCHAR }.prefix { $0 != 0 }) + [0]
-    }
-
-    private func paths(attachedTo adapter: [WCHAR]) -> [String] {
-        var paths = [String(decoding: adapter.dropLast(), as: UTF16.self)]
-        var monitor = DISPLAY_DEVICEW()
-        monitor.cb = DWORD(MemoryLayout<DISPLAY_DEVICEW>.size)
-        while EnumDisplayDevicesW(adapter, DWORD(paths.count - 1), &monitor, DWORD(EDD_GET_DEVICE_INTERFACE_NAME)) {
-            paths.append(String(decoding: characters(of: monitor.DeviceID).dropLast(), as: UTF16.self))
-        }
-        return paths
-    }
-
     private func listed(_ window: OwnWindow) -> WindowsShareWindow? {
         host.windowsFromFrontToBack().first { $0.window.handle == window.number }
-    }
-
-    func testEveryMonitorHasTheNumberOfItsDisplayDevice() {
-        let monitors = HostDisplays.monitors().map(\.monitor)
-        let devices = host.monitorsOfDisplayDevices()
-        XCTAssertEqual(devices.compactMap { $0 }.count, monitors.count { $0.devicePath != "WinDisc" })
-        for (number, monitor) in devices.enumerated() {
-            guard let monitor else { continue }
-            var device = DISPLAY_DEVICEW()
-            device.cb = DWORD(MemoryLayout<DISPLAY_DEVICEW>.size)
-            XCTAssertTrue(EnumDisplayDevicesW(nil, DWORD(number), &device, 0))
-            XCTAssertNotEqual(device.StateFlags & DWORD(DISPLAY_DEVICE_ATTACHED_TO_DESKTOP), 0)
-            XCTAssertTrue(paths(attachedTo: characters(of: device.DeviceName)).contains(monitor.devicePath))
-        }
     }
 
     func testAShareIsPreviewedInWhatTheProgramMakes() {

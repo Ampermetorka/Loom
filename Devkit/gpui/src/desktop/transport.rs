@@ -1,126 +1,170 @@
-use super::sounds::stream;
+use super::{
+    now_playing::{Artwork, LoomPlayerAvailable, LoomPlayerEvent, LoomPlayerEventKind as Kind, LoomPlayerItem, LoomPlayerKind, LoomPlayerState, NowPlaying},
+    sounds::stream,
+    toast_rules::Image,
+    transport_rules::{Changes, Panel, Session, Track},
+};
+use image::ImageFormat;
 use safer_ffi::prelude::*;
 use std::{
-    sync::{Mutex, Once, OnceLock, PoisonError},
+    io::Cursor,
+    sync::{
+        OnceLock,
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    },
     thread,
+    time::{Duration, Instant},
 };
 use windows::{
     Foundation::{TimeSpan, TypedEventHandler},
     Media::{
         MediaPlaybackStatus, MediaPlaybackType, Playback::MediaPlayer, PlaybackPositionChangeRequestedEventArgs, SystemMediaTransportControls,
-        SystemMediaTransportControlsButtonPressedEventArgs, SystemMediaTransportControlsTimelineProperties,
+        SystemMediaTransportControlsButton, SystemMediaTransportControlsButtonPressedEventArgs, SystemMediaTransportControlsTimelineProperties,
     },
     Storage::Streams::RandomAccessStreamReference,
-    core::{HSTRING, Result},
+    core::{HSTRING, Ref, Result},
 };
 use winsafe::{GetMessage, MSG};
 
-const PLAYBACK: u32 = 1;
-const DISPLAY: u32 = 1 << 1;
-const BUTTONS: u32 = 1 << 2;
-const TIMELINE: u32 = 1 << 3;
+const CONNECTION: u32 = 1;
+const COVER_SIDE: u32 = 512;
+const SOONEST: f64 = 0.1;
 
-type Event = extern "C" fn(u32, i64);
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomTransport {
-    status: i32,
-    kind: i32,
-    rate: f64,
-    position: i64,
-    end: i64,
-    minimum_seek: i64,
-    maximum_seek: i64,
-    next: bool,
-    previous: bool,
+enum Work {
+    Publish(NowPlaying, Option<Option<Artwork>>, Instant),
+    Allow(LoomPlayerAvailable),
+    Withdraw,
+    Opened(SystemMediaTransportControls),
+    Pressed(SystemMediaTransportControlsButton),
+    Sought(i64),
 }
 
-static START: Once = Once::new();
-static CONTROLS: OnceLock<SystemMediaTransportControls> = OnceLock::new();
-static EVENT: Mutex<Option<Event>> = Mutex::new(None);
+static WORK: OnceLock<Sender<Work>> = OnceLock::new();
 
-fn emit(kind: u32, value: i64) {
-    let event = *EVENT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(event) = event {
-        event(kind, value);
-    }
-}
-
-fn open() -> Result<(MediaPlayer, SystemMediaTransportControls)> {
+fn open(work: &Sender<Work>) -> Result<(MediaPlayer, SystemMediaTransportControls)> {
     let player = MediaPlayer::new()?;
     player.CommandManager()?.SetIsEnabled(false)?;
     let controls = player.SystemMediaTransportControls()?;
     controls.SetIsPlayEnabled(true)?;
     controls.SetIsPauseEnabled(true)?;
     controls.SetIsStopEnabled(true)?;
-    controls.ButtonPressed(&TypedEventHandler::new(|_, pressed: windows::core::Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
-        emit(0, pressed.ok()?.Button()?.0.into());
+    let presses = work.clone();
+    controls.ButtonPressed(&TypedEventHandler::new(move |_, pressed: Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
+        let _ = presses.send(Work::Pressed(pressed.ok()?.Button()?));
         Ok(())
     }))?;
-    controls.PlaybackPositionChangeRequested(&TypedEventHandler::new(|_, requested: windows::core::Ref<PlaybackPositionChangeRequestedEventArgs>| {
-        emit(1, requested.ok()?.RequestedPlaybackPosition()?.Duration);
+    let seeks = work.clone();
+    controls.PlaybackPositionChangeRequested(&TypedEventHandler::new(move |_, requested: Ref<PlaybackPositionChangeRequestedEventArgs>| {
+        let _ = seeks.send(Work::Sought(requested.ok()?.RequestedPlaybackPosition()?.Duration));
         Ok(())
     }))?;
     Ok((player, controls))
 }
 
-fn start() {
-    START.call_once(|| {
-        let _ = thread::Builder::new().name("loom-transport".into()).spawn(|| {
-            if let Ok((_player, controls)) = open()
-                && CONTROLS.set(controls).is_ok()
-            {
-                emit(2, 0);
-                while GetMessage(&mut MSG::default(), None, 0, 0) == Ok(true) {}
-            }
-        });
+fn start(work: Sender<Work>) {
+    let _ = thread::Builder::new().name("loom-transport".into()).spawn(move || {
+        if let Ok((_player, controls)) = open(&work)
+            && work.send(Work::Opened(controls)).is_ok()
+        {
+            while GetMessage(&mut MSG::default(), None, 0, 0) == Ok(true) {}
+        }
     });
+}
+
+fn run(work: &Receiver<Work>, open: impl FnOnce(), tell: impl Fn(Kind, f64)) {
+    let (mut session, mut controls, mut open, began) = (Session::new(), None, Some(open), Instant::now());
+    loop {
+        let first = match session.deadline() {
+            Some(deadline) => work.recv_timeout(Duration::from_secs_f64((deadline - began.elapsed().as_secs_f64()).max(SOONEST))),
+            None => work.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        if matches!(first, Err(RecvTimeoutError::Disconnected)) {
+            return;
+        }
+        for next in first.into_iter().chain(work.try_iter()) {
+            match next {
+                Work::Publish(item, artwork, at) => {
+                    session.publish(item, artwork, at.saturating_duration_since(began).as_secs_f64());
+                    if let Some(open) = open.take() {
+                        open();
+                    }
+                }
+                Work::Allow(available) => session.set_available(available),
+                Work::Withdraw => session.withdraw(),
+                Work::Opened(opened) => controls = Some(Controls(opened)),
+                Work::Pressed(button) => {
+                    if let Some(kind) = session.press(button) {
+                        tell(kind, 0.0);
+                    }
+                }
+                Work::Sought(position) => {
+                    if let Some(seconds) = session.seek(position) {
+                        tell(Kind::Seek, seconds);
+                    }
+                }
+            }
+        }
+        if let Some(controls) = &mut controls {
+            session.sync(began.elapsed().as_secs_f64(), controls);
+        }
+    }
 }
 
 fn time(ticks: i64) -> TimeSpan {
     TimeSpan { Duration: ticks }
 }
 
-fn show(controls: &SystemMediaTransportControls, state: LoomTransport, changes: u32, title: &str, artist: &str, artwork: &[u8]) -> Result<()> {
+fn show(controls: &SystemMediaTransportControls, track: &Track, changes: Changes, cover: &[u8]) -> Result<()> {
     controls.SetIsEnabled(true)?;
-    if changes & PLAYBACK != 0 {
-        controls.SetPlaybackStatus(MediaPlaybackStatus(state.status))?;
-        controls.SetPlaybackRate(state.rate)?;
+    if changes.playback {
+        controls.SetPlaybackStatus(match track.state {
+            LoomPlayerState::Playing => MediaPlaybackStatus::Playing,
+            LoomPlayerState::Paused => MediaPlaybackStatus::Paused,
+            LoomPlayerState::Stopped => MediaPlaybackStatus::Stopped,
+        })?;
+        controls.SetPlaybackRate(track.rate)?;
     }
-    if changes & DISPLAY != 0 {
+    if changes.display {
         let display = controls.DisplayUpdater()?;
-        let (title, artist) = (HSTRING::from(title), HSTRING::from(artist));
+        let (title, artist) = (HSTRING::from(track.title.as_str()), HSTRING::from(track.artist.as_str()));
         display.ClearAll()?;
-        display.SetType(MediaPlaybackType(state.kind))?;
-        if state.kind == MediaPlaybackType::Video.0 {
+        if track.kind == LoomPlayerKind::Video {
+            display.SetType(MediaPlaybackType::Video)?;
             display.VideoProperties()?.SetTitle(&title)?;
             display.VideoProperties()?.SetSubtitle(&artist)?;
         } else {
+            display.SetType(MediaPlaybackType::Music)?;
             display.MusicProperties()?.SetTitle(&title)?;
             display.MusicProperties()?.SetArtist(&artist)?;
         }
-        if !artwork.is_empty()
-            && let Ok(artwork) = stream(artwork).and_then(|stream| RandomAccessStreamReference::CreateFromStream(&stream))
+        if !cover.is_empty()
+            && let Ok(cover) = stream(cover).and_then(|stream| RandomAccessStreamReference::CreateFromStream(&stream))
         {
-            display.SetThumbnail(&artwork)?;
+            display.SetThumbnail(&cover)?;
         }
         display.Update()?;
     }
-    if changes & BUTTONS != 0 {
-        controls.SetIsNextEnabled(state.next)?;
-        controls.SetIsPreviousEnabled(state.previous)?;
+    if changes.buttons {
+        controls.SetIsNextEnabled(track.next)?;
+        controls.SetIsPreviousEnabled(track.previous)?;
     }
-    if changes & TIMELINE != 0 {
+    if changes.timeline {
         let timeline = SystemMediaTransportControlsTimelineProperties::new()?;
-        timeline.SetEndTime(time(state.end))?;
-        timeline.SetMinSeekTime(time(state.minimum_seek))?;
-        timeline.SetMaxSeekTime(time(state.maximum_seek))?;
-        timeline.SetPosition(time(state.position))?;
+        let (start, end) = track.seek_range();
+        timeline.SetEndTime(time(track.end))?;
+        timeline.SetMinSeekTime(time(start))?;
+        timeline.SetMaxSeekTime(time(end))?;
+        timeline.SetPosition(time(track.position))?;
         controls.UpdateTimelineProperties(&timeline)?;
     }
     Ok(())
+}
+
+fn png((width, height, premultiplied): &Artwork) -> Option<Vec<u8>> {
+    let mut bytes = Cursor::new(Vec::new());
+    let small = Image { width: *width, height: *height, premultiplied }.small(COVER_SIDE)?;
+    small.write_to(&mut bytes, ImageFormat::Png).ok()?;
+    Some(bytes.into_inner())
 }
 
 fn clear(controls: &SystemMediaTransportControls) -> Result<()> {
@@ -131,41 +175,55 @@ fn clear(controls: &SystemMediaTransportControls) -> Result<()> {
     display.Update()
 }
 
-#[ffi_export]
-pub fn loom_transport_observe(event: extern "C" fn(u32, i64)) {
-    *EVENT.lock().unwrap_or_else(PoisonError::into_inner) = Some(event);
+struct Controls(SystemMediaTransportControls);
+
+impl Panel for Controls {
+    fn show(&mut self, track: &Track, changes: Changes, artwork: Option<&Artwork>) -> bool {
+        let shown = show(&self.0, track, changes, &artwork.and_then(png).unwrap_or_default()).is_ok();
+        if !shown {
+            self.clear();
+        }
+        shown
+    }
+
+    fn clear(&mut self) {
+        let _ = clear(&self.0);
+    }
+}
+
+fn send(connection: u32, work: Work) -> bool {
+    WORK.get().filter(|_| connection == CONNECTION).is_some_and(|sender| sender.send(work).is_ok())
 }
 
 #[ffi_export]
-pub fn loom_transport_show(
-    state: LoomTransport,
-    changes: u32,
-    title: char_p::Ref<'_>,
-    artist: char_p::Ref<'_>,
-    artwork: c_slice::Ref<'_, u8>,
-) -> bool {
-    let Some(controls) = CONTROLS.get() else {
-        start();
-        return false;
-    };
-    let shown = show(controls, state, changes, title.to_str(), artist.to_str(), &artwork).is_ok();
-    if !shown {
-        let _ = clear(controls);
-    }
-    shown
+pub fn loom_player_connect(event: extern "C" fn(LoomPlayerEvent)) -> u32 {
+    WORK.get_or_init(|| {
+        let (send, work) = channel();
+        let opened = send.clone();
+        let tell = move |kind, seconds| event(LoomPlayerEvent { kind, connection: CONNECTION, seconds });
+        let _ = thread::Builder::new().name("loom-player-session".into()).spawn(move || run(&work, move || start(opened), tell));
+        send
+    });
+    CONNECTION
 }
 
 #[ffi_export]
-pub fn loom_transport_clear() {
-    if let Some(controls) = CONTROLS.get() {
-        let _ = clear(controls);
-    }
+pub fn loom_player_publish<'a>(connection: u32, item: Option<&'a LoomPlayerItem<'a>>, available: Option<&'a LoomPlayerAvailable>) -> bool {
+    let allowed = available.is_some_and(|available| send(connection, Work::Allow(*available)));
+    let published = item.map(LoomPlayerItem::read).is_some_and(|(item, artwork)| send(connection, Work::Publish(item, artwork, Instant::now())));
+    allowed || published
+}
+
+#[ffi_export]
+pub fn loom_player_withdraw(connection: u32) {
+    send(connection, Work::Withdraw);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{env, process::Command, sync::mpsc, time::Duration};
+    use crate::desktop::{now_playing::LoomPlayerArtwork, transport_rules};
+    use std::{env, process::Command};
     use windows::{
         Graphics::Imaging::BitmapDecoder,
         Media::Control::{
@@ -176,23 +234,94 @@ mod tests {
     use winsafe::{EnumWindows, GetCurrentProcessId};
 
     const WAIT: Duration = Duration::from_secs(5);
-    static EVENTS: Mutex<Option<mpsc::Sender<(u32, i64)>>> = Mutex::new(None);
 
-    extern "C" fn receive(kind: u32, value: i64) {
-        if let Some(events) = EVENTS.lock().unwrap().as_ref() {
-            events.send((kind, value)).unwrap();
+    fn track(state: LoomPlayerState, kind: LoomPlayerKind) -> Track {
+        struct Last(Option<Track>);
+        impl Panel for Last {
+            fn show(&mut self, track: &Track, _: Changes, _: Option<&Artwork>) -> bool {
+                self.0 = Some(track.clone());
+                true
+            }
+
+            fn clear(&mut self) {}
         }
+        let (mut session, mut last) = (transport_rules::Session::new(), Last(None));
+        session.set_available(LoomPlayerAvailable { next: true, previous: false, seek: true });
+        let item = NowPlaying::new("Loom Проверка 🎵".into(), Some("Артист".into()), kind, state, 9.0, 1.0, 1.5, None, 0);
+        session.publish(item, None, 0.0);
+        session.sync(0.0, &mut last);
+        last.0.unwrap()
+    }
+
+    fn opened(events: &Receiver<Work>) -> Option<SystemMediaTransportControls> {
+        match events.recv_timeout(WAIT) {
+            Ok(Work::Opened(controls)) => Some(controls),
+            _ => None,
+        }
+    }
+
+    fn pressed(events: &Receiver<Work>) -> SystemMediaTransportControlsButton {
+        let Ok(Work::Pressed(button)) = events.recv_timeout(WAIT) else { panic!("no button") };
+        button
+    }
+
+    #[test]
+    fn the_controls_open_once_with_the_first_track() {
+        let (send, work) = channel();
+        let (say, heard) = channel();
+        let opened = say.clone();
+        let worker = thread::spawn(move || run(&work, move || opened.send((Kind::Lost, -1.0)).unwrap(), move |kind, seconds| say.send((kind, seconds)).unwrap()));
+        send.send(Work::Allow(LoomPlayerAvailable { next: true, previous: true, seek: true })).unwrap();
+        send.send(Work::Withdraw).unwrap();
+        assert!(heard.recv_timeout(Duration::from_millis(200)).is_err());
+        for _ in 0..2 {
+            let item = NowPlaying::new("Song".into(), None, LoomPlayerKind::Audio, LoomPlayerState::Playing, 60.0, 0.0, 1.0, None, 0);
+            send.send(Work::Publish(item, None, Instant::now())).unwrap();
+        }
+        send.send(Work::Pressed(SystemMediaTransportControlsButton::Next)).unwrap();
+        send.send(Work::Sought(10)).unwrap();
+        drop(send);
+        worker.join().unwrap();
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), [(Kind::Lost, -1.0)]);
+    }
+
+    #[test]
+    fn a_large_cover_is_reduced_and_keeps_its_proportions() {
+        let cover = png(&(1024, 256, [10, 20, 30, 255].repeat(1024 * 256))).unwrap();
+        let cover = image::load_from_memory(&cover).unwrap().into_rgba8();
+        assert_eq!(cover.dimensions(), (512, 128));
+        assert!(cover.pixels().all(|pixel| pixel.0 == [10, 20, 30, 255]));
+        assert_eq!(png(&(8, 8, Vec::new())), None);
+    }
+
+    #[test]
+    fn an_item_is_read_as_it_was_sent() {
+        let pixels = [1, 2, 3, 255];
+        let mut item = LoomPlayerItem {
+            title: "Песня".as_bytes().into(),
+            artist: b"Artist".as_slice().into(),
+            has_artist: true,
+            kind: LoomPlayerKind::Video,
+            state: LoomPlayerState::Paused,
+            duration: 60.0,
+            elapsed: 70.0,
+            rate: 1.5,
+            track_identity: b"".as_slice().into(),
+            has_track_identity: false,
+            artwork: LoomPlayerArtwork { fresh: true, width: 1, height: 1, pixels: pixels.as_slice().into() },
+        };
+        let whole = NowPlaying::new("Песня".into(), Some("Artist".into()), LoomPlayerKind::Video, LoomPlayerState::Paused, 60.0, 60.0, 1.5, None, 0);
+        assert_eq!(item.read(), (whole.clone(), Some(Some((1, 1, pixels.to_vec())))));
+        item.artwork.width = 0;
+        assert_eq!(item.read().1, Some(None));
+        item.artwork.fresh = false;
+        item.has_artist = false;
+        assert_eq!(item.read(), (NowPlaying { artist: None, ..whole }, None));
     }
 
     fn session(manager: &Manager, title: &str) -> Option<Session> {
         let shown = |session: &Session| session.TryGetMediaPropertiesAsync()?.join()?.Title();
         manager.GetSessions().unwrap().into_iter().find(|session| shown(session).is_ok_and(|shown| shown == title))
-    }
-
-    fn png(color: [u8; 3]) -> Vec<u8> {
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::RgbImage::from_pixel(8, 8, image::Rgb(color)).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        bytes.into_inner()
     }
 
     fn cover(session: &Session) -> Result<[u8; 3]> {
@@ -220,14 +349,12 @@ mod tests {
             let status = Command::new(env::current_exe().unwrap()).args(["--exact", test]).env(ALONE, "1").status().unwrap();
             return assert!(status.success());
         }
-        let (send, events) = mpsc::channel();
-        *EVENTS.lock().unwrap() = Some(send);
-        loom_transport_observe(receive);
-        start();
-        if events.recv_timeout(WAIT).is_err() {
+        let (send, events) = channel();
+        start(send);
+        if opened(&events).is_none() {
             return;
         }
-        let (send, answers) = mpsc::channel();
+        let (send, answers) = channel();
         let mut asked = 0;
         let _ = EnumWindows(|window| {
             if window.GetWindowThreadProcessId().1 == GetCurrentProcessId() {
@@ -245,20 +372,18 @@ mod tests {
     #[test]
     #[ignore = "shows a track in the media panel of the session"]
     fn the_panel_shows_the_track_and_sends_its_buttons() {
-        let (send, events) = mpsc::channel();
-        *EVENTS.lock().unwrap() = Some(send);
-        loom_transport_observe(receive);
-        let title = char_p::new("Loom Проверка 🎵");
-        let artist = char_p::new("Артист");
-        let none = c_slice::Ref::from(&[][..]);
-        let state = LoomTransport { status: 3, kind: 1, rate: 1.5, position: 100, end: 9_000, minimum_seek: 50, maximum_seek: 8_000, next: true, previous: false };
-        assert!(!loom_transport_show(state, 15, title.as_ref(), artist.as_ref(), none));
-        assert_eq!(events.recv_timeout(WAIT), Ok((2, 0)));
-        assert!(loom_transport_show(state, 15, title.as_ref(), artist.as_ref(), none));
+        let (send, events) = channel();
+        start(send);
+        let mut panel = Controls(opened(&events).unwrap());
+        let title = "Loom Проверка 🎵";
+        let playing = track(LoomPlayerState::Playing, LoomPlayerKind::Audio);
+        let video = track(LoomPlayerState::Playing, LoomPlayerKind::Video);
+        let display = Changes { display: true, ..Changes::default() };
+        assert!(panel.show(&playing, Changes::ALL, None));
 
         let manager = Manager::RequestAsync().unwrap().join().unwrap();
-        let shown = wait(|| session(&manager, title.to_str()));
-        wait(|| (shown.GetTimelineProperties().unwrap().EndTime().unwrap().Duration == 9_000).then_some(()));
+        let shown = wait(|| session(&manager, title));
+        wait(|| (shown.GetTimelineProperties().unwrap().EndTime().unwrap().Duration == 90_000_000).then_some(()));
         let (info, timeline) = (shown.GetPlaybackInfo().unwrap(), shown.GetTimelineProperties().unwrap());
         let buttons = info.Controls().unwrap();
         assert_eq!(info.PlaybackType().unwrap().Value().unwrap(), MediaPlaybackType::Music);
@@ -266,44 +391,43 @@ mod tests {
         assert_eq!((info.PlaybackStatus().unwrap(), info.PlaybackRate().unwrap().Value().unwrap()), (Status::Playing, 1.5));
         assert_eq!((buttons.IsNextEnabled().unwrap(), buttons.IsPreviousEnabled().unwrap()), (true, false));
         let times = [timeline.Position(), timeline.MinSeekTime(), timeline.MaxSeekTime()].map(|time| time.unwrap().Duration);
-        assert_eq!(times, [100, 50, 8_000]);
+        assert_eq!(times, [10_000_000, 0, 90_000_000]);
 
         assert!(cover(&shown).is_err());
-        for (color, kind) in [([255, 0, 0], 1), ([0, 0, 255], 1), ([0, 255, 0], 2)] {
-            let artwork = png(color);
-            assert!(loom_transport_show(LoomTransport { kind, ..state }, DISPLAY, title.as_ref(), artist.as_ref(), (&artwork[..]).into()));
+        for (color, track) in [([255, 0, 0], &playing), ([0, 0, 255], &playing), ([0, 255, 0], &video)] {
+            let [red, green, blue] = color;
+            assert!(panel.show(track, display, Some(&(8, 8, [red, green, blue, 255].repeat(64)))));
             wait(|| (cover(&shown) == Ok(color)).then_some(()));
         }
-        assert!(loom_transport_show(state, DISPLAY, title.as_ref(), artist.as_ref(), (&[1, 2, 3][..]).into()));
+        assert!(show(&panel.0, &playing, display, &[1, 2, 3]).is_ok());
         wait(|| (shown.GetPlaybackInfo().unwrap().PlaybackType().unwrap().Value().unwrap() == MediaPlaybackType::Music).then_some(()));
-        assert!(loom_transport_show(state, DISPLAY, title.as_ref(), artist.as_ref(), none));
+        assert!(panel.show(&playing, display, None));
         wait(|| shown.TryGetMediaPropertiesAsync().unwrap().join().unwrap().Thumbnail().is_err().then_some(()));
 
         shown.TryPauseAsync().unwrap().join().unwrap();
-        assert_eq!(events.recv_timeout(WAIT), Ok((0, 1)));
+        assert_eq!(pressed(&events), SystemMediaTransportControlsButton::Pause);
         shown.TrySkipNextAsync().unwrap().join().unwrap();
-        assert_eq!(events.recv_timeout(WAIT), Ok((0, 6)));
+        assert_eq!(pressed(&events), SystemMediaTransportControlsButton::Next);
         shown.TryChangePlaybackPositionAsync(5_000).unwrap().join().unwrap();
-        assert_eq!(events.recv_timeout(WAIT), Ok((1, 5_000)));
+        assert!(matches!(events.recv_timeout(WAIT), Ok(Work::Sought(5_000))));
 
-        assert!(loom_transport_show(LoomTransport { status: 4, ..state }, PLAYBACK, title.as_ref(), artist.as_ref(), none));
+        assert!(panel.show(&track(LoomPlayerState::Paused, LoomPlayerKind::Audio), Changes { playback: true, ..Changes::default() }, None));
         wait(|| (shown.GetPlaybackInfo().unwrap().PlaybackStatus().unwrap() == Status::Paused).then_some(()));
-        loom_transport_clear();
-        wait(|| session(&manager, title.to_str()).is_none().then_some(()));
-        assert!(loom_transport_show(LoomTransport { kind: 2, ..state }, 15, title.as_ref(), artist.as_ref(), none));
-        let video = wait(|| session(&manager, title.to_str()));
-        wait(|| (video.GetPlaybackInfo().unwrap().PlaybackType().unwrap().Value().unwrap() == MediaPlaybackType::Video).then_some(()));
-        assert_eq!(video.TryGetMediaPropertiesAsync().unwrap().join().unwrap().Subtitle().unwrap(), "Артист");
+        panel.clear();
+        wait(|| session(&manager, title).is_none().then_some(()));
+        assert!(panel.show(&video, Changes::ALL, None));
+        let shown = wait(|| session(&manager, title));
+        wait(|| (shown.GetPlaybackInfo().unwrap().PlaybackType().unwrap().Value().unwrap() == MediaPlaybackType::Video).then_some(()));
+        assert_eq!(shown.TryGetMediaPropertiesAsync().unwrap().join().unwrap().Subtitle().unwrap(), "Артист");
         for _ in 0..20 {
-            loom_transport_clear();
-            assert!(loom_transport_show(state, 15, title.as_ref(), artist.as_ref(), none));
+            panel.clear();
+            assert!(panel.show(&playing, Changes::ALL, None));
         }
         thread::sleep(WAIT / 10);
-        let shown = wait(|| session(&manager, title.to_str()));
+        let shown = wait(|| session(&manager, title));
         shown.TryPauseAsync().unwrap().join().unwrap();
-        assert_eq!(events.recv_timeout(WAIT), Ok((0, 1)));
-        loom_transport_clear();
-        wait(|| session(&manager, title.to_str()).is_none().then_some(()));
-        *EVENTS.lock().unwrap() = None;
+        assert_eq!(pressed(&events), SystemMediaTransportControlsButton::Pause);
+        panel.clear();
+        wait(|| session(&manager, title).is_none().then_some(()));
     }
 }

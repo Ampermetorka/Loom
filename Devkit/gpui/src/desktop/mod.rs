@@ -32,6 +32,8 @@ mod dialog_rules;
 #[cfg(target_os = "windows")]
 mod dialogs;
 #[cfg(target_os = "windows")]
+mod arrangement;
+#[cfg(target_os = "windows")]
 mod displays;
 mod backdrop;
 mod blend;
@@ -118,6 +120,8 @@ mod movie;
 mod notifications;
 #[cfg(target_os = "windows")]
 mod notify_icon;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod now_playing;
 #[cfg(target_os = "linux")]
 mod player;
 #[cfg(target_os = "linux")]
@@ -185,6 +189,8 @@ mod thumbnails;
 #[cfg(target_os = "windows")]
 mod time_zone;
 #[cfg(target_os = "windows")]
+mod toast_rules;
+#[cfg(target_os = "windows")]
 mod toasts;
 mod touch;
 #[cfg(target_os = "windows")]
@@ -194,6 +200,8 @@ mod tray;
 mod turn;
 #[cfg(target_os = "windows")]
 mod transport;
+#[cfg(target_os = "windows")]
+mod transport_rules;
 #[cfg(target_os = "linux")]
 mod wayland_queue;
 #[cfg(target_os = "windows")]

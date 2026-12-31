@@ -111,7 +111,7 @@ fn media_filter(types: &[&str]) -> Option<(String, String)> {
     Some((names.join(", "), patterns.join(";")))
 }
 
-fn disallowed(c: char) -> bool {
+pub(super) fn disallowed(c: char) -> bool {
     c.is_control() || "<>:\"/\\|?*".contains(c) || CodePointSetData::new::<BidiControl>().contains(c)
 }
 

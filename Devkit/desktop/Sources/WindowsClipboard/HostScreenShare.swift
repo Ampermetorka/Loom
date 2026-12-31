@@ -6,11 +6,25 @@ import PlatformServices
 import PlatformWindows
 
 final class HostScreenShare: WindowsShareHost {
+    private static let lock = NSLock()
+    private static var monitors: [WindowsMonitor?] = []
     private let shell = HostProcessShell()
 
     var currentProcessIdentifier: Int32 { ProcessInfo.processInfo.processIdentifier }
 
-    func monitorsOfDisplayDevices() -> [WindowsMonitor?] { HostDisplays.monitorsOfDisplayDevices() }
+    func monitorsOfDisplayDevices() -> [WindowsMonitor?] {
+        Self.lock.withLock {
+            Self.monitors = []
+            loom_displays_list { path, display in
+                let bounds = WindowsRect(left: Int(display.left), top: Int(display.top), right: Int(display.right), bottom: Int(display.bottom))
+                let work = WindowsRect(left: Int(display.work_left), top: Int(display.work_top), right: Int(display.work_right), bottom: Int(display.work_bottom))
+                HostScreenShare.monitors.append(path.map { WindowsMonitor(devicePath: String(cString: $0), bounds: bounds, workArea: work, dpi: Int(display.dpi),
+                                                                          refreshRate: Double(display.refresh), isPrimary: display.primary) })
+            }
+            return Self.monitors
+        }
+    }
+
     func windowsFromFrontToBack() -> [WindowsShareWindow] { shell.visibleWindows() }
     func answers(_ window: UInt, withinMilliseconds limit: UInt32) -> Bool { loom_screen_share_answers(UInt64(window), limit) }
     func title(of window: UInt) -> String { shell.title(of: window) ?? "" }
