@@ -440,6 +440,12 @@ impl Stage {
         self.is_painting && !self.parts.is_open() && self.layering.fades.is_empty() && (self.groups.is_empty() || is_masked) && !self.layers.is_open() && self.blend.is_none() && self.stops.is_empty()
     }
 
+    pub(super) fn drop_items(&mut self, start: usize) {
+        self.frame.items.truncate(start);
+        self.layers.forget(start);
+        self.parts.drawn.extract_if(.., |part| part.items.end > start).for_each(|part| part.retry());
+    }
+
     pub(super) fn add_part(&mut self, draw: Draw, clip: Bounds<Pixels>, items: Range<usize>, wait: f64) -> u32 {
         self.parts.last = self.parts.last.checked_add(1).unwrap_or(1);
         let sampled = staged_at();

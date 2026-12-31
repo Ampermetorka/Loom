@@ -2012,8 +2012,7 @@ pub(super) fn blur_items(s: &mut super::Stage, start: usize, sigma: f32, output:
         let bounds = group.bounds;
         paint_group(s, start, group, Effect::Blur(sigma, None), Some(output)).then_some((sigma, bounds))
     });
-    s.frame.items.truncate(start);
-    s.layers.forget(start);
+    s.drop_items(start);
     drawn
 }
 
@@ -2038,8 +2037,7 @@ fn paint_group(s: &mut super::Stage, start: usize, mut group: Group, mut effect:
             let clip = still.and_then(|still| Some(still.seen(s.clips.last()?)));
             let seen = clip.map_or(group.bounds, |clip| group.bounds.intersect(&clip));
             if seen.is_empty() {
-                s.frame.items.truncate(start);
-                s.layers.forget(start);
+                s.drop_items(start);
                 return true;
             }
             frame = [seen.size.width, seen.size.height].map(f32::from);
@@ -2193,8 +2191,7 @@ fn paint_group(s: &mut super::Stage, start: usize, mut group: Group, mut effect:
         *output = data;
         return true;
     }
-    s.frame.items.truncate(start);
-    s.layers.forget(start);
+    s.drop_items(start);
     let draw = match effect {
         Effect::Fill(fill) => media::Draw { bounds: place, image: fill.view, radii: fill.corners, opacity: fill.opacity, data },
         Effect::Blur(_, Some(still)) => media::Draw { opacity: still.opacity, ..media::Draw::whole(still.place(&place), data) },
@@ -2391,7 +2388,7 @@ fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<fl
     if (turn.is_flat() || loom_glass_supported())
         && let Some(sprite::Placed { id, picture, place, alpha }) = sprite::zooming_emoji(s, &group, turn)
     {
-        s.frame.items.truncate(start);
+        s.drop_items(start);
         let clip = s.clips.last().copied().unwrap_or_else(boundless);
         let turned = Turned::new(id, place, picture, clips, opacity * alpha, clip);
         s.push(Some(turned.bounds()), Shape::Turned(Rc::new(turned)));
@@ -2437,7 +2434,7 @@ fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<fl
         }
     };
     s.layers.put_scratch_key(key);
-    s.frame.items.truncate(start);
+    s.drop_items(start);
     let clip = s.clips.last().copied().unwrap_or_else(boundless);
     let turned = Turned::new(id, turn.on_grid(left, top, scale), picture, clips, opacity, clip);
     s.push(Some(turned.bounds()), Shape::Turned(Rc::new(turned)));
@@ -2472,8 +2469,9 @@ pub fn loom_turn_end(a: f32, b: f32, c: f32, d: f32, tx: f32, ty: f32, opacity: 
         let turn = Placement { flat: Transform::from_row(a, b, c, d, tx, ty), depth };
         let clips = std::mem::take(&mut s.layers.clips);
         let done = start >= s.frame.items.len() || turn.is_finite() && opacity > 0. && opacity <= 1. && clips.len() <= MAX_CLIPS && turn_layer(s, start, turn, clips, opacity);
-        s.frame.items.truncate(if done { s.frame.items.len() } else { start });
-        s.layers.forget(start);
+        if !done {
+            s.drop_items(start);
+        }
         done
     })
 }
@@ -2702,8 +2700,7 @@ fn finish_snapshot(image: u32, bounds: Bounds<Pixels>, partial: bool) -> bool {
         s.clips = outer;
         kept = partial && s.is_painting && !bounds.is_empty() && Snapshot::keep(image, bounds, &s.frame.items[start..]);
         let map = if bounds.is_empty() || kept { None } else { snapshot(s, start, bounds, partial) };
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         map
     });
     kept || map.is_some_and(|map| media::show_snapshot(image, map.width(), map.height(), map.take()))
@@ -2754,8 +2751,7 @@ pub(crate) fn reveal_end(size: [f32; 2], radius: f32, smooth: bool, inverted: bo
             }
             return true;
         }
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         false
     })
 }
@@ -2781,8 +2777,7 @@ pub(crate) fn bend_end(height: f32, fade: f32, above: f32, geometry: &[f32], alp
                 return true;
             }
         }
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         false
     })
 }
@@ -2810,8 +2805,7 @@ pub(crate) fn fill_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d
         if painted {
             return true;
         }
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         false
     })
 }

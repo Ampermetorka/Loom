@@ -321,8 +321,7 @@ impl Stage {
         let covered = if is_valid { covered(&self.frame.items[start..]) } else { None };
         let placing = covered.and_then(|(whole, overlaps)| Some((group(overlaps || mixes)?, self.region(whole)?)));
         let Some((group, region)) = placing else {
-            self.frame.items.truncate(start);
-            self.layers.forget(start);
+            self.drop_items(start);
             return false;
         };
         let area = whole_pixels(region, self.scale.max(1.));
@@ -344,8 +343,7 @@ impl Stage {
                 _ => soft::flatten(self, start, None, &[], opacity),
             };
             if !is_done {
-                self.frame.items.truncate(start);
-                self.layers.forget(start);
+                self.drop_items(start);
             }
             return is_done;
         }
@@ -437,8 +435,7 @@ pub fn loom_cross_end(progress: f32) -> bool {
             s.keeps_groups() || soft::is_quick(&area, s.scale) && soft::flatten(s, old, None, &[], 1.)
         });
         if !is_done {
-            s.frame.items.truncate(old);
-            s.layers.forget(old);
+            s.drop_items(old);
         }
         is_done
     })

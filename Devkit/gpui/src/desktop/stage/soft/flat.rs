@@ -160,13 +160,11 @@ pub(in crate::desktop::stage) fn flatten(s: &mut Stage, start: usize, turn: Opti
             return false;
         }
         let Some(data) = picture(s, &mut group, place, turn, clips) else { return false };
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         s.push(Some(place), Shape::Image(media::Draw { opacity, ..media::Draw::whole(place, data) }));
         return true;
     }
-    s.frame.items.truncate(start);
-    s.layers.forget(start);
+    s.drop_items(start);
     true
 }
 
@@ -332,8 +330,7 @@ pub(in crate::desktop::stage) fn cut_corners(s: &mut Stage, start: usize, clip: 
         drawn.push((place, picture(s, &mut group, place, None, &[(clip, radii)])?));
     }
     if is_nested {
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
     }
     let middle = if bands.len() == 1 { Bounds::default() } else { rect(left, up, right - left, down - up) };
     for item in &mut s.frame.items[start..] {
@@ -352,7 +349,7 @@ mod tests {
     use super::*;
     use crate::desktop::{
         glass::set_window_effects,
-        media::tests::exclusive,
+        media::tests::{dummy_image, exclusive},
         stage::{
             STAGE, begin, layer::{loom_fade_begin, loom_fade_end, loom_round_begin, loom_round_end}, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next,
             loom_gradient, loom_gradient_stop, loom_path_again, loom_path_begin, loom_path_close, path_cycle_at, loom_path_fill, path_kept, loom_path_line, loom_path_move, loom_path_stroke, loom_quad, loom_shadow, part::{loom_part_begin, loom_part_end}, reset, soft::{loom_turn_begin, loom_turn_clip, loom_turn_depth, loom_turn_end},
@@ -491,6 +488,33 @@ mod tests {
             assert_eq!((shown.len(), all, fewer), (2, 3, 2), "{scale}");
             assert!(shown.iter().zip(&hidden).all(|(a, b)| Arc::ptr_eq(&a.data, &b.data)), "{scale}");
         }
+    }
+
+    #[test]
+    fn emoji_drawn_into_a_picture_do_not_play_over_other_pictures() {
+        let _guard = exclusive();
+        let picture = |at: usize| media::Draw::whole(rect(at as f32 * 10., 90., 20., 20.), dummy_image(20, 20));
+        let emoji = || (0..8).for_each(|at| STAGE.with_borrow_mut(|s| s.put_inline(at as u64, picture(at))));
+        let faded = || {
+            assert!(loom_fade_begin());
+            emoji();
+            assert!(loom_fade_end(0.5));
+        };
+        let turned = || {
+            assert!(loom_turn_begin());
+            emoji();
+            assert!(loom_turn_end(0.9, 0.1, -0.1, 0.9, 0., 0., 1.));
+        };
+        let boxed = || fading(180., &EDGES, faded);
+        for (has_card, draw) in [(false, &boxed as &dyn Fn()), (false, &faded), (false, &turned), (true, &turned)] {
+            start(1.);
+            set_window_effects(has_card);
+            draw();
+            assert_eq!(count(), 1);
+            (0..8).for_each(|at| crate::desktop::stage::image(picture(at)));
+            assert!(STAGE.with_borrow_mut(|s| s.end_parts()).is_empty());
+        }
+        reset();
     }
 
     #[test]

@@ -1601,8 +1601,7 @@ pub fn loom_group_end(kind: u32, opacity: f32) -> bool {
             _ => soft::flatten(s, start, None, &[], 1.),
         };
         if !is_flat {
-            s.frame.items.truncate(start);
-            s.layers.forget(start);
+            s.drop_items(start);
         }
         is_flat
     })

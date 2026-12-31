@@ -117,8 +117,7 @@ fn finish(id: u32, resolution: f32, previous: Option<(&[u32], [u32; 2])>) -> Loo
             s.layers.panels.0.remove(&id);
             failed
         });
-        s.frame.items.truncate(start);
-        s.layers.forget(start);
+        s.drop_items(start);
         drawn
     })
 }

@@ -344,8 +344,7 @@ pub(in crate::desktop::stage) fn mix_below(s: &mut Stage, start: usize, bounds: 
     }
     (group.bounds, group.is_sharp) = (bounds, is_on_grid(&bounds, s.scale));
     let Some(drawn) = picture(s, &mut group, bounds, None, &[]) else { return false };
-    s.frame.items.truncate(start);
-    s.layers.forget(start);
+    s.drop_items(start);
     s.layers.mix(start);
     paint_below(s, &Mixed { blend, bounds, opacity, drawn })
 }
