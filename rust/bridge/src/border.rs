@@ -451,21 +451,9 @@ extern "C" fn loom_asset_values_json(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_asset_values_archive(input: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(input, length, asset_values::archive))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_asset_values_store(
-    input: *const u8,
-    length: usize,
-    limits: LoomAssetLimits,
-    is_blob: bool,
-) -> LoomBridgeAnswer {
+extern "C" fn loom_asset_answer(message: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
-        lend(input, length, |input| {
-            asset_values::store(input, limits, is_blob)
-        })
+        lend(message, length, asset_values::answer)
     })
 }
 
@@ -2124,27 +2112,29 @@ mod tests {
             nodes,
             depth: 24,
         };
-        let (text, stored) = (b"[", [6u8, 0]);
-        let states = |input, length, nodes| {
+        let request =
+            b"\0\0\0\x02LAS1\0\x01\x01\0\0\0\0\x03\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\x01\0\0\0\0[]";
+        let states = |input, length| {
             [
-                loom_asset_values_json(input, length, limits(nodes), false, false),
-                loom_asset_values_store(input, length, limits(nodes), false),
+                loom_asset_values_json(input, length, limits(8192), false, false),
+                loom_asset_answer(input, length),
             ]
             .map(|answer| {
                 assert_eq!(loom_bridge_free(answer.id), answer.state == DONE);
                 answer.state
             })
         };
-        assert_eq!(states(stored.as_ptr(), 2, 8192), [REFUSED, DONE]);
-        assert_eq!(states(stored.as_ptr(), 2, 8191), [REFUSED; 2]);
-        assert_eq!(states(text.as_ptr(), 1, 8192), [REFUSED; 2]);
+        assert_eq!(states(request.as_ptr(), request.len()), [REFUSED, DONE]);
+        assert_eq!(states(b"[]".as_ptr(), 2), [DONE, REFUSED]);
+        let answer = loom_asset_values_json(b"[]".as_ptr(), 2, limits(8191), false, false);
+        assert_eq!(answer.state, REFUSED);
         for (input, length) in [
             (null(), 0),
             (null(), 2),
             (without_provenance(1), 0),
-            (stored.as_ptr(), usize::MAX),
+            (request.as_ptr(), usize::MAX),
         ] {
-            assert_eq!(states(input, length, 8192), [REFUSED; 2]);
+            assert_eq!(states(input, length), [REFUSED; 2]);
             assert!(!loom_asset_values_check(input, length, limits(8192)));
         }
         let answer = loom_asset_values_json(b"[]".as_ptr(), 2, limits(8192), false, false);

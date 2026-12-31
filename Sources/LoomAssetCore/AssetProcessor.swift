@@ -6,31 +6,27 @@ import LoomBridge
 public enum LoomAssetProcessor {
     public static func answer(_ requestData: Data) -> Data? {
         guard let request = LoomAssetWireMessage.decodeRequest(requestData) else { return nil }
-        let body = try? autoreleasepool { try payload(request.input, operation: request.operation) }
-        return body.flatMap {
-            LoomAssetEnvelope(kind: .reply, operation: request.operation, requestId: request.requestId,
-                              generation: request.generation, body: $0)?.encode()
-        } ?? LoomAssetWireMessage.encodeFailureReply(.malformed, operation: request.operation, requestId: request.requestId,
-                                                     generation: request.generation)
+        let reply: Data? = switch request.operation {
+        case .installedPackage, .localization:
+            (try? autoreleasepool { try propertyList(request.input, operation: request.operation) }).flatMap {
+                LoomAssetEnvelope(kind: .reply, operation: request.operation, requestId: request.requestId,
+                                  generation: request.generation, body: $0)?.encode()
+            }
+        case .archive, .json, .widgetState, .storeRegistry, .storeBlob, .pluginMetadata, .widgetCallback:
+            answered(requestData)
+        }
+        return reply ?? LoomAssetWireMessage.encodeFailureReply(.malformed, operation: request.operation, requestId: request.requestId,
+                                                                generation: request.generation)
     }
 
-    private static func payload(_ input: Data, operation: LoomAssetServiceInterface.Operation) throws -> Data {
-        switch operation {
-        case .archive:
-            return try LoomAssetArchiveParser.payload(input)
-        case .installedPackage:
-            return try LoomAssetArchivePayload.encode(LoomAssetArchiveParser.installedFiles(input))
-        case .json, .widgetState, .pluginMetadata, .widgetCallback:
-            guard let limits = operation.valueLimits else { throw LoomAssetValuePayload.Failure.malformed }
-            return try LoomAssetJSONParser.payload(input, limits: limits, requiresRecord: operation == .widgetState || operation == .widgetCallback,
-                                                   uniqueKeys: operation == .pluginMetadata)
-        case .storeRegistry, .storeBlob:
-            guard let limits = operation.valueLimits else { throw LoomAssetValuePayload.Failure.malformed }
-            let bytes = [UInt8](input)
-            return Data(try loom_asset_values_store(bytes, bytes.count, limits.bridged, operation == .storeBlob).bytes())
-        case .localization:
-            return try localization(input)
-        }
+    private static func answered(_ requestData: Data) -> Data? {
+        let bytes = [UInt8](requestData)
+        return (try? loom_asset_answer(bytes, bytes.count).bytes()).map { Data($0) }
+    }
+
+    private static func propertyList(_ input: Data, operation: LoomAssetServiceInterface.Operation) throws -> Data {
+        if operation == .localization { return try localization(input) }
+        return try LoomAssetArchivePayload.encode(LoomAssetArchiveParser.installedFiles(input))
     }
 
     package static func localization(_ input: Data) throws -> Data {

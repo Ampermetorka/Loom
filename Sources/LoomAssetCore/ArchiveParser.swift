@@ -1,16 +1,15 @@
-import CLoomBridge
 import Foundation
 import LoomAssetWire
 import LoomBridge
 
 public enum LoomAssetArchiveParser {
     public static func files(_ input: Data) throws -> [String: Data] {
-        try LoomAssetArchivePayload.decode(payload(input))
-    }
-
-    static func payload(_ input: Data) throws -> Data {
-        let bytes = [UInt8](input)
-        return Data(try loom_asset_values_archive(bytes, bytes.count).bytes())
+        guard let request = LoomAssetWireMessage.encodeRequest(input, operation: .archive),
+              let reply = LoomAssetProcessor.answer(request),
+              case let .success(.files(files))? = LoomAssetWireMessage.decodeReply(reply, expectedOperation: .archive) else {
+            throw LoomBridgeError.refused
+        }
+        return files
     }
 
     public static func installedFiles(_ data: Data) throws -> [String: Data] {
