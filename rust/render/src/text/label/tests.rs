@@ -14,7 +14,7 @@ fn held(advances: &[f64], parts: &[Reading]) -> Label {
 
 fn open(units: &[u16], letters: &[Letter], spans: &[Span], looks: &[Look], breaks: &[isize], readings: &[Reading]) -> Label {
     let source = Source { offset: 0, units, letters, spans, looks, breaks, fallback: &[], readings };
-    Label::open(None, source).unwrap().0
+    Label::open(None, source).unwrap()
 }
 
 fn turned() -> [Reading; 2] {
@@ -183,7 +183,7 @@ fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
         fallback: &[],
         readings: &[],
     };
-    (Label::open(Some(&earlier), source).unwrap().0, open(new, &letters, &spans, &looks, &[], &[]))
+    (Label::open(Some(&earlier), source).unwrap(), open(new, &letters, &spans, &looks, &[], &[]))
 }
 
 fn composed_as_apple(label: &Label, units: &[u16]) {

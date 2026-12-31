@@ -2,7 +2,7 @@
 
 use crate::{find, keep};
 use loom_render::text::{
-    label::{Ask, Label, Letter, Line, Mark, Missing, Opened, Row, Source, Wanted},
+    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Source, Wanted},
     line_geometry::{self, Found, Laid, Placed, Question, Run},
 };
 
@@ -10,8 +10,6 @@ use loom_render::text::{
 #[derive(Clone, Copy, Default)]
 pub struct Held {
     pub id: u64,
-    pub unchanged: isize,
-    pub count: usize,
     pub tabs: bool,
 }
 
@@ -71,10 +69,10 @@ impl Buffers<'_> {
 
 pub fn open(earlier: u64, source: Source) -> Held {
     let earlier = (earlier != 0).then(|| find::<Label>(earlier)).flatten();
-    let Some((label, Opened { unchanged, tabs, count })) = Label::open(earlier.as_deref(), source) else {
+    let Some(label) = Label::open(earlier.as_deref(), source) else {
         return Held::default();
     };
-    Held { id: keep(|_| 0, || Some(label)).id, unchanged, tabs, count }
+    Held { tabs: label.tabs(), id: keep(|_| 0, || Some(label)).id }
 }
 
 pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -> Found {

@@ -40,14 +40,6 @@ pub struct Look {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Opened {
-    pub unchanged: isize,
-    pub tabs: bool,
-    pub count: usize,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     pub location: isize,
     pub length: isize,
@@ -201,7 +193,7 @@ pub struct Source<'a> {
 }
 
 impl Label {
-    pub fn open(earlier: Option<&Label>, source: Source) -> Option<(Self, Opened)> {
+    pub fn open(earlier: Option<&Label>, source: Source) -> Option<Self> {
         let Source { offset, units, letters, spans, looks, breaks, fallback, readings } = source;
         let held = usize::try_from(offset).ok()?;
         if held > earlier.map_or(0, |earlier| earlier.classes.len()) {
@@ -233,13 +225,8 @@ impl Label {
             label.clusters[kept - 1].joins =
                 label.alike(label.clusters[kept - 1].style, label.clusters[kept].style).into();
         }
-        let breaks =
-            line_fit::prepare(&mut label.clusters, kept, units, offset, breaks, fallback)?;
-        label.tabs = breaks.tabs;
-        let before = earlier.map_or(&[][..], |earlier| &earlier.readings);
-        let prepared = breaks.prepared(&label.clusters, readings, before);
-        let opened = Opened { unchanged: prepared.unchanged, tabs: prepared.tabs, count: prepared.count };
-        Some((label, opened))
+        label.tabs = line_fit::prepare(&mut label.clusters, kept, units, offset, breaks, fallback)?;
+        Some(label)
     }
 
     pub fn len(&self) -> isize {

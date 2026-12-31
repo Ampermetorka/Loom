@@ -5243,7 +5243,9 @@ fn loom_label_open_refuses_missing_storage() {
     assert_eq!(open(units.as_ptr(), std::ptr::null(), 0).id, 0);
     assert_eq!(open(units.as_ptr(), [1].as_ptr(), 1).id, 0);
     let text = open(units.as_ptr(), [1].as_ptr(), 0);
-    assert!(text.id != 0 && text.tabs && text.count == 1);
+    assert!(text.id != 0 && text.tabs);
+    let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default()], [Run::default()]);
+    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).count, 1);
     assert!(loom_bridge_free(text.id));
 }
 

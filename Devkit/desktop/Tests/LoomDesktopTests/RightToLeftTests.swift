@@ -91,8 +91,8 @@ final class RightToLeftTests: TypesetterTestCase {
         let first = breaker(["ab אב!", " "]), grown = breaker(["ab אב!", " ג"], after: first)
         XCTAssertEqual(first.rest(at: 0).glyphs.map(\.range.location), [0, 1, 2, 4, 3, 5, 6])
         XCTAssertEqual(grown.rest(at: 0).glyphs.map(\.range.location), [0, 1, 2, 7, 6, 5, 4, 3])
-        XCTAssertEqual(grown.unchangedBreakLength, 5)
-        XCTAssertEqual(breaker(["ab אב!", " c"], after: first).unchangedBreakLength, 6)
+        let latin = ["ab אב!", " c"]
+        XCTAssertEqual(breaker(latin, after: first).rest(at: 0).glyphs.map(\.range), breaker(latin).rest(at: 0).glyphs.map(\.range))
     }
 
     func testASelectionAcrossBothDirectionsHasSeparateBoxes() throws {

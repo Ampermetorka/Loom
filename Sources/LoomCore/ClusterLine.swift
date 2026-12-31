@@ -226,7 +226,6 @@ public struct LoomClusterBreaker {
     private let containsTabs: Bool
     private var measuring = false
     public let length: Int
-    public let unchangedBreakLength: Int
 
     public struct Measurer: LoomFlowBreaking {
         public struct Line: LoomFlowLine {
@@ -263,7 +262,6 @@ public struct LoomClusterBreaker {
         }
 
         public var length: Int { breaker.length }
-        public var unchangedBreakLength: Int { breaker.unchangedBreakLength }
 
         public func suggestedCount(at start: Int, width: CGFloat) -> Int {
             breaker.suggestedCount(at: start, width: width)
@@ -309,7 +307,6 @@ public struct LoomClusterBreaker {
         }
         held = Held(try? LoomBridgeObject(LoomBridgeAnswer(id: opened.id, length: 1, state: LOOM_BRIDGE_DONE)), text, source)
         containsTabs = opened.tabs
-        unchangedBreakLength = opened.unchanged
     }
 
     private func call<R>(_ body: (UInt64) -> R) -> R { held.object?.use(body) ?? body(0) }
@@ -319,16 +316,6 @@ public struct LoomClusterBreaker {
         var contentsEnd = min(end, length)
         while contentsEnd > start, Unicode.Scalar(source.character(at: contentsEnd - 1)).map(CharacterSet.newlines.contains) == true { contentsEnd -= 1 }
         return (contentsEnd, end)
-    }
-
-    public var drawnWidth: CGFloat {
-        var widest: CGFloat = 0, start = 0
-        while start < length {
-            let (contentsEnd, end) = paragraph(at: start)
-            if contentsEnd > start { widest = max(widest, Measurer(self).line(at: start, count: contentsEnd - start).metrics.width) }
-            start = end
-        }
-        return widest
     }
 
     public func suggestedCount(at start: Int, width: CGFloat) -> Int {

@@ -317,10 +317,6 @@ public final class TextBlock {
         (0..<lines).prefixEnd { bounds[$0].upperBound <= byte }
     }
 
-    func lines(around bytes: Range<Int>) -> Range<Int> {
-        max(0, line(of: bytes.lowerBound) - 1)..<min(lines, line(of: max(bytes.lowerBound, bytes.upperBound - 1)) + 2)
-    }
-
     private func rows(_ from: Int, _ to: Int) -> Range<Int> {
         bounds[line(of: from - 1)...].prefix { $0.lowerBound < to }.indices
     }

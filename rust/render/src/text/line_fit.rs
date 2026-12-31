@@ -83,35 +83,6 @@ impl Scalar {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct Breaks {
-    pub unchanged: usize,
-    pub tabs: bool,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct Prepared {
-    pub unchanged: isize,
-    pub tabs: bool,
-    pub count: usize,
-}
-
-impl Breaks {
-    pub fn prepared(self, clusters: &[Shaped], now: &[Reading], earlier: &[Reading]) -> Prepared {
-        let kept = self.unchanged.checked_sub(1).and_then(|last| clusters.get(last));
-        let unchanged = kept.map_or(0, |c| c.location.saturating_add(c.length).min(Reading::unchanged(now, earlier)));
-        Prepared { unchanged, tabs: self.tabs, count: clusters.len() }
-    }
-}
-
-pub fn join(clusters: &mut [Shaped], earlier: usize, offset: isize) -> Option<(usize, usize)> {
-    let kept = index_at(clusters.get(..earlier)?, offset);
-    clusters.copy_within(earlier.., kept);
-    Some((kept, kept + clusters.len() - earlier))
-}
-
 pub fn prepare(
     clusters: &mut [Shaped],
     kept: usize,
@@ -119,11 +90,11 @@ pub fn prepare(
     offset: isize,
     breaks: &[isize],
     fallback: &[Scalar],
-) -> Option<Breaks> {
+) -> Option<bool> {
     if kept > clusters.len() || offset < 0 || !fallback.is_empty() && fallback.len() != clusters.len() {
         return None;
     }
-    let mut result = Breaks { unchanged: kept, tabs: false };
+    let mut tabs = false;
     let mut next = 0;
     for (i, c) in clusters.iter_mut().enumerate() {
         let end = c.location.checked_add(c.length)?;
@@ -136,21 +107,17 @@ pub fn prepare(
             c.hard = hard_break(last.into()) as u8;
             c.blank = (c.whitespace() && !kept_space(first.into())) as u8;
         }
-        result.tabs |= c.tab();
+        tabs |= c.tab();
         if let Some(scalar) = fallback.get(i) {
             c.allowed = scalar.allows_break(c.whitespace(), fallback.get(i + 1)) as u8;
         } else {
             while breaks.get(next).is_some_and(|&b| b < end) {
                 next += 1;
             }
-            let allowed = breaks.get(next) == Some(&end);
-            if i < result.unchanged && c.allowed() != allowed {
-                result.unchanged = i;
-            }
-            c.allowed = allowed as u8;
+            c.allowed = (breaks.get(next) == Some(&end)) as u8;
         }
     }
-    Some(result)
+    Some(tabs)
 }
 
 #[inline]
@@ -235,19 +202,6 @@ pub struct Reading {
 }
 
 impl Reading {
-    pub fn unchanged(now: &[Self], earlier: &[Self]) -> isize {
-        let whole = [Self { end: isize::MAX, level: 0, paragraph: 0 }];
-        let now = if now.is_empty() { &whole } else { now };
-        let earlier = if earlier.is_empty() { &whole } else { earlier };
-        let mut length = 0;
-        for (part, old) in now.iter().zip(earlier) {
-            if part.level != old.level || part.paragraph != old.paragraph { break }
-            length = part.end.min(old.end);
-            if part.end != old.end { break }
-        }
-        length
-    }
-
     pub fn right_to_left(parts: &[Self], at: isize) -> bool {
         parts.get(parts.partition_point(|p| p.end <= at)).is_some_and(|p| p.paragraph == 1)
     }
@@ -450,7 +404,6 @@ mod tests {
         assert!(Reading::levels(&parts, &cs, &mut levels));
         assert_eq!(levels, [0, 1]);
         assert!(Reading::right_to_left(&parts, 2));
-        assert_eq!(Reading::unchanged(&parts, &[]), 2);
         assert_eq!(line_range(&cs, &parts, 3, 0, 10., true, cs.len()).length, 2);
         assert_eq!(line_range(&cs, &parts, 7, 3, 10., true, cs.len()).length, 4);
         assert_eq!(line_range(&cs, &parts, 7, 3, 10., false, cs.len()).length, 0);
@@ -505,27 +458,15 @@ mod tests {
     }
 
     #[test]
-    fn growing_text_marks_the_first_changed_break_in_the_reused_prefix() {
+    fn growing_text_updates_the_breaks_of_the_reused_prefix() {
         let mut cs = shaped("ab 🙂", Some(&[1, 3]));
         cs.push(Shaped { location: 5, length: 1, tab: 1, ..Default::default() });
-        let result = prepare(&mut cs, 4, &[9], 5, &[1, 2, 3, 6], &[]).unwrap();
-        assert_eq!(result, Breaks { unchanged: 1, tabs: true });
-        assert!(cs[4].allowed());
-        assert_eq!(prepare(&mut cs, 5, &[], 6, &[1, 2, 3, 6], &[]).unwrap().unchanged, 5);
+        assert!(!cs[1].allowed());
+        assert_eq!(prepare(&mut cs, 4, &[9], 5, &[1, 2, 3, 6], &[]), Some(true));
+        assert!(cs[1].allowed() && cs[4].allowed());
+        assert_eq!(prepare(&mut cs, 5, &[], 6, &[1, 3, 6], &[]), Some(true));
+        assert!(!cs[1].allowed() && cs[4].allowed());
         assert!(prepare(&mut cs, 6, &[], 6, &[], &[]).is_none());
-    }
-
-    #[test]
-    fn a_grown_paragraph_keeps_the_breaks_before_its_first_change_of_breaks_or_reading() {
-        let cs = shaped("ab 🙂", Some(&[1, 3]));
-        let parts = [Reading { end: 2, level: 0, paragraph: 0 }, Reading { end: 5, level: 1, paragraph: 0 }];
-        let changed = [Reading { end: 1, level: 0, paragraph: 0 }, Reading { end: 5, level: 1, paragraph: 0 }];
-        let prepared = |unchanged, now: &[Reading], earlier: &[Reading]| Breaks { unchanged, tabs: true }.prepared(&cs, now, earlier);
-        assert_eq!(prepared(0, &[], &[]), Prepared { unchanged: 0, tabs: true, count: 4 });
-        assert_eq!(prepared(4, &[], &[]).unchanged, 5);
-        assert_eq!(prepared(3, &parts, &parts).unchanged, 3);
-        assert_eq!(prepared(4, &parts, &changed).unchanged, 1);
-        assert_eq!(prepared(9, &parts, &parts).unchanged, 0);
     }
 
     #[test]

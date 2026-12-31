@@ -462,10 +462,6 @@ public enum LoomTextMeasure {
         return (path, outlineRect(LoomRect(path.boundingBoxOfPath), scale: scale).cgRect)
     }
 
-    public static func containerSize(_ text: String, font: LoomFont, width: CGFloat) -> CGSize {
-        LoomTypesetter.Text(text, font: font).containerSize(width: width)
-    }
-
     static func containerValue(_ text: String, font: Value, maxWidth: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
         guard text.utf16.count <= linesLimit else { return .null }
         let key = MeasureKey(text: text, font: KConstant(value: font), width: width(maxWidth), lineLimit: 0, exact: true, styleFont: styleKey(font, fonts: fonts))

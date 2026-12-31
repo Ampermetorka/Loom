@@ -394,7 +394,7 @@ pub fn runs(gs: &[Placed], out: &mut [Run]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::line_fit::{join, line_range};
+    use crate::text::line_fit::line_range;
 
     fn character(gs: &[Placed], x: f64, fallback: isize) -> isize {
         hit(gs, x, fallback).character
@@ -748,15 +748,5 @@ mod tests {
             assert!(!line_range(&cs, &[], 1, 0, 100., true, 1).recheck);
         }
         assert!(line_range(&word, &[], 3, 0, 4., true, 3).recheck);
-    }
-
-    #[test]
-    fn earlier_clusters_are_kept_up_to_the_changed_place() {
-        let mut cs = [0, 1, 2, 1, 2].map(|location| Shaped { location, length: 1, ..Default::default() });
-        cs[3].style = 1;
-        cs[4].style = 1;
-        assert_eq!(join(&mut cs, 3, 1), Some((1, 3)));
-        assert_eq!(cs.map(|c| (c.location, c.style))[..3], [(0, 0), (1, 1), (2, 1)]);
-        assert_eq!(join(&mut cs, 6, 1), None);
     }
 }

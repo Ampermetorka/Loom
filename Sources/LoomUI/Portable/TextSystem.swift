@@ -799,13 +799,6 @@ public final class TextSystem: TextMeasurer {
 
     static func hasMarkup(_ e: Element) -> Bool { e.style.hasMarkup }
 
-    static func markup(_ e: Element) -> (string: String, links: [(range: NSRange, target: String)]) {
-        if !e.style.spans.isNull { let r = spanText(e.style.spans, markdown: e.style.markdown, boldInk: e.style.markdownInk, linkWeight: e.style.markdownLink); return (r.string, r.links) }
-        if e.style.markdown == LoomRichMarkdown.mode { let r = LoomRichMarkdown.parse(e.style.text); return (r.string, r.links) }
-        let md = LoomMarkdown.parse(e.style.text, bold: e.style.markdown != LoomMarkdown.linksOnly)
-        return (md.string, md.links)
-    }
-
     static func spanText(_ spans: Value, markdown: String, boldInk: ColorRef?, linkWeight: String = "") -> LoomRichText {
         LoomSpans.parse(spans, markdown: markdown, boldInk: boldInk, linkWeight: linkWeight)
     }

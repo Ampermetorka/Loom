@@ -144,7 +144,7 @@ impl Passage {
             &breaks,
             &fallback,
         )
-        .is_some_and(|breaks| breaks.tabs);
+        .unwrap_or(false);
         passage
     }
 
