@@ -126,6 +126,8 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     var windowAttachment: UInt64 { get }
     var hasTextInput: Bool { get }
     func firstTextInputResponder() -> LoomPlatformResponder?
+    var hasPendingUpdate: Bool { get }
+    func updateNow()
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }

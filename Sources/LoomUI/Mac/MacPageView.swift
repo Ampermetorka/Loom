@@ -152,6 +152,11 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
     override func layout() { super.layout(); present() }
+    var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
+    func updateNow() {
+        if session.hasPendingChanges { needsLayout = true }
+        if needsLayout { layoutSubtreeIfNeeded() }
+    }
 
     func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
         guard !id.isEmpty, page?.closed == false, let handle = session.handle else { return false }
