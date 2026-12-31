@@ -1,4 +1,5 @@
 use crate::display::PinPosition;
+use crate::template_slots::TemplateSlots;
 use super::{
     Point,
     actions::{Actions, Tap},
@@ -253,7 +254,7 @@ enum ControlEntry {
 #[derive(Default)]
 struct ControlTemplates {
     doc_tag: (u64, bool),
-    slots: Vec<u32>,
+    slots: TemplateSlots,
     entries: Vec<ControlEntry>,
     indices: Vec<u16>,
 }
@@ -333,23 +334,19 @@ fn build_control_template(
     table_row_activation: bool,
 ) -> Result<u32> {
     let idx = node_id.0 as usize;
-    if idx >= templates.slots.len() {
-        let count = doc.tree.nodes.len();
-        if idx >= count {
-            return Ok(CTL_FALLBACK);
-        }
-        templates.slots.resize(count, CTL_EMPTY);
-    }
+    let Some(entry_slot) = templates.slots.entry(idx, doc.tree.nodes.len()) else {
+        return Ok(CTL_FALLBACK);
+    };
     let Some(doc_node) = doc.tree.node(node_id) else {
-        templates.slots[idx] = CTL_FALLBACK;
+        *entry_slot = CTL_FALLBACK;
         return Ok(CTL_FALLBACK);
     };
     let Some(doc_props) = doc_node.properties.slice(&doc.tree.properties) else {
-        templates.slots[idx] = CTL_FALLBACK;
+        *entry_slot = CTL_FALLBACK;
         return Ok(CTL_FALLBACK);
     };
     if doc_props.len() != props.len() || doc_props.len() > u16::MAX as usize {
-        templates.slots[idx] = CTL_FALLBACK;
+        *entry_slot = CTL_FALLBACK;
         return Ok(CTL_FALLBACK);
     }
     let start = templates.indices.len();
@@ -370,7 +367,7 @@ fn build_control_template(
         }
         if matches!(prop.key, 138 | 161 | 181 | 189 | 269) {
             templates.indices.truncate(start);
-            templates.slots[idx] = CTL_FALLBACK;
+            *entry_slot = CTL_FALLBACK;
             return Ok(CTL_FALLBACK);
         }
         if control_prop_key(prop.key) {
@@ -473,7 +470,7 @@ fn build_control_template(
     };
     templates.entries.push(entry);
     let slot = templates.entries.len() as u32;
-    templates.slots[idx] = slot;
+    *entry_slot = slot;
     Ok(slot)
 }
 
@@ -1501,7 +1498,7 @@ impl ControlPage {
                 None => (false, false),
             };
             let node_idx = item.node.0 as usize;
-            let mut slot = self.templates.slots.get(node_idx).copied().unwrap_or(CTL_EMPTY);
+            let mut slot = self.templates.slots.get(node_idx);
             if slot == CTL_EMPTY {
                 slot = build_control_template(
                     &mut self.templates,
@@ -4553,7 +4550,7 @@ mod tests {
                 _ => false,
             };
             plain.templates.doc_tag = (doc.program.identity(), table_row_activation);
-            plain.templates.slots = vec![CTL_FALLBACK; doc.tree.nodes.len()];
+            plain.templates.slots = TemplateSlots::Dense(vec![CTL_FALLBACK; doc.tree.nodes.len()]);
             plain.sync(session, page).unwrap();
             plain.written()
         };
@@ -4569,7 +4566,8 @@ mod tests {
         cached.sync(&swipes_session, &mut swipes_page).unwrap();
         assert!(cached.templates.entries.iter().any(|e| matches!(e, ControlEntry::Static(_))));
         assert!(cached.templates.entries.iter().any(|e| matches!(e, ControlEntry::Filtered(_))));
-        assert!(cached.templates.slots.contains(&CTL_FALLBACK));
+        assert!((0..swipes_session.document().tree.nodes.len())
+            .any(|i| cached.templates.slots.get(i) == CTL_FALLBACK));
         let expected_ltr = sync_fallback(&swipes_session, &mut swipes_page);
         assert_eq!(cached.written(), expected_ltr);
 

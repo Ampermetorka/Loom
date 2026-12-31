@@ -27,6 +27,7 @@ pub mod span_storage;
 mod builtin_table;
 pub mod identity;
 mod dependencies;
+mod template_slots;
 pub mod hashing;
 pub mod host;
 pub mod environment;
