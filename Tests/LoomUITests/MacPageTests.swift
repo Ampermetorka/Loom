@@ -178,6 +178,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), false)
         check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), false)
         check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
+        check(try LoomCompiler.compile(#"Button("Close") {}.glass(radius: 18)"#), false)
+        check(try LoomCompiler.compile(#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), false)
         context.platform.directPage = "off"
         check(plain, false)
     }
@@ -278,6 +280,37 @@ final class MacPageTests: XCTestCase, PageEvents {
             layers += layer.sublayers ?? []
         }
         XCTFail("Missing theme pattern")
+    }
+
+    @available(macOS 14.0, *)
+    func testStyledLabelMatchesTheOriginalPageInBothThemes() throws {
+        let doc = try LoomCompiler.compile("""
+            VStack {
+                Text("Title").fontWeight(.semibold).textAlign(.center).frame(width: 210, height: 32)
+                Text("Two lines of text in a narrow frame").lineLimit(2).frame(width: 140)
+                Text("A **marked** word").markdown().selectable()
+            }
+            """)
+        let rect = CGRect(x: 0, y: 0, width: 240, height: 140)
+        for theme in [LoomTheme.light, .dark] {
+            var pictures = [Data]()
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let app = LoomApplicationPage(id: "labels", document: doc, context: context, initialState: [:], frame: rect, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                app.platformView.updateNow()
+                app.view?.waitForBackgroundWork()
+                app.view?.rustPage?.prepareSnapshot()
+                let layer = try XCTUnwrap(app.platformView.layer)
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
+                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+            }
+            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
+            XCTAssertEqual(pictures[0], pictures[1])
+        }
     }
 
     @available(macOS 14.0, *)
