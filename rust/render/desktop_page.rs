@@ -4212,12 +4212,14 @@ mod tests {
         assert!(steady_pose == super::super::Pose::default());
         assert_eq!(fading, Ok(true));
         let steps: Vec<_> = scene.items().iter().filter_map(|i| match &i.shape { Shape::Glass(g) => Some(&g.effect.steps), _ => None }).flatten().filter_map(|s| match s {
-            EffectStep::Draw { fragment, bindings, .. } if matches!(*fragment, "keep_frag" | "mix_frag") => match &bindings[2] {
-                EffectBinding::Uniform(v) => { assert!((v[0] - v[0].round()).abs() <= 1e-4 && (v[1] - v[1].round()).abs() <= 1e-4); Some(*fragment) }
-                _ => None,
-            },
+            EffectStep::Draw { fragment, bindings, .. } if matches!(*fragment, "keep_frag" | "tinted_rim_frag") => {
+                let Some(EffectBinding::Uniform(v)) = bindings.last() else { panic!() };
+                assert!((v[0] - v[0].round()).abs() <= 1e-4 && (v[1] - v[1].round()).abs() <= 1e-4);
+                Some((*fragment, [v[0], v[1]]))
+            }
             _ => None,
         }).collect();
-        assert!(steps.contains(&"keep_frag") && steps.contains(&"mix_frag"));
+        let [("keep_frag", kept), ("tinted_rim_frag", mixed)] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(kept, mixed);
     }
 }

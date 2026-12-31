@@ -11,7 +11,8 @@ pub(super) fn join(effect: &mut BackdropEffect) {
         .iter()
         .take_while(|s| matches!(s, EffectStep::Compute { .. }))
         .count();
-    let Some((body, overlays)) = effect.steps[first..end].split_first_mut() else {
+    let (through, tail) = effect.steps.split_at_mut(end);
+    let Some((body, overlays)) = through[first..].split_first_mut() else {
         return;
     };
     let EffectStep::Draw {
@@ -92,8 +93,16 @@ pub(super) fn join(effect: &mut BackdropEffect) {
         let (Some(tint), [_, EffectStep::Draw { fragment, bindings, .. }]) = (tint, overlays) else {
             return;
         };
+        let [EffectStep::Draw { bindings: mix, area: last, blend: EffectBlend::Replace, .. }] = tail else {
+            return;
+        };
+        if last != area || !matches!(mix.as_slice(), [EffectBinding::Frame, EffectBinding::Texture(_), EffectBinding::Uniform(v)] if v.len() == 4) {
+            return;
+        }
         bindings.push(tint);
+        bindings.extend(mix.drain(1..));
         *fragment = "tinted_rim_frag";
+        effect.steps.pop();
         effect.steps.remove(first + 1);
         return;
     }

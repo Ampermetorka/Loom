@@ -373,13 +373,19 @@ mod tests {
     }
 
     #[test]
-    fn a_fading_lens_keeps_the_body_blend_and_joins_only_tint_and_rim() {
+    fn a_fading_lens_keeps_the_body_blend_and_joins_tint_rim_and_opacity() {
         let lens = at(Frame { x: 148., y: 10., width: 88., height: 44. }, true, 0.4);
         let draws: Vec<_> = lens.steps.iter().filter_map(|step| match step {
             Step::Draw { fragment, .. } => Some(*fragment),
             _ => None,
         }).collect();
-        assert_eq!(draws, ["keep_frag", "glass_frag", "tinted_rim_frag", "mix_frag"]);
+        assert_eq!(draws, ["keep_frag", "glass_frag", "tinted_rim_frag"]);
+        let [Step::Draw { bindings: keep, target: Target::Texture { index, .. }, .. }, .., Step::Draw { bindings: mix, .. }] =
+            lens.steps.as_slice() else { panic!() };
+        let [.., Binding::Texture(source), Binding::Uniform(opacity)] = mix.as_slice() else { panic!() };
+        assert_eq!(index, source);
+        assert_eq!(opacity[2], 0.4);
+        assert!(matches!(keep.last(), Some(Binding::Uniform(values)) if values == opacity));
     }
 
     #[test]

@@ -112,7 +112,7 @@ pub(super) fn translate_glass(effect: &gpui::BackdropEffect, by: Point<gpui::Sca
             EffectStep::Compute { entry: "lg_capture", bindings, .. } if matches!(bindings[0], EffectBinding::Frame) => shift(&mut bindings[2], CAPTURE_ORIGIN, -1.),
             EffectStep::Draw { target, area, fragment, bindings, .. } => {
                 let frame = *target == EffectTarget::Frame;
-                if matches!(*fragment, "keep_frag" | "mix_frag") {
+                if matches!(*fragment, "keep_frag" | "mix_frag" | "tinted_rim_frag") {
                     if fractional {
                         return None;
                     }
@@ -120,7 +120,10 @@ pub(super) fn translate_glass(effect: &gpui::BackdropEffect, by: Point<gpui::Sca
                     if let (true, Some(bounds)) = (frame, area) {
                         *bounds = *bounds + whole;
                     }
-                    if let EffectBinding::Uniform(values) = &mut bindings[2] {
+                    if *fragment == "tinted_rim_frag" {
+                        shift(&mut bindings[2], CANVAS_ORIGIN, -1.);
+                    }
+                    if let EffectBinding::Uniform(values) = bindings.last_mut()? {
                         let pair = &mut Rc::make_mut(values)[0..2];
                         pair[0] += whole.x.as_f32();
                         pair[1] += whole.y.as_f32();
@@ -141,7 +144,7 @@ pub(super) fn translate_glass(effect: &gpui::BackdropEffect, by: Point<gpui::Sca
                         shift(&mut bindings[2], CANVAS_ORIGIN, -1.);
                         shift(&mut bindings[6], TARGET_ORIGIN, 1.);
                     }
-                    "glass_frag" | "glass_rim_frag" | "slide_glass" | "tint_frag" | "rim_frag" | "tinted_rim_frag" | "foreground_frag" => {
+                    "glass_frag" | "glass_rim_frag" | "slide_glass" | "tint_frag" | "rim_frag" | "foreground_frag" => {
                         if frame { shift(&mut bindings[2], CANVAS_ORIGIN, -1.); }
                         if *fragment == "foreground_frag" && matches!(bindings[0], EffectBinding::Frame) {
                             shift(&mut bindings[3], FOREGROUND_ORIGIN, -1.);
@@ -168,11 +171,11 @@ pub(super) fn mix_glass(glass: &mut crate::desktop::glass::Glass, alpha: f32) ->
     use gpui::{BackdropEffect, EffectBinding, EffectStep};
 
     let effect = &glass.effect;
-    if effect.steps.iter().any(|s| matches!(s, EffectStep::Draw { fragment: "mix_frag", .. })) {
+    if effect.steps.iter().any(|s| matches!(s, EffectStep::Draw { fragment: "mix_frag" | "tinted_rim_frag", .. })) {
         let mut steps = effect.steps.clone();
         for step in &mut steps {
-            if let EffectStep::Draw { fragment: "mix_frag", bindings, .. } = step
-                && let Some(EffectBinding::Uniform(values)) = bindings.get_mut(2)
+            if let EffectStep::Draw { fragment: "mix_frag" | "tinted_rim_frag", bindings, .. } = step
+                && let Some(EffectBinding::Uniform(values)) = bindings.last_mut()
             {
                 let alpha_value = &mut Rc::make_mut(values)[2];
                 *alpha_value = (*alpha_value * alpha).clamp(0., 1.);
