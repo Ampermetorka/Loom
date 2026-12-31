@@ -21,7 +21,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil) {
         self.page = page
         self.media = document.has(.media) ? media ?? context.makeNativeControl : nil
         let environment = ContextEnvironment(context)
@@ -56,7 +56,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.resourceLayer = { [weak self] resource, _, instance, name, frame in
+        display.resourceLayer = { [weak self] resource, identity, instance, name, frame in
             guard let self else { return nil }
             if resource == .text {
                 let label = CATextLayer()
@@ -70,6 +70,18 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 label.string = LoomSpanShaper.attributed(runs.rich, font: leaf.style.font, color: leaf.style.foreground,
                                                         theme: text.theme, resolvesInk: true)?.text
                 return label
+            }
+            if resource == .media, let element = slots.mounts[identity]?.element {
+                let previous = element.renderObject as? LoomHostedLayer
+                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layers?(element)) {
+                    if previous == nil {
+                        element.renderObject = hosted
+                        hosted.mount(in: self)
+                    }
+                    LoomHostedLayersPlan.syncLayer(hosted, element: element, bounds: CGRect(origin: .zero, size: frame.size),
+                        previousSize: previous?.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme)
+                    return hosted.layer
+                }
             }
             let layer = CALayer()
             if resource == .media, self.media != nil { return layer }
@@ -171,14 +183,23 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 return
             }
         }
-        let shown = display.present(page: handle.id, scale: text.scale) != .fallback
+        let changedSlots = session.document.has(.media) ? slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, [:],
+            follows: { _ in true }, remove: Self.releaseSlot) : false
+        let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
         if !shown { releaseSlots() }
-        let mounted = shown && mountSlots()
+        let mounted = shown && (changedSlots != true || mountSlots())
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
     }
 
     private static func releaseSlot(_ element: Element) {
+        if let hosted = element.renderObject as? LoomHostedLayer {
+            element.renderObject = nil
+            hosted.setPlayable(false)
+            hosted.mount(in: nil)
+            hosted.layer.removeFromSuperlayer()
+            return
+        }
         guard let control = element.renderObject as? LoomNativeControl else { return }
         element.renderObject = nil
         (control as? LoomNativePlaybackControl)?.setPlayable(false)
@@ -191,15 +212,16 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     private func mountSlots() -> Bool {
-        guard let media, let handle = session.handle else { return true }
-        guard let changed = slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, [:],
-                                         follows: { _ in true }, remove: Self.releaseSlot) else { releaseSlots(); return false }
-        guard changed else { return true }
         let now = CACurrentMediaTime()
         var hosted: [(rank: Int, view: LoomPlatformView)] = []
         for mount in slots.mounts.values {
             let element = mount.element
             guard page?.closed == false else { return false }
+            if let artwork = element.renderObject as? LoomHostedLayer {
+                if artwork.playsMedia { artwork.setPlayable(LoomHostedPlayback.shows(element, in: bounds) { $0.frame }) }
+                continue
+            }
+            guard let media else { continue }
             let existing = element.renderObject as? LoomNativeControl
             guard let control = existing ?? media(element, { [weak self, weak element] value in
                 guard let self, let element, element.renderObject != nil, let change = element.style.onChange else { return }
