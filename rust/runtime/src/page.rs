@@ -2494,8 +2494,6 @@ impl<'doc> Page<'doc> {
             .step_events(events, &[], surface, host, true, wheel_repaint)
             .and_then(|()| {
                 Session::project_with(self, |page| &mut page.session, |page| {
-                    // A standalone lift is the host's finger-up notification. A wheel's
-                    // LiftSpeed prelude still belongs to the native wheel path.
                     let lifts = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::LiftSpeed { .. }, .. }])
                         && !page.hosted_pagers.is_empty();
                     if lifts || !page.hosted_pagers.is_empty() && inputs.iter().any(|i| matches!(i.event, crate::controls::batch::Input::CancelScroll)) {

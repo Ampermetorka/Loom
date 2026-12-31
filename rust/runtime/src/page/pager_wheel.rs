@@ -28,8 +28,6 @@ impl<'doc> Page<'doc> {
         self.hosted_pagers.iter().map(|drag| drag.due).reduce(f64::min)
     }
 
-    /// Apply only a chain the host has accepted, using the exact coordinates
-    /// from the probe. Re-hitting here could target different nested pages.
     pub fn turn_hosted_pagers(&mut self, steps: &[(InstanceId, f64)], timeout: f64, surface: Surface,
         host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         self.session.step(&[])?;
@@ -68,8 +66,6 @@ impl<'doc> Page<'doc> {
         })
     }
 
-    // None expires individual deadlines, not the whole chain. The width and
-    // selection used for a release belong to the first accepted packet.
     pub(super) fn finish_hosted_pagers(&mut self, cancelled: Option<bool>, surface: Surface,
         host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         crate::session::Session::project_with(self, |p| &mut p.session, |page| {
