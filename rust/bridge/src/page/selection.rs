@@ -169,11 +169,12 @@ impl Selection {
     }
 
     fn refresh(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
-        let instance = self.spot.instance;
-        if selectable(snap, instance)?.0 != self.identity { return None }
+        let instance = snap.layout.mounted_instance(self.identity)?;
+        selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
         let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
         if spot.text != self.spot.text { return None }
+        if instance != self.spot.instance { self.cached.clear(); }
         if spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
             self.spot = spot;
             self.resources = snap.resources;

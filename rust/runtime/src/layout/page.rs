@@ -529,7 +529,7 @@ pub struct PageLayout {
     pub(crate) text_paths: crate::display::TextPaths,
     pub(crate) text_rolls: crate::display::TextRolls,
     pub(crate) uncovered_texts: crate::display::UncoveredTexts,
-    marked: Option<(InstanceId, MarkedText)>,
+    pub(super) marked: Option<(InstanceId, MarkedText)>,
     marked_rects: Vec<Frame>,
     marked_stamp: u32,
     pub(crate) found_marks: crate::display::FoundMarks,
