@@ -12,24 +12,27 @@ extension LoomTextEditor {
 
     private func isUpstream(at index: Int) -> Bool { upstreamIndex == index && head == index }
 
-    var pose: TextEditorPose { TextEditorPose(anchor: anchor, head: head, isUpstream: isUpstream(at: head), goal: verticalGoal) }
-
-    func movement(for name: String) -> TextEditorPose? {
-        let height = view.map { $0.bounds.intersection($0.visibleRect).height } ?? viewport?.height ?? 0
-        return lines.moved(name, from: pose, height: height)
+    var pose: LoomEditorPose {
+        .init(anchor: anchor, head: head, isUpstream: isUpstream(at: head), hasGoal: verticalGoal != nil,
+              x: TextEditorPacket.finite(verticalGoal?.x ?? 0), y: TextEditorPacket.finite(verticalGoal?.y ?? 0))
     }
 
-    func move(to pose: TextEditorPose) {
+    func movement(for name: String) -> LoomEditorPose? {
+        let height = view.map { $0.bounds.intersection($0.visibleRect).height } ?? viewport?.height ?? 0
+        return lines.target(name, from: pose, height: height)
+    }
+
+    func move(to pose: LoomEditorPose) {
         let current = selection
         upstreamIndex = pose.isUpstream ? pose.head : nil
         (anchor, head) = (pose.anchor, pose.head)
         finishSelection(from: current, user: true)
-        verticalGoal = pose.goal
+        verticalGoal = pose.hasGoal ? CGPoint(x: pose.x, y: pose.y) : nil
     }
 
     func moveHead(to index: Int, extending: Bool, upstream: Bool = false) {
         let head = min(max(0, index), length)
-        move(to: TextEditorPose(anchor: extending ? anchor : head, head: head, isUpstream: upstream))
+        move(to: .init(anchor: extending ? anchor : head, head: head, isUpstream: upstream, hasGoal: false, x: 0, y: 0))
     }
 
     func setSelection(_ range: NSRange, user: Bool) {

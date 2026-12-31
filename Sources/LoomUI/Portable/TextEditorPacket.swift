@@ -67,17 +67,6 @@ struct TextEditorPacket {
         numbers(font.ascender, font.descender, font.leading, font.underlinePosition, font.underlineThickness)
     }
 
-    mutating func words(_ words: TextEditorWords) {
-        switch words {
-        case let .edges(edges):
-            flag(true)
-            range(edges)
-        case let .cuts(cuts):
-            flag(false)
-            list(cuts) { $0.count($1) }
-        }
-    }
-
     mutating func paragraph(_ style: TextEditorParagraphStyle) {
         switch style.alignment {
         case nil: bytes.append(0)

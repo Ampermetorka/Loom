@@ -331,8 +331,6 @@ fn compiler_call(
 crate::border! {
     answer loom_editor_open = crate::text_editor::open;
     answer loom_editor_lay = crate::text_editor::lay;
-    answer loom_editor_move = crate::text_editor::moved;
-    answer loom_editor_delete = crate::text_editor::erased;
     answer loom_editor_frames = crate::text_editor::frames;
 }
 
@@ -5477,6 +5475,17 @@ control_calls! {
 }
 
 control_calls! {
+    fn loom_editor_target(id:u64,name:*const c_char,length:usize,pose:crate::text_editor::Pose,moving:bool,height:f64,
+        windows:bool,mac:bool,cuts:*const usize,count:usize,start:isize,span:usize) -> crate::text_editor::Pose = Default::default(),
+        shown_string(name.cast(), length, |name| lend_optional(cuts, count, |cuts| {
+            let words = if start < 0 {
+                loom_render::text::editor::Words::Cuts(cuts?)
+            } else {
+                let start = start as usize;
+                loom_render::text::editor::Words::Edges(start..start.checked_add(span)?)
+            };
+            crate::text_editor::target(id, name, pose, moving.then_some(height), windows, mac, words)
+        })).unwrap_or_default();
     fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
     fn loom_editor_wheel(id:u64,offset:f64,limit:f64,delta:f64,phase:u64,momentum:u64,bouncing:bool) -> scroll::EditorScroll = Default::default(),
         crate::text_editor::edit(id, |editor| editor.wheel.turn(offset,limit,delta,phase,momentum,bouncing));

@@ -1,4 +1,5 @@
 import AppKit
+import CLoomBridge
 import LoomCore
 
 final class TextKitLayout: TextEditorLines {
@@ -117,10 +118,10 @@ final class TextKitLayout: TextEditorLines {
 
     override func word(at index: Int) -> NSRange { attributed.doubleClick(at: index) }
 
-    override func words(around index: Int) -> TextEditorWords {
+    override func words(around index: Int) -> (cuts: [Int], edges: NSRange?) {
         let length = storage.length
         let start = index == 0 ? 0 : attributed.nextWord(from: index, forward: false), end = index == length ? length : attributed.nextWord(from: index, forward: true)
-        return .edges(NSRange(min(start, index)..<max(end, index)))
+        return ([], NSRange(min(start, index)..<max(end, index)))
     }
 
     override func underline(_ range: NSRange, _ underline: TextEditorUnderline) {
@@ -174,7 +175,8 @@ final class TextKitCaretLine: TextEditorLines {
     }
 
     func neighbor(of index: Int, right: Bool) -> Int? {
-        guard let pose = moved(right ? "moveRight:" : "moveLeft:", from: TextEditorPose(anchor: index, head: index), height: 0), pose.head != index else { return nil }
+        let origin = LoomEditorPose(anchor: index, head: index, isUpstream: false, hasGoal: false, x: 0, y: 0)
+        guard let pose = target(right ? "moveRight:" : "moveLeft:", from: origin, height: 0), pose.head != index else { return nil }
         return pose.head
     }
 }

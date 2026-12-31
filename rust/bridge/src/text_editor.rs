@@ -171,27 +171,6 @@ impl Input<'_> {
         })
     }
 
-    fn selection(&mut self, editor: &mut Editor) -> Option<Selection> {
-        let length = editor.layout.text().len();
-        let selection = Selection {
-            anchor: self.count().filter(|&at| at <= length)?,
-            head: self.count().filter(|&at| at <= length)?,
-            upstream: self.flag()?,
-            goal: None,
-        };
-        editor.editing.windows = self.flag()?;
-        editor.editing.mac = self.flag()?;
-        Some(selection)
-    }
-
-    fn words(&mut self) -> Option<Words> {
-        Some(if self.flag()? {
-            Words::Edges(self.range()?)
-        } else {
-            Words::Cuts(self.list(Self::count)?)
-        })
-    }
-
     fn end<T>(&self, value: T) -> Option<T> {
         self.0.is_empty().then_some(value)
     }
@@ -411,34 +390,47 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub fn moved(id: u64, input: &[u8]) -> LoomBridgeAnswer {
-    answer(id, |editor, output| {
-        let mut input = Input(input);
-        let name = input.text()?;
-        let mut selection = input.selection(editor)?;
-        selection.goal = input.some(Input::point)?;
-        let height = input.number()?;
-        let words = input.words()?;
-        input.end(())?;
-        output.some(editor.moved(&selection, &name, height, &words), |output, selection| {
-            output.count(selection.anchor);
-            output.count(selection.head);
-            output.flag(selection.upstream);
-            output.some(selection.goal, Output::point);
-        });
-        Some(())
-    })
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    anchor: usize,
+    head: usize,
+    upstream: bool,
+    has_goal: bool,
+    x: f64,
+    y: f64,
 }
 
-pub fn erased(id: u64, input: &[u8]) -> LoomBridgeAnswer {
-    answer(id, |editor, output| {
-        let mut input = Input(input);
-        let name = input.text()?;
-        let selection = input.selection(editor)?;
-        let words = input.words()?;
-        input.end(())?;
-        output.some(editor.erased(&selection, &name, &words), |output, range| output.range(&range));
-        Some(())
+impl Default for Pose {
+    fn default() -> Self {
+        Self { anchor: isize::MAX as usize, head: 0, upstream: false, has_goal: false, x: 0., y: 0. }
+    }
+}
+
+pub fn target(id: u64, name: &str, pose: Pose, height: Option<f64>, windows: bool, mac: bool, words: Words<'_>) -> Option<Pose> {
+    edit(id, |editor| {
+        let length = editor.layout.text().len();
+        if pose.anchor > length || pose.head > length || height.is_some_and(|h| !h.is_finite())
+            || pose.has_goal && !(pose.x.is_finite() && pose.y.is_finite())
+            || matches!(&words, Words::Edges(range) if range.end > length)
+        {
+            return None;
+        }
+        let selection = Selection {
+            anchor: pose.anchor, head: pose.head, upstream: pose.upstream,
+            goal: pose.has_goal.then_some(Point { x: pose.x, y: pose.y }),
+        };
+        editor.editing.windows = windows;
+        editor.editing.mac = mac;
+        if let Some(height) = height {
+            let next = editor.moved(&selection, name, height, &words)?;
+            let goal = next.goal.unwrap_or_default();
+            Some(Pose { anchor: next.anchor, head: next.head, upstream: next.upstream,
+                has_goal: next.goal.is_some(), x: goal.x, y: goal.y })
+        } else {
+            let range = editor.erased(&selection, name, &words)?;
+            Some(Pose { anchor: range.start, head: range.end, ..Pose::default() })
+        }
     })
 }
 

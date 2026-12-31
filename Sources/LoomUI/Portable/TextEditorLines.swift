@@ -44,18 +44,6 @@ struct TextEditorPlaces {
     var picture: LoomRustReader?
 }
 
-struct TextEditorPose {
-    var anchor: Int
-    var head: Int
-    var isUpstream = false
-    var goal: CGPoint?
-}
-
-enum TextEditorWords {
-    case cuts([Int])
-    case edges(NSRange)
-}
-
 struct TextEditorAttachment {
     let value: AnyObject
     let text: String
@@ -374,7 +362,7 @@ class TextEditorLines {
         return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y))
     }
 
-    func words(around index: Int) -> TextEditorWords {
+    func words(around index: Int) -> (cuts: [Int], edges: NSRange?) {
         let length = storage.length
         func paragraph(_ index: Int) -> NSRange { characters.paragraphRange(for: NSRange(location: index, length: 0)) }
         func isBlank(_ range: NSRange) -> Bool { characters.rangeOfCharacter(from: .alphanumerics, options: [], range: range).location == NSNotFound }
@@ -389,40 +377,15 @@ class TextEditorLines {
             range = NSUnionRange(range, after)
             if !isBlank(after) { break }
         }
-        return .cuts(LoomTextEdit.dictionaryCuts(characters.substring(with: range)).map { range.location + $0 })
+        return (LoomTextEdit.dictionaryCuts(characters.substring(with: range)).map { range.location + $0 }, nil)
     }
 
-    private func asking(_ name: String, from pose: TextEditorPose) -> TextEditorPacket {
+    func target(_ name: String, from pose: LoomEditorPose, height: CGFloat? = nil) -> LoomEditorPose? {
         settle()
-        var packet = TextEditorPacket()
-        packet.text(name)
-        packet.count(pose.anchor)
-        packet.count(pose.head)
-        packet.flag(pose.isUpstream)
-        packet.flag(system == .windows)
-        packet.flag(system == .mac)
-        return packet
-    }
-
-    private func words(_ name: String, from pose: TextEditorPose) -> TextEditorWords { name.contains("Word") ? words(around: pose.head) : .cuts([]) }
-
-    func moved(_ name: String, from pose: TextEditorPose, height: CGFloat) -> TextEditorPose? {
-        var packet = asking(name, from: pose)
-        packet.some(pose.goal) { $0.point($1) }
-        packet.number(height)
-        packet.words(words(name, from: pose))
-        guard var reader = ask({ loom_editor_move($0, packet.bytes, packet.bytes.count) }) else { return nil }
-        return reader.some { reader -> TextEditorPose? in
-            guard let anchor = reader.count(), let head = reader.count(), let isUpstream = reader.flag(), let goal = reader.some({ $0.point() }) else { return nil }
-            return TextEditorPose(anchor: anchor, head: head, isUpstream: isUpstream, goal: goal)
-        } ?? nil
-    }
-
-    func erased(_ name: String, from pose: TextEditorPose) -> NSRange? {
-        var packet = asking(name, from: pose)
-        packet.words(words(name, from: pose))
-        guard var reader = ask({ loom_editor_delete($0, packet.bytes, packet.bytes.count) }) else { return nil }
-        return reader.some { $0.range() } ?? nil
+        let (cuts, edges): ([Int], NSRange?) = name.contains("Word") ? words(around: pose.head) : ([], nil)
+        let next = loom_editor_target(session, name, name.utf8.count, pose, height != nil, TextEditorPacket.finite(height ?? 0),
+                                      system == .windows, system == .mac, cuts, cuts.count, edges?.location ?? -1, edges?.length ?? 0)
+        return next.anchor == NSNotFound ? nil : next
     }
 
     func isRightToLeft(at index: Int) -> Bool { LoomWritingDirection.paragraphIsRightToLeft(storage, characters: characters, at: index) ?? false }

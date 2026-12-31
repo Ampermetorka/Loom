@@ -340,7 +340,7 @@ fn a_right_to_left_line_answers_with_its_runs_and_carets() {
 #[test]
 fn words_in_several_paragraphs() {
     let mut editor = Editor::new(plain("我们周末去\n\nพรุ่งนี้เรา\nok 公园散步。", 200.));
-    let cuts = Words::Cuts(vec![0, 2, 4, 5, 7, 12, 15, 18, 19, 21, 22, 24, 26, 27]);
+    let cuts = Words::Cuts(&[0, 2, 4, 5, 7, 12, 15, 18, 19, 21, 22, 24, 26, 27]);
     let mut walk = |from: usize, to: usize, name: &str| {
         let mut places = vec![from];
         while places.last() != Some(&to) && places.len() < 30 {
@@ -530,7 +530,7 @@ fn keys_take_one_word_of_a_text_without_spaces() {
         head,
         ..Selection::default()
     };
-    let cuts = |cuts: &[usize]| Words::Cuts(cuts.to_vec());
+    let cuts = Words::Cuts;
     let erased = editor.erased(&at(9, 9), "deleteWordBackward:", &cuts(&[0, 2, 4, 5, 7, 9]));
     assert_eq!(erased, Some(7..9));
     let erased = editor

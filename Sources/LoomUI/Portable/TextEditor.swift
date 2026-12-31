@@ -376,8 +376,8 @@ public class LoomTextEditor: NSObject {
         var range = selection
         if range.length == 0 {
             guard !selectionOnly else { return wasMarked }
-            guard let erased = lines.erased(name, from: pose), erased.length > 0 else { return true }
-            range = erased
+            guard let erased = lines.target(name, from: pose), erased.head > erased.anchor else { return true }
+            range = NSRange(erased.anchor..<erased.head)
         }
         let before = editState, empty = NSAttributedString(string: "")
         guard shouldChangeText?(range, empty) != false, isEditable, editState == before else { return true }

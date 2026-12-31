@@ -17,12 +17,12 @@ pub struct Selection {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Words {
-    Cuts(Vec<usize>),
+pub enum Words<'a> {
+    Cuts(&'a [usize]),
     Edges(Range<usize>),
 }
 
-impl Words {
+impl Words<'_> {
     fn edges(&self) -> Option<&Range<usize>> {
         match self {
             Self::Edges(edges) => Some(edges),
@@ -172,7 +172,7 @@ impl Editor {
         selection: &Selection,
         name: &str,
         height: f64,
-        words: &Words,
+        words: &Words<'_>,
     ) -> Option<Selection> {
         let motion = Motion::selector(name)?;
         let (mut edit, shown, editing) = self.begin(selection, height);
@@ -214,7 +214,7 @@ impl Editor {
         &mut self,
         selection: &Selection,
         name: &str,
-        words: &Words,
+        words: &Words<'_>,
     ) -> Option<Range<usize>> {
         let (edit, shown, editing) = self.begin(selection, 0.);
         let range = editing

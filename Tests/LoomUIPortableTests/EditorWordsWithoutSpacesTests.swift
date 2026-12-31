@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 @testable import LoomUI
@@ -7,7 +8,8 @@ final class EditorWordsWithoutSpacesTests: XCTestCase {
     private func layout(_ text: String) -> TextEditorLines { TextEditorLines(TextEditorSample.plain(text), width: 200) }
 
     private func nextWord(_ laid: TextEditorLines, from index: Int, forward: Bool) -> Int {
-        laid.moved(forward ? "moveWordForward:" : "moveWordBackward:", from: TextEditorPose(anchor: index, head: index), height: 0)?.head ?? index
+        let pose = LoomEditorPose(anchor: index, head: index, isUpstream: false, hasGoal: false, x: 0, y: 0)
+        return laid.target(forward ? "moveWordForward:" : "moveWordBackward:", from: pose, height: 0)?.head ?? index
     }
 
     func testWordsInSeveralParagraphs() {
@@ -42,8 +44,9 @@ final class EditorWordsWithoutSpacesTests: XCTestCase {
         laid.system = .linux
         XCTAssertEqual(nextWord(laid, from: 10, forward: false), 2)
         XCTAssertEqual(nextWord(laid, from: 4, forward: true), 12)
-        XCTAssertEqual(laid.erased("deleteWordBackward:", from: TextEditorPose(anchor: 14, head: 14)), NSRange(12..<14))
-        XCTAssertEqual(laid.erased("deleteWordForward:", from: TextEditorPose(anchor: 0, head: 0)), NSRange(0..<2))
+        let end = LoomEditorPose(anchor: 14, head: 14, isUpstream: false, hasGoal: false, x: 0, y: 0)
+        XCTAssertEqual(laid.target("deleteWordBackward:", from: end).map { $0.anchor..<$0.head }, 12..<14)
+        XCTAssertEqual(laid.target("deleteWordForward:", from: .init()).map { $0.anchor..<$0.head }, 0..<2)
     }
 
     private static let recorded: [(String, [Int], [Int], [[Int]])] = [
