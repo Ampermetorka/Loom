@@ -492,6 +492,10 @@ impl Tree {
         self.nodes.get(e as usize).is_some_and(|n| n.has(bit::LIVE))
     }
 
+    pub(super) fn free_count(&self) -> usize {
+        self.free.len()
+    }
+
     pub fn live_count(&self) -> usize {
         self.nodes.len() - self.free.len() - self.retired.len()
     }

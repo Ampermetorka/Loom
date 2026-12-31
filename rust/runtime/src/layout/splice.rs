@@ -161,7 +161,7 @@ impl PageLayout {
                         let built = dst..dst + len;
                         let new = instances.get(built.clone()).ok_or(Error::InvalidReference)?;
                         if reclaim.is_none() {
-                            self.reserve_dirty(len);
+                            self.reserve_instances(len);
                         }
                         for (offset, instance) in new.iter().enumerate() {
                             let e = if let Some(reclaimed) =
@@ -198,7 +198,7 @@ impl PageLayout {
                         let built = dst..dst + len;
                         let new = instances.get(built.clone()).ok_or(Error::InvalidReference)?;
                         if reclaim.is_none() {
-                            self.reserve_dirty(len);
+                            self.reserve_instances(len);
                         }
                         for (offset, instance) in new.iter().enumerate() {
                             let e = if let Some(reclaimed) =
