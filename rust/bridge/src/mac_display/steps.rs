@@ -70,7 +70,7 @@ impl ChartCache {
             if image.bgra().len() != (width * height) as usize * 4 {
                 return None;
             }
-            Arc::new(Pixels { width, height, bgra: image.bgra().to_vec() })
+            Arc::new(Pixels { width, height, bgra: image.into_bgra() })
         };
         self.now.insert(key, ChartPicture { surface, drawing: drawing.clone(), ink, image: image.clone() });
         Some(image)

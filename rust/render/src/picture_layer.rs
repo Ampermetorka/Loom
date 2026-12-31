@@ -83,6 +83,10 @@ impl PictureLayer {
         self.0.canvas().bytes()
     }
 
+    pub fn into_bgra(self) -> Vec<u8> {
+        self.0.into_canvas().into_bytes()
+    }
+
     pub fn area(&self) -> &Area {
         self.0.canvas().whole()
     }
