@@ -169,7 +169,7 @@ fn a_private_label_never_becomes_a_shared_text_or_a_host_diagnostic() {
     let open = |supplied| {
         let args = test_page::open_with(r#"VStack(alignment: .leading) {
             Text("").secretText("pin", format: "[%@] %@")
-            Text("").secretText("pin").lineLimit(1).lineBreak(.middle).frame(width: 32)
+            HStack(alignment: .firstBaseline) { Text("").secretText("pin").lineLimit(1).lineBreak(.middle).frame(width: 32) Text("R") }
         }"#, &[], vec![0], private, &["drawsTexts"]);
         OWNER.set(if supplied { args.0 } else { 0 });
         let page = placed(Page::shown(PAGE, args));
@@ -181,6 +181,10 @@ fn a_private_label_never_becomes_a_shared_text_or_a_host_diagnostic() {
     assert!(places(&a)[0][2] > places(&b)[0][2]);
     let first = loom_text_private_block(a.id, 0);
     assert_ne!(first, 0);
+    let second = loom_text_private_block(a.id, 1);
+    assert_ne!(second, 0);
+    let width = crate::desktop::text::loom_text_line_width(second, 0);
+    assert!(width > 0. && width <= 32., "{width}");
     assert_eq!(loom_text_private_block(b.id, 0), 0);
     engine::assert_private(CANARY);
     let c = open(true);
