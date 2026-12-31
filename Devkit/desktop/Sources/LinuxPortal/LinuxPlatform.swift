@@ -46,7 +46,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: (PortalBus & PortalWorkspaceBus & PortalLocationBus & PortalInhibitBus & PortalCameraBus & PortalAppearanceBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: DesktopNotificationBus?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: LinuxCameraHost? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
+    init(portal: (PortalBus & PortalWorkspaceBus & PortalLocationBus & PortalInhibitBus & PortalCameraBus & PortalAppearanceBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: PlatformMediaControls? = nil, status: StatusNotifierBus? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, pasteboard: PlatformPasteboard? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: LinuxCameraHost? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }
@@ -64,7 +64,7 @@ public final class LinuxPlatform: HostServices {
         capturePermissions = permissions ?? portal.map { PortalCapturePermissions(bus: $0) } ?? base.capturePermissions
         self.devices = devices
         self.camera = camera ?? HostCamera(portal: portal != nil)
-        self.notifications = notifications.map { DesktopNotificationCenter(bus: $0) } ?? base.notifications
+        self.notifications = notifications ?? base.notifications
         screens = monitors?.makeScreens() ?? base.screens
         input = HostInput(base: base.input, idle: { idle.current }, languages: keyboard?.languages ?? { nil }, shortcuts: shortcuts)
         mediaControls = media ?? base.mediaControls
@@ -88,6 +88,7 @@ public final class LinuxPlatform: HostServices {
         guard let platform = Platform.current as? LinuxPlatform else { return loop() }
         defer {
             if platform.mediaControls is HostMediaControls { HostMediaControls.shutdown() }
+            if let notifications = platform.notifications as? HostNotifications { notifications.shutdown() }
         }
         return platform.host.run(platform.linux, loop)
     }
@@ -153,7 +154,7 @@ public final class LinuxPlatform: HostServices {
         }
         if let platform = Platform.current as? LinuxPlatform, platform.reconfigureSearch(searchProvider) { return true }
         let portal = HostPortalBus.connect()
-        let notifications = HostNotificationBus.connect()
+        let notifications = HostNotifications.connect()
         let monitors = HostMonitors.connect()
         let media = HostMediaControls.connect()
         let status = HostStatusItem.connect()

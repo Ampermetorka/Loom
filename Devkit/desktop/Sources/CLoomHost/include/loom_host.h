@@ -1017,33 +1017,49 @@ bool loom_portal_open_uri(const char *_Nonnull uri);
 bool loom_portal_open_file(const char *_Nonnull path, bool reveal);
 bool loom_portal_show_items(const char *_Nonnull uris);
 typedef enum : uint32_t {
-    LoomNotificationCapabilities, LoomNotificationInhibited, LoomNotificationShown, LoomNotificationClosed, LoomNotificationInvoked,
-    LoomNotificationReplied, LoomNotificationServerChanged, LoomNotificationLost,
+    LoomNotificationConnecting, LoomNotificationReady, LoomNotificationUnavailable, LoomNotificationCompleted,
+    LoomNotificationDelivered, LoomNotificationOpened, LoomNotificationDismissed, LoomNotificationReplied,
+    LoomNotificationReleased, LoomNotificationSync, LoomNotificationLost,
 } __attribute__((enum_extensibility(closed))) LoomNotificationEventKind;
-typedef struct { const char *_Nonnull text; } LoomNotificationName;
-typedef struct { const LoomNotificationName *_Nullable data; size_t length; } LoomNotificationNames;
+typedef enum : uint32_t {
+    LoomNotificationStatusOk, LoomNotificationStatusUnavailable, LoomNotificationStatusRejected, LoomNotificationStatusCancelled,
+} __attribute__((enum_extensibility(closed))) LoomNotificationStatus;
 typedef struct {
     LoomNotificationEventKind kind;
-    uint32_t connection, id, shown;
-    bool known, inhibited;
+    uint32_t connection;
+    uint64_t ticket;
+    LoomNotificationStatus status;
     const char *_Nullable text;
-    LoomNotificationNames names;
+    const uint64_t *_Nullable tickets;
+    size_t pending_count, delivered_count;
 } LoomNotificationEvent;
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomNotificationBytes;
+typedef struct { size_t start, end; } LoomNotificationRange;
+typedef struct {
+    bool has_account;
+    int64_t account;
+    LoomNotificationRange identifier, title, subtitle, body, sound, dismiss, reply_title, reply_placeholder, reply_submit;
+    bool has_subtitle, has_sound, has_dismiss, has_reply;
+    uint32_t image_width, image_height;
+} LoomNotificationPost;
+typedef struct { uint64_t ticket; LoomNotificationStatus status; } LoomNotificationSendResult;
 uint32_t loom_notifications_connect(void (*_Nonnull event)(LoomNotificationEvent event));
-bool loom_notifications_capabilities(uint32_t connection, uint32_t id);
-bool loom_notifications_inhibited(uint32_t connection, uint32_t id);
-typedef struct { const char *_Nonnull key, *_Nonnull title; } LoomNotificationAction;
-typedef struct { const char *_Nonnull name, *_Nullable text; bool flag; } LoomNotificationHint;
-typedef struct { const LoomNotificationAction *_Nonnull data; size_t length; } LoomNotificationActions;
-typedef struct { const LoomNotificationHint *_Nonnull data; size_t length; } LoomNotificationHints;
-bool loom_notifications_send(uint32_t connection, uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
-                             const char *_Nonnull entry, LoomNotificationActions actions, LoomNotificationHints hints);
-static inline bool loom_notifications_post(uint32_t connection, uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
-                                           const char *_Nonnull entry, const LoomNotificationAction *_Nonnull actions, size_t actionCount,
-                                           const LoomNotificationHint *_Nonnull hints, size_t hintCount) {
-    return loom_notifications_send(connection, id, replaces, summary, body, entry, (LoomNotificationActions){actions, actionCount}, (LoomNotificationHints){hints, hintCount});
+LoomNotificationSendResult loom_notifications_send(uint32_t connection, const LoomNotificationPost *_Nonnull post, LoomNotificationBytes text, LoomNotificationBytes image_rgba);
+void loom_notifications_remove_pending(uint32_t connection, LoomNotificationBytes identifiers);
+void loom_notifications_remove_delivered(uint32_t connection, LoomNotificationBytes identifiers);
+void loom_notifications_remove_shown(uint32_t connection);
+static inline LoomNotificationSendResult loom_notifications_send_bytes(uint32_t connection, const LoomNotificationPost *_Nonnull post,
+                                                                       const uint8_t *_Nonnull text, size_t text_length,
+                                                                       const uint8_t *_Nonnull image_rgba, size_t image_length) {
+    static const uint8_t empty = 0;
+    return loom_notifications_send(connection, post,
+                                   (LoomNotificationBytes){text && text_length ? text : &empty, text ? text_length : 0},
+                                   (LoomNotificationBytes){image_rgba && image_length ? image_rgba : &empty, image_rgba ? image_length : 0});
 }
-void loom_notifications_close(uint32_t connection, uint32_t id);
+static inline void loom_notifications_remove(void (*_Nonnull remove)(uint32_t, LoomNotificationBytes), uint32_t connection, const uint8_t *_Nonnull data, size_t length) {
+    static const uint8_t empty = 0;
+    remove(connection, (LoomNotificationBytes){data && length ? data : &empty, data ? length : 0});
+}
 bool loom_fprint_connect(uint64_t generation, void (*_Nonnull event)(uint64_t generation, uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));
 bool loom_fprint_call(uint64_t generation, uint32_t id, const char *_Nonnull member, const char *_Nonnull device);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomSearchBytes;

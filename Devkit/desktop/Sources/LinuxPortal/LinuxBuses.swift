@@ -416,98 +416,343 @@ public final class HostMediaControls: PlatformMediaControls {
     }
 }
 
-public final class HostNotificationBus: DesktopNotificationBus {
+public final class HostNotifications: PlatformNotifications {
+    private final class Slot {
+        weak var center: HostNotifications?
+        init(_ center: HostNotifications) { self.center = center }
+    }
+
+    enum ServerState {
+        case connecting
+        case ready
+        case unavailable
+    }
+
     private static let lock = NSRecursiveLock()
-    private static var buses: [UInt32: HostNotificationBus] = [:]
+    private static var centers: [UInt32: Slot] = [:]
 
     private let connection: UInt32
-    private let post: ((UInt32) -> Bool)?
-    private var isConnected: Bool
-    private let replies = HostReplies<LoomNotificationEvent>()
-    private let observers = HostEventObservers<DesktopNotificationSignal>()
+    private var state: ServerState
+    private var supported: Bool
+    private var categories: [String: PlatformNotificationReplyAction] = [:]
+    private var waitingAuth: [(PlatformNotificationAuthorization) -> Void] = []
+    private var records: [UInt64: PlatformDeliveredNotification] = [:]
+    private var completions: [UInt64: (Error?) -> Void] = [:]
+    private var pendingTickets: [UInt64] = []
+    private var deliveredTickets: [UInt64] = []
+    private var quitting: PlatformObservation?
+    private var hasQuit = false
+    private let sendPost: ((LoomNotificationPost, [UInt8], [UInt8]) -> LoomNotificationSendResult)?
+    private let removePendingHook: (([UInt8]) -> Void)?
+    private let removeDeliveredHook: (([UInt8]) -> Void)?
+    private let removeShownHook: (() -> Void)?
 
-    init(connection: UInt32 = 0, connected: Bool = true, post: ((UInt32) -> Bool)? = nil) {
+    public weak var delegate: PlatformNotificationsDelegate?
+
+    init(
+        connection: UInt32 = 0,
+        state: ServerState = .connecting,
+        sendPost: ((LoomNotificationPost, [UInt8], [UInt8]) -> LoomNotificationSendResult)? = nil,
+        removePending: (([UInt8]) -> Void)? = nil,
+        removeDelivered: (([UInt8]) -> Void)? = nil,
+        removeShown: (() -> Void)? = nil
+    ) {
         self.connection = connection
-        self.isConnected = connected
-        self.post = post
+        self.state = state
+        self.supported = state != .unavailable
+        self.sendPost = sendPost
+        self.removePendingHook = removePending
+        self.removeDeliveredHook = removeDelivered
+        self.removeShownHook = removeShown
     }
 
-    public static func connect() -> HostNotificationBus? {
+    deinit {
+        let (waiting, pending, quit) = Self.lock.withLock { () -> ([(PlatformNotificationAuthorization) -> Void], [(Error?) -> Void], PlatformObservation?) in
+            if connection != 0, Self.centers[connection]?.center == nil {
+                Self.centers[connection] = nil
+            }
+            let waiting = waitingAuth
+            waitingAuth = []
+            let pending = completions.sorted { $0.key < $1.key }.map(\.value)
+            completions = [:]
+            records = [:]
+            pendingTickets = []
+            deliveredTickets = []
+            let quit = quitting
+            quitting = nil
+            return (waiting, pending, quit)
+        }
+        quit?.cancel()
+        if !waiting.isEmpty || !pending.isEmpty {
+            HostMainQueue.async {
+                waiting.forEach { $0(.unsupported) }
+                pending.forEach { $0(DesktopNotificationError.cancelled) }
+            }
+        }
+    }
+
+    public static func connect() -> HostNotifications? {
         lock.withLock {
             let connection = loom_notifications_connect { event in
-                HostNotificationBus.lock.withLock { HostNotificationBus.buses[event.connection] }?.receive(event)
+                HostNotifications.lock.withLock { HostNotifications.centers[event.connection]?.center }?.receive(event)
             }
             guard connection != 0 else { return nil }
-            let bus = buses[connection] ?? HostNotificationBus(connection: connection)
-            buses[connection] = bus
-            return bus
+            if let existing = centers[connection]?.center { return existing }
+            let center = HostNotifications(connection: connection, state: .connecting)
+            centers[connection] = Slot(center)
+            return center
         }
     }
 
-    var pendingReplyCount: Int { replies.count }
+    public var isSupported: Bool { Self.lock.withLock { supported } }
+    var pendingCompletionCount: Int { Self.lock.withLock { completions.count } }
+    var waitingAuthCount: Int { Self.lock.withLock { waitingAuth.count } }
+    var recordCount: Int { Self.lock.withLock { records.count } }
 
-    public func observe(_ handler: @escaping (DesktopNotificationSignal) -> Void) -> PlatformObservation { observers.add(handler) }
-    public func capabilities(_ reply: @escaping ([String]?) -> Void) {
-        ask({ event in reply(event.names.data.map { data in (0..<event.names.length).map { String(cString: data[$0].text) } }) }) { loom_notifications_capabilities(connection, $0) }
-    }
-    public func isInhibited(_ reply: @escaping (Bool?) -> Void) { ask({ reply($0.known ? $0.inhibited : nil) }) { loom_notifications_inhibited(connection, $0) } }
-    public func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) {
-        ask({ reply($0.shown == 0 ? nil : $0.shown) }) { send(call, id: $0, replaces: replaces) }
-    }
-    public func close(id: UInt32) { loom_notifications_close(connection, id) }
-
-    private func ask(_ reply: @escaping (LoomNotificationEvent) -> Void, _ send: (UInt32) -> Bool) {
-        guard let id = Self.lock.withLock({ isConnected ? replies.add(reply) : nil }) else {
-            reply(LoomNotificationEvent())
-            HostMainQueue.wake()
-            return
-        }
-        let sent = post?(id) ?? send(id)
-        if !sent {
-            replies.answer(id, LoomNotificationEvent())
-            HostMainQueue.wake()
+    public func setCategories(_ categories: [PlatformNotificationCategory]) {
+        Self.lock.withLock {
+            limitToThisRun()
+            self.categories = [:]
+            for category in categories { self.categories[category.identifier] = category.reply }
         }
     }
 
-    private func send(_ call: DesktopNotificationCall, id: UInt32, replaces: UInt32) -> Bool {
-        var remaining = call.hints.makeIterator()
-        func postCall(_ actions: [LoomNotificationAction], _ hints: [LoomNotificationHint]) -> Bool {
-            let index = actions.count * 2
-            if index + 1 < call.actions.count {
-                return call.actions[index].withCString { key in call.actions[index + 1].withCString { postCall(actions + [LoomNotificationAction(key: key, title: $0)], hints) } }
+    public func requestAuthorization(_ completion: @escaping (Bool) -> Void) {
+        authorizationStatus { completion($0 == .authorized) }
+    }
+
+    public func authorizationStatus(_ completion: @escaping (PlatformNotificationAuthorization) -> Void) {
+        let immediate: PlatformNotificationAuthorization? = Self.lock.withLock {
+            if hasQuit { return .unsupported }
+            switch state {
+            case .connecting:
+                waitingAuth.append(completion)
+                return nil
+            case .ready:
+                return .authorized
+            case .unavailable:
+                return .unsupported
             }
-            if let (name, hint) = remaining.next() {
-                return name.withCString { key in
-                    switch hint {
-                    case let .flag(on): postCall(actions, hints + [LoomNotificationHint(name: key, text: nil, flag: on)])
-                    case let .string(text): text.withCString { postCall(actions, hints + [LoomNotificationHint(name: key, text: $0, flag: false)]) }
-                    }
-                }
-            }
-            return loom_notifications_post(connection, id, replaces, call.summary, call.body, "", actions, actions.count, hints, hints.count)
         }
-        return postCall([], [])
+        if let immediate { HostMainQueue.async { completion(immediate) } }
+    }
+
+    public func soundsEnabled(_ completion: @escaping (Bool) -> Void) {
+        requestAuthorization(completion)
+    }
+
+    public func post(_ request: PlatformNotificationRequest, completion: ((Error?) -> Void)?) {
+        let picture: (width: UInt32, height: UInt32, pixels: [UInt8])
+        if let image = request.image, image.width > 0, image.height > 0, max(image.width, image.height) <= 4096,
+           image.width <= 4 * 1024 * 1024 / image.height,
+           let pixels = image.pixels?.premultipliedRGBA,
+           pixels.count == image.width * image.height * 4 {
+            picture = (UInt32(image.width), UInt32(image.height), [UInt8](pixels))
+        } else {
+            picture = (0, 0, [])
+        }
+        let immediateError: DesktopNotificationError? = Self.lock.withLock {
+            guard !hasQuit else { return .cancelled }
+            limitToThisRun()
+            let reply = request.categoryIdentifier.flatMap { categories[$0] }
+            var text: [UInt8] = []
+            func pack(_ value: String) -> LoomNotificationRange {
+                let start = text.count
+                text.append(contentsOf: value.utf8)
+                return LoomNotificationRange(start: start, end: text.count)
+            }
+            func packOptional(_ value: String?) -> (Bool, LoomNotificationRange) {
+                guard let value else { return (false, LoomNotificationRange(start: 0, end: 0)) }
+                return (true, pack(value))
+            }
+            let identifier = pack(request.identifier)
+            let title = pack(request.title)
+            let (hasSubtitle, subtitle) = packOptional(request.subtitle)
+            let body = pack(request.body)
+            let (hasSound, sound) = packOptional(request.soundName)
+            let (hasDismiss, dismiss) = packOptional(request.dismissButtonTitle)
+            let hasReply = reply != nil
+            let replyTitle = reply.map { pack($0.title) } ?? LoomNotificationRange(start: 0, end: 0)
+            let replyPlaceholder = reply.map { pack($0.placeholder) } ?? LoomNotificationRange(start: 0, end: 0)
+            let replySubmit = reply.map { pack($0.buttonTitle) } ?? LoomNotificationRange(start: 0, end: 0)
+            let account = request.userInfo["accountId"] as? Int64
+            var post = LoomNotificationPost(
+                has_account: account != nil,
+                account: account ?? 0,
+                identifier: identifier,
+                title: title,
+                subtitle: subtitle,
+                body: body,
+                sound: sound,
+                dismiss: dismiss,
+                reply_title: replyTitle,
+                reply_placeholder: replyPlaceholder,
+                reply_submit: replySubmit,
+                has_subtitle: hasSubtitle,
+                has_sound: hasSound,
+                has_dismiss: hasDismiss,
+                has_reply: hasReply,
+                image_width: picture.width,
+                image_height: picture.height
+            )
+            let result = sendPost?(post, text, picture.pixels)
+                ?? loom_notifications_send_bytes(connection, &post, text, text.count, picture.pixels, picture.pixels.count)
+            switch result.status {
+            case .ok where result.ticket != 0:
+                records[result.ticket] = PlatformDeliveredNotification(identifier: request.identifier, userInfo: request.userInfo)
+                if let completion { completions[result.ticket] = completion }
+                return nil
+            case .unavailable:
+                return .unavailable
+            case .cancelled:
+                return .cancelled
+            default:
+                return .rejected
+            }
+        }
+        if let immediateError, let completion {
+            HostMainQueue.async { completion(immediateError) }
+        }
+    }
+
+    public func delivered(_ completion: @escaping ([PlatformDeliveredNotification]) -> Void) {
+        let items = Self.lock.withLock { hasQuit ? [] : deliveredTickets.compactMap { records[$0] } }
+        HostMainQueue.async { completion(items) }
+    }
+
+    public func pending(_ completion: @escaping ([PlatformDeliveredNotification]) -> Void) {
+        let items = Self.lock.withLock { hasQuit ? [] : pendingTickets.compactMap { records[$0] } }
+        HostMainQueue.async { completion(items) }
+    }
+
+    public func removeDelivered(identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let bytes = Self.encodeIdentifiers(identifiers)
+        Self.lock.withLock {
+            guard !hasQuit else { return }
+            if let hook = removeDeliveredHook { hook(bytes) }
+            else if connection != 0 { loom_notifications_remove(loom_notifications_remove_delivered, connection, bytes, bytes.count) }
+        }
+    }
+
+    public func removePending(identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let bytes = Self.encodeIdentifiers(identifiers)
+        Self.lock.withLock {
+            guard !hasQuit else { return }
+            if let hook = removePendingHook { hook(bytes) }
+            else if connection != 0 { loom_notifications_remove(loom_notifications_remove_pending, connection, bytes, bytes.count) }
+        }
+    }
+
+    func shutdown() {
+        let active = Self.lock.withLock { () -> Bool in
+            guard !hasQuit else { return false }
+            hasQuit = true
+            return true
+        }
+        guard active else { return }
+        Self.lock.withLock {
+            if let hook = removeShownHook { hook() }
+            else if connection != 0 { loom_notifications_remove_shown(connection) }
+        }
+    }
+
+    private func limitToThisRun() {
+        guard quitting == nil else { return }
+        quitting = NotificationCenter.default.observe([Platform.current.application.notification(.willTerminate)]) { [weak self] in
+            self?.shutdown()
+        }
+    }
+
+    private static func encodeIdentifiers(_ identifiers: [String]) -> [UInt8] {
+        var bytes: [UInt8] = []
+        for identifier in identifiers {
+            bytes.append(contentsOf: identifier.utf8)
+            bytes.append(0xFF)
+        }
+        return bytes
+    }
+
+    private static func error(for status: LoomNotificationStatus) -> DesktopNotificationError? {
+        switch status {
+        case .ok: nil
+        case .unavailable: .unavailable
+        case .rejected: .rejected
+        case .cancelled: .cancelled
+        }
     }
 
     func receive(_ event: LoomNotificationEvent) {
         let text = event.text.map { String(cString: $0) } ?? ""
-        switch event.kind {
-        case .capabilities, .inhibited, .shown: replies.answer(event.id, event)
-        case .closed: observers.notify(.closed(event.id))
-        case .invoked: observers.notify(.invoked(event.id, action: text))
-        case .replied: observers.notify(.replied(event.id, text: text))
-        case .serverChanged: observers.notify(.serverChanged)
-        case .lost:
-            let pending = Self.lock.withLock {
-                isConnected = false
-                Self.buses[connection] = nil
-                return replies.removeAll()
+        var work: (() -> Void)?
+        Self.lock.withLock {
+            switch event.kind {
+            case .connecting:
+                state = .connecting
+            case .ready:
+                state = .ready
+                supported = true
+                let waiting = waitingAuth
+                waitingAuth = []
+                if !waiting.isEmpty { work = { waiting.forEach { $0(.authorized) } } }
+            case .unavailable:
+                state = .unavailable
+                supported = false
+                let waiting = waitingAuth
+                waitingAuth = []
+                if !waiting.isEmpty { work = { waiting.forEach { $0(.unsupported) } } }
+            case .completed:
+                if let completion = completions.removeValue(forKey: event.ticket) {
+                    let error = Self.error(for: event.status)
+                    work = { completion(error) }
+                }
+            case .delivered:
+                if let notification = records[event.ticket] {
+                    work = { [weak self] in self?.delegate?.platformNotificationDelivered(notification) }
+                }
+            case .opened:
+                if let notification = records[event.ticket] {
+                    work = { [weak self] in self?.delegate?.platformNotification(notification, didReceive: .opened) }
+                }
+            case .dismissed:
+                if let notification = records[event.ticket] {
+                    work = { [weak self] in self?.delegate?.platformNotification(notification, didReceive: .dismissedWithButton) }
+                }
+            case .replied:
+                if let notification = records[event.ticket] {
+                    work = { [weak self] in self?.delegate?.platformNotification(notification, didReceive: .replied(text)) }
+                }
+            case .released:
+                records.removeValue(forKey: event.ticket)
+            case .sync:
+                if let data = event.tickets {
+                    pendingTickets = (0..<event.pending_count).map { data[$0] }
+                    deliveredTickets = (0..<event.delivered_count).map { data[event.pending_count + $0] }
+                } else {
+                    pendingTickets = []
+                    deliveredTickets = []
+                }
+            case .lost:
+                state = .unavailable
+                supported = false
+                if Self.centers[connection]?.center === self { Self.centers[connection] = nil }
+                let waiting = waitingAuth
+                waitingAuth = []
+                let pending = completions.sorted { $0.key < $1.key }.map(\.value)
+                completions = [:]
+                records = [:]
+                pendingTickets = []
+                deliveredTickets = []
+                if !waiting.isEmpty || !pending.isEmpty {
+                    work = {
+                        waiting.forEach { $0(.unsupported) }
+                        pending.forEach { $0(DesktopNotificationError.cancelled) }
+                    }
+                }
             }
-            let failed = LoomNotificationEvent()
-            pending.forEach { $0(failed) }
-            if !pending.isEmpty { HostMainQueue.wake() }
-            observers.notify(.serverChanged)
         }
+        if let work { HostMainQueue.async(work) }
     }
 }
 

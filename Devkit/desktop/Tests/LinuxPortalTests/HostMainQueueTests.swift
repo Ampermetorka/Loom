@@ -27,7 +27,7 @@ final class HostMainQueueTests: XCTestCase {
 
     func testAnswersOfThePortalAndOfNotificationsWakeTheWindow() {
         let portal = ClosedPortal()
-        let platform = LinuxPlatform(portal: portal, notifications: ClosedNotifications(), monitors: nil, idle: LinuxPlatform.systemIdleTime())
+        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime())
         let camera = PortalCapturePermissions(bus: ClosedPortal())
         assertWakes("file panel") { kept.append(platform.filePanels.open(PlatformOpenPanelRequest(), host: .modal) { _ in }) }
         assertWakes("location") { kept.append(platform.location.requestFix(accuracy: .street) { _ in }) }
@@ -98,48 +98,140 @@ final class HostMainQueueTests: XCTestCase {
     }
 
     func testPendingNotificationRepliesAreAnsweredWhenBusDisconnects() {
-        var sent: [UInt32] = []
-        let bus = HostNotificationBus(connection: 1, connected: true) {
-            sent.append($0)
-            return true
-        }
+        var sentCount = 0
+        let center = HostNotifications(connection: 1, state: .connecting, sendPost: { _, _, _ in
+            sentCount += 1
+            return LoomNotificationSendResult(ticket: UInt64(sentCount), status: .ok)
+        })
         var answers: [String] = []
-        let call = DesktopNotificationCall(PlatformNotificationRequest(identifier: "1", title: "Hi", body: "Body"), reply: nil, capabilities: DesktopNotificationCapabilities([]))
-        bus.capabilities { answers.append($0 == nil ? "caps:nil" : "caps:ok") }
-        bus.isInhibited { answers.append($0 == nil ? "inhibited:nil" : "inhibited:ok") }
-        bus.notify(call, replaces: 0) { answers.append($0 == nil ? "notify:nil" : "notify:ok") }
+        let settled = expectation(description: "disconnect")
+        settled.expectedFulfillmentCount = 3
+        center.requestAuthorization {
+            answers.append($0 ? "auth:ok" : "auth:no")
+            settled.fulfill()
+        }
+        center.authorizationStatus {
+            answers.append($0 == .unsupported ? "status:unsupported" : "status:other")
+            settled.fulfill()
+        }
+        center.post(PlatformNotificationRequest(identifier: "1", title: "Hi", body: "Body")) {
+            answers.append(($0 as? DesktopNotificationError) == .cancelled ? "post:cancelled" : "post:other")
+            settled.fulfill()
+        }
 
-        XCTAssertEqual(sent.count, 3)
-        XCTAssertEqual(bus.pendingReplyCount, 3)
+        XCTAssertEqual(sentCount, 1)
+        XCTAssertEqual(center.waitingAuthCount, 2)
+        XCTAssertEqual(center.pendingCompletionCount, 1)
         XCTAssertTrue(answers.isEmpty)
 
         var wakes = 0
         HostMainQueue.wake = { wakes += 1 }
         var lost = LoomNotificationEvent()
         lost.kind = .lost
-        bus.receive(lost)
+        center.receive(lost)
 
-        XCTAssertEqual(bus.pendingReplyCount, 0)
-        XCTAssertEqual(answers.sorted(), ["caps:nil", "inhibited:nil", "notify:nil"])
+        XCTAssertFalse(center.isSupported)
+        XCTAssertEqual(center.waitingAuthCount, 0)
+        XCTAssertEqual(center.pendingCompletionCount, 0)
+        XCTAssertEqual(center.recordCount, 0)
         XCTAssertGreaterThan(wakes, 0)
+        wait(for: [settled], timeout: 5)
+        XCTAssertEqual(answers.sorted(), ["auth:no", "post:cancelled", "status:unsupported"])
 
-        var lateAnswered = false
-        bus.capabilities {
-            XCTAssertNil($0)
-            lateAnswered = true
+        let lateAuth = expectation(description: "lateAuth")
+        center.authorizationStatus {
+            XCTAssertEqual($0, .unsupported)
+            lateAuth.fulfill()
         }
-        XCTAssertTrue(lateAnswered)
-        XCTAssertEqual(sent.count, 3)
-        XCTAssertEqual(bus.pendingReplyCount, 0)
+        wait(for: [lateAuth], timeout: 5)
 
-        let failing = HostNotificationBus(connection: 0, connected: true)
-        var failedImmediately = false
-        failing.capabilities {
-            XCTAssertNil($0)
-            failedImmediately = true
+        let failing = HostNotifications(connection: 0, state: .unavailable)
+        let failedAuth = expectation(description: "failedAuth")
+        let failedPost = expectation(description: "failedPost")
+        failing.requestAuthorization {
+            XCTAssertFalse($0)
+            failedAuth.fulfill()
         }
-        XCTAssertTrue(failedImmediately)
-        XCTAssertEqual(failing.pendingReplyCount, 0)
+        failing.post(PlatformNotificationRequest(identifier: "2", title: "Hi", body: "Body")) {
+            XCTAssertEqual($0 as? DesktopNotificationError, .unavailable)
+            failedPost.fulfill()
+        }
+        wait(for: [failedAuth, failedPost], timeout: 5)
+        XCTAssertEqual(failing.pendingCompletionCount, 0)
+    }
+
+    func testNotificationsPreserveUserInfoAndReleaseOnDeinit() {
+        final class Delegate: PlatformNotificationsDelegate {
+            var delivered: [PlatformDeliveredNotification] = []
+            var responses: [(PlatformDeliveredNotification, PlatformNotificationResponse)] = []
+            var onResponse: (() -> Void)?
+            func platformNotificationDelivered(_ notification: PlatformDeliveredNotification) { delivered.append(notification) }
+            func platformNotification(_ notification: PlatformDeliveredNotification, didReceive response: PlatformNotificationResponse) {
+                responses.append((notification, response))
+                onResponse?()
+            }
+        }
+        let delegate = Delegate()
+        let center = HostNotifications(connection: 1, state: .ready, sendPost: { _, _, _ in
+            LoomNotificationSendResult(ticket: 7, status: .ok)
+        })
+        center.delegate = delegate
+        let done = expectation(description: "response")
+        delegate.onResponse = { done.fulfill() }
+        center.post(PlatformNotificationRequest(identifier: "a", title: "Hi", body: "Body", userInfo: ["accountId": Int64(7), "timestamp": Int32(9)]), completion: nil)
+        XCTAssertEqual(center.recordCount, 1)
+
+        var deliveredEvent = LoomNotificationEvent()
+        deliveredEvent.kind = .delivered
+        deliveredEvent.ticket = 7
+        center.receive(deliveredEvent)
+
+        var openedEvent = LoomNotificationEvent()
+        openedEvent.kind = .opened
+        openedEvent.ticket = 7
+        center.receive(openedEvent)
+
+        var releasedEvent = LoomNotificationEvent()
+        releasedEvent.kind = .released
+        releasedEvent.ticket = 7
+        center.receive(releasedEvent)
+        XCTAssertEqual(center.recordCount, 0)
+
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(delegate.delivered.first?.userInfo["accountId"] as? Int64, 7)
+        XCTAssertEqual(delegate.delivered.first?.userInfo["timestamp"] as? Int32, 9)
+        XCTAssertEqual(delegate.responses.first?.0.userInfo["accountId"] as? Int64, 7)
+
+        let released = expectation(description: "deinit")
+        released.expectedFulfillmentCount = 4
+        var results: [String] = []
+        do {
+            let temporary = HostNotifications(connection: 2, state: .connecting, sendPost: { _, _, _ in
+                LoomNotificationSendResult(ticket: 1, status: .ok)
+            })
+            temporary.requestAuthorization {
+                XCTAssertFalse($0)
+                results.append("access")
+                released.fulfill()
+            }
+            temporary.authorizationStatus {
+                XCTAssertEqual($0, .unsupported)
+                results.append("status")
+                released.fulfill()
+            }
+            temporary.soundsEnabled {
+                XCTAssertFalse($0)
+                results.append("sounds")
+                released.fulfill()
+            }
+            temporary.post(PlatformNotificationRequest(identifier: "m", title: "", body: "")) {
+                XCTAssertEqual($0 as? DesktopNotificationError, .cancelled)
+                results.append("post")
+                released.fulfill()
+            }
+        }
+        wait(for: [released], timeout: 5)
+        XCTAssertEqual(results.sorted(), ["access", "post", "sounds", "status"])
     }
 
     private func assertWakes(_ name: String, _ ask: () -> Void) {
@@ -185,11 +277,4 @@ private final class ClosedPortal: PortalBus, PortalWorkspaceBus, PortalLocationB
     func openFile(_ path: String) -> Bool { false }
     func openDirectory(containing path: String) {}
     func showItems(_ uris: [String]) -> Bool { false }
-}
-
-private final class ClosedNotifications: DesktopNotificationBus {
-    func observe(_ handler: @escaping (DesktopNotificationSignal) -> Void) -> PlatformObservation { PlatformBlockObservation {} }
-    func capabilities(_ reply: @escaping ([String]?) -> Void) { reply(nil) }
-    func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) { reply(nil) }
-    func close(id: UInt32) {}
 }

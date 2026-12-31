@@ -64,6 +64,10 @@ struct Server;
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl Server {
+    fn get_capabilities(&self) -> Vec<String> {
+        vec!["actions".into(), "body".into()]
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn notify(&self, _app: &str, _old: u32, _icon: &str, _title: &str, _text: &str, _actions: Vec<String>, _hints: HashMap<String, Value<'_>>, _time: i32) -> u32 {
         7
@@ -125,8 +129,8 @@ extern "C" fn attend() {
 
 extern "C" fn notified(event: notifications::LoomNotificationEvent) {
     match event.kind {
-        notifications::LoomNotificationEventKind::Shown => SHOWN.store(true, Ordering::SeqCst),
-        notifications::LoomNotificationEventKind::Invoked => tell(&RAISE),
+        notifications::LoomNotificationEventKind::Delivered => SHOWN.store(true, Ordering::SeqCst),
+        notifications::LoomNotificationEventKind::Opened => tell(&RAISE),
         _ => {}
     }
 }
@@ -202,10 +206,22 @@ fn check() {
     assert!(tray::loom_tray_publish(
         tray, c"telegram".into(), c"Telegram".into(), c"".into(), c"".into(), [].as_slice().into(), [].as_slice().into(),
     ));
-    let actions = [notifications::LoomNotificationAction { key: c"default".into(), title: c"".into() }];
-    assert!(notifications::loom_notifications_send(
-        alerts, 1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), [].as_slice().into(),
-    ));
+    let send_alert = |id: &str| {
+        let mut text = Vec::new();
+        let mut range = |s: &str| {
+            let start = text.len();
+            text.extend_from_slice(s.as_bytes());
+            notifications::LoomNotificationRange { start, end: text.len() }
+        };
+        let post = notifications::LoomNotificationPost {
+            identifier: range(id),
+            title: range("Title"),
+            body: range("Text"),
+            ..notifications::LoomNotificationPost::default()
+        };
+        notifications::loom_notifications_send(alerts, &post, text.as_slice().into(), [].as_slice().into())
+    };
+    assert_eq!(send_alert("1").status, notifications::LoomNotificationStatus::Ok);
     assert!(within(PATIENCE, || SHOWN.load(Ordering::SeqCst)) && is_raised(PATIENCE));
 
     let open = || {
@@ -230,6 +246,9 @@ fn check() {
     alert("ActivationToken", 8, &link);
     alert("ActionInvoked", 7, "default");
     assert!(!is_raised(MOMENT));
+    SHOWN.store(false, Ordering::SeqCst);
+    assert_eq!(send_alert("2").status, notifications::LoomNotificationStatus::Ok);
+    assert!(within(PATIENCE, || SHOWN.load(Ordering::SeqCst)));
     alert("ActivationToken", 7, &link);
     alert("ActionInvoked", 7, "default");
     assert!(is_raised(PATIENCE));

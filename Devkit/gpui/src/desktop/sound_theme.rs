@@ -83,6 +83,35 @@ pub(super) fn notification_file(path: &str, application: &str) -> Option<String>
     converted(path, &folder.join(application).join("notification-tones"))
 }
 
+pub(super) fn play_notification_sound(sound: &str, default_name: &str) {
+    let bytes = if super::notifications::is_file(sound) {
+        read(Path::new(sound))
+    } else {
+        let mut folders = Vec::new();
+        if let Some(user) = env::var("XDG_DATA_HOME").ok().filter(|path| path.starts_with('/')) {
+            folders.push(user);
+        } else if let Some(home) = env::home_dir() {
+            folders.push(home.join(".local/share").to_string_lossy().into_owned());
+        }
+        let shared: Vec<String> = env::var("XDG_DATA_DIRS")
+            .unwrap_or_default()
+            .split(':')
+            .filter(|path| path.starts_with('/'))
+            .map(str::to_owned)
+            .collect();
+        if shared.is_empty() {
+            folders.push("/usr/local/share".into());
+            folders.push("/usr/share".into());
+        } else {
+            folders.extend(shared);
+        }
+        themed(default_name, folders.iter().map(String::as_str)).and_then(|file| read(&file))
+    };
+    if let Some(bytes) = bytes {
+        super::sound_player::play_once(&bytes);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

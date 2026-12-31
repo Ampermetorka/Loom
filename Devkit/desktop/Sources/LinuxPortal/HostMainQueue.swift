@@ -40,7 +40,3 @@ extension PortalCapturePermissions {
 extension PortalAppearance {
     convenience init(bus: PortalAppearanceBus) { self.init(bus: bus, deliver: HostMainQueue.async) }
 }
-
-extension DesktopNotificationCenter {
-    convenience init(bus: DesktopNotificationBus) { self.init(bus: bus, deliver: HostMainQueue.async) }
-}
