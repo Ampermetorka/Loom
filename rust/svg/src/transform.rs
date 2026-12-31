@@ -308,6 +308,52 @@ mod tests {
         assert_eq!(v.transforms[4], 30.0);
     }
 
+    fn rect_transforms(attributes: &str) -> Vec<f32> {
+        let svg =
+            format!("<svg viewBox='0 0 120 80'><rect width='5' height='5' {attributes}/></svg>");
+        crate::compile(&svg, &crate::Limits::APP)
+            .unwrap()
+            .vector
+            .transforms
+    }
+
+    #[test]
+    fn inline_css_transform_function_names_are_case_insensitive() {
+        let translation = rect_transforms("style='transform:translateX(30px)'");
+        assert_eq!(translation, [1., 0., 0., 1., 30., 0.]);
+        assert_eq!(
+            rect_transforms("style='transform:translatex(25%)'"),
+            translation
+        );
+
+        let chain = rect_transforms(
+            "style='transform:translateX(25%) translateY(10px) scaleX(2) scaleY(3)'",
+        );
+        assert_eq!(chain, [2., 0., 0., 3., 30., 10.]);
+        assert_eq!(
+            rect_transforms(
+                "transform='translate(99)' style='transform:TrAnSlAtEx(25%) /* keep */ TRANSLATEY(10px) ScAlEx(2) scaley(3)!important;transform:translate(7px)'"
+            ),
+            chain
+        );
+        assert_eq!(
+            rect_transforms("style='transform:TRANSLATEX(30px) unknown(2)'"),
+            rect_transforms("")
+        );
+    }
+
+    #[test]
+    fn xml_transform_function_names_remain_case_sensitive() {
+        assert_eq!(
+            rect_transforms("transform='translate(30)'"),
+            [1., 0., 0., 1., 30., 0.]
+        );
+        assert_eq!(
+            rect_transforms("transform='TRANSLATE(30)'"),
+            rect_transforms("")
+        );
+    }
+
     #[test]
     fn percentage_translations_use_the_current_view_box() {
         let drawing = |transform: &str, nested: bool| {

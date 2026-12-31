@@ -229,6 +229,39 @@ fn inline_declarations(css: &str) -> impl Iterator<Item = Cow<'_, str>> {
     })
 }
 
+// CSS function names are ASCII case-insensitive. Keep the SVG attribute parser
+// case-sensitive by normalizing only inline declarations, before the two merge.
+fn inline_transform(value: &str) -> Cow<'_, str> {
+    const FUNCTIONS: [&str; 10] = [
+        "matrix",
+        "translate",
+        "translateX",
+        "translateY",
+        "scale",
+        "scaleX",
+        "scaleY",
+        "rotate",
+        "skewX",
+        "skewY",
+    ];
+    let mut result = Cow::Borrowed(value);
+    for (open, _) in value.match_indices('(') {
+        let prefix = value[..open].trim_ascii_end();
+        let start = prefix
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .len();
+        let name = &prefix[start..];
+        if let Some(canonical) = FUNCTIONS.iter().find(|f| f.eq_ignore_ascii_case(name))
+            && *canonical != name
+        {
+            result
+                .to_mut()
+                .replace_range(start..prefix.len(), canonical);
+        }
+    }
+    result
+}
+
 fn apply_cleaned<'s>(
     cleaned: &'s str,
     keep: impl Fn(&'s str) -> Text<'s>,
@@ -279,7 +312,13 @@ fn apply_cleaned<'s>(
             } else if important.contains(&name) {
                 continue;
             }
-            out.set_named(name, keep(value));
+            if name == "transform"
+                && let Cow::Owned(css) = inline_transform(value)
+            {
+                out.set(Name::Transform, css);
+            } else {
+                out.set_named(name, keep(value));
+            }
         }
     }
 }
@@ -301,6 +340,11 @@ pub(crate) fn apply_inline_style<'a>(
 fn apply_owned(cleaned: &str, out: &mut Attributes, warnings: &mut Vec<String>) {
     let mut own = Attributes::default();
     apply_cleaned(cleaned, Text::Borrowed, &mut own, warnings);
+    // A normalized transform already owns its text, unlike slices of cleaned.
+    if let Some(Text::Shared(css)) = own.text(Name::Transform) {
+        out.set(Name::Transform, Text::Shared(Rc::clone(css)));
+        own.remove(Name::Transform);
+    }
     own.for_each(|name, value| out.set_named(name.to_string().into(), value.to_string().into()));
 }
 
