@@ -1,18 +1,10 @@
 [package]
-name = "loom-android-compositing-tests"
+name = "loom-android-host-tests"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dev-dependencies]
-bytemuck = "1"
-pollster = "0.4"
-safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
-tiny-skia = "0.12"
-wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
-
-[target.'cfg(windows)'.dev-dependencies]
-wgpu = { version = "=31.0.1", default-features = false, features = ["dx12"] }
 
 [workspace]

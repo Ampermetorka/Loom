@@ -28,7 +28,6 @@ static HOST: OnceLock<Host> = OnceLock::new();
 static PAUSE_PARTICLES: AtomicBool = AtomicBool::new(false);
 static MEMORY_ASKED: AtomicU32 = AtomicU32::new(0);
 static SURROUNDINGS: Mutex<Surroundings> = Mutex::new(Surroundings { insets: [0; 4], system_dark: false, chrome_dark: false });
-static SYSTEM_OBSERVER: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
 static CHROME: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,17 +45,6 @@ impl Surroundings {
     pub fn origin(self) -> Point<f32> {
         point(self.insets[0] as f32, self.insets[1] as f32)
     }
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct LoomAndroidInsets {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    found: bool,
 }
 
 pub fn app() -> &'static AndroidApp {
@@ -94,16 +82,10 @@ fn keep(env: &Env<'_>, state: &JIntArray<'_>) -> jni::errors::Result<()> {
     PAUSE_PARTICLES.store(pause != 0, Ordering::Relaxed);
     let system_dark = dark != 0;
     let mut guard = SURROUNDINGS.lock().unwrap_or_else(PoisonError::into_inner);
-    let previous = *guard;
     let chrome_dark = if CHROME.load(Ordering::Acquire) == 0 { system_dark } else { guard.chrome_dark };
     let next = Surroundings { insets: [left, top, right, bottom], system_dark, chrome_dark };
     *guard = next;
     drop(guard);
-    if previous.system_dark != system_dark {
-        if let Some(changed) = *SYSTEM_OBSERVER.lock().unwrap_or_else(PoisonError::into_inner) {
-            changed();
-        }
-    }
     Ok(())
 }
 
@@ -215,12 +197,6 @@ pub fn end() {
     with_activity(|env, activity| env.call_method(activity, jni_str!("end"), jni_sig!("()V"), &[]).map(drop));
 }
 
-#[ffi_export]
-pub fn loom_android_restart() {
-    with_activity(|env, activity| env.call_method(activity, jni_str!("restart"), jni_sig!("()V"), &[]).map(drop));
-    unsafe { libc::_exit(0) }
-}
-
 pub fn show_keyboard(visible: bool) {
     with_activity(|env, activity| env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("(Z)V"), &[JValue::Bool(visible)]).map(drop));
 }
@@ -246,17 +222,6 @@ pub fn loom_android_chrome(color: u32) {
     if changed {
         wake();
     }
-}
-
-#[ffi_export]
-pub fn loom_android_observe_system(changed: extern "C" fn()) {
-    *SYSTEM_OBSERVER.lock().unwrap_or_else(PoisonError::into_inner) = Some(changed);
-}
-
-#[ffi_export]
-pub fn loom_android_insets() -> LoomAndroidInsets {
-    let [x, y, w, h] = surroundings().insets.map(|side| side as f32 / scale());
-    LoomAndroidInsets { x, y, w, h, found: true }
 }
 
 #[ffi_export]

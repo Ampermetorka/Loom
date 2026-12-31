@@ -7,10 +7,6 @@
 
 #ifdef __ANDROID__
 void loom_android_log(const char *_Nonnull text);
-void loom_android_restart(void);
-void loom_android_ime_state(uint64_t session, uint32_t flags, int32_t limit, const char *_Nonnull text, int32_t sel_start, int32_t sel_end, int32_t comp_start, int32_t comp_end, uint64_t commits, uint64_t ack_seq, bool restart);
-uint32_t loom_android_ime_text_len(void);
-uint8_t loom_android_ime_text_byte(uint32_t index);
 #endif
 
 typedef struct {
@@ -21,9 +17,7 @@ typedef struct {
 #ifdef __ANDROID__
 bool loom_android_dark(void);
 void loom_android_chrome(uint32_t color);
-void loom_android_observe_system(void (*_Nonnull changed)(void));
 void loom_android_leave(void);
-LoomHostRect loom_android_insets(void);
 void loom_host_keyboard(uint32_t session, bool waits, bool asked);
 #else
 static inline void loom_host_keyboard(uint32_t session, bool waits, bool asked) {}

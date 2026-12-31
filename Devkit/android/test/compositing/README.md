@@ -1,11 +1,9 @@
-# Android renderer compositing tests
+# Android host tests
 
-Run from the Loom root on Linux or Windows with Rust 1.100.0 and a headless WGPU adapter.
+Run from the Loom root with Rust 1.100.0. No Android SDK, device or graphics adapter is needed.
 
 ```sh
-cargo +1.100.0 test --locked --manifest-path Devkit/android/test/compositing/Cargo.toml -j 2 -- --test-threads=1
+cargo +1.100.0 test --locked --manifest-path Devkit/android/test/compositing/Cargo.toml
 ```
 
-The test binary compiles Android's Rust Stage and renderer directly. It reads back an offscreen `Rgba8Unorm` texture with an opaque white clear. The group transparency test samples a white area and a green backdrop through the transparent portion of the group. The fallback test exercises a rejected multiply capture followed by one replay through the drawing ABI.
-
-For software Vulkan on Linux, set `WGPU_BACKEND=vulkan` and point `VK_DRIVER_FILES` to the installed lavapipe ICD JSON. Adapter initialization errors fail the test. `--test pacing` and `--test unpacking` need no adapter: they check when the Android window may draw and how the app's files are unpacked. Android SDK, device and emulator coverage belong to the Android build and smoke tests.
+They compile single files of the Android host: when the window may draw (`pacing`), how the app's files are unpacked (`unpacking`), the keyboard, where a cursor may stand in a cluster, and the memory mappings of the phone lab. The page itself is drawn by the renderer that Linux and Windows use, so its pictures are tested in `Devkit/gpui`.

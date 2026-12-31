@@ -1060,7 +1060,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "percent-encoding",
  "pin-project",
- "pollster 1.0.3",
+ "pollster",
  "profiling",
  "rand 0.9.5",
  "raw-window-handle",
@@ -1815,26 +1815,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "loom-android"
-version = "0.1.0"
-dependencies = [
- "android-activity",
- "android_logger",
- "bytemuck",
- "cosmic-text",
- "jni 0.22.5",
- "log",
- "loom-bridge",
- "ndk",
- "pollster 0.4.0",
- "raw-window-handle",
- "safer-ffi",
- "tar",
- "tiny-skia",
- "wgpu",
 ]
 
 [[package]]
@@ -2693,12 +2673,6 @@ dependencies = [
  "flate2",
  "miniz_oxide 0.8.9",
 ]
-
-[[package]]
-name = "pollster"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
 
 [[package]]
 name = "pollster"

@@ -1,39 +1,16 @@
 use android_activity::{AndroidApp, AndroidAppWaker};
 use jni::{
     EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str,
-    objects::{JClass, JIntArray, JLongArray, JObject, JString, JValue},
+    objects::{JClass, JIntArray, JObject, JString, JValue},
     refs::Global,
     sys::{jboolean, jint, jlong},
 };
-use safer_ffi::prelude::*;
 use std::{
-    cell::RefCell,
     collections::VecDeque,
     ffi::c_void,
     sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
-
-thread_local! {
-    static DISPATCH_TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-pub fn set_dispatch_text(text: &str) {
-    DISPATCH_TEXT.with_borrow_mut(|buf| {
-        buf.clear();
-        buf.extend_from_slice(text.as_bytes());
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn loom_android_ime_text_len() -> u32 {
-    DISPATCH_TEXT.with_borrow(|buf| buf.len() as u32)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn loom_android_ime_text_byte(index: u32) -> u8 {
-    DISPATCH_TEXT.with_borrow(|buf| buf.get(index as usize).copied().unwrap_or(0))
-}
 
 pub enum ImeCommand {
     Batch {
@@ -117,12 +94,7 @@ struct ImeShared {
     comp_start: i32,
     comp_end: i32,
     batch_depth: u32,
-    commits: u64,
     edit_seq: u64,
-    presented_seq: u64,
-    last_edit_us: u64,
-    last_submit_us: u64,
-    stale_rejected: u64,
     queue: VecDeque<ImeCommand>,
 }
 
@@ -140,12 +112,7 @@ impl Default for ImeShared {
             comp_start: -1,
             comp_end: -1,
             batch_depth: 0,
-            commits: 0,
             edit_seq: 0,
-            presented_seq: 0,
-            last_edit_us: 0,
-            last_submit_us: 0,
-            stale_rejected: 0,
             queue: VecDeque::new(),
         }
     }
@@ -406,7 +373,6 @@ fn enqueue_command(session: jlong, build: impl FnOnce(&mut ImeShared, u64, u64, 
         let mut shared = state().lock().unwrap();
         let sid = session.max(0) as u64;
         if sid == 0 || sid != shared.active_session {
-            shared.stale_rejected += 1;
             return false;
         }
         shared.edit_seq += 1;
@@ -687,16 +653,6 @@ extern "system" fn native_perform_action<'local>(
     matches!(outcome.into_outcome(), jni::Outcome::Ok(true))
 }
 
-extern "system" fn native_reject_stale<'local>(
-    mut env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-) {
-    let _ = env.with_env(|_env| -> jni::errors::Result<()> {
-        state().lock().unwrap().stale_rejected += 1;
-        Ok(())
-    });
-}
-
 extern "system" fn native_dismiss_keyboard<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -712,21 +668,6 @@ extern "system" fn native_dismiss_keyboard<'local>(
         });
         Ok(())
     });
-}
-
-pub fn enqueue_hardware_action(action: u32) -> bool {
-    let sid = { state().lock().unwrap().active_session };
-    if sid == 0 {
-        return false;
-    }
-    enqueue_command(sid as jlong, |_shared, session, seq, at| {
-        Some(ImeCommand::Action {
-            session,
-            action,
-            seq,
-            at,
-        })
-    })
 }
 
 extern "system" fn native_query_text<'local>(
@@ -809,33 +750,6 @@ extern "system" fn native_query_state<'local>(
     }
 }
 
-extern "system" fn native_metrics<'local>(
-    mut env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-) -> JLongArray<'local> {
-    let outcome = env.with_env(|env| -> jni::errors::Result<JLongArray<'local>> {
-        let values = {
-            let shared = state().lock().unwrap();
-            [
-                shared.active_session as jlong,
-                shared.edit_seq as jlong,
-                shared.presented_seq as jlong,
-                shared.last_edit_us as jlong,
-                shared.last_submit_us as jlong,
-                shared.stale_rejected as jlong,
-                shared.commits as jlong,
-            ]
-        };
-        let arr = env.new_long_array(values.len())?;
-        arr.set_region(env, 0, &values)?;
-        Ok(arr)
-    });
-    match outcome.into_outcome() {
-        jni::Outcome::Ok(a) => a,
-        _ => JLongArray::null(),
-    }
-}
-
 pub fn init(app: &AndroidApp) {
     let waker = app.create_waker();
     {
@@ -909,11 +823,6 @@ pub fn init(app: &AndroidApp) {
                     native_dismiss_keyboard as *mut c_void,
                 ),
                 NativeMethod::from_raw_parts(
-                    jni_str!("nativeRejectStale"),
-                    jni_str!("()V"),
-                    native_reject_stale as *mut c_void,
-                ),
-                NativeMethod::from_raw_parts(
                     jni_str!("nativeQueryText"),
                     jni_str!("(JIII)Ljava/lang/String;"),
                     native_query_text as *mut c_void,
@@ -922,11 +831,6 @@ pub fn init(app: &AndroidApp) {
                     jni_str!("nativeQueryState"),
                     jni_str!("(J)[I"),
                     native_query_state as *mut c_void,
-                ),
-                NativeMethod::from_raw_parts(
-                    jni_str!("nativeMetrics"),
-                    jni_str!("()[J"),
-                    native_metrics as *mut c_void,
                 ),
             ]
         };
@@ -944,32 +848,6 @@ pub fn drain() -> Vec<ImeCommand> {
     shared.queue.drain(..).collect()
 }
 
-pub fn record_presented(seq: u64, edit_us: u64, submit_us: u64) {
-    let mut shared = state().lock().unwrap();
-    if seq > shared.presented_seq {
-        shared.presented_seq = seq;
-    }
-    shared.last_edit_us = edit_us;
-    shared.last_submit_us = submit_us;
-}
-
-pub fn notify_action(action: &str) {
-    let activity = { state().lock().unwrap().activity.clone() };
-    let (Ok(vm), Some(activity)) = (JavaVM::singleton(), activity) else {
-        return;
-    };
-    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-        let jtext = env.new_string(action)?;
-        env.call_method(
-            activity.as_ref().as_ref(),
-            jni_str!("notifyLastAction"),
-            jni_sig!("(Ljava/lang/String;)V"),
-            &[JValue::Object(&jtext)],
-        )?;
-        Ok(())
-    });
-}
-
 fn push_to_java(
     session: u64,
     flags: u32,
@@ -978,7 +856,6 @@ fn push_to_java(
     sel_end: i32,
     comp_start: i32,
     comp_end: i32,
-    commits: u64,
     restart_input: bool,
 ) {
     let activity = { state().lock().unwrap().activity.clone() };
@@ -995,13 +872,12 @@ fn push_to_java(
             JValue::Int(sel_end),
             JValue::Int(comp_start),
             JValue::Int(comp_end),
-            JValue::Long(commits as jlong),
             JValue::Bool(restart_input),
         ];
         env.call_method(
             activity.as_ref().as_ref(),
             jni_str!("syncImeSession"),
-            jni_sig!("(JILjava/lang/String;IIIIJZ)V"),
+            jni_sig!("(JILjava/lang/String;IIIIZ)V"),
             &args,
         )?;
         Ok(())
@@ -1011,21 +887,18 @@ fn push_to_java(
     }
 }
 
-#[ffi_export]
-pub fn loom_android_ime_state(
+pub fn publish(
     session: u64,
     flags: u32,
     limit: i32,
-    text: char_p::Ref<'_>,
+    text: &str,
     sel_start: i32,
     sel_end: i32,
     comp_start: i32,
     comp_end: i32,
-    commits: u64,
     ack_seq: u64,
     restart: bool,
 ) {
-    let text_str = text.to_str();
     let should_push = {
         let mut shared = state().lock().unwrap();
         let session_changed = session != shared.active_session;
@@ -1038,12 +911,11 @@ pub fn loom_android_ime_state(
             shared.flags = flags;
             shared.limit = limit.max(0) as usize;
             shared.text.clear();
-            shared.text.push_str(text_str);
+            shared.text.push_str(text);
             shared.sel_start = sel_start.max(0) as usize;
             shared.sel_end = sel_end.max(0) as usize;
             shared.comp_start = comp_start;
             shared.comp_end = comp_end;
-            shared.commits = commits;
             true
         } else {
             false
@@ -1053,12 +925,11 @@ pub fn loom_android_ime_state(
         push_to_java(
             session,
             flags,
-            text_str,
+            text,
             sel_start,
             sel_end,
             comp_start,
             comp_end,
-            commits,
             restart,
         );
     }

@@ -48,8 +48,6 @@ public class LoomActivity extends NativeActivity {
     private volatile int cachedSelEnd = 0;
     private volatile int cachedCompStart = -1;
     private volatile int cachedCompEnd = -1;
-    private volatile long cachedCommits = 0;
-    private volatile String cachedLastAction = "";
     private volatile boolean imeVisible = false;
     private volatile boolean resumed = false;
     private volatile long suppressDismissUntilMs = 0;
@@ -67,10 +65,8 @@ public class LoomActivity extends NativeActivity {
     private static native boolean nativeDeleteSurroundingText(long session, int before, int after, boolean codePoints);
     private static native boolean nativePerformAction(long session, int action);
     private static native void nativeDismissKeyboard(long session);
-    private static native void nativeRejectStale();
     private static native String nativeQueryText(long session, int kind, int arg1, int arg2);
     private static native int[] nativeQueryState(long session);
-    private static native long[] nativeMetrics();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -158,48 +154,8 @@ public class LoomActivity extends NativeActivity {
         return activeSession;
     }
 
-    public int getActiveFlags() {
-        return activeFlags;
-    }
-
-    public String getCurrentText() {
-        return cachedText;
-    }
-
-    public int getCurrentSelectionStart() {
-        return cachedSelStart;
-    }
-
-    public int getCurrentSelectionEnd() {
-        return cachedSelEnd;
-    }
-
-    public int getCurrentComposingStart() {
-        return cachedCompStart;
-    }
-
-    public int getCurrentComposingEnd() {
-        return cachedCompEnd;
-    }
-
-    public long getCommitCount() {
-        return cachedCommits;
-    }
-
-    public String getLastAction() {
-        return cachedLastAction;
-    }
-
     public boolean isSoftKeyboardVisible() {
         return imeVisible;
-    }
-
-    public long[] getNativeMetrics() {
-        return nativeMetrics();
-    }
-
-    public void notifyLastAction(String action) {
-        cachedLastAction = action != null ? action : "";
     }
 
     public void syncImeSession(
@@ -210,7 +166,6 @@ public class LoomActivity extends NativeActivity {
             int selEnd,
             int compStart,
             int compEnd,
-            long commits,
             boolean restartInput
     ) {
         long previous = activeSession;
@@ -221,7 +176,6 @@ public class LoomActivity extends NativeActivity {
         cachedSelEnd = selEnd;
         cachedCompStart = compStart;
         cachedCompEnd = compEnd;
-        cachedCommits = commits;
         boolean needRestart = restartInput || session != previous;
         runOnUiThread(() -> {
             if (inputView == null || imm == null) {
@@ -349,11 +303,7 @@ public class LoomActivity extends NativeActivity {
         }
 
         private boolean isCurrent() {
-            if (sessionId == 0 || sessionId != activeSession || connectionId != activeConnectionId) {
-                nativeRejectStale();
-                return false;
-            }
-            return true;
+            return sessionId != 0 && sessionId == activeSession && connectionId == activeConnectionId;
         }
 
         @Override

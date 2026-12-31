@@ -243,8 +243,8 @@ impl TextInput {
     fn push(&mut self, restart: bool) {
         let marked = self.shown.marked.as_ref().map_or((-1, -1), |marked| (offset(marked.start), offset(marked.end)));
         let selection = (offset(self.shown.selection.start), offset(self.shown.selection.end));
-        let text = char_p::new(self.shown.text.replace('\0', "").as_str());
-        ime::loom_android_ime_state(self.session, self.flags, 0, text.as_ref(), selection.0, selection.1, marked.0, marked.1, 0, self.applied, restart);
+        let text = self.shown.text.replace('\0', "");
+        ime::publish(self.session, self.flags, 0, &text, selection.0, selection.1, marked.0, marked.1, self.applied, restart);
         self.acknowledged = self.applied;
     }
 }
