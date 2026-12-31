@@ -35,11 +35,12 @@ impl Role {
             "image" => Role::Image,
             "slider" => Role::Slider,
             "levelIndicator" => Role::LevelIndicator,
-            "progressIndicator" => Role::ProgressIndicator,
+            "progressIndicator" | "busyIndicator" => Role::ProgressIndicator,
             "group" | "groupWithChildren" | "menu" => Role::Group,
             "row" => Role::Row,
             "menuItem" => Role::MenuItem,
             "tabGroup" => Role::TabGroup,
+            "radioGroup" => Role::RadioGroup,
             _ => return None,
         })
     }
@@ -47,7 +48,7 @@ impl Role {
     pub fn exposes_children(name: &str) -> bool {
         matches!(
             name,
-            "groupWithChildren" | "buttonWithChildren" | "menu" | "tabGroup"
+            "groupWithChildren" | "buttonWithChildren" | "menu" | "tabGroup" | "radioGroup"
         )
     }
 

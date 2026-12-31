@@ -116,6 +116,19 @@ fn roles_have_the_names_that_documents_use() {
 }
 
 #[test]
+fn a_radio_group_names_the_set_without_hiding_its_choices() {
+    assert_eq!(Role::named("radioGroup"), Some(Role::RadioGroup));
+    assert!(Role::exposes_children("radioGroup"));
+    assert!(!Role::exposes_children("radioButton"));
+}
+
+#[test]
+fn the_busy_indicator_has_the_progress_role() {
+    assert_eq!(Role::named("busyIndicator"), Some(Role::ProgressIndicator));
+    assert!(!Role::exposes_children("busyIndicator"));
+}
+
+#[test]
 fn a_text_label_follows_the_current_words_and_the_current_host() {
     use loom_runtime::model::SlotId;
     use loom_runtime::session::{Event, Input};
