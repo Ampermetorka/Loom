@@ -38,7 +38,7 @@ use loom_runtime::environment::{Translations, asks_letters};
 use screen::Screen;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Arc,
 };
 pub use viewport::{Fonts, LayoutHost};
@@ -329,6 +329,10 @@ pub(crate) fn run_as(
 }
 
 fn nearby(screen: &Path, name: &str) -> Option<PathBuf> {
+    let mut screen = std::path::absolute(screen).ok()?;
+    if screen.components().any(|part| part == Component::ParentDir) {
+        screen = files::entry_path(&screen).ok()?;
+    }
     screen
         .ancestors()
         .skip(1)
@@ -337,7 +341,7 @@ fn nearby(screen: &Path, name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn nearby_prelude(screen: &Path, env: &Environment) -> Option<PathBuf> {
+pub(crate) fn nearby_prelude(screen: &Path, env: &Environment) -> Option<PathBuf> {
     if env.trust != loom_compiler::Trust::App || env.prelude.is_some() {
         return None;
     }

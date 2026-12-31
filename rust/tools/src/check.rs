@@ -608,9 +608,21 @@ impl Environment {
             }
             Ok(module)
         };
+        let nearby = crate::runner::nearby_prelude(&screen, self)
+            .filter(|path| std::path::absolute(&screen).is_ok_and(|screen| screen != *path));
+        let prelude = match &nearby {
+            Some(path) => Some(
+                crate::profile::read_text(path)
+                    .map_err(|e| Issue::new(path, "error", e.to_string()))
+                    .and_then(|source| {
+                        Prelude::parse(&source).map_err(|e| Issue::compiler(path, "error", e))
+                    })?,
+            ),
+            None => None,
+        };
         let options = Options {
             trust: self.trust,
-            prelude: self.prelude.as_ref(),
+            prelude: prelude.as_ref().or(self.prelude.as_ref()),
             libraries,
             resolver: Some(&resolve),
             source_id: screen.to_str(),
