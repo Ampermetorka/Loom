@@ -191,7 +191,7 @@ pub fn step_key(name: &str, mirrored: bool, selected: bool, empty: bool, rtl: im
     let back = if mirrored { "right" } else { "left" };
     Some(match name {
         "left" | "right" if name != back => Some(Key::Right),
-        "left" | "right" => (selected || empty || !mirrored && !rtl()).then_some(Key::Left),
+        "left" | "right" => (selected || empty || mirrored == rtl()).then_some(Key::Left),
         "backspace" => Some(Key::Backspace),
         "enter" => Some(Key::Newline),
         _ => return None,

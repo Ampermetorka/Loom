@@ -312,6 +312,21 @@ fn arrows_follow_the_direction_of_the_field_and_of_the_text() {
 }
 
 #[test]
+fn the_arrow_toward_the_tokens_reaches_them_from_the_start_of_matching_text() {
+    for (rtl, text, back, forward) in [(false, "ab", "left", "right"), (true, "אב", "right", "left")] {
+        let mut window = Window::directed(rtl);
+        window.focus(0);
+        window.write(text, 1);
+        assert!(!window.key(back));
+        window.write(text, 0);
+        assert!(window.key(back), "{text} {back}");
+        assert_eq!(window.chosen, Some((3, 1)));
+        assert!(window.key(forward));
+        assert_eq!(window.chosen, None);
+    }
+}
+
+#[test]
 fn keys_of_one_frame_remove_each_token_once() {
     let mut window = Window::open();
     window.focus(0);
