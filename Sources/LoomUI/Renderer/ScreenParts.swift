@@ -5,15 +5,13 @@ import LoomUI
 
 extension Screen {
     public struct Probe {
-        var libraries: (LoomLibraries) -> LoomLibraries = { $0 }
-        var prepare: (LoomRustSession) -> Void = { _ in }
-        var diagnostics: LoomDiagnostics?
-        var profiler: LoomProfiler?
-        var keepsSizeSlots = false
-        var moves = false
+        let libraries: (LoomLibraries) -> LoomLibraries
+        let prepare: (LoomRustSession) -> Void
+        let keepsSizeSlots: Bool
+        let moves: Bool
 
-        public init(libraries: @escaping (LoomLibraries) -> LoomLibraries = { $0 }, prepare: @escaping (LoomRustSession) -> Void = { _ in }, diagnostics: LoomDiagnostics? = nil, profiler: LoomProfiler? = nil, keepsSizeSlots: Bool = false, moves: Bool = false) {
-            (self.libraries, self.prepare, self.diagnostics, self.profiler, self.keepsSizeSlots, self.moves) = (libraries, prepare, diagnostics, profiler, keepsSizeSlots, moves)
+        public init(libraries: @escaping (LoomLibraries) -> LoomLibraries = { $0 }, prepare: @escaping (LoomRustSession) -> Void = { _ in }, keepsSizeSlots: Bool = false, moves: Bool = false) {
+            (self.libraries, self.prepare, self.keepsSizeSlots, self.moves) = (libraries, prepare, keepsSizeSlots, moves)
         }
     }
 

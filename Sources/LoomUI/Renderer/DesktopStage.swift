@@ -271,23 +271,19 @@ extension Screen: LoomViewSurface {
         let redacted = painter.leavesOutProtected && element === runtime.root
         guard redacted ? cut == nil && hosting.map({ $0.parent.protects(around: $0.element) }) != true
             && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) : canCapture(element),
-              let page = prepareRustPage(viewport, Double(scale), clock.now, forPicture: true) else { return .failed }
+              !runtime.hasPendingChanges, let handle = hostedPage?.handle ?? runtime.handle?.id else { return .failed }
         let bounds = CGRect(origin: .zero, size: frame.size)
         var shown = true
         let image = PictureSheet().draw(frame.size, scale: scale) { canvas in
             if let cut { loom_panel_crop(Int32(cut.minX), Int32(cut.minY), UInt32(cut.width), UInt32(cut.height)) }
             background.map { canvas.fill(bounds, $0) }
             guard !element.style.hidden else { return }
-            if element === runtime.root {
-                shown = loom_host_page_public_picture(page.handle, Float(viewport.width), Float(viewport.height), Float(scale), -Float(frame.minX), -Float(frame.minY))
-                return
+            var id: UInt64 = 0
+            if element !== runtime.root {
+                guard let page = runtime.handle, let row = runtime.handles([element], observe: page.observe).first, row.id != 0 else { shown = false; return }
+                id = UInt64(truncatingIfNeeded: row.id)
             }
-            shown = false
-            var paths: [ObjectIdentifier: [Value]] = [:]
-            guard let path = runtime.pagePath(to: element, &paths),
-                  var row = runtime.handle?.observe([.string("rowHandles"), .list([.list(path)])]),
-                  let id = row.integer(8), id != 0, let index = row.count(), index != UInt32.max else { return }
-            shown = loom_host_page_element_picture(page.handle, id, Float(viewport.width), Float(viewport.height), Float(scale), -Float(frame.minX), -Float(frame.minY), false)
+            shown = loom_host_page_element_picture(handle, id, Float(viewport.width), Float(viewport.height), Float(scale), -Float(frame.minX), -Float(frame.minY), false)
         }
         return shown ? image : .failed
     }

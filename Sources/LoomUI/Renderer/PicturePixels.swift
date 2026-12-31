@@ -108,7 +108,7 @@ final class PicturePixels: LoomEditorPictureBackend, LoomInkBackend, LoomContext
         }
         var shown = false
         let image = PictureSheet().draw(region.size, scale: scale) { _ in
-            shown = loom_host_page_public_picture(handle, Float(scene.frame.width), Float(scene.frame.height), Float(min(scale, 64)), -Float(region.minX), -Float(region.minY))
+            shown = loom_host_page_element_picture(handle, 0, Float(scene.frame.width), Float(scene.frame.height), Float(min(scale, 64)), -Float(region.minX), -Float(region.minY), false)
         }
         return shown ? image : .failed
     }

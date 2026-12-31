@@ -11,8 +11,7 @@ import LoomSpelling
 @_spi(LoomDesktop) import LoomUI
 
 public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
-    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32, Bool)])
-    public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
+    private typealias DisplayPage = (handle: UInt64, children: [(String, UInt64, UInt32, Bool)])
     var hostedPage: RustHostedPage?
     var focusPulses: [(target: ElementLink, start: Double)] = []
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
@@ -159,11 +158,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if loom_text_private_end_frame(page, time, parent == nil, hostedPage?.hasLeavingViews == true) { redraw(49) }
     }
 
-    func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double, forPicture: Bool = false) -> DisplayPage? {
-        if forPicture {
-            guard !runtime.hasPendingChanges, let handle = hostedPage?.handle ?? runtime.handle?.id else { return nil }
-            return (handle, [])
-        }
+    private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
         painter.resetWake()
         if document.uses(.physics, .game), !setPhysicsBudget() { return nil }
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
@@ -792,11 +787,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func open() -> LoomLayoutSession {
         let clock = clock, installed = installed(in: libraries)
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
-        func makeSession() -> LoomLayoutSession {
-            LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
-                              profiler: probe?.profiler, windowClock: ({ clock.now }, { clock.media }, { clock.elapsed }), imageSizes: environment.imageSize, pageRules: pageRules)
-        }
-        let made = probe?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
+        let made = LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment,
+                                     libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
+                                     windowClock: ({ clock.now }, { clock.media }, { clock.elapsed }), imageSizes: environment.imageSize, pageRules: pageRules)
         (made.engine.rightToLeft, made.hostRules.buildsRowsAheadLater) = (rightToLeft, probe == nil)
         made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
         if let publishedSize { _ = made.runtime.handle?.observe([.string("keepViewSize"), .double(publishedSize.width), .double(publishedSize.height)]) }
