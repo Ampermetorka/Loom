@@ -7,37 +7,23 @@ use windows::{
     core::Result,
 };
 
-const LOCAL: u32 = 0x20;
-const INTERNET: u32 = 0x40;
-const FIXED: u32 = 0x2;
-const VARIABLE: u32 = 0x4;
-const OVER_LIMIT: u32 = 0x10000;
-const ROAMING: u32 = 0x40000;
-
 #[derive_ReprC]
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LoomNetwork {
-    connectivity: u32,
-    cost: u32,
-    known: bool,
+    connected: bool,
+    metered: bool,
 }
+
+const UNKNOWN: LoomNetwork = LoomNetwork { connected: true, metered: true };
 
 static OBSERVED: Mutex<bool> = Mutex::new(false);
 
 fn network(level: NetworkConnectivityLevel, cost: NetworkCostType, over_limit: bool, roaming: bool) -> LoomNetwork {
-    let connectivity = match level {
-        NetworkConnectivityLevel::None => 0,
-        NetworkConnectivityLevel::InternetAccess => INTERNET,
-        _ => LOCAL,
-    };
-    let cost = match cost {
-        NetworkCostType::Fixed => FIXED,
-        NetworkCostType::Variable => VARIABLE,
-        _ => 0,
-    };
-    let limits = if over_limit { OVER_LIMIT } else { 0 } | if roaming { ROAMING } else { 0 };
-    LoomNetwork { connectivity, cost: cost | limits, known: true }
+    LoomNetwork {
+        connected: level != NetworkConnectivityLevel::None,
+        metered: over_limit || roaming || matches!(cost, NetworkCostType::Fixed | NetworkCostType::Variable),
+    }
 }
 
 fn describe(profile: &ConnectionProfile) -> Result<LoomNetwork> {
@@ -48,9 +34,9 @@ fn describe(profile: &ConnectionProfile) -> Result<LoomNetwork> {
 #[ffi_export]
 pub fn loom_network_state() -> LoomNetwork {
     match NetworkInformation::GetInternetConnectionProfile() {
-        Ok(profile) => describe(&profile).unwrap_or_default(),
-        Err(error) if error.code().is_ok() => LoomNetwork { known: true, ..Default::default() },
-        Err(_) => LoomNetwork::default(),
+        Ok(profile) => describe(&profile).unwrap_or(UNKNOWN),
+        Err(error) if error.code().is_ok() => LoomNetwork { connected: false, metered: false },
+        Err(_) => UNKNOWN,
     }
 }
 
@@ -71,23 +57,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn levels_and_costs_become_flags() {
+    fn a_routed_network_is_a_connection_and_a_limited_plan_roaming_or_an_exceeded_limit_costs_money() {
         use {NetworkConnectivityLevel as Level, NetworkCostType as Cost};
-        let flags = |level, cost, over_limit, roaming| {
-            let state = network(level, cost, over_limit, roaming);
-            assert!(state.known);
-            (state.connectivity, state.cost)
+        let state = |level, cost, over_limit, roaming| {
+            let LoomNetwork { connected, metered } = network(level, cost, over_limit, roaming);
+            (connected, metered)
         };
-        assert_eq!(flags(Level::None, Cost::Unknown, false, false), (0, 0));
-        assert_eq!(flags(Level::ConstrainedInternetAccess, Cost::Fixed, false, true), (0x20, 0x40002));
-        assert_eq!(flags(Level::InternetAccess, Cost::Unrestricted, false, false), (0x40, 0));
-        assert_eq!(flags(Level::InternetAccess, Cost::Variable, true, false), (0x40, 0x10004));
+        assert_eq!(state(Level::None, Cost::Unknown, false, false), (false, false));
+        for level in [Level::LocalAccess, Level::ConstrainedInternetAccess, Level::InternetAccess] {
+            assert_eq!(state(level, Cost::Unrestricted, false, false), (true, false));
+        }
+        for (cost, over_limit, roaming) in [(Cost::Fixed, false, false), (Cost::Variable, false, false), (Cost::Unrestricted, true, false), (Cost::Unknown, false, true)] {
+            assert_eq!(state(Level::InternetAccess, cost, over_limit, roaming), (true, true));
+        }
     }
 
     #[test]
     fn windows_answers_and_accepts_an_observer() {
         extern "C" fn changed() {}
-        assert!(loom_network_state().known);
+        let profile = NetworkInformation::GetInternetConnectionProfile();
+        assert_eq!(loom_network_state(), profile.and_then(|profile| describe(&profile)).unwrap_or(LoomNetwork { connected: false, metered: false }));
         loom_network_observe(changed);
         assert!(*OBSERVED.lock().unwrap());
     }

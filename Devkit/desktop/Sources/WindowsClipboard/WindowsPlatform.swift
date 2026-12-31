@@ -13,7 +13,6 @@ public final class WindowsPlatform: HostServices {
     public static var speak: (String) -> Void = { _ in }
     #if os(Windows)
     package static var makeSharePreview: () -> PlatformShareSurface? = { nil }
-    private static var idle: WindowsIdleTime?
     #endif
     public let base: PlatformServicing
     private let helpers: PlatformServicing
@@ -119,9 +118,9 @@ public final class WindowsPlatform: HostServices {
         self.filePreviews = WindowsFilePreviews(bus: previewBus, workspace: workspace, deliver: Self.onMain)
         sharing = DesktopSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
-        network = WindowsNetwork(source: HostNetwork(), address: address)
-        power = WindowsPower(source: HostPower())
-        memoryPressure = WindowsMemoryPressure(source: HostMemory(), schedule: { Self.repeating(every: 10, $0) })
+        network = HostNetwork(address: address)
+        power = HostPowerBus.shared
+        memoryPressure = HostMemory()
         capturePermissions = WindowsCapturePermissions(host: HostCapture(), deliver: Self.onMain)
         location = WindowsLocation(host: HostLocation(), onMain: Self.onMain)
         processUsage = WindowsProcessUsage(times: HostProcessUsage.times, privateBytes: HostProcessUsage.privateBytes)
@@ -177,10 +176,6 @@ public final class WindowsPlatform: HostServices {
     public func isolatedService(_ helper: IsolatedHelper) -> IsolatedService { helpers.isolatedService(helper) }
 
     #if os(Windows)
-    static func systemIdleTime() -> WindowsIdleTime {
-        WindowsIdleTime(lastInput: { UInt32(exactly: loom_idle_last_input()) }, ticks: { loom_idle_ticks() })
-    }
-
     static func place(_ name: String, of app: String) -> URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent(app).appendingPathComponent(name)
     }
@@ -201,16 +196,11 @@ public final class WindowsPlatform: HostServices {
 
     public static func copy(_ text: String) -> Bool { !text.utf8.contains(0) && HostPasteboard.connect()?.copy(text) == true }
 
-    public static func inputReceived() { idle?.inputReceived() }
-
     public static func install(app: String = "org.telegram.loom.desktop", name: String = "LoomDesktop", program: String? = nil, earlier: String? = nil, icon: String? = nil,
                                microphone: WindowsMicrophoneHost? = nil, address: @escaping () -> Data? = HostAddress.current) {
-        let idle = systemIdleTime()
-        WindowsPlatform.idle = idle
-        loom_input_observe { WindowsPlatform.idle?.inputReceived() }
         if let shaders = place("Shaders", of: app) { loom_host_keep_shaders(shaders.path) }
         let notifications = HostToastBus.connect(app: app, name: name, icon: icon).map { WindowsNotificationCenter(bus: $0, deliver: onMain) }
-        let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { idle.current }, tray: NativeTray.shared,
+        let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { loom_idle_time() }, tray: NativeTray.shared,
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
                                        keyboard: HostKeyboard.connect(), shortcuts: WindowsGlobalShortcuts(host: HostShortcuts(), onMain: onMain),

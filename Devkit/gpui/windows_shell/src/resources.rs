@@ -3,7 +3,7 @@ use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr::{null_mut, with_exposed_provenance_mut},
     sync::{Arc, OnceLock},
-    thread::{Builder, JoinHandle},
+    thread::Builder,
 };
 use windows::{
     Win32::{
@@ -14,13 +14,12 @@ use windows::{
                 LowMemoryResourceNotification,
             },
             Power::{
-                DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, HPOWERNOTIFY, PowerSettingRegisterNotification,
-                PowerSettingUnregisterNotification,
+                DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GetSystemPowerStatus, HPOWERNOTIFY,
+                PowerSettingRegisterNotification, PowerSettingUnregisterNotification,
+                SYSTEM_POWER_STATUS,
             },
             SystemServices::{GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING},
-            Threading::{
-                CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
-            },
+            Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject},
         },
         UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK,
     },
@@ -79,6 +78,12 @@ impl Drop for PowerWatch {
     }
 }
 
+pub fn battery() -> Option<(u8, u8)> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    Some((status.BatteryFlag, status.BatteryLifePercent))
+}
+
 fn raw(handle: &OwnedHandle) -> HANDLE {
     HANDLE(handle.as_raw_handle())
 }
@@ -96,43 +101,38 @@ fn memory(low: bool) -> Result<OwnedHandle> {
     }
 }
 
-pub fn memory_is(low: bool) -> bool {
-    memory(low).is_ok_and(|level| unsafe { WaitForSingleObject(raw(&level), 0) } == WAIT_OBJECT_0)
+fn reached(level: &OwnedHandle) -> bool {
+    unsafe { WaitForSingleObject(raw(level), 0) == WAIT_OBJECT_0 }
 }
 
-pub struct MemoryWatch {
-    stop: Arc<OwnedHandle>,
-    thread: Option<JoinHandle<()>>,
-}
+pub struct MemoryWatch(Arc<OwnedHandle>);
 
 impl MemoryWatch {
-    pub fn new(low: bool, changed: Changed) -> Result<Self> {
+    pub fn new(low: bool, mut read: impl FnMut(bool) + Send + 'static) -> Result<Self> {
         let level = memory(low)?;
         let stop = Arc::new(unsafe {
             OwnedHandle::from_raw_handle(CreateEventW(None, true, false, None)?.0)
         });
         let stopped = stop.clone();
         let watch = move || {
-            while unsafe { WaitForMultipleObjects(&[raw(&stopped), raw(&level)], false, INFINITE) }
-                == WAIT_EVENT(WAIT_OBJECT_0.0 + 1)
-            {
-                changed();
-                if unsafe { WaitForSingleObject(raw(&stopped), PAUSE) } != WAIT_TIMEOUT {
+            loop {
+                let lasts = reached(&level);
+                read(lasts);
+                let handles = [raw(&stopped), raw(&level)];
+                let awaited = if lasts { &handles[..1] } else { &handles[..] };
+                let woken = unsafe { WaitForMultipleObjects(awaited, false, PAUSE) };
+                if woken != WAIT_TIMEOUT && woken != WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
                     break;
                 }
             }
         };
-        Ok(Self {
-            stop,
-            thread: Some(Builder::new().name("loom-memory".into()).spawn(watch)?),
-        })
+        Builder::new().name("loom-memory".into()).spawn(watch)?;
+        Ok(Self(stop))
     }
 }
 
 impl Drop for MemoryWatch {
     fn drop(&mut self) {
-        if unsafe { SetEvent(raw(&self.stop)) }.is_ok() {
-            let _ = self.thread.take().map(JoinHandle::join);
-        }
+        let _ = unsafe { SetEvent(raw(&self.0)) };
     }
 }

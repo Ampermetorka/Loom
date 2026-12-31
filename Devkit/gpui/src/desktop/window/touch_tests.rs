@@ -1,5 +1,5 @@
 use super::*;
-use crate::desktop::{field, idle::loom_input_observe, media, touch::loom_host_on_finger};
+use crate::desktop::{field, idle, media, touch::loom_host_on_finger};
 use Got::{Finger, Glide, Lift, Mouse, Scroll, Start};
 use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
 use gpui::{AnyWindowHandle, InputHandler, PlatformInput, TestAppContext, TouchEvent, TouchId, TouchPhase};
@@ -81,7 +81,7 @@ impl Screen {
         loom_host_on_lift(lifted);
         loom_host_on_glide(glided);
         loom_host_on_finger(finger);
-        loom_input_observe(noticed);
+        idle::observe(noticed);
         TEST_TIME.set(Some(1.));
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         let handle = cx.open_window(size(px(480.), px(320.)), screen_view).into();
@@ -126,7 +126,7 @@ impl Screen {
 impl Drop for Screen {
     fn drop(&mut self) {
         loom_host_on_finger(nothing);
-        loom_input_observe(unnoticed);
+        idle::observe(unnoticed);
         SCROLL_START.set(None);
         LIFT.set(None);
         STEP.set(None);

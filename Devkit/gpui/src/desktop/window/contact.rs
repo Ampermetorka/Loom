@@ -356,7 +356,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     forget();
     TEST_TIME.set(Some(0.));
     install_hooks(frame, mouse, scroll, key);
-    crate::desktop::idle::loom_input_observe(called);
+    crate::desktop::idle::observe(called);
     let mut cx = capture_context();
     let handle: AnyWindowHandle = cx.open_headless_window(size(px(360.), px(800.)), screen).unwrap().into();
     cx.platform().window(handle).unwrap().simulate_scale_factor_change(2.);
@@ -569,7 +569,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             assert!(pixels == *expected);
         }
     }).unwrap();
-    crate::desktop::idle::loom_input_observe(ignored);
+    crate::desktop::idle::observe(ignored);
     super::LIFT.set(None);
     super::STEP.set(None);
     TEST_TIME.set(None);
@@ -632,7 +632,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
     }"##);
     PAGES.set((root, child));
     install_hooks(draw, mouse, scroll, key);
-    crate::desktop::idle::loom_input_observe(heard);
+    crate::desktop::idle::observe(heard);
     let mut cx = capture_context();
     let window: AnyWindowHandle = cx.open_headless_window(size(px(240.), px(120.)), screen).unwrap().into();
     cx.update_window(window, |_, window, cx| {
@@ -662,7 +662,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
         assert_eq!((CALLS.get(), ANSWERED.get()), (told.0 + 1, told.1));
     }).unwrap();
     frame_log::system::open(false);
-    crate::desktop::idle::loom_input_observe(ignored);
+    crate::desktop::idle::observe(ignored);
     assert!(loom_bridge::loom_bridge_free(root) && loom_bridge::loom_bridge_free(child));
     TEST_TIME.set(None);
     forget();
@@ -960,7 +960,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     ROOT.set(root.id);
     PAGE.set(page.id);
     install_hooks(draw, mouse, wheel, key);
-    crate::desktop::idle::loom_input_observe(called);
+    crate::desktop::idle::observe(called);
     let mut cx = capture_context();
     let handle: AnyWindowHandle = cx.open_headless_window(size(px(360.), px(800.)), screen).unwrap().into();
     cx.update_window(handle, |_, window, cx| {
@@ -1160,7 +1160,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         assert_eq!(SUM.get(), if compare { 1000. } else { 13600. });
         assert!((2..120).contains(&WHEELS.get()), "row requests {}", WHEELS.get());
     }
-    crate::desktop::idle::loom_input_observe(ignored);
+    crate::desktop::idle::observe(ignored);
     assert!(loom_bridge::loom_bridge_free(page.id) && loom_bridge::loom_bridge_free(root.id));
     if CHILD.get() != 0 { assert!(loom_bridge::loom_bridge_free(CHILD.take())); }
     if picture { media::loom_image_close(PHOTO.take()); }

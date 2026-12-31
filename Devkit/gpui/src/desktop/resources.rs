@@ -1,29 +1,35 @@
 use super::audio::lock;
-use loom_win32_shell::resources::{MemoryWatch, PowerWatch, memory_is};
+use loom_win32_shell::resources::MemoryWatch;
 use safer_ffi::prelude::*;
 use std::sync::Mutex;
+use winsafe::GlobalMemoryStatusEx;
 
-static POWER: Mutex<Option<PowerWatch>> = Mutex::new(None);
+const CALM: u32 = 0;
+const WARNING: u32 = 1;
+const CRITICAL: u32 = 2;
+
 static MEMORY: Mutex<Option<MemoryWatch>> = Mutex::new(None);
 
-#[ffi_export]
-pub fn loom_power_observe(changed: extern "C" fn()) {
-    *lock(&POWER) = Some(PowerWatch::new(changed));
+fn level(low: bool, available: u64, limit: u64) -> Option<u32> {
+    let known = low || (limit > 0 && available <= limit);
+    known.then_some(if available < limit / 20 {
+        CRITICAL
+    } else if low || available < limit / 10 {
+        WARNING
+    } else {
+        CALM
+    })
 }
 
 #[ffi_export]
-pub fn loom_power_stop() {
-    *lock(&POWER) = None;
-}
-
-#[ffi_export]
-pub fn loom_memory_low() -> bool {
-    memory_is(true)
-}
-
-#[ffi_export]
-pub fn loom_memory_observe(low: extern "C" fn()) {
-    *lock(&MEMORY) = MemoryWatch::new(true, low).ok();
+pub fn loom_memory_observe(changed: extern "C" fn(u32)) {
+    let read = move |low| {
+        let status = GlobalMemoryStatusEx().ok();
+        if let Some(level) = status.and_then(|status| level(low, status.ullAvailPageFile, status.ullTotalPageFile)) {
+            changed(level);
+        }
+    };
+    *lock(&MEMORY) = MemoryWatch::new(true, read).ok();
 }
 
 #[ffi_export]
@@ -35,63 +41,56 @@ pub fn loom_memory_stop() {
 mod tests {
     use super::*;
     use std::{
-        sync::atomic::{AtomicU32, Ordering::SeqCst},
+        sync::{
+            atomic::{AtomicU32, Ordering::SeqCst},
+            mpsc::{RecvTimeoutError, channel},
+        },
         thread::sleep,
-        time::{Duration, Instant},
+        time::Duration,
     };
 
-    #[track_caller]
-    fn wait(calls: &AtomicU32) {
-        let start = Instant::now();
-        while calls.load(SeqCst) == 0 {
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "Windows reported nothing"
-            );
-            sleep(Duration::from_millis(10));
+    #[test]
+    fn little_memory_has_a_level_and_an_impossible_limit_is_ignored() {
+        for (low, available, limit, expected) in [
+            (false, 1000, 1000, Some(CALM)),
+            (false, 100, 1000, Some(CALM)),
+            (false, 99, 1000, Some(WARNING)),
+            (false, 50, 1000, Some(WARNING)),
+            (false, 49, 1000, Some(CRITICAL)),
+            (false, 0, 1000, Some(CRITICAL)),
+            (true, 1000, 1000, Some(WARNING)),
+            (true, 10, 1000, Some(CRITICAL)),
+            (true, 0, 0, Some(WARNING)),
+            (false, 0, 0, None),
+            (false, 11, 10, None),
+            (false, u64::MAX / 11, u64::MAX, Some(WARNING)),
+            (false, u64::MAX, u64::MAX, Some(CALM)),
+        ] {
+            assert_eq!(level(low, available, limit), expected, "{low} {available} {limit}");
         }
     }
 
     #[test]
-    fn power_settings_are_reported_until_the_watch_stops() {
+    fn the_memory_of_windows_is_read_at_once_and_not_after_the_watch_stops() {
         static CALLS: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn changed() {
+        extern "C" fn read(level: u32) {
+            assert!(level <= CRITICAL);
             CALLS.fetch_add(1, SeqCst);
         }
-        loom_power_observe(changed);
-        wait(&CALLS);
-        for _ in 0..50 {
-            loom_power_observe(changed);
-            loom_power_stop();
-        }
-        let calls = CALLS.load(SeqCst);
-        sleep(Duration::from_millis(300));
-        assert_eq!(CALLS.load(SeqCst), calls);
-        CALLS.store(0, SeqCst);
-        loom_power_observe(changed);
-        wait(&CALLS);
-        loom_power_stop();
-    }
-
-    #[test]
-    fn a_memory_level_is_reported_once_while_it_lasts_and_the_watch_stops_at_once() {
-        static CALLS: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn reached() {
-            CALLS.fetch_add(1, SeqCst);
-        }
-        assert!(memory_is(false) && !loom_memory_low());
-        loom_memory_observe(reached);
-        assert!(lock(&MEMORY).is_some());
-        sleep(Duration::from_millis(100));
-        assert_eq!(CALLS.load(SeqCst), 0);
-        let start = Instant::now();
+        loom_memory_observe(read);
+        sleep(Duration::from_secs(1));
+        assert_eq!(CALLS.load(SeqCst), 1);
         loom_memory_stop();
         assert!(lock(&MEMORY).is_none());
-        let watch = MemoryWatch::new(false, reached).unwrap();
-        wait(&CALLS);
-        sleep(Duration::from_millis(300));
+    }
+
+    #[test]
+    fn a_lasting_level_is_read_once_in_a_pause_and_a_stopped_watch_ends_its_thread() {
+        let (tell, told) = channel();
+        let watch = MemoryWatch::new(false, move |reached| tell.send(reached).unwrap()).unwrap();
+        assert!(told.recv_timeout(Duration::from_secs(5)).unwrap());
+        assert_eq!(told.recv_timeout(Duration::from_millis(300)), Err(RecvTimeoutError::Timeout));
         drop(watch);
-        assert_eq!(CALLS.load(SeqCst), 1);
-        assert!(start.elapsed() < Duration::from_secs(8));
+        assert_eq!(told.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
     }
 }

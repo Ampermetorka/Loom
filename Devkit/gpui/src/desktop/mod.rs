@@ -115,7 +115,7 @@ mod player;
 mod programs;
 #[cfg(target_os = "linux")]
 mod portal;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod power;
 #[cfg(target_os = "linux")]
 mod previewer;

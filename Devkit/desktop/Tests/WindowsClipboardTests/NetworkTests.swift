@@ -1,22 +1,22 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
+import CLoomHost
 import Foundation
 import HostInput
 import PlatformServices
-import PlatformWindows
 import XCTest
 @testable import WindowsClipboard
 
 final class NetworkTests: XCTestCase {
-    func testThePlatformReportsTheConnectionInUse() throws {
+    func testThePlatformReportsTheConnectionInUse() {
         let saved = Platform.current
         defer { Platform.install(saved) }
         WindowsPlatform.install()
-        XCTAssertTrue(Platform.current.network is WindowsNetwork)
-        let state = try XCTUnwrap(HostNetwork().currentNetworkState())
+        XCTAssertTrue(Platform.current.network is HostNetwork)
+        let state = loom_network_state()
         let reported = expectation(description: "path")
         let observation = Platform.current.network.observePath(on: .global()) {
-            XCTAssertEqual($0.isConnected, !state.connectivity.isEmpty)
-            XCTAssertEqual($0.isMetered, !state.cost.isDisjoint(with: [.fixed, .variable, .overDataLimit, .roaming]))
+            XCTAssertEqual($0.isConnected, state.connected)
+            XCTAssertEqual($0.isMetered, state.metered)
             XCTAssertEqual($0.address, HostAddress.current())
             reported.fulfill()
         }
@@ -42,20 +42,6 @@ final class NetworkTests: XCTestCase {
         HostNetwork.changed()
         wait(for: [second], timeout: 10)
         XCTAssertEqual(addresses, [cable, radio])
-    }
-
-    func testAChangeReachesEveryObserverUntilItIsCancelled() {
-        var calls: [String] = []
-        let first = HostNetwork().observeNetworkChanges { calls.append("first") }
-        let second = HostNetwork().observeNetworkChanges { calls.append("second") }
-        HostNetwork.changed()
-        XCTAssertEqual(calls.sorted(), ["first", "second"])
-        first.cancel()
-        HostNetwork.changed()
-        XCTAssertEqual(calls.sorted(), ["first", "second", "second"])
-        second.cancel()
-        HostNetwork.changed()
-        XCTAssertEqual(calls.count, 3)
     }
 }
 #endif

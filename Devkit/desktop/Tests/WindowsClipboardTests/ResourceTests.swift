@@ -3,30 +3,23 @@ import Foundation
 import HostInput
 import PlatformServices
 import PlatformWindows
+import WinSDK
 import XCTest
 @testable import WindowsClipboard
 
 final class ResourceTests: XCTestCase {
-    func testThePlatformReportsTheBattery() throws {
-        let status = try XCTUnwrap(HostPower().currentPowerStatus())
-        try XCTSkipIf(status.batteryFlag == WindowsPowerStatus.unknown, "Windows doesn't know the battery")
-        let hasBattery = status.batteryFlag & WindowsPowerStatus.noSystemBattery == 0
-        let reported = expectation(description: "battery")
-        let observation = WindowsPlatform(FakeOwner()).power.observeBattery(on: .main) {
-            XCTAssertTrue(Thread.isMainThread)
-            XCTAssertEqual($0.percent, hasBattery ? Int(status.batteryLifePercent) : nil)
-            reported.fulfill()
-        }
-        wait(for: [reported], timeout: 10)
-        observation.cancel()
-    }
-
-    func testPowerChangesReachAnObserverAgainAfterTheLastOneLeft() {
+    func testThePlatformReportsTheBatteryAgainAfterTheLastObserverLeft() throws {
+        var status = SYSTEM_POWER_STATUS()
+        XCTAssertTrue(GetSystemPowerStatus(&status))
+        try XCTSkipIf(status.BatteryFlag == 255, "Windows doesn't know the battery")
         for name in ["first", "again"] {
-            let changed = expectation(description: name)
-            changed.assertForOverFulfill = false
-            let observation = HostPower().observePowerChanges { changed.fulfill() }
-            wait(for: [changed], timeout: 10)
+            let reported = expectation(description: name)
+            let observation = WindowsPlatform(FakeOwner()).power.observeBattery(on: .main) {
+                XCTAssertTrue(Thread.isMainThread)
+                XCTAssertEqual($0.percent, status.BatteryFlag & 128 == 0 ? Int(status.BatteryLifePercent) : nil)
+                reported.fulfill()
+            }
+            wait(for: [reported], timeout: 10)
             observation.cancel()
         }
     }
@@ -45,17 +38,11 @@ final class ResourceTests: XCTestCase {
         XCTAssertEqual(steps, ["start", "second", "stop", "start", "stop"])
     }
 
-    func testThePlatformReadsTheMemoryOfWindows() throws {
-        XCTAssertTrue(WindowsPlatform(FakeOwner()).memoryPressure is WindowsMemoryPressure)
-        let source = HostMemory()
-        let status = try XCTUnwrap(source.currentMemoryStatus())
-        XCTAssertGreaterThan(status.commitLimit, 1 << 30)
-        XCTAssertTrue((1 << 20..<status.commitLimit).contains(status.availableCommit))
+    func testThePlatformReadsTheMemoryOfWindows() {
+        XCTAssertTrue(WindowsPlatform(FakeOwner()).memoryPressure is HostMemory)
         let read = expectation(description: "read")
-        let readings = WindowsPlatform.repeating(every: 10) { read.fulfill() }
-        let notifications = source.observeLowMemory {}
+        let readings = HostMemory.levels.add { _ in read.fulfill() }
         wait(for: [read], timeout: 5)
-        notifications.cancel()
         readings.cancel()
     }
 

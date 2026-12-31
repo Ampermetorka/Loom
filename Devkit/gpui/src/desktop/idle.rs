@@ -1,5 +1,5 @@
 use gpui::{App, DispatchPhase, MouseDownEvent, Window};
-use safer_ffi::prelude::*;
+#[cfg(test)]
 use std::cell::Cell;
 
 #[cfg(target_os = "linux")]
@@ -9,6 +9,7 @@ mod wayland;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(test)]
 thread_local! {
     static RECEIVED: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
 }
@@ -19,6 +20,9 @@ pub fn received() {
         super::activation::heard();
         linux::heard();
     }
+    #[cfg(target_os = "windows")]
+    windows::received();
+    #[cfg(test)]
     if let Some(received) = RECEIVED.get() {
         received();
     }
@@ -37,10 +41,12 @@ pub fn listen(window: &mut Window) {
 pub fn watch(cx: &mut App) {
     #[cfg(target_os = "linux")]
     linux::started();
+    #[cfg(target_os = "windows")]
+    windows::received();
     cx.intercept_keystrokes(|_, _, _| received()).detach();
 }
 
-#[ffi_export]
-pub fn loom_input_observe(received: extern "C" fn()) {
+#[cfg(test)]
+pub fn observe(received: extern "C" fn()) {
     RECEIVED.set(Some(received));
 }

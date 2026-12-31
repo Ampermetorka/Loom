@@ -5155,7 +5155,7 @@ pub(crate) mod tests {
         }
         let _guard = media::tests::exclusive();
         install_hooks(frame, mouse, scroll, key);
-        super::super::idle::loom_input_observe(count);
+        super::super::idle::observe(count);
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         cx.update(super::super::idle::watch);
         let handle = cx.open_window(size(px(480.), px(320.)), screen_view);

@@ -550,6 +550,8 @@ typedef struct { const float *_Nonnull data; size_t length; } LoomAudioSamples;
 bool loom_assistive_screen_reader(void);
 bool loom_assistive_observe(void (*_Nonnull changed)(void));
 void loom_assistive_stop(void);
+void loom_power_observe(uint64_t id, void (*_Nonnull changed)(uint64_t id, bool present, double percentage));
+void loom_power_stop(uint64_t id);
 typedef struct { uint8_t bytes[16]; } LoomLocalAddress;
 LoomLocalAddress loom_local_address(void);
 void loom_window_icon_push(uint32_t width, uint32_t height, LoomImageBytes rgba);
@@ -662,7 +664,7 @@ typedef struct {
     int64_t position, end, minimum_seek, maximum_seek;
     bool next, previous;
 } LoomTransport;
-typedef struct { uint32_t connectivity, cost; bool known; } LoomNetwork;
+typedef struct { bool connected, metered; } LoomNetwork;
 typedef struct {
     uint32_t failure;
     double latitude, longitude, accuracy, altitude, altitude_accuracy, heading, speed;
@@ -706,9 +708,7 @@ bool loom_shell_picture_read(LoomClipboardBuffer bytes);
 static inline bool loom_copy_picture(uint8_t *_Nonnull data, size_t length) {
     return loom_shell_picture_read((LoomClipboardBuffer){data, length});
 }
-void loom_input_observe(void (*_Nonnull received)(void));
-int64_t loom_idle_last_input(void);
-uint64_t loom_idle_ticks(void);
+double loom_idle_time(void);
 void loom_keyboard_observe(void (*_Nonnull changed)(void));
 void loom_keyboard_layouts(void (*_Nonnull found)(uint64_t handle, const char *_Nonnull language, bool active));
 void loom_displays_reset(void);
@@ -729,10 +729,7 @@ static inline bool loom_show_transport(LoomTransport state, uint32_t changes, co
 void loom_transport_clear(void);
 LoomNetwork loom_network_state(void);
 void loom_network_observe(void (*_Nonnull changed)(void));
-void loom_power_observe(void (*_Nonnull changed)(void));
-void loom_power_stop(void);
-bool loom_memory_low(void);
-void loom_memory_observe(void (*_Nonnull low)(void));
+void loom_memory_observe(void (*_Nonnull changed)(uint32_t level));
 void loom_memory_stop(void);
 int32_t loom_capability_access(const char *_Nonnull name);
 void loom_capability_request(uint32_t id, const char *_Nonnull name, void (*_Nonnull reply)(uint32_t id, int32_t status));
@@ -1090,10 +1087,7 @@ typedef struct {
 bool loom_monitors_observe(void (*_Nonnull changed)(void));
 LoomArea loom_monitors_front(void);
 void loom_monitors_list(void (*_Nonnull monitor)(const char *_Nonnull name, LoomMonitor monitor));
-void loom_input_observe(void (*_Nonnull received)(void));
 double loom_idle_time(bool wayland);
-void loom_power_observe(uint64_t id, void (*_Nonnull changed)(uint64_t id, bool present, double percentage));
-void loom_power_stop(uint64_t id);
 void loom_session_observe(uint64_t id, void (*_Nonnull event)(uint32_t signal, uint64_t id, int32_t on, uint64_t delay));
 void loom_session_stop(uint64_t id);
 void loom_session_allow_sleep(uint64_t delay);
