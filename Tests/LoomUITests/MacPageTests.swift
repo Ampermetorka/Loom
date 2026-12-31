@@ -676,6 +676,12 @@ final class MacPageTests: XCTestCase, PageEvents {
                 host.updateNow()
             }
             told.append(seen)
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0))
+            wheel.location = CGPoint(x: -500, y: -500)
+            let event = try XCTUnwrap(NSEvent(cgEvent: wheel))
+            if let view = app.view { view.scrollWheel(with: event, scrolling: try XCTUnwrap(view.firstScroll())) } else { host.scrollWheel(with: event) }
+            host.updateNow()
+            XCTAssertEqual(host.pageScroll?.scrollOffset.y, 30, "\(original)")
         }
         XCTAssertEqual(told[0], [0, 840, 200, 30, 10, 120, 840, 200, 30, 10, 400, 840, 200, 30, 10, 0, 840, 200, 30, 10])
         XCTAssertEqual(told[1], told[0])
