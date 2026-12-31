@@ -85,10 +85,65 @@ pub fn place(cs: &[Shaped], rtl: bool, levels: &[isize], order: &[usize], start:
     if out.len() != count || !levels.is_empty() && levels.len() != count || order.len() != levels.len() {
         return None;
     }
-    let source = |position: usize| if order.is_empty() { Some(if rtl { count - 1 - position } else { position }) } else { order.get(position).copied() };
+    if order.is_empty() {
+        let mut x = start;
+        let mut kept = 0;
+        if !rtl {
+            for i in 0..count {
+                let c = cs[i];
+                let token = c.token != 0;
+                out[i] = Placed {
+                    location: c.location,
+                    length: c.length,
+                    style: c.style,
+                    logical: -1,
+                    x,
+                    advance: c.advance,
+                    rtl: false,
+                    token,
+                    color: c.color != 0,
+                };
+                x += c.advance;
+                if !token {
+                    out[kept].logical = i as isize;
+                    kept += 1;
+                }
+            }
+            return Some(kept);
+        }
+        for position in 0..count {
+            let c = cs[count - 1 - position];
+            out[position] = Placed {
+                location: c.location,
+                length: c.length,
+                style: c.style,
+                logical: -1,
+                x,
+                advance: c.advance,
+                rtl: true,
+                token: c.token != 0,
+                color: c.color != 0,
+            };
+            x += c.advance;
+        }
+        for position in 0..count {
+            if !out[position].token {
+                out[count - 1 - position].logical = position as isize;
+            }
+        }
+        for index in 0..count {
+            let position = out[index].logical;
+            out[index].logical = -1;
+            if position >= 0 {
+                out[kept].logical = position;
+                kept += 1;
+            }
+        }
+        return Some(kept);
+    }
     let mut x = start;
     for (position, slot) in out.iter_mut().enumerate() {
-        let index = source(position)?;
+        let index = *order.get(position)?;
         let c = cs.get(index)?;
         *slot = Placed {
             location: c.location,
@@ -97,7 +152,7 @@ pub fn place(cs: &[Shaped], rtl: bool, levels: &[isize], order: &[usize], start:
             logical: -1,
             x,
             advance: c.advance,
-            rtl: if levels.is_empty() { rtl } else { levels[index] % 2 == 1 },
+            rtl: levels[index] % 2 == 1,
             token: c.token != 0,
             color: c.color != 0,
         };
@@ -105,7 +160,7 @@ pub fn place(cs: &[Shaped], rtl: bool, levels: &[isize], order: &[usize], start:
     }
     for position in 0..count {
         if !out[position].token {
-            out[source(position)?].logical = position as isize;
+            out[*order.get(position)?].logical = position as isize;
         }
     }
     let mut kept = 0;
@@ -144,9 +199,16 @@ pub fn lay(cs: &[Shaped], rtl: bool, levels: &mut [isize], moved: &mut [Shaped],
     };
     let ordered = !levels.is_empty() && settle(cs, rtl, levels);
     let levels = if ordered { &*levels } else { &[] };
-    let mut order = vec![0; levels.len()];
-    let metrics = measure(cs, rtl, levels, &mut order)?;
-    let kept = if placed.is_empty() { 0 } else { place(cs, rtl, levels, &order, metrics.start, placed)? as isize };
+    let mut stack = [0usize; 128];
+    let mut heap = Vec::new();
+    let order = if levels.len() <= stack.len() {
+        &mut stack[..levels.len()]
+    } else {
+        heap.resize(levels.len(), 0);
+        heap.as_mut_slice()
+    };
+    let metrics = measure(cs, rtl, levels, order)?;
+    let kept = if placed.is_empty() { 0 } else { place(cs, rtl, levels, order, metrics.start, placed)? as isize };
     Some(Laid {
         width: metrics.width,
         trailing: metrics.trailing,
@@ -171,6 +233,20 @@ pub fn read(cs: &[Shaped], parts: &[Reading], location: isize, length: isize,
             levels: &mut [isize], moved: &mut [Shaped], placed: &mut [Placed]) -> Measured {
     let first = index_at(cs, location);
     let end = index_at(cs, location.saturating_add(length)).max(first);
+    read_range(cs, parts, first, end, location, levels, moved, placed, false)
+}
+
+pub(super) fn read_range(
+    cs: &[Shaped],
+    parts: &[Reading],
+    first: usize,
+    end: usize,
+    location: isize,
+    levels: &mut [isize],
+    moved: &mut [Shaped],
+    placed: &mut [Placed],
+    copied: bool,
+) -> Measured {
     let rtl = Reading::right_to_left(parts, location);
     let refused = Laid { kept: -1, reads_rtl: rtl, ..Default::default() };
     if splits(cs, first) || splits(cs, end) {
@@ -185,7 +261,9 @@ pub fn read(cs: &[Shaped], parts: &[Reading], location: isize, length: isize,
             moved
         } else {
             let moved = moved.get_mut(..count)?;
-            moved.copy_from_slice(line);
+            if !copied {
+                moved.copy_from_slice(line);
+            }
             moved
         };
         let placed = if placed.is_empty() { placed } else { placed.get_mut(..count)? };
@@ -245,11 +323,21 @@ pub fn found(text: Paragraph, asked: Question, levels: &mut [isize], moved: &mut
             return answer;
         }
         let measure = |source: &[Shaped]| {
-            let line = &source[index_at(source, start)..];
-            let line = &line[..index_at(line, start.saturating_add(taken))];
-            let mut levels = vec![0; if parts.is_empty() { 0 } else { line.len() }];
+            let first = index_at(source, start);
+            let end = first + index_at(&source[first..], start.saturating_add(taken));
+            let line = &source[first..end];
+            let mut level_stack = [0isize; 128];
+            let mut level_heap = Vec::new();
+            let levels = if parts.is_empty() {
+                &mut [][..]
+            } else if line.len() <= level_stack.len() {
+                &mut level_stack[..line.len()]
+            } else {
+                level_heap.resize(line.len(), 0);
+                level_heap.as_mut_slice()
+            };
             let mut moved = if line.iter().any(|cluster| cluster.tab != 0) { line.to_vec() } else { Vec::new() };
-            read(source, parts, start, taken, &mut levels, &mut moved, &mut [])
+            read_range(source, parts, first, end, start, levels, &mut moved, &mut [], true)
         };
         let mut measured = measure(clusters);
         if measured.splits_run {

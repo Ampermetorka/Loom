@@ -210,36 +210,40 @@ impl<M: Measurer> Pass<'_, M> {
         inner: Size,
         depth: usize,
     ) -> Option<f64> {
+        let count = kids.len();
+        let base = self.sizes.len();
         let saved = self
             .baseline_slots
             .iter()
-            .find(|(row, proposal, sizes)| *row == e && *proposal == inner && sizes.len() == kids.len())
-            .map(|slot| slot.2.clone());
-        let sizes = match saved {
-            Some(sizes) => sizes,
-            None => {
-                let base = self.sizes.len();
-                let spacing = or(s.spacing, if self.n(e).kind == Kind::Button { 6.0 } else { 8.0 });
-                let mut range = WidthRange::Exact;
-                self.stack_in::<false>(e, s, kids, inner, spacing, None, Point::default(), &mut range, base);
-                let sizes = self.sizes[base..base + kids.len()].to_vec();
-                self.sizes.truncate(base);
-                if self.in_baseline_pass {
-                    self.baseline_slots.push((e, inner, sizes.clone()));
-                }
-                sizes
-            }
-        };
-        let first = self.first_sharing(kids).unwrap_or(0);
-        let lead = self.id(kids, first);
-        let mut ascent = max(0.0, self.first_baseline(lead, sizes[first], depth + 1)?);
-        for (i, &own) in sizes.iter().enumerate() {
-            let c = self.id(kids, i);
-            if i != first && self.shares_baseline(c) {
-                ascent = max(ascent, self.first_baseline(c, own, depth + 1).unwrap_or(own.height));
+            .position(|(row, proposal, sizes)| *row == e && *proposal == inner && sizes.len() == count);
+        if let Some(slot) = saved {
+            let sizes = std::mem::take(&mut self.baseline_slots[slot].2);
+            self.sizes.extend_from_slice(&sizes);
+            self.baseline_slots[slot].2 = sizes;
+        } else {
+            let spacing = or(s.spacing, if self.n(e).kind == Kind::Button { 6.0 } else { 8.0 });
+            let mut range = WidthRange::Exact;
+            self.stack_in::<false>(e, s, kids, inner, spacing, None, Point::default(), &mut range, base);
+            if self.in_baseline_pass {
+                let saved = self.sizes[base..base + count].to_vec();
+                self.baseline_slots.push((e, inner, saved));
             }
         }
-        Some(ascent)
+        let first = self.first_sharing(kids).unwrap_or(0);
+        let lead = self.id(kids, first);
+        let result = (|| {
+            let mut ascent = max(0.0, self.first_baseline(lead, self.sizes[base + first], depth + 1)?);
+            for i in 0..count {
+                let c = self.id(kids, i);
+                if i != first && self.shares_baseline(c) {
+                    let own = self.sizes[base + i];
+                    ascent = max(ascent, self.first_baseline(c, own, depth + 1).unwrap_or(own.height));
+                }
+            }
+            Some(ascent)
+        })();
+        self.sizes.truncate(base);
+        result
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -530,13 +534,26 @@ impl<M: Measurer> Pass<'_, M> {
         mut used: f64,
         cross: f64,
     ) -> f64 {
-        let mut order: Vec<(u32, usize, f64)> = (0..kids.len())
-            .filter(|i| self.flags[shrinkable + i])
-            .map(|i| {
+        let mut stack = [(0u32, 0usize, 0.0f64); 8];
+        let mut stack_len = 0;
+        let mut heap: Vec<(u32, usize, f64)> = Vec::new();
+        for i in 0..kids.len() {
+            if self.flags[shrinkable + i] {
                 let c = self.id(kids, i);
-                (c, base + i, self.style(c).priority)
-            })
-            .collect();
+                let item = (c, base + i, self.style(c).priority);
+                if !heap.is_empty() {
+                    heap.push(item);
+                } else if stack_len < stack.len() {
+                    stack[stack_len] = item;
+                    stack_len += 1;
+                } else {
+                    heap.reserve(kids.len());
+                    heap.extend_from_slice(&stack);
+                    heap.push(item);
+                }
+            }
+        }
+        let order = if heap.is_empty() { &mut stack[..stack_len] } else { heap.as_mut_slice() };
         if let [a, b] = order[..] {
             let (wa, wb) = (self.sizes[a.1].width, self.sizes[b.1].width);
             let reversed = if a.2 != b.2 { b.2 > a.2 } else { wb < wa };

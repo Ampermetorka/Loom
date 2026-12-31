@@ -225,8 +225,10 @@ fn measured(line: &Shown, visible: &Range<usize>, offset: usize) -> Vec<Cell> {
 fn words(cells: &[Cell], spaces: &[Cell]) -> Vec<Cell> {
     let mut words: Vec<Cell> = Vec::new();
     let mut open = false;
+    let mut space_index = 0;
     for cell in cells {
-        if spaces.iter().any(|space| space.start == cell.start) {
+        if spaces.get(space_index).is_some_and(|space| space.start == cell.start) {
+            space_index += 1;
             open = false;
             continue;
         }

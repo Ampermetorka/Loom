@@ -39,8 +39,39 @@ impl BaselineFont<'_> {
 
 pub fn visual_order<T: Copy + Into<isize>>(levels: &[T], order: &mut [usize]) {
     assert_eq!(levels.len(), order.len());
+    let mut mask = 0u64;
+    let mut wide = false;
     for (i, slot) in order.iter_mut().enumerate() {
         *slot = i;
+        let v = levels[i].into();
+        if (0..64).contains(&v) {
+            mask |= 1u64 << v;
+        } else {
+            wide = true;
+        }
+    }
+    if !wide {
+        mask &= !1u64;
+        while mask != 0 {
+            let level = (63 - mask.leading_zeros()) as isize;
+            mask &= !(1u64 << level);
+            let next = if mask == 0 { 0 } else { (63 - mask.leading_zeros()) as isize };
+            if (level - next) % 2 == 1 {
+                let mut i = 0;
+                while i < order.len() {
+                    if levels[order[i]].into() < level {
+                        i += 1;
+                        continue;
+                    }
+                    let start = i;
+                    while i < order.len() && levels[order[i]].into() >= level {
+                        i += 1;
+                    }
+                    order[start..i].reverse();
+                }
+            }
+        }
+        return;
     }
     let mut level = levels.iter().copied().map(Into::<isize>::into).max().unwrap_or(0);
     while level > 0 {

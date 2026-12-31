@@ -185,7 +185,20 @@ impl SceneDrawing {
         } else {
             (1., true)
         };
-        let mut drawing = Self::default();
+        let layout = resources.layout();
+        let has_glass = !scene.glass.is_empty();
+        let has_gradients = !scene.gradients.is_empty();
+        let quad_hint = if !has_glass && scene.paths.is_empty() {
+            scene.commands.len() / 2
+        } else {
+            0
+        };
+        let mut drawing = Self {
+            commands: Vec::with_capacity(scene.commands.len()),
+            quads: Vec::with_capacity(quad_hint),
+            whole_quads: Vec::with_capacity(quad_hint),
+            ..Self::default()
+        };
         let mut particle_turns = crate::page_images::ParticleTurns::default();
         let mut preceding = Vec::new();
         let mut following = Vec::new();
@@ -202,16 +215,21 @@ impl SceneDrawing {
         let mut baked_rim: Option<(usize, BoxShape, f64, bool)> = None;
         let mut group_ends = Vec::new();
         for (at, item) in scene.commands.iter().enumerate() {
-            let step = anchors.place(at, item, resources.layout(), display);
+            let adjusted_frame = anchors.place(at, item, layout, display);
+            let step = if let (Some(placed), Step::Path { path, fits, fill, even_odd, stroke, .. }) = (adjusted_frame, item.step) {
+                Step::Path { path, frame: placed, fits, fill, even_odd, stroke }
+            } else {
+                item.step
+            };
             let closes_group = group_ends.last() == Some(&at);
             while group_ends.last() == Some(&at) {
                 group_ends.pop();
             }
-            if let Step::Group { end, .. } = step && !scene.gradients.is_empty() {
+            if has_gradients && let Step::Group { end, .. } = step {
                 group_ends.push(end as usize);
             }
-            drawing.mark_whole(resources.layout().is_some_and(|layout| !layout.is_fractional(item.element)));
-            if has_groups && !joined.contains(&at) {
+            drawing.mark_whole(layout.is_some_and(|layout| !layout.is_fractional(item.element)));
+            if has_groups && joined.binary_search(&at).is_err() {
                 while scene
                     .glass_groups
                     .get(group_index)
@@ -241,17 +259,20 @@ impl SceneDrawing {
                 drawing.commands.push(empty);
                 continue;
             }
-            while scene
-                .glass
-                .get(glass_index)
-                .is_some_and(|(range, _)| (range.start as usize) < at)
-            {
-                glass_index += 1;
+            if has_glass {
+                while scene
+                    .glass
+                    .get(glass_index)
+                    .is_some_and(|(range, _)| (range.start as usize) < at)
+                {
+                    glass_index += 1;
+                }
             }
-            if let Some(&(range, style)) = scene
-                .glass
-                .get(glass_index)
-                .filter(|(range, _)| range.start as usize == at && range.count > 0)
+            if has_glass
+                && let Some(&(range, style)) = scene
+                    .glass
+                    .get(glass_index)
+                    .filter(|(range, _)| range.start as usize == at && range.count > 0)
             {
                 glass_index += 1;
                 let end = at + range.count as usize;
@@ -1648,6 +1669,21 @@ impl SceneDrawing {
                     let shown = resources.letters(item.instance, copy)?;
                     if shown.lines.is_empty() {
                         drawing.quad(Quad::default())
+                    } else if shown.lines.len() == 1 && shown.offset == 0. {
+                        if drawing.commands.len() + following.len() + 1 > MAX_COMMANDS {
+                            return Err(Error::Limit);
+                        }
+                        let line = shown.lines[0];
+                        let index = drawing.text.len() as u32;
+                        drawing.text.push(if let Some(tint) = shown.tint {
+                            TextLine {
+                                tint: Some(tint),
+                                ..line
+                            }
+                        } else {
+                            line
+                        });
+                        Command::Text(index)
                     } else {
                         let mut commands = Vec::with_capacity(
                             shown.lines.len() + usize::from(shown.offset != 0.),
@@ -1990,8 +2026,12 @@ impl SceneDrawing {
     }
 
     fn mark_whole(&mut self, next: bool) {
-        self.whole_quads.resize(self.quads.len(), self.is_whole);
-        self.whole_layers.resize(self.layers.len(), self.is_whole);
+        if self.whole_quads.len() < self.quads.len() {
+            self.whole_quads.resize(self.quads.len(), self.is_whole);
+        }
+        if self.whole_layers.len() < self.layers.len() {
+            self.whole_layers.resize(self.layers.len(), self.is_whole);
+        }
         self.is_whole = next;
     }
 

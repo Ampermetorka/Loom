@@ -494,7 +494,7 @@ impl PathAnchors {
         command: &loom_runtime::display::Command,
         layout: Option<&crate::runtime::PageLayout>,
         display: &crate::runtime::Display,
-    ) -> loom_runtime::display::Step {
+    ) -> Option<Frame> {
         use crate::geometry::Edges;
         use loom_runtime::display::{Effect, Step};
         use loom_runtime::layout::style::flag;
@@ -506,28 +506,24 @@ impl PathAnchors {
         {
             self.transforms.pop();
         }
-        let mut step = command.step;
-        match &mut step {
+        match command.step {
             Step::Group {
                 effect: Effect::Transform(t),
                 end,
             } => {
-                self.transforms.push((*end, command.element, *t));
+                self.transforms.push((end, command.element, t));
+                None
             }
-            Step::Path { frame, .. } if !self.transforms.is_empty() => {
-                let Some((layout, (_, grid))) = layout.zip(display.surface()) else {
-                    return step;
-                };
+            Step::Path { mut frame, .. } if !self.transforms.is_empty() => {
+                let (layout, (_, grid)) = layout.zip(display.surface())?;
                 let tree = &layout.layout.tree;
-                let Some(node) = tree.nodes.get(command.element as usize) else {
-                    return step;
-                };
+                let node = tree.nodes.get(command.element as usize)?;
                 let scale = grid.density();
                 if !scale.is_finite()
                     || scale <= 0.
                     || !tree.style(command.element).has(flag::FRACTIONAL)
                 {
-                    return step;
+                    return None;
                 }
                 let mut parent = node.parent;
                 for _ in 0..tree.nodes.len() {
@@ -544,7 +540,7 @@ impl PathAnchors {
                 let mut translated_parent = false;
                 for &(_, element, t) in &self.transforms {
                     if t.a != 1. || t.d != 1. || t.b != 0. || t.c != 0. {
-                        return step;
+                        return None;
                     }
                     if element != command.element {
                         x += t.tx;
@@ -563,11 +559,12 @@ impl PathAnchors {
                     .device(scale, false);
                     frame.x += anchor.left / scale - x;
                     frame.y += anchor.top / scale - y;
+                    return Some(frame);
                 }
+                None
             }
-            _ => {}
+            _ => None,
         }
-        step
     }
 }
 
@@ -590,7 +587,7 @@ impl AnchoredPaths {
         }
         let mut anchors = PathAnchors::default();
         for (at, item) in scene.commands.iter().enumerate() {
-            if let Step::Path { frame: placed, .. } = anchors.place(at, item, layout, frame.display)
+            if let Some(placed) = anchors.place(at, item, layout, frame.display)
                 && let Step::Path {
                     frame: original, ..
                 } = item.step
