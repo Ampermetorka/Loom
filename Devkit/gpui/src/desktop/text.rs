@@ -2796,8 +2796,8 @@ fn finish_private(s: &mut State) -> u32 {
     store(s, Rc::new(block))
 }
 
-#[ffi_export]
-pub fn loom_text_private_end() -> u32 {
+#[cfg(test)]
+pub(super) fn loom_text_private_end() -> u32 {
     STATE.with_borrow_mut(finish_private)
 }
 

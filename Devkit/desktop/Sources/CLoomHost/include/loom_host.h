@@ -97,7 +97,6 @@ void loom_text_attachment(const char *_Nonnull text, float size, float width, fl
 void loom_text_base(const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color);
 void loom_text_line(uint32_t start, uint32_t end, bool truncated, uint32_t head, uint32_t tail);
 uint32_t loom_text_end(void);
-uint32_t loom_text_private_end(void);
 void loom_text_private_forget(uint64_t page);
 bool loom_text_private_end_frame(uint64_t page, double time, bool root, bool leaving);
 uint32_t loom_text_private_block(uint64_t page, size_t index);
