@@ -250,7 +250,9 @@ impl Server {
         self.preludes.open.remove(uri);
         self.preludes.parsed.get_mut().clear();
         self.new_aliases.remove(uri);
-        self.prelude_dirty |= self.is_prelude(uri);
+        // A link may have changed since this buffer supplied the prelude.
+        self.prelude_dirty |=
+            self.prelude.as_ref().is_some_and(|(u, _)| u == uri) || self.is_prelude(uri);
         self.revisions.remove(uri);
         self.dirty.retain(|s| s != uri);
         self.refused.retain(|(s, _)| s != uri);
@@ -437,7 +439,11 @@ impl Server {
                     .unwrap_or_default()
                     .iter()
                     .filter_map(|change| change.string("uri"))
-                    .any(|uri| self.is_prelude(uri));
+                    .any(|uri| self.is_prelude(uri))
+                // The watcher may spell the URI differently from the open buffer.
+                || self.prelude.as_ref().is_some_and(|(uri, _)| {
+                    self.docs.contains_key(uri) && !self.is_prelude(uri)
+                });
             for (uri, doc) in &mut self.docs {
                 Rc::make_mut(doc).local.take();
                 if !self.dirty.contains(uri) {

@@ -1491,6 +1491,44 @@ fn navigation_and_editor_help_follow_the_open_prelude() {
     check(&mut c, 0, "GlassTile(text)");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_open_alias_that_turns_away_stops_supplying_the_configured_prelude() {
+    use std::os::unix::fs::symlink;
+    for event in [
+        "textDocument/didClose",
+        "textDocument/didSave",
+        "workspace/didChangeWatchedFiles",
+    ] {
+        let (dir, mut c) = with_prelude(HOST_VIEWS);
+        let link = dir.0.join("alias.loom");
+        let watched = dir.uri("alias.loom");
+        let alias = watched.replacen("file://", "file://localhost", 1);
+        symlink("host views.loom", &link).unwrap();
+        let page = "untitled:page";
+        c.open(page, "GlassTile(\"Tea\")");
+        c.open(&alias, "component GlassTile(title) { Text(title) }");
+        let position = at(page, 0, 3);
+        let check = |c: &mut Client, signature: &str, uri: &str| {
+            let hover = c.ask("textDocument/hover", &position);
+            assert_eq!(hover_signature(&hover), signature, "{event}");
+            let reply = c.ask("textDocument/definition", &position);
+            assert_eq!(reply.field("result").string("uri"), Some(uri), "{event}");
+        };
+        check(&mut c, "GlassTile(title)", &alias);
+        fs::remove_file(&link).unwrap();
+        fs::write(dir.0.join("other.loom"), "").unwrap();
+        symlink("other.loom", &link).unwrap();
+        if event == "workspace/didChangeWatchedFiles" {
+            let watch = format!(r#"{{"changes":[{{"uri":{},"type":2}}]}}"#, quote(&watched));
+            c.tell(event, &watch);
+        } else {
+            c.tell(event, &at(&alias, 0, 0));
+        }
+        check(&mut c, "GlassTile(text)", &dir.uri("host views.loom"));
+    }
+}
+
 #[test]
 fn a_prelude_edit_rechecks_pages_without_an_import() {
     let (dir, mut c) = with_prelude(HOST_VIEWS);
