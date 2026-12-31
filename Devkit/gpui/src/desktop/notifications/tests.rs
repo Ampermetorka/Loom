@@ -1866,6 +1866,17 @@ fn center_the_app_plays_the_sound_when_the_server_cannot() {
 }
 
 #[test]
+fn center_several_messages_make_one_sound() {
+    let played = |names: &[Option<&str>]| sounds_for(names, &["body"], None, false, Duration::from_secs(60));
+    assert_eq!(played(&[Some("/first.ogg"), Some("/second.ogg"), Some("default")]), ["/first.ogg"]);
+}
+
+#[test]
+fn center_a_silent_message_does_not_hold_back_the_next_sound() {
+    assert_eq!(sounds_for(&[None, Some("/second.ogg")], &["body"], None, false, Duration::from_secs(60)), ["/second.ogg"]);
+}
+
+#[test]
 fn center_do_not_disturb_keeps_the_app_silent() {
     for (is_inhibited, played) in [(None, vec![]), (Some(true), vec![]), (Some(false), vec!["message-new-instant".to_owned()])] {
         assert_eq!(sounds_for(&[Some("default")], &["body", "inhibitions"], is_inhibited, false, Duration::ZERO), played);

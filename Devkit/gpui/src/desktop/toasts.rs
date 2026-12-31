@@ -358,6 +358,7 @@ pub fn loom_notifications_remove_shown(connection: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use winsafe::HPROCESS;
 
     #[test]
@@ -385,6 +386,16 @@ mod tests {
         assert!(within(Duration::from_secs(30), || {}));
         assert!(!within(Duration::from_millis(20), move || _ = stuck.recv()));
         drop(release);
+    }
+
+    #[test]
+    fn quitting_waits_for_a_slow_removal_to_finish() {
+        static REMOVED: AtomicBool = AtomicBool::new(false);
+        assert!(within(Duration::from_secs(30), || {
+            thread::sleep(Duration::from_millis(50));
+            REMOVED.store(true, Ordering::Relaxed);
+        }));
+        assert!(REMOVED.load(Ordering::Relaxed));
     }
 
     fn ignore(_: String, _: String) {}

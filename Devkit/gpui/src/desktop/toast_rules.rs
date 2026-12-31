@@ -688,6 +688,14 @@ mod tests {
     }
 
     #[test]
+    fn quitting_before_the_first_alert_clears_nothing() {
+        let mut center = center();
+        center.quit();
+        assert_eq!(center.host.clears, 0);
+        assert!(center.titles().is_empty());
+    }
+
+    #[test]
     fn a_refused_post_leaves_the_earlier_alert_alone() {
         let mut center = center();
         center.host.refuses = true;
@@ -745,6 +753,25 @@ mod tests {
         assert_eq!(center.host.played, [TONE]);
         assert_eq!(center.host.shown.len(), 10);
         assert!(center.host.shown.iter().all(Toast::silent));
+    }
+
+    #[test]
+    fn several_messages_play_only_the_first_tone() {
+        let mut center = center();
+        for sound in [TONE, r"C:\Sounds\two.mp3", "default"] {
+            center.post(&Request { sound: Some(sound), ..request(sound) });
+        }
+        assert_eq!(center.host.played, [TONE]);
+    }
+
+    #[test]
+    fn a_silent_or_default_alert_does_not_hold_back_the_next_tone() {
+        for earlier in [None, Some("default")] {
+            let mut center = center();
+            center.post(&Request { sound: earlier, ..request("m1") });
+            center.post(&Request { sound: Some(TONE), ..request("m2") });
+            assert_eq!(center.host.played, [TONE], "{earlier:?}");
+        }
     }
 
     #[test]

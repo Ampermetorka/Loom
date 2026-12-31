@@ -1376,6 +1376,177 @@ mod tests {
     }
 
     #[test]
+    fn save_name_replaces_only_bidi_controls() {
+        for control in "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}".chars() {
+            assert_eq!(suggested_name(&format!("photo_{control}gnp.js"), &[]).as_deref(), Some("photo__gnp.js"), "{control:?}");
+        }
+        let kept = ["تقرير.pdf", "מסמך.pdf", "می\u{200c}خواهم.txt", "👨\u{200d}👩\u{200d}👧\u{200d}👦.png", "e\u{301}te\u{301}.txt"];
+        for name in kept {
+            assert_eq!(suggested_name(name, &[]).as_deref(), Some(name));
+        }
+        assert_eq!(suggested_name("photo\u{202e}gnp", &["sh"]).as_deref(), Some("photo_gnp.sh"));
+        assert_eq!(suggested_name("photo.png\u{202e}", &["png"]).as_deref(), Some("photo.png_.png"));
+        assert_eq!(suggested_name("photo", &["\u{202e}gnp"]).as_deref(), Some("photo"));
+        assert_eq!(filter_from_extensions(&["\u{202e}gnp"]), None);
+        let long = "a".repeat(260);
+        assert_eq!(suggested_name(&format!("{long}\u{202e}gnp.js"), &[]), Some(format!("{}.js", "a".repeat(252))));
+        assert_eq!(suggested_name(&format!(".{long}"), &[]), Some(format!(".{}", "a".repeat(254))));
+    }
+
+    #[test]
+    fn filters_count_an_extension_once_and_refuse_spaces_and_controls() {
+        let offered = [".PNG", "png", "é", "É", "e\u{301}", "tar.gz", "a b", "a\u{7f}", "a\u{85}"];
+        assert_eq!(usable(&offered), ["PNG", "é", "É", "e\u{301}", "tar.gz"]);
+        for name in ["note.É", "note.e\u{301}"] {
+            assert_eq!(suggested_name(name, &["é"]), Some(format!("{name}.é")));
+        }
+    }
+
+    #[test]
+    fn save_name_keeps_the_longest_suffix_and_only_folds_ascii() {
+        let extensions = ["отчёт", "X.отчёт"];
+        let cut = suggested_name(&format!("{}.x.отчёт", "a".repeat(260)), &extensions).unwrap();
+        assert_eq!(cut.len(), 255);
+        assert!(cut.ends_with(".x.отчёт"));
+        assert_eq!(suggested_name("a.ОТЧЁТ", &extensions).as_deref(), Some("a.ОТЧЁТ.отчёт"));
+    }
+
+    #[test]
+    fn filters_keep_media_types_in_dialog_order_and_refuse_unknown_types() {
+        let name = |types: &[&str]| filter_from_media(types).map(|filter| filter.name);
+        assert_eq!(name(&["public.movie", "public.image", "public.audio", "public.movie"]).as_deref(), Some("Images, Videos, Audio"));
+        assert_eq!(name(&["public.audio", "public.image", "public.audio"]).as_deref(), Some("Images, Audio"));
+        assert_eq!(name(&["public.audio", "public.audio"]).as_deref(), Some("Audio"));
+        assert_eq!(name(&["public.image", "public.image"]).as_deref(), Some("Images"));
+        for refused in [&["public.movie", "Public.image"][..], &["public.image", "public.png"], &["public.movie "], &[]] {
+            assert_eq!(name(refused), None, "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn save_name_finishes_with_a_name_and_an_extension_of_a_million_letters() {
+        for text in ["a.".repeat(1_000_000), "\u{301}".repeat(1_000_000)] {
+            assert!(suggested_name(&text, &["png", &text]).is_none_or(|name| name.len() <= COMPONENT_LIMIT));
+        }
+    }
+
+    #[test]
+    fn filters_keep_eighteen_distinct_extensions() {
+        let numbered: Vec<String> = (0..17).map(|number| format!("e{number:02}")).collect();
+        let offered: Vec<&str> = numbered.iter().map(String::as_str).chain(["E00", "E16", "e17"]).collect();
+        let kept = usable(&offered);
+        assert_eq!(kept.len(), 18);
+        assert_eq!(kept[16..], ["e16", "e17"]);
+    }
+
+    #[test]
+    fn save_name_and_filter_edge_cases() {
+        assert_eq!(suggested_name("photo.\u{212a}pg", &["kpg"]).as_deref(), Some("photo.\u{212a}pg.kpg"));
+        assert_eq!(usable(&["a\u{d4e}."]), ["a\u{d4e}."]);
+        assert!(usable(&["a."]).is_empty());
+        assert_eq!(filter_from_extensions(&["png", "jpg"]).unwrap().name, "*.png, *.jpg");
+        assert_eq!(filter_from_extensions(&["", "."]), None);
+    }
+
+    #[test]
+    fn filters_agree_for_short_and_long_extension_lists() {
+        let mut extensions = vec![".JPG", "jpg", "..Png", "pNG", "Ж", "ж", "a/b", "bad.", "a b"];
+        for size in [9, 16, 17, 40] {
+            extensions.resize(size, "Jpg");
+            assert_eq!(usable(&extensions), ["JPG", "Png", "Ж", "ж"], "{size}");
+        }
+    }
+
+    #[test]
+    fn save_name_replaces_separators_and_unicode_controls() {
+        for (wished, expected) in [("a/b\0c", Some("a_b_c")), ("я\u{202e}a", Some("я_a")), ("..", None), ("a 2.jpg", Some("a 2.jpg"))] {
+            assert_eq!(suggested_name(wished, &[]).as_deref(), expected, "{wished:?}");
+        }
+    }
+
+    #[test]
+    fn save_name_gives_the_recorded_answers_for_short_names() {
+        let extensions = ["png", "tar.gz"];
+        for wished in [
+            "photo", "con", "COM¹", "nul ", "aux.", " ", ".hidden", "a\\b", "a:b", "é", "e\u{301}", "각", "😀", "🇦🇧", "\r\n", "\t", "ｃｏｎ",
+        ] {
+            assert_eq!(suggested_name(wished, &extensions), Some(format!("{wished}.png")), "{wished:?}");
+        }
+        for (wished, expected) in [("a/b", Some("a_b.png")), ("a\0b", Some("a_b.png")), ("", None), (".", None), ("..", None)] {
+            assert_eq!(suggested_name(wished, &extensions).as_deref(), expected, "{wished:?}");
+        }
+        let family = "👨\u{200d}👩\u{200d}👧";
+        assert_eq!(suggested_name(family, &extensions), Some(format!("{family}.png")));
+        assert_eq!(suggested_name("con .txt", &[]).as_deref(), Some("con .txt"));
+        assert_eq!(suggested_name("com1  .a", &["b"]).as_deref(), Some("com1  .a.b"));
+        assert_eq!(suggested_name("a\u{7f}b", &["x\u{d4e}.", "y."]).as_deref(), Some("a\u{7f}b.x\u{d4e}."));
+    }
+
+    #[test]
+    fn save_name_and_filter_give_the_recorded_answers_for_extension_lists() {
+        let many = [
+            "png", "PNG", "jpg", ".jpg", "..gz", "tar.gz", "gz", "é", "É", "e\u{301}", "txt", "", ".", "a.", "a b", "a;b", "[x]", "a/b", "con", "K",
+            "\u{212a}", "ǅ", "İ", "ß", "각", "😀",
+        ];
+        let names = "*.png, *.jpg, *.gz, *.tar.gz, *.é, *.É, *.e\u{301}, *.txt, *.con, *.K, *.\u{212a}, *.ǅ, *.İ, *.ß, *.각, *.😀";
+        for (offered, filter, added) in [
+            (&["png"][..], Some("*.png"), ""),
+            (&["é", "É", "e\u{301}"], Some("*.é, *.É, *.e\u{301}"), ".é"),
+            (&[], None, ""),
+            (&many, Some(names), ""),
+        ] {
+            assert_eq!(filter_from_extensions(offered).map(|filter| filter.name).as_deref(), filter);
+            for wished in ["a.PNG", "con.PNG", "é.PNG"] {
+                assert_eq!(suggested_name(wished, offered), Some(format!("{wished}{added}")));
+            }
+        }
+    }
+
+    #[test]
+    fn save_name_and_filter_give_the_recorded_answers_for_special_letters() {
+        let answers = |letter: char| {
+            let extensions = [&*format!("x{letter}"), &format!("y.{letter}"), &letter.to_string()];
+            (suggested_name(&format!("a{letter}b.{letter}"), &extensions), filter_from_extensions(&extensions).map(|filter| filter.name))
+        };
+        for letter in "/\u{200e}\u{202e}\u{2066}".chars() {
+            assert_eq!(answers(letter), (Some("a_b._".into()), None), "{letter:?}");
+        }
+        for letter in " .\u{600}\u{200d}\u{feff}\u{ad}\u{7f}\u{85}\u{1f}\u{e0041}".chars() {
+            assert_eq!(answers(letter), (Some(format!("a{letter}b.{letter}")), None), "{letter:?}");
+        }
+        for letter in "\u{301}\u{d4e}_\u{1100}\u{1161}\u{1f3fd}".chars() {
+            let expected = (Some(format!("a{letter}b.{letter}")), Some(format!("*.x{letter}, *.y.{letter}, *.{letter}")));
+            assert_eq!(answers(letter), expected, "{letter:?}");
+        }
+        assert_eq!(suggested_name("a\0b.\0", &["x", "y.", ""]).as_deref(), Some("a_b._.x"));
+    }
+
+    #[test]
+    fn save_name_gives_the_recorded_answers_for_long_names() {
+        for (letter, longest) in [("a", 248), ("é", 124), ("😀", 62), ("e\u{301}", 82)] {
+            for count in [62, 63, 127, 128, 248, 249, 256] {
+                let expected = format!("{}.tar.gz", letter.repeat(count.min(longest)));
+                assert_eq!(suggested_name(&format!("{}.tar.gz", letter.repeat(count)), &["gz", "tar.gz"]), Some(expected), "{letter} {count}");
+            }
+        }
+        let (a, b, c) = (|count| "a".repeat(count), |count| "b".repeat(count), |count| "c".repeat(count));
+        for (wished, extension, expected) in [
+            (format!("a.{}", b(254)), String::new(), None),
+            (format!("{}.{}", a(200), b(100)), c(1), Some(format!("{}.{}.c", a(200), b(52)))),
+            (a(300), c(260), None),
+            (format!("{}.", a(300)), String::new(), Some(format!("{}.", a(254)))),
+            (format!(".a{}", b(300)), String::new(), Some(format!(".a{}", b(253)))),
+            (format!("{}.b", a(300)), c(1), Some(format!("{}.c", a(253)))),
+            (format!("{}.b.b", a(300)), c(100), Some(format!("{}.{}", a(154), c(100)))),
+            (format!("{}.png", a(251)), "png".into(), Some(format!("{}.png", a(251)))),
+            (format!("{}.png", a(252)), "png".into(), Some(format!("{}.png", a(251)))),
+            (format!("con{}x.png", " ".repeat(300)), "png".into(), Some(format!("con{}.png", " ".repeat(248)))),
+        ] {
+            assert_eq!(suggested_name(&wished, &[&extension]), expected, "{wished}");
+        }
+    }
+
+    #[test]
     fn zenity_opens_and_saves_without_a_portal() {
         let folder = TestFolder::new();
         fs::create_dir_all(folder.path("kdialog")).unwrap();
