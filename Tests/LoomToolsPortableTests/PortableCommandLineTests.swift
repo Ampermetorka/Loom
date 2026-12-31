@@ -30,16 +30,6 @@ final class PortableCommandLineTests: XCTestCase {
     }
     """#
 
-    private func contracts(_ args: [String], in folder: URL, exit: Int32, line: UInt = #line) throws -> [String: Any] {
-        let outcome = try XCTUnwrap(LoomPortableCommandLine.runShared("contract-test", arguments: args, currentDirectory: folder))
-        let result = LoomPortableCommandLine.format(outcome, wantsJSON: true)
-        XCTAssertEqual(result.exitCode, exit, result.stdout + result.stderr, line: line)
-        XCTAssertTrue(result.stderr.isEmpty, result.stderr, line: line)
-        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
-        XCTAssertEqual(report["ok"] as? Bool, exit == 0, line: line)
-        return report
-    }
-
     func testExportedProfileKeepsContractAndReferenceWhenOverridingPrelude() throws {
         let folder = try temporaryFolder()
         let silent = #"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button") }"#
@@ -55,14 +45,12 @@ final class PortableCommandLineTests: XCTestCase {
         XCTAssertEqual(loaded.previewContracts, host.previewContracts)
         XCTAssertEqual(loaded.contractNames, ["Action"])
         XCTAssertEqual(loaded.referencePrelude?(), silent)
-        let args = ["--profile", "host"]
-        let active = try contracts(args, in: folder, exit: 0)
-        XCTAssertEqual(active["events"] as? Int, 1)
-        try silent.write(to: folder.appendingPathComponent("silent.loom"), atomically: true, encoding: .utf8)
-        let override = args + ["--prelude", "silent.loom"]
-        let compared = try contracts(override, in: folder, exit: 0)
-        XCTAssertEqual((compared["conditional"] as? [String: [String]])?["Action"], ["event missing open"])
-        _ = try contracts(override + ["--reference", "active.loom"], in: folder, exit: 1)
+    }
+
+    func testContractTestsNameTheToolThatRunsThem() {
+        XCTAssertThrowsError(try LoomPortableCommandLine.runShared("contract-test", arguments: [], currentDirectory: URL(fileURLWithPath: "."))) {
+            XCTAssertTrue(String(describing: $0).contains("loom-tools contract-test"), String(describing: $0))
+        }
     }
 
     func testOnlyAFileWithTheNameOfACommandIsCompiled() throws {

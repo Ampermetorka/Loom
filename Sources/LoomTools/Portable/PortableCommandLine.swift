@@ -237,6 +237,9 @@ public struct LoomPortableCommandLine {
         if subcommand == "new" || subcommand == "diff" {
             return try CommandOutcome(report: LoomToolRequest.run(subcommand, ["directory": currentDirectory.path, "arguments": arguments, "program": command]))
         }
+        if subcommand == "contract-test" {
+            throw LoomToolError("\(command) no longer runs contract tests. Run `loom-tools contract-test` (Devkit/gpui with --features desktop-tools), which measures with the system's fonts.")
+        }
         let parsed = try parseSubcommand(subcommand, arguments: arguments, flags: subcommand == "docs" ? Set(preludeFlags) : [], command: command)
         switch subcommand {
         case "check":
@@ -244,16 +247,6 @@ public struct LoomPortableCommandLine {
             let path = try parsed.positionals.first.map { try LoomPortableCheck.resolveScreen($0, root: env.root, currentDirectory: currentDirectory) }
             let report = try LoomPortableCheck.check(path: path, root: env.root, currentDirectory: currentDirectory, profile: env.profile, libraries: env.libraries, trust: env.trust, theme: env.theme, fix: parsed.flags.contains("--fix"), dryRun: parsed.flags.contains("--dry-run"))
             return CommandOutcome(ok: report.ok, message: report.message, payload: report.payload)
-        case "contract-test":
-            let env = try resolveEnvironment(parsed, host: host, currentDirectory: currentDirectory)
-            var catalog = try parsed.values["--contracts"].map { try LoomHostProfileFile.loadContracts(resolvePath($0, relativeTo: currentDirectory)) } ?? env.profile.previewContracts
-            if let name = parsed.positionals.first {
-                guard let contract = catalog[name] else { throw LoomToolError("Unknown component \(name)") }
-                catalog = [name: contract]
-            }
-            let reference = try parsed.values["--reference"].map { try String(contentsOf: resolvePath($0, relativeTo: currentDirectory), encoding: .utf8) } ?? env.profile.referencePrelude?()
-            let report = try LoomContractTests.run(catalog, prelude: env.profile.prelude ?? "", reference: reference)
-            return CommandOutcome(ok: report["passed"] as? Bool == true, message: jsonString(report), payload: report)
         case "graph":
             let limit = try parsed.integer("--limit") ?? 80
             let offset = try parsed.integer("--offset") ?? 0

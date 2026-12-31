@@ -301,18 +301,18 @@ final class OverrideHistoryTests: XCTestCase {
 
     func testContractProbesCatchLostActionsAndBounds() throws {
         let item = LoomComponentContract(name: "Probe", family: "test", version: 1, summary: "", parameters: ["h = 32"], events: ["open": [0]], ids: ["press"], roles: ["button"], sizes: ["press": ["height": "h"]], sample: "")
-        func run(_ body: String) throws -> [String: Any] {
-            try LoomContractTests.run(["Probe": item], prelude: "component Probe(h = 32) { " + body + " }")
+        func run(_ body: String) throws -> [String] {
+            let prelude = try LoomCompiler.PreparedPrelude("component Probe(h = 32) { " + body + " }")
+            return try LoomContractTests.check(item, reference: nil) { try LoomCompiler.compile($0, prelude: prelude, libraries: LoomLibraries(), trust: .user) }.failures
         }
         let valid = try run(#"Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") }"#)
-        XCTAssertEqual(valid["passed"] as? Bool, true, "\(valid)")
+        XCTAssertEqual(valid, [])
         let broken = try run(#"Text("Open").frame(height: 10).id("press")"#)
-        XCTAssertEqual(broken["passed"] as? Bool, false)
-        let failures = String(describing: broken["failures"])
+        let failures = String(describing: broken)
         XCTAssertTrue(failures.contains("event missing"), failures)
         XCTAssertTrue(failures.contains("missing role"), failures)
         XCTAssertTrue(failures.contains("measured"), failures)
-        XCTAssertEqual(try run(#"Text("Open")"#)["passed"] as? Bool, false)
+        XCTAssertNotEqual(try run(#"Text("Open")"#), [])
     }
 
     func testFocusedGraph() throws {

@@ -434,20 +434,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertTrue(graph.ok, graph.message)
         XCTAssertEqual((graph.payload["users"] as? [[String: Any]])?.compactMap { $0["screen"] as? String }, ["home"])
 
-        let catalog = #"""
-        {"Action":{"family":"test","version":1,"summary":"","parameters":["h = 32"],"sample":"","variants":["h: 48"],
-         "ids":["press"],"roles":["button"],"events":{"open":[0]},"sizes":{"press":{"height":"h"}}}}
-        """#
-        let skin = #"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#
-        try write("contracts.json", catalog, to: folder)
-        try write("skin.loom", skin, to: folder)
-        let passed = cli.run(["contract-test", "Action", "--contracts", "contracts.json", "--prelude", "skin.loom"])
-        XCTAssertTrue(passed.ok, passed.message)
-        XCTAssertEqual(passed.payload["checked"] as? Int, 1)
-        let unknown = cli.run(["contract-test", "Missing", "--contracts", "contracts.json", "--prelude", "skin.loom"])
-        XCTAssertFalse(unknown.ok)
-        XCTAssertTrue(unknown.message.contains("Unknown component Missing"), unknown.message)
-
         let profile = LoomHostProfile(
             name: "ChipHost",
             prelude: { "component Chip(title) { Text(title).id(\"chip\") }\n" },
