@@ -222,3 +222,84 @@ ScrollView {
         assert_rows(&page, SlotId(0), snapshot);
     }
 }
+
+#[test]
+fn random_edits_keep_every_built_row_whose_key_stays() {
+    let bytes = document("state rows = []\nList { for row in rows key row.id { Text(row.label) } }");
+    let mut seed = 7_u64;
+    let mut next = |limit: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % limit
+    };
+    let mut followed = 0;
+    for round in 0..200 {
+        let mut page = if round % 2 == 0 {
+            Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap()
+        } else {
+            open(&bytes, &[])
+        };
+        let list = page.instances().iter().find(|item| page.lazy_rows(item.identity).is_some()).unwrap().identity;
+        let mut ids: Vec<Option<i64>> = vec![];
+        for step in 0..40 {
+            let built = |page: &Session<'_>, ids: &[Option<i64>]| {
+                let mut rows = std::collections::BTreeMap::<Option<i64>, Vec<u64>>::new();
+                for item in page.instances().iter().filter(|item| {
+                    item.row_index.is_some() && item.parent.is_some_and(|at| page.instances()[at as usize].identity == list)
+                }) {
+                    let key = match item.row_key {
+                        Some(Value::Int(key)) => Some(2 * key),
+                        Some(Value::Double(key)) => Some((2. * key) as i64),
+                        Some(Value::Null) => None,
+                        other => panic!("{other:?}"),
+                    };
+                    assert_eq!(ids[item.row_index.unwrap() as usize], key, "round {round} step {step}");
+                    rows.entry(key).or_default().push(item.identity.0);
+                }
+                rows
+            };
+            let before = built(&page, &ids);
+            let mut fresh = || (next(4) > 0).then(|| next(12) as i64);
+            let (kind, new) = (step % 7, fresh());
+            let (from, to) = (next(ids.len().max(1)), next(ids.len() + 1));
+            match kind {
+                1 if !ids.is_empty() => drop(ids.remove(from)),
+                2 if !ids.is_empty() => {
+                    let moved = ids.remove(from);
+                    ids.insert(to.min(ids.len()), moved);
+                }
+                3 => ids.reverse(),
+                4 if !ids.is_empty() => ids[from] = new,
+                5 if ids.len() > 8 => ids.truncate(6),
+                _ => ids.insert(to, new),
+            }
+            let label = step.to_string();
+            let records: Vec<[(&str, Input<'_>); 2]> =
+                ids
+                .iter()
+                .map(|id| {
+                    let id = match id {
+                        None => Input::Null,
+                        Some(0) => Input::Double(-0.0),
+                        Some(half) if half % 2 == 0 => Int(half / 2),
+                        Some(half) => Input::Double(*half as f64 / 2.),
+                    };
+                    [("id", id), ("label", Text(&label))]
+                })
+                .collect();
+            let rows: Vec<_> = records.iter().map(|row| Record(row)).collect();
+            page.step(&[Event::Set(SlotId(0), List(&rows))]).unwrap();
+            let after = built(&page, &ids);
+            for (key, old) in &before {
+                let stays = old.len().min(ids.iter().filter(|id| *id == key).count());
+                let kept = after.get(key).map_or(&[][..], Vec::as_slice);
+                assert_eq!(kept.len(), stays, "round {round} step {step} key {key:?}: {ids:?}");
+                assert!(kept.iter().all(|row| old.contains(row)), "round {round} step {step} key {key:?}");
+                followed += stays;
+            }
+            assert!(after.keys().all(|key| before.contains_key(key)), "round {round} step {step}");
+            let end = (next(8) + 1).min(ids.len()) as u32;
+            page.step(&[Event::Rows(list, 0..end)]).unwrap();
+        }
+    }
+    assert!(followed > 10_000, "{followed}");
+}

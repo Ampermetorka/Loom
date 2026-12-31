@@ -20,13 +20,13 @@ final class ListDiffFuzzTests: XCTestCase {
         }
     }
 
-    static func source(key: String, lazy: Bool) -> String {
+    static func source(key: String) -> String {
         let rows = """
         for r in items key \(key) {
             HStack { Text("\\(r.id)"); Text(r.label) }.padding(r.pad)
         }
         """
-        return lazy ? "List { \(rows) }" : "VStack { \(rows) }"
+        return "VStack { \(rows) }"
     }
 
     static func id(_ gen: inout Generator) -> Value {
@@ -71,9 +71,9 @@ final class ListDiffFuzzTests: XCTestCase {
         for c in e.children { frames(c, &out) }
     }
 
-    func run(key: String, lazy: Bool, trust: LoomTrust, seed: UInt64) throws -> String? {
-        let document = try LoomCompiler.compile("state items = []\n" + ListDiffFuzzTests.source(key: key, lazy: lazy))
-        let runtime = LoomRustSession(document: document, lazy: lazy, trust: trust)
+    func run(key: String, trust: LoomTrust, seed: UInt64) throws -> String? {
+        let document = try LoomCompiler.compile("state items = []\n" + ListDiffFuzzTests.source(key: key))
+        let runtime = LoomRustSession(document: document, lazy: false, trust: trust)
         let engine = LoomHostLayout(measurer: Measurer())
         let size = CGSize(width: 300, height: 400)
         engine.placePage(runtime, in: size)
@@ -81,14 +81,7 @@ final class ListDiffFuzzTests: XCTestCase {
         var items: [Value] = []
         for step in 0..<60 {
             guard let fe = ListDiffFuzzTests.forEach(runtime.root) else { return "no forEach" }
-            if lazy, step > 0, fe.lazyRows == nil { return "list is not lazy" }
-            var before: [(Value, Element, Int)] = []
-            if let rows = fe.lazyRows {
-                for (i, r) in rows.enumerated() { if let r { before.append((r.key, r, i)) } }
-            } else {
-                for r in fe.children { before.append((r.key, r, -1)) }
-            }
-            let heights = fe.rowHeights
+            let before = fe.children.map { ($0.key, $0) }
             items = ListDiffFuzzTests.edit(items, &gen)
             runtime.set("items", .list(items))
             _ = runtime.flush()
@@ -100,50 +93,30 @@ final class ListDiffFuzzTests: XCTestCase {
                 }
             }
             var taken = Set<ObjectIdentifier>()
-            func expected(_ key: Value) -> (Element, Int)? {
+            func expected(_ key: Value) -> Element? {
                 guard let m = before.first(where: { $0.0 == key && !taken.contains(ObjectIdentifier($0.1)) }) else { return nil }
                 taken.insert(ObjectIdentifier(m.1))
-                return (m.1, m.2)
+                return m.1
             }
-            if let rows = fe.lazyRows {
-                guard rows.count == items.count else { return "step \(step): \(rows.count) lazy rows for \(items.count) items" }
-                for (j, r) in rows.enumerated() {
-                    guard let r else {
-                        if before.contains(where: { $0.0 == keys[j] && !taken.contains(ObjectIdentifier($0.1)) }) { return "step \(step): row \(j) \(keys[j]) dropped a reusable row" }
-                        continue
-                    }
-                    guard r.key == keys[j] else { return "step \(step): row \(j) has key \(r.key), item \(keys[j])" }
-                    guard let (old, i) = expected(keys[j]), old === r else { return "step \(step): row \(j) \(keys[j]) is not the first reusable row" }
-                    if r.locals.last?.asInt != j { return "step \(step): row \(j) has index \(String(describing: r.locals.last))" }
-                    let updated = fe.rowHeights
-                    guard heights.indices.contains(i), updated.indices.contains(j) else {
-                        return "step \(step): row \(i) to \(j) requires heights in arrays of size \(heights.count) and \(updated.count)"
-                    }
-                    if updated[j] != heights[i], updated[j] != 0 { return "step \(step): row \(j) height \(updated[j]) was \(heights[i])" }
-                }
-            } else {
-                guard fe.children.count == items.count else { return "step \(step): \(fe.children.count) rows for \(items.count) items" }
-                for (j, r) in fe.children.enumerated() {
-                    guard r.key == keys[j] else { return "step \(step): row \(j) has key \(r.key), item \(keys[j])" }
-                    if let (old, _) = expected(keys[j]) {
-                        guard old === r else { return "step \(step): row \(j) \(keys[j]) is not the first reusable row" }
-                    } else if before.contains(where: { $0.1 === r }) {
-                        return "step \(step): row \(j) \(keys[j]) reused a row of another key"
-                    }
+            guard fe.children.count == items.count else { return "step \(step): \(fe.children.count) rows for \(items.count) items" }
+            for (j, r) in fe.children.enumerated() {
+                guard r.key == keys[j] else { return "step \(step): row \(j) has key \(r.key), item \(keys[j])" }
+                if let old = expected(keys[j]) {
+                    guard old === r else { return "step \(step): row \(j) \(keys[j]) is not the first reusable row" }
+                } else if before.contains(where: { $0.1 === r }) {
+                    return "step \(step): row \(j) \(keys[j]) reused a row of another key"
                 }
             }
-            for (_, old, _) in before where !taken.contains(ObjectIdentifier(old)) {
+            for (_, old) in before where !taken.contains(ObjectIdentifier(old)) {
                 if old.parent != nil, fe.children.contains(where: { $0 === old }) { return "step \(step): a row of a key that left is still shown" }
             }
             engine.placePage(runtime, in: size)
-            if !lazy {
-                let fresh = LoomRustSession(document: document, initialState: ["items": .list(items)], lazy: lazy, trust: trust)
-                LoomHostLayout(measurer: Measurer()).placePage(fresh, in: size)
-                var a: [CGRect] = [], b: [CGRect] = []
-                ListDiffFuzzTests.frames(runtime.root, &a)
-                ListDiffFuzzTests.frames(fresh.root, &b)
-                if a != b { return "step \(step): frames differ from a fresh runtime" }
-            }
+            let fresh = LoomRustSession(document: document, initialState: ["items": .list(items)], lazy: false, trust: trust)
+            LoomHostLayout(measurer: Measurer()).placePage(fresh, in: size)
+            var a: [CGRect] = [], b: [CGRect] = []
+            ListDiffFuzzTests.frames(runtime.root, &a)
+            ListDiffFuzzTests.frames(fresh.root, &b)
+            if a != b { return "step \(step): frames differ from a fresh runtime" }
         }
         return nil
     }
@@ -152,19 +125,17 @@ final class ListDiffFuzzTests: XCTestCase {
         let seeds = Int(ProcessInfo.processInfo.environment["LIST_DIFF_FUZZ_SEEDS"] ?? "") ?? 40
         var runs = 0
         for key in ["r.id", "r", "[r.id, 1]"] {
-            for lazy in [false, true] {
-                for trust in [LoomTrust.untrusted, .app] {
-                    for seed in 0..<seeds {
-                        runs += 1
-                        if let failure = try run(key: key, lazy: lazy, trust: trust, seed: UInt64(seed)) {
-                            XCTFail("key \(key) lazy \(lazy) trust \(trust) seed \(seed): \(failure)")
-                            return
-                        }
+            for trust in [LoomTrust.untrusted, .app] {
+                for seed in 0..<seeds {
+                    runs += 1
+                    if let failure = try run(key: key, trust: trust, seed: UInt64(seed)) {
+                        XCTFail("key \(key) trust \(trust) seed \(seed): \(failure)")
+                        return
                     }
                 }
             }
         }
-        XCTAssertEqual(runs, seeds * 12)
+        XCTAssertEqual(runs, seeds * 6)
     }
 }
 
