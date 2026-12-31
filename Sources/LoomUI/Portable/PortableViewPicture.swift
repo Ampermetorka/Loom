@@ -47,6 +47,7 @@ private extension LoomHostView {
     var isHeldFromCapture: Bool {
         guard !preventsCapture, let document = superview as? LoomView else { return preventsCapture }
         document.updateIfPending()
+        guard superview === document else { return true }
         return document.element(mounting: self).map { sequence(first: $0, next: \.parent).contains { $0.style.preventsCapture } } == true
     }
 }
