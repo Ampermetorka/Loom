@@ -2,29 +2,26 @@
 import Foundation
 import HostInput
 import PlatformServices
-import PlatformWindows
 import WinSDK
 import XCTest
 @testable import WindowsClipboard
 
 final class ShortcutTests: XCTestCase {
-    func testOneMonitorListensAtATime() throws {
+    func testMonitorsListenTogetherAndAgain() throws {
         let saved = Platform.current
         defer { Platform.install(saved) }
         WindowsPlatform.install()
-        let input = Platform.current.input, other = WindowsGlobalShortcuts(host: HostShortcuts())
+        let input = Platform.current.input, other = HostShortcuts()
         XCTAssertTrue(input.hasMonitoringPermission)
         let observation = try XCTUnwrap(input.monitorGlobalShortcuts { _ in })
-        XCTAssertNil(other.monitorShortcuts { _ in })
-        observation.cancel()
         try XCTUnwrap(other.monitorShortcuts { _ in }).cancel()
+        observation.cancel()
         try XCTUnwrap(input.monitorGlobalShortcuts { _ in }).cancel()
     }
 
-    func testListenersShareOneThreadThatEndsWithThem() throws {
+    func testListenersHearEveryKeyUntilTheyEnd() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LOOM_KEYBOARD_SMOKE"] == "1")
-        let host = WatchedShortcuts()
-        let shortcuts = WindowsGlobalShortcuts(host: host)
+        let shortcuts = HostShortcuts()
         var first: [PlatformShortcutEvent] = [], second: [PlatformShortcutEvent] = []
         let one = try XCTUnwrap(shortcuts.monitorShortcuts { first.append($0) })
         let two = try XCTUnwrap(shortcuts.monitorShortcuts { second.append($0) })
@@ -39,10 +36,7 @@ final class ShortcutTests: XCTestCase {
         press()
         XCTAssertEqual(first, pressed)
         XCTAssertEqual(second, pressed + pressed)
-        XCTAssertEqual(host.installed, 1)
-        XCTAssertEqual(WaitForSingleObject(host.thread, 0), DWORD(WAIT_TIMEOUT))
         two.cancel()
-        XCTAssertEqual(WaitForSingleObject(host.thread, 5000), 0)
         press()
         XCTAssertEqual(second, pressed + pressed)
     }
@@ -58,7 +52,7 @@ final class ShortcutTests: XCTestCase {
         func turn(_ scanCode: BYTE, up: Bool = false) { keybd_event(0, scanCode, DWORD(KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0)), 0) }
         switchNumLock()
         defer { switchNumLock() }
-        let shortcuts = WindowsGlobalShortcuts(host: HostShortcuts())
+        let shortcuts = HostShortcuts()
         var heard: [PlatformShortcutEvent] = []
         let observation = try XCTUnwrap(shortcuts.monitorShortcuts { heard.append($0) })
         let f18: BYTE = 0x69, seven: BYTE = 0x47
@@ -97,24 +91,5 @@ final class ShortcutTests: XCTestCase {
         }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
     }
-}
-
-private final class WatchedShortcuts: WindowsHookHost {
-    private let host = HostShortcuts()
-    private(set) var installed = 0
-    private(set) var thread: HANDLE?
-
-    deinit { CloseHandle(thread) }
-
-    func installHooks(_ receive: @escaping (WindowsHookEvent) -> Void) -> PlatformObservation? {
-        installed += 1
-        return host.installHooks { [self] event in
-            if thread == nil { thread = OpenThread(DWORD(SYNCHRONIZE), false, GetCurrentThreadId()) }
-            receive(event)
-        }
-    }
-
-    func scanCode(forVirtualKey virtualKey: UInt32) -> UInt32 { host.scanCode(forVirtualKey: virtualKey) }
-    func isKeyDown(_ virtualKey: UInt32) -> Bool { host.isKeyDown(virtualKey) }
 }
 #endif

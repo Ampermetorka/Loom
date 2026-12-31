@@ -1,8 +1,6 @@
 import Foundation
-import HostInput
 import PlatformLinux
 import PlatformServices
-import PlatformWindows
 import XCTest
 @testable import LinuxPortal
 
@@ -39,7 +37,6 @@ final class GlobalShortcutTests: XCTestCase {
         let two = try XCTUnwrap(input.monitorGlobalShortcuts { second.append($0) })
         waitUntil { listening() == 1 }
         XCTAssertEqual(listening(), 1)
-        XCTAssertNil(WindowsGlobalShortcuts(host: HostShortcuts()).monitorShortcuts { _ in })
         try press()
         let shift = PlatformModifierFlags.shift.rawValue, option = PlatformModifierFlags.option.rawValue
         let pressed: [PlatformShortcutEvent] = [

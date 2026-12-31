@@ -137,7 +137,7 @@ public final class LinuxPlatform: HostServices {
 
     static func globalShortcuts(environment: [String: String] = ProcessInfo.processInfo.environment) -> DesktopShortcutMonitor? {
         guard !isWaylandSession(environment), environment["DISPLAY"]?.isEmpty == false else { return nil }
-        return WindowsGlobalShortcuts(host: HostShortcuts(), onMain: HostMainQueue.async)
+        return HostShortcuts()
     }
 
     private func reconfigureSearch(_ endpoint: (busName: String, objectPath: String)?) -> Bool {

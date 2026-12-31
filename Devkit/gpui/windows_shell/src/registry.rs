@@ -4,8 +4,8 @@ use windows::{
         Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0},
         System::{
             Registry::{
-                HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET,
-                RegNotifyChangeKeyValue, RegOpenKeyExW,
+                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY,
+                REG_NOTIFY_CHANGE_LAST_SET, RegNotifyChangeKeyValue, RegOpenKeyExW,
             },
             Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
         },
@@ -28,11 +28,23 @@ unsafe impl Sync for Stop {}
 pub struct RegistryWatch(Arc<Stop>);
 
 impl RegistryWatch {
-    pub fn new(path: &str, mut changed: impl FnMut() + Send + 'static) -> Result<Self> {
+    pub fn new(path: &str, changed: impl FnMut() + Send + 'static) -> Result<Self> {
+        Self::follow(HKEY_CURRENT_USER, path, changed)
+    }
+
+    pub fn of_machine(path: &str, changed: impl FnMut() + Send + 'static) -> Result<Self> {
+        Self::follow(HKEY_LOCAL_MACHINE, path, changed)
+    }
+
+    fn follow(
+        root: HKEY,
+        path: &str,
+        mut changed: impl FnMut() + Send + 'static,
+    ) -> Result<Self> {
         let mut key = HKEY::default();
         let (watched, stop) = unsafe {
             RegOpenKeyExW(
-                HKEY_CURRENT_USER,
+                root,
                 &HSTRING::from(path),
                 None,
                 KEY_NOTIFY,

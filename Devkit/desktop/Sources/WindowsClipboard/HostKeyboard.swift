@@ -1,25 +1,26 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
-import PlatformWindows
+import Foundation
 
 enum HostKeyboard {
-    private static let languages = WindowsKeyboardLanguages()
-    private static var installed: [WindowsKeyboardLanguages.Layout] = []
-    private static var active: WindowsKeyboardLanguages.Layout?
+    static let selectionDidChange = Notification.Name("WindowsClipboard.keyboardSelectionDidChange")
+    private static let lock = NSLock()
+    private static var found: (all: [String], selected: String?) = ([], nil)
 
-    static func connect() -> WindowsKeyboardLanguages {
-        loom_keyboard_observe { WindowsPlatform.onMain(HostKeyboard.refresh) }
-        refresh()
+    static func connect() -> () -> (all: [String], selected: String?)? {
+        loom_keyboard_observe { WindowsPlatform.onMain { NotificationCenter.default.post(name: HostKeyboard.selectionDidChange, object: nil) } }
         return languages
     }
 
-    private static func refresh() {
-        installed = []
-        loom_keyboard_layouts { handle, language, isActive in
-            let layout = WindowsKeyboardLanguages.Layout(handle: handle, languageTag: String(cString: language))
-            if isActive { HostKeyboard.active = layout } else { HostKeyboard.installed.append(layout) }
+    private static func languages() -> (all: [String], selected: String?)? {
+        lock.withLock {
+            found = ([], nil)
+            loom_keyboard_languages { language, isSelected in
+                HostKeyboard.found.all.append(String(cString: language))
+                if isSelected { HostKeyboard.found.selected = HostKeyboard.found.all.last }
+            }
+            return found
         }
-        languages.refresh(installed: installed, active: active)
     }
 }
 #endif

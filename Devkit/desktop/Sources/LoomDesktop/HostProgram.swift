@@ -82,6 +82,7 @@ public final class LoomHostProgram {
         self.size = options.size ?? size
         #if os(Windows)
         SystemTimeZone.use()
+        SystemTimeZone.follow()
         #endif
         Log.verbose = options.verbose
         GlassSetting.requested = options.glass

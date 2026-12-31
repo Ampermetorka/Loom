@@ -21,6 +21,7 @@ pub mod screen_share;
 pub mod session;
 pub mod speech;
 pub mod spelling;
+pub mod time_zone;
 pub mod web;
 pub mod webcam;
 

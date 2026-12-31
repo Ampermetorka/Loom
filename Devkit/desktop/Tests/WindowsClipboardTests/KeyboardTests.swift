@@ -2,7 +2,6 @@
 import CLoomHost
 import Foundation
 import PlatformServices
-import PlatformWindows
 import WinSDK
 import XCTest
 @testable import WindowsClipboard
@@ -15,7 +14,7 @@ final class KeyboardTests: XCTestCase {
         let input = Platform.current.input
         let language = try XCTUnwrap(input.keyboardLanguage)
         XCTAssertTrue(input.keyboardLanguages.contains(language))
-        XCTAssertEqual(input.keyboardSelectionDidChange, WindowsKeyboardLanguages().keyboardSelectionDidChange)
+        XCTAssertEqual(input.keyboardSelectionDidChange, HostKeyboard.selectionDidChange)
     }
 
     func testTheWindowReportsAnotherLayout() throws {

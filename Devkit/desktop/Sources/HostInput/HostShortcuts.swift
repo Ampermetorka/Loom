@@ -1,25 +1,34 @@
 #if os(Linux) || os(Windows)
 import CLoomHost
+import Dispatch
 import PlatformServices
-import PlatformWindows
 
-package final class HostShortcuts: WindowsHookHost {
-    private static let receivers = HostReplies<WindowsHookEvent>()
+package final class HostShortcuts: DesktopShortcutMonitor {
+    private static let receivers = HostReplies<PlatformShortcutEvent>()
 
     package init() {}
 
-    package func installHooks(_ receive: @escaping (WindowsHookEvent) -> Void) -> PlatformObservation? {
-        let id = Self.receivers.add(receive)
-        let input = PlatformBlockObservation {
+    package func monitorShortcuts(_ handler: @escaping (PlatformShortcutEvent) -> Void) -> PlatformObservation? {
+        let id = Self.receivers.add(handler)
+        let observation = PlatformBlockObservation {
             Self.receivers.remove(id)
             loom_shortcuts_stop(id)
         }
-        let started = loom_shortcuts_start(id, { HostShortcuts.receivers.send($0, .keyboard(virtualKey: $1, scanCode: $2, flags: $3)) },
-                                           { HostShortcuts.receivers.send($0, .mouse(message: $1, data: $2)) })
-        return started ? input : nil
+        return loom_shortcuts_observe(id) { id, kind, code, flags in
+            DispatchQueue.main.async { HostShortcuts.receivers.send(id, HostShortcuts.event(kind, code, flags)) }
+            loom_host_signal()
+        } ? observation : nil
     }
 
-    package func scanCode(forVirtualKey virtualKey: UInt32) -> UInt32 { loom_shortcuts_scan_code(virtualKey) }
-    package func isKeyDown(_ virtualKey: UInt32) -> Bool { loom_shortcuts_key_down(virtualKey) }
+    private static func event(_ kind: UInt32, _ code: UInt32, _ flags: UInt32) -> PlatformShortcutEvent {
+        switch kind {
+        case 1, 2: return .keyDown(UInt16(code), isRepeat: kind == 2)
+        case 3: return .keyUp(UInt16(code))
+        case 4: return .mouseDown(Int(code))
+        case 5: return .mouseUp(Int(code))
+        case 6, 7: return .modifierChanged(keyCode: UInt16(code), flags: UInt(flags), isPressed: kind == 6)
+        default: return .interrupted
+        }
+    }
 }
 #endif
