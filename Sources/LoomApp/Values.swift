@@ -11,6 +11,7 @@ import LoomCore
 @_exported import struct LoomCore.LoomCompilationFailure
 @_exported import struct LoomCore.LoomCompletionHints
 @_exported import struct LoomCore.LoomComponentContract
+@_exported import typealias LoomCore.LoomCurve
 @_exported import class LoomCore.LoomDebugSymbols
 @_exported import class LoomCore.LoomDocumentEvaluator
 @_exported import class LoomCore.LoomDocumentValue
