@@ -10499,6 +10499,43 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_bar_a_host_drags_is_a_live_scroll() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(
+            r#"
+            state live = ""
+            on liveScroll(phase, y, id) { live += phase + ":" + str(round(y)) + "," }
+            ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight().id("feed")
+        "#,
+        );
+        let surface = [Int(200), Int(200), Double(0.), Int(1), Int(1), Int(4096), Null, Int(1)];
+        requested(id, &[Text("render"), List(&surface), List(&[])]);
+        let send = |y: f64, event: &[Input<'_>]| {
+            let packet = [List(&surface), List(&[]), List(&[Double(195.), Double(y), Int(0), Bool(true)]), List(&[List(event)])];
+            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+        };
+        let (x, top, low) = (Double(195.), Double(10.), Double(60.));
+        for (press, end) in [
+            (&[Int(28), x, top][..], &[Int(1), x, low, Null, Bool(false)][..]),
+            (&[Int(0), x, top, Int(1)], &[Int(7)]),
+        ] {
+            let before = slot(id, 0);
+            send(10., press);
+            assert_eq!(slot(id, 0), before);
+            send(60., &[Int(6), x, low, Int(3)]);
+            let moved = slot(id, 0)[before.len()..].to_owned();
+            let y = moved.strip_prefix("began:0,changed:").and_then(|y| y.strip_suffix(',')).unwrap().to_owned();
+            assert!(y.parse::<f64>().unwrap() > 200.);
+            send(60., &[Int(6), x, top, Int(3)]);
+            send(10., end);
+            assert_eq!(slot(id, 0), format!("{before}began:0,changed:{y},changed:0,ended:0,"));
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn hosted_live_scroll_reports_and_ends_on_cancel_scroll_and_host_window_input_flag() {
         use Input::{Bool, Double, Int, List, Null, Text};
 

@@ -5726,7 +5726,7 @@ impl<'doc> Page<'doc> {
             if let Some(step) = pager_step {
                 changed |= self.apply_pager_step(step, surface, host)?;
             }
-            if !live_scrolls.is_empty() || live_cancelled {
+            if !live_scrolls.is_empty() || live_cancelled || self.has_released_bar() {
                 changed |= Session::project_with(self, |page| &mut page.session, |page| {
                     page.process_live_scrolls(&live_scrolls, live_cancelled, surface, host)
                 })?;
