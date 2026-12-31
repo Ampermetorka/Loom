@@ -549,8 +549,19 @@ impl ParticleBody {
             }
         }
         if self.kind == ParticleKind::Soft && self.collapsed_or_tangled() {
+            let mut shift = V3::ZERO;
+            if self.grab.is_some() {
+                for i in 0..n {
+                    shift += (self.positions[i] - self.previous[i]) / n as f32;
+                }
+                for _ in 0..2 {
+                    for &p in &self.previous {
+                        shift = project(p + shift, p, self.radius) - p;
+                    }
+                }
+            }
             for i in 0..n {
-                self.positions[i] = self.previous[i];
+                self.positions[i] = self.previous[i] + shift;
             }
         }
         let mut speed_squared: f32 = 0.0;

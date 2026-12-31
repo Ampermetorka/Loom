@@ -1102,6 +1102,41 @@ fn pressure_keeps_area_and_volume_also_after_a_drag() {
 }
 
 #[test]
+fn a_soft_body_follows_a_grab_through_its_middle_and_stops_at_a_wall() {
+    let cases = [
+        (false, V3::new(98.0, 98.0, 0.0), 0.06, 0.62, 0.7, 620.0),
+        (false, V3::new(98.0, 98.0, 0.0), 5.0, 0.42, 0.35, 620.0),
+        (true, V3::new(1.6, 1.5, 1.6), 0.8, 0.52, 0.65, 9.8),
+    ];
+    for (is_3d, size, compressibility, minimum_measure, stiffness, gravity) in cases {
+        for wall in [-10.0, -2.0] {
+            let mut body = ParticleBody::from_spec(ParticleBodySpec {
+                is_3d,
+                compressibility,
+                minimum_measure,
+                stiffness,
+                ..ParticleBodySpec::new(ParticleKind::Soft, V3::ZERO, size, 24)
+            });
+            let edge = V3::new(size.x * 0.5, 0.0, 0.0);
+            assert!(body.begin_grab(edge, f32::MAX).is_some());
+            body.update_grab(Some(V3::new(size.x * -2.5, 0.0, 0.0)));
+            let wall = size.x * wall;
+            for _ in 0..240 {
+                body.step_with(
+                    V3::new(0.0, gravity, 0.0),
+                    |_, _| V3::ZERO,
+                    |p, _, _| V3::new(p.x.max(wall), p.y, p.z),
+                );
+                assert!(body.positions.iter().all(|p| p.x >= wall));
+                assert!(body.measure() > body.rest_measure * 0.08);
+            }
+            let x = body.center().x / size.x;
+            assert!((-3.2..-1.1).contains(&x), "{is_3d} {compressibility} {wall} {x}");
+        }
+    }
+}
+
+#[test]
 fn ropes_chains_and_cloth_tear_and_stay_finite() {
     for kind in [ParticleKind::Rope, ParticleKind::Chain, ParticleKind::Cloth] {
         let mut body = ParticleBody::from_spec(ParticleBodySpec {

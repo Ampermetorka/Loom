@@ -526,6 +526,23 @@ mod tests {
         });
     }
 
+    #[test]
+    fn the_bubble_of_the_gallery_follows_a_fast_pointer_across_its_middle() {
+        let source = include_str!("../../../../Tests/Fixtures/gallery/physics-soft-cloth-3d/page.loom");
+        open(source, [400., 318.], |scene, run| {
+            let from = body(scene, "bubble").body.center();
+            let start = from + V3::new(-0.6, 0., 5.);
+            let forward = [0., 0., -1.];
+            let limit = scene.driver.scene.bodies().reach(start.to_array(), forward);
+            assert_eq!(scene.driver.deformables.grab(start.to_array(), forward, limit), Some(true));
+            let end = start + V3::new(3., 0.5, 0.);
+            assert_eq!(scene.driver.deformables.pull(Some((end.to_array(), forward))), Some(true));
+            run(scene, 60);
+            let moved = body(scene, "bubble").body.center() - from;
+            assert!(moved.x > 1.5, "{moved:?}");
+        });
+    }
+
     const SHELF: &str = r#"Scene3D(gravity: [0, 0, 0], camera: .ortho(size: 10, position: [0, 0, 10], target: [0, 0, 0])) {
         Mesh(.sphere).size(1).position([-3, 0, 0]).body3d(.soft, drag: true).id("bubble")
         Mesh(.sphere).size(1).position([-3, 0, -2]).body3d(.soft, drag: true).id("behind")
