@@ -2157,6 +2157,7 @@ dependencies = [
  "log",
  "loom-bridge",
  "loom-render",
+ "loom-strings",
  "loom_media",
  "lyon_path",
  "raw-window-handle",
