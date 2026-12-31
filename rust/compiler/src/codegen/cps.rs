@@ -436,6 +436,10 @@ impl Codegen<'_> {
                     let declared = &self.linked_type(declared, &scope);
                     if let Some(declared) = declared {
                         self.validate_type(declared, Some(*loc), &Default::default())?;
+                        if self.file.function_types.contains_key(&self.symbol(function, scope.module())) {
+                            let call = Ast::Call(function.clone(), args.clone(), *call_loc);
+                            self.require_type(&call, declared, &scope, Some(*loc), 0)?;
+                        }
                     }
                     if args.iter().any(contains_await) || timeout.as_deref().is_some_and(contains_await) {
                         let (pre, args, timeout) = self.lower_await_arguments(args, timeout.as_deref())?;
@@ -548,9 +552,7 @@ impl Codegen<'_> {
                     let declared = &self.linked_type(declared, &scope);
                     if let Some(declared) = declared {
                         self.validate_type(declared, Some(*loc), &Default::default())?;
-                        if !contains_await(value) {
-                            self.require_type(value, declared, &scope, Some(*loc), 0)?;
-                        }
+                        self.require_type(value, declared, &scope, Some(*loc), 0)?;
                     }
                     if let Some((expression, closure_scope)) = self.closure(value, &scope) {
                         if *mutable {
