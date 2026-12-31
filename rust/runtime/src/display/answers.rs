@@ -324,9 +324,26 @@ fn glass_answers(session: &Session<'_>, instance: u32) -> Result<(bool, bool)> {
     Ok((is_glass, is_glass && fields.input("ancestorPress")?.truthy()))
 }
 
-fn is_busy(session: &Session<'_>, instance: u32) -> Result<bool> {
-    let busy = properties(session, instance).iter().rfind(|prop| prop.key == key::BUSY);
-    busy.map_or(Ok(false), |prop| session.values().truth(prop.value))
+fn is_busy_or_invisible(session: &Session<'_>, instance: u32) -> Result<bool> {
+    let values = session.values();
+    let mut busy = None;
+    let mut invisible = None;
+    for prop in properties(session, instance).iter().rev() {
+        match prop.key {
+            key::BUSY if busy.is_none() => busy = Some(values.truth(prop.value)?),
+            super::paint::key::OPACITY if invisible.is_none() => {
+                invisible = Some(values.double(prop.value).is_some_and(|n| n.is_finite() && n <= 0.));
+            }
+            _ => {}
+        }
+        if busy == Some(true) || invisible == Some(true) {
+            return Ok(true);
+        }
+        if busy.is_some() && invisible.is_some() {
+            break;
+        }
+    }
+    Ok(false)
 }
 
 impl PageLayout {
@@ -375,7 +392,8 @@ impl PageLayout {
         let mut at = e;
         while at != NIL {
             let instance = self.instance_of(at);
-            style.is_blocked |= is_busy(session, instance)?;
+            style.is_blocked |= self.layout.tree.style(at).has(crate::layout::style::flag::HIDDEN)
+                || is_busy_or_invisible(session, instance)?;
             at = self.layout.tree.n(at).parent;
         }
         let values = session.values();

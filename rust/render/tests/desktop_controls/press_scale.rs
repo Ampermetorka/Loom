@@ -436,3 +436,23 @@ fn a_late_view_joins_the_media_timeline_only_with_since() {
     at(&mut screen, 3., 0.);
     at(&mut screen, 3.25, 50.);
 }
+
+#[test]
+fn a_press_scale_is_reset_when_the_view_or_its_parent_is_hidden() {
+    let mut seen = Vec::new();
+    for (suffix, parent) in [(".hidden(off)", ""), ("", ".hidden(off)"), (".opacity(off ? 0 : 1)", ""), ("", ".opacity(off ? 0 : 1)")] {
+        let mut screen = open(&format!(r#"
+state off = false
+ZStack {{ {} }}{parent}
+"#, button(&format!(".onTap {{ emit(\"tap\") }}{suffix}"))));
+        screen.hold_face();
+        screen.scales_to(1., 0.5);
+        screen.set("off", Input::Bool(true));
+        screen.frame_at(1.1);
+        screen.frame_at(2.);
+        screen.set("off", Input::Bool(false));
+        seen.push(screen.scale_at(3.));
+        screen.free_face();
+    }
+    assert_eq!(seen, [1.;4]);
+}
