@@ -140,7 +140,7 @@ fn recorded_typing_stays_in_its_text() {
 }
 
 fn run(text: &str) -> Vec<Run> {
-    vec![Run { text: text.into(), attribute: Attribute::default() }]
+    vec![Run { text: text.into(), number: 0 }]
 }
 
 fn block(id: &str, kind: Kind) -> Block {
@@ -254,16 +254,14 @@ fn every_kind_of_block_reads_back_what_was_written() {
             "runs":[{{"attributes":{attributes},"text":"go"}}]}}}}"#
         ))
     };
-    let marks = |block: &Block| match &block.kind {
-        Kind::Paragraph(paragraph) => paragraph.runs[0].attribute,
+    let number = |block: &Block| match &block.kind {
+        Kind::Paragraph(paragraph) => paragraph.runs[0].number,
         _ => panic!("a paragraph"),
     };
     let plain = format.read(&paragraph_with("{}"));
-    assert_eq!(marks(&plain), Attribute::default());
     let link = format.read(&paragraph_with(r#"{"link":"https://t.me","inlineCode":false}"#));
-    assert_eq!(marks(&link), Attribute { number: 1, indivisible: false, code: false, link: true });
     let emoji = format.read(&paragraph_with(r#"{"emoji":{"id":"1"},"inlineCode":true}"#));
-    assert_eq!(marks(&emoji), Attribute { number: 2, indivisible: true, code: true, link: false });
+    assert_eq!([number(&plain), number(&link), number(&emoji)], [0, 1, 2]);
     for block in every_kind().blocks.iter().chain([&plain, &link, &emoji]) {
         let written = format.write(block);
         assert_eq!(&format.read(&written), block, "{}", block.id.0);

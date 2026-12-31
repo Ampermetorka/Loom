@@ -7,7 +7,9 @@ license = "MIT"
 publish = false
 
 [dependencies]
+loom-runtime = { path = "../runtime" }
 loom-strings = { path = "../strings" }
+loom-text-tools = { path = "../text-tools" }
 
 [dev-dependencies]
 loom-compiler = { path = "../compiler" }

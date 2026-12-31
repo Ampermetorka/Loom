@@ -118,7 +118,9 @@ name = "loom-editor-blocks"
 version = "0.1.0"
 dependencies = [
  "loom-compiler",
+ "loom-runtime",
  "loom-strings",
+ "loom-text-tools",
 ]
 
 [[package]]

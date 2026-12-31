@@ -2,11 +2,20 @@
 //! whole document, as `nodeStart`, `textStart` and `textLength` of the Swift editor do.
 #![forbid(unsafe_code)]
 
+mod editor;
 mod model;
+mod numbers;
+mod places;
 mod positions;
+mod runs;
+mod tree;
+mod typing;
+
+pub use editor::{Command, Editor};
 
 pub use model::{
-    Alignment, Attribute, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind,
-    List, Marker, Media, MediaKind, Paragraph, ParagraphFormat, Row, Run, Style, Table, VerticalAlignment,
+    Alignment, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind, List, Marker,
+    Media, MediaKind, Paragraph, ParagraphFormat, Row, Run, Style, Table, VerticalAlignment,
 };
+pub use numbers::{Attribute, EmptyTexts, Numbers};
 pub use positions::{Field, Region, length};

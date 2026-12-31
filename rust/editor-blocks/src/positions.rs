@@ -54,7 +54,7 @@ impl Block {
         }
     }
 
-    fn regions<'a, T>(&'a self, node: usize, visit: &mut impl FnMut(Region<'a>) -> Option<T>) -> Option<T> {
+    pub(crate) fn regions<'a, T>(&'a self, node: usize, visit: &mut impl FnMut(Region<'a>) -> Option<T>) -> Option<T> {
         let mut text = |field, start, length| visit(Region { id: &self.id, field, start, length });
         match &self.kind {
             Kind::Paragraph(paragraph) => text(Field::Text, node, length(&paragraph.runs)),

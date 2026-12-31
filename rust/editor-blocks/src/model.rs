@@ -1,18 +1,10 @@
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub String);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Attribute {
-    pub number: u32,
-    pub indivisible: bool,
-    pub code: bool,
-    pub link: bool,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub text: String,
-    pub attribute: Attribute,
+    pub number: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

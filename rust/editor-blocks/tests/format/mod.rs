@@ -113,7 +113,7 @@ pub struct Format {
 }
 
 impl Format {
-    fn number_of(&mut self, value: &Value) -> u32 {
+    pub fn number_of(&mut self, value: &Value) -> u32 {
         let found = self.values.iter().position(|known| known == value);
         found.unwrap_or_else(|| {
             self.values.push(value.clone());
@@ -121,17 +121,13 @@ impl Format {
         }) as u32
     }
 
-    fn value_of(&self, number: u32) -> Value {
-        self.values[number as usize].clone()
+    #[allow(dead_code)]
+    pub fn count(&self) -> u32 {
+        self.values.len() as u32
     }
 
-    fn attribute(&mut self, value: &Value) -> Attribute {
-        Attribute {
-            number: self.number_of(value),
-            indivisible: ["emoji", "formula", "button"].iter().any(|key| optional(value, key).is_some()),
-            code: optional(value, "inlineCode").is_some_and(flag),
-            link: optional(value, "link").is_some(),
-        }
+    pub fn value_of(&self, number: u32) -> Value {
+        self.values[number as usize].clone()
     }
 
     fn read_runs(&mut self, value: &Value) -> Vec<Run> {
@@ -139,15 +135,13 @@ impl Format {
             .iter()
             .map(|run| Run {
                 text: string(field(run, "text")).into(),
-                attribute: self.attribute(field(run, "attributes")),
+                number: self.number_of(field(run, "attributes")),
             })
             .collect()
     }
 
     fn write_runs(&self, runs: &[Run]) -> Value {
-        array(runs, |run| {
-            object([("attributes", Some(self.value_of(run.attribute.number))), ("text", Some(text(&run.text)))])
-        })
+        array(runs, |run| object([("attributes", Some(self.value_of(run.number))), ("text", Some(text(&run.text)))]))
     }
 
     pub fn read_blocks(&mut self, value: &Value) -> Vec<Block> {
