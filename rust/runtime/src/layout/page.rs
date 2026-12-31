@@ -2089,12 +2089,15 @@ impl PageLayout {
             }
             let mut known = self.facts.remove(&id);
             let edits = session.row_edits(id)?;
-            let (edit, covering) = edits.unzip();
+            let (edit, covering, parts) = match edits {
+                Some((edit, covering, parts)) => (Some(edit), Some(covering), Some(parts)),
+                None => (None, None, None),
+            };
             let in_place = session.is_edited_in_place(id);
             if let Some(known) = &mut known {
                 let steady = session.environment_revision() <= known.revision;
                 let changed = session.follow_facts(
-                    id, &mut known.facts, covering.filter(|_| steady), &mut known.previous_heights,
+                    id, &mut known.facts, parts.filter(|_| steady), &mut known.previous_heights,
                 )?;
                 known.revision = revision;
                 let mut keeps_rows = in_place

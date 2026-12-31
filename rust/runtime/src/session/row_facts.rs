@@ -18,6 +18,7 @@ pub struct RowFacts {
     pub sticky: Vec<usize>,
     pub sticky_nodes: Vec<u32>,
     pub fixed: bool,
+    fixed_rows: Vec<usize>,
     pub linked: bool,
     watched: u64,
 }
@@ -27,7 +28,7 @@ fn height_hint(value: Option<f64>) -> f64 {
 }
 
 impl RowFacts {
-    fn follow(&mut self, edit: Edit, news: Self) -> bool {
+    fn follow(&mut self, edit: Edit, news: &mut Self) -> bool {
         let old = edit.start..edit.old_end;
         let moved = edit.old_end != edit.new_end;
         let through = edit.old_end;
@@ -35,7 +36,11 @@ impl RowFacts {
         let mut changed = moved
             || self.keys[old.start..through] != news.keys
             || !self.heights.is_empty() && self.heights[old.start..through] != news.heights;
-        for (known, news) in [(&mut self.sections, &news.sections), (&mut self.sticky, &news.sticky)] {
+        for (known, news) in [
+            (&mut self.sections, &mut news.sections),
+            (&mut self.sticky, &mut news.sticky),
+            (&mut self.fixed_rows, &mut news.fixed_rows),
+        ] {
             let from = known.partition_point(|&row| row < old.start);
             let to = known.partition_point(|&row| row < through);
             changed |= known[from..to] != news[..];
@@ -47,21 +52,20 @@ impl RowFacts {
             if known[from..to] != news[..] {
                 known.splice(from..to, news.iter().copied());
             }
+            news.clear();
         }
         if grown > through - old.start {
             crate::values::room(&mut self.keys, grown - (through - old.start));
         }
-        self.keys.splice(old.start..through, news.keys);
+        self.keys.splice(old.start..through, news.keys.drain(..));
         if !self.heights.is_empty() || !news.heights.is_empty() {
             if news.heights.len() > through - old.start {
                 crate::values::room(&mut self.heights, news.heights.len() - (through - old.start));
             }
-            self.heights.splice(old.start..through, news.heights);
+            self.heights.splice(old.start..through, news.heights.drain(..));
         }
         debug_assert_eq!(self.keys.len(), old.start + grown + kept);
-        changed |= self.fixed != (self.fixed || news.fixed);
-        self.fixed |= news.fixed;
-        self.linked = news.linked;
+        self.fixed = !self.fixed_rows.is_empty();
         changed
     }
 }
@@ -1068,7 +1072,7 @@ impl Turn<'_, '_> {
             return Ok(());
         }
         let (kind, _) = self.header(header_plan, &mut row)?;
-        if kind == 3 { facts.fixed = true; }
+        if kind == 3 { facts.fixed_rows.push(index as usize); }
         if kind >= 2 { facts.sticky.push(index as usize); }
         if kind != 0 { facts.sections.push(index as usize); }
         Ok(())
@@ -1274,7 +1278,7 @@ impl Turn<'_, '_> {
                     };
                     if branch {
                         if let Some(fixed) = const_sticky {
-                            facts.fixed |= fixed;
+                            if fixed { facts.fixed_rows.push(index as usize); }
                             facts.sticky.push(index as usize);
                             facts.sections.push(index as usize);
                             1 + 2 + before_skips + 1 + cond_cost + 1
@@ -1296,7 +1300,9 @@ impl Turn<'_, '_> {
                             let mut found = Header::default();
                             self.run_header_step(header_plan, then_step, &mut row, &mut found)?;
                             if let Some(value) = found.sticky.filter(|_| found.sticks) {
-                                facts.fixed |= matches!(value, Value::String(id) if self.values().string(id)? == "fixed");
+                                if matches!(value, Value::String(id) if self.values().string(id)? == "fixed") {
+                                    facts.fixed_rows.push(index as usize);
+                                }
                                 facts.sticky.push(index as usize);
                                 facts.sections.push(index as usize);
                                 0
@@ -1638,7 +1644,7 @@ impl Turn<'_, '_> {
                     };
                     if branch {
                         if let Some(fixed) = const_sticky {
-                            facts.fixed |= fixed;
+                            if fixed { facts.fixed_rows.push(index as usize); }
                             facts.sticky.push(index as usize);
                             facts.sections.push(index as usize);
                             1 + 2 + before_skips + 1 + cond_cost + 1
@@ -1660,7 +1666,9 @@ impl Turn<'_, '_> {
                             let mut found = Header::default();
                             self.run_header_step(header_plan, then_step, &mut row, &mut found)?;
                             if let Some(value) = found.sticky.filter(|_| found.sticks) {
-                                facts.fixed |= matches!(value, Value::String(id) if self.values().string(id)? == "fixed");
+                                if matches!(value, Value::String(id) if self.values().string(id)? == "fixed") {
+                                    facts.fixed_rows.push(index as usize);
+                                }
                                 facts.sticky.push(index as usize);
                                 facts.sections.push(index as usize);
                                 0
@@ -1761,10 +1769,8 @@ impl Session<'_> {
 
     pub fn row_facts(&mut self, id: InstanceId) -> Result<RowFacts> {
         let mut facts = RowFacts::default();
-        let pending = self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?.pending_touched.take();
-        let result = self.follow_facts(id, &mut facts, None, &mut PreviousHints::new());
-        self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?.pending_touched = pending;
-        result.map(|_| facts)
+        self.follow_facts(id, &mut facts, None, &mut PreviousHints::new())?;
+        Ok(facts)
     }
 
     fn watched(&self, reads: &[(SlotId, Vec<StringId>)]) -> Result<u64> {
@@ -1790,12 +1796,11 @@ impl Session<'_> {
         &mut self,
         id: InstanceId,
         known: &mut RowFacts,
-        edit: Option<Edit>,
+        parts: Option<row_edit::Parts>,
         previous_heights: &mut PreviousHints,
     ) -> Result<bool> {
-        let list = self.frame.lists.get_mut(&id).ok_or(Error::InvalidReference)?;
+        let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
         let (count, items, list_instance) = (list.count, list.items, list.instance);
-        let pending_touched = list.pending_touched.take();
         let instance = &self.frame.instances[list_instance as usize];
         let node = *self
             .document
@@ -1823,173 +1828,42 @@ impl Session<'_> {
         let ties = &header_plan.ties;
         facts.watched = self.watched(&ties.reads)?;
         facts.linked = ties.before.is_none_or(|slot| self.frame.slots.get(slot.0 as usize) == Some(&items));
-        let edit = edit.filter(|edit| {
-            let sticks = known.sticky.partition_point(|&row| row < edit.start)
-                != known.sticky.partition_point(|&row| row <= edit.old_end);
+        let parts = parts.filter(|parts| {
+            let (before, now) = parts.edits.iter().fold((known.keys.len(), count as usize), |(before, now), edit| {
+                (before + edit.new_end, now + edit.old_end)
+            });
             !ties.free
                 && known.linked
                 && facts.linked
                 && known.watched == facts.watched
-                && (!ties.place || edit.old_end == edit.new_end)
-                && !(known.fixed && sticks)
-                && known.keys.len() + edit.new_end == count as usize + edit.old_end
+                && (!ties.place || known.keys.len() == count as usize)
+                && before == now
         });
-        if edit.is_some_and(|e| !e.is_nothing())
+        let touched = parts.as_ref().is_some_and(|parts| parts.touched);
+        let edits = parts.map(|parts| parts.joined(ties.place, ties.before.is_some(), count as usize));
+        if edits.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(false);
+        }
+        if edits.is_some()
             && let PreviousHints::Changes(changes) = previous_heights
             && !changes.is_empty()
         {
             previous_heights.refresh(&mut known.heights.clone());
         }
-        if let (Some(edit), Some(mut touched)) = (edit, pending_touched)
-            && edit.old_end == edit.new_end
-            && known.keys.len() == count as usize
-            && (height.is_none() || known.heights.len() == count as usize)
-        {
-            if edit.is_nothing() || touched.is_empty() {
-                return Ok(false);
-            }
-            if ties.before.is_some() {
-                let extra: Vec<u32> = touched
-                    .iter()
-                    .filter_map(|&i| (i + 1 < count).then_some(i + 1))
-                    .collect();
-                touched.extend(extra);
-                touched.sort_unstable();
-                touched.dedup();
-            }
-            let needs_scope = header_plan.needs_scope
-                || key_plan.needs_scope()
-                || height.is_some_and(FastExpr::needs_scope);
-            let mut scope = if needs_scope {
-                instance_locals
-                    .slice(&self.frame.locals)
-                    .ok_or(Error::InvalidReference)?
-                    .to_vec()
-            } else {
-                Vec::new()
-            };
-            let mut saved_outer = Vec::new();
-            let mark = self.frame.arena.mark();
-            let mut changed = false;
-            let result = self.with_turn(|turn| {
-                for &index in &touched {
-                    let idx = index as usize;
-                    if idx >= count as usize {
-                        continue;
-                    }
-                    turn.state.reads.clear();
-                    turn.budget.charge(1)?;
-                    let item = if let Value::List(range) = items {
-                        *turn
-                            .values()
-                            .list(range)?
-                            .get(idx)
-                            .ok_or(Error::InvalidReference)?
-                    } else {
-                        Value::Int(i64::from(index))
-                    };
-                    let mut row = RowCursor {
-                        node_locals: node.locals as usize,
-                        index,
-                        item,
-                        scope: &mut scope,
-                        scope_ready: false,
-                        saved_outer: &mut saved_outer,
-                    };
-                    if needs_scope {
-                        row.ensure_scope();
-                    }
-                    let key = if key_uses_item_directly {
-                        item
-                    } else {
-                        turn.eval_fast(key_plan, &mut row)?
-                    };
-                    let fp = if let Value::Int(v) = key {
-                        crate::layout::page::fingerprint_int(v)
-                    } else {
-                        crate::layout::page::fingerprint(turn.values(), key)?
-                    };
-                    if known.keys[idx] != fp {
-                        known.keys[idx] = fp;
-                        changed = true;
-                    }
-                    if let Some(height) = height {
-                        let value = turn.eval_fast(height, &mut row)?;
-                        let h = height_hint(turn.values().double(value));
-                        if known.heights[idx] != h {
-                            if let PreviousHints::Changes(changes) = previous_heights {
-                                changes.push(HintChange::Row(idx, known.heights[idx]));
-                            }
-                            known.heights[idx] = h;
-                            changed = true;
-                        }
-                    }
-                    if !header_plan.has_headed {
-                        continue;
-                    }
-                    let mut found = Header::default();
-                    turn.run_header_children(
-                        &header_plan,
-                        header_plan.roots.clone(),
-                        &mut row,
-                        &mut found,
-                    )?;
-                    let mut is_sticky = false;
-                    let mut is_section = false;
-                    if let Some(value) = found.sticky.filter(|_| found.sticks) {
-                        let is_fixed = matches!(value, Value::String(id) if turn.values().string(id)? == "fixed");
-                        if is_fixed && !known.fixed {
-                            known.fixed = true;
-                            changed = true;
-                        }
-                        is_sticky = true;
-                        is_section = true;
-                    } else if let Some(value) = found.section
-                        && turn.values().truth(value)?
-                    {
-                        is_section = true;
-                    }
-                    for (list, want) in [(&mut known.sticky, is_sticky), (&mut known.sections, is_section)] {
-                        match (list.binary_search(&idx), want) {
-                            (Ok(_), true) | (Err(_), false) => {}
-                            (Ok(pos), false) => {
-                                list.remove(pos);
-                                changed = true;
-                            }
-                            (Err(pos), true) => {
-                                list.insert(pos, idx);
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-                Ok(())
-            });
-            self.frame.arena.rewind(mark);
-            result?;
-            known.linked = facts.linked;
-            return Ok(changed);
-        }
-        if edit.is_some_and(Edit::is_nothing) {
-            return Ok(false);
-        }
-        let edit = edit.map(|mut edit| {
-            if ties.before.is_some() && edit.new_end < count as usize {
-                edit.old_end += 1;
-                edit.new_end += 1;
-            }
-            edit
-        });
-        let rows = match edit {
-            Some(edit) => edit.start as u32..edit.new_end as u32,
-            None => 0..count,
+        let covering = edits.iter().flatten().copied().reduce(Edit::compose);
+        let old_heights = match covering {
+            Some(edit) if height.is_some() => known.heights[edit.start..edit.old_end].to_vec(),
+            _ => Vec::new(),
         };
-        if edit.is_none() && known.keys.is_empty() {
+        let whole = [Edit { start: 0, old_end: 0, new_end: count as usize }];
+        let steps = edits.as_deref().unwrap_or(&whole);
+        let rows = steps.iter().map(|edit| edit.new_end - edit.start).max().unwrap_or(0);
+        if edits.is_none() && known.keys.is_empty() {
             facts.keys = std::mem::take(&mut known.keys);
         }
-        facts.keys.reserve_exact(rows.len());
+        facts.keys.reserve_exact(rows);
         if height.is_some() {
-            facts.heights.reserve_exact(rows.len());
+            facts.heights.reserve_exact(rows);
         }
         let fast_header = if height.is_none()
             && !key_uses_item_directly
@@ -2009,71 +1883,79 @@ impl Session<'_> {
             .to_vec();
         let mut saved_outer = Vec::new();
         let mark = self.frame.arena.mark();
+        let mut changed = false;
         let result = self.with_turn(|turn| {
-            if let (Some(fast_header), Value::List(list_range), FastExpr::ItemField(key_field, _)) =
-                (fast_header, items, key_plan)
-            {
-                return turn.run_fast_facts(
-                    list_range,
-                    rows,
-                    key_field,
-                    fast_header,
-                    node.locals as usize,
-                    key_plan,
-                    &header_plan,
-                    &mut scope,
-                    &mut saved_outer,
-                    &mut facts,
-                );
-            }
-            for index in rows {
-                let item = if let Value::List(range) = items {
-                    *turn
-                        .values()
-                        .list(range)?
-                        .get(index as usize)
-                        .ok_or(Error::InvalidReference)?
+            for &edit in steps {
+                let rows = edit.start as u32..edit.new_end as u32;
+                if let (Some(fast_header), Value::List(list_range), FastExpr::ItemField(key_field, _)) =
+                    (fast_header, items, key_plan)
+                {
+                    turn.run_fast_facts(
+                        list_range,
+                        rows,
+                        key_field,
+                        fast_header,
+                        node.locals as usize,
+                        key_plan,
+                        &header_plan,
+                        &mut scope,
+                        &mut saved_outer,
+                        &mut facts,
+                    )?;
                 } else {
-                    Value::Int(i64::from(index))
-                };
-                turn.eval_general_row(
-                    index,
-                    item,
-                    node.locals as usize,
-                    needs_scope,
-                    key_uses_item_directly,
-                    key_plan,
-                    height,
-                    &header_plan,
-                    &mut scope,
-                    &mut saved_outer,
-                    &mut facts,
-                )?;
+                    for index in rows {
+                        let item = if let Value::List(range) = items {
+                            *turn
+                                .values()
+                                .list(range)?
+                                .get(index as usize)
+                                .ok_or(Error::InvalidReference)?
+                        } else {
+                            Value::Int(i64::from(index))
+                        };
+                        turn.eval_general_row(
+                            index,
+                            item,
+                            node.locals as usize,
+                            needs_scope,
+                            key_uses_item_directly,
+                            key_plan,
+                            height,
+                            &header_plan,
+                            &mut scope,
+                            &mut saved_outer,
+                            &mut facts,
+                        )?;
+                    }
+                }
+                if covering.is_some() {
+                    changed |= known.follow(edit, &mut facts);
+                }
             }
             Ok(())
         });
         self.frame.arena.rewind(mark);
         result?;
-        Ok(match edit {
-            Some(edit) => {
-                if height.is_some() && let PreviousHints::Changes(changes) = previous_heights {
-                    let old = &known.heights[edit.start..edit.old_end];
-                    if old != facts.heights {
-                        changes.push(HintChange::Range(edit, old.to_vec()));
-                    }
-                }
-                known.follow(edit, facts)
+        let Some(covering) = covering else {
+            facts.fixed = !facts.fixed_rows.is_empty();
+            (known.linked, known.watched) = (facts.linked, facts.watched);
+            let changed = *known != facts;
+            if changed && height.is_some() {
+                previous_heights.refresh(&mut known.heights);
             }
-            None => {
-                (known.linked, known.watched) = (facts.linked, facts.watched);
-                let changed = *known != facts;
-                if changed && height.is_some() {
-                    previous_heights.refresh(&mut known.heights);
-                }
-                *known = facts;
-                changed
+            *known = facts;
+            return Ok(changed);
+        };
+        if height.is_some() && let PreviousHints::Changes(changes) = previous_heights {
+            let now = &known.heights[covering.start..covering.new_end];
+            if touched {
+                let rows = (covering.start..).zip(old_heights).zip(now);
+                changes.extend(rows.filter(|((_, old), now)| old != *now).map(|((row, old), _)| HintChange::Row(row, old)));
+            } else if old_heights != now {
+                changes.push(HintChange::Range(covering, old_heights));
             }
-        })
+        }
+        Ok(changed)
     }
 }
 

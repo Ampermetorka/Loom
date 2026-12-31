@@ -694,9 +694,7 @@ fn merge_pending_edit(
     } else {
         prev.0.compose(next.0)
     };
-    let touched = if cov.old_end == cov.new_end
-        && let (Some(mut a), Some(b)) = (prev_touched, next_touched)
-    {
+    let touched = if let (Some(mut a), Some(b)) = (prev_touched, next_touched) {
         a.extend(b);
         a.sort_unstable();
         a.dedup();
@@ -1902,7 +1900,7 @@ impl Session<'_> {
                             old_end: old_len,
                             new_end: new_len,
                         };
-                        (Some((e, e)), None, None)
+                        (Some((e, e)), Some(touched), None)
                     } else if let (Some(&first_t), Some(&last_t)) = (touched.first(), touched.last())
                         && first_t > 0
                         && (last_t as usize) + 1 < old_len
@@ -1917,14 +1915,14 @@ impl Session<'_> {
                             old_end: old_len,
                             new_end: new_len,
                         };
-                        (Some((e, cov)), None, None)
+                        (Some((e, cov)), Some(touched), None)
                     } else if in_place_list && let Some(&first_t) = touched.first() {
                         let e = Edit {
                             start: first_t as usize,
                             old_end: old_len,
                             new_end: new_len,
                         };
-                        (Some((e, e)), None, None)
+                        (Some((e, e)), Some(touched), None)
                     } else {
                         (None, None, None)
                     }
