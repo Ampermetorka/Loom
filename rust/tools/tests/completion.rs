@@ -650,6 +650,26 @@ fn a_resolved_completion_has_its_documentation() {
 }
 
 #[test]
+fn a_completed_try_or_catch_keeps_its_block() {
+    let mut client = Client::new(Host::default());
+    for (source, expected) in [
+        ("Button(\"a\") { tr‸ }", "try {  } catch {  }"),
+        ("Button(\"a\") { tr‸ { print(1) } catch err { print(err) } }", "try"),
+        ("Button(\"a\") { try { print(1) } cat‸ err { print(err) } }", "catch"),
+        ("Button(\"a\") { try { print(1) } cat‸ { print(2) } }", "catch"),
+        ("Button(\"a\") { try { print(1) } cat‸ }", "catch {  }"),
+        ("Button(\"a\") { try { print(1) } cat‸\nwithAnimation { print(2) } }", "catch {  }"),
+    ] {
+        let answer = client.at_mark("completion", source);
+        let label = expected.split(' ').next();
+        let items = answer.field("items").as_list().unwrap();
+        let item = items.iter().find(|item| item.string("label") == label);
+        let found = item.and_then(|item| item.field("textEdit").string("newText"));
+        assert_eq!(found, Some(expected), "{source}");
+    }
+}
+
+#[test]
 fn wrong_arguments_end_the_server_with_code_2() {
     for arguments in [
         ["--unknown", "a"],
