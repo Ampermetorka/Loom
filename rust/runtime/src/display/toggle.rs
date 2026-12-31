@@ -165,7 +165,7 @@ impl Eased {
         if self.start.is_some_and(|start| time - start.1 >= ToggleDrag::LIFT) {
             self.start = None;
         }
-        if target != self.target {
+        if !eased || target != self.target {
             self.start = eased.then(|| (self.value(time), time));
         }
         self.target = target;
@@ -336,6 +336,20 @@ mod tests {
         assert_eq!(p.update(false, Some(1.1)), shown);
         assert_eq!(p.update(false, Some(3.)), (0., false));
         assert_eq!(p.update(true, None), (1., false));
+    }
+
+    #[test]
+    fn grabbing_a_switch_again_takes_over_its_returning_pull() {
+        for offset in [-2., 2.] {
+            let mut p = Position::new(false);
+            assert_eq!(p.hold(true, offset, Some(0.)).1, offset);
+            assert_eq!(p.hold(false, 0., Some(1.)).1, offset);
+            let returning = p.hold(false, 0., Some(1.1)).1;
+            assert!(returning.abs() > 0. && returning.abs() < offset.abs());
+            assert_eq!(p.hold(true, 0., Some(1.1)).1, 0.);
+            assert!(p.pull.start.is_none());
+            assert_eq!(p.hold(true, -offset, Some(1.15)).1, -offset);
+        }
     }
 
     #[test]
