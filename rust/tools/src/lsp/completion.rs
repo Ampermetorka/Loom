@@ -1389,6 +1389,11 @@ impl Data<'_> {
                 && enclosing_call(units, call.start - 1, true)
                     .is_some_and(|c| matches!(&*c.callee, "Physics" | "Scene3D"))
         };
+        let case = || {
+            let outer = enclosing_call(units, call.start.checked_sub(1)?, false)?;
+            let is_case = outer.callee == "material" || outer.label.as_deref() == Some("camera");
+            physics::case(&outer.callee, name).filter(|_| call.is_modifier && is_case)
+        };
         let local = owner.is_none().then(|| {
             let components = &mut symbols.components.iter();
             let component = components.find(|c| equal(&c.name, name));
@@ -1409,6 +1414,8 @@ impl Data<'_> {
                 parameters,
                 ..Entry::new(name, "enumCase", "Physics", signature, summary)
             })
+        } else if let Some(entry) = case() {
+            entry.into()
         } else if let Some(entry) = modifier.filter(|_| call.is_modifier) {
             entry.clone()
         } else if let Some(library) = owner

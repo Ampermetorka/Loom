@@ -2143,6 +2143,52 @@ fn a_scene_offers_its_nodes_their_modifiers_and_its_library() {
 }
 
 #[test]
+fn argument_help_knows_cameras_and_materials() {
+    let mut client = Client::new(Host::default());
+    let perspective = ".perspective(fov: number = 50, position: [number] = [0, 6, 10], target: [number] = [0, 0, 0])";
+    let follow = ".follow(id: string, offset: [number] = [0, 7, 7], target: [number] = [0, 0, 0], smoothing: number = 0.15, fov: number = 45, size?: number, deadZone?: [number], lookAhead?: [number] | number, lookAheadSmoothing: number = 0.3, bounds?: [[number]], shake: number = 0.25, shakeDecay: number = 1.6)";
+    for (source, expected) in [
+        ("Scene3D(camera: .perspective(‸", format!("{perspective} #0")),
+        (
+            "Scene3D(background: \"#000\", camera: .perspective(fov: 40, target: ‸)) { }",
+            format!("{perspective} #2"),
+        ),
+        ("Scene3D(camera: .follow(\"hero\", ‸)) { }", format!("{follow} #1")),
+        ("Scene3D(camera: .follow(\"hero\", fov: ‸)) { }", format!("{follow} #4")),
+        (
+            "Physics(camera: .follow(\"hero\", zoom: ‸)) { }",
+            ".follow(id: string, smoothing?: number, deadZone?: [number], lookAhead?: [number] | number, lookAheadSmoothing: number = 0.3, bounds?: [number], zoom: number = 1, shake?: number, shakeDecay: number = 1.6) #6".into(),
+        ),
+        (
+            "Physics(camera: .fixed(‸)) { }",
+            ".fixed(at: [number], bounds?: [number], zoom: number = 1, shake?: number, shakeDecay: number = 1.6) #0".into(),
+        ),
+        ("Mesh(.box).material(.unlit(‸))", ".unlit(color: string) #0".into()),
+        (
+            "Mesh(.box).material(.pbr(\"#fff\", metalness: ‸))",
+            ".pbr(color: string, roughness: number = 0.5, metalness: number = 0) #2".into(),
+        ),
+        (
+            "Mesh(.box).material(.shader(\"gem\", ‸))",
+            ".shader(name: string, args?: [any], textures?: [any]) #1".into(),
+        ),
+    ] {
+        assert_eq!(client.help(source), expected, "{source}");
+    }
+    for name in [
+        "lambert", "unlit", "pbr", "gloss", "shader", "glyphs", "water",
+    ] {
+        let source = format!("Mesh(.box).material(.{name}(‸))");
+        assert!(
+            client.help(&source).starts_with(&format!(".{name}(")),
+            "{name}"
+        );
+    }
+    let view = client.help("Text(\"a\").shader(‸)");
+    assert!(!view.contains("textures?: [any]"), "{view}");
+}
+
+#[test]
 fn hover_follows_argument_labels_across_whitespace_and_comments() {
     let mut client = Client::new(Host::default());
     for call in [

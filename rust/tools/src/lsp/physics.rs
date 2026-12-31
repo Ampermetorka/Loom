@@ -922,3 +922,90 @@ pub fn kind(call: &str, label: Option<&str>, name: &str) -> Option<Entry> {
         summary,
     ))
 }
+
+const CASES: &[(&str, &str, &str)] = &[
+    (
+        "Scene3D",
+        "perspective",
+        "fov: number = 50; position: [number] = [0, 6, 10]; target: [number] = [0, 0, 0]",
+    ),
+    (
+        "Scene3D",
+        "ortho",
+        "size: number = 10; position: [number] = [10, 10, 10]; target: [number] = [0, 0, 0]",
+    ),
+    (
+        "Scene3D",
+        "follow",
+        "id: string; offset: [number] = [0, 7, 7]; target: [number] = [0, 0, 0]; smoothing: number = 0.15; fov: number = 45; size?: number; deadZone?: [number]; lookAhead?: [number] | number; lookAheadSmoothing: number = 0.3; bounds?: [[number]]; shake: number = 0.25; shakeDecay: number = 1.6",
+    ),
+    (
+        "Physics",
+        "follow",
+        "id: string; smoothing?: number; deadZone?: [number]; lookAhead?: [number] | number; lookAheadSmoothing: number = 0.3; bounds?: [number]; zoom: number = 1; shake?: number; shakeDecay: number = 1.6",
+    ),
+    (
+        "Physics",
+        "fixed",
+        "at: [number]; bounds?: [number]; zoom: number = 1; shake?: number; shakeDecay: number = 1.6",
+    ),
+    ("material", "lambert", "color: string"),
+    ("material", "unlit", "color: string"),
+    (
+        "material",
+        "pbr",
+        "color: string; roughness: number = 0.5; metalness: number = 0",
+    ),
+    (
+        "material",
+        "gloss",
+        "color: string; texture?: any; emissive?: any; emission: number = 1; metalness: number = 0; roughness: number = 0.5; clearcoat: number = 0; coatRoughness: number = 0; fill: number = 0",
+    ),
+    (
+        "material",
+        "glyphs",
+        "color: string; alphabet: string = \"stone\"; scale: number = 1; fill?: number; ink: number = 1.35; grain: number = 0.3; weight: string = \"regular\"; inkFloor?: number; cutout?: number; live?: any; alphabets?: record",
+    ),
+    (
+        "material",
+        "water",
+        "color: string; alphabet: string = \"-\"; scale: number = 1; ink: number = 1; live?: any; ripples?: [string]",
+    ),
+    (
+        "material",
+        "shader",
+        "name: string; args?: [any]; textures?: [any]",
+    ),
+];
+
+pub fn case(call: &str, name: &str) -> Option<Entry> {
+    let (_, _, declared) = CASES.iter().find(|row| (row.0, row.1) == (call, name))?;
+    let parameters: Vec<_> = declared
+        .split("; ")
+        .filter_map(|field| {
+            let (label, rest) = field.split_once(": ")?;
+            let (ty, default) = match rest.split_once(" = ") {
+                Some((ty, default)) => (ty, Some(default.into())),
+                None => (rest, None),
+            };
+            let parameter = Parameter::new(label.trim_end_matches('?'));
+            Some(Parameter {
+                ty: Some(ty.into()),
+                default,
+                is_optional: label.ends_with('?'),
+                ..parameter
+            })
+        })
+        .collect();
+    let (category, noun) = match call {
+        "material" => ("3D Material", "shading material"),
+        "Physics" => ("2D Camera", "game camera"),
+        _ => ("3D Camera", "camera projection"),
+    };
+    let signature = format!(".{name}({})", Parameter::labels(&parameters));
+    let summary = format!("The .{name} {noun}.");
+    Some(Entry {
+        parameters,
+        ..Entry::new(name, "enumCase", category, signature, summary)
+    })
+}
