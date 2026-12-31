@@ -853,6 +853,7 @@ const THUMB_SHOWN: u32 = 1;
 const THUMB_SURFACE: u32 = 2;
 const THUMB_CLOSES: u32 = 4;
 const LIST_CONTENT: u32 = 1 << 22;
+const SCROLL_THUMB: u32 = 1 << 21;
 const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
 const ROW_PIN: u16 = 292;
@@ -3536,6 +3537,23 @@ impl Presenter {
                 tree.add(fill_id, fill, fill_place);
             }
             if let Some(end) = end {
+                if item.kind == Kind::Scroll as u8 && let Step::Group { effect: Effect::Clip(shell), .. } = cmd.step
+                    && let Some((knob, color, clock)) = s.layout.native_scroller(cmd.element, shell.frame)
+                {
+                    let (site, id) = reserve(node.identity, SCROLL_THUMB)?;
+                    let mut style = Style { kind: 4, flags: 2, color, ..Style::default() };
+                    style.shell(knob);
+                    let mut operands = tree.take_operands();
+                    if let Some([start, duration]) = clock {
+                        style.flags |= 512 | 64;
+                        style.args[1..3].copy_from_slice(&[1., start]);
+                        operands.extend([7., 0., 2., start, duration, 0., 1.,
+                                         8., 0., 1., 0., 0., 1., 1.,
+                                         8., 1., 0., 0., 0., 1., 1.]);
+                    }
+                    tree.push_child(parent, id)?;
+                    tree.add(id, Node { identity: node.identity, instance: node.instance, style, operands, ..Node::default() }, site);
+                }
                 if node.style.kind == 4 && item.kind == Kind::Scroll as u8 && s.layout.groups_scrolled_rows(cmd.element) {
                     let (site, content) = reserve(node.identity, LIST_CONTENT)?;
                     let mut style = Style { kind: 5, flags: LIST_CONTENT, ..Style::default() };

@@ -253,6 +253,35 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testScrollThumbHandsItsFadeToTheLayer() throws {
+        let doc = try LoomCompiler.compile(#"ScrollView { List(spacing: 0) { for i in range(60) key i { Rect().fill(.accent).frame(width: 90, height: 40) }.rowHeight(40) } }.fillWidth().fillHeight()"#)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "scroll"
+        let app = LoomApplicationPage(id: "scroll", document: doc, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 100, height: 80), trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.updateNow()
+        let turn = try XCTUnwrap(host.session.pointer([3, 30, 40, 0, -60, 0, 0, true, 0, false, 0, -60, 0, 1],
+                                                    window: .zero, flags: 0, time: CACurrentMediaTime()))
+        XCTAssertTrue(turn.changed)
+        host.needsLayout = true
+        host.updateNow()
+        var layers = [try XCTUnwrap(host.layer)]
+        while let layer = layers.popLast() {
+            if let fade = layer.animation(forKey: "opacity") as? CAKeyframeAnimation {
+                XCTAssertEqual(layer.frame.width, LoomScrollIndicator.width(expanded: false, style: LoomScrollIndicator.style))
+                XCTAssertGreaterThan(layer.frame.minY, 0)
+                XCTAssertEqual(fade.values as? [Double], [1, 0])
+                XCTAssertEqual(fade.duration, LoomScrollIndicator.fadeTime(style: LoomScrollIndicator.style))
+                return
+            }
+            layers += layer.sublayers ?? []
+        }
+        XCTFail("Missing scroll thumb")
+    }
+
     func testNamedTrackPlaysOnceOnEitherMount() throws {
         let doc = try LoomCompiler.compile(#"Rect().frame(width: 10, height: 10).id("fade").keyframes(opacity: [1, 0], duration: 1)"#)
         for direct in [false, true] {

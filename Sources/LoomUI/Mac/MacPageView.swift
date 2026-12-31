@@ -274,7 +274,10 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if reducedMotion { flags |= 4 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
                                        .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
-        if let scrollInsets { values += [.double(scrollInsets.top), .double(scrollInsets.bottom)] }
+        if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) {
+            values += [scrollInsets.map { .double($0.top) } ?? .null, scrollInsets.map { .double($0.bottom) } ?? .null,
+                       .list([]), .null, .null, .null, style]
+        } else if let scrollInsets { values += [.double(scrollInsets.top), .double(scrollInsets.bottom)] }
         return values
     }
 
