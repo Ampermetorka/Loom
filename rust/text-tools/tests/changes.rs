@@ -270,6 +270,34 @@ fn pairs_go_forward_in_both_texts_and_join_equal_letters() {
 }
 
 #[test]
+fn a_single_token_keeps_the_first_interior_match_in_both_directions() {
+    let one = units("é");
+    let many = units("ab e\u{301} é z");
+    let full = Window { old: 0..one.len(), new: 0..many.len() };
+    assert_eq!(pairs_in(&one, &many, &full).get(0), Some(3));
+    let back = Window { old: full.new, new: full.old };
+    let found = pairs_in(&many, &one, &back);
+    assert_eq!(found.get(3), Some(0));
+    assert_eq!(found.get(6), None);
+
+    let a = units("a cat z");
+    let b = units("a red cat cat dog z");
+    let found = pairs_in(&a, &b, &Window { old: 0..a.len(), new: 0..b.len() });
+    assert_eq!(found.get(2), Some(6));
+    assert_eq!(found.get(6), Some(18));
+}
+
+#[test]
+fn a_single_token_respects_the_same_cell_limit_as_a_table() {
+    let one = units("a");
+    let many = units(&format!("!a{}", "?".repeat(39_999)));
+    for (count, expected) in [(40_000, Some(1)), (40_001, None)] {
+        let found = pairs_in(&one, &many[..count], &Window { old: 0..1, new: 0..count });
+        assert_eq!(found.get(0), expected);
+    }
+}
+
+#[test]
 fn long_lists_of_words_stay_bounded() {
     let words: Vec<_> = (0..3000).map(|i| format!("w{}", i % 97)).collect();
     let old = units(&words.join(" "));

@@ -424,7 +424,25 @@ fn add_changed(old: &Letters, new: &Letters, window: &Window, found: &mut Pairs)
     let tail = a.tokens[head..].iter().rev().zip(b.tokens[head..].iter().rev()).take_while(is_same).count();
     let (end_a, end_b) = (a.tokens.len() - tail, b.tokens.len() - tail);
     (0..head).for_each(|at| add_token(found, at, at));
-    if head < end_a && head < end_b {
+    let (n, m) = (end_a - head, end_b - head);
+    let middle = n > 0 && m > 0 && n <= TOKEN_CELLS / m;
+    if middle && n == 1 && m == 1 {
+        add_letters(&a, &b, head..end_a, head..end_b, found);
+    } else if middle && (n == 1 || m == 1) {
+        let (one, many, end) = if n == 1 { (&a, &b, end_b) } else { (&b, &a, end_a) };
+        let token = one.text(&one.tokens[head]);
+        let needle = canonical(&token);
+        let hit = (head..end).find(|&i| canonical(&many.text(&many.tokens[i])) == needle);
+        if let Some(at) = hit {
+            if n == 1 {
+                add_token(found, head, at);
+            } else {
+                add_token(found, at, head);
+            }
+        } else {
+            add_letters(&a, &b, head..end_a, head..end_b, found);
+        }
+    } else if middle {
         let texts_a: Vec<_> = a.tokens[head..end_a].iter().map(|token| a.text(token)).collect();
         let texts_b: Vec<_> = b.tokens[head..end_b].iter().map(|token| b.text(token)).collect();
         let (mut i, mut j) = (head, head);
