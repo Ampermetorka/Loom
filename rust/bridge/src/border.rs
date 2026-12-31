@@ -5895,6 +5895,20 @@ control_calls! {
     fn loom_view_swipe(phase:u64,dx:f64,dy:f64,distance:f64,active:bool,enabled:bool,rtl:bool) -> scroll::ViewSwipe = scroll::ViewSwipe::default(), scroll::view_swipe(phase,dx,dy,distance,active,enabled,rtl);
 }
 
+numbers!(find_text::Line);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,width:f64,join:f64,side:f64,top:f64,bottom:f64,output:*mut ControlRect) -> bool {
+    guard(false, || {
+        if count>1_048_576 || overlaps(input,count,output,count) {return false;}
+        lend(input,count,|input|lend_written(output,count,|out|{
+            let (Some(lines),Some(rects))=(input,out) else{return false;};
+            find_text::line_rects(lines,rects,width,join,side,top,bottom);
+            true
+        }))
+    })
+}
+
 control_calls! {
     fn loom_menu_slider(low:f64,high:f64,value:f64,has_mid:bool,mid:f64) -> menu::SliderBounds = menu::SliderBounds::default(), menu::slider(low,high,value,has_mid,mid);
     fn loom_menu_tile_size(size:f64) -> f64 = 26., if size.is_finite() && size > 0. { size } else { 26. };

@@ -92,6 +92,54 @@ pub fn menu_kind(text: bool, hidden: bool, local: bool, parent: bool, selectable
         0
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Line {
+    rect: ControlRect,
+    flush: f64,
+}
+
+pub fn line_rects(
+    lines: &[Line],
+    out: &mut [ControlRect],
+    width: f64,
+    join: f64,
+    side: f64,
+    top: f64,
+    bottom: f64,
+) {
+    let mut order: Vec<_> = (0..lines.len()).collect();
+    order.sort_by(|&i, &j| lines[j].rect.width.total_cmp(&lines[i].rect.width));
+    for (r, line) in out.iter_mut().zip(lines) {
+        *r = line.rect;
+    }
+    for i in order {
+        let span = out[i].width;
+        for j in [i.wrapping_sub(1), i + 1] {
+            if let Some(r) = out.get_mut(j)
+                && span > r.width
+                && span - r.width < join
+            {
+                r.width = span;
+            }
+        }
+    }
+    for (r, line) in out.iter_mut().zip(lines) {
+        if line.flush == 0.5 {
+            r.x = ((width - r.width) / 2.).floor();
+            r.width += 4. * side;
+        } else {
+            r.x = if line.flush == 1. {
+                width - r.width
+            } else {
+                r.x
+            } - side;
+            r.width += 2. * side;
+        }
+        r.y -= top;
+        r.height = r.height + top + bottom;
+    }
+}
 
 pub fn block_corners(rects: &[ControlRect], outer: f64, inner: f64) -> Vec<Mark> {
     let mut result = Vec::new();
@@ -145,6 +193,44 @@ pub fn block_corners(rects: &[ControlRect], outer: f64, inner: f64) -> Vec<Mark>
         }
     }
     result
+}
+
+#[test]
+fn adjoining_selection_lines_share_width_before_alignment_and_padding() {
+    let line = |width, flush| Line {
+        rect: ControlRect {
+            x: 2.,
+            y: 4.,
+            width,
+            height: 13.,
+        },
+        flush,
+    };
+    let mut out = [ControlRect::default(); 3];
+    line_rects(
+        &[line(20., 0.), line(18., 0.5), line(9., 1.)],
+        &mut out,
+        41.,
+        4.,
+        1.,
+        2.,
+        3.,
+    );
+    assert_eq!(
+        out.map(|r| (r.x, r.y, r.width, r.height)),
+        [(1., 2., 22., 18.), (10., 2., 24., 18.), (31., 2., 11., 18.)]
+    );
+}
+
+#[test]
+fn selection_lines_of_nearly_equal_width_join_and_padding_widens_a_centered_line() {
+    let line = |x, y, width, flush| Line { rect: ControlRect { x, y, width, height: 10. }, flush };
+    let mut joined = [ControlRect::default(); 2];
+    line_rects(&[line(0., 0., 50., 0.), line(0., 12., 46., 0.)], &mut joined, 100., 10., 0., 0., 0.);
+    assert_eq!(joined.map(|r| r.width), [50., 50.]);
+    let mut centered = [ControlRect::default()];
+    line_rects(&[line(20., 3., 40., 0.5)], &mut centered, 100., 10., 5., 2., 1.);
+    assert_eq!(centered.map(|r| [r.x, r.y, r.width, r.height]), [[30., 1., 60., 13.]]);
 }
 
 #[test]
