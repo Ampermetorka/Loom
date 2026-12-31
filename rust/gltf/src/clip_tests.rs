@@ -123,6 +123,20 @@ fn shared_samples_keep_joint_paths_and_key_limits() {
 }
 
 #[test]
+fn a_linear_jump_keeps_both_keys_on_its_own_clock() {
+    let mut w = Writer::triangle(true);
+    let jump = 1f32.next_up();
+    let input = w.bounded(&[0., 1., jump, 3.], "SCALAR");
+    let values = w.floats(&[0., 0., 0., 0., 0., 0., 4., 0., 0., 4., 0., 0.], "VEC3");
+    animate(&mut w, "jump", &[moved(input, values, "LINEAR")]);
+    let bytes = payload(&w.glb()).unwrap();
+    let model = model(&bytes);
+    let track = &model.clips()[0].tracks[0];
+    assert_eq!(floats(track.times), [0., 1., jump, 3.]);
+    assert_eq!(&floats(track.translations)[3..9], &[0., 0., 0., 4., 0., 0.]);
+}
+
+#[test]
 fn a_step_at_a_late_time_keeps_its_hold_key() {
     let mut w = Writer::triangle(true);
     let input = w.bounded(&[0., 3000.], "SCALAR");

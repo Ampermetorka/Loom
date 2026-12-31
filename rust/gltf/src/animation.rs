@@ -315,19 +315,22 @@ impl Sampler {
 pub(super) fn merge(samplers: &[&Data]) -> Vec<f32> {
     let mut times = Vec::new();
     let mut steps = HashSet::new();
+    let mut jumps = HashSet::new();
     for s in samplers {
         times.extend_from_slice(&s.times);
-        if s.mode == Mode::Step {
-            for pair in s.times.windows(2) {
-                let gap = pair[1] - pair[0];
-                if gap <= 0. {
-                    continue;
-                }
+        for pair in s.times.windows(2) {
+            let gap = pair[1] - pair[0];
+            if gap <= 0. {
+                continue;
+            }
+            if s.mode == Mode::Step {
                 let t = pair[1];
                 times.push(f32::from_bits(t.to_bits() - 1).min(t - 1e-4f32.min(0.5 * gap)));
                 if t - s.times[0] > 1e-6 {
                     steps.insert(t.to_bits());
                 }
+            } else if gap <= 1e-6 {
+                jumps.extend(pair.iter().map(|t| t.to_bits()));
             }
         }
     }
@@ -335,7 +338,10 @@ pub(super) fn merge(samplers: &[&Data]) -> Vec<f32> {
     let mut unique = Vec::with_capacity(times.len());
     let mut start = 0.;
     for t in times {
-        if unique.is_empty() || t - start > 1e-6 {
+        if unique.is_empty()
+            || t - start > 1e-6
+            || (t > start && (jumps.contains(&t.to_bits()) || jumps.contains(&start.to_bits())))
+        {
             unique.push(t);
             start = t
         } else if steps.contains(&t.to_bits())
