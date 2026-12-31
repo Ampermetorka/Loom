@@ -10,7 +10,7 @@ public struct LoomDeveloperCommand {
     public static func usage(_ program: String = "loomc") -> String {
         let usage = LoomToolRequest.usage(program, ["--host-prelude"], developer: true)
         return program == "loom" ? usage : usage.replacingOccurrences(
-            of: "(?m)^  \(NSRegularExpression.escapedPattern(for: program)) (test|tree|run|budget) ", with: "  loom-tools $1 ", options: .regularExpression)
+            of: "(?m)^  \(NSRegularExpression.escapedPattern(for: program)) (test|tree|run|budget|profile|validate|query|record) ", with: "  loom-tools $1 ", options: .regularExpression)
     }
 
     private let currentDirectory: URL
@@ -37,7 +37,7 @@ public struct LoomDeveloperCommand {
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
         switch command {
-        case "test", "tree", "run", "budget":
+        case "test", "tree", "run", "budget", "profile", "validate", "query", "record":
             let message = "Run this command with loom-tools \(command)"
             return Result(ok: false, message: message, payload: ["error": message], exitCode: 2, isStderr: true)
         default:
@@ -106,10 +106,6 @@ public struct LoomDeveloperCommand {
             let report = LoomAgentTools(host: host).call("loom_task", args)
             let success = ["satisfied", "success"].contains(report["stop"] as? String ?? "")
             return result(LoomPortableCommandLine.jsonString(report), report, ok: success)
-        case "record":
-            let anonymize = try parsed.integer("--anonymize") == 1
-            let report = try tools.record(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), step: parsed.integer("--step") ?? -1, element: values["--element"], anonymize: anonymize)
-            return result(LoomPortableCommandLine.jsonString(report), report)
         case "bench":
             struct Target: Decodable { let file: String, scenario: String?, id: String }
             var request = try LoomToolRequest.environment(tools.registry, prelude: tools.profile.prelude)
@@ -142,17 +138,6 @@ public struct LoomDeveloperCommand {
             }
             let failures = failed.keys.sorted().map { "\($0): \(failed[$0] ?? "")" }
             return result((["\(screens.count) screens, \(failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? report : ["screens": screens.count, "failed": failed])
-        case "validate":
-            let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), inset: parsed.number("--inset") ?? 0)
-            return result(LoomPortableCommandLine.jsonString(issues), ["findings": issues])
-        case "query":
-            let rows = try tools.tree(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), analysis: true)
-            let payload = try LoomElementIndex(rows).query(positionals[1], tokens: parsed.integer("--tokens") ?? 2000)
-            return result(LoomPortableCommandLine.jsonString(payload), payload)
-        case "profile":
-            let report = try tools.profile(screen(positionals[0]), scenario: scenario)
-            let top = try parsed.integer("--top") ?? 15
-            return result(report.summary(top: top), try object(report))
         default:
             throw LoomToolError("unknown command \(command)")
         }

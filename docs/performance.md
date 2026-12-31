@@ -175,6 +175,7 @@ A `Text` that shows a new string on every update fills the text caches up to the
 ## Measuring
 
 - `loomc profile <screen> [--scenario name]` measures synchronous opening, an update and fixed scroll steps with the process instruction counter. Its options are in [tools/cli.md](tools/cli.md).
+  On a Mac `loom profile` runs the same Rust command. Without a text runtime (`loomc` with no `loomc-runtime`) it measures with fixed 7×16 pt letters and says so.
 - `loomc bench <screen> --runs 5 --json` uses the Rust runner to measure opening, updating and scrolling.
 - Measure Release builds, prefer instruction counts to wall time, and alternate runs of the base and the changed binary.
 - A bench or test that calls `LoomView.handle` in a loop without a run loop lets work the app would run on the next main-queue turn pile up (bitmap deliveries, Core Animation's releases of old backing stores). That is not a leak; drain the main queue between updates (`CFRunLoopRunInMode(.defaultMode, 0, true)`). Background rasterisation uses `DispatchQueue.concurrentPerform`, whose per-thread continuation caches look like growth for the first few thousand updates and then stay flat.

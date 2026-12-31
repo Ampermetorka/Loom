@@ -27,7 +27,7 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         let cli = LoomDeveloperCommand()
         let help = cli.run(["help"]).message
         let wrapperHelp = LoomDeveloperCommand(program: "loom").run(["help"]).message
-        for command in ["test", "tree", "run", "budget"] {
+        for command in ["test", "tree", "run", "budget", "profile", "validate", "query", "record"] {
             let outcome = cli.run([command, "--json"])
             let message = "Run this command with loom-tools \(command)"
             XCTAssertFalse(outcome.ok)
@@ -37,19 +37,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
             XCTAssertTrue(help.contains("\n  loom-tools \(command) "))
             XCTAssertFalse(help.contains("\n  loomc \(command) "))
             XCTAssertTrue(wrapperHelp.contains("\n  loom \(command) "))
-        }
-    }
-
-    func testNonNumericOptionValuesAreRejected() throws {
-        let folder = try workspace()
-        try write("a.loom", "Text(\"Ready\")", to: folder)
-        let cli = LoomDeveloperCommand(currentDirectory: folder)
-        for args in [["validate", "a.loom", "--width", "wide"], ["validate", "a.loom", "--inset", "8pt"],
-                     ["query", "a.loom", "kind=text", "--tokens", "many"],
-                     ["record", "a.loom", "--step", "last"]] {
-            let result = cli.run(args)
-            XCTAssertFalse(result.ok, args.joined(separator: " "))
-            XCTAssertTrue(result.message.contains("takes"), result.message)
         }
     }
 
@@ -214,33 +201,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertTrue(result.ok)
         XCTAssertTrue(try XCTUnwrap(result.payload["text"] as? String).hasPrefix("No host profile is loaded"))
         XCTAssertFalse(LoomDeveloperCommand(currentDirectory: folder).run(["docs", "nosuch", "--json"]).ok)
-    }
-
-    func testRecordRejectsInvalidAnonymizationBeforeReturningData() throws {
-        let folder = try workspace()
-        try write("sample.loom", "Text(\"Sample\")", to: folder)
-        let cli = LoomDeveloperCommand(currentDirectory: folder)
-        let args = ["record", "sample.loom", "--anonymize"]
-        let invalid = cli.run(args + ["ture"])
-        XCTAssertFalse(invalid.ok)
-        XCTAssertEqual(invalid.payload["error"] as? String, "--anonymize takes true or false")
-        XCTAssertNil(invalid.payload["tree"])
-        for flag in [true, false] {
-            let report = cli.run(args + [String(flag)])
-            XCTAssertTrue(report.ok, report.message)
-            XCTAssertEqual(report.payload["anonymized"] as? Bool, flag)
-        }
-    }
-
-    func testRecordReplaysTheScenarioStrings() throws {
-        let folder = try workspace()
-        try write("sample.loom", "Text(l10n(\"demo.title\")).id(\"title\")", to: folder)
-        try write("sample.mock.json", "{\"strings\": {\"demo.title\": \"Hello there\"}}", to: folder)
-        let report = LoomDeveloperCommand(currentDirectory: folder).run(["record", "sample.loom"])
-        XCTAssertTrue(report.ok, report.message)
-        let tree = try XCTUnwrap(report.payload["tree"] as? [[String: Any]])
-        XCTAssertEqual(tree.first { $0["id"] as? String == "title" }?["text"] as? String, "Hello there")
-        XCTAssertEqual(report.payload["matched"] as? Bool, true)
     }
 
     func testShotNamesTheScenarioAndTheTheme() throws {

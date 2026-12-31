@@ -209,7 +209,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             match request.string("operation")? {
                 "toolSpecs" => tool_catalog::bind(&request),
                 "layoutTask" => goal::hosted(&request),
-                "profile" => scenarios::profile(&request),
                 "live" => live::call(&request),
                 "mockup" => mockups::call(&request),
                 "step" => fixtures::call(&request),

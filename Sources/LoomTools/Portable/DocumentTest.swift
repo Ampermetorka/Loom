@@ -86,22 +86,6 @@ import LoomCompiler
         guard width.isFinite, (1...4096).contains(width) else { throw LoomToolError(message) }
     }
 
-    public static func validateLayoutBounds(width: Double?, inset: Double) throws {
-        guard (width ?? 1).isFinite, (1...4096).contains(width ?? 1), inset.isFinite, (0...1024).contains(inset) else {
-            throw LoomToolError("Invalid width or inset")
-        }
-    }
-
-    public static func validateThemes(base: LoomScenario, width: Double?, inset: Double, run: (LoomScenario, CGFloat) throws -> [[String: Any]]) throws -> [[String: Any]] {
-        try validateLayoutBounds(width: width, inset: inset)
-        return try ["light", "dark"].flatMap { theme -> [[String: Any]] in
-            var scenario = base
-            if let width { scenario.width = width }
-            scenario.theme = theme
-            return try run(scenario, CGFloat(inset)).map { var issue = $0; issue["theme"] = theme; return issue }
-        }
-    }
-
     public static func requireMatchedElement(_ rows: [[String: Any]], element: String?) throws -> [[String: Any]] {
         if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
         return rows

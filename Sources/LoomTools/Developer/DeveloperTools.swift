@@ -67,25 +67,14 @@ extension LoomDeveloperTools {
         }
     }
 
-    public func validateLayout(_ screen: URL, scenario name: String?, width: Double?, inset: Double) throws -> [[String: Any]] {
-        let document = try compile(screen)
-        let base = try LoomScenarioFile.load(beside: screen).resolve(name)
-        return try LoomTestState.validateThemes(base: base, width: width, inset: inset) { scenario, inset in
-            let session = try makeSession(document, scenario: scenario)
-            try session.playScenario()
-            let view = session.view
-            return view.layoutFindings(safeArea: view.bounds.insetBy(dx: inset, dy: inset))
-        }
-    }
-
-    public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil, analysis: Bool = false) throws -> [[String: Any]] {
+    public func tree(_ screen: URL, scenario name: String? = nil, element: String? = nil, question: String? = nil, tokens: Int? = nil, width: Double? = nil) throws -> [[String: Any]] {
         var scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
         try LoomTestState.validateWidth(width)
         if let width { scenario.width = width }
         let document = try compile(screen)
         let session = try makeSession(document, scenario: scenario)
         try session.playScenario()
-        var rows = analysis ? session.view.inspectionRows() : session.view.agentTree(
+        var rows = session.view.agentTree(
             limit: LoomTestState.inspectLimit, details: true, element: element, question: question, tokens: tokens ?? LoomTestState.inspectTokens
         )
         rows = try LoomTestState.requireMatchedElement(rows, element: element)

@@ -11,9 +11,6 @@ public final class LoomDiagnostics {
     }
 
     public var onEntry: ((Entry) -> Void)?
-    public var onEvaluation: ((String, Int) -> Void)?
-    public var onDirty: ((String, Dirty) -> Void)?
-    public var onRender: ((String) -> Void)?
     public var actionDebugger: LoomActionDebugger?
 
     public init() {}

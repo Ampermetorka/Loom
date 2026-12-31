@@ -85,19 +85,6 @@ final class LoomRecording {
     }
 }
 
-extension LoomDeveloperTools {
-    func record(_ file: URL, scenario name: String?, width: Double?, step: Int, element: String?, anonymize: Bool) throws -> [String: Any] {
-        try LoomTestState.validateWidth(width, message: "Invalid width")
-        let scenario = try LoomScenarioFile.load(beside: file).resolve(name)
-        let document = try compile(file)
-        let recording = try LoomRecording(document: document, context: context(for: scenario), registry: registry, trust: trust, scenario: scenario,
-                                          seconds: LoomRecordingTrace<LoomView.LoomScrollPosition>.defaultDurationSeconds, live: false)
-        return try recording.trace.recordScenario(recording.mockSession(), width: width, step: step, element: element, anonymize: anonymize,
-                                                  resize: { $0.view.setFrameSize(CGSize(width: $1, height: $0.view.bounds.height)); $0.update() },
-                                                  render: { recording.replayFrame($0, state: $1, element: element) })
-    }
-}
-
 extension LoomAgentTools {
     public func clearRecordings() {
         recordings.values.forEach { $0.detach() }

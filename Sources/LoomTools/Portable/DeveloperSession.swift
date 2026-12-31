@@ -111,12 +111,11 @@ final class LoomDeveloperSession: LoomTestScreen {
 
     init(_ document: Document, context: LoomUIContext, registry: LoomLibraries, scenario: LoomScenario,
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
-         profiler: LoomProfiler? = nil, trace: ((LoomView) throws -> Void)? = nil,
+         trace: ((LoomView) throws -> Void)? = nil,
          onFrame: ((LoomView) -> Void)? = nil, willOpen: () -> Void = {}) throws {
         let start = ProcessInfo.processInfo.systemUptime
         self.onFrame = onFrame
         var context = context
-        context.profiler = profiler
         let baseLocalize = context.localize
         context.localize = { scenario.strings[$0]?.asString ?? baseLocalize($0) }
         test = try LoomTestState(scenario, for: document, registry: registry, recordCalls: recordCalls)

@@ -71,9 +71,4 @@ extension LoomView {
         }
         return AutomationActionPolicy.pinShift(shifts)
     }
-
-    @_spi(LoomTools) public func automationLayerCount() -> Int {
-        func count(_ layer: CALayer) -> Int { (layer.sublayers ?? []).reduce(1) { $0 + count($1) } }
-        return count(content)
-    }
 }

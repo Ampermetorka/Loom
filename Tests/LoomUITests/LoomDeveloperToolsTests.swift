@@ -146,43 +146,9 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertEqual(report.failed, 0, report.tests.compactMap(\.error).joined(separator: "\n"))
     }
 
-    func testProfileReportsPhasesAndElementEvaluations() throws {
+    func testHorizontalScrollWorksInFixtures() throws {
         let folder = try workspace()
-        let screen = try write("profile.loom", """
-        state titleText = "First"
-        ScrollView { VStack { Text(titleText).id("heading"); Rect().frame(height: 1500) } }
-        """, to: folder)
-        let report = try LoomDeveloperTools().profile(screen)
-        XCTAssertEqual(Set(report.phases.map(\.name)), ["open", "update", "scroll"])
-        XCTAssertGreaterThan(report.phases[0].elementEvaluations["heading"] ?? 0, 0)
-        XCTAssertGreaterThan(report.phases[0].layers, 0)
-        XCTAssertGreaterThan(report.phases[2].scrollDistance, 0)
-        XCTAssertGreaterThan(report.phases[2].renderCauses["scroll viewport"] ?? 0, 0)
-    }
-
-    func testProfileSkipsProtectedBindingsAndRespectsExplicitUpdates() throws {
-        let folder = try workspace()
-        let screen = try write("fields.loom", """
-        state rows = []
-        state codeText = ""
-        state page = 0
-        state enabled = true
-        VStack {
-            TextField("Code", text: $codeText).secure()
-            Text(str(page))
-        }
-        """, to: folder)
-        _ = try write("fields.mock.json", """
-        {"scenarios":{"manual":{"update":{"enabled":false}}}}
-        """, to: folder)
-        let tools = LoomDeveloperTools()
-        XCTAssertEqual(try tools.profile(screen).updateSlots, ["page"])
-        XCTAssertEqual(try tools.profile(screen, scenario: "manual").updateSlots, ["enabled"])
-    }
-
-    func testHorizontalScrollWorksInFixturesAndProfiles() throws {
-        let folder = try workspace()
-        let screen = try write("strip.loom", """
+        _ = try write("strip.loom", """
         ScrollView(.horizontal) {
             Rect().frame(width: 1500, height: 60)
         }.id("strip")
@@ -194,7 +160,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         """, to: folder)
         let tools = LoomDeveloperTools()
         XCTAssertEqual(try tools.test(fixture).passed, 1)
-        XCTAssertGreaterThan(try tools.profile(screen).phases[2].scrollDistance, 0)
     }
 
     func testDiagnosticsRecordOnlyChangedRecordPatchesWithTheirPreviousValue() throws {
@@ -449,9 +414,7 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertFalse(cli.run(["check", "badge.loom", "--json"]).ok)
         XCTAssertTrue(cli.run(["check", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertTrue(cli.run(["shot", "badge.loom", "badge.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertTrue(cli.run(["profile", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertFalse(cli.run(["shot", "closed.loom", "closed.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertFalse(cli.run(["profile", "closed.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
     }
 
     func testFindKeepsPackageReferencesScopedAndAppendsHostReferencesInOrder() throws {

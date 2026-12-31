@@ -198,13 +198,4 @@ public final class LoomRecordingTrace<Scroll> {
         reply["tree"] = mask ? rendered.detailTree.map { $0.filter { ["kind", "frame", "depth"].contains($0.key) } } : rendered.detailTree
         return reply
     }
-
-    @_spi(LoomDesktop) public func recordScenario<Session: LoomTestScreen>(_ session: Session, width: Double?, step: Int, element: String?, anonymize: Bool,
-                                                                           resize: (Session, Double) -> Void,
-                                                                           render: (Frame, [String: Value]) throws -> (snapshotRows: [[String: Any]], detailTree: [[String: Any]])) throws -> [String: Any] {
-        try session.playScenario()
-        if let width { resize(session, width) }
-        detach()
-        return try replay(index: step, element: element, anonymize: anonymize, recording: false, render: render)
-    }
 }
