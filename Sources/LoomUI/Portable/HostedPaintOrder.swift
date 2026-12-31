@@ -1,7 +1,6 @@
 import Foundation
 import LoomCore
 
-/// Whether later content stays over media that scrolls; off with `TG_LOOM_SCROLL_MEDIA_ORDER=0`.
 enum LoomOverMediaOrder {
     static let enabled = ProcessInfo.processInfo.environment["TG_LOOM_SCROLL_MEDIA_ORDER"] != "0"
 }

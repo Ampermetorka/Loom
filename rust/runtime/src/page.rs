@@ -5016,7 +5016,6 @@ impl<'doc> Page<'doc> {
         access::time_frames(&self.session, &self.layout, node, host)
     }
 
-    /// Whether the views that are drawn in the host's planes changed.
     pub fn raise_in_scrolls(&mut self, parts: Vec<(InstanceId, usize)>) -> bool {
         let changed = self.layout.raised_in_scrolls != parts;
         self.host_changed |= changed;

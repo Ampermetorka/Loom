@@ -1436,13 +1436,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             lift(page)?;
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
-        // The views above natives that the host's settings leave on no plane.
         [Input::Text("unraised"), Input::Int(host)] => {
             for id in super::raised::unraised(page, &live.raised, host as u64)? { w.u64(id.0)?; }
         }
-        // A press over the host's native views. The answer is 0, 1, or 2 and a slot: the slot's host layer
-        // has a shape of its own that the outcome depends on, so the host asks it and asks here again.
-        // The host's views that move with scroll views or lie inside raised parts: which planes it needs.
         [Input::Text("hostedPlanes"), Input::Int(host), Input::List(media), Input::List(slots)] => {
             let (media, slots) = (super::interaction::missed_layers(media)?, super::interaction::missed_layers(slots)?);
             let found = super::raised::hosted(page, &mut live.raised, host as u64, &media, &slots)?;
@@ -1458,6 +1454,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(part.0)?;
             }
         }
+        // A press over the host's native views. The answer is 0, 1, or 2 and a slot: the slot's host layer
+        // has a shape of its own that the outcome depends on, so the host asks it and asks here again.
         [Input::Text("foreground"), x, y, scroll, part, Input::List(shaped), Input::List(missed)] => {
             let point = Point { x: number(x)?, y: number(y)? };
             lift(page)?;
@@ -2290,7 +2288,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 })?;
             }
         }
-        // The planes the host draws over its natives, as pairs of a kind (0 a scroll view, 1 a part) and a view.
         [Input::Text("raiseInScrolls"), Input::List(planes), Input::List(presented)] => {
             let planes = planes.chunks(2).map(|plane| match *plane {
                 [Input::Int(0), Input::Int(id)] => Some(super::raised::Over::Scroll(loom_runtime::identity::InstanceId(id as u64))),
@@ -6352,7 +6349,6 @@ fn raised_page(source: &str) -> (u64, Vec<i64>) {
     (id, identities)
 }
 
-/// The identity of the view with this `.id`.
 #[cfg(test)]
 fn called(id: u64, name: &str) -> i64 {
     let bytes = query(id, &[Input::Text("lentRow"), Input::Text(name)]).unwrap();
@@ -6378,7 +6374,6 @@ fn press(id: u64, x: f64, y: f64, press: Press<'_>) -> Vec<u8> {
 #[cfg(test)]
 type Planes = (Vec<(i64, Vec<i64>)>, Vec<(i64, i64)>);
 
-/// What the page answers a host with these settings about the media and other views it has.
 #[cfg(test)]
 fn planes(id: u64, host: i64, media: &[i64], views: &[i64]) -> Planes {
     let list = |ids: &[i64]| ids.iter().map(|&id| Input::Int(id)).collect::<Vec<_>>();

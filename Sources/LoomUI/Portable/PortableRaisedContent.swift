@@ -2,7 +2,6 @@
 import Foundation
 import LoomCore
 
-/// A scroll view whose raised content the host draws over some of its views.
 @_spi(LoomDesktop) public struct LoomScrollRaise {
     public let scroll: Int
     public internal(set) var views: Set<ObjectIdentifier>
@@ -17,12 +16,10 @@ extension LoomView {
         )
     }
 
-    /// The host's side of what the page decides about raising.
     @_spi(LoomDesktop) public var raiseFlags: Int {
         (raisesInScrolls ? 1 : 0) | (liftsOverMedia ? 2 : 0) | (mediaFollowsScroll ? 4 : 0) | (hostedViewsFollowScroll ? 8 : 0)
     }
 
-    /// Which views are raised, for one walk: the page is asked once, at the first view over the natives.
     @_spi(LoomDesktop) public func raisedCheck() -> (Element) -> Bool {
         var unraised: Set<ObjectIdentifier>?
         return { [self] element in
@@ -68,7 +65,6 @@ extension LoomView {
         }
     }
 
-    /// Asks the page which planes the hosted views need.
     func syncRaisedContent(media: some Sequence<Element>, hosted views: @autoclosure () -> [(element: Element, view: LoomHostView)]) {
         (scrollRaises, viewsInRaisedParts) = ([], [])
         guard runtime.document.uses(.aboveNatives) || liftsOverMedia || asksRaised, let page = presentedPage else { return }
