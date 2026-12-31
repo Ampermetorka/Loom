@@ -1,4 +1,3 @@
-@testable import LoomCoreAnimation
 import LoomGeometry
 import XCTest
 
@@ -18,9 +17,7 @@ final class PortableGeometryTests: XCTestCase {
         let rotated = rect.applying(LoomTransform(rotationAngle: .pi / 2))
         XCTAssertEqual(rotated.minX, -6, accuracy: 0.00001)
         XCTAssertEqual(rotated.maxY, 8, accuracy: 0.00001)
-        let stroke = LoomEllipseStroke(rect: rect.insetBy(dx: 1, dy: 1), width: 2)
-        let layer = LoomStrokeLayer(bounds: rect, stroke: stroke, end: 1)
-        XCTAssertEqual(layer.stroke.rect.size, LoomSize(width: 3, height: 2))
+        XCTAssertEqual(rect.insetBy(dx: 1, dy: 1).size, LoomSize(width: 3, height: 2))
         XCTAssertEqual(LoomTransform3D(affine: transform).m41, 4)
     }
 
@@ -34,16 +31,13 @@ final class PortableGeometryTests: XCTestCase {
         XCTAssertTrue(LoomRect(CGRect.null).cgRect.isNull)
     }
 
-    func testFoundationLayerInputs() {
+    func testFoundationRectAndPointRoundTrips() {
         let bounds = CGRect(x: 2, y: 3, width: 40, height: 15)
-        let stroke = LoomEllipseStroke(rect: bounds, width: 1)
-        let layer = LoomStrokeLayer(bounds: bounds, stroke: stroke, end: 0.25)
         let end = CGPoint(x: 12.5, y: -3)
-        let gradient = LoomLinearGradient(start: bounds.origin, end: end, colors: [1, 2])
-        XCTAssertEqual(layer.bounds, LoomRect(bounds))
-        XCTAssertEqual(layer.stroke.rect.cgRect, bounds)
-        XCTAssertEqual(gradient.start.cgPoint, bounds.origin)
-        XCTAssertEqual(gradient.end.cgPoint, end)
+        XCTAssertEqual(LoomRect(bounds), LoomRect(x: 2, y: 3, width: 40, height: 15))
+        XCTAssertEqual(LoomRect(bounds).cgRect, bounds)
+        XCTAssertEqual(LoomPoint(bounds.origin).cgPoint, bounds.origin)
+        XCTAssertEqual(LoomPoint(end).cgPoint, end)
     }
 
     func testFoundationTransforms() {

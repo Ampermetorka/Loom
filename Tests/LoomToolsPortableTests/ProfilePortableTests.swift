@@ -57,9 +57,9 @@ final class ProfilePortableTests: XCTestCase {
         XCTAssertTrue(summary.contains("\nruntime errors:\n  fault-0\n  continuation"))
         XCTAssertTrue(summary.contains("fault-7"))
         XCTAssertFalse(summary.contains("fault-8"))
-        let encoded = try JSONEncoder().encode(LoomLiveProfile(report: functions, faults: faults))
+        let encoded = try JSONEncoder().encode(report)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        XCTAssertNotNil(object["report"])
+        XCTAssertEqual((object["functions"] as? [[String: Any]])?.first?["label"] as? String, "open")
         XCTAssertEqual((object["faults"] as? [[String: Any]])?.count, 9)
     }
 

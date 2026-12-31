@@ -75,10 +75,6 @@ pub fn prepare(bytes: &[u8], start: ControlRect, target: ControlRect, flies: boo
     })
 }
 
-pub fn frame(plan: LoomOverlayPlan, time: f64) -> ControlRect {
-    Plan { frame: plan.frame.into(), duration: plan.duration, flight: Some(plan.flight.into()) }.frame_at(time).into()
-}
-
 pub fn limit(app: bool) -> usize {
     effects::limit(if app { Trust::App } else { Trust::User })
 }

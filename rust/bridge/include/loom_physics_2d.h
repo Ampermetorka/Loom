@@ -12,7 +12,6 @@ typedef struct { LoomOverlayPoint points[10]; } LoomOverlayPath;
 LoomOverlayPath loom_overlay_path(LoomOverlayFlight flight);
 LoomOverlayPose loom_overlay_pose(LoomOverlayFlight flight, double progress, bool interpolated);
 LoomOverlayPlan loom_overlay_plan(const uint8_t *_Nonnull bytes, size_t count, LoomControlRect start, LoomControlRect target, bool flies, bool rtl);
-LoomControlRect loom_overlay_frame(LoomOverlayPlan plan, double time);
 size_t loom_overlay_limit(bool app);
 
 

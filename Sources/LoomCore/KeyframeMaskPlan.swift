@@ -12,18 +12,6 @@ public struct LoomKeyframeMask: Equatable {
         self.inverted = inverted
         self.isContinuous = isContinuous
     }
-
-    public init?(resting k: LoomKeyframes, in layer: CGRect, smooth: Bool) {
-        guard k.hasMask else { return nil }
-        self.init(k, in: layer, smooth: smooth) { k.values[$0]?.last }
-    }
-
-    fileprivate init(_ k: LoomKeyframes, in layer: CGRect, smooth: Bool, limit: Double = .greatestFiniteMagnitude, _ sample: (String) -> Double?) {
-        func value(_ name: String) -> Double? { sample(name).map { LoomKeyframes.bounded($0, by: limit) } }
-        let whole = LoomKeyframes.bounded(layer.size, by: limit), width = max(0, value("maskWidth") ?? whole.width), height = max(0, value("maskHeight") ?? whole.height)
-        let x = Double(layer.minX) + (whole.width - width) / 2 + (value("maskX") ?? 0), y = Double(layer.minY) + (whole.height - height) / 2 + (value("maskY") ?? 0)
-        self.init(rect: CGRect(x: x, y: y, width: width, height: height), radius: value("maskRadius") ?? 0, inverted: k.maskInverted, isContinuous: k.maskIsContinuous(on: smooth))
-    }
 }
 
 public struct LoomKeyframeMaskPlan {
@@ -87,17 +75,20 @@ public struct LoomKeyframeMaskPlan {
         ].compactMap { $0 }
     }
 
-    public func isContinuous(on smooth: Bool) -> Bool { frames.maskIsContinuous(on: smooth) }
+    public func isContinuous(on smooth: Bool) -> Bool { frames.maskContinuous || !frames.maskCircular && smooth }
 
     public func shown(at progress: Double = .infinity, in frame: CGRect? = nil, smooth: Bool = false) -> LoomKeyframeMask {
-        LoomKeyframeMask(frames, in: frame ?? layer, smooth: smooth, limit: limit) { samples[$0]?.value(at: progress) }
+        func value(_ name: String) -> Double? { samples[name].map { LoomKeyframes.bounded($0.value(at: progress), by: limit) } }
+        let bounds = frame ?? layer, whole = LoomKeyframes.bounded(bounds.size, by: limit)
+        let width = max(0, value("maskWidth") ?? whole.width), height = max(0, value("maskHeight") ?? whole.height)
+        let x = Double(bounds.minX) + (whole.width - width) / 2 + (value("maskX") ?? 0)
+        let y = Double(bounds.minY) + (whole.height - height) / 2 + (value("maskY") ?? 0)
+        return LoomKeyframeMask(rect: CGRect(x: x, y: y, width: width, height: height), radius: value("maskRadius") ?? 0, inverted: inverted, isContinuous: isContinuous(on: smooth))
     }
 }
 
 extension LoomKeyframes {
     public var hasMask: Bool { values.keys.contains(where: Self.maskTracks.contains) }
-
-    fileprivate func maskIsContinuous(on smooth: Bool) -> Bool { maskContinuous || !maskCircular && smooth }
 
     package static let farthest = 1e6
 

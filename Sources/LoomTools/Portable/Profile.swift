@@ -165,8 +165,3 @@ public enum LoomProfileUpdate {
         return LoomJSON.decodeUTF8(data, maxBytes: data.count, maxNodes: 4)?.fixtureFields ?? [:]
     }
 }
-
-struct LoomLiveProfile: Encodable {
-    let report: LoomProfiler.Report
-    let faults: [LoomRuntimeFault]
-}

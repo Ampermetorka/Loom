@@ -43,11 +43,6 @@ public struct OverlayEffectPlan: Equatable {
     }
 
     public static func limit(for trust: LoomTrust) -> Int { loom_overlay_limit(trust == .app) }
-
-    public func frame(at elapsed: Double) -> CGRect {
-        guard let flight else { return frame }
-        return loom_overlay_frame(LoomOverlayPlan(frame: LoomControlRect(frame), duration: duration, flight: flight.raw), elapsed).overlayRect
-    }
 }
 
 private extension LoomControlRect {

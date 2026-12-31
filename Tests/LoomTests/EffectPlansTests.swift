@@ -25,10 +25,6 @@ final class EffectPlansTests: XCTestCase {
         XCTAssertEqual(nanAngle.endPoint.x, 1, accuracy: 1e-6)
         XCTAssertEqual(nanAngle.endPoint.y, 0.5, accuracy: 1e-6)
 
-        XCTAssertEqual(LoomGradientPlan.normalizedConicAngle(2 * .pi), 0)
-        XCTAssertEqual(LoomGradientPlan.normalizedConicAngle(.infinity), 0)
-        XCTAssertEqual(LoomGradientPlan.normalizedConicAngle(5 * .pi / 2), .pi / 2, accuracy: 1e-9)
-
         let conicEnd = LoomGradientPlan(["type": .string("conic"), "center": .list([.double(0.5), .double(0.5)]), "end": .list([.double(0.5), .double(1)])], colorCount: 2)
         XCTAssertEqual(conicEnd.conicAngle, .pi / 2, accuracy: 1e-9)
     }

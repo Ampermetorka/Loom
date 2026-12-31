@@ -1,20 +1,3 @@
-import LoomGeometry
-
-public struct LoomLinearGradient<Palette> {
-    public let start, end: LoomPoint
-    public let colors: Palette
-}
-
-public struct LoomEllipseStroke: Equatable, Sendable {
-    public let rect: LoomRect
-    public let width: Double
-}
-
-public struct LoomReplication: Equatable, Sendable {
-    public let count: Int
-    public let rotation, step, delay: Double
-}
-
 public struct LoomScalarTrack: Equatable, Sendable {
     public enum Property: Sendable { case opacity, rotation, strokeStart, strokeEnd }
     public enum Curve: Sendable { case linear, easeOut, easeInOut }
@@ -47,20 +30,6 @@ public struct LoomScalarTrack: Equatable, Sendable {
     }
 }
 
-public struct LoomStrokeLayer: Equatable, Sendable {
-    public let bounds: LoomRect
-    public let stroke: LoomEllipseStroke
-    public let end: Double
-    public let replicas: LoomReplication?
-
-    public init(bounds: LoomRect, stroke: LoomEllipseStroke, end: Double, replicas: LoomReplication? = nil) {
-        self.bounds = bounds
-        self.stroke = stroke
-        self.end = end
-        self.replicas = replicas
-    }
-}
-
 public struct LoomAnimationTransaction: Sendable {
     public let targetTime: Double?
 
@@ -70,26 +39,5 @@ public struct LoomAnimationTransaction: Sendable {
 
     public func elapsed(since start: Double, replica: Int = 0, delay: Double = 0) -> Double? {
         targetTime.map { $0 - start - Double(replica) * delay }
-    }
-}
-
-public extension LoomLinearGradient {
-    @_disfavoredOverload
-    init(start: CGPoint, end: CGPoint, colors: Palette) {
-        self.init(start: LoomPoint(start), end: LoomPoint(end), colors: colors)
-    }
-}
-
-public extension LoomEllipseStroke {
-    @_disfavoredOverload
-    init(rect: CGRect, width: Double) {
-        self.init(rect: LoomRect(rect), width: width)
-    }
-}
-
-public extension LoomStrokeLayer {
-    @_disfavoredOverload
-    init(bounds: CGRect, stroke: LoomEllipseStroke, end: Double, replicas: LoomReplication? = nil) {
-        self.init(bounds: LoomRect(bounds), stroke: stroke, end: end, replicas: replicas)
     }
 }

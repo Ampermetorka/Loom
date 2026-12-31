@@ -603,8 +603,6 @@ impl Shape {
     pub fn stretched(from: [f64; 2], to: [f64; 2], size: [f64; 2]) -> [f64; 2] {
         super::scene::stretched(from, to, size)
     }
-
-    pub fn turn(angle: f64) -> f64 { turned(angle) }
 }
 
 fn gradient(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shades>> {
@@ -1952,6 +1950,14 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conic_angles_wrap_at_a_full_turn() {
+        use std::f64::consts::PI;
+        assert_eq!(turned(2. * PI), 0.);
+        assert_eq!(turned(f64::INFINITY), 0.);
+        assert!((turned(5. * PI / 2.) - PI / 2.).abs() <= 1e-9);
+    }
 
     #[test]
     fn a_block_knows_what_blends_inside_it_in_any_order_of_the_blocks() {

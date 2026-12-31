@@ -39,8 +39,6 @@ public struct LoomGradientPlan: Equatable {
         return CGPoint(x: x, y: y)
     }
 
-    public static func normalizedConicAngle(_ angle: Double) -> Double { loom_gradient_turn(angle) }
-
     public static func orderedStops<Color>(stops: [Double]?, colors: [Color]) -> (stops: [Double], colors: [Color]) {
         var resolved = colors.count == 1 ? [colors[0], colors[0]] : colors
         var places = stops ?? []

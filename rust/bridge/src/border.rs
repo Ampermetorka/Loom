@@ -4434,9 +4434,6 @@ control_calls! {
     fn loom_overlay_plan(input:*const u8,count:usize,start:crate::scroll::ControlRect,target:crate::scroll::ControlRect,flies:bool,rtl:bool) -> crate::overlay::LoomOverlayPlan = Default::default(), {
         lend(input, count, |input| crate::overlay::prepare(input?, start, target, flies, rtl)).unwrap_or_default()
     };
-    fn loom_overlay_frame(plan:crate::overlay::LoomOverlayPlan,time:f64) -> crate::scroll::ControlRect = Default::default(), {
-        crate::overlay::frame(plan, time)
-    };
     fn loom_overlay_limit(app:bool) -> usize = 0, {
         crate::overlay::limit(app)
     };
