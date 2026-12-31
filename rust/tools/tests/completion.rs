@@ -229,6 +229,21 @@ fn a_span_keeps_its_own_modifiers_along_a_chain() {
 }
 
 #[test]
+fn a_loop_offers_its_own_modifiers() {
+    let mut client = Client::new(Host::default());
+    for (source, expected) in [
+        ("VStack { for i in 0..<3 {\n    Text(str(i))\n}.row‸ }", "rowHeight()"),
+        ("VStack { for i in 0..<3 {\n    Text(str(i))\n}.onMo‸ }", "onMove {  }"),
+        ("VStack { for i in 0..<3 { Text(str(i)) }.row‸ }", "rowHeight()"),
+        ("VStack { for i in [{ a: 1 }] { Text(str(i.a)) }.row‸ }", "rowHeight()"),
+        ("for i in 0..<3 { HStack { Text(str(i)) }.paddingL‸ }", "paddingLeading()"),
+        ("for i in 0..<3 {\n    HStack { Text(str(i)) }.paddingL‸\n}", "paddingLeading()"),
+    ] {
+        assert_eq!(client.inserted(source), expected, "{source}")
+    }
+}
+
+#[test]
 fn hover_describes_the_name_under_the_pointer() {
     let mut client = Client::new(Host::default());
     for (source, expected) in [

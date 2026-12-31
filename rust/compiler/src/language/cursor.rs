@@ -263,8 +263,27 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
     if before > 0 && units.is(before - 1, ')') {
         return receiver_call(units, before - 1);
     }
-    let line = units.line_before(before);
-    if ["for ", "ForEach "].iter().any(|s| trim(&line).starts_with(s)) {
+    let mut depth = 0;
+    let mut start = before;
+    while start > 0 {
+        let at = start - 1;
+        if let Some(span) = ignored.iter().find(|span| span.contains(&at)) {
+            start = span.start;
+            continue;
+        }
+        let is = |letters: &[char]| letters.iter().any(|&c| units.is(at, c));
+        if is(&['\n', '\r']) || depth == 0 && is(&['{', '}']) {
+            break;
+        }
+        if is(&[')', ']']) {
+            depth += 1
+        } else if is(&['(', '[']) {
+            depth -= 1
+        }
+        start = at
+    }
+    let header = units.text(start..before);
+    if ["for ", "ForEach "].iter().any(|s| trim(&header).starts_with(s)) {
         return Some("for".into());
     }
     word(before)

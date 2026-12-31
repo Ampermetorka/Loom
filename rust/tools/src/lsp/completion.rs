@@ -611,7 +611,7 @@ impl Data<'_> {
         match receiver_call(units, receiver - 1).as_deref() {
             Some("for" | "ForEach") => {
                 let mut found = index.modifiers.clone();
-                found.retain(|i| i.item.label == "onMove");
+                found.retain(|i| matches!(i.item.label.as_str(), "onMove" | "rowHeight"));
                 rank(&found, partial)
             }
             Some("Span") => rank(&index.span_modifiers, partial),
