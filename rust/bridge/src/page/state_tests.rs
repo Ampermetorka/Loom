@@ -3398,6 +3398,39 @@ fn flight_projects_the_field_and_an_album_into_each_receivers_own_space() {
 }
 
 #[test]
+fn a_flight_lands_in_every_row_when_the_first_landing_adds_views() {
+    let page = motion_tests::test_page(r#"
+        state landed = [:]
+        VStack(spacing: 0) {
+            for k in [1, 2, 3] key k {
+                ZStack {
+                    Rect().frame(width: 300, height: 50)
+                    if landed["\(k)"] { Rect().frame(width: 20, height: 20) }
+                }.frame(width: 300, height: 50)
+                    .flightTarget("media", hold: 0.5)
+                    .onFlight { landed["\(k)"] = landing.index + 1 }
+            }
+        }
+    "#);
+    let rect = |r: [usize; 4]| list(&r.map(int));
+    let surface = list(&[300, 150, 1, 1, 2, 0, 1, 1].map(int));
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    let launch = [text("flight"), text("media"), num(1.), rect([10, 200, 280, 100]), rect([10, 200, 280, 100]),
+                  int(0), vec![0], list(&[]), rect([0, 0, 300, 150]), list(&[]), num(2.)];
+    let answer = ask(page, &launch);
+    let landed = crate::with_page_snapshot(page, |s| {
+        let values = s.session.values();
+        let super::Value::Record(rows) = s.session.state()[0] else { panic!() };
+        values.record(rows).unwrap().1.len()
+    }).unwrap();
+    assert_eq!(landed, 3);
+    let answer = answer.expect("the flight must reach every row");
+    assert_eq!(answer[answer.len() - 53], 3);
+    assert_eq!(answer[answer.len() - 52..answer.len() - 48], 3u32.to_le_bytes());
+    assert!(crate::free(page));
+}
+
+#[test]
 fn table_rows_check_the_live_press_policy_on_release() {
     for table in [false, true] {
         let page = PointerPage::open(&format!(r#"meta tableRowPointerActivation = {table}

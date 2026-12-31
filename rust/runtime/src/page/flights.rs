@@ -417,7 +417,6 @@ pub fn find_source(snapshot: &Snapshot<'_, '_>, name: &str) -> Option<FlightSour
 pub struct FlightSpot {
     pub instance: u32,
     pub identity: InstanceId,
-    pub handler: Option<u32>,
     pub frame: Frame,
     pub content: Frame,
     pub hold: f64,
@@ -459,7 +458,6 @@ pub fn find_spots(
         spots.push(FlightSpot {
             instance: at as u32,
             identity: item.identity,
-            handler: flight_handler(snapshot.session, at as u32),
             frame,
             content: content_frame,
             hold: spec.hold,
@@ -651,7 +649,10 @@ impl Page<'_> {
         };
         let ghost = request.ghost.map_or(Input::Null, Input::Text);
         for (index, spot) in spots.iter().enumerate() {
-            let Some(instance) = spot.handler else { continue };
+            let row = self.session.instances().iter().position(|item| item.identity == spot.identity);
+            let Some(instance) = row.and_then(|at| flight_handler(&self.session, at as u32)) else {
+                continue;
+            };
             self.align_media(request.since);
             let frame = spot.frame;
             let points: Vec<_> = request
