@@ -406,6 +406,7 @@ fn a_row_that_moves_to_the_top_leaves_every_row_its_own_height() {
     let bytes = document(LIST);
     let before = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)];
     for after in [
+        vec![(6, 1), (5, 2), (4, 3), (3, 4), (2, 5), (1, 6)],
         vec![(6, 6), (1, 1), (2, 2), (3, 3), (4, 4), (7, 7), (5, 50)],
         vec![(6, 6), (1, 1), (2, 2), (3, 3), (4, 4), (5, 50)],
         vec![(1, 1), (2, 2), (3, 3), (4, 4), (7, 7), (6, 6), (5, 50)],
@@ -421,5 +422,172 @@ fn a_row_that_moves_to_the_top_leaves_every_row_its_own_height() {
         let heights: Vec<_> = after.iter().map(|&(_, extra)| 40. + extra as f64).collect();
         assert_eq!(rows(&page).heights, heights);
         assert_eq!(rows(&page).total, heights.iter().sum::<f64>());
+    }
+}
+
+#[test]
+fn one_batch_preserves_the_measured_row_between_two_patches() {
+    for keys in [[1, 3], [3, 1]] {
+        let mut page = parked();
+        let ops = keys.map(|id| ListOp::Patch {
+            key: Input::Int(id),
+            fields: &[("extra", Input::Int(8))],
+            at: None,
+        });
+        assert!(page.with_session(|s| s.apply_list_ops(SlotId(1), None, &ops)).unwrap());
+        if keys[0] == 3 {
+            let id = page.session().instances()[list(&page)].identity;
+            assert_eq!(page.host_row_facts(id).unwrap().heights, [48., 42., 48.]);
+        }
+        for _ in 0..2 {
+            place(&mut page, 0);
+            assert_eq!(rows(&page).heights, [48., 30., 48.]);
+            assert_eq!(rows(&page).offsets, [0., 48., 78.]);
+            assert_eq!(rows(&page).total, 126.);
+        }
+    }
+}
+
+#[test]
+fn a_local_batch_keeps_a_measured_zero_as_the_row_leaves_the_window() {
+    let bytes = document(r#"state rows = [["id":1], ["id":2], ["id":3], ["id":4], ["id":5], ["id":6]]
+        ScrollView { List(spacing: 0) {
+            for row in rows key row.id {
+                Rect().frame(height: row.id == 2 ? 0 : 30)
+            }.rowHeight(row.h ?? 40)
+        } }"#);
+    let mut page = open(&bytes);
+    place(&mut page, 2);
+    assert_eq!(rows(&page).heights[1].to_bits(), (-0.0_f64).to_bits());
+    let patch = |id| ListOp::Patch {
+        key: Input::Int(id),
+        fields: &[("h", Input::Int(48))],
+        at: None,
+    };
+    assert!(page.with_session(|s| s.apply_list_ops(SlotId(0), None, &[patch(1), patch(3)])).unwrap());
+    place(&mut page, 0);
+    let r = rows(&page);
+    assert_eq!(r.heights[1].to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(r.offsets, [0., 48., 48., 96., 136., 176.]);
+    assert_eq!(r.total, 216.);
+    assert!(page.with_session(|s| s.apply_list_ops(SlotId(0), None, &[patch(2)])).unwrap());
+    place(&mut page, 0);
+    assert_eq!(rows(&page).heights[1], 48.);
+    assert_eq!(rows(&page).total, 264.);
+}
+
+#[test]
+fn edits_without_height_changes_leave_measured_rows_alone() {
+    let mut page = parked();
+    let ops = [1, 3].map(|id| ListOp::Patch {
+        key: Input::Int(id),
+        fields: &[("read", Input::Bool(true))],
+        at: None,
+    });
+    assert!(page.with_session(|s| s.apply_list_ops(SlotId(1), None, &ops)).unwrap());
+    place(&mut page, 0);
+    assert_eq!(rows(&page).heights, [30., 30., 43.]);
+}
+
+#[test]
+fn a_later_patch_keeps_measurements_with_the_moved_keys() {
+    let bytes = document(r#"state rows = [["id":1], ["id":2], ["id":3]]
+        ScrollView { List(spacing: 0) {
+            for row in rows key row.id {
+                Rect().frame(height: row.id == 1 ? 30 : 50)
+            }.rowHeight(row.h ?? 42)
+        } }"#);
+    for (park, field, both) in [(false, "read", false), (false, "h", false), (true, "read", false), (true, "h", false), (true, "h", true)] {
+        let mut page = open(&bytes);
+        place(&mut page, 2);
+        assert_eq!(rows(&page).heights, [30., 50., 42.]);
+        if park {
+            place(&mut page, 0);
+            assert_eq!(rows(&page).heights, [30., 50., 42.]);
+            assert_eq!(rows(&page).elements, [NIL; 3]);
+        }
+        let id = page.session().instances()[list(&page)].identity;
+        let moved = ListOp::Move { key: Input::Int(2), to: 0, from: Some(1) };
+        assert!(page.with_session(|s| s.apply_list_ops(SlotId(0), None, &[moved])).unwrap());
+        assert_eq!(page.host_row_facts(id).unwrap().heights, [42.; 3]);
+        let fields = [(field, Input::Int(60))];
+        let ops = [
+            ListOp::Patch { key: Input::Int(2), fields: &[("read", Input::Bool(true))], at: None },
+            ListOp::Patch { key: Input::Int(3), fields: &fields, at: None },
+        ];
+        let patches = if both { &ops[..] } else { &ops[1..] };
+        assert!(page.with_session(|s| s.apply_list_ops(SlotId(0), None, patches)).unwrap());
+        place(&mut page, 0);
+        let last = if field == "h" { 60. } else { 42. };
+        assert_eq!(rows(&page).heights, [50., 30., last], "{field}, park={park}, both={both}");
+        assert_eq!(rows(&page).offsets, [0., 50., 80.]);
+    }
+}
+
+#[test]
+fn a_local_reorder_keeps_parked_measurements_outside_the_edit() {
+    let bytes = document(r#"state rows = [1, 2, 3, 4, 5, 6]
+        ScrollView { List(spacing: 0) {
+            for row in rows key row { Rect().frame(height: 30) }.rowHeight(42)
+        } }"#);
+    let mut page = open(&bytes);
+    place(&mut page, 2);
+    place(&mut page, 0);
+    assert_eq!(rows(&page).heights, [30., 30., 42., 42., 42., 42.]);
+    let values = [1, 2, 3, 4, 6, 5].map(Input::Int);
+    page.with_session(|s| s.step(&[Event::Set(SlotId(0), Input::List(&values))])).unwrap();
+    place(&mut page, 0);
+    assert_eq!(rows(&page).heights, [30., 30., 42., 42., 42., 42.]);
+    assert_eq!(rows(&page).total, 228.);
+}
+
+#[test]
+fn moved_keys_with_new_heights_can_keep_the_same_positional_hints() {
+    let bytes = document(LIST);
+    for splice in [true, false] {
+        let mut page = open(&bytes);
+        place(&mut page, 0);
+        let records = [
+            Input::Record(&[("id", Input::Int(2)), ("extra", Input::Int(1))]),
+            Input::Record(&[("id", Input::Int(1)), ("extra", Input::Int(2))]),
+        ];
+        let replace = [ListOp::Splice { at: 0, count: 2, records: &records }];
+        let edits = [
+            ListOp::Move { key: Input::Int(2), to: 0, from: Some(1) },
+            ListOp::Patch { key: Input::Int(2), fields: &[("extra", Input::Int(1))], at: None },
+            ListOp::Patch { key: Input::Int(1), fields: &[("extra", Input::Int(2))], at: None },
+        ];
+        let ops = if splice { &replace[..] } else { &edits[..] };
+        assert!(page.with_session(|s| s.apply_list_ops(SlotId(1), None, ops)).unwrap());
+        place(&mut page, 0);
+        assert_eq!(rows(&page).heights, [41., 42., 43.], "splice={splice}");
+        assert_eq!(rows(&page).offsets, [0., 41., 83.]);
+    }
+}
+
+#[test]
+fn moving_a_row_to_an_unknown_hint_restores_the_estimate() {
+    for unknown in [0, 1] {
+        let initial = if unknown == 0 { r#"["id":2], ["id":1,"h":42]"# } else { r#"["id":1,"h":42], ["id":2]"# };
+        let bytes = document(&format!(r#"state rows = [{initial}, ["id":3,"h":42]]
+            ScrollView {{ List(spacing: 0) {{
+                for row in rows key row.id {{ Rect().frame(height: 30) }}.rowHeight(row.h)
+            }} }}"#));
+        let mut page = open(&bytes);
+        place(&mut page, 0);
+        assert_eq!(rows(&page).heights[unknown].to_bits(), 0);
+        assert_eq!(rows(&page).heights[1 - unknown], 42.);
+        let mut records = [
+            Input::Record(&[("id", Input::Int(2)), ("h", Input::Int(42))]),
+            Input::Record(&[("id", Input::Int(1))]),
+        ];
+        if unknown == 0 {
+            records.reverse();
+        }
+        let op = ListOp::Splice { at: 0, count: 2, records: &records };
+        assert!(page.with_session(|s| s.apply_list_ops(SlotId(0), None, &[op])).unwrap());
+        place(&mut page, 0);
+        assert_eq!(rows(&page).heights[unknown].to_bits(), 0);
+        assert_eq!(rows(&page).heights[1 - unknown], 42.);
     }
 }

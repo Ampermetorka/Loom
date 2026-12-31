@@ -1,4 +1,5 @@
 use super::box_model::Size;
+use super::page::{HintChange, PreviousHints};
 use super::style::max;
 use super::tree::{NIL, Point};
 use crate::hashing::Map;
@@ -17,6 +18,14 @@ pub fn stored(height: f64) -> f64 {
 #[inline(always)]
 pub(super) fn from_hint(height: f64) -> f64 {
     if height >= 0. { stored(height) } else { 0. }
+}
+
+fn prior_hint(changes: &[HintChange], old: usize, hint: &impl Fn(usize) -> f64) -> f64 {
+    let index = changes.partition_point(|change| matches!(change, HintChange::Row(at, _) if *at < old));
+    match changes.get(index) {
+        Some(HintChange::Row(at, before)) if *at == old => from_hint(*before),
+        _ => hint(old),
+    }
 }
 
 #[inline(always)]
@@ -183,7 +192,7 @@ impl Rows {
         in_place: bool,
         hint: impl Fn(usize) -> f64,
     ) {
-        self.follow_with_hints(known, keys, count, edit, in_place, hint, &[]);
+        self.follow_with_hints(known, keys, count, edit, in_place, hint, None);
     }
 
     pub(super) fn follow_with_hints(
@@ -194,7 +203,7 @@ impl Rows {
         edit: Option<Edit>,
         in_place: bool,
         hint: impl Fn(usize) -> f64,
-        previous: &[f64],
+        history: Option<&PreviousHints>,
     ) {
         if let Some(anchor) = &mut self.anchor
             && known.len() == self.elements.len() && keys.len() == count
@@ -211,23 +220,25 @@ impl Rows {
         }
         let laid = self.offsets.len() == self.heights.len() && self.valid;
         let steady = laid && self.heights.len() == known.len() && !known.is_empty() && count > 0;
+        let (previous, sparse): (&[f64], Option<&[HintChange]>) = match history {
+            Some(PreviousHints::Full(old)) => (old, None),
+            Some(PreviousHints::Changes(changes)) if !matches!(changes.first(), Some(HintChange::Range(..))) => {
+                (&[], Some(changes))
+            }
+            _ => (&[], None),
+        };
         let refresh = !previous.is_empty() && keys.len() == count;
         let changed = |old: usize, after: f64| {
             previous.len() != known.len() || from_hint(previous[old]).to_bits() != after.to_bits()
         };
         let middle = edit
             .filter(|edit| !refresh && steady && keys.len() == count && (in_place || edit.is_local(known.len(), count)))
-            .is_some_and(|edit| self.splice(known, keys, edit, in_place, &hint));
+            .is_some_and(|edit| self.splice(known, keys, edit, in_place, &hint, sparse));
         if refresh && steady && known == keys {
             for at in 0..count {
-                let height = self.heights[at];
                 let after = hint(at);
-                if after.to_bits() != height.to_bits() && changed(at, after) {
-                    if self.elements[at] != NIL {
-                        self.placed = false;
-                    }
-                    self.heights[at] = after;
-                    self.request_reflow(at, at, false);
+                if after.to_bits() != self.heights[at].to_bits() && changed(at, after) {
+                    self.replace_height(at, after);
                 }
             }
         } else if !middle {
@@ -235,7 +246,12 @@ impl Rows {
             let retained = |at: usize| {
                 let old = sources.get(at).copied().flatten()?;
                 let &height = self.heights.get(old)?;
-                if refresh {
+                if let Some(changes) = sparse {
+                    let after = hint(at);
+                    if prior_hint(changes, old, &hint).to_bits() != after.to_bits() {
+                        return Some(after);
+                    }
+                } else if refresh {
                     let after = hint(at);
                     if changed(old, after) {
                         return Some(after);
@@ -256,6 +272,14 @@ impl Rows {
         self.elements.resize(count, NIL);
     }
 
+    fn replace_height(&mut self, at: usize, after: f64) {
+        if self.elements[at] != NIL {
+            self.placed = false;
+        }
+        self.heights[at] = after;
+        self.request_reflow(at, at, false);
+    }
+
     fn splice(
         &mut self,
         known: &[u64],
@@ -263,14 +287,33 @@ impl Rows {
         edit: Edit,
         in_place: bool,
         hint: impl Fn(usize) -> f64,
+        sparse: Option<&[HintChange]>,
     ) -> bool {
         let Edit { start, old_end, new_end } = edit;
-        let kept = |at: usize| {
-            let now = edit.place(at).unwrap_or(at);
-            self.elements[at] == NIL || known[at] == keys[now]
+        let kept = if in_place && sparse.is_some() {
+            known[..start] == keys[..start] && known[old_end..] == keys[new_end..]
+        } else {
+            (0..start).chain(old_end..known.len()).all(|at| {
+                let now = edit.place(at).unwrap_or(at);
+                self.elements[at] == NIL || known[at] == keys[now]
+            })
         };
-        if !(0..start).chain(old_end..known.len()).all(kept) {
+        if !kept {
             return false;
+        }
+        if let Some(changes) = sparse
+            && old_end == new_end
+            && known[start..old_end] == keys[start..new_end]
+        {
+            for change in changes {
+                if let HintChange::Row(at, _) = *change {
+                    let after = hint(at);
+                    if after.to_bits() != self.heights[at].to_bits() {
+                        self.replace_height(at, after);
+                    }
+                }
+            }
+            return true;
         }
         let sources = self.sources(known, start..old_end, &keys[start..new_end], in_place);
         let middle: Vec<f64> = (start..new_end)
@@ -278,7 +321,10 @@ impl Rows {
             .map(|(at, source)| {
                 let hinted = hint(at);
                 match source {
-                    Some(old) if !is_measured(hinted) => self.heights[old],
+                    Some(old) if sparse.is_some_and(|changes| prior_hint(changes, old, &hint).to_bits() == hinted.to_bits()) => {
+                        self.heights[old]
+                    }
+                    Some(old) if sparse.is_none() && !is_measured(hinted) => self.heights[old],
                     Some(old) if self.heights[old].to_bits() != hinted.to_bits() => {
                         self.placed = false;
                         hinted
@@ -598,7 +644,8 @@ mod hint_tests {
         rows.offsets = vec![0., 30., 30.];
         rows.valid = true;
         let hints = [20., 25., 20.];
-        rows.follow_with_hints(&[1, 2, 3], &[2, 3, 1], 3, None, true, |i| hints[i], &[20.; 3]);
+        let previous = PreviousHints::Full(vec![20.; 3]);
+        rows.follow_with_hints(&[1, 2, 3], &[2, 3, 1], 3, None, true, |i| hints[i], Some(&previous));
         assert_eq!(rows.heights, [0., 25., 30.]);
         assert!(is_measured(rows.heights[0]));
     }

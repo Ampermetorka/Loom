@@ -105,13 +105,6 @@ impl PreviousHints {
             *self = Self::Full(old);
         }
     }
-
-    fn take(&mut self) -> Vec<f64> {
-        match std::mem::replace(self, Self::new()) {
-            Self::Full(old) => old,
-            Self::Changes(_) => Vec::new(),
-        }
-    }
 }
 
 pub(crate) struct Learned {
@@ -124,7 +117,7 @@ pub(crate) struct Learned {
 }
 
 impl Learned {
-    fn take_previous_heights(&mut self, before: usize, count: usize) -> Vec<f64> {
+    fn take_previous_heights(&mut self, before: usize, count: usize) -> Option<PreviousHints> {
         if let PreviousHints::Changes(changes) = &self.previous_heights
             && !changes.is_empty()
             && let Some(edit) = self.edit
@@ -141,7 +134,8 @@ impl Learned {
                 self.previous_heights.refresh(&mut heights.clone());
             }
         }
-        self.previous_heights.take()
+        let previous = std::mem::replace(&mut self.previous_heights, PreviousHints::new());
+        (!self.facts.heights.is_empty()).then_some(previous)
     }
 }
 
@@ -3021,7 +3015,7 @@ impl PageLayout {
         let tree = &mut self.layout.tree;
         let mut learned = self.facts.get_mut(&session.instances()[index].identity);
         let before = if tree.is_lazy(e) { tree.rows(e).count() } else { 0 };
-        let previous = learned.as_mut().map(|l| l.take_previous_heights(before, count)).unwrap_or_default();
+        let previous = learned.as_mut().and_then(|l| l.take_previous_heights(before, count));
         let learned = learned.as_deref();
         let facts = learned.map(|learned| &learned.facts);
         let version = learned.map_or(0, |learned| learned.version);
@@ -3055,7 +3049,7 @@ impl PageLayout {
             let edit = learned.and_then(|learned| learned.edit);
             let in_place = learned.is_some_and(|learned| learned.in_place);
             let rows = tree.rows_mut(e);
-            rows.follow_with_hints(known, keys, count, edit, in_place, hint, &previous);
+            rows.follow_with_hints(known, keys, count, edit, in_place, hint, previous.as_ref());
         } else {
             tree.rows_mut(e).elements.fill(NIL);
         }
@@ -3704,6 +3698,39 @@ mod tests {
     use crate::document::decode;
     use crate::model::Trust;
     use crate::session::Event;
+
+    #[test]
+    fn a_local_batch_reads_only_the_changed_hints() {
+        let keys: Vec<_> = (0..3000).collect();
+        let mut facts = RowFacts::default();
+        facts.heights = vec![40.; 3000];
+        let mut learned = Learned {
+            facts,
+            previous_heights: PreviousHints::Changes(vec![
+                HintChange::Row(200, 41.),
+                HintChange::Row(202, 43.),
+            ]),
+            edit: Some(Edit { start: 200, old_end: 203, new_end: 203 }),
+            in_place: true,
+            revision: 1,
+            version: 1,
+        };
+        let previous = learned.take_previous_heights(3000, 3000);
+        assert!(matches!(previous, Some(PreviousHints::Changes(_))));
+        let mut rows = crate::layout::rows::Rows::default();
+        rows.elements = vec![NIL; 3000];
+        rows.heights = vec![30.; 3000];
+        rows.offsets = (0..3000).map(|i| i as f64 * 30.).collect();
+        rows.valid = true;
+        let calls = std::cell::Cell::new(0);
+        rows.follow_with_hints(&keys, &keys, 3000, learned.edit, true, |at| {
+            assert!(matches!(at, 200 | 202));
+            calls.set(calls.get() + 1);
+            learned.facts.heights[at]
+        }, previous.as_ref());
+        assert_eq!(calls.get(), 2);
+        assert_eq!(rows.heights[200..203], [40., 30., 40.]);
+    }
 
     #[test]
     fn an_animated_refresh_records_the_old_paint_only_when_it_changes() {
