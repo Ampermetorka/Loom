@@ -33,8 +33,8 @@ impl TextHost for Words {
         self.measure(item.text, width, size)
     }
 
-    fn image(&mut self, _: &str) -> Size {
-        Size { width: 20., height: 20. }
+    fn image(&mut self, name: &str) -> Size {
+        Size { width: 20., height: if name == "tall" { 40. } else { 20. } }
     }
 }
 
@@ -333,4 +333,27 @@ VStack {
         page.place(width, 800.);
         assert_eq!(page.frames(), fresh(&bytes, &[(SlotId(0), Input::Int(1))], width, 800.), "width {width}");
     }
+}
+
+#[test]
+fn an_image_in_a_fixed_frame_changes_and_measures_only_itself() {
+    let bytes = compile(
+        r#"state fixed = "a"
+state free = "a"
+VStack {
+    Image(fixed).frame(width: 40, height: 30)
+    Image(free).frame(width: 40)
+}"#,
+    );
+    let mut page = Layout::open(&bytes, &[]);
+    page.place(400., 800.);
+    let (frames, warm) = (page.frames(), page.count());
+    page.set(Input::Text("tall"));
+    page.place(400., 800.);
+    assert_eq!((page.frames(), page.count() - warm), (frames.clone(), 1));
+    page.set_slot(1, Input::Text("tall"));
+    page.place(400., 800.);
+    assert_ne!(page.frames(), frames);
+    let changed = [(SlotId(0), Input::Text("tall")), (SlotId(1), Input::Text("tall"))];
+    assert_eq!(page.frames(), fresh(&bytes, &changed, 400., 800.));
 }

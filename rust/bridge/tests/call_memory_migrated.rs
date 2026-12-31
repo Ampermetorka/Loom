@@ -474,3 +474,20 @@ fn the_longer_branch_does_not_end_an_expression() {
         assert_eq!(texts(&session), vec![expected]);
     }
 }
+
+#[test]
+fn values_that_a_call_used_are_free_after_the_update() {
+    let source = r#"state text = nil
+func marks(t) = work(1) > 0 ? [1, 2, 3].map(n => [str(n), str(t == nil)].join("")).join(",") : ""
+VStack { Text(marks(text)); Text(marks(text) + "!") }"#;
+    let bytes = compile_probe(source);
+    let host = ProbeHost::new();
+    let mut session = open_probe(&bytes, Trust::App, &host);
+    let long = "a".repeat(1 << 20);
+    for round in 0..200 {
+        session.step(&[Event::Set(SlotId(0), Input::Text(&long))]).unwrap_or_else(|error| panic!("round {round}: {error:?}"));
+        assert_eq!(texts(&session), ["1false,2false,3false", "1false,2false,3false!"], "round {round}");
+        session.step(&[Event::Set(SlotId(0), Input::Null)]).unwrap();
+        assert_eq!(texts(&session), ["1true,2true,3true", "1true,2true,3true!"], "round {round}");
+    }
+}
