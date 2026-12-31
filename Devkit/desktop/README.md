@@ -741,7 +741,7 @@ Run `/usr/bin/python3 Tests/power/linux.py swift test --filter PowerTests` in th
 
 ## Linux sleep and screen lock
 
-`Platform.current.workspace.observe` reports sleep, wake, screen lock, a switch to another session and display sleep. The Rust host follows logind on the system bus. On the session bus it follows the screen saver, `org.gnome.ScreenSaver` or else `org.freedesktop.ScreenSaver`, and `PowerSaveMode` of Mutter. It listens only to the owner of each name and never starts a service. `LinuxSessionBus` of PlatformServices turns the signals into events.
+`Platform.current.workspace.observe` reports sleep, wake, screen lock, a switch to another session and display sleep. The Rust host follows logind on the system bus. On the session bus it follows the screen saver, `org.gnome.ScreenSaver` or else `org.freedesktop.ScreenSaver`, and `PowerSaveMode` of Mutter. It listens only to the owner of each name and never starts a service. It turns the signals into events itself.
 
 logind holds the sleep back until the observers of `willSleep` have run, for at most its `InhibitDelayMaxSec`. Without a session bus at start the installed workspace stays in place, and the host reports none of these events. If a service or the system bus is missing, only its own events are missing. A service that starts later or restarts is read again. A missing system bus, or a bus that is lost later, is tried again after 250 ms and then less often, down to once in 30 seconds.
 
