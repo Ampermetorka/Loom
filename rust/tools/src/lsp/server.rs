@@ -709,7 +709,7 @@ impl Server {
         let index = Rc::new(Index::new(
             &self.host.name,
             match nearby {
-                Some(found) if found.parsed.is_ok() => found.open.text.as_str(),
+                Some(found) if found.parsed.is_ok() => found.open.text.source(),
                 _ => self.host.prelude.as_deref().unwrap_or_default(),
             },
             &self.host.prelude_docs,

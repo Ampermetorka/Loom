@@ -169,11 +169,11 @@ pub(super) fn nearby(
                 Ok(text) => (text, Ok(())),
                 Err(e) => (String::new(), Err(CompileError::new(e.to_string(), 1, 1))),
             };
-            (navigation::uri(&path), Rc::new(Open::new(text, None)), read)
+            (navigation::uri(&path), Rc::new(Open::saved(text)), read)
         }
     };
     let parsed = read
-        .and_then(|()| Prelude::parse(open.text.as_str()))
+        .and_then(|()| Prelude::parse(open.text.source()))
         .map_err(|mut error| {
             error.file = Some(path.to_string_lossy().into_owned());
             error
