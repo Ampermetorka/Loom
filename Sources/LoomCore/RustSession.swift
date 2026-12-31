@@ -64,16 +64,14 @@ public class LoomRules {
     package private(set) var pageSession: LoomRustSession?
 
     public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust) {
-        let program = Document(title: document.title, state: document.state, linked: document.exprs, actions: document.actions, nodes: [Node(kind: .spacer)], root: 0,
-                               functions: document.functions, handlers: document.handlers, sources: [], meta: [:], vectors: [])
-        self.init(document, program, environment, initialState, libraries, trust, libraries?.resolve(document, trust: trust))
+        self.init(document, environment, initialState, libraries, trust, libraries?.resolve(document, trust: trust))
     }
 
-    fileprivate init(_ document: Document, _ program: Document, _ environment: LoomEnvironment?, _ initialState: [String: Value], _ libraries: LoomLibraries?, _ trust: LoomTrust, _ bindings: LoomLibraries.Bindings?) {
+    fileprivate init(_ document: Document, _ environment: LoomEnvironment?, _ initialState: [String: Value], _ libraries: LoomLibraries?, _ trust: LoomTrust, _ bindings: LoomLibraries.Bindings?) {
         self.document = document
         self.environment = environment
         functions = bindings?.pure ?? []
-        pageSession = LoomRustSession(program, trust, libraries, initialState: initialState, rule: self)
+        pageSession = LoomRustSession(document, trust, libraries, initialState: initialState, rule: self)
     }
 
     fileprivate func answer(_ name: String, _ args: [Value]) -> Value? {
@@ -111,9 +109,8 @@ public final class LoomFunctionHost: LoomRules {
     public init(libraries: LoomLibraries, environment: LoomEnvironment? = nil, text: TextMeasurer? = nil) {
         registry = libraries
         measurer = text
-        let blank = Document(title: "", state: [], linked: [], actions: [], nodes: [Node(kind: .spacer)], root: 0,
-                             functions: [], handlers: [], sources: [], meta: [:], vectors: [])
-        super.init(blank, blank, environment, [:], nil, .app, nil)
+        let blank = Document()
+        super.init(blank, environment, [:], nil, .app, nil)
         pageSession?.text = text
     }
 
@@ -148,7 +145,7 @@ public final class LoomTestPage: LoomRules {
         self.libraries = libraries
         bindings = libraries?.resolve(document, trust: trust)
         let state = document.state.reduce(into: initialState) { if $0[$1.name] == nil { $0[$1.name] = $1.initial } }
-        super.init(document, document, environment, state, libraries, trust, bindings)
+        super.init(document, environment, state, libraries, trust, bindings)
         if pageSession == nil { refusedState = document.state.map { state[$0.name] ?? $0.initial } }
     }
 
@@ -329,9 +326,7 @@ public final class LoomRustSession {
         document.functions.firstIndex(of: name).map { bindings?.pure[$0]?(args) ?? .null }
     }
 
-    public private(set) lazy var readsImageSizes: Bool = document.exprs.contains { expr in
-        expr.code.contains { if case .call(.imageSize, _) = $0 { return true } else { return false } }
-    }
+    public var readsImageSizes: Bool { document.nodeFacts.readsImageSizes }
     private var lastActionID = 0
     var bindings: LoomLibraries.Bindings?
     private var sourcesStarted = false
@@ -349,7 +344,7 @@ public final class LoomRustSession {
     }
 
     @_spi(LoomTools) public func developerCall(function index: Int32, arguments: [Value]) -> Value? {
-        guard document.exprs.indices.contains(Int(index)), arguments.count <= Int(UInt8.max) else { return nil }
+        guard (0..<document.nodeFacts.expressions).contains(Int(index)), arguments.count <= Int(UInt8.max) else { return nil }
         return pageSession?.evaluate(index, arguments)
     }
 
@@ -715,7 +710,7 @@ public final class LoomRustSession {
     }
 
     public func perform(action: Int32, on element: Element?, arguments: [Value] = [], directInput: Bool = false) {
-        guard !pageRefused, !isPreparingLazyRowResource, document.actions.indices.contains(Int(action)) else { return }
+        guard !pageRefused, !isPreparingLazyRowResource, (0..<document.nodeFacts.actions).contains(Int(action)) else { return }
         #if DEBUG || LOOM_DIAGNOSTICS
         if let debugger = diagnostics?.actionDebugger {
             guard debugger.pausedAction == nil else { return }
@@ -734,7 +729,7 @@ public final class LoomRustSession {
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value], directInput: Bool = false) {
         guard let pageSession = pageSession else { lastActionError = "unable to open page"; return }
         var owner = ""
-        if let element, document.actions[Int(action)].exclusive {
+        if let element, document.nodeFacts.exclusive.contains(Int(action)) {
             let link = element.link
             if link.actionID == nil { lastActionID += 1; link.actionID = lastActionID }
             owner = String(link.actionID ?? 0)
@@ -800,7 +795,7 @@ public final class LoomRustSession {
         delegate?.loomRuntimeNeedsFlush(self)
     }
     public func performMove(_ e: Element, from: Int, to: Int) {
-        guard !isPreparingLazyRowResource, e.kind == .forEach, let a = e.storedStyle.onMove, Int(a) < document.actions.count else { return }
+        guard !isPreparingLazyRowResource, e.kind == .forEach, let a = e.storedStyle.onMove, Int(a) < document.nodeFacts.actions else { return }
         dispatchAction(a, on: e, locals: e.locals + [.int(from), .int(to)])
     }
 
@@ -1379,6 +1374,7 @@ public final class LoomRustSession {
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
         if text is LoomHostLinkMeasurer { mode.append(.string("drawsTexts")) }
+        if let rule, !(rule is LoomTestPage) { mode.append(.string("rule")) }
         if let pageRules { mode += [.string("rules"), .string(pageRules)] }
         givenFonts = (nil, .null)
         if let fonts = newFonts() {

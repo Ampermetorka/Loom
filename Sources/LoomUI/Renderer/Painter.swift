@@ -107,7 +107,7 @@ public final class Painter {
         self.document = document
         self.clock = clock
         hoverColors = document.uses(.hoverColor)
-        hasCharts = document.nodes.contains { $0.kind == .chart || $0.kind == .pieChart }
+        hasCharts = document.has(.chart) || document.has(.pieChart)
         stateContent = document.uses(.hoverImage, .pressImage, .hoverTint, .pressTint)
         swipes = RowSwipes(clock: clock)
         self.type = type

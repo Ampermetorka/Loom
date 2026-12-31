@@ -1700,6 +1700,11 @@ pub(crate) fn open_hosted(document: Option<&[u8]>, access: u32, config: Option<&
     open_with_facts(document, access, config, asker).answer
 }
 
+const OVER_A_WINDOW: &[u16] = &{
+    use loom_compiler::PropKey::*;
+    [Background as u16, Gradient as u16, Backdrop as u16, Shadow as u16, BorderColor as u16, BorderWidth as u16]
+};
+
 pub(crate) fn open_with_facts(
     document: Option<&[u8]>,
     access: u32,
@@ -1750,6 +1755,10 @@ pub(crate) fn open_with_facts(
                 let (mode, fonts) = match mode {
                     [mode @ .., Input::Text("fonts"), fonts] => (mode, *fonts),
                     _ => (mode, Input::Null),
+                };
+                let (mode, only_rules) = match mode {
+                    [mode @ .., Input::Text("rule")] => (mode, true),
+                    _ => (mode, false),
                 };
                 let (mode, rules, only) = match mode {
                     [mode @ .., Input::Text(how @ ("rules" | "check")), Input::Text(set)] => (mode, Some(*set), *how == "check"),
@@ -1829,6 +1838,7 @@ pub(crate) fn open_with_facts(
                 };
                 let mut env = input::appearance(library.environment(), colors)?;
                 env.eager_rows = eager;
+                if rules == Some("overlay") { env.root_without = OVER_A_WINDOW; }
                 if let Some(limit) = limit { env = env.with_element_limit(limit)?; }
                 if let Some(scope) = scope { env = env.with_document_scope((*scope).clone()); }
                 if !snapshots.is_empty() {
@@ -1851,23 +1861,27 @@ pub(crate) fn open_with_facts(
                     fetch: &mut fetch,
                 });
                 let names = host_texts(settings)?;
-                let mut page = Page::prepare_hosted(
-                    document,
-                    access,
-                    &initial,
-                    chunks,
-                    &bindings,
-                    env,
-                    surface,
-                    edges,
-                    rows,
-                    (backdrop, phase),
-                    deferred,
-                    draws_pins,
-                    host_animates,
-                    pause,
-                    &mut metrics,
-                );
+                let mut page = if only_rules {
+                    Page::prepare_rules(document, access, &initial, &bindings, env, surface, &mut metrics)
+                } else {
+                    Page::prepare_hosted(
+                        document,
+                        access,
+                        &initial,
+                        chunks,
+                        &bindings,
+                        env,
+                        surface,
+                        edges,
+                        rows,
+                        (backdrop, phase),
+                        deferred,
+                        draws_pins,
+                        host_animates,
+                        pause,
+                        &mut metrics,
+                    )
+                };
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 if let (Ok(page), true) = (&mut page, lookup) { page.set_hosts_text(); }
                 Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous, swiped)))

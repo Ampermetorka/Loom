@@ -322,6 +322,7 @@ impl MediaTime {
 
 #[derive(Default)]
 struct OpenConfig {
+    only_rules: bool,
     deferred: bool,
     scene_only: bool,
     exits: Exits,
@@ -530,6 +531,7 @@ impl<'doc> Page<'doc> {
             environment,
             surface,
             OpenConfig {
+                only_rules: false,
                 scene_only: true,
                 exits: Exits::Hosted,
                 native_loops: cfg!(target_vendor = "apple") && !surface.renders_frames,
@@ -545,6 +547,19 @@ impl<'doc> Page<'doc> {
         )
     }
 
+    pub fn prepare_rules(
+        bytes: &[u8],
+        trust: Trust,
+        initial: &[(SlotId, Input<'_>)],
+        bindings: &[crate::host::NamedBinding<'_, 'doc>],
+        environment: crate::environment::Environment<'doc>,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> std::result::Result<Box<Self>, OpenError> {
+        let config = OpenConfig { only_rules: true, scene_only: true, exits: Exits::Hosted, deferred: true, ..OpenConfig::default() };
+        Self::open_owned_configured(bytes, trust, initial, None, bindings, environment, surface, config, host)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn open_owned_configured(
         bytes: &[u8],
@@ -558,7 +573,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Box<Self>, OpenError> {
         catch_unwind(AssertUnwindSafe(|| {
-            let document = crate::document::cached(bytes, trust).map_err(OpenError::Decode)?;
+            let document = crate::document::cached(bytes, trust, config.only_rules, environment.root_without).map_err(OpenError::Decode)?;
             let session = if trust == Trust::App {
                 Session::create(
                     document,
