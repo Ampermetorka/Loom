@@ -18,8 +18,8 @@ fn each(f: impl Fn(usize) -> f32) -> Rgb {
     [f(0), f(1), f(2)]
 }
 
-fn luminance(c: Rgb) -> f32 {
-    c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11
+fn luminance([blue, green, red]: Rgb) -> f32 {
+    red * 0.3 + green * 0.59 + blue * 0.11
 }
 
 fn least(c: Rgb) -> f32 {

@@ -1593,6 +1593,20 @@ fn bgra_of(rgba: u32) -> [u8; 4] {
 }
 
 #[test]
+fn software_blends_match_desktop_red_and_blue_luminance_weights() {
+    let grey = 0x808080ff;
+    for (color, level) in [(0xc80000ff, 60), (0x0000c8ff, 22)] {
+        let expected = [level, level, level, 255];
+        for mode in 12..=14 {
+            assert_eq!(blended(mode, false, color, grey), expected, "mode {mode}");
+        }
+        assert_eq!(blended(15, false, grey, color), expected);
+    }
+    assert_eq!(blended(14, true, 0xff0000ff, grey), [149, 149, 149, 255]);
+    assert_eq!(blended(14, true, 0x0000ffff, grey), [93, 93, 93, 255]);
+}
+
+#[test]
 fn a_blend_mixes_the_children_into_the_picture_by_the_formulas_of_the_window() {
     // Every number is the shader's formula worked out by hand for these colours.
     let red = 0xff0000ff;
