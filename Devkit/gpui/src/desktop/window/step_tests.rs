@@ -3507,8 +3507,15 @@ fn stationary_strips_pause_offscreen_arcs_particles_dust_and_bars_until_they_ret
     let _guard = exclusive();
     crate::desktop::text::tests::install_bundled();
     let cut = r##"RadialProgress("fetching", progress: 0.3, cutout: true).background("#3390ec").frame(width: 40, height: 40)"##;
-    for page in [Page { document: ARC, ..PAGE }, Page { document: SMALL_DOTS, ..PAGE }, Page { open: open_words, document: cut, ..PAGE },
-        Page { open: open_words, document: HIDDEN_WORDS, ..PAGE }, SONG] {
+    let photo = r##"Rect().frame(width: 100, height: 40).particles(style: "spoiler", revealed: false)"##;
+    for page in [
+        Page { document: ARC, ..PAGE },
+        Page { document: SMALL_DOTS, ..PAGE },
+        Page { open: open_words, document: cut, ..PAGE },
+        Page { open: open_words, document: HIDDEN_WORDS, ..PAGE },
+        Page { open: open_words, document: photo, ..PAGE },
+        SONG,
+    ] {
         let mut stand = PageStand::new(page, 1.);
         for tick in 1..=90 { emoji_tick(&mut stand, tick); }
         let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
