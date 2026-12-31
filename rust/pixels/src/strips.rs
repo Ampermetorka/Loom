@@ -2,7 +2,7 @@ use std::num::NonZero;
 use std::sync::Mutex;
 use std::thread::{Builder, Scope};
 
-const AREA_PER_WORKER: usize = 1 << 18;
+pub(crate) const AREA_PER_WORKER: usize = 1 << 18;
 const MOST_WORKERS: usize = 8;
 
 pub(crate) type Block<T, const LANES: usize> = [[T; 4]; LANES];
@@ -117,6 +117,33 @@ mod tests {
             left.set(left.get().saturating_sub(1));
             allowed
         })
+    }
+
+    #[test]
+    fn clipping_only_the_edges_of_a_large_picture_needs_no_helpers() {
+        use crate::{Area, Canvas, Run, Runs};
+
+        let mut canvas = Canvas::new(-36, 2, 1040, 540).unwrap();
+        let used = Area { columns: -30..994, rows: 10..522 };
+        canvas.replace_rect(&used, &vec![200; 1024 * 512 * 4], 1024);
+        let mut mask =
+            Runs { top: 10, runs: vec![Run { start: -35, end: 999, value: 1.0 }; 512], ends: (1..=512).collect() };
+        let before = GRANTED.get();
+        canvas.keep(&mask);
+        assert_eq!(GRANTED.get(), before);
+        assert!(canvas.line(10, &used.columns).iter().all(|pixel| *pixel == [200; 4]));
+        mask.runs[0].start = -27;
+        mask.runs[1].value = 0.5;
+        mask.runs[510].end = 990;
+        mask.ends.pop();
+        mask.runs.pop();
+        canvas.keep(&mask);
+        assert_eq!(GRANTED.get(), before);
+        assert_eq!(canvas.used(), &used);
+        assert_eq!(canvas.line(10, &(-30..-26)), &[[0; 4], [0; 4], [0; 4], [200; 4]]);
+        assert!(canvas.line(11, &used.columns).iter().all(|pixel| *pixel == [100; 4]));
+        assert_eq!(canvas.line(520, &(989..991)), &[[200; 4], [0; 4]]);
+        assert!(canvas.line(521, &used.columns).iter().all(|pixel| *pixel == [0; 4]));
     }
 
     #[test]
