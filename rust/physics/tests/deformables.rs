@@ -852,6 +852,20 @@ fn a_long_ray_beside_a_thin_rope_misses() {
 }
 
 #[test]
+fn a_long_ray_resolves_the_rounded_end_of_a_rope() {
+    let body = ParticleBody::from_spec(ParticleBodySpec {
+        is_3d: true,
+        ..ParticleBodySpec::new(ParticleKind::Rope, V3::ZERO, V3::new(60.0, 0.25, 0.25), 4)
+    });
+    let cast = |x| body.raycast(V3::new(x, 0.0, -2048.0), V3::new(x, 0.0, 2048.0));
+    assert!(cast(-30.25).is_none());
+    let (fraction, normal) = cast(-30.075).expect("rounded end");
+    assert_approx(fraction * 4096.0 - 2048.0, -0.1, 0.001, "entry point");
+    assert_approx(normal.x, -0.6, 0.001, "cap normal x");
+    assert_approx(normal.z, -0.8, 0.001, "cap normal z");
+}
+
+#[test]
 fn a_ray_hits_a_short_link_between_its_particles() {
     let body = ParticleBody::from_spec(ParticleBodySpec {
         is_3d: true,

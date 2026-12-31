@@ -1142,22 +1142,21 @@ impl ParticleBody {
                 }
             }
         } else {
+            let ray = end.to_d3() - origin.to_d3();
+            let reach = self.radius as f64;
+            let speed_squared = ray.len_sq();
             for &p in &self.positions {
-                let offset = origin - p;
-                let b = offset.dot(delta);
-                let discriminant =
-                    b * b - magnitude * (offset.len_sq() - self.radius * self.radius);
+                let offset = origin.to_d3() - p.to_d3();
+                let discriminant = reach * reach * speed_squared - offset.cross(ray).len_sq();
                 if discriminant < 0.0 {
                     continue;
                 }
-                let hit = (-b - discriminant.sqrt()) / magnitude;
-                if hit >= 0.0 && hit < fraction {
-                    fraction = hit;
-                    normal = (origin + delta * hit - p) / self.radius;
+                let hit = (-offset.dot(ray) - discriminant.sqrt()) / speed_squared;
+                if hit >= 0.0 && (hit as f32) < fraction {
+                    fraction = hit as f32;
+                    normal = ((offset + ray * hit) / reach).to_v3();
                 }
             }
-            let ray = end.to_d3() - origin.to_d3();
-            let reach = self.radius as f64;
             for edge in &self.edges {
                 if !edge.intact || (self.is_3d && edge.b != edge.a + 1) {
                     continue;
