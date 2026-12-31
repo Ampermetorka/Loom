@@ -875,6 +875,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         &[Input::Int(25), x, y, delta, Input::Bool(vertical)] => Control::StretchEdge { point: point(x, y)?, delta: scalar(delta)?, vertical },
         &[Input::Int(24), Input::Bool(rests)] => Control::HostRests(rests),
         &[Input::Int(27)] => Control::CancelScroll,
+        &[Input::Int(28), x, y] => Control::BarPress { point: point(x, y)? },
         &[Input::Int(22), x, y] => Control::LiftSpeed { velocity: point(x, y)? },
         &[Input::Int(14)] => Control::DropSwipe,
         &[Input::Int(13), Input::Bool(late), Input::Bool(trailing), Input::Bool(leading)] => Control::SwipeRules { late, refused: [trailing, leading] },

@@ -207,6 +207,7 @@ pub struct ControlPage {
     read: Option<(u64, [u64; 3])>,
     button_feedback: crate::page::ButtonFeedback,
     indicator: Option<super::scroll::Indicator>,
+    scroller_insets: [f64; 2],
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
     pins: Vec<(u32, u32)>,
@@ -1398,6 +1399,7 @@ impl ControlPage {
         self.ready = false;
         self.button_feedback = page.button_feedback;
         self.indicator = page.scrollers.style;
+        self.scroller_insets = page.scrollers.insets;
         self.has_text_actions = false;
         self.has_selectable_text = false;
         self.has_declines_focus = false;
@@ -1635,9 +1637,14 @@ impl ControlPage {
                         _ => (read_properties(values, props, n.kind, &mut sink)?, true),
                     };
                     self.z.push(z);
-                    if n.kind == Element::Scroll && let Some(style) = self.indicator {
-                        target.scroller_insets = style.insets(target.scroller_insets, target.insets);
-                        target.scroller_reach = style.reach();
+                    if n.kind == Element::Scroll {
+                        if props.iter().all(|p| p.key != 246) {
+                            target.scroller_insets = self.scroller_insets;
+                        }
+                        if let Some(style) = self.indicator {
+                            target.scroller_insets = style.insets(target.scroller_insets, target.insets);
+                            target.scroller_reach = style.reach();
+                        }
                     }
                     if n.kind == Element::TokenField {
                         read_scroll(tree, e, &mut node, &mut target);
@@ -1996,11 +2003,12 @@ impl ControlPage {
     }
 
     pub(crate) fn keeps(&self, session: &Session<'_>, page: &PageLayout) -> bool {
-        self.ready && self.button_feedback == page.button_feedback && self.indicator == page.scrollers.style && self.read == Some((session.revision(), page.shape())) && page.tilts.is_empty()
+        self.ready && self.button_feedback == page.button_feedback && self.indicator == page.scrollers.style && self.scroller_insets == page.scrollers.insets && self.read == Some((session.revision(), page.shape())) && page.tilts.is_empty()
     }
 
     pub(crate) fn is_untouched(&self, session: &Session<'_>, page: &PageLayout) -> bool {
         page.tilts.is_empty() && self.button_feedback == page.button_feedback && self.indicator == page.scrollers.style
+            && self.scroller_insets == page.scrollers.insets
             && self.read.is_some_and(|(read, [serial, laid, shape])| {
             let now = session.revision();
             laid == read
@@ -2292,7 +2300,7 @@ impl ControlPage {
         };
         actions.links = controls.links.opened();
         use super::batch::Input;
-        let direct = inputs.iter().any(|i| matches!(i.event, Input::ClickPress { .. } | Input::Release { cancelled: false, .. } | Input::Key(_)))
+        let direct = inputs.iter().any(|i| matches!(i.event, Input::ClickPress { .. } | Input::BarPress { .. } | Input::Release { cancelled: false, .. } | Input::Key(_)))
             && !inputs.iter().any(|i| matches!(i.event, Input::RepeatsKey));
         actions.dispatch_input(
             session,
@@ -3420,6 +3428,10 @@ impl ControlPage {
                 .iter()
                 .find(|t| t.identity == id)
                 .is_some_and(|t| t.declines_focus)
+    }
+
+    pub fn bar_at(&mut self, point: Point) -> Option<u32> {
+        self.scene()?.bar_at(&mut super::hit::HitWalk::default(), point).map(|bar| bar.0)
     }
 
     pub fn declines_focus_at(&mut self, point: Point) -> bool {

@@ -5,7 +5,7 @@ use loom_runtime::controls::{
     paging::{self, Paging},
     Point,
     reveal::Item,
-    scroll::{Scroller, ScrollerPress},
+    scroll::Scroller,
     stretch::{self, Strip},
 };
 use std::sync::{Arc, Mutex};
@@ -157,27 +157,6 @@ impl From<ScrollBar> for Scroller {
             visible: b.visible,
             content: b.content,
         }
-    }
-}
-
-#[repr(C)]
-pub struct ScrollPress {
-    pub amount: f64,
-    pub holds: bool,
-    pub moves: bool,
-}
-pub fn press(point: f64, knob: f64, length: f64, jumps: bool, page: f64) -> ScrollPress {
-    match Scroller::press(point, knob, length, jumps, page) {
-        ScrollerPress::Holds { grab, moves } => ScrollPress {
-            amount: grab,
-            holds: true,
-            moves,
-        },
-        ScrollerPress::Pages(amount) => ScrollPress {
-            amount,
-            holds: false,
-            moves: false,
-        },
     }
 }
 
@@ -651,19 +630,6 @@ impl Knob {
             height,
         }
     }
-    pub fn contains(self, x: f64, y: f64, top: f64, length: f64) -> bool {
-        let edge = self.width - Scroller::REACH;
-        let left = if self.style.styled {
-            edge.min(self.frame(false, f64::NAN).x)
-                .min(self.frame(true, f64::NAN).x)
-        } else {
-            edge
-        };
-        x >= left && x <= self.width && y >= top && y < top + length
-    }
-    pub fn drag(self, y: f64, grab: f64, scale: f64) -> f64 {
-        Scroller::from(self.bar).offset(y, grab, self.frame(false, scale).height)
-    }
 }
 
 use loom_runtime::controls::wheel::{Phase as RoutePhase, ScrollOutcome, ScrollRoute};
@@ -1055,37 +1021,6 @@ mod slide_tests {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct KnobPress {
-    grab: f64,
-    offset: f64,
-    holds: bool,
-    scroll: bool,
-    animate: bool,
-}
-impl Knob {
-    pub fn down(self, point: f64, top: f64, scale: f64, jumps: bool, page: f64) -> KnobPress {
-        let scale = scale.max(1.);
-        let knob = self.frame(true, scale);
-        let result = press(point, knob.y + top, knob.height, jumps, page);
-        let offset = if !result.holds {
-            self.offset + result.amount
-        } else if result.moves {
-            self.drag(point - top, result.amount, scale)
-        } else {
-            self.offset
-        };
-        KnobPress {
-            grab: result.amount,
-            offset,
-            holds: result.holds,
-            scroll: result.moves || !result.holds,
-            animate: !result.holds,
-        }
-    }
-}
-
 #[cfg(test)]
 mod batch_tests {
     use super::*;
@@ -1146,39 +1081,6 @@ mod batch_tests {
             let insets = style.insets(10., 40., 30., 20.);
             assert_eq!([insets.x, insets.y], expected);
         }
-    }
-    #[test]
-    fn grabbing_paging_and_jumping_use_the_displayed_knob() {
-        let knob = Knob {
-            bar: ScrollBar {
-                start: 0.,
-                track: 200.,
-                visible: 200.,
-                content: 800.,
-            },
-            style: IndicatorStyle {
-                width: 3.,
-                expanded: 8.,
-                inset: 0.,
-                radius: 2.,
-                top: 0.,
-                bottom: 0.,
-                styled: true,
-            },
-            width: 500.,
-            normal: 3.,
-            hover: 8.,
-            offset: 200.,
-        };
-        let frame = knob.frame(true, 2.);
-        let grab = knob.down(frame.y + 10. + frame.height * 0.5, 10., 2., false, 180.);
-        assert!(grab.holds && !grab.scroll && (grab.grab - 0.5).abs() < 1e-7);
-        let page = knob.down(200., 10., 2., false, 180.);
-        assert!(page.scroll && page.animate && !page.holds);
-        assert_eq!(page.offset, 380.);
-        let jump = knob.down(200., 10., 2., true, 180.);
-        assert!(jump.holds && jump.scroll && !jump.animate);
-        assert_eq!(jump.offset, knob.drag(190., jump.grab, 2.));
     }
 }
 

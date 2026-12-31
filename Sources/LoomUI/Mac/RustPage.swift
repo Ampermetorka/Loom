@@ -191,8 +191,8 @@ extension LoomRustSession {
         }.merging(theme.compactSegmentStyle.map { ["segments.compact": .list([$0.height, $0.fontSize, $0.minimumSlotWidth, $0.titleInset, $0.selectionInset, CGFloat($0.springDuration), $0.rightToLeft ? 1 : 0].map { .double(Double($0)) })] } ?? [:]) { $1 })
     }
 
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, glass: LoomRustReader)? {
-        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, glass: LoomRustReader)?
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)? {
+        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)?
         let opening = down.map { event in
             { (anchor: inout LoomRustReader, deliver: () -> [Int]?) -> [Int]? in
                 guard let page = self.owner as? LoomRustPage, let (identity, target) = page.readPressHit(&anchor) else { return nil }
@@ -200,8 +200,8 @@ extension LoomRustSession {
             }
         }
         _ = accept([.string(down == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
-            if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
-                result = (changed != 0, flags, cursor, hold, $0)
+            if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double(), let bar = $0.count() {
+                result = (changed != 0, flags, cursor, hold, bar, $0)
             }
         }
         if result?.changed == true { dirty = true }
@@ -314,7 +314,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private struct Opening: Equatable { let document: ObjectIdentifier, trust: LoomTrust, theme: Int, filter: AnyHashable?, isDark: Bool, locale: String, wallpaper: LoomWallpaperMode?, wallpaperPhase: Int, generation: Int, segments: LoomCompactSegmentStyle? }
-    private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool }
+    private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool, barTop: CGFloat, barBottom: CGFloat }
     private struct Drawn {
         let request: [UInt8], size: CGSize, theme: Int, scale: CGFloat, elements: [Element], layer: CALayer
     }
@@ -1033,15 +1033,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
                 | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0)
                 | (view.runtime.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072)),
-                resources: (resources &+ view.appliedTheme.identity &+ view.layoutEngine.mediaGeneration) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: view.scrollInsets?.bottom ?? 0, hasInsets: view.scrollInsets != nil)
+                resources: (resources &+ view.appliedTheme.identity &+ view.layoutEngine.mediaGeneration) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: view.scrollInsets?.bottom ?? 0, hasInsets: view.scrollInsets != nil,
+                barTop: view.scrollerInsets.top, barBottom: view.scrollerInsets.bottom)
     }
 
     var clock: (() -> TimeInterval)?
     private var frameTime: TimeInterval { clock?() ?? view.frameClock?.manualTarget ?? Date().timeIntervalSince1970 }
     private func surfaceValues(_ s: Surface) -> [Value] {
         var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(frameTime), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
-        if s.hasInsets { base += [.double(Double(s.top)), .double(Double(s.bottom))] }
-        if let rows = hostRowWindows() { if !s.hasInsets { base += [.null, .null] }; base.append(rows) }
+        base += s.hasInsets ? [.double(Double(s.top)), .double(Double(s.bottom))] : [.null, .null]
+        base += [hostRowWindows() ?? .list([]), .null, .null, .null, LoomScrollIndicator.pageStyle(dark: s.flags & 1 != 0) ?? .null, .double(0), .list([.double(Double(s.barTop)), .double(Double(s.barBottom))])]
         return base
     }
 
@@ -2489,8 +2490,17 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
         var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
-        return reader?.text()
+        let name = reader?.text()
+        barUnderPointer = .some(reader?.count())
+        return name.flatMap { $0.isEmpty ? nil : $0 }
     }
+    var barUnderPointer: Int??
+    func bar(at p: CGPoint) -> Int? {
+        if barUnderPointer == nil { _ = cursor(at: view.projectedPoint(fromView: p), buttons: false, hidden: false, action: nil, link: false, field: false, selectable: false) }
+        return barUnderPointer ?? nil
+    }
+    func scroll(at instance: Int?) -> Element? { places.first { $0.instance == instance }?.element }
+    func scrollBar(at instance: Int?) -> ScrollLayer? { scroll(at: instance).flatMap { view.scrollBar(of: $0) } }
     private var textTargets: [UInt64: (element: Element, ordinal: UInt32)] = [:]
     func textTarget(_ reader: inout LoomRustReader) -> Element? {
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
@@ -2563,6 +2573,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil, missed: Value? = nil) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession else { return nil }
         flushPendingSync(); settleSlide()
+        if kind == 28 { visiblePointer = nil }
         let location = visiblePointer.flatMap { probe in kind == 1 || kind == 12 ? probe(kind == 1 ? window : nil) : p }
         if kind == 1, visiblePointer != nil, location == nil || NSEvent.ModifierFlags(rawValue: flags).contains(.control) { return pointer(7, at: p, window: window, flags: flags, extra: []) }
         let point = view.projectedPoint(fromView: location ?? p)
@@ -2574,9 +2585,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         }
         if kind == 0 { input.append(missed ?? missedLayers(at: p)) }
         guard let result = session.pointer(input, window: point, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        barUnderPointer = result.bar
         if (kind == 0 || kind == 1 || kind == 7), view.runtime.document.uses(.onMove) { _ = readMotion() }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
-        if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(at: p, phase: kind) }
+        if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(phase: kind) }
         var reply = result.glass
         if kind == 1, result.flags & 64 == 0, let id = reply.integer(8), let element = text(identity: id) {
             view.textVisibilityGeneration &+= 1

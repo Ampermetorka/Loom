@@ -8,7 +8,6 @@ final class LoomLayerScrollMotion {
     private(set) weak var view: LoomView?
     private var stopFrames: (() -> Void)?
     private weak var hovered: ScrollLayer?
-    private var knobDrag: (element: Element, grabFraction: CGFloat)?
     private var pageThumbHeld = false
     var prioritizesFrames = false
     weak var touchedScroll: Element?, movedUnderPointer: Element?
@@ -241,72 +240,28 @@ final class LoomLayerScrollMotion {
 
     func yieldTouch() { touchedScroll = nil }
 
-    private func scroller(_ e: Element, in view: LoomView) -> LoomScrollTrack? {
-        guard view.rustScrollSurface, loom_wheel_track(e.kind == .hscroll, e.style.scrollIndicators) else { return nil }
-        return LoomScrollTrack(width: e.frame.width, height: e.frame.height, contentHeight: e.contentSize.height, scrollerInsets: e.styleScrollerInsets ?? (view.scrollerInsets.top, view.scrollerInsets.bottom),
-            chromeInsets: (e.contentInsetTop, e.contentInsetBottom), style: LoomScrollIndicator.style, minimumTrack: LoomScroller.shortest)
-    }
-
-    private func scrollerTarget(at p: CGPoint) -> (Element, ScrollLayer?, LoomScrollTrack, CGRect)? {
-        guard let view, let e = view.layerScrollTarget(at: p), let track = scroller(e, in: view) else { return nil }
-        let r = view.rect(of: e)
-        guard track.contains(CGPoint(x: p.x - r.minX, y: p.y - r.minY), at: e.scrollPosition) else { return nil }
-        return (e, view.scrollBar(of: e), track, r)
-    }
-
-    func hover(at p: CGPoint?) {
-        guard knobDrag == nil, !pageThumbHeld else { return }
-        let target = p.flatMap { scrollerTarget(at: $0)?.1 }
+    func hover(bar: Int?) {
+        guard !pageThumbHeld else { return }
+        let target = view?.rustPage?.scrollBar(at: bar)
         guard hovered !== target else { return }
         hovered?.setIndicatorExpanded(false); target?.setIndicatorExpanded(true)
         hovered = target
     }
 
-    func trackPageThumb(at p: CGPoint, phase: Int) {
-        if phase == 0 { hover(at: p); pageThumbHeld = true }
+    func trackPageThumb(phase: Int) {
+        let bar = view?.rustPage?.barUnderPointer ?? nil
+        if phase == 0 || phase == 28 { hover(bar: bar); pageThumbHeld = true }
         if phase == 1 || phase == 7 {
             pageThumbHeld = false; hovered?.flashIndicator()
-            hover(at: phase == 7 ? nil : p)
+            hover(bar: phase == 7 ? nil : bar)
         } else { hovered?.showIndicator() }
-    }
-
-    func scrollerMouseDown(at p: CGPoint) -> Bool {
-        guard let view, let hit = scrollerTarget(at: p) else { return false }
-        let (e, l, track, r) = hit
-        view.restSwiftScrolls()
-        if hovered !== l { hovered?.setIndicatorExpanded(false); hovered = l }
-        l?.setIndicatorExpanded(true)
-        let step = loom_bar_down(track.indicator(e.scrollPosition), p.y, r.minY, max(1, l?.contentsScale ?? view.renderer.scale), LoomView.input.modifiers.contains(.option), e.pageDistance)
-        if step.holds { knobDrag = (e, CGFloat(step.grab)) }
-        if step.scroll { view.scroll(e, toOffset: step.offset, animated: step.animate) }
-        return true
-    }
-
-    func scrollerMouseDragged(at p: CGPoint) -> Bool {
-        guard let view, let drag = knobDrag else { return false }
-        let e = drag.element, top = view.rect(of: e).minY
-        view.restSwiftScrolls()
-        guard let track = scroller(e, in: view) else { knobDrag = nil; return false }
-        let offset = CGFloat(loom_bar_drag(track.indicator(e.scrollPosition), p.y, top, max(1, view.renderer.scale), drag.grabFraction))
-        view.scroll(e, toOffset: offset, animated: false)
-        view.scrollBar(of: e)?.showIndicator()
-        return true
-    }
-
-    func scrollerMouseUp(at p: CGPoint) -> Bool {
-        guard let drag = knobDrag else { return false }
-        knobDrag = nil
-        view?.scrollBar(of: drag.element)?.flashIndicator()
-        hover(at: p)
-        return true
     }
 
     func keyDown(_ event: LoomInputEvent) -> Bool {
         guard let view, let name = LoomKeyNames.navigation(event.keyCode), let e = view.layerScrollTarget(at: nil),
               let step = LoomFocusedControlKey.scrollStep(for: name, back: event.eventModifiers.contains(.shift), page: e.pageDistance) else { return false }
         view.restSwiftScrolls()
-        let target = CGFloat(loom_scroll_shown(e.scrollPosition, step, e.maxScrollOffset))
-        view.scroll(e, toOffset: target, animated: !event.isARepeat)
+        view.scroll(e, toOffset: e.clampedScrollOffset(e.scrollPosition + step), animated: !event.isARepeat)
         view.scrollBar(of: e)?.flashIndicator()
         return true
     }

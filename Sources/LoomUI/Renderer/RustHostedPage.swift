@@ -160,11 +160,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
         let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, below: (runtime.delegate as? Screen)?.painter.below ?? 0, fields: [
             insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
-        ], indicator: LoomScrollIndicator.style.map { style in
-            let tint = LoomScrollIndicator.color(dark: palette.isDark, style: style).flatMap(Ink.init)
-            let geometry: [CGFloat?] = [style.width, LoomScrollIndicator.width(expanded: true, style: style), style.inset, style.radius, style.top, style.bottom]
-            return .list(geometry.map { $0.map { Value.double(Double($0)) } ?? .null } + [.double(LoomScrollIndicator.holdTime(style: style)), .double(LoomScrollIndicator.fadeTime(style: style)), tint.map { Value.list($0.channels.map(Value.double)) } ?? .null])
-        }, spoken: spoken)
+        ], indicator: LoomScrollIndicator.pageStyle(dark: palette.isDark), spoken: spoken)
         guard runtime.leasePageRows(runtime.pageResourceLists ?? []) else { return false }
         if opens {
             let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }

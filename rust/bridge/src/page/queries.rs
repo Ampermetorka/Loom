@@ -2449,10 +2449,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             };
             let shape = loom_runtime::controls::hover::over_text(hidden, || action, || link, field, || selectable);
             let point = Point { x: number(x)?, y: number(y)? };
+            let bar = page.scroll_bar_at(point).ok()?;
             w.string(match shape {
                 Some(name) => name,
-                None => page.cursor_at(point, buttons).ok()??,
+                None => page.cursor_at(point, buttons).ok()?.or(bar.map(|_| ""))?,
             })?;
+            if let Some(bar) = bar {
+                w.u32(bar)?;
+            }
         }
         [Input::Text("pointer"), x, y, Input::Bool(buttons)] => {
             let point = Point { x: number(x)?, y: number(y)? };

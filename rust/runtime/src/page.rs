@@ -1026,6 +1026,14 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn set_scroller_insets(&mut self, insets: [f64; 2]) {
+        if std::mem::replace(&mut self.layout.scrollers.insets, insets) != insets
+            && let Some(interaction) = &mut self.interaction
+        {
+            interaction.revision = None;
+        }
+    }
+
     pub fn set_host_heights(&mut self, heights: Vec<(u32, Vec<f64>)>) {
         if self.layout.host_heights != heights {
             self.layout.host_heights = heights;
@@ -3948,6 +3956,16 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_ref()
             .is_some_and(|state| state.view.declines_focus_for_identity(id)))
+    }
+
+    pub fn scroll_bar_at(&mut self, point: Point) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        Ok(self.interaction.as_mut().and_then(|state| state.view.bar_at(point)))
+    }
+
+    pub fn shown_scroll_bar(&self) -> Option<u32> {
+        let shown = self.interaction.as_ref()?.controls.bars.shown?;
+        Some(self.layout.instance_of(self.layout.live(shown)?))
     }
 
     pub fn declines_focus_at(&mut self, point: Point) -> Result<bool> {

@@ -337,6 +337,9 @@ pub enum Input<'a> {
         point: Point,
         clicks: u32,
     },
+    BarPress {
+        point: Point,
+    },
     MovePress {
         point: Point,
         threshold: f64,
@@ -473,6 +476,7 @@ impl Input<'_> {
             Self::Field(_)
                 | Self::Press { .. }
                 | Self::ClickPress { .. }
+                | Self::BarPress { .. }
                 | Self::DragBegin { .. }
                 | Self::PressHandlerBegin { .. }
                 | Self::Wheel { .. }
@@ -1093,6 +1097,7 @@ impl Controls {
         if !scene.tree.panels.is_empty() {
             self.walk.panel_point = events.iter().rev().find_map(|input| match input.event {
                 Input::ClickPress { point, .. }
+                | Input::BarPress { point }
                 | Input::Release { point, .. }
                 | Input::Hover { point, .. }
                 | Input::MovePress { point, .. }
@@ -1127,7 +1132,7 @@ impl Controls {
             let rolls = matches!(input.event, Input::Wheel { .. });
             self.links.follow(&input.event);
             if matches!(input.event, Input::CancelScroll)
-                || matches!(input.event, Input::Press { .. } | Input::ClickPress { .. })
+                || matches!(input.event, Input::Press { .. } | Input::ClickPress { .. } | Input::BarPress { .. })
                     && (self.wheel_lifted || self.wheel_owner.is_none())
             {
                 self.stop_glide();
@@ -1215,6 +1220,11 @@ impl Controls {
                                 segment,
                             });
                         }
+                    }
+                }
+                Input::BarPress { point } => {
+                    if self.press_bar(scene, point, input.time) {
+                        self.changes.push(Change::Consumed);
                     }
                 }
                 Input::Press { point } | Input::ClickPress { point, .. } => {
@@ -2698,12 +2708,12 @@ impl Controls {
 
     fn aim_bar(&mut self, scene: &Scene<'_>, event: Input<'_>, is_held: bool) {
         let is_key = matches!(event, Input::Key(_));
-        self.holds_shift &= is_key || matches!(event, Input::Press { .. } | Input::ClickPress { .. } | Input::RepeatsKey);
+        self.holds_shift &= is_key || matches!(event, Input::Press { .. } | Input::ClickPress { .. } | Input::BarPress { .. } | Input::RepeatsKey);
         self.repeats_key &= is_key || matches!(event, Input::HoldShift);
         self.rests_at = match event {
             Input::Hover { point, content_changed, .. } if !is_held => Some(point).filter(|_| !content_changed || self.rests_at.is_some()),
             Input::Release { point, .. } => self.pointer.map(|_| point),
-            Input::Press { .. } | Input::ClickPress { .. } | Input::MovePress { .. } | Input::DragMove { .. } => None,
+            Input::Press { .. } | Input::ClickPress { .. } | Input::BarPress { .. } | Input::MovePress { .. } | Input::DragMove { .. } => None,
             Input::Leave | Input::LeaveLook => None,
             _ => self.rests_at,
         };

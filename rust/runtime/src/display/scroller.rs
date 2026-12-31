@@ -67,6 +67,7 @@ impl ScrollerFade {
 #[derive(Default)]
 pub(crate) struct Scrollers {
     pub(crate) style: Option<Indicator>,
+    pub(crate) insets: [f64; 2],
     now: f64,
     shown: [Option<Shown>; 2],
 }

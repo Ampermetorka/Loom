@@ -32,6 +32,14 @@ public enum LoomScrollIndicator {
     public static func holdTime(style: Style?) -> TimeInterval { style?.hold ?? LoomScroller.hold }
     public static func fadeTime(style: Style?) -> TimeInterval { style?.fade ?? LoomScroller.fade }
 
+    package static func pageStyle(dark: Bool) -> Value? {
+        style.map { style in
+            let tint = color(dark: dark, style: style)?.srgbComponents.map { Value.list([$0.x, $0.y, $0.z, $0.w].map(Value.double)) }
+            let geometry: [CGFloat?] = [style.width, width(expanded: true, style: style), style.inset, style.radius, style.top, style.bottom]
+            return .list(geometry.map { $0.map { Value.double(Double($0)) } ?? .null } + [.double(holdTime(style: style)), .double(fadeTime(style: style)), tint ?? .null])
+        }
+    }
+
     public static func strength(age: TimeInterval, style: Style?) -> Double {
         LoomScroller.strength(after: age, hold: holdTime(style: style), fade: fadeTime(style: style))
     }

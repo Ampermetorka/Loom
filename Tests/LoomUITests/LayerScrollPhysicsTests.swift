@@ -490,7 +490,7 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         let moves: [(String, (LoomView, Element) -> Void)] = [
             ("scroll", { $0.scroll($1, toOffset: 100, animated: false) }),
             ("user", { $0.scrollByUser($1, by: -50) }),
-            ("bar", { view, _ in XCTAssertTrue(view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 50))) }),
+            ("bar", { view, _ in XCTAssertTrue(view.pressPageBar(event(view, .leftMouseDown, CGPoint(x: 295, y: 50)), at: CGPoint(x: 295, y: 50))); view.updateNow() }),
             ("keys", { view, _ in XCTAssertTrue(view.layerScrollMotion.keyDown(pageDown)) }),
             ("autoscroll", { view, scroll in
                 view.autoscroll(scroll, with: event(view, .leftMouseDragged, CGPoint(x: 100, y: 440)))

@@ -23,7 +23,7 @@ impl Indicator {
         Scroller::REACH.max(self.inset + self.width.max(self.expanded))
     }
 
-    pub(crate) fn valid(self) -> bool {
+    pub fn valid(self) -> bool {
         [self.width, self.expanded, self.radius, self.inset, self.hold, self.fade]
             .into_iter().chain(self.top).chain(self.bottom).all(|v| (0.0..=1e7).contains(&v))
             && self.color.is_none_or(|rgba| rgba.into_iter().all(|v| (0.0..=1.).contains(&v)))

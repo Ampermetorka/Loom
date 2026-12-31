@@ -5371,7 +5371,6 @@ control_calls! {
     fn loom_indicator_radius(style:scroll::IndicatorStyle,width:f64,hover:bool) -> f64 = 0., style.radius(width,hover);
     fn loom_indicator_track(style:scroll::IndicatorStyle,height:f64,content:f64,top:f64,bottom:f64,chrome_top:f64,chrome_bottom:f64,margin:f64,minimum:f64) -> scroll::Track = scroll::Track::default(), scroll::indicator_track(style,height,content,top,bottom,chrome_top,chrome_bottom,margin,minimum);
     fn loom_indicator_frame(knob:scroll::Knob,expanded:bool,scale:f64) -> ControlRect = ControlRect::default(), knob.frame(expanded,scale);
-    fn loom_indicator_contains(knob:scroll::Knob,x:f64,y:f64,top:f64,length:f64) -> bool = false, knob.contains(x,y,top,length);
 }
 
 use loom_motion::menu as placement;
@@ -5420,12 +5419,6 @@ control_calls! {
 }
 
 control_calls! {
-}
-
-control_calls! {
-}
-
-control_calls! {
     fn loom_nav_change(attached:bool,motion:bool,push:bool,swiping:bool,remove:bool,inset:f64) -> nav::Stack = nav::Stack::default(), nav::change(attached,motion,push,swiping,remove,inset);
     fn loom_nav_target(close:bool,empty:bool,index:isize,specified:bool,depth:isize,locked:bool,at_root:bool) -> isize = -1, nav::target(close,empty,index,specified,depth,locked,at_root);
     fn loom_nav_key(locked:bool,covered:bool,depth:isize) -> nav::KeyRoute = nav::KeyRoute::default(), nav::key_route(locked,covered,depth);
@@ -5461,10 +5454,6 @@ control_calls! {
     fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
     fn loom_editor_wheel(id:u64,offset:f64,limit:f64,delta:f64,phase:u64,momentum:u64,bouncing:bool) -> scroll::EditorScroll = Default::default(),
         crate::text_editor::edit(id, |editor| editor.wheel.turn(offset,limit,delta,phase,momentum,bouncing));
-    fn loom_scroll_shown(value:f64,delta:f64,limit:f64) -> f64 = 0., loom_motion::clamped(value+delta,limit);
-}
-
-control_calls! {
 }
 
 control_calls! {
@@ -5559,18 +5548,6 @@ control_calls! {
 }
 
 control_calls! {
-}
-
-control_calls! {
-    fn loom_wheel_track(horizontal:bool,shown:bool) -> bool = false, !horizontal && shown;
-    fn loom_bar_down(knob:scroll::Knob,y:f64,top:f64,scale:f64,jumps:bool,page:f64) -> scroll::KnobPress = scroll::KnobPress::default(), knob.down(y,top,scale,jumps,page);
-    fn loom_bar_drag(knob:scroll::Knob,y:f64,top:f64,scale:f64,grab:f64) -> f64 = 0., knob.drag(y-top,grab,scale.max(1.));
-}
-
-control_calls! {
-}
-
-control_calls! {
     fn loom_scroll_displayed(old:f64,residual:f64,start:f64,duration:f64,now:f64) -> scroll::LiveFlight = scroll::LiveFlight::default(), scroll::displayed(old,residual,start,duration,now);
     fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit);
 }
@@ -5586,12 +5563,6 @@ extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, 
         } else { (value, None) };
         crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated)?,previous,queues)
     })).unwrap_or_default())
-}
-
-control_calls! {
-}
-
-control_calls! {
 }
 
 #[unsafe(no_mangle)]
@@ -5650,9 +5621,6 @@ extern "C" fn loom_menu_rows(page:u64,rows:*const u8,count:usize,x:f64,y:f64,hig
 
 control_calls! {
     fn loom_scroll_event(phase:u8,vertical:bool,follows:bool,current:bool,offset:f64,previous:f64) -> u8 = 0, scroll::live_event(phase,vertical,follows,current,offset,previous);
-}
-
-control_calls! {
 }
 
 control_calls! {

@@ -1952,7 +1952,7 @@ fn the_direct_mac_host_keeps_a_wheel_step_that_moved_its_list() {
     let outside = [at[0] + 100., at[1]];
     for (time, point, handled) in [(2., outside, false), (3., at, true), (3.01, outside, true), (4., outside, false)] {
         let result = page.send_at(3, point, &[int(0), num(-50.), int(0), int(0), vec![2], int(0), vec![1]], time);
-        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
+        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
         assert_eq!(flags & 4 != 0, handled, "wheel at {time}");
     }
 }
@@ -1966,7 +1966,7 @@ fn slider_input_delivers_every_vertical_wheel_step() {
     let at = page.center();
     for dy in [6, 200] {
         let result = page.send(3, at, &[int(0), int(dy), int(0), int(0), vec![2], int(0), vec![1]]);
-        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
+        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
         assert_ne!(flags & 4, 0);
     }
     assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), list(&[num(0.6), num(1.)]));
@@ -2368,7 +2368,7 @@ fn replay_holds(recording: &str, open: impl Fn() -> PointerPage) -> usize {
                         let reply = page.send_at(0, at, &[int(1)], now);
                         let (&glass, body) = reply.split_last().unwrap();
                         assert!(matches!(glass, 0 | 2), "{name}: {event}");
-                        let delay = f64::from_le_bytes(*body.last_chunk().unwrap());
+                        let delay = f64::from_le_bytes(*body[..body.len() - 4].last_chunk().unwrap());
                         let (pressed, _) = looks.split_once(" | ").unwrap();
                         let expected = match pressed {
                             "-" | "tap" | "inner" | "inner-text-0" | "inner-search-1" => -1.,
@@ -6611,4 +6611,91 @@ Text("")
     for id in [first, second, scope] {
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn a_scroll_bar_is_pressed_alone_jumps_with_option_and_is_named_to_pointer_moves() {
+    let page = motion_tests::test_page(r#"Scroll { VStack(spacing: 0) { for i in range(50) key i { Rect().frame(height: 20) } } }.id("list")"#);
+    let draw = |width: f64, viewport: usize, insets: [f64; 2]| {
+        let style = [num(width), num(16.), num(4.), num(2.), vec![0], vec![0], num(1.), num(0.25), vec![0]];
+        let surface = list(&[&[viewport, 200, 1, 1, 1, 0, 0, 0].map(int)[..], &[vec![0], vec![0], list(&[]), vec![0], vec![0], vec![0], list(&style), num(0.), list(&insets.map(num))]].concat());
+        ask(page, &[text("render"), surface, list(&[])])
+    };
+    let render = |insets| assert!(draw(14., 200, insets).is_some());
+    let pointer = |event: &[Vec<u8>], [x, y]: [f64; 2], modifiers: u32| {
+        ask(page, &[text("pointer"), list(event), num(x), num(y), int(modifiers as usize), num(1.), vec![1], num(3.), num(0.)]).unwrap()
+    };
+    let named = |reply: Vec<u8>| u32::from_le_bytes(reply[reply.len() - 4..].try_into().unwrap());
+    let hover = |[x, y]: [f64; 2]| named(pointer(&[int(2), num(x), num(y), vec![0], vec![1]], [x, y], 0));
+    let cursor = |[x, y]: [f64; 2]| super::queries::query(page, &[Input::Text("cursor"), Input::Double(x), Input::Double(y),
+        Input::Bool(true), Input::Bool(false), Input::Null, Input::Bool(false), Input::Bool(false), Input::Bool(false)]);
+    let release = |[x, y]: [f64; 2]| named(pointer(&[int(1), num(x), num(y), vec![0], vec![1]], [x, y], 0));
+    let read = || {
+        let handle = crate::find::<super::PageHandle>(page).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let held = &mut guard.as_mut().unwrap().page;
+        let list = held.named_instance("list").unwrap();
+        let shown = held.snapshot().unwrap().layout;
+        (list, shown.layout.tree.scroll(shown.element(list as usize).unwrap()).unwrap().offset.y)
+    };
+    render([0.; 2]);
+    let at = read().0;
+    assert_eq!(hover([195., 100.]), at);
+    assert_eq!(hover([100., 100.]), u32::MAX);
+    assert_eq!(cursor([195., 100.]).unwrap(), [0u32, at].map(u32::to_le_bytes).concat());
+    assert!(cursor([100., 100.]).is_none());
+
+    pointer(&[int(28), num(100.), num(150.)], [100., 150.], 0);
+    assert_eq!(read().1, 0.);
+    pointer(&[int(0), num(100.), num(150.), int(1)], [100., 150.], loom_runtime::controls::keyboard::OPTION);
+    release([100., 150.]);
+    assert_eq!(read().1, 0.);
+    pointer(&[int(28), num(195.), num(150.)], [195., 150.], 0);
+    let paged = read().1;
+    assert!(paged > 0. && paged < 400., "{paged}");
+    assert_eq!(release([100., 100.]), u32::MAX);
+    pointer(&[int(28), num(195.), num(100.)], [195., 100.], loom_runtime::controls::keyboard::OPTION);
+    assert_eq!(read().1, 400.);
+    assert_eq!(release([195., 100.]), at);
+    pointer(&[int(0), num(195.), num(180.), int(1)], [195., 180.], loom_runtime::controls::keyboard::OPTION);
+    assert_eq!(read().1, 800.);
+    release([195., 180.]);
+
+    render([12., 16.]);
+    for (point, bar) in [([195., 11.], u32::MAX), ([195., 12.], at), ([195., 184.], u32::MAX), ([180., 50.], at), ([179., 50.], u32::MAX)] {
+        assert_eq!(hover(point), bar, "{point:?}");
+    }
+    pointer(&[int(28), num(195.), num(12.)], [195., 12.], loom_runtime::controls::keyboard::OPTION);
+    release([100., 100.]);
+    assert_eq!(read().1, 0.);
+    pointer(&[int(28), num(195.), num(46.)], [195., 46.], 0);
+    assert_eq!(read().1, 0.);
+    pointer(&[int(6), num(195.), num(184.), num(3.)], [195., 184.], 0);
+    assert_eq!(read().1, 800.);
+    release([100., 100.]);
+
+    assert!(draw(-1., 200, [0.; 2]).is_some());
+    assert_eq!([hover([195., 100.]), hover([181., 100.])], [at, u32::MAX]);
+    assert!(draw(14., 20_000_000, [0.; 2]).is_none());
+    assert!(crate::free(page));
+}
+
+#[test]
+fn an_option_click_on_a_field_or_selectable_text_is_a_plain_click() {
+    let [plain, option] = [0, loom_runtime::controls::keyboard::OPTION].map(|modifiers| {
+        let page = PointerPage::open(r#"state query = "some typed words" VStack(spacing: 0) {
+            TextField("Name", text: $query).frame(width: 90, height: 30)
+            Text("selectable words").selectable().frame(width: 90, height: 30)
+        }"#);
+        let send = |command: &str, event: &[Vec<u8>], [x, y]: [f64; 2], modifiers: u32| {
+            ask(page.0, &[text(command), list(event), num(x), num(y), int(modifiers as usize), num(2.), vec![2], int(3), int(0)])
+        };
+        [[10., 20.], [80., 20.], [10., 55.], [80., 55.]].map(|[x, y]| {
+            let down = send("pointerDown", &[int(0), num(x), num(y), int(1)], [x, y], modifiers);
+            let up = send("pointer", &[int(1), num(x), num(y), vec![0], vec![1]], [x, y], 0);
+            [down, up]
+        })
+    });
+    assert!(plain.iter().flatten().all(Option::is_some), "{plain:?}");
+    assert_eq!(plain, option);
 }

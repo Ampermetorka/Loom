@@ -378,7 +378,7 @@ fn looks_ahead(value: Input<'_>) -> bool {
 
 fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
     let host = FieldHost { hosts_text_fields, ..FieldHost::PLAIN };
-    let Some(&own) = list(value)?.get(11) else {
+    let Some(&own) = list(value)?.get(11).filter(|own| !matches!(own, Input::Null)) else {
         return Some(host);
     };
     let &[inset, Input::Bool(aligns_by_writing_direction), ref rest @ ..] = list(own)? else {
@@ -394,7 +394,7 @@ fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
 
 fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::Indicator>> {
     let Some(&style) = list(value)?.get(14) else { return Some(None) };
-    if matches!(style, Input::Null) && list(value)?.len() == 16 { return Some(None); }
+    if matches!(style, Input::Null) && list(value)?.len() >= 16 { return Some(None); }
     let &[width, expanded, inset, radius, top, bottom, hold, fade, color] = list(style)? else { return None };
     let optional = |v| if matches!(v, Input::Null) { Some(None) } else { number(v).map(Some) };
     let color = match color {
@@ -404,19 +404,26 @@ fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::
             Some([number(r)?, number(g)?, number(b)?, number(a)?])
         }
     };
-    Some(Some(loom_runtime::controls::scroll::Indicator {
+    let style = loom_runtime::controls::scroll::Indicator {
         width: number(width)?, expanded: number(expanded)?, inset: number(inset)?, radius: number(radius)?,
         top: optional(top)?, bottom: optional(bottom)?, hold: number(hold)?, fade: number(fade)?, color,
-    }))
+    };
+    Some(Some(style).filter(|style| style.valid()))
 }
 
 fn insets(value: Input<'_>) -> Option<Option<[f64; 2]>> {
     match list(value)?.get(8..)? {
         &[] => Some(None),
-        &[Input::Null, Input::Null, ref extra @ ..] if (1..=6).contains(&extra.len()) => Some(None),
-        &[top, bottom, ref extra @ ..] if extra.len() <= 6 => Some(Some([number(top)?, number(bottom)?])),
+        &[Input::Null, Input::Null, ref extra @ ..] if (1..=7).contains(&extra.len()) => Some(None),
+        &[top, bottom, ref extra @ ..] if extra.len() <= 7 => Some(Some([number(top)?, number(bottom)?])),
         _ => None,
     }
+}
+
+fn scroller_insets(value: Input<'_>) -> Option<[f64; 2]> {
+    let Some(&own) = list(value)?.get(16) else { return Some([0.; 2]) };
+    let &[top, bottom] = list(own)? else { return None };
+    Some([number(top)?, number(bottom)?])
 }
 
 fn loop_pause(value: Input<'_>) -> Option<loom_runtime::page::LoopPause> {

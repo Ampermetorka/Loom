@@ -3054,7 +3054,7 @@ final class RustPageChangeTests: XCTestCase {
                 ("smaller", nil, { $0.setFrameSize(CGSize(width: 200, height: 140)); $0.updateNow() }),
                 ("moved", nil, scroll(60)),
                 ("pointer over it", nil, { view in
-                    view.layerScrollMotion.hover(at: CGPoint(x: 196, y: 100))
+                    hoverPointer(view, CGPoint(x: 196, y: 100))
                     RunLoop.main.run(until: Date().addingTimeInterval(0.4))
                 }),
             ])

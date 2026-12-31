@@ -215,7 +215,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         let pageDown = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: true, keyCode: 121))
         XCTAssertTrue(view.layerScrollMotion.keyDown(pageDown))
         XCTAssertEqual(scroll.scrollOffset.y, 220)
-        XCTAssertTrue(view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 390)))
+        click(view, CGPoint(x: 295, y: 390))
         XCTAssertEqual(scroll.scrollOffset.y, 440)
     }
 
@@ -225,12 +225,12 @@ final class LayerScrollTests: VisibleWindowTestCase {
         let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         let thin = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
         XCTAssertEqual(thin.width, LoomScroller.width)
-        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 50))
+        hoverPointer(view, CGPoint(x: 295, y: 50))
         XCTAssertTrue(layer.indicatorExpanded)
         XCTAssertEqual(layer.indicator.frame.width, LoomScroller.hoverWidth)
         XCTAssertEqual(layer.indicator.frame.maxX, thin.maxX, "it grows inwards from the same edge")
         XCTAssertEqual(layer.indicator.opacity, 1)
-        view.layerScrollMotion.hover(at: CGPoint(x: 100, y: 50))
+        hoverPointer(view, CGPoint(x: 100, y: 50))
         XCTAssertFalse(layer.indicatorExpanded)
         XCTAssertEqual(layer.indicator.frame.width, LoomScroller.width)
     }
@@ -371,7 +371,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         XCTAssertEqual(layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize).maxY, 400 - 26, accuracy: 0.5)
         view.scrollerInsets = NSEdgeInsets(top: 80, left: 0, bottom: 0, right: 0)
         XCTAssertEqual(layer.knobRect(offset: 0, contentSize: scroll.contentSize).minY, 86, "a larger scroller inset wins over the content inset")
-        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 120))
+        hoverPointer(view, CGPoint(x: 295, y: 120))
         XCTAssertTrue(layer.indicatorExpanded)
         XCTAssertEqual(layer.indicator.frame.width, 4, "the skin's hover width replaces the built-in widening")
     }

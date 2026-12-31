@@ -506,7 +506,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             let eligible = live.page.takes_row_press(point, surface, &mut live.metrics).ok()?;
                             let changed = live.page.snapshot().ok()?.revision != revision;
                             live.page.miss_layers(Vec::new());
-                            pointer_result = Some((changed, u8::from(eligible) << 2, String::new(), None, None, None, None));
+                            pointer_result = Some((changed, u8::from(eligible) << 2, String::new(), None, None, None, None, None));
                             break 'press;
                         }
                         [Input::Int(0), _, _, _, Input::Bool(window), Input::Bool(topmost)] => {
@@ -529,7 +529,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
-                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
+                        Control::BarPress { .. } | Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
                         | Control::Wheel { .. } | Control::ContextMenu { .. } | Control::Pinch { .. }
                         | Control::DragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
@@ -572,7 +572,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
-                    let mut inputs = [TimedInput { time: surface.now, event }; 4];
+                    let mut inputs = [TimedInput { time: surface.now, event }; 5];
+                    let jumps = matches!(event, Control::ClickPress { .. } | Control::BarPress { .. })
+                        && modifiers & loom_runtime::controls::keyboard::OPTION != 0;
                     let first = match event {
                         Control::Wheel { phase, momentum, .. } if live.display_link => {
                             use loom_runtime::controls::wheel::Phase;
@@ -623,8 +625,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => None,
                     };
                     let sample_time = surface.now - number(age)?;
-                    let mut start = 3;
-                    for event in [drag, second, first].into_iter().flatten() {
+                    let mut start = 4;
+                    for event in [jumps.then_some(Control::HoldShift), drag, second, first].into_iter().flatten() {
                         start -= 1;
                         inputs[start] = TimedInput { time: sample_time, event };
                     }
@@ -660,6 +662,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             || live.display_link && matches!(change, Change::Scroll { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
+                        Control::BarPress { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => false,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;
@@ -704,7 +707,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         (_, Some(at)) => live.page.cursor_at(at, buttons).ok()?.unwrap_or("").to_owned(),
                         _ => String::new(),
                     };
-                    pointer_result = Some((changed, flags, cursor, hold, glass, picked, uncovered));
+                    let bar = match event {
+                        Control::Release { point, .. } if held_thumb => live.page.scroll_bar_at(point).ok()?,
+                        _ => live.page.shown_scroll_bar(),
+                    };
+                    pointer_result = Some((changed, flags, cursor, hold, bar, glass, picked, uncovered));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -856,6 +863,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         theme(live, colors, backdrop)?;
                     }
                     live.page.set_host_insets(insets).ok()?;
+                    live.page.set_scroller_insets(scroller_insets(settings)?);
                     live.page.set_looks_ahead(looks_ahead(settings));
                     let flags: u32 = integer(*list(settings)?.get(5)?)?;
                     live.display_link = flags & (1 << 25) != 0;
@@ -1283,12 +1291,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 reply.push(flags);
             }
-            if let Some((changed, flags, cursor, hold, glass, picked, uncovered)) = pointer_result {
+            if let Some((changed, flags, cursor, hold, bar, glass, picked, uncovered)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;
                 writer.byte(flags | u8::from(picked.is_some()) << 6)?;
                 writer.string(&cursor)?;
                 writer.floats(&[hold.unwrap_or(-1.)])?;
+                writer.u32(bar.unwrap_or(u32::MAX))?;
                 if let Some((id, index)) = picked { writer.u64(id)?; writer.count(index)?; }
                 if let Some(glass) = glass { writer.put(&glass)?; }
                 if let Some(id) = uncovered { writer.u64(id)?; }

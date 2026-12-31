@@ -215,6 +215,10 @@ func event(_ view: NSView, _ type: NSEvent.EventType, _ p: CGPoint, clicks: Int 
     NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: time ?? ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: pressure)!
 }
 
+func hoverPointer(_ view: LoomView, _ p: CGPoint) {
+    view.mouseMoved(with: event(view, .mouseMoved, p, clicks: 0, pressure: 0))
+}
+
 func send(_ type: NSEvent.EventType, to view: LoomView, _ p: CGPoint, clicks: Int = 1, at time: Double) {
     let mouse = event(view, type, p, clicks: type == .mouseMoved ? 0 : clicks, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0, at: time)
     switch type {

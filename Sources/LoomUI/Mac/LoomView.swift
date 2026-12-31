@@ -161,7 +161,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var scrollElasticity: LoomScrollElasticity = .automatic
     public var scrollerInsets = NSEdgeInsets() {
         didSet {
-            if let page = rustPage, page.isLive { page.scrollBars.show(afterStep: false) }
+            if let page = rustPage, page.isLive { page.scrollBars.show(afterStep: false); page.surfaceChanged() }
         }
     }
     public var shouldScroll: ((NSEvent) -> Bool)?
@@ -2603,6 +2603,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         Self.scheduleLongPressWork(delay, item)
     }
 
+    func pressPageBar(_ event: NSEvent, at p: CGPoint) -> Bool {
+        restSwiftScrolls()
+        guard rustPage?.pointer(28, at: p, window: event.locationInWindow, flags: UInt(event.modifierFlags.rawValue), extra: [])?.handled == true else { return false }
+        if let e = rustPage?.scroll(at: rustPage?.barUnderPointer ?? nil) { releaseHeldPositionForNavigation(e) }
+        if isRevealActive, !isTrackingReveal { closeReveal() }
+        pagePress = .tracking
+        return true
+    }
+
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value], onOpenRow: Bool = false, wantsPress: ((LoomViewPlugin) -> Bool)? = nil) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard kind != 0 && rustPress || rustDeferredLayout && (focused == nil || onOpenRow) && pointerLockState == nil && !runtime.lookHandlers &&
@@ -2725,6 +2734,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if event.clickCount == 1 { openContextMenu(event, at: p) }
             return
         }
+        if event.clickCount == 1 || !usesTableRowPointerActivation, pressPageBar(event, at: p) { return }
         pressedTextAction = nil
         pressBegin(at: p)
         if event.clickCount != 1, usesTableRowPointerActivation { return }
@@ -2737,7 +2747,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         // A press the page left alone closes the open row and goes on.
         if isRevealActive, !isTrackingReveal { closeReveal() }
-        if layerScrollMotion.scrollerMouseDown(at: p) { return }
         if !plugins.isEmpty, plugins.contains(where: { pluginTakesPress($0, at: p) }) { return }
         if runtime.document.uses(.scene3d), !event.modifierFlags.contains(.control), rustPage?.scenePointer(0, p) != nil {
             scenePress = true
@@ -2850,7 +2859,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         let p = convert(event.locationInWindow, from: nil)
-        if layerScroll?.scrollerMouseDragged(at: p) == true { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseDragged(self, at: p) }) { return }
         if scenePress { _ = rustPage?.scenePointer(1, p) }
         if dragging?.style.vertical == true { return }
@@ -2900,7 +2908,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let windowPress = windowPointerPress
         windowPointerPress = nil
         pressEnd(at: p)
-        if layerScroll?.scrollerMouseUp(at: p) == true { return }
         endGlassPress(animated: true)
         let heldSlider = dragging
         dragging = nil
@@ -3692,6 +3699,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         guard !isRepeatedPointerMove(event), trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)
+        rustPage?.barUnderPointer = nil
         withPointerHits(at: p) {
             if !followPageHover(event, at: p) {
                 updateLinkCursor(resolvedCursor(at: p))
@@ -3699,7 +3707,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 updateHover(p)
             }
         }
-        if rustPage?.hasScrolls == true { layerScrollMotion.hover(at: p) }
+        if let page = rustPage, page.hasScrolls { layerScrollMotion.hover(bar: page.bar(at: p)) }
         for plugin in plugins { plugin.mouseMoved(self, at: p) }
         if runtime.hasHandler("hover3d") { _ = rustPage?.scenePointer(3, p) }
         onHostPointerMove?(p)
@@ -3734,7 +3742,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updateLinkCursor(nil)
         updateTextActionHover(nil)
         updateHover(nil)
-        layerScroll?.hover(at: nil)
+        layerScroll?.hover(bar: nil)
         for plugin in plugins { plugin.mouseMoved(self, at: nil) }
         if runtime.hasHandler("hover3d") { _ = rustPage?.scenePointer(3, CGPoint(x: -1e9, y: -1e9)) }
         onHostPointerMove?(nil)

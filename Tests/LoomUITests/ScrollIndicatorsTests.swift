@@ -30,9 +30,13 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         XCTAssertTrue(layer.showsIndicator)
         XCTAssertTrue(layer.indicatorScrollable)
-        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 50))
+        hoverPointer(view, CGPoint(x: 295, y: 50))
         XCTAssertTrue(layer.indicatorExpanded)
-        XCTAssertTrue(view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 50)))
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 295, y: 50)))
+        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 295, y: 150)))
+        view.updateNow()
+        XCTAssertGreaterThan(scroll.scrollOffset.y, 0)
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 295, y: 150)))
     }
 
     func testAHiddenIndicatorIsNeitherDrawnNorHit() throws {
@@ -40,9 +44,10 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         let scroll = try XCTUnwrap(view.firstScroll())
         XCTAssertFalse(scroll.style.scrollIndicators)
         XCTAssertNil(view.scrollBar(of: scroll))
-        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 50))
+        hoverPointer(view, CGPoint(x: 295, y: 50))
         XCTAssertNil(view.scrollBar(of: scroll))
-        XCTAssertFalse(view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 50)))
+        click(view, CGPoint(x: 295, y: 300))
+        XCTAssertEqual(scroll.scrollOffset.y, 0)
         view.didAutoscroll(scroll)
         XCTAssertNil(view.scrollBar(of: scroll))
         view.scroll(scroll, toOffset: 200, animated: false)
@@ -56,7 +61,7 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         view.scroll(scroll, toOffset: scroll.maxScrollOffset / 2, animated: false)
         let x = view.bounds.maxX - 5
         let start = layer.knobRect(offset: scroll.scrollOffset.y, contentSize: scroll.contentSize)
-        XCTAssertTrue(view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: x, y: start.midY)))
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: x, y: start.midY)))
 
         let oldMaximum = scroll.maxScrollOffset
         view.runtime.set("count", .int(120))
@@ -64,9 +69,10 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         XCTAssertGreaterThan(scroll.maxScrollOffset, oldMaximum)
 
         let end = layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize)
-        XCTAssertTrue(view.layerScrollMotion.scrollerMouseDragged(at: CGPoint(x: x, y: end.midY)))
+        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: x, y: end.midY)))
+        view.updateNow()
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 1)
-        XCTAssertTrue(view.layerScrollMotion.scrollerMouseUp(at: CGPoint(x: x, y: end.midY)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: x, y: end.midY)))
     }
 
     func testTheIndicatorFollowsAStateToggle() throws {
@@ -96,9 +102,14 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         view.scrollerInsets = NSEdgeInsets(top: 40, left: 0, bottom: 50, right: 0)
         view.updateNow()
         let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
-        view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 15))
-        XCTAssertTrue(!layer.indicatorExpanded && !view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 370)))
-        view.layerScrollMotion.hover(at: CGPoint(x: 282, y: 100))
-        XCTAssertTrue(layer.indicatorExpanded && view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 282, y: 100)))
+        let scroll = try XCTUnwrap(view.firstScroll())
+        hoverPointer(view, CGPoint(x: 295, y: 15))
+        XCTAssertFalse(layer.indicatorExpanded)
+        click(view, CGPoint(x: 295, y: 370))
+        XCTAssertEqual(scroll.scrollOffset.y, 0)
+        hoverPointer(view, CGPoint(x: 282, y: 100))
+        XCTAssertTrue(layer.indicatorExpanded)
+        click(view, CGPoint(x: 282, y: 100))
+        XCTAssertGreaterThan(scroll.scrollOffset.y, 0)
     }
 }
