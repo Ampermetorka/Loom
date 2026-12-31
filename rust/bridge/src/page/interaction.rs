@@ -1910,8 +1910,8 @@ pub(super) mod tests {
                         ("jump", _) => {
                             let target = text("target").unwrap();
                             let request = match text("edge") {
-                                Some(edge) => crate::scroll::request(target, 0, edge, 0., false),
-                                None => crate::scroll::request(target, 4, "", 1., false),
+                                Some(edge) => crate::scroll::request(target, 0, edge, 0., false, f64::NAN),
+                                None => crate::scroll::request(target, 4, "", 1., false, f64::NAN),
                             };
                             assert!(request_scroll(id, request.unwrap(), None, true).unwrap().taken);
                             advance(now);

@@ -331,7 +331,7 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("journal.print", Kind::Action, 1, 1),
         ("scroll.to", Kind::Action, 1, 4),
         ("scroll.by", Kind::Action, 2, 3),
-        ("scroll.toOffset", Kind::Action, 2, 3),
+        ("scroll.toOffset", Kind::Action, 2, 4),
         ("scroll.reveal", Kind::Action, 1, 3),
         ("p2d.position", Kind::Source, 1, 2),
         ("p2d.angle", Kind::Source, 1, 2),

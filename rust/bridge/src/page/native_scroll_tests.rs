@@ -927,7 +927,7 @@ fn a_scroll_asked_for_takes_a_stretched_glide_down() {
     host.wheel(0., ENDED);
     host.advance();
     assert!(host.glide().is_some() && host.offset() < 0.);
-    let request = crate::scroll::request("list", 0, "bottom", 0., false).unwrap();
+    let request = crate::scroll::request("list", 0, "bottom", 0., false, f64::NAN).unwrap();
     super::request_scroll(host.id, request, None, true).unwrap();
     host.advance();
     assert!(host.glide().is_none());

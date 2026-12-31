@@ -158,6 +158,7 @@ impl Feed {
             id: "feed".into(),
             aim: Aim::Offset(offset),
             animated: false,
+            duration: None,
         };
         self.page.request_scroll(request);
         self.step(&[], &[]);
@@ -188,6 +189,7 @@ impl Feed {
             id: name.into(),
             aim,
             animated: true,
+            duration: None,
         };
         self.page.request_scroll_after(request, previous);
         self.step(&[], &[]);
@@ -570,6 +572,7 @@ fn a_scroll_to_an_element_ends_when_the_element_goes() {
         id: "r8".into(),
         aim: Aim::Anchor(Anchor::Start, 0.),
         animated: true,
+        duration: None,
     });
     feed.step(&[], &[]);
     feed.frame(0.07);

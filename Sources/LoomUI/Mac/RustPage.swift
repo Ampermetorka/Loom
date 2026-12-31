@@ -1117,7 +1117,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         for layer in display.layers(page: page.id, node: row.node, ordinal: row.ordinal) { LoomRevealMotion.pulse(layer, since: since) }
     }
     func reveal(_ id: String, _ edge: LoomRevealEdge?, _ previous: String, _ animated: Bool, _ flash: Bool) -> Bool {
-        guard jump(id, edge == nil ? 4 : edge == .top ? 5 : 6, previous, view.themeScale, animated) else { return false }
+        guard jump(id, edge == nil ? 4 : edge == .top ? 5 : 6, previous, view.themeScale, animated, .nan) else { return false }
         cancelRevealFlash()
         flashRequest = flash ? id : nil
         sync(.scroll); flushPendingSync(); return revealLocation(id) != nil
@@ -1143,11 +1143,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         return places.first { $0.instance == i }?.element
     }
     func enqueue(_ request: LoomScrollRequest) -> Bool { request.enqueue(jump) }
-    private func jump(_ id: String, _ kind: UInt8, _ anchor: String, _ value: CGFloat, _ animated: Bool) -> Bool {
+    private func jump(_ id: String, _ kind: UInt8, _ anchor: String, _ value: CGFloat, _ animated: Bool, _ duration: Double) -> Bool {
         let id = Array(id.utf8), anchor = Array(anchor.utf8), moving = isLive ? view.layerScroll?.moving : nil
         if moving != nil { flushPendingSync() }
         guard isLive, let page else { return false }
-        func ask(queues: Bool) -> LoomScrollJump { loom_scroll_enqueue(page.id, id, id.count, kind, anchor, anchor.count, value, animated, queues) }
+        func ask(queues: Bool) -> LoomScrollJump { loom_scroll_enqueue(page.id, id, id.count, kind, anchor, anchor.count, value, animated, duration, queues) }
         if let e = moving, case let jump = ask(queues: false), places.contains(where: { $0.element === e && $0.instance == jump.scroll }) { view.layerScroll?.yield(e, toEdge: jump.edge) }
         guard ask(queues: true).taken else { return false }
         scrollingToRow = true; return true

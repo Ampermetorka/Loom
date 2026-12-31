@@ -20,14 +20,14 @@ final class RevealAlignmentTests: XCTestCase {
         let size = CGSize(width: 200, height: 140)
         func needsScroll(_ id: String) -> Bool {
             let name = Array(id.utf8)
-            return loom_scroll_enqueue(handle.id, name, name.count, 6, [], 0, 0, false, false).scroll >= 0
+            return loom_scroll_enqueue(handle.id, name, name.count, 6, [], 0, 0, false, .nan, false).scroll >= 0
         }
         func rows() -> [Int] { (0..<20).filter { needsScroll("row-\($0)") } }
         XCTAssertTrue(page.step(in: size))
         XCTAssertEqual(page.frame("scroll"), CGRect(x: 0, y: 40, width: 200, height: 100))
         XCTAssertEqual(rows(), Array(3..<20))
         let scroll = Array("scroll".utf8)
-        XCTAssertTrue(loom_scroll_enqueue(handle.id, scroll, scroll.count, 2, [], 0, 20, false, true).taken)
+        XCTAssertTrue(loom_scroll_enqueue(handle.id, scroll, scroll.count, 2, [], 0, 20, false, .nan, true).taken)
         XCTAssertTrue(page.step(in: size))
         XCTAssertEqual(rows(), [0] + Array(4..<20))
         page.set("gone", .int(9))

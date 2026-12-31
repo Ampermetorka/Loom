@@ -109,12 +109,13 @@ A state machine on the scroll position, such as a header that collapses at 60% o
 | `scroll.to("row-42", "center")` | the nearest ScrollView around that view: `"nearest"` (default, only as far as needed), `"top"`, `"center"`, `"bottom"` |
 | `scroll.to("row-42", "top", false, -5)` | the view to the top, then 5 pt further up (a fourth argument shifts any view anchor) |
 | `scroll.toOffset("feed", 0)` | to an offset in points |
+| `scroll.toOffset("feed", y, true, 0.07)` | the same in 0.07 s, not 0.35 (at most 10) |
 | `scroll.by("feed", -50)` | by 50 pt up from where it is (Page Up/Down style keys) |
 | `scroll.reveal("row-42", 16)` | the view to 16 pt under the top content inset (a header), and only when part of it is hidden behind an inset or an edge |
 
 They animate unless the third argument is `false`, and run after the action's changes are laid out, so an appended row can be the target; a lazy row is created first. `scroll.to(id, "bottom")` on a `ScrollView(anchor: .bottom)` pins it again.
 
-Horizontal scroll actions use the strip's reveal spring. Passing `false` sets the position immediately, including when a reveal is already in progress.
+Horizontal scroll actions use the strip's reveal spring. A scroll during another one goes on from the place on screen; with `false` it jumps.
 
     Button("Send") { rows.append(draft); scroll.to("thread", "bottom") }
 
@@ -186,7 +187,7 @@ Also written `LazyVGrid`.
     ScrollView { LazyGrid(columns: 3, spacing: 2) { for it in items key it.id { Tile(it).frame(width: "100%").aspect(1).id("tile-\(it.id)") } } }.grow()
 
 A lazy, keyed grid. `columns: n` gives n equal columns (`LazyGrid(3)` is the same); `minCellWidth: w` fits as many columns of at least `w` as the width allows. `spacing` is the gap between columns (default 8), `rowSpacing` between rows (default `spacing`). A row is as tall as its tallest cell; `cellHeight: h` makes every cell `h` tall.
-Each cell has its own key, so an insert or a delete moves only the following cells, and with an animated update they slide to their new slots. A row whose top element has `.section()` or `.sticky()` is a full-width header. `.onMove` drags cells in two dimensions. Use it instead of a `List` of chunked `HStack` rows; compute `columns` from `.geometry` for widths (the `layout` topic).
+Each cell has its own key, so an insert or a delete moves only the cells after it, which slide in an animated update. A row whose top element has `.section()` or `.sticky()` is a full-width header. `.onMove` drags cells in two dimensions. Use it instead of a `List` of chunked `HStack` rows; compute `columns` from `.geometry` for widths (the `layout` topic).
 
 ### Effects in rows
 
@@ -233,7 +234,7 @@ ScrollView {
 }.grow()
 ```
 
-With header records, a filter must drop the headers whose rows it removed.
+A filter must then drop the headers whose rows it removed.
 
 ### rowPin
 
@@ -346,7 +347,7 @@ ScrollView {
 
 ## Keyboard selection in a list
 
-Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view; `scroll.to` creates a lazy row first:
+Move a selection with the arrow keys: keep the selected id in a slot, step through the list's ids in `on key`, and scroll the row into view:
 
 ```loom
 import scroll
@@ -371,7 +372,7 @@ ScrollView {
 }.grow().id("list")
 ```
 
-A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through the filtered list instead of `rows`.
+A test: `tap("row-17")`, five `key("down")`, then `expect(state("sel") == 22 && element("row-22").visible)`. Over a filtered list, step through that list.
 
 ## Measuring a row before a list mounts
 

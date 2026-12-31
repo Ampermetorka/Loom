@@ -15,9 +15,9 @@ public extension LoomScrollRequest {
     }
 
     package func submit(to page: UInt64, queues: Bool) -> LoomScrollJump {
-        enqueue { name, kind, anchor, value, animated in
+        enqueue { name, kind, anchor, value, animated, duration in
             let bytes = Array(name.utf8), key = Array(anchor.utf8)
-            return loom_scroll_enqueue(page, bytes, bytes.count, kind, key, key.count, value, animated, queues)
+            return loom_scroll_enqueue(page, bytes, bytes.count, kind, key, key.count, value, animated, duration, queues)
         }
     }
 

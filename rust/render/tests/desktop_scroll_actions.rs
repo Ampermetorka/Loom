@@ -111,6 +111,63 @@ on top() { scroll.to("list", "top") }"#,
 }
 
 #[test]
+fn a_scroll_to_an_offset_takes_the_seconds_it_is_given() {
+    let mut screen = open(
+        r#"ScrollView { Rect().frame(height: 2000) }.id("list")
+on back() { scroll.toOffset("list", 0, false) }
+on move(ms) { scroll.toOffset("list", 80, true, ms / 1000) }
+on place(ms) { scroll.toOffset("list", 80, false, ms / 1000) }"#,
+    );
+    let mut now = 1.;
+    let mut flies = |name: &str, ms: i64, lasts: f64| {
+        screen.act("back", now);
+        screen.send(name, &[ms]);
+        for (elapsed, progress) in SPRING {
+            screen.frame_at(now + elapsed * lasts / 0.35);
+            let progress = if lasts == 0. { 1. } else { progress };
+            assert!(near(screen.list(), 80. * progress, 0.05), "{name} {lasts} after {elapsed}: {}", screen.list());
+        }
+        now += 20.;
+    };
+    for (ms, lasts) in [(70, 0.07), (250, 0.25), (300, 0.3), (350, 0.35), (2000, 2.), (60000, 10.), (0, 0.), (-70, 0.)] {
+        flies("move", ms, lasts);
+    }
+    flies("place", 250, 0.);
+}
+
+#[test]
+fn a_scroll_to_an_offset_goes_on_from_the_place_on_screen() {
+    let mut screen = open(
+        r#"ScrollView { Rect().frame(height: 2000) }.id("list")
+on move(y, ms) { scroll.toOffset("list", y, true, ms / 1000) }
+on rest(y) { scroll.toOffset("list", y) }"#,
+    );
+    let mut shown = 0.;
+    for step in 0_i32..12 {
+        let (start, goal) = (1. + 0.035 * f64::from(step), 10 * (step + 1));
+        screen.send("move", &[goal.into(), 70]);
+        screen.frame_at(start);
+        assert!(near(screen.list(), shown, 1e-6), "step {step}: {shown} became {}", screen.list());
+        for part in 1..=5 {
+            screen.frame_at(start + 0.007 * f64::from(part));
+            assert!(screen.list() > shown && screen.list() - shown < 6. && screen.list() < f64::from(goal));
+            shown = screen.list();
+        }
+        assert!(f64::from(goal) - shown < 2., "step {step}: {shown}");
+    }
+    screen.send("move", &[0, 250]);
+    screen.frame_at(2.);
+    screen.frame_at(2.05);
+    let turned = screen.list();
+    assert!(turned > 20. && turned < 119.);
+    screen.send("rest", &[110]);
+    screen.frame_at(2.05);
+    assert_eq!(screen.list(), turned);
+    screen.frame_at(2.41);
+    assert_eq!(screen.list(), 110.);
+}
+
+#[test]
 fn an_animated_scroll_to_the_bottom_sticks_to_it_during_the_flight() {
     let mut screen = open(
         r#"ScrollView(anchor: .bottom) { VStack(spacing: 0) {

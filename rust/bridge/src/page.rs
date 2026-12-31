@@ -4228,7 +4228,7 @@ ScrollView {
         let opened = super::open(Some(&bytes), 2, Some(&viewport_packet(100, 150, None, None)));
         assert_eq!(opened.state, crate::DONE);
         let id = opened.id;
-        let preview = |name, kind, anchor, value| request_scroll(id, crate::scroll::request(name, kind, anchor, value, false).unwrap(), None, false).unwrap();
+        let preview = |name, kind, anchor, value| request_scroll(id, crate::scroll::request(name, kind, anchor, value, false, f64::NAN).unwrap(), None, false).unwrap();
         let end = preview("list", 0, "bottom", 0.);
         assert_eq!(Some(end.scroll), scroll_instance(id, Some("list")));
         assert_eq!((end.offset, end.edge, end.sticks_to_bottom, end.taken), (350., 1., true, false));
@@ -4244,7 +4244,7 @@ ScrollView {
     #[test]
     fn the_host_sees_queued_scrolls_until_the_page_consumes_them() {
         let id = page("4c4f4f4d040002000573686f776e00010101000101010000051100020a0003500b0003904e000c00010b0003e802010013000001010f0001260100010200000001030400000700");
-        let request = crate::scroll::request("missing", 2, "", 20., false).unwrap();
+        let request = crate::scroll::request("missing", 2, "", 20., false, f64::NAN).unwrap();
         assert_eq!(request_scroll(id, request.clone(), None, false), None);
         assert!(request_scroll(id, request.clone(), None, true).unwrap().taken);
         let queued = motion(id);

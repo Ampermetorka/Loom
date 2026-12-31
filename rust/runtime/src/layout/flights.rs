@@ -192,7 +192,7 @@ impl PageLayout {
     }
 
     pub fn reveal_row(&mut self, id: &str, scale: f64, animated: bool, flash: bool) {
-        let request = ScrollRequest { id: id.to_owned(), aim: Aim::Centered(scale), animated };
+        let request = ScrollRequest { id: id.to_owned(), aim: Aim::Centered(scale), animated, duration: None };
         self.flights.pending.push(Pending { request, keyed: None, previous_row: None, flash });
     }
 
@@ -243,7 +243,7 @@ impl PageLayout {
             Aim::Offset(to)
         };
         let id = self.id(session, scroll);
-        self.glide(scroll, ScrollRequest { id, aim, animated: true });
+        self.glide(scroll, ScrollRequest { id, aim, animated: true, duration: None });
     }
 
     pub fn cancel_scroll(&mut self, scroll: u32) {
@@ -822,7 +822,8 @@ impl<H: TextHost> Mover<'_, '_, H> {
             page.cancel_scroll(to.scroll);
             jumped(scroll);
             let (mut from, mut to_bottom) = (current, false);
-            let mut timing = curve(up);
+            let duration = request.duration.unwrap_or(REVEAL_DURATION);
+            let mut timing = if up { NavigationPlan::spring(duration) } else { slide_curve(duration) };
             let mut delayed = false;
             let mut before = None;
             if !animates || up {
@@ -863,17 +864,17 @@ impl<H: TextHost> Mover<'_, '_, H> {
                     furthest: tree.max_offset(s),
                     replacing: false,
                     content: -current,
-                    duration: REVEAL_DURATION,
+                    duration,
                     now: self.moment.now,
                 });
                 from = -plan.start(plan.far);
                 delayed = flash && plan.far;
-                light(page, if delayed { REVEAL_DURATION } else { 0. });
+                light(page, if delayed { duration } else { 0. });
                 if to_row {
                     timing = if plan.far {
-                        Curve::new(CurveKind::Bezier([0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0]), REVEAL_DURATION, 0.)
+                        Curve::new(CurveKind::Bezier([0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0]), duration, 0.)
                     } else {
-                        slide_curve(REVEAL_DURATION)
+                        slide_curve(duration)
                     };
                 }
                 to_bottom = plan.to_bottom;
@@ -955,8 +956,4 @@ impl<H: TextHost> Mover<'_, '_, H> {
         }
         if moves_on { self.lay_out(page) } else { Ok(()) }
     }
-}
-
-fn curve(up: bool) -> Curve {
-    if up { NavigationPlan::spring(REVEAL_DURATION) } else { slide_curve(REVEAL_DURATION) }
 }

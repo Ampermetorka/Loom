@@ -894,6 +894,7 @@ mod tests {
             id: "row".into(),
             aim: Aim::Anchor(Anchor::Start, 0.),
             animated: true,
+            duration: None,
         };
         assert!(request_scroll(page, jump, None, true).unwrap().taken);
         for (shown, expected) in [(None, Some(1800.)), (Some(false), None), (Some(true), None)] {

@@ -80,7 +80,7 @@ impl Pointer {
     }
 
     fn ask(&mut self, id: &str, y: f64) -> bool {
-        let request = ScrollRequest { id: id.to_owned(), aim: Aim::Offset(y), animated: false };
+        let request = ScrollRequest { id: id.to_owned(), aim: Aim::Offset(y), animated: false, duration: None };
         let found = self.page.scroll_moved_by(&request).is_some();
         self.page.request_scroll(request);
         self.step(&[], &[]);
@@ -724,7 +724,7 @@ fn an_instant_scroll_puts_an_unbuilt_row_where_it_was_asked() {
     ] {
         let mut view = Pointer::sized(&source(sticky), 200., 300.);
         for (row, aim) in [(from, Aim::Anchor(Anchor::Start, 0.)), (to, aim)] {
-            view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false });
+            view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false, duration: None });
             view.step(&[], &[]);
         }
         assert_eq!(view.drawn(&format!("r{to}")).y, y, "{sticky} {from} {to} {aim:?}");
@@ -752,7 +752,7 @@ fn an_instant_scroll_shows_the_whole_row_under_a_header_that_shrinks() {
         for aim in [nearest, Aim::Reveal(0.)] {
             let mut view = Pointer::sized(&source(header), 400., 480.);
             for row in (1..20).chain((0..19).rev()) {
-                view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false });
+                view.page.request_scroll(ScrollRequest { id: format!("r{row}"), aim, animated: false, duration: None });
                 view.step(&[], &[]);
                 view.step(&[], &[]);
                 let (row, list) = (view.drawn(&format!("r{row}")), view.drawn("s"));

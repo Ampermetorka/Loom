@@ -5578,7 +5578,7 @@ control_calls! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool, queues:bool)->crate::page::ScrollJump{
+extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool, duration:f64, queues:bool)->crate::page::ScrollJump{
     guard(crate::page::ScrollJump::default(), || shown_string(id,count,|name|shown_string(anchor,length,|a|{
         let (number, previous) = if matches!(kind, 5 | 6) {
             match crate::page::reveal_location(page, a, u32::MAX) {
@@ -5586,7 +5586,7 @@ extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, 
                 None => (0., (!a.is_empty()).then_some(a)),
             }
         } else { (value, None) };
-        crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated)?,previous,queues)
+        crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated,duration)?,previous,queues)
     })).unwrap_or_default())
 }
 

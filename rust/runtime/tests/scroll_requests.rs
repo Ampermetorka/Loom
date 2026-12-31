@@ -67,12 +67,13 @@ impl Replay<'_> {
                 id: words[1].to_owned(),
                 aim: aim(&words[3..]),
                 animated: words[2] == "true",
+                duration: None,
             }),
             "glide" => {
                 let id = words[1].to_owned();
                 let scrolls = self.scrolls();
                 let scroll = scrolls.into_iter().find(|&e| self.page.id(&self.session, e) == id);
-                let request = ScrollRequest { id, aim: aim(&words[2..]), animated: true };
+                let request = ScrollRequest { id, aim: aim(&words[2..]), animated: true, duration: None };
                 self.page.glide(scroll.unwrap(), request);
             }
             "wheel" => {

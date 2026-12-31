@@ -5224,7 +5224,7 @@ fn resting_pointer_uses_the_presented_row_without_opening_another() {
     let mut last = None;
     for row in [0, 1, 19, 801, 9021] {
         if row != 0 {
-            request_scroll(id, ScrollRequest { id: "feed".into(), aim: Aim::Offset(30. * row as f64), animated: false }, None, true).unwrap();
+            request_scroll(id, ScrollRequest { id: "feed".into(), aim: Aim::Offset(30. * row as f64), animated: false, duration: None }, None, true).unwrap();
             assert_eq!(step(id, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
         }
         let before = visible();
@@ -5562,7 +5562,7 @@ fn scroll_flight_keeps_an_action_until_the_host_grabs_the_same_list() {
     let read = || with_page_snapshot(id, |s| s.layout.scroll_goal(s.layout.element(0).unwrap())).unwrap();
     let interrupt = |keyed| query(id, &[Input::Text("scrollFlight"), Input::Int(owner as i64), Input::Bool(keyed)]);
     assert!(read().is_none());
-    request_scroll(id, ScrollRequest { id: "feed".into(), aim: Aim::Offset(360.), animated: true }, None, true).unwrap();
+    request_scroll(id, ScrollRequest { id: "feed".into(), aim: Aim::Offset(360.), animated: true, duration: None }, None, true).unwrap();
     assert_eq!(step(id, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
     assert_eq!(read(), Some(360.));
     assert!(interrupt(true).is_some());

@@ -36,14 +36,23 @@ pub enum Aim {
     By(f64),
 }
 
+const LONGEST_SCROLL: f64 = 10.;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrollRequest {
     pub id: String,
     pub aim: Aim,
     pub animated: bool,
+    pub duration: Option<f64>,
 }
 
 impl ScrollRequest {
+    pub fn lasting(mut self, seconds: Option<f64>) -> Self {
+        self.duration = seconds.filter(|s| s.is_finite()).map(|s| s.min(LONGEST_SCROLL));
+        self.animated &= self.duration.is_none_or(|s| s > 0.);
+        self
+    }
+
     pub fn read(values: Values<'_>, function: &str, args: &[Value]) -> Result<Option<Self>> {
         let Some(&Value::String(id)) = args.first() else {
             return Ok(None);
@@ -68,11 +77,13 @@ impl ScrollRequest {
             }
             _ => return Ok(None),
         };
-        Ok(Some(Self {
+        let request = Self {
             id: values.string(id)?.to_owned(),
             aim,
             animated: args.get(flag).map_or(Ok(true), |&v| values.truth(v))?,
-        }))
+            duration: None,
+        };
+        Ok(Some(request.lasting(finite(3).filter(|_| function == "scroll.toOffset"))))
     }
 }
 
@@ -588,7 +599,7 @@ fn scroll_actions_default_optional_distances_and_reject_invalid_required_ones() 
     let [row, list, center, top] = [0, 1, 2, 3].map(|i| Value::String(StringId(i)));
     let values = Values { constants: &constants, arena: &Arena::default() };
     let read = |name, args: &[Value]| ScrollRequest::read(values, name, args).unwrap();
-    let request = |id: &str, aim, animated| Some(ScrollRequest { id: id.to_owned(), aim, animated });
+    let request = |id: &str, aim, animated| Some(ScrollRequest { id: id.to_owned(), aim, animated, duration: None });
     let (nan, infinity) = (Double(f64::NAN), Double(f64::INFINITY));
 
     assert_eq!(read("scroll.to", &[]), None);
@@ -605,6 +616,17 @@ fn scroll_actions_default_optional_distances_and_reject_invalid_required_ones() 
     assert_eq!(read("scroll.by", &[list, Double(-40.), Bool(false)]), request("list", Aim::By(-40.), false));
     assert_eq!(read("scroll.toOffset", &[list, nan]), None);
     assert_eq!(read("scroll.toOffset", &[list, Double(125.)]), request("list", Aim::Offset(125.), true));
+    let lasting = |animated, seconds| {
+        let args = [list, Double(125.), Bool(animated), Double(seconds)];
+        let asked = read("scroll.toOffset", &args).unwrap();
+        (asked.animated, asked.duration)
+    };
+    assert_eq!(lasting(true, 0.07), (true, Some(0.07)));
+    assert_eq!(lasting(true, 60.), (true, Some(10.)));
+    assert_eq!(lasting(true, f64::NAN), (true, None));
+    assert_eq!(lasting(true, 0.), (false, Some(0.)));
+    assert_eq!(lasting(false, 0.25), (false, Some(0.25)));
+    assert_eq!(read("scroll.to", &[row, top, Bool(true), Double(12.)]).unwrap().duration, None);
     assert_eq!(read("scroll.reveal", &[row, infinity, Bool(false)]), request("row", Aim::Reveal(0.), false));
     assert_eq!(read("scroll.reveal", &[row, Double(16.)]), request("row", Aim::Reveal(16.), true));
 }

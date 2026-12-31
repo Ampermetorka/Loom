@@ -262,6 +262,7 @@ pub(crate) fn turn(
         id: layout.id(session, e),
         aim: Aim::Offset(position.clamp(offset)),
         animated: true,
+        duration: None,
     };
     layout.glide(e, request);
     true

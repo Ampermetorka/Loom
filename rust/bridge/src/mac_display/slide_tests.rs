@@ -516,7 +516,7 @@ fn a_slide_says_when_the_page_has_work_due() {
     assert_eq!(asked(timed, at), due);
     let moving = motion_tests::test_page("ScrollView { VStack { Rect().frame(height: 2000) Rect().frame(height: 100).id(\"end\") } }.frame(width: 200, height: 200)");
     assert_eq!(asked(moving, 0.), idle);
-    let jump = crate::scroll::request("end", 0, "", 0., true).unwrap();
+    let jump = crate::scroll::request("end", 0, "", 0., true, f64::NAN).unwrap();
     assert!(crate::page::request_scroll(moving, jump, None, true).is_some());
     assert_eq!(asked(moving, 0.), due);
     assert!(crate::free(timed) && crate::free(moving));

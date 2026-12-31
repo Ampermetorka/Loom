@@ -146,7 +146,7 @@ fn a_shown_row_stays_and_a_hidden_one_goes_under_the_inset() {
 #[test]
 fn a_page_asks_with_its_own_words_and_a_hidden_view_is_no_target() {
     let bytes = page("hidden");
-    let names = [("scroll.to", 1, 4), ("scroll.by", 2, 3), ("scroll.toOffset", 2, 3), ("scroll.reveal", 1, 3)];
+    let names = [("scroll.to", 1, 4), ("scroll.by", 2, 3), ("scroll.toOffset", 2, 4), ("scroll.reveal", 1, 3)];
     let actions = names.map(|(name, min_arguments, max_arguments)| Binding {
         name,
         kind: Call::Action,
@@ -167,7 +167,7 @@ fn a_page_asks_with_its_own_words_and_a_hidden_view_is_no_target() {
         let name = session.document().constants.string(functions[*function as usize]).unwrap();
         asked.extend(ScrollRequest::read(session.values(), name, args).unwrap());
     }
-    let ask = |id: &str, aim, animated| ScrollRequest { id: id.to_owned(), aim, animated };
+    let ask = |id: &str, aim, animated| ScrollRequest { id: id.to_owned(), aim, animated, duration: None };
     let expected = [
         ask("row", Aim::Anchor(Anchor::Center, 12.0), false),
         ask("list", Aim::Anchor(Anchor::Nearest, 0.0), true),

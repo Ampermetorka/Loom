@@ -492,7 +492,7 @@ fn hosted_pointer_follows_scroll_without_materializing_more_rows() {
         (snapshot.revision, session.instances().len(), session.evaluations(), session.row_updates())
     }).unwrap();
     for row in [0, 1, 400, 8001] {
-        request_scroll(page, ScrollRequest { id: "feed".into(), aim: Aim::Offset(50. * row as f64), animated: false }, None, true).unwrap();
+        request_scroll(page, ScrollRequest { id: "feed".into(), aim: Aim::Offset(50. * row as f64), animated: false, duration: None }, None, true).unwrap();
         assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
         let before = read();
         assert!(before.1 < 500);
