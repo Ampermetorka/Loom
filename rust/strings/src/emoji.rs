@@ -62,6 +62,12 @@ pub fn emoji_properties(letter: char) -> u8 {
     TABLES.pages[usize::from(TABLES.index[scalar >> 8])][scalar & 0xff]
 }
 
+pub fn is_wide(letter: char) -> bool {
+    matches!(u32::from(letter), 0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+        || emoji_properties(letter) & EMOJI_PRESENTATION != 0
+}
+
 pub fn has_emoji_style(character: &str) -> bool {
     let mut letters = character.chars();
     match letters.next() {

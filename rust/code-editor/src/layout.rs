@@ -2,6 +2,7 @@ use crate::buffer::{CodeBuffer, CodeChange};
 use crate::geometry::{Point, Rect};
 use crate::range::NsRange;
 use crate::text::{composed, string};
+use loom_strings::is_wide;
 use std::ops::Range;
 
 /// The text of a layout in UTF-16 units, kept up to date with the changes of the buffer.
@@ -40,12 +41,6 @@ pub struct CodeLayout {
     text: CodeUnits,
     first_rows: Vec<usize>,
     columns: i64,
-}
-
-fn is_wide(letter: char) -> bool {
-    matches!(u32::from(letter), 0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
-        | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
-        || loom_strings::emoji_properties(letter) & 2 != 0
 }
 
 impl CodeLayout {

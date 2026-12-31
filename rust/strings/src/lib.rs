@@ -15,7 +15,7 @@ pub use search::{search_fold, search_words};
 pub use capitals::capitalized;
 pub use case::{change_case, compiler_case, has_no_case, swift_cased};
 pub use characters::{character_length, characters, splits_between};
-pub use emoji::{emoji_properties, has_emoji_style, is_emoji};
+pub use emoji::{emoji_properties, has_emoji_style, is_emoji, is_wide};
 pub use format::fill;
 pub use key_labels::{Keys, key_label};
 pub use keys::key_order;

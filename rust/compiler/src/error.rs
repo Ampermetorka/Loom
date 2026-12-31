@@ -131,13 +131,17 @@ pub fn excerpt(source: &str, line: u32, column: u32, width: usize) -> Option<Str
     }
     let lead = if start > 0 { "…" } else { "" };
     let digits = line.ilog10() as usize + 1;
-    let pad = (caret - start).min(text.len()) + usize::from(start > 0);
+    let pad = text.iter().take(caret - start).map(|c| cells(c)).sum::<usize>() + usize::from(start > 0);
     let bytes = text.iter().map(|c| c.len()).sum::<usize>();
     let mut result = String::with_capacity(2 * digits + 8 + lead.len() + bytes + tail.len() + pad);
     write!(result, "{line} | {lead}").unwrap();
     result.extend(text);
     write!(result, "{tail}\n{:digits$} | {:pad$}^", "", "").unwrap();
     Some(result)
+}
+
+fn cells(cluster: &str) -> usize {
+    if cluster.chars().any(|letter| letter == '\u{fe0f}' || loom_strings::is_wide(letter)) { 2 } else { 1 }
 }
 
 #[cfg(test)]
@@ -150,6 +154,16 @@ mod tests {
         assert_eq!(excerpt(source, 2, 12, 96).unwrap(), "2 |  Button(1 +)\n  |            ^");
         assert_eq!(excerpt(source, 9, 1, 96), None);
         assert_eq!(excerpt("a\rb #\r\nc", 1, 5, 96).unwrap(), "1 | a b #\n  |     ^");
+    }
+
+    #[test]
+    fn caret_under_the_column_after_wide_letters() {
+        assert_eq!(
+            excerpt("Text(\"日本語\") Buton()", 1, 13, 96).unwrap(),
+            "1 | Text(\"日本語\") Buton()\n  |                ^"
+        );
+        assert_eq!(excerpt("\"👩‍💻❤\u{fe0f}🇲🇩\" 1 +", 1, 9, 96).unwrap(), "1 | \"👩‍💻❤\u{fe0f}🇲🇩\" 1 +\n  |            ^");
+        assert_eq!(excerpt("πe\u{301} 1 +", 1, 4, 96).unwrap(), "1 | πe\u{301} 1 +\n  |    ^");
     }
 
     #[test]
@@ -224,7 +238,8 @@ mod tests {
             let lead = if start == 0 { "" } else { "…" };
             let tail = if end == text.len() { "" } else { "…" };
             let shown = text[start..end].concat();
-            let pad = " ".repeat(caret - start + usize::from(start != 0));
+            let wide = text[start..caret].iter().filter(|c| ["日", "👩", "🇲"].iter().any(|w| c.contains(w))).count();
+            let pad = " ".repeat(caret - start + wide + usize::from(start != 0));
             let gutter = " ".repeat(line.to_string().len());
             let expected = format!("{line} | {lead}{shown}{tail}\n{gutter} | {pad}^");
             assert_eq!(excerpt(&source, line as u32, column as u32, width), Some(expected), "{source:?}");
