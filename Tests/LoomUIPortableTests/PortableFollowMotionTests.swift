@@ -12,7 +12,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
     private let place = CGRect(x: 30, y: 110, width: 80, height: 40)
 
     override func tearDown() {
-        LoomPortableInput.shared.reducesMotion = false
         for view in window.root.subviews { view.removeFromSuperview() }
         super.tearDown()
     }
@@ -20,14 +19,13 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
     private func card(_ modifiers: String, media: String = "", page: String = "") -> String {
         """
         state run = 1
-        state shown = 1
         state other = 0
         state top = 100
         state far = 1.0
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 Rect().frame(width: 10 + other, height: 10)
-                if shown > 0 { Media("field").frame(width: 80, height: 40).margin(leading: 10, top: 10).id("field")\(media) }
+                Media("field").frame(width: 80, height: 40).margin(leading: 10, top: 10).id("field")\(media)
             }.frame(width: 200, height: 100).margin(leading: 20, top: top)\(modifiers)
         }.frame(width: 300, height: 300)\(page)
         """
@@ -54,22 +52,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
         XCTAssertEqual(field.shownOpacity, opacity, accuracy: 0.001, line: line)
     }
 
-    func testAViewMovesAndFadesWithTheKeyframesOfTheViewAroundIt() throws {
-        let view = try screen(card(".keyframes(x: [20, 0], y: [-50, 0], opacity: [0, 1], duration: 1, curve: \"linear\")"))
-        XCTAssertEqual(field.frame, place)
-        assertShown(place.offsetBy(dx: 20, dy: -50), 0)
-        pass(0.5)
-        assertShown(place.offsetBy(dx: 10, dy: -25), 0.5)
-        XCTAssertTrue(LoomHostMotion.isRunning)
-        pass(0.6)
-        XCTAssertEqual(field.shownFrame, place)
-        XCTAssertEqual(field.shownOpacity, 1)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-        set("other", 1, in: view)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-        XCTAssertEqual(field.shownFrame, place)
-    }
-
     func testAControlFollowsOnlyWhatItAsksFor() throws {
         let source = card(".keyframes(y: [-50, 0], opacity: [0, 1], duration: 1, curve: \"linear\")")
         for (opacity, motion) in [(true, false), (false, true), (false, false)] {
@@ -79,15 +61,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
             pass(2)
             view.removeFromSuperview()
         }
-    }
-
-    func testAViewGrowsAroundTheMiddleOfTheViewThatGrows() throws {
-        _ = try screen(card(".keyframes(scale: [0.5, 1], duration: 1, curve: \"linear\")"))
-        assertShown(CGRect(x: 75, y: 130, width: 40, height: 20))
-        pass(0.5)
-        assertShown(CGRect(x: 52.5, y: 120, width: 60, height: 30))
-        pass(0.6)
-        XCTAssertEqual(field.shownFrame, place)
     }
 
     func testKeyframesAreMeasuredFromTheRestOfTheirElement() throws {
@@ -110,40 +83,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
         XCTAssertEqual(field.shownFrame, field.frame)
     }
 
-    func testAViewFollowsEachViewAroundItAndTheInnermostFade() throws {
-        let page = ".opacity(0.5).keyframes(scale: [0.5, 1], opacity: [0, 1], duration: 1, curve: \"linear\")"
-        _ = try screen(card(".keyframes(x: [20, 0], opacity: [0.2, 1], duration: 2, curve: \"linear\")", page: page))
-        assertShown(CGRect(x: 100, y: 130, width: 40, height: 20), 0.1)
-        pass(0.5)
-        assertShown(CGRect(x: 71.25, y: 120, width: 60, height: 30), 0.2)
-        pass(1)
-        assertShown(place.offsetBy(dx: 5, dy: 0), 0.4)
-        pass(1)
-        assertShown(place, 0.5)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-    }
-
-    func testARestartPlaysAgainAndOtherUpdatesDoNot() throws {
-        let view = try screen(card(".keyframes(y: [-50, 0], duration: 1, curve: \"linear\", restart: run)"))
-        pass(0.5)
-        set("other", 1, in: view)
-        assertShown(place.offsetBy(dx: 0, dy: -25))
-        set("run", 2, in: view)
-        assertShown(place.offsetBy(dx: 0, dy: -50))
-        pass(0.5)
-        assertShown(place.offsetBy(dx: 0, dy: -25))
-    }
-
-    func testKeyframesThatGoAwayLeaveTheViewInPlace() throws {
-        let view = try screen(card(".keyframes(y: run == 1 ? [-50, 0] : nil, opacity: run == 1 ? [0, 1] : nil, duration: 1)"))
-        XCTAssertNotEqual(field.shownFrame, place)
-        set("run", 2, in: view)
-        XCTAssertEqual(field.shownFrame, place)
-        XCTAssertEqual(field.shownOpacity, 1)
-        pass(0.01)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-    }
-
     func testRepeatedKeyframesAreFollowedOnlyOnTheMediaItself() throws {
         let pulse = ".keyframes(y: [0, 10], opacity: [1, 0.5], duration: 1, repeat: 1000, autoreverse: true, curve: \"linear\")"
         let around = try screen(card(pulse))
@@ -160,20 +99,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
         assertShown(place.offsetBy(dx: 0, dy: 2.5), 0.875)
     }
 
-    func testAViewThatComesLaterJoinsTheMotion() throws {
-        let view = try screen(card(".keyframes(y: [-50, 0], duration: 1, curve: \"linear\", restart: run)").replacingOccurrences(of: "state shown = 1", with: "state shown = 0"))
-        pass(0.5)
-        set("shown", 1, in: view)
-        assertShown(place.offsetBy(dx: 0, dy: -25))
-        set("shown", 0, in: view)
-        XCTAssertNil(field.superview)
-        XCTAssertEqual(field.shownFrame, field.frame)
-        pass(2)
-        set("shown", 1, in: view)
-        XCTAssertEqual(field.shownFrame, place)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-    }
-
     func testTheMotionStartsWhenTheDocumentIsShown() throws {
         let view = try screen(card(".keyframes(y: [-50, 0], duration: 1, curve: \"linear\")"), attached: false)
         XCTAssertEqual(field.shownFrame, place)
@@ -182,21 +107,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
         assertShown(place.offsetBy(dx: 0, dy: -50))
         pass(0.5)
         assertShown(place.offsetBy(dx: 0, dy: -25))
-    }
-
-    func testADelayAndReducedMotion() throws {
-        let source = card(".keyframes(y: [-50, 0], duration: 1, delay: 0.5, curve: \"linear\")")
-        let view = try screen(source)
-        pass(0.25)
-        assertShown(place.offsetBy(dx: 0, dy: -50))
-        pass(0.75)
-        assertShown(place.offsetBy(dx: 0, dy: -25))
-        view.removeFromSuperview()
-        pass(1)
-        LoomPortableInput.shared.reducesMotion = true
-        _ = try screen(source)
-        assertShown(place)
-        XCTAssertFalse(LoomHostMotion.isRunning)
     }
 
     func testAClipMovesWithTheViewThatCuts() throws {
@@ -226,23 +136,6 @@ final class PortableFollowMotionTests: HeldMotionTestCase {
             XCTAssertEqual(try XCTUnwrap(field.shownClips.rounded.first).rect.minY, 100 + y, accuracy: 0.001)
             pass(0.2)
         }
-    }
-
-    func testAViewInAPresentationHostStaysInPlace() throws {
-        let view = try screen(card(".clip().keyframes(y: [-50, 0], opacity: [0, 1], duration: 1, curve: \"linear\", restart: run).id(\"card\")"))
-        let host = LoomPresentationHost(frame: CGRect(x: 0, y: 150, width: 200, height: 100))
-        window.root.addSubview(host)
-        view.setPresentationHosts([(try XCTUnwrap(view.element(id: "card")), host)])
-        set("run", 2, in: view)
-        pass(0.25)
-        XCTAssertTrue(field.superview === host)
-        XCTAssertEqual(field.frame, CGRect(x: 10, y: 10, width: 80, height: 40))
-        assertShown(field.frame)
-        XCTAssertEqual(field.shownClips.viewport, field.viewport)
-        XCTAssertFalse(LoomHostMotion.isRunning)
-        view.setPresentationHosts([])
-        XCTAssertTrue(field.superview === view)
-        assertShown(place.offsetBy(dx: 0, dy: -37.5), 0.25)
     }
 
     func testAReleasedViewStopsAtOnce() throws {

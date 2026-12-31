@@ -1532,6 +1532,9 @@ fn slot_probe_corners(id: u64) -> ([[f64; 2]; 4], u8) {
     let flags = packet[65];
     let matrix = if flags & 32 != 0 {
         Matrix(std::array::from_fn(|i| f(74 + i * 8)))
+    } else if flags & 4 != 0 {
+        let [x, y, width, height] = [74, 82, 90, 98].map(f);
+        Matrix([width, 0., 0., 0., 0., height, 0., 0., 0., 0., 1., 0., x, y, 0., 1.])
     } else {
         Matrix::IDENTITY
     };
@@ -2051,6 +2054,92 @@ fn hosted_media_follows_the_matrix_keyframes_of_its_own_and_of_its_ancestors() {
             for page in pages { assert!(crate::free(page)); }
         }
     }
+}
+
+#[test]
+fn a_hosted_view_rides_the_keyframes_around_it_like_a_drawn_one() {
+    use super::motion_tests::{change, test_page};
+    for direction in ["leftToRight", "rightToLeft"] {
+        for keys in [
+            "x: on ? [20, 0] : [], y: on ? [-50, 0] : []",
+            "scale: on ? [0.5, 1] : []",
+            "y: on ? [-50, 0] : [], delay: 0.25",
+        ] {
+            let id = test_page(&format!(r#"state on = false
+                ZStack(alignment: .topLeading) {{
+                    ZStack(alignment: .topLeading) {{
+                        Rect().fill("blue").frame(width: 80, height: 40).margin(leading: 10, top: 10).id("twin")
+                        Media("probe").frame(width: 80, height: 40).margin(leading: 10, top: 10)
+                    }}.frame(width: 200, height: 100).keyframes({keys}, duration: 1, curve: "linear").margin(leading: 20, top: 100)
+                }}.frame(width: 300, height: 300).keyframes(scale: on ? [0.5, 1] : [], duration: 2, curve: "linear").layoutDirection(.{direction})"#));
+            change(id, 0.5, false);
+            let still = slot_probe_corners(id).0;
+            for time in [1., 1.2, 1.5, 2.1, 3.1] {
+                change(id, time, true);
+                let shown = slot_probe_corners(id).0;
+                assert_corners_near(shown, drawn_twin_corners(id), &format!("{direction} {keys} at {time}"));
+                assert_eq!(max_corner_shift(shown, still) > 1., time < 3., "{direction} {keys} at {time}");
+            }
+            change(id, 3.2, false);
+            assert_corners_near(slot_probe_corners(id).0, still, keys);
+            assert!(crate::free(id));
+        }
+    }
+}
+
+#[test]
+fn a_hosted_view_joins_restarts_and_leaves_the_motion_around_it() {
+    use super::motion_tests::{change_slot, test_page};
+    let id = test_page(r#"state run = 0
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                if run != 1 { Media("probe").frame(width: 80, height: 40).margin(leading: 10, top: 10) }
+            }.frame(width: 200, height: 100).keyframes(y: run < 4 ? [-50, 0] : [], opacity: run < 4 ? [0.2, 1] : [], duration: 1, curve: "linear", restart: run >= 3)
+                .margin(leading: 20, top: 100)
+        }.frame(width: 300, height: 300).opacity(0.5).keyframes(opacity: run == 3 ? [0.5, 1] : [], duration: 1, curve: "linear")"#);
+    for (time, run, top, opacity) in [
+        (0.5, 0, 85., 0.3), (0.6, 1, 0., 0.), (0.75, 2, 97.5, 0.4), (3., 2, 110., 0.5),
+        (4., 3, 60., 0.1), (4.5, 3, 85., 0.45), (4.6, 4, 110., 0.5),
+    ] {
+        change_slot(id, time, Input::Int(run));
+        let packet = super::queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+        assert_eq!(packet[0], u8::from(run != 1), "{time}");
+        if run == 1 { continue }
+        let shown = f64::from_le_bytes(packet[57..65].try_into().unwrap());
+        assert_eq!(slot_probe_corners(id).0[0], [30., top], "{time}");
+        assert!((shown - opacity).abs() < 1e-9, "{time}: {shown}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_hosted_view_in_a_presented_element_stays_while_the_element_moves() {
+    use super::motion_tests::{change, test_page};
+    let id = test_page(r#"state on = false
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) { Media("probe").frame(width: 80, height: 40).margin(leading: 10, top: 10) }
+                .frame(width: 200, height: 100).clip().keyframes(y: on ? [-50, 0] : [], opacity: on ? [0, 1] : [], duration: 1, curve: "linear").margin(leading: 20, top: 100).id("card")
+        }.frame(width: 300, height: 300)"#);
+    change(id, 0.5, false);
+    let card = {
+        let handle = super::find::<super::PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        let at = page.named_instance("card").unwrap();
+        page.snapshot().unwrap().session.instances()[at as usize].identity.0 as i64
+    };
+    let kinds = [Input::Int(Kind::Media as i64)];
+    for (time, y) in [(1., -50.), (1.5, -25.), (2.5, 0.)] {
+        change(id, time, true);
+        for presented in [&[][..], &[Input::Int(card)]] {
+            let sent = super::queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(0), Input::Bool(true), Input::List(presented)]).unwrap();
+            let number = |at: usize| f64::from_le_bytes(sent[at..at + 8].try_into().unwrap());
+            assert_eq!([45, 53, 61, 69].map(number), [10., 10., 80., 40.], "{time}");
+            assert_eq!(sent[85] & 36, if presented.is_empty() { 4 } else { 0 }, "{time}");
+            if presented.is_empty() { assert_eq!(number(149), y); } else { assert_eq!(number(77), 1., "{time}"); }
+        }
+    }
+    assert!(crate::free(id));
 }
 
 #[test]
