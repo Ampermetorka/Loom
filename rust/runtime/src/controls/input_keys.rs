@@ -210,7 +210,8 @@ pub fn editor_selector(
     let alt = flags & OPTION != 0;
     let shift = flags & SHIFT != 0;
     let mac = platform == System::Mac;
-    let word = alt || main && !mac;
+    // The Mac's Command comes without Control; the two together are the word key of the desktop, as elsewhere.
+    let word = alt || main && (!mac || flags & CONTROL != 0);
     if main
         && (mac || !alt)
         && let Some(letter) = letter
@@ -403,6 +404,19 @@ mod tests {
     fn command(name: &str, flags: u32, system: System) -> Option<&'static str> {
         editor_command(system, code(name).unwrap_or(0), Some(name), flags)
     }
+    #[test]
+    fn the_mac_tells_command_from_the_word_key_of_the_desktop() {
+        for (name, line, word) in [
+            ("left", "moveToLeftEndOfLine:", "moveWordLeft:"),
+            ("right", "moveToRightEndOfLine:", "moveWordRight:"),
+            ("backspace", "deleteToBeginningOfLine:", "deleteWordBackward:"),
+        ] {
+            assert_eq!(command(name, COMMAND, System::Mac), Some(line));
+            assert_eq!(command(name, OPTION, System::Mac), Some(word));
+            assert_eq!(command(name, COMMAND | CONTROL, System::Mac), Some(word));
+        }
+    }
+
     #[test]
     fn keys_name_their_commands() {
         for platform in [System::Mac, System::Linux, System::Windows] {

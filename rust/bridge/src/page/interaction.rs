@@ -21,7 +21,7 @@ use loom_runtime::{
 use loom_motion::{Phase as GesturePhase, ScrollEvent};
 use std::sync::OnceLock;
 
-const SYSTEM: System = if cfg!(windows) { System::Windows } else { System::Linux };
+const SYSTEM: System = if cfg!(windows) { System::Windows } else if cfg!(target_os = "macos") { System::Mac } else { System::Linux };
 
 pub(super) fn scalar(value: Input<'_>) -> Option<f64> {
     let n = number(value)?;

@@ -847,6 +847,37 @@ mod tests {
     }
 
     #[test]
+    fn on_a_mac_command_arrows_stop_at_the_ends_of_the_shown_line() {
+        let system = System::Mac;
+        let rows = Rows { rows: (0..4).map(|i| row(i * 5..i * 5 + 5, i as f64 * 15.)).collect(), ..Rows::default() };
+        let mut field = Typing::new(InstanceId(1), &"abcd ".repeat(4), true, 0, system);
+        field.apply(&AsciiCharacters, &rows, system, Typed::Caret { offset: 7, clicks: 1 }).unwrap();
+        let key = |code| Typed::Key { code, letter: None, flags: COMMAND };
+        for (code, caret) in [(124, 10), (124, 10), (123, 5)] {
+            field.apply(&AsciiCharacters, &rows, system, key(code)).unwrap();
+            assert_eq!(field.editor.edit.caret(), caret);
+        }
+        field.apply(&AsciiCharacters, &rows, system, Typed::Caret { offset: 8, clicks: 1 }).unwrap();
+        field.apply(&AsciiCharacters, &rows, system, key(51)).unwrap();
+        // Line 5..10 is erased from its start to the caret at 8.
+        assert_eq!(field.editor.edit.text(), "abcd d abcd abcd ");
+    }
+
+    #[test]
+    fn the_word_key_of_the_desktop_erases_across_a_line_break_only_on_a_mac() {
+        use crate::controls::keyboard::CONTROL;
+        for (system, erased, removed) in [(System::Mac, "two", "one"), (System::Linux, "onetwo", "onetwo"), (System::Windows, "onetwo", "onetwo")] {
+            for (code, offset, expected) in [(51, 5, erased), (117, 3, removed)] {
+                let mut field = Typing::new(InstanceId(1), "one\r\ntwo", true, 0, system);
+                let rows = Rows::default();
+                field.apply(&AsciiCharacters, &rows, system, Typed::Caret { offset, clicks: 1 }).unwrap();
+                field.apply(&AsciiCharacters, &rows, system, Typed::Key { code, letter: None, flags: COMMAND | CONTROL }).unwrap();
+                assert_eq!(field.editor.edit.text(), expected, "{system:?} {code}");
+            }
+        }
+    }
+
+    #[test]
     fn caret_at_uses_the_nearest_prepared_place() {
         let letters = [Letter { start: 0, end: 1, leading: 0., trailing: 10., rtl: false }];
         let row = |units, y, letters: &[Letter]| Row {
