@@ -1,11 +1,11 @@
 import Foundation
 import LoomCore
 
-public enum LoomOverrideSignature: Equatable {
+public enum LoomOverrideSignature: String {
     case signed
     case unsigned
     case mismatch
-    case noKey
+    case noKey = "no key"
 }
 
 public struct LoomOverrideError: Error, CustomStringConvertible {

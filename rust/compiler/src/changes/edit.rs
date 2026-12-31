@@ -7,8 +7,8 @@ use super::{
     history::{self, COMPONENTS_ID, History, Move},
     merge,
     policy::Outcome,
-    record::{Date, State, Versioning, number_date, number_int, object, sha256_text},
-    signing::{OverrideError, Signer},
+    record::{Date, State, Versioning, base64, number_date, number_int, object, sha256_text},
+    signing::{OverrideError, Signature, Signer},
     storage::{Folder, HistoryStore},
     waiting::Step,
 };
@@ -216,6 +216,48 @@ impl<'a> Edit<'a> {
         Ok(outcome(folder.settle(id, &candidate, base.unwrap_or_default(), self.text("problem"))))
     }
 
+    /// The bytes of a file that lies in the folder itself, whether they may be used or not.
+    fn bytes(&self) -> Reply {
+        let (path, folder) = (PathBuf::from(self.need("path")?), self.folder());
+        if folder.directory.is_none() || path.parent() != folder.directory.as_deref() {
+            return Err(OverrideError::new("the file is not in the folder of changes"));
+        }
+        Ok(object(vec![("data", Value::string(&base64(&folder.read_source(&path)?)))]))
+    }
+
+    /// The signature of a file over these very bytes, which the caller has read and goes on to use.
+    fn signature(&self) -> Reply {
+        let path = PathBuf::from(self.need("path")?);
+        let signature = match self.folder().signature_of(&path, &self.data()?) {
+            Signature::Signed => "signed",
+            Signature::Unsigned => "unsigned",
+            Signature::Mismatch => "mismatch",
+            Signature::NoKey => "no key",
+        };
+        Ok(object(vec![("signature", Value::string(signature))]))
+    }
+
+    /// Whether these very bytes of a file may be used.
+    fn check(&self) -> Reply {
+        match self.folder().rejection(&PathBuf::from(self.need("path")?), &self.data()?) {
+            Some(problem) => Err(OverrideError::new(problem)),
+            None => Ok(Record::empty()),
+        }
+    }
+
+    fn data(&self) -> Result<Vec<u8>, OverrideError> {
+        decode_base64(self.need("data")?.as_bytes()).ok_or_else(invalid)
+    }
+
+    /// The record of a screen as its file holds it, when it may be trusted.
+    fn record(&self) -> Reply {
+        let Some(record) = self.folder().record(self.id()?) else {
+            return Ok(Record::empty());
+        };
+        let text = String::from_utf8(record.encoded()?).map_err(|_| invalid())?;
+        Ok(object(vec![("record", Value::string(&text))]))
+    }
+
     fn parameter(&self, name: &str) -> Option<&'a str> {
         self.fields.get("params")?.as_record()?.get(name)?.as_str()
     }
@@ -273,6 +315,14 @@ impl<'a> Edit<'a> {
             work(self, &self.folder(), self.id()?).map(|()| Record::empty())
         };
         match self.need("op")? {
+            "read" => {
+                let source = self.folder().accepted_source(self.id()?)?;
+                Ok(object(vec![("source", Value::string(&source))]))
+            }
+            "record" => self.record(),
+            "bytes" => self.bytes(),
+            "check" => self.check(),
+            "signature" => self.signature(),
             "write" => self.write(),
             "remove" => self.remove(),
             "undo" => self.step(Move::Undo(count)),

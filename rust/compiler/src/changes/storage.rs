@@ -14,7 +14,7 @@ use super::{
 };
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
@@ -23,6 +23,11 @@ use std::{
 type Result<T> = std::result::Result<T, OverrideError>;
 
 pub const OUTDATED_PREFIX: &str = "outdated: ";
+const ONLY_SOURCES: &str = "only .loom source files are accepted";
+
+fn is_source(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.to_lowercase() == "loom")
+}
 
 fn io(error: std::io::Error) -> OverrideError {
     OverrideError::new(error.to_string())
@@ -97,8 +102,8 @@ impl Folder {
 
     /// Why a file may not be used, or nil.
     pub fn rejection(&self, path: &Path, data: &[u8]) -> Option<String> {
-        if path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("loom") {
-            return Some("only .loom source files are accepted".into());
+        if !is_source(path) {
+            return Some(ONLY_SOURCES.into());
         }
         if !self.require_signatures {
             return None;
@@ -116,7 +121,10 @@ impl Folder {
         if regular_size(path).is_none_or(|size| size > SOURCE_BYTES as u64) {
             return Err(expected());
         }
-        fs::read(path).map_err(io)
+        let mut data = Vec::new();
+        let file = fs::File::open(path).map_err(io)?;
+        file.take(SOURCE_BYTES as u64 + 1).read_to_end(&mut data).map_err(io)?;
+        if data.len() > SOURCE_BYTES { Err(expected()) } else { Ok(data) }
     }
 
     pub fn tracks_versions(&self) -> bool {
@@ -281,14 +289,25 @@ impl Folder {
         None
     }
 
+    /// The source of a changed screen or of the components, or why it may not be used. The file is read once.
+    pub fn accepted_source(&self, id: &str) -> Result<String> {
+        let is_screen = id != COMPONENTS_ID;
+        let path = if is_screen { self.override_path(id) } else { self.components_path() };
+        let path = path.ok_or_else(|| OverrideError::new(format!("{id} has no change")))?;
+        if !is_source(&path) {
+            return Err(OverrideError::new(ONLY_SOURCES));
+        }
+        let data = self.read_source(&path)?;
+        let outdated = || self.version_problem(id, &data).filter(|_| is_screen);
+        if let Some(problem) = self.rejection(&path, &data).or_else(outdated) {
+            return Err(OverrideError::new(problem));
+        }
+        String::from_utf8(data).map_err(|_| OverrideError::new("expected UTF-8 Loom source of at most 1 MiB"))
+    }
+
     /// The source of the screen's override when it is signed, fits the screen and has its record.
     pub fn active_override_source(&self, id: &str) -> Option<String> {
-        let path = self.override_path(id).filter(|path| path.extension().is_some_and(|e| e == "loom"))?;
-        let data = self.read_source(&path).ok()?;
-        if self.rejection(&path, &data).is_some() || self.version_problem(id, &data).is_some() {
-            return None;
-        }
-        String::from_utf8(data).ok()
+        self.accepted_source(id).ok()
     }
 }
 

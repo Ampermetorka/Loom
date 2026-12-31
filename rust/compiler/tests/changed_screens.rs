@@ -2,7 +2,11 @@
 
 use loom_compiler::{
     Record, Value,
-    changes::{edit::change, record::base64},
+    changes::{
+        edit::change,
+        record::base64,
+        signing::{encode, mac},
+    },
     json,
 };
 use std::{
@@ -200,6 +204,10 @@ fn the_key_appears_in_no_answer() {
         folder.run("goto", &[("count", Value::Int(9))]),
         folder.run("undo", &[("checked", text("0"))]),
         folder.run("nonsense", &[]),
+        folder.read(&[]).map(|source| Record::from_pairs([("source".into(), text(&source))])),
+        folder.run("record", &[]),
+        folder.about("signature", "home.loom", b"Text(1)"),
+        folder.about("check", "home.loom", b"Text(2)"),
     ];
     for answer in answers {
         let mut shown = answer.clone().err().unwrap_or_default();
@@ -228,4 +236,190 @@ fn a_folder_written_by_the_swift_code_still_moves() {
     let first = folder.run("undo", &of_app).unwrap();
     assert_eq!(first.get("version"), Some(&Value::Int(1)));
     assert_eq!(version(&folder.step("undo", &of_app).unwrap()), 1);
+}
+
+const REGULAR: &str = "expected a regular Loom source file of at most 1 MiB";
+
+impl Folder {
+    fn read(&self, more: &[(&str, Value)]) -> Result<String, String> {
+        self.run("read", more).map(|answer| answer.get("source").unwrap().as_str().unwrap().to_owned())
+    }
+
+    fn put(&self, name: &str, data: &[u8]) {
+        fs::write(self.0.join(name), data).unwrap();
+    }
+
+    /// A file as the app would have signed it.
+    fn sign(&self, name: &str, data: &[u8]) {
+        self.put(name, data);
+        self.put(&format!("{name}.sig"), &encode(&mac(&KEY, name, data)));
+    }
+
+    fn about(&self, op: &str, name: &str, data: &[u8]) -> Result<Record, String> {
+        self.run(op, &[("path", text(self.0.join(name).to_str().unwrap())), ("data", text(&base64(data)))])
+    }
+}
+
+fn components() -> [(&'static str, Value); 2] {
+    [("id", Value::Null), ("components", Value::Bool(true))]
+}
+
+#[test]
+fn a_changed_screen_is_read_only_with_the_signature_of_its_bytes() {
+    let folder = Folder::new();
+    folder.write("Text(\"mine\")");
+    assert_eq!(folder.read(&[]).unwrap(), "Text(\"mine\")");
+    let good = folder.files();
+    let foreign = encode(&mac(&[8; 32], "home.loom", b"Text(\"mine\")"));
+    let of_another_file = encode(&mac(&KEY, "news.loom", b"Text(\"mine\")"));
+    for sidecar in [&foreign[..], &of_another_file, b"", b"\n", b"zz", &good["home.loom.record.sig"]] {
+        folder.put("home.loom.sig", sidecar);
+        assert_eq!(folder.read(&[]).unwrap_err(), "signature does not match", "{sidecar:?}");
+    }
+    folder.restore(&good);
+    folder.put("home.loom", b"Text(\"other\")");
+    assert_eq!(folder.read(&[]).unwrap_err(), "signature does not match");
+    folder.restore(&good);
+    assert_eq!(folder.read(&[("key", Value::Null)]).unwrap_err(), "no signing key");
+    assert_eq!(folder.read(&[("key", text(&base64(&[7; 31])))]).unwrap_err(), "no signing key");
+    fs::remove_file(folder.0.join("home.loom.sig")).unwrap();
+    assert_eq!(folder.read(&[]).unwrap_err(), "not signed");
+    assert_eq!(folder.read(&[("signed", Value::Bool(false)), ("key", Value::Null)]).unwrap(), "Text(\"mine\")");
+}
+
+#[test]
+fn a_file_that_is_no_source_of_the_screen_is_not_read() {
+    let folder = Folder::new();
+    let unversioned = [("base", Value::Null)];
+    folder.sign("home.loom", &vec![b' '; 1 << 20]);
+    assert_eq!(folder.read(&unversioned).unwrap().len(), 1 << 20);
+    folder.sign("home.loom", &vec![b' '; (1 << 20) + 1]);
+    assert_eq!(folder.read(&unversioned).unwrap_err(), REGULAR);
+    folder.sign("home.loom", &[0xff, 0xfe]);
+    assert!(folder.read(&unversioned).unwrap_err().contains("UTF-8"));
+    fs::remove_file(folder.0.join("home.loom")).unwrap();
+    assert_eq!(folder.read(&unversioned).unwrap_err(), "home has no change");
+    fs::create_dir(folder.0.join("home.loom")).unwrap();
+    assert_eq!(folder.read(&unversioned).unwrap_err(), REGULAR);
+    fs::remove_dir(folder.0.join("home.loom")).unwrap();
+    for data in [&b"Text(1)"[..], &vec![b' '; (1 << 20) + 1]] {
+        folder.sign("home.loomb", data);
+        assert_eq!(folder.read(&unversioned).unwrap_err(), "only .loom source files are accepted");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_no_changed_screen_no_components_and_no_record() {
+    let folder = Folder::new();
+    folder.write("Text(1)");
+    folder.sign("components.loom", b"Text(1)");
+    let names = ["home.loom", "components.loom", "home.loom.record"];
+    let elsewhere = Folder::new();
+    for name in names {
+        fs::rename(folder.0.join(name), elsewhere.0.join(name)).unwrap();
+        std::os::unix::fs::symlink(elsewhere.0.join(name), folder.0.join(name)).unwrap();
+    }
+    assert_eq!(folder.read(&[]).unwrap_err(), REGULAR);
+    assert_eq!(folder.read(&components()).unwrap_err(), REGULAR);
+    assert_eq!(folder.run("record", &[]).unwrap(), Record::empty());
+    let path = |name: &str| [("path", text(folder.0.join(name).to_str().unwrap()))];
+    assert_eq!(folder.run("bytes", &path("home.loom")).unwrap_err(), REGULAR);
+}
+
+#[test]
+fn nothing_outside_the_folder_is_read() {
+    let outer = Folder::new();
+    let folder = Folder(outer.0.join("changes"));
+    fs::create_dir(&folder.0).unwrap();
+    outer.sign("home.loom", b"Text(1)");
+    fs::create_dir(folder.0.join("deep")).unwrap();
+    folder.sign("deep/home.loom", b"Text(1)");
+    for id in ["../home", "deep/home", "/home", "..", "", "deep/../../home"] {
+        assert!(folder.read(&[("id", text(id)), ("base", Value::Null)]).is_err(), "{id}");
+        assert_eq!(folder.run("record", &[("id", text(id))]).unwrap(), Record::empty(), "{id}");
+    }
+    assert_eq!(folder.read(&[("id", text("components"))]).unwrap_err(), "bad screen id");
+    folder.sign("home.loom", b"Text(1)");
+    let bytes = |path: PathBuf| folder.run("bytes", &[("path", text(path.to_str().unwrap()))]);
+    assert_eq!(bytes(folder.0.join("home.loom")).unwrap().get("data"), Some(&text(&base64(b"Text(1)"))));
+    assert_eq!(bytes(folder.0.join("..")).unwrap_err(), REGULAR);
+    for path in ["../home.loom", "deep/home.loom"] {
+        assert_eq!(bytes(folder.0.join(path)).unwrap_err(), "the file is not in the folder of changes", "{path}");
+    }
+    assert!(folder.run("bytes", &[("folder", Value::Null), ("path", text("home.loom"))]).is_err());
+}
+
+#[test]
+fn a_change_of_another_screen_or_version_is_not_read() {
+    let folder = Folder::new();
+    folder.write("Text(1)");
+    let good = folder.files();
+    assert_eq!(folder.read(&[("locked", Value::Bool(true))]).unwrap_err(), "home has no change");
+    let old = folder.read(&[("base", base("101"))]).unwrap_err();
+    assert!(old.starts_with("outdated: the change was made for "), "{old}");
+
+    folder.sign("news.loom", b"Text(1)");
+    let news = [("id", text("news"))];
+    let unknown = "outdated: the change has no version record, so its base is unknown";
+    assert_eq!(folder.read(&news).unwrap_err(), unknown);
+    folder.sign("news.loom.record", &good["home.loom.record"]);
+    assert_eq!(folder.run("record", &news).unwrap(), Record::empty(), "the record names another screen");
+    assert_eq!(folder.read(&news).unwrap_err(), unknown);
+
+    folder.sign("home.loom", b"Text(2)");
+    let copy = "outdated: the change record belongs to another copy of the screen";
+    assert_eq!(folder.read(&[]).unwrap_err(), copy);
+    folder.restore(&good);
+    folder.put("home.loom.record.sig", b"");
+    assert_eq!(folder.run("record", &[]).unwrap(), Record::empty());
+    assert_eq!(folder.read(&[]).unwrap_err(), unknown);
+    folder.restore(&good);
+    let record = folder.run("record", &[]).unwrap();
+    assert_eq!(record.get("record").unwrap().as_str().unwrap().as_bytes(), &good["home.loom.record"][..]);
+    let update = [("base", base("101")), ("base source", text(&BASE.replace("five", "cinque")))];
+    folder.write(&BASE.replace("one", "uno"));
+    let first = folder.run("follow", &update).unwrap();
+    let checked = [("checked", first.get("checked").unwrap().clone()), ("from", first.get("from").unwrap().clone())];
+    folder.run("follow", &[&update[..], &checked, &[("problem", text("no state"))]].concat()).unwrap();
+    let waiting = folder.read(&update).unwrap_err();
+    assert!(waiting.starts_with("outdated: the change is waiting to be redone ("), "{waiting}");
+}
+
+#[test]
+fn components_are_read_with_their_signature_and_need_no_record() {
+    let folder = Folder::new();
+    assert_eq!(folder.read(&components()).unwrap_err(), REGULAR);
+    folder.sign("components.loom", b"component A { Text(1) }");
+    assert_eq!(folder.read(&components()).unwrap(), "component A { Text(1) }");
+    folder.put("components.loom", b"component A { Text(2) }");
+    assert_eq!(folder.read(&components()).unwrap_err(), "signature does not match");
+    folder.sign("components.loom", &vec![b' '; (1 << 20) + 1]);
+    assert_eq!(folder.read(&components()).unwrap_err(), REGULAR);
+}
+
+/// The caller goes on with the bytes that it sent, so the file on disk must not decide.
+#[test]
+fn a_module_is_checked_by_the_bytes_that_are_used() {
+    let folder = Folder::new();
+    folder.sign("parts.loom", b"Text(1)");
+    assert!(folder.about("check", "parts.loom", b"Text(1)").is_ok());
+    assert_eq!(folder.about("check", "parts.loom", b"Text(2)").unwrap_err(), "signature does not match");
+    folder.put("parts.loom", b"Text(2)");
+    assert!(folder.about("check", "parts.loom", b"Text(1)").is_ok(), "the file is not read again");
+    assert_eq!(folder.about("check", "parts.loom", b"Text(2)").unwrap_err(), "signature does not match");
+    fs::remove_file(folder.0.join("parts.loom")).unwrap();
+    assert!(folder.about("check", "parts.loom", b"Text(1)").is_ok());
+    let says = |name: &str, data: &[u8]| folder.about("signature", name, data).unwrap().get("signature").cloned();
+    assert_eq!(says("parts.loom", b"Text(1)"), Some(text("signed")));
+    assert_eq!(says("parts.loom", b"Text(2)"), Some(text("mismatch")));
+    assert_eq!(says("other.loom", b"Text(1)"), Some(text("unsigned")));
+    folder.put("other.loom.sig", b"");
+    assert_eq!(folder.about("check", "other.loom", b"Text(1)").unwrap_err(), "signature does not match");
+    fs::remove_file(folder.0.join("other.loom.sig")).unwrap();
+    assert_eq!(folder.about("check", "other.loom", b"Text(1)").unwrap_err(), "not signed");
+    folder.sign("parts.txt", b"Text(1)");
+    assert_eq!(folder.about("check", "parts.txt", b"Text(1)").unwrap_err(), "only .loom source files are accepted");
+    let broken = [("path", text(folder.0.join("parts.loom").to_str().unwrap())), ("data", text("!"))];
+    assert!(folder.run("check", &broken).is_err());
 }

@@ -33,14 +33,6 @@ public struct LoomOverrideBase: Equatable {
         guard fields.allSatisfy({ $0.utf8.count <= 128 }) else { return nil }
         self.init(flavour: flavour, build: build, revision: revision, abi: abi, screen: screen)
     }
-
-    public var summary: String {
-        var parts = ["\(flavour) \(build)"]
-        parts.append(revision > 0 ? "Loom r\(revision)" : "app screens")
-        parts.append("ABI \(abi.prefix(12))")
-        if !screen.isEmpty { parts.append("screen \(screen.prefix(12))") }
-        return parts.joined(separator: ", ")
-    }
 }
 
 public struct LoomOverrideVersioning {

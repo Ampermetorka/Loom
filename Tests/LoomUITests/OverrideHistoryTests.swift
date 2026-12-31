@@ -616,7 +616,7 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(record.request, "first wish")
         XCTAssertEqual(record.state, .current)
         XCTAssertEqual(record.source, LoomOverrideRecord.sha256(try Data(contentsOf: url)))
-        XCTAssertNil(host.resolver.versionProblem(id: "s", data: try Data(contentsOf: url)))
+        XCTAssertNotNil(host.resolver.activeOverrideSource(id: "s"))
         XCTAssertTrue(try shown(host)?.contains("Text(\"1\")") == true)
 
         XCTAssertEqual(tools.call("loom_goto", ["id": "s", "version": 0])["version"] as? Int, 0)

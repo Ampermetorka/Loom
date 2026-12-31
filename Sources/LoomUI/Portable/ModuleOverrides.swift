@@ -40,20 +40,17 @@ extension LoomScreenResolver {
         return ids
     }
 
-    public func activeModuleOverrides() -> [String: (url: URL, data: Data)] {
+    public func activeModuleOverrides() -> [String: URL] {
         guard let dir = directory, let catalog = LoomScreenResolver.sources, catalog.hasModules else { return [:] }
-        var active: [String: (url: URL, data: Data)] = [:]
+        var active: [String: URL] = [:]
         for id in moduleOverrideIDs(in: dir, catalog: catalog) {
-            let name = id + ".loom"
-            guard !isLocked(id) else { continue }
-            let url = dir.appendingPathComponent(name)
-            guard let data = try? readSource(url), rejection(of: url, data: data) == nil, versionProblem(id: id, data: data) == nil else { continue }
-            active[id] = (url, data)
+            guard activeOverrideSource(id: id) != nil else { continue }
+            active[id] = dir.appendingPathComponent(id + ".loom")
         }
         return active
     }
 
-    public func moduleResolver(folder: URL?, active: [String: (url: URL, data: Data)], substitute: (id: String, text: String)? = nil) -> LoomModuleResolver? {
+    public func moduleResolver(folder: URL?, active: [String: URL], substitute: (id: String, text: String)? = nil) -> LoomModuleResolver? {
         let overrideFiles = directory.map { dir in
             LoomModules.fileResolver(root: dir) { url, data in
                 if let problem = rejection(of: url, data: data) { throw LoomOverrideError(problem) }
@@ -86,11 +83,14 @@ extension LoomScreenResolver {
     }
 
     func moduleOverridden(id: String, bundled: Document) -> (Document, LoomScreenOrigin)? {
-        guard !isLocked(id), let catalog = LoomScreenResolver.sources, catalog.hasModules else { return nil }
+        guard !isLocked(id), let directory, let catalog = LoomScreenResolver.sources, catalog.hasModules else { return nil }
+        let changed = moduleOverrideIDs(in: directory, catalog: catalog)
+        guard !changed.isEmpty else { return nil }
+        let imported = catalog.closure(of: id).intersection(changed)
+        guard !imported.isEmpty else { return nil }
         let active = activeModuleOverrides()
-        guard !active.isEmpty else { return nil }
-        let used = catalog.closure(of: id).filter { active[$0] != nil }.sorted()
-        guard let first = used.first, let url = active[first]?.url else { return nil }
+        let used = imported.filter { active[$0] != nil }.sorted()
+        guard let first = used.first, let url = active[first] else { return nil }
         guard let served = catalog.source(of: id) else {
             return (bundled, .rejectedOverride(url, "the source of \(id) is not available yet"))
         }
