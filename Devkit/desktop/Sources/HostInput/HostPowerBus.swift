@@ -1,9 +1,8 @@
-#if LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
 import PlatformServices
 
-public final class HostPowerBus: PlatformPower {
+public final class HostPowerBus {
     public static let shared = HostPowerBus()
     package static var wake: () -> Void = { loom_host_signal() }
     private let lock = NSLock()
@@ -11,13 +10,13 @@ public final class HostPowerBus: PlatformPower {
     private let readings = HostEventObservers<(id: UInt64, battery: PlatformBattery)>()
 
     private init() {}
+}
 
+#if os(Linux) || os(Windows)
+extension HostPowerBus: PlatformPower {
     public func observeBattery(on queue: DispatchQueue, _ handler: @escaping (PlatformBattery) -> Void) -> PlatformObservation {
         let watch = PlatformWatch(queue: queue, handler: PlatformBattery.ignoringRisesOfOnePercent(handler))
-        let id = lock.withLock {
-            lastID &+= 1
-            return lastID
-        }
+        let id = lock.withLock { lastID &+= 1; return lastID }
         let listening = readings.add { [weak watch] reading in
             if reading.id == id { watch?.refresh { $0(reading.battery) } }
         }
