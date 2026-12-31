@@ -975,7 +975,20 @@ impl<'a> Shaper<'a> {
     }
 
     fn unchanged(&self, known: &Source) -> usize {
-        let mut text = self.text.bytes().zip(known.text.bytes()).take_while(|(a, b)| a == b).count();
+        let mut end = 0;
+        for (a, b) in self.spans.iter().zip(&known.spans) {
+            if a.style != b.style {
+                break;
+            }
+            end = a.range.end.min(b.range.end);
+            if a.range != b.range {
+                break;
+            }
+        }
+        if end == 0 {
+            return 0;
+        }
+        let mut text = shared_bytes(&self.text.as_bytes()[..end.min(self.text.len())], known.text.as_bytes());
         match (&self.order, &known.order) {
             (Some(new), Some(old)) => {
                 if let Some(i) = new.levels[..text].iter().zip(&old.levels).position(|(a, b)| a != b) {
@@ -992,18 +1005,7 @@ impl<'a> Shaper<'a> {
             (None, None) => {}
             _ => return 0,
         }
-        let mut end = 0;
-        for (a, b) in self.spans.iter().zip(&known.spans) {
-            if a.style != b.style {
-                break;
-            }
-            end = a.range.end.min(b.range.end);
-            if a.range != b.range {
-                break;
-            }
-        }
-        let shared = text.min(end);
-        (0..=shared).rev().find(|&i| self.text.is_char_boundary(i)).unwrap_or(0)
+        (0..=text).rev().find(|&i| self.text.is_char_boundary(i)).unwrap_or(0)
     }
 
     fn shape(&self, range: Range<usize>) -> Line {
@@ -1384,6 +1386,11 @@ impl<'a> Shaper<'a> {
         let shaped = self.shape(0..self.text.len());
         clusters_of(self.text, &shaped.glyphs(), || shaped.colored(), clusters);
     }
+}
+
+fn shared_bytes(a: &[u8], b: &[u8]) -> usize {
+    let whole = a.chunks_exact(64).zip(b.chunks_exact(64)).take_while(|(a, b)| a == b).count() * 64;
+    whole + a[whole..].iter().zip(&b[whole..]).take_while(|(a, b)| a == b).count()
 }
 
 fn never_joins(text: &str) -> bool {
@@ -2758,7 +2765,7 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
             let unchanged = shaper.unchanged(source);
             if unchanged > first_end && found.is_none_or(|(_, best)| unchanged > best) {
                 found = Some((candidate, unchanged));
-                if unchanged >= last_start {
+                if unchanged >= last_start || unchanged == source.text.len() {
                     break;
                 }
             }
