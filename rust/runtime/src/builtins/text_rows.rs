@@ -564,7 +564,7 @@ fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool) -> (Vec<usi
             classes[i] = Bidi::En;
         } else if classes[i - 1] == Bidi::An
             && classes[i + 1] == Bidi::An
-            && matches!(pieces[i].text, "." | ",")
+            && matches!(pieces[i].text, "." | "," | ":" | "/")
         {
             classes[i] = Bidi::An;
         }
@@ -730,6 +730,16 @@ mod tests {
             mixed_texts,
             vec![".", "h", "e", "l", "l", "o", " ", "1", "2", ":", "3", "0", " ", "ت", "ي", "ب"]
         );
+    }
+
+    #[test]
+    fn arabic_indic_times_and_dates_keep_their_digits_in_order() {
+        for text in ["بيت ١٢:٣٠.", "بيت ١٢/٣٠."] {
+            let items = run(&[text], 1, f64::INFINITY);
+            let indices: Vec<_> = items[1..6].iter().map(|c| c.index.unwrap()).collect();
+            assert_eq!(indices, [4, 5, 6, 7, 8]);
+            assert!(!items[3].is_backwards);
+        }
     }
 
     #[test]
