@@ -28,19 +28,40 @@ pub enum Step {
     Submit(ActionId),
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FieldCommand {
+    #[default]
+    Other,
+    Cancel,
+    DeleteBackward,
+    Submit,
+}
+
+impl FieldCommand {
+    pub fn named(selector: &str) -> Self {
+        match selector {
+            "cancelOperation:" => Self::Cancel,
+            "deleteBackward:" => Self::DeleteBackward,
+            "insertNewline:" => Self::Submit,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl FieldActions {
     pub fn takes_lines(self) -> bool {
         self.plain && self.line_limit >= 2 && !self.secure
     }
     pub fn step(self, selector: &str, breaks_line: bool, empty: impl FnOnce() -> bool) -> Step {
-        match selector {
-            "deleteBackward:" => match self.remove {
+        match FieldCommand::named(selector) {
+            FieldCommand::DeleteBackward => match self.remove {
                 Some(id) if empty() => Step::Remove(id),
                 _ => Step::Pass,
             },
-            "insertNewline:" if breaks_line && self.takes_lines() => Step::Newline,
-            "insertNewline:" if self.secret => Step::SubmitSecret,
-            "insertNewline:" => self.tap.map_or(Step::Handled, Step::Submit),
+            FieldCommand::Submit if breaks_line && self.takes_lines() => Step::Newline,
+            FieldCommand::Submit if self.secret => Step::SubmitSecret,
+            FieldCommand::Submit => self.tap.map_or(Step::Handled, Step::Submit),
             _ => Step::Pass,
         }
     }

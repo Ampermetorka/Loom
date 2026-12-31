@@ -1870,7 +1870,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let input = n as? LoomNativeTextInput {
             let takesCommand: (Selector) -> Bool = { [weak self, weak e] selector in
                 guard let self, let e else { return false }
-                return self.takesFieldKey(selector, e, event: self.ownKeyEvent(NSApp.currentEvent)) || self.movesFocus(selector, from: e)
+                return self.takesFieldKey(LoomFieldCommand.read(NSStringFromSelector(selector)).key, e, event: self.ownKeyEvent(NSApp.currentEvent)) || self.movesFocus(selector, from: e)
             }
             (n as? LoomLineFieldControl)?.onCommand = takesCommand
             input.onSubmit = { [weak self, weak e] text in
@@ -2231,9 +2231,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         guard let (id, _) = fields.first(where: { $0.value === control }), let e = controlElements[id] else { return false }
         let event = ownKeyEvent(NSApp.currentEvent)
-        let taken = refreshingEditor(id, e, control, textView) { takesFieldKey(selector, e, event: event) }
+        let field = LoomFieldCommand.read(NSStringFromSelector(selector))
+        let taken = refreshingEditor(id, e, control, textView) { takesFieldKey(field.key, e, event: event) }
         if taken { return true }
-        switch LoomFieldStep(LoomFieldCommand(NSStringFromSelector(selector)), in: e, empty: textView.string.isEmpty) {
+        switch LoomFieldStep(field.command, in: e, empty: textView.string.isEmpty) {
         case .pass, .newline: return false
         case .handled: return true
         case let .remove(remove):
@@ -2258,9 +2259,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    private func takesFieldKey(_ selector: Selector, _ e: Element, event: NSEvent?) -> Bool {
+    private func takesFieldKey(_ key: @autoclosure () -> String?, _ e: Element, event: NSEvent?) -> Bool {
         guard routesShortcutKeys, e.style.secretField.isEmpty, let fieldId = LoomFocusTraversal.fieldId(e),
-              let name = LoomView.fieldKeyName(selector, event: event) else { return false }
+              let name = LoomView.fieldKeyName(key(), event: event) else { return false }
         return handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomView.keyModifiers(event?.eventModifiers ?? [])],
                             directInput: event.map { !$0.isARepeat } == true)
     }

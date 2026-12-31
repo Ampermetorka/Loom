@@ -3,6 +3,25 @@ use super::*;
 const DEFLATE: u32 = 0;
 
 #[test]
+fn field_keys_and_commands_come_from_the_same_complete_selector() {
+    let read = |name: &[u8]| loom_field_key(name.as_ptr().cast(), name.len());
+    let escape = read(b"cancelOperation:");
+    assert_eq!(escape.command, editing::FieldCommand::Cancel);
+    assert!(!escape.key.is_null());
+    for &(selector, _) in editing::FIELD_KEYS {
+        assert!(!read(selector.to_bytes()).key.is_null());
+    }
+    let submit = read(b"insertNewline:");
+    assert_eq!(submit.command, editing::FieldCommand::Submit);
+    assert!(submit.key.is_null());
+    for name in [b"cancelOperation:\0ignored".as_slice(), b"moveUp:\xff", b""] {
+        let unused = read(name);
+        assert_eq!(unused.command, editing::FieldCommand::Other);
+        assert!(unused.key.is_null());
+    }
+}
+
+#[test]
 fn a_retained_drawing_leaves_the_wheel_with_the_live_editor() {
     use loom_motion::Phase;
     let old = crate::text_editor::open(0, &[]).id;

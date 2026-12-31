@@ -4436,6 +4436,13 @@ control_calls! {
 use loom_runtime::controls::{editing, input_keys};
 use std::ffi::{CStr, c_char};
 
+#[repr(C)]
+#[derive(Default)]
+struct FieldKey {
+    command: editing::FieldCommand,
+    key: *const c_char,
+}
+
 control_calls! {
     fn loom_editor_command(mac:bool, windows:bool, code:u16, letter:u8, flags:u32) -> *const c_char = std::ptr::null(), {
         let system = if mac { input_keys::System::Mac } else if windows { input_keys::System::Windows } else { input_keys::System::Linux };
@@ -4443,11 +4450,12 @@ control_calls! {
         input_keys::editor_selector(system, code, std::str::from_utf8(&byte).ok(), flags)
             .map_or(std::ptr::null(), CStr::as_ptr)
     };
-    fn loom_field_key_count() -> usize = 0, editing::FIELD_KEYS.len();
-    fn loom_field_key_selector(index:usize) -> *const c_char = c"".as_ptr(),
-        editing::FIELD_KEYS.get(index).map_or(c"", |entry| entry.0).as_ptr();
-    fn loom_field_key_value(index:usize) -> *const c_char = c"".as_ptr(),
-        editing::FIELD_KEYS.get(index).map_or(c"", |entry| entry.1).as_ptr();
+    fn loom_field_key(selector:*const c_char,length:usize) -> FieldKey = FieldKey::default(),
+        shown_string(selector.cast(), length, |name| Some(FieldKey {
+            command: editing::FieldCommand::named(name),
+            key: editing::FIELD_KEYS.iter().find(|(selector, _)| selector.to_bytes() == name.as_bytes())
+                .map_or(std::ptr::null(), |(_, key)| key.as_ptr()),
+        })).unwrap_or_default();
 }
 
 mod field_edit {

@@ -10,8 +10,8 @@ public extension LoomView {
 
     func layer(of element: Element) -> CALayer? { element.appKitLayer }
 
-    internal static func fieldKeyName(_ selector: Selector, event: LoomInputEvent?) -> String? {
-        LoomFieldCommand.keyName(NSStringFromSelector(selector)) ?? event.flatMap { $0.keyCode == 53 ? "escape" : shortcutKeyName($0) }
+    internal static func fieldKeyName(_ key: String?, event: LoomInputEvent?) -> String? {
+        key ?? event.flatMap { $0.keyCode == 53 ? "escape" : shortcutKeyName($0) }
     }
 
     func announceLayoutChange(focusingFirst: Bool = false) {

@@ -367,13 +367,13 @@ final class ShortcutKeyRoutingTests: XCTestCase {
             NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                              characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
         }
-        let deleteToEnd = #selector(NSResponder.deleteToEndOfParagraph(_:))
+        let deleteToEnd = LoomFieldCommand.read(NSStringFromSelector(#selector(NSResponder.deleteToEndOfParagraph(_:)))).key
         XCTAssertEqual(LoomView.fieldKeyName(deleteToEnd, event: event("k", .control)), "k")
-        XCTAssertEqual(LoomView.fieldKeyName(NSSelectorFromString("noop:"), event: event("l", .command, code: 37)), "l")
+        XCTAssertEqual(LoomView.fieldKeyName(LoomFieldCommand.read("noop:").key, event: event("l", .command, code: 37)), "l")
         XCTAssertNil(LoomView.fieldKeyName(deleteToEnd, event: event("k", .option)))
         XCTAssertNil(LoomView.fieldKeyName(deleteToEnd, event: nil))
-        XCTAssertNil(LoomView.fieldKeyName(NSSelectorFromString("noop:"), event: event("é", .control)))
-        XCTAssertEqual(LoomView.fieldKeyName(#selector(NSResponder.complete(_:)), event: event("\u{1b}", [], code: 53)), "escape")
+        XCTAssertNil(LoomView.fieldKeyName(LoomFieldCommand.read("noop:").key, event: event("é", .control)))
+        XCTAssertEqual(LoomView.fieldKeyName(LoomFieldCommand.read(NSStringFromSelector(#selector(NSResponder.complete(_:)))).key, event: event("\u{1b}", [], code: 53)), "escape")
     }
 
     func testSecretFieldsNeverRouteKeys() throws {
