@@ -172,3 +172,37 @@ fn a_cut_out_shadow_leaves_clear_pixels() {
         assert_eq!(alpha, expected, "{draws_source}");
     }
 }
+
+#[test]
+fn transparent_shadows_preserve_source_clamping_and_the_scale_guard() {
+    let src = [200, 10, 255, 35, 20, 30, 40, 0];
+    let mut out = [255; 8];
+    let mut effect = VectorEffect { shadows: vec![shadow(0.5, 2.5, 4.0, 0xff80_4000)], ..VectorEffect::default() };
+    assert!(apply(&src, &mut out, [2, 1], &effect, &Transform::IDENTITY));
+    assert_eq!(out, [35, 10, 35, 35, 0, 0, 0, 0]);
+    effect.draws_source = false;
+    effect.blur = 3.0;
+    assert!(apply(&src, &mut out, [2, 1], &effect, &Transform::IDENTITY));
+    assert_eq!(out, [0; 8]);
+    assert!(apply(&src, &mut out, [2, 1], &effect, &scaled(0.0)));
+    assert_eq!(out, src);
+}
+
+#[test]
+fn transparent_inner_and_outer_shadows_do_not_change_a_blurred_layer() {
+    let src = image();
+    let mut expected = vec![0; src.len()];
+    let mut out = vec![0; src.len()];
+    let mut effect = VectorEffect { blur: 1.5, is_linear: true, ..VectorEffect::default() };
+    for visible in [false, true] {
+        effect.shadows.clear();
+        if visible {
+            effect.shadows.push(shadow(2.0, 1.5, 3.0, 0xabcd_ef80));
+        }
+        assert!(apply(&src, &mut expected, [WIDTH, HEIGHT], &effect, &Transform::IDENTITY));
+        effect.shadows.insert(0, shadow(-3.0, 0.0, 2.0, 0x1234_5600));
+        effect.shadows.push(VectorShadow { is_inner: true, ..shadow(1.0, 2.0, 5.0, 0xff00_0000) });
+        assert!(apply(&src, &mut out, [WIDTH, HEIGHT], &effect, &Transform::IDENTITY));
+        assert_eq!(out, expected);
+    }
+}
