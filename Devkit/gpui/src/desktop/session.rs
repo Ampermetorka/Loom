@@ -269,6 +269,9 @@ struct Watcher {
     reads: [u64; 3],
     delay: u64,
     sleeping: bool,
+    locked: bool,
+    awaits_unlock: bool,
+    screen_saver: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -276,6 +279,12 @@ enum Step {
     Ask(u64, Request),
     Release(u64),
     Tell(Event, u32, u64, bool, u64),
+}
+
+impl Watcher {
+    fn is_locked(&self) -> bool {
+        self.locked || self.screen_saver
+    }
 }
 
 #[derive(Default)]
@@ -293,12 +302,33 @@ impl Watchers {
     }
 
     fn watch(&mut self, id: u64, event: Event) -> Vec<Step> {
-        self.watching.insert(id, Watcher { event, reads: [0; 3], delay: 0, sleeping: false });
+        self.watching.insert(id, Watcher { event, reads: [0; 3], delay: 0, sleeping: false, locked: false, awaits_unlock: false, screen_saver: false });
         let mut steps = self.delay_sleep(id);
         for service in Service::ALL {
             steps.extend(self.read(id, service));
         }
         steps
+    }
+
+    fn note(&mut self, id: u64, signal: u32, on: bool) {
+        let Some(watcher) = self.watching.get_mut(&id) else { return };
+        match signal {
+            SCREEN_SAVER => {
+                watcher.screen_saver = on;
+                if !on && watcher.awaits_unlock {
+                    (watcher.locked, watcher.awaits_unlock) = (false, false);
+                }
+            }
+            LOCKED => {
+                watcher.awaits_unlock &= !on;
+                if !watcher.awaits_unlock {
+                    watcher.locked = on;
+                }
+            }
+            lost if lost == SERVICE_LOST[Service::Login as usize] => watcher.awaits_unlock = watcher.locked,
+            lost if lost == SERVICE_LOST[Service::ScreenSaver as usize] => watcher.screen_saver = false,
+            _ => {}
+        }
     }
 
     fn stop(&mut self, id: u64) -> Vec<Step> {
@@ -395,6 +425,10 @@ fn watchers<T>(work: impl FnOnce(&mut Watchers) -> T) -> T {
     work(WATCHERS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default())
 }
 
+pub(super) fn screen_locked() -> bool {
+    watchers(|watchers| watchers.watching.values().any(Watcher::is_locked))
+}
+
 fn perform(steps: Vec<Step>) {
     for step in steps {
         match step {
@@ -408,7 +442,10 @@ fn perform(steps: Vec<Step>) {
                     link.state.sleep_delays.remove(&delay);
                 }
             }
-            Step::Tell(event, signal, id, on, delay) => event(signal, id, on.into(), delay),
+            Step::Tell(event, signal, id, on, delay) => {
+                watchers(|watchers| watchers.note(id, signal, on));
+                event(signal, id, on.into(), delay)
+            }
         }
     }
 }
@@ -1228,6 +1265,7 @@ mod tests {
     #[test]
     fn no_state_is_locked_while_swift_is_called() {
         static HEARD: Mutex<Vec<(u32, u64, i32)>> = Mutex::new(Vec::new());
+        let _global = GLOBAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         const DELAY: u64 = i32::MAX as u64 + 1;
         extern "C" fn probe(signal: u32, id: u64, on: i32, delay: u64) {
             assert!(WATCHERS.try_lock().is_ok() && LINKS.try_lock().is_ok());
@@ -1243,5 +1281,93 @@ mod tests {
         loom_session_stop(9);
         deliver(vec![Outcome::Sleep(true)]);
         assert_eq!(*HEARD.lock().unwrap(), [(SLEEPING, 9, 1)]);
+    }
+
+    static GLOBAL: Mutex<()> = Mutex::new(());
+
+    const LOCK: (u32, bool) = (LOCKED, true);
+    const UNLOCK: (u32, bool) = (LOCKED, false);
+    const SAVER: (u32, bool) = (SCREEN_SAVER, true);
+    const SAVER_ENDS: (u32, bool) = (SCREEN_SAVER, false);
+    const LOGIN_LOST: (u32, bool) = (5, false);
+    const SAVER_LOST: (u32, bool) = (6, false);
+
+    fn locked_after(signals: &[(u32, bool)]) -> Vec<bool> {
+        let mut watchers = Watchers::default();
+        watchers.watch(1, unheard);
+        signals
+            .iter()
+            .map(|&(signal, on)| {
+                watchers.note(1, signal, on);
+                watchers.watching.values().any(Watcher::is_locked)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn transitions_and_availability_and_lock_outliving_wake() {
+        let signals = [UNLOCK, SAVER_ENDS, (SLEEPING, true), LOCK, SAVER, (ACTIVE, false), UNLOCK, SAVER_ENDS, (ACTIVE, true), (SLEEPING, true), LOCK, (DISPLAYS_ASLEEP, true), (SLEEPING, false), (DISPLAYS_ASLEEP, false), UNLOCK];
+        assert_eq!(locked_after(&signals), [false, false, false, true, true, true, true, false, false, false, true, true, true, true, false]);
+    }
+
+    #[test]
+    fn the_screen_lock_is_unknown_until_a_service_reports_it_and_then_follows_the_events() {
+        let unknown = [(SLEEPING, true), (ACTIVE, false), (DISPLAYS_ASLEEP, true), LOGIN_LOST, (SLEEPING, false), (ACTIVE, true)];
+        assert_eq!(locked_after(&unknown), [false; 6]);
+        let signals = [UNLOCK, LOCK, SAVER, UNLOCK, (ACTIVE, false), SAVER_ENDS, SAVER, LOGIN_LOST, SAVER_ENDS, (ACTIVE, true), LOCK, LOGIN_LOST, UNLOCK, LOCK, SAVER, SAVER_ENDS];
+        assert_eq!(locked_after(&signals), [false, true, true, true, true, false, true, true, false, false, true, true, true, true, true, true]);
+    }
+
+    #[test]
+    fn service_loss_keeps_lock_until_confirmed_unlock_or_screen_saver_ends() {
+        let signals = [LOCK, LOGIN_LOST, UNLOCK, LOCK, UNLOCK, SAVER, LOCK, LOGIN_LOST, UNLOCK, SAVER_ENDS, LOCK, LOGIN_LOST, UNLOCK, SAVER, SAVER_LOST, SAVER_ENDS];
+        assert_eq!(locked_after(&signals), [true, true, true, true, false, true, true, true, true, false, true, true, true, true, true, false]);
+    }
+
+    #[test]
+    fn every_order_of_the_lock_signals_follows_the_table_of_the_application() {
+        const SIGNALS: [(u32, bool); 6] = [LOCK, UNLOCK, SAVER, SAVER_ENDS, LOGIN_LOST, SAVER_LOST];
+        const TABLE: [[usize; 6]; 8] = [
+            [1, 0, 4, 0, 0, 0],
+            [1, 0, 5, 1, 3, 1],
+            [1, 2, 6, 0, 0, 2],
+            [1, 3, 7, 0, 3, 3],
+            [5, 4, 4, 0, 4, 0],
+            [5, 4, 5, 1, 7, 1],
+            [5, 6, 6, 0, 4, 2],
+            [5, 7, 7, 0, 7, 3],
+        ];
+        for length in 1..=5u32 {
+            for mut sequence in 0..6usize.pow(length) {
+                let mut signals = Vec::new();
+                for _ in 0..length {
+                    signals.push(sequence % 6);
+                    sequence /= 6;
+                }
+                let mut state = 0;
+                let expected: Vec<bool> = signals.iter().map(|&signal| {
+                    state = TABLE[state][signal];
+                    !matches!(state, 0 | 2)
+                }).collect();
+                assert_eq!(locked_after(&signals.iter().map(|&signal| SIGNALS[signal]).collect::<Vec<_>>()), expected, "{signals:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_lock_is_kept_before_swift_hears_it_and_goes_with_its_watcher() {
+        extern "C" fn probe(signal: u32, _: u64, on: i32, _: u64) {
+            if signal == SCREEN_SAVER {
+                assert_eq!(screen_locked(), on == 1);
+            }
+        }
+        let _global = GLOBAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        watchers(|watchers| watchers.watch(10, probe));
+        deliver(vec![Outcome::ScreenSaver(true)]);
+        deliver(vec![Outcome::ScreenSaver(false)]);
+        deliver(vec![Outcome::ScreenSaver(true)]);
+        assert!(screen_locked());
+        loom_session_stop(10);
+        assert!(!screen_locked());
     }
 }

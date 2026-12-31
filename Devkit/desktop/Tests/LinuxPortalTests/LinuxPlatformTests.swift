@@ -167,7 +167,7 @@ final class LinuxPlatformTests: XCTestCase {
         XCTAssertEqual(sharing(0, wayland)?.sources().map(\.id), [])
         XCTAssertEqual(sharing(nil, wayland)?.sources().map(\.id), [])
         XCTAssertNil(sharing(3, [:]), "no Wayland session")
-        XCTAssertNil(sharing(3, ["XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"]), "an X11 session lists its own screens")
+        XCTAssertFalse(sharing(3, ["XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"])?.sources().contains { $0.id == "desktop_capturer_pipewire" } ?? false, "an X11 session lists its own screens")
         XCTAssertNil(sharing(3, wayland, bus: false), "without the portal there is nothing to ask")
     }
 

@@ -77,7 +77,7 @@ public final class LinuxPlatform: HostServices {
         screens = monitors?.makeScreens() ?? base.screens
         input = HostInput(base: base.input, idle: idle, languages: keyboard?.languages ?? { nil }, shortcuts: shortcuts)
         mediaControls = media ?? base.mediaControls
-        screenSharing = base.screenSharing ?? screenCast.flatMap { LinuxWaylandScreenSharing.isWaylandSession(environment) ? LinuxWaylandScreenSharing(bus: $0) : nil }
+        screenSharing = base.screenSharing ?? HostScreenShare(environment: environment, portal: screenCast, makeSurface: { LinuxPlatform.makeSharePreview() })
         fallbackSearchIndex = (base as? LinuxPlatform)?.fallbackSearchIndex ?? base.searchIndex
         memoryPressure = HostMemoryPressure(LinuxMemoryPressure(bus: portal))
         let appearance = appearance ?? (portal as? PortalAppearanceBus).map { PortalAppearance(bus: $0, deliver: HostMainQueue.async) }
@@ -92,6 +92,7 @@ public final class LinuxPlatform: HostServices {
     }
 
     public static var speak: (String) -> Void = { _ in }
+    public static var makeSharePreview: () -> PlatformShareSurface? = { nil }
 
     public static func run(_ loop: @escaping () -> Bool) -> Bool {
         guard let platform = Platform.current as? LinuxPlatform else { return loop() }

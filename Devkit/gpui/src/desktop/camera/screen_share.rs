@@ -1,5 +1,5 @@
 use super::super::displays;
-use super::{Camera, Instant, LoomCameraFrame, REMOVED, WAIT, windows::planar};
+use super::{Camera, Instant, LoomCameraFrame, LoomScreenShare, REMOVED, WAIT, windows::planar};
 use loom_win32_shell::{
     Picture, nv12,
     screen_share::{Area, answers, in_physical_pixels, is_open, screen_picture, window_area, window_picture},
@@ -11,18 +11,6 @@ const ANSWER: u32 = 50;
 const LONGEST_EDGE: u32 = 2048;
 const SHORTEST_PAUSE: Duration = Duration::from_millis(16);
 const LONGEST_PAUSE: Duration = Duration::from_secs(10);
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomScreenShare {
-    window: u64,
-    device: u32,
-    width: u32,
-    height: u32,
-    frames_per_second: f64,
-    cursor: bool,
-}
 
 fn fitted(area: Area, limit: (u32, u32)) -> (i32, i32) {
     let (width, height) = area.size();
@@ -58,7 +46,7 @@ impl LoomScreenShare {
         })
     }
 
-    fn run(&self, stream: Camera) -> u32 {
+    pub(super) fn run(&self, stream: Camera) -> u32 {
         let screen = (self.window == 0).then(|| displays::name(self.device)).flatten();
         let start = Instant::now();
         let pause = self.pause();
@@ -86,21 +74,10 @@ pub fn loom_screen_share_answers(window: u64, milliseconds: u32) -> bool {
     answers(window, milliseconds)
 }
 
-#[ffi_export]
-pub fn loom_screen_share_start(
-    id: u32,
-    share: LoomScreenShare,
-    frame: extern "C" fn(u32, LoomCameraFrame, c_slice::Raw<u8>),
-    finish: extern "C" fn(u32, u32),
-) -> bool {
-    let stream = Camera { id, frame, finish };
-    stream.start(move || share.run(stream))
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::super::processes;
-    use super::super::loom_camera_stop;
+    use super::super::{loom_camera_stop, loom_screen_share_start};
     use super::*;
     use std::{
         collections::BTreeMap,
