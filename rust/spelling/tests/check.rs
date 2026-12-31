@@ -96,6 +96,17 @@ fn numbers_dots_and_hyphens() {
 }
 
 #[test]
+fn specific_input_conversions_take_priority_over_the_general_rule() {
+    let greek = dictionary("SET UTF-8\nICONV 2\nICONV σ σ\nICONV σ_ ς\n", "1\nκόσμος\n");
+    check(&greek, "κόσμοσ κόσμος", "κόςμοσ");
+    let dict = dictionary(
+        "SET UTF-8\nICONV 4\nICONV x a\nICONV _x b\nICONV x_ c\nICONV _x_ d\n",
+        "2\nbac\nd\n",
+    );
+    check(&dict, "xxx x", "xx axx xxa");
+}
+
+#[test]
 fn turkish_keeps_its_two_letters_apart() {
     let dict = dictionary("SET UTF-8\nLANG tr_TR\n", "2\nışık\nizin\n");
     check(&dict, "Işık IŞIK İzin İZİN", "İşık Izin IZIN");

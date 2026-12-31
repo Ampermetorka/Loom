@@ -27,6 +27,7 @@ impl Conversion {
         *length = entry.from.len().max(*length);
         self.first_mask |= 1u64 << (first & 63);
         alike.push(entry);
+        alike.sort_by_key(|rule| (!rule.at_end, !rule.at_start));
     }
 
     #[inline(always)]
