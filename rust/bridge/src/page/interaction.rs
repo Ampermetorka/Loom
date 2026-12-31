@@ -183,7 +183,7 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
         [Input::List(_), Input::Text("bounds")] => {
             let at = live.page.snapshot().ok()?.layout.mounted_instance(live.editing.0?)?;
             let mut w = frame::Writer(Vec::with_capacity(32));
-            if let Some(Frame { x, y, width, height }) = live.page.visible_frame(at, None, 0.).ok()? {
+            if let Some(Frame { x, y, width, height }) = live.page.visible_frame(at, None, Some(0.)).ok()? {
                 w.floats(&[x, y, width, height])?;
             }
             Some(w.0)

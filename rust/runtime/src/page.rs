@@ -4290,7 +4290,7 @@ impl<'doc> Page<'doc> {
         })
     }
 
-    pub fn visible_frame(&mut self, at: u32, slide: Option<Scroll>, top: f64) -> Result<Option<Frame>> {
+    pub fn visible_frame(&mut self, at: u32, slide: Option<Scroll>, top: Option<f64>) -> Result<Option<Frame>> {
         self.sync_controls()?;
         let size = self.surface.viewport;
         let viewport = Frame { width: size.width, height: size.height, ..Default::default() };
@@ -4303,7 +4303,7 @@ impl<'doc> Page<'doc> {
                 && let Some(scroll) = tree.scroll(e)
                 && tree.n(e).kind == crate::layout::tree::Kind::Scroll
             {
-                let (top, bottom) = (top.max(scroll.inset_top), scroll.inset_bottom.max(0.));
+                let (top, bottom) = (top.map_or(0., |top| top.max(scroll.inset_top)), scroll.inset_bottom.max(0.));
                 if top != 0. || bottom != 0. {
                     visible = view.inset_scroll_frame(parent, slide, top, bottom)
                         .and_then(|bounds| crate::controls::popover::clipped_anchor(frame, bounds));

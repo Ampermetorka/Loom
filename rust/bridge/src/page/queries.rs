@@ -267,7 +267,7 @@ fn row_details(page: &mut loom_runtime::page::Page<'_>, at: u32, slide: Option<l
             if let Some(point) = point {
                 *reason = Reason::Absent;
                 target = candidates.into_iter().rev().find_map(|(index, _)| {
-                    let rect = page.visible_frame(index, slide, 0.).ok()??;
+                    let rect = page.visible_frame(index, slide, None).ok()??;
                     (point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height).then_some(index)
                 })?;
             } else {
@@ -2314,7 +2314,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if text_menu && text.is_some() { return Some(vec![1]) }
             let Some(hit) = menu else { return Some(vec![0]) };
             let page = &mut live.page;
-            let Some(frame) = page.visible_frame(hit.instance, slide, 0.).ok()? else { return Some(vec![0]) };
+            let Some(frame) = page.visible_frame(hit.instance, slide, None).ok()? else { return Some(vec![0]) };
             if point.x < frame.x || point.x >= frame.x + frame.width || point.y < frame.y || point.y >= frame.y + frame.height { return Some(vec![0]) }
             w.byte(2)?;
             write_hit_frame(page, hit, &mut w, true, frame)?;
@@ -2597,7 +2597,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
             }
             *reason = Reason::Absent;
-            let f = page.visible_frame(placed, slide(scroll, distance)?, 0.).ok()??;
+            let f = page.visible_frame(placed, slide(scroll, distance)?, None).ok()??;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("highlighted")] => {
@@ -2711,11 +2711,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             for (at, node, index, key) in rows {
                 if let Some((area, top)) = clip {
-                    let Some(visible) = page.visible_frame(at, slide, top).ok()? else { continue };
+                    let Some(visible) = page.visible_frame(at, slide, Some(top)).ok()? else { continue };
                     if loom_runtime::controls::popover::clipped_anchor(visible, area).is_none() { continue }
                 }
                 if let Some((_, p)) = hit {
-                    let Some(r) = page.visible_frame(at, slide, 0.).ok()? else { continue };
+                    let Some(r) = page.visible_frame(at, slide, None).ok()? else { continue };
                     if p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height { continue }
                 }
                 let Some(f) = page.scroll_frame(at, slide).ok()? else { continue };
@@ -2853,7 +2853,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if !detail.is_empty() { return None }
             w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
             let full = page.scroll_frame(at, slide).ok()??;
-            let visible = page.visible_frame(at, slide, 0.).ok()??;
+            let visible = page.visible_frame(at, slide, None).ok()??;
             w.floats(&[full.x, full.y, full.width, full.height, visible.x, visible.y, visible.width, visible.height])?;
         }
         [Input::Text("headerInputs"), node] => {
@@ -4030,14 +4030,14 @@ VStack(spacing: 0) {
         let rect = |bytes: &[u8]| [0, 8, 16, 24].map(|at| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()));
         let [x, y, width, height] = rect(&anchor(0.).unwrap());
         assert_eq!([width, height], [120., 60.]);
-        assert_eq!(rect(&anchor(15.).unwrap()), [x, y, width, 30.]);
+        assert_eq!(rect(&anchor(15.).unwrap()), [x, y - 20., width, 50.]);
         let menu = |py| query(id, &[Input::Text("pageMenu"), Input::Double(x + 4.), Input::Double(py),
             Input::Bool(false), Input::Int(list.into()), Input::Double(15.)]).unwrap();
-        assert_eq!(menu(y - 1.), [0]);
-        let hit = menu(y + 1.);
+        assert_eq!(menu(y - 21.), [0]);
+        let hit = menu(y - 19.);
         assert_eq!(hit[0], 2);
-        assert_eq!(rect(&hit[29..61]), [x, y, width, 30.]);
-        assert!(anchor(30.).is_none());
+        assert_eq!(rect(&hit[29..61]), [x, y - 20., width, 50.]);
+        assert!(anchor(40.).is_none());
         assert!(crate::free(id));
     }
 
@@ -5396,6 +5396,29 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
     assert!(answer(id, guard.as_mut().unwrap(), &[Input::Text("motionRow"), Input::List(&stale), Input::Int(0), Input::Text("part"), Input::Null, Input::Double(0.)], &mut reason).is_none());
     assert!(matches!(reason, Reason::Stale));
     drop(guard);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_row_under_the_top_inset_is_found_at_a_point_but_is_not_listed_as_seen() {
+    let id = super::motion_tests::test_page(r#"
+        ZStack(alignment: .topLeading) {
+            ScrollView { List(spacing: 0) { for i in range(100) key i {
+                Rect().frame(width: 100, height: 20)
+            } } }.frame(width: 100, height: 120).contentInsets(top: 30, bottom: 20).id("rows")
+        }.fillWidth().fillHeight()
+    "#);
+    assert!(super::page_presented(id, super::with_page_snapshot(id, |s| s.revision).unwrap()));
+    let scroll = find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.named_instance("rows").unwrap();
+    let rows = |extra: &[Input<'_>]| query(id, &[&[Input::Text("renderedRows"), Input::Text("rows"), Input::Int(scroll.into()), Input::Double(25.)][..], extra].concat()).unwrap();
+    let keys = |rows: Vec<u8>| rows.chunks(49).map(|row| (i64::from_le_bytes(row[9..17].try_into().unwrap()), f64::from_le_bytes(row[25..33].try_into().unwrap()))).collect::<Vec<_>>();
+    let at = |y| keys(rows(&[Input::Double(10.), Input::Double(y)]));
+    assert_eq!(keys(rows(&[Input::Int(0), Input::Int(0), Input::Int(100), Input::Int(120), Input::Int(0)])), [(1, 25.), (2, 45.), (3, 65.), (4, 85.)]);
+    assert_eq!(at(50.), [(2, 45.)]);
+    assert_eq!(at(102.), []);
+    assert_eq!(at(110.), []);
+    assert_eq!(at(27.), [(1, 25.)]);
+    assert_eq!(at(10.), [(0, 5.)]);
     assert!(crate::free(id));
 }
 
