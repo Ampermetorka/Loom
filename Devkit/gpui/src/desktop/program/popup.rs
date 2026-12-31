@@ -347,7 +347,7 @@ impl Page {
         let from = pointer.map(|[x, y]| Point { x, y: -y });
         let answer = self.popup(|popup| {
             let opened = popup.stack.rows(at + 1, rows.rows(source), Some(row), from, by_keyboard, now).change;
-            [popup.stack.select(at, Some(row), true), opened]
+            [popup.stack.select(at, Some(row), by_keyboard), opened]
         });
         let Some([lit, opened]) = answer else { return };
         self.apply(lit, Some(at), true);
