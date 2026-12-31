@@ -1269,3 +1269,15 @@ fn the_page_finds_reveals_and_marks_a_text_itself() {
     assert!(page.live(|live| live.finder.is_none() && live.find.searches.is_empty()));
     assert!(marked().is_empty());
 }
+
+#[test]
+fn a_host_without_letters_still_reveals_the_text() {
+    let opened = bridge::open_hosted(Some(&test_document(ROWS)), 2, Some(&host::tests::opening()), host::Asker::new(1, host::tests::native));
+    let page = TestPage(opened.id);
+    page.ask("findText", &[word("needle"), List(Vec::new()), Bool(false)]).unwrap();
+    while page.ask("findNext", &[Int(64)]).unwrap().bytes(1)[0] == 0 {}
+    page.ask("findSelect", &[Int(70)]).unwrap();
+    page.live(|live| live.show_found());
+    let mut reply = page.ask("findNext", &[Int(1)]).unwrap();
+    assert_eq!((reply.bytes(1)[0], reply.count(), reply.count()), (1, 100, 70));
+}

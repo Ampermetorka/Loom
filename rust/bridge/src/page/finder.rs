@@ -238,7 +238,7 @@ impl LivePage {
                     reading
                 })
             };
-            let reading = reading.unwrap_or(Reading { pieces: Vec::new(), cost: 0, omitted: UNREALIZED, is_open });
+            let reading = reading.or_else(|| read_whole(&snapshot, leaf, is_open)).unwrap_or(Reading { pieces: Vec::new(), cost: 0, omitted: UNREALIZED, is_open });
             left -= reading.cost;
             readings.push(reading);
         }
@@ -269,4 +269,15 @@ fn read_letters(snapshot: &Snapshot<'_, '_>, metrics: &mut crate::page::Measurem
     let glyphs = glyphs.filter_map(|letter| cut(Glyph { units: letter.units, frame: letter.frame, line: letter.line as i64 }, leaf.clip)).collect();
     let units: Vec<u16> = shown.text.encode_utf16().collect();
     Some(Reading { pieces: pieces(&units, glyphs), cost, omitted: 0, is_open })
+}
+
+fn read_whole(snapshot: &Snapshot<'_, '_>, leaf: &Leaf, is_open: bool) -> Option<Reading> {
+    let text = snapshot.layout.searched_text(snapshot.session, leaf.instance).ok()??;
+    if !text.replaced.is_empty() || !is_open && !text.covered.is_empty() {
+        return None;
+    }
+    let units: Vec<u16> = text.text.encode_utf16().collect();
+    let frame = snapshot.layout.text_frame_in_page(snapshot.layout.element(leaf.instance as usize)?);
+    let whole = cut(Glyph { units: 0..units.len(), frame: Frame { x: 0., y: 0., ..frame }, line: 0 }, leaf.clip)?;
+    Some(Reading { pieces: pieces(&units, vec![whole]), cost: 0, omitted: 0, is_open })
 }
