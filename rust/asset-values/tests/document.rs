@@ -101,6 +101,26 @@ fn every_kind_of_value_comes_back() {
 }
 
 #[test]
+fn whole_numbers_in_any_form_are_integers_while_they_fit() {
+    for (text, expected) in [
+        ("-0", "0"),
+        ("42.000", "42"),
+        ("-0.0e-5", "0"),
+        ("1.0002e4", "10002"),
+        ("9223372036854775807.0", "9223372036854775807"),
+        ("-9.223372036854775808e18", "-9223372036854775808"),
+        ("18446744073709551610e-1", "1844674407370955161"),
+        ("-9223372036854775809", "-9.223372036854776e18"),
+        ("9223372036854775808", "9.223372036854776e18"),
+        ("18446744073709551616", "1.8446744073709552e19"),
+        ("10e-3", "0.01"),
+        ("1e-9", "1e-9"),
+    ] {
+        check(text, expected);
+    }
+}
+
+#[test]
 fn escapes_become_characters_in_keys_and_in_text() {
     check(r#"["\n\u00e9","x","\ud83d\ude00z"]"#, "[\"\\né\",\"x\",\"😀z\"]");
     check(r#"{"\u0062":"\\","a":1}"#, "{\"a\":1,\"b\":\"\\\\\"}");
@@ -131,6 +151,24 @@ fn damaged_documents_are_refused() {
         "+1",
         "nul",
         "1e400",
+        "-",
+        "000",
+        "-01",
+        "01.2",
+        "0.",
+        "1.e2",
+        "1.2e",
+        "1e-",
+        "-.5",
+        "9223372036854775807e",
+        "9223372036854775807.",
+        "[0,,]",
+        "[0]{}",
+        "[\"]",
+        "\"\\u12\"",
+        "\"\\uDC00\"",
+        "\"\\uD83D\\u0023\"",
+        "\"\\uD83D\\n\"",
         "{\"a\":1 \"b\":2}",
     ];
     for text in damaged {
@@ -162,6 +200,55 @@ fn values_and_depth_have_limits() {
     assert!(reads("1", 1, 1) && reads("1", 2_000_000, 48));
     for (nodes, depth) in [(0, 1), (1, 0), (2_000_001, 1), (1, 49), (usize::MAX, 1), (1, usize::MAX)] {
         assert!(!reads("1", nodes, depth), "{nodes} {depth}");
+    }
+}
+
+#[test]
+fn the_deepest_document_fits_a_small_stack() {
+    let nested = |levels: usize, parts: &[(&str, &str)]| {
+        let used: Vec<_> = (0..levels).map(|level| parts[level % parts.len()]).collect();
+        used.iter().map(|part| part.0).chain(["0"]).chain(used.iter().rev().map(|part| part.1)).collect::<String>()
+    };
+    let (list, record) = (("[1,", "]"), ("{\"a\":1,\"b\":", "}"));
+    let reader = std::thread::Builder::new().stack_size(512 << 10).spawn(move || {
+        for parts in [&[list][..], &[record], &[list, record]] {
+            for limits in [LIMITS, STRICT] {
+                let is_read = [48, 49, 100_000].map(|levels| read(nested(levels, parts).as_bytes(), limits).is_some());
+                assert_eq!(is_read, [true, false, false]);
+            }
+        }
+    });
+    reader.unwrap().join().unwrap();
+}
+
+#[test]
+fn a_row_with_other_keys_than_the_rows_above_keeps_its_own() {
+    let start = r#"{"id":1,"tag":"a"},{"tag":"b","id":2}"#;
+    let shown = r#"{"id":1,"tag":"a"},{"id":2,"tag":"b"}"#;
+    for (row, expected, is_unique) in [
+        (r#"{"tag":null,"\u0069d":3}"#, r#"{"id":3,"tag":null}"#, true),
+        (r#"{"tag":"c"}"#, r#"{"tag":"c"}"#, true),
+        (r#"{"id":4,"info":{"tag":true}}"#, r#"{"id":4,"info":{"tag":true}}"#, true),
+        (r#"{"id":5,"tag":"d","other":[]}"#, r#"{"id":5,"other":[],"tag":"d"}"#, true),
+        ("{}", "{}", true),
+        ("null", "null", true),
+        (r#"{"id":null,"\u0069d":3,"tag":4}"#, r#"{"id":null,"tag":4}"#, false),
+        (r#"{"id":null,"new":4,"id":5}"#, r#"{"id":null,"new":4}"#, false),
+        (r#"{"id":null,"new":4,"new":5}"#, r#"{"id":null,"new":4}"#, false),
+        (r#"{"id":null,"tag":4,"id":5}"#, r#"{"id":null,"tag":4}"#, false),
+    ] {
+        let text = format!("[{start},{row}]");
+        let expected = format!("[{shown},{expected}]");
+        assert_eq!(spelled(&text, LIMITS).unwrap().0, expected);
+        assert_eq!(spelled(&text, UNIQUE).map(|(text, _)| text), is_unique.then_some(expected));
+    }
+    for width in [1, 12, 13, 15, 16, 17, 63, 64, 65, 90] {
+        let fields: Vec<_> = (0..width).map(|key| format!("\"k{}\":{key}", 100 + key)).collect();
+        let row = format!("{{{}}}", fields.join(","));
+        let backwards = format!("{{{}}}", fields.iter().rev().cloned().collect::<Vec<_>>().join(","));
+        assert_eq!(spelled(&format!("[{row},{row},{backwards}]"), UNIQUE).unwrap().0, format!("[{row},{row},{row}]"));
+        let repeated = format!("[{row},{row},{{{},{}]", fields[width - 1], &row[1..]);
+        assert!(read(repeated.as_bytes(), UNIQUE).is_none() && read(repeated.as_bytes(), LIMITS).is_some());
     }
 }
 
@@ -300,6 +387,30 @@ fn a_cut_document_is_refused() {
     assert!(read(text.as_bytes(), STRICT).is_some());
     for count in 0..text.len() {
         assert_eq!(read(&text.as_bytes()[..count], LIMITS), None, "{count}");
+    }
+}
+
+#[test]
+fn numbers_at_the_edges_are_rounded_like_the_standard_library_does() {
+    let edges = "-0.0 0e5 9007199254740991.0 9007199254740992.0 9007199254740993.0 9007199254740993e22 1e22 1e23 123e-22 123e-23 0.1 \
+        1.7976931348623157e308 5e-324 1e-400 0.000000000000000001 0.0000000000000000001 123456789012345.67 9999999999999999999.9 \
+        18446744073709551616.5 1.25e-3 -1.0E+3";
+    let mut random = Random(13);
+    let mut tokens: Vec<_> = edges.split_whitespace().map(String::from).collect();
+    for _ in 0..2000 {
+        let mut long = || (random.next(1 << 31) as u64) << 33 >> random.next(64) | random.next(1 << 31) as u64;
+        let (whole, part) = (long(), long());
+        tokens.push(format!("-{whole}.{part}"));
+        tokens.push(format!("{whole}e{}", random.next(81) as i64 - 40));
+        tokens.push(format!("{}.{}E+{}", whole % 1000, part % 100_000, random.next(31)));
+    }
+    for token in tokens {
+        let expected = token.parse::<f64>().unwrap();
+        assert_eq!(spelled(&token, STRICT).unwrap().0, format!("{expected:?}"), "{token}");
+    }
+    for count in [1, 63, 64, 65, 200, 60_000] {
+        let text = format!("[{}]", vec!["0.5"; count].join(","));
+        assert_eq!(spelled(&text, STRICT).unwrap().0, text);
     }
 }
 

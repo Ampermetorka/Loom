@@ -745,3 +745,21 @@ fn the_help_of_a_function_follows_the_path_of_its_import() {
     assert_eq!(parameters(&code, "first").unwrap().0, ["other"]);
     assert_eq!(parameters(&format!("{prefix}¿\nimport \"./two.loom\"\nText(captionFor("), "first"), None);
 }
+
+#[test]
+fn the_functions_of_a_built_in_module_are_offered_without_a_file() {
+    let source = "import vectors from \"loom:vec2\"\nText(vectors.dot([1, 2], [3, 4]))";
+    let member = position(source, "dot");
+    let qualified = |entry: &Entry| entry.title().to_owned();
+    let offered = |source: &str, cursor| query(source, cursor, |data| data.complete().1);
+    assert!(offered(source, member + 2).iter().any(|item| item.label == "dot" && qualified(&item.doc) == "vectors.dot"));
+    let help = query(source, position(source, "[3, 4]"), |data| data.help(position(source, "[3, 4]")).unwrap().entry.signature.clone());
+    assert_eq!(help, "vectors.dot(a, b)");
+    assert_eq!(query(source, member + 1, |data| qualified(&data.documentation().unwrap().1)), "vectors.dot");
+    assert!(query(source, member, |data| data.browser_modules()).iter().any(|item| qualified(&item.doc) == "vectors.dot"));
+    let plain = "import \"loom:vec2\"; Text(madd([1, 2], [3, 4], 2))";
+    assert!(offered(plain, position(plain, "madd") + 3).iter().any(|item| item.doc.signature == "madd(a, b, k)"));
+    let unknown = "import vectors from \"loom:unknown\"; Text(vectors.dot([1, 2], [3, 4]))";
+    assert!(!offered(unknown, position(unknown, "dot") + 2).iter().any(|item| qualified(&item.doc) == "vectors.dot"));
+    assert_eq!(build(source, None).unwrap().nodes.len(), 1);
+}

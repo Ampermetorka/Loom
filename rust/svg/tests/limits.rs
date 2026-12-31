@@ -1,4 +1,4 @@
-use loom_svg::{Limits, compile};
+use loom_svg::{Limits, compile, compile_counting};
 
 fn small() -> Limits {
     Limits {
@@ -271,4 +271,33 @@ fn a_drawing_without_a_view_box_is_measured() {
             .warnings,
         ["without a viewBox the size is 300 x 150, and the drawing reaches outside"]
     );
+}
+
+#[test]
+fn a_drawing_of_almost_the_largest_source_stays_under_the_limit_of_a_page() {
+    let size = Limits::APP.max_source_bytes - 100_000;
+    let text = "a".repeat(size);
+    let group = format!("<g fill='red' data-x='{}'/>", &text[..9000]);
+    for source in [
+        format!("<svg data-x='{text}'/>"),
+        format!("<svg><g data-x='{text}'/></svg>"),
+        format!("<svg>{}</svg>", group.repeat(size / 9100)),
+    ] {
+        let mut steps = source.len() >> 2;
+        compile_counting(&source, &Limits::APP, &mut steps).unwrap();
+        assert!(steps < 10_000_000, "{steps}");
+    }
+}
+
+#[test]
+fn an_empty_last_figure_with_many_attributes_is_accepted() {
+    let attributes: Vec<_> = (0..200).map(|n| format!("a{n}=''")).collect();
+    compile(&format!("<svg viewBox='0 0 9 9'><g {}/></svg>", attributes.join(" ")), &Limits::APP).unwrap();
+}
+
+#[test]
+fn declarations_of_a_style_do_not_use_the_limit_of_the_matching() {
+    let sheet = "rect{fill:red}".repeat(65);
+    let source = format!("<svg viewBox='0 0 9 9'><style>{sheet}</style>{}</svg>", "<rect/>".repeat(1200));
+    compile(&source, &Limits::UNTRUSTED).unwrap();
 }

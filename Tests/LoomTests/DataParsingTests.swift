@@ -1,5 +1,4 @@
 import Foundation
-import LoomCompiler
 import XCTest
 @testable import LoomCore
 
@@ -69,78 +68,5 @@ final class DataParsingTests: XCTestCase {
             }
         }
         XCTAssertEqual(failures, [])
-    }
-
-    func testTypedJSONDecodingUsesTheDocumentModuleTypeScope() throws {
-        let schema = "type Ticket { title: string }"
-        let sample = #"""
-        Text(jsonDecode("{\"title\":\"Ready\"}", Ticket)?.title ?? "Invalid")
-        """#
-        let control = try LoomCompiler.compile(schema + "\n" + sample)
-        XCTAssertEqual(LoomTestPage(document: control).root.style.text, "Ready")
-        let resolver: LoomModuleResolver = { path, _ in
-            LoomModuleSource(id: path, text: path == "./schema.loom" ? schema : #"""
-            import "./schema.loom"
-            func title(payload) = jsonDecode(payload, Ticket)?.title ?? "Invalid"
-            """#)
-        }
-        let cases = [
-            #"import "./schema.loom""# + "\n" + sample,
-            #"import schema from "./schema.loom""# + "\n" + sample.replacingOccurrences(of: "Ticket", with: "schema.Ticket"),
-            #"import tools from "./tools.loom"; Text(tools.title("{\"title\":\"Ready\"}"))"#,
-        ]
-        for source in cases {
-            do {
-                let document = try LoomCompiler.compile(source, modules: resolver)
-                XCTAssertEqual(LoomTestPage(document: document).root.style.text, "Ready", source)
-            } catch {
-                XCTFail("\(source) failed with \(error)")
-            }
-        }
-    }
-
-    func testRootAnnotationsMatchPayloadEnumsImportedFromModules() throws {
-        let resolver: LoomModuleResolver = { path, _ in
-            LoomModuleSource(id: path, text: "export enum Status { idle, done(string) }")
-        }
-        let sources = [
-            """
-            state status: Status = Status.done("ok")
-            Text(match(status, Status.done, value => value, "fallback"))
-            """,
-            """
-            func label(status: Status) -> string = match(status, Status.done, value => value, "fallback")
-            Text(label(Status.done("ok")))
-            """,
-            """
-            type Job { status: Status }
-            state job: Job = ["status": Status.done("ok")]
-            Text(match(job.status, Status.done, value => value, "fallback"))
-            """,
-        ]
-        for source in sources {
-            for (declaration, name) in [("import \"./ui.loom\"", "Status"), ("import ui from \"./ui.loom\"", "ui.Status")] {
-                let screen = declaration + "\n" + source.replacingOccurrences(of: "Status", with: name)
-                do {
-                    let document = try LoomCompiler.compile(screen, modules: resolver)
-                    XCTAssertEqual(LoomTestPage(document: document).root.style.text, "ok", screen)
-                } catch {
-                    XCTFail("\(screen) failed with \(error)")
-                }
-            }
-        }
-    }
-
-    func testTypedJSONDecodingAcceptsPayloadEnumsImportedFromModules() throws {
-        let source = """
-        import "./ui.loom"
-        type Job { status: Status }
-        state job: Job = ["status": Status.done("ok")]
-        Text(jsonDecode(jsonEncode(job) ?? "", Job) == job ? "decoded" : "rejected")
-        """
-        let document = try LoomCompiler.compile(source, modules: { path, _ in
-            LoomModuleSource(id: path, text: "export enum Status { idle, done(string) }")
-        })
-        XCTAssertEqual(LoomTestPage(document: document).root.style.text, "decoded")
     }
 }

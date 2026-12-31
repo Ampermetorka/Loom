@@ -193,3 +193,34 @@ VStack {
     page.handle("change", &[Value::Null]);
     assert!(page.texts().is_empty());
 }
+
+#[test]
+fn a_type_and_an_enum_of_a_module_keep_their_scope() {
+    let shown = |source: &str, modules: &[(&str, &str)]| {
+        let (compiled, _) = built(source, None, modules).unwrap_or_else(|error| panic!("{source}: {error}"));
+        Page::of(&compiled.document).texts()
+    };
+    let schema = "type Ticket { title: string }";
+    let tools = "import \"./schema.loom\"\nfunc title(payload) = jsonDecode(payload, Ticket)?.title ?? \"Invalid\"";
+    let files = [("./schema.loom", schema), ("./tools.loom", tools)];
+    let sample = r#"Text(jsonDecode("{\"title\":\"Ready\"}", Ticket)?.title ?? "Invalid")"#;
+    for source in [
+        format!("{schema}\n{sample}"),
+        format!("import \"./schema.loom\"\n{sample}"),
+        format!("import schema from \"./schema.loom\"\n{}", sample.replace("Ticket", "schema.Ticket")),
+        r#"import tools from "./tools.loom"; Text(tools.title("{\"title\":\"Ready\"}"))"#.into(),
+    ] {
+        assert_eq!(shown(&source, &files), ["Ready"], "{source}");
+    }
+    let statuses = [("./ui.loom", "export enum Status { idle, done(string) }")];
+    for source in [
+        "state status: Status = Status.done(\"ok\")\nText(match(status, Status.done, value => value, \"fallback\"))",
+        "func label(status: Status) -> string = match(status, Status.done, value => value, \"fallback\")\nText(label(Status.done(\"ok\")))",
+        "type Job { status: Status }\nstate job: Job = [\"status\": Status.done(\"ok\")]\nText(match(job.status, Status.done, value => value, \"fallback\"))",
+        "type Job { status: Status }\nstate job: Job = [\"status\": Status.done(\"ok\")]\nText(jsonDecode(jsonEncode(job) ?? \"\", Job) == job ? \"ok\" : \"rejected\")",
+    ] {
+        assert_eq!(shown(&format!("import \"./ui.loom\"\n{source}"), &statuses), ["ok"], "{source}");
+        let named = source.replace("Status", "ui.Status");
+        assert_eq!(shown(&format!("import ui from \"./ui.loom\"\n{named}"), &statuses), ["ok"], "{named}");
+    }
+}
