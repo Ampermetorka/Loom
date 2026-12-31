@@ -406,18 +406,19 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                 }
                 return Value::string(&text[from..end]);
             }
-            let parts = clusters(&text);
-            if from > parts.len() {
-                return Value::string("");
-            }
+            let mut characters = loom_strings::characters(&text);
+            let start: usize = characters.by_ref().take(from).map(str::len).sum();
             let end = match args.get(2).and_then(Value::as_int) {
                 Some(to) => {
-                    let length = (to.max(from as i64) - from as i64) as usize;
-                    (from + length).min(parts.len())
+                    let length = (to.max(0) as usize).saturating_sub(from);
+                    start + characters.take(length).map(str::len).sum::<usize>()
                 }
-                None => parts.len(),
+                None => text.len(),
             };
-            Value::string(&parts[from..end].concat())
+            if start == 0 && end == text.len() && matches!(a0, Value::String(_)) {
+                return a0.clone();
+            }
+            Value::string(&text[start..end])
         }
         PadStart | PadEnd => {
             let s = a0.as_text();
@@ -720,6 +721,19 @@ mod tests {
 
     fn record(pairs: &[(&str, Value)]) -> Value {
         Value::Record(Record::from_pairs(pairs.iter().map(|(key, value)| (Rc::from(*key), value.clone()))))
+    }
+
+    #[test]
+    fn substring_cuts_titles_at_character_boundaries() {
+        let title = s("👩‍💻e\u{301}\r\n東京");
+        for (from, to, expected) in [(0, 1, "👩‍💻"), (1, 3, "e\u{301}\r\n"), (3, 99, "東京"), (2, 1, ""), (8, 9, "")] {
+            assert_eq!(call(Substring, &[title.clone(), Int(from), Int(to)]), s(expected));
+        }
+        assert_eq!(call(Substring, &[title.clone(), Int(3)]), s("東京"));
+        let whole = call(Substring, &[title.clone(), Int(0), Int(99)]);
+        assert_eq!(whole, title);
+        let (Value::String(a), Value::String(b)) = (title, whole) else { unreachable!() };
+        assert!(Rc::ptr_eq(&a, &b));
     }
 
     #[test]
