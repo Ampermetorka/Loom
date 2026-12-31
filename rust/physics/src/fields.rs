@@ -61,8 +61,11 @@ impl Field {
             }
             FieldKind::Vortex => {
                 let length = self.vector.len();
-                let axis = if length > 0.000001 { self.vector / length } else { V3::new(0., 0., 1.) };
-                let swirl = axis.cross(-delta);
+                let swirl = if length > 0.000001 {
+                    (self.vector.to_d3().cross(-delta.to_d3()) / length as f64).to_v3()
+                } else {
+                    V3::new(0., 0., 1.).cross(-delta)
+                };
                 let turn = swirl.len();
                 if turn > 0.000001 { swirl * (self.strength * self.fade(squared.sqrt()) / turn) } else { V3::ZERO }
             }

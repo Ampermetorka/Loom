@@ -56,6 +56,21 @@ fn a_vortex_turns_around_its_own_axis() {
 }
 
 #[test]
+fn an_oblique_vortex_leaves_its_axis_still_and_turns_on_either_side() {
+    let axis = V3::new(3., 4., 5.);
+    let vortex = Field { vector: axis, strength: 10., ..field(FieldKind::Vortex) };
+    for point in [axis * 16., axis * -16.] {
+        let push = |p| vortex.acceleration(p, V3::ZERO, V3::ZERO, 1);
+        assert_eq!(push(point), V3::ZERO);
+        for side in [-1., 1.] {
+            let force = push(point + V3::new(side, 0., 0.));
+            assert!((force.len() - 10.).abs() < 1e-5);
+            assert!(force.y * side > 0. && force.z * side < 0.);
+        }
+    }
+}
+
+#[test]
 fn field_names_are_those_of_the_page() {
     let names = ["gravity", "wind", "magnet", "drag", "buoyancy", "vortex"];
     let kinds = [
