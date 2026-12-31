@@ -55,8 +55,14 @@ extension TextSystem: LoomRustMeasurer {
                 let offset = TextLayer.origin(box, bounds: area, inset: Insets(), align: style.pageTextFlow.align)
                 let rows: [Value] = zip(box.lines, box.origins).map { line, origin in
                     let range = line.characterRange
-                    let places = (range.location ... NSMaxRange(range)).map { unit in
-                        Value.double(area.minX + offset.x + origin.x + line.caret(at: unit).primary)
+                    let runs = leaf.kind != .text && line.mixesDirections ? line.directionRuns : []
+                    let places = (range.location ... NSMaxRange(range)).flatMap { unit -> [Value] in
+                        let x = area.minX + offset.x + origin.x, place = line.caret(at: unit).primary
+                        if leaf.kind == .text { return [.double(x + place)] }
+                        let next = runs.first { $0.range.location == unit }, last = runs.first { NSMaxRange($0.range) == unit }
+                        let leading = next.flatMap { $0.isRightToLeft ? $0.extent?.maxX : $0.extent?.minX }
+                        let trailing = last.flatMap { $0.isRightToLeft ? $0.extent?.minX : $0.extent?.maxX }
+                        return [.double(x + (leading ?? place)), .double(x + (trailing ?? place))]
                     }
                     let metrics = line.metrics
                     return .list([.int(range.location), .double(area.minY + offset.y + origin.y - metrics.ascent),

@@ -5,7 +5,7 @@ use loom_runtime::{
     display::{SceneShader, curve},
     number::parse_double,
     hashing::WordHasher,
-    layout::{page::PageLayout, tree::Kind},
+    layout::{page::PageLayout, style::Align, tree::Kind},
     model::Value,
     page::Snapshot,
     session::{EvaluatedProperty, Session},
@@ -62,6 +62,7 @@ const COPY_SHIFT: u32 = 24;
 const EFFECT: u32 = SHOWN_LETTERS | CONTROL_RESOURCE;
 const TEXT_KEY: u16 = 0;
 const INK_KEY: u16 = 18;
+const ALIGN_KEY: u16 = 28;
 const DIRECTION_KEY: u16 = 257;
 const VALUE_KEY: u16 = 30;
 const ITEMS_KEY: u16 = 39;
@@ -835,13 +836,13 @@ pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, p
     Some(bytes)
 }
 
-pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area: loom_runtime::model::Frame) -> Option<Vec<u8>> {
+pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area: loom_runtime::model::Frame, align: Option<Align>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     for value in [area.x, area.y, area.width, area.height] { bytes.extend_from_slice(&value.to_le_bytes()); }
     if page.session.instances().get(instance as usize)?.kind == Kind::Text as u8 {
         append_text_measure(page.session, instance, &mut bytes)?;
     } else {
-        append_rows(page.session, instance, Some((text, None)), None, false, Rows::Element, &mut bytes)?;
+        append_rows(page.session, instance, Some((text, None)), None, false, align.map_or(Rows::Element, Rows::Label), &mut bytes)?;
     }
     Some(bytes)
 }
@@ -908,7 +909,7 @@ impl HandedMotion {
 }
 
 /// `Target` is an element with the actions and slots that a host connects to it.
-enum Rows { Element, Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
+enum Rows { Element, Label(Align), Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
 
 const LEVELS: u32 = 512;
 
@@ -1026,6 +1027,7 @@ fn append_rows(
                 }
                 for p in slice {
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
+                    if matches!(rows, Rows::Label(_)) && matches!(p.key, ALIGN_KEY | DIRECTION_KEY) { continue; }
                     if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection { .. }) { continue; }
                     if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection { .. })
                         || !(is_text && p.key == DIRECTION_KEY || is_drawn_still && drawn_on_parent(p.key)))
@@ -1068,6 +1070,16 @@ fn append_rows(
                     w.put(&key.to_le_bytes())?;
                     w.byte(5)?;
                     w.string(text)?;
+                }
+                if let Rows::Label(align) = rows {
+                    count = count.checked_add(1)?;
+                    w.put(&ALIGN_KEY.to_le_bytes())?;
+                    w.byte(5)?;
+                    w.string(match align {
+                        Align::Center => "center",
+                        Align::End => "end",
+                        _ => "start",
+                    })?;
                 }
                 if turned {
                     count = count.checked_add(1)?;

@@ -171,6 +171,10 @@ impl FieldLines {
         })
     }
 
+    pub fn multiline(self) -> bool {
+        self.multiline
+    }
+
     pub fn single_line(self) -> bool {
         !self.multiline
     }
@@ -279,7 +283,7 @@ impl FieldLabel {
         Op::Text { frame: self.clip(), color: self.color, align: self.align }
     }
 
-    fn clip(&self) -> Frame {
+    pub fn clip(&self) -> Frame {
         if !self.lines.is_some_and(|lines| lines.multiline) {
             return self.frame;
         }

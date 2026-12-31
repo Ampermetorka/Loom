@@ -2938,6 +2938,97 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(host.session.value(of: "query"), .string("language"))
     }
 
+    func testTheCaretOfAPlainFieldStandsWhereItsTextIsDrawn() throws {
+        let cases: [(name: String, text: String, look: String, isMirrored: Bool)] = [
+            ("left", "language", "", false), ("mirrored", "language", "", true), ("number", "1.23", "", true),
+            ("hebrew", "\u{5E9}\u{5DC}\u{5D5}\u{5DD}", "", true), ("mixed", "abc \u{5E9}\u{5DC}\u{5D5}\u{5DD}", "", true),
+            ("mixed left", "abc \u{5E9}\u{5DC}\u{5D5}\u{5DD} de", "", false), ("mixed number", "\u{5E9}\u{5DC} 1 abc", "", true),
+            ("affixes", "12", #".prefix("$ ").suffix(" USD")"#, false), ("mirrored affixes", "12", #".prefix("$ ").suffix(" USD")"#, true),
+            ("lines", "one two\nthree", ".lineLimit(4)", false), ("mirrored lines", "one two\nthree", ".lineLimit(4)", true),
+            ("centered lines", "one two\nthree", #".lineLimit(4).textAlign("center")"#, false),
+            ("open line", "one\n", ".lineLimit(4)", false),
+        ]
+        for item in cases {
+            let document = try LoomCompiler.compile("""
+                state name = ""
+                TextField("Name", text: $name)\(item.look).id("name").frame(width: 230, height: 90)
+                """)
+            let app = LoomApplicationPage(id: "edit", document: document, context: context(.light, "edit"), initialState: ["name": .string(item.text)],
+                                          frame: CGRect(x: 0, y: 0, width: 230, height: 90), trust: .app)
+            let field = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            let window = self.window(field.frame, field)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            try app.page?.update(.init(direction: item.isMirrored ? .rightToLeft : .leftToRight))
+            field.updateNow()
+            let still = try picture(app), drawn = ink(still) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < 128 } }
+            XCTAssertTrue(window.makeFirstResponder(field))
+            XCTAssertTrue(field.send([.int(16), .string("name"), .int(0)]))
+            field.updateNow()
+            func place(_ range: NSRange) -> CGRect {
+                field.convert(window.convertFromScreen(field.firstRect(forCharacterRange: range, actualRange: nil)), from: nil)
+            }
+            let length = item.text.utf16.count
+            let carets = (0 ... length).map { place(NSRange(location: $0, length: 0)) }
+            let units = Array(item.text.utf16)
+            let text = (0 ..< length).filter { units[$0] != 10 }.reduce(CGRect.null) { $0.union(place(NSRange(location: $1, length: 1))) }
+            XCTAssertTrue(carets.allSatisfy { $0.width == 1 }, item.name)
+            if item.look.contains("prefix") {
+                XCTAssertGreaterThan(text.minX, drawn.minX + 8, item.name)
+                XCTAssertLessThan(text.maxX, drawn.maxX - 20, item.name)
+            } else {
+                XCTAssertEqual(text.minX, drawn.minX, accuracy: 2, item.name)
+                XCTAssertEqual(text.maxX, drawn.maxX, accuracy: 2, item.name)
+            }
+            XCTAssertLessThanOrEqual(text.minY, drawn.minY, item.name)
+            XCTAssertGreaterThanOrEqual(text.maxY, drawn.maxY, item.name)
+            for (index, caret) in carets.enumerated() {
+                if index == length {
+                    let caret = carets[field.selectedRange().location]
+                    let painted = ink(try picture(app), over: still) { $0 != $1 }
+                    XCTAssertEqual(painted.minX, caret.minX, accuracy: 1, item.name)
+                    XCTAssertLessThanOrEqual(painted.width, 2, item.name)
+                    XCTAssertEqual(painted.midY, caret.midY, accuracy: 1.5, item.name)
+                }
+                let point = CGPoint(x: caret.minX, y: caret.midY)
+                let hit = field.characterIndex(for: window.convertPoint(toScreen: field.convert(point, to: nil)))
+                XCTAssertEqual(hit, index, "\(item.name) \(index)")
+                let event = { try XCTUnwrap(NSEvent.mouseEvent(with: $0, location: field.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)) }
+                field.mouseDown(with: try event(.leftMouseDown))
+                field.mouseUp(with: try event(.leftMouseUp))
+                XCTAssertEqual(field.selectedRange(), NSRange(location: hit, length: 0), "\(item.name) \(index)")
+            }
+            field.selectAll(nil)
+            field.updateNow()
+            let marked = ink(try picture(app), over: still) { $0 != $1 }
+            XCTAssertEqual(marked.minX, text.minX, accuracy: 1, item.name)
+            XCTAssertEqual(marked.maxX, text.maxX, accuracy: item.text.contains("\n") ? 5 : 1, item.name)
+            field.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+            field.updateNow()
+            let empty = place(NSRange(location: 0, length: 0)).minX
+            if !item.look.contains("prefix") { XCTAssertEqual(empty, item.look.contains("center") ? 115 : item.isMirrored ? 220 : 10, item.name) }
+        }
+    }
+
+    private func picture(_ app: LoomApplicationPage) throws -> CGImage {
+        app.platformView.updateNow()
+        return try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
+    }
+
+    private func ink(_ image: CGImage, over other: CGImage? = nil, where counts: (ArraySlice<UInt8>, ArraySlice<UInt8>) -> Bool) -> CGRect {
+        let bytes = Array(image.dataProvider!.data! as Data), before = (other ?? image).dataProvider!.data! as Data, was = Array(before)
+        var found = CGRect.null
+        for y in 0 ..< image.height {
+            for x in 0 ..< image.width {
+                let at = y * image.bytesPerRow + x * 4
+                guard counts(bytes[at ..< at + 4], was[at ..< at + 4]) else { continue }
+                found = found.union(CGRect(x: Double(x) / 2, y: Double(image.height - 1 - y) / 2, width: 0.5, height: 0.5))
+            }
+        }
+        return found
+    }
+
     func testMacPageInputClientRangesCommandsAndGeometry() throws {
         let document = try LoomCompiler.compile("""
             state name = ""

@@ -456,25 +456,51 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     let element = snap.layout.element(instance as usize)?;
     let layer = DisplayLayer { instance, element, frame, clip: frame, opacity: 1., ops: 0 };
     let label = FieldLabel::read(snap.layout, snap.session, &layer).ok()??;
-    let text = live.page.field_edit()?.text();
-    measured_rows(&snap, &live.metrics, instance, label.frame, text)
+    let typed = if label.hint { "" } else { live.page.field_edit()?.text() };
+    let (shown, end) = if label.hint { ("", 0) } else { (&*label.text, label.suffix.map_or(label.text.len(), |(at, _)| at)) };
+    let start = end.checked_sub(typed.len())?;
+    let units = shown.get(..start)?.encode_utf16().count();
+    let typed = TypedPart { units: units..units + typed.encode_utf16().count(), align: label.align, opens_line: label.lines.is_some_and(|lines| lines.opens_line(shown)) };
+    let area = label.clip();
+    let line = if label.lines.is_some_and(|lines| lines.multiline()) { Frame { height: 0., ..area } } else { area };
+    let rows = measured_rows(&snap, &live.metrics, instance, line, shown, Some(typed))?;
+    Some(Rows { area: Frame { width: area.width + 1., ..area }, ..rows })
 }
 
-pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics: &Measurements, instance: u32, area: Frame, text: &str) -> Option<Rows> {
-    use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, typing::Row};
+pub(super) struct TypedPart {
+    units: std::ops::Range<usize>,
+    align: loom_runtime::layout::style::Align,
+    opens_line: bool,
+}
+
+impl TypedPart {
+    fn empty_row(&self, unit: usize, area: Frame, y: f64, height: f64) -> loom_runtime::controls::typing::Row {
+        use loom_runtime::{controls::{caret_places::{CaretPlaces, Letter}, typing::Row}, layout::style::Align};
+        let x = match self.align {
+            Align::Center => area.x + area.width / 2.,
+            Align::End => area.x + area.width,
+            _ => area.x,
+        };
+        let place = Letter { start: unit, end: unit, leading: x, trailing: x, rtl: false };
+        Row { units: unit..unit, y, height, places: CaretPlaces::new(&[place], false, false), ..Row::default() }
+    }
+}
+
+pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics: &Measurements, instance: u32, area: Frame, text: &str, typed: Option<TypedPart>) -> Option<Rows> {
+    use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, field_label::{FieldLines, LINE_BREAKS}, typing::Row};
     if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     if text.is_empty() {
-        let line = measured_rows(snap, metrics, instance, area, " ");
-        let (y, height) = line.as_ref().and_then(|line| line.rows.first()).map_or((area.y, area.height), |row| (row.y, row.height));
-        let place = Letter { start: 0, end: 0, leading: area.x, trailing: area.x, rtl: false };
-        let row = Row { y, height, places: CaretPlaces::new(&[place], false, false), ..Row::default() };
+        let typed = typed.unwrap_or(TypedPart { units: 0..0, align: loom_runtime::layout::style::Align::Start, opens_line: false });
+        let empty = |y, height| typed.empty_row(0, area, y, height);
+        let line = measured_rows(snap, metrics, instance, area, " ", Some(TypedPart { units: 0..0, ..typed }));
+        let row = line.as_ref().and_then(|line| line.rows.first()).map_or_else(|| empty(area.y, area.height), |row| empty(row.y, row.height));
         return Some(Rows { rows: vec![row], area });
     }
-    let mut bytes = super::host::text_rows(snap, instance, text, area)?;
+    let mut bytes = super::host::text_rows(snap, instance, text, area, typed.as_ref().map(|typed| typed.align))?;
     metrics.hosted.as_ref()?.asker.ask_with(super::host::TEXT_ROWS, &mut bytes, |reply| packet(reply, |value| {
-        let mut rows = Vec::new();
+        let (mut rows, mut advance) = (Vec::new(), 0.);
         let mut characters = loom_strings::characters(text);
-        let mut unit = 0;
+        let (mut unit, mut byte) = (0, 0);
         for &line in list(value)? {
             let &[at, y, height, positions, ref look @ ..] = list(line)? else { return None };
             let (y, height) = (scalar(y)?, scalar(height)?);
@@ -482,6 +508,7 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
                 [] => None,
                 &[ascent, leading, line_height] => {
                     let ascent = scalar(ascent)?;
+                    advance = scalar(line_height)?;
                     let band = crate::find_text::selection_band(y + ascent, scalar(line_height)?, height - ascent, scalar(leading)?);
                     Some([band.y, band.height])
                 }
@@ -489,18 +516,45 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
             };
             let first: usize = integer(at)?;
             let xs = list(positions)?;
-            let last = first.checked_add(xs.len().checked_sub(1)?)?;
+            let edges = if typed.is_some() { 2 } else { 1 };
+            let last = first.checked_add((xs.len() / edges).checked_sub(1)?)?;
+            let mut end = last;
             let mut letters = Vec::new();
+            let row_start = byte as u32;
             while unit < last {
                 let start = unit;
-                unit += characters.next()?.encode_utf16().count();
+                let character = characters.next()?;
+                unit += character.encode_utf16().count();
+                byte += character.len();
                 if start < first { continue }
-                let leading = scalar(*xs.get(start - first)?)?;
-                let trailing = scalar(*xs.get(unit - first)?)?;
+                if typed.is_some() && character.ends_with(LINE_BREAKS) {
+                    end = start;
+                    continue;
+                }
+                let leading = scalar(*xs.get(edges * (start - first))?)?;
+                let trailing = scalar(*xs.get(edges * (unit - first) + edges - 1)?)?;
                 letters.push(Letter { start, end: unit, leading, trailing, rtl: leading > trailing });
             }
-            let rtl = letters.first().is_some_and(|l| l.rtl);
-            rows.push(Row { units: first..last, y, height, band, right_to_left: rtl, places: CaretPlaces::new(&letters, rtl, false) });
+            let mut units = first..end;
+            let mut rtl = letters.first().is_some_and(|l| l.rtl);
+            if let Some(TypedPart { units: part, .. }) = &typed {
+                rtl = FieldLines::paragraph_directions(text, std::iter::once(row_start)).next()?;
+                if first > part.end || last < part.start || last == part.start && first < last && !part.is_empty() { continue }
+                units = first.max(part.start)..end.min(part.end);
+                letters.retain(|l| units.start <= l.start && l.end <= units.end);
+                if letters.is_empty() {
+                    let x = scalar(*xs.get(edges * (units.start - first))?)?;
+                    letters.push(Letter { start: units.start, end: units.start, leading: x, trailing: x, rtl: false });
+                }
+                for letter in &mut letters { (letter.start, letter.end) = (letter.start - part.start, letter.end - part.start); }
+                units = units.start - part.start..units.end - part.start;
+            }
+            rows.push(Row { units, y, height, band, right_to_left: rtl, places: CaretPlaces::new(&letters, rtl, false) });
+        }
+        if let Some(typed) = typed.as_ref().filter(|typed| typed.opens_line)
+            && let Some((y, height)) = rows.last().map(|row| (row.y + advance, row.height))
+        {
+            rows.push(typed.empty_row(typed.units.len(), area, y, height));
         }
         Some(Rows { rows, area })
     }))
