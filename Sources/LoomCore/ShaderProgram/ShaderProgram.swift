@@ -62,14 +62,6 @@ public struct LoomShaderProgram: Sendable {
     }
 
     package func block(line: Int, name: String) -> Value { .list([.int(line), .int(Int(object.id)), .string(name)]) }
-
-    public func hostWords() throws -> [UInt32] {
-        let words = try withExtendedLifetime(object) { try loom_shader_words(object.id).numbers() }
-        guard words.first != 0 else {
-            throw LoomShaderProgramError(String(decoding: words.dropFirst().map { UInt8(truncatingIfNeeded: $0) }, as: UTF8.self))
-        }
-        return words
-    }
 }
 
 extension LoomShaderProgram: Equatable {

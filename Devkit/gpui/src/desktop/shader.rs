@@ -8,7 +8,6 @@ use gpui::RenderImage;
 pub use loom_render::shader_fills::{
     Arguments, BuiltinFill, COARSE_SIDE, Color, SHARP_SIDE, mix, number, positive, premultiplied,
 };
-use safer_ffi::prelude::*;
 use std::{array::from_fn, cell::RefCell, collections::HashMap, mem::take, sync::Arc};
 
 const SHARP_PER_FRAME: usize = 16;
@@ -100,7 +99,6 @@ pub fn reset() {
     STORE.with_borrow_mut(|s| *s = Store::default());
 }
 
-#[ffi_export]
 pub fn loom_shader_argument(x: f32, y: f32, z: f32, w: f32) {
     STORE.with_borrow_mut(|s| {
         if s.arguments.len() < 8 {

@@ -1,18 +1,25 @@
+#[cfg(test)]
 use super::{
     passes,
-    shade::{Content, Shade},
-    shader::{self, Color},
-    shader_code::{Frame, Grid, Pictures, Program, draw_effect, draw_program},
+    shader::Color,
+    shader_code::{Frame, Grid, Pictures, draw_program},
     shader_texture,
     text::finite,
 };
-pub use loom_render::shader_texture::resized;
-use safer_ffi::prelude::*;
-use std::{array::from_fn, cell::RefCell, collections::HashMap, rc::Rc};
+use super::{
+    shade::{Content, Shade},
+    shader_code::{Program, draw_effect},
+};
+#[cfg(test)]
+use loom_render::shader_texture::resized;
+#[cfg(test)]
+use std::array::from_fn;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 const MAX_PROGRAMS: usize = 256;
 const MOVING_WORK: u64 = 2_000_000;
 const STILL_WORK: u64 = 6_000_000;
+#[cfg(test)]
 const CELLS: f32 = 6.;
 
 #[derive(Default)]
@@ -39,63 +46,38 @@ pub fn effect(id: u32, shade: &Shade<'_>, content: &Content<'_>) -> Option<Vec<u
     draw_effect(&program, shade.size, shade.time, shade.arguments, content, shade.inputs.each_ref().map(Option::as_ref))
 }
 
-#[ffi_export]
-pub fn loom_program_open(words: c_slice::Ref<'_, u32>) -> u32 {
+pub fn loom_program_open(words: &[u32]) -> u32 {
     STORE.with_borrow_mut(|s| {
         if s.programs.len() >= MAX_PROGRAMS {
             return 0;
         }
-        let Some(program) = Program::new(&words) else { return 0 };
+        let Some(program) = Program::new(words) else {
+            return 0;
+        };
         s.last = s.last.checked_add(1).unwrap_or(1);
         s.programs.insert(s.last, Rc::new(program));
         s.last
     })
 }
 
-#[ffi_export]
 pub fn loom_program_close(program: u32) {
     let _ = STORE.try_with(|s| s.borrow_mut().programs.remove(&program));
 }
 
-#[ffi_export]
 pub fn loom_program_cost(id: u32) -> f32 {
     program(id).map_or(f32::INFINITY, |program| program.work_per_pixel())
 }
 
-#[ffi_export]
-pub fn loom_program_work_done(id: u32, columns: u32, rows: u32) -> f32 {
-    program(id).map_or(0., |program| program.work_done(columns as usize, rows as usize))
-}
-
-#[ffi_export]
-pub fn loom_program_picture(id: u32, time: f32, across: f32, down: f32, columns: u32, height: u32, top: u32, before: c_slice::Ref<'_, u8>, before_columns: u32, covers: bool, mut bgra: c_slice::Mut<'_, u8>) -> bool {
-    let (size, arguments, inputs) = ([across, down].map(finite), shader::arguments(), shader_texture::inputs());
-    let columns = columns as usize;
-    let rows = bgra.len() / 4 / columns.max(1);
-    if columns == 0 || rows == 0 || bgra.len() != columns * rows * 4 || (top as usize).saturating_add(rows) > height as usize || !size.iter().all(|v| *v > 0.) {
-        return false;
-    }
-    let grid = Grid { columns, rows, origin: [0., -(top as f32)], density: [columns as f32 / size[0], height as f32 / size[1]] };
-    let frame = Frame { size, time: finite(time), arguments };
-    let pixels: Vec<[u8; 4]> = before.as_chunks::<4>().0.iter().map(|[b, g, r, a]| [*r, *g, *b, *a]).collect();
-    let before = content(&pixels, before_columns as usize, size);
-    let shown = program(id).and_then(|program| {
-        let moves = program.moves_pixels();
-        let pictures = Pictures { content: before.as_ref(), source: None, inputs: inputs.each_ref().map(Option::as_ref) };
-        draw_program(&program, &frame, &grid, pictures, |color| if moves { before.as_ref().map_or([0.; 4], |before| before.sample([color[0], color[1]])) } else { color }, true, covers)
-    });
-    let Some(shown) = shown else { return false };
-    bgra.copy_from_slice(&shown);
-    true
-}
-
-fn content(pixels: &[[u8; 4]], columns: usize, size: [f32; 2]) -> Option<Content<'_>> {
-    let rows = pixels.len().checked_div(columns)?;
-    (rows > 0 && rows * columns == pixels.len()).then(|| Content { pixels, columns, rows, origin: [0.; 2], density: [columns as f32 / size[0], rows as f32 / size[1]] })
-}
-
-#[ffi_export]
-pub fn loom_program_blur(across: f32, down: f32, pass: c_slice::Ref<'_, f32>, columns: u32, before: c_slice::Ref<'_, u8>, before_columns: u32, mut out: c_slice::Mut<'_, u8>) -> bool {
+#[cfg(test)]
+fn blur_pass(
+    across: f32,
+    down: f32,
+    pass: &[f32],
+    columns: u32,
+    before: &[u8],
+    before_columns: u32,
+    out: &mut [u8],
+) -> bool {
     let size = [across, down].map(finite);
     let (before, columns, before_columns) = (before.as_chunks::<4>().0, columns as usize, before_columns as usize);
     let rows = out.len() / 4 / columns.max(1);
@@ -138,14 +120,43 @@ mod tests {
         words
     }
 
-    fn picture(words: &[u32], columns: u32, length: usize, size: f32) -> Option<Vec<u8>> {
-        let id = loom_program_open(words.into());
+    fn picture(words: &[u32], columns: usize, length: usize, size: f32) -> Option<Vec<u8>> {
+        let id = loom_program_open(words);
         assert!(id > 0);
-        let mut out = vec![7; length];
-        let drawn = loom_program_picture(id, 0., size, size, columns, (length / 4 / columns.max(1) as usize) as u32, 0, [].as_slice().into(), 0, true, out.as_mut_slice().into());
+        let draw = || {
+            let program = program(id)?;
+            let rows = (length / 4).checked_div(columns)?;
+            if !shader_texture::fits(columns, rows)
+                || length != columns * rows * 4
+                || finite(size) <= 0.
+            {
+                return None;
+            }
+            let grid = Grid {
+                columns,
+                rows,
+                origin: [0.; 2],
+                density: [columns as f32 / size, rows as f32 / size],
+            };
+            let frame = Frame {
+                size: [size; 2],
+                time: 0.,
+                arguments: [[0.; 4]; 8],
+            };
+            draw_program(
+                &program,
+                &frame,
+                &grid,
+                Pictures::default(),
+                |color| color,
+                true,
+                true,
+            )
+        };
+        let drawn = draw();
         loom_program_close(id);
-        assert!(!loom_program_picture(id, 0., size, size, columns, (length / 4 / columns.max(1) as usize) as u32, 0, [].as_slice().into(), 0, true, out.as_mut_slice().into()));
-        drawn.then_some(out)
+        assert!(draw().is_none());
+        drawn
     }
 
     #[test]
@@ -160,17 +171,26 @@ mod tests {
         }
         assert!(picture(&endless(), 2, 16, 5.).is_none());
         assert_eq!(loom_program_cost(0), f32::INFINITY);
-        assert_eq!(loom_program_open([1_u32, 2].as_slice().into()), 0);
+        assert_eq!(loom_program_open(&[1_u32, 2]), 0);
     }
 
     #[test]
     fn a_blur_between_passes_takes_any_smaller_size() {
-        let halves: Vec<u8> = (0..8 * 4).flat_map(|at| if at % 8 < 4 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
-        let blur = |radius: f32, columns: u32, length: usize, before: &[u8], before_columns: u32| {
-            let mut out = vec![7; length];
-            let pass = [radius, radius, 1., 0., 0., 0., 0.];
-            loom_program_blur(8., 4., pass.as_slice().into(), columns, before.into(), before_columns, out.as_mut_slice().into()).then_some(out)
-        };
+        let halves: Vec<u8> = (0..8 * 4)
+            .flat_map(|at| {
+                if at % 8 < 4 {
+                    [0, 0, 255, 255]
+                } else {
+                    [255, 0, 0, 255]
+                }
+            })
+            .collect();
+        let blur =
+            |radius: f32, columns: u32, length: usize, before: &[u8], before_columns: u32| {
+                let mut out = vec![7; length];
+                let pass = [radius, radius, 1., 0., 0., 0., 0.];
+                blur_pass(8., 4., &pass, columns, before, before_columns, &mut out).then_some(out)
+            };
         assert_eq!(blur(0., 8, 128, &halves, 8), Some(halves.clone()));
         assert_eq!(blur(0., 4, 32, &halves, 8), Some([[0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]].concat().repeat(2)));
         let middle = blur(0., 3, 12, &halves, 8).unwrap()[4..8].to_vec();
@@ -186,8 +206,24 @@ mod tests {
     fn blurred(columns: usize, rows: usize, radius: [f32; 2], linear: bool, color: impl Fn(usize, usize) -> u8) -> Vec<u8> {
         let pixels: Vec<u8> = (0..columns * rows).flat_map(|at| [color(at % columns, at / columns); 3].into_iter().chain([255])).collect();
         let mut out = vec![0; pixels.len()];
-        let pass = [radius[0], radius[1], if linear { 3. } else { 1. }, 0., 0., 0., 0.];
-        assert!(loom_program_blur(columns as f32, rows as f32, pass.as_slice().into(), columns as u32, pixels.as_slice().into(), columns as u32, out.as_mut_slice().into()));
+        let pass = [
+            radius[0],
+            radius[1],
+            if linear { 3. } else { 1. },
+            0.,
+            0.,
+            0.,
+            0.,
+        ];
+        assert!(blur_pass(
+            columns as f32,
+            rows as f32,
+            &pass,
+            columns as u32,
+            &pixels,
+            columns as u32,
+            &mut out
+        ));
         out.into_iter().step_by(4).collect()
     }
 
@@ -211,7 +247,15 @@ mod tests {
         for values in [[40., 40., 5., 103., 0., 194., 64.], [90., 0., 7., 103., 5., 194., 40.], [40., 40., 4., 103., 0., 194., 64.], [30., 20., 0., 0., 0., 0., 0.]] {
             let sharp = passes::draw(&pixels, columns, [0.; 2], [1.; 2], [640., 64.], &passes::read(&values));
             let mut quick = vec![0; sharp.len()];
-            assert!(loom_program_blur(640., 64., values.as_slice().into(), 640, pixels.as_flattened().into(), 640, quick.as_mut_slice().into()));
+            assert!(blur_pass(
+                640.,
+                64.,
+                &values,
+                640,
+                pixels.as_flattened(),
+                640,
+                &mut quick
+            ));
             let worst = sharp.iter().zip(&quick).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(worst <= Some(4), "{worst:?} {values:?}");
         }
@@ -230,7 +274,7 @@ mod tests {
         let pixels = [[9, 9, 9, 255]; 16];
         let content = Content { pixels: &pixels, columns: 4, rows: 4, origin: [0.; 2], density: [1.; 2] };
         let draw = |words: &[u32]| {
-            let id = loom_program_open(words.into());
+            let id = loom_program_open(words);
             let kind = Kind::new((1 << 16) + id).unwrap();
             let shown = Shade { kind, time: 0., size: [4.; 2], arguments: [[0.; 4]; 8], starts: &[], columns: 0, passes: &[], inputs: shader_texture::Inputs::default() }.draw(&content);
             loom_program_close(id);

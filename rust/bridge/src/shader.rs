@@ -259,18 +259,6 @@ pub(crate) fn program(words: Option<&[u64]>) -> LoomBridgeAnswer {
     }
 }
 
-pub(crate) fn words(id: u64) -> LoomBridgeAnswer {
-    bytes(|| {
-        let words = find::<Shader>(id)?.words();
-        let words = words.unwrap_or_else(|reason| {
-            std::iter::once(0)
-                .chain(reason.bytes().map(u32::from))
-                .collect()
-        });
-        Some(words.into_iter().flat_map(u32::to_le_bytes).collect())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,6 +335,7 @@ mod tests {
         let a = find::<Shader>(first.id).unwrap();
         let b = find::<Shader>(second.id).unwrap();
         assert!(Arc::ptr_eq(a.as_ref(), b.as_ref()));
+        assert!(a.words().is_ok_and(|code| !code.is_empty()));
         let weak = Arc::downgrade(a.as_ref());
         drop((a, b));
         assert!(free(first.id));

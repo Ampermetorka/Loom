@@ -1496,7 +1496,7 @@ impl<'a> Batch<'a> {
                             (id, 0)
                         } else {
                             let words = words.slice(self.list.shader_words).ok_or(Error::Index)?;
-                            let opened = crate::desktop::shader_fill::loom_program_open(words.into());
+                            let opened = crate::desktop::shader_fill::loom_program_open(words);
                             (opened, opened)
                         };
                         if program == 0 {

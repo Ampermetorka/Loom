@@ -47,6 +47,5 @@ LoomBridgeAnswer loom_shader_program(const uint64_t *_Nonnull words, size_t coun
                                      const uint8_t *_Nullable name, size_t length);
 LoomBridgeAnswer loom_shader_source(uint64_t build, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_shader_diagnostic(uint64_t file_length, const uint8_t *_Nonnull input, size_t count);
-LoomBridgeAnswer loom_shader_words(uint64_t program);
 
 #endif

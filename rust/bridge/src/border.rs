@@ -1728,11 +1728,6 @@ extern "C" fn loom_shader_program(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_words(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || shader::words(id))
-}
-
 fn edit<I: Number, O: Number>(
     input: *const I,
     count: usize,
@@ -1959,11 +1954,12 @@ mod tests {
         let given = list(&[int(3), text(source.strip_suffix('\n').unwrap())]);
         assert_eq!(library(&[given]), made);
         assert_eq!(library(&[block(p.id, "a b"), block(0, "s")]), empty);
-        let listed = loom_shader_words(p.id);
-        assert_eq!(listed.state, DONE);
-        assert_eq!(loom_shader_words(listed.id).state, REFUSED);
-        assert!(free(listed.id));
+        let source_bytes = bytes(|| Some(made));
+        assert_eq!(source_bytes.state, DONE);
+        assert_eq!(library(&[block(source_bytes.id, "s")]), empty);
+        assert!(free(source_bytes.id));
         assert!(free(p.id));
+        assert_eq!(library(&[block(p.id, "s")]), empty);
         assert!(!free(p.id));
     }
 

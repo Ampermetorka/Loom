@@ -207,34 +207,6 @@ static inline bool loom_label_mask_copy(uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_label_mask_read((LoomMaskBuffer){data, length});
 }
 
-void loom_shader_argument(float x, float y, float z, float w);
-
-typedef struct { const uint32_t *_Nonnull data; size_t length; } LoomProgramWords;
-
-uint32_t loom_program_open(LoomProgramWords words);
-static inline uint32_t loom_program_load(const uint32_t *_Nonnull words, size_t count) {
-    return loom_program_open((LoomProgramWords){words, count});
-}
-void loom_program_close(uint32_t program);
-float loom_program_cost(uint32_t program);
-float loom_program_work_done(uint32_t program, uint32_t columns, uint32_t rows);
-typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomTextureBytes;
-typedef struct { const float *_Nonnull data; size_t length; } LoomTextureNumbers;
-bool loom_program_picture(uint32_t program, float time, float across, float down, uint32_t columns, uint32_t height, uint32_t top, LoomTextureBytes before, uint32_t before_columns, bool covers, LoomMaskBuffer bgra);
-static inline bool loom_program_draw(uint32_t program, float time, float across, float down, uint32_t columns, uint32_t height, uint32_t top, const uint8_t *_Nonnull before, size_t before_length, uint32_t before_columns, bool covers, uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_program_picture(program, time, across, down, columns, height, top, (LoomTextureBytes){before, before_length}, before_columns, covers, (LoomMaskBuffer){data, length});
-}
-void loom_program_input(uint32_t slot, uint32_t texture, uint32_t wrap, bool linear);
-bool loom_program_blur(float across, float down, LoomTextureNumbers pass, uint32_t columns, LoomTextureBytes before, uint32_t before_columns, LoomMaskBuffer bgra);
-static inline bool loom_program_soften(float across, float down, const float *_Nonnull pass, size_t count, uint32_t columns, const uint8_t *_Nonnull before, size_t before_length, uint32_t before_columns, uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_program_blur(across, down, (LoomTextureNumbers){pass, count}, columns, (LoomTextureBytes){before, before_length}, before_columns, (LoomMaskBuffer){data, length});
-}
-uint32_t loom_texture_open(uint32_t columns, uint32_t rows, LoomTextureBytes bgra, LoomTextureNumbers numbers, bool is_reduced);
-static inline uint32_t loom_texture_load(uint32_t columns, uint32_t rows, const uint8_t *_Nonnull bgra, size_t length, const float *_Nonnull numbers, size_t count, bool is_reduced) {
-    return loom_texture_open(columns, rows, (LoomTextureBytes){bgra, length}, (LoomTextureNumbers){numbers, count}, is_reduced);
-}
-void loom_texture_close(uint32_t texture);
-
 uint32_t loom_image_open(const char *_Nonnull path);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomImageBytes;
 typedef struct { uint32_t id; uint64_t ticket; } LoomLottieImage;

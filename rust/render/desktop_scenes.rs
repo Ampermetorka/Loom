@@ -247,7 +247,7 @@ impl DesktopScenes {
             if changed {
                 self.programs.truncate(index);
                 self.programs.push(Program {
-                    id: shader_fill::loom_program_open(effect.words.as_slice().into()),
+                    id: shader_fill::loom_program_open(&effect.words),
                     words: effect.words.clone(),
                 });
             }
