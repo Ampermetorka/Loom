@@ -527,7 +527,7 @@ fn bidi_class(text: &str) -> Bidi {
         if c.is_ascii_digit() || ('\u{06f0}'..='\u{06f9}').contains(&c) {
             return Bidi::En;
         }
-        if ('\u{0660}'..='\u{0669}').contains(&c) {
+        if matches!(c, '\u{0660}'..='\u{0669}' | '\u{066b}' | '\u{066c}') {
             return Bidi::An;
         }
         if c.is_ascii_alphabetic() {
@@ -544,8 +544,11 @@ fn bidi_class(text: &str) -> Bidi {
     }
 }
 
-fn is_number_separator(text: &str) -> bool {
-    matches!(text, "." | "," | ":" | "/" | "+" | "-")
+fn is_common_separator(text: &str) -> bool {
+    matches!(
+        text,
+        "." | "," | ":" | "/" | "\u{a0}" | "\u{202f}" | "\u{60c}"
+    )
 }
 
 fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool) -> (Vec<usize>, Vec<u8>) {
@@ -557,15 +560,13 @@ fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool) -> (Vec<usi
     let base_level = u8::from(base_rtl);
     let mut classes: Vec<Bidi> = pieces.iter().map(|piece| bidi_class(piece.text)).collect();
     for i in 1..n.saturating_sub(1) {
-        if !is_number_separator(pieces[i].text) {
+        let is_common = is_common_separator(pieces[i].text);
+        if !is_common && !matches!(pieces[i].text, "+" | "-") {
             continue;
         }
         if classes[i - 1] == Bidi::En && classes[i + 1] == Bidi::En {
             classes[i] = Bidi::En;
-        } else if classes[i - 1] == Bidi::An
-            && classes[i + 1] == Bidi::An
-            && matches!(pieces[i].text, "." | "," | ":" | "/")
-        {
+        } else if is_common && classes[i - 1] == Bidi::An && classes[i + 1] == Bidi::An {
             classes[i] = Bidi::An;
         }
     }
@@ -669,6 +670,28 @@ mod tests {
         assert_eq!(rounded(-3., -9., 7., 10., 1.), [-5., -11., 12., 15.]);
         assert_eq!(rounded(-3., -9., 7., 10., 2.), [-4., -10., 9.5, 12.5]);
         assert_eq!(rounded(-2.125, 1.875, 4.125, 6.625, 2.), [-3.5, 0.5, 7., 9.5]);
+    }
+
+    #[test]
+    fn numbers_with_separators_keep_their_order_in_right_to_left_text() {
+        for number in [
+            "١٢٫٥",
+            "١٬٢٣٤",
+            "١٬٢٣٤٫٥٦",
+            "۱۲٫۵",
+            "۱٬۲۳۴",
+            "12\u{a0}000",
+            "12\u{202f}000",
+            "١٢\u{a0}٠٠٠",
+            "١٢\u{202f}٠٠٠",
+            "١٢\u{60c}٥",
+        ] {
+            let shown: String = run(&[&format!("بيت {number} بيت")], 1, f64::INFINITY)
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect();
+            assert_eq!(shown, format!("تيب {number} تيب"));
+        }
     }
 
     #[test]
