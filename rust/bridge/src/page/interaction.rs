@@ -73,7 +73,7 @@ pub fn set_dictionary(words: fn(&str) -> Vec<usize>) {
     let _ = WORDS.set(words);
 }
 
-fn dictionary(text: &str) -> Vec<usize> {
+pub(crate) fn dictionary(text: &str) -> Vec<usize> {
     WORDS.get().map_or_else(Vec::new, |words| words(text))
 }
 
@@ -1264,7 +1264,7 @@ fn field_speech(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: &loom_run
     let field = loom_runtime::access::spoken_field(snapshot.session, snapshot.layout, node).ok()??;
     let identity = snapshot.session.instances().get(node.instance as usize)?.identity;
     TYPING.get().and_then(|host| (host.speech)(snapshot.layout, identity, &field))
-        .or_else(|| FieldSpeech::unseen(&field.edit, field.is_edited))
+        .or_else(|| FieldSpeech::unseen(&field.edit, field.is_edited, dictionary))
 }
 
 pub(super) fn write_speech(w: &mut frame::Writer, snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: &loom_runtime::access::AccessNode) -> Option<loom_text_tools::FieldTextRuns> {
