@@ -301,7 +301,10 @@ impl Tiles {
         }
     }
     fn hit(&self, p: Point, layer: Option<&str>) -> Option<(usize, Cell)> {
-        Some((layer_index(&self.map, layer)?, self.layout.tile(p)?))
+        let i = layer_index(&self.map, layer)?;
+        let cell @ [x, y] = self.layout.tile(p)?;
+        let layer = &self.map.layers[i];
+        (i64::from(x) < layer.width && i64::from(y) < layer.height).then_some((i, cell))
     }
     pub fn change(&self, index: usize) -> u64 {
         self.slots.get(index).map_or(0, |slot| slot.change)

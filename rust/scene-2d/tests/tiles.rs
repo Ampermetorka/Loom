@@ -66,6 +66,23 @@ fn tiles(map: Tilemap) -> Tiles {
     Tiles::new(map, Options::default(), false).unwrap()
 }
 #[test]
+fn tile_queries_skip_maps_where_the_layer_ends_before_the_map() {
+    let mut front = board(2, 2, 8);
+    let layer = &mut front.layers[0];
+    layer.width = 1;
+    layer.height = 1;
+    layer.gids.truncate(1);
+    let mut maps = [tiles(front), tiles(board(2, 2, 8))];
+    assert_eq!(maps[0].tile([4., 4.], None), Some(0));
+    let change = maps[0].change(0);
+    for point in [[12., 4.], [4., 12.]] {
+        assert!(maps[1].edit(point, None, 2));
+        assert_eq!(maps.iter().find_map(|m| m.tile(point, None)), Some(2));
+        assert!(!maps[0].edit(point, None, 1));
+        assert_eq!(maps[0].change(0), change);
+    }
+}
+#[test]
 fn testOnlyTheChunksUnderTheCameraAreShown() {
     let mut m = tiles(board(80, 60, 2));
     m.configure(Options {
