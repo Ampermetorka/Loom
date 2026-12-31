@@ -245,7 +245,14 @@ impl Server {
         units <= 4 << 20
             && self.docs.values().map(|d| d.text.units()).sum::<usize>() + units <= 32 << 20
     }
+    fn drop_queued_diagnostics(&mut self, uri: &str) {
+        self.outgoing
+            .retain(|message| message.field("params").string("uri") != Some(uri));
+    }
+
     fn discard(&mut self, uri: &str) {
+        // An importer may already have queued a report for this buffer.
+        self.drop_queued_diagnostics(uri);
         self.docs.remove(uri);
         self.preludes.open.remove(uri);
         self.preludes.parsed.get_mut().clear();
@@ -278,10 +285,11 @@ impl Server {
         self.changed(uri);
     }
     fn changed(&mut self, uri: &str) {
-        self.outgoing
-            .retain(|message| message.field("params").string("uri") != Some(uri));
         self.revision += 1;
         let opened = self.revisions.insert(uri.into(), self.revision).is_none();
+        if !opened {
+            self.drop_queued_diagnostics(uri);
+        }
         self.dirty.retain(|s| s != uri);
         self.dirty.push_front(uri.into());
         if let Some(path) = super::navigation::file(uri) {
@@ -918,8 +926,7 @@ impl Server {
                 && !self.suspended.contains(&saved)
                 && diagnostics::remove_saved(&mut self.reports, &saved)
             {
-                self.outgoing
-                    .retain(|message| message.field("params").string("uri") != Some(&saved));
+                self.drop_queued_diagnostics(&saved);
                 return Some(publish(&saved, None, Vec::new()));
             }
         }

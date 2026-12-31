@@ -779,6 +779,33 @@ fn a_pending_clear_follows_the_open_documents_at_publication() {
 }
 
 #[test]
+fn closing_a_module_drops_queued_diagnostics_for_its_unsaved_text() {
+    let root = Folder::new(&[("parts.loom", "component Tile() { Text(saved) }")]);
+    let parts = root.uri("parts.loom");
+    let page = root.uri("main.loom");
+    let mut c = Client::new();
+    c.open(&parts, "component Tile() { Text(unsaved) }");
+    c.open(&page, "import \"./parts.loom\"\nTile()");
+
+    // The importer reports the page first, then the error in the open module.
+    let first = c.0.work().unwrap();
+    assert_eq!(first.field("params").string("uri"), Some(page.as_str()));
+    c.tell("textDocument/didClose", &at(&parts, 0, 0));
+    let mut messages = Vec::new();
+    while c.0.has_work() {
+        let Some(report) = c.0.work() else { continue };
+        let params = report.field("params");
+        if params.string("uri") == Some(&parts) {
+            assert_eq!(params.integer("version"), None);
+            for issue in params.field("diagnostics").as_list().unwrap() {
+                messages.push(issue.string("message").unwrap().to_owned());
+            }
+        }
+    }
+    assert_eq!(messages, ["unknown name saved"]);
+}
+
+#[test]
 fn editing_a_module_excludes_stale_diagnostics_from_its_importers() {
     let bad = "component Tile() { Text(missing) }";
     let root = Folder::new(&[("parts.loom", bad)]);
