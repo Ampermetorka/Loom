@@ -1,28 +1,3 @@
-public enum ChartType: String, Hashable {
-    case line
-    case area
-    case stackedArea
-    case bars
-    case stackedBars
-    case percent
-    case step
-    case pie
-
-    public static func parse(_ raw: String) -> ChartType {
-        switch raw {
-        case "line", "lines", "twoAxis", "two_axis": return .line
-        case "area", "filled", "lineArea": return .area
-        case "stackedArea", "stacked_area": return .stackedArea
-        case "bars", "groupedBars", "grouped_bars": return .bars
-        case "stackedBars", "stacked_bars", "bar": return .stackedBars
-        case "percent", "percentArea", "percent_area": return .percent
-        case "step", "stepBars", "step_bars", "hourlyStep", "twoAxisStep": return .step
-        case "pie": return .pie
-        default: return .line
-        }
-    }
-}
-
 public enum ChartXFormat: String, Hashable {
     case auto
     case day

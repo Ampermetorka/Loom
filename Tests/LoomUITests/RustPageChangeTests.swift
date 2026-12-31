@@ -4095,7 +4095,7 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(view.openSegmentMenu(segments, index: 0))
         view.updateNow(); flush(view)
         XCTAssertEqual(view.runtime.value(of: "picked"), .int(0))
-        XCTAssertTrue(segments.style.overlapping && view.rustPage?.isLive == true); XCTAssertNil(view.shownControl(segments))
+        XCTAssertTrue(segments.style.overlapping && view.rustPage?.isLive == true)
         view.runtime.set("hide", .bool(true)); view.updateNow(); flush(view)
         XCTAssertEqual(group.accessibilityChildren()?.count, 0)
         XCTAssertTrue(view.rustDeferredLayout)

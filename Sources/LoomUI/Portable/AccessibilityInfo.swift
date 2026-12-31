@@ -15,18 +15,10 @@ struct LoomAccessibilityInfo: Equatable {
     var role: LoomAccessibilityRole, label: String, value: LoomAccessibilityValue? = nil, help: String? = nil, enabled: Bool
 }
 
-enum LoomShownControl {
-    case step(Int)
-    case chart(ChartType, seriesCount: Int)
-    case chartPreview(ClosedRange<Double>, zoomed: Bool)
-    case chartLegend([ChartSeries], visible: [Bool])
-}
-
 protocol LoomAccessibilityHost: AnyObject {
     var runtime: LoomRustSession { get }
     var trust: LoomTrust { get }
     func isInteractive(_ e: Element) -> Bool
-    func shownControl(_ e: Element) -> LoomShownControl?
 }
 
 extension LoomAccessibilityHost {
