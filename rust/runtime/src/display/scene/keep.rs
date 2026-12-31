@@ -533,12 +533,11 @@ pub(super) fn keep_scene_subtree(
     let fits_x = fits(0) || view[0] == seen.view[0] && view[2] == seen.view[2];
     let fits_y = fits(1) || view[1] == seen.view[1] && view[3] == seen.view[3];
     if !fits_x || !fits_y { return None; }
-    let seen = *seen;
     if seen.empty() {
         if seen.rows == 0 { return None; }
         let index = into.seen.len() as u32;
         let at = into.commands.len() as u32;
-        into.seen.push(SceneSeen { cmd_first: at, cmd_end: at, content, view, place, ..seen });
+        into.seen.push(SceneSeen { cmd_first: at, cmd_end: at, content, view, place, ..*seen });
         into.retained_rows += seen.rows;
         into.replayed_rows = into.replayed_rows.saturating_add(seen.rows);
         return Some(index);
@@ -707,9 +706,13 @@ pub(super) fn keep_scene_subtree(
         };
         into.loops.push((at(*command), known.clone(), pivot));
     }
-    into.turn_origins.extend(turns.iter().map(|&(command, [x, y])| (at(command), [x + dx, y + dy])));
+    if !turns.is_empty() {
+        into.turn_origins.extend(turns.iter().map(|&(command, [x, y])| (at(command), [x + dx, y + dy])));
+    }
     let nap_base = page.movers.naps.count();
-    page.sleep_on(seen.nap_first, seen.nap_end);
+    if seen.nap_first != seen.nap_end {
+        page.sleep_on(seen.nap_first, seen.nap_end);
+    }
     for swap in &into.last.swaps[seen.swap_first as usize..seen.swap_end as usize] {
         let mut swap = *swap;
         swap.range.start = at(swap.range.start as usize) as u32;
