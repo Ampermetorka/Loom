@@ -277,8 +277,18 @@ fn flat_await_sequence_honors_generated_action_budget() {
         build(&source(limit + 1), Trust::User)
             .unwrap_err()
             .to_string(),
-        "0:0: more than 4096 generated actions"
+        "4099:1: more than 4096 generated actions"
     );
+    for (body, line) in [
+        ("    for x in [1] { n += x }\n", 1370),
+        ("    if n > 0 { await api.fetch(1) }\n", 4100),
+        ("    withAnimation(1) { await api.fetch(1) }\n", 2051),
+    ] {
+        let source = format!("import api\nstate n = 0\non go() {{\n{}}}\nText(str(n))", body.repeat(limit + 1));
+        let error = build(&source, Trust::App).unwrap_err().to_string();
+        assert_eq!(error.split(':').next(), Some(line.to_string().as_str()), "{body}: {error}");
+        assert!(error.ends_with(": more than 4096 generated actions"), "{body}: {error}");
+    }
 }
 
 #[test]
