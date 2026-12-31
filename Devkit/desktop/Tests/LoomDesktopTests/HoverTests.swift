@@ -136,6 +136,22 @@ final class HoverTests: ScreenTestCase {
         XCTAssertEqual(events, ["child true 10 20", "child false 10 20"])
     }
 
+    func testVisiblePageDoesNotRepeatHoverWhileSettling() throws {
+        let screen = try open("""
+        state page = 0
+        Pager(selection: $page) {
+            Rect()
+            Rect().onHover { emit("page", hovering, x, y) }
+            Rect()
+        }.frame(width: 200, height: 200)
+        """)
+        let point = CGPoint(x: 100, y: 100)
+        XCTAssertTrue(screen.scroll(point, dx: -120, dy: 0, precise: true))
+        screen.frame(size, scale: 1, time: 0.01)
+        screen.frame(size, scale: 1, time: 0.02)
+        XCTAssertEqual(events, ["page true 20 100"])
+    }
+
     func testWheelEnteringAnEmbeddedScreenExitsTheParentFirst() throws {
         let window = try open("""
         VStack(spacing: 0) {
