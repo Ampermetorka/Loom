@@ -14,8 +14,12 @@ struct Scene {
 
 impl Scene {
     fn open(source: &str) -> Self {
+        Self::sized(source, 400., 300.)
+    }
+
+    fn sized(source: &str, width: f64, height: f64) -> Self {
         let mut scene = Self {
-            screen: Screen::open(source, surface(400., 300.)),
+            screen: Screen::open(source, surface(width, height)),
             pictures: ScenePictures::default(),
         };
         scene.show();
@@ -29,15 +33,17 @@ impl Scene {
     }
 
     fn tell(&mut self, phase: u32, [x, y]: [f64; 2]) {
-        let page = &mut self.screen.page;
-        for (event, id, place) in page.scene_input(phase, at(x, y)).unwrap() {
+        for (event, id, place) in self.screen.page.scene_input(phase, at(x, y)).unwrap() {
             if event.is_empty() {
                 continue;
             }
             let [x, y, z, _] = place.map(Input::Double);
             let event = Event::Handler(event, &[Input::Text(&id), x, y, z]);
-            page.step(&[event], &[], self.screen.surface, &mut Host)
+            self.screen
+                .page
+                .step(&[event], &[], self.screen.surface, &mut Host)
                 .unwrap();
+            self.screen.hear();
         }
         self.show();
     }
@@ -361,8 +367,12 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {{
 }
 
 fn panel_scene(source: &str) -> Scene {
+    panel_scene_sized(source, 400., 300.)
+}
+
+fn panel_scene_sized(source: &str, width: f64, height: f64) -> Scene {
     let mut scene = Scene {
-        screen: Screen::open(source, surface(400., 300.)),
+        screen: Screen::open(source, surface(width, height)),
         pictures: ScenePictures::default(),
     };
     scene.screen.frame();
@@ -817,4 +827,289 @@ Scene3D(camera: .perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])) {
             .unwrap()
             .is_empty()
     );
+}
+
+const BOX: &str = r#"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh(.box).id("box") }"#;
+const HOVERED: &str = r#"on hover3d(id, x, y, z) { emit("hover", id) }"#;
+const TAPPED: &str = r#"on tap3d(id, x, y, z) { emit("tap3d") }"#;
+const AWAY: [f64; 2] = [-1e9, -1e9];
+
+#[test]
+fn a_tap_names_the_node_under_the_pointer() {
+    let mut scene = Scene::sized(
+        r##"
+on tap3d(id, x, y, z) { emit("tap", id, z) }
+ZStack {
+    Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) {
+        Mesh(.box).id("left").position([-1, 0, 0]); Mesh(.box).id("right").position([1, 0, 0])
+    }.frame(width: 200, height: 200)
+    Rect().fill("#ffffff").frame(width: 200, height: 20).onTap { emit("cover") }
+}.frame(width: 200, height: 200)
+"##,
+        200.,
+        200.,
+    );
+    scene.click([50., 80.]);
+    scene.click([150., 80.]);
+    for x in [153., 160.] {
+        scene.down([150., 80.]);
+        scene.drag([x, 80.]);
+        scene.up([x, 80.]);
+    }
+    scene.click([150., 100.]);
+    assert_eq!(scene.screen.take(), ["tap left 0.5", "tap right 0.5", "tap right 0.5", "cover"]);
+}
+
+#[test]
+fn hover_runs_only_when_the_node_changes_and_again_after_the_release() {
+    let mut scene = Scene::sized(&format!("{HOVERED}\n{BOX}.frame(width: 200, height: 200)"), 200., 200.);
+    for x in [20., 100., 105., 30., 100.] {
+        scene.hover([x, 100.]);
+    }
+    scene.hover(AWAY);
+    assert_eq!(scene.screen.take(), ["hover box", "hover ", "hover box", "hover "]);
+    scene.hover([100., 100.]);
+    scene.down([100., 100.]);
+    scene.hover([20., 100.]);
+    scene.drag([20., 100.]);
+    assert_eq!(scene.screen.events, ["hover box"]);
+    scene.up([20., 100.]);
+    scene.screen.frame_at(0.1);
+    assert_eq!(scene.screen.events, ["hover box", "hover "]);
+}
+
+#[test]
+fn hover_clears_the_left_scene_before_it_enters_the_new_one() {
+    let one = r#"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh(.box).size(2).id("box") }.frame(width: 100, height: 200)"#;
+    let mut scene = Scene::sized(&format!("{HOVERED}\nHStack(spacing: 0) {{ {one}; {one} }}"), 200., 200.);
+    for x in [50., 150., 50.] {
+        scene.hover([x, 100.]);
+    }
+    scene.hover(AWAY);
+    assert_eq!(
+        scene.screen.take(),
+        ["hover box", "hover ", "hover box", "hover ", "hover box", "hover "]
+    );
+}
+
+#[test]
+fn a_paused_hover_holds_when_the_pointer_leaves_and_a_release_updates_it_at_once() {
+    let mut scene = Scene::sized(
+        &format!("state paused = false\n{HOVERED}\n{BOX}.hoverPaused(paused).frame(width: 200, height: 200)"),
+        200.,
+        200.,
+    );
+    scene.hover([100., 100.]);
+    scene.set("paused", Input::Bool(true));
+    scene.screen.frame_at(0.1);
+    scene.hover(AWAY);
+    assert_eq!(scene.screen.events, ["hover box"]);
+    scene.set("paused", Input::Bool(false));
+    scene.screen.frame_at(0.2);
+    assert_eq!(scene.screen.take(), ["hover box", "hover "]);
+    scene.hover([100., 100.]);
+    scene.down([100., 100.]);
+    scene.hover([20., 100.]);
+    scene.drag([20., 100.]);
+    assert_eq!(scene.screen.events, ["hover box"]);
+    scene.up([20., 100.]);
+    assert_eq!(scene.screen.events, ["hover box", "hover "]);
+}
+
+#[test]
+fn a_scene_that_takes_the_press_keeps_taps_from_itself_and_above() {
+    use loom_runtime::controls::batch::Input as Touch;
+    let mut scene = Scene::sized(
+        &format!(
+            r#"{TAPPED}
+ZStack {{
+    {BOX}.frame(width: 200, height: 200).onTap {{ emit("scene") }}.onDoubleTap {{ emit("twice") }}
+}}.frame(width: 200, height: 200).onTap {{ emit("above") }}
+"#
+        ),
+        200.,
+        200.,
+    );
+    for clicks in [1, 2] {
+        scene.tell(0, [100., 100.]);
+        scene.screen.down_again(100., 100., 1);
+        scene.screen.input(&[Touch::DoubleTap { point: at(100., 100.), clicks }]);
+        scene.tell(2, [100., 100.]);
+        scene.screen.up(100., 100.);
+    }
+    assert_eq!(scene.screen.take(), ["tap3d", "tap3d"]);
+}
+
+#[test]
+fn a_drag_still_runs_on_a_scene_that_takes_the_press() {
+    let mut scene = Scene::sized(
+        &format!(
+            r#"state dragged = false
+{TAPPED}
+{BOX}.frame(width: 200, height: 200).onDrag {{ dragged = true }}.onTap {{ emit("scene") }}
+"#
+        ),
+        200.,
+        200.,
+    );
+    scene.down([50., 100.]);
+    scene.drag([150., 100.]);
+    scene.up([150., 100.]);
+    assert_eq!(scene.state("dragged"), "true");
+    assert_eq!(scene.screen.take(), Vec::<String>::new());
+}
+
+#[test]
+fn a_tap_on_the_scene_itself_still_runs() {
+    let mut scene = Scene::sized(&format!("{BOX}.frame(width: 200, height: 200).onTap {{ emit(\"tapped\") }}"), 200., 200.);
+    scene.click([100., 100.]);
+    assert_eq!(scene.screen.take(), ["tapped"]);
+}
+
+#[test]
+fn only_the_first_scene_holds_panels_and_a_scene_without_them_keeps_none() {
+    let view = r#"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) { Panel3D(.texture, width: 2) { Rect() }.frame(width: 100, height: 100) }.frame(width: 200, height: 100)"#;
+    for (source, count) in [(format!("VStack(spacing: 0) {{ {view}; {view} }}"), 1), (format!("{BOX}.frame(width: 200, height: 200)"), 0)] {
+        let mut scene = panel_scene_sized(&source, 200., 200.);
+        let shown = scene.screen.page.snapshot().unwrap();
+        let mut calls = 0;
+        scene
+            .pictures
+            .prepare_panels(&shown, 1., true, |_, _| {
+                calls += 1;
+                Ok(Some(loom_raster_3d::Texture::new(100, 100, vec![255; 40000]).unwrap()))
+            })
+            .unwrap();
+        assert!(!scene.pictures.images().is_empty());
+        assert_eq!(calls, count, "{source}");
+    }
+}
+
+#[test]
+fn a_tap_on_a_panel_beside_its_button_reaches_the_scene() {
+    for (look, expected) in [("", ["tap 20 20", "tap3d"]), (".hoverable(false)", ["tap3d", "tap3d"])] {
+        let mut scene = panel_scene_sized(
+            &format!(
+                r##"
+{TAPPED}
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000") {{
+    Mesh(.box).size([4, 4, 0.2]).position([0, 0, -1])
+    Panel3D(.texture, width: 2) {{
+        Rect().fill("#ff0000").frame(width: 40, height: 40).onTap {{ emit("tap", round(x), round(y)) }}
+    }}.frame(width: 100, height: 100).material(.unlit){look}
+}}.frame(width: 200, height: 200)
+"##
+            ),
+            200.,
+            200.,
+        );
+        let shown = scene.screen.page.snapshot().unwrap();
+        scene
+            .pictures
+            .prepare_panels(&shown, 1., true, |_, _| {
+                Ok(Some(loom_raster_3d::Texture::new(100, 100, vec![255; 40000]).unwrap()))
+            })
+            .unwrap();
+        scene.click([100., 100.]);
+        scene.click([60., 60.]);
+        assert_eq!(scene.screen.take(), expected, "{look}");
+    }
+}
+
+const PANEL_BUTTON: &str = r##"Rect().fill("#ff0000").frame(width: 40, height: 40).onTap { emit("tap", round(x), round(y)) }"##;
+
+fn small_scene(camera: &str, view: &str, look: &str) -> Scene {
+    let mut scene = Scene {
+        screen: Screen::open(
+            &format!(
+                r##"state value = 0.0
+Scene3D(camera: {camera}, background: "#000000") {{ Panel3D(.texture, width: 2) {{ {view} }}.frame(width: 100, height: 100){look} }}.frame(width: 200, height: 200)
+"##
+            ),
+            surface(200., 200.),
+        ),
+        pictures: ScenePictures::default(),
+    };
+    scene.show();
+    scene
+}
+
+const AHEAD: &str = ".ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])";
+
+#[test]
+fn a_tap_reaches_a_view_of_a_panel_through_the_perspective() {
+    let [a, b, p] = [4.512544691562653, 0.054422251880168915, 0.0026736557483673096];
+    let [c, d, q] = [0.696310636587441, 4.71698981244117, 0.0069631063379347324];
+    let [tx, ty, r]: [f64; 3] = [314.0134599413723, 335.88556209765375, 5.2627240447327495];
+    let back = |x: f64, y: f64| {
+        let w = (b * q - p * d) * x + (p * c - a * q) * y + (a * d - b * c);
+        [
+            ((d * r - q * ty) * x + (q * tx - c * r) * y + (c * ty - d * tx)) / w,
+            ((p * ty - b * r) * x + (a * r - p * tx) * y + (b * tx - a * ty)) / w,
+        ]
+    };
+    let camera = ".perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])";
+    let mut scene = small_scene(camera, PANEL_BUTTON, ".rotation([0, 30, 0]).material(.unlit)");
+    let mut taps = 0;
+    for row in 0..20 {
+        for column in 0..20 {
+            let [x, y] = [column, row].map(|i| 5. + 10. * f64::from(i));
+            scene.click([x, y]);
+            let [left, top] = back(x, y).map(|n| n - 30.);
+            let inside = left >= 0. && top >= 0. && left < 40. && top < 40.;
+            let expected = inside.then(|| format!("tap {} {}", left.round(), top.round()));
+            let events = scene.screen.take();
+            assert_eq!(events, expected.into_iter().collect::<Vec<_>>(), "{x} {y}");
+            taps += events.len();
+        }
+    }
+    assert!(taps > 3, "{taps}");
+}
+
+#[test]
+fn a_slanted_view_of_a_panel_is_tapped_in_its_place() {
+    let view = PANEL_BUTTON.replace(".onTap", ".transform(matrix: [1, 0, 1, 1, 0, 0]).onTap");
+    let mut scene = small_scene(AHEAD, &view, ".material(.unlit)");
+    for (place, tap) in [
+        ([64., 82.], Some("tap 2 2")),
+        ([100., 100.], Some("tap 20 20")),
+        ([134., 118.], Some("tap 36 38")),
+        ([84., 118.], None),
+        ([116., 82.], None),
+    ] {
+        scene.click(place);
+        assert_eq!(
+            scene.screen.take(),
+            Vec::from_iter(tap.map(String::from)),
+            "{place:?}"
+        );
+    }
+}
+
+#[test]
+fn a_slider_of_a_panel_follows_the_drag_through_the_projection() {
+    let mut scene = small_scene(
+        AHEAD,
+        "Slider(value: $value, min: 0, max: 1).frame(width: 100, height: 40)",
+        ".material(.unlit)",
+    );
+    scene.down([80., 100.]);
+    scene.drag([100., 100.]);
+    let value: f64 = scene.state("value").parse().unwrap();
+    assert!((value - 0.5).abs() <= 0.02, "{value}");
+    scene.up([100., 100.]);
+}
+
+#[test]
+fn a_layers_panel_takes_the_tap_of_its_view() {
+    let source = format!(
+        r#"Scene3D(camera: {AHEAD}) {{ Panel3D(width: 2) {{ {PANEL_BUTTON} }}.frame(width: 100, height: 100) }}.frame(width: 200, height: 200)"#
+    );
+    let mut scene = Scene {
+        screen: Screen::open(&source, surface(200., 200.)),
+        pictures: ScenePictures::default(),
+    };
+    scene.show();
+    scene.click([100., 100.]);
+    assert_eq!(scene.screen.take().len(), 1);
 }

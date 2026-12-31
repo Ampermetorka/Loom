@@ -41,87 +41,6 @@ final class ScenePanelTests: ScreenTestCase {
         return view
     }()
 
-    func testTheViewsOfAPanelAreInTheScene() throws {
-        let views = "HStack(spacing: 0) { Rect().fill(\"#ff0000\").frame(width: 50, height: 100); VStack(spacing: 0) { Rect().fill(\"#00ff00\").frame(width: 50, height: 50); Rect().fill(\"#0000ff\").frame(width: 50, height: 50) } }"
-        let screen = try open(scene(panel(views)))
-        XCTAssertEqual(try pixel(screen, 75, 100), [255, 0, 0, 255])
-        XCTAssertEqual(try pixel(screen, 125, 75), [0, 255, 0, 255])
-        XCTAssertEqual(try pixel(screen, 125, 125), [0, 0, 255, 255])
-        XCTAssertEqual(try pixel(screen, 20, 100), [0, 0, 0, 255])
-    }
-
-    func testAFadedRoundedAndTurnedViewIsDrawnLikeInTheWindow() throws {
-        let views = "ZStack { Rect().fill(\"#ffffff\").frame(width: 100, height: 100); Rect().fill(\"#ff0000\").frame(width: 40, height: 40).rotation(45).opacity(0.5) }"
-        let screen = try open(scene(panel(views, ".cornerRadius(50).clip().material(.unlit)")))
-        XCTAssertEqual(try pixel(screen, 54, 54), [0, 0, 0, 255])
-        let middle = try pixel(screen, 100, 100), corner = try pixel(screen, 120, 120)
-        XCTAssertEqual(middle[0], 255)
-        XCTAssertEqual(Int(middle[1]), 128, accuracy: 1)
-        XCTAssertEqual(Int(corner[1]), 255, accuracy: 1)
-        XCTAssertEqual(Int(try pixel(screen, 124, 100)[1]), 128, accuracy: 1)
-    }
-
-    func testAViewWithDepthIsATrapezoidInAPanel() throws {
-        func heights(_ perspective: Int) throws -> (left: Int, right: Int) {
-            let screen = try make(scene(panel("Rect().fill(\"#ff0000\").frame(width: 80, height: 60).rotation3D(45, axis: \"y\", perspective: \(perspective))")))
-            let picture = try XCTUnwrap(TestPNG.decode(pictureData(screen, ["--size", "200,200", "--scale", "1"])))
-            func height(_ x: Int) -> Int { (0..<picture.height).filter { picture.rgb(x, $0).r > 127 }.count }
-            return (height(76), height(116))
-        }
-        let flat = try heights(100_000), deep = try heights(120)
-        XCTAssertEqual(flat.left, 60, accuracy: 1)
-        XCTAssertEqual(flat.right, 60, accuracy: 1)
-        XCTAssertGreaterThan(deep.left, deep.right + 10)
-    }
-
-    func testAPanelIsDrawnAgainOnlyWhenItsViewsChange() throws {
-        let screen = try open("state on = false\nstate other = 0\nVStack { " + scene(panel("Rect().fill(on ? \"#00ff00\" : \"#ff0000\")") + "; " + panel("Rect().fill(\"#0000ff\")", ".position([5, 0, 0])"))
-            + "; Rect().frame(width: other + 1, height: 1) }")
-        XCTAssertEqual(try drawings(screen), 2)
-        XCTAssertNil(screen.clock.next)
-        screen.frame(size, scale: 1, time: 1)
-        screen.runtime.set("other", .int(5))
-        screen.frame(size, scale: 1, time: 2)
-        XCTAssertEqual(try drawings(screen), 2)
-        screen.runtime.set("on", .bool(true))
-        screen.frame(size, scale: 1, time: 3)
-        XCTAssertEqual(try drawings(screen), 3)
-        XCTAssertEqual(try pixel(screen, 100, 90), [0, 255, 0, 255])
-        XCTAssertNil(screen.clock.next)
-        XCTAssertEqual(screen.scenes?.isRunning, false)
-    }
-
-    func testAPanelFollowsAnAnimationInItsViewsToTheEnd() throws {
-        let screen = try open("state wide = false\n" + scene(panel("Rect().fill(\"#ff0000\").frame(width: wide ? 100 : 20, height: 100).animation(.linear(0.2))")))
-        XCTAssertEqual(try pixel(screen, 60, 100)[0], 0)
-        screen.runtime.set("wide", .bool(true))
-        for step in 0...20 { screen.frame(size, scale: 1, time: 1 + Double(step) / 60) }
-        XCTAssertEqual(try pixel(screen, 60, 100)[0], 255)
-        let count = try drawings(screen)
-        XCTAssertGreaterThan(count, 6)
-        for step in 0...5 { screen.frame(size, scale: 1, time: 2 + Double(step) / 60) }
-        XCTAssertEqual(try drawings(screen), count)
-    }
-
-    private let button = "Rect().fill(\"#ff0000\").frame(width: 40, height: 40).onTap { emit(\"tap\", round(x), round(y)) }"
-
-    func testATapReachesAViewThroughThePerspective() throws {
-        let camera = ".perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])"
-        let screen = try open(scene(panel("\(button)", ".rotation([0, 30, 0])"), camera: camera))
-        var taps = 0
-        for y in stride(from: 5.0, to: 200, by: 10) {
-            for x in stride(from: 5.0, to: 200, by: 10) {
-                events = []
-                screen.click(CGPoint(x: x, y: y))
-                let local = view.back(x, y).map { CGPoint(x: $0.x - 30, y: $0.y - 30) }
-                let expected = local.flatMap { $0.x >= 0 && $0.y >= 0 && $0.x < 40 && $0.y < 40 ? "tap \(Int($0.x.rounded())) \(Int($0.y.rounded()))" : nil }
-                XCTAssertEqual(events, expected.map { [$0] } ?? [], "\(x) \(y)")
-                taps += events.count
-            }
-        }
-        XCTAssertGreaterThan(taps, 3)
-    }
-
     func testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel() throws {
         let camera = ".perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])"
         let view = "Button(\"Focus\") { }.frame(width: 40, height: 40).id(\"focus\")"
@@ -240,47 +159,6 @@ final class ScenePanelTests: ScreenTestCase {
         }
     }
 
-    func testASlantedViewInAPanelIsDrawnAndTappedInItsPlace() throws {
-        let screen = try open(scene(panel(button.replacingOccurrences(of: ".onTap", with: ".transform(matrix: [1, 0, 1, 1, 0, 0]).onTap"))))
-        for (x, y, tap) in [(64.0, 82.0, "tap 2 2"), (100, 100, "tap 20 20"), (134, 118, "tap 36 38"), (84, 118, nil), (116, 82, nil)] {
-            events = []
-            screen.click(CGPoint(x: x, y: y))
-            XCTAssertEqual(events, tap.map { [$0] } ?? [], "\(x) \(y)")
-            XCTAssertEqual(try pixel(screen, Int(x), Int(y))[0], tap == nil ? 0 : 255, "\(x) \(y)")
-        }
-    }
-
-    func testTheNearestSolidPanelTakesTheTap() throws {
-        func make(_ cover: String) throws -> Screen {
-            try self.open(scene(panel(button) + "; " + panel(cover, ".position([0, 0, 1])")))
-        }
-        for (cover, expected) in [("Rect().fill(\"#ffffff\")", []), ("Rect().fill(.clear)", ["tap 20 20"])] {
-            events = []
-            let screen = try make(cover)
-            screen.click(CGPoint(x: 100, y: 100))
-            XCTAssertEqual(events, expected, cover)
-        }
-    }
-
-    func testOnlyInteractiveViewsOfAPanelKeepATapFromTheScene() throws {
-        for (look, expected) in [("", ["tap 20 20", "tap3d"]), (".hoverable(false)", ["tap3d", "tap3d"])] {
-            events = []
-            let screen = try open("on tap3d(id, x, y, z) { emit(\"tap3d\") }\n" + scene("Mesh(.box).size([4, 4, 0.2]).position([0, 0, -1]); " + panel(button, look)))
-            screen.click(CGPoint(x: 100, y: 100))
-            screen.click(CGPoint(x: 60, y: 60))
-            XCTAssertEqual(events, expected, look)
-        }
-    }
-
-    func testASliderInAPanelFollowsTheDragThroughTheProjection() throws {
-        let screen = try open("state value = 0.0\n" + scene(panel("Slider(value: $value, min: 0, max: 1).frame(width: 100, height: 40)")))
-        screen.down(CGPoint(x: 80, y: 100), button: 0, clicks: 1, modifiers: 0)
-        screen.move(CGPoint(x: 100, y: 100), held: true)
-        XCTAssertTrue(screen.awaitsFrame)
-        XCTAssertEqual(try XCTUnwrap(screen.runtime.value(of: "value")?.asDouble), 0.5, accuracy: 0.02)
-        screen.up(CGPoint(x: 100, y: 100), button: 0, clicks: 1, modifiers: 0)
-    }
-
     func testAMouseMoveOverAPanelAsksForAFrameOnlyWhenItChangesItsViews() throws {
         let views = "VStack(spacing: 0) { Rect().fill(\"#ff0000\").hoverColor(\"#00ff00\").frame(width: 100, height: 50); Rect().fill(\"#0000ff\").frame(width: 100, height: 50) }"
         let screen = try open(scene(panel(views)))
@@ -315,25 +193,6 @@ final class ScenePanelTests: ScreenTestCase {
         XCTAssertEqual(try pixel(screen, 100, 100), [255, 0, 0, 255])
     }
 
-    func testAPanelThatTradesPlacesWithAnotherIsDrawnAgain() throws {
-        let screen = try make("state first = true\n" + scene(panel("Rect().fill(\"#ff0000\")", ".visible(first).material(.unlit)") + "; " + panel("Rect().fill(\"#00ff00\")", ".visible(!first).material(.unlit)")))
-        for (time, first) in [true, false, true].enumerated() {
-            screen.runtime.set("first", .bool(first))
-            screen.frame(size, scale: 1, time: Double(time))
-            XCTAssertEqual(try pixel(screen, 100, 100), first ? [255, 0, 0, 255] : [0, 255, 0, 255])
-        }
-        XCTAssertEqual(try drawings(screen), 3)
-    }
-
-    func testOnlyTheFirstSceneHoldsPanelsAndASceneWithoutThemKeepsNone() throws {
-        let views = scene(panel("Rect().fill(\"#ff0000\")")).replacingOccurrences(of: "height: 200)", with: "height: 100)")
-        let screen = try open("VStack(spacing: 0) { \(views); \(views) }")
-        XCTAssertEqual(try drawings(screen), 1)
-        let drawn = loom_panel_draws()
-        XCTAssertNotNil(try open(scene("Mesh(.box)")).scenes)
-        XCTAssertEqual(loom_panel_draws(), drawn)
-    }
-
     func testBodiesBesideAPanelAreDrawnAsWithoutIt() throws {
         func shot(_ node: String, body: String = ".body(.soft)", links: String = ", links: 6, width: 8") throws -> Data {
             let screen = try make("""
@@ -353,16 +212,6 @@ final class ScenePanelTests: ScreenTestCase {
         XCTAssertEqual(drawn, try shot("Mesh(.box)"))
         XCTAssertNotEqual(drawn, try shot(beside, body: ""))
         XCTAssertNotEqual(drawn, try shot(beside, links: ""))
-    }
-
-    func testALayersPanelIsDrawnWithoutLightAndTakesItsTap() throws {
-        let screen = try open(scene("Panel3D(width: 2) { \(button) }.frame(width: 100, height: 100)"))
-        let drawn = try pixel(screen, 100, 100)
-        XCTAssertNotEqual(drawn, [0, 0, 0, 255])
-        let unlit = try open(scene("Panel3D(.texture, width: 2) { \(button) }.frame(width: 100, height: 100).material(.unlit).castShadow(false).receiveShadow(false)"))
-        XCTAssertEqual(drawn, try pixel(unlit, 100, 100))
-        screen.click(CGPoint(x: 100, y: 100))
-        XCTAssertEqual(events.count, 1)
     }
 
     private func projected(_ point: CGPoint) throws -> CGPoint {

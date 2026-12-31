@@ -1633,4 +1633,279 @@ ZStack(alignment: .topLeading) {{
     fn shader_input_cannot_copy_a_protected_child_even_in_a_shielded_window() {
         check_shader_planes(1, false, true);
     }
+
+    #[cfg(feature = "capture")]
+    struct PanelShot {
+        page: u64,
+        pages: super::super::DesktopPages,
+        drawn: u64,
+    }
+
+    #[cfg(feature = "capture")]
+    const SIDE: f32 = 200.;
+
+    #[cfg(feature = "capture")]
+    fn value_text(value: &str) -> Vec<u8> {
+        [&[5][..], &(value.len() as u32).to_le_bytes(), value.as_bytes()].concat()
+    }
+
+    #[cfg(feature = "capture")]
+    fn value_list(items: &[Vec<u8>]) -> Vec<u8> {
+        [&[6][..], &(items.len() as u32).to_le_bytes(), &items.concat()].concat()
+    }
+
+    #[cfg(feature = "capture")]
+    impl PanelShot {
+        fn make(source: &str) -> Self {
+            let options = loom_compiler::Options {
+                trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                resolver: None, source_id: None, lints: false, pixels: false,
+            };
+            let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+            let side = f64::from(SIDE);
+            let config = [
+                b"LPI1\x06\x04\0\0\0\x06\x08\0\0\0".to_vec(),
+                [side, side, 10., 1., 1.].iter().flat_map(|n: &f64| [vec![4], n.to_le_bytes().to_vec()].concat()).collect(),
+                [vec![3], 0_i64.to_le_bytes().to_vec(), vec![0, 3], vec![0; 8], [6, 0, 0, 0, 0].repeat(3)].concat(),
+            ]
+            .concat();
+            let drawn = panel::loom_panel_draws();
+            let page = loom_bridge::loom_page_open(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len());
+            assert_eq!(page.state, 0, "{source}");
+            Self { page: page.id, pages: Default::default(), drawn }
+        }
+
+        fn open(source: &str) -> Self {
+            let mut shot = Self::make(source);
+            shot.draw(0.);
+            shot
+        }
+
+        fn advance(&self, packet: &[u8]) {
+            let reply = loom_bridge::loom_page_advance(self.page, packet.as_ptr(), packet.len());
+            assert_eq!((reply.state, reply.reason), (0, 0));
+            loom_bridge::loom_bridge_free(reply.id);
+        }
+
+        fn send(&self, handler: &str, time: f64) {
+            let number = [&[4][..], &time.to_le_bytes()].concat();
+            let integer = [&[3][..], &1_i64.to_le_bytes()].concat();
+            let event = value_list(&[integer, value_text(handler), value_list(&[])]);
+            self.advance(&[b"LPS1LPI1".to_vec(), value_list(&[value_text("send"), number, event])].concat());
+        }
+
+        fn draw(&mut self, time: f64) {
+            self.advance(&[b"LPI0".as_slice(), &time.to_le_bytes()].concat());
+            self.pages.frame();
+            self.pages.begin_at(time);
+            let surface = super::super::Surface { width: SIDE, height: SIDE, scale: 1., effects: false };
+            self.pages.draw(self.page, surface).unwrap();
+            drop(self.pages.finish_frame(Default::default(), |_| None));
+        }
+
+        fn scene(&self) -> (usize, usize, Vec<u8>) {
+            let [count, _, width, height] = self.pages.scene_frame(self.page, 0, &mut []).unwrap();
+            assert!(count > 0);
+            let mut pixels = vec![0; width * height * 4];
+            self.pages.scene_frame(self.page, 0, &mut pixels).unwrap();
+            (width, height, pixels)
+        }
+
+        fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
+            let (width, _, pixels) = self.scene();
+            pixels.as_chunks::<4>().0[y * width + x]
+        }
+
+        fn bytes(&self) -> usize {
+            self.pages.scene_frame(self.page, 0, &mut []).unwrap()[1]
+        }
+
+        fn drawings(&self) -> u64 {
+            panel::loom_panel_draws() - self.drawn
+        }
+
+        fn moving(&self) -> bool {
+            loom_bridge::with_page_snapshot(self.page, |s| s.session.scene_moving()).unwrap()
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    impl Drop for PanelShot {
+        fn drop(&mut self) {
+            loom_bridge::loom_bridge_free(self.page);
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    fn in_scene(nodes: &str) -> String {
+        format!(r##"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000") {{ {nodes} }}.frame(width: 200, height: 200)"##)
+    }
+
+    #[cfg(feature = "capture")]
+    fn in_panel(views: &str, look: &str) -> String {
+        format!("Panel3D(.texture, width: 2) {{ {views} }}.frame(width: 100, height: 100){look}")
+    }
+
+    #[cfg(feature = "capture")]
+    const UNLIT: &str = ".material(.unlit)";
+
+    #[cfg(feature = "capture")]
+    const RED: &str = r##"Rect().fill("#ff0000")"##;
+
+    #[cfg(feature = "capture")]
+    fn close(value: u8, expected: u8) -> bool {
+        value.abs_diff(expected) <= 1
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_views_of_a_panel_are_in_the_scene() {
+        let _guard = exclusive();
+        let views = r##"HStack(spacing: 0) { Rect().fill("#ff0000").frame(width: 50, height: 100); VStack(spacing: 0) { Rect().fill("#00ff00").frame(width: 50, height: 50); Rect().fill("#0000ff").frame(width: 50, height: 50) } }"##;
+        let shot = PanelShot::open(&in_scene(&in_panel(views, UNLIT)));
+        assert_eq!(shot.pixel(75, 100), [255, 0, 0, 255]);
+        assert_eq!(shot.pixel(125, 75), [0, 255, 0, 255]);
+        assert_eq!(shot.pixel(125, 125), [0, 0, 255, 255]);
+        assert_eq!(shot.pixel(20, 100), [0, 0, 0, 255]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_faded_rounded_and_turned_view_of_a_panel_is_drawn_like_in_the_window() {
+        let _guard = exclusive();
+        let views = r##"ZStack { Rect().fill("#ffffff").frame(width: 100, height: 100); Rect().fill("#ff0000").frame(width: 40, height: 40).rotation(45).opacity(0.5) }"##;
+        let shot = PanelShot::open(&in_scene(&in_panel(views, ".cornerRadius(50).clip().material(.unlit)")));
+        assert_eq!(shot.pixel(54, 54), [0, 0, 0, 255]);
+        let (middle, corner) = (shot.pixel(100, 100), shot.pixel(120, 120));
+        assert_eq!(middle[0], 255);
+        assert!(close(middle[1], 128), "{middle:?}");
+        assert!(close(corner[1], 255), "{corner:?}");
+        assert!(close(shot.pixel(124, 100)[1], 128));
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_view_with_depth_is_a_trapezoid_in_a_panel() {
+        let _guard = exclusive();
+        let heights = |perspective: u32| {
+            let views = format!(r##"{RED}.frame(width: 80, height: 60).rotation3D(45, axis: "y", perspective: {perspective})"##);
+            let shot = PanelShot::open(&in_scene(&in_panel(&views, UNLIT)));
+            let (width, height, pixels) = shot.scene();
+            assert_eq!([width, height], [200, 200]);
+            [76, 116].map(|x| (0..height).filter(|y| pixels[(y * width + x) * 4] > 127).count())
+        };
+        let (flat, deep) = (heights(100_000), heights(120));
+        assert!(flat.iter().all(|height| height.abs_diff(60) <= 1), "{flat:?}");
+        assert!(deep[0] > deep[1] + 10, "{deep:?}");
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_panel_is_drawn_again_only_when_its_views_change() {
+        let _guard = exclusive();
+        let panels = [
+            in_panel(r##"Rect().fill(on ? "#00ff00" : "#ff0000")"##, UNLIT),
+            in_panel(r##"Rect().fill("#0000ff")"##, ".position([5, 0, 0])"),
+        ]
+        .join("; ");
+        let source = format!(
+            "state on = false\nstate other = 0\non resize() {{ other = 5 }}\non light() {{ on = true }}\nVStack {{ {}; Rect().frame(width: other + 1, height: 1) }}",
+            in_scene(&panels)
+        );
+        let mut shot = PanelShot::open(&source);
+        assert_eq!(shot.drawings(), 2);
+        assert!(!shot.moving());
+        shot.draw(1.);
+        shot.send("resize", 2.);
+        shot.draw(2.);
+        assert_eq!(shot.drawings(), 2);
+        shot.send("light", 3.);
+        shot.draw(3.);
+        assert_eq!(shot.drawings(), 3);
+        assert_eq!(shot.pixel(100, 90), [0, 255, 0, 255]);
+        assert!(!shot.moving());
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_panel_follows_an_animation_in_its_views_to_the_end() {
+        let _guard = exclusive();
+        let views = format!("{RED}.frame(width: wide ? 100 : 20, height: 100).animation(.linear(0.2))");
+        let source = format!("state wide = false\non widen() {{ wide = true }}\n{}", in_scene(&in_panel(&views, UNLIT)));
+        let mut shot = PanelShot::open(&source);
+        assert_eq!(shot.pixel(60, 100)[0], 0);
+        shot.send("widen", 0.);
+        for step in 0..=20 {
+            shot.draw(1. + f64::from(step) / 60.);
+        }
+        assert_eq!(shot.pixel(60, 100)[0], 255);
+        let count = shot.drawings();
+        assert!(count > 6, "{count}");
+        for step in 0..=5 {
+            shot.draw(2. + f64::from(step) / 60.);
+        }
+        assert_eq!(shot.drawings(), count);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_slanted_view_in_a_panel_is_drawn_in_its_place() {
+        let _guard = exclusive();
+        let views = format!("{RED}.frame(width: 40, height: 40).transform(matrix: [1, 0, 1, 1, 0, 0])");
+        let shot = PanelShot::open(&in_scene(&in_panel(&views, UNLIT)));
+        for (x, y, red) in [(64, 82, 255), (100, 100, 255), (134, 118, 255), (84, 118, 0), (116, 82, 0)] {
+            assert_eq!(shot.pixel(x, y)[0], red, "{x} {y}");
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_hidden_scene_gives_back_the_panel_pictures_and_draws_them_again() {
+        let _guard = exclusive();
+        let source = format!(
+            "state shown = true\non hide() {{ shown = false }}\non show() {{ shown = true }}\nVStack {{ {}.hidden(!shown) }}",
+            in_scene(&in_panel(RED, UNLIT))
+        );
+        let mut shot = PanelShot::open(&source);
+        assert!(shot.bytes() > 200 * 200 * 4 + 100 * 100 * 4, "{}", shot.bytes());
+        shot.send("hide", 1.);
+        shot.draw(1.);
+        let hidden = shot.pages.scene_frame(shot.page, 0, &mut []).unwrap();
+        assert!(hidden[1] < 1000, "{hidden:?}");
+        shot.send("show", 2.);
+        shot.draw(2.);
+        assert_eq!(shot.drawings(), 2);
+        assert_eq!(shot.pixel(100, 100), [255, 0, 0, 255]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_panel_that_trades_places_with_another_is_drawn_again() {
+        let _guard = exclusive();
+        let panels = [
+            in_panel(RED, ".visible(first).material(.unlit)"),
+            in_panel(r##"Rect().fill("#00ff00")"##, ".visible(!first).material(.unlit)"),
+        ]
+        .join("; ");
+        let source = format!("state first = true\non front() {{ first = true }}\non back() {{ first = false }}\n{}", in_scene(&panels));
+        let mut shot = PanelShot::make(&source);
+        for (time, first) in [true, false, true].into_iter().enumerate() {
+            shot.send(if first { "front" } else { "back" }, time as f64);
+            shot.draw(time as f64);
+            assert_eq!(shot.pixel(100, 100), if first { [255, 0, 0, 255] } else { [0, 255, 0, 255] }, "{time}");
+        }
+        assert_eq!(shot.drawings(), 3);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_layers_panel_is_drawn_without_light() {
+        let _guard = exclusive();
+        let button = format!("{RED}.frame(width: 40, height: 40)");
+        let layers = PanelShot::open(&in_scene(&format!("Panel3D(width: 2) {{ {button} }}.frame(width: 100, height: 100)")));
+        let drawn = layers.pixel(100, 100);
+        assert_ne!(drawn, [0, 0, 0, 255]);
+        let unlit = PanelShot::open(&in_scene(&in_panel(&button, ".material(.unlit).castShadow(false).receiveShadow(false)")));
+        assert_eq!(drawn, unlit.pixel(100, 100));
+    }
 }

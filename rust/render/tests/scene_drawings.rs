@@ -42,6 +42,10 @@ struct Stage {
 
 impl Stage {
     fn new(source: &str) -> Self {
+        Self::sized(source, 100., 100.)
+    }
+
+    fn sized(source: &str, width: f64, height: f64) -> Self {
         let options = Options {
             trust: loom_compiler::Trust::App,
             prelude: None,
@@ -52,7 +56,7 @@ impl Stage {
             pixels: false,
         };
         let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap().leak();
-        let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+        let surface = Surface { viewport: Size { width, height }, ..Surface::default() };
         let page = Page::open_owned(document, Trust::App, &[], &[], surface, &mut Host).unwrap();
         Self { page, scenes: ScenePictures::default(), surface }
     }
@@ -66,6 +70,11 @@ impl Stage {
     fn drawn(mut self) -> Self {
         assert!(self.draw());
         self
+    }
+
+    fn large(&mut self) -> Vec<u8> {
+        self.scenes.prepare_frame(&self.page.snapshot().unwrap(), 2., true).unwrap();
+        self.pixels()
     }
 
     fn draw(&mut self) -> bool {
@@ -1137,4 +1146,136 @@ Scene3D({VIEW}, shadows: false, paused: true) {{ Mesh(.box).scale([3.2, 3.2, 1])
         .filter(|(a, b)| a != b)
         .count();
     assert_eq!(other, 0);
+}
+
+fn twice(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
+    pixels[(y * 200 + x) * 4..][..4].try_into().unwrap()
+}
+
+#[test]
+fn the_example_shows_a_lit_red_box_in_the_middle() {
+    let source = seen(
+        r##"camera: .perspective(position: [0, 2, 5]), background: "#a8dcff""##,
+        r##"Light(.ambient, intensity: 0.5); Light(.directional, direction: [-0.4, -1, -0.5]); Mesh(.box).color("#e5484d")"##,
+    );
+    let shot = Stage::new(&source).large();
+    assert_eq!(shot.len(), 200 * 200 * 4);
+    let (front, top) = (twice(&shot, 100, 110), twice(&shot, 100, 80));
+    assert_eq!(front[3], 255);
+    assert!(front[0] > 60 && u16::from(front[0]) > u16::from(front[1]) * 2, "{front:?}");
+    assert!(u16::from(front[0]) > u16::from(front[2]) * 2, "{front:?}");
+    assert!(top[0] > front[0], "{top:?} {front:?}");
+    for (x, y) in [(20, 20), (180, 20), (20, 180), (180, 180)] {
+        assert_eq!(twice(&shot, x, y), [168, 220, 255, 255]);
+    }
+}
+
+#[test]
+fn a_lit_box_is_in_the_shot_at_its_place_and_in_its_color() {
+    let source = seen(
+        r##"camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#a8dcff""##,
+        r##"Light(.ambient, intensity: 0.5); Light(.directional, intensity: 0.5, direction: [0, 0, -1]); Mesh(.box).size(2).color("#e5484d")"##,
+    );
+    let shot = Stage::new(&source).large();
+    for y in 0..200 {
+        for x in 0..200 {
+            let inside = (50..150).contains(&x) && (50..150).contains(&y);
+            let expected = if inside { [0xce, 0x41, 0x45, 255] } else { [0xa8, 0xdc, 0xff, 255] };
+            assert_eq!(twice(&shot, x, y), expected, "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn a_moving_node_is_drawn_at_its_place_after_a_wait() {
+    let waited = |nodes: &str, seconds| {
+        let mut stage = Stage::new(&scene(nodes)).drawn();
+        let first = stage.pixels();
+        stage.step(seconds);
+        stage.pixels() != first
+    };
+    assert!(!waited(r##"Mesh(.box).material(.unlit("#ff0000"))"##, 0.05));
+    assert!(waited(r##"Mesh(.box).move([1, 0, 0]).material(.unlit("#ff0000"))"##, 0.05));
+    let slow = [r##"Mesh(.sphere).move([1, 0, 0]).material(.unlit("#ff0000"))"##; 6].join("; ");
+    assert!(waited(&slow, 0.02));
+}
+
+#[test]
+fn a_shot_does_not_depend_on_how_long_a_scene_takes_to_draw() {
+    let source = scene(r##"Mesh(.box).position([0, 1.5, 0]).body3d(.dynamic).material(.unlit("#ff0000"))"##);
+    let shot = |draw_seconds| {
+        let mut stage = Stage::new(&source);
+        stage.scenes.draw_seconds = Some(draw_seconds);
+        assert!(stage.draw());
+        let first = stage.pixels();
+        for _ in 0..24 {
+            stage.step(0.0167);
+        }
+        (first, stage.pixels())
+    };
+    let (first, fast) = shot(0.001);
+    assert_ne!(first, fast);
+    assert_eq!(shot(0.4).1, fast);
+}
+
+#[test]
+fn a_removed_or_hidden_scene_releases_its_buffers() {
+    let running = scene("Mesh(.box).spin([0, 90, 0])");
+    for source in [format!("if shown {{ {running} }}"), format!("{running}.hidden(!shown)")] {
+        let mut stage = Stage::new(&format!("state shown = true\nVStack {{ {source} }}"));
+        stage.large();
+        assert!(stage.scenes.raster_bytes() > 200 * 200 * 4);
+        assert_eq!(stage.scenes.images().len(), 1);
+        assert!(stage.moves());
+        for (shown, images) in [(false, 0), (true, 1)] {
+            stage.surface.now += 0.1;
+            let event = Event::Set(SlotId(0), Input::Bool(shown));
+            stage.page.step(&[event], &[], stage.surface, &mut Host).unwrap();
+            stage.scenes.prepare_frame(&stage.page.snapshot().unwrap(), 2., true).unwrap();
+            assert_eq!(stage.scenes.images().len(), images);
+            if !shown {
+                assert!(stage.scenes.raster_bytes() < 1000);
+                assert!(!stage.moves());
+            }
+        }
+    }
+}
+
+#[test]
+fn glyph_grass_draws_around_a_hole_and_only_runs_while_swaying() {
+    let source = r##"
+state holes = [[0, 0, 3.5]]
+state breeze = 0
+state stopped = false
+Scene3D(camera: .perspective(fov: 40, position: [0, 6, 9], target: [0, 0, 0]), background: "#000000", shadows: false, paused: stopped) {
+    Light(.ambient, intensity: 0.6)
+    Light(.directional, intensity: 0.8, direction: [-0.3, -1, -0.4])
+    GlyphGrass(area: [14, 14], density: 30, colors: ["#30ff60"], height: 0.5, patches: 0, sway: breeze, holes: holes)
+}.frame(width: 240, height: 180)
+"##;
+    let mut stage = Stage::sized(source, 240., 180.);
+    stage.scenes.glyph_mask = Some(whole);
+    let green = |pixels: &[u8], y: usize, radius: usize| {
+        assert_eq!(pixels.len(), 480 * 360 * 4);
+        (y - radius..y + radius)
+            .flat_map(|row| (240 - radius..240 + radius).map(move |x| (row * 480 + x) * 4))
+            .filter(|&i| pixels[i + 1] > 60 && u16::from(pixels[i + 1]) > u16::from(pixels[i]) + 40)
+            .count()
+    };
+    let first = stage.large();
+    assert!(green(&first, 81, 20) > 120, "{}", green(&first, 81, 20));
+    assert!(green(&first, 190, 12) < 10, "{}", green(&first, 190, 12));
+    assert!(!stage.moves());
+    let step = |stage: &mut Stage, event| {
+        stage.surface.now += 0.05;
+        stage.page.step(&[event], &[], stage.surface, &mut Host).unwrap();
+        stage.large()
+    };
+    let cleared = step(&mut stage, Event::Set(SlotId(0), Input::List(&[])));
+    assert!(green(&cleared, 190, 12) > 40, "{}", green(&cleared, 190, 12));
+    assert!(!stage.moves());
+    step(&mut stage, Event::Set(SlotId(1), Input::Int(1)));
+    assert!(stage.moves());
+    step(&mut stage, Event::Set(SlotId(2), Input::Bool(true)));
+    assert!(!stage.moves());
 }

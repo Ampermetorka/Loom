@@ -15321,3 +15321,104 @@ fn software_chart_draws_the_prepared_plot_and_labels() {
 mod checkmark;
 #[path = "runtime/pie_chart.rs"]
 mod pie_chart;
+
+#[test]
+fn ticks_run_before_the_frame_is_laid_out() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+
+    let bytes = drawing_document(r#"
+state total = 0.0
+on tick(dt) { total += dt }
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh(.box) }.frame(width: 200, height: 200)
+"#);
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+    for now in [0., 0.05, 0.1] {
+        let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        scenes.prepare(&frame, 1.).unwrap();
+    }
+    let frame = page.snapshot().unwrap();
+    let total = frame.session.values().double(frame.session.state()[0]).unwrap();
+    assert!((total - 0.1).abs() <= 0.001, "{total}");
+}
+
+#[test]
+fn a_scene_that_is_slow_to_draw_ticks_less_often() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+
+    let bytes = drawing_document(r#"
+state ticks = 0
+on tick(dt) { ticks += 1 }
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) { Mesh(.box) }.frame(width: 200, height: 200)
+"#);
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    for (seconds, ticks) in [(0.001, "60"), (0.02, "20"), (2., "0")] {
+        let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
+        let mut scenes = ScenePictures::default();
+        scenes.draw_seconds = Some(seconds);
+        scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+        for step in 1..=60 {
+            let now = f64::from(step) / 60.;
+            let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Lines).unwrap();
+            scenes.prepare(&frame, 1.).unwrap();
+        }
+        let frame = page.snapshot().unwrap();
+        let value = frame.session.state()[0];
+        assert_eq!(frame.session.values().text(value).unwrap(), ticks, "{seconds}");
+    }
+}
+
+fn timed_scene(nodes: &str, page: &str) -> Vec<u8> {
+    drawing_document(&format!(
+        "{page}\nScene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) {{ {nodes} }}.frame(width: 200, height: 200)"
+    ))
+}
+
+#[test]
+fn a_slow_scene_spends_at_most_half_of_the_time_drawing() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+
+    let bytes = timed_scene("Mesh(.box).spin([0, 0, 90])", "");
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    let rate = |milliseconds: f64| {
+        let page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
+        let frame = page.snapshot().unwrap();
+        let mut scenes = ScenePictures::default();
+        scenes.draw_seconds = Some(milliseconds / 1000.);
+        scenes.prepare(&frame, 1.).unwrap();
+        1. / scenes.step(&frame, 0, 0.).unwrap()
+    };
+    assert_eq!(rate(1.), 60.);
+    assert_eq!(rate(20.), 20.);
+    for milliseconds in [60., 300., 700., 2500.] {
+        let rate = rate(milliseconds);
+        assert!(rate > 0. && rate * milliseconds <= 500.000001, "{milliseconds} {rate}");
+    }
+}
+
+#[test]
+fn a_scene_that_comes_to_rest_stops_its_own_ticks() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+
+    let bytes = timed_scene("Mesh(.box).position([x, 0, 0]).animation(0.2)", "state x = 0.0");
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Lines).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes.draw_seconds = Some(0.001);
+    scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+    let change = [Event::Set(SlotId(0), Input::Double(1.))];
+    let frame = page.step(&change, &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+    scenes.prepare(&frame, 1.).unwrap();
+    assert_eq!(scenes.step(&frame, 0, 1.05), Some(1. / 60.));
+    let mut wait = None;
+    for tick in 2..=9 {
+        wait = scenes.step(&frame, 0, 1. + f64::from(tick) * 0.05);
+    }
+    assert_eq!(wait, Some(f64::INFINITY));
+}
