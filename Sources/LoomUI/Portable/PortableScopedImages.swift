@@ -25,7 +25,9 @@ extension LoomScopedImageCache {
     private static let anchorLock = NSLock()
     private static var anchored: [ObjectIdentifier: Anchored] = [:]
 
-    func isSolelyOwned(_ key: Int) -> Bool { book.isUnique(key) }
+    func ownerCount(_ slot: Int) -> Int {
+        isKnownUniquelyReferenced(&pictures[slot]!.image) ? 1 : .max
+    }
 
     static func displayScope(for host: LoomHost) -> LoomImageDisplayScope? {
         reapDisplayScopes()

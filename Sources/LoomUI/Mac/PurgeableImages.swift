@@ -117,29 +117,28 @@ extension LoomScopedImageCache {
 
     static func reapDisplayScopes() {}
 
-    func isSolelyOwned(_ key: Int) -> Bool {
-        Self.imageRetainCount(book.entries, key) <= Self.soleOwnerRetainCount + book.shares(key) - 1
+    func ownerCount(_ slot: Int) -> Int {
+        let count = Self.imageRetainCount(pictures, slot)
+        return count == .max ? count : max(1, count - Self.soleOwnerRetainCount + 1)
     }
 
     @inline(never)
-    private static func imageRetainCount(_ entries: [Int: Book.Entry], _ key: Int) -> Int {
-        guard let image = entries[key]?.image else { return Int.max }
+    private static func imageRetainCount(_ entries: [Picture?], _ slot: Int) -> Int {
+        guard let image = entries[slot]?.image else { return Int.max }
         return CFGetRetainCount(image)
     }
 
     private static let soleOwnerRetainCount: Int = {
-        let entries = probeBook().entries
+        let entries = probePictures()
         return entries.isEmpty ? 0 : imageRetainCount(entries, 0)
     }()
 
     @inline(never)
-    private static func probeBook() -> Book {
-        var book = Book(policy: LoomScopedImagePolicy(countLimit: 1, byteLimit: 1, volatileByteLimit: nil, idleTimeout: .infinity, closedScopeGrace: 0, volatileAfter: .infinity, sweepInterval: 0))
+    private static func probePictures() -> [Picture?] {
         guard let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue), let image = context.makeImage() else {
-            return book
+            return []
         }
-        _ = book.insert(image, extra: nil, cost: 0, for: 0, now: 0)
-        return book
+        return [Picture(image: image, sample: nil)]
     }
 
     static func displayScope(for host: LoomHost) -> LoomImageDisplayScope? {

@@ -8,20 +8,37 @@ typedef struct {
 } LoomImageStoragePolicy;
 
 typedef struct {
-    bool expired, overLimit, evictable, leavesFirst;
-} LoomImageRemoval;
+    LoomBridgeAnswer index;
+    intptr_t volatileByteLimit;
+} LoomImageStorage;
 
 typedef struct {
-    double earliest, delay;
-    bool mayPark, idle;
-} LoomImageTiming;
+    size_t image;
+    intptr_t cost;
+    bool sample;
+} LoomImageResident;
 
-intptr_t loom_image_volatile_limit(intptr_t bytes);
-LoomImageRemoval loom_image_expired(LoomImageStoragePolicy policy, double used, bool orphaned, double closed, double now,
-    intptr_t count, intptr_t cost, intptr_t parked, bool resident, bool otherOrphaned, double otherUsed);
-LoomImageTiming loom_image_due(LoomImageStoragePolicy policy, double earliest, double used, bool orphaned, double closed,
-    bool purged, bool parks, double now, bool sample, bool rejected);
-bool loom_image_keeps_timer(bool scheduled, double time, double target);
-uint8_t loom_image_scope_exit(LoomImageStoragePolicy policy, intptr_t remaining);
+typedef struct {
+    size_t owners;
+    uint64_t generation;
+    double used;
+    bool storable, purged, prepared, rejected, park, release;
+} LoomImageProbe;
+
+typedef struct {
+    size_t slot, removed, count, parkedCount, capacity;
+    intptr_t resident, parked, freed;
+    double delay;
+    bool keepTimer, found, orphaned;
+} LoomImageChange;
+
+LoomImageStorage loom_image_volatile_limit(LoomImageStoragePolicy policy, bool automatic);
+LoomImageChange loom_image_expired(uint64_t cache, double now, bool pressure, bool finishing,
+    LoomImageProbe *_Nullable probes, size_t count);
+size_t loom_image_due(uint64_t cache, intptr_t key, bool touch, double now);
+LoomImageChange loom_image_keeps_timer(uint64_t cache, intptr_t key, LoomImageResident picture, bool restoring,
+    double now, double wall, double scheduled, size_t *_Nullable removed, size_t capacity);
+LoomImageChange loom_image_scope_exit(uint64_t cache, intptr_t scope, size_t image, double now,
+    size_t *_Nullable removed, size_t capacity);
 size_t loom_image_regions(intptr_t *_Nullable lengths, size_t count, intptr_t limit);
 #endif

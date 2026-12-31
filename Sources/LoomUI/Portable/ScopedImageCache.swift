@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -14,20 +15,25 @@ public final class LoomImageDisplayScope {
 }
 
 public final class LoomScopedImageCache {
-    typealias Book = LoomScopedImageBook<LoomPixelImage, LoomPurgeableImages, LoomSampleBuffer?>
-
-    private struct VolatileCandidate {
-        let key: Int
-        let generation: Int
-        let lastUsed: TimeInterval
-        let image: LoomPixelImage
+    struct Picture {
+        var image: LoomPixelImage?
+        let sample: LoomSampleBuffer?
+        var store: LoomPurgeableImages?
+        var slice = 0
     }
 
-    private struct PreparedStore {
-        let key: Int
-        let generation: Int
-        let lastUsed: TimeInterval
-        let store: LoomPurgeableImages
+    private struct Candidate {
+        let slot: Int
+        let image: LoomPixelImage
+        let generation: UInt64
+        let used: TimeInterval
+    }
+
+    private struct Prepared {
+        let slot: Int
+        let generation: UInt64
+        let used: TimeInterval
+        let store: LoomPurgeableImages?
         let slice: Int
     }
 
@@ -50,17 +56,24 @@ public final class LoomScopedImageCache {
     private let clock: () -> TimeInterval
 
     private let lock = NSLock()
-    var book: Book
+    private let policy: LoomImageStoragePolicy
+    private var index: UInt64
+    private var totals = LoomImageChange()
+    private var removed = [0]
+    var pictures: [Picture?] = []
     private var sweepTimer: DispatchSourceTimer?
     private var sweepScheduledAt: TimeInterval?
     private let sweepQueue = DispatchQueue(label: "loom.scopedImageCache.sweep", qos: .utility)
 
     public init(countLimit: Int, byteLimit: Int, volatileByteLimit: Int? = nil, idleTimeout: TimeInterval, closedScopeGrace: TimeInterval, volatileAfter: TimeInterval = .infinity, sweepInterval: TimeInterval = 60, clock: @escaping () -> TimeInterval = LoomScopedImageCache.wallClock) {
-        let policy = LoomScopedImagePolicy(countLimit: countLimit, byteLimit: byteLimit, volatileByteLimit: volatileByteLimit, idleTimeout: idleTimeout, closedScopeGrace: closedScopeGrace, volatileAfter: volatileAfter, sweepInterval: sweepInterval)
-        book = Book(policy: policy)
+        var policy = LoomImageStoragePolicy(countLimit: countLimit, byteLimit: byteLimit, volatileByteLimit: volatileByteLimit ?? 0, idleTimeout: idleTimeout, closedScopeGrace: closedScopeGrace, volatileAfter: volatileAfter, sweepInterval: sweepInterval)
+        let storage = loom_image_volatile_limit(policy, volatileByteLimit == nil)
+        policy.volatileByteLimit = storage.volatileByteLimit
+        self.policy = policy
+        index = storage.index.id
         self.countLimit = countLimit
         self.byteLimit = byteLimit
-        self.volatileByteLimit = policy.volatileByteLimit
+        self.volatileByteLimit = storage.volatileByteLimit
         self.idleTimeout = idleTimeout
         self.closedScopeGrace = closedScopeGrace
         self.volatileAfter = volatileAfter
@@ -70,279 +83,257 @@ public final class LoomScopedImageCache {
 
     deinit {
         sweepTimer?.cancel()
+        _ = loom_bridge_free(index)
     }
 
     public func setImage(_ image: LoomPixelImage, sampleBuffer: LoomSampleBuffer?, forKey key: Int) {
-        let cost = image.bytesPerRow * image.height
         lock.lock()
-        var released = book.insert(image, extra: sampleBuffer, cost: cost, for: key, now: clock())
-        ensureSweepTimer(forDelay: min(idleTimeout, volatileAfter))
+        let released = write(Picture(image: image, sample: sampleBuffer), key: key)
         lock.unlock()
-
-        released.removeAll()
+        withExtendedLifetime(released) {}
     }
 
     public func image(forKey key: Int) -> (LoomPixelImage, LoomSampleBuffer?)? {
         lock.lock()
-        guard let entry = book.entries[key] else {
+        let slot = loom_image_due(index, key, true, clock())
+        guard slot != 0, let picture = pictures[slot - 1] else {
             lock.unlock()
             return nil
         }
-        if let image = entry.image {
-            book.use(key, now: clock())
+        if let image = picture.image {
             lock.unlock()
-            return (image, entry.extra)
+            return (image, picture.sample)
         }
-        if let image = entry.store?.makeImage(slice: entry.storeSlice) {
-            var released = book.restore(key, as: image, now: clock())
-            ensureSweepTimer(forDelay: min(idleTimeout, volatileAfter))
-            lock.unlock()
-            released.removeAll()
-            return (image, entry.extra)
-        }
-        let removed = book.remove(key)
-        if book.isEmpty {
-            stopSweepTimer()
-        }
+        let image = picture.store?.makeImage(slice: picture.slice)
+        let released = write(image.map { Picture(image: $0, sample: picture.sample) }, key: key, restoring: image != nil)
         lock.unlock()
-        withExtendedLifetime(removed) {}
-        return nil
+        withExtendedLifetime((picture, released)) {}
+        return image.map { ($0, picture.sample) }
     }
 
     public func removeImage(forKey key: Int) {
         lock.lock()
-        let removed = book.remove(key)
-        if book.isEmpty {
-            stopSweepTimer()
-        }
+        let released = write(nil, key: key)
         lock.unlock()
-        _ = removed
+        withExtendedLifetime(released) {}
+    }
+
+    private func write(_ value: Picture?, key: Int, restoring: Bool = false) -> [Picture] {
+        let wall = Self.wallClock()
+        let resident = value?.image.map {
+            LoomImageResident(image: Int(bitPattern: ObjectIdentifier($0)), cost: $0.bytesPerRow * $0.height, sample: value?.sample != nil)
+        } ?? LoomImageResident()
+        totals = loom_image_keeps_timer(index, key, resident, restoring, value == nil ? 0 : clock(), wall, sweepScheduledAt ?? .infinity, &removed, removed.count)
+        let released = collectRemoved()
+        if pictures.count < totals.capacity {
+            pictures.append(nil)
+            removed.append(0)
+        }
+        if totals.slot != 0 { pictures[totals.slot - 1] = value }
+        if totals.count == 0 {
+            stopSweepTimer()
+        } else if value != nil, totals.delay.isFinite, !totals.keepTimer {
+            armSweepTimer(delay: totals.delay, targetWall: wall + totals.delay)
+        }
+        return released
+    }
+
+    private func collectRemoved() -> [Picture] {
+        var released: [Picture] = []
+        for slot in removed.prefix(totals.removed) {
+            if let picture = pictures[slot] { released.append(picture) }
+            pictures[slot] = nil
+        }
+        return released
     }
 
     public func removeAll() {
         lock.lock()
-        let removed = book.removeAll()
+        let old = index, released = pictures
+        index = loom_image_volatile_limit(policy, false).index.id
+        pictures = []
+        removed = [0]
+        totals = LoomImageChange()
         stopSweepTimer()
         lock.unlock()
-        _ = removed
-    }
-
-    @discardableResult
-    public func removeUnused() -> Int {
-        var released: [Book.Entry] = []
-        var candidates: [VolatileCandidate] = []
-        var bytes = 0
-        lock.lock()
-        var unused: [Int] = []
-        for key in Array(book.entries.keys) where isSolelyOwned(key) {
-            guard let entry = book.entries[key], let image = entry.image else {
-                continue
-            }
-            if entry.cost >= LoomScopedImageCache.volatileMinimumCost, parksWhenIdle(entry) {
-                candidates.append(VolatileCandidate(key: key, generation: entry.generation, lastUsed: entry.lastUsed, image: image))
-            } else {
-                unused.append(key)
-            }
-        }
-        for key in unused {
-            if let entry = book.remove(key) {
-                bytes += entry.cost
-                released.append(entry)
-            }
-        }
-        if book.isEmpty {
-            stopSweepTimer()
-        } else if candidates.isEmpty {
-            rescheduleSweepTimer(now: clock())
-        }
-        lock.unlock()
-        finish(&released, candidates: &candidates)
-        return bytes
+        _ = loom_bridge_free(old)
+        withExtendedLifetime(released) {}
     }
 
     var count: Int {
         lock.lock()
         defer { lock.unlock() }
-        return book.entries.count
+        return totals.count
     }
 
     var cost: Int {
         lock.lock()
         defer { lock.unlock() }
-        return book.residentCost + book.parkedCost
+        return totals.resident + totals.parked
     }
 
     var residentCost: Int {
         lock.lock()
         defer { lock.unlock() }
-        return book.residentCost
+        return totals.resident
     }
 
     var volatileCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return book.entries.values.filter { $0.image == nil }.count
+        return totals.parkedCount
     }
 
     var volatileRegionCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return Set(book.entries.values.compactMap { $0.image == nil ? $0.store.map(ObjectIdentifier.init) : nil }).count
+        return Set(pictures.compactMap { $0?.store.map(ObjectIdentifier.init) }).count
     }
 
     func isVolatile(forKey key: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return book.entries[key]?.image == nil && book.entries[key]?.store != nil
+        let slot = loom_image_due(index, key, false, 0)
+        return slot != 0 && pictures[slot - 1]?.store != nil
     }
 
     func simulatePurge(forKey key: Int) {
         lock.lock()
-        let store = book.entries[key]?.store
+        let slot = loom_image_due(index, key, false, 0)
+        let store = slot == 0 ? nil : pictures[slot - 1]?.store
         lock.unlock()
         store?.simulatePurge()
     }
 
-    private func parksWhenIdle(_ entry: Book.Entry) -> Bool {
-        guard let image = entry.image else {
-            return false
-        }
-        return book.policy.timing(hasSampleBuffer: entry.extra != nil, rejected: entry.isParkRejected).mayPark && LoomPurgeableImages.canStore(image)
-    }
+    @discardableResult
+    public func removeUnused() -> Int { sweep(pressure: true) }
 
     func sweep() {
-        LoomScopedImageCache.reapDisplayScopes()
-        let now = clock()
-        var candidates: [VolatileCandidate] = []
+        Self.reapDisplayScopes()
+        _ = sweep(pressure: false)
+    }
 
+    private func observations() -> [LoomImageProbe] {
+        var probes = [LoomImageProbe](repeating: LoomImageProbe(), count: pictures.count)
+        for slot in pictures.indices where pictures[slot] != nil {
+            probes[slot].owners = ownerCount(slot)
+            probes[slot].storable = volatileAfter.isFinite && pictures[slot]?.image.map(LoomPurgeableImages.canStore) == true
+            probes[slot].purged = pictures[slot]?.store?.isPurged == true
+        }
+        return probes
+    }
+
+    private func sweep(pressure: Bool) -> Int {
+        var released: [Picture] = []
+        var candidates: [Candidate] = []
+        let now = clock()
         lock.lock()
-        if let scheduled = sweepScheduledAt, scheduled <= LoomScopedImageCache.wallClock() {
+        let cache = index
+        if !pressure, let scheduled = sweepScheduledAt, scheduled <= Self.wallClock() {
             sweepScheduledAt = nil
         }
-        var released = book.removeExpired(now: now, isPurged: \.isPurged)
-        if volatileAfter.isFinite {
-            for key in Array(book.entries.keys) where isSolelyOwned(key) {
-                guard let entry = book.entries[key], let image = entry.image, book.policy.timing(lastUsed: entry.lastUsed, now: now).idle, parksWhenIdle(entry) else {
-                    continue
-                }
-                candidates.append(VolatileCandidate(key: key, generation: entry.generation, lastUsed: entry.lastUsed, image: image))
+        var probes = observations()
+        totals = loom_image_expired(index, now, pressure, false, &probes, probes.count)
+        let bytes = totals.freed
+        for (slot, probe) in probes.enumerated() {
+            if probe.release, let picture = pictures[slot] {
+                released.append(picture)
+                pictures[slot] = nil
+            } else if probe.park, let image = pictures[slot]?.image {
+                candidates.append(Candidate(slot: slot, image: image, generation: probe.generation, used: probe.used))
             }
         }
-        if book.isEmpty {
-            stopSweepTimer()
-        } else if candidates.isEmpty {
-            rescheduleSweepTimer(now: now)
-        }
+        if candidates.isEmpty { rescheduleSweepTimer() }
         lock.unlock()
-        finish(&released, candidates: &candidates)
-    }
-
-    private func finish(_ released: inout [Book.Entry], candidates: inout [VolatileCandidate]) {
         released.removeAll()
-        if !candidates.isEmpty {
-            makeVolatile(&candidates)
-        }
+        if !candidates.isEmpty { makeVolatile(&candidates, cache: cache) }
+        return bytes
     }
 
-    private func makeVolatile(_ candidates: inout [VolatileCandidate]) {
-        var prepared: [PreparedStore] = []
-        var rejected: [(key: Int, generation: Int)] = []
-        var small: [(candidate: VolatileCandidate, data: Data)] = []
+    private func makeVolatile(_ candidates: inout [Candidate], cache: UInt64) {
+        var prepared: [Prepared] = []
+        var small: [(candidate: Candidate, data: Data)] = []
+        func record(_ candidate: Candidate, store: LoomPurgeableImages?, slice: Int = 0) {
+            prepared.append(Prepared(slot: candidate.slot, generation: candidate.generation, used: candidate.used, store: store, slice: slice))
+        }
         for candidate in candidates {
             guard let data = LoomPurgeableImages.pixelData(candidate.image) else {
-                rejected.append((candidate.key, candidate.generation))
+                record(candidate, store: nil)
                 continue
             }
-            if candidate.image.bytesPerRow * candidate.image.height < LoomScopedImageCache.volatileMinimumCost {
+            if candidate.image.bytesPerRow * candidate.image.height < Self.volatileMinimumCost {
                 small.append((candidate, data))
-            } else if let store = LoomPurgeableImages(copying: [(candidate.image, data)]) {
-                prepared.append(PreparedStore(key: candidate.key, generation: candidate.generation, lastUsed: candidate.lastUsed, store: store, slice: 0))
             } else {
-                rejected.append((candidate.key, candidate.generation))
+                record(candidate, store: LoomPurgeableImages(copying: [(candidate.image, data)]))
             }
         }
         candidates.removeAll()
-        for region in LoomImageRegions.pack(small.map { $0.candidate.image.bytesPerRow * $0.candidate.image.height }, limit: LoomPurgeableImages.sharedRegionLimit) {
-            let batch = small[region]
-            if let store = LoomPurgeableImages(copying: batch.map { ($0.candidate.image, $0.data) }) {
-                for (slice, item) in batch.enumerated() {
-                    prepared.append(PreparedStore(key: item.candidate.key, generation: item.candidate.generation, lastUsed: item.candidate.lastUsed, store: store, slice: slice))
-                }
-            } else {
-                rejected.append(contentsOf: batch.map { ($0.candidate.key, $0.candidate.generation) })
+        if !small.isEmpty {
+            var ends = small.map { $0.candidate.image.bytesPerRow * $0.candidate.image.height }
+            let count = loom_image_regions(&ends, ends.count, LoomPurgeableImages.sharedRegionLimit)
+            var start = 0
+            for end in ends.prefix(count) {
+                let batch = small[start..<end]
+                let store = LoomPurgeableImages(copying: batch.map { ($0.candidate.image, $0.data) })
+                for (slice, item) in batch.enumerated() { record(item.candidate, store: store, slice: slice) }
+                start = end
             }
         }
         small.removeAll()
 
-        var dropped: [LoomPixelImage] = []
+        var released: [Picture] = []
         lock.lock()
-        for item in rejected {
-            book.rejectParking(item.key, generation: item.generation)
+        guard cache == index else { return lock.unlock() }
+        var probes = observations()
+        for item in prepared {
+            probes[item.slot].generation = item.generation
+            probes[item.slot].used = item.used
+            probes[item.slot].prepared = item.store != nil
+            probes[item.slot].rejected = item.store == nil
         }
-        for item in prepared where book.mayPark(item.key, generation: item.generation, lastUsed: item.lastUsed) && isSolelyOwned(item.key) {
-            if let image = book.park(item.key, in: item.store, slice: item.slice) {
-                dropped.append(image)
-            }
+        totals = loom_image_expired(index, clock(), false, true, &probes, probes.count)
+        for item in prepared where probes[item.slot].park && !probes[item.slot].release {
+            if let picture = pictures[item.slot] { released.append(picture) }
+            pictures[item.slot] = Picture(image: nil, sample: nil, store: item.store, slice: item.slice)
         }
-        let evicted = book.evict()
-        rescheduleSweepTimer(now: clock())
+        for slot in probes.indices where probes[slot].release {
+            if let picture = pictures[slot] { released.append(picture) }
+            pictures[slot] = nil
+        }
+        rescheduleSweepTimer()
         lock.unlock()
-
-        withExtendedLifetime(evicted) {}
-        dropped.removeAll()
-        prepared.removeAll()
+        withExtendedLifetime((released, prepared)) {}
     }
 
     private func contains(_ image: LoomPixelImage) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return book.contains(image)
+        return loom_image_scope_exit(index, 0, Int(bitPattern: ObjectIdentifier(image)), 0, nil, 0).found
     }
 
     private func attach(_ image: LoomPixelImage, to scope: Int) {
         lock.lock()
-        book.attach(image, to: scope, now: clock())
+        _ = loom_image_scope_exit(index, scope, Int(bitPattern: ObjectIdentifier(image)), clock(), nil, 0)
         lock.unlock()
     }
 
     private func closeScope(_ scope: Int) {
         lock.lock()
-        var (released, orphaned) = book.close(scope: scope, now: clock())
-        if book.isEmpty {
-            stopSweepTimer()
-        }
+        totals = loom_image_scope_exit(index, scope, 0, clock(), &removed, removed.count)
+        let released = collectRemoved(), orphaned = totals.orphaned
+        if totals.count == 0 { stopSweepTimer() }
         lock.unlock()
-
         if orphaned {
             sweepQueue.asyncAfter(deadline: .now() + closedScopeGrace) { [weak self] in
                 self?.sweep()
             }
         }
-        released.removeAll()
+        withExtendedLifetime(released) {}
     }
 
-    private func ensureSweepTimer(forDelay candidateDelay: TimeInterval) {
-        guard !book.isEmpty else {
-            stopSweepTimer()
-            return
-        }
-        guard candidateDelay.isFinite else {
-            return
-        }
-        let delay = book.policy.timing(candidateDelay).delay
-        let targetWall = LoomScopedImageCache.wallClock() + delay
-        if book.policy.keepsTimer(scheduledAt: sweepTimer == nil ? nil : sweepScheduledAt, target: targetWall) {
-            return
-        }
-        armSweepTimer(delay: delay, targetWall: targetWall)
-    }
-
-    private func rescheduleSweepTimer(now: TimeInterval) {
-        guard let delay = book.nextSweepDelay(now: now, isPurged: \.isPurged, canPark: parksWhenIdle) else {
-            stopSweepTimer()
-            return
-        }
-        armSweepTimer(delay: delay, targetWall: LoomScopedImageCache.wallClock() + delay)
+    private func rescheduleSweepTimer() {
+        guard totals.delay.isFinite else { return stopSweepTimer() }
+        armSweepTimer(delay: totals.delay, targetWall: Self.wallClock() + totals.delay)
     }
 
     private func armSweepTimer(delay: TimeInterval, targetWall: TimeInterval) {
