@@ -51,7 +51,7 @@ impl Reply<'_> {
         std::array::from_fn(|_| self.number())
     }
 
-    fn text(&mut self) -> String {
+    pub(super) fn text(&mut self) -> String {
         let count = self.count();
         str::from_utf8(self.0.split_off(..count).unwrap()).unwrap().to_owned()
     }

@@ -14,24 +14,6 @@ final class VoiceBlobTests: ScreenTestCase {
 
     private func blob(_ arguments: String) -> String { "VoiceBlob(\(arguments)).frame(width: 100, height: 100)" }
 
-    func testAVisibleSpeakingBlobAsksForTheNextFrame() throws {
-        XCTAssertEqual(try wakes(blob("level: 0.5, animated: true"), at: [0, 1, 60]), [1.0 / 60, 1.0 / 60, 1.0 / 60])
-    }
-
-    func testAnIdleBlobAsksForNoFrames() throws {
-        XCTAssertEqual(try wakes(blob("level: 0.5, animated: false"), at: [0, 1]), [nil, nil])
-    }
-
-    func testASettledCircleAsksForNoFrames() throws {
-        XCTAssertEqual(try wakes(blob("level: 1, animated: true, blobs: [[0.5, 1], [0, 0], [0, 0]]"), at: [0, 0.5, 3]), [1.0 / 60, 1.0 / 60, nil])
-    }
-
-    func testABlobOutsideTheWindowAsksForNoFrames() throws {
-        let below = "Rect().frame(width: 100, height: 110); " + blob("level: 0.5, animated: true")
-        XCTAssertEqual(try wakes("ScrollView { \(below) }.frame(width: 100, height: 100)", at: [0, 1]), [nil, nil])
-        XCTAssertEqual(try wakes(blob("level: 0.5, animated: true") + ".hidden(true)", at: [0, 1]), [nil, nil])
-    }
-
     func testReducedMotionAsksForNoFrames() throws {
         XCTAssertEqual(try wakes(blob("level: 0.5, animated: true"), at: [0, 1], reduceMotion: true), [nil, nil])
     }
@@ -52,13 +34,5 @@ final class VoiceBlobTests: ScreenTestCase {
         let red = try shot(blob("level: 1, animated: true") + ".color(\"#ff0000\")")
         XCTAssertNotEqual(red, empty)
         XCTAssertNotEqual(red, try shot(blob("level: 1, animated: true") + ".color(\"#0000ff\")"))
-    }
-
-    func testSilentWavesAndFixedCirclesDoNotScheduleFrames() throws {
-        let silent = blob("level: 0, animated: true, blobs: [[0, 0], [0, 1], [0, 1]]")
-        let fixed = blob("level: 1, animated: true, blobs: [[0.5, 0.5], [0, 0], [0, 0]]")
-        XCTAssertEqual(try wakes(silent, at: [0, 1, 60]), [nil, nil, nil])
-        XCTAssertEqual(try wakes(fixed, at: [0, 0.5, 3]), [nil, nil, nil])
-        XCTAssertEqual(try wakes(blob("level: 0, animated: true"), at: [0, 1]), [1.0 / 60, 1.0 / 60])
     }
 }

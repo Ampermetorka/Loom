@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::{
     desktop_input::{Screen, near},
     picture::Picture,
@@ -50,6 +52,56 @@ fn a_click_on_a_padded_slider_follows_its_track() {
             assert!(near(value, 25., 0.5), "{option} {right_to_left}: {value}");
         }
     }
+}
+
+#[test]
+fn view_padding_keeps_the_track_value_in_both_reading_directions() {
+    for (option, end) in [("", 0.), (", lineWidth: 3", 0.), (", knob: 20", 10.)] {
+        let source = format!(r#"
+            state amount = 25
+            ZStack(alignment: .topLeading) {{
+                Rect().frame(width: 260, height: 400).onTap {{ emit("back") }}
+                Slider(value: $amount, min: 0, max: 100{option}).frame(width: 240, height: 40)
+                    .padding(leading: 40).onChange {{ emit("value", newValue) }}
+            }}"#);
+        for right_to_left in [false, true] {
+            let mut screen = Screen::open(&source, Surface { right_to_left, ..surface(260., 400.) });
+            for value in [75., 25.] {
+                let along = 40. + end + (200. - 2. * end) * value / 100.;
+                screen.click(if right_to_left { 260. - along } else { along }, 20.);
+                let found: BTreeSet<_> = screen.take().into_iter().collect();
+                assert_eq!(found, BTreeSet::from([format!("value {value}")]), "{option} {right_to_left}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pointer_and_scrubber_follow_a_padded_track_after_turning() {
+    let mut screen = Screen::open(r#"
+        state amount = 25
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 260, height: 400).onTap { emit("back") }
+            Slider(value: $amount, min: 0, max: 100, lineWidth: 3).frame(width: 240, height: 40).padding(leading: 40).rotation(180)
+                .onScrub { emit("scrub", phase, value) }.onChange { emit("value", newValue) }
+        }
+    "#, surface(260., 400.));
+    for (x, value) in [(90., 75), (190., 25)] {
+        screen.move_to(x, 20.);
+        assert_eq!(screen.take(), [format!("scrub hover {value}")]);
+        screen.click(x, 20.);
+        assert!(screen.take().contains(&format!("value {value}")), "{x}");
+    }
+}
+
+#[test]
+fn a_progress_bar_with_an_empty_range_draws_the_empty_track() {
+    let bar = |arguments: &str| Screen::open(
+        &format!("ZStack(alignment: .topLeading) {{ Rect().frame(width: 260, height: 400); Progress({arguments}).frame(width: 120, height: 6) }}"),
+        surface(260., 400.),
+    ).picture();
+    assert_eq!(bar("0.5, min: 0, max: 0"), bar("0"));
+    assert_ne!(bar("0.5"), bar("0"));
 }
 
 #[test]
@@ -366,4 +418,87 @@ fn every_form_of_slider_reports_its_drag_in_its_own_way() {
     let vertical = heard(", vertical: true", "", (20., 80.), (10., 40.), (10., 20.));
     assert_eq!(vertical, ["up".to_owned(), format!("set {}", 50. / 60. * 100.)]);
     assert_eq!(heard(", lineWidth: 3", ".linear([\"live\": false]).disabled(true)", wide, (0., 40.), end), ["up"]);
+}
+
+#[test]
+fn the_knob_reports_the_press_drag_release_and_reset_in_order() {
+    let source = r#"state exposure = 50
+        Slider(value: $exposure, min: 0, max: 100, step: 39, knob: 40, origin: 35)
+            .frame(width: 200, height: 100).onChange { emit("changed", newValue) }"#;
+    let mut screen = Screen::open(source, surface(200., 100.));
+    screen.down(20., 50.);
+    screen.drag_to(60., 50.);
+    screen.up(180., 50.);
+    screen.click_again(50., 50., 2);
+    assert_eq!(screen.take(), ["changed 0", "changed 25", "changed 100", "changed 35"]);
+
+    let mut unbound = Screen::open(r#"Slider(50, min: 0, max: 100, knob: 40)
+        .frame(width: 200, height: 100).onChange { emit("changed", newValue) }"#, surface(200., 100.));
+    unbound.down(20., 50.);
+    unbound.up(100., 50.);
+    assert_eq!(unbound.take(), ["changed 0", "changed 50"]);
+}
+
+#[test]
+fn a_knob_reports_repeated_samples_until_removed() {
+    let source = r#"state exposure = 50
+        state shown = true
+        VStack {
+            if shown {
+                Slider(value: $exposure, min: 0, max: 100, knob: 40)
+                    .frame(width: 200, height: 100).onChange { emit("changed", newValue) }
+            }
+        }"#;
+    let mut screen = Screen::open(source, surface(200., 100.));
+    screen.click(100., 50.);
+    assert_eq!(screen.take(), ["changed 50", "changed 50"]);
+    screen.down(180., 50.);
+    screen.set("shown", Input::Bool(false));
+    screen.frame_at(1.);
+    screen.up(20., 50.);
+    assert_eq!(screen.take(), ["changed 100"]);
+}
+
+#[test]
+fn a_stepped_drag_reports_each_position_and_its_binding() {
+    for (max, step, start, end, last, expected) in [
+        (4, 1, 50., 150., Some(8.), &["changed 1 1", "changed 3 3", "changed 3 3", "changed 0.16 0.16"][..]),
+        (10, 6, 100., 192., None, &["changed 5 5", "changed 9.6 9.6", "changed 9.6 9.6"][..]),
+    ] {
+        let source = format!(r#"state volume = 0
+            Slider(value: $volume, min: 0, max: {max}, step: {step}).frame(width: 200, height: 100)
+                .onChange {{ emit("changed", volume, newValue) }}"#);
+        let mut screen = Screen::open(&source, surface(200., 100.));
+        screen.down(start, 50.);
+        for x in [end, end].into_iter().chain(last) {
+            screen.drag_to(x, 50.);
+        }
+        screen.up(last.unwrap_or(end), 50.);
+        assert_eq!(screen.take(), expected);
+    }
+}
+
+#[test]
+fn vertical_drags_use_the_padded_knob_limits_or_the_whole_short_track() {
+    let source = r#"state volume = 0
+        Slider(value: $volume, min: 0, max: 10, step: 1, vertical: true).padding(h: 6, v: 11)
+            .frame(width: 30, height: 100).onChange { emit("volume", newValue) }"#;
+    let mut screen = Screen::open(source, surface(30., 100.));
+    screen.down(15., 81.);
+    for y in [50., 19., 2., 81.] {
+        screen.drag_to(15., y);
+    }
+    screen.up(15., 81.);
+    let volumes = |screen: &mut Screen| screen.take().iter().map(|event| {
+        event.strip_prefix("volume ").unwrap().parse::<f64>().unwrap().trunc()
+    }).collect::<Vec<_>>();
+    assert_eq!(volumes(&mut screen), [5., 10., 0.]);
+    for height in [8., 16.] {
+        let source = format!(r#"state volume = 0
+            Slider(value: $volume, min: 0, max: 4, step: 1, vertical: true)
+                .frame(width: 30, height: {height}).onChange {{ emit("volume", newValue) }}"#);
+        let mut screen = Screen::open(&source, surface(30., height));
+        screen.click(15., height / 4.);
+        assert_eq!(volumes(&mut screen), [3.]);
+    }
 }

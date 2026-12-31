@@ -1800,6 +1800,7 @@ mod tests {
             ("passes", Input::List(&[
                 Input::Record(&[("shader", Input::Text("light")), ("args", Input::List(&args)), ("pointer", Input::Int(1))]),
                 Input::Record(&[("shader", Input::Text("light")), ("args", Input::List(&args))]),
+                Input::Record(&[("shader", Input::Text("swap")), ("pointer", Input::Int(2))]),
             ])),
         ]).value(&constants, &mut arena).unwrap();
         let fields = Fields { values: Values { constants: &constants, arena: &arena }, record };
@@ -1811,6 +1812,12 @@ mod tests {
         assert_eq!(&shader.arguments[..3], &[[7.; 4], pose, [7.; 4]]);
         assert_eq!(&shader.passes[0].arguments[..2], &[[7.; 4], pose]);
         assert_eq!(&shader.passes[1].arguments[..2], &[[7.; 4]; 2]);
+        let mut expected = ShaderArguments::default();
+        assert_eq!(shader.passes[2].arguments, expected);
+        let pointer = [0.5, -0.5, 1., 0.];
+        shader.set_argument(2, pointer);
+        expected[2] = pointer;
+        assert_eq!(shader.passes[2].arguments, expected);
         let before = shader.clone();
         shader.set_argument(SLOTS, pose);
         assert_eq!(shader, before);

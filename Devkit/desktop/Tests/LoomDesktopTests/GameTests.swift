@@ -172,54 +172,6 @@ final class GameTests: SteppedScreenTestCase {
         XCTAssertEqual(screen.hostedPage?.gameStats?.requests, 0)
     }
 
-    func testSplitTileRedrawsFollowTheVisibleParts() throws {
-        let screen = try open(Self.art + """
-        state zoom = 1
-        state left = 0
-        Physics(gravity: [0, 0], bounds: false) {
-            ZStack(align: .topLeading) { Tilemap("level").id("map") }
-                .frame(width: 32, height: 32).scale(x: zoom, y: 1).offset(x: 16 * (zoom - 1) - left)
-        }.frame(width: 8192, height: 32).clip()
-        """)
-        func paint(_ scale: Double, from left: Double = 0) -> Bool {
-            screen.runtime.set("zoom", .double(scale))
-            screen.runtime.set("left", .double(left))
-            time += 1.0 / 60
-            screen.frame(CGSize(width: 8192, height: 32), scale: 1, time: time)
-            return screen.hostedPage?.gameStats?.pending == false
-        }
-        let initial = try XCTUnwrap(screen.hostedPage?.gameStats?.drawn)
-        XCTAssertTrue(paint(256))
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 8)
-        for gid in [2, 1] {
-            screen.runtime.handle("tile", [.int(0), .int(0), .int(gid)])
-            XCTAssertFalse(paint(256))
-        }
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 20)
-        XCTAssertTrue(paint(256, from: 6145))
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 20)
-        XCTAssertTrue(paint(128))
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 24)
-        XCTAssertTrue(paint(256))
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 26)
-        XCTAssertTrue(paint(256))
-        XCTAssertEqual((screen.hostedPage?.gameStats?.drawn ?? -1) - initial, 26)
-    }
-
-    func testAPannedMapIsNotDrawnAgain() throws {
-        let screen = try open(Self.art + "state x = 80\nstate zoom = 1\n" + world("Tilemap(\"level\", scale: 10.3).id(\"map\")", ", camera: .fixed(at: [x, 60], zoom: zoom)"))
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 1)
-        for step in 1...40 { set(screen, "x", .double(80 - Double(step) * 0.37)) }
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 1)
-        for step in 1...20 { set(screen, "zoom", .double(1 + Double(step) * 0.01)) }
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 1)
-        run(screen, 0.1)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 2)
-        screen.runtime.handle("tile", [.int(5), .int(5), .int(2)])
-        run(screen, 0.1)
-        XCTAssertEqual(screen.hostedPage?.gameStats?.drawn, 3)
-    }
-
     func testAPageWithoutAGameKeepsNoPictures() throws {
         XCTAssertNil(try open("Text(\"plain\")").hostedPage?.gameStats)
         let screen = try open("import p2d\nPhysics { Rect().frame(width: 10, height: 10).body(.dynamic) }")

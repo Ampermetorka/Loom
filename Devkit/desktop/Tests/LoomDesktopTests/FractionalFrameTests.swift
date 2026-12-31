@@ -185,10 +185,4 @@ final class FractionalFrameTests: ScreenTestCase {
         }
     }
 
-    func testThePointerMeetsTheFractionalFrame() throws {
-        let screen = try make(page("Rect().fill(\"#d02020\").frame(width: 40.796, height: 22.4).pixelSnap(false).id(\"box\")"))
-        _ = screen.session.layout(in: size)
-        func meets(_ x: Double) -> Bool { screen.hit(CGPoint(x: x, y: 20)) { $0.style.id == "box" } != nil }
-        XCTAssertEqual([11.55, 11.65, 52.35, 52.45].map(meets), [false, true, true, false])
-    }
 }

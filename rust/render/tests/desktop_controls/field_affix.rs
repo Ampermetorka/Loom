@@ -48,9 +48,9 @@ impl TextHost for Wrapping {
 
 #[test]
 fn a_field_of_several_lines_grows_with_its_prefix() {
-    let height = |prefix: &str| {
+    let height = |text: &str, prefix: &str| {
         let source = format!(
-            "state name = \"one two three\"\nVStack {{ TextField(\"Name\", text: $name){prefix}.lineLimit(4).id(\"name\").frame(width: 120) }}"
+            "state name = \"{text}\"\nVStack {{ TextField(\"Name of the bot\", text: $name){prefix}.lineLimit(4).id(\"name\").frame(width: 120) }}"
         );
         let mut page = Page::open_owned(
             &compiled(&source),
@@ -72,7 +72,11 @@ fn a_field_of_several_lines_grows_with_its_prefix() {
             .shifted_frame(shown.layout.element(at as usize).unwrap())
             .height
     };
-    let (plain, prefixed) = (height(""), height(".prefix(\"https://example.com/\")"));
-    assert!(prefixed > plain, "{prefixed} {plain}");
-    assert_eq!((prefixed - 12.) % 16., 0.);
+    let prefix = ".prefix(\"https://example.com/\")";
+    for (text, lines) in [("one two three", 3.), ("one two three four five six", 4.)] {
+        let plain = height(text, "");
+        let prefixed = height(text, prefix);
+        assert!(prefixed > plain, "{text}: {prefixed} {plain}");
+        assert_eq!(prefixed, lines * 16. + 12., "{text}");
+    }
 }

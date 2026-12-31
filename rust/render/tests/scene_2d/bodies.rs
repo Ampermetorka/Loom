@@ -70,6 +70,66 @@ Physics(gravity: [0, 1000]) {
     assert_eq!(page.pose("box"), Some(pose));
 }
 
+const DESKTOP_CARD: &str = r#"
+import p2d
+state hits = []
+state rests = 0
+state x = 80
+state shown = true
+state still = false
+state height = 480
+on collide(a, b, speed) { hits = hits + [a + "|" + b] }
+on settle() { rests += 1 }
+on shake() { p2d.shake(500) }
+ZStack(align: .topLeading) {
+    if shown {
+        Physics(gravity: [0, 1600], paused: still) {
+            Text("a").padding(14).frame(width: 150, height: 86).background(.accent).cornerRadius(16)
+                .offset(x: 30, y: 20).body(.dynamic, restitution: 0.25, drag: true).id("a")
+            Circle().frame(width: 44, height: 44).offset(x: x, y: 300).body(.static).id("post")
+        }.frame(width: 320, height: height).id("world")
+    }
+}.frame(width: 320, height: 480)"#;
+
+fn desktop_world(source: &str) -> Stage {
+    stage(source, Trust::App, 320., 480.)
+}
+
+#[test]
+fn a_shaken_world_replays_the_same_sixty_frames() {
+    let places = || {
+        let mut page = desktop_world(DESKTOP_CARD);
+        page.handle("shake", &[]);
+        (0..60).map(|_| {
+            page.tick(1. / 60.);
+            page.pose("a").unwrap()
+        }).collect::<Vec<_>>()
+    };
+    assert_eq!(places(), places());
+}
+
+#[test]
+fn odd_numbers_and_types_do_not_make_body_poses_nonfinite() {
+    let extremes = [Input::Double(1e300), Input::Double(f64::NAN)];
+    for value in [
+        Input::Double(f64::NAN), Input::Double(f64::INFINITY), Input::Double(1e300), Input::Double(-1e300),
+        Input::Double(1e-300), Input::Text("x"), Input::Null, Input::Bool(true), Input::List(&extremes),
+    ] {
+        let mut page = desktop_world(r#"
+            state v = 0
+            Physics(gravity: [v, v], scale: v, hz: v, substeps: v, seed: v, maxBodies: 5, timeScale: v, inertia: v, world: v, fields: v) {
+                Rect().frame(width: 30, height: 30).offset(x: 40, y: 40).body(.dynamic, density: v, friction: v, restitution: v, velocity: [v, v], spin: v, drag: true).id("a")
+                Rect().frame(width: 30, height: 30).offset(x: 90, y: 90).body(.dynamic, shape: v, radius: v, gravityScale: v).joint(to: "a", length: v, hertz: v).id("b")
+            }.frame(width: 320, height: 480)
+        "#);
+        page.set("v", value);
+        seconds(&mut page, 0.3);
+        for id in ["a", "b"] {
+            assert!(page.pose(id).unwrap().into_iter().all(f64::is_finite), "{id} {value:?}");
+        }
+    }
+}
+
 #[test]
 fn rows_bring_their_bodies_and_take_them_along() {
     let mut page = opened(

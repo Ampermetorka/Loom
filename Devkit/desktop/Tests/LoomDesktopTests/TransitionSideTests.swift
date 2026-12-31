@@ -132,16 +132,6 @@ final class TransitionSideTests: XCTestCase {
         XCTAssertNil(stage.wake)
     }
 
-    func testAViewRemovedWhileItEntersBlursOnFromWhereItIs() throws {
-        let stage = try box("fade/1/linear+blur8|fade/1/linear+blur16")
-        let e = try enter(stage, at: 1)
-        stage.draw(1.5, on: false)
-        XCTAssertEqual(stage.blur(e), 4)
-        XCTAssertEqual(stage.draw(2).map(\.alpha), [0.25])
-        XCTAssertEqual(stage.blur(e), 10)
-        XCTAssertEqual(stage.draw(2.5), [])
-    }
-
     func testAViewWithABlurOfItsOwnEntersToItAndLeavesFromIt() throws {
         let stage = try box("fade/1/linear+blur8|fade/1/linear+blur8", ".blur(4)")
         let e = try enter(stage, at: 1)
@@ -467,21 +457,6 @@ final class TransitionSideTests: XCTestCase {
             XCTAssertEqual(drawn.map(\.name), names)
             XCTAssertEqual(try XCTUnwrap(drawn.dropFirst().first).alpha, 0.9)
         }
-    }
-
-    func testAGroupStaysInItsBlock() throws {
-        let stage = try Stage("""
-        if on {
-            ZStack(alignment: .topLeading) {
-                Group { \(image("text")) }.transition("|fade/1/linear+blur8+lift")
-                \(image("photo"))
-            }.transition("|fade/0.2/linear")
-        }
-        """)
-        XCTAssertEqual(stage.names(0), ["text", "photo"])
-        stage.draw(1, on: false)
-        XCTAssertEqual(stage.names(1.1), ["text", "photo"])
-        XCTAssertEqual(stage.names(1.5), [])
     }
 
     func testAViewIsLiftedWhenItsBlockChangedJustBeforeItGoes() throws {

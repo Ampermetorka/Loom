@@ -571,15 +571,4 @@ final class LateImageTests: ScreenTestCase {
         XCTAssertNotEqual(try play([-1: blurred]).picture, early.picture)
         XCTAssertEqual([early.running, late.running, try play([:]).running], [1, 1, 0])
     }
-
-    func testOnlyAnEmojiOfAReactionIsWrittenAsText() throws {
-        func texts(_ reaction: String) throws -> Int {
-            let screen = try Screen(document: LoomCompiler.compile("Media(\"chat-reaction-emoji:\(reaction)\").frame(width: 16, height: 16)"), title: "", size: CGSize(width: 400, height: 300), state: [:])
-            screen.type.recorded = []
-            screen.frame(size, scale: 1, time: 0)
-            return try XCTUnwrap(screen.type.recorded).count
-        }
-        for emoji in ["🔥", "👍🏽", "❤️", "👩‍💻"] { XCTAssertEqual(try texts(emoji), 1, emoji) }
-        for name in ["bubble.12.sticker.16.0.👍.", "chathost:e:12:loop", ""] { XCTAssertEqual(try texts(name), 0, name) }
-    }
 }

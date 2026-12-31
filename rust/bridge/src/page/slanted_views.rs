@@ -40,16 +40,19 @@ fn pointed(modifiers: &str) -> Stage {
 }
 
 impl Stage {
-    fn last(&self) -> Option<(Affine, bool)> {
+    fn art_poses(&self) -> Vec<(String, Affine, f64, bool)> {
         let data = query(self.id, &[Text("presentedArt")]).unwrap();
-        let (mut r, mut last) = (Reply(&data), None);
+        let (mut r, mut art) = (Reply(&data), Vec::new());
         while !r.0.is_empty() {
-            let name = r.count();
-            r.0.split_off(..name).unwrap();
-            let [a, b, c, d, tx, ty, _, _, _] = r.numbers();
-            last = Some((Affine { a, b, c, d, tx, ty }, r.byte() != 0));
+            let name = r.text();
+            let [a, b, c, d, tx, ty, _, _, opacity] = r.numbers();
+            art.push((name, Affine { a, b, c, d, tx, ty }, opacity, r.byte() != 0));
         }
-        last
+        art
+    }
+
+    fn last(&self) -> Option<(Affine, bool)> {
+        self.art_poses().pop().map(|(_, pose, _, simple)| (pose, simple))
     }
 
     fn pose(&mut self, time: f64) -> Option<Affine> {
@@ -91,6 +94,196 @@ impl Stage {
     fn call(&mut self, handler: &str, time: f64) {
         self.time = time;
         self.ask(&[Text("send"), Double(time), List(&[Int(1), Text(handler), List(&[])])]);
+    }
+}
+
+fn cube(faces: &str, window: &str, width: u32, height: u32) -> Stage {
+    Stage::ready(&format!(r#"
+        state p = 0.0
+        state way = "right"
+        state settle = false
+        state on = true
+        ZStack {{ ZStack {{ {faces} }}.frame(width: {width}, height: {height})
+            .cube(on ? ["progress": p, "direction": way, "settle": settle {window}] : nil)
+        }}.frame(width: 200, height: 200)
+    "#))
+}
+
+fn cube_faces(width: u32, height: u32) -> String {
+    ["one", "two"].map(|name| format!(r#"Media("{name}").frame(width: {width}, height: {height}).onTap {{ emit("{name}") }}"#)).join("\n")
+}
+
+fn flat_cube_side(stage: &Stage, side: &str) {
+    let art = stage.art_poses();
+    assert_eq!(art.len(), 1);
+    let (name, pose, opacity, _) = &art[0];
+    assert_eq!(name, side);
+    assert_eq!(*opacity, 1.);
+    pose_matches(*pose, [1., 0., 0., 1., 50., 80.]);
+}
+
+#[track_caller]
+fn pose_matches(pose: Affine, expected: [f64; 6]) {
+    for (value, wanted) in [pose.a, pose.b, pose.c, pose.d, pose.tx, pose.ty].into_iter().zip(expected) {
+        within(value, wanted, 1e-6);
+    }
+}
+
+#[test]
+fn cube_faces_turn_fade_and_take_clicks() {
+    for (way, sign) in [("right", 1.), ("left", -1.)] {
+        let mut stage = cube(&cube_faces(100, 40), "", 100, 40);
+        stage.draw(0., &[("way", Text(way))]);
+        flat_cube_side(&stage, "one");
+        assert_eq!(stage.click([100., 100.]), ["one"]);
+        stage.draw(1., &[("p", Double(0.25))]);
+        let art = stage.art_poses();
+        let [one, two] = ["one", "two"].map(|name| art.iter().find(|row| row.0 == name).unwrap());
+        let theta = std::f64::consts::FRAC_PI_8;
+        within(one.2, 0.75, 1e-6);
+        within(two.2, 0.25, 1e-6);
+        within(one.1.a, theta.cos(), 0.02);
+        within(two.1.a, theta.sin(), 0.02);
+        let [first, second] = [one, two].map(|row| apply(row.1, [50., 20.]));
+        assert!((first[0] - 100.) * sign > 5.);
+        assert!((second[0] - 100.) * sign < -30.);
+        within(first[1], 100., 1e-6);
+        if way == "right" {
+            assert_eq!(stage.click([60., 100.]), ["two"]);
+            assert_eq!(stage.click([120., 100.]), ["one"]);
+        }
+        stage.draw(2., &[("p", Double(1.))]);
+        flat_cube_side(&stage, "two");
+        assert_eq!(stage.click([100., 100.]), ["two"]);
+    }
+}
+
+#[test]
+fn cube_drags_immediately_and_settles_only_when_requested() {
+    for settle in [false, true] {
+        let mut stage = cube(&cube_faces(100, 40), "", 100, 40);
+        stage.draw(0., &[("settle", Bool(settle))]);
+        stage.draw(1., &[("p", Double(0.5))]);
+        assert_eq!(stage.art_poses().iter().find(|row| row.0 == "two").unwrap().2, 0.5);
+        stage.draw(2., &[("p", Double(1.))]);
+        if settle {
+            assert_eq!(stage.art_poses().iter().find(|row| row.0 == "two").unwrap().2, 0.5);
+            stage.draw(2.125, &[]);
+            let art = stage.art_poses();
+            let [one, two] = ["one", "two"].map(|name| art.iter().find(|row| row.0 == name).unwrap());
+            within(one.1.a, std::f64::consts::FRAC_PI_8.sin(), 0.02);
+            assert!(two.2 > 0.8 && two.2 < 0.95);
+            within(one.2 + two.2, 1., 1e-6);
+            stage.draw(2.3, &[]);
+        }
+        flat_cube_side(&stage, "two");
+    }
+}
+
+#[test]
+fn cube_faces_keep_their_box_and_follow_transparent_wrappers() {
+    let mut small = cube(&cube_faces(100, 40), "", 100, 40);
+    let mut large = cube(&cube_faces(200, 200), r#", "box": [50, 80, 100, 40]"#, 200, 200);
+    for stage in [&mut small, &mut large] {
+        stage.draw(0., &[("p", Double(0.4))]);
+    }
+    let center = |stage: &Stage, name: &str, center| apply(stage.art_poses().into_iter().find(|row| row.0 == name).unwrap().1, center);
+    for name in ["one", "two"] {
+        point(center(&small, name, [50., 20.]), center(&large, name, [100., 100.]));
+    }
+    for (faces, changes) in [
+        (r#"for name in ["one", "two"] key name { Media(name).frame(width: 100, height: 40) }"#, [("on", Bool(false))]),
+        (r#"Group { Media("one").frame(width: 100, height: 40) } if on { Media("two").frame(width: 100, height: 40) }"#, [("p", Double(0.5))]),
+    ] {
+        let mut stage = cube(faces, "", 100, 40);
+        flat_cube_side(&stage, "one");
+        stage.draw(1., &changes);
+        let mut art = stage.art_poses();
+        art.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(art.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        if changes[0].0 == "on" {
+            for (_, pose, alpha, _) in art {
+                assert_eq!(pose, Affine { a: 1., b: 0., c: 0., d: 1., tx: 50., ty: 80. });
+                assert_eq!(alpha, 1.);
+            }
+        } else {
+            assert_eq!(art[0].2, 0.5);
+        }
+    }
+}
+
+fn turned_face(state: &str, modifiers: &str) -> Stage {
+    Stage::open(&format!(r#"{state}
+        ZStack {{ ZStack {{ Media("face").frame(width: 100, height: 40) }}.frame(width: 100, height: 40){modifiers} }}
+            .frame(width: 200, height: 200)
+    "#))
+}
+
+#[test]
+fn a_turn_keeps_its_anchor_before_rotation_scale_and_offset() {
+    for (modifiers, pose) in [
+        (".rotation3D(60)", [0.5, 0., 0., 1., 75., 80.]),
+        (r#".rotation3D(-60, axis: "y", perspective: 0)"#, [0.5, 0., 0., 1., 75., 80.]),
+        (r#".rotation3D(60, axis: "x")"#, [1., 0., 0., 0.5, 50., 90.]),
+        (".rotation3D(180)", [-1., 0., 0., 1., 150., 80.]),
+        (".rotation3D(60).rotation(90).scale(2).offset(x: 10, y: 20)", [0., 1., -2., 0., 150., 70.]),
+        (r#".anchor("leading").rotation3D(60, perspective: 0)"#, [0.5, 0., 0., 1., 50., 80.]),
+    ] {
+        pose_matches(turned_face("", modifiers).pose(0.).unwrap(), pose);
+    }
+    let z = turned_face("", r#".rotation3D(30, axis: "z")"#).pose(0.).unwrap();
+    assert_eq!(z, turned_face("", ".rotation(30)").pose(0.).unwrap());
+    let near = turned_face("", r#".anchor("leading").rotation3D(60, perspective: 100)"#).pose(0.).unwrap();
+    assert!((near.a - 0.5).abs() > 0.01);
+    let w = 1. + 50. * 60_f64.to_radians().sin() / 100.;
+    point(apply(near, [50., 20.]), [50. + 25. / w, 100.]);
+}
+
+#[test]
+fn a_one_sided_turn_draws_and_taps_only_the_face_toward_the_viewer() {
+    for (angle, shown) in [(0, true), (80, true), (100, false), (180, false), (260, false), (280, true), (-100, false)] {
+        for axis in ["x", "y"] {
+            for back in [false, true] {
+                let modifiers = format!(r#".rotation3D({angle}, axis: "{axis}").backface({back})"#);
+                assert_eq!(turned_face("", &modifiers).pose(0.).is_some(), shown || back, "{axis} {angle} {back}");
+            }
+        }
+    }
+    for modifiers in [r#".rotation3D(180, axis: "z").backface(false)"#, ".scaleX(-1).rotation3D(20).backface(false)"] {
+        assert!(turned_face("", modifiers).pose(0.).is_some(), "{modifiers}");
+    }
+    let mut stage = Stage::open(r#"
+        state angle = 0
+        ZStack {
+            Media("front").frame(width: 100, height: 40).rotation3D(angle).backface(false).onTap { emit("front") }
+            Media("back").frame(width: 100, height: 40).rotation3D(angle + 180).backface(false).onTap { emit("back") }
+        }.frame(width: 200, height: 200)
+    "#);
+    for (angle, side) in [(0., "front"), (180., "back"), (300., "front")] {
+        stage.draw(angle, &[("angle", Double(angle))]);
+        assert_eq!(stage.art_poses().into_iter().map(|row| row.0).collect::<Vec<_>>(), [side]);
+        assert_eq!(stage.click([100., 100.]), [side]);
+    }
+    assert!(stage.hit([55., 100.]).is_none());
+    assert!(stage.hit([80., 100.]).is_some());
+}
+
+#[test]
+fn a_turn_passes_through_the_angles_between_in_both_directions() {
+    let flat = [1., 0., 0., 1., 50., 80.];
+    let narrow = [0.5, 0., 0., 1., 75., 80.];
+    for target in ["0", "nil"] {
+        let mut stage = turned_face("state on = false", &format!(r#".rotation3D(on ? 180 : {target}).backface(false).animation(1, curve: "linear")"#));
+        pose_matches(stage.pose(0.).unwrap(), flat);
+        stage.draw(1., &[("on", Bool(true))]);
+        pose_matches(stage.pose(1. + 1. / 3.).unwrap(), narrow);
+        for time in [1. + 2. / 3., 3.] {
+            assert!(stage.pose(time).is_none());
+        }
+        stage.draw(4., &[("on", Bool(false))]);
+        assert!(stage.pose(4. + 1. / 3.).is_none());
+        pose_matches(stage.pose(4. + 2. / 3.).unwrap(), narrow);
+        pose_matches(stage.pose(5.).unwrap(), flat);
     }
 }
 

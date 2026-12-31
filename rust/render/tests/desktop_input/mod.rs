@@ -7,7 +7,7 @@ use loom_runtime::{
         batch::{Change, Input as Touch, TimedInput},
         wheel::Phase,
     },
-    host::Effect,
+    host::{Effect, NamedBinding},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -103,8 +103,18 @@ pub fn compiled(source: &str) -> Vec<u8> {
 
 impl Screen {
     pub fn open(source: &str, surface: Surface) -> Self {
-        let mut screen = Self {
-            page: Page::open_owned(&compiled(source), Trust::App, &[], &[], surface, &mut Host)
+        let mut screen = Self::initial(source, surface);
+        screen.frame();
+        screen
+    }
+
+    pub fn initial(source: &str, surface: Surface) -> Self {
+        Self::with_bindings(source, surface, &[])
+    }
+
+    pub fn with_bindings(source: &str, surface: Surface, bindings: &[NamedBinding<'_, 'static>]) -> Self {
+        Self {
+            page: Page::open_owned(&compiled(source), Trust::App, &[], bindings, surface, &mut Host)
                 .unwrap(),
             surface,
             now: 0.,
@@ -115,9 +125,7 @@ impl Screen {
             moves: false,
             glide_from: None,
             touched: None,
-        };
-        screen.frame();
-        screen
+        }
     }
 
     pub fn hear(&mut self) {

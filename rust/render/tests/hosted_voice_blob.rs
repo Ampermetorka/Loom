@@ -29,12 +29,32 @@ fn open(source: &str) -> (Page<'static>, Surface) {
 }
 
 fn check(body: &str, times: &[f64], wakes: bool) {
+    check_pace(body, times.iter().map(|&time| (time, wakes)), false);
+}
+
+fn check_pace(body: &str, times: impl IntoIterator<Item = (f64, bool)>, reduces_motion: bool) {
     let (mut page, mut surface) = open(&format!("VStack(spacing: 0) {{ {body} }}"));
-    for &time in times {
+    surface.reduces_motion = reduces_motion;
+    for (time, wakes) in times {
         surface.now = time;
         let snapshot = page.step(&[], &[], surface, &mut Host).unwrap();
         assert_eq!(snapshot.display.drawing().unwrap().next_wake(), wakes.then_some(1. / 60.), "{body} at {time}");
     }
+}
+
+#[test]
+fn idle_silent_settled_and_reduced_motion_blobs_schedule_only_visible_motion() {
+    for (arguments, times) in [
+        ("level: 0.5, animated: false", &[(0., false), (1., false)][..]),
+        ("level: 1, animated: true, blobs: [[0.5, 1], [0, 0], [0, 0]]", &[(0., true), (0.5, true), (3., false)]),
+        ("level: 0, animated: true, blobs: [[0, 0], [0, 1], [0, 1]]", &[(0., false), (1., false), (60., false)]),
+        ("level: 1, animated: true, blobs: [[0.5, 0.5], [0, 0], [0, 0]]", &[(0., false), (0.5, false), (3., false)]),
+        ("level: 0, animated: true", &[(0., true), (1., true)]),
+    ] {
+        let body = format!("VoiceBlob({arguments}).frame(width: 100, height: 100)");
+        check_pace(&body, times.iter().copied(), false);
+    }
+    check_pace(BLOB, [(0., false), (1., false)], true);
 }
 
 #[test]

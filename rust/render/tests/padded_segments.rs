@@ -70,3 +70,39 @@ fn a_screen_reader_hears_the_titles_of_a_padded_control_where_they_are_drawn() {
     let slot = |x| Frame { x, y: 7., width: 80., height: 30. };
     assert_eq!(slots, [slot(43.), slot(123.), slot(203.)]);
 }
+
+#[test]
+fn padded_images_keep_their_full_hit_area_and_report_the_drawn_access_frame() {
+    let open = |view: &str, right_to_left| {
+        let source = format!(r#"
+            ZStack(alignment: .topLeading) {{
+                Rect().frame(width: 260, height: 400).onTap {{ emit("back") }}
+                {view}
+            }}"#);
+        Screen::open(&source, Surface { viewport: Size { width: 260., height: 400. }, right_to_left, accessibility: true, ..Surface::default() })
+    };
+    let image = r#"Image("").frame(width: 80, height: 40).padding(leading: 40)"#;
+    for (modifiers, right_to_left, clicks) in [
+        ("", false, &[(5., "tap"), (45., "tap"), (75., "tap"), (85., "back")][..]),
+        (".flipsForRightToLeft()", true, &[(170., "back"), (185., "tap"), (215., "tap"), (255., "tap"), (145., "back")]),
+    ] {
+        let mut screen = open(&format!(r#"{image}{modifiers}.onTap {{ emit("tap") }}"#), right_to_left);
+        for &(x, event) in clicks {
+            assert_eq!(screen.pick(x), event, "{x} {right_to_left}");
+        }
+    }
+    for (modifiers, right_to_left, expected) in [
+        ("", false, [40., 0., 40., 40.]),
+        (".rotation(180)", false, [40., 0., 40., 40.]),
+        (".scale(0.5)", false, [50., 10., 20., 20.]),
+        (".flipsForRightToLeft()", true, [180., 0., 40., 40.]),
+    ] {
+        let mut screen = open(&format!(r#"{image}{modifiers}.accessibilityLabel("Face")"#), right_to_left);
+        let area = Frame { width: 260., height: 400., ..Frame::default() };
+        let told = screen.page.told(&Host, area, &mut Host).unwrap().unwrap();
+        let Frame { x, y, width, height } = told.iter().find(|row| row.label == "Face").unwrap().frame;
+        for (found, wanted) in [x, y, width, height].into_iter().zip(expected) {
+            assert!((found - wanted).abs() <= 0.001, "{modifiers}: {found} versus {wanted}");
+        }
+    }
+}

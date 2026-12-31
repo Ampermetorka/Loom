@@ -55,34 +55,6 @@ final class TransitionTests: ScreenTestCase {
     private let fades = ".transition(\"fade/1/linear|fade/1/linear\")"
     private let full = CGRect(x: 0, y: 0, width: 40, height: 40)
 
-    func testAViewFadesInAndOutAndThenAsksForNoFrame() throws {
-        let stage = try box(fades)
-        stage.draw(0)
-        XCTAssertNil(stage.wake)
-        stage.draw(1, on: true)
-        XCTAssertNotNil(stage.wake)
-        XCTAssertEqual(stage.draw(1.5).map(\.alpha), [0.5])
-        XCTAssertEqual(stage.draw(2.1).map(\.alpha), [1])
-        XCTAssertNil(stage.wake)
-        XCTAssertEqual(stage.draw(3, on: false).map(\.alpha), [1])
-        XCTAssertNotNil(stage.wake)
-        XCTAssertEqual(stage.draw(3.25), [Drawn(name: "a", alpha: 0.75, rect: full)])
-        XCTAssertEqual(stage.draw(4), [])
-        XCTAssertNil(stage.wake)
-    }
-
-    func testGrowAndShrinkScaleAroundTheMiddle() throws {
-        let stage = try box(".transition(\"grow@0.5/1/linear|shrink@0.5/1/linear\")")
-        stage.draw(0)
-        stage.draw(1, on: true)
-        XCTAssertEqual(stage.draw(1.5), [Drawn(name: "a", alpha: 0.5, rect: CGRect(x: 5, y: 5, width: 30, height: 30))])
-        XCTAssertEqual(stage.draw(2), [Drawn(name: "a", alpha: 1, rect: full)])
-        stage.draw(3, on: false)
-        XCTAssertEqual(stage.draw(3.5), [Drawn(name: "a", alpha: 0.5, rect: CGRect(x: 5, y: 5, width: 30, height: 30))])
-        XCTAssertEqual(stage.draw(4), [])
-        XCTAssertNil(stage.wake)
-    }
-
     func testTheFirstDocumentAndAResizeShowViewsAtOnce() throws {
         let shown = try box(fades, on: true)
         XCTAssertEqual(shown.draw(0).map(\.alpha), [1])
@@ -92,61 +64,6 @@ final class TransitionTests: ScreenTestCase {
         resized.size = CGSize(width: 300, height: 200)
         XCTAssertEqual(resized.draw(1, on: true).map(\.alpha), [1])
         XCTAssertNil(resized.wake)
-    }
-
-    func testAViewRemovedWhileItEntersLeavesFromWhereItIs() throws {
-        let stage = try box(fades)
-        stage.draw(0)
-        stage.draw(1, on: true)
-        XCTAssertEqual(stage.draw(1.5, on: false).map(\.alpha), [0.5])
-        XCTAssertEqual(stage.draw(2).map(\.alpha), [0.25])
-        XCTAssertEqual(stage.draw(2.5), [])
-        XCTAssertNil(stage.wake)
-    }
-
-    func testAViewThatReturnsEntersWhileTheOldOneLeaves() throws {
-        let stage = try box(fades, on: true)
-        stage.draw(0)
-        stage.draw(1, on: false)
-        XCTAssertEqual(stage.draw(1.5, on: true).map(\.alpha), [0.5])
-        XCTAssertEqual(stage.draw(1.75).map(\.alpha), [0.25, 0.25])
-        XCTAssertEqual(stage.draw(2.6).map(\.alpha), [1])
-        XCTAssertNil(stage.wake)
-    }
-
-    func testALeavingViewKeepsItsPlaceAndOrderOutsideTheLayout() throws {
-        let stage = try Stage("""
-        state on = true
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                Image("a").frame(width: 40, height: 40)
-                if on { Image("b").frame(width: 40, height: 40).transition("|fade/1/linear") }
-                Image("c").frame(width: 40, height: 40)
-            }
-        }.fillWidth().fillHeight()
-        """)
-        let before = stage.draw(0)
-        stage.draw(1, on: false)
-        let during = stage.draw(1.5)
-        XCTAssertEqual(during.map(\.name), ["a", "b", "c"])
-        let first = try XCTUnwrap(before.first), second = try XCTUnwrap(before.dropFirst().first)
-        XCTAssertEqual(during.map(\.rect), [first.rect, second.rect, second.rect])
-        XCTAssertEqual(stage.draw(2).map(\.name), ["a", "c"])
-    }
-
-    func testOnlyTheRootOfARemovedBranchPlaysItsExit() throws {
-        let branch = """
-        VStack(spacing: 0) {
-            Image("a").frame(width: 40, height: 40)
-            Image("b").frame(width: 40, height: 40).transition("|fade/1/linear")
-        }
-        """
-        for (exit, names) in [(".transition(\"|fade/1/linear\")", ["a", "b"]), ("", [])] {
-            let stage = try Stage("state on = true\nZStack { if on { \(branch)\(exit) } }.fillWidth().fillHeight()")
-            stage.draw(0)
-            stage.draw(1, on: false)
-            XCTAssertEqual(stage.draw(1.5).map(\.name), names, exit)
-        }
     }
 
     func testReduceMotionPlaysTransitionsAsTheMacDoes() throws {
@@ -233,27 +150,6 @@ final class TransitionTests: ScreenTestCase {
         XCTAssertEqual(stage.draw(1.3).map(\.rect.minX), [160])
     }
 
-    func testAViewRemovedWhileItMovesLeavesFromItsScaleAndPlace() throws {
-        let stage = try box(".transition(\"grow@0.5/1/linear+x20|shrink@0.25/1/linear+y40\")")
-        stage.draw(0)
-        stage.draw(1, on: true)
-        check(stage.draw(1.5, on: false), ("removed", 0, 0.5, 0.75, 10, 0))
-        check(stage.draw(1.75), ("leaving", 0.25, 0.375, 0.625, 5, 10))
-        check(stage.draw(2.25), ("leaving", 0.75, 0.125, 0.375, 0, 30))
-        XCTAssertEqual(stage.draw(2.5), [])
-        XCTAssertNil(stage.wake)
-    }
-
-    func testAnExitEndsBeforeTheEntranceItInterrupts() throws {
-        let stage = try box(".transition(\"pop|slideRight/0.2/linear\")")
-        stage.draw(0)
-        stage.draw(1, on: true)
-        stage.draw(1.1, on: false)
-        XCTAssertEqual(stage.draw(1.2).count, 1)
-        XCTAssertEqual(stage.draw(1.31), [])
-        XCTAssertNil(stage.wake)
-    }
-
     func testAViewWithOnlyOneSidePlaysTheOtherInAnAnimatedUpdate() throws {
         let stage = try box(".transition(\"|slideLeft/1/linear\")")
         stage.draw(0)
@@ -273,19 +169,6 @@ final class TransitionTests: ScreenTestCase {
         XCTAssertNil(stage.wake)
         XCTAssertEqual(stage.draw(2, on: false, animated: 1), [])
         XCTAssertNil(stage.wake)
-    }
-
-    func testExtremeSidesStillEnd() throws {
-        for side in ["slideLeft@inf", "slideTopFade@nan", "slideRight@-5", "fade+x1e300+y-1e300", "grow@1e300", "springGrow@-1e300", "softShrink@1e300", "bounce/0", "slideLeft/-1/spring"] {
-            let stage = try box(".transition(\"\(side)|\(side)\")")
-            stage.draw(0)
-            for step in 0..<4 { stage.draw(1 + Double(step) / 10, on: true) }
-            XCTAssertEqual(stage.draw(3), [Drawn(name: "a", alpha: 1, rect: full)], side)
-            XCTAssertNil(stage.wake, side)
-            for step in 0..<4 { stage.draw(4 + Double(step) / 10, on: false) }
-            XCTAssertEqual(stage.draw(6), [], side)
-            XCTAssertNil(stage.wake, side)
-        }
     }
 
     func testAFadeWithoutSidesLeavesOnlyWithAnAnimatedUpdate() throws {
@@ -325,36 +208,6 @@ final class TransitionTests: ScreenTestCase {
         XCTAssertNil(stage.wake)
     }
 
-    private let column = """
-    state on = true
-    state level = 0
-    VStack(alignment: .leading, spacing: 0) {
-        Image("a").frame(width: 40, height: 40).zIndex(level)
-        if on { Image("b").frame(width: 40, height: 40).transition("|fade/1/linear") }
-        Image("c").frame(width: 40, height: 40)
-    }.fillWidth().fillHeight()
-    """
-
-    func testALeavingViewKeepsItsOrderAmongRaisedSiblings() throws {
-        let stage = try Stage(column.replacingOccurrences(of: "level = 0", with: "level = 2"))
-        XCTAssertEqual(stage.draw(0).map(\.name), ["b", "c", "a"])
-        stage.draw(1, on: false)
-        XCTAssertEqual(stage.draw(1.5).map(\.name), ["b", "c", "a"])
-    }
-
-    func testNothingIsArrangedWhileNothingLeaves() throws {
-        let stage = try Stage(column)
-        stage.draw(0)
-        XCTAssertEqual(stage.hasTransitions, false)
-        XCTAssertEqual(stage.leavingCount, 0)
-        stage.draw(1, on: false)
-        XCTAssertEqual(stage.hasTransitions, true)
-        XCTAssertEqual(stage.leavingCount, 1)
-        stage.draw(3)
-        XCTAssertEqual(stage.hasTransitions, false)
-        XCTAssertEqual(stage.leavingCount, 0)
-    }
-
     func testAnUpdateWithStructuralAnimationFadesAViewOut() throws {
         let stage = try box(".transition(\"fade\")", on: true)
         stage.session.structuralAnimation = 1
@@ -376,15 +229,6 @@ final class TransitionTests: ScreenTestCase {
         XCTAssertNotNil(stage.wake)
         check(stage.draw(3.25), ("leaves", 0.25, 0.75, 1, 0, 0))
         XCTAssertEqual(stage.draw(4), [])
-        XCTAssertNil(stage.wake)
-    }
-
-    func testAPlainViewComesAndGoesAtOnceInAnUpdateThatDoesNotAnimate() throws {
-        let stage = try box("")
-        stage.draw(0)
-        XCTAssertEqual(stage.draw(1, on: true), [Drawn(name: "a", alpha: 1, rect: full)])
-        XCTAssertNil(stage.wake)
-        XCTAssertEqual(stage.draw(2, on: false), [])
         XCTAssertNil(stage.wake)
     }
 

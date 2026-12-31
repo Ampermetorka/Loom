@@ -103,6 +103,103 @@ fn wakes(page: &Stage) -> bool {
     page.scene(|scene| scene.next_wake().is_some())
 }
 
+const DESKTOP_ART: &str = r##"
+import p2d
+state picked = 0
+on tile(x, y, gid) { p2d.setTile(x, y, gid) }
+on checkTile(x, y) { picked = p2d.tile(x, y) }
+pixels heroArt(palette: ["r": "#ff0000", "b": "#0000ff", "g": "#00ff00"], size: [4, 2], data: "rbgg rbgg")
+pixels tiles(palette: ["g": "#00ff00", "y": "#ffff00"], size: [4, 2], data: "ggyy ggyy")
+spritesheet hero(image: "heroArt", frame: 2, clips: ["idle": ["frames": [0], "fps": 0], "walk": ["frames": [0, 1], "fps": 10], "hop": ["frames": [1], "fps": 10, "loop": false], "turn": ["frames": [0, 1], "fps": 2, "loop": false]])
+tilemap level(tileset: "tiles", tile: 2, legend: ["#": 0, "=": 1], collision: ["#": .solid], data: "#=\n..\n##")
+"##;
+
+fn desktop_world(children: &str, arguments: &str) -> String {
+    format!("Physics(gravity: [0, 0], bounds: false{arguments}) {{ {children} }}.frame(width: 160, height: 120)")
+}
+
+fn game_picture(page: &Stage, size: [f64; 2], scale: f32) -> Vec<u8> {
+    use loom_render::{Frame, list::Surface, scene_drawing::SceneDrawing, software::paint};
+    let [width, height] = size;
+    let snapshot = page.page.snapshot().unwrap();
+    let scene = snapshot.display.drawing().unwrap();
+    let drawing = SceneDrawing::new(scene, Frame { width, height, ..Frame::default() }, &(), snapshot.display).unwrap();
+    let surface = Surface { width: width as f32, height: height as f32, scale, effects: true };
+    paint(surface, drawing.list(), &drawing.content).unwrap().bgra().to_vec()
+}
+
+#[test]
+fn panning_reuses_a_chunk_until_a_zoom_or_tile_change_needs_a_redraw() {
+    let map = desktop_world(r#"Tilemap("level", scale: 10.3).id("map")"#, ", camera: .fixed(at: [x, 60], zoom: zoom)");
+    let mut page = opened(&format!("{DESKTOP_ART}state x = 80\nstate zoom = 1\n{map}"), 160., 120.);
+    let draws = |page: &Stage| page.scene(|scene| scene.game_picture_stats().1);
+    assert_eq!(draws(&page), 1);
+    for step in 1..=40 {
+        page.set("x", Input::Double(80. - f64::from(step) * 0.37));
+    }
+    assert_eq!(draws(&page), 1);
+    for step in 1..=20 {
+        page.set("zoom", Input::Double(1. + f64::from(step) * 0.01));
+    }
+    assert_eq!(draws(&page), 1);
+    page.run(6, 60.);
+    assert_eq!(draws(&page), 2);
+    page.handle("tile", &[5, 5, 2].map(Input::Int));
+    page.run(6, 60.);
+    assert_eq!(draws(&page), 3);
+}
+
+#[test]
+fn editing_earlier_chunks_does_not_starve_the_last_one() {
+    let tiles = format!(r##"tilemap wide(tileset: "tiles", tile: 1, columns: 4, legend: ["#": 0], data: "{}")"##, "#".repeat(112));
+    let map = desktop_world(r#"Tilemap("wide")"#, "");
+    let mut page = opened(&format!("{DESKTOP_ART}{tiles}\n{map}"), 160., 120.);
+    let draws = |page: &Stage| page.scene(|scene| scene.game_picture_stats().1);
+    let edit = |page: &mut Stage, count, gid| {
+        for chunk in 0..count {
+            page.page.session().scene_call("p2d.setTile", &[16 * chunk, 0, gid].map(Input::Int), true, |_, _| ()).unwrap();
+        }
+        page.tick(1. / 60.);
+    };
+    assert_eq!(draws(&page), 7);
+    edit(&mut page, 7, 3);
+    assert_eq!(draws(&page), 13);
+    assert_eq!(tile(&page, 96, 0), Is::Int(3));
+    edit(&mut page, 6, 1);
+    assert_eq!(draws(&page), 19);
+    assert_eq!(&game_picture(&page, [160., 120.], 1.)[96 * 4..97 * 4], &[0, 255, 255, 255]);
+    page.run(6, 60.);
+    assert!(!wakes(&page));
+}
+
+#[test]
+fn split_chunks_redraw_only_the_visible_changed_parts() {
+    let source = format!(r#"{DESKTOP_ART}
+        state zoom = 1
+        state left = 0
+        Physics(gravity: [0, 0], bounds: false) {{
+            ZStack(align: .topLeading) {{ Tilemap("level").id("map") }}
+                .frame(width: 32, height: 32).scale(x: zoom, y: 1).offset(x: 16 * (zoom - 1) - left)
+        }}.frame(width: 8192, height: 32).clip()
+    "#);
+    let mut page = opened(&source, 8192., 32.);
+    let stats = |page: &Stage| page.scene(|scene| scene.game_picture_stats());
+    let initial = stats(&page).1;
+    for (zoom, left, gid, drawn, pending) in [
+        (256, 0, None, 8, false), (256, 0, Some(2), 14, true), (256, 0, Some(1), 20, true),
+        (256, 6145, None, 20, false), (128, 0, None, 24, false), (256, 0, None, 26, false), (256, 0, None, 26, false),
+    ] {
+        if let Some(gid) = gid {
+            page.page.session().scene_call("p2d.setTile", &[0, 0, gid].map(Input::Int), true, |_, _| ()).unwrap();
+        }
+        use loom_runtime::model::SlotId;
+        let edits = [Event::Set(SlotId(1), Input::Int(zoom)), Event::Set(SlotId(2), Input::Int(left))];
+        page.surface.now += 1. / 60.;
+        page.step(&edits);
+        assert_eq!((stats(&page).1 - initial, stats(&page).2), (drawn, pending), "{zoom} {left} {gid:?}");
+    }
+}
+
 #[test]
 fn a_game_has_its_map_its_marks_and_a_hero_that_lands() {
     let source = r#"

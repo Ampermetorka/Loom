@@ -62,12 +62,6 @@ final class PaddedViewTests: XCTestCase {
         }
     }
 
-    func testAProgressBarWithoutARangeIsEmptyAsOnTheMac() throws {
-        func bar(_ arguments: String) throws -> Data { try shot("Progress(\(arguments)).frame(width: 120, height: 6)", rightToLeft: false) }
-        XCTAssertEqual(try bar("0.5, min: 0, max: 0"), try bar("0"))
-        XCTAssertNotEqual(try bar("0.5"), try bar("0"))
-    }
-
     func testAMirroredViewTakesClicksInItsOwnFrame() throws {
         let screen = try open("Image(\"\").frame(width: 80, height: 40).padding(leading: 40).flipsForRightToLeft().onTap { emit(\"tap\") }", rightToLeft: true)
         XCTAssertEqual([170, 185, 215, 255].map { click(screen, $0, 20) }, [["back"], ["tap"], ["tap"], ["tap"]])

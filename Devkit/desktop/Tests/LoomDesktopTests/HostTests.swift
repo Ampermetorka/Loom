@@ -8,75 +8,12 @@ final class HostTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 200, height: 100) }
     private let point = CGPoint(x: 50, y: 50)
 
-    func testOnlyTheChosenAlternativeAppearsOnDesktop() throws {
-        let screen = try open("""
-        ViewThatFits {
-            HStack { Text("wide").onAppear { emit("wide") }.onDisappear { emit("hideWide") } }.frame(minWidth: 500)
-            Text("narrow").onAppear { emit("narrow") }.onDisappear { emit("hideNarrow") }
-        }
-        """)
-        XCTAssertEqual(events, ["narrow"])
-        let wide = CGSize(width: 600, height: 100)
-        screen.frame(wide, scale: 1, time: 1)
-        screen.frame(wide, scale: 1, time: 2)
-        XCTAssertEqual(events, ["narrow", "hideNarrow", "wide"])
-        screen.frame(size, scale: 1, time: 3)
-        XCTAssertEqual(events, ["narrow", "hideNarrow", "wide", "hideWide", "narrow"])
-    }
-
     private func geometryWidths(_ screen: Screen, _ frames: () -> Void) -> [Int] {
         screen.clock.uptime = { 0 }
         var widths: [Int] = []
         screen.hear { _, args in if let width = args.first?.asInt { widths.append(width) } }
         frames()
         return widths
-    }
-
-    func testGeometryReturnsToAnEarlierWindowSize() throws {
-        let screen = try make("""
-        state bounds = nil
-        Rect().fillWidth().fillHeight().geometry($bounds).onChange { emit("width", newValue.width) }
-        """)
-        let widths = geometryWidths(screen) {
-            for (frame, width) in [200, 400, 200, 200].enumerated() {
-                screen.frame(CGSize(width: width, height: 100), scale: 1, time: Double(frame) / 60)
-            }
-        }
-        XCTAssertEqual(widths, [200, 400, 200])
-    }
-
-    func testGeometryAcceptsALaterReturnWithoutResizingTheWindow() throws {
-        let screen = try make("""
-        state width = 50
-        state bounds = nil
-        HStack {
-            Rect().frame(width: width, height: 10).geometry($bounds).onChange { emit("width", newValue.width) }
-            Spacer()
-        }
-        """)
-        let widths = geometryWidths(screen) {
-            screen.frame(size, scale: 1, time: 0)
-            screen.show(["width": .int(100)])
-            screen.frame(size, scale: 1, time: 1)
-            screen.show(["width": .int(50)])
-            screen.frame(size, scale: 1, time: 2)
-        }
-        XCTAssertEqual(widths, [50, 100, 50])
-    }
-
-    func testGeometryFeedbackDoesNotOscillateDuringLayout() throws {
-        let screen = try make("""
-        state bounds = nil
-        HStack {
-            Rect().frame(width: bounds.width == 50 ? 100 : 50, height: 10).geometry($bounds).onChange { emit("width", newValue.width) }
-            Spacer()
-        }
-        """)
-        let widths = geometryWidths(screen) {
-            screen.frame(size, scale: 1, time: 0)
-            for time in [0.1, 0.5, 1, 2] { screen.frame(size, scale: 1, time: time) }
-        }
-        XCTAssertEqual(widths, [50, 100])
     }
 
     func testControlClickUsesThePlatformContextMenuGesture() throws {
@@ -239,34 +176,6 @@ final class HostTests: ScreenTestCase {
             """, rightToLeft: rightToLeft)
             XCTAssertEqual(events, ["appeared \(rightToLeft)"])
         }
-    }
-
-    func testScaledHitAreaUsesTheSpecifiedAnchor() throws {
-        for (modifier, rtl, origin) in [
-            (".anchor(.topLeading)", false, CGPoint.zero),
-            (".anchor(.topLeading)", true, CGPoint(x: 100, y: 0)),
-            (".anchor(.topTrailing)", true, CGPoint.zero),
-            (".anchor(x: 0.25, y: 1)", false, CGPoint(x: 25, y: 50)),
-            (".anchor(x: 0.25, y: 1)", true, CGPoint(x: 25, y: 50)),
-            ("", false, CGPoint(x: 50, y: 25)),
-        ] {
-            let screen = try open("""
-            Rect().fill("red").frame(width: 200, height: 100).scale(0.5)\(modifier).id("box")
-            """, rightToLeft: rtl)
-            let inside = CGPoint(x: origin.x + 10, y: origin.y + 10)
-            let hit = try XCTUnwrap(screen.hit(inside) { $0.style.id == "box" })
-            XCTAssertEqual(hit.local, CGPoint(x: 20, y: 20))
-            XCTAssertNil(screen.hit(CGPoint(x: origin.x + 110, y: inside.y)) { $0.style.id == "box" })
-        }
-    }
-
-    func testScrollAnchorDoesNotMoveTheScaleOrigin() throws {
-        let screen = try open("""
-        ScrollView { Rect().frame(width: 200, height: 300) }
-            .frame(width: 200, height: 100).scale(0.5).anchor(.bottom).id("scroll")
-        """)
-        let hit = try XCTUnwrap(screen.hit(CGPoint(x: 60, y: 35)) { $0.style.id == "scroll" })
-        XCTAssertEqual(hit.local, CGPoint(x: 20, y: 20))
     }
 
     func testAnEmbeddedScreenTakesThePress() throws {
@@ -433,30 +342,6 @@ final class HostTests: ScreenTestCase {
         var xs: [Double] = []
         XCTAssertTrue(c.steps(node, stroke: trim) { _, points in xs.append(points[0].x) })
         XCTAssertEqual(xs, [200, 800])
-    }
-
-    func testPathStrokePhaseMatchesRepeatedDashIntervals() throws {
-        func endpoints(_ pattern: [Double], _ phase: Double) throws -> [CGFloat] {
-            let dash = try XCTUnwrap(StrokeDash(pattern, phase: phase, scale: 1))
-            return try stroke("M0 0 H12", .null, dash: dash).compactMap { $0.1.last?.x }
-        }
-        XCTAssertEqual(try endpoints([4, 2], 1), [0, 3, 5, 9, 11, 12])
-        XCTAssertEqual(try endpoints([4, 2], 4), [2, 6, 8, 12])
-        XCTAssertEqual(try endpoints([4, 2], 5), [1, 5, 7, 11])
-        XCTAssertEqual(try endpoints([4, 2], -1), [1, 5, 7, 11])
-        XCTAssertEqual(try endpoints([4, 2], 13), [0, 3, 5, 9, 11, 12])
-        XCTAssertEqual(try endpoints([6, 0, 4, 8], 7), [0, 3, 11, 12])
-        XCTAssertEqual(try endpoints([0, 4], 2), [])
-    }
-
-    func testPathStrokePhaseRestartsAtContoursAndPreservesCorners() throws {
-        let dash = try XCTUnwrap(StrokeDash([10, 5], phase: 3, scale: 1))
-        let parts = try stroke("M0 0 H4 V16 M30 0 H50", .null, dash: dash)
-        XCTAssertEqual(parts.map { $0.0 }, [.move, .line, .line, .move, .line, .move, .line, .move, .line])
-        XCTAssertEqual(parts.compactMap { $0.1.last }, [
-            CGPoint.zero, CGPoint(x: 4, y: 0), CGPoint(x: 4, y: 3), CGPoint(x: 4, y: 8), CGPoint(x: 4, y: 16),
-            CGPoint(x: 30, y: 0), CGPoint(x: 37, y: 0), CGPoint(x: 42, y: 0), CGPoint(x: 50, y: 0)
-        ])
     }
 
     func testPathStrokePhaseMeasuresCurveLengthAfterTrimming() throws {

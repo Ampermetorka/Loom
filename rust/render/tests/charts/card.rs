@@ -154,6 +154,124 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
+fn bound_card(kind: &str, count: i64, given: [f64; 2], options: &str) -> Charts {
+    let days = (0..count).map(|day| (1_704_067_200 + day * 86_400) as f64).collect::<Vec<_>>();
+    let series = |multiplier| (1..=count).map(|day| (day * multiplier) as f64).collect::<Vec<_>>();
+    let (joined, left) = (series(10), series(5));
+    Charts::open(400., 340., &format!(
+        r##"state days = {days:?}
+state series = [
+    ["id": "y0", "name": "Joined", "color": "#34C759", "values": {joined:?}],
+    ["id": "y1", "name": "Left", "color": "#FF3B30", "values": {left:?}]
+]
+state range = {given:?}
+state visible = ["y0", "y1"]
+VStack(spacing: 0) {{
+    Chart(type: "{kind}", series: series, x: days, range: $range, visible: $visible{options}).height(250).fillWidth()
+        .onZoom {{ emit("zoom", x, index) }}.onZoomOut {{ emit("zoomOut") }}
+    ChartPreview(type: "{kind}", series: series, x: days, range: $range, visible: $visible, minRange: 0.1).height(48).fillWidth()
+        .onChange {{ emit("range", newValue) }}
+    ChartLegend(series: series, visible: $visible).fillWidth()
+        .onChange {{ emit("visible", newValue) }}
+}}"##
+    ))
+}
+
+#[test]
+fn bound_preview_resizes_pans_and_resets_the_range() {
+    let preview = |fraction| at(16. + 368. * fraction, 274.);
+    let check = |charts: &mut Charts, expected: [f64; 2]| {
+        let calls = charts.calls();
+        let call = calls.last().unwrap().strip_prefix("range [").unwrap().strip_suffix(']').unwrap();
+        let actual: Vec<f64> = call.split(", ").map(|part| part.parse().unwrap()).collect();
+        assert_eq!(actual.len(), 2);
+        assert!(actual.iter().zip(expected).all(|(&a, b)| (a - b).abs() <= 1e-6), "{actual:?} != {expected:?}");
+    };
+    for (from, first, to, after_first, after_second) in [
+        (0.8, 0.9, 0., [0.2, 0.9], [0.2, 0.3]),
+        (0.2, 0.1, 1., [0.1, 0.8], [0.7, 0.8]),
+    ] {
+        let mut charts = bound_card("line", 5, [0.2, 0.8], "");
+        charts.down(preview(from));
+        charts.drag(preview(first));
+        charts.up(preview(first));
+        check(&mut charts, after_first);
+        charts.down(preview(first));
+        charts.drag(preview(0.5));
+        charts.drag(preview(to));
+        charts.up(preview(to));
+        check(&mut charts, after_second);
+    }
+
+    let mut charts = bound_card("line", 5, [0.2, 0.8], "");
+    charts.down(preview(0.5));
+    for (point, expected) in [(0.6, [0.3, 0.9]), (1., [0.4, 1.]), (0., [0., 0.6])] {
+        charts.drag(preview(point));
+        check(&mut charts, expected);
+    }
+    charts.up(preview(0.));
+
+    let mut charts = bound_card("line", 5, [0.2, 0.8], "");
+    let point = preview(0.5);
+    charts.touch(Touch::ClickPress { point, clicks: 2 });
+    charts.up(point);
+    check(&mut charts, [0., 1.]);
+}
+
+#[test]
+fn chart_clicks_select_dates_only_when_the_chart_takes_them() {
+    let middle = at(200., 100.);
+    let mut charts = bound_card("line", 5, [0., 1.], ", zoomable: true");
+    for (point, event) in [(middle, "zoom 1704240000 2"), (at(384., 100.), "zoom 1704412800 4")] {
+        charts.click(point);
+        assert_eq!(charts.calls(), [event]);
+    }
+    for options in [
+        "",
+        ", zoomable: true, loading: true",
+        r#", zoomable: true, error: "No data""#,
+    ] {
+        let mut charts = bound_card("line", 5, [0., 1.], options);
+        charts.click(middle);
+        assert!(charts.calls().is_empty(), "{options}");
+    }
+    for (from, through) in [(100., [200., 300.]), (200., [300., 200.])] {
+        charts.down(at(from, 100.));
+        for x in through {
+            charts.drag(at(x, 100.));
+        }
+        charts.up(at(through[1], 100.));
+        assert!(charts.calls().is_empty());
+    }
+
+    let mut charts = bound_card("line", 5, [0., 1.], ", zoomable: true, zoomed: true");
+    charts.click(middle);
+    assert!(charts.calls().is_empty());
+    charts.click(at(24., 20.));
+    assert_eq!(charts.calls(), ["zoomOut"]);
+}
+
+#[test]
+fn a_click_selects_the_interval_of_bars_and_dual_axis_steps() {
+    for (kind, options) in [
+        ("bars", ", zoomable: true"),
+        ("stackedBars", ", zoomable: true"),
+        ("step", ", zoomable: true, dualAxis: true"),
+    ] {
+        let mut charts = bound_card(kind, 7, [0., 1.], options);
+        for index in 0..7 {
+            for part in [0.1, 0.4, 0.6, 0.9] {
+                charts.click(at(16. + 368. * (f64::from(index) + part) / 7., 100.));
+            }
+            let event = format!("zoom {} {index}", 1_704_067_200 + index * 86_400);
+            assert_eq!(charts.calls(), [event.as_str(); 4], "{kind}");
+        }
+    }
+    let mut charts = bound_card("step", 5, [0., 1.], ", zoomable: true");
+    charts.click(at(16. + 368. * 2.25 / 5., 100.));
+    assert_eq!(charts.calls(), ["zoom 1704153600 1"]);
+}
+
 #[test]
 fn parts_are_found_through_groups_and_the_first_of_a_kind_counts() {
     let chart = format!("Chart(type: .line, x: [1, 2, 3], series: {LINES}).frame(height: 100)");

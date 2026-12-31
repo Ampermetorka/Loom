@@ -99,6 +99,96 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-12
 }
 
+fn chart_with_bound_range() -> Charts {
+    let numbers = |value: fn(i64) -> i64| {
+        (0..11)
+            .map(|index| format!("{}.0", value(index)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let dates = numbers(|day| 1_704_067_200 + day * 86_400);
+    let joined = numbers(|day| 100 * (day + 1));
+    let left = numbers(|day| 10 * (day + 1));
+    let surface = Surface {
+        viewport: Size { width: 400., height: 340. },
+        grid: Grid { backing: 2., ..Grid::default() },
+        ..Surface::default()
+    };
+    Charts::open_on(surface, &format!(
+        r##"state days = [{dates}]
+state series = [
+    ["id": "y0", "name": "Joined", "color": "#34C759", "values": [{joined}]],
+    ["id": "y1", "name": "Left", "color": "#34C759", "values": [{left}]]
+]
+state range = [0.0, 1.0]
+state visible = ["y0", "y1"]
+on narrow() {{ range = [0.0, 0.5] }}
+on widen() {{ range = [0.0, 1.0] }}
+on trim() {{ range = [0.0, 0.99995] }}
+VStack(spacing: 0) {{
+    Chart(type: .line, series: series, x: days, range: $range, visible: $visible).height(250).fillWidth()
+    ChartPreview(type: .line, series: series, x: days, range: $range, visible: $visible).height(48).fillWidth()
+    ChartLegend(series: series, visible: $visible).fillWidth()
+}}"##
+    ))
+}
+
+fn change_range_at_next_frame(charts: &mut Charts, handler: &str) {
+    charts.surface.now += 1. / 60.;
+    charts.page.step(
+        &[Event::Handler(handler, &[])],
+        &[],
+        charts.surface,
+        &mut Room,
+    ).unwrap();
+}
+
+#[test]
+fn a_page_range_slides_to_its_target() {
+    let mut charts = chart_with_bound_range();
+    change_range_at_next_frame(&mut charts, "narrow");
+    assert_eq!(look(&charts).range, [0., 1.]);
+    for _ in 0..3 {
+        charts.wait(1. / 60.);
+    }
+    let shown = look(&charts);
+    assert!(near(shown.range[1], 0.7032848298702995), "{shown:?}");
+    assert!((shown.left[1] - 1054.9272448054494).abs() < 1e-10, "{shown:?}");
+    let target = charts.part(0, |source, _, _| source.target_range().unwrap());
+    assert_eq!([target.lower, target.upper], [0., 0.5]);
+    for _ in 0..60 {
+        charts.wait(1. / 60.);
+    }
+    assert_eq!(look(&charts).range, [0., 0.5]);
+    assert!(!moves(&charts));
+}
+
+#[test]
+fn a_small_page_range_change_arrives_at_once() {
+    let mut charts = chart_with_bound_range();
+    change_range_at_next_frame(&mut charts, "trim");
+    assert_eq!(look(&charts).range, [0., 0.99995]);
+    assert!(!moves(&charts));
+}
+
+#[test]
+fn retargeting_reverses_the_shown_range_until_motion_is_reduced() {
+    let mut charts = chart_with_bound_range();
+    change_range_at_next_frame(&mut charts, "narrow");
+    for _ in 0..3 {
+        charts.wait(1. / 60.);
+    }
+    let middle = look(&charts).range[1];
+    assert!((0.5..1.).contains(&middle));
+    change_range_at_next_frame(&mut charts, "widen");
+    let returning = look(&charts).range[1];
+    assert!(returning > middle && returning < 1., "{middle} -> {returning}");
+    charts.surface.reduces_motion = true;
+    charts.wait(1. / 60.);
+    assert_eq!(look(&charts).range, [0., 1.]);
+    assert!(!moves(&charts));
+}
+
 #[test]
 fn a_chart_that_stands_has_the_values_of_the_page() {
     for dual in [false, true] {

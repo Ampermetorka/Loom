@@ -562,3 +562,30 @@ fn an_opening_in_a_hosted_drag_layer_passes_the_press_to_the_child() {
     assert_eq!(through.planes & 4, 0);
     assert_eq!(through.children[0].id, kid);
 }
+
+#[test]
+fn scaled_hits_use_the_visual_anchor_in_the_direction_of_the_page() {
+    for (anchor, right_to_left, x, y) in [
+        (".anchor(.topLeading)", false, 0., 0.),
+        (".anchor(.topLeading)", true, 100., 0.),
+        (".anchor(.topTrailing)", true, 0., 0.),
+        (".anchor(x: 0.25, y: 1)", false, 25., 50.),
+        (".anchor(x: 0.25, y: 1)", true, 25., 50.),
+        ("", false, 50., 25.),
+    ] {
+        let surface = Surface { viewport: Size { width: 200., height: 100. }, right_to_left, ..Surface::default() };
+        let source = format!(r#"Rect().fill("red").frame(width: 200, height: 100).scale(0.5){anchor}.id("box")"#);
+        let mut page = Shown::on(&source, surface);
+        assert!(page.hits(x + 10., y + 10.).contains(&("box".into(), at(20., 20.))), "{anchor} {right_to_left}");
+        assert!(!page.all(x + 110., y + 10.).iter().any(|id| id == "box"), "{anchor} {right_to_left}");
+    }
+}
+
+#[test]
+fn the_scroll_anchor_does_not_move_the_scale_origin() {
+    let mut page = Shown::open(r#"
+        ScrollView { Rect().frame(width: 200, height: 300) }
+            .frame(width: 200, height: 100).scale(0.5).anchor(.bottom).id("scroll")
+    "#, 200., 100.);
+    assert!(page.hits(60., 35.).contains(&("scroll".into(), at(20., 20.))));
+}

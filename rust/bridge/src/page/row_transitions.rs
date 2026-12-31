@@ -6,6 +6,195 @@ const ROWS: &str = "List(spacing: 0)";
 
 const STRUCTURAL: &str = "meta structuralAnimation = 1";
 
+fn transition_box(on: bool, modifiers: &str) -> Stage {
+    let stage = Stage::ready(&format!(r#"
+        state on = {on}
+        ZStack(alignment: .topLeading) {{
+            if on {{ Image("a").frame(width: 40, height: 40){modifiers} }}
+        }}.fillWidth().fillHeight()
+    "#));
+    stage.art();
+    stage
+}
+
+fn box_art(alpha: f64, inset: f64, size: f64) -> [Picture; 1] {
+    [Picture {
+        name: "a".to_owned(), alpha,
+        frame: Frame { x: inset, y: inset, width: size, height: size },
+    }]
+}
+
+#[test]
+fn grow_and_shrink_scale_around_the_middle() {
+    let mut stage = transition_box(false, r#".transition("grow@0.5/1/linear|shrink@0.5/1/linear")"#);
+    stage.drawn(1., &[("on", Bool(true))]);
+    assert_eq!(stage.drawn(1.5, &[]), box_art(0.5, 5., 30.));
+    assert_eq!(stage.drawn(2., &[]), box_art(1., 0., 40.));
+    stage.drawn(3., &[("on", Bool(false))]);
+    assert_eq!(stage.drawn(3.5, &[]), box_art(0.5, 5., 30.));
+    assert!(stage.drawn(4., &[]).is_empty());
+    assert_eq!(stage.wake(), None);
+}
+
+#[test]
+fn an_interrupted_fade_keeps_its_shown_opacity() {
+    for (starts_shown, samples) in [
+        (false, &[(2., &[0.25][..]), (2.5, &[][..])][..]),
+        (true, &[(1.75, &[0.25, 0.25][..]), (2.6, &[1.][..])][..]),
+    ] {
+        let mut stage = transition_box(starts_shown, FADES);
+        stage.drawn(1., &[("on", Bool(!starts_shown))]);
+        assert_eq!(alphas(&stage.drawn(1.5, &[("on", Bool(starts_shown))])), [0.5]);
+        for &(time, expected) in samples {
+            assert_eq!(alphas(&stage.drawn(time, &[])), expected, "{starts_shown} at {time}");
+        }
+        assert_eq!(stage.wake(), None);
+    }
+}
+
+#[test]
+fn a_leaving_picture_keeps_its_place_and_order() {
+    for (level, order) in [(0, ["a", "b", "c"]), (2, ["b", "c", "a"])] {
+        let mut stage = Stage::ready(&format!(r#"
+            state on = true
+            ZStack(alignment: .topLeading) {{
+                VStack(alignment: .leading, spacing: 0) {{
+                    Image("a").frame(width: 40, height: 40).zIndex({level})
+                    if on {{ Image("b").frame(width: 40, height: 40).transition("|fade/1/linear") }}
+                    Image("c").frame(width: 40, height: 40)
+                }}
+            }}.fillWidth().fillHeight()
+        "#));
+        let exits = |stage: &Stage| query(stage.id, &[Text("transitionState")]).unwrap();
+        assert_eq!(exits(&stage), [0, 0, 0, 0, 0]);
+        let before = stage.pictures();
+        assert_eq!(names(&stage.art()), order);
+        stage.drawn(1., &[("on", Bool(false))]);
+        assert_eq!(exits(&stage), [1, 1, 0, 0, 0]);
+        assert_eq!(names(&stage.drawn(1.5, &[])), order);
+        let shown = stage.pictures();
+        assert_eq!(shown["a"], before["a"]);
+        assert_eq!(shown["b"], before["b"]);
+        assert_eq!(shown["c"], before["b"]);
+        assert_eq!(names(&stage.drawn(2., &[])), order.into_iter().filter(|&name| name != "b").collect::<Vec<_>>());
+        stage.draw(3., &[]);
+        assert_eq!(exits(&stage), [0, 0, 0, 0, 0]);
+    }
+}
+
+#[test]
+fn only_the_root_of_a_removed_branch_plays_its_exit() {
+    for (exit, expected) in [(r#".transition("|fade/1/linear")"#, &["a", "b"][..]), ("", &[][..])] {
+        let mut stage = Stage::ready(&format!(r#"
+            state on = true
+            ZStack {{
+                if on {{ VStack(spacing: 0) {{
+                    Image("a").frame(width: 40, height: 40)
+                    Image("b").frame(width: 40, height: 40).transition("|fade/1/linear")
+                }}{exit} }}
+            }}.fillWidth().fillHeight()
+        "#));
+        stage.art();
+        stage.drawn(1., &[("on", Bool(false))]);
+        assert_eq!(names(&stage.drawn(1.5, &[])), expected, "{exit}");
+    }
+}
+
+#[test]
+fn a_short_exit_ends_an_interrupted_entrance() {
+    let mut stage = transition_box(false, r#".transition("pop|slideRight/0.2/linear")"#);
+    stage.drawn(1., &[("on", Bool(true))]);
+    stage.drawn(1.1, &[("on", Bool(false))]);
+    assert_eq!(stage.drawn(1.2, &[]).len(), 1);
+    assert!(stage.drawn(1.31, &[]).is_empty());
+    assert_eq!(stage.wake(), None);
+}
+
+#[test]
+fn a_quiet_picture_appears_and_leaves_in_one_frame() {
+    for (modifiers, animated) in [("", false), (r#".transition("none")"#, true)] {
+        let mut stage = transition_box(false, modifiers);
+        for (time, on) in [(1., true), (2., false)] {
+            if animated { stage.animate(ease(1.)); }
+            let shown = stage.drawn(time, &[("on", Bool(on))]);
+            let expected = box_art(1., 0., 40.);
+            assert_eq!(shown, if on { &expected[..] } else { &[] }, "{modifiers} at {time}");
+            assert_eq!(stage.wake(), None);
+        }
+    }
+}
+
+#[test]
+fn a_hidden_picture_never_requests_a_frame() {
+    for view in [r#"Image("a").hidden(true)"#, r#"VStack { Image("a") }.hidden(true)"#] {
+        let mut stage = Stage::ready(&format!(r#"
+            state on = false
+            ZStack {{ if on {{ {view} }} }}.fillWidth().fillHeight()
+        "#));
+        for (time, on) in [(1., true), (2., false)] {
+            stage.animate(ease(1.));
+            assert!(stage.drawn(time, &[("on", Bool(on))]).is_empty(), "{view}");
+            assert_eq!(stage.wake(), None, "{view}");
+        }
+    }
+}
+
+#[test]
+fn only_the_shown_alternative_fades_out() {
+    for (width, other, before, during) in [
+        (100, 60, "a", &["a", "b"][..]), (400, 60, "c", &["c", "b"][..]), (400, 300, "b", &["b"][..]),
+    ] {
+        let mut stage = Stage::ready(&format!(r#"
+            state on = true
+            ZStack(alignment: .topLeading) {{
+                ViewThatFits {{
+                    if on {{ Image("a").frame(width: {width}, height: 40) }}
+                    if on {{ Image("c").frame(width: {other}, height: 40) }}
+                    Image("b").frame(width: 40, height: 40)
+                }}
+            }}.fillWidth().fillHeight()
+        "#));
+        assert_eq!(names(&stage.art()), [before]);
+        stage.animate(ease(1.));
+        stage.drawn(1., &[("on", Bool(false))]);
+        assert_eq!(names(&stage.drawn(1.5, &[])), during);
+    }
+}
+
+#[test]
+fn extreme_transition_sides_still_end() {
+    for side in ["slideLeft@inf", "slideTopFade@nan", "slideRight@-5", "fade+x1e300+y-1e300", "grow@1e300",
+                 "springGrow@-1e300", "softShrink@1e300", "bounce/0", "slideLeft/-1/spring"] {
+        let mut stage = transition_box(false, &format!(r#".transition("{side}|{side}")"#));
+        for (start, on) in [(1., true), (4., false)] {
+            for step in 0..4 {
+                stage.drawn(start + f64::from(step) / 10., &[("on", Bool(on))]);
+            }
+            let shown = stage.drawn(start + 2., &[]);
+            let expected = box_art(1., 0., 40.);
+            assert_eq!(shown, if on { &expected[..] } else { &[] }, "{side}");
+            assert_eq!(stage.wake(), None, "{side}");
+        }
+    }
+}
+
+#[test]
+fn an_animated_update_fades_a_plain_picture_in_and_out() {
+    let mut stage = transition_box(false, "");
+    stage.animate(ease(1.));
+    assert!(stage.drawn(1., &[("on", Bool(true))]).is_empty());
+    assert!(stage.wake().is_some());
+    assert_eq!(stage.drawn(1.5, &[]), box_art(0.685, 0., 40.));
+    assert_eq!(stage.drawn(2.1, &[]), box_art(1., 0., 40.));
+    assert_eq!(stage.wake(), None);
+    stage.animate(ease(1.));
+    assert_eq!(stage.drawn(3., &[("on", Bool(false))]), box_art(1., 0., 40.));
+    assert!(stage.wake().is_some());
+    assert_eq!(stage.drawn(3.25, &[]), box_art(0.75, 0., 40.));
+    assert!(stage.drawn(4., &[]).is_empty());
+    assert_eq!(stage.wake(), None);
+}
+
 #[test]
 fn a_group_stays_in_its_block_but_a_lifted_image_leaves_independently() {
     let text = r#"Image("text").frame(width: 40, height: 40).id("text")"#;
@@ -158,7 +347,7 @@ fn a_fade_asks_for_its_first_frame_even_at_zero_opacity() {
     assert_eq!(stage.wake(), None);
     assert_eq!(stage.drawn(3., &[("on", Bool(false))]), shown);
     assert_eq!(stage.wake(), Some(1. / 60.));
-    assert_eq!(alphas(&stage.drawn(3.25, &[])), [0.75]);
+    assert_eq!(stage.drawn(3.25, &[]), box_art(0.75, 0., 40.));
     assert_eq!(stage.draw(4., &[]), None);
     assert!(stage.art().is_empty());
 }

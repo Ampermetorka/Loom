@@ -50,37 +50,6 @@ final class StrokeOutlineTests: XCTestCase {
         }
     }
 
-    func testACutThatStaysIsFoundAgainWhileTheOtherOneMoves() {
-        let known = StrokeOutlines()
-        for _ in 0..<60 {
-            let content = drawing(2)
-            for _ in 0..<30 {
-                let node = content.nodes.randomElement(using: &random)!
-                let start = number(0...0.5), end = number(0.5...1)
-                let trims = [(start, end), (start, number(0.5...1)), (number(0...0.5), end), (start, end), (1 - end, 1 - start)]
-                for (start, end) in trims {
-                    let trim = StrokeTrim(start: start, end: end)
-                    XCTAssertEqual(commands(content, node, trim, nil, known), commands(content, node, trim, nil, StrokeOutlines()), "\(content.verbs) \(content.points)")
-                }
-            }
-        }
-    }
-
-    func testARingIsCutAtEveryShareOfItsLength() throws {
-        let outlines = StrokeOutlines()
-        let content = try XCTUnwrap(Images.compilePath("M30 1C46.01626 1 59 13.98374 59 30C59 46.01626 46.01626 59 30 59C13.98374 59 1 46.01626 1 30C1 13.98374 13.98374 1 30 1")?.content)
-        let node = try XCTUnwrap(content.nodes.first { $0.verbCount > 0 })
-        for step in 1...63 {
-            let end = Double(step) / 64, trim = StrokeTrim(start: end / 3, end: end)
-            var ends: [(x: Double, y: Double)] = []
-            XCTAssertTrue(content.steps(node, stroke: trim, outlines: outlines) { ends.append($1[$1.count - 1]) })
-            for (share, point) in [(trim.start, ends.first), (trim.end, ends.last)] {
-                XCTAssertEqual(try XCTUnwrap(point).x, 30 + 29 * sin(share * 2 * .pi), accuracy: 0.02, "\(share)")
-                XCTAssertEqual(try XCTUnwrap(point).y, 30 - 29 * cos(share * 2 * .pi), accuracy: 0.02, "\(share)")
-            }
-        }
-    }
-
     func testSimilarPathsKeepTheirOwnOutlines() throws {
         let known = StrokeOutlines(), half = StrokeTrim(start: 0, end: 0.5)
         let paths = ["M0 0L60 0L60 60L0 60", "M0 0C60 0 60 60 0 60", "M0 0C60 0 60 60 0 61", "M0 1C60 0 60 60 0 60", "M0 0L60 0Q60 60 0 60", "M0 0Q60 0 60 60L0 60"]
@@ -93,24 +62,5 @@ final class StrokeOutlineTests: XCTestCase {
             XCTAssertEqual(commands(content, node, half, nil, known), commands(content, node, half, nil, StrokeOutlines()), data)
         }
         XCTAssertEqual(known.count, paths.count)
-    }
-
-    func testChangingPathsDoNotPileUp() {
-        let outlines = StrokeOutlines(), half = StrokeTrim(start: 0, end: 0.5)
-        func trace(lines: Int, _ step: Int) {
-            var content = VectorContent(), node = VectorNode()
-            content.verbs = [VectorVerb.move.rawValue] + Array(repeating: VectorVerb.line.rawValue, count: lines)
-            content.points = (0..<lines * 2 + 2).map { Float($0 * step) }
-            node.verbCount = Int32(content.verbs.count)
-            _ = commands(content, node, half, nil, outlines)
-        }
-        for step in 1...2_000 {
-            trace(lines: 9, step)
-            XCTAssertEqual(outlines.count, (step - 1) % (StrokeOutlines.capacity / 10) + 1)
-        }
-        let count = outlines.count
-        trace(lines: 9, 2_000)
-        trace(lines: StrokeOutlines.capacity, 1)
-        XCTAssertEqual(outlines.count, count)
     }
 }

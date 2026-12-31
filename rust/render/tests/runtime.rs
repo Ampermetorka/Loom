@@ -2039,6 +2039,10 @@ fn a_wide_ring_can_reach_below_its_frame() {
 #[test]
 fn an_offset_shimmer_only_wakes_inside_the_window() {
     let shimmer = r##"Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ffffff"]).frame(width: 60, height: 60)"##;
+    let resting = r##"Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ffffff"], static: true).frame(width: 60, height: 60)"##;
+    for (mark, now, wake) in [(shimmer, 1.2, Some(1. / 60.)), (resting, 1.2, Some(1. / 60.)), (resting, 2., Some(1.))] {
+        assert_eq!(offset_wake(mark, 200., "x: 0", now), wake, "{mark} at {now}");
+    }
     assert_eq!(offset_wake(shimmer, 200., "x: 135", 1.2), None);
     assert_eq!(offset_wake(shimmer, 200., "x: 129", 1.2), Some(1. / 60.));
 }
@@ -2192,19 +2196,26 @@ fn an_infinite_ring_shows_a_new_progress_fraction_immediately_while_inactive() {
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
     let source = r##"
 state progress = 0.25
-InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40)
+InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40).id("ring")
 "##;
     let bytes = drawing_document(source);
     let surface = |now, inactive| Surface {
-        viewport: Size { width: 80., height: 80. },
+        viewport: Size { width: 200., height: 160. },
         now,
         inactive,
         ..Surface::default()
     };
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Lines).unwrap();
+    let fraction = |page: &Page<'_>| {
+        let snapshot = page.snapshot().unwrap();
+        let ring = snapshot.layout.element(page.named_instance("ring").unwrap() as usize).unwrap();
+        snapshot.layout.ring_fraction(snapshot.display.drawing().unwrap(), ring).unwrap()
+    };
     page.step(&[], &[], surface(2.0, false), &mut Lines).unwrap();
+    assert!((fraction(&page) - 0.25).abs() <= 0.001);
     page.step(&[], &[], surface(2.0, true), &mut Lines).unwrap();
     assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    assert!((fraction(&page) - 0.25).abs() <= 0.001);
     let before = {
         let s = page.snapshot().unwrap();
         let scene = s.display.drawing().unwrap();
@@ -2212,6 +2223,7 @@ InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40)
     };
     page.step(&[Event::Set(SlotId(0), Input::Double(0.75))], &[], surface(2.1, true), &mut Lines).unwrap();
     assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    assert!((fraction(&page) - 0.75).abs() <= 0.001);
     let after = {
         let s = page.snapshot().unwrap();
         let scene = s.display.drawing().unwrap();

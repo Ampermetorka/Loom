@@ -19,6 +19,83 @@ fn named_scenarios_inherit_the_base_of_a_json_mock() {
         "unknown scenario tall. Available: default, alone, wide"
     );
 }
+
+#[test]
+fn named_and_implicit_scenarios_start_with_the_default_state_and_size() {
+    use loom_tools::{check::Environment, runner};
+    use std::fs;
+
+    let root = std::env::temp_dir().join(format!("loom-scenario-default-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("page.loom");
+    let json = br#"{"state":{"text":"Hi"},"scenarios":{
+        "default":{"state":{"status":"ready"},"width":500,"height":300},
+        "dark":{"theme":"dark"}
+    }}"#;
+    let scenarios = Scenarios::json(json).unwrap();
+    for (name, theme) in [("default", None), ("dark", Some("dark"))] {
+        let scenario = scenarios.resolve(name).unwrap();
+        assert_eq!((scenario.width, scenario.height, scenario.theme.as_deref()), (Some(500.), Some(300.), theme));
+    }
+
+    fs::write(&file, r#"
+        state text = "none"
+        state status = "none"
+        VStack {
+            Text("text \(text)").id("text")
+            Text("status \(status)").id("status")
+        }
+    "#).unwrap();
+    fs::write(file.with_extension("mock.json"), json).unwrap();
+    let cases = ["", "scenario(\"default\")", "scenario(\"dark\")"].into_iter().enumerate().map(|(index, setup)| {
+        format!(r#"test "default {index}" {{
+            {setup}
+            expect(element("text").text == "text Hi")
+            expect(element("status").text == "status ready")
+        }}"#)
+    }).collect::<Vec<_>>().join("\n");
+    fs::write(file.with_extension("test.loom"), cases).unwrap();
+    let report = runner::run(&file, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(report.summary(), "3 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
+fn scenario_overrides_merge_records_but_replace_library_scripts() {
+    let scenarios = Scenarios::json(br#"{
+        "state":{"nested":{"base":1,"mode":"base"}},
+        "update":{"nested":{"base":10}},
+        "strings":{"a":"base","keep":"kept"},
+        "libraries":{"example.call":{"value":"base","delayMs":20},"base.call":3},
+        "theme":"light","width":420,"height":700,
+        "scenarios":{
+            "default":{"state":{"nested":{"preset":2,"mode":"default"}},"update":{"nested":{"preset":20}},
+                "strings":{"a":"default"},"libraries":{"example.call":{"value":"default"}},"theme":"dark","direction":"rtl","width":500},
+            "named":{"state":{"nested":{"mode":"named"}},"update":{"nested":{"named":30}},
+                "libraries":{"example.call":"named"},"theme":"light","direction":"ltr","height":300}
+        }
+    }"#).unwrap();
+    for (name, theme, direction, height) in [("default", "dark", "rtl", 700.), ("named", "light", "ltr", 300.)] {
+        let scenario = scenarios.resolve(name).unwrap();
+        assert_eq!(scenario.state["nested"].string("mode"), Some(name));
+        assert_eq!(scenario.state["nested"].integer("base"), Some(1));
+        assert_eq!(scenario.state["nested"].integer("preset"), Some(2));
+        assert_eq!(scenario.update["nested"].integer("base"), Some(10));
+        assert_eq!(scenario.update["nested"].integer("preset"), Some(20));
+        assert_eq!(scenario.update["nested"].integer("named"), (name == "named").then_some(30));
+        assert_eq!(scenario.strings["a"], Value::string("default"));
+        assert_eq!(scenario.strings["keep"], Value::string("kept"));
+        assert_eq!(scenario.libraries["base.call"], Value::Int(3));
+        assert_eq!(scenario.theme.as_deref(), Some(theme));
+        assert_eq!(scenario.direction.as_deref(), Some(direction));
+        assert_eq!((scenario.width, scenario.height), (Some(500.), Some(height)));
+    }
+    let named = scenarios.resolve("named").unwrap();
+    assert_eq!(named.libraries["example.call"], Value::string("named"));
+    let base = scenarios.resolve("default").unwrap();
+    assert_eq!(base.libraries["example.call"].string("value"), Some("default"));
+    assert_eq!(base.libraries["example.call"].integer("delayMs"), None);
+}
 #[test]
 fn loom_mock_reads_named_arguments_records_and_libraries() {
     let f = Scenarios::loom(

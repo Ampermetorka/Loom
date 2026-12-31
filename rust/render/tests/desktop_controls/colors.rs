@@ -130,6 +130,25 @@ fn a_gesture_keeps_its_part() {
 }
 
 #[test]
+fn padding_keeps_the_color_under_the_pointer_on_press_and_drag() {
+    let colors = |modifier: &str, x: f64| {
+        let source = format!(r##"
+            ZStack(alignment: .topLeading) {{
+                Rect().frame(width: 260, height: 400).onTap {{ emit("back") }}
+                ColorPicker(color: "#2481cc"){modifier}.onChange {{ emit("color", newValue) }}
+            }}"##);
+        let mut screen = Screen::open(&source, surface(260., 400.));
+        screen.down(x + 50., 30.);
+        screen.drag_to(x + 90., 20.);
+        screen.up(x + 90., 20.);
+        screen.take()
+    };
+    let plain = colors(".frame(width: 200, height: 122)", 0.);
+    assert_eq!(plain.iter().collect::<std::collections::BTreeSet<_>>().len(), 2);
+    assert_eq!(colors(".frame(width: 240, height: 122).padding(leading: 40)", 40.), plain);
+}
+
+#[test]
 fn a_drag_outside_is_clamped() {
     let mut screen = open(BLUE);
     let brightness = screen.color().brightness;

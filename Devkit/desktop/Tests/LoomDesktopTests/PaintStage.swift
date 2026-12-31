@@ -38,11 +38,6 @@ class PaintStage {
 
     var hasTransitions: Bool? { screen.hostedPage.map { $0.observe([.string("transitioning")])?.firstFlag == true } }
 
-    var leavingCount: Int? {
-        guard var answer = screen.hostedPage?.observe([.string("transitionState")]), answer.byte() != nil else { return nil }
-        return answer.count()
-    }
-
     func leavingOpacity(_ element: Element, name: String) -> (local: Double, group: Double, composed: Double)? {
         guard let id = transitionOwners[ObjectIdentifier(element)],
               var answer = screen.hostedPage?.observe([.string("transitionState"), .int(id), .string(name)]),

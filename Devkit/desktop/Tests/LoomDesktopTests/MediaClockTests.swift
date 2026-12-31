@@ -59,12 +59,6 @@ final class MediaClockTests: ScreenTestCase {
         XCTAssertEqual(try x(screen, at: 3), 0, accuracy: 0.01)
     }
 
-    func testKeyframesWithoutSinceStartWhenTheyAppear() throws {
-        let screen = try open(box(""))
-        XCTAssertEqual(try x(screen, at: 3), 0, accuracy: 0.01)
-        XCTAssertEqual(try x(screen, at: 3.25), 50, accuracy: 0.01)
-    }
-
     func testTheClockIsNeverZero() throws {
         for start in [0.0, 5000] {
             let screen = try open("Text(\"\").onAppear { startedAt = time.media() }")

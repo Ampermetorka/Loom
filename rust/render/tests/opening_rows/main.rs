@@ -6,6 +6,7 @@ use loom_compiler::{Options, Value as Meta, libraries::Libraries};
 use loom_runtime::{
     access::AccessHost,
     display::HostWallpaper,
+    host::Effect,
     identity::InstanceId,
     layout::{
         box_model::Size,
@@ -498,6 +499,59 @@ fn load_more_and_appearance_handlers_build_at_once() {
         compare(&now, &later);
         assert_eq!(later.built(), now.built());
         assert!(!later.pending());
+    }
+}
+
+#[test]
+fn disappearance_precedes_appearance_and_keyed_rows_report_only_changes() {
+    let replaced = r#"
+        state done = false
+        VStack {
+            if done { Text("Ready").onAppear { emit("in") } }
+            else { Text("Loading").onDisappear { emit("out") } }
+        }"#;
+    let keyed = r#"
+        state items = [1, 2]
+        ScrollView {
+            LazyVStack {
+                for it in items key it {
+                    Text("Row").frame(height: 40)
+                        .onAppear { emit("in", it) }
+                        .onDisappear { emit("out", it) }
+                }
+            }.onAppear { emit("list") }
+        }.frame(width: 200, height: 200)"#;
+    let reordered = [Input::Int(2), Input::Int(1)];
+    let changed = [Input::Int(2), Input::Int(3)];
+    let calls = |session: &Session<'_>| {
+        let values = session.values();
+        session.effects().iter().filter_map(|effect| match effect {
+            Effect::Emit { name, args, .. } => {
+                let mut call = values.string(*name).unwrap().to_owned();
+                for &argument in args {
+                    call.push_str(&values.text(argument).unwrap());
+                }
+                Some(call)
+            }
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    for (source, initial, updates) in [
+        (replaced, &[][..], [(Some(Input::Bool(true)), &["out", "in"][..]), (None, &[][..])]),
+        (keyed, &["in1", "in2", "list"][..], [(Some(Input::List(&reordered)), &[][..]), (Some(Input::List(&changed)), &["out1", "in3"][..])]),
+    ] {
+        let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Default::default() };
+        let bytes = compile(source, None);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Fixed).unwrap();
+        let mut started = calls(page.snapshot().unwrap().session);
+        started.sort_unstable();
+        assert_eq!(started, initial);
+        for (frame, (value, wanted)) in updates.into_iter().enumerate() {
+            let events = value.map(|value| Event::Set(SlotId(0), value));
+            let surface = Surface { now: frame as f64 + 1., ..surface };
+            let snapshot = page.step(events.as_slice(), &[], surface, &mut Fixed).unwrap();
+            assert_eq!(calls(snapshot.session), wanted);
+        }
     }
 }
 

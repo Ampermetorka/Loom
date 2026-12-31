@@ -57,10 +57,6 @@ final class RustHostedSpoilersTests: DesktopTextTestCase {
         try compare([(1.5, click(20, at: 1)), (2, { $0.runtime.set("word", .string("WWWW")) }), (3, { $0.runtime.set("word", .string("MMMMMMMM")) }), (4.5, click(20, at: 4))])
     }
 
-    func testWordsUncoveredInSwiftStayUncoveredInRust() throws {
-        try compare([(1.5, click(20, at: 1)), (2, click(60, at: 1.9)), (3, { _ in }), (4.5, click(100, at: 4))], fromSwiftUntil: 3)
-    }
-
     func testALinkInHiddenWordsOpensWithTheSecondClick() throws {
         for inRust in [false, true] {
             var links: [String] = []

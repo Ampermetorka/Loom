@@ -23,18 +23,6 @@ final class Rotation3DTests: ScreenTestCase {
         for (x, y) in [(a.a, b.a), (a.b, b.b), (a.c, b.c), (a.d, b.d), (a.tx, b.tx), (a.ty, b.ty)] { XCTAssertEqual(x, y, accuracy: accuracy, message, line: line) }
     }
 
-    func testAViewNarrowsAroundItsCenter() throws {
-        assertEqual(try drawn(make(picture(".rotation3D(60)")))["face"], Affine(a: 0.5, tx: 75, ty: 80))
-        assertEqual(try drawn(make(picture(".rotation3D(-60, axis: \"y\", perspective: 0)")))["face"], Affine(a: 0.5, tx: 75, ty: 80))
-        assertEqual(try drawn(make(picture(".rotation3D(60, axis: \"x\")")))["face"], Affine(d: 0.5, tx: 50, ty: 90))
-        assertEqual(try drawn(make(picture(".rotation3D(180)")))["face"], Affine(a: -1, tx: 150, ty: 80))
-        assertEqual(try drawn(make(picture(".rotation3D(30, axis: \"z\")")))["face"], try XCTUnwrap(drawn(make(picture(".rotation(30)")))["face"]))
-    }
-
-    func testTheTurnComesBeforeTheOtherTransforms() throws {
-        assertEqual(try drawn(make(picture(".rotation3D(60).rotation(90).scale(2).offset(x: 10, y: 20)")))["face"], Affine(a: 0, b: 1, c: -2, d: 0, tx: 150, ty: 70))
-    }
-
     func testPerspectiveMovesTheFarEdgeCloserToTheAnchor() throws {
         let near = try XCTUnwrap(drawn(make(picture(".anchor(\"leading\").rotation3D(60, perspective: 100)")))["face"])
         let far = try XCTUnwrap(drawn(make(picture(".anchor(\"leading\").rotation3D(60, perspective: 0)")))["face"])
@@ -44,17 +32,6 @@ final class Rotation3DTests: ScreenTestCase {
         let center = near.apply(50, 20), w = 1 + 50 * Double(turned.m14)
         XCTAssertEqual(center.x, 50 + 25 / w, accuracy: 1e-9)
         XCTAssertEqual(center.y, 100, accuracy: 1e-9)
-    }
-
-    func testAOneSidedViewIsHiddenWhenItIsTurnedAway() throws {
-        for (angle, shown) in [(0, true), (80, true), (100, false), (180, false), (260, false), (280, true), (-100, false)] {
-            for axis in ["x", "y"] {
-                XCTAssertEqual(try drawn(make(picture(".rotation3D(\(angle), axis: \"\(axis)\").backface(false)")))["face"] != nil, shown, "\(axis) \(angle)")
-                XCTAssertNotNil(try drawn(make(picture(".rotation3D(\(angle), axis: \"\(axis)\").backface(true)")))["face"])
-            }
-        }
-        XCTAssertNotNil(try drawn(make(picture(".rotation3D(180, axis: \"z\").backface(false)")))["face"])
-        XCTAssertNotNil(try drawn(make(picture(".scaleX(-1).rotation3D(20).backface(false)")))["face"])
     }
 
     func testALineOfTextStaysInTheMiddleOfATurnedView() {
@@ -91,29 +68,6 @@ final class Rotation3DTests: ScreenTestCase {
         }
         XCTAssertNil(screen.hit(CGPoint(x: 55, y: 100)) { $0.style.onTap != nil })
         XCTAssertNotNil(screen.hit(CGPoint(x: 80, y: 100)) { $0.style.onTap != nil })
-    }
-
-    func testAnAnimatedTurnPassesThroughTheAnglesBetween() throws {
-        let screen = try make(picture(".rotation3D(on ? 180 : 0).backface(false).animation(1, curve: \"linear\")", state: "state on = false"))
-        assertEqual(drawn(screen)["face"], Affine(tx: 50, ty: 80))
-        screen.show(["on": .bool(true)])
-        _ = drawn(screen, at: 1)
-        assertEqual(drawn(screen, at: 1 + 1.0 / 3)["face"], Affine(a: 0.5, tx: 75, ty: 80))
-        XCTAssertNil(drawn(screen, at: 1 + 2.0 / 3)["face"])
-        XCTAssertNil(drawn(screen, at: 3)["face"])
-        screen.show(["on": .bool(false)])
-        _ = drawn(screen, at: 4)
-        assertEqual(drawn(screen, at: 4 + 2.0 / 3)["face"], Affine(a: 0.5, tx: 75, ty: 80))
-    }
-
-    func testAOneSidedViewStaysHiddenWhileItsTurnIsRemoved() throws {
-        let screen = try make(picture(".rotation3D(on ? 180 : null).backface(false).animation(1, curve: \"linear\")", state: "state on = true"))
-        XCTAssertNil(drawn(screen)["face"])
-        screen.show(["on": .bool(false)])
-        _ = drawn(screen, at: 1)
-        XCTAssertNil(drawn(screen, at: 1 + 1.0 / 3)["face"])
-        assertEqual(drawn(screen, at: 1 + 2.0 / 3)["face"], Affine(a: 0.5, tx: 75, ty: 80))
-        assertEqual(drawn(screen, at: 3)["face"], Affine(tx: 50, ty: 80))
     }
 
     func testATurnTakesTheShortWayAndKeepsItsPerspective() throws {

@@ -10,6 +10,42 @@ fn shot(source: &str, side: f64, scale: f32) -> Picture {
     Screen::open(source, surface(side, side)).picture_at(scale)
 }
 
+const FRACTIONAL_BOX: &str = r##"Rect().fill("#d02020").frame(width: 40.796, height: 22.4)"##;
+
+#[test]
+fn a_click_follows_the_fractional_frame() {
+    let source = format!(r##"ZStack {{ {FRACTIONAL_BOX}.pixelSnap(false).onTap {{ emit("rect") }} }}.frame(width: 64, height: 44)"##);
+    let mut screen = Screen::open(&source, surface(64., 44.));
+    for (x, hits) in [(11.55, false), (11.65, true), (52.35, true), (52.45, false)] {
+        screen.click(x, 20.);
+        assert_eq!(screen.take(), if hits { &["rect"][..] } else { &[] }, "{x}");
+    }
+}
+
+fn guarded(screen: &Screen) -> bool {
+    screen.page.snapshot().unwrap().display.drawing().unwrap().guarded
+}
+
+#[test]
+fn hidden_protected_views_do_not_raise_the_shield_but_visible_children_do() {
+    let face = "Rect().fill(.red).frame(width: 40, height: 40)";
+    for (source, protected) in [
+        (format!("ZStack {{ {face}.preventsCapture().hidden() }}"), false),
+        (format!("ZStack {{ {face}.preventsCapture().opacity(0) }}"), false),
+        (format!("ZStack {{ ZStack {{ {face}.preventsCapture() }}.hidden() }}"), false),
+    ] {
+        assert_eq!(guarded(&Screen::open(&source, surface(200., 200.))), protected, "{source}");
+    }
+    let moved_back = r#"
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Rect().fill(.red).frame(width: 40, height: 40).offset(x: 300)
+            }.frame(width: 40, height: 40).offset(x: -300).preventsCapture()
+        }.frame(width: 200, height: 200, alignment: .topLeading)
+    "#;
+    assert!(guarded(&Screen::open(moved_back, surface(200., 200.))));
+}
+
 fn masked(mask: &str, modifiers: &str, scale: f32, depth: usize) -> Picture {
     let mut view = format!(
         r#"ZStack {{ Rect().fill("red") Rect().fill("blue").frame(width: 30, height: 80) }}.frame(width: 80, height: 80).mask(path: {mask}){modifiers}"#
@@ -107,6 +143,18 @@ fn a_full_view_erodes_to_a_smaller_one() {
     let eroded = r##".alphaMorphology(radius: -10, color: "#0000FF")"##;
     assert_eq!(filled(&format!("{}{eroded}", square(60, "#FF0000"))), filled(&framed(40, "", BLUE)));
     assert_eq!(filled(&red(20, eroded)), filled(&red(20, ".opacity(0)")));
+}
+
+#[test]
+fn a_positive_radius_grows_only_inside_the_view() {
+    let morph = |radius| format!(r##".alphaMorphology(radius: {radius}, color: "#0000FF")"##);
+    for scale in [1., 2.] {
+        let render = |body: &str| shot(&format!("ZStack {{ {body} }}.fillWidth().fillHeight()"), 100., scale);
+        let grown = render(&red(20, &morph(6)));
+        assert_ne!(grown, render(&framed(20, "", BLUE)));
+        assert_ne!(grown, render(&red(20, &morph(7))));
+        assert_eq!(render(&format!("{}{}", square(60, "#FF0000"), morph(6))), render(&square(60, BLUE)));
+    }
 }
 
 #[test]

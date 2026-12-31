@@ -910,24 +910,6 @@ final class LayerStageTests: LayerWindowTestCase {
         }
     }
 
-    func testADeclinedPageDrawsInSwiftWithItsHostedViewInPlace() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        hold(Screen.rustPage, { _, _, _, _ in throw CancellationError() }) { Screen.rustPage = $0 }
-        let source = """
-        ZStack(alignment: .topLeading) {
-            Rect().fill("#00ff00").fillWidth().fillHeight()
-            Media("card").frame(width: 80, height: 60).margin(leading: 20, top: 20).id("card")
-            Rect().fill("#ff0000").frame(width: 80, height: 20).margin(leading: 20, top: 20).aboveNatives()
-        }.fillWidth().fillHeight()
-        """
-        let card = ground(.zero, .loomSRGB(red: 0, green: 0, blue: 1, alpha: 1))
-        let parent = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), media: { _, _ in LoomViewSlot(card) }, trust: .app)
-        try show(parent)
-        XCTAssertEqual((parent.surface as? Screen)?.fallbackReason, "host could not prepare page")
-        XCTAssertEqual(card.frame, CGRect(x: 20, y: 20, width: 80, height: 60))
-        XCTAssertEqual(try colors([(60, 25), (60, 60), (200, 100)]), ["red", "blue", "green"])
-    }
-
     func testAPointerRestingOverARustPageAsksForNoFurtherFrame() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let source = ##"Rect().fill("#00ff00").onHover { }.fillWidth().fillHeight()"##

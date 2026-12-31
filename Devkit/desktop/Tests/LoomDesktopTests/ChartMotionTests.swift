@@ -67,27 +67,6 @@ final class ChartMotionTests: ScreenTestCase {
         screen.click(CGPoint(x: frame.midX, y: 298 + frame.midY))
     }
 
-    func testAChangedRangeSlidesToItsNewEnd() throws {
-        let screen = try open()
-        _ = screen.runtime.handle("narrow", [])
-        XCTAssertEqual(try plot(screen, after: 1).range, 0...1)
-        let middle = try plot(screen, after: 3).range.upperBound
-        XCTAssertGreaterThan(middle, 0.5)
-        XCTAssertLessThan(middle, 1)
-        XCTAssertEqual(middle, 0.7032848298702995, accuracy: 1e-12)
-        XCTAssertEqual(try plot(screen).left.upperBound, 1054.9272448054494, accuracy: 1e-10)
-        XCTAssertEqual(try plot(screen).target, 0...0.5)
-        XCTAssertEqual(try plot(screen, after: 60).range, 0...0.5)
-        XCTAssertFalse(try plot(screen).isMoving)
-    }
-
-    func testARangeChangeBelowTheAnimationThresholdStillReachesItsTarget() throws {
-        let screen = try open()
-        _ = screen.runtime.handle("trim", [])
-        XCTAssertEqual(try plot(screen, after: 1).range, 0...0.99995)
-        XCTAssertFalse(try plot(screen).isMoving)
-    }
-
     func testRetargetingStartsFromTheDisplayedRangeAndReducedMotionFinishesIt() throws {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
         let screen = try open()

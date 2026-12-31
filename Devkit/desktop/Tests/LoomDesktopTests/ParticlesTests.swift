@@ -64,23 +64,6 @@ final class ParticlesTests: XCTestCase {
         XCTAssertEqual(try paced("x: -2, birthRate: 6, lifetime: 1.5, velocity: 0.1, scale: 0.05", x: 110), 1.0 / 30)
     }
 
-    func testParticlesThatComeBackMoveAtOnceAndAFinishedBurstStaysOver() throws {
-        for (burst, away) in [(true, 110), (true, 2000), (false, 110), (false, 2000)] {
-            let screen = try open(source: """
-            state x = 0
-            on move(to) { x = to }
-            ZStack { Particles(\(burst ? "duration: 0.5, " : "")birthRate: 10, lifetime: 1, velocity: 1, scale: 0.05).frame(width: 40, height: 40).offset(x: x, y: 0) }
-            """)
-            XCTAssertEqual(try particleWake(screen, burst: burst), 1.0 / 30)
-            for (time, x) in [(0.1, away), (3, 0)] {
-                XCTAssertTrue(screen.send("move", [.int(x)]))
-                screen.frame(size, scale: 1, time: time)
-                XCTAssertEqual(try particleWake(screen, burst: burst), x == 0 && !burst ? 1.0 / 30 : nil, "\(burst) \(away) \(time)")
-            }
-            XCTAssertEqual(try XCTUnwrap(screen.hostedPage?.particles()).sparks.isEmpty, burst)
-        }
-    }
-
     func testABurstPausesInAnInactiveWindowAndResumesWithoutCatchingUp() throws {
         let options = "birthRate: 8, duration: 0.5, lifetime: 1, velocity: 20, spin: 90, alphaSpeed: -1"
         let screen = try open(options)

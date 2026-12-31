@@ -22,16 +22,6 @@ final class FrameSourceTests: ScreenTestCase {
         XCTAssertEqual(play(screen, [0, 0.1, 0.2, 0.25]), [0, 100, 200, 250])
     }
 
-    func testALongPauseCountsAsAQuarterOfASecond() throws {
-        let screen = try make("import time\nstate ms = 0 from time.frame()\nText(\"\\(ms)\")")
-        XCTAssertEqual(play(screen, [0, 0.1, 60, 60.1]), [0, 100, 350, 450])
-    }
-
-    func testFrameSourceKeepsItsOwnRate() throws {
-        let screen = try make("import time\nstate ms = 0 from time.frame(10)\nText(\"\\(ms)\")")
-        XCTAssertEqual(play(screen, [0, 0.05, 0.1, 0.15, 0.2]), [0, 0, 100, 100, 200])
-    }
-
     func testAnOffscreenLoopInAGrandchildDoesNotWakeTheWindow() throws {
         let window = try make(parent), child = try make(parent)
         let leaf = try make(##"ZStack { Rect().fill("#008844").frame(width: 8, height: 8).offset(x: 500).keyframes(opacity: [1, 0.2], duration: 1, repeat: true) }.fillWidth().fillHeight()"##)

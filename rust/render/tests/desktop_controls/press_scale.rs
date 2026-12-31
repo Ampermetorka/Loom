@@ -348,3 +348,91 @@ fn frames_are_requested_only_while_the_view_moves() {
         assert_eq!([9., 9.31].map(|time| wakes(&mut screen, time)), [!reduces_motion, false]);
     }
 }
+
+#[test]
+fn a_mark_created_while_inactive_waits_at_its_first_frame() {
+    let source = r##"state typing = false
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                if typing {
+                    Rect().fill("#ff0000").frame(width: 10, height: 10)
+                        .keyframes(x: [0, 100], duration: 2, curve: "linear", repeat: true)
+                }
+            }.frame(width: 120, height: 10, alignment: .topLeading)
+        }"##;
+    let mut screen = Screen::open(source, surface(200., 160.));
+    screen.surface.inactive = true;
+    screen.frame_at(0.5);
+    screen.set_at(1., "typing", Input::Bool(true));
+    let left = |screen: &mut Screen| screen.picture().pixels.chunks(200)
+        .filter_map(|line| line.iter().position(|p| p[2] > 128 && p[1] < 128)).min().unwrap();
+    for time in [1., 1.4, 1.9] {
+        screen.frame_at(time);
+        assert!(left(&mut screen) <= 1);
+        assert_eq!(screen.page.motion_schedule(), (false, f64::INFINITY));
+    }
+    screen.surface.inactive = false;
+    for frame in 0..=24 {
+        screen.frame_at(1.9 + f64::from(frame) / 60.);
+        assert!(screen.wakes());
+    }
+    assert!(left(&mut screen).abs_diff(20) <= 1);
+}
+
+#[test]
+fn a_frame_source_limits_long_gaps_and_keeps_its_requested_rate() {
+    for (argument, frames) in [
+        ("", &[(0., 0), (0.1, 100), (60., 350), (60.1, 450)][..]),
+        ("10", &[(0., 0), (0.05, 0), (0.1, 100), (0.15, 100), (0.2, 200)][..]),
+    ] {
+        let source = format!("import time\nstate ms = 0 from time.frame({argument})\nText(\"\\(ms)\")");
+        let mut screen = Screen::initial(&source, surface(200., 100.));
+        for &(now, expected) in frames {
+            screen.frame_at(now);
+            assert_eq!(screen.value("ms"), loom_runtime::model::Value::Int(expected), "{argument} at {now}");
+        }
+    }
+}
+
+#[test]
+fn a_late_view_joins_the_media_timeline_only_with_since() {
+    use loom_runtime::{host::{Kind, NamedBinding, Reply}, model::Trust};
+    let mark = |since: &str| format!(r##"Rect().fill("#ff0000").frame(width: 20, height: 20)
+        .keyframes(x: [0, 200], duration: 1, curve: "linear"{since}).id("box")"##);
+    let at = |screen: &mut Screen, time: f64, expected: f64| {
+        screen.frame_at(time);
+        let shown = screen.page.snapshot().unwrap();
+        let element = shown.layout.element(screen.page.named_instance("box").unwrap() as usize).unwrap();
+        let x = shown.layout.moving_offset_delta(element)[0];
+        assert!((x - expected).abs() <= 0.01, "{time} {x}");
+    };
+    let area = surface(320., 160.);
+    let source = format!("import time\nstate startedAt = 0.0\nstate shows = false\non play() {{ startedAt = time.media() }}\nZStack(alignment: .topLeading) {{
+        if shows {{ {} }} else {{ {} }}
+    }}.fillWidth().fillHeight()", mark(", since: startedAt"), mark(""));
+    let media = NamedBinding {
+        name: "time.media",
+        kind: Kind::Pure,
+        access: Trust::App,
+        min_arguments: 0,
+        max_arguments: 0,
+        replies: &[Reply { arguments: &[], value: Input::Double(5001.) }],
+    };
+    let mut screen = Screen::with_bindings(&source, area, &[media]);
+    screen.frame_at(1.);
+    screen.page.align_media(5001.);
+    screen.send("play", &[]);
+    screen.settle();
+    assert_eq!(screen.page.session().values().double(screen.value("startedAt")), Some(5001.));
+    screen.set("shows", Input::Bool(true));
+    at(&mut screen, 1.5, 100.);
+    screen.set("shows", Input::Bool(false));
+    screen.frame_at(1.6);
+    screen.set("shows", Input::Bool(true));
+    at(&mut screen, 3., 0.);
+
+    let source = format!("ZStack(alignment: .topLeading) {{ {} }}.fillWidth().fillHeight()", mark(""));
+    let mut screen = Screen::initial(&source, Surface { now: 3., ..area });
+    at(&mut screen, 3., 0.);
+    at(&mut screen, 3.25, 50.);
+}

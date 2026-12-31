@@ -222,10 +222,12 @@ fn changing_paths_do_not_accumulate() {
             .unwrap();
         cache.count()
     };
+    let mut count = 0;
     for i in 1..=2000 {
-        assert_eq!(trace(9, i), (i - 1) % (StrokeOutlines::CAPACITY / 10) + 1)
+        count = trace(9, i);
+        assert_eq!(count, (i - 1) % (StrokeOutlines::CAPACITY / 10) + 1);
     }
-    let count = trace(9, 2000);
+    assert_eq!(trace(9, 2000), count);
     assert_eq!(trace(StrokeOutlines::CAPACITY, 1), count);
 }
 
@@ -288,4 +290,55 @@ fn traced_part_stops_at_the_next_path_even_when_cached() {
     assert!(cache.trace_part(&verbs, &points[2..], trim, &mut out).unwrap());
     assert_eq!(out.points, [80., 0., 85., 25.]);
     assert_eq!(cache.count(), 2);
+}
+
+fn outline(verbs: &[u8], points: &[f32], trim: Trim<'_>) -> Stroke {
+    let mut out = Stroke::default();
+    assert!(StrokeOutlines::default().trace(verbs, points, trim, &mut out).unwrap());
+    out
+}
+
+#[test]
+fn the_dash_phase_repeats_and_restarts_at_each_contour() {
+    for (dash, phase, xs) in [
+        (&[4., 2.][..], 1., &[0., 3., 5., 9., 11., 12.][..]),
+        (&[4., 2.], 4., &[2., 6., 8., 12.]),
+        (&[4., 2.], 5., &[1., 5., 7., 11.]),
+        (&[4., 2.], -1., &[1., 5., 7., 11.]),
+        (&[4., 2.], 13., &[0., 3., 5., 9., 11., 12.]),
+        (&[6., 0., 4., 8.], 7., &[0., 3., 11., 12.]),
+        (&[0., 4.], 2., &[]),
+    ] {
+        let trim = Trim { dash, phase, ..Trim::default() };
+        assert!(trim.is_shifted());
+        let line = outline(&[0, 1], &[0., 0., 12., 0.], trim);
+        assert_eq!(line.points.iter().step_by(2).copied().collect::<Vec<_>>(), xs);
+    }
+    let trim = Trim { dash: &[10., 5.], phase: 3., ..Trim::default() };
+    let path = outline(&[0, 1, 1, 0, 1], &[0., 0., 4., 0., 4., 16., 30., 0., 50., 0.], trim);
+    assert_eq!(path.verbs, [0, 1, 1, 0, 1, 0, 1, 0, 1]);
+    assert_eq!(path.points, [0., 0., 4., 0., 4., 3., 4., 8., 4., 16., 30., 0., 37., 0., 42., 0., 50., 0.]);
+}
+
+#[test]
+fn a_trim_uses_distance_along_curves_and_closing_edges() {
+    let trim = |start, end| Trim { start, end, ..Trim::default() };
+    let cubic = outline(&[0, 3], &[0., 0., 0., 0., 0., 0., 100., 0.], trim(0.25, 0.75));
+    assert_eq!(cubic.verbs, [0, 3]);
+    assert!((cubic.points[0] - 25.).abs() <= 0.001);
+    assert!((cubic.points[6] - 75.).abs() <= 0.001);
+    let quad = outline(&[0, 2], &[0., 0., 50., 100., 100., 0.], trim(0., 0.5));
+    let [.., x, y] = quad.points.as_slice() else { panic!("missing end of curve") };
+    assert!((x - 50.).abs() <= 0.001 && (y - 50.).abs() <= 0.001, "{x} {y}");
+
+    let closed = |cut| outline(&[0, 1, 4, 0, 1], &[0., 0., 10., 0., 20., 0., 40., 0.], cut);
+    let part = closed(trim(0.375, 0.75));
+    assert_eq!(part.verbs, [0, 1, 0, 1]);
+    assert_eq!(part.points, [5., 0., 0., 0., 20., 0., 30., 0.]);
+    assert_eq!(closed(trim(0., 0.5)).verbs, [0, 1, 4]);
+    let adjacent = |cut| outline(&[0, 1, 1, 1, 4, 0, 1], &[0., 0., 14., 0., 14., 15., 0., 15., 30., 0., 72., 0.], cut);
+    assert_eq!(adjacent(trim(0., 0.58)).verbs, [0, 1, 1, 1, 4]);
+    let tail = adjacent(trim(0.58, 1.));
+    assert_eq!(tail.verbs, [0, 1]);
+    assert_eq!(tail.points, [30., 0., 72., 0.]);
 }

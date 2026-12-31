@@ -3,6 +3,9 @@
 import LoomSpelling
 @testable import LoomUI
 import XCTest
+#if os(Windows)
+import ucrt
+#endif
 
 final class SpellerTests: XCTestCase {
     func testTheSpellerOfTheHostAnswersOnTheMainThread() throws {
@@ -10,9 +13,16 @@ final class SpellerTests: XCTestCase {
         try "SET UTF-8\n".write(to: folder.appendingPathComponent("en_US.aff"), atomically: true, encoding: .utf8)
         try "1\nhello\n".write(to: folder.appendingPathComponent("en_US.dic"), atomically: true, encoding: .utf8)
         let old = ProcessInfo.processInfo.environment["DICPATH"]
-        setenv("DICPATH", folder.path, 1)
+        func look(in folder: String?) {
+            #if os(Windows)
+            _ = _putenv_s("DICPATH", folder ?? "")
+            #else
+            if let folder { setenv("DICPATH", folder, 1) } else { unsetenv("DICPATH") }
+            #endif
+        }
+        look(in: folder.path)
         defer {
-            if let old { setenv("DICPATH", old, 1) } else { unsetenv("DICPATH") }
+            look(in: old)
             (Screen.speller, LoomTypesetEditor.speller) = (nil, nil)
         }
         Desktop.installSpeller(inBackground: true)

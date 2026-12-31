@@ -31,18 +31,6 @@ final class SensitiveSpeechTests: DesktopTextTestCase {
         XCTAssertEqual(screen.accessNodes().map(\.label), ["Code"])
     }
 
-    func testARowReadsItsSensitiveTextByTheSameRule() throws {
-        let screen = try open("""
-        state on = true
-        VStack {
-            HStack { Text("Code"); Text("amber leaf").accessibility(role: "sensitive") }.onTap { emit("copy") }
-            Toggle(isOn: $on) { Text("river stone").accessibility(role: "sensitive") }
-        }
-        """)
-        XCTAssertEqual(spoken(screen, false), ["Code", ""])
-        XCTAssertEqual(spoken(screen, true), ["Code: amber leaf", "river stone"])
-    }
-
     func testAFocusedControlInASensitiveViewFollowsTheRule() throws {
         let screen = try open("""
         HStack {

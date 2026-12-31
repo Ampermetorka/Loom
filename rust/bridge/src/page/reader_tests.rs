@@ -1099,3 +1099,55 @@ fn a_busy_control_is_read_as_loading() {
     assert!(page.act("Stop", PRESS));
     assert_eq!(said(&page), ["Send: ", "Members: 3", "Sound: ", "Volume: ", "Level: half", "Name: Ann", "Plain: ", "Stop: "]);
 }
+
+#[test]
+fn sensitive_labels_and_values_follow_the_reader_even_inside_a_control() {
+    let mut page = Reader::open(r#"
+        state on = true
+        VStack {
+            HStack { Text("Code"); Text("amber leaf").accessibility(role: "sensitive") }.onTap { emit("copy") }
+            Toggle(isOn: $on) { Text("river stone").accessibility(role: "sensitive") }
+        }
+    "#);
+    assert_eq!(page.labels(), ["Code", ""]);
+    assert_eq!(page.values(), ["", ""]);
+    page.sensitive = true;
+    assert_eq!(page.labels(), ["Code", "river stone"]);
+    assert_eq!(page.values(), ["amber leaf", ""]);
+}
+
+#[test]
+fn focus_does_not_expose_a_sensitive_button() {
+    let mut page = Reader::open(r#"
+        HStack {
+            Text("Phrase")
+            HStack { Button { Text("amber leaf") }.onTap { emit("copy") }.id("copy") }.accessibility(role: "sensitive")
+        }.onTap { emit("open") }
+    "#);
+    for _ in 0..2 {
+        page.input(&[List(&[Int(5), Bool(true)]), List(&[Int(19)])]);
+    }
+    assert_eq!(page.labels(), ["Phrase"]);
+    assert_eq!(page.values(), [""]);
+    page.sensitive = true;
+    assert_eq!(page.focused(), ["amber leaf"]);
+    let button = loom_runtime::identity::InstanceId(page.row("amber leaf").identity as u64);
+    let id = crate::with_page_snapshot(page.id, |shown| {
+        let index = shown.layout.mounted_instance(button).unwrap();
+        shown.layout.id(shown.session, shown.layout.element(index as usize).unwrap())
+    }).unwrap();
+    assert_eq!(id, "copy");
+    assert_eq!(page.labels(), ["Phrase", "amber leaf"]);
+    assert_eq!(page.values(), ["amber leaf", ""]);
+}
+
+#[test]
+fn a_reader_focuses_either_part_of_a_time_picker() {
+    let mut page = Reader::with(r#"TimePicker(time: ["hours": 9, "minutes": 5]).frame(width: 200, height: 40)"#, [200., 60.], SPOKEN);
+    for part in [2, 1, 2] {
+        let field = page.rows().into_iter().find(|row| row.part == part).unwrap();
+        assert!(page.perform(&field, FOCUS, None));
+        page.draw();
+        assert_eq!(page.rows().iter().find(|row| row.focused).map(|row| row.part), Some(part));
+    }
+}

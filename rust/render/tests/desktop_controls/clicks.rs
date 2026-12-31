@@ -514,3 +514,92 @@ fn a_view_above_natives_takes_the_press_from_the_control_under_it() {
         assert!(!screen.edits(), "{control}");
     }
 }
+
+#[test]
+fn two_clicks_on_a_bound_control_see_the_previous_change() {
+    for (source, events) in [
+        (r#"state tab = 1
+            Segments(titles: ["A", "B"], binding: $tab).frame(width: 200, height: 100)
+                .onChange { emit("changed", tab, newValue) }.onTap { emit("tap") }"#,
+            &["changed 0 0", "tap", "tap"][..]),
+        (r#"state enabled = false
+            Toggle(isOn: $enabled).frame(width: 200, height: 100).onChange { emit("changed", enabled) }"#,
+            &["changed true", "changed false"][..]),
+    ] {
+        let mut screen = Screen::open(source, surface(200., 100.));
+        screen.click(50., 50.);
+        screen.click(50., 50.);
+        assert_eq!(screen.take(), events);
+    }
+}
+
+#[test]
+fn the_visible_alternative_alone_reports_appearance() {
+    let source = r#"ViewThatFits {
+        HStack { Text("wide").onAppear { emit("wide") }.onDisappear { emit("hideWide") } }.frame(minWidth: 500)
+        Text("narrow").onAppear { emit("narrow") }.onDisappear { emit("hideNarrow") }
+    }"#;
+    let mut screen = Screen::initial(source, surface(200., 100.));
+    screen.hear();
+    assert_eq!(screen.take(), ["narrow"]);
+    screen.surface.viewport.width = 600.;
+    screen.frame_at(1.);
+    screen.frame_at(2.);
+    assert_eq!(screen.take(), ["hideNarrow", "wide"]);
+    screen.surface.viewport.width = 200.;
+    screen.frame_at(3.);
+    assert_eq!(screen.take(), ["hideWide", "narrow"]);
+}
+
+#[test]
+fn geometry_reports_real_returns_but_stops_layout_feedback() {
+    let mut screen = Screen::initial(r#"state bounds = nil
+        Rect().fillWidth().fillHeight().geometry($bounds).onChange { emit("width", newValue.width) }"#, surface(200., 100.));
+    screen.hear();
+    for (frame, width) in [400., 200., 200.].into_iter().enumerate() {
+        screen.surface.viewport.width = width;
+        screen.frame_at((frame + 1) as f64 / 60.);
+    }
+    assert_eq!(screen.take(), ["width 200", "width 400", "width 200"]);
+
+    for (width, expected) in [
+        ("width", &["width 50", "width 100", "width 50"][..]),
+        ("bounds.width == 50 ? 100 : 50", &["width 50", "width 100"][..]),
+    ] {
+        let source = format!(r#"state width = 50
+            state bounds = nil
+            HStack {{
+                Rect().frame(width: {width}, height: 10).geometry($bounds).onChange {{ emit("width", newValue.width) }}
+                Spacer()
+            }}"#);
+        let mut screen = Screen::initial(&source, surface(200., 100.));
+        screen.hear();
+        if width == "width" {
+            for (time, value) in [(1., 100), (2., 50)] {
+                screen.set("width", Input::Int(value));
+                screen.frame_at(time);
+            }
+        } else {
+            for time in [0.1, 0.5, 1., 2.] {
+                screen.frame_at(time);
+            }
+        }
+        assert_eq!(screen.take(), expected);
+    }
+}
+
+#[test]
+fn scroll_handlers_receive_logical_coordinates() {
+    for (modifier, expected) in [
+        ("", "scroll -5 3 150 50"),
+        (".flipsForRightToLeft()", "scroll -5 3 150 50"),
+        (".layoutDirection(.leftToRight)", "scroll 5 3 50 50"),
+    ] {
+        let source = format!(r#"Rect().frame(width: 200, height: 100){modifier}.onScroll {{ emit("scroll", dx, dy, x, y) }}"#);
+        let mut area = surface(200., 100.);
+        area.right_to_left = true;
+        let mut screen = Screen::open(&source, area);
+        screen.scroll(crate::desktop_input::at(50., 50.), 5., 3., true);
+        assert_eq!(screen.take(), [expected], "{modifier}");
+    }
+}
