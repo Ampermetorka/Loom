@@ -17,7 +17,7 @@ public struct LoomSplitProportion: Equatable {
 }
 
 public protocol LoomSplitPane: AnyObject {
-    var splitPaneSlot: LoomSplitSlot { get }
+    var splitPaneView: LoomPlatformView { get }
     var splitPaneIsLoaded: Bool { get }
     var splitPaneInsets: NSEdgeInsets { get }
     func splitPanePrepare(frame: CGRect)
@@ -32,7 +32,6 @@ public protocol LoomSplitPane: AnyObject {
 }
 
 public extension LoomSplitPane {
-    var splitPaneView: LoomPlatformView { splitPaneSlot.view }
     var splitPaneIsLoaded: Bool { true }
     var splitPaneInsets: NSEdgeInsets { NSEdgeInsets() }
     func splitPanePrepare(frame: CGRect) {}
@@ -52,6 +51,13 @@ public protocol LoomSplitTrailingOwner: AnyObject {
     var splitOwnerIsCovered: Bool { get }
     var splitOwnerNavigationMinY: CGFloat { get }
     func splitTrailingHost(reservedWidth: CGFloat?) -> LoomView?
+}
+
+public extension LoomPageView {
+    var splitPaneView: LoomPlatformView { self }
+    var view: LoomPlatformView { self }
+    var mountHost: LoomHost { self }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
 public final class LoomSplitSlot: LoomHostFramedControl {

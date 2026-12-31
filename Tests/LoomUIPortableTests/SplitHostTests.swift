@@ -7,10 +7,10 @@ import XCTest
 
 final class SplitHostTests: XCTestCase {
     private final class Pane: LoomSplitPane {
-        let splitPaneSlot: LoomSplitSlot
+        let splitPaneView: LoomPlatformView
         var slot: (CGFloat, CGFloat) = (0, 0) { didSet { layouts += 1 } }
         var layouts = 0, events: [String] = []
-        init(width: CGFloat = 100) { splitPaneSlot = LoomSplitSlot(LoomHostView(frame: CGRect(x: 0, y: 0, width: width, height: 300))) }
+        init(width: CGFloat = 100) { splitPaneView = LoomHostView(frame: CGRect(x: 0, y: 0, width: width, height: 300)) }
         func splitPaneSetSlot(leading: CGFloat, trailing: CGFloat) { slot = (leading, trailing) }
         func splitPaneDidAppear(_ animated: Bool) { events.append("shown") }
         func splitPaneDidDisappear(_ animated: Bool) { events.append("hidden") }

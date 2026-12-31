@@ -125,7 +125,7 @@ public extension LoomView {
     }
 }
 
-public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
+public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: LoomPlatformView {
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var windowAttachment: UInt64 { get }
@@ -134,6 +134,7 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     var hasPendingUpdate: Bool { get }
     func updateNow()
     func invalidateMedia(_ matching: (String) -> Bool)
+    func releaseNative(id: String) -> LoomPlatformView?
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)

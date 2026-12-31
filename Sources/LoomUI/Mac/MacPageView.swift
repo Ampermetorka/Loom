@@ -250,6 +250,13 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         present()
     }
 
+    func releaseNative(id: String) -> LoomPlatformView? {
+        guard !id.isEmpty, let element = slots.mounts.values.first(where: { $0.element.style.id == id })?.element,
+              let control = element.renderObject as? LoomNativeControl else { return nil }
+        element.renderObject = nil
+        return control.view
+    }
+
     private func releaseSlots() {
         for slot in slots.mounts.values { Self.releaseSlot(slot.element) }
         slots = LoomPageSlots()

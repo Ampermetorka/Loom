@@ -354,7 +354,6 @@ open class LoomScreenHost: LoomController {
     var pageMotion: LoomFrameMotion? { didSet { oldValue.map(LoomHostMotion.stop); pageMotion.map(LoomHostMotion.play) } }
     #endif
     var pageOffset: CGFloat = 0
-    var splitSlot: LoomSplitSlot?
     var slotInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     weak var tied: LoomScreenHost?
     public var barTitle: String? { didSet { if oldValue != barTitle { navigationBarContentDidChange() } } }
@@ -519,12 +518,7 @@ public extension LoomScreenHost {
 }
 
 extension LoomScreenHost: LoomSplitPane {
-    public var splitPaneSlot: LoomSplitSlot {
-        if let slot = splitSlot, slot.view === view { return slot }
-        let slot = LoomSplitSlot(view)
-        splitSlot = slot
-        return slot
-    }
+    public var splitPaneView: LoomPlatformView { view }
     public var splitPaneIsLoaded: Bool { isLoaded() }
     public var splitPaneInsets: NSEdgeInsets { insets }
     public func splitPanePrepare(frame: CGRect) { _frameRect = frame }
