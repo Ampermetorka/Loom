@@ -52,13 +52,16 @@ fn url_reference(raw: &str) -> Option<&str> {
             }
             if b == q {
                 let rest = text::trimmed(&inner[at + 1..]);
-                return text::starts_with(rest, ")").then_some(&inner[1..at]);
+                return (rest == ")").then_some(&inner[1..at]);
             }
             at += 1;
         }
         return None;
     }
     let close = text::find_char(inner, ')')?;
+    if close + 1 != inner.len() {
+        return None;
+    }
     Some(text::trimmed(inner.get(..close).unwrap_or("")))
 }
 
@@ -323,6 +326,7 @@ mod tests {
                 r#"<clipPath id="clip"><rect width="2" height="2"/></clipPath>"#,
                 r#"<clipPath id="clip1"><rect width="5" height="5"/></clipPath>"#,
                 r#"<clipPath id="clip)1"><rect width="7" height="7"/></clipPath>"#,
+                r#"<clipPath id="clip(1"><rect width="9" height="9"/></clipPath>"#,
                 r#"</defs><rect width="10" height="10" clip-path={}/></svg>"#
             ),
             clip_path
@@ -364,5 +368,43 @@ mod tests {
         assert_eq!(clip_width(r##""url(#clip1)""##), Some(5.0));
         assert_eq!(clip_width(r##"'url("#clip)1")'"##), Some(7.0));
         assert_eq!(clip_width(r##""url('#clip)1')""##), Some(7.0));
+        assert_eq!(clip_width(r##"'url("#clip(1")'"##), Some(9.0));
+        assert_eq!(clip_width(r##""url('#clip1' )  ""##), Some(5.0));
+        assert_eq!(clip_width(r##""url( #clip1 )  ""##), Some(5.0));
+    }
+
+    #[test]
+    fn trailing_text_after_clip_and_marker_urls_is_rejected() {
+        for clip in [
+            r##""url(#clip1) extra""##,
+            r##""url(#clip1) fill-box""##,
+            r##""url(#clip1))""##,
+            r##""url(#clip(1))""##,
+            r##"'url("#clip1") extra'"##,
+            r##""url('#clip1' ) extra""##,
+            r##"'url("#clip)1") extra'"##,
+            r##"'url("#clip1"))'"##,
+        ] {
+            assert_eq!(clip_width(clip), None, "{clip}");
+        }
+        let marker_nodes = |attr: &str, value: &str| {
+            let svg = format!(
+                concat!(
+                    r#"<svg viewBox="0 0 20 20"><defs>"#,
+                    r#"<marker id="m" markerWidth="4" markerHeight="4">"#,
+                    r#"<rect width="2" height="2" fill="black"/></marker>"#,
+                    r#"</defs><path d="M0 0L10 0L20 0" fill="none" stroke="black" {}={}/></svg>"#
+                ),
+                attr, value
+            );
+            compile(&svg, &Limits::APP).unwrap().vector.nodes.len()
+        };
+        for attr in ["marker", "marker-start", "marker-mid", "marker-end"] {
+            let baseline = marker_nodes(attr, r##""none""##);
+            assert!(marker_nodes(attr, r##""url(#m)""##) > baseline, "{attr}");
+            assert!(marker_nodes(attr, r##"'url("#m")'"##) > baseline, "{attr}");
+            assert_eq!(marker_nodes(attr, r##""url(#m) extra""##), baseline, "{attr}");
+            assert_eq!(marker_nodes(attr, r##"'url("#m") extra'"##), baseline, "{attr}");
+        }
     }
 }
