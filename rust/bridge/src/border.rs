@@ -5207,6 +5207,29 @@ fn loom_label_reuse_requires_a_held_text() {
 
 #[cfg(test)]
 #[test]
+fn loom_label_lay_refuses_missing_short_and_overlapping_storage() {
+    let (text, mark) = (held(&[6., 6.], &[]), held(&[2.], &[]));
+    let ask = label::Ask { length: 2, width: 8., ..Default::default() };
+    let marked = labels::Marked { id: mark.id, start: 0, length: 1 };
+    let (mut rows, mut placed, mut runs) = ([label::Row::default(); 1], [Placed::default(); 3], [Run::default(); 3]);
+    let (row, spot, run) = (rows.as_mut_ptr(), placed.as_mut_ptr(), runs.as_mut_ptr());
+    let lay = |rows: *mut label::Row, places, letters: *const label::Letter, count| {
+        loom_label_lay(text.id, ask, marked, 0, 0, letters, count, rows, 1, spot, places, run, 3)
+    };
+    let none = std::ptr::null();
+    let cut = lay(row, 3, none, 0);
+    assert_eq!((cut.laid, cut.lines, cut.glyphs, cut.short), (true, 1, 2, false));
+    assert!(!lay(std::ptr::null_mut(), 3, none, 0).laid);
+    let short = lay(row, 1, none, 0);
+    assert_eq!((short.short, short.glyphs), (true, 2));
+    assert!(!lay(row, 3, row.cast_const().cast(), 1).laid);
+    assert_eq!((rows[0].cut_start, rows[0].cut_end, rows[0].width, rows[0].logical), (1, 2, 8., 1));
+    assert_eq!((placed[1].style, placed[1].token, runs[0].location), (1, true, 0));
+    assert!(loom_bridge_free(text.id) && loom_bridge_free(mark.id));
+}
+
+#[cfg(test)]
+#[test]
 fn loom_label_refuses_a_freed_or_foreign_text() {
     let text = held(&[5.], &[]);
     let other = crate::keep(|_| 0, || Some(7u32)).id;
