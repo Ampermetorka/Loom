@@ -654,3 +654,55 @@ fn a_field_is_told_once_for_each_edit_with_the_caret_as_it_is_drawn() {
     });
     assert_eq!(heard.iter().map(|line| line.split(" [").next().unwrap()).collect::<Vec<_>>(), ["noted", "noted again"]);
 }
+
+fn pick(page: &Page, title: &str) {
+    let row = loom_bridge::with_page(page.0.id, |page| page.edit_menus().open()?.rows.iter().find(|row| row.title == title).map(|row| row.frame));
+    let row = row.flatten().unwrap_or_else(|| panic!("no {title} in {:?}", loom_bridge::with_page(page.0.id, |page| page.edit_menus().open().map(|menu| menu.rows.iter().map(|row| row.title.clone()).collect::<Vec<_>>()))));
+    click(page, (row.x + row.width / 2.) as f32, (row.y + row.height / 2.) as f32);
+}
+
+fn menu_left(page: &Page) -> (bool, bool) {
+    loom_bridge::with_page(page.0.id, |page| (page.edit_menu_holds_input(), page.take_edit_choice().is_some())).unwrap()
+}
+
+#[test]
+fn a_command_of_the_edit_menu_runs_once_and_the_menu_keeps_no_input_after_it() {
+    let source = r#"
+        state text = ""
+        VStack(spacing: 0) {
+            TextField("Name", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
+            Rect().fill(.blue).frame(width: 200, height: 40).onTap { emit("tapped") }
+        }
+    "#;
+    let right = |page: &Page| page.click([150., 130.], true);
+    let (heard, _) = film(source, [300., 300.], |index, page| {
+        match index {
+            0 => click(page, 150., 130.),
+            1 => ["h", "i", "ctrl-a", "ctrl-c", "right"].into_iter().for_each(|key| press(page, key)),
+            2 => right(page),
+            3 => pick(page, "Paste"),
+            4 => assert_eq!(menu_left(page), (false, false)),
+            5 => right(page),
+            6 => pick(page, "Select All"),
+            7 => {
+                assert_eq!(menu_left(page), (false, false));
+                press(page, "x");
+            }
+            8 => right(page),
+            9 => click(page, 10., 10.),
+            10 => {
+                assert_eq!(menu_left(page), (false, false));
+                click(page, 60., 170.);
+            }
+            11 => right(page),
+            12 => ["up", "enter"].into_iter().for_each(|key| press(page, key)),
+            13 => {
+                assert_eq!(menu_left(page), (false, false));
+                press(page, "y");
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(heard, [r#"typed Text("h")"#, r#"typed Text("hi")"#, r#"typed Text("hihi")"#, r#"typed Text("x")"#, "tapped", r#"typed Text("y")"#]);
+}

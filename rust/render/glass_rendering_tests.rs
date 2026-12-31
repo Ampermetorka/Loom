@@ -1731,7 +1731,7 @@ mod capture_tests {
             self.request(&[text("render"), self.surface(), list(&[])]);
             window::loom_host_page_begin_at(now, false, false, 0, true, false);
             let [w, h] = self.size.map(|v| v as f32);
-            assert!(window::loom_host_page_place(self.id, w, h, 1., 0., 0., 1., 1., self.flat, DAY_BG, c"".into(), 0., 0., 0, 0, 0, None).success);
+            assert!(window::loom_host_page_place(self.id, w, h, 1., 0., 0., 1., 1., self.flat, DAY_BG, c"".into(), 0., 0., 0, 0, 0).success);
         }
     }
 

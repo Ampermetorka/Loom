@@ -70,8 +70,7 @@ public final class Painter {
     var toggleDrag: LoomToggleDrag.Session?
     var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]
     let texts = FieldTexts()
-    var menu: EditMenu? { didSet { if menu == nil, oldValue?.isReady == true { closingMenu = oldValue } } }
-    var closingMenu: EditMenu?
+    var menu: PageMenu?
     weak var leftPress: Element?
     var hoverColored: Element?
     var hoverContent: Element?

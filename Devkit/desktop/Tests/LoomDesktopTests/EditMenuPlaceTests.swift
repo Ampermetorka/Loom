@@ -28,7 +28,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         screen.click(p, button: button)
     }
 
-    private func middle(_ command: EditMenu.Command, of screen: Screen) throws -> CGPoint {
+    private func middle(_ command: LoomEditCommand, of screen: Screen) throws -> CGPoint {
         let row = try XCTUnwrap(screen.openMenu?.rows.first { $0.command == command }).frame
         return CGPoint(x: row.midX, y: row.midY)
     }
@@ -62,7 +62,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             for kind: UInt32 in 1...2 { mouse(kind, Float(origin.x + 180), Float(origin.y + 14), 1, 1, 0) }
             draw()
             let menu = try XCTUnwrap(screen.openMenu)
-            XCTAssertEqual(menu.rows.map(\.command), EditMenu.Command.editing)
+            XCTAssertEqual(menu.rows.map(\.command), LoomEditCommand.editing)
             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(menu.frame))
             XCTAssertEqual(menu.rows.first?.frame.height, 26)
             XCTAssertEqual(stage.screen.accessNodes().map(\.frame), menu.rows.map(\.frame))
@@ -225,8 +225,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             let p = field.placement.apply(CGPoint(x: 50, y: 15))
             click(window, p, button: 1)
             let menu = try XCTUnwrap(field.openMenu, place)
-            XCTAssertEqual(menu.anchor.x, p.x, accuracy: 0.01, place)
-            XCTAssertEqual(menu.anchor.y, p.y, accuracy: 0.01, place)
+            XCTAssertTrue(menu.frame.insetBy(dx: -0.01, dy: -0.01).contains(p), place)
             XCTAssertEqual(menu.frame.size, CGSize(width: 160, height: 210), place)
             click(window, try middle(.selectAll, of: field))
             XCTAssertEqual(field.typing?.edit.selected, "word", place)
@@ -242,7 +241,6 @@ final class EditMenuPlaceTests: ScreenTestCase {
         XCTAssertEqual(menu.rows.count, 7)
         window.frame(low, scale: 1, time: 1)
         XCTAssertNotNil(field.openMenu)
-        XCTAssertEqual(EditMenu(at: .zero, enabled: [.paste], in: CGSize(width: 200, height: 90)).rows.first?.frame.height, 16)
     }
 
     func testTheMenuClosesWithItsView() throws {
@@ -295,13 +293,15 @@ final class EditMenuPlaceTests: ScreenTestCase {
     func testTheMenuWearsTheThemeOfItsView() throws {
         let field = try make("TextField(\"Name\")"), window = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: field)
         field.keepsTheme = true
+        var start = 1.0
         func card(_ name: String) throws -> Int {
             field.wear(try Palette(file: nil, name: name))
-            window.frame(size, scale: 1, time: 1)
+            window.frame(size, scale: 1, time: start)
             click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
             let menu = try XCTUnwrap(field.openMenu)
-            let picture = try paintedData(CGSize(width: 420, height: 260)) { _ in for time in [2.0, 4] { window.frame(CGSize(width: 420, height: 260), scale: 1, time: time) } }
+            let picture = try paintedData(CGSize(width: 420, height: 260)) { _ in for time in [start + 1, start + 3] { window.frame(CGSize(width: 420, height: 260), scale: 1, time: time) } }
             window.key("escape", modifiers: 0)
+            start += 4
             return try XCTUnwrap(TestPNG.decode(picture)).rgb(Int(menu.frame.maxX) - 12, Int(menu.frame.minY) + 12).r
         }
         XCTAssertGreaterThan(try card("Day"), 200)

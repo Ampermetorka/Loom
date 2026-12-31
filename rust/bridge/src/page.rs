@@ -211,6 +211,7 @@ fn answer_handle(handle: &PageHandle, work: impl FnOnce(&mut Option<Box<LivePage
     let heard = std::panic::AssertUnwindSafe(|| {
         let answer = work(&mut guard, &mut reason);
         if let Some(live) = guard.as_mut() {
+            interaction::follow_edit_menu(live);
             audio::sync(live);
         }
         answer
@@ -302,6 +303,13 @@ impl LivePage {
         }
         Some(())
     }
+}
+
+pub fn shows_edit_menu(id: u64) -> bool {
+    find::<PageHandle>(id).is_some_and(|handle| match handle.try_lock() {
+        Ok(guard) => guard.as_ref().is_some_and(|live| live.page.edit_menu_holds_input()),
+        Err(error) => matches!(error, std::sync::TryLockError::WouldBlock),
+    })
 }
 
 pub fn page_presented(id: u64, revision: u64) -> bool {

@@ -154,7 +154,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
             let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "shift+right", "menu"), session = try XCTUnwrap(screen.typing?.session)
             screen.edit(1, session: session, range: 0..<3, text: "one", selected: selected)
             XCTAssertEqual(screen.typing?.edit.marked, 0..<3)
-            screen.choose(.copy)
+            screen.chooseRow(.copy)
             XCTAssertEqual(copies.popLast(), "one")
             XCTAssertNil(screen.openMenu)
             XCTAssertEqual(screen.typing?.edit.text, "one two")

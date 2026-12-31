@@ -7,7 +7,7 @@ import XCTest
 final class RightToLeftOverlayTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 420, height: 300) }
 
-    private func menu(at p: CGPoint, _ source: String = "ZStack { TextField(\"Name\").fillWidth().frame(height: 280) }.fillWidth()", rightToLeft: Bool) throws -> EditMenu {
+    private func menu(at p: CGPoint, _ source: String = "ZStack { TextField(\"Name\").fillWidth().frame(height: 280) }.fillWidth()", rightToLeft: Bool) throws -> PageMenu {
         let screen = try open(source, rightToLeft: rightToLeft)
         screen.click(p, button: 1)
         return try XCTUnwrap(screen.openMenu)
@@ -18,9 +18,8 @@ final class RightToLeftOverlayTests: DesktopTextTestCase {
         XCTAssertEqual(left.frame.minX, 210)
         XCTAssertEqual(right.frame.maxX, 210)
         for menu in [left, right] {
-            XCTAssertEqual(menu.anchor, p)
             XCTAssertEqual(menu.frame.minY, 40)
-            XCTAssertEqual(menu.rows.map(\.command), EditMenu.Command.editing)
+            XCTAssertEqual(menu.rows.map(\.command), LoomEditCommand.editing)
             for row in menu.rows { XCTAssertTrue(menu.frame.contains(row.frame)) }
         }
     }
@@ -28,11 +27,6 @@ final class RightToLeftOverlayTests: DesktopTextTestCase {
     func testAMenuWithoutRoomOnItsSideStaysInTheWindow() throws {
         XCTAssertEqual(try menu(at: CGPoint(x: 100, y: 40), rightToLeft: true).frame.minX, 100)
         XCTAssertEqual(try menu(at: CGPoint(x: 330, y: 40), rightToLeft: false).frame.maxX, 330)
-        let narrow = CGSize(width: 200, height: 300)
-        for rightToLeft in [false, true] {
-            let frame = EditMenu(at: CGPoint(x: 100, y: 0), enabled: [.paste], in: narrow, rightToLeft: rightToLeft).frame
-            XCTAssertTrue(CGRect(origin: .zero, size: narrow).contains(frame))
-        }
     }
 
     func testTheCopyMenuOfATextOpensToTheSameSide() throws {

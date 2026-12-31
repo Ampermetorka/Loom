@@ -91,41 +91,6 @@ pub use desktop_page::{OwnModels, page_styles, set_own_models};
 #[cfg(any(feature = "capture", feature = "desktop-tools"))]
 pub use desktop_page::{DesktopMeasurer, NativePage};
 
-pub(super) use desktop_page::desktop_edit_menu::HostedMenu;
-
-pub(in crate::desktop) fn queue_edit_menus(handle: u64, edits: Option<&crate::desktop::window::LoomHostEditMenus<'_>>, place: [f32; 3], alpha: f64) {
-    let menus = edits.and_then(|edits| HostedMenu::from_host(handle, edits, place, alpha).ok()).unwrap_or_default();
-    stage(|s| {
-        s.edit_menus.retain(|menu| menu.handle != handle);
-        s.edit_menus.extend(menus);
-    });
-}
-
-pub(super) fn draw_edit_menus() {
-    for mut menu in stage(|s| std::mem::take(&mut s.edit_menus)) {
-        let start = stage(|s| s.frame.items.len());
-        let wait = draw_edit_menu(&mut menu, 0.);
-        if wait.is_finite() {
-            stage(|s| s.keep_edit_menu(start, menu, wait));
-        }
-    }
-}
-
-pub(super) fn draw_edit_menu(menu: &mut HostedMenu, elapsed: f64) -> f64 {
-    if !loom_bridge::is_kept(menu.handle) { return f64::INFINITY; }
-    let Some(wait) = menu.advance(elapsed) else { return f64::INFINITY };
-    let list = menu.drawing.list();
-    let mut retained = text::batch::Retained::default();
-    retained.replace(list.text.iter().map(|line| line.block));
-    let mut batch = Batch::new(list, false);
-    let single = stage(|s| std::mem::replace(&mut s.is_single, true));
-    let drawn = batch.exact(menu.drawing.transform.then(menu.transform), batch.list.commands, menu.drawing.opacity * menu.alpha);
-    stage(|s| s.is_single = single);
-    if drawn.is_err() { return f64::INFINITY; }
-    stage(|s| s.frame.page_text.push(std::rc::Rc::new(retained)));
-    wait
-}
-
 pub(super) use desktop_page::desktop_tooltip::Overlay;
 
 pub(in crate::desktop) fn queue_tooltip(handle: u64, text: &str, at: [f64; 2], viewport: [f32; 2], colors: [u32; 3]) {

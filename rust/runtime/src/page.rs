@@ -2466,6 +2466,28 @@ impl<'doc> Page<'doc> {
         tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
     ) -> Result<(Snapshot<'_, 'doc>, &[Change])> {
         self.cancelled_row_move = None;
+        let unheard;
+        let inputs = match &mut self.interaction {
+            Some(state) if state.edit_menus.holds_input() => {
+                use crate::controls::menu::UnicodeMenuText;
+                let mut heard = false;
+                unheard = inputs.iter().copied().filter_map(|mut input| {
+                    if !state.edit_menus.take(&UnicodeMenuText, &input.event) {
+                        return Some(input);
+                    }
+                    heard = true;
+                    // the page still lets go of what was held before the menu opened, and does nothing with it
+                    let crate::controls::batch::Input::Release { cancelled, .. } = &mut input.event else { return None };
+                    *cancelled = true;
+                    Some(input)
+                }).collect::<Vec<_>>();
+                if heard {
+                    self.revision = self.revision.checked_add(1).ok_or(Error::Limit("revision"))?;
+                }
+                unheard.as_slice()
+            }
+            _ => inputs,
+        };
         let kept;
         let inputs = if self.holds_scene() && inputs.iter().any(|i| self.scenes.takes(&i.event)) {
             kept = inputs
@@ -3860,12 +3882,6 @@ impl<'doc> Page<'doc> {
         Ok(EditOffer { commands: commands.into_iter().map(offered).collect(), correction })
     }
 
-    pub fn copy_offer(&self) -> EditOffer {
-        use crate::controls::edit_menu::{EditCommand, OfferedCommand};
-        let title = EditCommand::Copy.title(|key| self.session.translated_text(key));
-        EditOffer { commands: vec![OfferedCommand { command: EditCommand::Copy, title, enabled: true }], correction: None }
-    }
-
     pub fn offered_edits(&mut self) -> Result<Option<[bool; 7]>> {
         use crate::controls::edit_menu::EditCommand;
         let Some(field) = self.focused_identity() else { return Ok(None) };
@@ -3890,6 +3906,74 @@ impl<'doc> Page<'doc> {
 
     pub fn edit_menus(&mut self) -> &mut EditMenus {
         &mut self.interaction.get_or_insert_with(Box::default).edit_menus
+    }
+
+    pub fn edit_menu_holds_input(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|state| state.edit_menus.holds_input())
+    }
+
+    pub fn take_edit_choice(&mut self) -> Option<crate::controls::edit_menu::EditChoice> {
+        self.interaction.as_mut()?.edit_menus.take_choice()
+    }
+
+    /// The offer of the field that types, or of a field whose text the host holds: then the host says which
+    /// edits work. A secret field never offers Cut or Copy, whatever the host says.
+    pub fn field_offer(&mut self, field: Option<crate::identity::InstanceId>, correction: Option<Correction>) -> Result<EditOffer> {
+        use crate::controls::{edit_menu::EditCommand, field::TextEdit};
+        let field = field.or_else(|| self.focused_identity()).ok_or(Error::InvalidReference)?;
+        let typed = self.interaction.as_ref().and_then(|state| state.typing.as_ref()).filter(|typing| typing.identity == field);
+        let edit = typed.map(|typing| typing.editor.edit.clone());
+        let empty = TextEdit::new("", 0, false);
+        let at = self.session.instances().iter().position(|node| node.identity == field).ok_or(Error::InvalidReference)?;
+        if edit.is_none() && !self.is_code(at as u32) {
+            return Err(Error::InvalidReference);
+        }
+        self.edit_offer(field, edit.as_ref().unwrap_or(&empty), correction)
+    }
+
+    /// Copy, or Copy Link over a link, for text that is shown and not edited. The host holds what is copied.
+    pub fn copy_offer(&self, link: bool) -> EditOffer {
+        use crate::controls::edit_menu::{EditCommand, OfferedCommand};
+        let command = if link { EditCommand::CopyLink } else { EditCommand::Copy };
+        let title = command.title(|key| self.session.translated_text(key));
+        EditOffer { commands: vec![OfferedCommand { title, enabled: true, command }], correction: None }
+    }
+
+    /// The field an edit menu would work on, if the page types into it: the named one or the focused one.
+    pub fn menu_field(&mut self, field: Option<crate::identity::InstanceId>) -> Option<(crate::identity::InstanceId, bool)> {
+        let field = match field {
+            Some(field) => field,
+            None => self.focused_identity()?,
+        };
+        let typing = self.interaction.as_ref()?.typing.as_ref()?;
+        let at = self.session.instances().iter().position(|node| node.identity == field)?;
+        let secret = typing.secret || access::is_secret(&self.session, at as u32).ok()?;
+        (typing.identity == field).then_some((typing.identity, secret))
+    }
+
+    /// Whether the field a menu works on is gone, or turned secret under it.
+    pub fn lost_menu_field(&mut self, (field, was_secret): (crate::identity::InstanceId, bool)) -> bool {
+        let Some(at) = self.session.instances().iter().position(|node| node.identity == field) else { return true };
+        let typed = self.interaction.as_ref().and_then(|state| state.typing.as_ref()).filter(|typing| typing.identity == field);
+        !was_secret && (typed.is_some_and(|typing| typing.secret) || access::is_secret(&self.session, at as u32).unwrap_or(true))
+    }
+
+    pub fn close_edit_menu(&mut self) {
+        self.edit_menus().close();
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    pub fn menu_tokens(&self) -> [crate::display::Rgba; 4] {
+        ["text", "card", "separator", "accent"].map(|name| self.layout.theme.token(name))
+    }
+
+    /// Measures the titles with the host's fonts and shows the menu at the click.
+    pub fn show_measured_edit_menu(&mut self, click: Point, mut offer: EditOffer, host: &mut impl TextHost) -> Result<()> {
+        offer.keep_fitting_guesses(self.surface.viewport.height);
+        let widest = offer.commands.iter().filter_map(|offered| host.line_size(&offered.title, 13., 400., None)).fold(0., |widest: f64, size| widest.max(size.width));
+        self.show_edit_menu(click, offer, widest);
+        self.revision = self.revision.checked_add(1).ok_or(Error::Limit("revision"))?;
+        Ok(())
     }
 
     pub fn tooltip(&self) -> Option<crate::controls::tooltip::ShownTooltip<'_>> {

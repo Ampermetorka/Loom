@@ -707,6 +707,8 @@ pub struct LoomHostPagePlacement {
     pub success: bool,
     pub guarded: bool,
     pub played: bool,
+    /// The page draws an open edit menu. A page too busy to say keeps the one it had.
+    pub menu: bool,
 }
 
 #[cfg(feature = "desktop")]
@@ -762,9 +764,9 @@ fn show_rust_page(
     RUST_PAGE.set(page);
     let Some((guarded, pace, wait)) = shown else {
         note_rust_page_shield(true);
-        return LoomHostPagePlacement { success: false, guarded: true, played: false };
+        return LoomHostPagePlacement { success: false, guarded: true, played: false, menu: false };
     };
-    let placement = LoomHostPagePlacement { success: true, guarded, played: false };
+    let placement = LoomHostPagePlacement { success: true, guarded, played: false, menu: loom_bridge::shows_edit_menu(handle) };
     note_rust_page_shield(guarded);
     if pace.is_some() { frame_log::source(84); }
     if wait.is_finite() { frame_log::source(85); }
@@ -913,36 +915,12 @@ pub fn loom_host_page_chip(handle: u64, index: u32) -> LoomPresentedChip {
     }
 }
 
-#[derive_ReprC]
-#[repr(C)]
-pub struct LoomHostEditMenu {
-    pub x: f64, pub y: f64, pub width: f64, pub height: f64,
-    pub anchor_x: f64, pub anchor_y: f64, pub opened: f64, pub closed: f64, pub now: f64,
-    pub text: u32, pub disabled: u32, pub card: u32, pub separator: u32, pub accent: u32,
-    pub count: usize, pub rtl: bool, pub still: bool,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-pub struct LoomHostEditRow {
-    pub x: f64, pub y: f64, pub width: f64, pub height: f64,
-    pub length: usize, pub enabled: bool, pub selected: bool, pub group: bool,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-pub struct LoomHostEditMenus<'a> {
-    pub menus: c_slice::Ref<'a, LoomHostEditMenu>,
-    pub rows: c_slice::Ref<'a, LoomHostEditRow>,
-    pub titles: c_slice::Ref<'a, u8>,
-}
-
 #[cfg(feature = "desktop")]
 #[ffi_export]
-pub fn loom_host_page_place<'a>(
+pub fn loom_host_page_place(
     handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, zoom: f32, opacity: f64,
     is_flat: bool, background: u32, tooltip: char_p::Ref<'_>, tip_x: f64, tip_y: f64,
-    tip_text: u32, tip_fill: u32, tip_border: u32, edits: Option<&'a LoomHostEditMenus<'a>>,
+    tip_text: u32, tip_fill: u32, tip_border: u32,
 ) -> LoomHostPagePlacement {
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
     frame_log::count(frame_log::Work::Placed);
@@ -953,8 +931,7 @@ pub fn loom_host_page_place<'a>(
             placement.played = true;
         }
     }
-    if edits.is_some() || !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
-    stage::runtime_render::queue_edit_menus(handle, edits.filter(|_| placement.success), [x, y, zoom], opacity);
+    if !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
     stage::runtime_render::queue_tooltip(handle, placement.success.then(|| tooltip.to_str()).unwrap_or(""),
         [tip_x, tip_y], [width, height], [tip_text, tip_fill, tip_border]);
     placement
@@ -4414,7 +4391,7 @@ pub(crate) mod tests {
                 let slot = std::ffi::CString::new(slot).unwrap();
                 assert!(loom_host_page_child(slot.as_c_str().into(), page, 0, false));
             }
-            assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+            assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
         }
         extern "C" fn touched(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
             IS_TOUCHED.set(true);
@@ -5746,7 +5723,7 @@ pub(crate) mod tests {
         glass::set_window_effects(false);
         stage::begin(stage::rect(0., 0., 200., 100.), 1.);
         loom_host_page_begin();
-        let placed = loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None);
+        let placed = loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
         stage::end();
         let pending = RUST_PAGE.with_borrow_mut(|pages| pages.take());
         glass::set_window_effects(effects);
@@ -5774,7 +5751,7 @@ pub(crate) mod tests {
                 loom_host_page_begin();
                 let [left, top, right, bottom, radius] = [x, y, x + 200., y + 100., RADIUS.get()].map(|v| f64::from(v * scale));
                 assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
-                IS_DRAWN.set(is_stepped && loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, background, c"".into(), 0., 0., 0, 0, 0, None).success);
+                IS_DRAWN.set(is_stepped && loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, background, c"".into(), 0., 0., 0, 0, 0).success);
             } else {
                 let radius = RADIUS.get();
                 if radius > 0. {
@@ -5842,7 +5819,7 @@ pub(crate) mod tests {
                 if part != 0 {
                     RUST_PAGE.with_borrow_mut(|page| page.split(stage::runtime_render::Split { part: part as usize, holds: 6 }));
                 }
-                assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+                assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
                 if is_split && part < 2 {
                     stage::loom_quad(20. * part as f32, 0., 20., 80., 0., 0., 0., 0., 0x0000_ffff, 0., 0);
                 }

@@ -590,7 +590,7 @@ impl Page {
             page.follow();
             let [width, height] = [frame.width(), frame.height()].map(|side| side as f32);
             let [x, y] = [frame.min_x(), -frame.max_y()].map(|side| side as f32);
-            window::loom_host_page_place(page.0.id, width, height, main.scale as f32, x, y, 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None);
+            window::loom_host_page_place(page.0.id, width, height, main.scale as f32, x, y, 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
             soonest = soonest.min(page.deadline()).min(page.hold());
             at += 1;
         }

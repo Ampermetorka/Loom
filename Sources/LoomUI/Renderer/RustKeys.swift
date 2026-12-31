@@ -82,7 +82,7 @@ extension Screen {
         if !drawsRustPage, Self.wantedInput === e, !selectAll { return true }
         Self.wantedInput = nil
         if rustFieldElement === e, !selectAll { return true }
-        openMenu = nil
+        top.closeEditMenus()
         if drawsRustPage, let id = hostedPage?.handles([e]).first?.id, findRustField(.int(id), selectAll ? 1 : 0, reveals: reveals) { return true }
         guard !e.style.disabled else { return false }
         (Self.wantedInput, Self.wantedInputLook) = (e, (selectAll, reveals))
@@ -98,14 +98,17 @@ extension Screen {
 
     var typedField: RenderedField? { isRustTyping && Self.rustField.identity != nil && !Self.typesTime ? Self.rustField.shown : nil }
 
-    func offeredEdits(_ e: Element, at p: CGPoint, placing: Bool) -> Set<EditMenu.Command>? {
-        guard openInput(e), rustFieldElement === e, let shown = typedField else { return nil }
+    var menuField: Value? { Self.rustField.identity }
+
+    func typedMenuField(_ identity: Value?) -> RenderedField? { Self.rustTypingScreen === self && identity != nil && Self.rustField.identity == identity ? Self.rustField.shown : nil }
+
+    func readiesEdits(_ e: Element, at p: CGPoint, placing: Bool) -> Bool {
+        guard openInput(e), rustFieldElement === e, let shown = typedField else { return false }
         let index = placing ? Self.rustIndex(shown.session, placement.apply(p)) : nil
         // A press on a selected letter keeps the selection, also past the middle of the last one.
         let selected = Int(min(shown.anchor, shown.caret))..<Int(max(shown.anchor, shown.caret))
         if placing, index.map(selected.contains) != true, selected.isEmpty || caret(shown.session, selected)?.contains(placement.apply(p)) != true { _ = pressRustField(p, clicks: 0, modifiers: 0) }
-        guard var answer = askRustField([.string("menu")]) else { return nil }
-        return Set(EditMenu.Command.editing.filter { _ in answer.byte() == 1 })
+        return true
     }
 
     func landText(_ text: String, on e: Element, at p: CGPoint) -> Bool {
@@ -268,7 +271,7 @@ extension Screen {
         var selected = selected
         if kind == 1, top.painter.menu != nil {
             let shown = Self.rustField.shown, isSame = range.map { $0.upperBound <= shown.text.utf16.count && (shown.text as NSString).substring(with: NSRange($0)) == text } == true
-            if !isSame { top.painter.menu = nil } else if selected == nil, let range {
+            if !isSame { top.closeEditMenus() } else if selected == nil, let range {
                 let ends = [shown.anchor, shown.caret].map { max(0, Int($0) - range.lowerBound) }
                 selected = min(ends[0], ends[1])..<max(ends[0], ends[1])
             }
@@ -293,7 +296,9 @@ extension Screen {
     private func sendRust(_ events: [[Value]], modifiers: UInt32 = 0, followsTab: Bool = false, lands: Bool = false) -> Bool {
         defer { redraw(200) }
         let edit = !followsTab && !lands && events.first?.first?.asInt.map { (11...15).contains($0) || $0 == 18 || $0 == 21 } == true
-        guard let data = hostedPage?.send(events, at: .zero, modifiers: modifiers, editor: edit ? Self.rustField.identity : nil, activation: hostActivation), data.count > 4, events.first?.first != .int(5) else { return false }
+        let answer = hostedPage?.send(events, at: .zero, modifiers: modifiers, editor: edit ? Self.rustField.identity : nil, activation: hostActivation)
+        top.readEditMenu()
+        guard let data = answer, data.count > 4, events.first?.first != .int(5) else { return false }
         return receiveRust(data, at: 4)
     }
 

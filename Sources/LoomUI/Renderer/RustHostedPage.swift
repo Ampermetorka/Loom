@@ -270,6 +270,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return session?.deliver([.int(14)], reply: { heard = $0.byte() == 1 }) != nil && heard && step(surface, [], [])
     }
 
+    private var editChoice: PageMenu.Choice?
+
+    func takeEditChoice() -> PageMenu.Choice? {
+        defer { editChoice = nil }
+        return editChoice
+    }
+
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil, activation: ((Element) -> Void)? = nil) -> [UInt8]? {
         guard settle(), let page, var surface = currentSurface else { return nil }
         if events.first?.first == .int(0), runtime.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) {
@@ -280,6 +287,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] + (editor.map { [$0] } ?? []) : [])
         let packet = LoomRustPacket(.list([.list(surface.values(now)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
+        editChoice = PageMenu.Choice.take(from: &data)
         if events.first?.first == .int(11), data.count > 5, data[4] & 2 != 0 {
             var copy = LoomRustReader(data, start: 5)
             if let text = copy.text() { _ = Screen.copyVisible(text) }

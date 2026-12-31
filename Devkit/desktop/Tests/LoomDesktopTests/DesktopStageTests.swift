@@ -472,7 +472,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         size = CGSize(width: 200, height: 100)
         let pane = Pane(frame: CGRect(origin: .zero, size: size)), upper = Pane(frame: pane.frame)
         let panel = LoomMenuPanel(content: LoomHostView(frame: CGRect(x: 0, y: 0, width: 30, height: 20)), backdrop: .veil, fill: .white)
-        func cuts(by menu: EditMenu? = nil) -> [CGRect] {
+        func cuts(by menu: PageMenu? = nil) -> [CGRect] {
             stage.screen.painter.menu = menu
             stage.arrange(in: size, scale: 2, time: 0)
             return pane.coverage.areas
@@ -480,7 +480,8 @@ final class DesktopStageTests: LayerWindowTestCase {
         try openWindow("Panes", with: pane, panel, upper)
         XCTAssertEqual(cuts(), [CGRect(x: 0, y: 0, width: 60, height: 40)])
         XCTAssertEqual(upper.coverage.areas, [], "what lies under the page")
-        let menu = EditMenu(at: .zero, enabled: [], in: size)
+        var menu = PageMenu()
+        menu.rows = [PageMenu.Row(title: "Paste", frame: CGRect(x: 5, y: 5, width: 40, height: 26), enabled: false, selected: false)]
         XCTAssertTrue(pane.coverage.isReachable)
         XCTAssertEqual(cuts(by: menu), [CGRect(x: 0, y: 0, width: 60, height: 40), menu.frame.applying(.init(scaleX: 2, y: 2))])
         XCTAssertFalse(pane.coverage.isReachable)
@@ -6060,7 +6061,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(LoomFont.attribute(rich.first?.attribute(.font, at: 0, effectiveRange: nil))?.pointSize, 14)
         press(today, button: 1)
         XCTAssertNotNil(screen.openMenu)
-        screen.choose(.copy)
+        screen.chooseRow(.copy)
         XCTAssertEqual(rich.map(\.string), ["today", "today"])
         XCTAssertEqual([visible, plain], [["today"], ["today"]])
         view.setTextSelection(body, NSRange(location: 5, length: 9))

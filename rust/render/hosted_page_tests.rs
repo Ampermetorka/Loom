@@ -336,7 +336,7 @@ impl Page {
         }
         let whole = self.whole();
         let [width, height] = whole.size.map(|side| side as f32);
-        assert!(window::loom_host_page_place(whole.id, width, height, whole.scale as f32, 0., 0., 1., 1., false, BACKGROUND, c"".into(), 0., 0., 0, 0, 0, None).success);
+        assert!(window::loom_host_page_place(whole.id, width, height, whole.scale as f32, 0., 0., 1., 1., false, BACKGROUND, c"".into(), 0., 0., 0, 0, 0).success);
     }
 }
 

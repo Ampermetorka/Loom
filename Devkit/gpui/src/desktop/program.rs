@@ -486,7 +486,7 @@ impl Page {
         let hands = &menu.as_ref().unwrap_or(self).0.hands;
         stage::loom_cursor(if self.has_popup() && menu.is_none() { 0 } else { hands.cursor() }, hands.is_pressed.get());
         window::loom_host_page_place(
-            self.0.id, size[0], size[1], scale, 0., 0., 1., 1., false, background, c"".into(), 0., 0., 0, 0, 0, None,
+            self.0.id, size[0], size[1], scale, 0., 0., 1., 1., false, background, c"".into(), 0., 0., 0, 0, 0,
         );
         let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).fold(self.deadline().min(self.hold()).min(self.show_popup()).min(self.describe()), f64::min);
         if !view.is_capturing {

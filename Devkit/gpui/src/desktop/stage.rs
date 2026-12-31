@@ -355,8 +355,6 @@ struct StepCaches {
 #[derive(Default)]
 pub struct Stage {
     #[cfg(feature = "desktop")]
-    edit_menus: Vec<runtime_render::HostedMenu>,
-    #[cfg(feature = "desktop")]
     tooltip: Option<Box<runtime_render::Overlay>>,
     navigation: navigation::Draft,
     preparing: Option<(Bounds<Pixels>, Bounds<Pixels>)>,
@@ -478,7 +476,6 @@ pub fn begin(viewport: Bounds<Pixels>, scale: f32) {
         s.is_painting = true;
         #[cfg(feature = "desktop")]
         {
-            s.edit_menus.clear();
             if let Some(tip) = &mut s.tooltip { tip.active = false; }
         }
         s.scale = scale;
@@ -521,7 +518,6 @@ pub fn expect_single_frame() {
 pub fn end() -> Scene {
     #[cfg(feature = "desktop")]
     {
-        runtime_render::draw_edit_menus();
         runtime_render::draw_tooltip();
     }
     let (scene, moves, next) = STAGE.with_borrow_mut(|s| {
@@ -2234,62 +2230,6 @@ mod tests {
 
     #[cfg(all(feature = "desktop", feature = "capture"))]
     #[test]
-    fn the_host_edit_menu_turns_above_a_flight_and_below_the_tooltip() {
-        use crate::desktop::window::{LoomHostEditMenu, LoomHostEditMenus, LoomHostEditRow, loom_host_page_begin, loom_host_page_place, tests::open_page};
-        let _guard = media::tests::exclusive();
-        crate::desktop::text::tests::install_bundled();
-        reset();
-        let viewport = rect(0., 0., 200., 100.);
-        let page = open_page("4c4f4f4d04000500134d38203230204c3136203238204c3332203132086f726967696e616c072366666666666605726f756e64000000000001110007500005017e00050214000503150003065a0005040a0003500b000350000000000700", 1., false, false);
-        let panel = |opened, closed, card| LoomHostEditMenu {
-            x: 10., y: 10., width: 160., height: 36., anchor_x: 10., anchor_y: 10.,
-            opened, closed, now: 1., text: 0x112233ff, disabled: 0x22334455, card, separator: 0x778899ff,
-            accent: 0x334455ff, count: 1, rtl: false, still: false,
-        };
-        let row = || LoomHostEditRow { x: 15., y: 15., width: 150., height: 26., length: 4, enabled: true, selected: false, group: false };
-        let menus = [panel(0., 0.95, 0x112233ff), panel(1., f64::NAN, 0x334455ff)];
-        let rows = [row(), row()];
-        let edits = LoomHostEditMenus { menus: (&menus[..]).into(), rows: (&rows[..]).into(), titles: (&b"CopyUndo"[..]).into() };
-        let place = |edits: &LoomHostEditMenus<'_>| {
-            loom_host_page_begin();
-            assert!(loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0,
-                c"Hint".into(), 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, Some(edits)).success);
-        };
-        begin(viewport, 1.);
-        place(&edits);
-        image(media::Draw::whole(rect(10., 10., 160., 36.), media::tests::dummy_image(1, 1)));
-        let scene = end();
-        let items = scene.items();
-        let image = items.iter().rposition(|item| matches!(item.shape, Shape::Image(_))).unwrap();
-        let tail = &items[image + 1..];
-        assert!(matches!(tail[0].shape, Shape::Shadow(..)));
-        assert!(matches!(tail[1].shape, Shape::Quad(..)));
-        assert!(matches!(tail[2].shape, Shape::Text(..)));
-        let tip = &tail[tail.len() - 3..];
-        assert!(matches!(tip[0].shape, Shape::Shadow(..)));
-        assert!(matches!(tip[1].shape, Shape::Quad(..)));
-        assert!(matches!(tip[2].shape, Shape::Text(..)));
-        assert_eq!(tail.iter().filter(|item| matches!(item.shape, Shape::Text(..))).count(), 3);
-        assert!(scene.has_parts());
-        let next = scene.step(staged_at() + 0.1).unwrap();
-        assert!(!next.looks_like(&scene));
-        let done = next.step(staged_at() + 0.5).unwrap();
-        assert!(done.next_look().is_none());
-        begin(viewport, 1.);
-        let opening = LoomHostEditMenus { menus: (&menus[1..]).into(), rows: (&rows[1..]).into(), titles: (&b"Undo"[..]).into() };
-        place(&opening);
-        let first = end();
-        assert!(first.has_parts());
-        assert!(!first.step(staged_at() + 0.1).unwrap().looks_like(&first));
-        begin(viewport, 1.);
-        place(&edits);
-        assert!(loom_bridge::loom_bridge_free(page));
-        assert!(!end().items().iter().any(|item| matches!(item.shape, Shape::Text(..))));
-        reset();
-    }
-
-    #[cfg(all(feature = "desktop", feature = "capture"))]
-    #[test]
     fn the_live_tooltip_is_above_a_flight_and_a_menu_and_leaves_with_its_page() {
         use crate::desktop::window::{loom_host_page_begin, loom_host_page_place, tests::open_page};
         use gpui::{BgraImage, ImageFrame, RenderImage};
@@ -2303,7 +2243,7 @@ mod tests {
         let place = |text| {
             loom_host_page_begin();
             assert!(loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0,
-                text, 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, None).success);
+                text, 20., 10., 0xffffffff, 0x112233ff, 0x445566ff).success);
         };
         let flight = Arc::new(RenderImage::from_frames([ImageFrame {
             image: BgraImage::from_premultiplied_bgra(1, 1, vec![0, 0, 255, 255]).unwrap(),

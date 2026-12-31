@@ -389,35 +389,10 @@ LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);
 void loom_host_page_begin_at(double time, bool content, bool view, uint32_t raised_scrolls, bool scenes, bool plays);
 bool loom_host_page_shows_picture(uint32_t id);
 bool loom_host_page_element_picture(uint64_t handle, uint64_t element, float width, float height, float scale, float x, float y, bool isolated);
-typedef struct {
-    double x, y, width, height, anchor_x, anchor_y, opened, closed, now;
-    uint32_t text, disabled, card, separator, accent;
-    size_t count;
-    bool rtl, still;
-} LoomHostEditMenu;
-typedef struct {
-    double x, y, width, height;
-    size_t length;
-    bool enabled, selected, group;
-} LoomHostEditRow;
-typedef struct {
-    struct { const LoomHostEditMenu *_Nonnull data; size_t length; } menus;
-    struct { const LoomHostEditRow *_Nonnull data; size_t length; } rows;
-    struct { const uint8_t *_Nonnull data; size_t length; } titles;
-} LoomHostEditMenus;
-typedef struct { bool success, guarded, played; } LoomHostPagePlacement;
+typedef struct { bool success, guarded, played, menu; } LoomHostPagePlacement;
 LoomHostPagePlacement loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
                          const char *_Nonnull tooltip, double tip_x, double tip_y,
-                         uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border, const LoomHostEditMenus *_Nullable edits);
-static inline LoomHostPagePlacement loom_host_page_place_with_menus(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
-                         const char *_Nonnull tooltip, double tip_x, double tip_y, uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border,
-                         const LoomHostEditMenu *_Nullable menus, size_t count, const LoomHostEditRow *_Nullable rows, size_t row_count,
-                         const uint8_t *_Nullable titles, size_t length) {
-    static const uint8_t empty = 0;
-    LoomHostEditMenus edits = {{menus, count}, {rows, row_count}, {titles ? titles : &empty, length}};
-    return loom_host_page_place(handle, width, height, scale, x, y, zoom, opacity, is_flat, background,
-                               tooltip, tip_x, tip_y, tip_text, tip_fill, tip_border, menus && count && rows && row_count ? &edits : 0);
-}
+                         uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border);
 void loom_host_page_child_ready(uint64_t owner, uint64_t occurrence);
 size_t loom_host_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, LoomSeconds output);
 static inline size_t loom_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, double *_Nonnull output, size_t length) {

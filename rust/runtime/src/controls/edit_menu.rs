@@ -1,8 +1,10 @@
 use super::{
     Point,
+    batch::Input,
     field::TextEdit,
     menu::{MenuAction, MenuEntry, MenuKey, MenuKeyboard, MenuText, MenuTextUnavailable},
 };
+use crate::{display::Rgba, identity::InstanceId};
 use crate::{layout::box_model::Size, model::Frame};
 use loom_motion::menu_bubble::{self, Pose};
 use std::ops::Range;
@@ -110,6 +112,18 @@ pub struct EditOffer {
     pub correction: Option<Correction>,
 }
 
+impl EditOffer {
+    /// Guesses are the first rows; those that a window of this height has no room for are left out.
+    pub(crate) fn keep_fitting_guesses(&mut self, window_height: f64) {
+        let Some(correction) = &mut self.correction else { return };
+        let most = Correction::guesses_in(window_height);
+        if correction.guesses.len() > most {
+            self.commands.drain(most..correction.guesses.len());
+            correction.guesses.truncate(most);
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditRow {
     pub command: EditCommand,
@@ -126,6 +140,13 @@ pub struct EditMenu {
     pub rows: Vec<EditRow>,
     pub correction: Option<Correction>,
     pub selected: Option<usize>,
+    /// The text, card, separator and accent of the hosted page whose field the menu works on, in place
+    /// of those of the page that draws it.
+    pub tokens: Option<[Rgba; 4]>,
+    /// The page that holds the field, when another one draws the menu.
+    pub hosted: Option<u64>,
+    /// The field the menu works on, when a page types into it, and whether it was secret already.
+    pub field: Option<(InstanceId, bool)>,
     keyboard: MenuKeyboard,
 }
 
@@ -165,6 +186,9 @@ impl EditMenu {
             right_to_left,
             correction,
             selected: None,
+            tokens: None,
+            hosted: None,
+            field: None,
             keyboard: MenuKeyboard::new(true),
         }
     }
@@ -243,9 +267,24 @@ pub struct ShownEditMenu<'a> {
 pub struct EditMenus {
     open: Option<Shown>,
     closing: Option<Shown>,
+    swallows: bool,
+    choice: Option<EditChoice>,
 }
 
 impl EditMenus {
+    pub fn wear(&mut self, tokens: [Rgba; 4]) {
+        if let Some(shown) = &mut self.open {
+            shown.menu.tokens = Some(tokens);
+        }
+    }
+
+    pub fn bind(&mut self, hosted: Option<u64>, field: Option<(InstanceId, bool)>) {
+        if let Some(shown) = &mut self.open {
+            shown.menu.hosted = hosted;
+            shown.menu.field = field;
+        }
+    }
+
     pub fn show(&mut self, menu: EditMenu, pressed: Point) {
         self.open = Some(Shown { menu, pressed, is_pressed_inside: false, opened: None, closed: None, pose: None });
     }
@@ -304,6 +343,66 @@ impl EditMenus {
         let choice = EditChoice { command: menu.rows.get(row)?.command.clone(), correction: menu.correction.clone() };
         self.close();
         Some(choice)
+    }
+
+    /// Whether the next press, release or move belongs to a menu and not to a view.
+    pub fn holds_input(&self) -> bool {
+        self.open.is_some() || self.swallows
+    }
+
+    /// The command a person chose, given out once.
+    pub fn take_choice(&mut self) -> Option<EditChoice> {
+        self.choice.take()
+    }
+
+    /// Gives the input of a window to the open menu first. True when no view may hear it.
+    pub fn take(&mut self, rules: &impl MenuText, input: &Input<'_>) -> bool {
+        let is_open = self.open.is_some();
+        match *input {
+            Input::ClickPress { point, .. } | Input::Press { point } | Input::BarPress { point } | Input::ContextMenu { point, .. } => {
+                self.swallows = is_open;
+                self.press(point);
+                is_open
+            }
+            Input::Release { point, cancelled, .. } => {
+                let held = self.holds_input();
+                self.swallows = false;
+                if is_open && !cancelled {
+                    self.choice = self.release(point);
+                }
+                held
+            }
+            Input::Hover { point, .. } | Input::HoverAction { point: Some(point), .. } => {
+                self.point_at(point);
+                is_open
+            }
+            Input::MovePress { point, .. } => {
+                self.point_at(point);
+                self.holds_input()
+            }
+            Input::Key(name) => {
+                if is_open {
+                    self.choice = self.key(rules, name).ok().flatten();
+                }
+                is_open
+            }
+            Input::CancelPress => {
+                self.swallows = false;
+                false
+            }
+            Input::Wheel { .. } | Input::Pinch { .. } | Input::HostPress { .. } => is_open,
+            Input::DoubleTap { .. }
+            | Input::CheckHold { .. }
+            | Input::DragBegin { .. }
+            | Input::DragMove { .. }
+            | Input::DragEnd { .. }
+            | Input::PressHandlerBegin { .. }
+            | Input::PressHandlerEnd { .. }
+            | Input::HoldShift
+            | Input::KeepPage
+            | Input::RepeatsKey => self.holds_input(),
+            _ => false,
+        }
     }
 
     pub fn resize(&mut self, window: Size) {
@@ -380,6 +479,8 @@ mod tests {
             assert_eq!(menu.rows.last().unwrap().frame.y + 26. + 5., menu.frame.y + menu.frame.height);
             assert_eq!(menu.separators().map(|line| line.y - origin[1]).collect::<Vec<_>>(), [61.5, 174.5]);
         }
+        let outside = menu([-20., 40.], EditCommand::EDITING.to_vec(), &[], WINDOW, false);
+        assert_eq!([outside.anchor.x, outside.anchor.y], [0., 40.]);
     }
 
     #[test]
@@ -508,6 +609,61 @@ mod tests {
         menus.follow(12., false);
         assert_eq!(shown(&menus), [None, None]);
         assert!(!menus.moves());
+    }
+
+    fn paste_menu(at: [f64; 2]) -> EditMenu {
+        menu(at, vec![EditCommand::Paste], &[], WINDOW, false)
+    }
+
+    #[test]
+    fn a_moved_pointer_does_not_restart_a_menu_and_a_replaced_one_fades_beside_the_next() {
+        let mut menus = EditMenus::default();
+        let shown = |menus: &EditMenus| menus.shown().map(|shown| shown.map(|shown| (shown.pose.scale, shown.pose.opacity)));
+        let at = Point { x: 20., y: 10. };
+        menus.show(paste_menu([20., 10.]), at);
+        menus.follow(1., false);
+        menus.follow(9., false);
+        menus.point_at(Point { x: 40., y: 30. });
+        menus.follow(10., false);
+        assert_eq!(shown(&menus), [None, Some((1., 1.))]);
+        assert!(!menus.moves());
+        menus.press(Point { x: 300., y: 200. });
+        menus.show(paste_menu([300., 200.]), Point { x: 300., y: 200. });
+        menus.follow(11., false);
+        let [Some((_, leaving)), Some((_, arriving))] = shown(&menus) else { panic!() };
+        assert_eq!([leaving, arriving], [1., 0.]);
+        assert_eq!(menus.release(Point { x: 40., y: 20. }), None);
+    }
+
+    #[test]
+    fn late_guesses_start_the_growth_once() {
+        let mut menus = EditMenus::default();
+        let scale = |menus: &EditMenus| menus.shown()[1].map(|shown| shown.pose.scale);
+        let at = Point { x: 20., y: 10. };
+        menus.show(menu([20., 10.], vec![EditCommand::Paste], &[EditCommand::Paste], WINDOW, false), at);
+        menus.follow(1., false);
+        menus.follow(1.05, false);
+        assert_eq!(scale(&menus), None);
+        menus.show(paste_menu([20., 10.]), at);
+        menus.follow(2., false);
+        let first = scale(&menus).unwrap();
+        menus.follow(2.05, false);
+        let next = scale(&menus).unwrap();
+        assert!(first < next && next < 1.);
+        menus.follow(9., false);
+        assert_eq!(scale(&menus), Some(1.));
+    }
+
+    #[test]
+    fn reduced_motion_shows_and_removes_a_menu_at_once() {
+        let mut menus = EditMenus::default();
+        menus.show(paste_menu([20., 10.]), Point { x: 20., y: 10. });
+        menus.follow(1., true);
+        let [None, Some(shown)] = menus.shown() else { panic!() };
+        assert_eq!((shown.pose.scale, shown.pose.opacity, shown.pose.moves), (1., 1., false));
+        menus.close();
+        menus.follow(1.1, true);
+        assert!(menus.shown().iter().all(Option::is_none) && !menus.moves());
     }
 
     #[test]

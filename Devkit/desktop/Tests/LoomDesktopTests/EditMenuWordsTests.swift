@@ -15,7 +15,7 @@ final class EditMenuWordsTests: DesktopTextTestCase {
         return screen
     }
 
-    private func field(_ strings: [String: String], _ modifiers: String = "") throws -> (screen: Screen, menu: EditMenu) {
+    private func field(_ strings: [String: String], _ modifiers: String = "") throws -> (screen: Screen, menu: PageMenu) {
         let screen = try open("state text = \"word\"\nTextField(\"Name\", text: $text)\(modifiers).fillWidth().fillHeight()", strings)
         screen.click(CGPoint(x: 5, y: 150), button: 1)
         return (screen, try XCTUnwrap(screen.openMenu))
@@ -43,7 +43,7 @@ final class EditMenuWordsTests: DesktopTextTestCase {
     func testTheCopyMenusAreInTheLanguageOfTheApp() throws {
         let screen = try open("Text(\"[terms](https://example.com/terms)\").markdown().selectable().frame(width: 900, height: 300).onLink { emit(\"link\", url) }", russian)
         screen.click(try middle(of: screen), button: 1)
-        XCTAssertEqual(screen.openMenu?.rows.map(\.command), [.copyLink])
+        XCTAssertEqual(screen.openMenu?.rows.map(\.title), ["Копировать ссылку"])
         XCTAssertEqual(screen.openMenu?.copied, "https://example.com/terms")
         XCTAssertEqual(screen.accessNodes().map(\.label), ["Копировать ссылку"])
         let text = try open("Text(\"word\").selectable().frame(width: 900, height: 300)", russian), word = try middle(of: text)
@@ -55,15 +55,11 @@ final class EditMenuWordsTests: DesktopTextTestCase {
     }
 
     func testTypingFindsACommandByTheWordThatIsShown() throws {
-        let (screen, menu) = try field(russian), session = try XCTUnwrap(screen.typing?.session)
+        let (screen, _) = try field(russian), session = try XCTUnwrap(screen.typing?.session)
         screen.edit(0, session: session, range: nil, text: "в", selected: nil)
-        XCTAssertEqual(screen.openMenu?.selected, .paste)
-        var typed = menu
-        typed.type("в", at: 0)
-        typed.type("ы", at: 0.1)
-        XCTAssertEqual(typed.selected, .selectAll)
-        typed.type("p", at: 5)
-        XCTAssertEqual(typed.selected, .selectAll)
+        XCTAssertEqual(screen.openMenu?.rows.first(where: \.selected)?.title, "Вставить")
+        screen.edit(0, session: session, range: nil, text: "ы", selected: nil)
+        XCTAssertEqual(screen.openMenu?.rows.first(where: \.selected)?.title, "Выбрать все")
     }
 
     func testTheMenuIsAsWideAsItsLongestWord() throws {

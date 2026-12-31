@@ -596,7 +596,7 @@ mod tests {
         thread_local! { static PAGE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
         extern "C" fn place(width: f32, height: f32, scale: f32, _: f64) {
             loom_host_page_begin();
-            loom_host_page_place(PAGE.get(), width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None);
+            loom_host_page_place(PAGE.get(), width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
         }
         let _guard = exclusive();
         reset();
@@ -702,7 +702,7 @@ mod tests {
             assert_eq!(loom_bridge::loom_page_advance(child, tick.as_ptr(), tick.len()).state, 0);
             loom_host_page_begin();
             assert!(loom_host_page_child(c"body".into(), child, 0, false));
-            assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+            assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
             let art = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "art").unwrap()).0).unwrap();
             assert!(!loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0., true));
             let alone = taken([4., 2.], || loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0., true));

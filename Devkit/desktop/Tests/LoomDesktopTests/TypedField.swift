@@ -35,7 +35,10 @@ final class TypedField {
         return TypedText(text: secret ?? text, anchor: place(anchor), caret: place(caret), marked: from == UInt32.max ? nil : from..<to, undoDepth: undo)
     }
 
-    var canRedo: Bool { element.flatMap { screen.offeredEdits($0, at: .zero, placing: false) }?.contains(.redo) == true }
+    var canRedo: Bool {
+        guard let element, screen.readiesEdits(element, at: .zero, placing: false), let identity = screen.menuField, var answer = screen.hostedPage?.observe([.string("editing"), identity, .string("menu")]), answer.byte() != nil else { return false }
+        return answer.byte() == 1
+    }
 
     private func shown(_ range: Range<Int>) -> Range<Int> {
         guard element?.style.secure == true else { return range }

@@ -175,7 +175,7 @@ final class HostTests: ScreenTestCase {
         XCTAssertTrue(screen.focus(on: "input"))
         screen.type("a")
         screen.down(CGPoint(x: 120, y: 48), button: 1, clicks: 1, modifiers: 0)
-        for (key, command) in [("up", EditMenu.Command.selectAll), ("down", .undo), ("down", .paste), ("space", .paste), ("up", .undo)] {
+        for (key, command) in [("up", LoomEditCommand.selectAll), ("down", .undo), ("down", .paste), ("space", .paste), ("up", .undo)] {
             screen.key(key, modifiers: 0)
             XCTAssertEqual(screen.openMenu?.selected, command)
         }
@@ -207,7 +207,7 @@ final class HostTests: ScreenTestCase {
             screen.click(CGPoint(x: letter.x - 2, y: letter.y), button: 1)
         }
         openMenu()
-        for (index, step) in [("p", EditMenu.Command.paste), ("c", .paste), ("se", .selectAll), ("lect a", .selectAll), (" ", .selectAll), (".", .selectAll)].enumerated() {
+        for (index, step) in [("p", LoomEditCommand.paste), ("c", .paste), ("se", .selectAll), ("lect a", .selectAll), (" ", .selectAll), (".", .selectAll)].enumerated() {
             type(step.0, at: 1 + Double(index))
             XCTAssertEqual(screen.openMenu?.selected, step.1, step.0)
         }

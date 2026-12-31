@@ -48,7 +48,7 @@ impl Page {
             return self.open_edits(at);
         }
         if loom_bridge::selected_text(self.0.id).is_some() {
-            if let Some(offer) = with_page(self.0.id, |page| page.copy_offer()) {
+            if let Some(offer) = with_page(self.0.id, |page| page.copy_offer(false)) {
                 self.show_menu(at, offer);
             }
             return;

@@ -92,16 +92,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let tip = parent == nil ? tooltip : nil
         if parent == nil { closeStaleMenu() }
-        if frameRoot === self { painter.editMenus() }
-        let edits = frameRoot === self ? painter.menuRows : (menus: [], rows: [], titles: [])
-        let placement = loom_host_page_place_with_menus(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+        let placement = loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), false, paintsBackground ? background.packed : 0,
                                     tip?.text ?? "", Double(tip?.at.x ?? 0), Double(tip?.at.y ?? 0),
                                     tip?.palette.ink(.token("tooltipText"), "text").packed ?? 0,
                                     tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
-                                    tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0,
-                                    edits.menus, edits.menus.count, edits.rows, edits.rows.count, edits.titles, edits.titles.count)
+                                    tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0)
         (pageGuarded, mediaPlayed) = (placement.guarded, placement.played)
+        if parent == nil, !placement.menu { painter.menu = nil }
         return placement.success || decline("display or native resource unavailable", reported: true)
     }
 
@@ -131,7 +129,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         visitPages { if $0.holdsOldSecrets, !$0.runtime.hasPendingChanges { $0.holdsOldSecrets = false } }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
-        if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
+        if frameRoot === self, flights != nil || painter.menu != nil {
             flights?.placeStills(on: canvas, in: self)
         }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
@@ -832,7 +830,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (frameRoot, frameNumber) = (rootScreen, number)
         arranged?(size, scale, time)
         if size != self.size || !shown { resized?(size) }
-        if size != self.size, let menu = painter.menu, menu.frame.maxX > size.width || menu.frame.maxY > size.height { painter.menu = nil }
         (self.size, shown) = (size, true)
         follow(scale: scale)
         drawing = true
@@ -1277,7 +1274,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func blur(keepingFocus: Bool = false, keepingSelection: Bool = false) {
         if !keepingSelection { painter.selection = nil }
-        openMenu = nil
+        closeOwnMenu()
         if !keepingFocus { focus(nil) }
         for child in nested.values { child.blur(keepingFocus: keepingFocus) }
     }
@@ -1338,10 +1335,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         painter.bar.isFrozen = held
         if painter.bar.isPressed { return }
-        if let menu = painter.menu {
+        if painter.menu != nil {
             pointer = p
-            painter.menu?.selected = menu.command(at: p)
-            return requestHostFrame(213)
+            return tellEditMenu([.int(2), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(false)])
         }
         if let child = held ? pressedChild : child(p) {
             enterChild(child, at: p)
@@ -1513,14 +1509,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         cancelTextDrag()
         if button == 0 { pressedLink = nil }
         dismissTooltips()
-        if let menu = painter.menu {
-            pressStart = p
-            if menu.frame.contains(p) { painter.menu?.pressedInside = true }
-            else {
-                painter.menu = nil
-                buttonPressCancelled = true
-            }
-            return requestHostFrame(225)
+        if painter.menu != nil {
+            (pressStart, buttonPressCancelled) = (p, true)
+            return tellEditMenu([.int(0), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)])
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
         if button != 0, isLiftingRow || painter.bar.isPressed || rustHoldsTab { return }
@@ -1686,8 +1677,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if button == 0, liftedRow, !buttonPressCancelled { clearRowPress() }
         if drawsRustPage { painter.scrollPaths?.follow(self) }
-        if button == 0 {
-            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && painter.menu == nil && !buttonPressCancelled && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
+        if button == 0, painter.menu == nil {
+            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && !buttonPressCancelled && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || liftedRow || painter.pressed?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
             if hostedPointer([[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText || swipePress ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
@@ -1711,10 +1702,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if !releasesAfterActivation { endPress() }
             requestHostFrame(228)
         }
-        if let menu = painter.menu {
+        if painter.menu != nil {
             if button == 0 { cancelPressedChild() }
-            if menu.pressedInside || hypot(p.x - pressStart.x, p.y - pressStart.y) > 4, let command = menu.command(at: p) { choose(command) }
-            return
+            return tellEditMenu([.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(false)])
         }
         if button == 0, swipePress { return }
         if let child = button == 0 ? pressedChild : secondaryChild {
@@ -1820,7 +1810,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return nested.values.lazy.compactMap(\.copyingScreen).first
     }
 
-    private func copy(_ text: String, ofSelection: Bool) {
+    func copy(_ text: String, ofSelection: Bool) {
         if textHost?.takesCopy(text, ofSelection: ofSelection) != true, !text.isEmpty { _ = Self.copyVisible(text) }
     }
 
@@ -1969,7 +1959,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if e.style.selectable, let range, !range.isEmpty { painter.selection = TextSelection(e, placed.text, range) }
         let p = placement.apply(p)
         top.pressStart = p
-        openMenu = EditMenu(at: p, copying: link?.link ?? range.map { TextSelection.part(placed.text, $0) } ?? placed.text, link: link != nil, on: self)
+        showEditMenu(PageMenu(copied: link?.link ?? range.map { TextSelection.part(placed.text, $0) } ?? placed.text), at: p, link: link != nil)
         requestHostFrame(236)
         return true
     }
@@ -1978,30 +1968,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hideTooltips()
         painter.selection = nil
         focus(nil)
-        guard let enabled = offeredEdits(e, at: p, placing: placing) else { return }
+        guard readiesEdits(e, at: p, placing: placing) else { return }
         let at = placement.apply(p)
         top.pressStart = at
-        openMenu = spellingMenu(e, over: placing ? typedField.flatMap { index($0.session, at) } : nil, at: at, enabled: enabled) ?? EditMenu(at: at, enabled: enabled, on: self)
+        if !spellingMenu(e, over: placing ? typedField.flatMap { index($0.session, at) } : nil, at: at) { showEditMenu(PageMenu(typed: menuField), at: at) }
         requestHostFrame(200)
-    }
-
-    func choose(_ command: EditMenu.Command) {
-        guard let menu = top.painter.menu, let owner = menu.owner else { return }
-        guard owner === self else { return owner.choose(command) }
-        openMenu = nil
-        requestHostFrame(238)
-        if let copied = menu.copied { return copy(copied, ofSelection: painter.selection?.selected == copied) }
-        if let misspelling = menu.misspelling, choose(command, for: misspelling) { return }
-        switch command {
-        case .undo: key("z", modifiers: 18)
-        case .redo: key("z", modifiers: 19)
-        case .cut: key("x", modifiers: 18)
-        case .copy, .copyLink: key("c", modifiers: 18)
-        case .paste: RenderWindows.current.paste()
-        case .delete: key("delete", modifiers: 0)
-        case .selectAll: key("a", modifiers: 18)
-        case .guess, .noGuesses, .ignoreSpelling, .learnSpelling: break
-        }
     }
 
     @discardableResult
@@ -2270,7 +2241,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             requestHostFrame(239)
         }
         guard let e else { return }
-        openMenu = nil
+        closeOwnMenu()
         openInput(e)
     }
 
@@ -2422,7 +2393,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func edit(_ sent: UInt32, session asked: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
         let isRepeat = sent == Self.repeatedText, kind = isRepeat ? 0 : sent
         if kind == 0, top.painter.menu != nil {
-            top.painter.menu?.type(text, at: clock.now)
+            top.tellEditMenu([.int(12), .string(text)])
             return requestHostFrame(247)
         }
         if let typist = Self.rustTypist { return typist.rustEdit(kind, session: asked, range: range, text: text, selected: selected) }
@@ -2440,7 +2411,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func index(_ session: UInt32, _ p: CGPoint) -> Int? { Self.rustIndex(session, p) }
 
     public func paste(_ text: String) {
-        top.painter.menu = nil
+        top.closeEditMenus()
         Self.rustTypist?.rustEdit(4, session: 0, range: nil, text: text, selected: nil)
     }
 
@@ -2477,15 +2448,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static let documented = ["enter": "return", "backspace": "delete", "delete": "forwardDelete", "left": "left", "right": "right", "up": "up", "down": "down",
                                      "home": "home", "end": "end", "escape": "escape", "pageup": "pageUp", "pagedown": "pageDown", "space": "space"]
 
-    var openMenu: EditMenu? {
-        get { top.painter.menu.flatMap { $0.owner === self ? $0 : nil } }
-        set {
-            guard newValue != nil || openMenu != nil else { return }
-            top.painter.menu = newValue
-            top.painter.menu?.owner = self
-        }
-    }
-    var closingMenu: EditMenu? { painter.closingMenu }
+    var openMenu: PageMenu? { top.painter.menu.flatMap { $0.owner === self ? $0 : nil } }
     public var enclosing: Screen? { parent }
     public var viewport: CGSize { size }
     public var nestedScreens: [Screen] { Array(nested.values) }
@@ -2622,13 +2585,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if name == "escape", cancelDrag() { return }
         let back = modifiers & 1 != 0
         requestHostFrame(254)
-        if let action = painter.menu?.press(LoomMenuKeyPress(key: Self.documented[name], modifiers: Self.flags(modifiers), isRepeat: modifiers & 32 != 0)) {
-            switch action {
-            case let .activate(row): if let chosen = painter.menu?.rows[row].command { choose(chosen) }
-            case .close: painter.menu = nil
-            default: break
-            }
-            return
+        if painter.menu != nil {
+            if name == "enter", modifiers & 32 != 0 { return }
+            let held = Self.flags(modifiers)
+            let flags = [(held.contains(.shift), 1 << 17), (held.contains(.control), 1 << 18), (held.contains(.option), 1 << 19), (held.contains(.command), 1 << 20)].reduce(0) { $1.0 ? $0 | $1.1 : $0 }
+            return tellEditMenu([.int(11), .string(name), .null, .int(flags)])
         }
         if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
         if name == "escape", closeSwipes() { return }
@@ -2666,10 +2627,20 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private var menuScreen: Screen? { painter.menu?.isReady == true ? self : nested.values.lazy.compactMap(\.menuScreen).first }
 
+    private func menuNodes(_ menu: PageMenu) -> [Access.Node] {
+        menu.rows.enumerated().map { index, row in
+            Access.Node(element: runtime.root, screen: self, part: UInt32(index), role: .menuItem, frame: placement.bounds(row.frame), label: row.title,
+                        enabled: row.enabled, focused: row.selected, allowed: .press, panel: menu.panel) { [weak self] action, _, _ in
+                guard action == .press else { return }
+                for kind in [0, 1] { self?.tellEditMenu([.int(kind), .double(Double(row.frame.midX)), .double(Double(row.frame.midY))] + (kind == 0 ? [.int(1)] : [.null, .bool(false)])) }
+            }
+        }
+    }
+
     private var openPanel: AnyObject? { top.menuScreen?.painter.menu?.panel }
 
     func accessNodes(readsSensitive: Bool = loom_access_screen_reader(), in area: CGRect? = nil, isEmbedded: Bool = false) -> [Access.Node] {
-        if let screen = menuScreen, let nodes = screen.painter.menu?.accessNodes(for: screen) { return nodes }
+        if let screen = menuScreen, let menu = screen.painter.menu { return screen.menuNodes(menu) }
         let current = focused ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }

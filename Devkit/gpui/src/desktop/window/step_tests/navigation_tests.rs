@@ -46,7 +46,7 @@ fn place_pages(scale: f32, time: f64) {
     loom_host_page_begin();
     assert!(loom_host_page_child(c"one".into(), a, 0, false));
     assert!(loom_host_page_child(c"two".into(), b, 0, false));
-    assert!(loom_host_page_place(root, 120., 90., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+    assert!(loom_host_page_place(root, 120., 90., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
 }
 
 fn page(i: usize, x: f32, time: f64) {
@@ -716,7 +716,7 @@ fn animations_on_a_moving_page_do_not_recapture_the_page() {
             let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
             assert_eq!(loom_bridge::loom_page_advance(id, tick.as_ptr(), tick.len()).state, 0);
             loom_host_page_begin();
-            assert!(loom_host_page_place(id, 200., 100., scale, 4. + i as f32 * 23., 9., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+            assert!(loom_host_page_place(id, 200., 100., scale, 4. + i as f32 * 23., 9., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
         }
         if LATE_FOOTER.get() { footer(); }
         if LATE_BORDER.get() { border(); }
