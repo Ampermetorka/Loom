@@ -92,6 +92,32 @@ fn edits_keep_ascii_and_surrogate_boundaries() -> Result<(), &'static str> {
 }
 
 #[test]
+fn ascii_edits_remap_styles_across_unicode_insertions() -> Result<(), &'static str> {
+    let edits = TextEdits::new(
+        "abcde",
+        &[
+            mark(0, 5, None),
+            mark(1, 2, Some("🌿字")),
+            mark(2, 1, Some("ignored")),
+            mark(3, 0, Some("!")),
+            mark(3, 1, None),
+            mark(4, i64::MAX, Some("")),
+        ],
+    )
+    .ok_or("edits")?;
+    assert_eq!(edits.text(), "a🌿字!d");
+    assert_eq!(edits.ranges, [Some(0..6), Some(1..4), None, Some(4..5), Some(5..6), None]);
+    Ok(())
+}
+
+#[test]
+fn ascii_removal_frees_bytes_for_multibyte_replacement() {
+    let text = "x".repeat(TextEdits::MAX_BYTES);
+    assert!(TextEdits::new(&text, &[mark(1, 4, Some("🌿"))]).is_some());
+    assert!(TextEdits::new(&text, &[mark(1, 3, Some("🌿"))]).is_none());
+}
+
+#[test]
 fn edits_snap_surrogate_pairs_and_clip_marks() -> Result<(), &'static str> {
     let edits = TextEdits::new(
         "😀bc",
