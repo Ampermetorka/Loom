@@ -228,15 +228,17 @@ final class PortableLayerTests: HeldMotionTestCase {
     }
 
     func testPicturesKeepTheirShape() {
-        let bounds = CGSize(width: 40, height: 20), picture = CGSize(width: 10, height: 10)
-        XCTAssertEqual(LoomLayerGravity.resize.frame(of: picture, in: bounds), CGRect(x: 0, y: 0, width: 40, height: 20))
-        XCTAssertEqual(LoomLayerGravity.center.frame(of: picture, in: bounds), CGRect(x: 15, y: 5, width: 10, height: 10))
-        XCTAssertEqual(LoomLayerGravity.resizeAspect.frame(of: picture, in: bounds), CGRect(x: 10, y: 0, width: 20, height: 20))
-        XCTAssertEqual(LoomLayerGravity.resizeAspectFill.frame(of: picture, in: bounds), CGRect(x: 0, y: -10, width: 40, height: 40))
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 20))
         XCTAssertNil(layer.pictureFrame)
+        layer.contentsScale = 1
+        layer.contents = LoomBitmap.image([UInt8](repeating: 255, count: 400), width: 10, height: 10, bytesPerRow: 40, space: LoomRasterSpace.sRGB)
+        XCTAssertEqual(layer.contentsGravity, .resize)
+        func frame(_ gravity: LoomLayerGravity) -> CGRect? { layer.contentsGravity = gravity; return layer.pictureFrame }
+        XCTAssertEqual(frame(.resize), CGRect(x: 0, y: 0, width: 40, height: 20))
+        XCTAssertEqual(frame(.resizeAspect), CGRect(x: 10, y: 0, width: 20, height: 20))
+        XCTAssertEqual(frame(.resizeAspectFill), CGRect(x: 0, y: -10, width: 40, height: 40))
+        XCTAssertEqual(frame(.center), CGRect(x: 15, y: 5, width: 10, height: 10))
         layer.contentsScale = 2
-        layer.contentsGravity = .center
         layer.contents = LoomBitmap.image([UInt8](repeating: 255, count: 64), width: 4, height: 4, bytesPerRow: 16, space: LoomRasterSpace.sRGB)
         XCTAssertEqual(layer.pictureFrame, CGRect(x: 19, y: 9, width: 2, height: 2))
     }

@@ -12,7 +12,7 @@ use loom_render::{
 pub(crate) struct Node {
     frame: Rect,
     played: Rect,
-    picture: Rect,
+    picture: host::Picture,
     path: Rect,
     page: Rect,
     previous: Rect,
@@ -54,6 +54,13 @@ pub(crate) struct Area {
 }
 
 #[repr(C)]
+#[derive(Default)]
+pub(crate) struct Placement {
+    pub frame: Rect,
+    pub nearest: bool,
+}
+
+#[repr(C)]
 pub(crate) struct Paint {
     transform: Transform,
     clip: Corners,
@@ -61,6 +68,7 @@ pub(crate) struct Paint {
     scale: f64,
     kind: u32,
     clipped: bool,
+    nearest: bool,
 }
 
 pub(crate) type Read = extern "C" fn(u64, usize, bool) -> Node;
@@ -149,7 +157,7 @@ impl Surface for Host {
             width: n.width,
             gradient: n.gradient,
             path: n.has_path.then(|| n.path.into()),
-            picture: n.has_picture.then(|| n.picture.into()),
+            picture: n.has_picture.then_some(n.picture),
             page: n.has_page.then(|| n.page.into()),
             previous: n.has_previous.then(|| (n.previous.into(), n.part as f32)),
         }
@@ -168,6 +176,7 @@ impl Surface for Host {
             scale: 1.,
             kind: 0,
             clipped: false,
+            nearest: false,
         };
         match content {
             Content::Gradient(clip) => paint.clip = clip.into(),
@@ -177,10 +186,10 @@ impl Surface for Host {
                 paint.frame = frame.into();
                 paint.scale = scale;
             }
-            Content::Picture(frame, clip, across) => {
+            Content::Picture(frame, clip, nearest) => {
                 paint.kind = 3;
                 paint.frame = frame.into();
-                paint.scale = across;
+                paint.nearest = nearest;
                 if let Some(clip) = clip {
                     paint.clipped = true;
                     paint.clip = clip.into();

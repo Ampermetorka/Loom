@@ -27,12 +27,21 @@ pub(crate) fn draw(program: &[f64], bytes: &[u8], mask: &[f32], pixels: &mut [u8
 fn drawn(mut program: &[f64], mut bytes: &[u8], mask: &[f32], pixels: &mut [u8]) -> Option<()> {
     let [width, height, bytes_per_row, is_opaque] = sizes(&mut program)?;
     let [left, right, top, bottom, is_crisp, count] = sizes(&mut program)?;
+    if is_opaque > 2 { return None; }
+    let (program, mut sources) = program.split_at(program.len().checked_sub(count.checked_mul(4)?)?);
     let mut images = Vec::new();
     for _ in 0..count {
-        let [width, height, bytes_per_row, length] = sizes(&mut program)?;
+        let [width, height, bytes_per_row, length] = sizes(&mut sources)?;
         let (image, rest) = bytes.split_at_checked(length)?;
         images.push(Image::new(image, width, height, bytes_per_row)?);
         bytes = rest;
+    }
+    let whole = [left, right, top, bottom, is_crisp] == [0, width, 0, height, 0] && mask.is_empty();
+    if is_opaque == 2 {
+        if !whole || !bytes.is_empty() { return None; }
+        return loom_render::picture::PictureBitmap::draw_into(
+            [width, height], bytes_per_row, true, program, &images, pixels,
+        ).ok();
     }
     let page = Page {
         width,
@@ -40,8 +49,7 @@ fn drawn(mut program: &[f64], mut bytes: &[u8], mask: &[f32], pixels: &mut [u8])
         bytes_per_row,
         is_opaque: is_opaque == 1,
     };
-    let full_page = [left, right, top, bottom, is_crisp, count, is_opaque] == [0, width, 0, height, 0, 0, 0]
-        && mask.is_empty();
+    let full_page = whole && count == 0 && is_opaque == 0;
     match program.first() {
         Some(&pack::BGRA | &pack::RGBA | &pack::ALPHA) => {
             return full_page.then(|| pack::write(&page, program, bytes, pixels))?;
@@ -118,7 +126,22 @@ mod tests {
     }
 
     fn red(page: &[f64]) -> Vec<f64> {
-        [page, &RED, &PLACES, &LEFT].concat()
+        [&page[..10], &RED, &PLACES, &LEFT, &page[10..]].concat()
+    }
+
+    #[test]
+    fn opaque_pictures_initialize_padding_only_on_the_first_batch() {
+        let mut page = [1., 2., 8., 2., 0., 1., 0., 2., 0., 0.];
+        let mut pixels = [0; 16];
+        assert!(draw(&page, &[], &[], &mut pixels));
+        assert_eq!(pixels, [0, 0, 0, 255].repeat(4).as_slice());
+        pixels[7] = 7;
+        page[3] = 1.;
+        assert!(draw(&red(&page), &[], &[], &mut pixels));
+        assert_eq!(pixels[..8], [0, 0, 255, 255, 0, 0, 0, 7]);
+        page[3] = 2.;
+        page[5] = 0.;
+        assert!(!draw(&page, &[], &[], &mut pixels));
     }
 
     #[test]
@@ -144,6 +167,7 @@ mod tests {
             (2, 4.0),
             (2, 7.5),
             (2, 1e18),
+            (3, 3.0),
             (4, -1.0),
             (9, 1.0),
             (9, 1e14),

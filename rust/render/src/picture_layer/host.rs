@@ -6,6 +6,46 @@ use crate::{
 
 const LIMIT: usize = 32;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Picture {
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+    pub gravity: u32,
+    pub minify_nearest: bool,
+    pub magnify_nearest: bool,
+}
+
+impl Picture {
+    pub fn frame(self, width: f64, height: f64) -> Frame {
+        let unit = if self.scale > 0. { self.scale } else { 1. };
+        let (w, h) = (self.width / unit, self.height / unit);
+        if !(w > 0. && h > 0.) || self.gravity == 0 {
+            return Frame {
+                width,
+                height,
+                ..Frame::default()
+            };
+        }
+        let scale = match self.gravity {
+            1 => 1.,
+            2 => (width / w).min(height / h),
+            _ => (width / w).max(height / h),
+        };
+        Frame {
+            x: (width - w * scale) / 2.,
+            y: (height - h * scale) / 2.,
+            width: w * scale,
+            height: h * scale,
+        }
+    }
+
+    pub fn nearest(self, frame: Frame, scale: f64) -> bool {
+        if self.width > frame.width * scale { self.minify_nearest } else { self.magnify_nearest }
+    }
+}
+
 pub struct Layer {
     pub frame: Frame,
     pub anchor: [f64; 2],
@@ -26,7 +66,7 @@ pub struct Layer {
     pub width: f64,
     pub gradient: bool,
     pub path: Option<Frame>,
-    pub picture: Option<Frame>,
+    pub picture: Option<Picture>,
     pub page: Option<Frame>,
     pub previous: Option<(Frame, f32)>,
 }
@@ -36,7 +76,7 @@ pub enum Content {
     Gradient(CornerClip),
     Path,
     Page(Frame, f64),
-    Picture(Frame, Option<CornerClip>, f64),
+    Picture(Frame, Option<CornerClip>, bool),
     Previous(Frame),
 }
 
@@ -229,7 +269,8 @@ fn extent(
     let own = Edges::frame(bounds(&l));
     let mut area = (l.fill.is_some() || l.width > 0. || l.gradient).then_some(own);
     let add = |area: &mut Option<Edges>, r| *area = Some(area.map_or(r, |a| a.union(r)));
-    for frame in [l.path, l.picture, l.page].into_iter().flatten() {
+    let picture = l.picture.map(|source| source.frame(l.frame.width, l.frame.height));
+    for frame in [l.path, picture, l.page].into_iter().flatten() {
         add(&mut area, Edges::frame(frame));
     }
     for child in l.children.clone() {
@@ -275,29 +316,6 @@ pub fn area(
     let near = all.width <= view.width * 2. && all.height <= view.height * 2.;
     let fits = scale(requested, all.width, all.height) == Some(requested);
     Some((if near && fits { all } else { part.points(1.) }, page))
-}
-
-pub fn fitted(kind: u32, picture: [f64; 2], bounds: [f64; 2]) -> Frame {
-    let [w, h] = picture;
-    let [width, height] = bounds;
-    if !(w > 0. && h > 0.) || kind == 0 {
-        return Frame {
-            width,
-            height,
-            ..Frame::default()
-        };
-    }
-    let scale = match kind {
-        1 => 1.,
-        2 => (width / w).min(height / h),
-        _ => (width / w).max(height / h),
-    };
-    Frame {
-        x: (width - w * scale) / 2.,
-        y: (height - h * scale) / 2.,
-        width: w * scale,
-        height: h * scale,
-    }
 }
 
 pub fn whole(frame: Frame, scale: f64) -> Frame {
@@ -400,12 +418,13 @@ fn content(
         );
     } else if let Some(page) = l.page {
         surface.paint(index, t, Content::Page(page, t.magnitude().max(1.)));
-    } else if let Some(picture) = l.picture {
+    } else if let Some(source) = l.picture {
+        let picture = source.frame(l.frame.width, l.frame.height);
         let clip = (l.clips || radius > 0.).then_some(round);
         surface.paint(
             index,
             transform,
-            Content::Picture(place(picture), clip, picture.width * t.a.hypot(t.b)),
+            Content::Picture(place(picture), clip, source.nearest(picture, t.a.hypot(t.b))),
         );
     }
     if depth + 1 < LIMIT && !l.children.is_empty() && (!l.clips || surface.begin()) {
@@ -461,6 +480,27 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn gravity_and_sampling_follow_the_placed_width_in_device_pixels() {
+        let mut image = Picture {
+            width: 20., height: 20., scale: 2., gravity: 1,
+            minify_nearest: true, magnify_nearest: false,
+        };
+        let frame = image.frame(40., 20.);
+        assert_eq!(frame, rect(15., 5., 10., 10.));
+        assert!(image.nearest(frame, 1.5));
+        assert!(!image.nearest(frame, 2.));
+        image.gravity = 2;
+        assert_eq!(image.frame(40., 20.), rect(10., 0., 20., 20.));
+        image.gravity = 3;
+        assert_eq!(image.frame(40., 20.), rect(0., -10., 40., 40.));
+        image.gravity = 0;
+        assert_eq!(image.frame(40., 20.), rect(0., 0., 40., 20.));
+        image.gravity = 1;
+        image.scale = 0.;
+        assert_eq!(image.frame(40., 20.), rect(10., 0., 20., 20.));
     }
 
     impl Surface for Tree {

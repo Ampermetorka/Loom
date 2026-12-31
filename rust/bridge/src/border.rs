@@ -3512,11 +3512,9 @@ fn readable_empty<T>(data: *const T, count: usize) -> *const T {
 #[unsafe(no_mangle)]
 extern "C" fn loom_picture_read(id: u64, output: *mut u8, length: usize) -> bool {
     guard(false, || {
-        let Some(bitmap) = find::<loom_render::picture::PictureBitmap>(id) else {
-            return false;
-        };
-        let pixels = bitmap.bgra();
-        pixels.len() == length && fill(pixels.as_ptr(), length, output, length, read) == DONE
+        crate::picture_layer::read(id, |pixels| {
+            pixels.len() == length && fill(pixels.as_ptr(), length, output, length, read) == DONE
+        })
     })
 }
 
@@ -3693,9 +3691,18 @@ extern "C" fn loom_picture_host_view(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_fit(kind: u32, w: f64, h: f64, width: f64, height: f64) -> crate::picture_layer::Rect {
-    guard(EMPTY_HOST_RECT, || {
-        loom_render::picture_layer::host::fitted(kind, [w, h], [width, height]).into()
+extern "C" fn loom_picture_host_fit(
+    picture: loom_render::picture_layer::host::Picture,
+    width: f64,
+    height: f64,
+    scale: f64,
+) -> crate::picture_layer::host::Placement {
+    guard(Default::default(), || {
+        let frame = picture.frame(width, height);
+        crate::picture_layer::host::Placement {
+            frame: frame.into(),
+            nearest: picture.nearest(frame, scale),
+        }
     })
 }
 
@@ -3825,13 +3832,6 @@ extern "C" fn loom_picture_layer_path(
         lend(readable_empty(program, count), count, |program| {
             program.is_some_and(|p| crate::picture_layer::path(id, transform, style, p))
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_read(id: u64, out: *mut u8, length: usize) -> u32 {
-    fill(no_input(), 0, out, length, |_, out| {
-        crate::picture_layer::read(id, out)
     })
 }
 

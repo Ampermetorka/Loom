@@ -69,7 +69,7 @@ struct LoomLayerCanvas {
     func image() -> LoomPixelImage? {
         let width = layout.width, height = layout.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        guard layer.use({ loom_picture_layer_read($0, &bytes, bytes.count) }) == LOOM_BRIDGE_DONE else { return nil }
+        guard layer.use({ loom_picture_read($0, &bytes, bytes.count) }) else { return nil }
         return LoomBitmap.image(bytes, width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
     }
 }
@@ -130,9 +130,9 @@ final class LoomLayerRaster {
                 n.border = LoomPicturePixel(color)
             }
         }
-        if let frame = layer.pictureFrame {
+        if let image = layer.picture {
             n.hasPicture = true
-            n.picture = LoomPictureRect(frame)
+            n.picture = layer.source(image)
         }
         if let look = (layer as? LoomShapeLayer)?.look {
             n.hasPath = true
@@ -173,7 +173,7 @@ final class LoomLayerRaster {
             Self.draw(image, in: frame, into: canvas, transform, nearest: false, tint: nil, clip: nil)
         case LOOM_HOST_PICTURE:
             guard let image = layer.picture else { return }
-            Self.draw(image, in: frame, into: canvas, transform, nearest: layer.filter(for: image, across: p.scale) == .nearest, tint: layer.contentsTint, clip: p.clipped ? p.clip : nil)
+            Self.draw(image, in: frame, into: canvas, transform, nearest: p.nearest, tint: layer.contentsTint, clip: p.clipped ? p.clip : nil)
         case LOOM_HOST_PREVIOUS:
             if let image = layer.runs?.pose.transition?.image { Self.draw(image, in: frame, into: canvas, transform, nearest: false, tint: nil, clip: nil) }
         default: break

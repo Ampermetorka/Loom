@@ -61,12 +61,20 @@ struct LoomPixelProgram {
     private static let blends: [LoomPictureDrawing.Blend] = [.normal, .copy, .softLight, .sourceIn, .destinationIn, .destinationOut, .difference]
     private static let qualities: [LoomPictureDrawing.Quality] = [.high, .none, .low, .medium]
 
-    private(set) var numbers: [Double]
-    private(set) var images: [(image: LoomPixelImage, grid: LoomPixelGrid)] = []
+    private var numbers: [Double]
+    private var images: [(image: LoomPixelImage, grid: LoomPixelGrid)] = []
     private var masks: [LoomPictureDrawing.Mask] = []
     private var isHidden = false
 
-    init(_ numbers: [Double] = []) { self.numbers = numbers }
+    init(_ numbers: [Double]) { self.numbers = numbers }
+
+    consuming func draw(into pixels: inout [UInt8], mask: [Float] = []) -> Bool {
+        if numbers.count == 10 && numbers[3] != 2 { return true }
+        numbers[9] = Double(images.count)
+        for (_, grid) in images { numbers += [Double(grid.width), Double(grid.height), Double(grid.bytesPerRow), Double(grid.pixels.count)] }
+        let bytes = images.count == 1 ? images[0].grid.pixels : images.reduce(into: []) { $0 += $1.grid.pixels }
+        return loom_pixels_draw(numbers, numbers.count, bytes, bytes.count, mask, mask.count, &pixels, pixels.count) == LOOM_BRIDGE_DONE
+    }
 
     func holdsAnotherImage(than step: LoomPictureDrawing.Step) -> Bool {
         guard !images.isEmpty else { return false }
@@ -212,42 +220,34 @@ struct LoomSoftwarePicture {
         (self.width, self.height, isOpaque) = (width, height, drawing.isOpaque)
         bytesPerRow = packedRows ? width * 4 : LoomBitmapPlan.rowBytes(width)
         pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
-        if isOpaque { for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 } }
+        guard isOpaque || !drawing.steps.isEmpty else { return }
         let base = CGAffineTransform(a: drawing.scale, b: 0, c: 0, d: -drawing.scale, tx: 0, ty: CGFloat(height))
-        let whole = Clip(columns: 0 ..< width, rows: 0 ..< height, mask: nil, isCrisp: false)
-        var program = LoomPixelProgram()
+        var program = start(clear: true)
         for step in drawing.steps {
             let transform = step.transform.concatenating(base)
             guard let step = step.withPicture(transform) else { continue }
             if program.holdsAnotherImage(than: step) {
-                guard draw(program, in: whole) else { return nil }
-                program = LoomPixelProgram()
+                guard program.draw(into: &pixels) else { return nil }
+                program = start()
             }
             program.add(step, transform, base: base, width: width, height: height, grid: grid)
         }
-        guard draw(program, in: whole) else { return nil }
+        guard program.draw(into: &pixels) else { return nil }
     }
 
     @discardableResult
     mutating func paint(_ content: LoomPictureDrawing.Content, blend: LoomPictureDrawing.Blend, transform: CGAffineTransform, clip: Clip, grid: (LoomPixelImage) -> LoomPixelGrid?) -> Bool {
         let step = LoomPictureDrawing.Step(content: content, blend: blend, opacity: 1, transform: transform, masks: [])
         guard let step = step.withPicture(transform) else { return true }
-        var program = LoomPixelProgram()
+        var program = start(clip)
         program.add(step, transform, base: .identity, width: width, height: height, grid: grid)
-        return draw(program, in: clip)
+        return program.draw(into: &pixels, mask: clip.mask ?? [])
     }
 
-    private mutating func draw(_ program: LoomPixelProgram, in clip: Clip) -> Bool {
-        guard !program.numbers.isEmpty else { return true }
-        let images = program.images.map(\.grid), columns = clip.columns, rows = clip.rows, mask = clip.mask ?? []
-        var numbers: [Double] = []
-        numbers.reserveCapacity(10 + images.count * 4 + program.numbers.count)
-        func add(_ sizes: Int...) { for size in sizes { numbers.append(Double(size)) } }
-        add(width, height, bytesPerRow, isOpaque ? 1 : 0, columns.lowerBound, columns.upperBound, rows.lowerBound, rows.upperBound, clip.isCrisp ? 1 : 0, images.count)
-        for image in images { add(image.width, image.height, image.bytesPerRow, image.pixels.count) }
-        numbers += program.numbers
-        let bytes = images.count == 1 ? images[0].pixels : images.reduce(into: []) { $0 += $1.pixels }
-        return loom_pixels_draw(numbers, numbers.count, bytes, bytes.count, mask, mask.count, &pixels, pixels.count) == LOOM_BRIDGE_DONE
+    private func start(_ clip: Clip? = nil, clear: Bool = false) -> LoomPixelProgram {
+        let columns = clip?.columns ?? 0 ..< width, rows = clip?.rows ?? 0 ..< height
+        return LoomPixelProgram([Double(width), Double(height), Double(bytesPerRow), isOpaque ? (clear ? 2 : 1) : 0,
+                                 Double(columns.lowerBound), Double(columns.upperBound), Double(rows.lowerBound), Double(rows.upperBound), clip?.isCrisp == true ? 1 : 0, 0])
     }
 
     var grid: LoomPixelGrid { LoomPixelGrid(width: width, height: height, bytesPerRow: bytesPerRow, pixels: pixels) }

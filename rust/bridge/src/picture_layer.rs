@@ -339,15 +339,12 @@ pub(crate) fn keep_round(id: u64, inverse: Transform, unit: f64, clip: Corners) 
     })
 }
 
-pub(crate) fn read(id: u64, out: &mut [u8]) -> bool {
-    change(id, |stack| {
-        let bytes = stack.last()?.bgra();
-        if bytes.len() != out.len() {
-            return None;
-        }
-        out.copy_from_slice(bytes);
-        Some(())
-    })
+pub(crate) fn read(id: u64, copy: impl FnOnce(&[u8]) -> bool) -> bool {
+    let Some(picture) = crate::held(id) else { return false };
+    if let Some(layers) = picture.downcast_ref::<Layers>() {
+        return layers.0.lock().is_ok_and(|stack| stack.last().is_some_and(|layer| copy(layer.bgra())));
+    }
+    picture.downcast_ref::<loom_render::picture::PictureBitmap>().is_some_and(|bitmap| copy(bitmap.bgra()))
 }
 
 impl Transform {
@@ -404,7 +401,7 @@ mod tests {
         assert!(group(layer.id, 2, 1.));
         assert!(!group(layer.id, 2, 1.));
         let mut result = [0; 4];
-        assert!(read(layer.id, &mut result));
+        assert!(read(layer.id, |bytes| crate::read(bytes, &mut result)));
         assert_eq!(result, [20, 40, 60, 100]);
         assert!(free(layer.id));
     }
