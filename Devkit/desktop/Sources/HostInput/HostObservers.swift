@@ -25,10 +25,12 @@ public final class HostEventObservers<Event> {
             return lastID
         }
         return PlatformBlockObservation { [self] in
-            lock.withLock {
-                handlers[id] = nil
+            let removed = lock.withLock {
+                let removed = handlers.removeValue(forKey: id)
                 if handlers.isEmpty { stop() }
+                return removed
             }
+            withExtendedLifetime(removed) {}
         }
     }
 

@@ -23,6 +23,18 @@ final class HostObserversTests: XCTestCase {
         XCTAssertEqual(Array(steps.dropFirst(5)), ["start", "stop"])
     }
 
+    func testReleasingAnObserverCanCancelAnotherObserver() {
+        var steps: [String] = []
+        let observers = HostObservers(start: { steps.append("start") }, stop: { steps.append("stop") })
+        let outer = {
+            let inner = observers.add {}
+            return observers.add { withExtendedLifetime(inner) {} }
+        }()
+        outer.cancel()
+        XCTAssertEqual(observers.count, 0)
+        XCTAssertEqual(steps, ["start", "stop"])
+    }
+
     func testWaitingRepliesAreHandedOverOnce() {
         let replies = HostReplies<Int?>()
         var answers: [Int?] = []

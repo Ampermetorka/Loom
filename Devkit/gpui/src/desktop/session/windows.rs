@@ -108,9 +108,6 @@ pub fn loom_session_stop(id: u64) {
     order(Order::Stop(id));
 }
 
-#[ffi_export]
-pub fn loom_session_allow_sleep(_delay: u64) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

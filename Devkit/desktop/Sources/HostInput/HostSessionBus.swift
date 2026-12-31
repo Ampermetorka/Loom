@@ -1,4 +1,4 @@
-#if LOOM_PLATFORM_SERVICES
+#if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
 import CLoomHost
 import Foundation
 import PlatformServices
@@ -29,7 +29,11 @@ public final class HostSessionBus {
     package func receive(_ signal: UInt32, id: UInt64, on: Bool, delay: UInt64) {
         let signals: [DesktopSessionChange] = [.sleeping(on), .screenSaver(on), .active(on), .locked(on), .displaysAsleep(on), .loginServiceLost, .screenSaverServiceLost, .displayServiceLost, .notificationLost]
         guard signals.indices.contains(Int(signal)) else { return }
+        #if os(Linux)
         watchers.notify((id, signals[Int(signal)], { loom_session_allow_sleep(delay) }))
+        #else
+        watchers.notify((id, signals[Int(signal)], {}))
+        #endif
     }
 }
 #endif

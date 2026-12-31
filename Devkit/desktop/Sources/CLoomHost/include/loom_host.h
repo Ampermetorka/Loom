@@ -526,8 +526,11 @@ void loom_power_observe(uint64_t id, void (*_Nonnull changed)(uint64_t id, bool 
 void loom_power_stop(uint64_t id);
 void loom_session_observe(uint64_t id, void (*_Nonnull event)(uint32_t signal, uint64_t id, int32_t on, uint64_t delay));
 void loom_session_stop(uint64_t id);
-void loom_session_allow_sleep(uint64_t delay);
+#ifdef _WIN32
 bool loom_display_awake(bool holds);
+#else
+void loom_session_allow_sleep(uint64_t delay);
+#endif
 typedef struct { uint8_t bytes[16]; } LoomLocalAddress;
 LoomLocalAddress loom_local_address(void);
 void loom_window_icon_push(uint32_t width, uint32_t height, LoomImageBytes rgba);
