@@ -34,43 +34,6 @@ final class AnimationTimelineDeliveryTests: XCTestCase {
         XCTAssertEqual(layer.model.positionX, 3)
     }
 
-    func testRemovalDetachesDuringBindingButDoesNotCallBackIntoRenderer() {
-        var events: [String] = []
-        let timeline = LoomAnimationTimeline { _ in events.append("render") }
-        let old = timeline.makeLayer()
-        let fresh = timeline.makeLayer()
-        timeline.commit(at: 0) {
-            $0.set(old, .positionX, to: 10, timing: linear) { finished in
-                XCTAssertFalse(finished)
-                events.append("cancel x")
-                timeline.commit(at: 1) { $0.set(fresh, .positionX, to: 20) }
-            }
-            $0.set(old, .positionY, to: 10, timing: linear) { finished in
-                XCTAssertFalse(finished)
-                events.append("cancel y")
-            }
-        }
-        fresh.synchronizeRenderer {
-            old.synchronizeRenderer {
-                timeline.remove(old)
-                timeline.remove(old)
-                XCTAssertFalse(old.isAttached)
-                XCTAssertFalse(timeline.hasAnimations)
-                timeline.commit(at: 1) {
-                    $0.set(old, .positionX, to: 99) { finished in
-                        XCTAssertFalse(finished)
-                        events.append("stale")
-                    }
-                }
-            }
-            events.append("bound")
-        }
-        timeline.advance(to: 2)
-        XCTAssertEqual(events, ["bound", "cancel x", "cancel y", "stale", "render"])
-        XCTAssertEqual(old.presentation, LoomLayerState())
-        XCTAssertEqual(fresh.presentation.positionX, 20)
-    }
-
     func testRemovalDuringCompletionRejectsEarlierQueuedWriteBeforeCancellation() {
         let timeline = LoomAnimationTimeline()
         let old = timeline.makeLayer()

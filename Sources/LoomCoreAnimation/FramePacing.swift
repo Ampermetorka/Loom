@@ -23,12 +23,10 @@ public struct LoomFramePacer {
     public var trend: Double { state.trend }
     public var peak: Double { state.peak }
     public var halved: Bool { divisor > 1 }
-    public var lateFrames: Int { state.late.nonzeroBitCount }
     public var missedFrames: Int { state.missed.nonzeroBitCount }
     public var overrunFrames: Int { state.overrun.nonzeroBitCount }
     public var overdueFrames: Int { state.overdue.nonzeroBitCount }
     public var hotFrames: Int { UInt32(truncatingIfNeeded: state.hot).nonzeroBitCount }
-    public var observedFrames: Int { Int(state.observed) }
     public var probing: Bool { state.probe > 0 }
 
     public mutating func resume(at now: Double) {

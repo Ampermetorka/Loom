@@ -17,11 +17,6 @@ public enum LoomInactivePausePolicy {
     public static func resumedBeginTime(now: Double, pausedOffset: Double, speed: Float) -> Double {
         now - pausedOffset / Double(speed)
     }
-
-    public static func nextMark(after current: UInt32) -> UInt32 {
-        let next = current &+ 1
-        return next == 0 ? 1 : next
-    }
 }
 
 public struct LoomPausedLoop {

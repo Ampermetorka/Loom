@@ -15,14 +15,11 @@ final class InactivePausePolicyTests: XCTestCase {
         XCTAssertFalse(LoomInactivePausePolicy.isStalledAnimation(repeatsForever: false, isRemovedOnCompletion: false, key: "custom"))
     }
 
-    func testSpeedBeginTimeAndMarkWrap() {
+    func testSpeedAndBeginTime() {
         XCTAssertEqual(LoomInactivePausePolicy.restoredSpeed(nil), 1)
         XCTAssertEqual(LoomInactivePausePolicy.restoredSpeed(0), 1)
         XCTAssertEqual(LoomInactivePausePolicy.restoredSpeed(2.5), 2.5)
 
         XCTAssertEqual(LoomInactivePausePolicy.resumedBeginTime(now: 100, pausedOffset: 20, speed: 2), 90, accuracy: 1e-9)
-        XCTAssertEqual(LoomInactivePausePolicy.nextMark(after: 0), 1)
-        XCTAssertEqual(LoomInactivePausePolicy.nextMark(after: 41), 42)
-        XCTAssertEqual(LoomInactivePausePolicy.nextMark(after: UInt32.max), 1)
     }
 }

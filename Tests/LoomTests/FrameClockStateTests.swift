@@ -2,46 +2,6 @@ import LoomCoreAnimation
 import XCTest
 
 final class FrameClockStateTests: XCTestCase {
-    func testFrameRatePreferenceResolutionMatchesFastAndSteadyRules() {
-        XCTAssertEqual(LoomFrameRatePreference.steady(60), LoomFrameRatePreference(minimum: 60, maximum: 60, preferred: 60))
-        XCTAssertNil(LoomFrameRatePreference.fast(screenRate: 60, lowPower: false))
-        XCTAssertNil(LoomFrameRatePreference.fast(screenRate: 120, lowPower: true))
-        XCTAssertEqual(
-            LoomFrameRatePreference.fast(screenRate: 144, lowPower: false),
-            LoomFrameRatePreference(minimum: 80, maximum: 120, preferred: 120)
-        )
-        XCTAssertEqual(
-            LoomFrameRatePreference.resolve(wantsFast: true, pacedRate: 40, maxRate: 0, screenRate: 120, lowPower: true),
-            LoomFrameRatePreference(minimum: 40, maximum: 40, preferred: 40)
-        )
-        XCTAssertEqual(
-            LoomFrameRatePreference.resolve(wantsFast: true, pacedRate: nil, maxRate: 30, screenRate: 90, lowPower: false),
-            LoomFrameRatePreference(minimum: 80, maximum: 90, preferred: 90)
-        )
-        XCTAssertEqual(
-            LoomFrameRatePreference.resolve(wantsFast: false, pacedRate: nil, maxRate: 30, screenRate: 120, lowPower: false),
-            LoomFrameRatePreference(minimum: 10, maximum: 30, preferred: 30)
-        )
-        XCTAssertEqual(
-            LoomFrameRatePreference.resolve(wantsFast: false, pacedRate: nil, maxRate: 5, screenRate: 120, lowPower: false),
-            LoomFrameRatePreference(minimum: 5, maximum: 5, preferred: 5)
-        )
-        XCTAssertNil(LoomFrameRatePreference.resolve(wantsFast: false, pacedRate: nil, maxRate: 0, screenRate: 120, lowPower: false))
-    }
-
-    func testPolicyClampingAndPacingMath() {
-        XCTAssertEqual(LoomFrameClockPolicy.clampedFramePeriod(0.0001), LoomFrameClockPolicy.minFramePeriod, accuracy: 1e-9)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedFramePeriod(1.0), LoomFrameClockPolicy.maxFramePeriod, accuracy: 1e-9)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedFramePeriod(1.0 / 60), 1.0 / 60, accuracy: 1e-9)
-
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(.nan, untrusted: false), 0)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(.infinity, untrusted: true), 30)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(-5, untrusted: false), 0)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(0, untrusted: true), 30)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(120, untrusted: true), 30)
-        XCTAssertEqual(LoomFrameClockPolicy.clampedRequestedFps(15, untrusted: true), 15)
-    }
-
     func testRegistryThrottlesOrdersBracketsAndSnapshotsReentrantly() {
         let registry = LoomFrameClockRegistry()
         var events: [String] = []

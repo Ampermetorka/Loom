@@ -116,25 +116,18 @@ public final class LoomAnimationTimeline {
 
         public mutating func set(_ layer: LoomAnimationLayer, _ property: LoomAnimationProperty, to value: Double,
                                  timing: LoomAnimationTiming? = nil, keyframes: [LoomAnimationKeyframe] = [],
-                                 segments: [StrokeKeyframes.Segment]? = nil,
                                  completion: ((Bool) -> Void)? = nil) {
             changes.append(Change(layer: layer, completion: completion, isAnimated: timing != nil, start: words.count))
-            let hasFrames = !keyframes.isEmpty || segments != nil
+            let hasFrames = !keyframes.isEmpty
             words.append(.max)
             words.append(property == .positionX ? 0 : property == .positionY ? 1 : 2)
             words.append(value.bitPattern)
             words.append(0)
-            words.append((timing == nil ? 0 : 1) | (hasFrames ? 2 : 0) | (segments == nil ? 0 : 4))
+            words.append((timing == nil ? 0 : 1) | (hasFrames ? 2 : 0))
             if let timing { words.append(timing) }
             guard hasFrames else { return }
             words.append(UInt64(keyframes.count))
             for frame in keyframes { words += [frame.time.bitPattern, frame.value.bitPattern] }
-            guard let segments else { return }
-            words.append(UInt64(segments.count))
-            for segment in segments {
-                guard case let .eased(e) = segment else { words += [segment == .hold ? 0 : 1, 0, 0, 0, 0]; continue }
-                words += [2, e.x1.bitPattern, e.y1.bitPattern, e.x2.bitPattern, e.y2.bitPattern]
-            }
         }
     }
 

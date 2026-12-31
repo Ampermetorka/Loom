@@ -32,9 +32,6 @@ extension LoomRateChoice {
 }
 
 public enum LoomFrameClockPolicy {
-    public static let minFramePeriod: Double = 1.0 / 480
-    public static let maxFramePeriod: Double = 0.1
-
     public static func clampedFramePeriod(_ delta: Double) -> Double {
         loom_clock_clamp_period(delta)
     }
