@@ -160,7 +160,6 @@ enum {
     LOOM_CURSOR_DRAG_LINK,
 };
 
-typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomGlassProgram;
 typedef struct {
     int32_t x, y;
     uint32_t width, height;
@@ -168,12 +167,8 @@ typedef struct {
 } LoomLabelMask;
 bool loom_glass_supported(void);
 bool loom_renderer_is_software(void);
-bool loom_glass(LoomGlassProgram program);
 LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float scale, float x, float y, bool light, const char *_Nonnull tags);
 bool loom_label_mask_read(LoomMaskBuffer pixels);
-static inline bool loom_glass_paint(const uint8_t *_Nonnull data, size_t length) {
-    return length >= 32 && loom_glass((LoomGlassProgram){data, length});
-}
 static inline bool loom_label_mask_copy(uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_label_mask_read((LoomMaskBuffer){data, length});
 }
