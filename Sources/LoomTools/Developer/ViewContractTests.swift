@@ -1,7 +1,6 @@
 import Foundation
 @_spi(LoomTools) import LoomCore
 import LoomCompiler
-@_spi(LoomTools) import LoomUI
 
 extension LoomAgentTools {
     func contractTest(_ input: [String: Any]) throws -> [String: Any] {
@@ -9,9 +8,9 @@ extension LoomAgentTools {
         let key = input["skin"] as? String ?? "builtin"
         let skin = try previewSkins?()[key]?()
         guard key == "builtin" || skin != nil else { throw LoomToolError("Unknown skin") }
-        let result = try LoomContractTests.check(contract, reference: { try self.compile($0, id: nil, useCurrentSource: false) }) {
-            try self.compile($0, id: nil, useCurrentSource: false, prelude: skin?.prelude)
-        }
-        return ["passed": result.failures.isEmpty, "failures": result.failures, "frames": result.frames, "conditional": result.conditional, "fired": result.fired.sorted()]
+        var request: [String: Any] = ["contract": try JSONSerialization.jsonObject(with: JSONEncoder().encode(contract)), "prelude": skin?.prelude ?? fullPrelude]
+        if skin != nil { request["reference"] = fullPrelude }
+        guard let report = try JSONSerialization.jsonObject(with: LoomToolRequest.run("contractTest", request)) as? [String: Any] else { throw LoomToolError("The contract report could not be read") }
+        return report
     }
 }

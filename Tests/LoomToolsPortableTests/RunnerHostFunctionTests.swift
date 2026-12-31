@@ -39,6 +39,18 @@ final class RunnerHostFunctionTests: XCTestCase {
         XCTAssertEqual(try passed(), 1)
         XCTAssertEqual(Set(asked), ["7"])
         withExtendedLifetime(host) {}
+
+        // The same through the developer tools, on a text that is not the one on disk.
+        asked = []
+        let tools = LoomDeveloperTools()
+        let source = "import shop\nText(shop.price(\"7\") + \"!\").id(\"price\")"
+        let report = try tools.runnerTest(fixture: test, source: source, registry: libraries)
+        XCTAssertEqual(report.passed, 0)
+        XCTAssertEqual(report.tests.first?.error?.contains("$7!"), true, report.summary)
+        XCTAssertEqual(Set(asked), ["7"])
+        let budget = try tools.runnerBudget(screen: folder.appendingPathComponent("card.loom"), source: source, registry: libraries)
+        XCTAssertEqual(budget["kind"] as? String, "screen")
+        XCTAssertNotNil(budget["regressions"] as? [String])
     }
 
     func testTheRustRunnerTakesItsTextSizesFromTheHost() throws {
@@ -64,5 +76,44 @@ final class RunnerHostFunctionTests: XCTestCase {
         request["measures"] = host.measures
         XCTAssertEqual(try passed(), 1)
         withExtendedLifetime((silent, host)) {}
+    }
+
+    func testTheRustRunnerMeasuresTextAsTheSwiftRunnersLivePageDoes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-live-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = "import text\nVStack { Text(\"Wide letters: WWWW iiii\").id(\"title\")\n    Text(\"Second line\").font(size: 24, weight: .bold).id(\"big\")\n    Text(\"\\(text.measure(\"Wide letters: WWWW iiii\", 13)[0])\").id(\"asked\") }"
+        try source.write(to: folder.appendingPathComponent("card.loom"), atomically: true, encoding: .utf8)
+        let test = folder.appendingPathComponent("card.test.loom")
+        try """
+        test "a text" {
+            expect(element("title").frame == ["x": -1, "y": 0, "width": 0, "height": 0])
+        }
+        test "a bigger text" {
+            expect(element("big").frame == ["x": -1, "y": 0, "width": 0, "height": 0])
+        }
+        test "a measurement" {
+            expect(element("asked").text == "")
+        }
+        """.write(to: test, atomically: true, encoding: .utf8)
+        let tools = LoomDeveloperTools()
+        let live = try tools.test(test).tests.map(\.error)
+        let runner = try tools.runnerTest(fixture: test, source: source, registry: .standard).tests.map(\.error)
+        XCTAssertEqual(live.count, 3)
+        XCTAssertEqual(runner, live)
+    }
+
+    func testAnUnansweredSourceIsNamedThroughTheDeveloperTools() throws {
+        let items = LoomFunction("items", kind: .source, access: .app, summary: "Items.")
+        let libraries = LoomLibraries([LoomLibrary(name: "shop", summary: "Sample shop helpers.", functions: [items])])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-notes-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let test = folder.appendingPathComponent("card.test.loom")
+        try "test \"a card\" {\n    expect(element(\"a\").exists)\n}\n".write(to: test, atomically: true, encoding: .utf8)
+        let source = "import shop\nstate items = [] from shop.items()\nText(\"a\").id(\"a\")"
+        let report = try LoomDeveloperTools().runnerTest(fixture: test, source: source, registry: libraries)
+        XCTAssertEqual(report.passed, 1, report.summary)
+        XCTAssertEqual(report.tests.first?.notes, ["no answer given for `shop.items`"])
     }
 }

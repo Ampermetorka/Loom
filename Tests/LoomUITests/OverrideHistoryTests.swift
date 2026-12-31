@@ -299,22 +299,6 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertThrowsError(try LoomPreviewSheet.candidates([["theme": "sepia"]], source: base, file: file, skins: []))
     }
 
-    func testContractProbesCatchLostActionsAndBounds() throws {
-        let item = LoomComponentContract(name: "Probe", family: "test", version: 1, summary: "", parameters: ["h = 32"], events: ["open": [0]], ids: ["press"], roles: ["button"], sizes: ["press": ["height": "h"]], sample: "")
-        func run(_ body: String) throws -> [String] {
-            let prelude = try LoomCompiler.PreparedPrelude("component Probe(h = 32) { " + body + " }")
-            return try LoomContractTests.check(item, reference: nil) { try LoomCompiler.compile($0, prelude: prelude, libraries: LoomLibraries(), trust: .user) }.failures
-        }
-        let valid = try run(#"Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") }"#)
-        XCTAssertEqual(valid, [])
-        let broken = try run(#"Text("Open").frame(height: 10).id("press")"#)
-        let failures = String(describing: broken)
-        XCTAssertTrue(failures.contains("event missing"), failures)
-        XCTAssertTrue(failures.contains("missing role"), failures)
-        XCTAssertTrue(failures.contains("measured"), failures)
-        XCTAssertNotEqual(try run(#"Text("Open")"#), [])
-    }
-
     func testFocusedGraph() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }

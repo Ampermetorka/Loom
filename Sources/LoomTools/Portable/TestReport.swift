@@ -3,12 +3,14 @@ import LoomCompiler
 import LoomCore
 
 public struct LoomTestReport: Encodable {
-    public struct Result: Encodable {
+    public struct Result: Codable {
         public let file: String
         public let name: String
         public let scenario: String?
         public let line: Int
         public let error: String?
+        /// What the Rust runner says about the test beside its result.
+        public var notes: [String]? = nil
         public var passed: Bool { error == nil }
     }
 
@@ -23,6 +25,12 @@ public struct LoomTestReport: Encodable {
         try container.encode(tests, forKey: .tests)
         try container.encode(passed, forKey: .passed)
         try container.encode(failed, forKey: .failed)
+    }
+}
+
+extension LoomTestReport: Decodable {
+    public init(from decoder: Decoder) throws {
+        tests = try decoder.container(keyedBy: CodingKeys.self).decode([Result].self, forKey: .tests)
     }
 }
 

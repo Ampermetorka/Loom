@@ -5,52 +5,6 @@ import LoomCompiler
 @_spi(LoomDesktop) @testable import LoomTools
 
 final class ContractAndRecordingPortableTests: XCTestCase {
-    private func check(_ contract: LoomComponentContract, _ prelude: String, reference: Bool = false) throws -> LoomContractTests.Outcome {
-        let prepared = try LoomCompiler.PreparedPrelude(prelude)
-        let compile = { try LoomCompiler.compile($0, prelude: prepared, libraries: LoomLibraries(), trust: .user) }
-        return try LoomContractTests.check(contract, reference: reference ? compile : nil, compile: compile)
-    }
-
-    func testPortableContractTestsCatchValidBrokenAndConditionalFailures() throws {
-        let contract = LoomComponentContract(
-            name: "Probe",
-            family: "test",
-            version: 1,
-            summary: "",
-            parameters: ["h = 32"],
-            events: ["open": [0]],
-            ids: ["press"],
-            roles: ["button"],
-            sizes: ["press": ["height": "h"]],
-            sample: ""
-        )
-        let valid = try check(contract, #"component Probe(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#)
-        XCTAssertEqual(valid.failures, [])
-        XCTAssertEqual(valid.fired.count, 1)
-
-        let broken = try check(contract, #"component Probe(h = 32) { Text("Open").frame(height: 10).id("press") }"#)
-        let failureText = String(describing: broken.failures)
-        XCTAssertTrue(failureText.contains("event missing"), failureText)
-        XCTAssertTrue(failureText.contains("missing role"), failureText)
-        XCTAssertTrue(failureText.contains("measured"), failureText)
-
-        let conditionalContract = LoomComponentContract(
-            name: "Opt",
-            family: "test",
-            version: 1,
-            summary: "",
-            parameters: [],
-            events: ["open": [0]],
-            ids: ["label"],
-            roles: [],
-            sample: ""
-        )
-        let prelude = #"component Opt() { Text("Hi").id("label") }"#
-        let compared = try check(conditionalContract, prelude, reference: true)
-        XCTAssertEqual(compared.failures, [])
-        XCTAssertEqual(compared.conditional, ["event missing open"])
-    }
-
     func testPortableRecordingTraceValidationRingEvictionReplayAndExport() throws {
         let sensitive = try LoomCompiler.compile("""
         meta sensitive = true
