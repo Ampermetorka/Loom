@@ -224,14 +224,14 @@ public final class LoomApplicationPage: PageEvents {
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil, mountsPlatformView: Bool = true) {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
-        if #available(macOS 14.0, *), mountsPlatformView, hostTextRegistry == nil, trust == .app, context.platform.opensDirectly(document, id: self.id) {
+        if #available(macOS 14.0, *), mountsPlatformView, trust == .app, context.platform.opensDirectly(document, id: self.id) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
                 let delivery = document.has(.image) || document.has(.media) ? PageImages(page) { [weak self] name in
                     guard let images = self?.platformView?.images, images.handles(name) else { return nil }
                     return UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue))
                 } : nil
-                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery, media: media, mediaMeasure: mediaMeasure, layers: layers, source: images)
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery, media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, texts: hostTextRegistry)
                 platformView = host
                 try page.attach(host.session) { [weak self] environment in
                     host.apply(environment, context: self?.base.applying(environment))

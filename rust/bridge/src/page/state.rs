@@ -700,7 +700,8 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     });
                     let uncovered = changes.iter().find_map(|change| {
                         let Change::Uncover { instance, .. } = *change else { return None };
-                        Some(snapshot.session.instances().get(instance as usize)?.identity.0)
+                        let props = snapshot.session.instances().get(instance as usize)?.properties.slice(snapshot.session.properties())?;
+                        Some(loom_runtime::layout::host_text::host_text_ref(props, snapshot.session.values()).map_or("", |(name, _)| name).to_owned())
                     });
                     let mut changed = !scene.is_empty()
                         || revision != snapshot.revision
@@ -1361,7 +1362,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                 writer.u32(bar.unwrap_or(u32::MAX))?;
                 if let Some((id, index)) = picked { writer.u64(id)?; writer.count(index)?; }
                 if let Some(glass) = glass { writer.put(&glass)?; }
-                if let Some(id) = uncovered { writer.u64(id)?; }
+                if let Some(name) = uncovered { writer.string(&name)?; }
                 return Some(writer.0)
             }
 

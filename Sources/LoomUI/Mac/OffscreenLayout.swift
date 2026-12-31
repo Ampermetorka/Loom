@@ -67,6 +67,12 @@ extension TextSystem: LoomRustMeasurer {
             guard let line = box.lines.first, let origin = box.origins.first else { return nil }
             let offsets = (0 ..< box.string.length).map { Value.double(Double(line.caret(at: $0).primary)) }
             return LoomRustPacket(.list([.double(box.size.width), .double(box.size.height), .double(origin.x), .list(offsets)])).bytes
+        case 30:
+            var style = Style()
+            guard let leaf = request.readLeaf(into: &style) else { return nil }
+            let box = self.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
+            guard box.key.host != nil, !box.links.isEmpty || !box.actions.isEmpty else { return nil }
+            return LoomRustPacket(.list([.bool(!box.actions.isEmpty), .string(box.string as String), box.spokenLinks])).bytes
         case 25:
             var style = Style()
             guard let area = request.rect(), let bytes = request.counts(), bytes.count.isMultiple(of: 2),

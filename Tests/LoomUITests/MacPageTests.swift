@@ -604,6 +604,88 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testTextsOfTheAppLookAndActTheSameOnBothPages() throws {
+        let words = "Ping @alex about hidden 🤡 words", font = NSFont.systemFont(ofSize: 13)
+        let string = NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor.systemRed])
+        string.addAttribute(.foregroundColor, value: NSColor.systemGreen, range: NSRange(location: 5, length: 5))
+        let line = CTLineCreateWithAttributedString(string)
+        func rect(_ range: NSRange) -> CGRect {
+            let start = CTLineGetOffsetForStringIndex(line, range.location, nil)
+            return CGRect(x: start, y: 0, width: CTLineGetOffsetForStringIndex(line, NSMaxRange(range), nil) - start, height: 16)
+        }
+        var shown = 0
+        let hidden = NSRange(location: 17, length: 6), clown = NSRange(location: 24, length: 2)
+        let layout = try XCTUnwrap(LoomHostTextLayout(lines: [line], origins: [CGPoint(x: 0, y: 12)], size: CGSize(width: 220, height: 16), lineHeight: 16,
+            string: string, paletteIdentity: 0, supported: true, links: [(NSRange(location: 0, length: 4), "ping")], backgroundFills: [(CGRect(x: 0, y: 14, width: 30, height: 2), NSColor.systemBlue.cgColor)],
+            spoilers: [(hidden, rect(hidden))], emojis: [(clown, "clown", rect(clown))], onSpoilerReveal: { shown += 1 })).withFixedColors()
+            .withActions([LoomHostTextAction(range: NSRange(location: 5, length: 5), id: "mention", payload: .int(42))])
+        let document = try LoomCompiler.compile("""
+            state body = []
+            state link = ""
+            state acted = ""
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rect().frame(width: 10, height: 100)
+                    Text(spans: body).selectable().id("body")
+                    Rect().frame(width: 10, height: 300)
+                }.padding(h: 12)
+            }.fillWidth().fillHeight()
+            .onTextAction { acted = acted + phase + id + " " }
+            .onLink { link = url }
+            """)
+        for (theme, isMirrored) in [(LoomTheme.light, false), (.dark, true)] {
+            var pictures: [Data] = [], later: [Data] = [], reports: [[LoomApp.Value?]] = []
+            for original in [true, false] {
+                shown = 0
+                let registry = LoomHostText(limit: 2)
+                let body = LoomApp.Value.list([LoomHostText.span(id: "body", generation: registry.register("body", layout), text: words)])
+                let app = LoomApplicationPage(id: "host", document: document, context: context(theme, original ? "off" : nil), initialState: ["body": body],
+                                              frame: CGRect(x: 0, y: 0, width: 300, height: 120), trust: .app, hostTextRegistry: registry)
+                let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+                defer { app.page?.close(); window.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                try app.page?.update(.init(direction: isMirrored ? .rightToLeft : .leftToRight))
+                XCTAssertTrue(host.reveal(id: "body", animated: false, flash: false))
+                pictures.append(try pixels(app))
+                let frame = try XCTUnwrap(host.pageRect(id: "body", skipHidden: true))
+                func mouse(_ type: NSEvent.EventType, _ range: NSRange, clicks: Int = 1) throws -> NSEvent {
+                    let place = host.convert(CGPoint(x: frame.minX + rect(range).midX, y: frame.midY), to: nil)
+                    return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                            context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+                }
+                func click(_ range: NSRange, clicks: Int = 1) throws {
+                    host.mouseDown(with: try mouse(.leftMouseDown, range, clicks: clicks))
+                    host.mouseUp(with: try mouse(.leftMouseUp, range, clicks: clicks))
+                    host.updateNow()
+                }
+                try click(NSRange(location: 0, length: 4))
+                try click(NSRange(location: 5, length: 5))
+                try click(hidden)
+                XCTAssertEqual(shown, 1, "\(original)")
+                try click(NSRange(location: 11, length: 5), clicks: 2)
+                XCTAssertEqual(host.selectedPageText?.text, "about", "\(original)")
+                reports.append([app.value(of: "link"), app.value(of: "acted")])
+                if !original {
+                    var spoken = host.accessibilityChildren() as? [LoomAccessibilityElement] ?? []
+                    var at = 0
+                    while at < spoken.count { spoken += spoken[at].accessibilityChildren() as? [LoomAccessibilityElement] ?? []; at += 1 }
+                    XCTAssertEqual(spoken.filter { $0.accessibilityRole() == .link }.map { $0.accessibilityLabel() }, ["Ping"], "\(spoken.map { $0.accessibilityLabel() ?? "" })")
+                }
+                let next = try XCTUnwrap(TextSystem.shapeSpans("Another text", font: FontSpec(size: 15), color: .token("accent"), theme: .light, maxWidth: 200)).withFixedColors()
+                app.set(["body": .list([LoomHostText.span(id: "body", generation: registry.register("body", next), text: "Another text")])])
+                later.append(try pixels(app))
+            }
+            XCTAssertEqual(reports[0], [.string("ping"), .string("tapmention revealspoiler ")])
+            XCTAssertEqual(reports[0], reports[1])
+            XCTAssertNotEqual(pictures[0], later[0])
+            XCTAssertEqual(later[0], later[1])
+            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
+            XCTAssertEqual(pictures[0], pictures[1])
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testAPageTellsItsChangesOutsideAWindow() throws {
         let document = try LoomCompiler.compile("""
             state shown = 0

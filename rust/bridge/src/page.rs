@@ -3168,6 +3168,12 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
         live.hosted_texts = if shown.is_empty() { ShownTexts::new() } else { packet(shown, shown_texts)? };
         let host = Spoken(sensitive, None, recited, Some(&live.hosted_texts));
         let mut nodes=live.page.spoken_nodes(&host).ok()?;
+        if live.display_link && live.hosted_texts.is_empty() {
+            live.hosted_texts = app_texts(live, &nodes)?;
+            if !live.hosted_texts.is_empty() {
+                nodes = live.page.spoken_nodes(&Spoken(sensitive, None, recited, Some(&live.hosted_texts))).ok()?;
+            }
+        }
         let snapshot=live.page.snapshot().ok()?;
         if !snapshot.layout.follows(snapshot.session) { nodes.clear(); }
         let identities = {
@@ -3321,20 +3327,44 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
     })
 }
 
-type ShownTexts = HashMap<u32, (bool, String, Vec<(std::ops::Range<usize>, String)>)>;
+type ShownText = (bool, String, Vec<(std::ops::Range<usize>, String)>);
+type ShownTexts = HashMap<u32, ShownText>;
 
 struct Spoken<'a>(bool, Option<&'a host::Asker>, Option<(u64, &'a [u32])>, Option<&'a ShownTexts>);
 
+fn app_texts(live: &mut LivePage, nodes: &[loom_runtime::access::AccessNode]) -> Option<ShownTexts> {
+    let mut texts = ShownTexts::new();
+    for node in nodes {
+        let session = live.page.snapshot().ok()?.session;
+        let Some(item) = session.instances().get(node.instance as usize) else { continue };
+        let Some(props) = item.properties.slice(session.properties()) else { continue };
+        if item.kind != loom_runtime::layout::tree::Kind::Text as u8
+            || loom_runtime::layout::host_text::host_text_ref(props, session.values()).is_none() { continue }
+        let (identity, mut request) = (item.identity, Vec::new());
+        if host::append_text_measure(session, node.instance, &mut request).is_none() { continue }
+        let Some(host) = live.metrics.hosted.as_ref() else { break };
+        let Some(mut shown) = host.asker.ask_with(host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| shown_text(list(value)?))) else { continue };
+        shown.0 = shown.0 && live.page.text_action_handler(identity).ok()?.is_some();
+        texts.insert(node.instance, shown);
+    }
+    Some(texts)
+}
+
 fn shown_texts(value: Input<'_>) -> Option<ShownTexts> {
     list(value)?.iter().map(|&item| {
-        let &[instance, Input::Bool(acts), shown, links] = list(item)? else { return None };
-        let links = list(links)?.iter().map(|&link| {
-            let &[start, length, target] = list(link)? else { return None };
-            let start: usize = integer(start)?;
-            Some((start..start.checked_add(integer(length)?)?, text(target)?.to_owned()))
-        }).collect::<Option<_>>()?;
-        Some((integer(instance)?, (acts, text(shown)?.to_owned(), links)))
+        let [instance, shown @ ..] = list(item)? else { return None };
+        Some((integer(*instance)?, shown_text(shown)?))
     }).collect()
+}
+
+fn shown_text(item: &[Input<'_>]) -> Option<ShownText> {
+    let &[Input::Bool(acts), shown, links] = item else { return None };
+    let links = list(links)?.iter().map(|&link| {
+        let &[start, length, target] = list(link)? else { return None };
+        let start: usize = integer(start)?;
+        Some((start..start.checked_add(integer(length)?)?, text(target)?.to_owned()))
+    }).collect::<Option<_>>()?;
+    Some((acts, text(shown)?.to_owned(), links))
 }
 
 fn spoken_label(node: &loom_runtime::access::AccessNode) -> String {

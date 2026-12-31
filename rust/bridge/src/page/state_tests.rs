@@ -2463,12 +2463,7 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
         assert_eq!(value(0), text(expected));
         if hit == 2 {
             assert!(probe("concealed").is_none());
-            let handle = crate::find::<super::PageHandle>(page.0).unwrap();
-            let mut guard = handle.lock().unwrap();
-            let page = &mut guard.as_mut().unwrap().page;
-            let target = page.named_instance("target").unwrap() as usize;
-            let identity = page.snapshot().unwrap().session.instances()[target].identity;
-            assert!(release.ends_with(&identity.0.to_le_bytes()));
+            assert!(release.ends_with(b"\x04\0\0\0body"));
         }
         if hit == 3 { assert_eq!(value(2), int(9)); }
         assert_eq!(value(1), int(0));

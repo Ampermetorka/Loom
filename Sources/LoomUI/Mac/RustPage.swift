@@ -2520,9 +2520,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
         if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(phase: kind) }
         var reply = result.glass
-        if kind == 1, result.flags & 64 == 0, let id = reply.integer(8), let element = text(identity: id) {
+        if kind == 1, result.flags & 64 == 0, let name = reply.text() {
             view.textVisibilityGeneration &+= 1
-            view.textBox(element)?.hostSpoilerReveal?()
+            textSystem.hostRegistry.entry(name)?.layout.onSpoilerReveal?()
         }
         if result.flags & 64 != 0, let pick = view.onSegmentPick {
             if let key = reply.integer(8), let index = reply.count(), let element = lendRow([.int(Int(truncatingIfNeeded: key))]) {
@@ -3051,6 +3051,6 @@ extension LoomView {
         guard acts || !box.links.isEmpty else { return nil }
         let unused = box.links.isEmpty && !e.style.accessibilityLabel.isEmpty && e.style.accessibilityRole != "staticTextValue"
         let words: String = unused ? "" : box.string as String
-        return .list([.int(index), .bool(acts), .string(words), .list(box.links.map { .list([.int($0.range.location), .int($0.range.length), .string($0.target)]) })])
+        return .list([.int(index), .bool(acts), .string(words), box.spokenLinks])
     }
 }

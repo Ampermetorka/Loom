@@ -71,7 +71,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
         self.page = page
         (imageSource, deliveredImages) = (source, images)
         layerFactory = layers
@@ -81,8 +81,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         (base, tokens) = (context.theme, LoomDocumentTokenState(document: document, initialState: values))
         let theme = base.applyingDocumentTokens(document.meta, state: tokens.value)
         let environment = ContextEnvironment(context)
-        text = TextSystem(theme: theme)
-        text.images = source
+        text = TextSystem(theme: theme, hostTextRegistry: texts)
+        (text.hostTextTrust, text.images) = (trust, source)
         text.measureMedia = mediaMeasure
         text.measureNativeControl = context.measureNativeControl
         environment.textSystem = text
@@ -957,6 +957,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if reveal != nil || (kind == 3 && event.scrollingDeltaX != 0 && answer.changed) { noteReveal() }
         LoomHostCursor.named(answer.cursor)?.set()
         if answer.changed { needsLayout = true }
+        var uncovered = answer.glass
+        if kind == 1, answer.flags & 64 == 0, let name = uncovered.text() { text.hostRegistry.entry(name)?.layout.onSpoilerReveal?() }
         return answer.flags & 4 != 0
     }
 
