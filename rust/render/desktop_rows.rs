@@ -238,9 +238,7 @@ thread_local! {
 
 #[cfg(all(test, feature = "capture"))]
 fn cluster_keys_hold(part: &str) -> bool {
-    CLUSTERS.with_borrow(|table| {
-        [&table.key_bytes, &table.scratch].into_iter().any(|bytes| bytes.windows(part.len()).any(|found| found == part.as_bytes()))
-    })
+    CLUSTERS.with_borrow(|table| [&table.key_bytes, &table.scratch].into_iter().any(|bytes| bytes.windows(part.len()).any(|found| found == part.as_bytes())))
 }
 
 fn range(start: u32, end: u32) -> TableRange {
@@ -1280,9 +1278,8 @@ pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: R
         let is_split = splits_run(&cs, start, &laid.spans) || splits_run(&cs, end, &laid.spans);
         splits |= is_split;
         let sum = |part: &[Cluster]| part.iter().fold(0., advance);
-        let spaces = |part: &[Cluster]| {
-            part.iter().rev().take_while(|c| c.whitespace() || c.advance == 0.).filter(|c| c.whitespace()).map(|c| c.advance).sum::<f64>()
-        };
+        let spaces =
+            |part: &[Cluster]| part.iter().rev().take_while(|c| c.whitespace() || c.advance == 0.).filter(|c| c.whitespace()).map(|c| c.advance).sum::<f64>();
         let [full, trailing] = match row.cut {
             None if is_split => {
                 let trailing = spaces(&line[start..]);
@@ -1684,7 +1681,9 @@ mod tests {
     fn a_last_line_whose_letters_fit_is_not_cut_for_the_held_spaces_after_them() {
         crate::desktop::text::tests::install_bundled();
         let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
-        for (visible, held) in [("one two", "   \u{a0} "), ("first\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   "), ("ab\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   ")] {
+        for (visible, held) in
+            [("one two", "   \u{a0} "), ("first\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   "), ("ab\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   ")]
+        {
             let text = format!("{visible}{held}");
             let mut cache = Paragraphs::default();
             let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
@@ -1694,7 +1693,11 @@ mod tests {
             for cut in [Cut::End, Cut::Middle, Cut::Start] {
                 for flow in [Flow::Page(None), Flow::Drawn] {
                     let (lines, _, cut_width, narrowest, end) = rows(&mut cache, &text, &spans, face, fits, Inset::First(0.), limit, cut, flow).unwrap();
-                    assert_eq!((lines.len(), lines.last().unwrap().cut.map(|c| c.start), cut_width, end as usize), (limit, None, None, text.len()), "{visible:?}");
+                    assert_eq!(
+                        (lines.len(), lines.last().unwrap().cut.map(|c| c.start), cut_width, end as usize),
+                        (limit, None, None, text.len()),
+                        "{visible:?}"
+                    );
                     assert!(narrowest <= fits);
                 }
             }

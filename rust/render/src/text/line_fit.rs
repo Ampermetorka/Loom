@@ -558,8 +558,13 @@ mod tests {
         assert_eq!([ends(&cs, 21.), ends(&cs, 14.)], [vec![2, 5], vec![2, 5]]);
         assert_eq!(keeping(&cs, 21.), None);
         let texts: [(&str, Option<&[isize]>); 7] = [
-            ("one two three four five six", None), ("one  two\n\nthree - four-five", None), ("日本語、テキスト one 日本", None), ("שלום one two עולם", None),
-            ("a bc def ghij klmno pq r", None), ("one two :) a bc  ! def ... gh", Some(&[4, 11, 13, 19, 27, 29])), ("( a ) bc / d", Some(&[6, 11, 12])),
+            ("one two three four five six", None),
+            ("one  two\n\nthree - four-five", None),
+            ("日本語、テキスト one 日本", None),
+            ("שלום one two עולם", None),
+            ("a bc def ghij klmno pq r", None),
+            ("one two :) a bc  ! def ... gh", Some(&[4, 11, 13, 19, 27, 29])),
+            ("( a ) bc / d", Some(&[6, 11, 12])),
         ];
         for (text, breaks) in texts {
             let cs = shaped(text, breaks);
@@ -581,8 +586,44 @@ mod tests {
 
     #[test]
     fn lines_kept_for_other_widths_are_the_lines_of_a_fresh_layout() {
-        const SAMPLES: [&str; 36] = ["word", "a", "и", "דג", "7", "12", "https://t.me/a/2", "a/b-c", "кто-то", "בן-אדם", "f(x)$", "$(5)", "天气", "。", "👍", ":)", "...", "!", "( a )",
-                                     "(", "->", "-v", "№5", "\u{a0}", "\u{202f}", "\u{2007}", "\u{ad}", "co\u{ad}op", "\u{200b}", "\u{3000}", "\u{2009}", "\t", "\n", "\r\n", "a\u{a0}", " \u{a0} "];
+        const SAMPLES: [&str; 36] = [
+            "word",
+            "a",
+            "и",
+            "דג",
+            "7",
+            "12",
+            "https://t.me/a/2",
+            "a/b-c",
+            "кто-то",
+            "בן-אדם",
+            "f(x)$",
+            "$(5)",
+            "天气",
+            "。",
+            "👍",
+            ":)",
+            "...",
+            "!",
+            "( a )",
+            "(",
+            "->",
+            "-v",
+            "№5",
+            "\u{a0}",
+            "\u{202f}",
+            "\u{2007}",
+            "\u{ad}",
+            "co\u{ad}op",
+            "\u{200b}",
+            "\u{3000}",
+            "\u{2009}",
+            "\t",
+            "\n",
+            "\r\n",
+            "a\u{a0}",
+            " \u{a0} ",
+        ];
         let mut state = 5_u64;
         let mut random = move |count: u64| {
             state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -592,10 +633,12 @@ mod tests {
         };
         let mut served = 0;
         for _ in 0..4000 {
-            let text: String = (0..1 + random(9)).map(|_| {
-                let sample = SAMPLES[random(SAMPLES.len() as u64) as usize];
-                [sample, ["", "", " ", " ", "  "][random(5) as usize]].concat()
-            }).collect();
+            let text: String = (0..1 + random(9))
+                .map(|_| {
+                    let sample = SAMPLES[random(SAMPLES.len() as u64) as usize];
+                    [sample, ["", "", " ", " ", "  "][random(5) as usize]].concat()
+                })
+                .collect();
             let mut cs = shaped(&text, None);
             for cluster in cs.iter_mut().filter(|cluster| cluster.tab == 0) {
                 cluster.advance = 3. + random(1000) as f64 / 100.;

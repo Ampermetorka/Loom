@@ -284,12 +284,7 @@ impl<'a> Quotes<'_, 'a> {
         let widest = boxed.iter().fold(0_f64, |widest, (_, frame)| widest.max(frame.width));
         let boxes = boxed
             .into_iter()
-            .map(|(part, frame)| QuoteFrame {
-                part,
-                frame: Frame { width: widest, ..frame },
-                quote: self.ranges[part].quote,
-                title: titles[part].0.take(),
-            })
+            .map(|(part, frame)| QuoteFrame { part, frame: Frame { width: widest, ..frame }, quote: self.ranges[part].quote, title: titles[part].0.take() })
             .collect();
         Ok(Layout { size: Size { width: width.ceil(), height }, boxes, bands, widths })
     }
@@ -498,16 +493,7 @@ mod tests {
             desktop_rows::rows(&mut cache, &text, &spans, FACE, width, inset, limit, cut, desktop_rows::Flow::Drawn).unwrap();
         let block = ShapedText::prepare(&text, FACE, &spans, &rows).unwrap();
         let ends = rows[1..].iter().map(|row| row.bytes.start).chain([end]);
-        quotes
-            .layout(
-                &block,
-                quotes.titles(Face { weight: 500., ..FACE }).unwrap(),
-                ends,
-                [16., 2.],
-                limit,
-                clips,
-            )
-            .unwrap()
+        quotes.layout(&block, quotes.titles(Face { weight: 500., ..FACE }).unwrap(), ends, [16., 2.], limit, clips).unwrap()
     }
 
     fn lefts(layout: &Layout<'_>) -> Vec<f64> {
