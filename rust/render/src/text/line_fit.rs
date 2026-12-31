@@ -73,7 +73,8 @@ impl Scalar {
 
     fn allows_break(self, whitespace: bool, next: Option<&Self>) -> bool {
         if whitespace {
-            return !kept_space(self.value);
+            let held = self.value == 0x20 && next.is_some_and(|s| matches!(s.value, 0x21 | 0x3a | 0x3b | 0x3f));
+            return !kept_space(self.value) && !held;
         }
         if self.value == 0x2d && next.is_some_and(|s| (0x30..=0x39).contains(&s.value)) {
             return false;
@@ -102,6 +103,7 @@ pub fn prepare(
     }
     let mut tabs = false;
     let mut next = 0;
+    let mut after_space = false;
     for (i, c) in clusters.iter_mut().enumerate() {
         let end = c.location.checked_add(c.length)?;
         if c.length <= 0 || c.location < 0 {
@@ -121,6 +123,13 @@ pub fn prepare(
                 next += 1;
             }
             c.allowed = (breaks.get(next) == Some(&end)) as u8;
+        }
+        let lone = i > 0 && !after_space;
+        after_space = c.whitespace();
+        let marked = || matches!(units.get((end - offset) as usize), Some(0x21 | 0x3a | 0x3b | 0x3f));
+        let space = || units.get((c.location - offset) as usize) == Some(&0x20);
+        if i >= kept && c.allowed == 0 && c.length == 1 && lone && space() && marked() {
+            c.blank = 0;
         }
     }
     Some(tabs)
