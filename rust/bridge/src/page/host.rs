@@ -903,9 +903,12 @@ pub(super) fn append_inspected_below(
     let mut levels = 0;
     let mut next = page.instances().get(instance as usize)?.parent;
     while let Some(at) = next {
+        levels += 1;
+        if levels >= LEVELS {
+            return None;
+        }
         let item = page.instances().get(at as usize)?;
         append_passed_down(page, item, false, w)?;
-        levels += 1;
         next = item.parent;
         if let Some(above) = parent {
             w.0.extend_from_within(above.start as usize..above.end as usize);
