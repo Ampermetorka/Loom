@@ -10,6 +10,7 @@ mod loops;
 mod modifiers;
 mod page;
 mod pictures;
+mod programs;
 mod random_awaits;
 mod reactivity;
 mod reuse;

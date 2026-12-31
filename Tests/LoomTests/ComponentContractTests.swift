@@ -41,26 +41,4 @@ final class ComponentContractTests: XCTestCase {
         XCTAssertTrue(try handled.accepts(screen(#"VStack { \#(primary) Button { Text("Cancel") }.onTap { emit("dismiss") } }"#)))
         XCTAssertFalse(try handled.accepts(screen(#"Button { Text("A") }.onTap { emit("primary"); emit("other") }"#)))
     }
-
-    func testOnChangeOfAtACallStaysOnTheRootAroundAField() throws {
-        let runtime = LoomTestPage(document: try LoomCompiler.compile("""
-        state query = ""
-        state page = 0
-        state open = false
-        state seen = []
-        component Finder(text) { VStack { if open { TextField("Find", text: text).id("input") }; Text("Results") } }
-        Finder(text: $query).id("finder").onChange(of: page) { seen.append(newValue) }
-        """))
-        XCTAssertEqual(runtime.root.style.id, "finder")
-        runtime.set("page", .int(1))
-        runtime.flush()
-        runtime.set("open", .bool(true))
-        runtime.flush()
-        var ids: [String] = []
-        runtime.root.forEachDescendant { if $0.kind == .textField { ids.append($0.style.id) } }
-        XCTAssertEqual(ids, ["input"])
-        runtime.set("page", .int(2))
-        runtime.flush()
-        XCTAssertEqual(runtime.value(of: "seen"), .list([.int(1), .int(2)]))
-    }
 }

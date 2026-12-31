@@ -50,3 +50,14 @@ fn clock_advice_matches_the_time_functions_available_to_the_page() {
     let error = messages("state at = 0\non save() { at = time.media() }\nText(\"a\")", Trust::User).unwrap_err();
     assert_eq!(error.to_string(), "3:18: time.media needs app access; this document is user");
 }
+
+#[test]
+fn the_first_example_of_the_guide_warns_and_the_second_does_not() {
+    let guide = include_str!("../../../Sources/LoomCompiler/Docs/state.md").replace("\r\n", "\n");
+    let section = guide.split_once("### A clock nothing reads").unwrap().1;
+    let libraries = Libraries::standard();
+    let options =
+        Options { trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: true, pixels: false };
+    let blocks = section.split("```loom\n").skip(1).map(|block| block.split_once("```").unwrap().0);
+    assert_eq!(blocks.map(|block| compile(block, &options).unwrap().warnings.len()).collect::<Vec<_>>(), [1, 0]);
+}

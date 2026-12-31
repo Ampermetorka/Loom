@@ -4,27 +4,6 @@ import XCTest
 @testable import LoomCore
 
 final class UnicodeBuiltinsTests: XCTestCase {
-    private func run(_ expression: String, _ inputs: [String]) throws -> [Value] {
-        let runtime = try testPage("state inputs = []\nstate out = []\non run { out = map(inputs, v => \(expression)) }\nText(\"\")", state: ["inputs": .list(inputs.map(Value.string))])
-        _ = runtime.handle("run")
-        return runtime.value(of: "out")?.asList ?? []
-    }
-
-    func testSplitWhitespaceMatchesCharacterIsWhitespace() throws {
-        let inputs = [
-            "  Hello\tWorld ", "a\r\nb", "x\u{85}y", "a\u{a0}b", "a\u{2028}b", "a\u{3000}b", "a\u{200b}b", "a\u{feff}b",
-            "İstanbul", "ПРИВЕТ  мир", "", "   ", "a\u{180e}b",
-            "a\u{1680}b\u{202f}c\u{205f}d\u{2000}e\u{200a}f\u{2029}g\u{0b}h\u{0c}i", "e\u{301} \u{301}x",
-        ]
-        let out = try run("lower(join(splitWhitespace(v), \" \"))", inputs)
-        let expected = inputs.map { $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased() }
-        XCTAssertEqual(out, expected.map(Value.string))
-        XCTAssertEqual(out[0], .string("hello world"))
-        XCTAssertEqual(out[6], .string("a\u{200b}b"))
-        XCTAssertEqual(out[14], .string("e\u{301} x"))
-        XCTAssertEqual(try run("splitWhitespace(v)", [" a  b "]), [.list([.string("a"), .string("b")])])
-    }
-
     func testPreviewPrefixDropsLooseMarksInAnyText() {
         XCTAssertEqual(Array("\n\u{300}\u{200D}a".previewPrefix(lines: 1).utf16), [0x0A, 0x200D, 0x61])
         XCTAssertEqual(Array("\u{300}\u{94D}\u{200D}🏽".previewPrefix(lines: 1).utf16), [0x200D, 0xD83C, 0xDFFD])
@@ -35,16 +14,6 @@ final class UnicodeBuiltinsTests: XCTestCase {
             let removed = IndexSet(removals.flatMap { $0.location ..< NSMaxRange($0) }), units = Array(text.utf16)
             XCTAssertEqual(Array(text.previewPrefix(lines: 1).utf16), (0 ..< end).filter { !removed.contains($0) }.map { units[$0] }, "\(units)")
         }
-    }
-
-    func testStringLiteralsKeepCombiningScalarsAfterTheOpeningQuote() throws {
-        let runtime = try testPage("state tones = [\"🏻\", \"🏽🏿\", \"\u{301}x\", \"\u{FE0F}\"]\nstate word = \"caf\u{65}\u{301}\"\nText(\"\u{FE0F}\" + \"🏽\")")
-        XCTAssertEqual(runtime.value(of: "tones"), .list([.string("🏻"), .string("🏽🏿"), .string("\u{301}x"), .string("\u{FE0F}")]))
-        XCTAssertEqual(runtime.value(of: "word"), .string("caf\u{65}\u{301}"))
-        XCTAssertEqual(runtime.root.style.text, "\u{FE0F}🏽")
-        let long = String(repeating: "x", count: 600)
-        let compact = try LoomCompiler.compile("state tone = \"🏽\"\nstate pad = \"\(long)\"\nText(tone)")
-        XCTAssertEqual(LoomTestPage(document: compact).value(of: "tone"), .string("🏽"))
     }
 
     func testGlyphCountTellsWhichEmojiTakeASkinTone() throws {

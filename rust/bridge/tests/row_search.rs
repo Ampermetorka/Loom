@@ -658,3 +658,35 @@ fn random_lists_give_the_row_of_the_search_that_reads_every_id() {
     assert!(missing > 400);
     assert!(evaluations[0] < evaluations[1]);
 }
+
+#[test]
+fn a_row_is_found_by_the_id_of_its_shown_branch() {
+    let shown = |body: &str, count: usize| {
+        let bytes = document(&format!("import probe\nList {{ for item, index in range({count}) key item {{\n{body}\n}} }}"));
+        let sections = Sections::new(&[]);
+        let page = Screen::open(&bytes, Trust::App, &[], Some(sections));
+        sections.take_reads();
+        (page, sections)
+    };
+    let even = "let label = probe.title(item)
+let number = item + 1
+if number % 2 == 0 {
+    let suffix = \"\\(number)-\\(index)\"
+    Text(label).id(\"even-\\(suffix)\")
+} else {
+    Text(label).id(number)
+}";
+    let (mut page, sections) = shown(even, 1000);
+    for id in ["998", "even-999-998", "odd-998"] {
+        assert_eq!(page.realize_row(id), None, "{id}");
+    }
+    assert_eq!(sections.take_reads(), []);
+    for (id, key) in [("even-998-997", 997), ("999", 998)] {
+        let row = page.realize_row(id);
+        assert_eq!(page.key(row), Some(ChildValue::Int(key)), "{id}");
+        assert_eq!(sections.take_reads(), [key], "{id}");
+    }
+    let (mut page, sections) = shown("Text(\"Item\").id(probe.title(item))", 40);
+    assert_eq!(page.realize_row("missing"), None);
+    assert_eq!(sections.take_reads(), (0..40).collect::<Vec<i64>>());
+}

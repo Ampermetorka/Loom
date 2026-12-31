@@ -11,18 +11,6 @@ final class UnreachableNodeTests: XCTestCase {
         return found
     }
 
-    func testAKnownConditionLeavesTheSameNodesAsTheShownBranchAlone() throws {
-        let shown = "Text(\"a\") HStack { Text(\"b\") Text(\"c\") }"
-        let hidden = "ScrollView { Text(\"d\") Text(\"e\") }"
-        let expected = try LoomCompiler.compile("VStack { Text(\"first\") \(shown) Text(\"last\") }")
-        for branches in ["if true { \(shown) } else { \(hidden) }", "if false { \(hidden) } else { \(shown) }"] {
-            let document = try LoomCompiler.compile("VStack { Text(\"first\") \(branches) Text(\"last\") }")
-            XCTAssertEqual(document.nodes, expected.nodes)
-            XCTAssertEqual(document.root, expected.root)
-            XCTAssertEqual(try Document(data: document.encoded()), document)
-        }
-    }
-
     func testAContractSeesTheViewsOfABranchThatIsNotShown() throws {
         let source = { (cutout: String) in "component Frame(cutout) { VStack { if cutout != \"\" { Rect().id(\"scrim\").accessibilityRole(\"image\") } else { Rect().id(\"border\") } } }\nFrame(\"\(cutout)\")" }
         let contract = LoomComponentContract(name: "Frame", family: "media", version: 1, summary: "", parameters: ["cutout"], events: [:], ids: ["scrim", "border"], roles: ["image"], sample: "\"\"")
