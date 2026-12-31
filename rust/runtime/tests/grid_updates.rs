@@ -8,7 +8,12 @@ use cells::Cells;
 use layout_support::{all, bytes, hosted, named, open, page, place_host};
 use loom_runtime::{
     identity::InstanceId,
-    layout::{box_model::Size, page::PageLayout, rows::Rows},
+    layout::{
+        box_model::Size,
+        page::PageLayout,
+        rows::{Cells as GridCells, Rows},
+        tree::{NIL, Point},
+    },
     model::{Frame, SlotId, Trust},
     page::Page,
     session::{Event, HostRows, Input, ListOp, RowFacts, Session},
@@ -149,8 +154,163 @@ fn column_sizes() {
         assert_eq!(cells.columns, columns);
         if columns == 4 {
             assert_eq!(cells.width, 74.0);
+            assert_eq!(cells.x(1), 82.0);
             assert_eq!(cells.x(3), 246.0);
         }
+    }
+}
+
+#[test]
+fn lookup_above_a_partial_grid_row() {
+    let mut items = cells(4);
+    items[3] = cell(3, 50.0, true);
+    let grid = Grid::new(GRID_PAGE, 0, &items, Trust::Untrusted);
+    let rows = grid.rows();
+    assert_eq!(rows.offsets, [0.0, 0.0, 0.0, 62.0]);
+    for (x, y, expected) in [(90.0, -1.0, 1), (319.0, -10.0, 2), (319.0, 0.0, 2)] {
+        assert_eq!(rows.cell_at(Point { x, y }), Some(expected), "({x}, {y})");
+    }
+}
+
+#[test]
+fn lookup_with_zero_spacing_before_and_after_width_is_restored() {
+    let mut rows = Rows {
+        elements: vec![NIL; 6],
+        heights: vec![50.0; 6],
+        ..Rows::default()
+    };
+    let mut geometry = GridCells {
+        columns: 4,
+        row_spacing: 12.0,
+        ..GridCells::default()
+    };
+    rows.fill_grid(0, &geometry);
+    rows.cells = Some(geometry);
+    assert_eq!(rows.offsets, [0.0, 0.0, 0.0, 0.0, 62.0, 62.0]);
+    assert_eq!(rows.cell_at(Point { x: 0.0, y: 65.0 }), Some(4));
+
+    geometry.total = VIEWPORT.width;
+    geometry.width = geometry.total / geometry.columns as f64;
+    rows.cells = Some(geometry);
+    for (x, y, expected) in [
+        (f64::NAN, 65.0, 4),
+        (f64::MAX, 65.0, 5),
+        (-f64::MAX, 0.0, 0),
+        (160.0, 0.0, 2),
+    ] {
+        assert_eq!(rows.cell_at(Point { x, y }), Some(expected), "({x}, {y})");
+    }
+}
+
+#[test]
+fn lookup_restarts_columns_after_a_section_header() {
+    let mut items = cells(9);
+    for header in [0, 3] {
+        items[header] = cell(header as i64, 50.0, true);
+    }
+    let grid = Grid::new(GRID_PAGE, 0, &items, Trust::Untrusted);
+    let rows = grid.rows();
+    assert_eq!(rows.headers, [0, 3]);
+    assert_eq!(
+        rows.offsets,
+        [0.0, 36.0, 36.0, 98.0, 134.0, 134.0, 134.0, 134.0, 196.0]
+    );
+    assert_eq!(rows.cell_at(Point { x: 200.0, y: 140.0 }), Some(6));
+    assert_eq!(rows.cell_at(Point { x: 200.0, y: 100.0 }), Some(3));
+}
+
+#[test]
+fn lookup_rejects_stale_offsets_after_replacement() {
+    let items = cells(10);
+    let mut grid = Grid::new(GRID_PAGE, 0, &items, Trust::Untrusted);
+    let point = Point {
+        x: 300.0,
+        y: 1_000.0,
+    };
+    assert_eq!(grid.rows().count(), 10);
+    assert_eq!(grid.rows().cell_at(point), Some(9));
+
+    grid.replace(&items[..2]);
+    let (count, _) = grid.page.session().lazy_rows(grid.list).unwrap();
+    assert_eq!(count, 2);
+    let placed = grid.rows();
+    let stale = Rows {
+        elements: placed.elements[..count as usize].to_vec(),
+        offsets: placed.offsets.clone(),
+        cells: placed.cells,
+        ..Rows::default()
+    };
+    assert_eq!((stale.offsets.len(), stale.count()), (10, 2));
+    assert_eq!(stale.cell_at(point), None);
+
+    grid.realize();
+    assert_eq!(grid.rows().count(), 2);
+    assert_eq!(grid.rows().cell_at(point), Some(1));
+}
+
+#[test]
+fn lookup_at_grid_row_and_cell_boundaries() {
+    let mut items = cells(10);
+    for header in [2, 8] {
+        items[header] = cell(header as i64, 50.0, true);
+    }
+    let grid = Grid::new(GRID_PAGE, 0, &items, Trust::Untrusted);
+    let rows = grid.rows();
+    assert_eq!(rows.headers, [2, 8]);
+    assert_eq!(
+        rows.offsets,
+        [0.0, 0.0, 62.0, 98.0, 98.0, 98.0, 98.0, 160.0, 222.0, 258.0]
+    );
+    for (y, expected) in [
+        (-10.0, 0),
+        (0.0, 1),
+        (62.0, 2),
+        (98.0, 6),
+        (10_000.0, 9),
+        (f64::NAN, 0),
+    ] {
+        assert_eq!(rows.index_at(y), Some(expected), "y = {y}");
+    }
+    for (x, y, expected) in [
+        (-50.0, -10.0, 0),
+        (400.0, 0.0, 1),
+        (0.0, 62.0, 2),
+        (0.0, 98.0, 3),
+        (246.0, 98.0, 6),
+        (300.0, 160.0, 7),
+        (300.0, 10_000.0, 9),
+        (0.0, f64::NAN, 0),
+    ] {
+        assert_eq!(rows.cell_at(Point { x, y }), Some(expected), "({x}, {y})");
+    }
+}
+
+#[test]
+fn lookup_in_two_sections_with_three_columns() {
+    let geometry = GridCells {
+        columns: 3,
+        width: 109.0,
+        spacing: 10.0,
+        row_spacing: 10.0,
+        total: 347.0,
+        ..GridCells::default()
+    };
+    let mut rows = Rows {
+        elements: vec![NIL; 7],
+        heights: vec![30.0, 100.0, 100.0, 100.0, 30.0, 100.0, 100.0],
+        headers: vec![0, 4],
+        cells: Some(geometry),
+        ..Rows::default()
+    };
+    rows.fill_grid(0, &geometry);
+    assert_eq!(rows.offsets, [0.0, 40.0, 40.0, 40.0, 150.0, 190.0, 190.0]);
+    for (x, y, expected) in [
+        (130.0, 10.0, 0),
+        (130.0, 60.0, 2),
+        (300.0, 160.0, 4),
+        (300.0, 250.0, 6),
+    ] {
+        assert_eq!(rows.cell_at(Point { x, y }), Some(expected), "({x}, {y})");
     }
 }
 

@@ -5,9 +5,6 @@ public struct GridGeometry: Equatable {
     public var cellWidth: CGFloat
     public var spacing, rowSpacing: CGFloat
     public var width, cellHeight: CGFloat
-
-    @inline(__always)
-    public func x(column: Int) -> CGFloat { CGFloat(column) * (cellWidth + spacing) }
 }
 
 extension Element {
@@ -26,25 +23,5 @@ extension Element {
         guard let g = gridGeometry else { return i }
         let (start, header) = gridSectionStart(i)
         return header ? i : start + (i - start) / g.columns * g.columns
-    }
-
-    public func lazyIndex(atMain y: CGFloat) -> Int? {
-        let offsets = rowOffsets
-        guard !offsets.isEmpty, offsets.count == rowCount else { return nil }
-        return max(0, offsets.prefixEnd { $0 <= y } - 1)
-    }
-
-    public func gridIndex(at p: CGPoint) -> Int? {
-        guard let g = gridGeometry else { return nil }
-        let offsets = rowOffsets
-        guard offsets.count == rowCount, let first = offsets.first else { return nil }
-        let last = max(0, offsets.prefixEnd { $0 <= (p.y < first ? first : p.y) } - 1)
-        let (section, header) = gridSectionStart(last)
-        if header { return last }
-        let start = last - (last - section) % g.columns
-        let pitch = g.cellWidth + g.spacing
-        guard pitch != 0, !p.x.isNaN else { return start }
-        let col = Int(min(CGFloat(g.columns - 1), max(0, (p.x + g.spacing / 2) / pitch)))
-        return min(start + col, last)
     }
 }

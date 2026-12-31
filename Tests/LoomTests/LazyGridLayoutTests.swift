@@ -295,25 +295,13 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
-    func testGridHitAboveFirstRowPreservesTheTargetColumn() throws {
-        let (rt, _) = try runtime(source, items: [cell(0), cell(1), cell(2), cell(3, head: true)])
-        let rows = try forEach(rt)
-        XCTAssertEqual(rows.gridIndex(at: CGPoint(x: 90, y: -1)), 1)
-        XCTAssertEqual(rows.gridIndex(at: CGPoint(x: 319, y: -10)), 2)
-        XCTAssertEqual(rows.gridIndex(at: CGPoint(x: 319, y: 0)), 2)
-    }
-
-    func testGridHitTestingKeepsCollapsedColumnsInTheirRow() throws {
+    func testGridCellsHaveZeroWidthWhenColumnsCollapse() throws {
         let (rt, engine) = try runtime(source.replacingOccurrences(of: "spacing: 8", with: "spacing: 0"), items: (0..<6).map { cell($0) })
         let list = try forEach(rt)
         engine.placePage(rt, in: CGSize(width: 0, height: 480), realizedRowsOnly: true)
         XCTAssertEqual(list.gridGeometry?.cellWidth, 0)
-        XCTAssertEqual(list.gridIndex(at: CGPoint(x: 0, y: 65)), 4)
         realiseAll(rt, engine)
-        XCTAssertEqual(list.gridIndex(at: CGPoint(x: CGFloat.nan, y: 65)), 4)
-        XCTAssertEqual(list.gridIndex(at: CGPoint(x: CGFloat.greatestFiniteMagnitude, y: 65)), 5)
-        XCTAssertEqual(list.gridIndex(at: CGPoint(x: -CGFloat.greatestFiniteMagnitude, y: 0)), 0)
-        XCTAssertEqual(list.gridIndex(at: CGPoint(x: 160, y: 0)), 2)
+        XCTAssertEqual(list.gridGeometry?.cellWidth, 80)
     }
 
     func testOffsetsShareARowAndTakeTheTallestCell() throws {
@@ -323,7 +311,6 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(fe.totalHeight, 132)
         XCTAssertEqual(fe.gridRowStart(5), 4)
         XCTAssertEqual(fe.rowOffsets[5], 82)
-        XCTAssertEqual(fe.gridGeometry?.x(column: 1), 82)
         XCTAssertEqual(fe.gridGeometry?.cellWidth, 74)
         XCTAssertEqual(fe.rowHeights[5], 50)
     }
@@ -350,8 +337,6 @@ final class LazyGridLayoutTests: XCTestCase {
         let fe = try forEach(rt)
         XCTAssertEqual(fe.sectionRows, [0, 3])
         XCTAssertEqual(fe.rowOffsets, [0, 36, 36, 98, 134, 134, 134, 134, 196])
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 200, y: 140)), 6)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 200, y: 100)), 3)
     }
 
     func testAChangedCellMovesTheSettledRowsBelowItAndLeavesTheOthers() throws {
@@ -399,17 +384,15 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(rows.totalHeight, 236)
     }
 
-    func testGridIndexRejectsStaleOffsetsAfterReplacingItems() throws {
+    func testGridUpdatesAfterReplacingItems() throws {
         let (rt, engine) = try runtime(source, items: (0..<10).map { cell($0) })
         let rows = try forEach(rt)
-        let point = CGPoint(x: 300, y: 1_000)
-        XCTAssertEqual(rows.gridIndex(at: point), 9)
+        XCTAssertEqual(rows.rowCount, 10)
         rt.set("items", .list([cell(0), cell(1)]))
         _ = rt.flush()
         XCTAssertEqual(rows.rowCount, 2)
-        XCTAssertNil(rows.gridIndex(at: point))
         realiseAll(rt, engine)
-        XCTAssertEqual(rows.gridIndex(at: point), 1)
+        XCTAssertEqual(rows.rowOffsets, [0, 0])
     }
 
     func testUniformGridResizesEvictedCellsWithoutMovingTheSectionWhenTheyReturn() throws {
@@ -444,7 +427,7 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(header.frame.minY, 68)
     }
 
-    func testGridLookupBoundariesAndAxisUnchangedResize() throws {
+    func testGridSectionBoundariesAndAxisUnchangedResize() throws {
         let items = [
             cell(0), cell(1),
             cell(2, head: true),
@@ -479,22 +462,6 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(fe.movableRange(around: 5), 3...7)
         XCTAssertNil(fe.movableRange(around: 8))
         XCTAssertEqual(fe.movableRange(around: 9), 9...9)
-
-        XCTAssertEqual(fe.lazyIndex(atMain: -10), 0)
-        XCTAssertEqual(fe.lazyIndex(atMain: 0), 1)
-        XCTAssertEqual(fe.lazyIndex(atMain: 62), 2)
-        XCTAssertEqual(fe.lazyIndex(atMain: 98), 6)
-        XCTAssertEqual(fe.lazyIndex(atMain: 10_000), 9)
-        XCTAssertEqual(fe.lazyIndex(atMain: .nan), 0)
-
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: -50, y: -10)), 0)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 400, y: 0)), 1)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 0, y: 62)), 2)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 0, y: 98)), 3)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 246, y: 98)), 6)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 300, y: 160)), 7)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 300, y: 10_000)), 9)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 0, y: CGFloat.nan)), 0)
 
         XCTAssertEqual(fe.rowOffsets[2], 62)
         XCTAssertEqual(fe.rowOffsets[7], 160)

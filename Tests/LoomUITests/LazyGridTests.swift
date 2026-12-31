@@ -463,7 +463,7 @@ final class LazyGridTests: LoomUITestCase {
         view.cancelPressForReorder()
     }
 
-    func testDragStaysInsideItsSection() throws {
+    func testMovableRangesStayInsideTheirSections() throws {
         let view = try make("""
         state items = []
         ScrollView {
@@ -482,10 +482,6 @@ final class LazyGridTests: LoomUITestCase {
         XCTAssertEqual(fe.movableRange(around: 2), 1...3)
         XCTAssertEqual(fe.movableRange(around: 5), 5...6)
         XCTAssertNil(fe.movableRange(around: 4))
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 130, y: 10)), 0)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 130, y: 60)), 2)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 300, y: 160)), 4)
-        XCTAssertEqual(fe.gridIndex(at: CGPoint(x: 300, y: 250)), 6)
     }
 
     func testDraggingARowReordersAPlainLazyList() throws {
