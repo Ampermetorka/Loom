@@ -2373,7 +2373,7 @@ impl PageLayout {
             && if self.native_loops {
                 matches!(self.watched.get(&e), Some(super::Watched::Text { style, .. }) if !style.is_empty() && style.as_ref() != "stream")
             } else {
-                self.text_morphing() && self.text_morph(e).is_some() || self.counters.rolls(e)
+                self.text_morphing() && self.text_morph(e).is_some() || self.counters.holds(e)
             }
     }
 
