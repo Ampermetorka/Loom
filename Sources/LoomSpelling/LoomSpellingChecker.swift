@@ -12,6 +12,7 @@ public final class LoomSpellingChecker {
 
     public var onChange: (() -> Void)?
     public private(set) var revision = 0
+    var heard: (@Sendable ([UInt16]) -> Void)?
     private let speller: LoomBridgeObject
     private let work: Work?
 
@@ -25,14 +26,16 @@ public final class LoomSpellingChecker {
         return check(letters, in: letters.indices).misspellings
     }
 
-    public func check(_ letters: [UInt16], in range: Range<Int>, typingAt caret: Int? = nil, mostLetters: Int = .max, longestTurn: UInt64 = .max, place: LoomBridgeObject? = nil) -> LoomSpellingCheck {
-        let find = { @Sendable [speller] waits in
-            (try? speller.use { loom_spelling_check($0, letters, letters.count, range.lowerBound, range.upperBound, caret ?? .max, mostLetters, longestTurn, waits, place?.id ?? 0) }.numbers()) ?? []
+    public func check(_ letters: [UInt16], in range: Range<Int>, typingAt caret: Int? = nil, mostLetters: Int = .max, longestTurn: UInt64 = .max, place: LoomBridgeObject? = nil,
+                      isWanted: @escaping @Sendable () -> Bool = { true }) -> LoomSpellingCheck {
+        let find = { @Sendable [speller, heard] (letters: [UInt16], range: Range<Int>, waits: Bool, place: LoomBridgeObject?) in
+            heard?(letters)
+            return (try? speller.use { loom_spelling_check($0, letters, letters.count, range.lowerBound, range.upperBound, caret ?? .max, mostLetters, longestTurn, waits, place?.id ?? 0) }.numbers()) ?? []
         }
-        let found = find(work == nil).map(Int.init)
+        let found = find(letters, range, work == nil, place).map(Int.init)
         guard found.count > 5 else { return LoomSpellingCheck(checked: range, misspellings: [], typed: nil) }
         if let work {
-            if found[1] != 0 { work({ find(true) }) { [weak self] in self?.follow($0) } }
+            if found[1] != 0 { work({ isWanted() ? find(letters, range, true, place) : find([32], 0 ..< 1, true, nil) }) { [weak self] in self?.follow($0) } }
         } else {
             follow([UInt32(found[0])])
         }
@@ -44,8 +47,8 @@ public final class LoomSpellingChecker {
         search(Array(word.utf16), limit, isWanted) { done(Array($0.dropFirst())) }
     }
 
-    package func correction(at place: LoomBridgeObject, done: @escaping (String?) -> Void) {
-        search([], 8, { true }, place: place) { done($0.first.flatMap { $0.isEmpty ? nil : $0 }) }
+    package func correction(at place: LoomBridgeObject, isWanted: @escaping @Sendable () -> Bool = { true }, done: @escaping (String?) -> Void) {
+        search([], 8, isWanted, place: place) { done($0.first.flatMap { $0.isEmpty ? nil : $0 }) }
     }
 
     public func ignore(_ word: String) { accept(word, keeps: false) }
@@ -53,8 +56,10 @@ public final class LoomSpellingChecker {
     public func learn(_ word: String) { accept(word, keeps: true) }
 
     private func search(_ letters: [UInt16], _ limit: Int, _ isWanted: @escaping @Sendable () -> Bool, place: LoomBridgeObject? = nil, _ done: @escaping ([String]) -> Void) {
-        let find = { @Sendable [speller] in
-            isWanted() ? (try? speller.use { loom_spelling_suggestions($0, letters, letters.count, max(0, limit), false, false, place?.id ?? 0) }.numbers()) ?? [] : []
+        let find = { @Sendable [speller, heard] () -> [UInt32] in
+            guard isWanted() else { return [] }
+            heard?(letters)
+            return (try? speller.use { loom_spelling_suggestions($0, letters, letters.count, max(0, limit), false, false, place?.id ?? 0) }.numbers()) ?? []
         }
         let read = { (found: [UInt32]) in
             done(String(decoding: found.map { UInt16(truncatingIfNeeded: $0) }, as: UTF16.self).split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init))
@@ -64,6 +69,7 @@ public final class LoomSpellingChecker {
 
     private func accept(_ word: String, keeps: Bool) {
         let letters = Array(word.utf16)
+        heard?(letters)
         follow((try? speller.use { loom_spelling_suggestions($0, letters, letters.count, 0, true, keeps, 0) }.numbers()) ?? [])
     }
 

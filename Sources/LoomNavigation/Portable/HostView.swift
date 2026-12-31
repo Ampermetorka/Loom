@@ -242,7 +242,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
 
     package var backing: AnyObject?, layerSlotPlace: AnyObject?
     package var contextProvider: (() -> AnyObject?)?
-    package var windowChanged: (() -> Void)?, sizeChanged: ((CGSize) -> Void)?
+    package var windowChanged: (() -> Void)?, sizeChanged: ((CGSize) -> Void)?, secrecyChanged: (() -> Void)?
     package var pose: (() -> LoomHostViewPose?)?
 
     public var shownScale: CGSize { pose?()?.scale ?? CGSize(width: 1, height: 1) }
@@ -328,7 +328,13 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         return chain
     }
 
-    private var subrole: LoomAccessibilitySubrole? { didSet { if subrole != oldValue { LoomHostMotion.requestFrame(in: window, reason: 137) } } }
+    private var subrole: LoomAccessibilitySubrole? {
+        didSet {
+            guard subrole != oldValue else { return }
+            LoomHostMotion.requestFrame(in: window, reason: 137)
+            followSecrecy()
+        }
+    }
     open func accessibilitySubrole() -> LoomAccessibilitySubrole? { subrole }
     open func setAccessibilitySubrole(_ subrole: LoomAccessibilitySubrole?) { self.subrole = subrole }
 
@@ -341,6 +347,11 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     open func setAccessibilityLabel(_ label: String?) { self.label = label }
 
     public var isInSecureTextField: Bool { ancestors.contains { $0.accessibilitySubrole() == .secureTextField } }
+
+    package func followSecrecy() {
+        secrecyChanged?()
+        for view in subviews { view.followSecrecy() }
+    }
 
     open func deliver(_ event: LoomInputEvent) {
         switch event.eventKind {
@@ -410,6 +421,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         guard view.superview !== self else { return }
         view.superview = self
         view.move(to: window)
+        view.followSecrecy()
         if !view.isHidden, isHiddenOrHasHiddenAncestor { view.report(true) }
     }
 
@@ -427,6 +439,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         subviews.append(view)
         view.superview = self
         view.viewport = nil
+        view.followSecrecy()
         if view.isHiddenOrHasHiddenAncestor != wasHidden { view.report(!wasHidden) }
         LoomHostMotion.requestFrame(reason: 119)
     }

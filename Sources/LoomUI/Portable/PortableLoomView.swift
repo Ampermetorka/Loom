@@ -431,7 +431,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onVisibleRectChange: ((CGRect) -> Void)? { didSet { observeVisibleRect() } }
     var visibleRects = LoomVisibleRectObservation()
     public var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
-    public var accessibility = LoomHostAccessibility()
+    public var accessibility = LoomHostAccessibility() { didSet { if accessibility.isSecure != oldValue.isSecure { followSecrecy() } } }
     public static var readHostAccessibility: (Any) -> LoomHostAccessibility? = { _ in nil }
     public var accessibilityHitFallback: ((CGPoint) -> Any?)?
     public var usesAppKitAccessibility = false

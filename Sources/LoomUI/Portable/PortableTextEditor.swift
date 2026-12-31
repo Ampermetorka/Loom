@@ -34,6 +34,8 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     private var dots: [Shape] = []
     private var isPressed = false
     private let keyWindow = LoomHostObservations()
+    var isSecret = false
+    var requests = DispatchWorkItem {}
 
     public init(attributes: [NSAttributedString.Key: Any]? = nil) {
         let attributes = attributes ?? [.font: LoomFont.systemFont(ofSize: LoomFont.systemFontSize), .foregroundColor: LoomColor.black]
@@ -59,9 +61,12 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         followKeyWindow(focused)
         view.masksToBounds = true
         view.addSubview(page)
+        view.secrecyChanged = { [weak self] in self?.followSecrecy() }
+        followSecrecy()
     }
 
     override func didDetach(from view: LoomView) {
+        view.secrecyChanged = nil
         cancelTextDrag(in: view)
         followKeyWindow(false)
         isPressed = false
