@@ -29,6 +29,7 @@ mod radial;
 mod reorder;
 mod rows;
 mod scenes;
+mod scroll_paths;
 mod scrubs;
 mod segments;
 mod sliders;

@@ -179,3 +179,9 @@ fn a_slanted_view_is_the_same_in_every_way_to_write_its_matrix() {
         assert_ne!(shot(moved), shot("ZStack {}"));
     }
 }
+
+#[test]
+fn a_turned_control_with_a_path_keeps_its_plate_with_and_without_glass() {
+    let control = "ZStack { Segments(titles: [\"One\", \"Two\"], selected: 0).pathData(\"M0 0 L200 0 L200 40 Z\").rotation(10) }";
+    assert_eq!(glass(control), shot(control));
+}

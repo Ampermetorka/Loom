@@ -14,6 +14,8 @@ mod fills;
 mod fractional;
 #[path = "window_shots/game.rs"]
 mod game;
+#[path = "window_shots/glass_content.rs"]
+mod glass_content;
 #[path = "window_shots/glyphs.rs"]
 mod glyphs;
 #[path = "window_shots/masks.rs"]
@@ -26,8 +28,12 @@ mod programs;
 mod replicate;
 #[path = "window_shots/roll.rs"]
 mod roll;
+#[path = "window_shots/scroll_paths.rs"]
+mod scroll_paths;
 #[path = "window_shots/shapes.rs"]
 mod shapes;
+#[path = "window_shots/tab_lens.rs"]
+mod tab_lens;
 #[path = "window_shots/textures.rs"]
 mod textures;
 #[path = "window_shots/turned.rs"]
@@ -89,12 +95,16 @@ impl Shown {
         Self::compiled(&compiled(source, trust), size, scale, now, trust)
     }
 
-    pub(super) fn compiled(document: &[u8], [width, height]: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
+    pub(super) fn compiled(document: &[u8], size: [f64; 2], scale: f32, now: f64, trust: Trust) -> Self {
+        Self::directed(document, size, scale, now, trust, false)
+    }
+
+    pub(super) fn directed(document: &[u8], [width, height]: [f64; 2], scale: f32, now: f64, trust: Trust, right_to_left: bool) -> Self {
         if crate::desktop::text::platform().is_none() {
             crate::desktop::text::tests::install_bundled();
         }
         let grid = Grid { backing: scale.into(), ..Grid::default() };
-        let surface = PageSurface { viewport: Size { width, height }, now, grid, flat_glass: true, renders_frames: true, ..PageSurface::default() };
+        let surface = PageSurface { viewport: Size { width, height }, now, grid, flat_glass: true, renders_frames: true, right_to_left, ..PageSurface::default() };
         let mut measure = DesktopMeasurer::new(scale.into());
         let mut page = Page::open_owned(document, trust, &[], &[], surface, &mut measure).unwrap();
         page.set_scene_only(true);
@@ -115,6 +125,31 @@ impl Shown {
         let inputs: Vec<_> = events.iter().map(|&event| TimedInput { time: self.surface.now, event }).collect();
         self.page.step_inputs(&[], &inputs, self.surface, &mut self.measure, |_, _, _| Tap::default()).unwrap();
         self
+    }
+
+    pub(super) fn press(&mut self, x: f64, y: f64) -> &mut Self {
+        let point = Point { x, y };
+        self.hover(x, y);
+        self.input(&[Touch::DragBegin { point }, Touch::PressHandlerBegin { point, replacing: true }, Touch::ClickPress { point, clicks: 1 }])
+    }
+
+    pub(super) fn drag(&mut self, x: f64, y: f64) -> &mut Self {
+        let point = Point { x, y };
+        self.input(&[Touch::DragMove { point, threshold: 3., modifiers: 0 }, Touch::MovePress { point, threshold: 3. }]);
+        self.hover(x, y)
+    }
+
+    pub(super) fn play(&mut self, frames: usize) -> &mut Self {
+        for _ in 0..frames {
+            self.at(self.surface.now + 1. / 60.);
+        }
+        self
+    }
+
+    pub(super) fn lenses(&mut self, shown: bool) -> &mut Self {
+        glass::set_window_effects(true);
+        self.page.set_flat_tabs(!shown);
+        self.lit()
     }
 
     pub(super) fn hover(&mut self, x: f64, y: f64) -> &mut Self {

@@ -9,7 +9,7 @@ use loom_runtime::{
     identity::InstanceId,
     layout::tree::Kind,
     model::{Frame, Value},
-    page::Surface,
+    page::{AccessAction, Surface},
     session::{Event, Input},
 };
 
@@ -325,6 +325,17 @@ fn titles_at_their_end_keep_a_horizontal_gesture() {
     let mut screen = show(&format!("state folder = 0\nZStack {{ {FOLDERS} }}"));
     assert!(screen.scrolls(at(200., 30.), 50., 0., true));
     assert_eq!(screen.moved(), 0.);
+}
+
+#[test]
+fn a_screen_reader_scrolls_a_strip_to_its_title() {
+    let mut screen = Screen::open(&format!("state folder = 0\nZStack {{ {FOLDERS} }}"), surface(300., 60.));
+    let end = |screen: &mut Screen| screen.slots().last().map(|slot| slot.x + slot.width).unwrap();
+    assert!(end(&mut screen) > 300.);
+    let strip = screen.segments();
+    assert!(screen.act_on(strip, AccessAction::Reveal(Some(5))));
+    screen.frame_at(1.);
+    assert!(end(&mut screen) <= 300.);
 }
 
 #[test]

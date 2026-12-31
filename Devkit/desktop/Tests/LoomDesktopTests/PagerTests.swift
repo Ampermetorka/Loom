@@ -195,23 +195,6 @@ final class PagerTests: ScreenTestCase {
         XCTAssertEqual(try XCTUnwrap(painted(screen, after: 0)["1"]), caught + 10, accuracy: 0.01)
     }
 
-    func testRevealingAViewEndsTheSlideOfItsStrip() throws {
-        let screen = try open("""
-        state tab = 0
-        on show(t) { tab = t }
-        ScrollView(.horizontal, reveal: "tab-\\(tab)", justify: .center) {
-            HStack(spacing: 0) { for i in range(20) key i { Media("\\(i)").frame(width: 50, height: 40).id("tab-\\(i)").accessibility("Tab \\(i)", role: "button") } }
-        }.fillWidth()
-        """)
-        screen.send("show", [.int(6)])
-        _ = painted(screen, after: 0)
-        _ = painted(screen, after: 0.05)
-        let node = try XCTUnwrap(screen.accessNodes().first { $0.label == "Tab 10" })
-        screen.perform(node, .reveal, value: 0, text: "")
-        XCTAssertEqual(painted(screen, after: 0)["10"], 150)
-        XCTAssertEqual(painted(screen, after: 1)["10"], 150)
-    }
-
     func testAStripOverThePagesKeepsTheirSwipes() throws {
         let document = try LoomCompiler.compile("""
         state blocks = true

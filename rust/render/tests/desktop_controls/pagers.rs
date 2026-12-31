@@ -4,7 +4,7 @@ use crate::{
 };
 use loom_runtime::{
     model::Value,
-    page::{Scroll, Surface},
+    page::{AccessAction, Scroll, Surface},
 };
 
 #[test]
@@ -66,5 +66,28 @@ fn a_pager_rests_on_its_selected_page_and_follows_the_finger() {
             );
             assert_eq!(screen.value("page"), Value::Int(1));
         }
+    }
+}
+
+#[test]
+fn revealing_a_view_ends_the_slide_of_its_strip() {
+    let source = r#"
+        state tab = 0
+        on show(t) { tab = t }
+        ScrollView(.horizontal, reveal: "tab-\(tab)", justify: .center) {
+            HStack(spacing: 0) { for i in range(20) key i { Rect().frame(width: 50, height: 40).id("tab-\(i)").accessibility("Tab \(i)", role: "button") } }
+        }.fillWidth()"#;
+    let mut screen = Screen::open(source, surface(200., 200.));
+    let tab = screen.page.named_instance("tab-10").map(|at| screen.page.session().instances()[at as usize].identity).unwrap();
+    screen.send("show", &[6]);
+    screen.frame();
+    let start = screen.place("tab-10").x;
+    screen.frame_at(0.05);
+    let moving = screen.place("tab-10").x;
+    assert!(moving < start && moving > 200., "{start} {moving}");
+    assert!(screen.act_on(tab, AccessAction::Reveal(None)));
+    for seconds in [0.05, 1.05] {
+        screen.frame_at(seconds);
+        assert_eq!(screen.place("tab-10").x, 150.);
     }
 }
