@@ -82,6 +82,9 @@ pub fn is_emoji(character: &str) -> bool {
     let Some(second) = letters.next() else {
         return !first.is_ascii() && emoji_properties(first) & EMOJI_PRESENTATION != 0;
     };
+    if second == '\u{fe0e}' {
+        return false;
+    }
     let enough = EMOJI | EMOJI_PRESENTATION;
     if (!first.is_ascii() && emoji_properties(first) & enough != 0)
         || (!second.is_ascii() && emoji_properties(second) & enough != 0)

@@ -36,6 +36,16 @@ fn a_picture_is_an_emoji_and_a_sign_is_not() {
 }
 
 #[test]
+fn a_text_presentation_selector_keeps_a_sign_out_of_the_emoji_run() {
+    for sign in ['©', '❤', '⌚'] {
+        assert!(!is_emoji(&format!("{sign}\u{fe0e}")));
+        assert!(is_emoji(&format!("{sign}\u{fe0f}")));
+    }
+    assert!(is_emoji("⌚"));
+    assert!(!is_emoji("©"));
+}
+
+#[test]
 fn a_letter_with_a_skin_tone_keeps_its_own_style() {
     for text in ["1️⃣", "9\u{20e3}", "#️⃣", "*️⃣", "ℹ️", "Ⓜ️", "🅿️", "❤️"] {
         assert!(has_emoji_style(text), "{text}");
