@@ -10,3 +10,4 @@ mod page;
 mod random_awaits;
 mod reactivity;
 mod reuse;
+mod rows;
