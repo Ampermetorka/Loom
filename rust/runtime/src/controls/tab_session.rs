@@ -157,7 +157,7 @@ impl Bar {
         );
         // A pure order update keeps the same items, but the reports and poses
         // produced by cancellation must now use the new slot indices.
-        let cancels_in_new_order = self.state.reordering().is_some()
+        let cancels_in_new_order = self.state.gesture().is_some()
             && keys != self.state.keys()
             && !change.rebuilds;
         if (g.locked || change.cancels) && !cancels_in_new_order {
