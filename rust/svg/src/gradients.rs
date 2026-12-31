@@ -234,7 +234,7 @@ impl<'a> Builder<'a> {
             if let Some(value) = p
                 .others
                 .get("color-interpolation")
-                .filter(|v| !is_inherit(v))
+                .filter(|v| !is_inherit(v) && keyword(v) != "unset")
             {
                 return keyword(value) == "linearrgb";
             }
