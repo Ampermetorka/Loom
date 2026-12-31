@@ -125,6 +125,7 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var windowAttachment: UInt64 { get }
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
+    @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }
 
 public final class LoomApplicationPage: PageEvents {
@@ -142,9 +143,7 @@ public final class LoomApplicationPage: PageEvents {
     public init(id: String?, document: Document, context: LoomUIContext, initialState: [String: LoomApp.Value], frame: CGRect,
                 images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil,
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil) {
-        self.id = id ?? "embedded"
-        requests = events
-        base = context
+        (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
         if #available(macOS 14.0, *), let id, context.platform.directPage == id, trust == .app {
             self.images = images
@@ -169,9 +168,7 @@ public final class LoomApplicationPage: PageEvents {
     }
 
     public init(id: String?, view: LoomView, context: LoomUIContext, events: PageEvents? = nil) {
-        self.id = id ?? "embedded"
-        requests = events
-        base = context
+        (self.id, requests, base) = (id ?? "embedded", events, context)
         connect(view)
     }
 
@@ -206,22 +203,15 @@ public final class LoomApplicationPage: PageEvents {
         #endif
     }
 
-    @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = []) -> Bool {
-        view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false
-    }
-
-    public func value(of slot: String) -> LoomApp.Value? {
-        view?.value(of: slot) ?? page?.session?.value(of: slot)
-    }
+    @discardableResult public func handle(_ name: String, _ arguments: [LoomApp.Value] = []) -> Bool { view?.handle(name, arguments) ?? page?.session?.handle(name, arguments) ?? false }
+    public func value(of slot: String) -> LoomApp.Value? { (view?.runtime ?? page?.session)?.value(of: slot) }
 
     public func update(context: LoomUIContext, themeOnly: Bool = false) {
         let apply = { [self] in
             if themeOnly { base.theme = context.theme }
             else {
                 var next = context
-                if requests != nil, let page, let session = page.session {
-                    try next.bind(page, document: session.document, trust: session.trust)
-                }
+                if requests != nil, let page, let session = page.session { try next.bind(page, document: session.document, trust: session.trust) }
                 base = next
             }
             #if os(macOS) && !LOOM_PORTABLE

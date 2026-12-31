@@ -126,6 +126,16 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
     override func layout() { super.layout(); present() }
 
+    func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
+        guard !id.isEmpty, page?.closed == false, let handle = session.handle else { return false }
+        let name = Array(id.utf8)
+        guard loom_scroll_enqueue(handle.id, name, name.count, 4, [], 0, text.scale, animated && !reducedMotion, true).taken else { return false }
+        present()
+        guard session.handle === handle, let frame = pageRect(id: id, skipHidden: true) else { return false }
+        if flash { _ = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(text.theme), delay: 0, in: content) }
+        return true
+    }
+
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
     func setScrollInsets(top: CGFloat, bottom: CGFloat) { scrollInsets = (top, bottom); needsLayout = true }
 
