@@ -23,7 +23,7 @@ pub use {cycle::Steps, damage::SHOWS_DAMAGE};
 #[cfg(all(feature = "capture", feature = "desktop"))]
 pub(crate) use part::{blink_count, blink_tick, scene_count, scene_tick};
 #[cfg(all(test, feature = "capture"))]
-pub use {cycle::loom_path_cycle, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end}};
+pub use {cycle::path_cycle_at, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end}};
 
 use super::{
     backdrop::Backdrop,
@@ -381,6 +381,7 @@ pub struct Stage {
     paths: Vec<[Option<CachedPath>; 2]>,
     long_paths: LongPaths,
     earlier_long_paths: LongPaths,
+    #[cfg(test)]
     kept: u64,
     name: Option<u64>,
     cursor: u32,
@@ -1680,7 +1681,10 @@ pub fn loom_path_begin() {
     stage(|s| {
         s.steps.clear();
         s.dash.clear();
-        s.kept = 0;
+        #[cfg(test)]
+        {
+            s.kept = 0;
+        }
         s.name = None;
         (s.cycle, s.arc) = (None, None);
         s.miter = MITER_LIMIT;
@@ -1973,7 +1977,10 @@ fn outline(s: &mut Stage, style: PathStyleKey) -> Option<Outline> {
         }
     }
     if long {
-        s.kept = key;
+        #[cfg(test)]
+        {
+            s.kept = key;
+        }
         if let Some(cached) = s.long_paths.get_mut(&key).filter(|c| c.outlines(key, style, &s.steps)) {
             return Some(cached.shown(s.clips.last()));
         }
@@ -2067,8 +2074,8 @@ pub fn loom_path_name(name: u64) {
     stage(|s| s.name = Some(name));
 }
 
-#[ffi_export]
-pub fn loom_path_kept() -> u64 {
+#[cfg(test)]
+fn path_kept() -> u64 {
     stage(|s| s.kept)
 }
 
@@ -2533,7 +2540,7 @@ mod tests {
             if cut.is_some() {
                 loom_clip_pop();
             }
-            (loom_path_kept(), again)
+            (path_kept(), again)
         };
         let frame = |draws: &dyn Fn() -> Vec<bool>| {
             begin(rect(-10., -10., 200., 200.), 1.);
@@ -2574,7 +2581,7 @@ mod tests {
         (1..20).for_each(|i| loom_path_line(i as f32, (i % 3) as f32));
         loom_path_fill(0xff0000ff, false);
         loom_path_stroke(0xff0000ff, 2., 1, 1);
-        assert_eq!(loom_path_kept(), 0);
+        assert_eq!(path_kept(), 0);
         assert!(end().items().is_empty());
         reset();
     }

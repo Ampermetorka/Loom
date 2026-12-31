@@ -144,7 +144,7 @@ fn wait(time: f64) -> f64 {
 extern "C" fn mark_again(part: u32, elapsed: f64) -> f64 {
     let (_, x, y) = MARKS.with_borrow(|marks| *marks.iter().find(|mark| mark.0 == part).unwrap());
     let time = LAST.get() + elapsed;
-    assert!(!loom_path_cycle(COLORS.as_slice().into(), time, EVERY));
+    assert!(!path_cycle_at(&COLORS, time, EVERY));
     mark(x, y, time);
     wait(time)
 }
@@ -167,7 +167,7 @@ fn wheel(x: f32, y: f32, time: f64, every: f64, colors: &[u32]) {
         loom_path_begin();
         loom_path_move(x + 7. * first as f32, y);
         loom_path_line(x + 7. * first as f32 + 3., y + 14.);
-        PLAYED.set(PLAYED.get() & loom_path_cycle(ring[first..][..colors.len()].into(), time, every));
+        PLAYED.set(PLAYED.get() & path_cycle_at(&ring[first..][..colors.len()], time, every));
         loom_path_stroke(ring[first + turn], 3.3, 1, 1);
     }
 }
@@ -413,7 +413,7 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_path_begin();
             loom_path_move(10., 10.);
             loom_path_line(30., 30.);
-            PLAYED.set(loom_path_cycle(COLORS.as_slice().into(), time, EVERY));
+            PLAYED.set(path_cycle_at(&COLORS, time, EVERY));
             let turn = (time / EVERY).floor().rem_euclid(COLORS.len() as f64) as usize;
             loom_path_stroke(COLORS[turn] & 0xffffff00 | 0x40, 3.3, 1, 1);
         }

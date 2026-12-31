@@ -326,7 +326,7 @@ mod tests {
         media::tests::exclusive,
         stage::{
             STAGE, begin, layer::{loom_fade_begin, loom_fade_end, loom_round_begin, loom_round_end}, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next,
-            loom_gradient, loom_gradient_stop, loom_path_again, loom_path_begin, loom_path_close, loom_path_cycle, loom_path_fill, loom_path_kept, loom_path_line, loom_path_move, loom_path_stroke, loom_quad, loom_shadow, part::{loom_part_begin, loom_part_end}, reset, soft::{loom_turn_begin, loom_turn_clip, loom_turn_depth, loom_turn_end},
+            loom_gradient, loom_gradient_stop, loom_path_again, loom_path_begin, loom_path_close, path_cycle_at, loom_path_fill, path_kept, loom_path_line, loom_path_move, loom_path_stroke, loom_quad, loom_shadow, part::{loom_part_begin, loom_part_end}, reset, soft::{loom_turn_begin, loom_turn_clip, loom_turn_depth, loom_turn_end},
         },
     };
 
@@ -384,7 +384,7 @@ mod tests {
             loom_path_begin();
             loom_path_move(20., y);
             loom_path_line(30., y + 10.);
-            assert!(loom_path_cycle([RED, BLUE].as_slice().into(), 0., 0.04));
+            assert!(path_cycle_at(&[RED, BLUE], 0., 0.04));
             loom_path_stroke(RED, 3., 1, 1);
             loom_round_end(0., 0., 100., height, 10., 10., 10., 10., false);
             assert_eq!(STAGE.with_borrow_mut(|s| s.end_cycles()).is_some(), is_held, "{y} of {height}");
@@ -530,7 +530,7 @@ mod tests {
                 loom_path_begin();
                 loom_path_move(80., y);
                 loom_path_line(90., y + 10.);
-                assert!(loom_path_cycle([RED, BLUE].as_slice().into(), 0., 0.04));
+                assert!(path_cycle_at(&[RED, BLUE], 0., 0.04));
                 loom_path_stroke(RED, 3., 1, 1);
                 quad(70., y, 40., 10., over);
             });
@@ -770,7 +770,7 @@ mod tests {
         start(1.);
         let points: Vec<_> = (0..64).map(|i| (10. + i as f32, 10. + (i % 7) as f32 * 5.)).collect();
         shape(&points, RED);
-        let kept = loom_path_kept();
+        let kept = path_kept();
         assert_ne!(kept, 0);
         assert!(loom_path_again(kept, RED));
         assert!(loom_fade_begin());

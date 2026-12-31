@@ -202,7 +202,7 @@ mod tests {
         loom_path_move(at + 2., at + 2.);
         loom_path_line(at + 12., at + 12.);
         let colors = [0xff0000ff, 0x00ff00ff, 0x0000ffff];
-        assert!(loom_path_cycle(colors.as_slice().into(), 0., 0.125));
+        assert!(path_cycle_at(&colors, 0., 0.125));
         loom_path_stroke(colors[0], 2., 1, 1);
     }
 

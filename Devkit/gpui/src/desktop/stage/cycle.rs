@@ -1,7 +1,6 @@
 use super::{Fill, Frame, Group, Item, Outline, Scene, Shape, Stage, Stop, damage, stage, visible_tail};
 use crate::desktop::{group::{self, Held}, panes, text::{Letters, ShownLines}, window::staged_at};
 use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, Hsla, IntoElement, Pixels, Render, StyleRefinement, Styled, Window, canvas, rgba};
-use safer_ffi::prelude::*;
 use std::{cell::{Cell, RefCell}, collections::VecDeque, ops::Range, rc::Rc, sync::Arc};
 
 const LONGEST: usize = 64;
@@ -1404,9 +1403,9 @@ impl Steps {
     }
 }
 
-#[ffi_export]
-pub fn loom_path_cycle(colors: c_slice::Ref<'_, u32>, time: f64, every: f64) -> bool {
-    cycle_path(&colors, time - staged_at(), every).is_some()
+#[cfg(all(test, feature = "capture"))]
+pub fn path_cycle_at(colors: &[u32], time: f64, every: f64) -> bool {
+    cycle_path(colors, time - staged_at(), every).is_some()
 }
 
 #[cfg(test)]
@@ -1470,7 +1469,7 @@ mod covers {
         loom_path_move(2., 2.);
         loom_path_line(12., 12.);
         let colors = [0xff0000ff, 0x00ff00ff, 0x0000ffff];
-        assert!(loom_path_cycle(colors.as_slice().into(), 0., 0.125));
+        assert!(path_cycle_at(&colors, 0., 0.125));
         loom_path_stroke(colors[0], 2., 1, 1);
     }
 
@@ -1496,7 +1495,7 @@ mod covers {
             loom_path_begin();
             loom_path_move(4., y);
             loom_path_line(14., y + 10.);
-            assert!(loom_path_cycle(colors.as_slice().into(), 0., 0.04));
+            assert!(path_cycle_at(&colors, 0., 0.04));
             loom_path_stroke(colors[0], 2., 1, 1);
             let scene = end();
             assert_eq!((scene.next_turn(), scene.next_look()), (None, None));
