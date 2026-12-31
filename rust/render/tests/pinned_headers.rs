@@ -171,24 +171,28 @@ impl<'a> Screen<'a> {
 
 #[test]
 fn next_header_pushes_the_previous_one_off() {
-    let bytes = compile(&LIST.replace("Rect()", "Rect().fill(.red)"));
-    let mut s = Screen::open(&bytes, &sections(12, 5));
-    assert_eq!(s.sticky(), (0..72).step_by(6).collect::<Vec<_>>());
-    assert_eq!(s.pin(), None);
-    s.check(&[
-        (100, Some((0, 100))),
-        (219, Some((0, 219))),
-        (235, Some((0, 220))),
-        (249, Some((0, 220))),
-        (251, Some((6, 1))),
-        (400, Some((6, 150))),
-        (0, None),
-    ]);
-    let mut kept = Default::default();
-    for (offset, name, y) in [(100., "row-0", 0.), (235., "row-0", -15.), (260., "row-100", 0.)] {
-        assert_eq!(s.drawn(&mut kept, offset).last(), Some(&(name.to_string(), y)), "{offset}");
+    let row = |height: u32, end: &str| format!(r#"Rect().fill(.red).fillWidth().frame(height: {height}){end}.id("row-\(item.id)")"#);
+    let branches = format!("state items = []\nScrollView {{ List(spacing: 0) {{ for item in items key item.id {{ if item.head {{ {} }} else {{ {} }} }} }} }}.fillWidth().fillHeight()", row(30, ".sticky()"), row(44, ""));
+    for source in [LIST.replace("Rect()", "Rect().fill(.red)"), branches] {
+        let bytes = compile(&source);
+        let mut s = Screen::open(&bytes, &sections(12, 5));
+        assert_eq!(s.sticky(), (0..72).step_by(6).collect::<Vec<_>>());
+        assert_eq!(s.pin(), None);
+        s.check(&[
+            (100, Some((0, 100))),
+            (219, Some((0, 219))),
+            (235, Some((0, 220))),
+            (249, Some((0, 220))),
+            (251, Some((6, 1))),
+            (400, Some((6, 150))),
+            (0, None),
+        ]);
+        let mut kept = Default::default();
+        for (offset, name, y) in [(100., "row-0", 0.), (235., "row-0", -15.), (260., "row-100", 0.)] {
+            assert_eq!(s.drawn(&mut kept, offset).last(), Some(&(name.to_string(), y)), "{offset}");
+        }
+        assert_eq!(s.drawn(&mut kept, 0.)[0], ("row-0".to_string(), 0.));
     }
-    assert_eq!(s.drawn(&mut kept, 0.)[0], ("row-0".to_string(), 0.));
 }
 
 #[test]
@@ -376,6 +380,19 @@ fn removing_rows_above_the_header_preserves_its_identity() {
     assert_eq!(s.offset(), 312.);
     assert_eq!(s.pin(), Some((4, 150.)));
     assert_eq!(s.identity(), header);
+}
+
+#[test]
+fn the_header_of_the_next_list_pushes_the_pinned_one() {
+    let source = include_str!("../../../Tests/Fixtures/row-pin-next-list.loom").replace("Rect()", "Rect().fill(.red)");
+    let bytes = compile(&format!("state items = []\n{source}"));
+    let mut s = Screen::open(&bytes, &[]);
+    let mut kept = Default::default();
+    for (offset, a, b, pin) in [(400., Some(0.), None, Some((0, 400.))), (780., Some(-20.), Some(20.), Some((0, 760.))), (900., None, Some(0.), None)] {
+        let drawn = s.drawn(&mut kept, offset);
+        let top = |id: &str| drawn.iter().find(|(name, _)| name == id).map(|&(_, y)| y);
+        assert_eq!((top("a0"), top("b0"), s.pin()), (a, b, pin), "{offset}");
+    }
 }
 
 #[test]

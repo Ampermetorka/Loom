@@ -1,5 +1,5 @@
 use super::stage::{Stage, ease, eased, near, numbers, within};
-use loom_runtime::session::{Input, Input::List};
+use loom_runtime::session::{Input, Input::{Bool, Double, Int, List, Null, Text}};
 use std::collections::BTreeMap;
 
 const ROWS: &str = "List(spacing: 0)";
@@ -258,6 +258,41 @@ fn a_pinned_header_stays_during_the_slide() {
 }
 
 #[test]
+fn a_pinned_header_and_its_row_stand_still_when_a_row_comes_below_them() {
+    let rows: Vec<_> = (0..12).flat_map(|section| (0..6).map(move |row| section * 100 + row)).collect();
+    let grown = numbers(rows[..4].iter().copied().chain([50]).chain(rows[4..].iter().copied()));
+    let head = |height: u32, end: &str| format!(r#"Image("h\(item)").frame(width: 20, height: {height}){end}"#);
+    let row = r#"Image("b\(item)").frame(width: 20, height: 44)"#;
+    for (view, is_mixed) in [
+        (format!("if item % 100 == 0 {{ {} }} else {{ {row} }}", head(30, ".sticky()")), false),
+        (format!("if item % 100 == 0 {{ {} }}\n{row}", head(30, ".sticky()")), true),
+    ] {
+        for offset in [50., 100.] {
+            let mut stage = Stage::open(&format!(r#"meta structuralAnimation = 1
+                state items = {rows:?}
+                ScrollView {{ List(spacing: 0) {{ for item in items key item {{ {view} }} }} }}.fillWidth().fillHeight().id("scroll")"#));
+            stage.size = [400., 600.];
+            stage.draw(0., &[]);
+            stage.scroll("scroll", offset);
+            stage.draw(0.5, &[]);
+            let start = if is_mixed { 250. } else { 206. } - offset;
+            for (time, items, moved) in [(0.6, None, 0.), (1., Some(&grown[..]), 0.), (1.5, None, 44. * eased(0.5)), (2., None, 44.)] {
+                match items {
+                    Some(items) => stage.draw(time, &[("items", List(items))]),
+                    None => stage.draw(time, &[]),
+                };
+                let art = stage.art();
+                assert_eq!(art.last().map(|picture| (picture.name.as_str(), picture.frame.y)), Some(("h0", 0.)), "{time}");
+                let top = |name: &str| art.iter().find(|picture| picture.name == name).map(|picture| picture.frame.y);
+                assert_eq!(top("b0"), is_mixed.then_some(30. - offset), "{time}");
+                within(top("b5").unwrap(), start + moved, 0.02);
+                assert_eq!(stage.offset("scroll"), offset);
+            }
+        }
+    }
+}
+
+#[test]
 fn views_of_a_horizontal_list_slide() {
     for (name, count, offset, held) in [("12", 30, 200., 11), ("2", 30, 0., 0), ("2", 5, 0., 0)] {
         let mut stage = Stage::open(&format!(r#"meta structuralAnimation = 1
@@ -270,7 +305,10 @@ fn views_of_a_horizontal_list_slide() {
         assert_eq!(stage.pictures()[name].x, 20.);
         stage.draw(1., &[("items", List(&numbers(grown.iter().copied())))]);
         assert_eq!(stage.pictures()[name].x, 20.);
+        let alpha = |stage: &Stage| stage.art().iter().find(|picture| picture.name == "91").map(|picture| picture.alpha);
+        assert_eq!(alpha(&stage), None);
         stage.draw(1.5, &[]);
+        within(alpha(&stage).unwrap(), eased(0.5), 0.001);
         near(stage.pictures()[name].x, 20. + 40. * eased(0.5));
         stage.draw(2., &[]);
         assert_eq!(stage.pictures()[name].x, 60.);
@@ -278,6 +316,44 @@ fn views_of_a_horizontal_list_slide() {
             for time in [3., 3.5, 4.] {
                 stage.draw(time, &[("items", List(&items(&[&[93, 94], &grown], [])))]);
                 assert_eq!(stage.pictures()[name].x, 60., "{time}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scrolled_strip_keeps_its_columns_when_others_arrive() {
+    for right_to_left in [false, true] {
+        for (pull, from, to) in [(None, 0, 100), (Some(30.), 0, 100), (Some(30.), 10, 110)] {
+            let mut stage = Stage::open(&format!(r#"meta structuralAnimation = 1
+                state items = {:?}
+                ScrollView(.horizontal) {{ List(.horizontal, spacing: 4) {{ for item in items key item {{ Image("\(item)").frame(width: 60, height: 80) }} }} }}.frame(width: 400, height: 80).id("scroll")"#, (10..100).collect::<Vec<_>>()));
+            stage.size = [400., 80.];
+            stage.right_to_left = right_to_left;
+            stage.draw(0., &[]);
+            let furthest = 90. * 64. - 4. - 400.;
+            let along = |distance: f64| if right_to_left { furthest - distance } else { distance };
+            stage.scroll("scroll", along(if pull.is_some() { furthest } else { 1_290. }));
+            stage.draw(0.5, &[]);
+            if let Some(pull) = pull {
+                let at = stage.instance("scroll") as usize;
+                let node = stage.page(|live| live.page.session().instances()[at].node.0);
+                let x = along(furthest + pull);
+                let told = [Int(node.into()), Int(stage.identity("scroll") as i64), Double(x), Double(0.), Int(0), Int(0), Double(0.), Double(f64::NAN), Bool(true), Bool(false)];
+                let options = [Bool(true), Bool(false), Bool(false), Int(250), Int(16384), Int(64), Bool(true), List(&[])];
+                stage.ask(&[Text("place"), List(&stage.surface()), List(&options), List(&[List(&told)]), List(&[]), Bool(true), Int(0), Null]);
+                stage.draw(0.6, &[]);
+                assert_eq!(stage.offset("scroll"), x);
+            }
+            let shown = |stage: &Stage| -> BTreeMap<String, f64> { stage.pictures().into_iter().map(|(name, frame)| (name, frame.x)).filter(|&(_, x)| x > -59. && x < 400.).collect() };
+            let before = shown(&stage);
+            assert!(before.len() > 5);
+            for time in [1., 1.5, 2.] {
+                stage.draw(time, &[("items", List(&numbers(from..to)))]);
+                let after = shown(&stage);
+                for (name, x) in &before {
+                    within(after[name], *x, 0.01);
+                }
             }
         }
     }

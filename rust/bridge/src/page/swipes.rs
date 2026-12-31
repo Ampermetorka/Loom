@@ -454,6 +454,23 @@ mod tests {
     }
 
     #[test]
+    fn a_row_with_an_edge_starts_a_swipe_only_at_its_sides() {
+        for (edge, x, is_active) in [(", edge: 60", 200., false), (", edge: 60", 380., true), ("", 200., true)] {
+            let mut stage = Stage::open(&format!(r##"
+                ScrollView {{ List(spacing: 0) {{ for i in range(12) {{
+                    Rect().fill(.card).frame(height: 60).fillWidth()
+                        .reveal(leading: [["id": "read", "title": "Read", "color": "#8e8e93"]], trailing: [["id": "pin", "title": "Pin", "color": "#34c759"]]{edge}) {{ emit("reveal", i, action) }}
+                }} }} }}.fillWidth().fillHeight()
+            "##));
+            stage.size = [400., 330.];
+            stage.draw(0., &[]);
+            let mut row = Row(stage);
+            row.pull([x, 100.], -60., false);
+            assert_eq!(query(row.0.id, &[Text("openRow")]).unwrap().first().is_some_and(|flags| flags & 2 != 0), is_active, "{edge} {x}");
+        }
+    }
+
+    #[test]
     fn a_wheel_swipe_opens_the_row_and_its_momentum_is_swallowed() {
         let mut row = Row::open();
         assert_eq!(row.shown(), 0);

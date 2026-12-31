@@ -4,9 +4,11 @@ use crate::{
 };
 use loom_compiler::Value;
 use loom_runtime::{
-    layout::tree::Kind,
+    layout::{rows::known, tree::{Kind, NIL}},
+    model,
     session::{Input, ListOp},
 };
+use std::ops::RangeInclusive;
 
 const MESSAGES: &str = "state messages = []
 ScrollView { List(spacing: 2) { for m in messages key m.id { Text(m.text).id(str(m.id)) } } }.id(\"chat\")";
@@ -497,4 +499,284 @@ ScrollView { List { for entry in messages { Text(entry.key) }.rowHeight(entry.va
     let entry = |height: i64| record([("height", height.into())]);
     view.change("messages", record([("a", entry(50)), ("b", entry(30))]));
     assert_eq!(view.facts().heights, [50., 30.]);
+}
+
+fn tall(key: i64) -> f64 {
+    (30 + (key * 37) % 90) as f64
+}
+
+fn told(is_told: bool, keys: RangeInclusive<i64>) -> View {
+    let source = "state rows = []
+ScrollView(anchor: .bottom) { List(spacing: 0) { for row in rows key row.k { Rect().frame(height: row.h).fillWidth() } } }";
+    let mut view = View::new(source, &[], Opening { size: [300., 400.], ..CHAT });
+    tell(&mut view, is_told, keys);
+    view
+}
+
+fn tell(view: &mut View, is_told: bool, keys: RangeInclusive<i64>) {
+    let node = view.session().instances()[view.lists()[0]].node.0;
+    view.heights = if is_told { vec![(node, keys.clone().map(tall).collect())] } else { vec![] };
+    view.change("rows", list(keys.map(|key| record([("k", key.into()), ("h", tall(key).into())]))));
+}
+
+fn stands_exactly(view: &View, keys: RangeInclusive<i64>) -> f64 {
+    let total = keys.clone().map(tall).sum();
+    let offsets: Vec<_> = keys.clone().map(|key| (*keys.start()..key).map(tall).sum::<f64>()).collect();
+    assert_eq!(view.geometry().offsets, offsets);
+    assert_eq!(view.tree().content(view.first(Kind::Scroll)).height, total);
+    total
+}
+
+#[test]
+fn heights_told_by_the_host_place_every_row_before_it_is_built() {
+    let mut view = told(true, 1..=400);
+    let scroll = view.first(Kind::Scroll);
+    let total = stands_exactly(&view, 1..=400);
+    assert!(view.rows(0).len() < 100);
+    let mut offset = total - 400.;
+    assert_eq!(view.offset(scroll)[1], offset);
+    while offset > 0. {
+        offset = (offset - 45.).max(0.);
+        view.scroll(scroll, [0., offset], false);
+        assert_eq!(view.offset(scroll)[1], offset);
+        assert_eq!(view.tree().content(scroll).height, total);
+    }
+    let unknown = told(false, 1..=400);
+    assert_ne!(unknown.tree().content(unknown.first(Kind::Scroll)).height, total);
+}
+
+#[test]
+fn heights_told_with_an_edit_place_the_rows_it_adds() {
+    let mut view = told(true, 101..=400);
+    tell(&mut view, true, 1..=400);
+    stands_exactly(&view, 1..=400);
+    tell(&mut view, true, 1..=401);
+    let total = stands_exactly(&view, 1..=401);
+    assert_eq!(view.offset(view.first(Kind::Scroll))[1], total - 400.);
+}
+
+const COLUMNS: &str = "state items = []
+ScrollView(.horizontal) { List(.horizontal, spacing: 4) { for item in items key item.id { Rect().frame(width: item.w).fillHeight().id(str(item.id)) } } }.frame(width: 400, height: 80)";
+
+fn columns(count: i64, width: fn(i64) -> i64, right_to_left: bool) -> (View, u32) {
+    let items = list((0..count).map(|id| record([("id", id.into()), ("w", width(id).into())])));
+    let view = View::new(COLUMNS, &[("items", items)], Opening { size: [400., 80.], right_to_left, ..CHAT });
+    let strip = view.first(Kind::HScroll);
+    (view, strip)
+}
+
+fn move_by(view: &mut View, strip: u32, distance: f64) {
+    let furthest = view.tree().content(strip).width - 400.;
+    view.scroll(strip, [(view.offset(strip)[0] + distance).clamp(0., furthest), 0.], false);
+}
+
+fn uneven_columns(id: i64) -> i64 {
+    if id % 3 == 0 { 120 } else { 40 }
+}
+
+#[test]
+fn a_long_strip_builds_the_columns_in_view_and_releases_the_others() {
+    let (mut view, strip) = columns(10_000, |_| 60, false);
+    assert_eq!(view.geometry().offsets.len(), 10_000);
+    assert!(view.rows(0).len() < 40);
+    assert_eq!(view.geometry().offsets[1], 64.);
+    assert_eq!(view.tree().content(strip).width, 639_996.);
+    assert_eq!(view.frame(view.named("2")), [128., 0., 60., 80.]);
+    move_by(&mut view, strip, 320_000.);
+    for _ in 0..20 {
+        move_by(&mut view, strip, 1.);
+    }
+    let rows = view.rows(0);
+    assert!(rows.contains(&5_002) && !rows.contains(&3) && rows.len() < 60);
+    assert_eq!(view.offset(strip)[0], 320_020.);
+    assert_eq!(view.visible(strip)["5002"], [108., 0., 60., 80.]);
+}
+
+#[test]
+fn a_strip_of_uneven_columns_shows_each_with_its_own_width() {
+    let (mut view, strip) = columns(2_000, uneven_columns, false);
+    move_by(&mut view, strip, 20_000.);
+    for _ in 0..5 {
+        move_by(&mut view, strip, 1.);
+    }
+    let shown = view.visible(strip);
+    assert!(shown.len() > 3 && shown.values().any(|frame| frame[0] <= 0.));
+    for (id, frame) in shown {
+        assert_eq!(frame[2], uneven_columns(id.parse().unwrap()) as f64, "{id}");
+    }
+}
+
+#[test]
+fn columns_from_right_to_left_stay_in_place_while_others_are_measured() {
+    let (mut view, strip) = columns(2_000, uneven_columns, true);
+    let mut check = |view: &mut View, distance: f64| {
+        let before = view.visible(strip);
+        let (id, frame) = before.iter().find(|(_, frame)| (100. ..250.).contains(&frame[0])).unwrap();
+        move_by(view, strip, distance);
+        assert!((view.visible(strip)[id][0] - (frame[0] - distance)).abs() <= 0.5, "{id}");
+        let (width, offsets) = (view.tree().content(strip).width, &view.geometry().offsets);
+        for row in view.rows(0) {
+            let [x, _, own, _] = view.frame(view.named(&row.to_string()));
+            assert!((x + own - (width - offsets[row as usize])).abs() <= 0.5, "{row}");
+        }
+    };
+    for _ in 0..10 {
+        check(&mut view, -50.);
+    }
+    move_by(&mut view, strip, -20_000.);
+    move_by(&mut view, strip, -1.);
+    for _ in 0..20 {
+        check(&mut view, 50.);
+    }
+}
+
+fn even(height: i64, count: i64) -> View {
+    let source = format!("state rows = range({count})\nScrollView {{ List(spacing: 0) {{ for row in rows key row {{ Rect().frame(height: {height}).fillWidth() }} }} }}");
+    View::new(&source, &[], Opening { size: [300., 800.], ..CHAT })
+}
+
+#[test]
+fn a_new_list_builds_the_rows_its_first_ones_ask_for() {
+    let view = even(200, 200);
+    let rows = view.rows(0);
+    assert!(rows[0] == 0 && (4..=7).contains(&rows.len()), "{rows:?}");
+    assert_eq!((view.geometry().estimate, view.geometry().offsets[5]), (200., 1_000.));
+    let rows = even(30, 400).rows(0);
+    assert!(rows.len() * 30 >= 800);
+    assert_eq!(rows, (0..rows.len() as u32).collect::<Vec<_>>());
+}
+
+struct SplitMix(u64);
+
+impl SplitMix {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % bound as u64) as usize
+    }
+}
+
+type Sized = (i64, i64);
+
+fn sized(rows: &[Sized]) -> Value {
+    list(rows.iter().map(|&(id, height)| record([("id", id.into()), ("h", height.into())])))
+}
+
+fn listed(rows: &[Sized], spacing: i64, key: &str) -> View {
+    let source = format!("state items = []\nScrollView {{ List(spacing: {spacing}) {{ for item, i in items key {key} {{ Rect().frame(height: item.h).fillWidth().id(\"\\(item.id) at \\(i)\") }} }} }}");
+    View::new(&source, &[("items", sized(rows))], Opening { size: [400., 600.], ..CHAT })
+}
+
+#[track_caller]
+fn stands_in_order(view: &View, rows: &[Sized], spacing: i64, key: impl Fn(usize) -> i64, context: &str) {
+    let (state, tree) = (view.geometry(), view.tree());
+    assert_eq!([state.elements.len(), state.offsets.len(), state.heights.len()], [rows.len(); 3], "{context}");
+    let list = view.lists()[0] as u32;
+    let instances = view.session().instances();
+    let mut built = vec![];
+    for row in instances.iter().filter(|item| item.parent == Some(list)) {
+        let index = row.row_index.unwrap() as usize;
+        assert_eq!(row.row_key, Some(model::Value::Int(key(index))), "{context}");
+        let view = view.named(&format!("{} at {index}", rows[index].0));
+        assert_eq!([state.heights[index], tree.n(view).frame.height], [rows[index].1 as f64; 2], "{context} {index}");
+        assert_eq!(tree.n(view).frame.y, state.offsets[index], "{context} {index}");
+        built.push(state.elements[index]);
+    }
+    assert_eq!(built, state.elements.iter().copied().filter(|&row| row != NIL).collect::<Vec<_>>(), "{context}");
+    assert_eq!(built.is_empty(), rows.is_empty(), "{context}");
+    let mut y = 0.;
+    for (index, (&offset, &height)) in state.offsets.iter().zip(&state.heights).enumerate() {
+        assert!((offset - y).abs() <= 0.01, "{context} {index}: {offset} is not {y}");
+        y += known(height, state.estimate) + if index + 1 < rows.len() { spacing as f64 } else { 0. };
+    }
+    assert!((state.total - y).abs() <= 0.01, "{context}: {} is not {y}", state.total);
+}
+
+#[test]
+fn random_edits_keep_the_rows_offsets_and_heights_of_a_list_in_order() {
+    for spacing in [0, 3] {
+        let mut random = SplitMix(17 + spacing as u64);
+        let mut rows: Vec<Sized> = (0..400).map(|id| (id, [22, 44, 44, 66][id as usize % 4])).collect();
+        let mut view = listed(&rows, spacing, "item.id");
+        let mut next = 10_000;
+        for step in 0..160 {
+            let (kind, count) = (random.below(9), rows.len());
+            match kind {
+                0 if count > 0 => drop(rows.remove(random.below(count))),
+                1 => {
+                    let (added, at) = (random.below(4) as i64 + 1, random.below(count + 1));
+                    rows.splice(at..at, (next + 1..=next + added).map(|id| (id, [22, 44, 88][id as usize % 3])));
+                    next += added;
+                }
+                2 if count > 0 => {
+                    let row = &mut rows[random.below(count)];
+                    row.1 = if row.1 == 44 { 88 } else { 44 };
+                }
+                3 if count > 2 => {
+                    let (from, to) = (random.below(count), random.below(count - 1));
+                    let row = rows.remove(from);
+                    rows.insert(to, row);
+                }
+                4 if count > 10 => {
+                    let (to, from) = (random.below(count / 2), count / 2 + random.below(count / 2));
+                    rows.remove(from);
+                    next += 1;
+                    rows.insert(to, (next, 44));
+                }
+                5 => {
+                    let scroll = view.first(Kind::Scroll);
+                    let y = view.offset(scroll)[1] + random.below(4_000) as f64 - 1_500.;
+                    view.scroll_to(y.clamp(0., view.furthest(scroll)));
+                    continue;
+                }
+                6 if count > 0 => {
+                    let from = random.below(count);
+                    rows.drain(from..count.min(from + random.below(30) + 1));
+                }
+                7 => {
+                    next += 1;
+                    rows.push((next, 44));
+                }
+                _ => {
+                    next += 1;
+                    rows.insert(0, (next, 22));
+                }
+            }
+            view.change("items", sized(&rows));
+            stands_in_order(&view, &rows, spacing, |at| rows[at].0, &format!("spacing {spacing} step {step} kind {kind}"));
+            if rows.is_empty() {
+                rows = vec![(1, 44)];
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_put_in_front_moves_the_index_that_the_other_rows_read() {
+    let mut rows: Vec<Sized> = (0..30).map(|id| (id, 44)).collect();
+    let mut view = listed(&rows, 0, "item.id");
+    rows.insert(2, (500, 44));
+    view.change("items", sized(&rows));
+    stands_in_order(&view, &rows, 0, |at| rows[at].0, "by id");
+
+    let mut rows: Vec<Sized> = (0..40).map(|id| (id, 44)).collect();
+    let mut view = listed(&rows, 0, "i");
+    rows.insert(1, (99, 88));
+    view.change("items", sized(&rows));
+    stands_in_order(&view, &rows, 0, |at| at as i64, "by index");
+}
+
+#[test]
+fn edits_of_a_long_list_measure_only_the_rows_in_view() {
+    let mut rows: Vec<Sized> = (0..10_000).map(|id| (id, 44)).collect();
+    let mut view = listed(&rows, 0, "item.id");
+    rows.insert(3, (-1, 44));
+    rows.remove(600);
+    rows[5].1 = 88;
+    let measures = view.measures();
+    view.change("items", sized(&rows));
+    assert_eq!(view.geometry().offsets[9_998], 9_998. * 44. + 44.);
+    assert!(view.measures() - measures < 200, "{}", view.measures() - measures);
 }

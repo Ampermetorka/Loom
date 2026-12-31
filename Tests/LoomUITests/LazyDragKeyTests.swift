@@ -53,17 +53,4 @@ final class LazyDragKeyTests: LoomUITestCase {
         XCTAssertEqual(list(view, "pressUps"), [.int(1)])
         XCTAssertEqual(view.runtime.value(of: "pressDowns")?.asInt, 1)
     }
-
-    func testTheOriginalHandlerFinishesWhenTheKeyIsGone() throws {
-        let view = try makeView()
-        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 20, y: 20)))
-        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 40, y: 20)))
-        view.runtime.set("items", .list((1..<300).map { .record(["id": .int($0), "v": .int(1)]) }))
-        view.updateNow()
-        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 60, y: 20)))
-        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 60, y: 20)))
-        XCTAssertEqual(list(view, "moves"), [.int(0), .int(0)])
-        XCTAssertEqual(list(view, "ends").count, 1)
-        XCTAssertEqual(list(view, "pressUps"), [.int(0)])
-    }
 }

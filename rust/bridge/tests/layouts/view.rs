@@ -129,6 +129,7 @@ pub struct View {
     pub surface: Surface,
     pub pass_limit: Option<[usize; 2]>,
     pub holds_hidden_pages: bool,
+    pub heights: Vec<(u32, Vec<f64>)>,
     told: Vec<(u32, Option<u64>, [f64; 6], bool, bool)>,
 }
 
@@ -150,7 +151,7 @@ impl View {
         let page = Page::prepare_hosted(
             &bytes, Trust::App, &state, None, bindings, environment, surface, opening.insets, vec![], wallpaper, true, true, false, LoopPause::FollowWindow, &mut letters,
         );
-        let mut view = Self { page: page.unwrap(), size: opening.size, letters, surface, pass_limit: opening.pass_limit, holds_hidden_pages: opening.holds_hidden_pages, told: vec![] };
+        let mut view = Self { page: page.unwrap(), size: opening.size, letters, surface, pass_limit: opening.pass_limit, holds_hidden_pages: opening.holds_hidden_pages, heights: vec![], told: vec![] };
         view.layout();
         view
     }
@@ -164,7 +165,7 @@ impl View {
         let [least_pass_limit, measures_per_view] = self.pass_limit.unwrap_or([16_384, 64]);
         let options = HostPlacement {
             curve: None,
-            heights: vec![],
+            heights: self.heights.clone(),
             holds_hidden_pages: self.holds_hidden_pages,
             resize: false,
             reflow: false,

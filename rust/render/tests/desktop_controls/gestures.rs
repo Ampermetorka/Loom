@@ -1,5 +1,5 @@
 use crate::{
-    desktop_input::{Screen, at},
+    desktop_input::{Host, Screen, at},
     pointer::surface,
 };
 use loom_runtime::{
@@ -10,7 +10,7 @@ use loom_runtime::{
         wheel::Phase,
     },
     model::{Frame, Value},
-    page::Surface,
+    page::{Scroll, Surface},
     session::Input,
 };
 
@@ -145,13 +145,15 @@ fn a_drag_and_a_press_follow_their_row_of_a_long_grid() {
     let mut view = Screen::open(r#"
         state items = map(range(0, 300), i => ["id": i, "v": i])
         state log = []
+        state ends = []
+        state presses = 0
         state released = -1
         ScrollView {
             LazyGrid(columns: 3, spacing: 2, cellHeight: 60) {
                 for it in items key it.id {
                     Rect().fillWidth().frame(height: 60)
-                        .onPress { if !pressed { released = it.v } }
-                        .onDrag { log = log + [it.v] }
+                        .onPress { if pressed { presses += 1 } else { released = it.v } }
+                        .onDrag { log = log + [it.v]; if ended { ends = ends + [[it.v, dx, dy]] } }
                 }
             }
         }
@@ -160,31 +162,49 @@ fn a_drag_and_a_press_follow_their_row_of_a_long_grid() {
     assert!(view.press_handler(start));
     view.begin_drag(start);
     assert!(view.drags_to(at(40., 20.), 0));
+    let first = |view: &Screen| view.page.session().instances().iter().find(|row| row.row_key == Some(Value::Int(0))).map(|row| row.identity);
+    let held = first(&view).unwrap();
+    for distance in [5_000., -5_000.] {
+        view.page.step(&[], &[Scroll { instance: view.page.scroll_instance(None).unwrap(), distance }], view.surface, &mut Host).unwrap();
+        view.frame();
+        assert_eq!(first(&view), Some(held));
+    }
     let fields: Vec<_> = (0..300).map(|i| [("id", Input::Int(i)), ("v", Input::Int(i + 1000))]).collect();
     let items: Vec<_> = fields.iter().map(|fields| Input::Record(fields)).collect();
     view.set("items", Input::List(&items));
     assert!(view.drags_to(at(60., 30.), 0));
-    assert!(view.drops_at(at(60., 30.), 0));
+    assert!(view.drags_to(at(80., 40.), 0));
+    assert!(view.drops_at(at(80., 40.), 0));
     assert_eq!(view.value("released"), Value::Int(-1));
-    view.changes_after(Touch::PressHandlerEnd { point: Some(at(60., 30.)) });
-    assert_eq!(view.items("log"), [0, 1000, 1000].map(Value::Int));
-    assert_eq!(view.value("released"), Value::Int(1000));
+    view.changes_after(Touch::PressHandlerEnd { point: Some(at(80., 40.)) });
+    assert_eq!(view.items("log"), [0, 1000, 1000, 1000].map(Value::Int));
+    assert_eq!(view.rows("ends"), [[Value::Int(1000), Value::Double(60.), Value::Double(20.)]]);
+    assert_eq!([view.value("presses"), view.value("released")], [1, 1000].map(Value::Int));
 }
 
 #[test]
 fn a_drag_finishes_on_its_own_row_when_the_key_is_gone() {
     let mut view = Screen::open(r#"
-        state items = [1, 2, 3]
+        state items = [["id": 1, "v": 1], ["id": 2, "v": 2], ["id": 3, "v": 3]]
         state log = []
+        state released = []
         ScrollView {
-            List(spacing: 0) { for it in items key it { Rect().fillWidth().frame(height: 40).onDrag { log = log + [it] } } }
+            List(spacing: 0) { for it in items key it.id { Rect().fillWidth().frame(height: 40)
+                .onPress { if !pressed { released = released + [it.v] } }
+                .onDrag { log = log + [it.v] }
+            } }
         }
     "#, surface(400., 300.));
+    assert!(view.press_handler(at(20., 60.)));
     view.begin_drag(at(20., 60.));
     assert!(view.drags_to(at(40., 60.), 0));
-    view.set("items", Input::List(&[Input::Int(1), Input::Int(3)]));
+    let left = [1, 3].map(|id| [("id", Input::Int(id)), ("v", Input::Int(9))]);
+    view.set("items", Input::List(&left.each_ref().map(|row| Input::Record(row))));
+    assert!(view.drags_to(at(60., 60.), 0));
     assert!(view.drops_at(at(60., 60.), 0));
-    assert_eq!(view.items("log"), [2, 2].map(Value::Int));
+    view.changes_after(Touch::PressHandlerEnd { point: Some(at(60., 60.)) });
+    assert_eq!(view.items("log"), [2, 2, 2].map(Value::Int));
+    assert_eq!(view.items("released"), [Value::Int(2)]);
 }
 
 #[test]

@@ -4801,6 +4801,8 @@ mod structural_updates;
 #[cfg(test)]
 mod sliding_rows;
 #[cfg(test)]
+mod list_window_tests;
+#[cfg(test)]
 mod split_frames;
 #[cfg(test)]
 mod confetti_and_letters;

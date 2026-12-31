@@ -9,10 +9,9 @@ final class PagerRevealEdgeTests: PagerSwipeTestCase {
         "a swipe over a reveal row inside a Pager reveals it as before when the row has no edge: option",
         "with edge: n the row claims a horizontal swipe only within n points of its leading or trailing side, and the pager takes a swipe that starts farther in",
         "while a row with edge: is open the pager does not page",
-        "outside a Pager edge: still limits where a swipe starts the reveal",
     ]
 
-    private func source(edge: String, pager: Bool = true) -> String {
+    private func source(edge: String) -> String {
         let list = """
         ScrollView {
             List(spacing: 0) {
@@ -23,7 +22,6 @@ final class PagerRevealEdgeTests: PagerSwipeTestCase {
             }
         }.fillWidth().fillHeight()
         """
-        guard pager else { return "state page = 0\n" + list }
         return """
         state page = 0
         Pager(selection: $page) {
@@ -78,17 +76,5 @@ final class PagerRevealEdgeTests: PagerSwipeTestCase {
         XCTAssertTrue(view.isRevealOpen || view.isRevealActive)
         swipe(view, at: CGPoint(x: 200, y: 250))
         XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 0)
-    }
-
-    func testOutsideAPagerEdgeStillLimitsWhereTheRevealStarts() throws {
-        let view = try make(source(edge: ", edge: 60", pager: false))
-        swipe(view, at: middle, finish: false)
-        XCTAssertFalse(view.isRevealActive)
-        let edge = try make(source(edge: ", edge: 60", pager: false))
-        swipe(edge, at: nearTrailing, finish: false)
-        XCTAssertTrue(edge.isRevealActive)
-        let plain = try make(source(edge: "", pager: false))
-        swipe(plain, at: middle, finish: false)
-        XCTAssertTrue(plain.isRevealActive)
     }
 }
