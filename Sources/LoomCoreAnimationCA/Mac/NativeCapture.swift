@@ -93,7 +93,7 @@ package final class LoomGlassHostView: NSView {
 
 package extension NSView {
     func prepareGlassLayer() -> CALayer? {
-        if #available(macOS 14.0, *) { clipsToBounds = false }
+        clipsToBounds = false
         wantsLayer = true
         layer?.masksToBounds = false
         layerContentsRedrawPolicy = .never

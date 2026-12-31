@@ -63,9 +63,7 @@ public final class LoomAttributedText: LoomPlatformView {
         #else
         wantsLayer = true
         layer?.masksToBounds = false
-        if #available(macOS 14.0, *) {
-            clipsToBounds = false
-        }
+        clipsToBounds = false
         #endif
     }
 

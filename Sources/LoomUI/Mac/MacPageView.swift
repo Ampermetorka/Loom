@@ -117,6 +117,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.hostedLayers = layers
         super.init(frame: frame)
         _ = (LoomView.installScrollLibrary, LoomView.installEffectsLibrary)
+        clipsToBounds = false
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         for plane in planes {

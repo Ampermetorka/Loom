@@ -305,7 +305,7 @@ package extension NSView {
         frame = host.bounds
         autoresizingMask = [.width, .height]
         host.addSubview(self)
-        if drawsOutsideFrame, #available(macOS 14.0, *) {
+        if drawsOutsideFrame {
             host.clipsToBounds = false
             clipsToBounds = false
         }

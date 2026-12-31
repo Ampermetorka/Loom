@@ -15,7 +15,7 @@ final class LoomGlassTier {
     init(_ group: LoomHostedGlassGroup, spacing: CGFloat) {
         self.group = group
         self.spacing = spacing
-        if #available(macOS 14.0, *) { host.clipsToBounds = false }
+        host.clipsToBounds = false
         host.wantsLayer = true
         host.layer?.masksToBounds = false
         host.layerContentsRedrawPolicy = .never

@@ -137,7 +137,7 @@ public final class LoomMenuPanel: LoomPresentationSlot {
             if #available(macOS 10.15, *) { sub?.cornerCurve = .continuous }
         }
         layer.masksToBounds = false
-        if #available(macOS 14.0, *) { view.clipsToBounds = false }
+        view.clipsToBounds = false
         if effect is NSVisualEffectView { effect?.layer?.masksToBounds = true }
         if contentHost == nil {
             for sub in [fill.layer, content.layer] + edges { sub?.masksToBounds = true }
