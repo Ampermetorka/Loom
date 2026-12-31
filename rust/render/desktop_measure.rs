@@ -44,7 +44,11 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
     }
     let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
     measuring(|paragraphs, theme| {
-        requested(session, instance, props, text, spans, place(width), |request| {
+        requested(session, instance, props, text, spans, place(width), |mut request| {
+            let empty = request.text.is_empty();
+            if empty && super::desktop_text::kerning(&request) != 0. {
+                request.text.push('\u{200b}');
+            }
             let unknown = |_: &str, _: &str| Err(super::Error::Resource);
             let laid = desktop_rows::lay(paragraphs, Flow::Page, &request, theme, None, |_| Err(super::Error::Resource), unknown);
             let laid = laid.ok()?;
@@ -57,7 +61,7 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
                     height: laid.rows.len().max(1) as f64 * laid.grid.advance(),
                 }
             };
-            let shape = shape(&laid, &request.text);
+            let shape = shape(&laid, if empty { "" } else { &request.text });
             Some(PageText { size, broke: shape.broke.filter(|_| laid.indent.width() == 0.), baseline: shape.baseline })
         })
         .ok()?

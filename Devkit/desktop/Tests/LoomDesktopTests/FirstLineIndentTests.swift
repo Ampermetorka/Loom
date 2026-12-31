@@ -131,11 +131,15 @@ final class FirstLineIndentTests: DesktopTextTestCase {
             Text("لايستطيعالإنسانأنيعيشبلاهواء ولا ماء").id("joined")
             Text("السلام عليكم ورحمة الله وبركاته").lineBreak(.balance).id("balanced")
             Text("🙂\\n🙂🙂\\n").id("emoji")
+            Text("").kerning(0.5).id("empty")
+            Text("مرحبا\\tبكم في بيتنا").firstLineIndent(9).id("tab")
+            Text("أهلا\\tبكم في المنزل").kerning(0.5).id("kerned")
+            Text("a\u{a0}b\u{200b}c").lineBreak(.balance).id("spaces")
         }
         """
-        for room: CGFloat in [16, 28, 42, 65, 115] {
+        for room: CGFloat in [10, 15, 16, 23, 28, 34, 42, 65, 115] {
             let screen = try open(source, size: CGSize(width: room, height: 2000))
-            for name in ["joined", "balanced", "emoji"] {
+            for name in ["joined", "balanced", "emoji", "empty", "tab", "kerned", "spaces"] {
                 let label = try XCTUnwrap(screen.element(withId: name))
                 let block = screen.type.block(label, width: room)
                 XCTAssertEqual(label.frame.size, block.size, "\(name) at \(room)")

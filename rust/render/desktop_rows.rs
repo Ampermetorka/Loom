@@ -1,6 +1,6 @@
 use super::{Error, TableRange, desktop_field, resources};
 use loom_render::{runtime::Size, text::TextPress};
-use loom_render::text::line_fit::{self, Cluster as MeasuredCluster, advance, next};
+use loom_render::text::line_fit::{self, Cluster as MeasuredCluster, advance, held, next};
 use resources::{Face, Paragraphs, Row, Span};
 use std::{
     borrow::Cow,
@@ -104,6 +104,7 @@ impl Cluster {
 }
 
 impl MeasuredCluster for Cluster {
+    fn position(self, index: usize) -> isize { index as isize }
     fn width(self) -> f64 { self.advance }
 
     #[inline(always)]
@@ -387,8 +388,8 @@ fn resolved(cs: &[Cluster], start: usize) -> Cow<'_, [Cluster]> {
     Cow::Owned(line)
 }
 
-fn wrapped(cs: &[Cluster], start: usize, width: f64, flow: Flow) -> usize {
-    let end = next(cs, start, width);
+fn wrapped(cs: &[Cluster], start: usize, width: f64, flow: Flow, rtl: bool) -> usize {
+    let end = next(cs, start, width, rtl);
     let wide = cs.get(start).filter(|c| !c.hard() && !c.blank() && advance(0., *c) > width);
     let spaces = |kept: fn(&Cluster) -> bool| cs[start + 1..].iter().take_while(|c| kept(c)).count();
     match (wide, flow) {
@@ -476,28 +477,16 @@ fn settled(frame: loom_render::Frame, base: [f64; 2], scale: Option<f64>) -> loo
     loom_render::Frame { x: on_pixel(frame.x) + base[0], y: on_pixel(frame.y) + base[1], ..frame }
 }
 
-fn held(line: &[Cluster]) -> f64 {
-    let mut x = 0.;
-    let mut held = 0_f64;
-    for cluster in line {
-        x = advance(x, cluster);
-        if !cluster.blank() && cluster.advance != 0. {
-            held = held.max(x);
-        }
-    }
-    held
-}
-
 pub(super) enum Inset<'q, 'a> {
     First(f64),
     Quotes(super::desktop_quotes::Quotes<'q, 'a>),
 }
 
-fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'_>, cs: &[Cluster], width: f64, flow: Flow) -> Result<f64, Error> {
+fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'_>, cs: &[Cluster], width: f64, flow: Flow, rtl: bool) -> Result<f64, Error> {
     let mut lines = |w, limit| {
         let (mut start, mut count) = (0, 0usize);
         while start < cs.len() && count <= limit {
-            let end = next(cs, start, w);
+            let end = next(cs, start, w, rtl);
             start = if flow == Flow::Page {
                 fit_joined(cache, text, spans, face, cs, start, end, w, flow)?.0
             } else { end };
@@ -558,8 +547,9 @@ pub(super) fn rows(
     let byte = |i: usize| if i == 0 { 0 } else { cs[i - 1].end };
     let offered = width;
     let tabs = page && text.contains('\t');
+    let rtl = tabs && loom_render::tooltip::starts_right_to_left(text);
     let width = if cut == Cut::Balance && limit == usize::MAX && matches!(inset, Inset::First(_)) {
-        balanced(cache, text, spans, face, &cs, width, flow)?
+        balanced(cache, text, spans, face, &cs, width, flow, rtl)?
     } else {
         width
     };
@@ -579,9 +569,9 @@ pub(super) fn rows(
             },
         };
         let width = width - inset;
-        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow), width, flow)?;
+        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow, rtl), width, flow)?;
         let is_last = rows.len() + 1 == limit && cut != Cut::Clip;
-        let rest = if is_last { held(&resolved(&cs, start)[start..]) } else { 0. };
+        let rest = if is_last { held(&cs[start..], rtl) } else { 0. };
         let is_cut = is_last && (end < cs.len() || !drawn && rest > width);
         let shows_rest = is_cut
             && match flow {
@@ -643,15 +633,18 @@ pub(super) fn rows(
                 cut_width = Some(inset + if !page && line[tail..].iter().any(|c| !c.blank()) {
                     resources::ShapedText::prepare(text, face, spans, &[row])?.measured_line(0, false)?.width
                 } else {
-                    line[..head].iter().fold(0., advance) + token + held(&line[tail..])
+                    line[..head].iter().fold(0., advance) + token + held(&line[tail..], rtl)
                 });
             }
         }
         if row.cut.is_none() {
-            let kept = held(&cs[start..shown]);
+            let kept = held(&cs[start..shown], rtl);
             let actual = if page && !shows_rest { ink.unwrap_or(kept) } else { kept };
-            if page && ink.is_some() && !shows_rest && (tabs || splits_run(&cs, end, spans)) {
-                if !tabs && end > start + 1 {
+            if page && !shows_rest && (actual < kept || cut == Cut::Balance && offered > width) {
+                let room = line_fit::widths(&cs, start, &[end as isize], width);
+                if let Some(room) = room {
+                    narrowest = narrowest.max((inset + room.lower).min(offered));
+                } else if !tabs && end > start + 1 {
                     joined_width = joined_width.max(inset + kept);
                 }
                 narrowest = narrowest.max((inset + actual).min(offered));
@@ -1483,7 +1476,7 @@ mod tests {
                 let advance = cs[..end].iter().map(|cluster| cluster.advance).sum::<f64>();
                 let width = (ink.max(advance) + advance) / 2.;
                 let expected = if ink > advance { end - 1 } else { end };
-                assert_eq!(next(&cs, 0, width), end);
+                assert_eq!(next(&cs, 0, width, false), end);
                 assert_eq!(fit_joined(&mut cache, text, &spans, face, &cs, 0, end, width, Flow::Drawn).unwrap().0, expected);
                 let (lines, ..) = rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
                 assert_eq!(lines[0].bytes.count, cs[expected - 1].end);

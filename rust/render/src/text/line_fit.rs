@@ -1,4 +1,5 @@
 pub trait Cluster: Copy {
+    fn position(self, index: usize) -> isize;
     fn width(self) -> f64;
     fn hard(self) -> bool;
     fn whitespace(self) -> bool;
@@ -25,6 +26,7 @@ pub struct Shaped {
 }
 
 impl Cluster for Shaped {
+    fn position(self, _: usize) -> isize { self.location }
     fn width(self) -> f64 { self.advance }
     fn hard(self) -> bool { self.hard != 0 }
     fn whitespace(self) -> bool { self.whitespace != 0 }
@@ -156,9 +158,11 @@ fn stop(x: f64) -> f64 {
     x.max(((x / 28.).floor() + 1.).min(12.) * 28.)
 }
 
-pub fn tab_space(x: f64, word: f64, rtl: bool) -> f64 {
+fn tab_space<C: Cluster>(x: f64, rest: &[C], rtl: bool) -> f64 {
     let space = stop(x) - x;
-    if rtl && word <= space { space - word } else { space }
+    if !rtl { return space; }
+    let word = rest.iter().take_while(|c| !c.tab()).fold(0., |total, c| total + c.width());
+    if word <= space { space - word } else { space }
 }
 
 pub fn resolve_tabs(clusters: &mut [Shaped], rtl: bool) {
@@ -168,12 +172,7 @@ pub fn resolve_tabs(clusters: &mut [Shaped], rtl: bool) {
 pub fn resolve_tabs_from(clusters: &mut [Shaped], rtl: bool, mut x: f64) {
     for i in 0..clusters.len() {
         if clusters[i].tab() {
-            let word = if rtl {
-                clusters[i + 1..].iter().take_while(|c| !c.tab()).fold(0., |total, c| total + c.advance)
-            } else {
-                0.
-            };
-            clusters[i].advance += tab_space(x, word, rtl);
+            clusters[i].advance += tab_space(x, &clusters[i + 1..], rtl);
         }
         x += clusters[i].advance;
     }
@@ -204,6 +203,21 @@ impl Cursor {
             self.x = advance(self.x, &c);
         }
     }
+}
+
+pub fn held<C: Cluster>(line: &[C], rtl: bool) -> f64 {
+    let mut x = 0.;
+    let mut held = 0_f64;
+    for (i, &cluster) in line.iter().enumerate() {
+        if cluster.tab() {
+            x += tab_space(x, &line[i + 1..], rtl);
+        }
+        x += cluster.width();
+        if !cluster.blank() && cluster.width() != 0. {
+            held = held.max(x);
+        }
+    }
+    held
 }
 
 #[derive(Debug, PartialEq)]
@@ -319,8 +333,8 @@ fn scan<C: Cluster, const CONTIGUOUS: bool>(cs: &[C], start: usize, width: f64, 
 }
 
 #[inline]
-pub fn next<C: Cluster>(cs: &[C], start: usize, width: f64) -> usize {
-    scan::<_, false>(cs, start, width, false, true).end
+pub fn next<C: Cluster>(cs: &[C], start: usize, width: f64, rtl: bool) -> usize {
+    scan::<_, false>(cs, start, width, rtl, true).end
 }
 
 #[inline]
@@ -354,12 +368,12 @@ struct Row {
 }
 
 impl Row {
-    fn add(&mut self, c: Shaped) -> Option<f64> {
-        if c.tab() || !(c.advance >= 0.) {
+    fn add(&mut self, c: impl Cluster) -> Option<f64> {
+        if c.tab() || !(c.width() >= 0.) {
             return None;
         }
         let before = self.x;
-        self.x += c.advance;
+        self.x += c.width();
         self.after_blank = c.whitespace() && (self.after_blank || c.blank());
         if !self.after_blank {
             self.widest = self.widest.max(self.x);
@@ -368,7 +382,7 @@ impl Row {
     }
 }
 
-pub fn widths(cs: &[Shaped], mut end: usize, ends: &[isize], width: f64) -> Option<Widths> {
+pub fn widths<C: Cluster>(cs: &[C], mut end: usize, ends: &[isize], width: f64) -> Option<Widths> {
     if end > cs.len() {
         return None;
     }
@@ -377,7 +391,7 @@ pub fn widths(cs: &[Shaped], mut end: usize, ends: &[isize], width: f64) -> Opti
     for &limit in ends {
         let mut row = Row::default();
         let mut held: f64 = 0.;
-        while let Some(&c) = cs.get(end).filter(|c| c.location < limit) {
+        while let Some(&c) = cs.get(end).filter(|c| c.position(end) < limit) {
             let before = row.add(c)?;
             end += 1;
             if !c.blank() {
@@ -397,7 +411,7 @@ pub fn widths(cs: &[Shaped], mut end: usize, ends: &[isize], width: f64) -> Opti
             if !cs[end - 1].whitespace() {
                 return None;
             }
-            upper = upper.min(if row.x > width { row.x } else { row.x + cs[end].advance });
+            upper = upper.min(if row.x > width { row.x } else { row.x + cs[end].width() });
             continue;
         }
         row.after_blank = false;
@@ -473,13 +487,13 @@ mod tests {
     fn native_breaks_must_end_at_a_whole_utf16_cluster() {
         let cs = shaped("A🙂bc", Some(&[2, 3]));
         assert_eq!(cs.iter().map(|c| c.allowed()).collect::<Vec<_>>(), [false, true, false, false]);
-        assert_eq!(next(&cs, 0, 30.), 2);
+        assert_eq!(next(&cs, 0, 30., false), 2);
         assert_eq!(fitting(&cs, 0, 30.), 3);
         assert_eq!(retreat(&cs, 0, 4), 2);
         assert_eq!(retreat(&cs, 2, 4), 3);
-        assert_eq!(next(&cs, 1, 0.), 2);
-        assert_eq!(next(&cs, 4, 10.), 4);
-        assert_eq!(next(&shaped("中中中", Some(&[])), 0, 20.), 2);
+        assert_eq!(next(&cs, 1, 0., false), 2);
+        assert_eq!(next(&cs, 4, 10., false), 4);
+        assert_eq!(next(&shaped("中中中", Some(&[])), 0, 20., false), 2);
     }
 
     #[test]
@@ -525,14 +539,14 @@ mod tests {
 
     #[test]
     fn an_overflowing_blank_hangs_but_a_held_space_or_a_second_tab_does_not() {
-        assert_eq!(next(&shaped("a   b", None), 0, 10.), 4);
+        assert_eq!(next(&shaped("a   b", None), 0, 10., false), 4);
         for space in ['\u{a0}', '\u{2007}', '\u{202f}'] {
             let cs = shaped(&format!("a{space}b"), None);
             assert!(!cs[1].blank() && !cs[1].allowed());
-            assert_eq!(next(&cs, 0, 10.), 1);
+            assert_eq!(next(&cs, 0, 10., false), 1);
         }
         let cs = shaped("a\t\tb", None);
-        assert_eq!(next(&cs, 0, 10.), 2);
+        assert_eq!(next(&cs, 0, 10., false), 2);
         assert_eq!(fitting(&cs, 0, 10.), 1);
     }
 
@@ -550,7 +564,7 @@ mod tests {
     fn forced_breaks_belong_to_the_wrapped_row_but_not_to_the_fitted_ink() {
         for separator in ['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
             let cs = shaped(&format!("a{separator}b"), None);
-            assert_eq!(next(&cs, 0, 100.), 2);
+            assert_eq!(next(&cs, 0, 100., false), 2);
             assert_eq!(fitting(&cs, 0, 100.), 1);
             assert_eq!(fitting(&cs, 1, 0.), 2);
         }
