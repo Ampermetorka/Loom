@@ -370,21 +370,14 @@ impl<'a> Navigation<'a> {
     fn labelled(
         &self,
         doc: &Document,
-        callee: usize,
+        call: &Reference,
         label: &Reference,
     ) -> Option<(Document, Declaration)> {
-        let refs = &doc.open.names().references;
-        let at = refs.partition_point(|r| r.range.start < callee);
-        let call = refs.get(at).filter(|r| r.range.start == callee)?;
         let (target, owner) = self.place(doc, call)?;
         if !matches!(owner.kind, Kind::Component | Kind::Function) {
             return None;
         }
-        let names = target.open.names();
-        let d = names
-            .named(&label.name)
-            .find(|d| names.parameters.get(&d.range.start) == Some(&owner.range.start))?
-            .clone();
+        let d = target.open.names().parameter(&owner, &label.name)?.clone();
         Some((target, d))
     }
     fn at(&self, doc: &Document, offset: usize) -> Option<(Document, Declaration)> {
@@ -396,7 +389,7 @@ impl<'a> Navigation<'a> {
             .labels
             .iter()
             .find(|(_, r)| r.range.start <= offset && offset <= r.range.end)?;
-        self.labelled(doc, *callee, label)
+        self.labelled(doc, names.call_at(*callee)?, label)
     }
     fn is_view_or_type(&self, doc: &Document, alias: &Reference) -> bool {
         let refs = &doc.open.names().references;
@@ -470,8 +463,12 @@ impl<'a> Navigation<'a> {
             let same = |found: Option<(Document, Declaration)>| {
                 found.is_some_and(|(p, found)| p.uri == target.uri && found == d)
             };
-            let uses = names
-                .references
+            let candidates = match owner {
+                None => &names.references[..],
+                Some(_) if other.uri == target.uri => names.parameter_scope(&d),
+                Some(_) => &[],
+            };
+            let uses = candidates
                 .iter()
                 .filter(|r| equal(&r.name, &d.name))
                 .filter(|r| include || other.uri != target.uri || r.range != d.range)
@@ -481,10 +478,16 @@ impl<'a> Navigation<'a> {
             let labels = names
                 .labels
                 .iter()
-                .filter(|(_, r)| owner.is_some() && equal(&r.name, &d.name))
-                .filter(|(callee, r)| same(self.labelled(other, *callee, r)))
-                .take(room)
-                .map(|(_, r)| &r.range);
+                .filter_map(|(callee, label)| {
+                    let owner = owner?;
+                    if !equal(&label.name, &d.name) {
+                        return None;
+                    }
+                    let call = names.call_at(*callee)?;
+                    (equal(&call.name, &owner.name) && same(self.labelled(other, call, label)))
+                        .then_some(&label.range)
+                })
+                .take(room);
             let mut found: Vec<_> = uses.chain(labels).collect();
             found.sort_by_key(|r| r.start);
             out.extend(

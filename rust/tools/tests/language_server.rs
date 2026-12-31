@@ -2688,6 +2688,37 @@ fn an_open_bracket_keeps_the_declarations_below_it() {
 }
 
 #[test]
+fn nested_calls_and_loop_variables_keep_their_own_title() {
+    let mut c = Client::new();
+    let page = "untitled:titles";
+    c.open(
+        page,
+        r#"func echo(title) = title
+component Card(title) {
+    for title in ["a"] { Text(title) }
+    Text(title)
+}
+component Other(title) { Text(title) }
+Card(title: echo(title: "x"))
+Other(title: "y")"#,
+    );
+    for (row, col) in [(1, 16), (3, 10), (6, 6)] {
+        assert_eq!(
+            local_references(&mut c, page, row, col, true),
+            [[1, 15, 1, 20], [3, 9, 3, 14], [6, 5, 6, 10]]
+        );
+    }
+    assert_eq!(
+        local_references(&mut c, page, 6, 18, false),
+        [[0, 19, 0, 24], [6, 17, 6, 22]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 7, 7, false),
+        [[5, 30, 5, 35], [7, 6, 7, 11]]
+    );
+}
+
+#[test]
 fn call_labels_belong_to_the_parameters_of_their_component() {
     let root = Folder::new(&[
         (
