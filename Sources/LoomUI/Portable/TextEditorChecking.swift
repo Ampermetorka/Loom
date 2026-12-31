@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 
 extension LoomTextEditor {
@@ -8,8 +9,8 @@ extension LoomTextEditor {
     }
 
     public func spellingMark(at index: Int) -> SpellingMark? {
-        guard index >= 0, index < length, let flag = lines.flagState(at: index) else { return nil }
-        return LoomTextCheckingSession.Mark(state: flag.state).flatMap { SpellingMark(rawValue: $0.rawValue) }
+        guard lines.hasFlags, index >= 0, index < length else { return nil }
+        return SpellingMark(rawValue: loom_checking_mark(lines.session, index).state)
     }
 
     func textCheckingSettingsChanged() {
@@ -29,15 +30,13 @@ extension LoomTextEditor {
     }
 
     func checkText(in proposed: NSRange, skippingCaretWord: Bool) {
+        let enabled = isContinuousSpellCheckingEnabled || isGrammarCheckingEnabled
+        guard enabled || lines.hasFlags else { return }
         let paragraphs = characters.paragraphRange(for: clamp(proposed))
         guard paragraphs.length > 0 else { return }
-        lines.clearFlags(in: paragraphs)
-        guard isContinuousSpellCheckingEnabled || isGrammarCheckingEnabled else { return }
         let caret = skippingCaretWord && selection.length == 0 ? selection.location : nil
-        let results = checkingResults(in: paragraphs, spelling: isContinuousSpellCheckingEnabled, grammar: isGrammarCheckingEnabled, typingAt: caret)
-        for flag in textChecking.classifyResults(results, activeCaret: caret, textLength: length) {
-            lines.flag(flag.range, flag.mark)
-        }
+        let results = enabled ? checkingResults(in: paragraphs, spelling: isContinuousSpellCheckingEnabled, grammar: isGrammarCheckingEnabled, typingAt: caret) : []
+        textChecking.classifyResults(results, activeCaret: caret, textLength: length, in: self, scope: paragraphs)
     }
 
     func substituteAfterTyping(_ typed: String) {
@@ -63,7 +62,9 @@ extension LoomTextEditor {
     }
 
     func misspelledRange(at index: Int) -> NSRange? {
-        LoomTextCheckingSession.misspelling(at: index, length: length, marked: lines.flagState)
+        guard lines.hasFlags else { return nil }
+        let found = loom_checking_mark(lines.session, index).spelling
+        return found.length > 0 ? NSRange(location: found.location, length: found.length) : nil
     }
 
     private static func setting(_ toggle: TextCheckingToggle) -> ReferenceWritableKeyPath<LoomTextEditor, Bool> {
@@ -108,11 +109,8 @@ extension LoomTextEditor {
 
     func selectNextMisspelling() -> Bool {
         guard length > 0 else { return false }
-        let ranges = checkingResults(in: NSRange(location: 0, length: length), spelling: true, grammar: false, typingAt: nil).compactMap { result -> NSRange? in
-            guard case let .spelling(range) = result else { return nil }
-            return range
-        }
-        guard let next = LoomTextCheckingSession.nextMisspelling(in: ranges, after: selection) else {
+        let results = checkingResults(in: NSRange(location: 0, length: length), spelling: true, grammar: false, typingAt: nil)
+        guard let next = textChecking.classifyResults(results, activeCaret: nil, textLength: length, after: selection).first?.range else {
             showMisspelling("")
             return false
         }

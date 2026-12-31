@@ -74,6 +74,55 @@ fn text(id: u64) -> String {
 }
 
 #[test]
+fn pending_corrections_and_marks_follow_the_live_editor() {
+    let id = opened("🦆\nteh, ", 100.);
+    let first = completed(id, 8, true);
+    assert_eq!((first.start, first.length), (3, 5));
+    edit(id, |editor| editor.marks.checked(Span::new(0, 8), &[1, 3, 3, 0]));
+    let live = open(id, &[]).id;
+    read(lay(live, &typed(state(0..0, "🦆\nteh, wo", 100.))));
+    assert_eq!(mark(live, 6).spelling, Span::new(3, 3));
+    assert_eq!(mark(id, 6).spelling, Span::default());
+    let waiting = completed(live, 10, false);
+    assert_eq!((waiting.start, waiting.length), (3, 5));
+    assert!(correction(live, waiting.token.id, 10, 3..6));
+    assert_eq!(completed(live, 10, false).token.id, 0);
+    assert!(!correction(live, waiting.token.id, 6, 3..6));
+    read(lay(live, &typed(state(6..7, "!", 100.))));
+    assert!(!correction(live, waiting.token.id, 10, 3..6));
+    read(lay(live, &typed(state(6..7, ",", 100.))));
+    assert!(correction(live, first.token.id, 10, 3..6));
+    corrected(live, first.token.id, 3..6);
+    let refused = completed(live, 8, true).token.id;
+    assert!(!correction(live, refused, 8, 3..6));
+    edit(live, |editor| editor.corrections.forget_places());
+    let kept = completed(live, 8, true).token.id;
+    assert!(!correction(live, kept, 8, 3..6));
+    for handle in [first.token.id, waiting.token.id, refused, kept, live, id] { assert!(free(handle)) }
+}
+
+#[test]
+fn a_late_correction_requires_the_same_utf16_context_through_the_space() {
+    let id = opened("Hi. Wrold,  ", 100.);
+    let place = completed(id, 11, true);
+    assert_eq!((place.start, place.length), (0, 11));
+    assert_eq!(completed(id, 12, true).token.id, 0);
+    assert!(!correction(id, place.token.id, 10, 4..9));
+    assert!(correction(id, place.token.id, 12, 4..9));
+    for (range, replacement) in [(2..3, ","), (2..3, "."), (10..11, "\t")] {
+        read(lay(id, &typed(state(range, replacement, 100.))));
+        assert_eq!(correction(id, place.token.id, 12, 4..9), replacement == ".");
+    }
+    assert!(free(place.token.id) && free(id));
+    let id = opened(&("x".repeat(605) + " teh "), 100.);
+    let place = completed(id, 610, true);
+    assert_eq!((place.start, place.length), (10, 600));
+    read(lay(id, &typed(state(0..1, "z", 100.))));
+    assert!(correction(id, place.token.id, 610, 606..609));
+    assert!(free(place.token.id) && free(id));
+}
+
+#[test]
 fn a_change_answers_with_the_places_of_the_text() {
     let id = opened("abcdef\n", 40.);
     let bytes = read(lay(id, &typed(state(1..3, "X", 40.))));

@@ -81,9 +81,81 @@ pub fn mark(state: isize) -> isize {
     }
 }
 
-pub fn next(locations: &[isize], selection: Span) -> Option<usize> {
+#[derive(Default)]
+pub struct Marks {
+    runs: Vec<(Span, isize)>,
+}
+
+impl Marks {
+    pub fn runs(&self) -> &[(Span, isize)] {
+        &self.runs
+    }
+
+    pub fn at(&self, index: isize) -> Option<(Span, isize)> {
+        let first = self.runs.partition_point(|(span, _)| span.end() <= index);
+        self.runs.get(first).copied().filter(|(span, _)| span.location <= index)
+    }
+
+    pub fn misspelling(&self, index: isize) -> Option<Span> {
+        [index, index.saturating_sub(1)].into_iter().find_map(|at| {
+            self.at(at).and_then(|(span, state)| (state == SPELLING).then_some(span))
+        })
+    }
+
+    fn split(&mut self, at: isize) -> usize {
+        let i = self.runs.partition_point(|(span, _)| span.end() <= at);
+        if let Some(&(span, state)) = self.runs.get(i)
+            && span.location < at
+        {
+            self.runs[i].0.length = at - span.location;
+            self.runs.insert(i + 1, (Span::new(at, span.end() - at), state));
+            return i + 1;
+        }
+        i
+    }
+
+    fn join(&mut self, i: usize) {
+        if i > 0 && i < self.runs.len() && self.runs[i - 1].1 == self.runs[i].1
+            && self.runs[i - 1].0.end() == self.runs[i].0.location
+        {
+            let (right, _) = self.runs.remove(i);
+            self.runs[i - 1].0.length += right.length;
+        }
+    }
+
+    pub fn replace(&mut self, range: Span, delta: isize, state: isize) {
+        if self.runs.is_empty() && state == 0 { return }
+        let start = self.split(range.location);
+        let end = self.split(range.end());
+        self.runs.drain(start..end);
+        if delta != 0 {
+            for (span, _) in &mut self.runs[start..] {
+                span.location = span.location.saturating_add(delta);
+            }
+        }
+        if state != 0 && range.length > 0 {
+            self.runs.insert(start, (range, state));
+            self.join(start + 1);
+        }
+        self.join(start);
+    }
+
+    pub fn checked(&mut self, scope: Span, flags: &[isize]) {
+        self.replace(scope, 0, 0);
+        for &[state, location, length, _] in flags.as_chunks::<4>().0 {
+            self.replace(Span::new(location, length), 0, mark(state));
+        }
+    }
+}
+
+pub fn next(words: impl IntoIterator<Item = Span>, selection: Span) -> Option<Span> {
     let start = selection.end();
-    locations.iter().position(|&location| location >= start).or((!locations.is_empty()).then_some(0))
+    let mut first = None;
+    for word in words {
+        if word.location >= start { return Some(word) }
+        first.get_or_insert(word);
+    }
+    first
 }
 
 pub fn typing_kinds(quote: bool, separator: bool, settings: u32) -> u32 {
@@ -128,13 +200,11 @@ pub fn adjusted_caret(caret: isize, rows: &[isize], length: isize) -> isize {
     moved.min(length)
 }
 
-pub fn dots(line: [f64; 2], baseline: f64, bounds: [f64; 2], inset: f64, origin: f64, places: &mut [f64]) -> (f64, usize) {
+pub fn visit_dots(line: [f64; 2], baseline: f64, bounds: [f64; 2], inset: f64, origin: f64, mut visit: impl FnMut(f64, f64)) -> (f64, usize) {
     let y = (line[0] + baseline + 2.).min(line[1] - DOT) + origin;
     let (mut x, mut count) = (bounds[0] + inset, 0);
     while x + DOT <= bounds[1] + inset && count < MOST_DOTS {
-        if let Some(place) = places.get_mut(count) {
-            *place = x;
-        }
+        visit(x, y);
         count += 1;
         if x + DOT_STEP <= x {
             break;
@@ -142,6 +212,13 @@ pub fn dots(line: [f64; 2], baseline: f64, bounds: [f64; 2], inset: f64, origin:
         x += DOT_STEP;
     }
     (y, count)
+}
+
+pub fn dots(line: [f64; 2], baseline: f64, bounds: [f64; 2], inset: f64, origin: f64, places: &mut [f64]) -> (f64, usize) {
+    let mut places = places.iter_mut();
+    visit_dots(line, baseline, bounds, inset, origin, |x, _| {
+        if let Some(place) = places.next() { *place = x }
+    })
 }
 
 #[cfg(test)]

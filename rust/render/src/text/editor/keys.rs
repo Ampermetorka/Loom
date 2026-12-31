@@ -6,7 +6,7 @@ use loom_runtime::controls::{
     field::{Grapheme, TextEdit},
     typing::Segmented,
 };
-use std::{borrow::Cow, cell::RefCell, ops::Range};
+use std::{borrow::Cow, cell::RefCell, collections::HashSet, ops::Range, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Selection {
@@ -61,6 +61,72 @@ impl Characters for Letters<'_> {
 pub struct Editor {
     pub layout: Layout,
     pub editing: Editing,
+    pub marks: loom_runtime::controls::text_checking::Marks,
+    pub corrections: Corrections,
+}
+
+pub struct Place {
+    pub start: usize,
+    pub letters: Vec<u16>,
+}
+
+impl Place {
+    pub fn stands(&self, units: &[u16], caret: usize) -> bool {
+        let end = self.start + self.letters.len();
+        end <= caret && units.get(self.start..end) == Some(self.letters.as_slice())
+    }
+
+    fn written(&self, range: Range<usize>) -> Option<String> {
+        let word = self.letters.get(range.start.checked_sub(self.start)?..range.end.checked_sub(self.start)?)?;
+        (!word.is_empty()).then(|| String::from_utf16_lossy(word))
+    }
+}
+
+#[derive(Default)]
+pub struct Corrections {
+    waiting: Option<Arc<Place>>,
+    last: Option<(usize, String)>,
+    kept: HashSet<String>,
+}
+
+impl Corrections {
+    pub fn start(&mut self, units: &[u16], range: Range<usize>) -> Option<Arc<Place>> {
+        let letters = units.get(range.clone())?;
+        let (&space, before) = letters.split_last()?;
+        let whitespace = |c: u16| char::from_u32(c.into()).is_some_and(char::is_whitespace);
+        if !whitespace(space) || whitespace(*before.last()?) { return None }
+        let place = Arc::new(Place { start: range.start, letters: letters.to_vec() });
+        self.waiting = Some(place.clone());
+        Some(place)
+    }
+
+    pub fn resume(&mut self, units: &[u16], caret: usize) -> Option<Arc<Place>> {
+        if !self.waiting.as_ref()?.stands(units, caret) {
+            self.waiting = None;
+        }
+        self.waiting.clone()
+    }
+
+    pub fn check(&mut self, place: &Arc<Place>, units: &[u16], caret: usize, range: Range<usize>) -> bool {
+        self.waiting.take_if(|waiting| Arc::ptr_eq(waiting, place));
+        if !place.stands(units, caret) { return false }
+        let Some(written) = place.written(range.clone()) else { return false };
+        let key = loom_strings::canonical(&written);
+        if self.last.as_ref().is_some_and(|(at, last)| *at == range.start && loom_strings::equal(last, &written)) {
+            self.kept.insert(key.into_owned());
+            return false;
+        }
+        !self.kept.contains(key.as_ref())
+    }
+
+    pub fn applied(&mut self, place: &Place, range: Range<usize>) {
+        self.last = place.written(range.clone()).map(|word| (range.start, word))
+    }
+
+    pub fn forget_places(&mut self) {
+        self.last = None;
+        self.waiting = None;
+    }
 }
 
 fn letters(text: &str) -> Vec<usize> {
@@ -78,6 +144,8 @@ impl Editor {
         Self {
             layout,
             editing: Editing::default(),
+            marks: Default::default(),
+            corrections: Default::default(),
         }
     }
 

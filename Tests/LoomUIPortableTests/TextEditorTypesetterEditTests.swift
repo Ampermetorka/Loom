@@ -42,27 +42,6 @@ final class TextEditorTypesetterEditTests: XCTestCase {
         }
     }
 
-    func testFlagsMoveWithTheText() {
-        for (range, text, expected) in [(5..<5, "XY", "..###..###...."), (2..<2, "XY", "....######...."), (8..<8, "XY", "..######......"), (4..<6, "XYZ", "..##...##...."),
-                                        (4..<6, "", "..####...."), (0..<4, "Q", ".####...."), (1..<9, "XYZ", ".......")] {
-            let laid = TextEditorLines(Sample.plain("abcdefghijkl"), width: 200)
-            laid.flag(NSRange(location: 2, length: 6), .spelling)
-            laid.replace(NSRange(location: range.lowerBound, length: range.count), with: Sample.plain(text))
-            XCTAssertEqual((0..<laid.text.length).map { laid.flagState(at: $0) == nil ? "." : "#" }.joined(), expected)
-        }
-    }
-
-    func testFlagsJoinSplitAndClear() {
-        let laid = TextEditorLines(Sample.plain("abcdefgh"), width: 200)
-        laid.flag(NSRange(location: 0, length: 2), .spelling)
-        laid.flag(NSRange(location: 4, length: 2), .grammar)
-        laid.flag(NSRange(location: 2, length: 2), .spelling)
-        XCTAssertEqual(laid.flags().map(\.range), [NSRange(location: 0, length: 4), NSRange(location: 4, length: 2)])
-        XCTAssertEqual(laid.flagState(at: 5)?.state, LoomTextCheckingSession.Mark.grammar.rawValue)
-        laid.clearFlags(in: NSRange(location: 1, length: 4))
-        XCTAssertEqual(laid.flags().map(\.range), [NSRange(location: 0, length: 1), NSRange(location: 5, length: 1)])
-    }
-
     func testRandomFlagsEqualAValueForEachCharacter() {
         var random = Sample.Random(state: 104_729)
         for round in 0..<60 {

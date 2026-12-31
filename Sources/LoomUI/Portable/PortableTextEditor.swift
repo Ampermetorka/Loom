@@ -25,7 +25,6 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         text.refresh = { [weak self] in self?.refreshAll() }
         return text
     }()
-    var corrections = TypedCorrections()
     private let texts = LoomHostText(limit: 1, keepsTextForRegistration: true)
     private let page: LoomView
     private var below: [LoomHostView] = []
@@ -43,7 +42,6 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         page.backgroundToken = "clear"
         super.init(typeset, history: TextEditorUndoStack(), attributes: attributes, substitutions: .init(quote: false, dash: false, correction: false, replacement: false))
         typeset.onEdit = { [weak self] range, delta, characters, attributes in
-            if self?.length == 0 { self?.corrections.forgetPlaces() }
             self?.processEdit(range: range, delta: delta, characters: characters, attributes: attributes) { self?.onProcessEditing?(range) }
         }
         Self.editors.insert(self)
@@ -188,7 +186,9 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         LoomTypingRules.substitutions(kinds, in: characters, range: range)
     }
 
-    override func correctTypedWord(after typed: String) { startCorrection(after: typed) }
+    override func correctTypedWord(after typed: String) {
+        if isAutomaticSpellingCorrectionEnabled, typed.last?.isWhitespace == true { correctWord(typed: true) }
+    }
 
     override func slideCaret(_ offset: CGFloat, _ curve: LoomCurve) { carets.first?.slide(from: CGPoint(x: 0, y: offset), curve, completion: nil) }
 

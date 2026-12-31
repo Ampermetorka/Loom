@@ -44,28 +44,6 @@ final class TextCheckingCommandTests: XCTestCase {
         XCTAssertEqual(known, Set(TextCheckingToggle.allCases.map(\.rawValue) + ["checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "learnSpelling:"]))
     }
 
-    func testAMarkReadsSpellingBeforeGrammar() {
-        XCTAssertNil(LoomTextCheckingSession.Mark(state: 0))
-        XCTAssertEqual(LoomTextCheckingSession.Mark(state: 1), .spelling)
-        XCTAssertEqual(LoomTextCheckingSession.Mark(state: 2), .grammar)
-        XCTAssertEqual(LoomTextCheckingSession.Mark(state: 3), .spelling)
-        XCTAssertNil(LoomTextCheckingSession.Mark(state: 4))
-    }
-
-    func testAMisspellingIsFoundAtTheCaretAndRightBeforeIt() {
-        let word = NSRange(location: 4, length: 3)
-        func find(_ index: Int, state: Int = 1, length: Int = 12) -> NSRange? {
-            LoomTextCheckingSession.misspelling(at: index, length: length) { NSLocationInRange($0, word) ? (state, word) : nil }
-        }
-        XCTAssertNil(find(3))
-        for index in 4...7 { XCTAssertEqual(find(index), word, "\(index)") }
-        XCTAssertNil(find(8))
-        XCTAssertNil(find(5, state: 2))
-        XCTAssertEqual(find(7, length: 7), word)
-        XCTAssertNil(find(0, length: 0))
-        XCTAssertNil(find(-1))
-    }
-
     func testTypingChecksTheParagraphUpToTheCaret() {
         let text = "one two\nthree 👍 four\n" as NSString
         XCTAssertNil(LoomTextCheckingSession.typedRange(in: text, caret: 0))

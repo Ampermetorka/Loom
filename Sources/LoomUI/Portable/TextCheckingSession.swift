@@ -73,8 +73,9 @@ public struct LoomTextCheckingSession: Equatable {
         NSRange(loom_checking_clamp(range.checking, length))
     }
 
-    public mutating func recordEdit(range editedRange: NSRange, delta: Int, textLength: Int) {
-        pendingRange = NSRange(loom_checking_record(pendingRange != nil, (pendingRange ?? NSRange()).checking, editedRange.checking, delta, textLength))
+    public mutating func recordEdit(range editedRange: NSRange, delta: Int, textLength: Int, in editor: LoomTextEditor? = nil) {
+        let id = textLength == 0 || editor?.lines.hasFlags == true ? editor?.lines.editor?.id : nil
+        pendingRange = NSRange(loom_checking_record(id ?? 0, pendingRange != nil, (pendingRange ?? NSRange()).checking, editedRange.checking, delta, textLength))
     }
 
     public mutating func takePendingRange(isComposing: Bool) -> NSRange? {
@@ -89,23 +90,22 @@ public struct LoomTextCheckingSession: Equatable {
         return skipped
     }
 
-    public mutating func classifyResults(_ results: [CheckResult], activeCaret: Int?, textLength: Int) -> [Flag] {
+    @discardableResult
+    public mutating func classifyResults(_ results: [CheckResult], activeCaret: Int?, textLength: Int, in editor: LoomTextEditor? = nil, scope: NSRange = NSRange(), after selection: NSRange? = nil) -> [Flag] {
+        let lines = editor?.lines
         var rows = results.flatMap { result -> [Int] in
             switch result {
             case let .spelling(range): return [Mark.spelling.rawValue, 0, range.location, range.length]
             case let .grammar(outer, details): return details.flatMap { [Mark.grammar.rawValue, outer.location, $0.location, $0.length] }
             }
         }
-        let found = loom_checking_classify(&rows, rows.count / 4, activeCaret != nil, activeCaret ?? 0, textLength)
+        let found = loom_checking_classify(lines?.session ?? 0, scope.checking, &rows, rows.count / 4, activeCaret != nil, activeCaret ?? 0, textLength, selection?.checking ?? .init(location: -1, length: 0))
         if found.skips { skippedRange = NSRange(found.skipped) }
+        if let lines { lines.hasFlags = found.marked; return [] }
+        if selection != nil { return found.next.length == 0 ? [] : [Flag(range: NSRange(found.next), mark: .spelling)] }
         return (0 ..< found.count).compactMap { at in
             Mark(rawValue: rows[at * 4]).map { Flag(range: NSRange(location: rows[at * 4 + 1], length: rows[at * 4 + 2]), mark: $0) }
         }
-    }
-
-    public static func nextMisspelling(in ranges: [NSRange], after selection: NSRange) -> NSRange? {
-        let found = loom_checking_next(ranges.map(\.location), ranges.count, selection.checking)
-        return ranges.indices.contains(found) ? ranges[found] : nil
     }
 
     public static func typingSubstitutionKinds(for typed: String, settings: SubstitutionSettings) -> SubstitutionKinds {
@@ -124,7 +124,7 @@ public struct LoomTextCheckingSession: Equatable {
     }
 
     public static func adjustedCaret(from caret: Int, applied: [AppliedSubstitution], finalTextLength: Int) -> Int {
-        loom_typing_caret(caret, applied.flatMap { [$0.range.location, $0.range.length, $0.replacementLength] }, applied.count, finalTextLength)
+        loom_typing_caret(caret, applied.flatMap { [$0.range.location, $0.range.length, $0.replacementLength] }, applied.count, finalTextLength, 0, 0)
     }
 
     public static func underlineDotRects(

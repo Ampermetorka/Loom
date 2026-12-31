@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 enum TextCheckingToggle: String, CaseIterable {
@@ -45,18 +44,7 @@ extension TextEditorSpellingChoice {
     }
 }
 
-extension LoomTextCheckingSession.Mark {
-    init?(state: Int) { self.init(rawValue: loom_checking_mark(state)) }
-}
-
 extension LoomTextCheckingSession {
-    static func misspelling(at index: Int, length: Int, marked: (Int) -> (state: Int, range: NSRange)?) -> NSRange? {
-        for candidate in [index, index - 1] where candidate >= 0 && candidate < length {
-            if let run = marked(candidate), Mark(state: run.state) == .spelling { return run.range }
-        }
-        return nil
-    }
-
     static func typedRange(in text: NSString, caret: Int) -> NSRange? {
         let paragraph = text.paragraphRange(for: NSRange(location: max(0, caret - 1), length: 0))
         return caret > paragraph.location ? NSRange(location: paragraph.location, length: caret - paragraph.location) : nil

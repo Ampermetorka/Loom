@@ -124,8 +124,12 @@ class TextEditorLines {
     var system = LoomSystem.current
     private(set) var underlines = TextEditorMarks<TextEditorUnderline>()
     private(set) var inks = TextEditorMarks<LoomColor>()
-    private var spelling = TextEditorMarks<LoomTextCheckingSession.Mark>()
+    var hasFlags = false
     private(set) var editor: LoomBridgeObject?
+    var session: UInt64 {
+        if editor == nil { editor = try? LoomBridgeObject(loom_editor_open(0, [0], 0)) }
+        return editor?.id ?? 0
+    }
     private var edit: (start: Int, old: Int, new: Int)?
     private var isStale = true
     private var changesItself = false
@@ -180,7 +184,6 @@ class TextEditorLines {
 
     private func edited(_ range: NSRange, length: Int) {
         noteEdit(range, length: length)
-        spelling.edit(range, length: length)
         underlines.edit(range, length: length)
         inks.edit(range, length: length)
         onEdit?(NSRange(location: range.location, length: length), length - range.length, true, true)
@@ -209,12 +212,12 @@ class TextEditorLines {
         return LoomRustReader(bytes)
     }
 
-    private func settle() {
+    func settle() {
         guard isStale else { return }
         isStale = false
         places = [:]
         if !isKnownUniquelyReferenced(&editor) {
-            editor = try? LoomBridgeObject(loom_editor_open(0, [0], 0))
+            editor = try? LoomBridgeObject(loom_editor_open(editor?.id ?? 0, [0], 0))
             edit = (0, 0, storage.length)
         }
         let known = edit
@@ -497,10 +500,10 @@ class TextEditorLines {
 
     func underline(_ range: NSRange, _ underline: TextEditorUnderline) { underlines.set(underline, in: range) }
     func clearUnderlines() { underlines = TextEditorMarks() }
-    func flag(_ range: NSRange, _ mark: LoomTextCheckingSession.Mark) { spelling.set(mark, in: range) }
-    func clearFlags(in range: NSRange) { spelling.clear(range) }
-    func flagState(at index: Int) -> (state: Int, range: NSRange)? { spelling.run(at: index).map { ($0.value.rawValue, $0.range) } }
-    func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] { spelling.runs.map { ($0.value, $0.range) } }
+    func flagFrames(at origin: CGPoint) -> LoomRustReader? {
+        settle()
+        return ask { loom_editor_spelling_frames($0, origin.x, origin.y) }
+    }
 }
 
 private extension NSAttributedString {

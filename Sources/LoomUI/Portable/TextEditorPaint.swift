@@ -1,4 +1,5 @@
 import Foundation
+import LoomCore
 import LoomGeometry
 
 enum TextEditorPaint: Equatable {
@@ -28,25 +29,13 @@ extension LoomTextEditor {
     }
 
     private func flagPaint() -> [TextEditorPaint] {
-        guard length > 0 else { return [] }
-        let flags = lines.flags()
+        guard lines.hasFlags, length > 0, var marks = lines.flagFrames(at: CGPoint(x: textInset.width, y: textOriginY)), let size = marks.double() else { return [] }
         return [LoomTextCheckingSession.Mark.spelling, .grammar].compactMap { mark in
-            let dots = flags.filter { $0.mark == mark }.flatMap { dotRects(under: $0.range) }
-            return dots.isEmpty ? nil : .flags(mark, dots)
-        }
-    }
-
-    private func dotRects(under range: NSRange) -> [LoomRect] {
-        lines.places(range).segments.flatMap {
-            LoomTextCheckingSession.underlineDotRects(
-                lineMinY: Double($0.line.minY),
-                lineMaxY: Double($0.line.maxY),
-                baselineOffsetY: Double($0.baseline - $0.line.minY),
-                boundsMinX: Double($0.bounds.minX),
-                boundsMaxX: Double($0.bounds.maxX),
-                insetX: Double(textInset.width),
-                originY: Double(textOriginY)
-            )
+            let dots = marks.items(minimum: 16) { reader in
+                reader.point().map { LoomRect(x: $0.x, y: $0.y, width: size, height: size) }
+            }
+            guard let dots, !dots.isEmpty else { return nil }
+            return .flags(mark, dots)
         }
     }
 

@@ -296,7 +296,10 @@ final class EditorUndoManager: UndoManager, TextEditorHistory {
     override func redo() { apply { super.redo() } }
     override func undoNestedGroup() { apply { super.undoNestedGroup() } }
 
-    func register(for editor: LoomTextEditor, _ action: @escaping (LoomTextEditor) -> Void) { registerUndo(withTarget: editor, handler: action) }
+    func record(_ range: NSRange, replacing removed: NSRange, in source: NSAttributedString, selection: NSRange) {
+        let text = source.attributedSubstring(from: removed)
+        if let editor { registerUndo(withTarget: editor) { $0.applyHistory(range: range, text: text, selection: selection) } }
+    }
 
     func removeActions(of editor: LoomTextEditor) { removeAllActions(withTarget: editor) }
 }

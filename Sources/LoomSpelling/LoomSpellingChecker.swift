@@ -33,9 +33,9 @@ public final class LoomSpellingChecker {
         return check(letters, in: letters.indices).misspellings
     }
 
-    public func check(_ letters: [UInt16], in range: Range<Int>, typingAt caret: Int? = nil, mostLetters: Int = .max, longestTurn: UInt64 = .max) -> LoomSpellingCheck {
+    public func check(_ letters: [UInt16], in range: Range<Int>, typingAt caret: Int? = nil, mostLetters: Int = .max, longestTurn: UInt64 = .max, place: LoomBridgeObject? = nil) -> LoomSpellingCheck {
         let find = { @Sendable [speller] waits in
-            (try? speller.use { loom_spelling_check($0, letters, letters.count, range.lowerBound, range.upperBound, caret ?? .max, mostLetters, longestTurn, waits) }.numbers()) ?? []
+            (try? speller.use { loom_spelling_check($0, letters, letters.count, range.lowerBound, range.upperBound, caret ?? .max, mostLetters, longestTurn, waits, place?.id ?? 0) }.numbers()) ?? []
         }
         let found = find(work == nil).map(Int.init)
         guard found.count > 5 else { return LoomSpellingCheck(checked: range, misspellings: [], typed: nil) }
@@ -52,17 +52,17 @@ public final class LoomSpellingChecker {
         search(Array(word.utf16), limit, isWanted) { done(Array($0.dropFirst())) }
     }
 
-    public func correction(after letters: [UInt16], done: @escaping (String?) -> Void) {
-        search(letters, 8, { true }) { done($0.first.flatMap { $0.isEmpty ? nil : $0 }) }
+    package func correction(at place: LoomBridgeObject, done: @escaping (String?) -> Void) {
+        search([], 8, { true }, place: place) { done($0.first.flatMap { $0.isEmpty ? nil : $0 }) }
     }
 
     public func ignore(_ word: String) { accept(word, keeps: false) }
 
     public func learn(_ word: String) { accept(word, keeps: true) }
 
-    private func search(_ letters: [UInt16], _ limit: Int, _ isWanted: @escaping @Sendable () -> Bool, _ done: @escaping ([String]) -> Void) {
+    private func search(_ letters: [UInt16], _ limit: Int, _ isWanted: @escaping @Sendable () -> Bool, place: LoomBridgeObject? = nil, _ done: @escaping ([String]) -> Void) {
         let find = { @Sendable [speller] in
-            isWanted() ? (try? speller.use { loom_spelling_suggestions($0, letters, letters.count, max(0, limit), false, false) }.numbers()) ?? [] : []
+            isWanted() ? (try? speller.use { loom_spelling_suggestions($0, letters, letters.count, max(0, limit), false, false, place?.id ?? 0) }.numbers()) ?? [] : []
         }
         let read = { (found: [UInt32]) in
             done(String(decoding: found.map { UInt16(truncatingIfNeeded: $0) }, as: UTF16.self).split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init))
@@ -72,7 +72,7 @@ public final class LoomSpellingChecker {
 
     private func accept(_ word: String, keeps: Bool) {
         let letters = Array(word.utf16)
-        follow((try? speller.use { loom_spelling_suggestions($0, letters, letters.count, 0, true, keeps) }.numbers()) ?? [])
+        follow((try? speller.use { loom_spelling_suggestions($0, letters, letters.count, 0, true, keeps, 0) }.numbers()) ?? [])
     }
 
     private func follow(_ found: [UInt32]) {

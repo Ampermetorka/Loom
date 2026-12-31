@@ -65,7 +65,7 @@ fn offsets_count_utf16_units_of_emoji_composed_and_right_to_left_text() {
     assert_eq!(record_edit(Some(hebrew), emoji, emoji.length - 1, length), Span::new(3, 12));
     assert!(!rechecks(hebrew, Span::new(hebrew.end(), 0)));
     assert!(rechecks(hebrew, Span::new(hebrew.end() + 1, 0)));
-    assert_eq!(next(&[emoji.location, hebrew.location], Span::new(emoji.location, emoji.length)), Some(1));
+    assert_eq!(next([emoji, hebrew], emoji), Some(hebrew));
 }
 
 #[test]
@@ -100,13 +100,13 @@ fn marks_prefer_spelling() {
 
 #[test]
 fn the_next_misspelling_wraps_to_the_first() {
-    let places = [5, 15];
-    assert_eq!(next(&[], Span::new(0, 0)), None);
-    assert_eq!(next(&places, Span::new(0, 0)), Some(0));
-    assert_eq!(next(&places, Span::new(2, 3)), Some(0));
-    assert_eq!(next(&places, Span::new(2, 4)), Some(1));
-    assert_eq!(next(&places, Span::new(10, 0)), Some(1));
-    assert_eq!(next(&places, Span::new(18, 2)), Some(0));
+    let places = [Span::new(5, 3), Span::new(15, 2)];
+    assert_eq!(next([], Span::new(0, 0)), None);
+    assert_eq!(next(places, Span::new(0, 0)), Some(places[0]));
+    assert_eq!(next(places, Span::new(2, 3)), Some(places[0]));
+    assert_eq!(next(places, Span::new(2, 4)), Some(places[1]));
+    assert_eq!(next(places, Span::new(10, 0)), Some(places[1]));
+    assert_eq!(next(places, Span::new(18, 2)), Some(places[0]));
 }
 
 #[test]
@@ -199,12 +199,12 @@ fn the_caret_moves_by_replacements_before_it_and_stays_in_the_text() {
 
 #[test]
 fn the_next_misspelling_follows_the_selection_and_wraps() {
-    assert_eq!(next(&[], Span::new(0, 0)), None);
-    let places = [2, 10, 18];
-    assert_eq!(next(&places, Span::new(0, 0)), Some(0));
-    assert_eq!(next(&places, Span::new(2, 3)), Some(1));
-    assert_eq!(next(&places, Span::new(10, 0)), Some(1));
-    assert_eq!(next(&places, Span::new(18, 2)), Some(0));
+    assert_eq!(next([], Span::new(0, 0)), None);
+    let places = [Span::new(2, 3), Span::new(10, 2), Span::new(18, 2)];
+    assert_eq!(next(places, Span::new(0, 0)), Some(places[0]));
+    assert_eq!(next(places, Span::new(2, 3)), Some(places[1]));
+    assert_eq!(next(places, Span::new(10, 0)), Some(places[1]));
+    assert_eq!(next(places, Span::new(18, 2)), Some(places[0]));
 }
 
 #[test]
@@ -226,4 +226,68 @@ fn dots_are_counted_first_and_then_placed_under_the_line() {
     assert_eq!(places.len(), 1);
     assert!((y - 26.).abs() <= 0.001, "{y}");
     assert!(line([0., 10.], 8., [0., 2.4], 5., 0.).1.is_empty());
+}
+
+#[test]
+fn flags_move_with_the_text() {
+    for (range, text, expected) in [
+        (5..5, "XY", "..###..###...."),
+        (2..2, "XY", "....######...."),
+        (8..8, "XY", "..######......"),
+        (4..6, "XYZ", "..##...##...."),
+        (4..6, "", "..####...."),
+        (0..4, "Q", ".####...."),
+        (1..9, "XYZ", "......."),
+    ] {
+        let mut marks = Marks::default();
+        marks.checked(Span::new(0, 12), &[SPELLING, 2, 6, 0]);
+        let old = Span::new(range.start, range.end - range.start);
+        let delta = units(text) - old.length;
+        marks.replace(old, delta, 0);
+        let shown: String = (0..12 + delta).map(|i| if marks.at(i).is_some() { '#' } else { '.' }).collect();
+        assert_eq!(shown, expected);
+    }
+}
+
+#[test]
+fn edits_preserve_each_character_and_only_join_equal_marks() {
+    for start in 0..=8 {
+        for end in start..=8 {
+            for inserted in 0..=4 {
+                let mut marks = Marks::default();
+                marks.checked(Span::new(0, 8), &[SPELLING, 1, 6, 0, GRAMMAR, 3, 2, 0]);
+                let mut expected = vec![0, SPELLING, SPELLING, GRAMMAR, GRAMMAR, SPELLING, SPELLING, 0];
+                expected.splice(start..end, std::iter::repeat_n(0, inserted));
+                let old = Span::new(start as isize, (end - start) as isize);
+                marks.replace(old, inserted as isize - old.length, 0);
+                let actual: Vec<_> = (0..expected.len()).map(|at| marks.at(at as isize).unwrap_or_default().1).collect();
+                assert_eq!(actual, expected, "{start}..{end} replaced with {inserted}");
+                let runs = expected.chunk_by(|a, b| a == b).filter(|run| run[0] != 0).count();
+                assert_eq!(marks.runs().len(), runs);
+            }
+        }
+    }
+}
+
+#[test]
+fn flags_join_split_and_clear() {
+    let mut marks = Marks::default();
+    marks.checked(Span::new(0, 8), &[SPELLING, 0, 2, 0, GRAMMAR, 4, 2, 0, SPELLING, 2, 2, 0]);
+    assert_eq!(marks.runs(), &[(Span::new(0, 4), SPELLING), (Span::new(4, 2), GRAMMAR)]);
+    assert_eq!(marks.at(5).unwrap().1, GRAMMAR);
+    marks.checked(Span::new(1, 4), &[]);
+    assert_eq!(marks.runs(), &[(Span::new(0, 1), SPELLING), (Span::new(5, 1), GRAMMAR)]);
+}
+
+#[test]
+fn misspelling_at_or_before_the_caret() {
+    let mut marks = Marks::default();
+    let word = Span::new(4, 3);
+    assert_eq!(marks.misspelling(0), None);
+    marks.checked(word, &[SPELLING, 4, 3, 0]);
+    for index in -1..=12 {
+        assert_eq!(marks.misspelling(index), (4..=7).contains(&index).then_some(word));
+    }
+    marks.checked(word, &[GRAMMAR, 4, 3, 0]);
+    assert_eq!(marks.misspelling(5), None);
 }

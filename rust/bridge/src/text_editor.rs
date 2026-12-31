@@ -3,9 +3,9 @@
 use crate::{LoomBridgeAnswer, bytes, keep, with};
 use loom_render::text::editor::{
     Attachment, Cell, Edge, Editor, Font, Given, Layout, ParagraphStyle, Room, Rules, Selection,
-    Settings, Style, Styled, Typing, Words,
+    Place, Settings, Style, Styled, Typing, Words,
 };
-use loom_runtime::{controls::Point, model::Frame};
+use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
 use std::{
     ops::Range,
     sync::{Arc, Mutex, PoisonError},
@@ -304,8 +304,94 @@ fn answer(id: u64, work: impl FnOnce(&mut Editor, &mut Output) -> Option<()>) ->
     })
 }
 
-pub fn open(_: u64, _: &[u8]) -> LoomBridgeAnswer {
-    keep(|_: &Kept| 0, || Some(Mutex::new(Editor::new(Layout::new(Settings::default())))))
+pub fn open(previous: u64, _: &[u8]) -> LoomBridgeAnswer {
+    let mut editor = Editor::new(Layout::new(Settings::default()));
+    if previous != 0 {
+        edit(previous, |old| {
+            editor.marks = std::mem::take(&mut old.marks);
+            editor.corrections = std::mem::take(&mut old.corrections);
+        });
+    }
+    keep(|_: &Kept| 0, || Some(Mutex::new(editor)))
+}
+
+pub fn edit<T: Default>(id: u64, work: impl FnOnce(&mut Editor) -> T) -> T {
+    with::<Kept, _>(id, |editor| {
+        work(&mut editor.lock().unwrap_or_else(PoisonError::into_inner))
+    }).unwrap_or_default()
+}
+
+#[repr(C)]
+pub struct Proposal {
+    token: LoomBridgeAnswer,
+    start: usize,
+    length: usize,
+}
+
+impl Proposal {
+    pub const NONE: Self = Self { token: LoomBridgeAnswer::empty(crate::DONE), start: 0, length: 0 };
+}
+
+pub fn completed(id: u64, caret: usize, typed: bool) -> Proposal {
+    let place = edit(id, |editor| {
+        let units = editor.layout.text().units();
+        if !typed { return editor.corrections.resume(units, caret) }
+        let start = editor.layout.paragraph_at(caret.checked_sub(1)?).start.max(caret.saturating_sub(600));
+        editor.corrections.start(units, start..caret)
+    });
+    let Some(place) = place else { return Proposal::NONE };
+    Proposal { start: place.start, length: place.letters.len(), token: keep(|_| 0, || Some(place)) }
+}
+
+pub fn correction(id: u64, token: u64, caret: usize, range: Range<usize>) -> bool {
+    with(token, |place: &Arc<Place>| {
+        edit(id, |editor| editor.corrections.check(place, editor.layout.text().units(), caret, range))
+    }).unwrap_or_default()
+}
+
+pub fn corrected(id: u64, token: u64, range: Range<usize>) {
+    with(token, |place: &Arc<Place>| {
+        edit(id, |editor| editor.corrections.applied(place, range));
+    });
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Mark {
+    state: isize,
+    spelling: Span,
+}
+
+pub fn mark(id: u64, index: isize) -> Mark {
+    edit(id, |editor| {
+        let (_, state) = editor.marks.at(index).unwrap_or_default();
+        Mark { state, spelling: editor.marks.misspelling(index).unwrap_or_default() }
+    })
+}
+
+pub fn spelling_frames(id: u64, x: f64, y: f64) -> LoomBridgeAnswer {
+    answer(id, |editor, output| {
+        if !x.is_finite() || !y.is_finite() { return None }
+        output.number(text_checking::DOT);
+        for kind in [text_checking::SPELLING, text_checking::GRAMMAR] {
+            let start = output.0.len();
+            output.count(0);
+            let mut count = 0;
+            for &(range, state) in editor.marks.runs() {
+                if state != kind || range.end() as usize > editor.layout.text().len() { continue }
+                for part in editor.layout.segments(&(range.location as usize..range.end() as usize)) {
+                    let line = [part.line.y, part.line.y + part.line.height];
+                    let bounds = [part.bounds.x, part.bounds.x + part.bounds.width];
+                    text_checking::visit_dots(line, part.baseline - part.line.y, bounds, x, y, |x, y| {
+                        output.point(Point { x, y });
+                        count += 1u32;
+                    });
+                }
+            }
+            output.0[start..start + 4].copy_from_slice(&count.to_le_bytes());
+        }
+        Some(())
+    })
 }
 
 pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {

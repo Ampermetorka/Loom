@@ -343,6 +343,20 @@ final class EditorSpellingTests: XCTestCase {
         }
     }
 
+    func testALateCorrectionChecksTheSentenceBeforeTheWord() throws {
+        var answers: [() -> Void] = []
+        let speller = try checker { find, done in answers.append { done(find()) } }
+        _ = speller.misspellings(in: "hello")
+        try XCTUnwrap(answers.popLast())()
+        correcting { use(speller) }
+        type("hello. Wrold, ")
+        let answer = try XCTUnwrap(answers.popLast())
+        editor.setAttributedText(NSAttributedString(string: "hello, Wrold, "))
+        editor.select(NSRange(location: editor.length, length: 0))
+        answer()
+        XCTAssertEqual(editor.string, "hello, Wrold, ")
+    }
+
     func testAWordWaitsForTheAnswerOfTheChecker() throws {
         var answers: [() -> Void] = []
         let speller = try checker { find, done in answers.append { done(find()) } }

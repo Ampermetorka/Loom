@@ -553,16 +553,27 @@ extern "C" fn loom_spelling_check(
     most: usize,
     longest_ns: u64,
     waits: bool,
+    place: u64,
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         let turn = Turn { range: start..end, caret, most, longest: Duration::from_nanos(longest_ns) };
+        if place != 0 {
+            let place = find::<std::sync::Arc<loom_render::text::editor::Place>>(place);
+            return spelling::check(speller, place.as_ref().map(|p| p.letters.as_slice()), &turn, waits);
+        }
         lend(text, length, |text| spelling::check(speller, text, &turn, waits))
     })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_spelling_suggestions(speller: u64, word: *const u16, length: usize, limit: usize, accepts: bool, keeps: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(word, length, |word| spelling::spelling_word(speller, word, limit, accepts, keeps)))
+extern "C" fn loom_spelling_suggestions(speller: u64, word: *const u16, length: usize, limit: usize, accepts: bool, keeps: bool, place: u64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        if place != 0 {
+            let place = find::<std::sync::Arc<loom_render::text::editor::Place>>(place);
+            return spelling::spelling_word(speller, place.as_ref().map(|p| p.letters.as_slice()), limit, false, false);
+        }
+        lend(word, length, |word| spelling::spelling_word(speller, word, limit, accepts, keeps))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -3976,14 +3987,14 @@ mod spelling_tests {
         assert_eq!(opened.state, DONE);
 
         let word: Vec<u16> = "wrold".encode_utf16().collect();
-        let check = |text| loom_spelling_check(opened.id, text, word.len(), 0, word.len(), usize::MAX, usize::MAX, u64::MAX, true);
+        let check = |text| loom_spelling_check(opened.id, text, word.len(), 0, word.len(), usize::MAX, usize::MAX, u64::MAX, true, 0);
         assert_eq!(check(null()).state, REFUSED);
-        assert_eq!(loom_spelling_suggestions(opened.id, null(), 1, 0, true, true).state, REFUSED);
-        assert_eq!(loom_spelling_suggestions(opened.id, null(), 1, 4, false, false).state, REFUSED);
+        assert_eq!(loom_spelling_suggestions(opened.id, null(), 1, 0, true, true, 0).state, REFUSED);
+        assert_eq!(loom_spelling_suggestions(opened.id, null(), 1, 4, false, false, 0).state, REFUSED);
         let answers = [
             check(word.as_ptr()),
-            loom_spelling_suggestions(opened.id, word.as_ptr(), word.len(), 4, false, false),
-            loom_spelling_suggestions(opened.id, word.as_ptr(), word.len(), 0, true, true),
+            loom_spelling_suggestions(opened.id, word.as_ptr(), word.len(), 4, false, false, 0),
+            loom_spelling_suggestions(opened.id, word.as_ptr(), word.len(), 0, true, true, 0),
         ];
         for answer in answers {
             assert!(answer.state == DONE && loom_bridge_free(answer.id));
@@ -4863,11 +4874,12 @@ control_calls! {
 use crate::menu;
 mod text_checking {
     use super::{FAILED_ANSWER, LoomBridgeAnswer, guard, lend, lend_optional, lend_written, spelling};
+    use crate::text_editor;
     use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, DOT, QUOTE, REPLACEMENT, Span};
 
     #[repr(C)]
     #[derive(Default)]
-    struct Flags { count: usize, skips: bool, skipped: Span }
+    struct Flags { count: usize, skips: bool, marked: bool, skipped: Span, next: Span }
 
     #[repr(C)]
     #[derive(Default)]
@@ -4875,18 +4887,35 @@ mod text_checking {
 
     control_calls! {
         fn loom_checking_clamp(range:Span,length:isize) -> Span = Span::default(), range.clamp(length);
-        fn loom_checking_record(waits:bool,pending:Span,edited:Span,delta:isize,length:isize) -> Span = Span::default(),
-            checking::record_edit(waits.then_some(pending), edited, delta, length);
+        fn loom_checking_record(editor:u64,waits:bool,pending:Span,edited:Span,delta:isize,length:isize) -> Span = Span::default(), {
+            if editor != 0 {
+                let old = Span::new(edited.location, edited.length.saturating_sub(delta)).clamp(length.saturating_sub(delta));
+                text_editor::edit(editor, |editor| {
+                    editor.marks.replace(old, delta, 0);
+                    if length == 0 { editor.corrections.forget_places() }
+                });
+            }
+            checking::record_edit(waits.then_some(pending), edited, delta, length)
+        };
         fn loom_checking_rechecks(skipped:Span,selection:Span) -> bool = false, checking::rechecks(skipped, selection);
-        fn loom_checking_classify(rows:*mut isize,count:usize,typing:bool,caret:isize,length:isize) -> Flags = Flags::default(),
+        fn loom_checking_classify(editor:u64,scope:Span,rows:*mut isize,count:usize,typing:bool,caret:isize,length:isize,selection:Span) -> Flags = Flags::default(),
             lend_written(rows, count.saturating_mul(4), |rows| {
-                let (count, skipped) = checking::classify(rows.unwrap_or_default(), typing.then_some(caret), length);
-                Flags { count, skips: skipped.is_some(), skipped: skipped.unwrap_or_default() }
+                let rows = rows.unwrap_or_default();
+                let (count, skipped) = checking::classify(rows, typing.then_some(caret), length);
+                let marked = editor != 0 && text_editor::edit(editor, |editor| {
+                    editor.marks.checked(scope.clamp(length), &rows[..count * 4]);
+                    !editor.marks.runs().is_empty()
+                });
+                let next = if selection.location < 0 {
+                    None
+                } else {
+                    let words = rows[..count * 4].as_chunks::<4>().0.iter().filter(|row| row[0] == checking::SPELLING);
+                    checking::next(words.map(|row| Span::new(row[1], row[2])), selection)
+                };
+                Flags { count, skips: skipped.is_some(), marked, skipped: skipped.unwrap_or_default(), next: next.unwrap_or_default() }
             });
-        fn loom_checking_mark(state:isize) -> isize = 0, checking::mark(state);
-        fn loom_checking_next(locations:*const isize,count:usize,selection:Span) -> isize = -1,
-            lend_optional(locations, count, |locations| checking::next(locations?, selection))
-                .and_then(|found| isize::try_from(found).ok()).unwrap_or(-1);
+        fn loom_checking_mark(editor:u64,index:isize) -> text_editor::Mark = text_editor::Mark::default(), text_editor::mark(editor, index);
+        fn loom_editor_spelling_frames(editor:u64,x:f64,y:f64) -> LoomBridgeAnswer = FAILED_ANSWER, text_editor::spelling_frames(editor,x,y);
         fn loom_checking_dots(line_min_y:f64,line_max_y:f64,baseline:f64,min_x:f64,max_x:f64,inset:f64,origin_y:f64,places:*mut f64,count:usize)
             -> Dots = Dots::default(), lend_written(places, count, |places| {
                 let (y, count) = checking::dots([line_min_y, line_max_y], baseline, [min_x, max_x], inset, origin_y, places.unwrap_or_default());
@@ -4900,8 +4929,17 @@ mod text_checking {
             lend_optional(rows, count.saturating_mul(3), |rows| lend_written(order, count, |order| {
                 Some(checking::plan(rows?, caret, typed, order?))
             })).unwrap_or(0);
-        fn loom_typing_caret(caret:isize,rows:*const isize,count:usize,length:isize) -> isize = caret,
-            lend_optional(rows, count.saturating_mul(3), |rows| rows.map(|rows| checking::adjusted_caret(caret, rows, length))).unwrap_or(caret);
+        fn loom_editor_completed_word(editor:u64,caret:usize,typed:bool) -> text_editor::Proposal = text_editor::Proposal::NONE,
+            text_editor::completed(editor, caret, typed);
+        fn loom_editor_correction(editor:u64,token:u64,caret:usize,start:usize,length:usize) -> bool = false,
+            text_editor::correction(editor, token, caret, start..start.saturating_add(length));
+        fn loom_typing_caret(caret:isize,rows:*const isize,count:usize,length:isize,editor:u64,token:u64) -> isize = caret,
+            lend_optional(rows, count.saturating_mul(3), |rows| rows.map(|rows| {
+                if token != 0 && let [start, length, _] = rows {
+                    text_editor::corrected(editor, token, *start as usize..start.saturating_add(*length) as usize)
+                }
+                checking::adjusted_caret(caret, rows, length)
+            })).unwrap_or(caret);
         fn loom_typing_substitutions(letters:*const u16,count:usize,shift:usize,quotes:bool,dashes:bool,marks:*const u16,marks_count:usize)
             -> LoomBridgeAnswer = FAILED_ANSWER, lend(letters, count, |letters| lend_optional(marks, marks_count, |marks| {
                 spelling::substitutions(letters, shift, quotes, dashes, marks)
@@ -4911,24 +4949,26 @@ mod text_checking {
     #[test]
     fn rows_are_read_in_place_and_null_buffers_only_count() {
         let mut rows = [1, 0, 2, 3, 2, 10, 1, 2, 1, 0, 30, 4, 7, 7, 7, 7];
-        let found = loom_checking_classify(rows.as_mut_ptr(), 3, true, 31, 20);
+        let found = loom_checking_classify(0, Span::default(), rows.as_mut_ptr(), 3, true, 31, 20, Span::default());
         assert_eq!((found.count, found.skips, found.skipped), (2, true, Span::new(30, 4)));
         assert_eq!(rows[..8], [1, 2, 3, 0, 2, 11, 2, 0]);
         assert_eq!(rows[12..], [7, 7, 7, 7]);
-        assert_eq!(loom_checking_classify(std::ptr::null_mut(), 2, false, 0, 20).count, 0);
+        let empty = loom_checking_classify(0, Span::default(), std::ptr::null_mut(), 2, false, 0, 20, Span::default());
+        assert_eq!((empty.count, empty.next), (0, Span::default()));
         let counted = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., std::ptr::null_mut(), 0);
         let mut places = [0.; 6];
         let filled = loom_checking_dots(10., 30., 14., 0., 20., 0., 0., places.as_mut_ptr(), 6);
         assert_eq!((counted.count, counted.y, counted.size), (5, 26., 2.5));
         assert_eq!((filled.count, places), (5, [0., 4., 8., 12., 16., 0.]));
-        assert_eq!(loom_checking_next(std::ptr::null(), 0, Span::default()), -1);
-        assert_eq!(loom_checking_next([5, 15].as_ptr(), 2, Span::new(18, 2)), 0);
+        let mut words = [1, 0, 5, 3, 1, 0, 15, 1];
+        let wrap = loom_checking_classify(0, Span::default(), words.as_mut_ptr(), 2, false, 0, 20, Span::new(18, 2));
+        assert_eq!(wrap.next, Span::new(5, 3));
         let mut order = [9; 3];
         let plan = [2, 0, 4, 0, 4, 1, 1, 2, 2];
         assert_eq!(loom_typing_plan(plan.as_ptr(), 3, 5, 1, order.as_mut_ptr()), 2);
         assert_eq!(order, [1, 0, 9]);
         assert_eq!(loom_typing_plan(std::ptr::null(), 3, 5, 1, order.as_mut_ptr()), 0);
-        assert_eq!(loom_typing_caret(10, [0, 3, 5, 10, 2, 9].as_ptr(), 2, 99), 19);
+        assert_eq!(loom_typing_caret(10, [0, 3, 5, 10, 2, 9].as_ptr(), 2, 99, 0, 0), 19);
         assert_eq!(loom_typing_kinds(false, true, true, true, true, false), 6);
     }
 }
@@ -5584,15 +5624,16 @@ control_calls! {
 use crate::editor_history::{self, State as HistoryState};
 
 control_calls! {
-    fn loom_history_new(limit:usize) -> u64 = 0, editor_history::new(limit);
     fn loom_history_continues(kind:u8,prior:u8,end:isize,start:usize,length:usize,empty:bool) -> bool = false,
         editor_history::continues(kind,prior,end,start,length,empty);
-    fn loom_history_group(id:u64,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.group(begin));
-    fn loom_history_add(id:u64,owner:u64,action:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.add(owner,action));
+    fn loom_history_group(id:u64,limit:usize,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(editor_history::opened(id,limit), |s| s.group(begin));
+    fn loom_history_add(id:u64,limit:usize,owner:u64,action:u64,edit:editor_history::Edit,text:*const u8,bytes:usize,runs:*const usize,count:usize)
+        -> HistoryState = HistoryState::default(), lend_optional(text, bytes, |text| lend_optional(runs, count, |runs| {
+            let (Some(text), Some(runs)) = (text, runs) else { return HistoryState::default() };
+            editor_history::update(editor_history::opened(id,limit), |s| s.add(owner,action,edit,text,runs))
+        }));
     fn loom_history_remove(id:u64,owner:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.remove(owner));
-    fn loom_history_start(id:u64,undo:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.start(undo));
-    fn loom_history_next(id:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, editor_history::Stack::next);
-    fn loom_history_discarded(id:u64) -> u64 = 0, editor_history::update(id, |_| 0).discarded;
+    fn loom_history_next(id:u64,undo:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.next(undo));
 }
 
 control_calls! {

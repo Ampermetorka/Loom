@@ -4,6 +4,26 @@ import LoomCore
 import XCTest
 
 final class TextEditorTests: XCTestCase {
+    func testHistoryRestoresCustomAttributesAcrossUTF16Runs() {
+        let editor = GridEditor(), key = NSAttributedString.Key("host-value"), first = NSObject(), second = NSObject()
+        let original = NSMutableAttributedString(string: "x🦆中y")
+        original.addAttribute(key, value: first, range: NSRange(1, 2))
+        original.addAttribute(key, value: second, range: NSRange(3, 1))
+        editor.setAttributedText(original)
+        editor.select(NSRange(1, 3))
+        editor.type("z")
+        for _ in 0..<2 {
+            XCTAssertTrue(editor.send("undo:"))
+            XCTAssertEqual(editor.string, "x🦆中y")
+            XCTAssertEqual(editor.selection, NSRange(1, 3))
+            XCTAssertTrue(editor.attributedText.attribute(key, at: 1, effectiveRange: nil) as? NSObject === first)
+            XCTAssertTrue(editor.attributedText.attribute(key, at: 3, effectiveRange: nil) as? NSObject === second)
+            XCTAssertTrue(editor.send("redo:"))
+            XCTAssertEqual(editor.string, "xzy")
+            XCTAssertEqual(editor.selection, NSRange(2))
+        }
+    }
+
     func testTypingIsOneUndoStepUntilTheCaretMoves() {
         let editor = GridEditor()
         editor.type("abc")
@@ -49,6 +69,30 @@ final class TextEditorTests: XCTestCase {
         for _ in 0..<(TextEditorUndoStack.limit + 5) { editor.replace(NSRange(0), with: NSAttributedString(string: "a")) }
         while editor.send("undo:") {}
         XCTAssertEqual(editor.string, "aaaaa")
+    }
+
+    func testClearingGroupedHistoryReleasesNativeValues() {
+        let editor = GridEditor(), key = NSAttributedString.Key("host-value")
+        weak var first: NSObject?, last: NSObject?
+        autoreleasepool {
+            let values = [NSObject(), NSObject()]
+            first = values[0]
+            last = values[1]
+            editor.history.beginUndoGrouping()
+            for value in values {
+                let removed = NSMutableAttributedString(string: "中", attributes: [key: value])
+                editor.history.record(NSRange(0), replacing: NSRange(0, 1), in: removed, selection: NSRange(1))
+                removed.setAttributes(nil, range: NSRange(0, 1))
+            }
+            editor.history.endUndoGrouping()
+        }
+        XCTAssertTrue(editor.history.canUndo)
+        XCTAssertNotNil(first)
+        XCTAssertNotNil(last)
+        editor.history.removeAllActions()
+        XCTAssertFalse(editor.history.canUndo)
+        XCTAssertNil(first)
+        XCTAssertNil(last)
     }
 
     func testRemovingAnEditorReleasesOnlyItsUndoActions() {

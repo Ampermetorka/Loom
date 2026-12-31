@@ -129,32 +129,6 @@ final class TextKitLayout: TextEditorLines {
     }
 
     override func clearUnderlines() { manager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: whole) }
-
-    override func flag(_ range: NSRange, _ mark: LoomTextCheckingSession.Mark) {
-        manager.addTemporaryAttribute(.spellingState, value: mark.rawValue, forCharacterRange: range)
-    }
-
-    override func clearFlags(in range: NSRange) { manager.removeTemporaryAttribute(.spellingState, forCharacterRange: range) }
-
-    override func flagState(at index: Int) -> (state: Int, range: NSRange)? {
-        var range = NSRange(location: 0, length: 0)
-        let value = manager.temporaryAttribute(.spellingState, atCharacterIndex: index, effectiveRange: &range) as? Int
-        return value.map { ($0, range) }
-    }
-
-    override func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] {
-        let length = storage.length
-        var flags: [(mark: LoomTextCheckingSession.Mark, range: NSRange)] = []
-        var index = 0
-        while index < length {
-            var run = NSRange(location: 0, length: 0)
-            let value = manager.temporaryAttribute(.spellingState, atCharacterIndex: index, longestEffectiveRange: &run,
-                                                   in: NSRange(location: index, length: length - index)) as? Int
-            if let value, let mark = LoomTextCheckingSession.Mark(state: value), run.length > 0 { flags.append((mark, run)) }
-            index = max(index + 1, NSMaxRange(run))
-        }
-        return flags
-    }
 }
 
 private extension TextEditorGiven.Line {

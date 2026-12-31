@@ -392,10 +392,7 @@ public class LoomTextEditor: NSObject {
             history.beginUndoGrouping()
             openGroup = kind
         }
-        let replaced = lines.text.attributedSubstring(from: range)
-        let before = selection
-        mutateText { lines.replace(range, with: text) }
-        registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
+        change(range, to: text)
         lastEditLocation = range.location + text.length
         upstreamIndex = nil
         if kind == .other, !groupsEdits { closeUndoGroup() }
@@ -413,15 +410,13 @@ public class LoomTextEditor: NSObject {
         return edit(.other, replacing: range, with: NSAttributedString(string: string, attributes: attributes), checks: true)
     }
 
-    func registerUndo(range: NSRange, text: NSAttributedString, selection: NSRange) {
-        history.register(for: self) { $0.applyHistory(range: range, text: text, selection: selection) }
+    private func change(_ range: NSRange, to text: NSAttributedString) {
+        history.record(NSRange(location: range.location, length: text.length), replacing: range, in: lines.text, selection: selection)
+        mutateText { lines.replace(range, with: text) }
     }
 
     func applyHistory(range: NSRange, text: NSAttributedString, selection: NSRange) {
-        let replaced = lines.text.attributedSubstring(from: range)
-        let before = self.selection
-        mutateText { lines.replace(range, with: text) }
-        registerUndo(range: NSRange(location: range.location, length: text.length), text: replaced, selection: before)
+        change(range, to: text)
         openGroup = nil
         lastEditLocation = nil
         anchor = selection.location

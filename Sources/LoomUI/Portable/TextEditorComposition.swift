@@ -94,7 +94,7 @@ extension LoomTextEditor {
         if hasChanges {
             closeUndoGroup()
             history.beginUndoGrouping()
-            registerUndo(range: changed, text: replaced, selection: original.selection)
+            history.record(changed, replacing: removed, in: original.text, selection: original.selection)
             history.endUndoGrouping()
         }
         textDidChange()
@@ -122,8 +122,8 @@ extension LoomTextEditor {
         if ownedStorageEdits == 0 { followExternalEdit(range: range, delta: delta, charactersChanged: charactersChanged) }
         if charactersChanged || attributes { alignParagraphs(around: range) }
         report()
-        guard charactersChanged else { return }
-        textChecking.recordEdit(range: range, delta: delta, textLength: length)
+        guard charactersChanged, isContinuousSpellCheckingEnabled || isGrammarCheckingEnabled || lines.hasFlags || length == 0 else { return }
+        textChecking.recordEdit(range: range, delta: delta, textLength: length, in: self)
     }
 
     func followExternalEdit(range: NSRange, delta: Int, charactersChanged: Bool) {
@@ -146,7 +146,6 @@ extension LoomTextEditor {
                 anchor = follow(anchor)
                 head = follow(head)
             }
-            lastEditLocation = lastEditLocation.map(follow)
             let insideMarked = NSIntersectionRange(markedRange, replaced).length > 0 || (replaced.location > markedRange.location && replaced.location < NSMaxRange(markedRange))
             if composition != nil, insideMarked {
                 composition = nil

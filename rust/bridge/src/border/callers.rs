@@ -4,7 +4,7 @@ const DEFLATE: u32 = 0;
 
 fn checked(speller: u64, text: &str) -> Vec<u32> {
     let letters = text.encode_utf16().collect::<Vec<u16>>();
-    numbers(loom_spelling_check(speller, letters.as_ptr(), letters.len(), 0, letters.len(), usize::MAX, usize::MAX, u64::MAX, true))
+    numbers(loom_spelling_check(speller, letters.as_ptr(), letters.len(), 0, letters.len(), usize::MAX, usize::MAX, u64::MAX, true, 0))
 }
 
 fn numbers(answer: LoomBridgeAnswer) -> Vec<u32> {
@@ -142,9 +142,9 @@ fn dictionary_open_check_and_free_cross_the_border_cleanly() {
     let text = "hello worlds wrold world-wrold привет";
     assert_eq!(checked(opened.id, text), [1, 0, 0, 37, u32::MAX, u32::MAX, 13, 18, 25, 30]);
     let wrold = "wrold".encode_utf16().collect::<Vec<u16>>();
-    let found = numbers(loom_spelling_suggestions(opened.id, wrold.as_ptr(), wrold.len(), 1, false, false));
+    let found = numbers(loom_spelling_suggestions(opened.id, wrold.as_ptr(), wrold.len(), 1, false, false, 0));
     assert_eq!(found, "world\nworld\n".encode_utf16().map(u32::from).collect::<Vec<u32>>());
-    assert_eq!(numbers(loom_spelling_suggestions(opened.id, wrold.as_ptr(), wrold.len(), 0, true, false)), [2]);
+    assert_eq!(numbers(loom_spelling_suggestions(opened.id, wrold.as_ptr(), wrold.len(), 0, true, false, 0)), [2]);
     assert_eq!(checked(opened.id, text)[6..], [19, 30]);
     assert!(loom_bridge_free(opened.id));
 }
