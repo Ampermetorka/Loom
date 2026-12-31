@@ -244,6 +244,22 @@ fn the_bubble_fades_in_at_its_slice_and_out_where_it_was() {
 }
 
 #[test]
+fn a_still_chart_finishes_both_bubble_fades_at_once() {
+    let (mut motion, pie, points) = settled();
+    sample(&mut motion, &pie, 4., Some(points[0]));
+    sample(&mut motion, &pie, 4.1, Some(points[1]));
+    sample(&mut motion, &pie, 4.15, Some(points[2]));
+    assert!(motion.leaving.is_some());
+    assert!(motion.bubble.as_ref().unwrap().is_fading(4.15));
+    let (_, moving) = motion.sample(&pie, INKS, FRAME, Some(points[2]), None, true);
+    assert!(!moving);
+    let current = motion.bubble.as_ref().unwrap();
+    assert_eq!(current.badge.text, "Files");
+    assert_eq!(current.opacity(motion.time), 1.);
+    assert!(motion.leaving.is_none());
+}
+
+#[test]
 fn a_bubble_moves_from_slice_to_slice_without_a_fade() {
     let (mut motion, pie, points) = settled();
     sample(&mut motion, &pie, 4., Some(points[0]));

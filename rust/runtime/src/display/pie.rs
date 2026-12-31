@@ -246,6 +246,8 @@ impl Motion {
         }
         if still {
             self.hover.finish(time);
+            self.bubble = None;
+            self.leaving = None;
         }
         let layout = pie.layout(frame);
         let (mut sectors, _) = self.lay(pie, frame, time);
@@ -283,9 +285,7 @@ impl Motion {
                 to: 1.,
                 start,
             });
-        } else if let Some(bubble) = self.bubble.take()
-            && !still
-        {
+        } else if let Some(bubble) = self.bubble.take() {
             let from = bubble.opacity(time);
             self.leaving = Some(Bubble {
                 badge: bubble.badge,
