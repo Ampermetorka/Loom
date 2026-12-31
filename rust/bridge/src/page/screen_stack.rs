@@ -92,7 +92,7 @@ struct Header {
     height: f64,
     real: f64,
     leaving: bool,
-    entry: f64,
+    entry: Option<f64>,
 }
 
 impl Header {
@@ -197,7 +197,7 @@ pub(super) struct Navigation {
     detached: Option<u64>,
     turns: Turns,
     events: Option<Box<events::Events>>,
-    reserved: Option<f64>,
+    reserved: Option<(f64, f64)>,
     covered: bool,
     dirty: bool,
 }
@@ -214,7 +214,7 @@ impl Navigation {
             height,
             real,
             leaving: false,
-            entry: 0.,
+            entry: Some(0.),
         });
         if let Some(old) = self.headers.iter_mut().find(|h| h.slot == slot && !h.leaving) {
             if let Some(header) = &next
@@ -226,18 +226,14 @@ impl Navigation {
                 self.snap_headers = true;
             }
             old.leaving = true;
+            old.entry = None;
         }
         let returns = next.as_ref().is_some_and(|v| self.headers.iter().any(|h| h.name == v.name));
         self.headers
             .retain(|h| !(reduced && h.slot == slot && h.leaving) && next.as_ref().is_none_or(|v| v.name != h.name));
         if let Some(mut header) = next {
-            if !reduced && !returns {
-                let mut rows = HeaderRows::default();
-                for h in self.headers.iter().filter(|h| h.slot < slot && !h.leaving) {
-                    rows.add(h.height, h.real);
-                }
-                let top = rows.add(header.height, header.real);
-                header.entry = top + header.real - header.height - self.height() + self.reserved.unwrap_or_default();
+            if !reduced && !self.snap_headers && !returns {
+                header.entry = None;
             }
             self.headers.push(header);
             self.headers.sort_by_key(|h| h.slot);
@@ -245,8 +241,14 @@ impl Navigation {
         self.dirty = true;
     }
 
-    fn height(&self) -> f64 {
-        self.headers.iter().filter(|h| !h.leaving).map(|h| h.height).sum()
+    fn heights(&self) -> (f64, f64) {
+        let mut rows = HeaderRows::default();
+        let mut height = 0.;
+        for h in self.headers.iter().filter(|h| !h.leaving) {
+            rows.add(h.height, h.real);
+            height += h.height;
+        }
+        (height, rows.overflow())
     }
 
     fn screen(&self, id: u64, generation: Option<u64>) -> Option<&Screen> {
@@ -254,6 +256,10 @@ impl Navigation {
         self.screens.get(&id).filter(|s| s.generation == generation).or_else(|| {
             self.turns.retired.iter().find(|(old, s)| (*old, s.generation) == (id, generation)).map(|(_, s)| s)
         })
+    }
+
+    pub(super) fn turning(&self) -> bool {
+        self.stack.moving()
     }
 
     fn reconcile(&mut self, width: f64) {
@@ -754,17 +760,18 @@ impl Navigation {
         let layers = self.stack.layers();
         let width = surface.viewport.width;
         let mut rows = HeaderRows::default();
-        let height = self.height();
-        let reduced = self.snap_headers || self.reduced || surface.reduces_motion || self.header_duration == 0.;
+        let (height, overflow) = self.heights();
+        let reduced = self.reduced || surface.reduces_motion || self.header_duration == 0.;
         let headers: Vec<_> = self
             .headers
             .iter()
             .map(|h| {
-                let top = if h.leaving { -h.real } else { rows.add(h.height, h.real) };
-                let travel = if reduced || h.leaving { 0. } else { h.entry };
+                let travel = if reduced { 0. } else { h.entry.unwrap_or_default() };
+                let top = if h.leaving { travel - h.real } else { rows.add(h.height, h.real) };
                 [
                     ("slot", Text(&h.name)),
                     ("extent", Double(h.real)),
+                    ("height", Double(h.height)),
                     ("y", Double(top)),
                     ("leaving", Bool(h.leaving)),
                     ("entry", Double(travel)),
@@ -802,36 +809,43 @@ impl Navigation {
                     screen.reserved.is_some(),
                     screen.hosted.is_some(),
                 );
+                let pinned = layer.tied || layer.exposed;
                 let layout = nav::Layout {
                     width,
                     height: surface.viewport.height,
                     host: width,
                     inset: height,
-                    overflow: rows.overflow(),
                     left: layer.metrics.inset_left,
                     requested: layer.metrics.keep_left,
                     show: !self.resized,
                     resize: self.resized,
-                    tied: self.resized && layer.tied,
+                    tied: self.resized && pinned,
                     bar: screen.bar.unwrap_or_default(),
                     ..screen.layout
                 };
                 let frame = layout.frame();
                 let rect = frame.rect;
-                let x = if layer.origin.is_none() && layer.slide == 0. && self.stack.gesture.is_none() && !layer.tied {
+                let x = if layer.origin.is_none() && layer.slide == 0. && self.stack.gesture.is_none() && !pinned {
                     rect.x
                 } else {
                     x
                 };
                 let stage = StageGeometry::new(width);
+                let copy = layer.exposed
+                    && layers.iter().any(|other| {
+                        !other.exposed && (other.screen, other.generation) == (layer.screen, layer.generation)
+                    });
                 Some([
                     ("instance", Input::Int(layer.instance as i64)),
+                    ("copy", Bool(copy)),
                     ("slot", Text(slot)),
                     ("underlay", underlay.as_deref().map_or(Input::Null, Text)),
                     ("width", Double(rect.width)),
                     ("height", Double(rect.height)),
                     ("y", Double(rect.y)),
                     ("behind", Bool(layout.behind)),
+                    ("absorbs", Bool(layout.absorbs && !layout.behind)),
+                    ("tied", Bool(layout.tied)),
                     ("offset", Double(frame.offset)),
                     ("leading", Double(columns.leading)),
                     ("content", Double((rect.width - columns.leading - columns.trailing).max(0.))),
@@ -863,13 +877,14 @@ impl Navigation {
             ("installation", Input::Int(self.installation)),
             ("headers", List(&header_records)),
             ("height", Double(height)),
+            ("overflow", Double(overflow)),
             ("width", Double(width)),
             ("stageHeight", Double(surface.viewport.height)),
             ("headerX", Double(columns.header_x)),
             ("headerWidth", Double(columns.width)),
             ("curve", Text(&self.curve)),
             ("section", Bool(self.section.is_some())),
-            ("reduced", Bool(reduced)),
+            ("reduced", Bool(reduced || self.snap_headers)),
         ];
         work(Event::Set(self.slot, Record(&view)))
     }
@@ -986,7 +1001,7 @@ pub(super) fn render(
             nav.installation += 1;
             nav.headers.retain(|h| !h.leaving);
             for h in &mut nav.headers {
-                h.entry = 0.;
+                h.entry = Some(0.);
             }
         }
         nav.dirty = true;
@@ -1014,20 +1029,42 @@ pub(super) fn render(
         }
         nav.reconcile(surface.viewport.width);
     }
+    let height = nav.heights();
+    if nav.headers.iter().any(|h| h.entry.is_none()) {
+        let (reserved, overflow) = height;
+        let (shown, extra) = nav.reserved.unwrap_or_default();
+        let layout = live.page.snapshot().ok()?.layout;
+        let mut rows = HeaderRows::default();
+        for h in &mut nav.headers {
+            if !h.leaving {
+                let top = rows.add(h.height, h.real);
+                h.entry.get_or_insert(top + h.real - reserved - overflow + shown + extra);
+            } else if h.entry.is_none() {
+                h.entry = Some(
+                    live.page
+                        .named_instance(&format!("{}:entry", h.name))
+                        .and_then(|i| layout.element(i as usize))
+                        .map_or(0., |e| -layout.moving_offset_delta(e)[1]),
+                );
+            }
+        }
+    }
     if nav.stack.layers().iter().any(|l| l.origin.is_some()) {
         nav.tell(surface, |seed| perform_frame(live, surface, &[seed], &[], Output::Advance))?;
         nav.stack.seeded();
     }
-    let height = nav.height();
     let animates = nav.header_duration > 0.
         && !nav.snap_headers
         && !nav.headers.is_empty()
         && !nav.reduced
         && !surface.reduces_motion;
     let shown = if animates && (nav.dirty || nav.reserved != Some(height)) {
-        let rows = live.page.named_instance("rows")?;
         let layout = live.page.snapshot().ok()?.layout;
-        layout.implicit_offset_at(layout.element(rows as usize)?, surface.now)[1]
+        let sample = |name| {
+            let id = live.page.named_instance(name)?;
+            Some(layout.implicit_offset_at(layout.element(id as usize)?, surface.now)[1])
+        };
+        (sample("rows")?, sample("overflow")?)
     } else {
         height
     };
@@ -1037,20 +1074,20 @@ pub(super) fn render(
             if !h.leaving {
                 return true;
             }
-            let finished = live
-                .page
-                .named_instance(&h.name)
-                .and_then(|i| layout.element(i as usize))
-                .is_none_or(|e| layout.implicit_offset_at(e, surface.now)[1] == -h.real);
+            let finished =
+                live.page.named_instance(&h.name).and_then(|i| layout.element(i as usize)).is_none_or(|e| {
+                    layout.implicit_offset_at(e, surface.now)[1] == h.entry.unwrap_or_default() - h.real
+                });
             nav.dirty |= finished;
             !finished
         });
     }
-    let draw = |nav: &mut Navigation, live: &mut LivePage, shown, events: &[Event<'_>], scrolls: &[_]| {
+    let draw = |nav: &mut Navigation, live: &mut LivePage, shown: (f64, f64), events: &[Event<'_>], scrolls: &[_]| {
+        let reservation = [("height", Input::Double(shown.0)), ("overflow", Input::Double(shown.1))];
         let mut events = std::borrow::Cow::Borrowed(events);
         if nav.reserved != Some(shown) {
             nav.reserved = Some(shown);
-            events.to_mut().push(Event::Set(nav.reservation, Input::Double(shown)));
+            events.to_mut().push(Event::Set(nav.reservation, Input::Record(&reservation)));
         }
         if !nav.dirty && live.surface.right_to_left == surface.right_to_left {
             return perform_frame(live, surface, &events, scrolls, output);
@@ -1084,7 +1121,9 @@ pub(super) fn render(
     if moving {
         nav.reconcile(surface.viewport.width);
     }
-    let settled = shown != height && !layout.implicit_motion(rows);
+    let settled = shown != height
+        && !layout.implicit_motion(rows)
+        && !layout.implicit_motion(layout.element(live.page.named_instance("overflow")? as usize)?);
     if !layout.implicit_motion(rows) {
         nav.headers.retain(|h| {
             if !h.leaving {

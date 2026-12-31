@@ -16,6 +16,7 @@ pub struct Layer {
     pub metrics: PageMetrics,
     pub underlay: bool,
     pub tied: bool,
+    pub exposed: bool,
     pub origin: Option<(f64, f32)>,
 }
 
@@ -75,7 +76,7 @@ impl ScreenStack {
     }
 
     fn position(&self, screen: u64, generation: u64) -> Option<usize> {
-        self.layers.iter().position(|v| v.matches(screen, generation))
+        self.layers.iter().position(|v| !v.exposed && v.matches(screen, generation))
     }
 
     fn active(&self) -> usize {
@@ -95,8 +96,17 @@ impl ScreenStack {
         let kept = metrics.kept_left(width);
         let dragging = self.gesture.is_some();
         let mut neighbour = previous.filter(|_| kept > 0.);
+        let covering = if let Some((id, generation, _)) = neighbour {
+            self.layers.iter().any(|l| l.matches(id, generation) && l.slide > 0. && l.x == 0.)
+        } else {
+            kept == 0. && self.displayed().slide > 0.
+        };
         let count = self.layers.len();
         self.layers.retain_mut(|layer| {
+            if layer.exposed && layer.matches(active, self.generation) {
+                return covering;
+            }
+            layer.exposed = covering && (layer.tied || layer.exposed) && !layer.matches(active, self.generation);
             layer.tied = false;
             if layer.matches(active, self.generation) {
                 if !dragging {
@@ -110,6 +120,7 @@ impl ScreenStack {
                         return false;
                     }
                     layer.tied = true;
+                    layer.exposed = false;
                     neighbour = None;
                     return true;
                 }
@@ -117,7 +128,7 @@ impl ScreenStack {
                     return true;
                 }
             }
-            layer.moving()
+            layer.moving() || layer.exposed
         });
         let changed = self.layers.len() != count || neighbour.is_some();
         if let Some((id, generation, metrics)) = neighbour {

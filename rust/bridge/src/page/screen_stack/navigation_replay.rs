@@ -280,6 +280,11 @@ fn reversing_a_pop_resumes_the_visible_slide_and_backdrop() {
     let (back, shade) = read(&stage);
     assert!(back < x && shade > alpha);
 
+    reverse_committed_swipe(false);
+    reverse_committed_swipe(true);
+}
+
+fn reverse_committed_swipe(delayed: bool) {
     let mut stage = open(360., false, true);
     for event in ["push B disabled", "wait 500", "push C distance", "wait 500", "begin 5", "move 5 10", "move 200 200"]
     {
@@ -290,14 +295,22 @@ fn reversing_a_pop_resumes_the_visible_slide_and_backdrop() {
         let id = stage.identity("backdrop:67:1");
         slots(stage).into_iter().find(|s| s.0 == id).unwrap().2
     };
-    play(&mut stage, "wait 50");
+    if delayed {
+        play(&mut stage, "wait 50");
+    }
     let fading = backdrop(&stage);
-    assert!(fading > 0. && fading < 1.);
+    if delayed {
+        assert!(fading > 0. && fading < 1.);
+    } else {
+        assert_eq!(fading, 1.);
+    }
     assert_eq!(play(&mut stage, "push C"), [1]);
     assert_eq!(backdrop(&stage), fading);
     assert_eq!(view(&stage, "page:67:1").1, 0.);
     play(&mut stage, "wait 60");
-    assert!(backdrop(&stage) > fading);
+    if delayed {
+        assert!(backdrop(&stage) > fading);
+    }
     let alpha = view(&stage, "page:67:1").1;
     assert!(alpha > 0. && alpha < 1., "returning opacity {alpha}");
     play(&mut stage, "wait 400");
@@ -700,6 +713,48 @@ fn push_page(stage: &mut Stage, id: i64, keep: i64, opaque: bool) {
 }
 
 #[test]
+fn pushing_the_exposed_page_again_slides_it_in_from_the_edge() {
+    for rtl in [false, true] {
+        let mut stage = open(900., rtl, false);
+        ask(&stage, &[Text("section"), Double(0.4), Input::Null, Text("linear")]);
+        play(&mut stage, "push B");
+        play(&mut stage, "wait 500");
+        push_page(&mut stage, 67, 300, true);
+        for event in ["wait 500", "push D", "wait 100"] {
+            play(&mut stage, event);
+        }
+        assert_eq!(view(&stage, "page:66:1").0.x, 0.);
+        let exposed = stage.identity("page:66:1");
+        for (event, x) in [("push B", 900.), ("wait 100", 675.), ("wait 300", 0.)] {
+            play(&mut stage, event);
+            super::super::stage::near(view(&stage, "page:66:1").0.x, if rtl { -x } else { x });
+            let covered = slots(&stage).iter().any(|&(id, frame, parent, alpha, _)| {
+                id == exposed && frame.x == 0. && frame.width >= 300. && parent * alpha == 1.
+            });
+            assert_eq!(covered, x > 0., "{event} rtl={rtl}");
+        }
+    }
+}
+
+#[test]
+fn a_second_split_keeps_the_left_edge_covered_during_the_interrupted_push() {
+    let mut stage = open(900., false, false);
+    push_page(&mut stage, 66, 300, true);
+    play(&mut stage, "wait 500");
+    play(&mut stage, "push C");
+    push_page(&mut stage, 68, 300, true);
+    for event in ["wait 0", "wait 90"] {
+        play(&mut stage, event);
+        assert!(view(&stage, "page:67:1").0.x > 0.);
+        assert!(has(&stage, "page:65:1"));
+        assert_eq!(view(&stage, "page:65:1").0.x, 0.);
+    }
+    play(&mut stage, "wait 500");
+    assert_eq!(view(&stage, "page:67:1").0.x, 0.);
+    assert!(!has(&stage, "page:65:1"));
+}
+
+#[test]
 fn a_kept_page_survives_the_slide_and_cancel_but_the_split_leaves_on_push() {
     for rtl in [false, true] {
         let mut stage = open(900., rtl, true);
@@ -714,7 +769,18 @@ fn a_kept_page_survives_the_slide_and_cancel_but_the_split_leaves_on_push() {
         play(&mut stage, "cancel 50");
         play(&mut stage, "wait 500");
         assert!(has(&stage, "page:65:1"));
-        play(&mut stage, "push C");
+        for event in ["push C", "wait 90"] {
+            play(&mut stage, event);
+            assert!(has(&stage, "page:65:1"), "split neighbour missing at {event}");
+            let (left, opacity) = view(&stage, "page:65:1");
+            assert_eq!((left.x, left.width, opacity), (0., 900., 1.));
+            let x = view(&stage, "page:67:1").0.x.abs();
+            if event == "push C" {
+                assert_eq!(x, 900.);
+            } else {
+                assert!(x > 0. && x < 900.);
+            }
+        }
         play(&mut stage, "wait 500");
         assert_eq!(order(&stage), [65, 67]);
         assert!(!has(&stage, "page:65:1"));
@@ -977,6 +1043,216 @@ fn a_page_behind_the_player_keeps_its_bottom_at_the_window_edge() {
         let player = view(&stage, "header:7").0;
         let bar = view(&stage, "bar:66:1+").0;
         super::super::stage::near(bar.height - 50., player.y + player.height);
+    }
+}
+
+#[test]
+fn absorbing_overflow_keeps_the_original_slide_deadline() {
+    for (option, height, real, y) in [("absorbsHeaderOverflow", 0, 40, 40.), ("extendsBehindHeaders", 52, 66, 0.)] {
+        let mut stage = open(400., false, false);
+        ask(&stage, &[Text("section"), Double(0.4), Input::Null, Text("linear")]);
+        let options = Input::Record(&[(option, Bool(true))]);
+        ask(&stage, &[Text("push"), Int(66), Int(1), Bool(false), Bool(false), Bool(false), options]);
+        stage.draw(0., &[]);
+        play(&mut stage, "wait 100");
+        header(&mut stage, "audio", 7, height, real);
+        for _ in 0..6 {
+            play(&mut stage, "wait 50");
+        }
+        let page = view(&stage, "page:66:1").0;
+        super::super::stage::near(page.x, 0.);
+        assert_eq!((page.y, page.height), (y, 600. - y));
+    }
+}
+
+#[test]
+fn a_settled_call_stays_put_during_overlapping_header_entries() {
+    let mut stage = open(400., false, false);
+    ask(&stage, &[Text("headerMotion"), Double(0.2), Text("linear")]);
+    header(&mut stage, "call", 7, 40, 40);
+    play(&mut stage, "wait 500");
+    header(&mut stage, "audio", 8, 0, 40);
+    for tick in 0..=15 {
+        if tick == 5 {
+            header(&mut stage, "additional", 9, 40, 40);
+        }
+        super::super::stage::near(view(&stage, "header:7").0.y, 0.);
+        play(&mut stage, "wait 20");
+    }
+}
+
+#[test]
+fn two_headers_before_one_draw_enter_from_the_top_edge() {
+    let mut stage = open(400., false, false);
+    ask(&stage, &[Text("headerMotion"), Double(0.2), Text("linear")]);
+    ask(&stage, &[Text("header"), Text("call"), Int(7), Int(40), Int(40)]);
+    header(&mut stage, "audio", 8, 0, 40);
+    for y in [-40., -20., 0.] {
+        super::super::stage::near(view(&stage, "header:7").0.y, y);
+        super::super::stage::near(view(&stage, "header:8").0.y, y * 2. + 40.);
+        play(&mut stage, "wait 100");
+    }
+}
+
+#[test]
+fn hiding_the_player_halfway_through_entry_keeps_its_position_with_or_without_a_call() {
+    for call in [false, true] {
+        let mut stage = open(400., false, false);
+        ask(&stage, &[Text("headerMotion"), Double(0.2), Text("linear")]);
+        if call {
+            header(&mut stage, "call", 7, 40, 40);
+            play(&mut stage, "wait 500");
+        }
+        header(&mut stage, "audio", 8, 52, 66);
+        play(&mut stage, "wait 100");
+        let y = view(&stage, "header:8").0.y;
+        super::super::stage::near(y, if call { -13. } else { -33. });
+        ask(&stage, &[Text("hide"), Text("audio")]);
+        stage.draw(stage.time, &[]);
+        super::super::stage::near(view(&stage, "header:8").0.y, y);
+        play(&mut stage, "wait 100");
+        super::super::stage::near(view(&stage, "header:8").0.y, (y - 66.) / 2.);
+    }
+}
+
+#[test]
+fn dismissing_an_entering_player_starts_at_its_visible_position() {
+    for (height, real) in [(0, 40), (52, 66)] {
+        let mut stage = open(400., false, false);
+        header(&mut stage, "audio", 7, height, real);
+        play(&mut stage, "wait 60");
+        let y = view(&stage, "header:7").0.y;
+        assert!(y > -(real as f64) && y < 0.);
+        ask(&stage, &[Text("hide"), Text("audio")]);
+        for event in ["wait 0", "wait 60", "wait 60"] {
+            play(&mut stage, event);
+            let player = view(&stage, "header:7").0;
+            if event == "wait 0" {
+                super::super::stage::near(player.y, y);
+            }
+            let bar = view(&stage, "bar:65:1").0;
+            super::super::stage::near(bar.y + bar.height - 64., player.y + real as f64);
+        }
+    }
+}
+
+#[test]
+fn resizing_across_the_split_during_a_slide_still_finishes_the_turn() {
+    for (before, after, x) in [(900., 300., 0.), (400., 300., 0.), (300., 900., 300.)] {
+        let mut stage = open(before, false, false);
+        ask(&stage, &[Text("completion")]);
+        let split = Input::Record(&[("keepLeft", Int(300))]);
+        ask(&stage, &[Text("push"), Int(66), Int(1), Bool(false), Bool(false), Bool(false), split]);
+        stage.draw(0., &[]);
+        play(&mut stage, "wait 16");
+        stage.size[0] = after;
+        stage.draw(stage.time, &[]);
+        while let Some(delay) = stage.wake() {
+            assert!(stage.time < 1.);
+            stage.draw(stage.time + delay.max(1. / 60.), &[]);
+        }
+        completion(&stage, 1, "shown", &[]);
+        assert_eq!(view(&stage, "page:66:1").0.x, x);
+        assert_eq!(view(&stage, "backdrop:66:1").1, 1.);
+    }
+}
+
+#[test]
+fn resizing_a_split_preserves_the_underlying_bar_height() {
+    let mut stage = open(900., false, false);
+    let options = Input::Record(&[("absorbsHeaderOverflow", Bool(true)), ("barHeight", Int(50))]);
+    ask(&stage, &[Text("open"), Int(1), Int(65), Int(1), Double(0.4), Bool(false), options]);
+    stage.draw(0., &[]);
+    header(&mut stage, "audio", 7, 0, 40);
+    play(&mut stage, "wait 500");
+    push_page(&mut stage, 66, 300, true);
+    play(&mut stage, "wait 500");
+    assert_eq!(view(&stage, "bar:65:1").0.height, 50.);
+    stage.size[0] = 800.;
+    stage.draw(stage.time, &[]);
+    assert_eq!(view(&stage, "bar:65:1").0.height, 50.);
+    assert_eq!(view(&stage, "page:65:1").0.y, 50.);
+}
+
+#[test]
+fn header_layout_stops_at_rest_and_floating_overflow_only_resizes_the_bar() {
+    use loom_runtime::layout::engine::take_work;
+    for (height, real) in [(0, 40), (52, 66)] {
+        let mut stage = open(400., false, false);
+        ask(&stage, &[Text("headerMotion"), Double(0.2), Text("linear")]);
+        let page_stamp = |stage: &Stage| {
+            let page = stage.element("page:65:1");
+            stage.page(|live| live.page.snapshot().unwrap().layout.layout.tree.n(page).stamp)
+        };
+        for hide in [false, true] {
+            if hide {
+                ask(&stage, &[Text("hide"), Text("audio")]);
+                stage.draw(stage.time, &[]);
+            } else {
+                header(&mut stage, "audio", 7, height, real);
+            }
+            let start = stage.time;
+            let stamp = page_stamp(&stage);
+            take_work();
+            for tick in 1..=12 {
+                stage.draw(start + tick as f64 / 50., &[]);
+                let (measured, arranged) = take_work();
+                if tick > 10 {
+                    assert_eq!((measured, arranged), (0, 0));
+                } else if height == 0 {
+                    assert_eq!(page_stamp(&stage), stamp);
+                    let progress = if hide { 10 - tick } else { tick };
+                    super::super::stage::near(view(&stage, "bar:65:1").0.height, 64. + 4. * progress as f64);
+                    let limit = if hide && tick == 10 { 3 } else { 2 };
+                    assert!(measured <= limit && arranged <= limit);
+                }
+            }
+        }
+        for event in
+            ["wait 20", "push B", "wait 40", "wait 100", "wait 500", "begin 4", "move 4 8", "move 60 8", "wait 20"]
+        {
+            play(&mut stage, event);
+            let work = take_work();
+            if !matches!(event, "push B" | "wait 500" | "begin 4") {
+                assert_eq!(work, (0, 0), "{event}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_floating_player_enters_in_one_page_step() {
+    for duration in [0.2, 0.] {
+        let mut stage = open(400., false, false);
+        ask(&stage, &[Text("headerMotion"), Double(duration), Text("easeOut")]);
+        let revision = |s: &Stage| s.page(|live| live.page.snapshot().unwrap().revision);
+        let before = revision(&stage);
+        header(&mut stage, "audio", 7, 0, 40);
+        assert_eq!(revision(&stage) - before, 1);
+    }
+}
+
+#[test]
+fn the_bar_tracks_header_overflow_during_entry_and_dismissal() {
+    let mut stage = open(400., false, false);
+    let traits =
+        Input::Record(&[("extendsBehindHeaders", Bool(true)), ("barHeight", Int(50)), ("animated", Bool(false))]);
+    ask(&stage, &[Text("push"), Int(66), Int(1), Bool(false), Bool(false), Bool(false), traits]);
+    stage.draw(0., &[]);
+    header(&mut stage, "audio", 7, 0, 40);
+    for hide in [false, true] {
+        if hide {
+            ask(&stage, &[Text("hide"), Text("audio")]);
+            stage.draw(stage.time, &[]);
+        }
+        for wait in ["wait 0", "wait 60", "wait 60"] {
+            play(&mut stage, wait);
+            let player = view(&stage, "header:7").0;
+            let bar = view(&stage, "bar:66:1+").0;
+            super::super::stage::near(bar.height - 50., player.y + player.height);
+        }
+        play(&mut stage, "wait 500");
+        assert_eq!(view(&stage, "bar:66:1+").0.height, if hide { 50. } else { 90. });
     }
 }
 
@@ -1400,14 +1676,17 @@ fn two_immediate_pushes_rebuild_chat_and_info_after_remove_all() {
 
 #[test]
 fn back_to_a_list_replacing_the_default_empty_page_animates() {
-    let mut stage = open(400., false, false);
-    assert_eq!(ask(&stage, &[Text("setRoot"), Int(66), Int(1)]), [1]);
-    stage.draw(stage.time, &[]);
-    for step in ["push C", "wait 500", "back", "wait 100"] {
-        play(&mut stage, step);
+    for (id, generation) in [(66, 1), (65, 2)] {
+        let mut stage = open(400., false, false);
+        assert_eq!(ask(&stage, &[Text("setRoot"), Int(id), Int(generation)]), [1]);
+        stage.draw(stage.time, &[]);
+        for step in ["push C", "wait 500", "back", "wait 100"] {
+            play(&mut stage, step);
+        }
+        assert!(has(&stage, "page:67:1"), "immediate return to {id}:{generation}");
+        let x = view(&stage, "page:67:1").0.x;
+        assert!(x > 0. && x < 400.);
     }
-    let x = view(&stage, "page:67:1").0.x;
-    assert!(x > 0. && x < 400.);
 }
 
 #[test]
@@ -1526,9 +1805,9 @@ struct NavigationChecks {
     known: std::collections::BTreeSet<(u64, u64)>,
 }
 
-fn check_navigation(stage: &Stage, checks: &mut NavigationChecks) {
+fn check_navigation(stage: &Stage, checks: &mut NavigationChecks, turn: i64) {
     let NavigationChecks { answered, known } = checks;
-    let (layers, still, replies, turn, live) = stage.page(|live| {
+    let (layers, still, released, live) = stage.page(|live| {
         let nav = live.screen_stack.as_ref().unwrap();
         let layers = nav.stack.layers();
         let order = nav.stack.order.screens();
@@ -1541,7 +1820,8 @@ fn check_navigation(stage: &Stage, checks: &mut NavigationChecks) {
                     || nav.turns.retired.iter().any(|(id, s)| (*id, s.generation) == pair)
             );
         }
-        for (_, _, released) in &nav.turns.replies {
+        for (_, status, released) in &nav.turns.replies {
+            assert!(*status != "cancelled" || released.is_empty());
             for pair in released {
                 assert!(!order.iter().any(|&id| current(id) == *pair));
                 assert!(!layers.iter().any(|l| (l.screen, l.generation) == *pair));
@@ -1564,24 +1844,23 @@ fn check_navigation(stage: &Stage, checks: &mut NavigationChecks) {
             }
         }
         let live = order.iter().copied().map(current).chain(layers.iter().map(|l| (l.screen, l.generation))).collect();
-        (layers.to_vec(), still, nav.turns.replies.clone(), nav.turns.number, live)
+        let released = nav.turns.replies.back().map(|(_, _, pairs)| pairs.clone()).unwrap_or_default();
+        (layers.to_vec(), still, released, live)
     });
     known.extend(&live);
-    for (number, status, released) in replies {
-        let expected = if status == "shown" {
-            let removed = known.difference(&live).copied().collect::<Vec<_>>();
-            known.clone_from(&live);
-            removed
-        } else {
-            Vec::new()
-        };
+    while *answered + 1 < turn {
+        *answered += 1;
+        completion(stage, *answered, "cancelled", &[]);
+    }
+    if still && *answered < turn {
+        *answered += 1;
+        let expected = known.difference(&live).copied().collect::<Vec<_>>();
+        known.clone_from(&live);
         let mut actual = released.clone();
         actual.sort_unstable();
         assert_eq!(actual, expected);
-        *answered += 1;
-        assert_eq!(number, *answered);
         let pairs = released.iter().map(|&(id, g)| [id as i64, g as i64]).collect::<Vec<_>>();
-        completion(stage, number, status, &pairs);
+        completion(stage, *answered, "shown", &pairs);
         for (id, g) in released {
             assert!(!has(stage, &format!("page:{id}:{g}")));
         }
@@ -1601,7 +1880,8 @@ fn check_navigation(stage: &Stage, checks: &mut NavigationChecks) {
     }
 }
 
-fn navigation_chain(mut seed: u64, extended: bool) {
+fn navigation_chain(mut seed: u64, actions: usize) {
+    let extended = actions > 20;
     let mut random = |bound: usize| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         (seed >> 32) as usize % bound
@@ -1609,6 +1889,19 @@ fn navigation_chain(mut seed: u64, extended: bool) {
     let mut stage = open(900., false, false);
     ask(&stage, &[Text("completion")]);
     let mut checks = NavigationChecks::default();
+    let issued = std::cell::Cell::new(0);
+    let count = |accepted: bool| issued.set(issued.get() + i64::from(accepted));
+    let check_navigation = |stage: &Stage, checks: &mut NavigationChecks| check_navigation(stage, checks, issued.get());
+    let ask = |stage: &Stage, args: &[Input<'_>]| {
+        let reply = ask(stage, args);
+        if matches!(
+            args.first(),
+            Some(Text("push" | "insert" | "setRoot" | "removeAll" | "removeFromStack" | "root" | "back" | "leave"))
+        ) {
+            count(reply == [1]);
+        }
+        reply
+    };
     let mut covered = false;
     check_navigation(&stage, &mut checks);
     for _ in 0..100 {
@@ -1622,8 +1915,8 @@ fn navigation_chain(mut seed: u64, extended: bool) {
         let keep = Int(300 * random(2) as i64);
         let style = Text(["none", "pop", "push"][random(3)]);
         let slot = random(3);
-        let header = Text(["call", "audio", "additional"][slot]);
-        let action = random(if extended { 23 } else { 20 });
+        let header_slot = Text(["call", "audio", "additional"][slot]);
+        let action = random(actions);
         if covered && !screens.is_empty() {
             ask(&stage, &[Text("key")]);
             assert_eq!(order(&stage), screens);
@@ -1635,6 +1928,12 @@ fn navigation_chain(mut seed: u64, extended: bool) {
             ask(&stage, &[Text("push"), id, generation, Bool(false), Bool(false), Bool(false), options]);
         } else {
             let target = Int(screens[random(screens.len())] as i64);
+            let mut step = |stage: &mut Stage, input| {
+                let answer = play(stage, input);
+                count(answer == [1] || answer == [1, 3]);
+                check_navigation(stage, &mut checks);
+                answer
+            };
             match action {
                 5 if !locked => {
                     let index = Int(1 + random(screens.len()) as i64);
@@ -1662,7 +1961,7 @@ fn navigation_chain(mut seed: u64, extended: bool) {
                     if extended && order(&stage).is_empty() {
                         covered = random(2) == 0;
                         ask(&stage, &[Text("covered"), Bool(covered)]);
-                        ask(&stage, &[Text("header"), header, Int(slot as i64 + 7), Int(38), Int(38)]);
+                        ask(&stage, &[Text("header"), header_slot, Int(slot as i64 + 7), Int(38), Int(38)]);
                         ask(&stage, &[Text("columns"), Int(0), Int(20)]);
                         stage.draw(stage.time, &[]);
                         assert!(has(&stage, &format!("header:{}", slot + 7)));
@@ -1673,10 +1972,10 @@ fn navigation_chain(mut seed: u64, extended: bool) {
                     ask(&stage, &[Text("covered"), Bool(covered)]);
                 }
                 13 => {
-                    ask(&stage, &[Text("header"), header, Int(slot as i64 + 7), Int(38), Int(38)]);
+                    ask(&stage, &[Text("header"), header_slot, Int(slot as i64 + 7), Int(38), Int(38)]);
                 }
                 14 => {
-                    ask(&stage, &[Text("hide"), header]);
+                    ask(&stage, &[Text("hide"), header_slot]);
                 }
                 15 => stage.reduces_motion = !stage.reduces_motion,
                 16 | 17 => {
@@ -1722,14 +2021,14 @@ fn navigation_chain(mut seed: u64, extended: bool) {
                             );
                         }
                     }
+                    count(order(&stage).len() < screens.len());
                 }
                 20 => {
                     ask(&stage, &[Text("columns"), Int(0), Int(0)]);
                 }
                 21 if !locked && screens.len() > 1 => {
                     let active = stage.page(|live| *live.screen_stack.as_ref().unwrap().stack.displayed());
-                    play(&mut stage, "back");
-                    check_navigation(&stage, &mut checks);
+                    step(&mut stage, "back");
                     let options = Input::Record(&[("style", Text("pop"))]);
                     ask(
                         &stage,
@@ -1761,6 +2060,84 @@ fn navigation_chain(mut seed: u64, extended: bool) {
                     assert!(has(&stage, "header:8"));
                     super::super::stage::near(view(&stage, "header:8").0.y, y);
                 }
+                23 if stage.size[0] > 300. && !screens.contains(&71) && !screens.contains(&72) => {
+                    push_page(&mut stage, 71, 300, true);
+                    count(true);
+                    step(&mut stage, "wait 0");
+                    step(&mut stage, "wait 500");
+                    let (left, root) = stage.page(|live| {
+                        let nav = live.screen_stack.as_ref().unwrap();
+                        (*nav.stack.layers().iter().find(|l| l.tied).unwrap(), nav.root)
+                    });
+                    let name = format!("page:{}:{}", left.screen, left.generation);
+                    step(&mut stage, "push H");
+                    assert!(has(&stage, &name));
+                    play(&mut stage, "wait 90");
+                    assert_eq!(view(&stage, &name).0.x, 0.);
+                    if left.screen != root {
+                        let (id, generation) = (Int(left.screen as i64), Int(left.generation as i64));
+                        ask(&stage, &[Text("push"), id, generation, Bool(false), Bool(false), Bool(false)]);
+                        step(&mut stage, "wait 0");
+                        super::super::stage::near(view(&stage, &name).0.x, stage.size[0]);
+                    }
+                }
+                24 if !stage.reduces_motion => {
+                    step(&mut stage, "wait 500");
+                    for name in ["call", "audio", "additional"] {
+                        ask(&stage, &[Text("hide"), Text(name), Bool(false)]);
+                    }
+                    step(&mut stage, "wait 0");
+                    let bar = stage.page(|live| {
+                        let nav = live.screen_stack.as_ref().unwrap();
+                        let l = nav.stack.displayed();
+                        let back = if l.screen == nav.root { "" } else { "+" };
+                        format!("bar:{}:{}{back}", l.screen, l.generation)
+                    });
+                    header(&mut stage, "audio", 8, 0, 40);
+                    step(&mut stage, "wait 60");
+                    super::super::stage::near(view(&stage, &bar).0.height - 64., view(&stage, "header:8").0.y + 40.);
+                    ask(&stage, &[Text("hide"), Text("audio"), Bool(false)]);
+                    step(&mut stage, "wait 0");
+                    ask(&stage, &[Text("headerMotion"), Double(0.2), Text("linear")]);
+                    header(&mut stage, "call", 7, 40, 40);
+                    step(&mut stage, "wait 500");
+                    let (height, real) = if slot == 0 { (0, 40) } else { (52, 66) };
+                    header(&mut stage, "audio", 8, height, real);
+                    step(&mut stage, "wait 100");
+                    if slot == 0 {
+                        header(&mut stage, "additional", 9, 40, 40);
+                        step(&mut stage, "wait 100");
+                        super::super::stage::near(view(&stage, "header:7").0.y, 0.);
+                    } else {
+                        let y = view(&stage, "header:8").0.y;
+                        ask(&stage, &[Text("hide"), Text("audio")]);
+                        step(&mut stage, "wait 0");
+                        super::super::stage::near(view(&stage, "header:8").0.y, y);
+                    }
+                }
+                25 if !locked => {
+                    step(&mut stage, "removeUntil 0");
+                    ask(&stage, &[Text("setRoot"), Int(65), Int(2)]);
+                    step(&mut stage, "wait 0");
+                    step(&mut stage, "push B");
+                    step(&mut stage, "wait 500");
+                    step(&mut stage, "back");
+                    assert!(has(&stage, "page:66:1"));
+                }
+                26 if !covered && !screens.contains(&76) && !screens.contains(&77) => {
+                    let drag = format!("move {} 200", stage.size[0] * 0.55);
+                    for event in ["push L", "wait 500", "push M distance", "wait 500", "begin 5", "move 5 10", &drag] {
+                        step(&mut stage, event);
+                    }
+                    assert_eq!(step(&mut stage, "cancel 20"), [1, 3]);
+                    if random(2) == 1 {
+                        step(&mut stage, "wait 50");
+                    }
+                    step(&mut stage, "push M");
+                    step(&mut stage, "wait 60");
+                    let alpha = view(&stage, "page:77:1").1;
+                    assert!(alpha > 0. && alpha < 1.);
+                }
                 _ => stage.size[0] = [300., 400., 900.][random(3)],
             }
         }
@@ -1780,13 +2157,12 @@ fn navigation_chain(mut seed: u64, extended: bool) {
         stage.draw(stage.time + delay.max(1. / 60.), &[]);
         check_navigation(&stage, &mut checks);
     }
-    assert_eq!(checks.answered, stage.page(|live| live.screen_stack.as_ref().unwrap().turns.number));
+    assert_eq!(checks.answered, issued.get());
 }
 
 #[test]
 fn mixed_navigation_preserves_layers_and_completions() {
-    for seed in [902, 907] {
-        navigation_chain(seed, false);
+    for (seed, actions) in [(902, 20), (907, 20), (2001, 23), (2001, 27)] {
+        navigation_chain(seed, actions);
     }
-    navigation_chain(2001, true);
 }
