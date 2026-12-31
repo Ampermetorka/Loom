@@ -256,7 +256,14 @@ impl Dispatch<WlSeat, ()> for State {
 }
 
 impl Dispatch<WlPointer, ()> for State {
-    fn event(state: &mut Self, pointer: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        pointer: &WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        queue: &QueueHandle<Self>,
+    ) {
         if state.seat.as_ref().and_then(|seat| seat.pointer.as_ref()) != Some(pointer) {
             return;
         }
@@ -265,6 +272,9 @@ impl Dispatch<WlPointer, ()> for State {
             (wl_pointer::Event::Leave { .. }, Some(seat)) => seat.pointed = None,
             (wl_pointer::Event::Button { serial, state: WEnum::Value(ButtonState::Pressed), .. }, _) => {
                 state.pressed(serial, |seat| seat.pointed.clone());
+                if state.awake && state.inhibitor.is_none() {
+                    state.hold_screen(queue);
+                }
             }
             _ => {}
         }
@@ -719,6 +729,34 @@ mod tests {
         desktop.emit(desktop.registry, wl_registry::EVT_GLOBAL_REMOVE_OPCODE, &[IDLE + 10]);
         desktop.shell.keep_awake(false);
         assert!(!held.is_alive());
+        assert!(desktop.shell.state.inhibitor.is_none());
+    }
+
+    #[test]
+    fn a_click_without_a_keyboard_finds_the_window_for_a_waiting_screen_hold() {
+        let mut desktop = Desktop::start();
+        desktop.emit(desktop.seat, wl_seat::EVT_CAPABILITIES_OPCODE, &[1]);
+        assert!(desktop.shell.keep_awake(true));
+        let window = desktop.window();
+        desktop.emit(
+            desktop.pointer,
+            wl_pointer::EVT_ENTER_OPCODE,
+            &[1, window, 0, 0],
+        );
+        assert!(desktop.shell.state.inhibitor.is_none());
+        desktop.click(2, ButtonState::Pressed);
+        assert!(desktop.shell.state.inhibitor.is_some());
+        let inhibitor = desktop.inhibitor();
+        assert!(desktop.sent(
+            zwp_idle_inhibit_manager_v1::REQ_CREATE_INHIBITOR_OPCODE,
+            &[inhibitor, window]
+        ));
+        desktop.click(3, ButtonState::Released);
+        desktop.click(4, ButtonState::Pressed);
+        assert_eq!(desktop.inhibitor(), inhibitor);
+        assert!(desktop.shell.keep_awake(false));
+        desktop.click(5, ButtonState::Released);
+        desktop.click(6, ButtonState::Pressed);
         assert!(desktop.shell.state.inhibitor.is_none());
     }
 
