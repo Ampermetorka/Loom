@@ -2423,6 +2423,46 @@ fn references_stay_in_the_folder_of_the_document() {
         .collect();
     assert_eq!(urls, [u.as_str(), u.as_str(), root.uri("b.loom").as_str()]);
 }
+#[test]
+fn repeated_imports_resolve_relative_to_each_caller_on_each_request() {
+    let root = Folder::new(&[]);
+    let source = "component Card(title) { Text(title) }";
+    let calls = "import c from \"./parts.loom\"\nc.Card(title: \"a\")\nc.Card(title: \"b\")";
+    let mut c = Client::new();
+    for folder in ["one", "two"] {
+        fs::create_dir(root.0.join(folder)).unwrap();
+        c.open(&root.uri(&format!("{folder}/parts.loom")), source);
+        c.open(&root.uri(&format!("{folder}/page.loom")), calls);
+    }
+    let page = root.uri("one/page.loom");
+    let parts = root.uri("one/parts.loom");
+    let uses = |c: &mut Client| {
+        let reply = c.ask("textDocument/references", &at(&page, 1, 8));
+        reply
+            .field("result")
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|r| (r.string("uri").unwrap().to_owned(), span(r.field("range"))))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        (parts.clone(), [0, 15, 0, 20]),
+        (parts.clone(), [0, 29, 0, 34]),
+        (page.clone(), [1, 7, 1, 12]),
+        (page.clone(), [2, 7, 2, 12]),
+    ];
+    assert_eq!(uses(&mut c), expected);
+    c.tell("textDocument/didClose", &at(&parts, 0, 0));
+    assert_eq!(
+        c.ask("textDocument/references", &at(&page, 1, 8))
+            .field("result"),
+        &Value::Null
+    );
+    fs::write(root.0.join("one/parts.loom"), source).unwrap();
+    assert_eq!(uses(&mut c), expected);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_backslash_in_a_folder_name_stays_in_the_module_uri() {
