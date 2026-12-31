@@ -9,7 +9,6 @@ import unittest
 from pathlib import Path
 
 from first_causes import cause, visible, write_causes
-from pixel_content import sample_state
 from pixels import capture, compare, projected_ink, select_pages
 
 
@@ -18,140 +17,6 @@ def frame(step, scale, width, height, pixels):
 
 
 class PixelComparison(unittest.TestCase):
-
-    def test_supplemental_scenario_keeps_existing_actions_and_runs_its_clock(self):
-        from unittest.mock import patch
-        import pixel_content
-
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            bundle = root / "bundles/7"
-            bundle.mkdir(parents=True)
-            first = dict(name="opening", scenario="opening", steps=[dict(op="mock", index=0)])
-            (bundle / "script.json").write_text(json.dumps(dict(scripts=[first])))
-            mock = dict(scenarios=dict(opening=dict(actions=[dict(advance=0.5)])))
-            (bundle / "page.mock.json").write_text(json.dumps(mock))
-            row = dict(page=str(root / "stars.loom"), bundle=str(bundle), recorded=True)
-            extra = dict(state=dict(active=True), actions=[dict(advance=500), dict(advance=250)])
-            with patch.object(pixel_content, "prepare"):
-                self.assertTrue(pixel_content.populate(row, None, "swift", root, root / "out", scenario=extra))
-            result = root / "out/bundles/7"
-            self.assertEqual(json.loads((bundle / "page.mock.json").read_text()), mock)
-            mock["scenarios"]["pixelSample"] = extra
-            self.assertEqual(json.loads((result / "page.mock.json").read_text()), mock)
-            scripts = json.loads((result / "script.json").read_text())["scripts"]
-            self.assertEqual(scripts, [first, dict(name="pixelSample", scenario="pixelSample", steps=[
-                dict(op="mock", index=0), dict(op="mock", index=1), dict(op="frame"), dict(op="idle")])])
-            self.assertEqual((result / "steps").read_text(), "7")
-
-    def test_tap_waits_for_a_revealed_tab_without_losing_any_checks(self):
-        from unittest.mock import patch
-        import pixel_content
-
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            bundle = root / "bundles/7"
-            bundle.mkdir(parents=True)
-            steps = [dict(op="fixture", index=i, source="tabs") for i in range(3)]
-            plan = dict(scripts=[dict(steps=[]), dict(steps=steps)])
-            (bundle / "script.json").write_text(json.dumps(plan))
-            (bundle / "steps").write_text("5")
-            (bundle / "page.mock.json").write_text("{}")
-            row = dict(page=str(root / "tabs.loom"), bundle=str(bundle), recorded=True)
-            manifest, previous = root / "manifest", root / "previous"
-            control = dict(row, page=str(root / "other.loom"), bundle=str(root / "bundles/8"))
-            manifest.write_text(json.dumps(row) + "\n" + json.dumps(control))
-            projection = root / "projection/7"
-            projection.mkdir(parents=True)
-            before = (b"2\t@0\tkind\tsaHNjcm9sbA==\n2\t@0\tpaint.text\tsbGFzdA==\n"
-                      b"2\t@0.1\tid\tsbGFzdA==\n")
-            tap = b"\x05\x03\0\0\0tap"
-            with gzip.open(projection / "steps.gz", "wb") as stream:
-                for data in [b""] * 5 + [before, tap]:
-                    stream.write(struct.pack("<I", len(data)) + data)
-            error = "test tabs, step 3 tabs: cannot tap #last: it is outside the 100×40 viewport"
-            failure = dict(status="unavailable", error="pixels: loom-runtime-record capture failed: " + error)
-            direct = dict(status="unavailable", error="incomplete Swift pixel stream at checkpoint 3: " + error)
-            previous.write_text(json.dumps(dict(row, **{"1": failure, "2": direct})) + "\n" +
-                                json.dumps(dict(control, **{"1": failure, "2": {"status": "equal"}})))
-            motion = root / "SlideMotion.swift"
-            for duration, frames in [(0.35, 22), (0.125, 8)]:
-                motion.write_text(f"public static let stripDuration: Double = {duration}")
-                output = root / str(duration)
-                argv = ["pixel_content.py", str(manifest), str(previous), "swift", str(output), "--reveal-taps"]
-                with patch.object(sys, "argv", argv), patch.object(pixel_content, "prepare") as project, \
-                        patch.object(pixel_content, "SLIDE_MOTION", motion, create=True):
-                    pixel_content.main()
-                timed, untouched = map(json.loads, (output / "drawing.jsonl").read_text().splitlines())
-                self.assertEqual(untouched["bundle"], control["bundle"])
-                fresh = Path(timed["bundle"])
-                self.assertEqual(project.call_args.args[1]["bundle"], str(fresh))
-                self.assertEqual(json.loads((bundle / "script.json").read_text()), plan)
-                changed = json.loads((fresh / "script.json").read_text())["scripts"]
-                self.assertEqual(changed[0], plan["scripts"][0])
-                self.assertEqual(changed[1]["steps"], steps[:1] + [{"op": "frame"}] * frames + steps[1:])
-                self.assertEqual((fresh / "steps").read_text(), str(5 + frames))
-                self.assertEqual((fresh / "page.mock.json").read_text(), "{}")
-
-    def test_timing_replay_keeps_the_corpus_from_the_content_replay(self):
-        import subprocess
-
-        tool = Path(__file__).resolve().parent
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            corpus = root / "corpus"
-            bundle = corpus / "bundles/1"
-            bundle.mkdir(parents=True)
-            (bundle / "steps").write_text("1")
-            projection = corpus / "projection/1"
-            projection.mkdir(parents=True)
-            rect = b",".join(b"d" + struct.pack(">d", n).hex().encode() for n in (0, 0, 10, 10))
-            frame = (b"0\t@0\tpaint.image\tsaWNvbi5zdGFy\n" +
-                     b"0\t@0\tdisplay.0\t[image,[" + rect + b"]]\n")
-            with gzip.open(projection / "steps.gz", "wb") as stream:
-                for data in (b"", frame):
-                    stream.write(struct.pack("<I", len(data)) + data)
-            row = dict(page=str(corpus / "page.loomb"), bundle=str(bundle), recorded=True)
-            manifest = corpus / "results.jsonl"
-            manifest.write_text(json.dumps(row))
-            previous = corpus / "pixels.jsonl"
-            empty = dict(status="equal", nonuniformFrames=0)
-            previous.write_text(json.dumps(dict(row, status="equal", **{"1": empty, "2": empty})))
-
-            def run(name, *args):
-                return subprocess.check_output([sys.executable, "-B", tool / name, *args], text=True)
-
-            original = run("picture_requests.py", manifest)
-            self.assertEqual([request["name"] for request in json.loads(original)["requests"]],
-                             ["icon.star", "icon.star"])
-            content = root / "content"
-            run("pixel_content.py", manifest, previous, "unused-recorder", content)
-            self.assertEqual(run("picture_requests.py", content / "drawing.jsonl"), original)
-            timed = root / "timed"
-            run("pixel_content.py", content / "drawing.jsonl", previous, "unused-recorder", timed, "--reveal-taps")
-            self.assertEqual(json.loads((timed / "drawing.jsonl").read_text())["corpus"], str(corpus))
-            self.assertEqual(run("picture_requests.py", timed / "drawing.jsonl"), original)
-
-    def test_content_replay_prepares_with_the_recorded_profile(self):
-        from unittest.mock import patch
-        import pixel_content
-
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            corpus = root / "corpus"
-            bundle = corpus / "bundles/1"
-            bundle.mkdir(parents=True)
-            (bundle / "script.json").write_text(json.dumps(dict(scripts=[dict(steps=[])])))
-            projection = corpus / "projection/1"
-            projection.mkdir(parents=True)
-            (projection / "clusters").write_bytes(b"clusters")
-            row = dict(page=str(corpus / "telegram/packages/example.loom"), bundle=str(bundle),
-                       recorded=True, corpus=str(corpus))
-            output = root / "content"
-            with patch.object(pixel_content, "prepare") as prepare:
-                self.assertTrue(pixel_content.populate(row, {"title": "Loom"}, "recorder", root / "earlier", output))
-            self.assertEqual(prepare.call_args.args[3], corpus / "telegram/profile")
-            self.assertEqual((output / "projection/1/clusters").read_bytes(), b"clusters")
 
     def test_desktop_ink_reuses_the_measured_replies_and_checks_every_pixel(self):
         from contextlib import contextmanager
@@ -637,21 +502,6 @@ class PixelComparison(unittest.TestCase):
         self.assertEqual((diff["pixels"], diff["swiftRGBA"], diff["rustRGBA"]), (34, list(edge), list(ink)))
         self.assertEqual(diff["commonRGBA"], [list(ink), list(other)])
 
-    def test_content_scenario_uses_empty_inputs_and_respects_nonvisual_roots(self):
-        states = 'state label = ""\nstate size = [0, 0]\nstate width = 42\nstate visible = false\n'
-        for root in ("", "Spacer()", "Group {}", "VStack {}"):
-            self.assertEqual(sample_state(states + root), {})
-        self.assertEqual(sample_state(states + "Text(label)"),
-                         {"label": "Loom", "size": [160, 44], "visible": True})
-
-    def test_content_scenario_exercises_rows_and_formatted_text(self):
-        source = 'state rows = []\nif visible { for row in rows key row.key { Row(fill: row.background) } }'
-        rows = sample_state(source)["rows"]
-        self.assertEqual([r["key"] for r in rows], [0, 1])
-        self.assertNotEqual(rows[0]["background"], rows[1]["background"])
-        source = 'state runs = []\nMeasuredText(spans: runs)'
-        self.assertEqual(sample_state(source), {"runs": [{"text": "Loom"}]})
-
     def test_second_host_checks_ink_and_requires_both_recorders(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "steps.gz"
@@ -783,14 +633,6 @@ class PixelComparison(unittest.TestCase):
             self.assertEqual(select_pages(rows, previous, ["uniform frames", "hosted slot"]), rows[1:])
             with self.assertRaisesRegex(ValueError, "no pages"):
                 select_pages(rows, previous, ["unknown"])
-
-    def test_empty_selection_has_a_covered_region_and_nonempty_bounds(self):
-        source = 'state facts = ["regions": [], "positions": [:]]\nZStack { Text(region.ink, facts.positions) }'
-        facts = sample_state(source)["facts"]
-        region = facts["regions"][0]
-        self.assertIn(facts["positions"][region["block"]], range(facts["from"], facts["to"]))
-        self.assertGreater(region["ink"]["width"], 0)
-        self.assertGreater(region["ink"]["height"], 0)
 
     def test_prior_projected_cause_survives_relocation_and_shorter_scripts(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -232,4 +232,33 @@ fn a_hidden_alternative_keeps_its_frame_while_an_unchosen_one_is_cleared() {
     screen.update(1, Input::Bool(true));
     assert!(screen.tree().style(second).has(flag::HIDDEN));
     check(screen.tree(), 0, frame(40.), frame(16.));
+    screen.update(1, Input::Bool(false));
+    assert!(!screen.tree().style(second).has(flag::HIDDEN));
+    check(screen.tree(), 1, Frame::default(), frame(16.));
+}
+
+#[test]
+fn a_hidden_stack_leaves_the_frame_and_the_flag_of_its_child() {
+    let mut screen = Screen::open(
+        r#"
+        state off = false
+        VStack {
+            Rect().frame(width: 40, height: 20)
+        }.hidden(off)
+    "#,
+        Metrics::Alternatives,
+        100.,
+        100.,
+    );
+    let stack = screen.root();
+    let child = screen.tree().children(stack)[0];
+    let shown = screen.tree().n(child).frame;
+    assert_eq!((shown.width, shown.height), (40., 20.));
+    for off in [true, false] {
+        screen.page.with_session(|s| s.step(&[Event::Set(SlotId(0), Input::Bool(off))])).unwrap();
+        screen.place();
+        assert_eq!(screen.tree().style(stack).has(flag::HIDDEN), off);
+        assert!(!screen.tree().style(child).has(flag::HIDDEN));
+        assert_eq!(screen.tree().n(child).frame, shown);
+    }
 }
