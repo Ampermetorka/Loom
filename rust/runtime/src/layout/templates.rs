@@ -7,6 +7,7 @@ use super::style::{Input, LayoutStyle, flag};
 use super::tree::{EMPTY_REVEAL, Kind, NIL, Tree};
 use crate::display::{Effects, Ink, MotionLimits, Paint, Pose, Theme};
 use crate::hashing::WordHasher;
+use crate::template_slots::TemplateSlots;
 use crate::model::{NodeId, PropertyValue, StringId, Value};
 use crate::session::{EvaluatedProperty, Session};
 use crate::values::Result;
@@ -113,7 +114,7 @@ struct NodeTemplate {
 const _: () = assert!(size_of::<NodeTemplate>() <= 264);
 
 pub(super) struct NodeTemplates {
-    slots: Vec<u32>,
+    slots: TemplateSlots,
     templates: Vec<NodeTemplate>,
     dyn_indices: Vec<u16>,
     fx_dyn_indices: Vec<u16>,
@@ -126,7 +127,7 @@ pub(super) struct NodeTemplates {
 impl Default for NodeTemplates {
     fn default() -> Self {
         Self {
-            slots: Vec::new(),
+            slots: TemplateSlots::default(),
             templates: Vec::new(),
             dyn_indices: Vec::new(),
             fx_dyn_indices: Vec::new(),
@@ -179,7 +180,7 @@ impl NodeTemplates {
         limits: &MotionLimits,
     ) -> Result<Option<FastDescribed>> {
         let index = node_id.0 as usize;
-        let mut slot = self.slots.get(index).copied().unwrap_or(SLOT_EMPTY);
+        let mut slot = self.slots.get(index);
         if slot == SLOT_EMPTY {
             slot = self.ensure(session, theme, const_inks, tree, node_id, kind)?;
         }
@@ -216,13 +217,10 @@ impl NodeTemplates {
         kind: Kind,
     ) -> Result<u32> {
         let index = node_id.0 as usize;
-        if index >= self.slots.len() {
-            let count = session.document().tree.nodes.len();
-            if index >= count {
-                return Ok(SLOT_FALLBACK);
-            }
-            self.slots.resize(count, SLOT_EMPTY);
-        }
+        let count = session.document().tree.nodes.len();
+        let Some(entry) = self.slots.entry(index, count) else {
+            return Ok(SLOT_FALLBACK);
+        };
         let fx_start = self.fx_dyn_indices.len();
         let built = build_template(
             session,
@@ -237,7 +235,7 @@ impl NodeTemplates {
         let slot = match built {
             Ok(Some(built)) => {
                 if self.templates.is_empty() && session.has_lazy_rows() {
-                    self.templates.reserve(self.slots.len().div_ceil(2).min(64));
+                    self.templates.reserve(count.div_ceil(2).min(64));
                 }
                 self.templates.push(built);
                 self.templates.len() as u32
@@ -251,7 +249,7 @@ impl NodeTemplates {
                 return Err(err);
             }
         };
-        self.slots[index] = slot;
+        *entry = slot;
         Ok(slot)
     }
 }
