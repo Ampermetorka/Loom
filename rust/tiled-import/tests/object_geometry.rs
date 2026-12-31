@@ -95,6 +95,64 @@ fn a_small_ellipse_in_a_large_tile_keeps_its_shape() {
 }
 
 #[test]
+fn a_capsule_cut_by_the_tile_keeps_its_whole_inside() {
+    let object = r#"{"x":9,"y":-4,"width":16,"height":37,"rotation":30,"capsule":true}"#;
+    let polygons = shapes(object, "", 32).unwrap();
+    assert_eq!(polygons.len(), 2);
+    assert!(polygons.iter().all(|points| points.len() <= 8));
+    assert_eq!(unique_points(polygons.into_iter().flatten()).len(), 9);
+}
+
+#[test]
+fn a_capsule_is_one_octagon_with_straight_sides() {
+    let lying = [
+        [4.0, 4.0],
+        [12.0, 4.0],
+        [15.4641016, 6.0],
+        [15.4641016, 10.0],
+        [12.0, 12.0],
+        [4.0, 12.0],
+        [0.5358984, 10.0],
+        [0.5358984, 6.0],
+    ];
+    let standing = lying.map(|[x, y]| [y, x]);
+    for (fields, expected) in [
+        (r#""x":0,"y":4,"width":16,"height":8"#, lying),
+        (r#""x":4,"y":0,"width":8,"height":16"#, standing),
+        (
+            r#""x":4,"y":16,"width":16,"height":8,"rotation":-90"#,
+            standing,
+        ),
+    ] {
+        for group in ["", r#""properties":{"preserveConcavity":true},"#] {
+            let polygons = shapes(&format!(r#"{{{fields},"capsule":true}}"#), group, 16).unwrap();
+            assert_eq!(polygons.len(), 1, "{fields}");
+            assert_eq!(polygons[0].len(), 8, "{fields}");
+            for [x, y] in expected {
+                let near = |p: &[f32; 2]| (p[0] - x / 16.0).hypot(p[1] - y / 16.0) < 1e-6;
+                assert!(polygons[0].iter().any(near), "{fields} [{x}, {y}]");
+            }
+        }
+    }
+    let row = (0..5)
+        .map(|i| {
+            format!(
+                r#"{{"x":{},"width":2,"height":9.000001,"capsule":true}}"#,
+                3 * i
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(shapes(&row, "", 16).unwrap().len(), 5);
+    let round = r#"{"x":2,"y":2,"width":9.93,"height":9.929999,"rotation":30,"capsule":true}"#;
+    for group in ["", r#""properties":{"preserveConcavity":true},"#] {
+        assert_eq!(shapes(round, group, 32).unwrap().len(), 1);
+    }
+    let square = |fields: &str| shapes(&format!(r#"{{"width":8,"height":8{fields}}}"#), "", 16);
+    assert_eq!(square(r#","capsule":false"#), square(""));
+}
+
+#[test]
 fn a_rectangle_keeps_its_corners() {
     let polygons = shapes(
         r#"{"x":0,"y":0,"width":16,"height":16,"ellipse":false}"#,

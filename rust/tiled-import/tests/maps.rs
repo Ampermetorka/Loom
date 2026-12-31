@@ -44,6 +44,82 @@ fn tile_objects_fill_missing_dimensions_before_alignment() {
 }
 
 #[test]
+fn tile_objects_take_the_class_and_properties_of_their_tile() {
+    let tiles = r#""tiles":[
+        {"id":0,"type":"coin","properties":[
+            {"name":"value","type":"int","value":5},
+            {"name":"sound","type":"string","value":"ding"}]},
+        {"id":1,"class":"enemy"},
+        {"id":2,"properties":{"solid":true}}]"#;
+    let map = |sets: &str| {
+        format!(
+            r#"{{"width":1,"height":1,"tilewidth":8,"tileheight":8,"tilesets":[{sets}],
+        "layers":[{{"type":"objectgroup","objects":[
+            {{"gid":11}},
+            {{"gid":2147483659,"type":"","properties":[{{"name":"value","type":"int","value":50}}]}},
+            {{"gid":11,"type":"prize","properties":[{{"name":"sound","value":{{}}}}]}},
+            {{"gid":12}},
+            {{"gid":13,"class":"wall"}},
+            {{"gid":12,"class":""}},
+            {{"gid":14}},
+            {{"gid":10}},
+            {{"id":1}}]}}]}}"#
+        )
+    };
+    let read = |map: loom_tiled_import::Tilemap| {
+        let object = |o: loom_tiled_import::MapObject| {
+            let properties: Vec<_> = o.properties.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{} {}", o.kind, properties.join(" "))
+        };
+        map.objects.into_iter().map(object).collect::<Vec<_>>()
+    };
+    let expected = [
+        "coin sound=ding value=5",
+        "coin sound=ding value=50",
+        "prize value=5",
+        "enemy ",
+        "wall solid=true",
+        "enemy ",
+        " ",
+        " ",
+        " ",
+    ];
+    let other = r#"{"firstgid":1,"tiles":[{"id":9,"type":"other"},{"id":10,"type":"other"}]}"#;
+    let embedded = map(&format!(r#"{other},{{"firstgid":11,"tilecount":4,{tiles}}}"#));
+    let mut overlapping = expected;
+    overlapping[7] = "other ";
+    assert_eq!(read(parse(embedded.as_bytes()).unwrap()), overlapping);
+    let external = map(r#"{"firstgid":11,"source":"a.tsj"}"#);
+    let files = HashMap::from([(
+        "a.tsj".into(),
+        format!(r#"{{"tilewidth":8,"tileheight":8,"tilecount":4,{tiles}}}"#).into_bytes(),
+    )]);
+    let map = parse_with_resources(external.as_bytes(), "main.tmj", &files).unwrap();
+    assert_eq!(read(map), expected);
+}
+
+#[test]
+fn an_image_collection_keeps_the_ids_of_removed_tiles() {
+    let count = |fields: &str| {
+        let map = format!(
+            r#"{{"width":1,"height":1,"tilewidth":8,"tileheight":8,"tilesets":[{{"firstgid":1,{fields}}}]}}"#
+        );
+        parse(map.as_bytes()).map(|map| map.tilesets[0].tile_count)
+    };
+    let pictures = r#"{"id":8,"image":"b.png"},{"id":0,"image":"a.png"}"#;
+    assert_eq!(count(&format!(r#""tilecount":2,"tiles":[{pictures}]"#)), Ok(9));
+    assert_eq!(count(&format!(r#""tiles":[{pictures},{{"id":9}}]"#)), Ok(0));
+    assert_eq!(
+        count(&format!(r#""image":"atlas.png","tilecount":2,"tiles":[{pictures}]"#)),
+        Err("tile id 8 is outside the tileset (2 tiles)".into())
+    );
+    assert_eq!(
+        count(&format!(r#""tilecount":2,"tiles":[{pictures},{{"id":9}}]"#)),
+        Err("tile id 9 is outside the tileset (9 tiles)".into())
+    );
+}
+
+#[test]
 fn resources_stay_inside_the_supplied_tree() {
     let bytes=br#"{"width":2,"height":1,"tilewidth":8,"tileheight":8,"tilesets":[{"firstgid":1,"source":"../tiles/a.tsj"}]}"#;
     let assets = HashMap::from([(

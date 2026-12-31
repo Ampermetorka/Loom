@@ -153,7 +153,7 @@ impl Parser {
             .int("columns", 0, 65536, strict)?
             .unwrap_or_else(|| fit(image_width, tile_width));
         let rows = fit(image_height, tile_height);
-        let tile_count = o
+        let mut tile_count = o
             .int("tilecount", 0, MAX_CELLS, strict)?
             .unwrap_or_else(|| columns.saturating_mul(rows));
         if tile_count > MAX_CELLS || first + tile_count > GID_MASK + 1 {
@@ -180,12 +180,23 @@ impl Parser {
                 }
             }
             if tile_count != 0 && id >= tile_count {
-                return Err(format!(
-                    "tile id {id} is outside the tileset ({tile_count} tiles)"
-                ));
+                if !image.is_empty() || !tile.contains_key("image") {
+                    return Err(format!(
+                        "tile id {id} is outside the tileset ({tile_count} tiles)"
+                    ));
+                }
+                tile_count = id + 1;
             }
-            if let Some(info) = info(tile, tile_width, tile_height)? {
+            let props = properties(tile)?;
+            if let Some(info) = info(tile, &props, tile_width, tile_height)? {
                 tiles.insert(id as u32, info);
+            }
+            let inherited = Inherited {
+                kind: tile.kind()?.unwrap_or("").into(),
+                properties: texts(props).collect(),
+            };
+            if !inherited.kind.is_empty() || !inherited.properties.is_empty() {
+                self.inherited.insert((first, id), inherited);
             }
         }
         let anchor = match o.text("objectalignment")?.unwrap_or("") {
@@ -227,8 +238,7 @@ fn named(name: &str) -> Option<Collision> {
         _ => return None,
     })
 }
-fn info(tile: &Object<'_>, w: usize, h: usize) -> Result<Option<TileInfo>> {
-    let props = properties(tile)?;
+fn info(tile: &Object<'_>, props: &Properties<'_>, w: usize, h: usize) -> Result<Option<TileInfo>> {
     let collision = if let Some(v) = props.get("collision") {
         let name = v
             .as_str()

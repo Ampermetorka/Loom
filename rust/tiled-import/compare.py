@@ -120,7 +120,7 @@ def damaged():
     base = dict(width=2,height=2,tilewidth=16,tileheight=16)
     tile = dict(id=1,properties=[dict(name="trigger",value="d")],objectgroup=dict(objects=[dict(x=1,y=1,width=9,height=7,rotation=30)]))
     full = dict(base,tilesets=[dict(firstgid=1,image="a/b.png",imagewidth=64,imageheight=64,tiles=[tile])],
-                layers=[dict(type="tilelayer",name="z\u00e9 \U0001F600",data=[1,2,3,4]),dict(type="objectgroup",objects=[dict(id=7,gid=2,width=3,height=5,properties={"a":1.5,"b":True,"c":"x"})])])
+                layers=[dict(type="tilelayer",name="z\u00e9 \U0001F600",data=[1,2,3,4]),dict(type="objectgroup",objects=[dict(id=7,gid=1,width=3,height=5,properties={"a":1.5,"b":True,"c":"x"})])])
     text = json.dumps(full,ensure_ascii=False)
     for encoding in ("utf-8-sig","utf-16-le","utf-16-be","utf-32-le","utf-32-be"):
         for marked in ("","\ufeff"):

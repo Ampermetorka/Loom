@@ -189,7 +189,7 @@ fn tiled_sample_parses_and_builds_expected_colliders() {
             y: 32.0,
             width: 16.0,
             height: 16.0,
-            properties: BTreeMap::new(),
+            properties: BTreeMap::from([("trigger".into(), "exit".into())]),
         }
     );
     assert_eq!(map.objects[2].width, 20.0);

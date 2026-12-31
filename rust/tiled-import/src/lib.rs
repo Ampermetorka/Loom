@@ -95,6 +95,11 @@ fn property_text(v: &Value<'_>) -> Option<String> {
 }
 
 type Properties<'a> = HashMap<&'a str, Value<'a>>;
+fn texts(properties: Properties<'_>) -> impl Iterator<Item = (String, String)> {
+    properties
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.to_string(), property_text(&v)?)))
+}
 fn properties<'a>(o: &'a Object<'_>) -> Result<Properties<'a>> {
     let mut props = HashMap::new();
     let mut add = |key: &'a str, v: &'a Value<'_>, color: bool| -> Result<()> {
@@ -156,6 +161,12 @@ struct Parser {
     cells: usize,
     explicit: Vec<bool>,
     anchors: BTreeMap<usize, [f32; 2]>,
+    inherited: HashMap<(usize, usize), Inherited>,
+    copies: usize,
+}
+struct Inherited {
+    kind: String,
+    properties: BTreeMap<String, String>,
 }
 struct Group {
     name: String,
@@ -256,16 +267,17 @@ impl Parser {
         }
         Ok(())
     }
-    fn map_object(&self, o: &Object<'_>, offset: [f32; 2]) -> Result<MapObject> {
+    fn map_object(&mut self, o: &Object<'_>, offset: [f32; 2]) -> Result<MapObject> {
         let id = o.int("id", 0, i32::MAX as usize, false)?.unwrap_or(0);
         let name = o.text("name")?.unwrap_or("").into();
-        let kind = o.kind()?.unwrap_or("").into();
+        let mut kind = o.kind()?.unwrap_or("");
         let mut x = o.float("x", 0.0)?;
         let mut y = o.float("y", 0.0)?;
         let width = o.float("width", 0.0)?;
         let height = o.float("height", 0.0)?;
         let mut anchor = [0.0, 0.0];
         let mut defaults = [0, 0];
+        let mut inherited = None;
         if let Some(v) = o.get("gid") {
             let n = v.number().ok_or("object gid must be a number")?;
             let tile = if n.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(&n) {
@@ -283,20 +295,40 @@ impl Parser {
             {
                 defaults = [set.tile_width, set.tile_height];
             }
+            inherited =
+                alignment.and_then(|(&first, _)| self.inherited.get(&(first, tile - first)));
         }
         let size = |v: f32, default: usize| if v == 0.0 { default as f32 } else { v.max(0.0) };
         let width = size(width, defaults[0]);
         let height = size(height, defaults[1]);
         x -= anchor[0] * width;
         y -= anchor[1] * height;
-        let properties = properties(o)?
-            .into_iter()
-            .filter_map(|(k, v)| Some((k.to_string(), property_text(&v)?)))
-            .collect();
+        let own = properties(o)?;
+        let mut properties = BTreeMap::new();
+        if let Some(tile) = inherited {
+            if kind.is_empty() {
+                kind = &tile.kind;
+            }
+            for (key, text) in &tile.properties {
+                if !own.contains_key(key.as_str()) {
+                    self.copies = self
+                        .copies
+                        .checked_sub(key.len() + text.len())
+                        .ok_or("objects inherit more than 8388608 bytes of tile properties")?;
+                    properties.insert(key.clone(), text.clone());
+                }
+            }
+        }
+        properties.extend(texts(own));
+        if properties.len() > 64 {
+            return Err(format!(
+                "object {id} has more than 64 properties with those of its tile"
+            ));
+        }
         Ok(MapObject {
             id,
             name,
-            kind,
+            kind: kind.into(),
             x: x + offset[0],
             y: y + offset[1],
             width,
@@ -371,6 +403,8 @@ fn read_map(bytes: &[u8], resources: Option<Resources<'_>>, apple: bool) -> Resu
         cells: MAX_CELLS,
         explicit: Vec::new(),
         anchors: BTreeMap::new(),
+        inherited: HashMap::new(),
+        copies: MAX_BYTES,
     };
     let sets = o.list("tilesets")?;
     if sets.len() > 32 {

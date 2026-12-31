@@ -118,6 +118,16 @@ fn narrow(p: Point) -> Vertex {
 fn widen(p: Vertex) -> Point {
     p.map(f64::from)
 }
+fn fan(ring: &[Vertex]) -> Vec<Vec<Vertex>> {
+    let mut pieces = Vec::new();
+    let mut start = 1;
+    while start + 1 < ring.len() {
+        let end = (start + 6).min(ring.len() - 1);
+        pieces.push([&ring[..1], &ring[start..=end]].concat());
+        start = end;
+    }
+    pieces
+}
 fn polygons(points: Vec<Point>, transform: impl Fn(Point) -> Point) -> Result<Vec<Vec<Vertex>>> {
     let mut ring = simplify(points);
     if ring.len() < 3 {
@@ -166,17 +176,7 @@ fn polygons(points: Vec<Point>, transform: impl Fn(Point) -> Point) -> Result<Ve
         if !convex(&clipped) {
             return Err("collision polygon loses precision at tile scale".into());
         }
-        let mut start = 1;
-        while start < clipped.len() - 1 {
-            let end = (start + 6).min(clipped.len() - 1);
-            result.push(
-                std::iter::once(clipped[0])
-                    .chain(clipped[start..=end].iter().copied())
-                    .map(narrow)
-                    .collect(),
-            );
-            start = end;
-        }
+        result.extend(fan(&clipped.into_iter().map(narrow).collect::<Vec<_>>()));
     }
     Ok(result)
 }
@@ -235,6 +235,7 @@ pub(super) fn shapes(
     let origin = [x + offset[0], y + offset[1]];
     let is_point = o.boolean("point")?.unwrap_or(false);
     let ellipse = o.boolean("ellipse")?.unwrap_or(false);
+    let capsule = o.boolean("capsule")?.unwrap_or(false);
     let points = if o.field("polygon").is_some() {
         let entries = o.list("polygon")?;
         if entries.len() > 256 {
@@ -259,6 +260,18 @@ pub(super) fn shapes(
                     [w / 2.0 + w / 2.0 * a.cos(), h / 2.0 + h / 2.0 * a.sin()]
                 })
                 .collect()
+        } else if capsule {
+            let r = w.min(h) / 2.0;
+            let start = if w > h { -90.0 } else { 0.0 };
+            [0.0, 60.0, 120.0, 180.0, 180.0, 240.0, 300.0, 360.0]
+                .into_iter()
+                .enumerate()
+                .map(|(i, turn)| {
+                    let a = f64::to_radians(start + turn);
+                    let [x, y] = if i < 4 { [w - r, h - r] } else { [r, r] };
+                    [x + r * a.cos(), y + r * a.sin()]
+                })
+                .collect()
         } else {
             vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
         }
@@ -281,7 +294,7 @@ pub(super) fn shapes(
             (origin[1] + (s * x + c * y)) * scale[1],
         ]
     };
-    if preserve || ellipse {
+    if ellipse || preserve && !capsule {
         return polygons(points, transform);
     }
     let mut normalized = points
@@ -301,10 +314,5 @@ pub(super) fn shapes(
             .map(narrow)
             .collect();
     }
-    let polygon = hull(normalized, 8);
-    Ok(if polygon.len() >= 3 {
-        vec![polygon]
-    } else {
-        Vec::new()
-    })
+    Ok(fan(&hull(normalized, if capsule { usize::MAX } else { 8 })))
 }

@@ -660,3 +660,37 @@ fn a_second_byte_order_mark_and_broken_units_are_refused() {
         assert!(parse(&broken).is_err(), "{mark:?}");
     }
 }
+
+#[test]
+fn inherited_properties_stay_within_the_limits() {
+    let shared = |own: usize| {
+        let list = |from: usize, count: usize| {
+            (from..from + count)
+                .map(|i| format!(r#"{{"name":"{i}","value":1}}"#))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        map(&format!(
+            r#""tilesets":[{{"firstgid":1,"tiles":[{{"id":0,"properties":[{}]}}]}}],"layers":[{{"type":"objectgroup","objects":[{{"id":7,"gid":1,"properties":[{{"name":"class","value":{{}}}},{}]}}]}}]"#,
+            list(0, 40),
+            list(30, own)
+        ))
+    };
+    assert_limit(shared(34), shared(35), "object 7 has more than 64 properties with those of its tile");
+    let heavy = |objects: usize| {
+        let text = "v".repeat(254);
+        let entries = (10..74)
+            .map(|i| format!(r#"{{"name":"{i}","value":"{text}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        map(&format!(
+            r#""tilesets":[{{"firstgid":1,"tiles":[{{"id":0,"properties":[{entries}]}}]}}],"layers":[{{"type":"objectgroup","objects":[{}]}}]"#,
+            vec![r#"{"gid":1}"#; objects].join(",")
+        ))
+    };
+    assert_limit(
+        heavy(512),
+        heavy(513),
+        "objects inherit more than 8388608 bytes of tile properties",
+    );
+}
