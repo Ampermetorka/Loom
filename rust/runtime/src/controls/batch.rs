@@ -1508,6 +1508,9 @@ impl Controls {
                         && d.dragged
                     {
                         self.changes.push(Change::EndSwitchPreview { instance: *toggle });
+                        if is_hidden(scene.tree.nodes, *toggle) {
+                            continue;
+                        }
                     }
                     let activated = if t.table_row_activation { c.tap_on_press } else { press.state.activates_on_press };
                     if cancelled

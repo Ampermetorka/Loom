@@ -548,3 +548,26 @@ fn padding_lies_around_a_whole_toggle() {
         }
     }
 }
+
+#[test]
+fn hiding_a_dragged_switch_does_not_change_its_value() {
+    let results: Vec<_> = [
+        r#"Toggle(isOn: $on).hidden(away).onChange { emit("changed", newValue) }"#,
+        r#"ZStack { Toggle(isOn: $on).onChange { emit("changed", newValue) } }.hidden(away)"#,
+        r#"ZStack { Toggle(isOn: $on).onChange { emit("changed", newValue) } }.opacity(away ? 0 : 1)"#,
+    ].into_iter().map(|source| {
+        let mut screen = moving(source);
+        screen.down(10., 12.);
+        screen.drag_to(24., 12.);
+        screen.set("away", Input::Bool(true));
+        screen.frame_at(1.);
+        screen.up(24., 12.);
+        screen.frame_at(2.);
+        let result = (screen.value("on"), screen.take());
+        screen.set("away", Input::Bool(false));
+        screen.frame_at(3.);
+        screen.press(20., 0.);
+        (result, screen.value("on"))
+    }).collect();
+    assert_eq!(results, vec![((Value::Bool(false), vec![]), Value::Bool(true)); 3]);
+}
