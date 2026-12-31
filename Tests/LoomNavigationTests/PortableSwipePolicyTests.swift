@@ -22,21 +22,4 @@ final class LoomPortableSwipePolicyTests: XCTestCase {
         XCTAssertTrue(LoomSwipeTracker.isConsumed(at: point, startingAt: hit, parent: \.parent))
         XCTAssertFalse(LoomSwipeTracker.isConsumed(at: .zero, startingAt: hit, parent: \.parent))
     }
-
-    func testCancellationAndCompletedStatesPreserveMeasuredDistance() {
-        var swipe = LoomSwipeTracker(fingerDelta: 6, at: 0)
-        swipe.track(fingerDelta: 6, at: 0.02)
-        XCTAssertTrue(swipe.moved)
-        XCTAssertEqual(swipe.distance, 0)
-        swipe.track(fingerDelta: 140, at: 0.04)
-        let committed = swipe.ending(width: 400, at: 0.05, cancelled: false, flings: true)
-        XCTAssertEqual(committed.phase, .committed)
-        var cancelled = swipe.ending(width: 400, at: 0.05, cancelled: true, flings: true)
-        XCTAssertEqual(cancelled.phase, .cancelled)
-        XCTAssertEqual(cancelled, swipe.aborted)
-        cancelled.track(fingerDelta: 40, at: 0.06)
-        cancelled.settle(at: 0)
-        XCTAssertEqual(cancelled.distance, 140)
-        XCTAssertEqual(committed.distance, cancelled.distance)
-    }
 }

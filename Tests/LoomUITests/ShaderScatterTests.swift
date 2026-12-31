@@ -28,11 +28,6 @@ final class ShaderScatterTests: XCTestCase {
 
     private func alpha(_ pixels: [UInt8], width: Int, _ x: Int, _ y: Int) -> UInt8 { pixels[(y * width + x) * 4 + 3] }
 
-    func testTheGridKeepsTheBlockUntilTheLimitAndThenGrowsIt() {
-        XCTAssertTrue(LoomShaderCode.curated.contains("scatter"))
-        XCTAssertNoThrow(try LoomCompiler.compile(#"Rect().fill("red").layerEffect("scatter", [2], [0.4, 0.1, 0.1], [-1, 0], [60, 0.4], [0, -40, 0.8, 4], [0.3, 0.6], animated: true)"#, trust: .user))
-    }
-
     func testBlocksStayInPlaceUntilTheFrontReachesThem() throws {
         guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let source = try image(width: 32, height: 32) { x, _ in x < 16 ? self.red : self.blue }

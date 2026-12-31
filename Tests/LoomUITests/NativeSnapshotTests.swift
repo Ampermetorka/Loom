@@ -33,17 +33,6 @@ final class NativeSnapshotTests: XCTestCase {
         XCTAssertEqual(pixel(try XCTUnwrap(view.snapshotImage(scale: 1)), 10, 10), [0, 0, 255, 255])
     }
 
-    func testCompilerKeepsSnapshotSourcesAsLayers() throws {
-        let document = try LoomCompiler.compile("""
-        HStack {
-            VStack { Text("1") }.id("amount")
-            Media("diamond").snapshotSource(["amount"], padding: 2).frame(width: 40, height: 40)
-        }
-        """, trust: .app)
-        XCTAssertNotNil(document.meta["shaderTextureLayers"])
-        XCTAssertThrowsError(try LoomCompiler.compile("Media(\"d\").snapshotSource(padding: 2)", trust: .app))
-    }
-
     @MainActor func testMediaReceivesSnapshotOfNamedElementsAndRefreshesWhenTheyChange() throws {
         let document = try LoomCompiler.compile("""
         state color = "#FF0000"

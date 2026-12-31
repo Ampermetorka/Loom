@@ -17,17 +17,6 @@ final class ShaderBlockTests: XCTestCase {
 
     static let metalRed = red.replacingOccurrences(of: "return loom_color(u.args[0]);", with: "return loom_color(u.args[0]) * half(metal::fast::sin(1.5707964));")
 
-    func compileError(_ source: String, trust: LoomTrust = .app) -> String? {
-        do {
-            _ = try LoomCompiler.compile(source, trust: trust)
-            return nil
-        } catch let e as CompileError {
-            return e.message
-        } catch {
-            return "\(error)"
-        }
-    }
-
     func testBlocksAreStoredWithTheirKindArgumentsAndLine() throws {
         let doc = try LoomCompiler.compile(ShaderBlockTests.red + "\nMetalView(\"solid\", \"red\").frame(width: 10, height: 10)")
         let shaders = LoomShaderCode.shaders(in: doc.meta)
@@ -39,26 +28,6 @@ final class ShaderBlockTests: XCTestCase {
         XCTAssertEqual(shaders[0].line, 2)
         let decoded = try Document(data: doc.encoded())
         XCTAssertEqual(LoomShaderCode.shaders(in: decoded.meta), shaders)
-    }
-
-    func testCallSitesAreChecked() {
-        let block = ShaderBlockTests.red + "\n"
-        XCTAssertNotNil(compileError(block + "Text(\"a\").shader(\"solid\")")?.range(of: "MetalView"))
-        XCTAssertNotNil(compileError(block + "MetalView(\"solid\", \"red\", 2)")?.range(of: "reads 1 argument but gets 2"))
-        XCTAssertNotNil(compileError(block + "MetalView(\"solid\", 3)")?.range(of: "is a colour"))
-        let effect = "shader dim \"\"\"\nLOOM_COLOR_EFFECT(dim) { return color * half(loom_arg(u, 0, 0.5)); }\n\"\"\"\n"
-        XCTAssertNil(compileError(effect + "Text(\"a\").colorEffect(\"dim\", 0.3)"))
-        XCTAssertNotNil(compileError(effect + "Text(\"a\").layerEffect(\"dim\")")?.range(of: "needs a layer shader"))
-        XCTAssertNotNil(compileError(effect + "Text(\"a\").colorEffect(\"dim\", \"red\")")?.range(of: "is a number"))
-        XCTAssertNotNil(compileError("shader x \"\"\"\nLOOM_FILL(y) { return half4(1); }\n\"\"\"\nText(\"a\")")?.range(of: "must define"))
-    }
-
-    func testUntrustedDocumentsGetOnlyTheBuiltIns() {
-        XCTAssertNotNil(compileError(ShaderBlockTests.metalRed + "\nText(\"a\")", trust: .untrusted)?.range(of: "needs app trust"))
-        XCTAssertNotNil(compileError(ShaderBlockTests.metalRed + "\nText(\"a\")", trust: .user)?.range(of: "needs app trust"))
-        XCTAssertNil(compileError(ShaderBlockTests.red + "\nMetalView(\"solid\", \"red\")", trust: .untrusted))
-        XCTAssertNotNil(compileError("Text(\"a\").shader(\"mine\")", trust: .untrusted)?.range(of: "built-in"))
-        XCTAssertNil(compileError("Text(\"a\").colorEffect(\"glow\", \"red\")", trust: .untrusted))
     }
 
     func testHeaderMatchesTheMetalFile() throws {

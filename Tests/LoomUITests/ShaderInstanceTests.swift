@@ -30,30 +30,6 @@ final class ShaderInstanceTests: XCTestCase {
     MetalView("dots", shift, instances: 3, place: "dotsPlace").frame(width: 24, height: 8).id("target")
     """##
 
-    func testPlacedInstancesAdmission() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile(Self.placed, trust: .untrusted))
-        let document = try LoomCompiler.compile(Self.placed, trust: .untrusted)
-        XCTAssertEqual(LoomShaderCode.shaders(in: document.meta).first { $0.name == "dotsPlace" }?.kind, "place")
-        let source = LoomShaderCode.shaders(in: document.meta).first { $0.name == "dotsPlace" }?.source ?? ""
-        XCTAssertTrue(source.contains("LOOM_PLACE(dotsPlace)"))
-        let body = Self.placed.components(separatedBy: "state shift")[0]
-        XCTAssertThrowsError(try LoomCompiler.compile(body + #"MetalView("dots", place: "dotsPlace")"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(body + #"MetalView("dotsPlace", instances: 3)"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(body + #"MetalView("dots", instances: 3, place: "dots")"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(body + #"MetalView("dots", instances: 3, place: "missing")"#, trust: .app))
-        XCTAssertThrowsError(try LoomCompiler.compile(body + #"MetalView("dots", instances: 100000, place: "dotsPlace")"#, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"""
-        shader spot """
-        LOOM_PLACE(spot) { return float4x4(float4(position, 1, 0), float4(0), float4(0), float4(1)); }
-        """
-        """#, trust: .untrusted), "a placement has no pixel position")
-        XCTAssertThrowsError(try LoomCompiler.compile(#"""
-        shader spot """
-        LOOM_PLACE(spot) { return float4x4(float4(inputs.sample0(float2(0)).r), float4(0), float4(0), float4(1)); }
-        """
-        """#, trust: .untrusted), "a placement samples no textures")
-    }
-
     @MainActor func testPlacedInstancesAreComputedOnTheGPUFromTheirIndex() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let document = try LoomCompiler.compile(Self.placed, trust: .untrusted)

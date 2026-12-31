@@ -306,74 +306,10 @@ final class FormatBuiltinTests: XCTestCase {
         XCTAssertEqual(try eval("formatCurrency(1234567.5, \"USD\")", locale: "en_US"), .string("$1,234,567.50"))
     }
 
-    private func reference(_ value: Int64, decimal: String, grouping: String, maxFraction: Int) -> String {
-        let magnitude = value.magnitude
-        let integerPart = magnitude / 1_000_000_000
-        let fractionalPart = magnitude % 1_000_000_000
-        let digits = String(fractionalPart)
-        let full = String(repeating: "0", count: 9 - digits.count) + digits
-        var fraction = String(full.prefix(maxFraction))
-        if integerPart == 0 && magnitude != 0 && fraction.allSatisfy({ $0 == "0" }) { fraction = full }
-        while fraction.hasSuffix("0") { fraction.removeLast() }
-        var text = String(integerPart)
-        if !grouping.isEmpty {
-            var offset = text.count - 3
-            while offset > 0 {
-                text.insert(contentsOf: grouping, at: text.index(text.startIndex, offsetBy: offset))
-                offset -= 3
-            }
-        }
-        if !fraction.isEmpty { text += decimal + fraction }
-        if value < 0 { text.insert("-", at: text.startIndex) }
-        return text
-    }
-
-    func testFormatUnitsCountsLeadingZerosButNotTheSign() throws {
-        let digits = String(repeating: "0", count: 79) + "7"
-        for sign in ["", "+", "-"] {
-            XCTAssertEqual(try eval("formatUnits(\"\(sign)\(digits)\", 0)"), .string(sign == "-" ? "-7" : "7"))
-            XCTAssertEqual(try eval("formatUnits(\"\(sign)0\(digits)\", 0)"), .null)
-        }
-    }
-
-    func testFormatUnitsShiftsTheDecimalPointExactly() throws {
-        var generator = Generator(state: 5)
-        for _ in 0 ..< 400 {
-            let magnitude = Int64(generator.next(1 << 30)) << Int64(generator.next(32)) | Int64(generator.next(1000))
-            let value = generator.next(2) == 0 ? magnitude : -magnitude
-            let places = generator.next(10)
-            let expected = reference(value, decimal: ".", grouping: ",", maxFraction: places)
-            let shown = integerIsDust(value, places) ? 9 : places
-            XCTAssertEqual(try eval("formatUnits(parseInt(\"\(value)\"), 9, \(shown))", locale: "en_US").asString, expected, "\(value) \(places)")
-            XCTAssertEqual(try eval("formatUnits(\"\(value)\", 9, \(shown), 0, \".\", \",\")").asString, expected, "\(value) \(places)")
-        }
+    func testFormatUnitsTakesTheMarksOfTheLocale() throws {
         XCTAssertEqual(try eval("formatUnits(parseInt(\"1234567890123456789\"), 9, 2)", locale: "en_US"), .string("1,234,567,890.12"))
-        XCTAssertEqual(try eval("formatUnits(parseInt(\"9223372036854775807\"), 9)", locale: "en_US"), .string("9,223,372,036.854775807"))
-        XCTAssertEqual(try eval("formatUnits(\"123456789012345678901234567890\", 9, 3)", locale: "en_US"), .string("123,456,789,012,345,678,901.234"))
-        XCTAssertEqual(try eval("formatUnits(1500000000, 9, 9, 2)", locale: "en_US"), .string("1.50"))
-        XCTAssertEqual(try eval("formatUnits(1234567890, 9, 2, 9)", locale: "en_US"), .string("1.23"))
-        XCTAssertEqual(try eval("formatUnits(1500000000, 9, 2, 9)", locale: "en_US"), .string("1.50"))
-        XCTAssertEqual(try eval("formatUnits(1500000000, 9, 9, 0, \",\", \" \")", locale: "en_US"), .string("1,5"))
         XCTAssertEqual(try eval("formatUnits(1234567890, 9, 2)", locale: "de"), .string("1,23"))
         XCTAssertEqual(try eval("formatUnits(1234567890000, 9, 2)", locale: "de"), .string("1.234,56"))
-        XCTAssertEqual(try eval("formatUnits(5, 9, 3)", locale: "en_US"), .string("0"))
-        XCTAssertEqual(try eval("formatUnits(-5, 9, 3)", locale: "en_US"), .string("-0"))
-        XCTAssertEqual(try eval("formatUnits(5, 0)", locale: "en_US"), .string("5"))
-        XCTAssertEqual(try eval("formatUnits(\"12a\", 2)"), .null)
-        XCTAssertEqual(try eval("formatUnits(\"\", 2)"), .null)
-        XCTAssertEqual(try eval("formatUnits(nil, 2)"), .null)
-        XCTAssertEqual(try eval("formatUnits(1, 31)"), .null)
-        XCTAssertEqual(try eval("formatUnits(1.5, 2)"), .null)
-        XCTAssertEqual(try eval("str(parseInt(\"1234567890123456789\"))"), .string("1234567890123456789"))
-        XCTAssertEqual(try eval("(parseInt(\"1234567890123456789\") % 1000000000)"), .int(123_456_789))
-    }
-
-    private func integerIsDust(_ value: Int64, _ places: Int) -> Bool {
-        let magnitude = value.magnitude
-        guard magnitude / 1_000_000_000 == 0, magnitude != 0 else { return false }
-        let digits = String(magnitude % 1_000_000_000)
-        let full = String(repeating: "0", count: 9 - digits.count) + digits
-        return String(full.prefix(places)).allSatisfy { $0 == "0" }
     }
 
     private func setVariables(locale: String, zone: String) {

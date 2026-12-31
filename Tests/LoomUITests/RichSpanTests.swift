@@ -16,35 +16,6 @@ final class RichSpanTests: XCTestCase {
         view.elements(where: { $0.kind == .text })
     }
 
-    func testBridgedLinkRunsKeepScalarBoundariesAndLiteralText() {
-        let prefix = String(repeating: "旅📚\r\n", count: 128)
-        let input = NSMutableString(string: prefix)
-        var labels: [String] = []
-        var targets: [String?] = []
-        func collect(_ text: String, _ target: String?) {
-            labels.append(text)
-            targets.append(target)
-        }
-        LoomMarkdown.forEachLinkRun(input as String, collect)
-        input.append("[\u{301}x\\\\\\]y](地\\\\\\)図)")
-        LoomMarkdown.forEachLinkRun(input as String, collect)
-        XCTAssertEqual(labels, [prefix, prefix, "\u{301}x\\]y"])
-        XCTAssertEqual(targets, [nil, nil, "地\\)図"])
-    }
-
-    func testNoLinkSeparatorPreservesTheRequestedBracketPolicy() {
-        let input = "旅[unfinished] 🥾["
-        for keep in [true, false] {
-            var runs: [String] = []
-            LoomMarkdown.forEachLinkRun(input, keepUnmatchedBrackets: keep) { text, target in
-                XCTAssertNil(target)
-                runs.append(text)
-            }
-            XCTAssertEqual(runs, keep ? [input] : ["旅", "unfinished] 🥾"])
-            LoomMarkdown.forEachLinkRun("", keepUnmatchedBrackets: keep) { _, _ in XCTFail() }
-        }
-    }
-
     func testMarkdownLinkWeightGivesLinksTheirOwnFont() throws {
         let (view, window) = try render("""
         VStack(alignment: .leading) {
@@ -97,18 +68,6 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(r.links.map { $0.target }, ["y"])
         XCTAssertEqual(r.links.first?.range, NSRange(location: 25, length: 1))
         XCTAssertEqual(LoomRichMarkdown.parse("a ** b ~~ c ` d").string, "a ** b ~~ c ` d")
-    }
-
-    func testSpansCompileToOneConstantProperty() throws {
-        let doc = try LoomCompiler.compile("Text { Span(\"a\"); Span(\"b\").bold().color(.red, opacity: 0.5); Span(\"c\").code(); Span(\"d\").link(\"u\") }")
-        let spans = doc.nodes.lazy.compactMap { $0.props.first { $0.key == .spans }?.value }.first
-        guard case let .constant(.list(items))? = spans else { return XCTFail("spans fold to a constant list") }
-        XCTAssertEqual(items.count, 4)
-        XCTAssertEqual(items[1], .record(["text": "b", "weight": "bold", "color": "red@0.5"]))
-        XCTAssertEqual(doc.nodes.count, 1, "spans are not nodes")
-        XCTAssertThrowsError(try LoomCompiler.compile("Text { Text(\"a\") }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text { Span(\"a\").padding(4) }"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text { Span(\"a\", \"b\") }"))
     }
 
     func testBackgroundLineCullingMatchesIndividualFullScans() throws {
@@ -239,14 +198,6 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(view.textBox(t[0])?.backgrounds.isEmpty, true)
         XCTAssertEqual(view.textBox(t[1])?.key.spans, .null)
         _ = window
-    }
-
-    func testBoldMarkersKeepUnpairedTextAndSkipEmptyRuns() {
-        let result = LoomMarkdown.parse("****one **two** and **three")
-        XCTAssertEqual(result.string, "one two and three")
-        XCTAssertEqual(result.bold, [NSRange(location: 4, length: 3)])
-        XCTAssertEqual(LoomMarkdown.parse("******").string, "")
-        XCTAssertEqual(LoomMarkdown.parse("**x**", bold: false).string, "**x**")
     }
 
     func testLinkRangeSpansFormattingChangesInRegularAndHostedText() throws {

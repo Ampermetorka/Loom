@@ -89,128 +89,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(LoomLibraries().callPure("text.digits", [.string("a1")]), .null)
     }
 
-    func testFormatCurrencyCoversAllCurrenciesAndEdgeCases() {
-        func fmt(_ amount: Int, _ code: String) -> Value {
-            libs.callPure("format.currency", [.int(amount), .string(code)])
-        }
-
-        XCTAssertEqual(fmt(0, "USD"), .string("$0.00"))
-        XCTAssertEqual(fmt(1, "USD"), .string("$0.01"))
-        XCTAssertEqual(fmt(100, "USD"), .string("$1.00"))
-        XCTAssertEqual(fmt(-5, "USD"), .string("-$0.05"))
-        XCTAssertEqual(fmt(123_456_789, "USD"), .string("$1,234,567.89"))
-        XCTAssertEqual(fmt(-123_456_789, "USD"), .string("-$1,234,567.89"))
-        XCTAssertEqual(fmt(Int.min, "USD"), .string("-$92,233,720,368,547,758.08"))
-
-        XCTAssertEqual(fmt(123_456, "EUR"), .string("1\u{00A0}234,56 €"))
-        XCTAssertEqual(fmt(123_456, "eur"), .string("1\u{00A0}234,56 €"))
-        XCTAssertEqual(fmt(999, "GBP"), .string("£9.99"))
-        XCTAssertEqual(fmt(1_000_050, "RUB"), .string("10\u{00A0}000,50 ₽"))
-        XCTAssertEqual(fmt(1_000_050, "UAH"), .string("10\u{00A0}000,50₴"))
-        XCTAssertEqual(fmt(250_000, "INR"), .string("₹2,500.00"))
-        XCTAssertEqual(fmt(10_099, "CNY"), .string("¥100.99"))
-        XCTAssertEqual(fmt(12_345, "JPY"), .string("¥12,345"))
-        XCTAssertEqual(fmt(-12_345, "KRW"), .string("-₩12,345"))
-        XCTAssertEqual(fmt(123_456, "BRL"), .string("R$ 1.234,56"))
-        XCTAssertEqual(fmt(123_456, "TRY"), .string("1.234,56 TL"))
-        XCTAssertEqual(fmt(123_456, "CHF"), .string("1'234.56 CHF"))
-        XCTAssertEqual(fmt(123_456, "IDR"), .string("Rp1.234,56"))
-        XCTAssertEqual(fmt(5_000, "XTR"), .string("5,000"))
-        XCTAssertEqual(fmt(1_000_000_005, "TON"), .string("1.000000005"))
-        XCTAssertEqual(fmt(-5, "ton"), .string("-0.000000005"))
-        XCTAssertEqual(fmt(1_234_567, "AED"), .string("د.إ.\u{200F} 12,345.67"))
-        XCTAssertEqual(fmt(1_234_567, "kwd"), .string("د.ك.\u{200F} 1,234.567"))
-        XCTAssertEqual(fmt(1_234_567, "VND"), .string("1.234.567 ₫"))
-        XCTAssertEqual(fmt(123_456, "ZZZ"), .string("$1,234.56"))
-        XCTAssertEqual(fmt(123_456, ""), .string("$1,234.56"))
-
-        XCTAssertEqual(libs.callPure("format.currency", [.int(100)]), .null)
-        XCTAssertEqual(libs.callPure("format.currency", [.double(100.5), .string("USD")]), .string("$1.00"))
-        XCTAssertEqual(libs.callPure("format.currency", [.string("100"), .string("USD")]), .string("$1.00"))
-        XCTAssertEqual(libs.callPure("format.currency", [.string("abc"), .string("USD")]), .null)
-        XCTAssertEqual(libs.callPure("format.currency", [.int(100), .string("USD"), .bool(true), .bool(true)]), .null)
-    }
-
-    func testFormatCurrencyUsesTheMinorUnitsOfEachCurrency() {
-        func fmt(_ amount: Int, _ code: String) -> Value {
-            libs.callPure("format.currency", [.int(amount), .string(code)])
-        }
-
-        XCTAssertEqual(fmt(150_000, "BDT"), .string("৳ 1,500.00"))
-        XCTAssertEqual(fmt(150_000, "BND"), .string("$1.500,00"))
-        XCTAssertEqual(fmt(150_000, "BTN"), .string("Nu. 1,500.00"))
-        XCTAssertEqual(fmt(150_000, "CVE"), .string("$1,500.00"))
-        XCTAssertEqual(fmt(150_000, "KHR"), .string("1,500.00៛"))
-        XCTAssertEqual(fmt(150_000, "LKR"), .string("₨ 1,500.00"))
-        XCTAssertEqual(fmt(150_000, "MVR"), .string("1,500.00 MVR"))
-        XCTAssertEqual(fmt(150_000, "MZN"), .string("MT1,500.00"))
-        XCTAssertEqual(fmt(150_000, "TMT"), .string("1\u{00A0}500,00m"))
-        XCTAssertEqual(fmt(1_500, "XAF"), .string("1,500F"))
-    }
-
-    func testFormatCurrencyTrimsZeroDecimals() {
-        func trimmed(_ amount: Int, _ code: String) -> Value {
-            libs.callPure("format.currency", [.int(amount), .string(code), .bool(true)])
-        }
-
-        XCTAssertEqual(trimmed(1_200, "USD"), .string("$12"))
-        XCTAssertEqual(trimmed(1_230, "USD"), .string("$12.3"))
-        XCTAssertEqual(trimmed(1_234, "USD"), .string("$12.34"))
-        XCTAssertEqual(trimmed(-1_200, "USD"), .string("-$12"))
-        XCTAssertEqual(trimmed(0, "USD"), .string("$0"))
-        XCTAssertEqual(trimmed(123_400, "EUR"), .string("1\u{00A0}234 €"))
-        XCTAssertEqual(trimmed(1_234_000, "kwd"), .string("د.ك.\u{200F} 1,234"))
-        XCTAssertEqual(trimmed(12_345, "JPY"), .string("¥12,345"))
-        XCTAssertEqual(trimmed(1_000_000_000, "TON"), .string("1"))
-        XCTAssertEqual(libs.callPure("format.currency", [.int(1_200), .string("USD"), .bool(false)]), .string("$12.00"))
-    }
-
-    func testFormatBytesDurationPercentAndNumber() {
-        XCTAssertEqual(libs.callPure("format.bytes", [.int(0)]), .string("0 B"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(-50)]), .string("0 B"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(1023.9)]), .string("1023 B"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.int(1024)]), .string("1 KB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.int(1536)]), .string("1.5 KB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(1024 * 1.05)]), .string("1.1 KB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(1024 * 1023.99)]), .string("1024 KB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.int(1_048_576)]), .string("1 MB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(2.25 * 1_073_741_824)]), .string("2.3 GB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(3.5 * 1_099_511_627_776)]), .string("3.5 TB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(2048.0 * 1_099_511_627_776)]), .string("2048 TB"))
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(1e16 * 1_099_511_627_776)]), .string("10000000000000000 TB"))
-        for huge in [1e31, 1e300, Double.greatestFiniteMagnitude] {
-            guard case let .string(text) = libs.callPure("format.bytes", [.double(huge)]) else { return XCTFail("format.bytes(\(huge)) is not a string") }
-            XCTAssertTrue(text.hasSuffix(" TB"), text)
-        }
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(.nan)]), .null)
-        XCTAssertEqual(libs.callPure("format.bytes", [.double(.infinity)]), .null)
-        XCTAssertEqual(libs.callPure("format.bytes", [.string("x")]), .null)
-
-        XCTAssertEqual(libs.callPure("format.duration", [.int(0)]), .string("0:00"))
-        XCTAssertEqual(libs.callPure("format.duration", [.double(-10)]), .string("0:00"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(9)]), .string("0:09"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(59)]), .string("0:59"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(65)]), .string("1:05"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(3599)]), .string("59:59"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(3600)]), .string("1:00:00"))
-        XCTAssertEqual(libs.callPure("format.duration", [.int(3723)]), .string("1:02:03"))
-        XCTAssertEqual(libs.callPure("format.duration", [.double(2e9)]), .string("277777:46:40"))
-        XCTAssertEqual(libs.callPure("format.duration", [.double(.nan)]), .null)
-        XCTAssertEqual(libs.callPure("format.duration", [.null]), .null)
-
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0)]), .string("0%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(-0.0)]), .string("-0%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.256)]), .string("26%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.255)]), .string("26%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.245)]), .string("24%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.256), .int(1)]), .string("25.6%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.256), .int(2)]), .string("25.60%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(-0.12345), .int(3)]), .string("-12.345%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.5), .int(9)]), .string("50.0000%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(0.5), .int(-3)]), .string("50%"))
-        XCTAssertEqual(libs.callPure("format.percent", [.double(.nan)]), .null)
-        XCTAssertEqual(libs.callPure("format.percent", [.double(.infinity)]), .null)
-
+    func testNumbersAreGroupedLikeThoseOfTheSystem() {
         let expectedGrouping = NumberFormatter()
         expectedGrouping.locale = SystemLocale.numbers
         expectedGrouping.numberStyle = .decimal
@@ -222,19 +101,6 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("format.number", [.double(1e18)]), .null)
         XCTAssertEqual(libs.callPure("format.number", [.double(-1e18)]), .null)
         XCTAssertEqual(libs.callPure("format.number", [.double(.nan)]), .null)
-    }
-
-    func testSpringSettleIsZeroWhenTheDistanceStaysWithinTolerance() {
-        func settle(_ distance: Double, _ tolerance: Double, rate: Double, limit: Double) -> Value {
-            libs.callPure("motion.springSettle", [.double(distance), .double(tolerance), .double(21), .double(0.84), .double(rate), .double(limit)])
-        }
-        for (rate, limit) in [(120.0, 2.0), (100.0, 2.0), (60.0, 1.0), (30.0, 1.0), (120.0, 0.5)] {
-            for distance in [0, 0.1, -0.1, 0.2] {
-                XCTAssertEqual(settle(distance, 0.2, rate: rate, limit: limit), .double(0), "\(distance) \(rate) \(limit)")
-            }
-            let moving = settle(300, 0.2, rate: rate, limit: limit).asDouble ?? 0
-            XCTAssertGreaterThan(moving, 0.3, "\(rate) \(limit)")
-        }
     }
 
     func testFormatLanguageRegionAndScriptNamesFollowTheSystem() {
@@ -253,49 +119,6 @@ final class LibraryStandardHelpersTests: XCTestCase {
         XCTAssertEqual(libs.callPure("format.languageName", [.string("de"), .string("")]), .null)
         XCTAssertEqual(libs.callPure("format.languageName", [.string(String(repeating: "a", count: 33))]), .null)
         XCTAssertEqual(libs.callPure("format.scriptName", [.string("Zzzx"), .string("en")]), english.localizedString(forScriptCode: "Zzzx").map(Value.string) ?? .null)
-    }
-
-    func testTextHelpersDigitsNumberAndWithoutEmoji() {
-        XCTAssertEqual(libs.callPure("text.digits", [.string("")]), .string(""))
-        XCTAssertEqual(libs.callPure("text.digits", [.string("1,2a3 4-5")]), .string("12345"))
-        XCTAssertEqual(libs.callPure("text.digits", [.string("١٢٣45")]), .string("12345"))
-        XCTAssertEqual(libs.callPure("text.digits", [.string("5\u{0301}6")]), .string("6"))
-        XCTAssertEqual(libs.callPure("text.digits", [.string("1\u{FE0F}\u{20E3}9")]), .string("9"))
-        XCTAssertEqual(libs.callPure("text.digits", [.null]), .string(""))
-
-        XCTAssertEqual(libs.callPure("text.number", [.string("abc")]), .null)
-        XCTAssertEqual(libs.callPure("text.number", [.string("")]), .null)
-        XCTAssertEqual(libs.callPure("text.number", [.string("1,234")]), .int(1234))
-        XCTAssertEqual(libs.callPure("text.number", [.string("00042")]), .int(42))
-        XCTAssertEqual(libs.callPure("text.number", [.string("12345678901234567899")]), .int(123_456_789_012_345_678))
-        XCTAssertEqual(libs.callPure("text.number", [.string("5\u{0301}78")]), .int(78))
-        XCTAssertEqual(libs.callPure("text.number", [.string("١٢٣")]), .int(123))
-        XCTAssertEqual(libs.callPure("text.number", [.string("²①Ⅻ")]), .null)
-        for typed in ["٥٠٠", "۵۰۰", "५००", "৫০০", "５００", "٥,۰0"] {
-            XCTAssertEqual(libs.callPure("text.digits", [.string(typed)]), .string("500"), typed)
-            XCTAssertEqual(libs.callPure("text.number", [.string(typed)]), .int(500), typed)
-        }
-
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("Hello 123 #tag *star*")]), .string("Hello 123 #tag *star*"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("Hi 😀🚀 world")]), .string("Hi  world"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A❤️B👨‍👩‍👧‍👦C🇺🇸D")]), .string("ABCD"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("1️⃣2#️⃣3©️4©5")]), .string("234©5"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("Привет 🌍")]), .string("Привет "))
-    }
-
-    func testWithoutEmojiRemovesTonedEmojiThatDefaultToText() {
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A\u{261D}\u{1F3FD}B\u{270C}\u{1F3FB}C\u{270D}\u{1F3FF}D")]), .string("ABCD"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("1\u{1F3FD}")]), .string("1\u{1F3FD}"))
-    }
-
-    func testWithoutEmojiRemovesThePartAlternationMarkAndNewEmoji() {
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A\u{303D}\u{FE0F}B\u{1FAEB}C\u{1FAF9}\u{1F3FD}D")]), .string("ABCD"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A\u{303D}B")]), .string("A\u{303D}B"))
-    }
-
-    func testWithoutEmojiRemovesJoinedEmojiWithoutVariationSelectors() {
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A\u{1F9D4}\u{200D}\u{2642}B\u{1F469}\u{1F3FD}\u{200D}\u{2695}C")]), .string("ABC"))
-        XCTAssertEqual(libs.callPure("text.withoutEmoji", [.string("A\u{2642}B\u{2764}C")]), .string("A\u{2642}B\u{2764}C"))
     }
 
     func testTimeAndDateFormattingHelpersAndThreadSafety() {

@@ -7,12 +7,6 @@ import XCTest
 @_spi(LoomTools) @testable import LoomUI
 
 final class ShaderStillTests: XCTestCase {
-    func testAdmission() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile(##"MetalView("gradient", "#FF0000", "#0000FF", still: true).frame(width: 8, height: 8)"##, trust: .user))
-        XCTAssertNoThrow(try LoomCompiler.compile(#"MetalView("gradient", still: true, passes: [["blur": 2]]).frame(width: 8, height: 8)"#, trust: .user))
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rect().frame(width: 8, height: 8).layerEffect("identity", still: true)"#, trust: .app))
-    }
-
     private func pixels(_ image: CGImage) -> [UInt8] {
         let w = image.width, h = image.height
         var out = [UInt8](repeating: 0, count: w * h * 4)

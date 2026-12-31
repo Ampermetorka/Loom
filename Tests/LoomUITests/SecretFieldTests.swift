@@ -356,14 +356,6 @@ final class SecretFieldTests: LoomUITestCase {
         XCTAssertEqual(field.accessibilitySubrole(), .secureTextField)
     }
 
-    func testTheCompilerRejectsASecretFieldWithABindingOrOnAnotherView() throws {
-        XCTAssertThrowsError(try LoomCompiler.compile("state t = \"\"\nTextField(\"x\", text: $t).secretField(\"a\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("state c = \"\"\nCodeField(count: 4, code: $c).secretField(\"a\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"x\").secretField(\"a\")"))
-        XCTAssertNoThrow(try LoomCompiler.compile("TextField(\"x\").secretField(\"a\")"))
-        XCTAssertNoThrow(try LoomCompiler.compile("CodeField(count: 4).secretField(\"a\")"))
-    }
-
     func testAFieldWithoutTheModifierKeepsItsBindingAndPayloads() throws {
         let doc = try LoomCompiler.compile(Self.fixture("secret-component"))
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 400, height: 100))

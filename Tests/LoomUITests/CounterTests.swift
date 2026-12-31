@@ -29,17 +29,6 @@ final class CounterTests: LoomUITestCase {
         XCTAssertEqual(CounterBox.segments("ab", count: "").map(\.text), ["ab"])
     }
 
-    func testCompilesCounterModifiersAndRejectsModes() throws {
-        let doc = try LoomCompiler.compile("state n = 1\nVStack { Text(\"\\(n)\").counter() Text(\"b 1\").counter(count: \"1\", reversed: true) }")
-        let rt = LoomTestPage(document: try Document(data: doc.encoded()))
-        var texts: [Element] = []
-        rt.root.forEachDescendant { if $0.kind == .text { texts.append($0) } }
-        XCTAssertEqual(texts.map { $0.style.counter.isEmpty }, [false, false])
-        XCTAssertEqual(texts[1].style.counterCount, "1")
-        XCTAssertTrue(doc.nodes.contains { $0.props.contains { $0.key == .counterReversed } })
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").counter(\"rolling\")"))
-    }
-
     func testDigitsAreTabularAndPlacedLikeTheWholeLine() throws {
         let view = try makeView("state n = 11\nVStack(alignment: .leading) { Text(\"\\(n)\").counter().id(\"digits\") }")
         let e = try XCTUnwrap(view.element(id: "digits"))

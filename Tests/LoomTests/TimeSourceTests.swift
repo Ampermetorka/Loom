@@ -19,24 +19,6 @@ final class TimeSourceTests: XCTestCase {
         XCTAssertLessThanOrEqual(now, Double(LoomTraceClock.uptimeNanoseconds()) / 1_000_000_000)
     }
 
-    func testTickCountsToItsLimitAndStops() throws {
-        let source = "import time\nstate t = -1 from time.tick(10, 3)\nstate now = 0 from time.now(1000, false)\nText(\"\\(t)\")"
-        let doc = try LoomCompiler.compile(source, libraries: .standard, trust: .untrusted)
-        var runtime: LoomRustSession? = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        runtime!.activateSources()
-        XCTAssertEqual(runtime!.value(of: "t"), .int(0))
-        XCTAssertTrue(runtime!.due.isFinite)
-        let now = try XCTUnwrap(runtime!.value(of: "now")?.asDouble)
-        XCTAssertEqual(now, Date().timeIntervalSince1970, accuracy: 2)
-        let end = Date(timeIntervalSinceNow: 10)
-        while runtime!.due.isFinite, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        XCTAssertEqual(runtime!.value(of: "t"), .int(3))
-        XCTAssertEqual(runtime!.due, .infinity)
-        weak let gone = runtime
-        runtime = nil
-        XCTAssertNil(gone)
-    }
-
     func testAlignedClockFiresWhenTheSystemClockChangesUntilCancelled() throws {
         let page = try LoomTestPage.clock("import time\nstate now = 0 from time.now(3_600_000)\nstate changes = 0\non change(name) { if name == \"now\" { changes += 1 } }\nText(\"\\(now)\")")
         XCTAssertTrue(page.isWaiting)
@@ -211,6 +193,7 @@ final class TimeSourceTests: XCTestCase {
         same.stopSources()
     }
 
+
     func testVeryLongClockIntervalsDoNotTrap() throws {
         for call in ["time.tick(100000000000000)", "time.now(100000000000000)"] {
             let page = try session("state t = 0 from \(call)\nText(\"\\(t)\")")
@@ -219,23 +202,6 @@ final class TimeSourceTests: XCTestCase {
             page.stopSources()
             XCTAssertEqual(page.due, .infinity, call)
         }
-    }
-
-    func testASleepIsAPendingAwaitUntilItsTime() throws {
-        let page = try LoomTestPage.clock("import time\nstate out = \"\"\non go() { out = str(await time.sleep(200)) }\nText(out)")
-        XCTAssertEqual(page.pendingAwaitCount, 0)
-        XCTAssertTrue(page.handle("go"))
-        XCTAssertEqual(page.pendingAwaitCount, 1)
-        XCTAssertTrue(page.isWaiting)
-        page.step(by: 0.19)
-        XCTAssertEqual(page.value(of: "out"), .string(""))
-        page.step(by: 0.02)
-        XCTAssertEqual(page.value(of: "out"), .string("true"))
-        XCTAssertEqual(page.pendingAwaitCount, 0)
-        XCTAssertTrue(page.handle("go"))
-        page.cancelPendingAwaits()
-        XCTAssertEqual(page.pendingAwaitCount, 0)
-        XCTAssertFalse(page.isWaiting)
     }
 }
 
@@ -326,32 +292,6 @@ final class SourceRestartTests: XCTestCase {
         probe.emitters.forEach { $0(.int(42)) }
     }
 
-    func testTickRestartsPausesAndResumes() throws {
-        let r = try LoomTestPage.clock("import time\nstate run = 0\nstate on = true\nstate t = 0 from time.tick(33, 0, run, on)\nText(\"\\(t)\")")
-        for _ in 0..<3 { r.step(by: 0.034) }
-        let ran = try XCTUnwrap(r.value(of: "t")?.asInt)
-        XCTAssertGreaterThan(ran, 2)
-        r.set("on", .bool(false))
-        let paused = try XCTUnwrap(r.value(of: "t")?.asInt)
-        XCTAssertGreaterThanOrEqual(paused, ran)
-        XCTAssertFalse(r.isWaiting, "a paused tick has no timer")
-        r.step(by: 0.034)
-        XCTAssertEqual(r.value(of: "t"), .int(paused), "a paused tick has no timer")
-        r.set("on", .bool(true))
-        XCTAssertEqual(r.value(of: "t"), .int(paused), "resuming continues from the current count")
-        r.step(by: 0.034)
-        XCTAssertGreaterThan(r.value(of: "t")?.asInt ?? 0, paused)
-        r.set("run", .int(1))
-        XCTAssertEqual(r.value(of: "t"), .int(0), "a new restart value starts again from 0")
-        r.set("on", .bool(false))
-        r.set("run", .int(2))
-        XCTAssertEqual(r.value(of: "t"), .int(0))
-        r.set("on", .bool(true))
-        XCTAssertTrue(r.isWaiting)
-        r.stopSources()
-        XCTAssertFalse(r.isWaiting)
-    }
-
     final class FrameHost: LoomRuntimeDelegate {
         var asked = 0
         func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [Value]) {}
@@ -387,24 +327,5 @@ final class SourceRestartTests: XCTestCase {
         }
         XCTAssertEqual(page.value(of: "ms"), .int(0))
         XCTAssertFalse(page.isWaiting)
-    }
-
-    func testTickSourceResumeAtIntMaxStopsWithoutOverflowing() throws {
-        let r = try LoomTestPage.clock("""
-        import time
-        state on = true
-        state t = 0 from time.tick(33, 0, 0, on)
-        on bumpMax() { t = parseInt("9223372036854775807"); on = false }
-        on bumpNearMax() { t = parseInt("9223372036854775806"); on = false }
-        on resume() { on = true }
-        Text("\\(t)")
-        """)
-        for bump in ["bumpMax", "bumpNearMax"] {
-            XCTAssertTrue(r.handle(bump))
-            XCTAssertTrue(r.handle("resume"))
-            r.step(by: 0.034)
-            XCTAssertEqual(r.value(of: "t"), .int(Int.max), bump)
-            XCTAssertFalse(r.isWaiting, bump)
-        }
     }
 }

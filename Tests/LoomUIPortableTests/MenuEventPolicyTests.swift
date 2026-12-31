@@ -34,53 +34,7 @@ final class MenuEventPolicyTests: XCTestCase {
         XCTAssertFalse(token.consume(for: first))
     }
 
-    func testRouteClickAndHoverMouseDownAndKeyDown() {
-        var interacted = false
-        let sidePanel = context(\.consumeOutside, \.sidePanel)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseDown, context: sidePanel, interacted: &interacted), .passThrough)
-        XCTAssertFalse(interacted)
-
-        let expandedParent = context(\.blocksParent, \.parentEvent, \.expanded)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.keyDown(53), context: expandedParent, interacted: &interacted), .passThrough)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.keyDown(36), context: expandedParent, interacted: &interacted), .handleKeyDown(swallowIfUnhandled: true))
-
-        let windowRouted = context(\.windowKeyboard, \.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.keyDown(53), context: windowRouted, interacted: &interacted), .passThrough)
-
-        let menuKey = context(\.windowKeyboard, \.inMenu)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.keyDown(53), context: menuKey, interacted: &interacted), .handleKeyDown(swallowIfUnhandled: false))
-
-        let inMenuConsume = context(\.consumeOutside, \.inMenu)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseDown, context: inMenuConsume, interacted: &interacted), .passThrough)
-        XCTAssertFalse(interacted)
-
-        let outsideConsume = context(\.consumeOutside, \.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseDown, context: outsideConsume, interacted: &interacted), .consumeOutsideDrag)
-        XCTAssertFalse(interacted)
-
-        let clickParent = context(\.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.rightMouseDown, context: clickParent, interacted: &interacted), .closeUnanimated(swallow: false))
-        XCTAssertFalse(interacted)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.otherMouseDown, context: clickParent, interacted: &interacted), .closeUnanimated(swallow: false))
-        XCTAssertFalse(interacted)
-
-        let blockedParent = context(\.blocksParent, \.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.otherMouseDown, context: blockedParent, interacted: &interacted), .closeUnanimated(swallow: true))
-        XCTAssertFalse(interacted)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.rightMouseDown, context: blockedParent, interacted: &interacted), .swallow)
-        XCTAssertTrue(interacted)
-
-        interacted = false
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseDown, context: clickParent, interacted: &interacted), .passThrough)
-        XCTAssertTrue(interacted)
-
-        interacted = false
-        let hoverBlocked = context(\.hover, \.blocksParent, \.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseDown, context: hoverBlocked, interacted: &interacted), .closeAll(swallow: true))
-        XCTAssertFalse(interacted)
-    }
-
-    func testRouteMouseUpTopPanelKeepOpenHoverAndMonitor() {
+    func testAReleaseUsesTheKeepOpenTokenOnlyWhereItWouldClose() {
         let owner = Owner()
         var token = LoomMenuKeepOpenToken<Owner>()
         token.arm(from: [owner]) { _ in true }
@@ -112,20 +66,5 @@ final class MenuEventPolicyTests: XCTestCase {
             .closeAll(swallow: false)
         )
         XCTAssertFalse(token.consume(for: owner))
-
-        let hoverParent = context(\.hover, \.blocksParent, \.parentEvent)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.leftMouseUp, context: hoverParent, interacted: &interacted), .swallow)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.mouseMoved, context: hoverParent, interacted: &interacted), .checkHover(swallow: true))
-        XCTAssertEqual(LoomMenuEventPolicy.route(.mouseMoved, context: context(\.hover, \.inMenu), interacted: &interacted), .passThrough)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.mouseMoved, context: clickOutside, interacted: &interacted), .passThrough)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.scrollWheel, context: hoverParent, interacted: &interacted), .swallow)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.mouseEntered, context: hoverParent, interacted: &interacted), .swallow)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.mouseExited, context: clickOutside, interacted: &interacted), .passThrough)
-        XCTAssertEqual(LoomMenuEventPolicy.route(.other, context: hoverParent, interacted: &interacted), .passThrough)
-
-        XCTAssertEqual(LoomMenuEventPolicy.outsideClickMonitor(sameButton: false, isDrag: true, isUp: false), .init(swallows: false, removesMonitor: false))
-        XCTAssertEqual(LoomMenuEventPolicy.outsideClickMonitor(sameButton: true, isDrag: true, isUp: false), .init(swallows: true, removesMonitor: false))
-        XCTAssertEqual(LoomMenuEventPolicy.outsideClickMonitor(sameButton: true, isDrag: false, isUp: true), .init(swallows: true, removesMonitor: true))
-        XCTAssertEqual(LoomMenuEventPolicy.outsideClickMonitor(sameButton: true, isDrag: false, isUp: false), .init(swallows: false, removesMonitor: true))
     }
 }

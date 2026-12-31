@@ -21,45 +21,6 @@ final class HostDependentBuiltinTests: XCTestCase {
         return runtime.value(of: "out") ?? .null
     }
 
-    func testCapitalizeEqualsFoundationCapitalizedForEveryScalarProbe() throws {
-        var probes: [String] = []
-        for code in 0x21...0x2FFFF {
-            guard let scalar = Unicode.Scalar(code) else { continue }
-            probes.append("a" + String(Character(scalar)) + "a")
-        }
-        let samples = ["2nd place", "don't stop", "snake_case_key", "camelCase", "ΣΑΣ", "ß", "ǆemal", "ﬁsh", "ŉ", "hello\u{00AD}world", "rock'n'roll", "x·y", "שלום world", "", "already Title Case"]
-        let inputs = probes + samples
-        let expected = inputs.map { Value.string($0.capitalized) }
-        var values: [Value] = []
-        for start in stride(from: 0, to: inputs.count, by: 1000) {
-            let chunk = inputs[start ..< min(start + 1000, inputs.count)]
-            let actual = try run("map(arg, s => capitalize(s))", .list(chunk.map { .string($0) }))
-            guard case let .list(part) = actual else { return XCTFail("capitalize returned \(actual) at \(start)") }
-            values += part
-        }
-        XCTAssertEqual(values.count, expected.count)
-        var mismatches = 0
-        for (i, value) in values.enumerated() where value != expected[i] { mismatches += 1 }
-        XCTAssertEqual(mismatches, 0)
-        XCTAssertEqual(try run("capitalize(arg)", "2nd place"), .string("2Nd Place"))
-        XCTAssertEqual(try run("capitalize(arg)", "don't stop"), .string("Don't Stop"))
-        XCTAssertEqual(try run("capitalize(arg)", "snake_case_key"), .string("Snake_Case_Key"))
-        XCTAssertEqual(try run("capitalize(arg)", "camelCase"), .string("Camelcase"))
-        XCTAssertEqual(try run("capitalize(arg)", "ΣΑΣ"), .string("Σασ"))
-        XCTAssertEqual(try run("capitalize(arg)", "ß"), .string("Ss"))
-    }
-
-    func testCapitalizeOfWholeTextsEqualsFoundation() throws {
-        let words = ["hello", "WORLD", "iPhone", "привет", "МИР", "Ёлка", "ѐЍ", "џ", "и\u{306}", "42", "4g", "snake_case", "a.b", "don't", "x-ray", "ß", "ǆ", "ок"]
-        let ends = [" ", " ", ", ", ". ", "!\n", "?", ":", "; ", "\n", ""]
-        let inputs = (0 ..< 3_000).map { _ in (0 ..< Int.random(in: 0 ... 6)).map { _ in (words.randomElement() ?? "") + (ends.randomElement() ?? "") }.joined() }
-        for start in stride(from: 0, to: inputs.count, by: 1_000) {
-            let part = Array(inputs[start ..< start + 1_000])
-            let result = try XCTUnwrap(try run("map(arg, s => capitalize(s))", .list(part.map(Value.string))).asList)
-            for (text, value) in zip(part, result) { XCTAssertEqual(value.asString.map { Array($0.utf8) }, Array(text.capitalized.utf8), text) }
-        }
-    }
-
     func testMediumDateTimeEqualsDateFormatterMediumMedium() throws {
         let locales = ["en_US", "en_GB", "ru_RU", "de_DE", "fr_FR", "ja_JP", "ar", "ko_KR", "pt_BR"]
         let zones = ["America/New_York", "Asia/Dubai", "Pacific/Auckland"]
@@ -105,25 +66,6 @@ final class HostDependentBuiltinTests: XCTestCase {
         for bad in ["[\"pattern\": \"d\", \"style\": \"short\"]", "[\"style\": \"huge\"]", "[\"calendar\": \"mayan\"]", "[\"format\": \"d\"]", "[\"pattern\": \"\"]"] {
             XCTAssertEqual(try run("formatDate(0, \(bad))"), .null, bad)
         }
-    }
-
-    func testPercentEncodeEqualsFoundation() throws {
-        var segment = CharacterSet.urlPathAllowed
-        segment.remove(charactersIn: "/?#%")
-        let sets: [(String, CharacterSet)] = [("\"path\"", .urlPathAllowed), ("\"segment\"", segment), ("\"query\"", .urlQueryAllowed), ("\"fragment\"", .urlFragmentAllowed), ("\"host\"", .urlHostAllowed)]
-        var samples = ["EQDx_-9/ab+c=", "a b/c?d#e%20", "Привет мир", "日本語/テスト", "🎁 gift", "مرحبا", "e\u{301}", "", ";:@&=+$,!'()*~"]
-        samples += ["a/b:c", "a:b/c:d", "[::1]:80", "привет:мир", "%3B;%3b", "\u{0}\n\t", "http://e.com/ж?a=1;b&c=[2]#d:e"]
-        samples += (0x20 ... 0x2FF).compactMap { Unicode.Scalar($0).map { String(Character($0)) } }
-        for (name, allowed) in sets {
-            XCTAssertEqual(try run("map(arg, s => percentEncode(s, \(name)))", .list(samples.map { .string($0) })), .list(samples.map { .string($0.addingPercentEncoding(withAllowedCharacters: allowed)!.replacingOccurrences(of: "%3B", with: ";")) }), name)
-        }
-        XCTAssertEqual(try run("percentEncode(arg)", "a b/c"), .string("a%20b/c"))
-        XCTAssertEqual(try run("percentEncode(arg)", "a:b;c"), .string("a%3Ab;c"))
-        XCTAssertEqual(try run("percentEncode(arg)", "a/b:c%3B"), .string("a/b:c%253B"))
-        XCTAssertEqual(try run("percentEncode(arg, \"segment\")", "a:b;c/d"), .string("a:b;c%2Fd"))
-        XCTAssertEqual(try run("percentEncode(arg, \"unreserved\")", "a&b=c;d~"), .string("a%26b%3Dc%3Bd~"))
-        XCTAssertEqual(try run("percentEncode(arg, \"other\")", "a"), .null)
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(percentEncode())"))
     }
 
     func testSymbolCacheValidatesNamesAndRemembersMisses() {

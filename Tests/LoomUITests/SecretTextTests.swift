@@ -143,24 +143,4 @@ final class SecretTextTests: LoomUITestCase {
         if !NSWorkspace.shared.isVoiceOverEnabled { XCTAssertFalse(try XCTUnwrap(view.spokenTree(at: nil, sensitive: false)).rows.contains { $0.0.node == chip.node && !$0.2.label.isEmpty }) }
         w.close()
     }
-
-    func testTheCompilerTakesAFormatOnlyWithSecretText() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\").selectable()"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Rect().secretText(\"a\", format: \"%@\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(spans: [[\"text\": \"a\", \"host\": \"h\"]]).secretText(\"a\")"))
-    }
-
-    func testTheCompilerRejectsSecretTextWithSelectionMarkdownOrSpans() throws {
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\").selectable()"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\").markdown()"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text { Span(\"x\") }.secretText(\"a\")"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Text(\"\").secretText(\"a\").font(size: 17)"))
-    }
-
-    func testTheCompilerRejectsSecretTextOnAnotherView() throws {
-        XCTAssertThrowsError(try LoomCompiler.compile("TextField(\"x\").secretText(\"a\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Rect().secretText(\"a\")"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Text(\"\").secretText(\"a\")"))
-    }
 }

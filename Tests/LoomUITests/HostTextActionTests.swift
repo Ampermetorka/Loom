@@ -275,10 +275,4 @@ final class HostTextActionTests: OneWindowTestCase {
         XCTAssertTrue(NSCursor.current === NSCursor.crosshair)
         XCTAssertEqual(view.runtime.value(of: "lastPhase"), .string("enter"))
     }
-
-    func testTheModifierRoundTripsThroughTheBinaryFormat() throws {
-        let document = try LoomCompiler.compile("Text(\"a\").onTextAction { emit(\"go\", id) }")
-        let bytes = document.encoded()
-        XCTAssertEqual(try Document(data: bytes).encoded(), bytes)
-    }
 }

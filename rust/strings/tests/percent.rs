@@ -37,3 +37,14 @@ fn unchanged_addresses_borrow_the_input() {
         assert!(matches!(percent_encoded(text, part), Some(std::borrow::Cow::Borrowed(value)) if value == text));
     }
 }
+
+#[test]
+fn every_part_of_an_address_is_encoded_as_foundation_recorded() {
+    for line in include_str!("percent.txt").lines() {
+        let mut fields = line.split('\t');
+        let text = fields.next().unwrap();
+        for part in ["path", "segment", "query", "fragment", "host"] {
+            assert_eq!(percent_encoded(text, part).as_deref(), fields.next(), "{text} {part}");
+        }
+    }
+}
