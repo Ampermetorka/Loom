@@ -486,3 +486,14 @@ ScrollView { VStack(spacing: 0) {
     before.remove("60");
     assert_eq!(after, before);
 }
+
+#[test]
+fn the_heights_of_rows_follow_the_entries_of_a_record() {
+    let source = "state messages = [\"b\": [\"height\": 30]]
+ScrollView { List { for entry in messages { Text(entry.key) }.rowHeight(entry.value.height) } }";
+    let mut view = View::new(source, &[], CHAT);
+    assert_eq!(view.facts().heights, [30.]);
+    let entry = |height: i64| record([("height", height.into())]);
+    view.change("messages", record([("a", entry(50)), ("b", entry(30))]));
+    assert_eq!(view.facts().heights, [50., 30.]);
+}

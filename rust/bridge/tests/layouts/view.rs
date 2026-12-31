@@ -29,11 +29,11 @@ pub struct Letters {
 pub struct LetterKind {
     pub advance: f64,
     pub line: f64,
-    pub image: [f64; 2],
+    pub image: fn(&str) -> [f64; 2],
     pub baseline: Option<fn(&str) -> Option<f64>>,
 }
 
-pub const PLAIN: LetterKind = LetterKind { advance: 7., line: 16., image: [20., 20.], baseline: None };
+pub const PLAIN: LetterKind = LetterKind { advance: 7., line: 16., image: |_| [20., 20.], baseline: None };
 
 impl AccessHost for Letters {}
 
@@ -57,8 +57,9 @@ impl TextHost for Letters {
         self.kind.baseline.and_then(|baseline| baseline(self.shown.get(&id)?))
     }
 
-    fn image(&mut self, _: &str) -> Size {
-        Size { width: self.kind.image[0], height: self.kind.image[1] }
+    fn image(&mut self, name: &str) -> Size {
+        let [width, height] = (self.kind.image)(name);
+        Size { width, height }
     }
 }
 

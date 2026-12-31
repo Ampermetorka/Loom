@@ -6,6 +6,7 @@ mod components;
 mod diagnostics;
 mod expressions;
 mod loops;
+mod modifiers;
 mod page;
 mod pictures;
 mod random_awaits;

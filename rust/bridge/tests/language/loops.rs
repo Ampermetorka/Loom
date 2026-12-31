@@ -221,3 +221,83 @@ fn rows_that_can_be_moved_are_known_by_their_value() {
     page.set("tabs", list(["B", "A"].map(|title| mark(&[("title", title.into())]))));
     assert_eq!(rows(&page), [before[1].clone(), before[0].clone()]);
 }
+
+#[test]
+fn a_loop_over_a_record_needs_no_key_and_keeps_its_rows() {
+    for kind in ["Counts", "record", "[string: int]"] {
+        let source = format!(
+            "type Counts {{ a: int, b: int }}\nstate counts: {kind} = [\"a\": 1, \"b\": 2]\nVStack {{ for entry in counts {{ Text(\"\\(entry.value)\").transition(.opacity) }} }}"
+        );
+        let warnings = built(&source, None, &[]).unwrap().0.warnings;
+        assert!(!warnings.iter().any(|warning| warning.message.contains("without an id field")), "{kind}");
+    }
+    let mut page = Page::new(
+        r#"type Message { title: string }
+state messages: [string: Message] = ["b": ["title": "Bee"]]
+on add() { messages["a"] = ["title": "Ant"] }
+VStack { for entry in messages { Text(entry.value.title) } }"#,
+    );
+    let bee = rows(&page)[0].0;
+    page.handle("add", &[]);
+    assert_eq!(page.texts(), ["Ant", "Bee"]);
+    assert_eq!(rows(&page)[1].0, bee);
+}
+
+#[test]
+fn an_action_loops_at_the_limit_of_its_locals_and_may_be_named_entries() {
+    let locals: String = (0..252).map(|n| format!("let a{n} = {n}\n")).collect();
+    let mut page = Page::new(&format!("state out = 0\non run() {{\n{locals}for i in [1, 2] {{ out += i }}\n}}\nText(\"\\(out)\")"));
+    page.handle("run", &[]);
+    assert_eq!(page.texts(), ["3"]);
+    let mut page = Page::new("state out = 0\nfunc entries(value) { out = value }\non run() { entries(3) }\nText(\"\\(out)\")");
+    page.handle("run", &[]);
+    assert_eq!(page.texts(), ["3"]);
+}
+
+#[test]
+fn a_changed_value_needs_an_action_and_is_no_tap() {
+    let page = Page::trusted("state a = 0\nText(\"x\").onChange(of: a) { a = 0 }");
+    let instance = page.session.instances()[page.kinds(NodeKind::Text)[0]];
+    let properties = instance.properties.slice(page.session.properties()).unwrap();
+    assert!(properties.iter().all(|property| property.key != loom_compiler::PropKey::OnTap as u16));
+    refusal("state a = 0\nText(\"x\").onChange(of: a)");
+}
+
+#[test]
+fn rows_take_the_first_free_row_of_their_key_through_random_edits() {
+    let mut seed = 7_u64;
+    let mut below = |bound: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % bound
+    };
+    for key in ["r", "r.id", "[r.id, 1]"] {
+        let mut page = Page::trusted(&format!("state items = []\nVStack {{ for r in items key {key} {{ Text(r.label) }} }}"));
+        let mut items: Vec<Value> = vec![];
+        let mut before = vec![];
+        for step in 0..400 {
+            for _ in 0..=below(3) {
+                let at = below(items.len() + 1);
+                match below(4) {
+                    0 if at < items.len() => drop(items.remove(at)),
+                    1 if at < items.len() => {
+                        let moved = items.remove(at);
+                        items.insert(below(items.len() + 1), moved);
+                    }
+                    _ if items.len() < 12 => items.insert(at, mark(&[("id", (below(6) as i64).into()), ("label", ["a", "b"][below(2)].into())])),
+                    _ => items.truncate(at),
+                }
+            }
+            page.set("items", Value::list(items.clone()));
+            let after = rows(&page);
+            assert_eq!(after.len(), items.len(), "{key} {step}");
+            let mut free: Vec<(InstanceId, Value)> = before;
+            for (identity, key_of_row) in &after {
+                match free.iter().position(|(_, known)| known == key_of_row) {
+                    Some(at) => assert_eq!(free.remove(at).0, *identity, "{key} {step}"),
+                    None => assert!(free.iter().all(|(other, _)| other != identity), "{key} {step}"),
+                }
+            }
+            before = after;
+        }
+    }
+}

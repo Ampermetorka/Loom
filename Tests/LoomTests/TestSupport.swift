@@ -16,6 +16,19 @@ func referenceFormatter(_ locale: String, _ zone: TimeZone?, date: DateFormatter
     return formatter
 }
 
+struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next(_ upperBound: Int) -> Int {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return Int((state >> 33) % UInt64(upperBound))
+    }
+
+    mutating func next() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return state ^ (state >> 29)
+    }
+}
+
 class FixedEnvironment: LoomEnvironment {
     var loomLocale: Locale
     var loomTimeZone: TimeZone
@@ -42,10 +55,6 @@ private func compilationFailure(_ source: String) -> Error? {
 
 func diagnostic(_ source: String) -> String { compilationFailure(source).map { String(describing: $0) } ?? "compiled" }
 func compileError(_ source: String) -> CompileError? { compilationFailure(source) as? CompileError }
-
-func compileErrorMessage(_ source: String) -> String? {
-    compilationFailure(source).map { ($0 as? CompileError)?.message ?? String(describing: $0) }
-}
 
 func same(_ a: Value?, _ b: Value?) -> Bool {
     switch (a, b) {

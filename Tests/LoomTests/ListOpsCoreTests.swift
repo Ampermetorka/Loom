@@ -233,7 +233,7 @@ final class ListOpsCoreTests: XCTestCase {
     }
 
     func testMoveIndicesReplayAgainstSectionWithMixedEdits() throws {
-        var random = ListDiffFuzzTests.Generator(state: 2718)
+        var random = SeededGenerator(state: 2718)
         for _ in 0..<400 {
             let left = Array(0..<random.next(96))
             var right = Array(0..<random.next(112))
@@ -316,7 +316,7 @@ final class ListOpsCoreTests: XCTestCase {
     }
 
     func testBothMergesRebuildTheNewListAndKeepTheOrderOfTheRest() throws {
-        var random = ListDiffFuzzTests.Generator(state: 0xB00C)
+        var random = SeededGenerator(state: 0xB00C)
         for round in 0..<3_000 {
             let repeats = round % 3 == 0
             func list(_ count: Int) -> [Row] {
@@ -559,7 +559,7 @@ final class ListOpsCoreTests: XCTestCase {
 
     func testBatchesOfScatteredEditsMatchOneEditAtATime() throws {
         for seed in 0..<60 {
-            var random = ListDiffFuzzTests.Generator(state: UInt64(seed) &* 0x9e37_79b9_7f4a_7c15 &+ 1)
+            var random = SeededGenerator(state: UInt64(seed) &* 0x9e37_79b9_7f4a_7c15 &+ 1)
             var nextID = 140 + random.next(300)
             let (runtime, list) = try heightList(Array(0..<nextID))
             for index in 0..<nextID where random.next(3) == 0 { runtime.realize(list, row: index) }

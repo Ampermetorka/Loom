@@ -1,9 +1,13 @@
 use crate::{language, language::list, view::*};
 use loom_compiler::{PropKey, Value};
-use loom_runtime::layout::tree::Kind;
+use loom_runtime::{
+    identity::InstanceId,
+    layout::tree::Kind,
+    session::{Input, ListOp},
+};
 
-const NARROW: LetterKind = LetterKind { advance: 7.25, line: 13.5, image: [19.5, 16.25], baseline: Some(|text| (!text.starts_with('!')).then_some(9.25)) };
-const WIDE: LetterKind = LetterKind { advance: 7., line: 17., image: [20., 20.], baseline: Some(|text| Some(if text.contains('!') { 5. } else { 13. })) };
+const NARROW: LetterKind = LetterKind { advance: 7.25, line: 13.5, image: |_| [19.5, 16.25], baseline: Some(|text| (!text.starts_with('!')).then_some(9.25)) };
+const WIDE: LetterKind = LetterKind { advance: 7., line: 17., image: |_| [20., 20.], baseline: Some(|text| Some(if text.contains('!') { 5. } else { 13. })) };
 
 fn open(source: &str, state: &[(&str, Value)], size: [f64; 2], letters: LetterKind) -> View {
     View::new(source, state, Opening { size, letters, ..CHAT })
@@ -511,4 +515,160 @@ VStack {
         assert_eq!(hidden, [!open, !open, open, !open].map(Value::from));
     }
     assert_eq!(page.value("log"), list([true, false]));
+}
+
+#[test]
+fn rows_of_two_loops_over_one_list_keep_their_own_keys() {
+    let content = "ScrollView(.horizontal) { Rect().frame(width: 900, height: 20) }.frame(height: 20)";
+    let list_of = |key: &str| format!("ScrollView {{ List(spacing: 0) {{ for row in rows key row.{key} {{ {content} }}.rowHeight(20) }} }}.frame(height: 100)");
+    let stack_of = |key: &str| format!("VStack {{ for row in rows key row.{key} {{ {content} }} }}");
+    for ranks in [[101, 102], [2, 1], [1, 2]] {
+        for loops in [["id", "rank"].map(list_of), ["id", "rank"].map(stack_of)] {
+            let source = format!("state rows = []\nVStack {{\n{}\n{}\n}}", loops[0], loops[1]);
+            let row = |at: usize| [("id", at as i64 + 1), ("rank", ranks[at])];
+            let rows = list([0, 1].map(|at| language::record(row(at).map(|(name, value)| (name, value.into())))));
+            let mut view = open(&source, &[("rows", rows)], [320., 240.], PLAIN);
+            let strips = |view: &View| -> Vec<(InstanceId, f64)> {
+                view.all(Kind::HScroll).into_iter().map(|strip| (view.identity(strip), view.offset(strip)[0])).collect()
+            };
+            assert_eq!(strips(&view).len(), 4);
+            for (at, strip) in view.all(Kind::HScroll).into_iter().enumerate() {
+                view.scroll(strip, [[10., 11., 20., 21.][at], 0.], false);
+            }
+            let before = strips(&view);
+            let [first, second] = [0, 1].map(|at| row(at).map(|(name, value)| (name, Input::Int(value))));
+            view.edit(
+                "rows",
+                &[
+                    ListOp::Remove { key: Input::Int(1), at: None },
+                    ListOp::Remove { key: Input::Int(2), at: None },
+                    ListOp::Insert { at: 0, record: Input::Record(&second) },
+                    ListOp::Insert { at: 1, record: Input::Record(&first) },
+                ],
+            );
+            view.layout();
+            assert_eq!(strips(&view), [before[1], before[0], before[3], before[2]], "{ranks:?} {source}");
+        }
+    }
+}
+
+struct Album(u64);
+
+impl Album {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % bound
+    }
+
+    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())]
+    }
+
+    fn length(&mut self) -> &'static str {
+        self.pick(&["40", "100", "160", "n0", "n1"])
+    }
+
+    fn flag(&mut self) -> &'static str {
+        self.pick(&["b0", "b1", "b2"])
+    }
+
+    fn fill(&mut self) -> String {
+        match self.below(6) {
+            0 => ".fillWidth()".into(),
+            1 => ".fillHeight()".into(),
+            2 => format!(".frame(maxWidth: {} ? .infinity : {}).fillHeight()", self.flag(), self.length()),
+            _ => ".fillWidth().fillHeight()".into(),
+        }
+    }
+
+    fn sized(&mut self) -> String {
+        match self.below(8) {
+            0 => String::new(),
+            1 => self.fill(),
+            2 => format!(".frame(width: {})", self.length()),
+            3 => format!(".frame(width: \"50%\").aspect({})", self.pick(&["1", "2"])),
+            4 => format!(".frame(width: \"100%\", height: {})", self.length()),
+            5 => format!(".frame(width: {} ? {} : nil, height: {})", self.flag(), self.length(), self.length()),
+            _ => format!(".frame(width: {}, height: {})", self.length(), self.length()),
+        }
+    }
+
+    fn extra(&mut self) -> String {
+        let flag = self.flag();
+        let hidden = format!(".hidden({flag})");
+        self.pick(&["", "", ".padding(5)", ".margin(3)", ".aspect(1.5)", ".alignSelf(.bottomTrailing)", ".frame(minWidth: 60)", &hidden]).into()
+    }
+
+    fn picture(&mut self) -> String {
+        let name = self.pick(&["p0", "p1", "\"large\"", "\"unknown\""]);
+        let size = if self.below(5) == 0 { self.sized() } else { self.fill() };
+        format!("Image({name}){size}{}", self.extra())
+    }
+
+    fn view(&mut self, depth: usize) -> String {
+        if depth >= 5 || self.below(4) == 0 {
+            return match self.below(5) {
+                0 | 1 => self.picture(),
+                2 => format!("Text(s0){}", self.extra()),
+                3 => format!("Rect(){}", self.fill()),
+                _ => format!("Circle(){}", self.sized()),
+            };
+        }
+        let content = (0..=self.below(3)).map(|_| self.view(depth + 1)).collect::<Vec<_>>().join("\n");
+        let stack = match self.below(8) {
+            0 => "VStack(spacing: 4, alignment: .leading)".into(),
+            1 => format!("HStack(spacing: 4, alignment: {})", self.pick(&[".top", ".firstBaseline"])),
+            2 => return format!("Grid(columns: 2, spacing: 4) {{\n{content}\n}}{}", self.sized()),
+            3 => return format!("if {} {{\n{content}\n}} else {{\n{}\n}}", self.flag(), self.view(depth + 1)),
+            _ => format!("ZStack(alignment: {})", self.pick(&[".center", ".topLeading"])),
+        };
+        format!("{stack} {{\n{content}\n}}{}{}", self.sized(), self.extra())
+    }
+}
+
+const PICTURES: LetterKind = LetterKind {
+    image: |name| match name {
+        "small" => [12., 8.],
+        "large" => [500., 320.],
+        "wide" => [240., 33.5],
+        _ => [20., 20.],
+    },
+    baseline: Some(|_| Some(12.)),
+    ..PLAIN
+};
+
+#[test]
+fn random_pages_of_pictures_stand_as_new_pages() {
+    for seed in 0..60_u64 {
+        let mut album = Album(0x7a11_51ed_270b_0000_u64.wrapping_add(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
+        let source = format!(
+            "state n0 = 70
+state n1 = 120
+state b0 = true
+state b1 = false
+state b2 = true
+state p0 = \"small\"
+state p1 = \"large\"
+state s0 = \"caption\"
+VStack(spacing: 4, alignment: .leading) {{\n{}\n{}\n}}",
+            album.view(0),
+            album.view(0)
+        );
+        let size = [300., 400.];
+        let mut view = open(&source, &[], size, PICTURES);
+        let mut state: Vec<(&str, Value)> = vec![];
+        for step in 0..20 {
+            let name = album.pick(&["n0", "n1", "b0", "b1", "b2", "p0", "p1", "s0"]);
+            let value: Value = match &name[..1] {
+                "n" => album.pick(&[0, 30, 70, 120, 260]).into(),
+                "b" => (album.below(2) == 0).into(),
+                "p" => album.pick(&["small", "large", "wide", "unknown"]).into(),
+                _ => album.pick(&["", "caption", "a caption long enough to need more than one line"]).into(),
+            };
+            state.retain(|(known, _)| *known != name);
+            state.push((name, value.clone()));
+            view.change(name, value);
+            assert!(placed(&view) == placed(&open(&source, &state, size, PICTURES)), "{seed} {step} {name}\n{source}");
+        }
+    }
 }

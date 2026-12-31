@@ -49,7 +49,7 @@ final class ListMergeThreadStressTests: XCTestCase {
         LoomFunction("feed", kind: .source, summary: ""),
     ])
 
-    private typealias Rng = ListDiffFuzzTests.Generator
+    private typealias Rng = SeededGenerator
 
     private static let rowShape = LoomShape.builder(["chips", "count", "id", "muted", "next", "title"])
     private static let chipShape = LoomShape.builder(["id", "title"])
