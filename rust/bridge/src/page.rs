@@ -3582,15 +3582,16 @@ pub(crate) enum Output {
     Advance,
 }
 
-pub(crate) fn advance_display(id: u64, now: f64) -> Option<()> {
+pub(crate) fn advance_display(id: u64, now: f64) -> Option<bool> {
     let page = find::<PageHandle>(id)?;
     let mut guard = page.try_lock().ok()?;
     let live = guard.as_mut()?;
     let is_laid = live.page.snapshot().ok().is_some_and(|s| s.layout.follows(s.session));
     if !live.display_link || !is_laid { return None }
+    if live.page.owes_document_events(now) { return Some(false) }
     tick(live, now, Output::Advance)?;
     audio::follow(live);
-    Some(())
+    Some(true)
 }
 
 fn tick(live: &mut LivePage, now: f64, output: Output) -> Option<Option<Vec<u8>>> {

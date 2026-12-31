@@ -1793,6 +1793,34 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testADirectPageTellsThePhasesOfALiveScroll() throws {
+        runFrames()
+        let document = try LoomCompiler.compile("on liveScroll(phase, y, id, t) { emit(\"live\", phase, y, id) }\n" + Self.longList)
+        let app = LoomApplicationPage(id: "live", document: document, context: context(.light, "live"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        var phases: [String] = []
+        app.onEvent = { _, values in phases.append(values.first?.asString ?? "") }
+        app.startSources()
+        host.updateNow()
+        host.scrollPage(to: 100, animated: false)
+        host.updateNow()
+        XCTAssertEqual(phases, [])
+        for (distance, step) in [(Int32(0), CGScrollPhase.began), (-20, .changed), (-20, .changed), (0, .ended)] {
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0))
+            wheel.location = CGPoint(x: -500, y: -500)
+            wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(step.rawValue))
+            host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+            host.updateNow()
+        }
+        let limit = Date(timeIntervalSinceNow: 5)
+        while phases.last != "ended", Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        XCTAssertEqual(phases.first, "began")
+        XCTAssertTrue(phases.contains("changed"))
+        XCTAssertEqual(phases.last, "ended")
+        XCTAssertEqual(phases.filter { $0 != "changed" }.count, 2)
+    }
+
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false

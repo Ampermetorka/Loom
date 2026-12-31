@@ -101,6 +101,10 @@ impl Page<'_> {
         }
     }
 
+    pub fn owes_document_events(&self, now: f64) -> bool {
+        self.document_events_due().is_some_and(|due| due < now)
+    }
+
     fn hears_window_input(&self, surface: Surface) -> bool {
         !surface.host_window_input
             && self.session.trust() == Trust::App

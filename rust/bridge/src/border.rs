@@ -1118,8 +1118,11 @@ pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, con
         if now == 0. { return present() }
         if !now.is_finite() || now < 0. || !scale.is_finite() || scale <= 0. || DISPLAY_TICK.replace(true) { return FAILED }
         let result = guard(FAILED, || {
-            if crate::page::advance_display(page, now).is_none() { return FAILED }
-            present()
+            match crate::page::advance_display(page, now) {
+                Some(true) => present(),
+                Some(false) => 8,
+                None => FAILED,
+            }
         });
         DISPLAY_TICK.set(false);
         result
