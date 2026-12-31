@@ -799,6 +799,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                     HStack(spacing: 4) { Text("Ink").font(size: 13); Rect().fill("#00ff00").frame(width: 10, height: 10) }.frame(width: 60, height: 20).id("ink")
                 }.opacity(0.002)
                 Text("Words").font(size: 13).id("words")
+                ZStack { Text(spans: [["text": "Words"]]).font(size: 13).id("wave") }.mask("shimmer").offset(y: 20)
             }.fillWidth().fillHeight()
             """)
         var pictures: [[NSBitmapImageRep]] = []
@@ -810,7 +811,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             XCTAssertEqual(app.view != nil, original)
             app.startSources()
             host.updateNow()
-            pictures.append(try ["ink", "words"].map { NSBitmapImageRep(cgImage: try XCTUnwrap(host.artworkImage(source: $0, scale: 2), "\($0) \(original)")) })
+            pictures.append(try ["ink", "words", "wave"].map { NSBitmapImageRep(cgImage: try XCTUnwrap(host.artworkImage(source: $0, scale: 2), "\($0) \(original)")) })
             XCTAssertNil(host.artworkImage(source: "none", scale: 2))
         }
         for (old, new) in zip(pictures[0], pictures[1]) {
@@ -819,6 +820,12 @@ final class MacPageTests: XCTestCase, PageEvents {
             let colors = (0 ..< new.pixelsHigh).flatMap { y in (0 ..< new.pixelsWide).compactMap { new.colorAt(x: $0, y: y) } }.filter { $0.alphaComponent > 0.4 }
             XCTAssertGreaterThan(colors.filter { $0.greenComponent < 0.3 }.count, 20)
             XCTAssertFalse(colors.contains { $0.redComponent > 0.5 })
+        }
+        for picture in pictures {
+            let ink = picture.dropFirst().map { image in
+                (0 ..< image.pixelsHigh).reduce(CGFloat(0)) { sum, y in (0 ..< image.pixelsWide).reduce(sum) { $0 + (image.colorAt(x: $1, y: y)?.alphaComponent ?? 0) } }
+            }
+            XCTAssertEqual(ink[0], ink[1], accuracy: ink[0] * 0.05)
         }
     }
 

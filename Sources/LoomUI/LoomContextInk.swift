@@ -641,7 +641,15 @@ extension LoomView {
         guard scale > 0, let artwork = element(id: source) else { return nil }
         let bounds = artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY)
         var display = LoomContextInk.DisplayList()
-        display.prepare(root: artwork, theme: theme, font: { [theme] in theme.font($0) })
+        var labels: [String: LoomCoreTextBackend.Label] = [:]
+        func collect(_ element: Element) {
+            if element.kind == .text, !element.style.spans.isNull {
+                labels[element.style.id] = .spans(element.style.spans, font: element.style.font, color: element.effectiveForeground, theme: theme)
+            }
+            element.children.forEach(collect)
+        }
+        collect(artwork)
+        display.prepare(root: artwork, theme: theme, labels: labels, font: { [theme] in theme.font($0) })
         return display.image(in: bounds, scale: scale, space: LoomRasterSpace.sRGB)
     }
 }
