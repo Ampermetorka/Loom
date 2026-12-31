@@ -12,7 +12,7 @@ const JOINED: u32 = 1 << 15;
 const WORTH_JOINING: usize = 1 << 12;
 const LARGEST_RATIO: usize = 1032;
 const SHORTEST_MATCH: usize = 3;
-const LONGEST_MATCH: usize = 258;
+pub const LONGEST_MATCH: usize = 258;
 const LONGEST_READ: usize = 24;
 const LONGEST_DISTANCE: u32 = 15 + 13;
 const LITERALS_AT_ONCE: usize = 6;
@@ -24,7 +24,7 @@ type Literals = Table<LITERAL_BITS, { 2 << LITERAL_BITS }>;
 type Distances = Table<DISTANCE_BITS, { 2 << DISTANCE_BITS }>;
 type Metas = Table<7, { 1 << 7 }>;
 
-const LENGTHS: [(u32, u32); 29] = [
+pub const LENGTHS: [(u32, u32); 29] = [
     (3, 0),
     (4, 0),
     (5, 0),

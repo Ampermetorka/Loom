@@ -1040,8 +1040,8 @@ impl Host {
         let (theme_name, theme, is_dark) = self.resolve_render_theme(args.string("theme"))?;
         let width = Self::number(args, "width")?.unwrap_or(400.).round() as i64;
         let height = Self::number(args, "height")?.unwrap_or(700.).round() as i64;
-        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
-            return Err("width and height must be between 1 and 4096".into());
+        if !(1..=4000).contains(&width) || !(1..=4000).contains(&height) {
+            return Err("width and height must be between 1 and 4000".into());
         }
         let initial_state = args
             .field("state")

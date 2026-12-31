@@ -1,6 +1,6 @@
 # loom-wire-bytes
 
-Reading of bytes for the other crates: inflate and zlib, Zstandard, Base64, JSON, SHA-256, CRC-32, Adler-32 and xxHash64. No `unsafe`, no other packages.
+Reading of bytes for the other crates: inflate and zlib, Zstandard, Base64, JSON, SHA-256, CRC-32, Adler-32 and xxHash64. It also writes packed PNG pictures. No `unsafe`, no other packages.
 
 ## How much one unpacking may grow
 

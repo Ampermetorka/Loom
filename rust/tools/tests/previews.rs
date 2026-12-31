@@ -814,7 +814,7 @@ fn previews_returns_the_component_sheet_inline() {
     .unwrap();
     let args = [
         "@Badge",
-        r#"[{"theme":"both","width":80,"height":40}]"#,
+        r#"[{"theme":"both","width":400,"height":700}]"#,
         "--profile",
         folder.to_str().unwrap(),
     ]

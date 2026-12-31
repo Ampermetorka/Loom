@@ -143,13 +143,20 @@ fn render_returns_a_png_and_tree_from_shot() {
 }
 
 #[test]
-fn render_rejects_missing_or_ambiguous_source() {
+fn render_rejects_wrong_sources_and_sizes() {
     let repo = Repo::new("render-errors");
     assert_eq!(repo.tool("render", "{}").string("error"), Some("loom_render needs source or id"));
     assert_eq!(
         repo.tool("render", r#"{"id":"shop.home","source":"Text(\"Hello\")"}"#).string("error"),
         Some("pass source or id, not both")
     );
+    for side in ["width", "height"] {
+        let long = format!(r#"{{"source":"Text(\"Hello\")","{side}":4001}}"#);
+        assert_eq!(
+            repo.tool("render", &long).string("error"),
+            Some("width and height must be between 1 and 4000")
+        );
+    }
 }
 
 #[test]

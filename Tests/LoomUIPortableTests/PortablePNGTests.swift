@@ -30,7 +30,7 @@ final class PortablePNGTests: XCTestCase {
         let png = try XCTUnwrap(LoomPortablePNG.encodeRGBA(width: w, height: h, pixels: pixels))
         let idatLen = Int(readBE32(png, at: 33))
         let rawBytes = (w * 4 + 1) * h
-        XCTAssertGreaterThan(idatLen, 2 + rawBytes + 4)
+        XCTAssertLessThan(idatLen, rawBytes / 20)
     }
 
     func testFaceTextureClipsOverflowAndRejectsNonFiniteInputs() throws {

@@ -3,6 +3,7 @@
 mod base64;
 mod checksum;
 mod copy;
+mod deflate;
 mod inflate;
 mod png;
 pub use png::{encode as encode_png, encode_rows as encode_png_rows};
