@@ -101,6 +101,25 @@ final class HapticTests: XCTestCase {
         XCTAssertEqual(performer.played.count, LoomHapticBudget.app.tapsPerSecond, "a host can hold an app-trust view to the add-on budget")
     }
 
+    @available(macOS 14.0, *)
+    func testADirectPageOfTheAppPlaysTapsAndPatterns() throws {
+        let app = LoomApplicationPage(id: "haptic", document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
+        defer { app.page?.close() }
+        XCTAssertTrue(app.platformView is LoomMacPageView)
+        app.startSources()
+        app.handle("tap", [.string("levelChange")])
+        app.handle("drawn")
+        XCTAssertEqual(performer.kinds, [.levelChange, .alignment])
+        XCTAssertEqual(performer.played.last?.1, .drawCompleted)
+        app.handle("rhythm", [.list([.string("generic"), .int(40), .string("alignment")])])
+        runScheduled()
+        XCTAssertEqual(performer.kinds, [.levelChange, .alignment, .generic, .alignment])
+        LoomHaptics.presentedOverride = false
+        app.handle("tap", [.string("generic")])
+        XCTAssertEqual(performer.played.count, 4)
+    }
+
     func testNothingPlaysWhileTheViewIsNotPresented() throws {
         let view = try make()
         LoomHaptics.presentedOverride = nil

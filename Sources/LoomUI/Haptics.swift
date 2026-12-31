@@ -19,26 +19,36 @@ public enum LoomHaptics {
 
     static let installed: Void = {
         LoomStandardLibrary.pluginActions["haptic.tap"] = { args, call in
-            guard let view = call.origin as? LoomView else { return }
+            guard let view = call.origin as? LoomHapticHost else { return }
             let kind = LoomHapticKind(name: args.first?.asString)
             let timing = (args.count > 1 ? args[1].asString : nil).flatMap(LoomHapticTiming.init(rawValue:)) ?? .now
             view.playHaptic(kind, timing: timing)
         }
         LoomStandardLibrary.pluginActions["haptic.pattern"] = { args, call in
-            guard let view = call.origin as? LoomView, let steps = args.first else { return }
+            guard let view = call.origin as? LoomHapticHost, let steps = args.first else { return }
             view.playHapticPattern(steps)
         }
     }()
 
     static var uptime: Double { ProcessInfo.processInfo.systemUptime }
 
-    static func isPresented(_ view: LoomView) -> Bool {
+    static func isPresented(_ view: LoomHapticHost) -> Bool {
         if let presentedOverride { return presentedOverride }
         return LoomApplicationFocus.isActive && view.loomIsVisible
     }
 }
 
-extension LoomView {
+protocol LoomHapticHost: AnyObject {
+    var trust: LoomTrust { get }
+    var runtime: LoomRustSession { get }
+    var loomIsVisible: Bool { get }
+    var hapticBudget: LoomHapticBudget { get }
+    var hapticState: LoomHapticState? { get set }
+}
+
+extension LoomMacPageView: LoomHapticHost {}
+
+extension LoomView: LoomHapticHost {
     public var hapticBudget: LoomHapticBudget {
         get { storedHapticBudget ?? LoomHapticBudget.of(trust) }
         set {
@@ -48,6 +58,10 @@ extension LoomView {
     }
 
     public var hapticGate: LoomHapticGate? { hapticState?.gate }
+}
+
+extension LoomHapticHost {
+    var hapticBudget: LoomHapticBudget { .of(trust) }
 
     private var hapticStateForBudget: LoomHapticState {
         let budget = hapticBudget

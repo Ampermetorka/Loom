@@ -1,4 +1,6 @@
+import CLoomMacDisplay
 import Foundation
+import LoomBridge
 import LoomCore
 
 package protocol LoomPageScene: LoomViewPlugin {
@@ -15,7 +17,31 @@ extension LoomPlugins {
     package static var sceneModel: SceneModel?
 }
 
-extension LoomView {
+package protocol LoomSceneHost: AnyObject {
+    var runtime: LoomRustSession { get }
+    func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value?
+}
+
+extension LoomSceneHost {
+    package var pageSceneTime: Double { runtime.handle.map { LoomRustSceneClock($0.id, false) } ?? 0 }
+}
+
+extension LoomRustHandle {
+    func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
+        let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
+        return Self.bytes(LoomRustSceneCall(id, packet.bytes, packet.bytes.count)).map { var reader = LoomRustReader($0); return reader.value() ?? .null }
+    }
+}
+
+extension LoomMacPageView: LoomSceneHost {
+    package func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
+        let answer = session.handle?.sceneCall(name, args, action)
+        if action, answer != nil { resourcesChanged() }
+        return answer
+    }
+}
+
+extension LoomView: LoomSceneHost {
     package var sceneModel: LoomPlugins.SceneModel? {
         guard runtime.document.uses(.scene3d), let load = LoomPlugins.sceneModel else { return nil }
         return { [weak self] name, complete in
@@ -55,7 +81,6 @@ extension LoomView {
         return true
     }
     package func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? { rustPage?.scenePointer(phase, point) }
-    package var pageSceneTime: Double { rustPage?.sceneTime ?? 0 }
     @discardableResult package func updatePhysicsBudget(frame: Bool = false) -> Bool {
         let focused = (!frame && window == nil) || (plugins.first { $0 is LoomPage2D } as? LoomPage2D)?.gameFocused == true
         return runtime.setPhysicsBudget(effectBudget, focused: focused, visible: !isHiddenOrHasHiddenAncestor && (window == nil || loomIsVisible))

@@ -172,12 +172,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var releasedStripEvents: [NSEvent] = []
     var tooltipNodes: Set<Int32>?
     var hasTooltips: Bool { tooltipNodes != nil }
-    var tooltipRects: [CGRect] = [], tooltipOwners: [NSView.ToolTipTag: NSMutableString] = [:], tooltipTags: [NSView.ToolTipTag] = []
+    private(set) lazy var tooltips = LoomTooltips(self) { [weak self] in if let self, hasTooltips { syncTooltips() } }
     var scrollMotionStep = false { didSet { if scrollMotionStep { Self.scrolledAt = CACurrentMediaTime() } } }
     private static let scrollRest = 0.25
     private static var scrolledAt = -Double.infinity
     private var waitsForScroll = false
-    var tooltipSyncDue: CFTimeInterval = 0, tooltipSyncScheduled = false
     var revealsHeldLayouts = false
     let paging = LoomViewPaging()
 
@@ -3329,7 +3328,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         rustDeferredLayout = true
         let source = runtime; invalidateRenderedText()
-        if hasTooltips, scrollMotionStep { deferTooltipSync() }
+        if hasTooltips, scrollMotionStep { tooltips.wait() }
         reportScroll(e)
         guard source === runtime else { return }
         syncRustPage(.scroll)

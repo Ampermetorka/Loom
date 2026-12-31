@@ -76,6 +76,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
+    private(set) lazy var tooltips = session.document.uses(.tooltip) ? LoomTooltips(self) { [weak self] in self?.syncTooltips() } : nil
+    var hapticState: LoomHapticState?
+    var busyAnnouncement = LoomBusyAnnouncement(), busyAnnouncer: ((String) -> Void)?
+    var hasBusyElement: Bool { session.handle?.motion.map { $0.flags & 2 != 0 } == true }
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
          media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
@@ -92,6 +96,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         (text.hostTextTrust, text.images) = (trust, source)
         text.measureMedia = mediaMeasure
         text.measureNativeControl = context.measureNativeControl
+        _ = LoomHaptics.installed
         session = Self.session(document, context, values, text, trust)
         display = LoomMacDisplay(root: content, enabled: true)
         renderer = LoomPageLayers(theme: theme, root: content)
@@ -120,6 +125,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             self?.thumbLenses.drop(all: false)
             self?.finishPresentedShaders()
             self?.reportScroll()
+            self?.tooltips?.wait()
         }
         display.wantsFrames = { [weak self] in self?.setFrames($0) }
         display.shaderLayer = { [weak self] identifier, instance, frame, list in
@@ -384,6 +390,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         })
     }
     package override var acceptsFirstResponder: Bool { acceptsFocus || isEditable }
+    package override var mouseDownCanMoveWindow: Bool {
+        guard let window else { return super.mouseDownCanMoveWindow }
+        return !hitsControl(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) && super.mouseDownCanMoveWindow
+    }
     package var firstMouse: ((LoomPlatformEvent?) -> Bool)?
     package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstMouse?(event) ?? true }
     package var loomCallOrigin: AnyObject { self }
@@ -498,6 +508,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guard asked else { return }
         asked = false
         DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
+    }
+    private func syncTooltips() {
+        guard page?.closed == false, let answer = session.handle?.observe(LoomTooltipRegion.question(bounds) + [.null, .double(0)]) else { return }
+        tooltips?.show(LoomTooltipRegion.read(answer) ?? [])
     }
     package override func viewWillMove(toWindow next: NSWindow?) {
         if next !== window { onWindowWillChange?(next) }
@@ -722,6 +736,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if mounted {
             finishPresentedShaders()
             reportScroll()
+            tooltips?.wait()
+            if session.hasBusy { syncBusyAnnouncement() }
             if pausesWhenInactive { syncInactivePause() }
         }
         session.onPagePresentation?(mounted)
@@ -876,7 +892,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         get { text.measureMedia }
         set { text.measureMedia = newValue; resourcesChanged() }
     }
-    private func resourcesChanged() {
+    func resourcesChanged() {
         guard page?.closed == false, session.request([.string("mediaChanged"), .null]) != nil else { return }
         session.dirty = true
         needsLayout = true
@@ -1172,7 +1188,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
 }
 
-extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost {
+extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost, LoomBusyHost {
     var ownHit: LoomPlatformView { self }
     var isHosted: Bool { superview != nil }
     func takesClick(at p: CGPoint) -> Bool {

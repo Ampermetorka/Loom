@@ -838,7 +838,7 @@ final class LiveResizeTests: LoomUITestCase {
 
         let areasBefore = view.trackingAreas.filter { $0.owner === view }
         XCTAssertEqual(areasBefore.count, 1)
-        let tipRectBefore = try XCTUnwrap(view.tooltipRects.first)
+        let tipRectBefore = try XCTUnwrap(view.tooltips.rects.first)
 
         view.viewWillStartLiveResize()
         for w in stride(from: CGFloat(301), through: 360, by: 1) {
@@ -848,10 +848,10 @@ final class LiveResizeTests: LoomUITestCase {
         let areasAfter = view.trackingAreas.filter { $0.owner === view }
         XCTAssertEqual(areasAfter.count, 1)
         XCTAssertTrue(areasAfter[0] === areasBefore[0])
-        XCTAssertEqual(view.tooltipRects.first, tipRectBefore)
+        XCTAssertEqual(view.tooltips.rects.first, tipRectBefore)
 
         view.viewDidEndLiveResize()
-        let tipRectAfter = try XCTUnwrap(view.tooltipRects.first)
+        let tipRectAfter = try XCTUnwrap(view.tooltips.rects.first)
         XCTAssertEqual(tipRectAfter.minX - tipRectBefore.minX, 60, accuracy: 0.5)
     }
 

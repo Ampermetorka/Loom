@@ -174,28 +174,28 @@ final class TooltipTests: LoomUITestCase {
 
     func testOwnerAnswersWithTheRegionText() throws {
         let view = try makeView(Self.stack)
-        let tag = try XCTUnwrap(view.tooltipTags.first)
-        let owner = try XCTUnwrap(view.tooltipOwners[tag])
+        let tag = try XCTUnwrap(view.tooltips.tags.first)
+        let owner = try XCTUnwrap(view.tooltips.owners[tag])
         XCTAssertEqual(owner.description, "row 1")
-        let tags = view.tooltipTags
+        let tags = view.tooltips.tags
         view.runtime.set("rows", .list((1...40).map { .int($0 == 1 ? 99 : $0) }))
         view.updateNow()
-        XCTAssertEqual(view.tooltipTags.count, 8)
+        XCTAssertEqual(view.tooltips.tags.count, 8)
         XCTAssertTrue(view.tooltipRegions.contains { $0.text == "row 99" })
-        XCTAssertEqual(view.tooltipTags, tags)
-        XCTAssertTrue(view.tooltipOwners[tag] === owner)
+        XCTAssertEqual(view.tooltips.tags, tags)
+        XCTAssertTrue(view.tooltips.owners[tag] === owner)
         XCTAssertEqual(owner.description, "row 99")
     }
 
     func testWheelScrollRegistersTooltipsOnceItSettles() throws {
         let view = try makeView(Self.list)
         let scroll = try XCTUnwrap(view.firstScroll())
-        let tags = view.tooltipTags
+        let tags = view.tooltips.tags
         view.scrollWheel(with: wheel(dy: -20), at: CGPoint(x: 100, y: 100))
         XCTAssertEqual(scroll.scrollOffset.y, 20)
         view.runtime.set("hide", .int(3))
         view.updateNow()
-        XCTAssertEqual(view.tooltipTags, tags)
+        XCTAssertEqual(view.tooltips.tags, tags)
         awaitMain(after: 0.4)
         XCTAssertEqual(region(view, "row 2")?.minY, 30)
         XCTAssertNil(region(view, "row 3"))

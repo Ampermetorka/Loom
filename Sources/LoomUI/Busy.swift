@@ -8,6 +8,19 @@ extension LoomView {
 
     public var hasBusyElement: Bool { rustDeferredLayout && rustPage?.isLive == true ? rustPage?.hasBusy == true : runtime.hasBeenBusy && LoomBusyAnnouncement.containsBusy(runtime.root) }
 
+}
+
+protocol LoomBusyHost: AnyObject {
+    var runtime: LoomRustSession { get }
+    var window: LoomPlatformWindow? { get }
+    var hasBusyElement: Bool { get }
+    var busyAnnouncement: LoomBusyAnnouncement { get set }
+    var busyAnnouncer: ((String) -> Void)? { get set }
+}
+
+extension LoomView: LoomBusyHost {}
+
+extension LoomBusyHost {
     func syncBusyAnnouncement() {
         switch busyAnnouncement.update(busy: hasBusyElement, generation: runtime.busyGeneration) {
         case let .schedule(generation):

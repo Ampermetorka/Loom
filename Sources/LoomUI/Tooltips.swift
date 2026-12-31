@@ -2,63 +2,88 @@ import Foundation
 import LoomGeometry
 import LoomCore
 
-extension LoomView {
-    private static let tooltipDelay = 0.15
+final class LoomTooltips {
+    private static let delay = 0.15
+    private weak var view: LoomPlatformView?
+    private let refresh: () -> Void
+    private(set) var rects: [CGRect] = [], tags: [Int] = [], owners: [Int: NSMutableString] = [:]
+    private(set) var isWaiting = false
+    private var due = 0.0
 
-    public var tooltipRegions: [(rect: CGRect, text: String)] {
-        zip(tooltipRects, tooltipTags).map { ($0, tooltipOwners[$1]?.description ?? "") }
+    init(_ view: LoomPlatformView, refresh: @escaping () -> Void) { (self.view, self.refresh) = (view, refresh) }
+
+    var regions: [LoomTooltipRegion] { zip(rects, tags).map { LoomTooltipRegion(rect: $0, text: owners[$1]?.description ?? "") } }
+
+    func wait() {
+        due = ProcessInfo.processInfo.systemUptime + Self.delay
+        guard !isWaiting else { return }
+        isWaiting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay) { [weak self] in self?.fire() }
     }
+
+    private func fire() {
+        let rest = due - ProcessInfo.processInfo.systemUptime
+        if rest > 0.005 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in self?.fire() }
+            return
+        }
+        isWaiting = false
+        refresh()
+    }
+
+    func show(_ found: [LoomTooltipRegion]) {
+        guard let view else { return }
+        let prefix = LoomTooltipRegion.unchanged(found, since: rects)
+        for i in 0..<prefix {
+            if let owner = owners[tags[i]], !owner.isEqual(to: found[i].text) { owner.setString(found[i].text) }
+        }
+        guard prefix != found.count || prefix != rects.count else { return }
+        for tag in tags[prefix...] {
+            view.removeToolTip(tag)
+            owners.removeValue(forKey: tag)
+        }
+        tags.removeSubrange(prefix...)
+        rects.removeSubrange(prefix...)
+        for region in found[prefix...] {
+            rects.append(region.rect)
+            let owner = NSMutableString(string: region.text)
+            let tag = view.addToolTip(region.rect, owner: owner, userData: nil)
+            tags.append(tag)
+            owners[tag] = owner
+        }
+    }
+}
+
+extension LoomTooltipRegion {
+    static func question(_ clip: CGRect) -> [Value] { [.string("tooltips"), .double(clip.minX), .double(clip.minY), .double(clip.width), .double(clip.height)] }
+
+    static func read(_ answer: LoomRustReader) -> [LoomTooltipRegion]? {
+        var reader = answer
+        guard let count = reader.count() else { return nil }
+        var regions: [LoomTooltipRegion] = []
+        for _ in 0..<count {
+            guard let rect = reader.rect(), let text = reader.text() else { return nil }
+            regions.append(LoomTooltipRegion(rect: rect, text: text))
+        }
+        return regions
+    }
+}
+
+extension LoomView {
+    public var tooltipRegions: [(rect: CGRect, text: String)] { tooltips.regions.map { ($0.rect, $0.text) } }
 
     func refreshTooltipDocument() {
         tooltipNodes = runtime.document.tooltipNodes
-        if !tooltipTags.isEmpty { setTooltips([]) }
-    }
-
-    func deferTooltipSync() {
-        tooltipSyncDue = ProcessInfo.processInfo.systemUptime + Self.tooltipDelay
-        guard !tooltipSyncScheduled else { return }
-        tooltipSyncScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tooltipDelay) { [weak self] in self?.fireDeferredTooltipSync() }
-    }
-
-    private func fireDeferredTooltipSync() {
-        let wait = tooltipSyncDue - ProcessInfo.processInfo.systemUptime
-        if wait > 0.005 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fireDeferredTooltipSync() }
-            return
-        }
-        tooltipSyncScheduled = false
-        if hasTooltips { syncTooltips() }
+        tooltips.show([])
     }
 
     func syncTooltips(includingProjection: Bool = false) {
-        guard includingProjection || renderLayerHost == nil && !tooltipSyncScheduled else { return }
+        guard includingProjection || renderLayerHost == nil && !tooltips.isWaiting else { return }
         let clip = projectedRect(fromView: bounds)
         var found = rustPage?.tooltipRegions(in: clip) ?? (runtime.realizedTooltipCount > 0 ? Self.tooltipRegions(under: runtime.root, clip: clip, nodes: tooltipNodes ?? []) : [])
         if renderLayerHost != nil {
             for i in found.indices { found[i].rect = viewRect(fromProjection: found[i].rect) }
         }
-        setTooltips(found)
-    }
-
-    private func setTooltips(_ found: [LoomTooltipRegion]) {
-        let prefix = LoomTooltipRegion.unchanged(found, since: tooltipRects)
-        for i in 0..<prefix {
-            if let owner = tooltipOwners[tooltipTags[i]], !owner.isEqual(to: found[i].text) { owner.setString(found[i].text) }
-        }
-        guard prefix != found.count || prefix != tooltipRects.count else { return }
-        for tag in tooltipTags[prefix...] {
-            removeToolTip(tag)
-            tooltipOwners.removeValue(forKey: tag)
-        }
-        tooltipTags.removeSubrange(prefix...)
-        tooltipRects.removeSubrange(prefix...)
-        for region in found[prefix...] {
-            tooltipRects.append(region.rect)
-            let owner = NSMutableString(string: region.text)
-            let tag = addToolTip(region.rect, owner: owner, userData: nil)
-            tooltipTags.append(tag)
-            tooltipOwners[tag] = owner
-        }
+        tooltips.show(found)
     }
 }

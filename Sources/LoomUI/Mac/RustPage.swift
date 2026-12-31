@@ -2579,14 +2579,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {
-        guard var reader = answer([.string("tooltips"), .double(clip.minX), .double(clip.minY), .double(clip.width), .double(clip.height), slid.map(Value.int) ?? .null, .double(shown)]),
-              let count = reader.count() else { return nil }
-        var regions: [LoomTooltipRegion] = []
-        for _ in 0..<count {
-            guard let rect = reader.rect(), let text = reader.text() else { return nil }
-            regions.append(LoomTooltipRegion(rect: rect, text: text))
-        }
-        return regions
+        answer(LoomTooltipRegion.question(clip) + [slid.map(Value.int) ?? .null, .double(shown)]).flatMap(LoomTooltipRegion.read)
     }
 
     func excludesElement(_ id: String, built: Bool = false) -> Bool {
@@ -2738,12 +2731,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     func paintBackground(shown: Bool = false) { if shown || isLive { display.backgroundColor = view.content.backgroundColor } }
 
     func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value {
-        guard let page else { return .null }
-        let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
-        guard let bytes = LoomRustHandle.bytes(LoomRustSceneCall(page.id, packet.bytes, packet.bytes.count)) else { return .null }
-        var reader = LoomRustReader(bytes)
+        guard let answer = page?.sceneCall(name, args, action) else { return .null }
         if action { resources += 1; if !isTicking { sync(.update) } }
-        return reader.value() ?? .null
+        return answer
     }
 
     func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? {
@@ -2760,7 +2750,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private var fixedScene = false, sceneTick = 0.0, pendingImages: Set<String> = []
-    var sceneTime: Double { page.map { LoomRustSceneClock($0.id, false) } ?? 0 }
     static func refreshSceneImages(_ names: Set<String>) {
         for page in LoomRustSession.pages where !page.pendingImages.isDisjoint(with: names) {
             page.pendingImages.subtract(names); page.display.sceneChanged?()

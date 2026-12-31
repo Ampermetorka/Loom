@@ -591,7 +591,7 @@ extension LoomView {
     public override func isAccessibilityElement() -> Bool { hostAccessibilityIsElement?() ?? (documentTextInput != nil || activeHostedAccessibilityList != nil) }
 }
 
-extension LoomView {
+extension LoomBusyHost {
     func announceBusyDone() {
         if window?.attachedSheet != nil { return }
         if let key = NSApp.keyWindow, key !== window { return }

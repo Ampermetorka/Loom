@@ -4,6 +4,11 @@ import XCTest
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
+private final class PointingWindow: NSWindow {
+    var pointer = CGPoint.zero
+    override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+}
+
 final class BusyModifierTests: LoomUITestCase {
     override func tearDown() {
         LoomView.busyAnnouncementDelay = 0.25
@@ -42,6 +47,30 @@ final class BusyModifierTests: LoomUITestCase {
         XCTAssertEqual(spoken, [LoomView.busyLoadingText])
         set(view, "pending", .bool(false))
         XCTAssertEqual(spoken, [LoomView.busyLoadingText, LoomView.busyDoneText])
+    }
+
+    @available(macOS 14.0, *)
+    func testADirectPageAnnouncesLoadingAndDoneAndKeepsItsControlsFromMovingTheWindow() throws {
+        LoomView.busyAnnouncementDelay = 0.05
+        let document = try LoomCompiler.compile("state rowTaps = 0\nstate taps = 0\nstate on = false\nstate pending = false\n" + row)
+        let app = LoomApplicationPage(id: "busy", document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 400, height: 300), trust: .app)
+        let page = try XCTUnwrap(app.platformView as? LoomMacPageView), window = PointingWindow(contentRect: page.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = page
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        var spoken: [String] = []
+        page.busyAnnouncer = { spoken.append($0) }
+        for pending in [true, false] {
+            app.set(["pending": .bool(pending)])
+            page.updateNow()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            XCTAssertEqual(spoken, pending ? [LoomView.busyLoadingText] : [LoomView.busyLoadingText, LoomView.busyDoneText])
+        }
+        XCTAssertTrue(page.mouseDownCanMoveWindow)
+        window.pointer = CGPoint(x: 30, y: 184)
+        XCTAssertFalse(page.mouseDownCanMoveWindow)
     }
 
     func testAShortWaitAnnouncesNothing() throws {

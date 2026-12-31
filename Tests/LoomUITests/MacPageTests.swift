@@ -1789,6 +1789,86 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testScrollRequestsOfTheDocumentMoveBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            import scroll
+            state rows = range(100)
+            on add() { rows = range(120); scroll.to("list", "bottom", false) }
+            on row(id, anchor) { scroll.to("r-" + str(id), anchor, false) }
+            on offset(y) { scroll.toOffset("list", y, false) }
+            on by(delta) { scroll.by("list", delta, false) }
+            on reveal(id) { scroll.reveal("r-" + str(id), 5, false) }
+            ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 20).fillWidth().id("r-" + str(row)) }.rowHeight(20) } }.id("list").fillWidth().fillHeight()
+            """)
+        var places: [[CGFloat]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "requests", document: document, context: context(.light, original ? "off" : "requests"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view != nil, original)
+            let window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            let asked: [(String, [LoomApp.Value])] = [("offset", [.int(300)]), ("by", [.int(40)]), ("row", [.int(50), "top"]), ("row", [.int(90), "center"]),
+                                                       ("reveal", [.int(20)]), ("row", [.string("none"), "top"]), ("add", [])]
+            places.append(try asked.map { name, args in
+                app.handle(name, args)
+                host.updateNow()
+                XCTAssertFalse(host.hasPendingUpdate, name)
+                return try XCTUnwrap(host.pageScroll).scrollOffset.y
+            })
+        }
+        XCTAssertEqual(places[0], [300, 340, 1000, 1710, 395, 395, 2200])
+        XCTAssertEqual(places[1], places[0])
+    }
+
+    @available(macOS 14.0, *)
+    func testBothPagesOfferTheTooltipsOfTheDocument() throws {
+        let document = try LoomCompiler.compile("""
+            state name = "one"
+            state shown = true
+            ScrollView { VStack(spacing: 0) {
+                Rect().frame(width: 50, height: 20).tooltip(name)
+                if shown { Rect().frame(width: 60, height: 20).tooltip("two") }
+                Rect().frame(width: 70, height: 300).tooltip("three")
+            } }.fillWidth().fillHeight()
+            """)
+        let rate = LoomFrameClock.benchRate, visible = LoomFrameClock.assumeVisible
+        LoomFrameClock.benchRate = 60
+        LoomFrameClock.assumeVisible = true
+        defer { LoomFrameClock.benchRate = rate; LoomFrameClock.assumeVisible = visible }
+        var told: [[LoomTooltipRegion]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "tips", document: document, context: context(.light, original ? "off" : "tips"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view != nil, original)
+            let window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            for change in [[:], ["name": "first"], ["shown": false]] as [[String: LoomApp.Value]] {
+                app.set(change)
+                host.updateNow()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                told.append((app.view?.tooltips ?? (host as? LoomMacPageView)?.tooltips)?.regions ?? [])
+            }
+            for (y, animated) in [(CGFloat(15), false), (30, true)] {
+                host.scrollPage(to: y, animated: animated)
+                host.updateNow()
+                RunLoop.main.run(until: Date().addingTimeInterval(animated ? 1 : 0.3))
+                told.append((app.view?.tooltips ?? (host as? LoomMacPageView)?.tooltips)?.regions ?? [])
+                XCTAssertEqual(host.pageScroll?.scrollOffset.y, y)
+            }
+        }
+        XCTAssertEqual(told[1].map(\.text), ["first", "two", "three"])
+        XCTAssertEqual(told[2].map(\.text), ["first", "three"])
+        XCTAssertEqual(Array(told[5..<8]), Array(told[..<3]))
+        XCTAssertEqual(told[8].map(\.rect.height), [5, 95])
+        XCTAssertEqual(told[9].map(\.rect.height), [100])
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageRaisesTheSwitchLensAndFollowsTheWindowState() throws {
         let enabled = LoomControlLens.enabled
         LoomControlLens.enabled = { true }

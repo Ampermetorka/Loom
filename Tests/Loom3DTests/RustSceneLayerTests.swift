@@ -41,6 +41,46 @@ final class RustSceneLayerTests: XCTestCase {
         }
     }
 
+    @available(macOS 14.0, *)
+    func testBothPagesTellTheTimeOfTheirSceneAndTakeItsActions() throws {
+        let document = try LoomCompiler.compile("""
+            import g3d
+            state time = -1.0
+            state ticks = 0
+            state place = nil
+            on tick(dt) { ticks += 1; time = g3d.time() }
+            on ask() { time = g3d.time(); place = g3d.position("ball") }
+            on move() { g3d.place("ball", 1, 2, 3) }
+            Scene3D(shadows: false) { Mesh(.sphere).body3d(.custom, mass: 1, linearDamping: 0).id("ball") }.frame(width: 200, height: 120)
+            """)
+        let rate = LoomFrameClock.benchRate, visible = LoomFrameClock.assumeVisible
+        LoomFrameClock.benchRate = 60
+        LoomFrameClock.assumeVisible = true
+        defer { LoomFrameClock.benchRate = rate; LoomFrameClock.assumeVisible = visible }
+        for choice in ["off", "world"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "world", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            let host = try XCTUnwrap(app.platformView)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            let deadline = Date().addingTimeInterval(5)
+            repeat { host.updateNow(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } while (app.value(of: "time")?.asDouble ?? 0) <= 0.05 && Date() < deadline
+            XCTAssertGreaterThan(app.value(of: "ticks")?.asInt ?? 0, 0, choice)
+            XCTAssertGreaterThan(app.value(of: "time")?.asDouble ?? 0, 0.05, choice)
+            app.handle("move")
+            host.updateNow()
+            app.handle("ask")
+            let place = app.value(of: "place")?.asList?.compactMap(\.asDouble) ?? []
+            XCTAssertEqual(place.map { $0.rounded() }, [1, 2, 3], choice)
+        }
+    }
+
     func testOnlyDocumentsOfTheAppReadItsModels() throws {
         var asked: Set<String> = []
         Loom3D.modelLoader = { name, _ in asked.insert(name) }
