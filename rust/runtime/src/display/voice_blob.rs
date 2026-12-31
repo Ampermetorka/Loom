@@ -381,12 +381,6 @@ pub(super) struct Sample {
     moving: bool,
 }
 
-impl VoicePlayback {
-    pub fn outline(points: &[Point], emit: impl FnMut(Point, Point, Point)) {
-        curves(points, emit)
-    }
-}
-
 impl Sample {
     fn path(&self, layer: usize) -> Option<(f64, Points)> {
         let (scale, points) = (*self.shapes.get(layer)?)?;
@@ -686,6 +680,26 @@ mod tests {
         }
         assert_eq!(first.outlines(2.).len(), 2);
         assert_ne!(first.outlines(2.), other.outlines(2.));
+    }
+
+    #[test]
+    fn each_curve_takes_its_handles_from_its_own_length_and_the_last_one_closes_the_shape() {
+        let traced = |points: &[Point]| {
+            let mut all = Vec::new();
+            curves(points, |out, back, end| all.push((out, back, end)));
+            all
+        };
+        let points = [[0., 0.], [3., 0.], [3., 4.]];
+        let shape = traced(&points);
+        assert_eq!(shape.iter().map(|curve| curve.2).collect::<Vec<_>>(), [points[1], points[2], points[0]]);
+        let apart = |a: Point, b: Point| (a[0] - b[0]).hypot(a[1] - b[1]);
+        for (start, (out, back, end)) in points.into_iter().zip(shape) {
+            let length = apart(start, end) * (4. / 3.) * (PI / 16.).tan() / (PI / 8.).sin() / 2.;
+            assert!((apart(out, start) - length).abs() < 1e-10);
+            assert!((apart(back, end) - length).abs() < 1e-10);
+        }
+        assert!(traced(&[]).is_empty());
+        assert_eq!(traced(&points[1..2]).iter().map(|curve| curve.2).collect::<Vec<_>>(), [points[1]]);
     }
 
     #[test]

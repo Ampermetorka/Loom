@@ -4,7 +4,6 @@
 
 typedef struct { double width, exitX, leading, trailing, depth; } LoomStageInput;
 typedef struct { double keep, inset; bool full; } LoomRouteInput;
-double loom_route_width(LoomStageInput stage);
 double loom_route_duration(LoomStageInput stage, double base);
 double loom_route_x(double x, double width, double container, bool rtl);
 typedef struct { LoomControlRect frame; double offset; uint32_t node, ordinal; bool found; } LoomRevealLocation;

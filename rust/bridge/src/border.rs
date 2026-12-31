@@ -8,7 +8,7 @@ use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
     bytes, clock, find, free, gltf,
-    pixels, radial, read, shader, shapes, signatures, spelling, split, svg, text_tools,
+    pixels, read, shader, shapes, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
 use loom_asset_values::document::{Limits, read as read_document};
@@ -1421,18 +1421,6 @@ extern "C" fn loom_blur_stops(output: *mut f64, length: usize) -> u32 {
             return REFUSED;
         }
         fill(no_input(), 0, output, length, |_, out| shapes::blur_stops(out))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_radial_frames(
-    model: *const f64,
-    count: usize,
-    output: *mut f64,
-    length: usize,
-) -> u32 {
-    fill(model, count, output, length, |model, output| {
-        radial::frames(model, output).is_some()
     })
 }
 
@@ -5282,7 +5270,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_route_width(stage:nav::Stage) -> f64 = 0., StageGeometry::from(stage).slot_width();
     fn loom_route_duration(stage:nav::Stage,base:f64) -> f64 = base, StageGeometry::from(stage).scaled(base);
     fn loom_route_x(x:f64,width:f64,container:f64,rtl:bool) -> f64 = x, StageGeometry::new(container).page_x(x,width,rtl);
     fn loom_reveal_center(viewport:f64,top:f64,bottom:f64,content:f64,scale:f64,row:f64,height:f64) -> f64 = f64::NAN, nav::center(viewport,top,bottom,content,scale,row,height);
