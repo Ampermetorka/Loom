@@ -180,9 +180,9 @@ pub fn stack<S: LineSource>(
             last(source, start, Some(count), Room { width, ..room }, out)?;
             return Ok(true);
         }
-        if ending != FIT || !remains {
+        if ending != FIT || !remains || room.truncation == CLIP {
             out.lines.push(source.line(start, count)?);
-            if ending == LAST {
+            if ending == LAST || (ending == FIT && room.truncation == CLIP) {
                 out.truncated = remains;
                 return Ok(true);
             }

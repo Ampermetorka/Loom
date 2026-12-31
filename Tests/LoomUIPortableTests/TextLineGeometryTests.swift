@@ -12,7 +12,7 @@ final class TextLineGeometryTests: XCTestCase {
     #if canImport(AppKit) && canImport(CoreText)
     private let font = LoomFont.systemFont(ofSize: 13)
     private func breaker(_ text: String) -> LoomTypesetter.Breaker {
-        LoomTypesetter.Breaker(CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font])), length: text.utf16.count)
+        LoomTypesetter.Breaker(NSAttributedString(string: text, attributes: [.font: font]))
     }
     #else
     private let font = LoomFont(name: "Fixed", size: 13, ascender: 12, descender: -3, capHeight: 9)

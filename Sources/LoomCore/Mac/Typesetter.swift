@@ -221,6 +221,56 @@ extension LoomTypesetter {
         public func rest(at start: Int, offset: Double? = nil) -> CTLine {
             line(at: start, count: length - start, offset: offset)
         }
+
+        package struct Laid {
+            package let lines: [CTLine]
+            package let rows: [LoomStackedRow]
+            package let boxes: [LoomBlockBackdrop]
+            package let source: CTLine?
+            package let found: LoomStacked
+        }
+
+        package func lay(_ ask: LoomLabelAsk, exact: Bool = false, hardBreaks: Bool = true,
+                         options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [],
+                         known: [CTLine] = [], initialMark: CTLine? = nil,
+                         makeMark: (_ at: Int, _ styled: Bool) -> CTLine? = { _, _ in nil }) -> Laid? {
+            guard let text else { return nil }
+            let stackedAsk = LoomStackedAsk(label: ask, first: textStart, exact: exact, hardBreaks: hardBreaks, prose: letters != nil)
+            var mark = initialMark
+            var knownLines = known
+            var rowCount = options.isEmpty ? 0 : (options[0].limit > 0 ? options[0].limit : max(1, min(text.length, 64)))
+            var boxCount = blocks.count
+            while true {
+                let spans = knownLines.map { line -> LoomLineSpan in
+                    let range = line.characterRange
+                    return LoomLineSpan(start: range.location, length: range.length)
+                }
+                var rows = [LoomStackedRow](repeating: LoomStackedRow(), count: rowCount)
+                var boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: boxCount)
+                var found = LoomStacked()
+                guard let raw = loom_label_stacked(text, typesetter, LoomTypesetter.Mark.filler, mark,
+                                                   knownLines.isEmpty ? nil : knownLines as CFArray, spans, spans.count, stackedAsk,
+                                                   options, options.count, blocks, blocks.count, &rows, rows.count, &boxes, boxes.count,
+                                                   &found) as [AnyObject]? else { return nil }
+                var made = raw.map { $0 as! CTLine }
+                if found.wantsMark {
+                    guard mark == nil, let created = makeMark(found.markAt, found.markStyled) else { return nil }
+                    mark = created
+                    if !made.isEmpty { knownLines.append(contentsOf: made) }
+                    continue
+                }
+                if found.isShort {
+                    let count = made.count - (found.hasSource ? 1 : 0)
+                    rowCount = max(rowCount, count)
+                    boxCount = max(boxCount, found.boxes)
+                    knownLines = made
+                    continue
+                }
+                let source = found.hasSource && !made.isEmpty ? made.removeLast() : nil
+                return Laid(lines: made, rows: options.isEmpty ? [] : Array(rows.prefix(made.count)),
+                            boxes: Array(boxes.prefix(found.boxes)), source: source, found: found)
+            }
+        }
     }
 
     public struct Text {
@@ -347,13 +397,11 @@ extension LoomTypesetter {
     }
 
     package struct Mark {
-        static let ellipsis = "…" as CFString, filler = "m" as CFString, font = kCTFontAttributeName
+        static let filler = "m" as CFString
         let token: NSAttributedString.Key, ink: NSAttributedString.Key?
-        let attributes: CFDictionary, styledKey: CFString?, inkKey: CFString?
 
         package init(token: NSAttributedString.Key, ink: NSAttributedString.Key? = nil) {
-            (self.token, self.ink, attributes) = (token, ink, [token: true] as CFDictionary)
-            (styledKey, inkKey) = (ink.map { _ in token.rawValue as CFString }, ink.map { $0.rawValue as CFString })
+            (self.token, self.ink) = (token, ink)
         }
     }
 
@@ -361,30 +409,29 @@ extension LoomTypesetter {
                               mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false, exact: Bool = false, endsAtHardBreak: Bool = true,
                               alignment: LoomTextAlignment? = nil, alignsToSystemBaseline: Bool = true,
                               mark: Mark, kern: CGFloat = 0, fallback: Any? = nil) -> Lines? {
-        var run = NSRange()
-        guard text.length > 0, let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: &run)) else { return nil }
+        guard text.length > 0, let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: nil)) else { return nil }
         let height = LoomTextBaseline.lineHeight(font), spacing = LoomTextBaseline.spacing(lineHeight: height)
         let lift = alignment != nil && mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing) : 0
-        var ask = LoomStackedAsk()
-        (ask.label.width, ask.label.height, ask.label.spacing, ask.label.lift) = (Double(maxWidth), Double(height), Double(spacing), Double(lift))
-        ask.label.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue, wraps: wrapsBeforeTruncating)
-        (ask.label.alignment, ask.label.truncation) = (alignment?.rawValue ?? 0, truncation == .middle ? 1 : truncation == .start ? 2 : 0)
-        (ask.exact, ask.hardBreaks, ask.prose) = (exact, endsAtHardBreak, LetterLineBreaks(text) != nil)
-        var colours: NSMutableArray?, starts: [Int] = []
-        if let ink = mark.ink, let fallback, lineLimit ?? 0 > 0, mode != .compact, mode != .singleLine, !wrapsBeforeTruncating {
-            let found = NSMutableArray()
-            repeat {
-                found.add(text.attribute(ink, at: run.location, effectiveRange: &run) ?? fallback)
-                starts.append(run.location)
-                run.location = NSMaxRange(run)
-            } while run.location < text.length
-            colours = found
-        }
-        let attributes = kern == 0 ? mark.attributes : [mark.token: true, .kern: kern] as CFDictionary
-        var found = LoomStacked()
-        guard let lines = loom_label_stacked(text, Mark.ellipsis, Mark.filler, attributes, Mark.font, font, mark.styledKey, kCFBooleanTrue, mark.inkKey, colours,
-                                             starts, starts.count, ask, &found) as [AnyObject]? else { return nil }
-        return Lines(lines: lines.map { $0 as! CTLine }, width: CGFloat(found.width), lineHeight: height, spacing: spacing, truncated: found.truncated, stacking: found.stacking)
+        var ask = LoomLabelAsk()
+        (ask.length, ask.width, ask.height, ask.spacing, ask.lift) = (-1, Double(maxWidth), Double(height), Double(spacing), Double(lift))
+        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue, wraps: wrapsBeforeTruncating)
+        (ask.alignment, ask.truncation) = (alignment?.rawValue ?? 0, truncation == .middle ? 1 : truncation == .start ? 2 : 0)
+        guard let laid = Breaker(text).lay(ask, exact: exact, hardBreaks: endsAtHardBreak, makeMark: { index, styled in
+            var attributes: [NSAttributedString.Key: Any]
+            if styled, mark.ink != nil {
+                attributes = text.attributes(at: index, effectiveRange: nil)
+                attributes[mark.token] = true
+            } else {
+                attributes = [mark.token: true, .font: font]
+                if kern != 0 { attributes[.kern] = kern }
+                if let ink = mark.ink, let fallback {
+                    attributes[ink] = text.attribute(ink, at: index, effectiveRange: nil) ?? fallback
+                }
+            }
+            return CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
+        }) else { return nil }
+        return Lines(lines: laid.lines, width: CGFloat(laid.found.width), lineHeight: height, spacing: spacing,
+                     truncated: laid.found.truncated, stacking: laid.found.stacking)
     }
 }
 

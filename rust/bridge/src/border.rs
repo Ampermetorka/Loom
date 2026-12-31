@@ -1625,54 +1625,53 @@ fn edit_from_two<I: Number, J: Number, O: Number>(
 }
 
 #[cfg(target_os = "macos")]
-numbers!(core_text::Found);
+numbers!(core_text::Found core_text::Row label::Wanted);
 
 #[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn loom_label_stacked(
     text: *const c_void,
-    ellipsis: *const c_void,
+    typesetter: *const c_void,
     filler: *const c_void,
-    attributes: *const c_void,
-    font_key: *const c_void,
-    font: *const c_void,
-    token_key: *const c_void,
-    token_value: *const c_void,
-    colour_key: *const c_void,
-    colours: *const c_void,
-    starts: *const isize,
+    mark: *const c_void,
+    known: *const c_void,
+    spans: *const label::Wanted,
     count: usize,
     ask: core_text::Ask,
+    options: *const block_layout::Options,
+    described: usize,
+    blocks: *const block_layout::Block,
+    total: usize,
+    rows: *mut core_text::Row,
+    row_room: usize,
+    boxes: *mut block_layout::Backdrop,
+    box_room: usize,
     found: *mut core_text::Found,
 ) -> *const c_void {
     guard(std::ptr::null(), || {
-        if overlaps(starts, count, found, 1) {
+        let given = [span(spans, count), span(options, described), span(blocks, total)];
+        if !apart(&given, &[span(rows, row_room), span(boxes, box_room), span(found, 1)]) {
             return std::ptr::null();
         }
         fn held<'a, K>(object: &'a *const c_void) -> Option<&'a system::Object<K>> {
             unsafe { system::Object::lent(object) }
         }
-        lend(starts, count, |starts| {
-            lend_written(found, 1, |found| {
-                let colours = held(&colour_key).zip(held(&colours)).zip(starts);
-                let marks = core_text::Marks {
-                    ellipsis: held(&ellipsis)?,
+        let shown = lend_optional(spans, count, |spans| lend_optional(options, described, |options| lend_optional(blocks, total, |blocks| {
+            lend_optional_written(rows, row_room, |rows| lend_optional_written(boxes, box_room, |boxes| lend_written(found, 1, |found| {
+                let text = held(&text)?;
+                let given = core_text::Given {
+                    text,
+                    setter: system::Setter::of(held(&typesetter)?, text.len().saturating_sub(ask.first)),
                     filler: held(&filler)?,
-                    attributes: held(&attributes)?,
-                    font: (held(&font_key)?, held(&font)?),
-                    styled: held(&token_key).zip(held(&token_value)),
-                    colours: colours.map(|((key, values), starts)| core_text::Colours {
-                        key,
-                        values,
-                        starts,
-                    }),
+                    mark: held(&mark),
+                    known: held(&known).zip(spans).map(|(lines, spans)| core_text::Known { lines, spans }),
                 };
-                let (lines, answer) = core_text::stack(held(&text)?, &marks, ask)?;
+                let (lines, answer) = core_text::lay(&given, ask, options?.first(), blocks?, rows?, boxes?)?;
                 *found?.first_mut()? = answer;
                 Some(lines.into_raw())
-            })
-        })
-        .unwrap_or(std::ptr::null())
+            })))
+        })));
+        shown.unwrap_or(std::ptr::null())
     })
 }
 
@@ -1740,7 +1739,6 @@ pub(crate) mod system {
         fn CTTypesetterSuggestLineBreak(typesetter: Raw, start: isize, width: f64) -> isize;
         fn CTTypesetterSuggestClusterBreak(typesetter: Raw, start: isize, width: f64) -> isize;
         fn CTTypesetterCreateLineWithOffset(typesetter: Raw, span: Span, offset: f64) -> Raw;
-        fn CTLineCreateWithAttributedString(text: Raw) -> Raw;
         fn CTLineCreateTruncatedLine(line: Raw, width: f64, kind: u32, token: Raw) -> Raw;
         fn CTLineGetTypographicBounds(
             line: Raw,
@@ -1878,22 +1876,14 @@ pub(crate) mod system {
     }
 
     impl Object<Attributes> {
-        pub fn with(&self, key: &Object<Chars>, value: &Object<Value>) -> Option<Self> {
-            self.set(key.raw(), value.raw())
-        }
-
         pub fn with_kern(&self, kern: f64) -> Option<Self> {
             let number = Object::<Value>::created(unsafe {
                 CFNumberCreate(ptr::null(), FLOAT64, (&raw const kern).cast())
             })?;
-            self.set(unsafe { kCTKernAttributeName }, number.raw())
-        }
-
-        fn set(&self, key: Raw, value: Raw) -> Option<Self> {
             let copy = Self::created(unsafe {
                 CFDictionaryCreateMutableCopy(ptr::null(), 0, self.raw())
             })?;
-            unsafe { CFDictionarySetValue(copy.raw(), key, value) };
+            unsafe { CFDictionarySetValue(copy.raw(), kCTKernAttributeName, number.raw()) };
             Some(copy)
         }
     }
@@ -1911,7 +1901,7 @@ pub(crate) mod system {
             })
         }
 
-        pub fn value(&self, at: usize) -> Option<Object<Value>> {
+        pub fn line(&self, at: usize) -> Option<Object<Line>> {
             let at = isize::try_from(at).ok()?;
             if at >= unsafe { CFArrayGetCount(self.raw()) } {
                 return None;
@@ -1920,15 +1910,20 @@ pub(crate) mod system {
         }
     }
 
-    pub struct Setter {
-        held: Object<Typesetter>,
+    impl Object<Typesetter> {
+        pub fn new(text: &Object<Text>) -> Option<Self> {
+            Self::created(unsafe { CTTypesetterCreateWithAttributedString(text.raw()) })
+        }
+    }
+
+    pub struct Setter<'a> {
+        held: &'a Object<Typesetter>,
         length: isize,
     }
 
-    impl Setter {
-        pub fn new(text: &Object<Text>) -> Option<Self> {
-            let held = Object::created(unsafe { CTTypesetterCreateWithAttributedString(text.raw()) })?;
-            Some(Self { held, length: text.len() })
+    impl<'a> Setter<'a> {
+        pub fn of(held: &'a Object<Typesetter>, length: isize) -> Self {
+            Self { held, length }
         }
 
         pub fn suggest_line(&self, start: isize, width: f64) -> Option<isize> {
@@ -1955,10 +1950,6 @@ pub(crate) mod system {
     }
 
     impl Object<Line> {
-        pub fn new(text: &Object<Text>) -> Option<Self> {
-            Self::created(unsafe { CTLineCreateWithAttributedString(text.raw()) })
-        }
-
         pub fn truncated(&self, width: f64, kind: u32, mark: &Self) -> Option<Self> {
             Self::created(unsafe { CTLineCreateTruncatedLine(self.raw(), width, kind, mark.raw()) })
         }
@@ -5320,37 +5311,11 @@ extern "C" fn loom_shown_copy(text: *const u8, count: usize, start: isize, end: 
     })))
 }
 
-use loom_render::text::{block_layout, stack as label_stack};
+use loom_render::text::block_layout;
 
-numbers!(block_layout::Options block_layout::Block block_layout::Backdrop block_layout::Flow);
-
-control_calls! {
-    fn loom_block_begin(options:block_layout::Options, blocks:*const block_layout::Block, count:usize)
-        -> block_layout::Flow = block_layout::Flow { done: true, ..Default::default() },
-        lend(blocks, count, |items| block_layout::Flow::new(&options, items.unwrap_or_default()));
-    fn loom_block_advance(flow:*mut block_layout::Flow, options:block_layout::Options,
-                          blocks:*const block_layout::Block, count:usize, length:isize, width:f64, rtl:bool) -> bool = false,
-        edit(blocks, count, flow, 1, |items, output| {
-            output[0].advance(&options, items, length, width, rtl);
-            true
-        }) == DONE;
-}
+numbers!(block_layout::Options block_layout::Block block_layout::Backdrop);
 
 control_calls! {
-    fn loom_label_line(id:u64, question:line_geometry::Question, letters:*const label::Letter, count:usize,
-                       row:*mut label::Row, placed:*mut Placed, places:usize, runs:*mut Run, room:usize)
-        -> Found = Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() }, {
-        let rows = usize::from(!row.is_null());
-        if !apart(&[span(letters, count)], &[span(row, rows), span(placed, places), span(runs, room)]) {
-            Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() }
-        } else {
-            lend_optional(letters, count, |letters| lend_optional_written(row, rows, |rows| {
-                lend_optional_written(placed, places, |placed| lend_optional_written(runs, room, |runs| {
-                    Some(labels::line(id, question, letters?, labels::Buffers { rows: rows?, placed: placed?, runs: runs? }))
-                }))
-            })).unwrap_or(Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() })
-        }
-    };
     fn loom_label_lay(id:u64, ask:label::Ask, mark:labels::Marked, options:*const block_layout::Options,
                       described:usize, blocks:*const block_layout::Block, total:usize, wants:*const label::Want, want_count:usize,
                       wanted_start:isize, wanted_length:isize, letters:*const label::Letter, count:usize,
@@ -5382,8 +5347,8 @@ control_calls! {
 use loom_render::text::glyph_reuse;
 use loom_render::text::label;
 use crate::labels;
-use loom_render::text::line_geometry::{self, Found, Hit, Laid, Placed, Run};
-numbers!(Placed Run label::Letter label::Span label::Look label::Row label::SpotAsk label::Spot label::Want label::WantedSpot);
+use loom_render::text::line_geometry::{Placed, Run};
+numbers!(Placed Run label::Letter label::Span label::Look label::Row label::Spot label::Want label::WantedSpot);
 
 fn lend_optional_written<T: Number, R>(data: *mut T, length: usize, work: impl FnOnce(Option<&mut [T]>) -> R) -> R {
     if length == 0 {
@@ -5409,13 +5374,6 @@ control_calls! {
         lend(text, length, |bytes| lend(borders, count, |edges| {
             bytes.zip(edges).is_some_and(|(bytes, edges)| glyph_reuse::keeps_glyphs(bytes, edges))
         }));
-    fn loom_label_spots(id:u64, asks:*const label::SpotAsk, spots:*mut label::Spot, count:usize) -> bool = false, {
-        apart(&[span(asks, count)], &[span(spots, count)]) && lend(asks, count, |asks| lend_written(spots, count, |spots| {
-            asks.zip(spots).is_some_and(|(asks, spots)| labels::spots(id, asks, spots))
-        }))
-    };
-    fn loom_label_character(id:u64, line:label::LineName, x:f64, fallback:isize) -> Hit = Hit { character: fallback, ..Default::default() },
-        labels::character(id, line, x, fallback);
 }
 
 #[cfg(test)]
@@ -5430,38 +5388,11 @@ fn held(advances: &[f64], parts: &[line_fit::Reading]) -> labels::Held {
 }
 
 #[cfg(test)]
-fn held_line(id: u64, location: isize, length: isize, row: &mut label::Row, placed: &mut [Placed], runs: &mut [Run]) -> Found {
-    let question = line_geometry::Question { start: location, count: length, exact: true, ..Default::default() };
-    loom_label_line(id, question, std::ptr::null(), 0, row, placed.as_mut_ptr(), placed.len(), runs.as_mut_ptr(), runs.len())
-}
-
-#[cfg(test)]
-#[test]
-fn loom_label_geometry_refuses_missing_and_short_buffers() {
-    use loom_render::text::line_geometry::{Caret, Extent};
-    let text = held(&[4., 6.], &[]);
-    let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default(); 2], [Run::default(); 2]);
-    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).line.kept, 2);
-    assert_eq!((placed[1].x, placed[1].logical), (4., 1));
-    assert_eq!((row.glyphs, row.runs, runs[0].max), (2, 1, 10.));
-    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut [], &mut []).line.kept, 0);
-    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed[..1], &mut runs).line.kept, -1);
-    assert_eq!(held_line(0, 0, 2, &mut row, &mut placed, &mut runs).line.kept, -1);
-    let line = label::LineName { length: 2, ..Default::default() };
-    let spot = |id, location, length| {
-        let (ask, mut spot) = (label::SpotAsk { line, location, length, ink: true }, label::Spot::default());
-        (loom_label_spots(id, &ask, &mut spot, 1), spot)
-    };
-    let at = |edge| Caret { primary: edge, secondary: edge };
-    assert_eq!((spot(text.id, 1, 0).1.from, spot(text.id, 1, 0).1.to), (at(4.), at(4.)));
-    assert_eq!((spot(0, 1, 0), spot(u64::MAX, 1, 0)), ((false, label::Spot::default()), (false, label::Spot::default())));
-    assert!(!loom_label_spots(text.id, std::ptr::null(), std::ptr::null_mut(), 1));
-    assert_eq!((loom_label_character(text.id, line, 9., -1).character, loom_label_character(0, line, 9., -7).character), (2, -7));
-    assert_eq!((loom_label_character(text.id, line, 3., -1), loom_label_character(0, line, 3., -7)),
-               (Hit { character: 1, location: 0, found: true }, Hit { character: -7, ..Default::default() }));
-    assert_eq!(spot(text.id, 0, 2).1.extent, Extent { min: 0., max: 10., found: true });
-    assert_eq!(spot(0, 0, 2).1.extent, Extent::default());
-    assert!(loom_bridge_free(text.id));
+fn held_line(id: u64, location: isize, length: isize, row: &mut label::Row, placed: &mut [Placed], runs: &mut [Run]) -> labels::Lay {
+    let ask = label::Ask { start: location, length, ..Default::default() };
+    loom_label_lay(id, ask, labels::Marked::default(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0,
+                   std::ptr::null(), 0, row, 1, placed.as_mut_ptr(), placed.len(), runs.as_mut_ptr(), runs.len(),
+                   std::ptr::null_mut(), 0, std::ptr::null_mut(), 0)
 }
 
 #[cfg(test)]
@@ -5471,35 +5402,36 @@ fn loom_label_line_uses_only_the_requested_slice() {
     let text = held(&[5., 7., 8., 20.], &parts);
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default(); 2], [Run::default(); 2]);
     let mut measure = |location, placed: &mut [Placed]| held_line(text.id, location, 2, &mut row, placed, &mut runs);
-    assert_eq!(measure(1, &mut placed).line.width, 15.);
+    assert_eq!(measure(1, &mut placed).width, 15.);
     assert_eq!(placed.map(|g| g.advance), [8., 7.]);
-    assert_eq!((measure(3, &mut placed).count, measure(3, &mut placed).line.width), (1, 20.));
-    assert_eq!((measure(isize::MAX, &mut placed).count, measure(isize::MAX, &mut placed).line.width), (0, 0.));
-    assert_eq!(measure(1, &mut placed[..1]).line, Laid { kept: -1, ..Default::default() });
+    let third = measure(3, &mut placed);
+    assert_eq!((third.glyphs, third.width), (1, 20.));
+    let past = measure(isize::MAX, &mut placed);
+    assert_eq!((past.glyphs, past.width), (0, 0.));
+    assert!(measure(1, &mut placed[..1]).short);
     let mut measured = label::Row::default();
     let found = held_line(text.id, 1, 2, &mut measured, &mut [], &mut []);
-    assert_eq!(found.line.width, measure(1, &mut placed).line.width);
-    assert_eq!(measured, label::Row { logical: 0, glyphs: 0, runs: 0, ..row });
+    assert_eq!(found.width, measure(1, &mut placed).width);
+    assert_eq!(measured, label::Row { logical: 0, glyphs: 0, runs: 0, edge: measured.location, ..row });
     let plain = held(&[5., 7., 8., 20.], &[]);
     let found = held_line(plain.id, 0, 2, &mut row, &mut [], &mut []);
-    assert_eq!((found.line.width, found.line.kept), (12., 0));
+    assert_eq!((found.width, row.logical), (12., 0));
+    assert!(loom_bridge_free(text.id) && loom_bridge_free(plain.id));
 }
 
 #[cfg(test)]
 #[test]
-fn loom_label_reuse_requires_a_held_text() {
+fn loom_label_keeps_requires_a_held_text() {
     let text = held(&[7.], &[]);
     let keeps = |id| {
-        let question = line_geometry::Question { width: 7., count: 1, exact: true, ..Default::default() };
-        loom_label_line(id, question, std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).keeps
+        let ask = label::Ask { length: 1, width: 7., ..Default::default() };
+        loom_label_lay(id, ask, labels::Marked::default(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0,
+                       std::ptr::null(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0,
+                       std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).keeps
     };
     assert_eq!(keeps(0).upper, 0.);
     assert_eq!(keeps(text.id).lower, 7.);
-    let line = |limit| {
-        let question = line_geometry::Question { width: 100., wraps: true, reshaped: true, limit, ..Default::default() };
-        loom_label_line(text.id, question, std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut(), 0).end
-    };
-    assert_eq!((line(usize::MAX), line(0)), (1, 0));
+    assert!(loom_bridge_free(text.id));
 }
 
 #[cfg(test)]
@@ -5559,14 +5491,14 @@ fn loom_label_refuses_a_freed_or_foreign_text() {
     let text = held(&[5.], &[]);
     let other = crate::keep(|_| 0, || Some(7u32)).id;
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default(); 1], [Run::default(); 1]);
-    assert_eq!(held_line(text.id, 0, 1, &mut row, &mut placed, &mut runs).line.kept, 1);
+    assert_eq!(held_line(text.id, 0, 1, &mut row, &mut placed, &mut runs).glyphs, 1);
     assert!(loom_bridge_free(text.id));
     assert!(!loom_bridge_free(text.id));
     let next = held(&[9.], &[]);
     assert!(next.id != text.id);
     for id in [text.id, other, 0, u64::MAX] {
         row = label::Row::default();
-        assert_eq!(held_line(id, 0, 1, &mut row, &mut placed, &mut runs).line.kept, -1);
+        assert!(!held_line(id, 0, 1, &mut row, &mut placed, &mut runs).laid);
         let ask = label::Ask { length: -1, width: 100., ..Default::default() };
         let lay = loom_label_lay(id, ask, labels::Marked::default(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0,
                                  std::ptr::null(), 0, &mut row, 1, placed.as_mut_ptr(), 1, runs.as_mut_ptr(), 1,
@@ -5595,7 +5527,7 @@ fn loom_label_open_refuses_missing_storage() {
     let text = open(units.as_ptr(), [1].as_ptr(), 0);
     assert!(text.id != 0 && text.tabs);
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default()], [Run::default()]);
-    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).count, 1);
+    assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).glyphs, 1);
     assert!(loom_bridge_free(text.id));
 }
 

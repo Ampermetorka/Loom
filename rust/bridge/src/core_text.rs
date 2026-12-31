@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 
-use crate::border::system::{Attributes, Chars, Line, List, Object, Setter, Text, Value};
+use crate::border::system::{Chars, Line, List, Object, Setter, Text, Typesetter};
 use loom_render::text::{
+    block_layout::{Backdrop, Block, Options},
     label::{
-        self,
-        walk::{self, LineSource, Measure, Room},
+        self, Wanted,
+        flow::{self, Flowed},
+        walk::{self, BALANCE, LineSource, Lines, Measure, Room},
     },
     letter_breaks,
     stack::Stacking,
@@ -17,6 +19,7 @@ const WINDOW: usize = 64;
 #[derive(Clone, Copy)]
 pub struct Ask {
     pub label: label::Ask,
+    pub first: isize,
     pub exact: bool,
     pub hard_breaks: bool,
     pub prose: bool,
@@ -26,23 +29,45 @@ pub struct Ask {
 #[derive(Clone, Copy, Default)]
 pub struct Found {
     pub width: f64,
+    pub turned_width: f64,
+    pub height: f64,
+    pub box_width: f64,
+    pub boxes: usize,
+    pub mark_at: isize,
+    pub wants_mark: bool,
+    pub mark_styled: bool,
     pub truncated: bool,
+    pub has_source: bool,
+    pub is_short: bool,
     pub stacking: Stacking,
 }
 
-pub struct Marks<'a> {
-    pub ellipsis: &'a Object<Chars>,
-    pub filler: &'a Object<Chars>,
-    pub attributes: &'a Object<Attributes>,
-    pub font: (&'a Object<Chars>, &'a Object<Value>),
-    pub styled: Option<(&'a Object<Chars>, &'a Object<Value>)>,
-    pub colours: Option<Colours<'a>>,
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Row {
+    pub location: isize,
+    pub length: isize,
+    pub x: f64,
+    pub y: f64,
+    pub boxed: bool,
 }
 
-pub struct Colours<'a> {
-    pub key: &'a Object<Chars>,
-    pub values: &'a Object<List>,
-    pub starts: &'a [isize],
+pub struct Known<'a> {
+    pub lines: &'a Object<List>,
+    pub spans: &'a [Wanted],
+}
+
+pub struct Given<'a> {
+    pub text: &'a Object<Text>,
+    pub setter: Setter<'a>,
+    pub filler: &'a Object<Chars>,
+    pub mark: Option<&'a Object<Line>>,
+    pub known: Option<Known<'a>>,
+}
+
+pub enum Stop {
+    Refused,
+    Mark { at: isize, styled: bool },
 }
 
 #[derive(Clone)]
@@ -74,103 +99,95 @@ impl Units {
 }
 
 struct Typeset<'a> {
-    text: &'a Object<Text>,
+    given: &'a Given<'a>,
     length: isize,
-    setter: Setter,
-    marks: &'a Marks<'a>,
-    held: Option<Object<Line>>,
+    first: isize,
+    offset: f64,
     units: Units,
     prose: bool,
-}
-
-fn whole(text: &Object<Chars>, attributes: &Object<Attributes>) -> Option<Object<Line>> {
-    Object::<Line>::new(&Object::<Text>::new(text, attributes)?)
+    made: Vec<Piece>,
 }
 
 impl Typeset<'_> {
-    fn piece(&self, start: isize, count: isize, offset: f64) -> Result<Piece, ()> {
+    fn piece(&mut self, start: isize, count: isize, offset: f64) -> Result<Piece, Stop> {
         let length = count.min(self.length - start);
-        let line = self.setter.line(start, length, offset).ok_or(())?;
-        Ok(Piece { line, start, length })
-    }
-
-    fn attributes(&self, at: isize, styled: bool) -> Option<Object<Attributes>> {
-        let marks = self.marks;
-        if let (Some((key, value)), true) = (&marks.styled, styled) {
-            return self.text.attributes(at)?.with(key, value);
-        }
-        let attributes = marks.attributes.with(marks.font.0, marks.font.1)?;
-        let Some(colours) = &marks.colours else { return Some(attributes) };
-        let run = colours.starts.partition_point(|&start| start <= at).saturating_sub(1);
-        attributes.with(colours.key, &colours.values.value(run)?)
+        let known = self.given.known.as_ref().and_then(|known| {
+            let at = known.spans.iter().position(|span| (span.start, span.length) == (start, length))?;
+            known.lines.line(at)
+        });
+        let line = known.or_else(|| self.given.setter.line(start - self.first, length, offset));
+        let piece = Piece { line: line.ok_or(Stop::Refused)?, start, length };
+        self.made.push(piece.clone());
+        Ok(piece)
     }
 }
 
 impl LineSource for Typeset<'_> {
     type Line = Piece;
-    type Stop = ();
+    type Stop = Stop;
 
     fn len(&self) -> isize {
         self.length
     }
 
-    fn suggested(&mut self, start: isize, width: f64) -> Result<isize, ()> {
+    fn suggested(&mut self, start: isize, width: f64) -> Result<isize, Stop> {
+        if start >= self.length {
+            return Ok(0);
+        }
+        let (first, setter) = (self.first, &self.given.setter);
         if self.prose {
-            let (units, text, setter) = (&mut self.units, self.text, &self.setter);
+            let (units, text) = (&mut self.units, self.given.text);
             let count = letter_breaks::length_of_line(
-                |at| units.at(text, at),
-                self.length,
-                start,
+                |at| units.at(text, at + first),
+                self.length - first,
+                start - first,
                 width,
-                || setter.suggest_cluster(start, width).unwrap_or_default(),
+                || setter.suggest_cluster(start - first, width).unwrap_or_default(),
             );
             if let Some(count) = count {
                 return Ok(count);
             }
         }
-        self.setter.suggest_line(start, width).ok_or(())
+        setter.suggest_line(start - first, width).ok_or(Stop::Refused)
     }
 
-    fn cluster_end(&mut self, start: isize, width: f64) -> Result<isize, ()> {
-        Ok(start + self.setter.suggest_cluster(start, width).ok_or(())?.max(1) - 1)
+    fn cluster_end(&mut self, start: isize, width: f64) -> Result<isize, Stop> {
+        let count = self.given.setter.suggest_cluster(start - self.first, width);
+        Ok(start + count.ok_or(Stop::Refused)?.max(1) - 1)
     }
 
     fn composed(&mut self, start: isize) -> isize {
-        self.text.composed_length(start).unwrap_or(self.length - start)
+        self.given.text.composed_length(start).unwrap_or(self.length - start)
     }
 
-    fn paragraph(&mut self, start: isize) -> Result<(isize, isize), ()> {
-        self.text.line_bounds(start).ok_or(())
+    fn paragraph(&mut self, start: isize) -> Result<(isize, isize), Stop> {
+        self.given.text.line_bounds(start).ok_or(Stop::Refused)
     }
 
-    fn line(&mut self, start: isize, count: isize) -> Result<Piece, ()> {
-        self.piece(start, count, LINE_OFFSET)
+    fn line(&mut self, start: isize, count: isize) -> Result<Piece, Stop> {
+        self.piece(start, count, self.offset)
     }
 
-    fn closing(&mut self, start: isize, count: isize) -> Result<Piece, ()> {
+    fn closing(&mut self, start: isize, count: isize) -> Result<Piece, Stop> {
         self.piece(start, count, 0.)
     }
 
-    fn mark(&mut self, at: isize, styled: bool) -> Result<f64, ()> {
-        let attributes = self.attributes(at, styled).ok_or(())?;
-        let mark = whole(self.marks.ellipsis, &attributes).ok_or(())?;
-        let width = mark.width();
-        self.held = Some(mark);
-        Ok(width)
+    fn mark(&mut self, at: isize, styled: bool) -> Result<f64, Stop> {
+        self.given.mark.map(Object::width).ok_or(Stop::Mark { at, styled })
     }
 
-    fn cut(&mut self, piece: &Piece, room: f64, truncation: u8) -> Result<Option<Piece>, ()> {
+    fn cut(&mut self, piece: &Piece, room: f64, truncation: u8) -> Result<Option<Piece>, Stop> {
         let kind = match truncation {
             1 => 2,
             2 => 0,
             _ => 1,
         };
-        let mark = self.held.as_ref().ok_or(())?;
+        let mark = self.given.mark.ok_or(Stop::Refused)?;
         Ok(piece.line.truncated(room, kind, mark).map(|line| Piece { line, ..*piece }))
     }
 
-    fn marked(&mut self) -> Result<Piece, ()> {
-        let line = self.held.clone().ok_or(())?;
+    fn marked(&mut self) -> Result<Piece, Stop> {
+        let line = self.given.mark.cloned().ok_or(Stop::Refused)?;
         Ok(Piece { line, start: 0, length: 0 })
     }
 
@@ -189,46 +206,119 @@ impl LineSource for Typeset<'_> {
         contents_end: isize,
         width: f64,
         mark: f64,
-    ) -> Result<Piece, ()> {
-        let overflow = self.text.attributes(contents_end).and_then(|held| held.with_kern(width));
-        let filler = Object::<Text>::new(self.marks.filler, &overflow.ok_or(())?).ok_or(())?;
-        let kept = self.text.prefix(contents_end).and_then(|kept| kept.followed_by(&filler));
-        let kept = kept.ok_or(())?;
-        let setter = Setter::new(&kept).ok_or(())?;
-        let paragraph = if contents_end > start {
-            setter.line(start, contents_end - start, 0.).ok_or(())?.width()
-        } else {
-            0.
-        };
-        let length = kept.len() - start;
-        let line = setter.line(start, length, 0.).ok_or(())?;
-        let held = self.held.as_ref().ok_or(())?;
-        let room = width.min((paragraph + mark).ceil());
-        let line = line.truncated(room, 1, held).unwrap_or_else(|| held.clone());
-        Ok(Piece { line, start, length })
+    ) -> Result<Piece, Stop> {
+        let (text, held) = (self.given.text, self.given.mark.ok_or(Stop::Refused)?);
+        let line = (|| {
+            let overflow = text.attributes(contents_end)?.with_kern(width)?;
+            let filler = Object::<Text>::new(self.given.filler, &overflow)?;
+            let kept = text.prefix(contents_end)?.followed_by(&filler)?;
+            let typesetter = Object::<Typesetter>::new(&kept)?;
+            let setter = Setter::of(&typesetter, kept.len());
+            let paragraph = if contents_end > start {
+                setter.line(start, contents_end - start, 0.)?.width()
+            } else {
+                0.
+            };
+            let length = kept.len() - start;
+            let room = width.min((paragraph + mark).ceil());
+            let line = setter.line(start, length, 0.)?.truncated(room, 1, held);
+            Some(Piece { line: line.unwrap_or_else(|| held.clone()), start, length })
+        })();
+        line.ok_or(Stop::Refused)
     }
 }
 
-pub fn stack(text: &Object<Text>, marks: &Marks, ask: Ask) -> Option<(Object<List>, Found)> {
+pub fn lay(
+    given: &Given,
+    ask: Ask,
+    options: Option<&Options>,
+    blocks: &[Block],
+    rows: &mut [Row],
+    boxes: &mut [Backdrop],
+) -> Option<(Object<List>, Found)> {
+    let label::Ask { width, cuts_only_when_text_remains: is_page, .. } = ask.label;
+    let length = given.text.len();
+    let has_room = if is_page || options.is_some() { !width.is_nan() } else { width > 0. && width.is_finite() };
+    if length <= 0 || !has_room || ask.first < 0 || ask.first > length {
+        return None;
+    }
+    let mut source = Typeset {
+        given,
+        length,
+        first: ask.first,
+        offset: if is_page || options.is_some_and(|options| options.quote) { 0. } else { LINE_OFFSET },
+        units: Units { held: [0; WINDOW], first: 0, count: 0 },
+        prose: ask.prose,
+        made: Vec::new(),
+    };
+    let laid = match options {
+        Some(options) => flowed(&mut source, ask.label, options, blocks, rows, boxes),
+        None => stacked(&mut source, ask),
+    };
+    let (lines, found) = match laid {
+        Ok(laid) => laid,
+        Err(Stop::Refused) => return None,
+        Err(Stop::Mark { at, styled }) => {
+            let found = Found { wants_mark: true, mark_at: at, mark_styled: styled, ..Found::default() };
+            (std::mem::take(&mut source.made), found)
+        }
+    };
+    Some((Object::<List>::of(lines.iter().map(|piece| &piece.line))?, found))
+}
+
+fn flowed(
+    source: &mut Typeset,
+    ask: label::Ask,
+    options: &Options,
+    blocks: &[Block],
+    rows: &mut [Row],
+    boxes: &mut [Backdrop],
+) -> Result<(Vec<Piece>, Found), Stop> {
+    let mut laid = Flowed::new(options, blocks);
+    flow::flow(source, options, blocks, ask.reserve, ask.truncation, &mut laid)?;
+    for (slot, row) in rows.iter_mut().zip(&laid.rows) {
+        let Piece { start, length, .. } = row.line;
+        *slot = Row { location: start, length, x: row.x, y: row.y, boxed: row.boxed };
+    }
+    boxes.iter_mut().zip(&laid.boxes).for_each(|(slot, found)| *slot = *found);
+    let is_short = rows.len() < laid.rows.len() || boxes.len() < laid.boxes.len();
+    let has_source = options.quote && laid.source.is_some();
+    let found = Found {
+        width: laid.flow.width,
+        turned_width: laid.flow.turned_width,
+        height: laid.flow.height,
+        box_width: laid.flow.box_width,
+        boxes: laid.boxes.len(),
+        truncated: laid.truncated,
+        has_source,
+        is_short,
+        ..Found::default()
+    };
+    Ok((laid.rows.into_iter().map(|row| row.line).chain(laid.source.filter(|_| has_source)).collect(), found))
+}
+
+fn stacked(source: &mut Typeset, ask: Ask) -> Result<(Vec<Piece>, Found), Stop> {
     let label::Ask { width, height, spacing, lift, stack, alignment, truncation, .. } = ask.label;
-    let length = text.len();
-    if length <= 0 || !width.is_finite() || width <= 0. {
-        return None;
-    }
-    let setter = Setter::new(text)?;
-    let units = Units { held: [0; WINDOW], first: 0, count: 0 };
-    let mut source = Typeset { text, length, setter, marks, held: None, units, prose: ask.prose };
     let stacking = stack.stacking(alignment, height, spacing, lift);
-    let room = Room { width, truncation, hard_breaks: ask.hard_breaks };
-    let mut lines = Vec::new();
-    let truncated = walk::stack(&mut source, stacking, room, &mut lines).ok()??;
-    if lines.is_empty() {
-        return None;
+    let balances = truncation == BALANCE;
+    let room = Room {
+        width: if balances && stacking.ends_at <= 0 { walk::balanced(source, width)? } else { width },
+        truncation: if balances { 0 } else { truncation },
+        hard_breaks: ask.hard_breaks,
+        start: ask.label.start,
+        done: ask.label.above,
+        indent: ask.label.indent,
+        cuts_only_when_text_remains: ask.label.cuts_only_when_text_remains,
+    };
+    let mut laid = Lines::default();
+    if !walk::stack(source, stacking, room, &mut laid)? || laid.lines.is_empty() {
+        return Err(Stop::Refused);
     }
-    let width = lines.iter().fold(0f64, |widest, piece| {
+    let widest = laid.lines.iter().fold(0f64, |widest, piece| {
         let ink = source.measure(piece).ink();
         widest.max(if ask.exact { ink } else { ink.ceil() })
     });
-    let list = Object::<List>::of(lines.iter().map(|piece| &piece.line))?;
-    Some((list, Found { width, truncated, stacking }))
+    let has_source = ask.label.cuts_only_when_text_remains && laid.source.is_some();
+    let found = Found { width: widest, truncated: laid.truncated, has_source, stacking, ..Found::default() };
+    Ok((laid.lines.into_iter().chain(laid.source.filter(|_| has_source)).collect(), found))
 }

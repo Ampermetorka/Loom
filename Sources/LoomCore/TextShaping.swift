@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -133,11 +134,43 @@ public struct LoomDecorationRun {
     }
 }
 
+public struct LoomParagraphFlow {
+    public struct Row {
+        public let line: LoomShapedLine
+        public let location: Int
+        public let length: Int
+        public let x: CGFloat
+        public let y: CGFloat
+        public let boxed: Bool
+
+        public init(line: LoomShapedLine, location: Int, length: Int, x: CGFloat, y: CGFloat, boxed: Bool) {
+            (self.line, self.location, self.length, self.x, self.y, self.boxed) = (line, location, length, x, y, boxed)
+        }
+    }
+
+    public let rows: [Row]
+    public let boxes: [LoomBlockBackdrop]
+    public let width: CGFloat
+    public let turnedWidth: CGFloat
+    public let height: CGFloat
+    public let boxWidth: CGFloat
+    public let truncated: Bool
+    package let spots: [LoomWantedSpot]
+
+    public init(rows: [Row], boxes: [LoomBlockBackdrop], width: CGFloat, turnedWidth: CGFloat, height: CGFloat,
+                boxWidth: CGFloat, truncated: Bool, spots: [LoomWantedSpot] = []) {
+        (self.rows, self.boxes, self.width, self.turnedWidth, self.height, self.boxWidth, self.truncated, self.spots) =
+            (rows, boxes, width, turnedWidth, height, boxWidth, truncated, spots)
+    }
+}
+
 public protocol LoomParagraphText {
     var length: Int { get }
     var firstFont: LoomFont? { get }
     func lineBreaker(offset: Double) -> LoomLineBreaking
     func ellipsis(font: LoomFont, color: LoomColor) -> LoomShapedLine
+    func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
+                      wants: [LoomLabelWant], mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow?
     func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor?
     func forEachDecorationRun(in range: NSRange, _ body: (NSRange, LoomDecorationRun) -> Void)
 }

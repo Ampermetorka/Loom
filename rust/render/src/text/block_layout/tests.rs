@@ -47,19 +47,19 @@ fn wrapped_header_merges_once_and_only_quotes_reset_the_break_inset() {
         let mut f = Flow::new(&o, &blocks);
         assert!(f.slot.opens);
         assert_eq!((f.slot.leading, f.slot.room, f.slot.baseline), (8., 72., 37.));
-        f.advance(&o, &blocks, 3, 12.5, false);
+        f.advance(&o, &blocks, 3, 12.5);
         assert!(f.changed && !f.merged && !f.slot.opens);
         assert_eq!((f.backdrop.y, f.backdrop.height, f.width), (3., 42., 60.));
         assert_eq!((f.slot.start, f.slot.baseline), (3, 53.));
-        f.advance(&o, &blocks, 3, 41.5, false);
+        f.advance(&o, &blocks, 3, 41.5);
         assert!(f.changed && f.merged);
         assert_eq!((f.backdrop.index, f.backdrop.start, f.backdrop.length), (0, 0, 3));
         assert_eq!((f.backdrop.y, f.backdrop.height, f.box_width), (3., 58., 70.));
         assert_eq!((f.slot.index, f.slot.leading, f.slot.baseline), (-1, 0., 75.));
         assert_eq!(f.slot.room, if quote { 100. } else { 72. });
-        f.advance(&o, &blocks, 3, 22., false);
+        f.advance(&o, &blocks, 3, 22.);
         if quote {
-            f.advance(&o, &blocks, 0, 0., false);
+            f.advance(&o, &blocks, 0, 0.);
         }
         assert!(f.done && !f.changed && !f.merged);
         assert_eq!((f.rows, f.width, f.height), (3, 70., 80.));
@@ -73,7 +73,7 @@ fn last_quote_fits_without_a_header_or_clips_with_its_backdrop() {
     let mut f = Flow::new(&o, &blocks);
     assert!(f.slot.fit && f.slot.skip_break);
     assert_eq!(f.slot.baseline, 17.);
-    f.advance(&o, &blocks, 1, 12.5, true);
+    f.advance(&o, &blocks, 1, 12.5);
     assert!(f.done && !f.changed);
     assert_eq!((f.backdrop.index, f.width, f.height), (-1, 41., 22.));
 
@@ -81,7 +81,7 @@ fn last_quote_fits_without_a_header_or_clips_with_its_backdrop() {
     let mut f = Flow::new(&clipped, &blocks);
     assert!(!f.slot.fit && !f.slot.skip_break);
     assert_eq!(f.slot.baseline, 37.);
-    f.advance(&clipped, &blocks, 3, 12.5, false);
+    f.advance(&clipped, &blocks, 3, 12.5);
     assert!(f.done && f.changed && f.truncated);
     assert_eq!((f.backdrop.index, f.width, f.height), (0, 60., 40.));
 }
@@ -89,13 +89,11 @@ fn last_quote_fits_without_a_header_or_clips_with_its_backdrop() {
 #[test]
 fn paragraph_cutout_shifts_the_last_line_but_rtl_omits_its_extra_width() {
     let o = Options { limit: 1, has_cut: true, leading_cut: true, cut_width: 15., cut_height: 20., ..options(false) };
-    for rtl in [false, true] {
-        let mut f = Flow::new(&o, &[]);
-        assert_eq!((f.slot.leading, f.slot.room, f.slot.extra), (15., 85., 15.));
-        f.advance(&o, &[], 1, 34.5, rtl);
-        assert!(f.done);
-        assert_eq!((f.width, f.flush), if rtl { (35., 1.) } else { (50., 0.) });
-    }
+    let mut f = Flow::new(&o, &[]);
+    assert_eq!((f.slot.leading, f.slot.room, f.slot.extra), (15., 85., 15.));
+    f.advance(&o, &[], 1, 34.5);
+    assert!(f.done);
+    assert_eq!((f.width, f.turned_width), (50., 35.));
 }
 
 #[test]
@@ -104,9 +102,9 @@ fn a_line_starting_in_a_gap_and_reaching_a_header() {
     for quote in [false, true] {
         let o = options(quote);
         let mut f = Flow::new(&o, &blocks);
-        f.advance(&o, &blocks, 3, 30., false);
+        f.advance(&o, &blocks, 3, 30.);
         assert_eq!(f.slot.index, -1);
-        f.advance(&o, &blocks, 3, 30., false);
+        f.advance(&o, &blocks, 3, 30.);
         assert_eq!(f.backdrop.index, 1);
         assert_eq!(f.backdrop.height, if quote { 42. } else { 22. });
     }

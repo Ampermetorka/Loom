@@ -5,84 +5,70 @@ struct LoomParagraphShaper {
     private typealias Shape = LoomParagraphShape
 
     private let paragraph: LoomParagraph
-    private let breaker: LoomLineBreaking
     private let options: LoomParagraphOptions
     private let width: CGFloat
     private let font: LoomFont
-    private var layout: BlockLayout
-    private var cursor: Int { layout.flow.slot.start }
+    private let config: LoomBlockOptions
+    private let height: CGFloat
     private var decorations = LoomParagraphDecorations()
     private var result: Shape
 
     init(paragraph: LoomParagraph, width: CGFloat, font: LoomFont, options: LoomParagraphOptions) {
         self.paragraph = paragraph
-        breaker = paragraph.shaped.lineBreaker(offset: 100)
         self.options = options
         self.width = width
         self.font = font
-        let height = LoomTextBaseline.lineHeight(font)
+        height = LoomTextBaseline.lineHeight(font)
         let spacing = options.lineSpacing ?? LoomTextBaseline.spacing(lineHeight: height)
         let lift = LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)
         let cut = options.cutouts.topLeading ?? options.cutouts.topTrailing
-        let config = LoomBlockOptions(length: paragraph.label.length, limit: options.lineLimit ?? 0, width: width,
-                                      lineHeight: height, spacing: spacing, lift: lift, offset: options.baselineOffset,
-                                      flush: options.penFlush, cutWidth: Double(cut?.width ?? 0), cutHeight: Double(cut?.height ?? 0),
-                                      leadingCut: options.cutouts.topLeading != nil, hasCut: cut != nil, quote: false,
-                                      clips: false, textView: options.rules == .textView)
-        layout = BlockLayout(paragraph.blocks.items, options: config)
+        config = LoomBlockOptions(length: paragraph.label.length, limit: options.lineLimit ?? 0, width: width,
+                                  lineHeight: height, spacing: spacing, lift: lift, offset: options.baselineOffset,
+                                  cutWidth: Double(cut?.width ?? 0), cutHeight: Double(cut?.height ?? 0),
+                                  leadingCut: options.cutouts.topLeading != nil, hasCut: cut != nil, quote: false,
+                                  clips: false, textView: options.rules == .textView)
         result = Shape(options: options)
         result.lineHeight = height
     }
 
     mutating func shape() -> LoomParagraphShape {
-        while !layout.flow.done { appendLine() }
-        result.size = CGSize(width: layout.flow.width, height: layout.flow.height)
-        result.blocks = layout.backgrounds
-        result.embeddedItems = decorations.place(in: result)
-        result.decorations = decorations.items
+        var ask = LoomLabelAsk()
+        (ask.length, ask.width, ask.reserve) = (-1, Double(width), Double(options.cutouts.bottomTrailing?.width ?? 0))
+        ask.truncation = options.truncation == .middle ? 1 : options.truncation == .start ? 2 : 0
+        if let laid = paragraph.shaped.layParagraph(ask: ask, options: config, blocks: paragraph.blocks.items, wants: [], mark: { at in
+            paragraph.label.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: at))
+        }) {
+            result.truncated = laid.truncated
+            let limit = options.lineLimit ?? 0
+            for (index, row) in laid.rows.enumerated() {
+                let isLastAllowed = limit > 0 && index == limit - 1
+                let range = isLastAllowed ? sourceRange(of: row.line) : NSRange(location: row.location, length: row.length)
+                let rtl = LoomTextDirection.isRightToLeftLine(index, lineLimit: options.lineLimit, starts: row.line.startsRightToLeft, contains: row.line.containsRightToLeft)
+                let flush = rtl && (options.penFlush == 0 || options.penFlush == 1) ? 1 - options.penFlush : options.penFlush
+                let frame = CGRect(x: row.x, y: row.y, width: ceil(row.line.metrics.inkWidth), height: result.lineHeight)
+                let shaped = Shape.Line(line: row.line, range: range, frame: frame, flush: flush,
+                                        isLastAllowedLine: isLastAllowed, isRightToLeft: rtl, startsInBlock: row.boxed)
+                if paragraph.hasDecorations {
+                    decorations.append(shaped, at: index, start: row.location, isTruncated: result.truncated,
+                                       paragraph: paragraph, font: font)
+                }
+                result.lines.append(shaped)
+            }
+            let lastLineIsRTL = result.lines.last.map { $0.isLastAllowedLine && $0.isRightToLeft } ?? false
+            result.size = CGSize(width: lastLineIsRTL ? laid.turnedWidth : laid.width, height: laid.height)
+            result.blocks = laid.boxes.map {
+                Shape.Block(index: $0.index, firstLine: NSRange(location: $0.start, length: $0.length),
+                            frame: CGRect(x: 0, y: $0.y, width: laid.boxWidth, height: $0.height))
+            }
+            result.embeddedItems = decorations.place(in: result)
+            result.decorations = decorations.items
+        }
         if options.fillsWidth { result.size.width = max(result.size.width, width) }
         return result
     }
 
-    private mutating func appendLine() {
-        let slot = layout.flow.slot
-        let count = slot.skipBreak ? 1 : breaker.suggestedCount(at: cursor, width: slot.room)
-        guard count > 0 else {
-            layout.advance(count)
-            return
-        }
-        let line = slot.fit ? lastLine(in: slot) : breaker.line(at: cursor, count: count, offset: nil)
-        let range = slot.fit ? sourceRange(of: line) : NSRange(location: cursor, length: count)
-        let rtl = LoomTextDirection.isRightToLeftLine(result.lines.count, lineLimit: options.lineLimit, starts: line.startsRightToLeft, contains: line.containsRightToLeft)
-        layout.advance(count, width: line.metrics.inkWidth, rtl: rtl)
-        let frame = CGRect(x: slot.leading, y: slot.baseline, width: layout.flow.lineWidth, height: result.lineHeight)
-        let shaped = Shape.Line(line: line, range: range, frame: frame, flush: layout.flow.flush,
-                                isLastAllowedLine: slot.fit, isRightToLeft: rtl, startsInBlock: slot.index >= 0)
-        if paragraph.hasDecorations {
-            decorations.append(shaped, at: result.lines.count, start: slot.start, isTruncated: result.truncated,
-                               paragraph: paragraph, font: font)
-        }
-        result.lines.append(shaped)
-    }
-
-    private mutating func lastLine(in slot: LoomBlockSlot) -> LoomShapedLine {
-        let reserve = options.cutouts.bottomTrailing?.width ?? 0
-        func ellipsis() -> LoomShapedLine {
-            paragraph.label.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: truncationIndex(in: slot)))
-        }
-        let fitted = breaker.paragraphEndLine(from: cursor, maxWidth: width - reserve, truncation: options.truncation, token: ellipsis).map { (line: $0, truncated: true) }
-            ?? breaker.truncated(breaker.rest(at: cursor, offset: 0), maxWidth: width, reserve: reserve, truncation: options.truncation, token: ellipsis)
-        if fitted.truncated { result.truncated = true }
-        return fitted.line
-    }
-
     private func sourceRange(of line: LoomShapedLine) -> NSRange {
         NSIntersectionRange(line.characterRange, NSRange(location: 0, length: paragraph.label.length))
-    }
-
-    private func truncationIndex(in slot: LoomBlockSlot) -> Int {
-        guard slot.room > 0 else { return cursor }
-        return breaker.clusterEnd(at: cursor, width: slot.room)
     }
 
     private func visibleColor(near index: Int) -> LoomColor {

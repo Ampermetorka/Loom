@@ -123,6 +123,12 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
         start = next
     }
 
+    public mutating func append(_ laid: [Line], truncated: Bool, source: Line?) {
+        for line in laid { append(line, lineWidth: line.flowWidth, isIndented: lines.isEmpty) }
+        if truncated { self.truncated = true }
+        if let source { truncationSource = source }
+    }
+
     public mutating func wrap<Breaker: LoomFlowBreaking>(_ breaker: Breaker, breakWidth: CGFloat, limit: Int = .max, clips: Bool = false,
                                                          fit: (_ start: Int, _ count: Int, _ width: CGFloat) -> (line: Line, source: Line)) where Breaker.Line == Line {
         while start < breaker.length {

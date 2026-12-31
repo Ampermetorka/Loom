@@ -57,7 +57,7 @@ pub(in crate::text::label) fn with(
     let label = held(text);
     let mut mark: Marker = ellipsis;
     loop {
-        let mut source = Clusters { label: &label, mark: &mut mark, held: None };
+        let mut source = Clusters { label: &label, mark: &mut mark, held: None, draws: true };
         match run(&mut source) {
             Ok(()) => return,
             Err(Missing::Letters(wanted)) => {
@@ -71,7 +71,7 @@ pub(in crate::text::label) fn with(
     }
 }
 
-fn shown<S: FlowSource>(source: &S, lines: &[S::Line]) -> Vec<(isize, isize, f64)> {
+fn shown<S: LineSource>(source: &S, lines: &[S::Line]) -> Vec<(isize, isize, f64)> {
     lines
         .iter()
         .map(|line| {
@@ -106,7 +106,7 @@ fn wrapped<S: LineSource>(
     Ok(laid)
 }
 
-fn flowed<S: FlowSource>(
+fn flowed<S: LineSource>(
     source: &mut S,
     options: &Options,
     blocks: &[Block],
@@ -243,16 +243,6 @@ fn a_paragraph_cuts_its_last_allowed_line_within_the_reserved_room() {
         let cut = flowed(source, &options(15, 1, 75., false), &[], 30.)?;
         assert_eq!((cut.rows.len(), cut.truncated), (1, true));
         assert_eq!((cut.rows[0].line.row.cut, cut.rows[0].line.row.width), (true, 40.));
-        Ok(())
-    });
-}
-
-#[test]
-fn a_paragraph_reads_each_line_by_its_first_letter_and_the_last_by_all_of_them() {
-    with("aa AB cc", |source| {
-        assert!(flowed(source, &options(8, 1, 200., false), &[], 0.)?.rows[0].rtl);
-        assert!(!flowed(source, &options(8, 0, 200., false), &[], 0.)?.rows[0].rtl);
-        assert!(!flowed(source, &options(8, 1, 200., true), &[], 0.)?.rows[0].rtl);
         Ok(())
     });
 }

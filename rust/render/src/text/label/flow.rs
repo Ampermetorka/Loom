@@ -1,17 +1,11 @@
 use super::walk::LineSource;
 use crate::text::block_layout::{Backdrop, Block, Flow, Options};
 
-pub trait FlowSource: LineSource {
-    fn direction(&self, line: &Self::Line) -> [bool; 2];
-}
-
 #[derive(Clone)]
 pub struct Row<L> {
     pub line: L,
     pub x: f64,
     pub y: f64,
-    pub flush: f64,
-    pub rtl: bool,
     pub boxed: bool,
     pub marked: bool,
 }
@@ -37,7 +31,7 @@ struct Last<L> {
     marked: bool,
 }
 
-pub fn flow<S: FlowSource>(
+pub fn flow<S: LineSource>(
     source: &mut S,
     options: &Options,
     blocks: &[Block],
@@ -49,7 +43,7 @@ pub fn flow<S: FlowSource>(
         let slot = out.flow.slot;
         let count = if slot.skip_break { 1 } else { source.suggested(slot.start, slot.room)? };
         if count <= 0 {
-            advance(out, options, blocks, count, 0., false);
+            advance(out, options, blocks, count, 0.);
             break;
         }
         let last = if slot.fit {
@@ -62,17 +56,12 @@ pub fn flow<S: FlowSource>(
             let line = source.line(slot.start, count)?;
             Last { line, truncated: false, marked: false }
         };
-        let [starts, contains] = source.direction(&last.line);
-        let ends = options.limit == out.rows.len() as isize + 1;
-        let rtl = !options.quote && if ends { contains } else { starts };
         let width = source.measure(&last.line).ink();
-        advance(out, options, blocks, count, width, rtl);
+        advance(out, options, blocks, count, width);
         out.rows.push(Row {
             line: last.line,
             x: slot.leading,
             y: slot.baseline,
-            flush: out.flow.flush,
-            rtl,
             boxed: slot.index >= 0,
             marked: last.marked,
         });
@@ -81,7 +70,7 @@ pub fn flow<S: FlowSource>(
     Ok(())
 }
 
-fn last<S: FlowSource>(
+fn last<S: LineSource>(
     source: &mut S,
     rest: &S::Line,
     options: &Options,
@@ -126,23 +115,13 @@ fn advance<L>(
     blocks: &[Block],
     count: isize,
     width: f64,
-    rtl: bool,
 ) {
-    out.flow.advance(options, blocks, count, width, rtl);
+    out.flow.advance(options, blocks, count, width);
     if out.flow.merged {
         out.boxes.pop();
     }
     if out.flow.changed {
         out.boxes.push(out.flow.backdrop);
-    }
-}
-
-impl<'a, F> FlowSource for super::Clusters<'_, 'a, F>
-where
-    F: FnMut(isize, bool) -> Result<super::Mark<'a>, super::Missing>,
-{
-    fn direction(&self, line: &super::Line) -> [bool; 2] {
-        [line.row.starts_rtl, line.row.contains_rtl]
     }
 }
 

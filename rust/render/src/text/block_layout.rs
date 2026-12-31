@@ -65,7 +65,6 @@ pub struct Options {
     pub spacing: f64,
     pub lift: f64,
     pub offset: f64,
-    pub flush: f64,
     pub cut_width: f64,
     pub cut_height: f64,
     pub leading_cut: bool,
@@ -108,11 +107,11 @@ pub struct Flow {
     pub backdrop: Backdrop,
     pub rows: isize,
     pub width: f64,
+    pub turned_width: f64,
     pub height: f64,
     pub inset: f64,
     pub box_width: f64,
     pub line_width: f64,
-    pub flush: f64,
     pub ordered: bool,
     pub changed: bool,
     pub merged: bool,
@@ -196,7 +195,7 @@ impl Flow {
         self.done = true;
     }
 
-    pub fn advance(&mut self, o: &Options, items: &[Block], count: isize, width: f64, rtl: bool) {
+    pub fn advance(&mut self, o: &Options, items: &[Block], count: isize, width: f64) {
         self.changed = false;
         self.merged = false;
         if self.done {
@@ -208,9 +207,9 @@ impl Flow {
         }
         let slot = self.slot;
         self.line_width = width.ceil();
-        self.flush = if rtl && (o.flush == 0. || o.flush == 1.) { 1. - o.flush } else { o.flush };
-        let extra = if !o.quote && slot.fit && rtl { 0. } else { slot.extra };
-        self.width = self.width.max(self.line_width + extra).max(slot.minimum);
+        let turned = if !o.quote && slot.fit { 0. } else { slot.extra };
+        self.turned_width = self.width.max(self.line_width + turned).max(slot.minimum);
+        self.width = self.width.max(self.line_width + slot.extra).max(slot.minimum);
         if self.rows > 0 {
             self.height += o.spacing;
         }
