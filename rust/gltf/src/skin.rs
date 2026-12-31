@@ -70,13 +70,10 @@ fn translation(m: &Matrix, sign: f32) -> Matrix {
     result
 }
 fn close(a: &Matrix, b: &Matrix) -> bool {
-    let mut difference = 0f32;
-    let mut magnitude = 0f32;
-    for (x, y) in a.iter().flatten().zip(b.iter().flatten()) {
-        difference = difference.max((x - y).abs());
-        magnitude = magnitude.max(x.abs())
-    }
-    difference <= 1e-4 * (1. + magnitude)
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .all(|(x, y)| (x - y).abs() <= 1e-4 * (1. + x.abs().max(y.abs())))
 }
 impl Skeleton {
     pub fn new(
@@ -324,6 +321,48 @@ pub(super) struct Weights {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_joint_translation_does_not_hide_a_different_bind_scale() {
+        use crate::checks::{CORNERS, floats, model};
+        use crate::testing::{Writer, payload};
+
+        let mut w = Writer::default();
+        w.bounded(&CORNERS, "VEC3");
+        w.typed(&[0; 12], 5121, 12, "VEC4", "");
+        w.floats(&[1., 0., 0., 0.].repeat(3), "VEC4");
+        w.meshes.push(
+            r#"{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}"#.into(),
+        );
+        w.nodes.push(r#"{"translation":[0,10000,0]}"#.into());
+        let mut skins = Vec::new();
+        for (i, scale) in [1., 2., 2.].into_iter().enumerate() {
+            let mut bind = IDENTITY;
+            bind[0][0] = scale;
+            bind[3][1] = -10000.;
+            let accessor = w.floats(bind.as_flattened(), "MAT4");
+            skins.push(format!(
+                r#"{{"joints":[0],"inverseBindMatrices":{accessor}}}"#
+            ));
+            w.nodes.push(format!(r#"{{"mesh":0,"skin":{i}}}"#));
+        }
+        w.extra.push(format!(r#""skins":[{}]"#, skins.join(",")));
+        w.scene_nodes = vec![0, 1, 2, 3];
+        let bytes = payload(&w.glb()).unwrap();
+        let model = model(&bytes);
+        let scales: Vec<_> = model
+            .joints()
+            .iter()
+            .map(|j| floats(j.transform)[10])
+            .collect();
+        assert_eq!(scales, [1., 2.]);
+        let indices: Vec<_> = model
+            .meshes()
+            .iter()
+            .map(|m| m.joint_indices[0][0])
+            .collect();
+        assert_eq!(indices, [0, 1, 1]);
+    }
 
     #[test]
     fn a_flat_node_without_translation_binds_to_identity() {
