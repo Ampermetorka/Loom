@@ -237,33 +237,3 @@ impl Samples {
 #[cfg(test)]
 #[path = "sample_tests.rs"]
 mod runtime_render_tests;
-
-use safer_ffi::{layout::Opaque, prelude::*};
-
-#[ffi_export]
-pub fn loom_samples_open() -> repr_c::Box<Opaque<Samples>> {
-    Box::new(Samples::default()).into()
-}
-
-#[ffi_export]
-pub fn loom_samples_close(_cache: repr_c::Box<Opaque<Samples>>) {}
-
-#[ffi_export]
-pub fn loom_samples_begin(cache: &mut Opaque<Samples>) {
-    cache.begin_frame();
-}
-
-#[ffi_export]
-pub fn loom_samples_discard(cache: &mut Opaque<Samples>, id: u32) {
-    cache.discard(id);
-}
-
-#[ffi_export]
-pub fn loom_samples_get(cache: &mut Opaque<Samples>, id: u32, nearest: bool, w: f64, h: f64, ticket: u64) -> u32 {
-    let sampling = if nearest { Sampling::Nearest } else { Sampling::Trilinear };
-    if ticket == 0 {
-        cache.picture(id, sampling, [w, h])
-    } else {
-        cache.registered(id, ticket, sampling, [w, h])
-    }
-}

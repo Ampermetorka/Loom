@@ -6,7 +6,6 @@ use super::super::{
 };
 use super::{Decoded, Draw, Job, Media, Pixmap, STORE, frame, playback_tick, prepare, submit, unit_opacity};
 use gpui::RenderImage;
-use safer_ffi::prelude::*;
 use std::sync::Arc;
 
 pub(super) struct Soft {
@@ -95,7 +94,6 @@ pub(super) fn reduced(image: &RenderImage, size: (u32, u32)) -> Option<Pixmap> {
     Pixmap::from_bgra(width, height, small)
 }
 
-#[ffi_export]
 pub fn loom_image_blur(
     id: u32,
     time: f64,

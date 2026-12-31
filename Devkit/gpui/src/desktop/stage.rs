@@ -1569,7 +1569,6 @@ pub fn loom_gradient_stop(at: f32, color: u32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_blend(mode: u32, linear: bool) {
     stage(|s| s.blend = Blend::new(mode, linear));
 }
@@ -1634,7 +1633,6 @@ pub fn loom_group_end(kind: u32, opacity: f32) -> bool {
     })
 }
 
-#[ffi_export]
 pub fn loom_specks(specks: c_slice::Ref<'_, LoomSpeck>) {
     stage(|s| {
         let Some(clip) = s.visible_clip(None) else { return };
@@ -1768,13 +1766,11 @@ pub fn loom_path_dash(length: f32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_trace(verbs: c_slice::Ref<'_, u8>, points: c_slice::Ref<'_, f32>, place: LoomPathPlace) {
     stage(|s| s.trace(&verbs, &points, place));
 }
 
 #[cfg(feature = "desktop")]
-#[ffi_export]
 pub fn loom_path_cut(
     verbs: c_slice::Ref<'_, u8>, points: c_slice::Ref<'_, f32>, dash: c_slice::Ref<'_, f64>,
     verb: usize, count: usize, point: usize, start: f64, end: f64, phase: f64, scale: f64, place: LoomPathPlace,
@@ -2098,7 +2094,6 @@ pub fn loom_path_stroke(color: u32, width: f32, cap: u32, join: u32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_name(name: u64) {
     stage(|s| s.name = Some(name));
 }
@@ -2108,7 +2103,6 @@ fn path_kept() -> u64 {
     stage(|s| s.kept)
 }
 
-#[ffi_export]
 pub fn loom_path_again(kept: u64, color: u32) -> bool {
     stage(|s| {
         let Some(clip) = s.visible_clip(None) else {

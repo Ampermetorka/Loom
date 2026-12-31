@@ -20,13 +20,6 @@ enum CheckKinds {
     static let all: [any CheckKind.Type] = [RowsJump.self, PictureFlashes.self, NeedlessDrawing.self]
 }
 
-struct CheckWork {
-    var evaluations = 0
-    var layouts = 0
-    var shapings = 0
-    var paints = 0
-}
-
 struct CheckItem {
     let element: Element
     let name: String
@@ -35,7 +28,6 @@ struct CheckItem {
     let size: CGSize
     let parent: Int?
     let scrollers: [ObjectIdentifier]
-    var work: CheckWork?
 }
 
 struct CheckPicture {
@@ -49,7 +41,6 @@ struct CheckFrame {
         var scrolled: [ObjectIdentifier: CGPoint] = [:]
         var resized = false
         var animating = false
-        var state = false
         var rows = false
     }
 

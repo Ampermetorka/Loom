@@ -295,7 +295,6 @@ enum ScreenCheck {
                 return
             }
             changed.animating = time < animated + Self.frameTime
-            changed.state = screen.runtime.changeCount != changes
             changed.rows = rowsChanged()
             let seen = CheckFrame(data: data, step: step, index: index, items: items(), changed: changed, screen: screen)
             views = seen.items.count

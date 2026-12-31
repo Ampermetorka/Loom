@@ -294,7 +294,6 @@ impl Drawings {
     }
 }
 
-#[ffi_export]
 pub fn loom_drawing_begin(width: u32, height: u32) -> bool {
     stage(|s| {
         s.drawings.open = Drawing::new(width, height);
@@ -310,17 +309,14 @@ fn drawing(body: impl FnOnce(&mut Drawing)) {
     });
 }
 
-#[ffi_export]
 pub fn loom_drawing_place(matrix: LoomMatrix) {
     drawing(|open| open.matrix = matrix.into());
 }
 
-#[ffi_export]
 pub fn loom_drawing_shade(shade: LoomShade) {
     drawing(|open| open.shade = Some(shade));
 }
 
-#[ffi_export]
 pub fn loom_drawing_clip(even_odd: bool) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
@@ -331,27 +327,22 @@ pub fn loom_drawing_clip(even_odd: bool) {
     });
 }
 
-#[ffi_export]
 pub fn loom_drawing_open_group(opacity: f32, clipped: bool) {
     drawing(|open| open.open(opacity, clipped));
 }
 
-#[ffi_export]
 pub fn loom_drawing_close_group() {
     drawing(Drawing::close);
 }
 
-#[ffi_export]
 pub fn loom_drawing_group_read(area: LoomDrawingArea, mut bgra: c_slice::Mut<'_, u8>) -> bool {
     stage(|s| s.drawings.open.as_mut().is_some_and(|open| open.move_group(area, &mut bgra, false)))
 }
 
-#[ffi_export]
 pub fn loom_drawing_group_write(area: LoomDrawingArea, mut bgra: c_slice::Mut<'_, u8>) -> bool {
     stage(|s| s.drawings.open.as_mut().is_some_and(|open| open.move_group(area, &mut bgra, true)))
 }
 
-#[ffi_export]
 pub fn loom_drawing_fill(color: u32, even_odd: bool) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
@@ -367,7 +358,6 @@ pub fn loom_drawing_fill(color: u32, even_odd: bool) {
     });
 }
 
-#[ffi_export]
 pub fn loom_drawing_stroke(color: u32, stroke: LoomStroke) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
@@ -385,7 +375,6 @@ pub fn loom_drawing_stroke(color: u32, stroke: LoomStroke) {
     });
 }
 
-#[ffi_export]
 pub fn loom_drawing_end(key: u64, tint: u32) -> bool {
     stage(|s| {
         let Some(whole) = s.drawings.open.take().and_then(|open| open.finish(tint)) else { return false };
@@ -394,7 +383,6 @@ pub fn loom_drawing_end(key: u64, tint: u32) -> bool {
     })
 }
 
-#[ffi_export]
 pub fn loom_drawing_paint(
     key: u64,
     x: f32,

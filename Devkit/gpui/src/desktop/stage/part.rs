@@ -1,7 +1,6 @@
 use super::{arc::Arc, Frame, Item, Scene, Shape, Stage, Stop, layer::{self, Round}, stage};
 use crate::desktop::{frame_log, window::{ask, due, loom_host_refresh, staged_at}};
 use gpui::{Bounds, Pixels};
-use safer_ffi::prelude::*;
 use std::{
     iter,
     mem::{replace, take},
@@ -1219,14 +1218,12 @@ impl Scene {
     }
 }
 
-#[ffi_export]
 pub fn loom_part_begin() {
     stage(|s| {
         s.parts.open = s.can_play().then_some(s.frame.items.len());
     });
 }
 
-#[ffi_export]
 pub fn loom_part_end(wait: f64, draw: extern "C" fn(u32, f64) -> f64) -> u32 {
     stage(|s| {
         let clip = s.clips.last().copied().filter(|clip| (0. ..f64::INFINITY).contains(&wait) && !clip.is_empty());

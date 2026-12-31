@@ -2447,12 +2447,10 @@ pub fn loom_turn_begin() -> bool {
     true
 }
 
-#[ffi_export]
 pub fn loom_turn_clip(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32) {
     stage(|s| s.layers.clips.push((rect(x, y, w, h), sides(&corners(a, b, c, d)))));
 }
 
-#[ffi_export]
 pub fn loom_turn_depth(p: f32, q: f32, r: f32) {
     stage(|s| s.layers.depth = Some([p, q, r]));
 }
