@@ -12,6 +12,15 @@ extern "C" fn changed() {}
 
 extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
     ASKED.lock().unwrap().push(kind);
+    if kind == 13 {
+        let mut name = vec![0; length];
+        assert!(loom_bridge::loom_bridge_read(request, name.as_mut_ptr(), length));
+        if name.get(4..) == Some(b"photo") {
+            let packet = [b"LPI1".to_vec(), list(&[num(37.), num(18.)])].concat();
+            assert!(loom_bridge::loom_page_answer(request, packet.as_ptr(), packet.len()));
+        }
+        return;
+    }
     answer(page, kind, request, length);
 }
 
@@ -78,6 +87,8 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
         asked_texts()
     };
     for content in [
+        r#"Text(spans: [["text": "x", "image": "photo"], ["text": " and words"]])"#,
+        r#"Text { Span("🙂").emoji("photo") }"#,
         r#"Text("Plain words").font(.title)"#,
         r#"Text("**Bold** and `code`").markdown()"#,
         r#"Text(spans: [["text": "a link", "link": "x"], ["text": "quoted", "quote": ["id": "q"]], ["text": "hidden", "spoiler": true]])"#,
@@ -88,11 +99,32 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
     }
     for content in [
         r#"Text("").secretText("word")"#,
-        r#"Text(spans: [["text": "x", "image": "photo"], ["text": " and words"]])"#,
         r#"Text(spans: [["text": "x", "host": "caption", "gen": 1]])"#,
     ] {
         assert!(open(content) > 0, "{content}");
     }
+}
+
+#[test]
+fn pictures_use_their_width_but_emoji_and_missing_images_keep_the_placeholder() {
+    let _guard = exclusive();
+    let page = opened(r#"VStack(alignment: .leading) {
+        Text { Span("x").image("photo") }
+        Text { Span("x").image("missing") }
+        Text { Span("x").emoji("photo") }
+        Text("x")
+    }"#, vec![0]);
+    let labels = places(&page);
+    assert_eq!(labels[0][2], 37.);
+    assert!(labels[3][2] > 0. && labels[3][2] < 37.);
+    assert_eq!(labels[1][2..], labels[3][2..]);
+    assert_eq!(labels[2][2..], labels[3][2..]);
+    assert_eq!(ASKED.lock().unwrap().iter().filter(|&&kind| kind == 13).count(), 4);
+    assert_eq!(asked_texts(), 0);
+    let emoji = opened(r#"VStack { Text { Span("x").emoji("photo") } }"#, vec![0]);
+    assert_eq!(places(&emoji)[0][2..], labels[3][2..]);
+    assert!(!ASKED.lock().unwrap().contains(&13));
+    assert_eq!(asked_texts(), 0);
 }
 
 #[test]

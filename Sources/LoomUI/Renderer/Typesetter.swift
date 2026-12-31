@@ -513,7 +513,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     private var frame = 0
     private var surfaceSession = loom_image_session()
     var needsSweep: Bool { !waiting.isEmpty || !secrets.isEmpty || surfaceSession != loom_image_session() }
-    private var waiting: [ObjectIdentifier: (element: Element, images: Set<String>)] = [:]
+    private var waiting: [ObjectIdentifier?: (element: Element?, images: Set<String>)] = [:]
 
     public init(palette: Palette, images: Images) {
         (self.palette, self.images) = (palette, images)
@@ -538,7 +538,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
             pieces[key] = nil
         }
         for (key, (element, names)) in waiting where !names.allSatisfy(images.loading) {
-            element.invalidateLayout()
+            element?.invalidateLayout()
             waiting[key] = nil
             imageRevision &+= 1
         }
@@ -879,9 +879,9 @@ public final class Typesetter: LoomHostLinkMeasurer {
         return (height - line.height) / 2 + line.baseline
     }
 
-    private func size(_ image: String, for element: Element?) -> CGSize? {
+    func size(_ image: String, for element: Element?) -> CGSize? {
         if let size = images.size(image) { return size }
-        if let element, images.loading(image) { waiting[ObjectIdentifier(element), default: (element, [])].images.insert(image) }
+        if images.loading(image) { waiting[element.map(ObjectIdentifier.init), default: (element, [])].images.insert(image) }
         return nil
     }
 

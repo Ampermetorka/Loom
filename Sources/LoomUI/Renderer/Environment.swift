@@ -42,7 +42,6 @@ public final class Environment: LoomEnvironment {
     public var strings: [String: String] = [:]
     var fallback: LoomEnvironment?
     weak var type: Typesetter?
-    var sizes: (String) -> CGSize? = { _ in nil }
     var symbols: (String) -> Bool = { _ in false }
 
     public init(_ file: URL?) throws {
@@ -106,7 +105,7 @@ public final class Environment: LoomEnvironment {
         return template.flatMap { LoomText.fill($0, args.map(\.text)) }
     }
 
-    public func imageSize(_ name: String) -> CGSize? { sizes(name) }
+    public func imageSize(_ name: String) -> CGSize? { type?.size(name, for: nil) }
 
     public func drawsSymbol(_ name: String) -> Bool? { symbols(name) }
 

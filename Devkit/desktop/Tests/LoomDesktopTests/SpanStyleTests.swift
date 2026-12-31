@@ -60,7 +60,9 @@ final class SpanStyleTests: DesktopTextTestCase {
             screen.frame(CGSize(width: 300, height: 100), scale: 1, time: 0)
             var found: Element?
             screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { found = $0 } } }
-            return screen.type.measureText(try XCTUnwrap(found), maxWidth: .infinity).width
+            let label = try XCTUnwrap(found), width = screen.type.measureText(label, maxWidth: .infinity).width
+            XCTAssertEqual(label.frame.width, width, accuracy: 1)
+            return width
         }
         for (placeholder, look) in [("🙂", ""), ("🤡", ".fontSize(24)"), ("👩‍👩‍👧", ".fontSize(9)"), ("#", ".fontWeight(.bold)"), ("🙂", ".kerning(3)")] {
             let plain = try width("Span(\"a\"); Span(\"\(placeholder)\")\(look); Span(\" b\")")

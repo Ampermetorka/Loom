@@ -223,7 +223,7 @@ pub struct PageText {
     pub baseline: f64,
 }
 
-pub type PageTexts = fn(u32, f64, &Session<'_>) -> Option<PageText>;
+pub type PageTexts = fn(&super::Hosted, u32, f64, &Session<'_>) -> Option<PageText>;
 
 pub type PageTitles = fn(&str, f32, Option<&str>, Option<&str>) -> Option<PageText>;
 

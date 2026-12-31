@@ -624,7 +624,7 @@ fn bytes_hash(line_limit: i64, bytes: &[u8]) -> u64 {
     h
 }
 
-struct Hosted {
+pub struct Hosted {
     #[cfg(feature = "language-server")]
     opening_profile: Vec<u8>,
     asker: host::Asker,
@@ -717,7 +717,7 @@ impl Hosted {
     fn own_text(&self, instance: u32, width: f64, session: &Session<'_>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
         if !self.measures(instance, session) { return None; }
         let _fonts = self.library.as_ref()?.lend_fonts();
-        library::page_texts()?(instance, width, session).map(measured)
+        library::page_texts()?(self, instance, width, session).map(measured)
     }
 
     fn own_title(&self, title: &str, size: f32, weight: Option<&str>, design: Option<&str>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
@@ -1040,7 +1040,7 @@ impl Hosted {
         Some(size)
     }
 
-    fn icon(&mut self, name: &str) -> Option<Size> {
+    pub fn icon(&self, name: &str) -> Option<Size> {
         let [width, height] = if self.raw_inputs {
             self.asker.image_dimensions(name)?
         } else {

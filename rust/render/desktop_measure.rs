@@ -36,7 +36,7 @@ thread_local! {
     static PAGES: RefCell<(u64, resources::Paragraphs, Theme)> = RefCell::new((0, Default::default(), Theme::standard(false)));
 }
 
-pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Option<PageText> {
+pub(super) fn page_text(host: &loom_bridge::Hosted, instance: u32, width: f64, session: &Session<'_>) -> Option<PageText> {
     let item = session.instances().get(instance as usize)?;
     let props = item.properties.slice(session.properties())?;
     if item.kind != Kind::Text as u8 {
@@ -50,7 +50,7 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
                 request.text.push('\u{200b}');
             }
             let unknown = |_: &str, _: &str| Err(super::Error::Resource);
-            let laid = desktop_rows::lay(paragraphs, Flow::Page, &request, theme, None, |_| Err(super::Error::Resource), unknown);
+            let laid = desktop_rows::lay(paragraphs, Flow::Page(host), &request, theme, None, |_| Err(super::Error::Resource), unknown);
             let laid = laid.ok()?;
             let size = if let Some(quotes) = &laid.quotes {
                 quotes.size

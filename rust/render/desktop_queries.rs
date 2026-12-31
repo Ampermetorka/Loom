@@ -203,7 +203,7 @@ fn facts(query: &TextQuery<'_>) -> Result<TextFacts, Error> {
             runs.push(resources::Span { bytes, face, gap: 0., kern, attachment: None });
         }
         let limit = match limit {
-            0 if is_one_line && flow == Flow::Drawn => 1,
+            0 if is_one_line && matches!(flow, Flow::Drawn) => 1,
             0 => usize::MAX,
             limit => limit,
         };
@@ -246,7 +246,7 @@ struct Reader<'a> {
     text: &'a str,
     request: Option<&'a TextRequest<'a>>,
     is_one_line: bool,
-    flow: Flow,
+    flow: Flow<'a>,
 }
 
 impl<'a> Reader<'a> {
@@ -260,7 +260,7 @@ impl<'a> Reader<'a> {
         let mut widths = (0..count as u32)
             .map(|line| Ok(self.laid.block.measured_line(line, false)?.width))
             .collect::<Result<Vec<_>, Error>>()?;
-        if self.flow == Flow::Drawn {
+        if matches!(self.flow, Flow::Drawn) {
             widths.iter_mut().for_each(|width| *width = width.min(query.max_width));
         } else if let (Some(width), Some(last)) = (self.laid.cut_width, widths.last_mut()) {
             *last = width;

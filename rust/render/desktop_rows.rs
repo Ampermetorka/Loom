@@ -81,9 +81,9 @@ impl Cut {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Flow {
-    Page,
+#[derive(Clone, Copy)]
+pub(super) enum Flow<'a> {
+    Page(&'a loom_bridge::Hosted),
     Drawn,
     Contained,
     Shaped,
@@ -388,7 +388,7 @@ fn resolved(cs: &[Cluster], start: usize) -> Cow<'_, [Cluster]> {
     Cow::Owned(line)
 }
 
-fn wrapped(cs: &[Cluster], start: usize, width: f64, flow: Flow, rtl: bool) -> usize {
+fn wrapped(cs: &[Cluster], start: usize, width: f64, flow: Flow<'_>, rtl: bool) -> usize {
     let end = next(cs, start, width, rtl);
     let wide = cs.get(start).filter(|c| !c.hard() && !c.blank() && advance(0., *c) > width);
     let spaces = |kept: fn(&Cluster) -> bool| cs[start + 1..].iter().take_while(|c| kept(c)).count();
@@ -411,7 +411,7 @@ fn fit_joined(
     start: usize,
     mut end: usize,
     width: f64,
-    flow: Flow,
+    flow: Flow<'_>,
     rtl: bool,
 ) -> Result<(usize, Option<f64>), Error> {
     let byte = |index: usize| if index == 0 { 0 } else { cs[index - 1].end };
@@ -420,7 +420,7 @@ fn fit_joined(
     }
     while end > start {
         let bytes = range(byte(start), byte(end));
-        let ink = if flow == Flow::Page && let [span] = spans && span.gap == 0.
+        let ink = if matches!(flow, Flow::Page(_)) && let [span] = spans && span.gap == 0.
             && let Some(row) = text.get(byte(start) as usize..byte(end) as usize)
         {
             if row.contains('\t') {
@@ -435,7 +435,7 @@ fn fit_joined(
                 .measured_line(0, false)?.width
         };
         if ink <= width || end == start + 1
-            || !matches!(flow, Flow::Drawn | Flow::Page) && cs[start + 1..end].iter().all(|c| c.whitespace())
+            || !matches!(flow, Flow::Drawn | Flow::Page(_)) && cs[start + 1..end].iter().all(|c| c.whitespace())
         {
             return Ok((end, Some(ink)));
         }
@@ -487,12 +487,12 @@ pub(super) enum Inset<'q, 'a> {
     Quotes(super::desktop_quotes::Quotes<'q, 'a>),
 }
 
-fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'_>, cs: &[Cluster], width: f64, flow: Flow, rtl: bool) -> Result<f64, Error> {
+fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'_>, cs: &[Cluster], width: f64, flow: Flow<'_>, rtl: bool) -> Result<f64, Error> {
     let mut lines = |w, limit| {
         let (mut start, mut count) = (0, 0usize);
         while start < cs.len() && count <= limit {
             let end = next(cs, start, w, rtl);
-            start = if flow == Flow::Page {
+            start = if matches!(flow, Flow::Page(_)) {
                 fit_joined(cache, text, spans, face, cs, start, end, w, flow, rtl)?.0
             } else { end };
             count += 1;
@@ -527,10 +527,10 @@ pub(super) fn rows(
     inset: Inset<'_, '_>,
     limit: usize,
     cut: Cut,
-    flow: Flow,
+    flow: Flow<'_>,
 ) -> Result<(Vec<Row>, u32, Option<f64>, f64, u32), Error> {
     let mut cs = clusters(cache, text, spans)?;
-    if flow == Flow::Measured && text.contains(['\n', '\r']) {
+    if matches!(flow, Flow::Measured) && text.contains(['\n', '\r']) {
         let mut start = 0;
         cs = cs.iter().map(|c| {
             let part = &text[start as usize..c.end as usize];
@@ -543,8 +543,8 @@ pub(super) fn rows(
             Cluster { advance: part.len() as f64 * kern.max(0.), ..*c }
         }).collect();
     }
-    let page = flow == Flow::Page;
-    let drawn = page || flow == Flow::Drawn;
+    let page = matches!(flow, Flow::Page(_));
+    let drawn = page || matches!(flow, Flow::Drawn);
     let cut = match cut {
         Cut::Clip | Cut::Balance if !drawn => Cut::End,
         cut => cut,
@@ -589,7 +589,7 @@ pub(super) fn rows(
             bytes: range(byte(start), last as u32),
             cut: None,
         };
-        if shows_rest && flow == Flow::Measured {
+        if shows_rest && matches!(flow, Flow::Measured) {
             cut_width = Some(rest);
         }
         if is_cut && !shows_rest {
@@ -599,7 +599,7 @@ pub(super) fn rows(
                 .iter()
                 .map(|c| f64::from(c.advance))
                 .sum();
-            let paragraph = if flow != Flow::Measured && matches!(cut, Cut::End | Cut::Balance) {
+            let paragraph = if !matches!(flow, Flow::Measured) && matches!(cut, Cut::End | Cut::Balance) {
                 cs[start..]
                     .iter()
                     .position(|c| c.hard())
@@ -880,7 +880,7 @@ fn joined(frame: Option<loom_render::Frame>, part: loom_render::Frame) -> loom_r
 
 pub(super) fn lay<'a>(
     cache: &mut Paragraphs,
-    flow: Flow,
+    flow: Flow<'_>,
     request: &loom_render::page_text::TextRequest<'a>,
     theme: &mut loom_render::runtime::Theme,
     field_lines: Option<loom_render::page_text::FieldLines>,
@@ -924,10 +924,10 @@ pub(super) fn lay<'a>(
     let mut marks = Vec::new();
     let mut emoji = Vec::new();
     if !inline.is_empty() {
-        let mut place = |index: usize, asset: Option<&loom_render::page_images::ImageAsset>| {
+        let mut place = |index: usize, width: Option<f64>| {
             let span = &mut spans[index];
-            span.attachment = Some(match asset {
-                Some(asset) => asset.size.width as f32,
+            span.attachment = Some(match width {
+                Some(width) => width as f32,
                 None => {
                     let piece = std::str::from_utf8(
                         span.bytes
@@ -944,9 +944,9 @@ pub(super) fn lay<'a>(
             });
             Ok::<_, Error>(loom_render::inline::Mark {
                 bytes: span.bytes,
-                image: asset.map(|asset| asset.handle),
-                height: asset.map(|asset| asset.size.height),
-                tint: asset.and_then(|asset| asset.tint),
+                image: None,
+                height: None,
+                tint: None,
                 emoji: false,
                 shown: if spoilers.contains(&span.bytes) {
                     request.uncovered
@@ -958,7 +958,10 @@ pub(super) fn lay<'a>(
         let mut indices = Vec::new();
         let mut requests = Vec::new();
         for item in inline {
-            if item.emoji {
+            if let Flow::Page(host) = flow {
+                let width = if item.emoji { None } else { host.icon(&item.request.name).map(|size| size.width) };
+                place(item.span, width)?;
+            } else if item.emoji {
                 let mark = loom_render::inline::Mark {
                     image: Some(emoji.len() as u32),
                     emoji: true,
@@ -976,9 +979,11 @@ pub(super) fn lay<'a>(
                 return Err(Error::Index);
             }
             for (index, asset) in indices.into_iter().zip(assets) {
-                let mark = place(index, asset.as_ref())?;
-                if asset.is_some() {
-                    marks.push(mark);
+                let mark = place(index, asset.as_ref().map(|asset| asset.size.width))?;
+                if let Some(asset) = asset {
+                    marks.push(loom_render::inline::Mark {
+                        image: Some(asset.handle), height: Some(asset.size.height), tint: asset.tint, ..mark
+                    });
                 }
             }
         }
@@ -1007,7 +1012,7 @@ pub(super) fn lay<'a>(
         }
     }
     if limit == 0 {
-        limit = if matches!(flow, Flow::Drawn | Flow::Page) && matches!(cut, Cut::Middle | Cut::Start) {
+        limit = if matches!(flow, Flow::Drawn | Flow::Page(_)) && matches!(cut, Cut::Middle | Cut::Start) {
             1
         } else {
             usize::MAX
@@ -1125,7 +1130,7 @@ pub(super) fn faces<'a>(
     width: f64,
     limit: usize,
     cut: Cut,
-    flow: Flow,
+    flow: Flow<'_>,
 ) -> Result<Laid<'a>, Error> {
     let (rows, _, cut_width, narrowest, end) =
         rows(cache, text, &spans, face, width, Inset::First(0.), limit, cut, flow)?;

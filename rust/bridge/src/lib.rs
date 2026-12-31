@@ -25,7 +25,7 @@ pub use loom_runtime::{
     identity::InstanceId,
 };
 pub use page::{
-    PageFonts, PageStyle, PageText, PageTexts, TypingHost, effect_seen, letters_arrived,
+    Hosted, PageFonts, PageStyle, PageText, PageTexts, TypingHost, effect_seen, letters_arrived,
     letters_measured, page_fonts, page_presented, page_shown, page_wait, picture_shown,
     set_page_texts, set_text_queries, set_typing_host, window_pointer, window_scroll,
     with_detached_page, with_page_snapshot, with_painted_page, with_presented_page,
