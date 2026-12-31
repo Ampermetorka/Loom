@@ -123,15 +123,10 @@ extension Screen {
     }
 
     func answerRustWishes() {
-        if let field = carried?.field, hasKeyboard(), findRustField(.string(field.id), 0) {
-            fieldSelection = field.selection
-            _ = runtime.pageSession?.adoptFrames(runtime)
-        }
-        carried = nil
         if leavesRust { leaveRust() }
         if let wanted = wantedFocus, asksRust, hasKeyboard() {
             wantedFocus = nil
-            if let id = wanted.id { findRustField(.string(id), wanted.selectAll ? 1 : 0) } else if !holdsKeyboard, meta("typeFocus")?.asString.map({ findRustField(.string($0), 0, reveals: false) }) != true { findRustField(.string(""), 0, reveals: false) }
+            if let id = wanted.id { findRustField(.string(id), wanted.selectAll ? 1 : 0) } else if !holdsKeyboard { findRustField(.string(""), 0, reveals: false) }
         }
         if let e = Self.wantedInput, asksRust, hasKeyboard(), fieldIsVisible(e), runtime.root.map({ e.isShown(in: $0) }) == true, let id = hostedPage?.handles([e]).first?.id {
             Self.wantedInput = nil

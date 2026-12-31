@@ -12,11 +12,9 @@ import ucrt
 final class FlightTests: XCTestCase {
     private static let size = CGSize(width: 400, height: 400)
     private var reduceMotion: Bool?
-    private var origin = 0.0
 
     override func setUp() {
         reduceMotion = LoomStandardLibrary.reduceMotionOverride
-        origin = HeldClock.start
         LoomStandardLibrary.reduceMotionOverride = false
     }
 
@@ -38,7 +36,7 @@ final class FlightTests: XCTestCase {
         #endif
     }
 
-    private func closeWindow() { Desktop.endDocuments(); origin = HeldClock.start }
+    private func closeWindow() { Desktop.endDocuments() }
 
     private final class Scene {
         let window: Screen
@@ -1116,21 +1114,6 @@ final class FlightTests: XCTestCase {
         XCTAssertFalse(input.launchFlight("send"), "the document around it is gone")
         scene.window.runtime.set("shown", .bool(true))
         scene.frame(0.2)
-        let content = try openCard(over: scene, at: 0.3).content
-        XCTAssertTrue(content.launchFlight("send", timeout: 0.05))
-        XCTAssertTrue(input.launchFlight("send", timeout: 0.05))
-        XCTAssertTrue(Desktop.close(content))
-        present(0.35)
-        present(0.6)
-        XCTAssertFalse(content.launchFlight("send"), "its card is closed")
-        let next = try Self.document("ZStack { }")
-        try Desktop.show(next, from: scene.window)
-        present(0.65)
-        present(1.3)
-        present(1.3)
-        XCTAssertFalse(input.launchFlight("send"), "another document fills the window")
-        XCTAssertTrue(Desktop.close(next))
-        present(1.35)
         XCTAssertTrue(input.launchFlight("send"))
     }
 
@@ -1174,74 +1157,26 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(scene.window.flights === scene.window.top.flights && scene["list"].flights == nil && scene["outer"].flights == nil)
     }
 
-    private func present(_ time: Double) {
-        LoomHostMotion.now = { [origin] in origin + time }
-        LoomDesktop.frame(Float(Self.size.width), Float(Self.size.height), 1, time)
-    }
-
-    private func host(_ scene: Scene, at time: Double) throws {
-        guard Desktop.layers.isEmpty else { return }
-        Desktop.screen = try Desktop.start(with: scene.window)
-        present(time)
-    }
-
-    private func openCard(_ page: Screen? = nil, over scene: Scene, at time: Double) throws -> (card: OpenedDocument, content: Screen) {
-        let content = try page ?? Self.document("""
-        meta presentation = "modal"
-        meta width = 300
-        meta height = 100
-        ZStack(alignment: .topLeading) { Rect().fill("#ff0000").frame(width: 200, height: 40).flightSource("send") }
-        """)
-        try host(scene, at: time)
-        try Desktop.show(content, from: scene.window)
-        let card = try XCTUnwrap(Desktop.card)
-        present(time)
-        return (card, content)
-    }
-
-    func testAFlightFromACardLandsInTheDocumentBelowAfterTheCardCloses() throws {
-        let scene = try open(), list = scene["list"]
-        var origin = CGPoint.zero
-        do {
-            let (card, content) = try openCard(over: scene, at: 0.1)
-            origin = CGPoint(x: card.box.minX, y: card.box.minY + card.rise)
-            XCTAssertTrue(content.launchFlight("send", parks: true))
-            XCTAssertTrue(list.isFlightPending("send"))
-            present(0.12)
-            XCTAssertTrue(Desktop.close(content))
-        }
-        list.runtime.set("rows", rows(1...2))
-        present(0.2)
-        XCTAssertEqual(Desktop.leaving, 1)
-        XCTAssertEqual(numbers(landings(list).first, "x", "y", "w", "h", "since"), [Double(origin.x) - 200, Double(origin.y) - 140, 200, 40, list.clock.mediaOffset + 0.2])
-        XCTAssertTrue(list.isFlightLanding("send"))
-        present(0.41)
-        XCTAssertFalse(list.isFlightLanding("send"))
-        present(0.46)
-        XCTAssertTrue(scene.isAtRest)
-    }
-
-    func testAPhotoInTheAirOutlivesTheCardItCameFrom() throws {
+    func testAPhotoInTheAirOutlivesTheDocumentItCameFrom() throws {
         let folder = try temporaryFolder()
         let devkit = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
         let sample = devkit.appendingPathComponent("media/fixtures/sample.png"), page = folder.appendingPathComponent("card.loom")
         try FileManager.default.copyItem(at: sample, to: folder.appendingPathComponent("photo.png"))
         try #"{"photo": "photo.png"}"#.write(to: folder.appendingPathComponent("media.json"), atomically: true, encoding: .utf8)
         try """
-        meta presentation = "modal"
-        meta width = 300
-        meta height = 100
         ZStack(alignment: .topLeading) { Image("photo").frame(width: 200, height: 40).flightSource("send") }
         """.write(to: page, atomically: true, encoding: .utf8)
         func film(lands: Bool, keepsPhoto: Bool, flies: Bool = true) throws -> Data {
             closeWindow()
-            let scene = try open(Self.scrolled.replacingOccurrences(of: "k == 5", with: "k == 2")), list = scene["list"]
+            let layout = Self.layout.replacingOccurrences(of: "if composer {", with: "if composer { Media(\"card\").frame(width: 300, height: 100) }\n    if false {")
+            let scene = try open(Self.scrolled.replacingOccurrences(of: "k == 5", with: "k == 2"), layout: layout), list = scene["list"], embedded = scene.window.embedded
             var content: Screen? = try Screen(Options([page.path, "--media", folder.appendingPathComponent("media.json").path]))
             var opened: [UInt32] = [], closed: [UInt32] = [], filled: [UInt32] = [], kept: Images?
             content?.clock.uptime = { 0 }
             content?.images.close = { closed.append($0); loom_image_close($0) }
             weak var card = content
-            _ = try openCard(content, over: scene, at: 0)
+            scene.window.embedded = { $0 == "card" ? content : embedded?($0) }
+            scene.frame(0)
             let deadline = Date(timeIntervalSinceNow: 20)
             var time = 1.0, steps = 0
             let picture = try shot(advance: { _ in
@@ -1250,7 +1185,7 @@ final class FlightTests: XCTestCase {
                     guard opened.contains(where: loom_image_visible) else { return Date() < deadline }
                     if flies { XCTAssertTrue(page.launchFlight("send", parks: true)) }
                     if keepsPhoto { kept = page.images }
-                    XCTAssertTrue(Desktop.close(page))
+                    scene.window.runtime.set("composer", .bool(false))
                     content = nil
                 }
                 steps += 1
@@ -1263,7 +1198,7 @@ final class FlightTests: XCTestCase {
                 }
                 if steps == 5, lands { list.runtime.set("rows", self.rows(1...2)) }
                 return steps < 7
-            }) { self.present(time) }
+            }) { scene.frame(time) }
             XCTAssertEqual(steps, 7)
             XCTAssertEqual(scene.window.top.flights?.crops.count ?? 0, lands && flies ? 1 : 0)
             withExtendedLifetime(kept) {}
@@ -1274,89 +1209,6 @@ final class FlightTests: XCTestCase {
             XCTAssertEqual(try film(lands: lands, keepsPhoto: false), photo)
             XCTAssertNotEqual(try film(lands: lands, keepsPhoto: true, flies: false), photo)
         }
-    }
-
-    func testAFlightGoesOnWhenACardOpensOverIt() throws {
-        let scene = try open(), list = scene["list"]
-        try host(scene, at: 0.05)
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        _ = try openCard(over: scene, at: 0.1)
-        XCTAssertTrue(landings(list).isEmpty)
-        list.runtime.set("rows", rows(1...2))
-        present(0.2)
-        let flying = try shot { self.present(0.36) }
-        XCTAssertEqual(landings(list).count, 1)
-        XCTAssertTrue(list.isFlightLanding("send"))
-        XCTAssertNotEqual(flying, try shot { self.present(0.41) }, "the target is drawn above the card")
-        XCTAssertFalse(list.isFlightLanding("send"))
-    }
-
-    private func pixel(of picture: Data, _ x: Double, _ y: Double) throws -> [UInt8] {
-        let width = Int(Self.size.width)
-        let bgra = try capturedPixels(picture, byteCount: width * Int(Self.size.height) * 4) { _ = try shot($0) }
-        return Array(bgra[((Int(y) * width + Int(x)) * 4)...].prefix(4))
-    }
-
-    private static let blue: [UInt8] = [255, 0, 0, 255]
-
-    private static func modal(_ view: String) throws -> Screen {
-        try document("meta presentation = \"modal\"\nmeta width = 300\nmeta height = 100\nstate rows = [1]\nstate got = []\nZStack(alignment: .topLeading) { \(view) }")
-    }
-
-    func testAFlightIntoAnOpeningCardIsAtItsFinalPlaceAtOnce() throws {
-        let scene = try open()
-        try host(scene, at: 0.05)
-        XCTAssertTrue(scene["input"].launchFlight("send"))
-        let (card, content) = try openCard(try Self.modal(Self.target + ".onFlight { got = got + [landing] }"), over: scene, at: 0.1), origin = card.box.origin
-        XCTAssertEqual(numbers(landings(content).first, "x", "y", "w", "h"), [20 - Double(origin.x), 10 - Double(origin.y), 200, 40])
-        let opening = try shot { self.present(0.13) }, rise = card.rise
-        XCTAssertGreaterThan(rise, 40)
-        XCTAssertEqual(try pixel(of: opening, origin.x + 25, origin.y + 20), Self.blue)
-        XCTAssertNotEqual(try pixel(of: opening, origin.x + 25, origin.y + 20 + rise), Self.blue)
-        XCTAssertTrue(content.isFlightLanding("send"))
-        let landed = try shot { self.present(0.7) }
-        XCTAssertFalse(content.isFlightLanding("send"))
-        XCTAssertEqual(try pixel(of: landed, origin.x + 25, origin.y + 20), Self.blue)
-    }
-
-    func testACardThatClosesTakesTheViewInTheAirAlong() throws {
-        let pictures = try [true, false].map { flies in
-            closeWindow()
-            let scene = try open(), content = try openCard(try Self.modal("if count(rows) > 1 { \(Self.target) }"), over: scene, at: 0.1).content
-            present(1)
-            if flies { XCTAssertTrue(scene["input"].launchFlight("send")) }
-            content.runtime.set("rows", rows(1...2))
-            present(1.1)
-            XCTAssertEqual(content.isFlightLanding("send"), flies)
-            XCTAssertTrue(Desktop.close(content))
-            XCTAssertNotEqual(scene.window.flights?.isIdle, false)
-            let closing = try [1.12, 1.2].map { time in try shot { self.present(time) } }
-            XCTAssertEqual(Desktop.leaving, 1)
-            return closing
-        }
-        XCTAssertEqual(pictures[0], pictures[1])
-        XCTAssertNotEqual(pictures[0][0], pictures[0][1])
-    }
-
-    func testAFlightFromAClosingCardIsDrawnAboveItAndItsSourceStaysHidden() throws {
-        let field = "Rect().fill(\"#ff0000\").frame(width: 200, height: 40).flightSource(\"send\")"
-        let runs = try [(field, true), (field, false), (field + ".opacity(0)", false)].map { view, flies in
-            closeWindow()
-            let scene = try open(), content = try openCard(try Self.modal(view), over: scene, at: 0.1).content
-            present(1)
-            if flies { XCTAssertTrue(content.launchFlight("send", conceals: true)) }
-            XCTAssertTrue(Desktop.close(content))
-            let waiting = try [1.02, 1.1].map { time in try shot { self.present(time) } }
-            scene["list"].runtime.set("rows", rows(1...2))
-            let landing = try shot { self.present(1.15) }
-            XCTAssertEqual(scene["list"].isFlightLanding("send"), flies)
-            XCTAssertEqual(Desktop.leaving, 1)
-            return (waiting: waiting, pixel: try pixel(of: landing, 270, 160))
-        }
-        XCTAssertEqual(runs[0].waiting, runs[2].waiting)
-        XCTAssertNotEqual(runs[0].waiting, runs[1].waiting)
-        XCTAssertEqual(runs[0].pixel, Self.blue)
-        XCTAssertNotEqual(runs[1].pixel, Self.blue)
     }
 
     func testATargetOfADocumentNotYetDrawnInThisFrameIsKnown() throws {
@@ -1417,8 +1269,7 @@ final class FlightTests: XCTestCase {
     func testADocumentWithoutAFlightKeepsNothing() throws {
         let scene = try open()
         showRows(2, in: scene, at: 0.1)
-        let card = try openCard(over: scene, at: 0.2).card
-        for screen in [scene.window, scene["list"], scene["input"], card.screen] {
+        for screen in [scene.window, scene["list"], scene["input"]] {
             XCTAssertNil(screen.flights)
             XCTAssertNil(screen.painter.flights)
             XCTAssertFalse(screen.isFlightPending("send") || screen.isFlightLanding("send"))

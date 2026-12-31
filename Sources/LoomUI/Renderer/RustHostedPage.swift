@@ -462,27 +462,21 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
         let gave = giveSwipes()
-        let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
         if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
            let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {
             (isAwake, element.rendered) = (true, true)
         }
         pinScroll = nil
-        guard isAwake || gave || saved != nil else { return true }
+        guard isAwake || gave else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
         guard let surface = next ?? currentSurface, gave || !scrolls.isEmpty else { return true }
-        if let saved {
-            isAwake = true
-            saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
-            if let row = saved.row { _ = session?.request([.string("holdRow"), .null, row.key, .double(row.offset), .bool(true)]) }
-        }
         let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place -> Value? in
             guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
             if element.kind != .scroll, place.offset != element.scrollOffset, scrollOffsets(of: element)?.shown == element.scrollOffset { return nil }
             (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
             return request
         }
-        if requests.isEmpty, !gave, saved?.row == nil { return true }
+        if requests.isEmpty, !gave { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
         return step(surface, [], requests)
     }

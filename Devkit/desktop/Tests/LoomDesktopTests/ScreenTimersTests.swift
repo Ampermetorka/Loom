@@ -12,12 +12,6 @@ final class ScreenTimersTests: DocumentsCase {
         LoomStandardLibrary.reduceMotionOverride = true
         hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
         try write("next", #"title "Next" Text("Next")"#)
-        for (name, presentation) in [("card", "modal"), ("popover", "popover")] {
-            try write(name, """
-            meta presentation = "\(presentation)"
-            Text("\(name.capitalized)").frame(width: 100, height: 40)
-            """)
-        }
     }
 
     private func timed(keeps: Bool, every interval: Double = 0.02) throws -> Screen {
@@ -29,10 +23,7 @@ final class ScreenTimersTests: DocumentsCase {
         state job = nil
         on run { after(0.1) { fired = true } job = every(\(interval)) { ticks += 1 } }
         on stop { job.cancel() }
-        on open(name) { emit("open", name) }
-        on window { emit("openWindow", "page") }
-        on close { emit("close") }
-        on ask { after(0.02) { emit("openWindow", "next") } }
+        on ask { after(0.02) { emit("asked") } }
         Text(str(ticks)).id("count")
         """)
         return try Screen(Options([path("page")]))
@@ -41,10 +32,12 @@ final class ScreenTimersTests: DocumentsCase {
     private func show(keeps: Bool, every interval: Double = 0.02) throws -> Screen {
         Desktop.screen = try Desktop.start(with: timed(keeps: keeps, every: interval))
         draw()
-        let page = try XCTUnwrap(Desktop.layers.first?.screen)
+        let page = try XCTUnwrap(page)
         XCTAssertTrue(page.runtime.handle("run", []))
         return page
     }
+
+    private func openWindow(_ screen: Screen) throws -> HostWindow { try Desktop.makeWindow { $0.screen = try Desktop.start(with: screen) } }
 
     override func draw(after seconds: Double = 0.01) {
         LoomHostMotion.now = { [unowned self] in time }
@@ -52,18 +45,6 @@ final class ScreenTimersTests: DocumentsCase {
     }
 
     private func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
-
-    private func open(_ name: String, from page: Screen) {
-        XCTAssertTrue(page.runtime.handle("open", [.string(name)]))
-        draw()
-        draw()
-    }
-
-    private func back() {
-        XCTAssertTrue(Desktop.close())
-        draw()
-        draw()
-    }
 
     private func ticks(_ page: Screen) -> Int { page.runtime.value(of: "ticks")?.asInt ?? -1 }
     private func fired(_ page: Screen) -> Bool { page.runtime.value(of: "fired") == .bool(true) }
@@ -95,53 +76,6 @@ final class ScreenTimersTests: DocumentsCase {
             XCTAssertEqual(try run(#"after(0.02) { text = "Changed" }"#).map(\.asks), [true, false, false])
             XCTAssertTrue(try run(#"after(0.02) { animate(0.3) { emit("a") } }"#)[0] == ("a", true) && run(beat, trust: .user)[0].asks)
             XCTAssertEqual(try run(#"after(0.02) { emit("a") } after(0.02) { emit("b") job.cancel() } job = after(0.02) { emit("c") }"#)[0].heard, "ab")
-        }
-    }
-
-    func testTimersEndWhenAPageCoversTheirScreen() throws {
-        let page = try show(keeps: false)
-        draw(after: 0.05)
-        open("next", from: page)
-        let covered = ticks(page)
-        draw(after: 1)
-        back()
-        XCTAssertTrue(Desktop.document === page)
-        draw(after: 1)
-        XCTAssertEqual(ticks(page), covered)
-        XCTAssertFalse(fired(page))
-        XCTAssertTrue(page.runtime.handle("run", []))
-        draw(after: 0.2)
-        XCTAssertTrue(fired(page))
-        XCTAssertGreaterThan(ticks(page), covered)
-    }
-
-    func testTimersRunWhileThePageTurns() throws {
-        LoomStandardLibrary.reduceMotionOverride = false
-        let page = try show(keeps: false)
-        XCTAssertTrue(page.runtime.handle("open", [.string("next")]))
-        draw()
-        draw(after: 0.05)
-        XCTAssertNotEqual(Desktop.document?.placement.apply(.zero).x, 0)
-        XCTAssertGreaterThan(ticks(page), 0)
-        XCTAssertTrue(page.isAttached)
-        draw(after: 1)
-        draw()
-        XCTAssertEqual(Desktop.document?.placement.apply(.zero).x, 0)
-        XCTAssertFalse(page.isAttached)
-    }
-
-    func testTimersRunUnderModalsAndPopovers() throws {
-        for name in ["card", "popover"] {
-            let page = try show(keeps: false)
-            open(name, from: page)
-            XCTAssertEqual(Desktop.layers.count, 2, name)
-            draw(after: 0.05)
-            draw(after: 0.1)
-            XCTAssertTrue(fired(page), name)
-            let covered = ticks(page)
-            back()
-            draw(after: 0.1)
-            XCTAssertGreaterThan(ticks(page), covered, name)
         }
     }
 
@@ -179,23 +113,6 @@ final class ScreenTimersTests: DocumentsCase {
         XCTAssertFalse(fired(child))
     }
 
-    func testKeptTimersRunWithoutFramesUnderAPage() throws {
-        let page = try show(keeps: true)
-        open("next", from: page)
-        XCTAssertFalse(page.isAttached)
-        spin(0.3)
-        XCTAssertTrue(fired(page))
-        let covered = ticks(page)
-        XCTAssertGreaterThan(covered, 3)
-        back()
-        spin(0.15)
-        XCTAssertGreaterThan(ticks(page), covered)
-        XCTAssertTrue(page.runtime.handle("stop", []))
-        let stopped = ticks(page)
-        spin(0.1)
-        XCTAssertEqual(ticks(page), stopped)
-    }
-
     func testAMissedIntervalRingsOnceAndKeepsItsBeat() throws {
         let page = try show(keeps: true, every: 0.4)
         Thread.sleep(forTimeInterval: 1)
@@ -211,7 +128,7 @@ final class ScreenTimersTests: DocumentsCase {
         weak var released: Screen?
         var probe: LoomListPublisher?
         func runWithoutAWindow() throws {
-            let held = try timed(keeps: true), window = try Desktop.openWindow(held)
+            let held = try timed(keeps: true), window = try openWindow(held)
             window.perform { draw() }
             (released, probe) = (held, held.runtime)
             XCTAssertTrue(held.runtime.handle("run", []))
@@ -231,7 +148,7 @@ final class ScreenTimersTests: DocumentsCase {
 
     func testTimersEndWithTheirWindow() throws {
         _ = try show(keeps: true)
-        let held = try timed(keeps: false), window = try Desktop.openWindow(held)
+        let held = try timed(keeps: false), window = try openWindow(held)
         window.perform { draw() }
         XCTAssertTrue(held.runtime.handle("run", []))
         window.ended()
@@ -243,11 +160,11 @@ final class ScreenTimersTests: DocumentsCase {
     }
 
     func testAKeptTimerActsInTheWindowOfItsScreen() throws {
-        let page = try show(keeps: true), other = try Desktop.openWindow(Screen(Options([path("next")])))
+        let page = try show(keeps: true), other = try openWindow(Screen(Options([path("next")])))
         Desktop.window = other
         defer { Desktop.window = Desktop.main }
         var acted: HostWindow?
-        page.hear { name, _ in if name == "openWindow" { acted = Desktop.window } }
+        page.hear { name, _ in if name == "asked" { acted = Desktop.window } }
         XCTAssertTrue(page.runtime.handle("ask", []))
         spin(0.1)
         XCTAssertTrue(acted === Desktop.main)

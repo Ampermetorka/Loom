@@ -557,7 +557,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public private(set) lazy var themeIdentity = theme.identity
     public var keepsTheme = false
     private var chosenTheme: (() throws -> Palette)?
-    public private(set) var wearsOpenerTheme = false
     private var tokenState: Value?
     private lazy var openingMeta = document.openingMeta(state: state, environment: environment)
     private let shade: String?
@@ -580,7 +579,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostPinch: ((LoomEventKind, CGPoint, Double, Pinch) -> Void)?
     private(set) var pressedAt = CGPoint.zero
     public var menuPoint = CGPoint.zero
-    public private(set) var menuButton: CGRect?
     public static var isWindowActive: () -> Bool = { RenderWindows.current.isActive }
     #if LOOM_PORTABLE
     public static var speller: LoomSpellingChecker?
@@ -663,9 +661,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var cancelLiveEnd: () -> Void = {}
     private var swipePress = false
     private var pendingFieldText: [String: String] = [:]
-    #if LOOM_PORTABLE
-    var carried: Carried?
-    #endif
     var holdsOldSecrets = false
     private var shown = false
     private(set) var drawing = false
@@ -794,24 +789,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func takeTheme(of other: Screen) {
-        (theme, chosenTheme, wearsOpenerTheme) = (other.theme, other.chosenTheme, true)
+        (theme, chosenTheme) = (other.theme, other.chosenTheme)
         dress(tokenState)
     }
-
-    #if LOOM_PORTABLE
-    public func keepOpenerTheme(of old: Screen) {
-        takeTheme(of: old)
-        if let edited = try? chosenTheme?() { wear(edited) }
-    }
-
-    public func resume(_ carried: Carried, except edited: Set<String>) {
-        state.merge(carried.slots.filter { !edited.contains($0.key) }) { $1 }
-        state["$focusedField"] = nil
-        updates = updates.filter { edited.contains($0.key) }
-        self.carried = carried
-    }
-
-    #endif
 
     public func repaint(dark: Bool) {
         guard let palette = try? Palette(file: nil, name: dark ? "Night" : "Day") else { return }
@@ -1062,13 +1042,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let (list, changed) = session.insetTopLists(by: inset) { window($0).apply(.zero).y < 1 }
         fittedList = list
         return (changed && list != nil ? layout(in: viewport) : root, list)
-    }
-
-    public func openMenus(under button: CGRect, _ handler: () -> Void) {
-        let corner = CGPoint(x: rightToLeft ? button.minX : button.maxX, y: button.maxY)
-        (menuPoint, menuButton) = (placement.inverse?.apply(corner) ?? corner, button)
-        defer { menuButton = nil }
-        handler()
     }
 
     private func keepElements() {
@@ -3080,10 +3053,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var playsFixture: Bool { probe != nil || painter.isFixture }
 
     public func localized(_ key: String) -> String { environment.localized(key) }
-
-    public var unmetNeeds: [String] {
-        LoomScreenHeader(id: title, meta: document.meta).requires.filter { !LoomScreenHeader(id: title, requires: [$0]).isSatisfied(hasAccount: true, state: state) }
-    }
 
     func text(_ spans: [Span], width: Double = .infinity) -> TextBlock { type.block(Typesetter.Key(spans: spans, width: width)) }
 

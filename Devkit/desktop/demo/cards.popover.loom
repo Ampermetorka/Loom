@@ -1,9 +1,0 @@
-meta presentation = "popover"
-meta width = 230
-meta height = 116
-
-VStack(spacing: 8, alignment: .leading) {
-    Text("Popover").weight(.medium)
-    Text("Closes when the pointer leaves.").color(.secondary)
-    Button("Close") { emit("close") }.id("close")
-}.padding(14)

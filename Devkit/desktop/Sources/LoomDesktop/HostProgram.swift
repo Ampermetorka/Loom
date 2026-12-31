@@ -188,8 +188,7 @@ public final class LoomHostPictures {
     }
 
     private static func restore(_ before: Before) {
-        Desktop.main.documents?.end()
-        (Desktop.main.documents, Desktop.screen, Desktop.stage) = (nil, nil, nil)
+        (Desktop.main.document, Desktop.screen, Desktop.stage) = (nil, nil, nil)
         LoomView.makeSurface = nil
         LoomHostMotion.onNeedsFrame = nil
         (RenderWindows.current, RenderWindows.all) = before.windows

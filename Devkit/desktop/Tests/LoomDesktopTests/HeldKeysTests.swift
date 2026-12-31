@@ -181,27 +181,6 @@ final class HeldKeysTests: ScreenTestCase {
         XCTAssertEqual(take(), [])
     }
 
-    func testACardTakesTheKeysOnlyWithTheKeyboard() throws {
-        for (presentation, remaining) in [("modal", ["key right false"]), ("popover", [])] {
-            for (name, source) in [("page", Self.report + Self.platformer), ("card", "meta presentation = \"\(presentation)\"\nRect().frame(width: 60, height: 60)")] {
-                try source.write(to: folder.appendingPathComponent(name + ".loom"), atomically: true, encoding: .utf8)
-            }
-            let page = try Screen(Options([folder.appendingPathComponent("page.loom").path]))
-            Desktop.screen = try Desktop.start(with: page)
-            record(page)
-            run(0.2)
-            try down("right")
-            XCTAssertEqual(take(), ["key right true"])
-            try Desktop.show(try Screen(Options([folder.appendingPathComponent("card.loom").path])), from: page)
-            XCTAssertEqual(take(), remaining, presentation)
-            let start = try hero(page)
-            run(0.3)
-            XCTAssertEqual(try hero(page).x > start.x + 10, remaining.isEmpty, presentation)
-            up("right")
-            XCTAssertEqual(take(), remaining.isEmpty ? ["key right false"] : [], presentation)
-        }
-    }
-
     func testEscapeLeavesAPlatformerUnlessTheDocumentTakesIt() throws {
         for (handler, takes) in [("", false), (Self.report, true)] {
             _ = try open(handler + Self.platformer)

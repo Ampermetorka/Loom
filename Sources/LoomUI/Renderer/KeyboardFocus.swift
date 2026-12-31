@@ -24,8 +24,7 @@ extension Screen {
     }
 
     func focusFirstField() -> Bool {
-        guard !holdsKeyboard else { return false }
-        return meta("typeFocus")?.asString.map { focusField($0, selectAll: false, reveals: false) } == true || focusField(nil, selectAll: false, reveals: false)
+        !holdsKeyboard && focusField(nil, selectAll: false, reveals: false)
     }
 
     public func cancelDrag() -> Bool { cancelTextDrag() || cancelReorder() || cancelToggle() }

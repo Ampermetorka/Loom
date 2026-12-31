@@ -6,27 +6,6 @@ import LoomRenderer
 import PlatformServices
 #endif
 
-extension Desktop {
-    static func start(_ options: Options) throws -> Screen {
-        guard let screenURL = options.screen else { throw Failure(Options.usage) }
-        let base = screenURL.deletingLastPathComponent().deletingLastPathComponent()
-        let screens = try DemoScreens.list(base)
-        let home = try Screen(options, state: ["screens": DemoScreens.value(screens)]), cache = options.watch ? nil : Screen.Cache()
-        return try start(with: home) { name, arguments in
-            guard name == "open", let index = arguments.first?.asInt, screens.indices.contains(index), let documents, let page = documents.layers.first else { return false }
-            do {
-                var next = try Options([screens[index].file.path])
-                next.watch = options.watch
-                try documents.show(Screen(next, cache: cache), from: page, asPage: false)
-            } catch {
-                Log.warn("\(error)")
-                page.screen.show(["problem": .string("\(error)")])
-            }
-            return true
-        }
-    }
-}
-
 public enum LoomDesktopProgram {
     public static func run() -> Never {
         #if os(Linux) || os(Windows) || os(Android)
@@ -103,9 +82,7 @@ public enum LoomDesktopProgram {
                 Desktop.installSpeller(inBackground: options.shot == nil)
             }
             if options.shot != nil { Desktop.beginShot() }
-            let screen = try options.home ? Desktop.start(options) : Desktop.start(with: Screen(options))
-            if options.watch { Desktop.follow(screen) }
-            let finished = try Desktop.run(screen, options)
+            let finished = try Desktop.run(Desktop.start(with: Screen(options)), options)
             exit(finished ? 0 : 1)
         } catch is Options.HelpRequested {
             print(Options.usage)

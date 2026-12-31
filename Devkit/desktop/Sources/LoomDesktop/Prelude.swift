@@ -18,33 +18,23 @@ struct Prelude {
     let withoutDialogs: LoomLibraries
     let nativeControls: Set<NodeKind>
 
-    private var inputs: [String] = []
-    private var declarations: Data?
-    private var contracts: Data?
     private static let lock = NSLock()
     private static var known: [URL: Prelude] = [:]
-
-    static func files(_ file: URL) -> [URL] {
-        let folder = file.deletingLastPathComponent()
-        let folders = ["modules", "families"].map(folder.appendingPathComponent)
-        return [file] + ["TelegramLibraries.json", "contracts.json"].map(folder.appendingPathComponent) + folders + folders.flatMap(sources)
-    }
 
     private static func sources(_ folder: URL) -> [URL] {
         let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         return (files ?? []).filter { $0.pathExtension == "loom" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    static func cached(_ file: URL?, refresh: Bool = false) throws -> Prelude {
+    static func cached(_ file: URL?) throws -> Prelude {
         guard let file else { return try Prelude(nil) }
-        let previous = lock.withLock { known[file] }
-        if !refresh, let previous { return previous }
-        let made = try Prelude(file, previous: previous)
+        if let known = lock.withLock({ known[file] }) { return known }
+        let made = try Prelude(file)
         lock.withLock { known[file] = made }
         return made
     }
 
-    init(_ file: URL?, previous: Prelude? = nil) throws {
+    init(_ file: URL?) throws {
         guard let file else {
             source = .none
             libraries = .standard
@@ -64,14 +54,7 @@ struct Prelude {
             let url = folder.appendingPathComponent(name)
             return FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
         }
-        declarations = try read("TelegramLibraries.json")
-        contracts = try read("contracts.json")
-        let keys = [LoomScreenBuild.digest(core)] + families.flatMap { [$0.name, LoomScreenBuild.digest($0.text)] }
-        if let previous, keys == previous.inputs, declarations == previous.declarations, contracts == previous.contracts {
-            self = previous
-            return
-        }
-        inputs = keys
+        let declarations = try read("TelegramLibraries.json"), contracts = try read("contracts.json")
         let whole = families.isEmpty || LoomPreludeBundle(core) != nil ? core
             : LoomPreludeBundle(core: core + "\n" + (try Self.forwarding(contracts)), families: families).text
         source = Source(Self.expand(whole))
@@ -211,7 +194,6 @@ struct Prelude {
         let registry = LoomLibraries().merged(with: libraries)
         #if LOOM_PORTABLE
         DocumentMenu.implement(in: registry)
-        DocumentQuestion.implement(in: registry)
         #endif
         let targets: [(String, (Screen, String, Bool) -> Void)] = [
             ("ui.focus", { $0.wantFocus($1, selectAll: $2) }),

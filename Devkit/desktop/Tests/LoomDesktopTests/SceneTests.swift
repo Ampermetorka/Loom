@@ -308,17 +308,6 @@ final class SceneTests: SceneTestCase {
         XCTAssertEqual(events, ["key w"])
     }
 
-    func testALetterReachesTheSceneOfAModal() throws {
-        defer { Desktop.endDocuments() }
-        let page = try make("Rect()")
-        let modal = try make("meta presentation = \"modal\"\nstate pressed = \"\"\non key(code, down) { pressed = code }\n" + scene("Mesh(.box)") + ".frame(width: 200, height: 200)")
-        Desktop.screen = try Desktop.start(with: page)
-        try Desktop.show(modal, from: page)
-        frame(480, 640, 1, 0)
-        Desktop.screen?.edit(0, session: 0, range: nil, text: "w", selected: nil)
-        XCTAssertEqual(modal.runtime.value(of: "pressed"), .string("w"))
-    }
-
     func testAPassedKeyIsNotHeld() throws {
         let screen = try make("on key(code, down) { emit(\"key\", code) }\n" + scene("Mesh(.box)") + ".frame(width: 200, height: 200)")
         let record = screen.emitted

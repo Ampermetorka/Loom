@@ -6,41 +6,16 @@ import LoomUI
 import XCTest
 
 extension Desktop {
-    static var layers: [OpenedDocument] { documents?.layers ?? [] }
-    static var card: OpenedDocument? { layers.last.flatMap { $0 is DocumentPage ? nil : $0 } }
-
-    static var leaving: Int { (documents?.window.root.subviews.filter { !$0.isHidden }.count ?? 1) - 1 - layers.filter { !($0 is DocumentPage) }.count }
-
-    static func close(_ screen: Screen) -> Bool { documents?.layer(of: screen).map { documents?.close($0) == true } == true }
-
-    @discardableResult
-    static func close() -> Bool { layers.last.map { documents?.close($0) == true } == true }
-
-    static func show(_ next: Screen, from opener: Screen, asPage: Bool = true) throws {
-        let documents = try XCTUnwrap(documents)
-        try documents.show(next, from: XCTUnwrap(documents.layer(of: opener)), asPage: asPage)
-    }
-
     static func endDocuments() {
-        window.documents?.end()
+        window.menu?.close()
         LoomView.setInterfaceRightToLeft(false)
-        (window.documents, screen, window.stage) = (nil, nil, nil)
+        (window.document, screen, window.stage) = (nil, nil, nil)
     }
 
     static func leaveStage() {
         endDocuments()
         (LoomView.makeSurface, LoomHostMotion.now, LoomHostMotion.onNeedsFrame) = (nil, { LoomHostClock.now }, nil)
     }
-}
-
-extension HostWindow { var layers: [OpenedDocument] { documents?.layers ?? [] } }
-
-extension OpenedDocument {
-    var box: CGRect { (self as? DocumentCard)?.frame ?? (self as? DocumentPopover)?.frame ?? .zero }
-
-    var rise: CGFloat { screen.placement.apply(.zero).y - box.minY - ((look("top")?.asDouble).map { CGFloat($0) } ?? 0) }
-
-    func look(_ key: String) -> Value? { self is DocumentCard ? chrome?.runtime.value(of: "card")?.fields?[key] : chrome?.runtime.value(of: key) }
 }
 
 class DocumentsCase: XCTestCase {
@@ -72,10 +47,7 @@ class DocumentsCase: XCTestCase {
         try FileManager.default.removeItem(at: folder)
     }
 
-    var top: Screen? { Desktop.layers.last?.screen }
-    var page: Screen? { Desktop.layers.first?.screen }
-    var below: Screen { Desktop.layers[0].screen }
-    var isAtHome: Bool { Desktop.layers.count == 1 }
+    var page: Screen? { Desktop.document }
 
     func path(_ name: String) -> String { folder.appendingPathComponent(name + ".loom").path }
 
@@ -134,12 +106,6 @@ class DocumentsCase: XCTestCase {
     func place(_ id: String) throws -> CGRect {
         let document = try XCTUnwrap(Desktop.holder(of: id)), e = try element(id)
         return document.window(e).then(document.placement).bounds(CGRect(origin: .zero, size: e.frame.size))
-    }
-
-    func count(_ card: OpenedDocument?, _ matches: (ElementStyle) -> Bool) -> Int {
-        var count = 0
-        card?.chrome?.runtime.root.forEachDescendant { if matches($0.style) { count += 1 } }
-        return count
     }
 }
 

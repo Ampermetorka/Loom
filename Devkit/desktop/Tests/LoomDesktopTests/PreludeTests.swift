@@ -169,16 +169,15 @@ final class PreludeTests: XCTestCase {
             let page = try XCTUnwrap(files[name]), source = try XCTUnwrap(pages[name])
             XCTAssertEqual(try Screen.compile(page, prelude: prelude).encoded(), try LoomCompiler.compile(source, prelude: prelude.text).encoded(), name)
         }
-        XCTAssertTrue(try Prelude.cached(core, refresh: true).source === prelude.source)
         let bar = try XCTUnwrap(files["bar"]), old = try Screen.compile(bar, prelude: prelude).encoded()
 
         _ = try write("families/bars.loom", "component Bar() { Title(text: ) }")
-        let broken = try Prelude.cached(core, refresh: true)
+        let broken = try Prelude(core)
         for _ in 0..<2 {
             XCTAssertThrowsError(try Screen.compile(bar, prelude: broken)) { XCTAssertEqual(($0 as? CompileError)?.line, 1) }
         }
         _ = try write("families/bars.loom", "component Bar() { Title(text: \"new\") }")
-        let fixed = try Prelude.cached(core, refresh: true), new = try Screen.compile(bar, prelude: fixed).encoded()
+        let fixed = try Prelude(core), new = try Screen.compile(bar, prelude: fixed).encoded()
         XCTAssertEqual(new, try LoomCompiler.compile("Bar()", prelude: fixed.text).encoded())
         XCTAssertNotEqual(new, old)
     }

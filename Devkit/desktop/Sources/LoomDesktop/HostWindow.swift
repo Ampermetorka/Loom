@@ -16,7 +16,7 @@ final class HostWindow: LoomRenderWindow {
             if let flights = oldValue.flights { screen?.take(flights) }
         }
     }
-    var documents: Documents?
+    var document: Screen?
     var menu: DocumentMenu?
     var tookWheelPress = false
     var movesByBackground = false
@@ -59,7 +59,7 @@ final class HostWindow: LoomRenderWindow {
     func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { Desktop.dragFiles(paths, from: screen, picture: picture) }
 
     var flights: Flights? { screen?.flights }
-    var shown: [Screen] { [screen].compactMap { $0 } + (documents?.layers.flatMap(\.screens) ?? []) }
+    var shown: [Screen] { [screen, document].compactMap { $0 } }
 
     func followSystemTheme() {
         perform {
@@ -113,9 +113,10 @@ final class HostWindow: LoomRenderWindow {
         PointerLock.end(in: self)
         screen?.letGoOfFiles()
         flights?.end()
-        documents?.end()
-        documents = nil
-        (screen, stage, owner, RenderWindows.parts[id]) = (nil, nil, nil, nil)
+        menu?.close()
+        document?.unfocus()
+        document?.reportSteps()
+        (document, screen, stage, owner, RenderWindows.parts[id]) = (nil, nil, nil, nil, nil)
         Desktop.leaves(self)
     }
 }
@@ -123,10 +124,7 @@ final class HostWindow: LoomRenderWindow {
 extension Desktop {
     static let main = HostWindow(id: 0)
     static var windows: [UInt32: HostWindow] = [0: main] {
-        didSet {
-            RenderWindows.all = Array(windows.values)
-            layersChanged?()
-        }
+        didSet { RenderWindows.all = Array(windows.values) }
     }
     static var window = main { didSet { RenderWindows.current = window } }
     private static var lastWindow: UInt32 = 0
@@ -141,35 +139,38 @@ extension Desktop {
         set { window.stage = newValue }
     }
 
-    static var layersChanged: (() -> Void)?
-    static var documents: Documents? { window.documents }
-    static var document: Screen? { documents?.top?.screen ?? screen }
+    static var document: Screen? { window.document ?? screen }
     private static weak var returnOwner: AnyObject?
 
     static func dropsReturn(isRepeat: Bool) -> Bool {
-        let owner = stage?.keyOwner ?? documents?.top as? DocumentQuestion ?? window
+        let owner = stage?.keyOwner ?? window
         if !isRepeat { returnOwner = owner }
         return returnOwner !== owner
     }
 
-    static func holder(of id: String) -> Screen? { documents?.holder(of: id) ?? stage?.holder(of: id) ?? screen }
+    static func holder(of id: String) -> Screen? { stage?.holder(of: id) ?? document }
 
-    static func start(with document: Screen, opens: ((String, [Value]) -> Bool)? = nil) throws -> Screen {
+    static func start(with document: Screen) throws -> Screen {
         guard document.options?.isFixture != true else { return document }
-        let documents = try Documents(document, opens: opens)
-        window.documents = documents
-        documents.stage.show()
-        return documents.stage.screen
+        DesktopStage.install()
+        let host = LoomViewWindow(size: document.initialSize), stage = try DesktopStage(host, title: document.title)
+        stage.asksFocusedViewFirst = false
+        let view = LoomView.hosting(document)
+        LoomView.setInterfaceRightToLeft(document.rightToLeft)
+        document.emitted = { [weak document] name, arguments in document.map { takes(name, arguments, from: $0) } == true }
+        document.returned = { [weak window] in _ = window?.takesReturn() }
+        view.acceptsFocus = document.meta("acceptsFocus")?.isTruthy ?? true
+        view.preservesPointerFocus = { [weak view] _ in view?.acceptsFocus == false }
+        view.frame = host.root.bounds
+        view.autoresizingMask = [.width, .height]
+        host.root.addSubview(view)
+        window.document = document
+        host.makeFirstResponder(view)
+        stage.show()
+        return stage.screen
     }
 
     static func window(of document: Screen) -> HostWindow { windows.values.first { $0.shown.contains { $0 === document } } ?? window }
-
-    @discardableResult
-    static func openWindow(_ document: Screen, at place: WindowPlace? = nil, minimumSize: CGSize? = nil) throws -> HostWindow {
-        let made = try makeWindow { $0.screen = try start(with: document) }
-        made.open(document.title, size: made.screen?.initialSize ?? document.initialSize, at: place, minimumSize: minimumSize)
-        return made
-    }
 
     static func makeWindow(_ fill: (HostWindow) throws -> Void) rethrows -> HostWindow {
         lastWindow += 1
@@ -195,6 +196,23 @@ extension Desktop {
             if id != 0 { Desktop.windows[id] = nil }
             LeftTimers.stop()
         })
+    }
+}
+
+extension HostWindow {
+    func takesReturn() -> Bool { document.flatMap { document in document.meta("returnKey")?.asString.map { document.send($0) } } == true }
+}
+
+extension Desktop {
+    fileprivate static func takes(_ name: String, _ arguments: [Value], from document: Screen) -> Bool {
+        window(of: document).perform {
+            switch name {
+            case "fullScreen": return fullScreen(arguments, from: document)
+            case "dragFiles": return document.runtime.trust >= .app && dragFiles(FileDrag.paths(arguments), from: document)
+            case "launchFlight": return document.launchFlight(arguments)
+            default: return false
+            }
+        }
     }
 }
 

@@ -283,8 +283,7 @@ final class UserScreensTests: XCTestCase {
         XCTAssertTrue(components.waitUntilIdle())
     }
 
-    func testAnOpenedDocumentFollowsTheSameFolder() throws {
-        XCTAssertEqual(try options().sibling("pay")?.overrides, try options().overrides)
+    func testAFolderThatIsMissingIsRefused() throws {
         XCTAssertThrowsError(try Options([root.appendingPathComponent("screens/page.loom").path, "--overrides", root.appendingPathComponent("none").path]))
     }
 }

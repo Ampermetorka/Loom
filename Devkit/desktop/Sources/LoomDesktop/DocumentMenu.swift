@@ -212,7 +212,6 @@ final class DocumentMenu {
     }
 
     private func trigger(at place: Place, on screen: Screen) -> CGPoint {
-        let button = screen.menuButton.map { (frame: $0, x: $0.width, y: $0.height) }
         let target = place.anchor.flatMap { place in screen.anchorRect(id: place.trailingAnchor).map { (frame: $0, x: CGFloat(place.anchorX), y: CGFloat(place.anchorY)) } }
         func measured() -> LoomView? { try? .chrome(Self.chrome.get(), for: screen, state: ["items": .list(rows.map(\.data)), "least": .double(Double(place.covered?.width ?? 0))]) }
         if let covered = place.covered {
@@ -224,7 +223,7 @@ final class DocumentMenu {
             let middle = view.flatMap { view in view.element(id: "menu.\(row)").map { view.rect(of: $0).midY } } ?? 0
             return CGPoint(x: screen.rightToLeft ? covered.maxX + 2 : covered.minX - 2, y: covered.midY - middle)
         }
-        guard let (frame, x, y) = target ?? button else { return screen.placement.apply(screen.menuPoint) }
+        guard let (frame, x, y) = target else { return screen.placement.apply(screen.menuPoint) }
         presenter.staysAtTrigger = true
         let width = max(measured().map { LoomMenuLayout.naturalSize($0) }?.width ?? 0, LoomMenuLayout.minWidth) + 2
         return CGPoint(x: screen.rightToLeft ? frame.maxX - x + width : frame.minX + x - width, y: frame.minY + y)
@@ -322,5 +321,33 @@ final class DocumentMenu {
             }
         }
     }
+}
+
+extension LoomColor {
+    static func ink(_ ink: Ink) -> LoomColor { .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a) }
+}
+
+extension LoomView {
+    static func hosting(_ screen: Screen) -> LoomView {
+        screen.keepsTheme = true
+        let usual = makeSurface
+        makeSurface = { _ in screen }
+        defer { makeSurface = usual }
+        let view = LoomView(document: screen.document, context: LoomUIContext(theme: .light, localize: { [weak screen] in screen?.localized($0) ?? $0 }),
+                            trust: screen.runtime.trust, startsSources: false, rendersInitially: false, layoutDirection: screen.rightToLeft ? .rightToLeft : .leftToRight)
+        view.backgroundToken = "clear"
+        return view
+    }
+
+    static func chrome(_ document: Document, for content: Screen, state: [String: Value] = [:]) throws -> LoomView {
+        let screen = try Screen(document: document, title: content.title, size: .zero, state: state, rightToLeft: content.rightToLeft, images: content.images)
+        screen.paintsBackground = false
+        screen.takeTheme(of: content)
+        let view = hosting(screen)
+        view.acceptsFocus = false
+        return view
+    }
+
+    var screen: Screen? { surface as? Screen }
 }
 #endif

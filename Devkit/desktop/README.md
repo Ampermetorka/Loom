@@ -10,7 +10,7 @@ LoomDesktop runs Loom screens in a GPUI window on macOS, Linux and Windows. Loom
 ./LoomDesktop my.loom --mock my.mock.json --prelude prelude.loom
 ```
 
-Without arguments it opens a list of screens. Escape returns to the list unless the screen takes the key. `--help` prints every option.
+Without arguments it opens `demo/welcome.loom`. `--help` prints every option.
 
 On Windows messages go to the terminal it is started from. A start from Explorer opens no console on Windows 11 24H2 or later, older versions still show an empty one.
 
@@ -50,47 +50,13 @@ Call `loom_drive` with `{"screen":"main.loom","steps":[{"press":"expand"}],"moti
 
 `loom-tools my.loom --check` runs the screen without a window with generated data and reports rows that jump. See [checking a screen](../../docs/screen-check.md).
 
-## Live reload
+## The window
 
-`--watch` shows an edit as soon as the file is saved:
+A window shows one document. Its `meta presentation` and the buttons of its bar belong to the app and aren't drawn. `emit("open", …)`, `emit("openWindow", …)` and `emit("close")` do nothing here, because opening and closing screens is the work of the app. Return runs the handler that `meta returnKey` names, unless a field or a button takes the key. `acceptsFocus = false` leaves the document without the keyboard.
 
-```sh
-./LoomDesktop my.loom --watch --mock my.mock.json --prelude prelude.loom
-```
+Work that changes a screen of another window goes into `HostWindow.perform`, so that its requests for a frame, a title or a cursor reach that window. LoomDesktop ends when its last window is closed. `--shot` and `--fixture` draw the first window only.
 
-It follows the screen and every card opened over it: their files, modules and SVG files, the prelude with its families, modules and contracts, the theme, strings and mock, and `components.loom` and the own version of the screen in the folder of `--overrides`. An edit is read when the size and date of all these files have stayed the same for one check, 0.15 seconds, so an editor that saves by renaming or in several writes is fine. While one of them is written without a pause, edits of the others wait. A linked file is followed to where it is.
-
-The document is compiled in the background, and the current one works until the new one takes over by the rules of `LoomView.reload`. State slots keep their values, except secret ones, so a new initial value of a known slot shows only after a restart. New slots start with their own, and `appear` handlers run again, so a page that opens a card in `onAppear` opens one more after every save. A list keeps its first visible row, other scroll views with an `id` their offset, and the focused field its focus and selection. Open cards stay. A popover finds its control again by `id`. In an edited mock only the slots whose value was changed are set again.
-
-An edit that doesn't compile is printed as `file:line:column: message` and the current screen goes on working. The next save is tried again, and an error that stays the same is printed once. `desktop.json`, `--icons`, `--media` and `--models` are read once, and a module removed from the prelude's `modules` stays until a restart. `--watch` needs a window, so it can't be combined with `--shot`. Without it nothing is read again. On macOS LoomDesktop doesn't have it: it says so and exits.
-
-## Modals and popovers
-
-A document with `presentation = "modal"` or `"popover"` is a card over the screen that opened it, by the rules of the `screens` topic. A modal dims the screen and is as high as its content, with its title, close button and primary button. A popover opens below the pressed view, or above it when there is more room, and is no higher than that room. It stays open under a popover that is opened from it, and closes together with it when the screen below opens another one. Started on their own, both stand in an empty window and stay open. `demo/cards.loom` opens one of each.
-
-`emit("open", "name", arguments)` opens `name.loom` from the same folder. The arguments are its initial `state`. It takes the prelude, theme, icons and strings file of the screen that opened it, but nothing from that screen's mock. What it `requires` can come from the arguments or from its own mock, and an account is assumed. A document without a `presentation` is a page (below). `emit("close")` and Escape go back. An opened modal or page gives the keyboard to its first field that isn't disabled, or to the one that `typeFocus` names, with the caret at the end of the text and without scrolling to it, unless `onAppear` has focused another one or the search of the page is shown. `acceptsFocus = false` or `autoFocus = false` leaves it without focus, and a popover does it only with `acceptsFocus = true`. Emit `launchFlight` before `open` to let a view [fly](#flights-between-documents) into the opened document.
-
-A modal is a `LoomDocumentModal` of LoomUI, and a popover is a view of its window. A modal rises and fades in, a popover only fades in, and both fade out. A closing card takes no clicks or keys, and its timers run until it is gone. `--shot` draws every card at rest. The edge of a modal's header fades without a blur. Tab moves inside the opened document and doesn't reach its close button and primary button. `--fixture` draws the document alone, like `loom shot`.
-
-## Pages
-
-A document without a `presentation` opens as a page over the whole window, by the rules of the `screens` topic: a bar with the title, a round back button and the buttons of `done` with `doneEnabled` and `doneState`, `rightButton` or `barButtons`. They run `on done()`, `on rightButton()` and `on barButton(id)`, and follow their state slots. Return runs `on done()` too, unless the button is disabled, loading or hidden. A menu or a popover from a handler opens at the button. A list at the top of the page scrolls under the bar; other content starts below it. `demo/pages.loom` opens one.
-
-`meta search` names a bool slot. While it is truthy, a band of 50 points with a search field and a cancel button slides in below the bar. It covers the top of the page, so the page makes room for it. Each change of the text runs `on search(text)`. The field takes the keyboard, and takes it back after a click on a row or when a modal above the page closes. Escape and the cancel button set the slot to false. The end of a search clears the text and runs `on search("")`. `on key` of the page gets the keys of the field first, for example `search` for Ctrl+F and `return`. If the document doesn't call `ui.pass`, the field keeps the keys that edit its text, Tab and Escape.
-
-The pages are screens of LoomUI's `LoomNavigationHost`, which moves them, keeps their order and follows a swipe back. The bar is LoomUI's navigation bar. A click goes to what is under it while a page moves. A page that closes while it still slides in goes at once, and Escape waits for the end of the slide. Escape, the back button and `emit("close")` go back. A two-finger swipe goes back with the fingers, unless a strip, a row with `.reveal` or an earlier page of a `Pager` takes it. On Windows it needs a precision touchpad. With reduced motion a page appears at once and only follows the fingers. A page that rests covers the page below, which isn't drawn and takes no input. With `background = "clear"` a page stands on the background of the window and doesn't show the page below at rest. A page that is opened from a card closes the cards above the current page first. `--shot` draws pages at rest.
-
-A document started by itself or from the list of screens gets the bar, without a back button, only if it has `done`, `rightButton`, `barButtons`, `search` or `sectionScreens`. The title is in the middle of the bar, moves aside for the buttons, and is cut when there is no room left. `--tap navigation.back` and `--tap navigation.action.done` press the buttons; the others are `navigation.action.` with their `id`, or `rightButton`. Not supported: reaching the buttons with Tab. When a card with the keyboard or a page closes, the focus goes back to the control or field that had it, a field with its selection. One that is gone or disabled by then gets nothing.
-
-A page with `meta sections = "tabs"` shows a segmented control in the bar in place of the title and a document for each title below it, by the rules of the `screens` topic. `meta sectionScreens` names the documents: a list of records with the name of a document of the same folder as `screen`; the other fields are its initial `state`. A click on a title, Tab and a two-finger swipe turn to another section, write `selected` and run `on section(index)`. Tab goes on from the last section to the first, and Shift+Tab goes the same way, as in the app. Each document keeps its state and its scroll position and can open pages. As in the app, a document runs `on appear()` when it is shown for the first time, `on reappear()` when it is shown again, and `on disappear()` when it leaves; the page itself runs `on appear()` and `on disappear()`. Only the selected one is drawn, and its neighbour during a swipe; a neighbour is laid out once before that, to learn where its content starts. `meta sectionsPaging` names a Bool slot that turns the swipe off, and `meta sectionsBottom` a number slot with the height left to the body of the page at the bottom. A document that is missing leaves its section empty and is reported; the app leaves the document out, so the later ones move up. The `ids` of the slot are not read. `demo/sections.loom` has three sections.
-
-## Windows
-
-`emit("openWindow", "name", arguments)` opens `name.loom` from the same folder in a window of its own, by the same rules as `emit("open", …)`. `emit("close")` in it closes the window, and Escape closes only its cards and pages. Each window has its own size, scale, keyboard focus, cards, pages and accessibility tree. LoomDesktop ends when its last window is closed. `demo/windows.loom` shows it.
-
-A host calls `Desktop.openWindow(screen)`. Work that changes a screen of another window goes into `HostWindow.perform`, so that its requests for a frame, a title or a cursor reach that window. `--shot` and `--fixture` draw the first window only.
-
-`HostWindow.place` is the frame of a window and whether it is maximized or full screen, and `placeChanged` hears each change. A maximized or full screen window keeps the frame it returns to. `openWindow(screen, at: place, minimumSize: size)` opens a window there, and `Desktop.main.start(at:minimumSize:)` does it for the first window before `Desktop.run`. A frame that no screen shows opens in the middle of the main one, and one whose top is above the screen in the middle of that screen. A frame that is larger than the part of its screen without the taskbar is cut to that part, as on macOS, unless the screens beside it hold the rest. Wayland hides the position of a window from programs, so only the size and the state come back there. On X11 the window manager can choose the position of a window that opened maximized or full screen and then left that state. A desktop can ignore a size, a position or a minimum size.
+`HostWindow.place` is the frame of a window and whether it is maximized or full screen, and `placeChanged` hears each change. A maximized or full screen window keeps the frame it returns to. `HostWindow.open(_:size:at:minimumSize:)` opens a window there, and `Desktop.main.start(at:minimumSize:)` does it for the first window before `Desktop.run`. A frame that no screen shows opens in the middle of the main one, and one whose top is above the screen in the middle of that screen. A frame that is larger than the part of its screen without the taskbar is cut to that part, as on macOS, unless the screens beside it hold the rest. Wayland hides the position of a window from programs, so only the size and the state come back there. On X11 the window manager can choose the position of a window that opened maximized or full screen and then left that state. A desktop can ignore a size, a position or a minimum size.
 
 `emit("fullScreen", true)` and `emit("fullScreen", false)` turn full screen on and off for the window of the document, and `emit("fullScreen")` toggles it. It needs `app` trust. A host calls `window.setFullScreen(_:)` on an open window, or opens it with a `fullScreen` place. A host on macOS can pass `buttons:` to `LoomHostProgram.run`: the document then covers the title bar, the buttons of the window stand at that point, and a press on the background moves the window. `--min-size WxH` limits the first window, and `--place file.json` opens it where it was. LoomDesktop saves the frame and state 0.3 seconds after the last change and again at exit, including when Windows ends the session. A capture or an explicit `--size` leaves the file alone. `demo/fullscreen.loom` shows both.
 
@@ -289,7 +255,7 @@ This fills `assets`. The chosen output folder may be a link, but the generated p
 swift run LoomDesktop screens/settings.loom --overrides ~/my-loom
 ```
 
-`components.loom` changes constants and components of the prelude for every screen, for example `let pageInset = 24`. `<screen>.loom` replaces one screen and must keep its state slots. If a file can't be used, LoomDesktop shows the screen as it is and says why. A screen with `meta sensitive` never changes. Screens opened with `emit("open", …)` use the same folder. The files are read when a screen opens, and with `--watch` again after every save.
+`components.loom` changes constants and components of the prelude for every screen, for example `let pageInset = 24`. `<screen>.loom` replaces one screen and must keep its state slots. If a file can't be used, LoomDesktop shows the screen as it is and says why. A screen with `meta sensitive` never changes. The files are read when a screen opens.
 
 ## App screens
 
@@ -375,20 +341,19 @@ On Linux and Windows `Image("star.fill")`, `.symbol(size:weight:)` and `symbolAv
 
 ## Flights between documents
 
-A view with `flightSource("id")` flies to the new views with `flightTarget("id")` in the documents of the same window, cards included, by the rules in [animation](../../Sources/LoomCompiler/Docs/animation.md#flightsource-flighttarget-onflight). A document starts it with an event:
+A view with `flightSource("id")` flies to the new views with `flightTarget("id")` in the documents of the same window by the rules in [animation](../../Sources/LoomCompiler/Docs/animation.md#flightsource-flighttarget-onflight). A document starts it with an event:
 
 ```loom
-Image(photo).flightSource("photo").onTap { emit("launchFlight", "photo", ["parks": true]); emit("open", "viewer") }
+Image(photo).flightSource("photo").onTap { emit("launchFlight", "photo", ["parks": true]); shown = true }
 ```
 
-`parks`, `timeout` and `conceals` are optional. Launch before the change that shows the target and before `emit("open", …)`, because the opened document covers the one with the source. Launch before `emit("close")` too, a closed document starts no flight. Swift code calls `launchFlight` and `cancelFlight` on the `Screen` that has the source. There `drop`, `anchors` and `snapshotFrame` can be given too. All of them mean the same as in LoomUI, and `onFlight` gets the same `landing`.
+`parks`, `timeout` and `conceals` are optional. Launch before the change that shows the target. Swift code calls `launchFlight` and `cancelFlight` on the `Screen` that has the source. There `drop`, `anchors` and `snapshotFrame` can be given too. All of them mean the same as in LoomUI, and `onFlight` gets the same `landing`.
 
 - The snapshot is a picture of the source at the launch, with the documents inside it. Glass and backdrops are drawn as a panel in it, and a `.blend(...)` mixes with what the source draws.
 - Some sources fly without a snapshot: one with an inner shadow, a wallpaper pattern or more than 4096 parts, and one with a path, text or shadow that the rounded corner of a `clip()` cuts. A view with `preventsCapture`, around the source or inside it, also means no snapshot. Then `landing.ghost` is null and nothing is parked.
 - The picture is released when the flight is over. After that `Image(landing.ghost)` draws nothing.
 - A view in the air is drawn above every document, but a click goes to what lies at its place without the flight.
 - A document that isn't drawn, such as one in a hidden view or a view with `opacity(0)`, catches nothing, and a flight that has landed in it ends.
-- A view that flies into an opening card or page is at its final place at once, while the card or page still moves there, as in LoomUI. A card or page that closes ends the flights to its views and catches no new ones.
 - A view in the air keeps its own `transform(matrix:)` and those of the views and documents around it, so it looks the same when it lands. In LoomUI it keeps only its own while it flies.
 - Each window has its own flights. A view never flies into another window, and a window that closes ends its flights.
 - A flight ends with a frame. In a window that draws none, such as a minimized one, it stays until the next frame. There is no notification that a flight has changed.

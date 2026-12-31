@@ -28,17 +28,11 @@ final class ChildScreenTests: DesktopTextTestCase {
         XCTAssertEqual(screen.runtime.value(of: "messages"), .list([]))
     }
 
-    func testOpeningArgumentsStillSupplyMetadataAndRequirementsAfterAChange() throws {
-        for header in ["meta width = amount", "requires amount"] {
-            let document = try LoomCompiler.compile("state amount = 100\n\(header)\nRect()")
-            let screen = try Screen(document: document, title: "", size: size, state: ["amount": .int(200)])
-            screen.runtime.set("amount", .null)
-            if header == "requires amount" {
-                XCTAssertTrue(screen.unmetNeeds.isEmpty)
-            } else {
-                XCTAssertEqual(screen.meta("width"), .int(200))
-            }
-        }
+    func testOpeningArgumentsStillSupplyMetadataAfterAChange() throws {
+        let document = try LoomCompiler.compile("state amount = 100\nmeta width = amount\nRect()")
+        let screen = try Screen(document: document, title: "", size: size, state: ["amount": .int(200)])
+        screen.runtime.set("amount", .null)
+        XCTAssertEqual(screen.meta("width"), .int(200))
     }
 
     func testAnEmbeddedScreenKeepsTheRoundedCornersOfItsMedia() throws {

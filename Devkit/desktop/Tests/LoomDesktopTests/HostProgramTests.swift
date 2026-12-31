@@ -13,7 +13,6 @@ final class HostProgramTests: XCTestCase {
     func testAHostNeedsNoScreenFile() throws {
         let options = try Options(["--size", "900x640", "--shot", "out.png", "--click", "10,20"], opensScreen: false)
         XCTAssertNil(options.screen)
-        XCTAssertFalse(options.home)
         XCTAssertEqual(options.size, CGSize(width: 900, height: 640))
         XCTAssertEqual(options.shot, "out.png")
         XCTAssertEqual(options.steps.count, 1)

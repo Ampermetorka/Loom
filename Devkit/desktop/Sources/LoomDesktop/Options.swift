@@ -27,20 +27,18 @@ struct Options {
 
     #if LOOM_PORTABLE
     private static let filesUsage = " [--sounds file.json|folder] [--overrides folder]"
-    private static let watchUsage = " [--watch]"
     private static let spellUsage = """
 
            LoomDesktop --spell text
     """
     #else
     private static let filesUsage = ""
-    private static let watchUsage = ""
     private static let spellUsage = ""
     #endif
 
     static let usage = """
     usage: LoomDesktop [screen.loom] [--mock file.json] [--prelude prelude.loom] [--scenario name] [--theme file.json[:name]]
-                       [--icons folder|set.lvt] [--strings file.strings] [--media file.json]\(modelsUsage)\(filesUsage) [--size WxH] [--min-size WxH] [--place file.json] [--scale n] [--verbose] [--fixture]\(watchUsage)
+                       [--icons folder|set.lvt] [--strings file.strings] [--media file.json]\(modelsUsage)\(filesUsage) [--size WxH] [--min-size WxH] [--place file.json] [--scale n] [--verbose] [--fixture]
                        [--shot out.png] [--element id] [--tree out.json] [--click x,y] [--tap id] [--menu x,y] [--hover x,y] [--scroll x,y,dx,dy] [--type text] [--key name]
                        [--key-down name] [--key-up name]
                        [--preedit text[@start,end]] [--commit text] [--drag x,y,path[,path]] [--drop x,y,path[,path]]
@@ -75,16 +73,15 @@ struct Options {
     var element: String?
     var tree: URL?
     var steps: [Step] = []
-    var verbose = false, isFixture = false, watch = false
+    var verbose = false, isFixture = false
     var spell: String?
     var glass: GlassBackend?
     var background: String?, title: String?
-    let home: Bool
 
     private static func start() -> URL? {
         guard var base = Bundle.main.executableURL.map({ LoomScreenBuild.sourceFile($0).deletingLastPathComponent() }) else { return nil }
         while base.pathComponents.count > 1 {
-            let page = base.appendingPathComponent("demo/home.loom")
+            let page = base.appendingPathComponent("demo/welcome.loom")
             if FileManager.default.fileExists(atPath: page.path) { return page }
             base.deleteLastPathComponent()
         }
@@ -138,11 +135,6 @@ struct Options {
             seenOptions.append(argument)
             switch argument {
             case "--fixture": isFixture = true; continue
-            #if LOOM_PORTABLE
-            case "--watch": watch = true; continue
-            #else
-            case "--watch": throw Failure("--watch is only available on Linux and Windows")
-            #endif
             #if LOOM_CAPTURE && LOOM_PORTABLE
             case "--drive": drive = true; continue
             #endif
@@ -238,7 +230,6 @@ struct Options {
         }
         if spell != nil {
             guard screen == nil, seenOptions == ["--spell"] else { throw Failure("--spell takes one text and no other option") }
-            home = false
             self.screen = nil
             return
         }
@@ -249,7 +240,6 @@ struct Options {
             if contracts != nil || component != nil {
                 guard contracts != nil, component != nil else { throw Failure("--component with --previews requires --contracts") }
                 guard screen == nil else { throw Failure("--previews takes a screen or --component, not both") }
-                home = false
                 self.screen = nil
                 return
             }
@@ -279,19 +269,12 @@ struct Options {
         }
         if element != nil, shot == nil { throw Failure("--element needs --shot") }
         if tree != nil, shot == nil { throw Failure("--tree needs --shot") }
-        if watch, shot != nil { throw Failure("--watch cannot be combined with --shot") }
         guard opensScreen else {
             guard screen == nil else { throw Failure("this program opens its own screens") }
-            home = false
             self.screen = nil
             return
         }
-        home = screen == nil
-        if let screen {
-            self.screen = URL(fileURLWithPath: screen)
-        } else {
-            self.screen = Self.start()
-        }
+        self.screen = screen.map { URL(fileURLWithPath: $0) } ?? Self.start()
         guard let file = self.screen else { throw Failure(Self.usage) }
         let folder = file.deletingLastPathComponent()
         func find(_ name: String) -> URL? {
@@ -325,34 +308,6 @@ struct Options {
         #if LOOM_PORTABLE
         sounds = sounds ?? find("sounds/sounds.json").flatMap(SoundFiles.found)
         #endif
-    }
-
-    var files: [URL] {
-        var files = [screen, mock, theme, strings].compactMap { $0 } + (prelude.map(Prelude.files) ?? [])
-        #if LOOM_PORTABLE
-        if let overrides, let screen { files += ["components.loom", screen.lastPathComponent].map(overrides.appendingPathComponent) }
-        #endif
-        return files
-    }
-
-    func sibling(_ name: String) throws -> Options? {
-        guard let folder = screen?.deletingLastPathComponent(), Self.isScreenName(name) else { return nil }
-        let file = folder.appendingPathComponent(name + ".loom")
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        var next = try Options([file.path])
-        (next.prelude, next.theme, next.explicitThemeName) = (prelude, theme, explicitThemeName)
-        (next.icons, next.strings, next.media, next.watch) = (icons, strings, media, watch)
-        next.models = models
-        #if LOOM_PORTABLE
-        next.sounds = sounds
-        next.overrides = overrides
-        #endif
-        return next
-    }
-
-    private static func isScreenName(_ name: String) -> Bool {
-        (1...96).contains(name.count) && !name.contains("..") && !name.hasPrefix(".") && name != "components" && !name.hasSuffix(".default")
-            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
     }
 
     private static func preedit(_ value: String) -> Step {

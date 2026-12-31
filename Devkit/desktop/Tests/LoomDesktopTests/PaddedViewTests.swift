@@ -120,7 +120,6 @@ final class PaddedViewTests: XCTestCase {
             let screen = try open("Image(\"\").frame(width: 120, height: 40).padding(leading: 40)\(modifier).id(\"face\")")
             let expected = CGRect(x: 40, y: 0, width: 80, height: 40)
             assertFrame(try XCTUnwrap(screen.elementFrame("face")), expected, "effect \(modifier)")
-            assertFrame(try XCTUnwrap(screen.popoverAnchorFrame(for: XCTUnwrap(screen.element(withId: "face")))), expected, "popover \(modifier)")
         }
     }
 

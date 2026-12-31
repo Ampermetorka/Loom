@@ -149,11 +149,6 @@ public final class Flights {
         if !records.isEmpty { notifyChanged() }
     }
 
-    public func end(in closed: Screen) {
-        let documents = closed.documents
-        for landing in registry.landings where documents.contains(where: { $0 === landing.screen }) { land(landing) }
-    }
-
     private func notifyChanged() {
         #if LOOM_PORTABLE
         LoomFlights.notifyChanged()

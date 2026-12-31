@@ -29,11 +29,6 @@ extension LoomScenario {
         }
     }
 
-    func edits(since old: Scenario) -> Set<String> {
-        let (values, before) = (state.merging(update) { $1 }, old.state.merging(old.update) { $1 })
-        return Set(values.keys).union(before.keys).filter { values[$0] != before[$0] }
-    }
-
     func steps() throws -> [Options.Step] {
         try actions.map { action in
             guard let fields = action.fields, fields.count == 1, let (name, value) = fields.first else { throw Failure("each scenario action is one command") }

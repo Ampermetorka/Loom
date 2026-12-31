@@ -91,7 +91,6 @@ final class SoundFilesTests: XCTestCase {
             XCTAssertGreaterThan(loudest(within: 0.4), 0.2, "\(index)")
         }
         XCTAssertEqual(said, [])
-        XCTAssertTrue(try XCTUnwrap(screen.options?.sibling("screen")).sounds === screen.options?.sounds)
     }
 
     func testAMissingAndADamagedFileAreNamedAndTheRestPlays() throws {
@@ -139,7 +138,7 @@ final class SoundFilesTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("sounds"), withIntermediateDirectories: true)
         try write("[]", to: "sounds/sounds.json")
         let screen = try show("Text(\"quiet\")")
-        XCTAssertNil(try XCTUnwrap(screen.options?.sibling("screen")).sounds)
+        XCTAssertNil(screen.options?.sounds)
         XCTAssertEqual(said.count, 1)
         XCTAssertTrue(said[0].hasPrefix("no own sounds: ") && said[0].contains("sounds.json"), said[0])
     }

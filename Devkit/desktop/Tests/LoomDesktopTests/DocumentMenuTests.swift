@@ -37,10 +37,7 @@ class DocumentMenuCase: DocumentsCase {
             options += ["--mock", mock.path]
         }
         try start("page", options)
-        Desktop.layers.first?.opens = { [unowned self] name, arguments in
-            events.append(([name] + arguments.map(\.text)).joined(separator: " "))
-            return true
-        }
+        page?.hear { [unowned self] name, arguments in events.append(([name] + arguments.map(\.text)).joined(separator: " ")) }
         draw()
         if showingMenu { openMenu() }
     }
@@ -133,7 +130,7 @@ final class DocumentMenuTests: DocumentMenuCase {
     func testTheHoverIsUnderThePointerAfterTheMenuCloses() throws {
         let row = "Rect().fillWidth().frame(height: 50).hoverColor(\"text@0.1\").onMenu { ui.menu(\"picked\", [[\"title\": \"A\", \"items\": [\"B\"]]]) }.id(\"row.\\(i)\")"
         try open("on picked(id) { }\nVStack(spacing: 0) { for i in range(0, 7) key i { \(row) } }.fillHeight(alignment: .top)")
-        try XCTUnwrap(Desktop.documents).window.root.addSubview(TestSheet(frame: CGRect(x: 400, y: 0, width: 80, height: 50)))
+        try XCTUnwrap(Desktop.stage).window.root.addSubview(TestSheet(frame: CGRect(x: 400, y: 0, width: 80, height: 50)))
         draw()
         for (path, id, opensSubmenu, clicks) in [([325], "row.6", false, false), ([325], "row.6", true, true), ([375], nil, true, false), ([375], nil, false, true), ([325, 25], nil, false, false), ([325, 25], nil, false, true), ([], nil, false, false)] as [([CGFloat], String?, Bool, Bool)] {
             openMenu()
@@ -143,7 +140,7 @@ final class DocumentMenuTests: DocumentMenuCase {
             if clicks, let y = path.last { click(CGPoint(x: 440, y: y)) } else { for _ in levels { try keys("escape") } }
             rest(0.1)
             XCTAssertNil(menu)
-            XCTAssertEqual(top?.painter.hoverColored?.style.id, id, "\(path) \(opensSubmenu) \(clicks)")
+            XCTAssertEqual(page?.painter.hoverColored?.style.id, id, "\(path) \(opensSubmenu) \(clicks)")
         }
     }
 
@@ -292,18 +289,18 @@ final class DocumentMenuTests: DocumentMenuCase {
         }
         """)
         try tap("name")
-        let session = try XCTUnwrap(top?.editorSession)
+        let session = try XCTUnwrap(page?.editorSession)
         type("a", session: session)
         click(CGPoint(x: 200, y: 200), button: 1)
         XCTAssertTrue(try XCTUnwrap(Desktop.stage).takesPaste())
         typeText(4, session: session, text: "TEST123")
         type("t", session: session)
-        XCTAssertEqual(top?.runtime.value(of: "text"), .string("a"))
+        XCTAssertEqual(page?.runtime.value(of: "text"), .string("a"))
         XCTAssertEqual(selected(), [1])
         try keys("backspace", "delete", "escape")
         XCTAssertNil(menu)
         type("b", session: session)
-        XCTAssertEqual(top?.runtime.value(of: "text"), .string("ab"))
+        XCTAssertEqual(page?.runtime.value(of: "text"), .string("ab"))
     }
 
     func testTheMenuStaysInsideTheWindowScrollsAndClosesWhenTheSizeChanges() throws {
@@ -349,40 +346,51 @@ final class DocumentMenuTests: DocumentMenuCase {
         try keys("down", "right")
         XCTAssertEqual(selected(), [0, 0])
         let corner = try box().origin
-        top?.send("change", [.int(1)])
+        page?.send("change", [.int(1)])
         draw()
         XCTAssertEqual(titles(), ["New", "Beta", "Alpha"])
         XCTAssertEqual(titles(1), ["Hour", "Week"])
         XCTAssertEqual(selected(), [2, 0])
         XCTAssertEqual(try box().origin, corner)
-        top?.send("change", [.int(2)])
+        page?.send("change", [.int(2)])
         draw()
         XCTAssertEqual(titles(1), ["Never"])
         try keys("enter")
         XCTAssertEqual(delivered(), ["pick 0"])
         click(spot)
         try keys("down", "down")
-        top?.send("change", [.int(1)])
+        page?.send("change", [.int(1)])
         XCTAssertEqual(selected(), [1])
         try keys("enter")
         XCTAssertEqual(delivered(), ["pick 0", "pick b"])
     }
 
     func testAMenuBelongsToTheDocumentThatOpenedIt() throws {
-        try write("card", "import ui\nmeta presentation = \"modal\"\nmeta width = 200\nmeta height = 100\non picked(id) { }\non change() { ui.menuUpdate([\"New\"]) }\nRect().fillWidth().fillHeight().onMenu { ui.menu(\"picked\", [\"One\"]) }.onTap { }.id(\"body\")")
-        try open("on change() { ui.menuUpdate([\"Other\"]) }\nRect().fillWidth().fillHeight()")
-        Desktop.layers.first?.opens = nil
-        let home = try XCTUnwrap(page)
-        try Desktop.show(Documents.sibling("card", state: [:], of: home), from: home)
-        rest()
-        click(try XCTUnwrap(top).tapPoint("body"), button: 1)
+        try write("card", "import ui\non picked(id) { }\non change() { ui.menuUpdate([\"New\"]) }\nRect().fillWidth().fillHeight().onMenu { ui.menu(\"picked\", [\"One\"]) }.onTap { }.id(\"body\")")
+        try open("on change() { ui.menuUpdate([\"Other\"]) }\nMedia(\"card\").fillWidth().fillHeight()")
+        let card = try Screen(Options([path("card"), "--prelude", folder.appendingPathComponent("prelude.loom").path]))
+        page?.embedded = { $0 == "card" ? card : nil }
+        draw()
+        openMenu()
         XCTAssertEqual(titles(), ["One"])
         page?.send("change")
         XCTAssertEqual(titles(), ["One"])
-        top?.send("change")
+        card.send("change")
         XCTAssertEqual(titles(), ["New"])
-        XCTAssertTrue(Desktop.close())
-        XCTAssertNil(menu)
+    }
+
+    func testAScreenReaderSetsAMenuSliderWithoutLeavingTheField() throws {
+        try open("state text = \"\"\nTextField(\"Text\", text: $text).id(\"own\").frame(width: 180, height: 30)")
+        try tap("own")
+        var values: [Double] = []
+        let row = Value.record(["title": .string("Speed"), "slider": .record(["max": .int(2), "value": .int(1)])])
+        XCTAssertNotNil(DocumentMenu.show([row], from: try XCTUnwrap(page), .init(picked: { _ in }, slid: { _, _, value, _ in values.append(value) })))
+        draw()
+        let window = try XCTUnwrap(Desktop.screen), slider = try XCTUnwrap(window.accessNodes().first { $0.role == .slider })
+        window.described = [Screen.Described(id: slider.id, part: slider.part): slider]
+        window.perform(slider.id, part: slider.part, action: Access.Action.edit.rawValue, value: 1.5, text: "")
+        XCTAssertEqual(values, [1.5])
+        XCTAssertEqual(page?.holdsKeyboard, true)
     }
 
     func testRowsWithoutAnIDSeparatorsAndEmptyParts() throws {
@@ -417,13 +425,13 @@ final class DocumentMenuTests: DocumentMenuCase {
         ZStack(alignment: .topLeading) { Rect().frame(width: 60, height: 40).margin(leading: 20, top: 10).onTap { ui.menu("picked", ["One", "Two"]) }.id("more") }
         """)
         for name in ["space", "enter"] {
-            if top?.focused == nil { try keys("tab") }
+            if page?.focused == nil { try keys("tab") }
             try keys(name)
             XCTAssertEqual(try box().minX, 52, accuracy: 0.5)
             XCTAssertEqual(try box().minY, 30, accuracy: 0.5)
             try keys("down", "down", "enter")
             XCTAssertNil(menu)
-            XCTAssertEqual(top?.focused?.style.id, "more")
+            XCTAssertEqual(page?.focused?.style.id, "more")
         }
         XCTAssertEqual(delivered(), ["pick 1", "pick 1"])
     }

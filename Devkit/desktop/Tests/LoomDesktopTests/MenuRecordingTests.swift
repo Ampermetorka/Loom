@@ -108,10 +108,7 @@ final class MenuRecordingTests: DocumentsCase {
         }
         try start("page", options)
         (origins, menu, answer, happened) = (["root": Origin()], nil, nil, [])
-        Desktop.layers.first?.opens = { [unowned self] name, arguments in
-            hear(name, arguments.first?.asList ?? [])
-            return true
-        }
+        page?.hear { [unowned self] name, arguments in hear(name, arguments.first?.asList ?? []) }
     }
 
     private func hear(_ name: String, _ values: [Value]) {

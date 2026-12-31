@@ -136,12 +136,10 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     Desktop.stepFrames()
     if Desktop.screen?.rollWheel() == true { loom_host_redraw(34) }
     PointerLock.frame(scale: Double(scale))
-    Desktop.documents?.arrange(in: size, scale: Double(scale), time: now)
     Desktop.stage?.arrange(in: size, scale: Double(scale), time: now)
     guard let screen = Desktop.screen else { return }
     screen.frame(size, scale: Double(scale), time: now)
     _ = PointerLock.active
-    if Desktop.screen === screen { Desktop.documents?.followAnchors(at: now) }
     LeftTimers.stop()
 }
 
@@ -149,7 +147,7 @@ private var pressedButtons = Set<UInt32>()
 
 func goBack() {
     guard pressedButtons.isEmpty, PointerLock.active == nil, Desktop.screen?.isComposingText != true, let stage = Desktop.stage, !stage.isComposingText else { return }
-    if stage.takesBackAsEscape || Desktop.documents?.popover != nil {
+    if stage.takesBackAsEscape {
         key(0, UInt32(Screen.editKeys.firstIndex(of: "escape") ?? 0), 0)
     } else {
         _ = stage.goBack()
@@ -177,7 +175,6 @@ func mouse(_ told: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     var p = CGPoint(x: Double(x), y: Double(y))
     if kind == 5 {
         Desktop.window.menu?.close()
-        Desktop.documents?.leavePopovers(at: p)
         for open in [Desktop.screen].compactMap({ $0 }) + (Desktop.stage?.embeddedScreens ?? []) where open.showsMenu {
             open.down(p, button: 0, clicks: 1, modifiers: 0)
         }
@@ -187,8 +184,6 @@ func mouse(_ told: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
         guard let spot = look.route(kind, p, button: button) else { return }
         p = spot
     }
-    Desktop.documents?.track(at: kind < 3 ? p : nil, held: kind == 0 && button == 1)
-    if kind == 1 { Desktop.documents?.leavePopovers(at: p) }
     let taken = Desktop.stage?.takesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) == true
     if button == 2 { Desktop.window.tookWheelPress = kind == 1 && (taken || Desktop.screen?.showsMenu == true) }
     guard !taken, told != 6, let screen = Desktop.screen else { return }
@@ -222,7 +217,6 @@ func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool, m
     let p = CGPoint(x: Double(x), y: Double(y))
     if precise { Desktop.screen?.stopWheel() }
     let handled = {
-        Desktop.documents?.leavePopovers(at: p)
         if !precise, Desktop.stage?.offersWheel(p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true { return true }
         if Desktop.stage?.scrollsPane(at: p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true { return true }
         if precise, Desktop.stage?.takesScroll(p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true { return true }
@@ -248,20 +242,17 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         if name == "enter", Desktop.dropsReturn(isRepeat: modifiers & 32 != 0) { return }
         if PointerLock.takesKey(name, modifiers: modifiers) { return }
         if Desktop.stage?.menuTakesKey(name, modifiers: modifiers) == true { return }
-        if name == "enter" || name == "space", Desktop.documents?.ignores(repeat: modifiers & 32 != 0) == true { return }
         if name == "menu" {
             if modifiers & 32 == 0, Desktop.stage?.openFocusedMenu() != true { Desktop.screen?.openFocusedMenu() }
             return
         }
         if Desktop.stage?.offersKey(name, modifiers: modifiers) == true { return }
-        if name == "tab", Desktop.documents?.takesTab(modifiers) == true { return }
         let isTyping = Desktop.stage?.takesTyping == true
         if name == "space", modifiers & 30 == 0, isTyping || Desktop.screen?.editing == true { return typeText(0, session: 0, text: " ") }
         if !isTyping || !["a", "c", "x", "z"].contains(name), Desktop.screen?.takesShortcut(name, modifiers: modifiers) == true { return }
         if name == "escape" {
             if let screen = Desktop.screen, screen.keepsShortcuts { return screen.key(name, modifiers: modifiers) }
             if Desktop.screen?.cancelDrag() == true { return }
-            if Desktop.documents?.takesEscape(modifiers) == true { return }
         }
         if let stage = Desktop.stage, stage.asksFocusedViewFirst, let screen = Desktop.screen, screen === stage.screen, screen.editing, name != "escape", Screen.fieldKey(name) != nil {
             return screen.key(name, modifiers: modifiers) { stage.takesKey(name, modifiers: modifiers) }
@@ -273,7 +264,7 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         if Desktop.screen?.editing != true {
             if Desktop.screen?.takes(name, modifiers: modifiers) == true { return }
             if name == "escape" { Desktop.leave?() } else if !windowFirst, Desktop.stage?.takesKey(name, modifiers: modifiers) == true { return }
-            if name == "enter", Desktop.documents?.reader?.takesReturn() == true { return }
+            if name == "enter", Desktop.window.takesReturn() { return }
         }
         Desktop.screen?.key(name, modifiers: modifiers)
     }
