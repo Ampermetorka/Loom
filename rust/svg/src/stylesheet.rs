@@ -84,7 +84,10 @@ fn valid_filter_value(name: &str, value: &str) -> bool {
         "color-interpolation-filters" => crate::filters::linear_interpolation(value).is_some(),
         _ => return true,
     };
-    valid || value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("initial")
+    valid
+        || value.eq_ignore_ascii_case("inherit")
+        || value.eq_ignore_ascii_case("initial")
+        || value.eq_ignore_ascii_case("unset")
 }
 
 fn is_stroke_linejoin(value: &str) -> bool {
