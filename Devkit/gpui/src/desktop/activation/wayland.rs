@@ -368,7 +368,10 @@ impl Shell {
     }
 
     fn keep_awake(&mut self, awake: bool) -> bool {
-        if self.catch_up().is_some() && std::mem::replace(&mut self.state.awake, awake) != awake {
+        if self.catch_up().is_none() || (awake && self.state.idle.is_none()) {
+            return false;
+        }
+        if std::mem::replace(&mut self.state.awake, awake) != awake {
             self.state.hold_screen(&self.queue.handle());
             _ = self.connection.flush();
         }
@@ -695,6 +698,23 @@ mod tests {
         let mut desktop = Desktop::start();
         desktop.shell.activate(&desktop.surface, "kwin-7");
         assert!(desktop.raised("kwin-7"));
+    }
+
+    #[test]
+    fn a_refused_screen_hold_does_not_take_effect_when_the_manager_returns() {
+        let mut desktop = Desktop::start();
+        desktop.emit(desktop.registry, wl_registry::EVT_GLOBAL_REMOVE_OPCODE, &[IDLE]);
+        assert!(!desktop.shell.keep_awake(true));
+        announce(&desktop.socket, desktop.registry, IDLE + 10, "zwp_idle_inhibit_manager_v1", 1);
+        desktop.enter();
+        assert!(desktop.shell.state.inhibitor.is_none());
+
+        assert!(desktop.shell.keep_awake(true));
+        let held = desktop.shell.state.inhibitor.as_ref().unwrap().clone();
+        desktop.emit(desktop.registry, wl_registry::EVT_GLOBAL_REMOVE_OPCODE, &[IDLE + 10]);
+        desktop.shell.keep_awake(false);
+        assert!(!held.is_alive());
+        assert!(desktop.shell.state.inhibitor.is_none());
     }
 
     #[test]
