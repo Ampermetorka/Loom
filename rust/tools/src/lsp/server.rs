@@ -241,9 +241,10 @@ impl Server {
             || self.prelude_dirty
     }
 
-    fn fits(&self, units: usize) -> bool {
-        units <= 4 << 20
-            && self.docs.values().map(|d| d.text.units()).sum::<usize>() + units <= 32 << 20
+    // Both open and didChange have taken the affected document out of docs.
+    fn document_limit(&self) -> usize {
+        let used = self.docs.values().map(|d| d.text.units()).sum::<usize>();
+        (32usize << 20).saturating_sub(used).min(4 << 20)
     }
     fn drop_queued_diagnostics(&mut self, uri: &str) {
         self.outgoing
@@ -275,7 +276,9 @@ impl Server {
             self.suspend(uri, COUNT);
             return;
         }
-        if !self.fits(text.encode_utf16().count()) {
+        // A UTF-8 byte count is an upper bound on the number of UTF-16 units.
+        let limit = self.document_limit();
+        if text.len() > limit && text.encode_utf16().count() > limit {
             self.suspend(uri, SIZE);
             return;
         }
@@ -527,6 +530,7 @@ impl Server {
                 let editing = Rc::make_mut(&mut doc);
                 editing.names.take();
                 editing.symbols.take();
+                let limit = self.document_limit();
                 for change in changes {
                     let Some(text) = change.string("text") else {
                         self.suspend(uri, LOST);
@@ -542,7 +546,7 @@ impl Server {
                             return;
                         }
                     }
-                    if !self.fits(editing.text.units()) {
+                    if editing.text.units() > limit {
                         self.suspend(uri, SIZE);
                         return;
                     }
@@ -1054,4 +1058,41 @@ fn publish(uri: &str, version: Option<i64>, diagnostics: Vec<Value>) -> Value {
         ("method", string("textDocument/publishDiagnostics")),
         ("params", params),
     ])
+}
+
+#[test]
+fn each_edit_must_fit_the_space_left_by_other_buffers() {
+    let mut server = Server {
+        initialized: true,
+        ..Server::default()
+    };
+    // Leave eight UTF-16 units across the session. Share the large test buffer.
+    let other = Rc::new(Open::saved("a".repeat((4 << 20) - 1)));
+    for i in 0..8 {
+        server.docs.insert(format!("untitled:{i}"), other.clone());
+    }
+    let uri = "untitled:edited";
+    server.open(uri, "🙂🙂🙂🙂", None);
+    assert_eq!(server.docs[uri].text.units(), 8);
+
+    let edit = |end, text: &str| {
+        let at = |character| pos(Position { line: 0, character });
+        let range = object([("start", at(0)), ("end", at(end))]);
+        object([("range", range), ("text", string(text))])
+    };
+    let change = |edits: [Value; 2]| {
+        object([
+            ("textDocument", object([("uri", string(uri))])),
+            ("contentChanges", array(edits)),
+        ])
+    };
+    let method = "textDocument/didChange";
+    server.notify(method, &change([edit(2, ""), edit(0, "ab")]));
+    assert_eq!(server.docs[uri].text.as_str(), "ab🙂🙂🙂");
+    // The second edit would bring the document back to the limit.
+    server.notify(method, &change([edit(0, "x"), edit(1, "")]));
+    assert_eq!(server.refused, [(uri.to_owned(), SIZE)]);
+    server.discard("untitled:0");
+    server.open(uri, "xab🙂🙂🙂", None);
+    assert_eq!(server.docs[uri].text.units(), 9);
 }
