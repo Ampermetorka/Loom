@@ -105,3 +105,86 @@ fn initial_resets_inherited_stroke_geometry() {
     assert_eq!(numeric.dashes, [1.0, 2.0]);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn overflow_initial_unset_and_invalid_follow_css_defaults() {
+    let compile_svg = |svg: String| compile(&svg, &Limits::APP).unwrap();
+    let has_clip = |svg: String| {
+        let out = compile_svg(svg);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        out.vector.nodes.iter().any(|n| n.clip >= 0)
+    };
+
+    for (attrs, expected_clipped) in [
+        ("overflow='visible'", false),
+        ("overflow='auto'", false),
+        ("overflow='initial'", false),
+        ("overflow='unset'", false),
+        ("style='overflow: INITIAL'", false),
+        ("style='overflow: UnSeT'", false),
+        ("overflow='hidden'", true),
+        ("overflow='scroll'", true),
+        ("overflow='clip'", true),
+        ("overflow='bogus'", true),
+    ] {
+        let nested = format!(
+            "<svg viewBox='0 0 100 100'><g overflow='hidden'><svg width='9' height='9' {attrs}><circle r='20'/></svg></g></svg>"
+        );
+        assert_eq!(has_clip(nested), expected_clipped, "nested svg {attrs}");
+
+        let symbol = format!(
+            "<svg viewBox='0 0 20 20'><g overflow='hidden'><defs><symbol id='s' viewBox='0 0 10 10' {attrs}><circle r='10'/></symbol></defs><use href='#s' width='20' height='20'/></g></svg>"
+        );
+        assert_eq!(has_clip(symbol), expected_clipped, "symbol {attrs}");
+
+        let marker = format!(
+            "<svg viewBox='0 0 100 100'><g overflow='hidden'><defs><marker id='m' {attrs}><circle r='9'/></marker></defs><path d='M5 5h9' marker-start='url(#m)'/></g></svg>"
+        );
+        assert_eq!(has_clip(marker), expected_clipped, "marker {attrs}");
+    }
+
+    for (css, expected_clipped) in [
+        ("#inner{overflow:initial}", false),
+        ("#inner{overflow:unset}", false),
+        ("#inner{overflow:clip}", true),
+    ] {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><style>{css}</style><svg id='inner' width='9' height='9'><circle r='20'/></svg></svg>"
+        );
+        assert_eq!(has_clip(svg), expected_clipped, "css {css}");
+    }
+
+    for (parent_attr, expected_clipped) in [
+        ("overflow='initial'", false),
+        ("overflow='unset'", false),
+        ("overflow='bogus'", false),
+        ("overflow='hidden'", true),
+        ("overflow='clip'", true),
+    ] {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><g {parent_attr}><marker id='m' overflow='inherit'><circle r='9'/></marker></g><path d='M5 5h9' marker-start='url(#m)'/></svg>"
+        );
+        assert_eq!(has_clip(svg), expected_clipped, "inherited group {parent_attr}");
+
+        let root_svg = format!(
+            "<svg viewBox='0 0 100 100' {parent_attr}><marker id='m' overflow='inherit'><circle r='9'/></marker><path d='M5 5h9' marker-start='url(#m)'/></svg>"
+        );
+        assert_eq!(has_clip(root_svg), expected_clipped, "inherited root {parent_attr}");
+    }
+
+    let pattern_warning = |overflow: &str| {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><pattern id='p' patternUnits='userSpaceOnUse' width='10' height='10' overflow='{overflow}'><rect width='30' height='5' fill='red'/></pattern><rect width='20' height='10' fill='url(#p)'/></svg>"
+        );
+        compile_svg(svg).warnings
+    };
+    let visible_warnings = pattern_warning("visible");
+    assert_eq!(
+        visible_warnings,
+        vec!["what a pattern draws outside its tile is left out"]
+    );
+    assert_eq!(pattern_warning("initial"), visible_warnings);
+    assert_eq!(pattern_warning("unset"), visible_warnings);
+    assert!(pattern_warning("hidden").is_empty());
+    assert!(pattern_warning("clip").is_empty());
+}

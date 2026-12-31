@@ -522,13 +522,18 @@ impl<'a> Builder<'a> {
             let Some(value) = p.get(Name::Overflow) else {
                 break;
             };
-            if !is_inherit(value) {
-                return !matches!(keyword(value).as_str(), "visible" | "auto");
+            if is_inherit(value) {
+                let Some(parent) = self.tree[element].parent else {
+                    return false;
+                };
+                element = parent;
+                continue;
             }
-            let Some(parent) = self.tree[element].parent else {
-                return false;
-            };
-            element = parent;
+            match keyword(value).as_str() {
+                "visible" | "auto" | "initial" | "unset" => return false,
+                "hidden" | "scroll" | "clip" => return true,
+                _ => break,
+            }
         }
         let name = self.tree[element].name.as_ref();
         matches!(name, "marker" | "symbol" | "pattern")
