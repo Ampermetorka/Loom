@@ -226,6 +226,13 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         control.mountHost.removeFromSuperview()
     }
 
+    func invalidateMedia(_ matching: (String) -> Bool) {
+        let names = slots.mounts.values.compactMap { matching($0.element.style.image) ? LoomApp.Value.string($0.element.style.image) : nil }
+        guard !names.isEmpty, session.request([.string("mediaChanged"), .list(names)]) != nil else { return }
+        session.dirty = true
+        present()
+    }
+
     private func releaseSlots() {
         for slot in slots.mounts.values { Self.releaseSlot(slot.element) }
         slots = LoomPageSlots()
