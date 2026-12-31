@@ -680,3 +680,22 @@ fn heard(game: &Game<'_>, name: &str) -> Vec<String> {
     let events = game.state(name);
     events.list().iter().map(|event| event.text().to_owned()).collect()
 }
+
+#[test]
+fn the_side_keys_turn_the_car_of_a_page_to_their_own_side() {
+    let bytes = compile(include_str!(
+        "../../../../Tests/Fixtures/gallery/physics-vehicle-ragdoll-3d/page.loom"
+    ));
+    for (keys, side) in [(["right", "d"], 1.), (["left", "a"], -1.)] {
+        for key in keys {
+            let mut game = Game::sized(&bytes, Trust::User, 600., 600.);
+            game.run(60);
+            for key in ["up", key] {
+                game.send("key", &[Input::Text(key), Input::Bool(true)]);
+            }
+            game.run(60);
+            let at = game.at("car");
+            assert!(at[0] * side > 0.3 && at[2] < -1., "{key} {at:?}");
+        }
+    }
+}

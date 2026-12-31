@@ -188,7 +188,7 @@ impl Vehicle {
             let load = (k * w.compression - c * vp.dot(up)).max(0.);
             let mut forward = rotate(xf.q, FORWARD);
             if w.steer {
-                forward = rotate(Quat::from_axis_angle(self.angle, up), forward)
+                forward = rotate(Quat::from_axis_angle(-self.angle, up), forward)
             }
             forward = forward - hit.normal * forward.dot(hit.normal);
             let length = forward.len();
@@ -231,7 +231,7 @@ impl Vehicle {
     fn wheel_pose(&self, w: &Wheel, xf: Transform) -> Transform {
         let local = w.mount - UP * (self.spec.travel - w.compression);
         let steer = if w.steer {
-            Quat::from_axis_angle(self.angle, UP)
+            Quat::from_axis_angle(-self.angle, UP)
         } else {
             Quat::IDENTITY
         };
@@ -329,6 +329,7 @@ impl Snapshot<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::{FORWARD, Quat, Suspension, Vehicle, rotate};
     use crate::{DocumentScene, NoPhysics, Rest, Trust};
     use loom_compiler::{Options, compile, libraries::Libraries};
     use loom_runtime::{
@@ -381,5 +382,19 @@ Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
         assert_eq!((counts, flags), (vec![2, 0], [true, false]));
         session.step(&[Event::Set(SlotId(0), Input::Bool(true))]).unwrap();
         assert_eq!(wheels(&session, 1, 0.), (vec![1, 1], [false, true], mount));
+    }
+
+    #[test]
+    fn a_front_wheel_points_to_the_side_of_the_turn() {
+        let spec = Suspension { engine: 9., brake: 20., steer: 0.5, hertz: 4., damping: 0.5, travel: 0.3, grip: 1.3 };
+        let still = [0., 0., 0., 1.];
+        for angle in [0.5, -0.5] {
+            let mut car = Vehicle::new(0, 0, spec);
+            car.wheel(0, [0., 0., -1.], still, 0.35, true, true);
+            car.angle = angle;
+            let (_, [x, y, z, w]) = car.placement(0, [0.; 3], still).unwrap();
+            let ahead = rotate(Quat::new(x, y, z, w), FORWARD);
+            assert!(ahead.x * angle > 0.2 && ahead.z < -0.8, "{angle} {ahead:?}");
+        }
     }
 }
