@@ -10,12 +10,16 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
+    private let media: LoomNativeControlFactory?
+    private var slots = LoomPageSlots()
     private var tracking: NSTrackingArea?
     private var reducedMotion = false
     private var composition: LoomApp.Value?
 
-    init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?) {
+    init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
+         media: LoomNativeControlFactory? = nil) {
         self.page = page
+        self.media = document.has(.media) ? media ?? context.makeNativeControl : nil
         let environment = ContextEnvironment(context)
         text = TextSystem(theme: context.theme)
         environment.textSystem = text
@@ -32,12 +36,18 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             layer?.addSublayer(plane)
         }
         session.delegate = self
+        session.onPageRetired = { [weak self, weak page] in
+            self?.display.frameView = nil
+            self?.releaseSlots()
+            page?.close()
+        }
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
         }
-        display.resourceLayer = { [weak self] _, _, _, name, frame in
+        display.resourceLayer = { [weak self] resource, _, _, name, frame in
             guard let self else { return nil }
             let layer = CALayer()
+            if resource == .media, self.media != nil { return layer }
             layer.contentsScale = text.scale
             layer.actions = ["contents": NSNull()]
             if let images, images.handles(name) {
@@ -55,7 +65,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
-    deinit { display.frameView = nil }
+    deinit { display.frameView = nil; releaseSlots() }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -108,7 +118,69 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         let theme = text.theme
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
-        session.onPagePresentation?(display.present(page: handle.id, scale: text.scale) != .fallback)
+        let shown = display.present(page: handle.id, scale: text.scale) != .fallback
+        if !shown { releaseSlots() }
+        session.onPagePresentation?(shown && mountSlots())
+    }
+
+    private static func releaseSlot(_ element: Element) {
+        guard let control = element.renderObject as? LoomNativeControl else { return }
+        element.renderObject = nil
+        (control as? LoomNativePlaybackControl)?.setPlayable(false)
+        control.mountHost.removeFromSuperview()
+    }
+
+    private func releaseSlots() {
+        for slot in slots.mounts.values { Self.releaseSlot(slot.element) }
+        slots = LoomPageSlots()
+    }
+
+    private func mountSlots() -> Bool {
+        guard let media, let handle = session.handle else { return true }
+        guard let changed = slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, [:],
+                                         follows: { _ in true }, remove: Self.releaseSlot) else { releaseSlots(); return false }
+        guard changed else { return true }
+        let now = CACurrentMediaTime()
+        var hosted: [(rank: Int, view: LoomPlatformView)] = []
+        for mount in slots.mounts.values {
+            let element = mount.element
+            guard page?.closed == false else { return false }
+            let existing = element.renderObject as? LoomNativeControl
+            guard let control = existing ?? media(element, { [weak self, weak element] value in
+                guard let self, let element, element.renderObject != nil, let change = element.style.onChange else { return }
+                session.perform(action: change, on: element, arguments: [value], directInput: true)
+            }) else { continue }
+            guard page?.closed == false else { return false }
+            element.renderObject = control
+            control.update(element, theme: text.theme, animated: false)
+            guard page?.closed == false, element.renderObject === control else { return false }
+            let child = control.view
+            if child.superview !== self { addSubview(child) }
+            hosted.append((mount.rank, child))
+            let frame = control.frame(for: element.frame)
+            if let framed = control as? LoomHostFramedControl { framed.slotChanged(frame) }
+            else if child.frame != frame { child.frame = frame }
+            if child.layer == nil { child.wantsLayer = true }
+            guard let layer = child.layer else { continue }
+            let anchor = layer.position
+            let opacity = mount.level * Float(element.parent?.style.opacity ?? 1)
+            LoomLayerTransaction.still {
+                layer.opacity = opacity
+                layer.transform = .init((mount.pose ?? .identity).hostedViewPose(anchor: anchor, isFlipped: isFlipped))
+            }
+            if layer.mask == nil, mount.tracks.contains(where: { $0.kind == 7 || $0.kind == 8 }) {
+                let mask = CAShapeLayer()
+                mask.frame = layer.bounds
+                if mount.tracks.contains(where: { $0.kind == 7 }) { mask.backgroundColor = CGColor.black }
+                layer.mask = mask
+            }
+            for track in mount.tracks {
+                track.play(on: layer, mask: layer.mask, anchor: anchor, isFlipped: isFlipped, flips: child.isFlipped != isFlipped,
+                           height: child.bounds.height, place: nil, frameTime: now, stepped: now)
+            }
+        }
+        if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
+        return true
     }
 
     override func updateTrackingAreas() {

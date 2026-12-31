@@ -76,6 +76,77 @@ final class PresentedNativeOrderTests: XCTestCase {
         }
     }
 
+    @available(macOS 14.0, *)
+    func testDirectPagePlaysParentTracksAndExcludesProtectedMedia() throws {
+        let doc = try LoomCompiler.compile("""
+            state on = false
+            ZStack(alignment: .topLeading) {
+                ZStack {
+                    Media("probe").frame(width: 40, height: 24).opacity(0.5)
+                }.frame(width: 40, height: 24).keyframes(
+                    rotation: on ? [0, 90] : [], x: on ? [0, 20] : [],
+                    opacity: on ? [0.2, 1] : [], duration: 0.4, curve: "linear")
+                ZStack { Media("protected").frame(width: 20, height: 20) }.preventsCapture()
+            }.opacity(0.5).fillWidth().fillHeight()
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "slots"
+        var mounted: [String] = []
+        let app = LoomApplicationPage(id: "slots", document: doc, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 300, height: 200), media: { element, _ in
+            mounted.append(element.style.image)
+            return NamedControl(element.style.image)
+        }, trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        app.set(["on": .bool(true)])
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(mounted, ["probe"])
+        let layer = try XCTUnwrap(host.subviews.first?.layer)
+        let paths = layer.animationKeys()?.compactMap { (layer.animation(forKey: $0) as? CAKeyframeAnimation)?.keyPath } ?? []
+        XCTAssertTrue(paths.contains("transform"))
+        XCTAssertTrue(paths.contains("opacity"))
+        app.page?.close()
+        XCTAssertTrue(host.subviews.isEmpty)
+    }
+
+    @available(macOS 14.0, *)
+    func testDirectPageMountsReordersAndReleasesRealControls() throws {
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "slots"
+        var made: [String: NamedControl] = [:]
+        let app = LoomApplicationPage(id: "slots", document: try LoomCompiler.compile(source), context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 300, height: 200), media: { element, _ in
+            let control = NamedControl(element.style.image)
+            (control.view as? CountedView)?.isVerticallyResizable = false
+            made[control.name] = control
+            return control
+        }, trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        func order() -> [String] { host.subviews.compactMap { child in made.values.first { $0.view === child }?.name } }
+        XCTAssertEqual(order(), ["content", "header", "blur", "footer", "last"])
+        let content = try XCTUnwrap(made["content"]?.view as? CountedView)
+        XCTAssertEqual(content.frame.size, CGSize(width: 200, height: 120))
+        XCTAssertTrue(window.makeFirstResponder(content))
+        let moves = content.moves
+        weak var header = made.removeValue(forKey: "header")
+        app.set(["names": .list([.string("footer"), .string("content")]), "late": .bool(false)])
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(order(), ["footer", "content"])
+        XCTAssertEqual(content.moves, moves)
+        XCTAssertTrue(window.firstResponder === content)
+        XCTAssertNil(header)
+        XCTAssertNil(made["last"]?.view.superview)
+        app.page?.close()
+        XCTAssertTrue(host.subviews.isEmpty)
+    }
+
     func testAddedRemovedAndMovedNativesKeepTheOrderWithoutBeingAddedAgain() throws {
         let stage = try Stage(try LoomCompiler.compile(source))
         defer { stage.window.close() }

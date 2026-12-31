@@ -1,0 +1,197 @@
+import AppKit
+import XCTest
+import LoomApp
+import LoomCompiler
+import LoomCore
+@testable import LoomUI
+
+final class MacPageTests: XCTestCase, PageEvents {
+    var readyCount = 0
+    var tickets: [Ticket] = []
+    var releases: [Ticket] = []
+    var failures: [PageFailure] = []
+
+    func ready(_ page: Page) { readyCount += 1 }
+    func action(_ page: Page, name: String, arguments: [LoomApp.Value]) {}
+    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
+    func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
+    func cancel(_ page: Page, request: Request) {}
+    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) { tickets.append(ticket) }
+    func mediaReleased(_ page: Page, ticket: Ticket) { releases.append(ticket) }
+    func failed(_ page: Page, failure: PageFailure) { failures.append(failure) }
+
+    private func drain() {
+        let done = expectation(description: "window queue")
+        DispatchQueue.main.async { done.fulfill() }
+        wait(for: [done], timeout: 1)
+    }
+
+    private func fails(_ reason: PageFailure.Reason, _ body: @autoclosure () throws -> Void, line: UInt = #line) {
+        XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual(($0 as? PageFailure)?.reason, reason, line: line) }
+    }
+
+    @available(macOS 14.0, *)
+    func testMacPageDestination() throws {
+        let document = try LoomCompiler.compile("""
+            state enabled = false
+            VStack {
+                Button("Notifications") { enabled = !enabled }
+                Rect().fill(enabled ? .accent : .background).frame(width: 120, height: 36)
+            }.fillWidth().fillHeight()
+            """)
+        for theme in [LoomTheme.light, .dark] {
+            for direct in [false, true] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = direct ? "preferences" : "another"
+                var mounted: LoomPlatformView?
+                let destination = LoomView.destination(id: "preferences", document: document, context: context,
+                                                       frame: CGRect(x: 0, y: 0, width: 240, height: 160), trust: .app) { (host: LoomPlatformView) in mounted = host }
+                let page = try LoomApp.open(document: "preferences", in: destination, values: [:], environment: .init(), events: self)
+                let host = try XCTUnwrap(mounted)
+                let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                defer { window.close() }
+                host.layoutSubtreeIfNeeded()
+                (host as? LoomView)?.updateNow()
+                let session = try XCTUnwrap((host as? LoomMacPageView)?.session ?? (host as? LoomView)?.runtime)
+                XCTAssertEqual(host is LoomMacPageView, direct)
+                if direct { XCTAssertNil(session.root); XCTAssertTrue(host.subviews.isEmpty) }
+                let count = readyCount
+                drain()
+                XCTAssertEqual(readyCount, count + 1)
+                let root = try XCTUnwrap(host.layer)
+                let native = (scale: CGFloat(2), space: CGColorSpaceCreateDeviceRGB())
+                let before = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+                try page.set(["enabled": .bool(true)])
+                host.layoutSubtreeIfNeeded()
+                (host as? LoomView)?.updateNow()
+                XCTAssertEqual(session.value(of: "enabled"), .bool(true))
+                let after = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+                XCTAssertNotEqual(before, after)
+                let button = try XCTUnwrap(host.accessibilityChildren()?.compactMap { $0 as? LoomAccessibilityElement }.first { $0.accessibilityLabel() == "Notifications" })
+                XCTAssertFalse(button.accessibilityFrame().isEmpty)
+                XCTAssertTrue(button.accessibilityPerformPress())
+                XCTAssertEqual(session.value(of: "enabled"), .bool(false))
+                host.setFrameSize(CGSize(width: 320, height: 240))
+                try page.update(.init(direction: .rightToLeft, reducedMotion: true))
+                XCTAssertEqual(host.userInterfaceLayoutDirection, .rightToLeft)
+                XCTAssertTrue(failures.isEmpty)
+                page.close()
+                if direct {
+                    XCTAssertNil(session.handle)
+                    XCTAssertFalse(button.accessibilityPerformPress())
+                }
+                fails(.stale, try page.set([:]))
+            }
+        }
+    }
+    @available(macOS 14.0, *)
+    func testMacPageRefusesUntrustedDestinations() throws {
+        let document = try LoomCompiler.compile("Text(\"page\")")
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "edit"
+        for version: ((String) -> UInt64?)? in [nil, { _ in 1 }] {
+            let destination = LoomView.destination(id: "edit", document: document, context: context, frame: .zero, trust: .untrusted,
+                                                   mediaVersion: version) { (_: LoomPlatformView) in XCTFail("unexpected mount") }
+            XCTAssertThrowsError(try LoomApp.open(document: "edit", in: destination, values: [:], environment: .init(), events: self)) {
+                XCTAssertEqual(($0 as? PageFailure)?.reason, .refused)
+            }
+        }
+    }
+    @available(macOS 14.0, *)
+    func testMacPageDeliversPictures() throws {
+        let doc = try LoomCompiler.compile(#"Image("peer:1").frame(width: 30, height: 30)"#)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "photos"
+        var host: LoomPlatformView?
+        let destination = LoomView.destination(id: "photos", document: doc, context: context,
+                                               frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app,
+                                               mediaVersion: { $0 == "peer:1" ? 7 : nil }) { (view: LoomPlatformView) in host = view }
+        let page = try LoomApp.open(document: "photos", in: destination, values: [:], environment: .init(), events: self)
+        XCTAssertTrue(host is LoomMacPageView)
+        drain()
+        XCTAssertEqual(tickets.count, 1)
+        XCTAssertEqual(readyCount, 0)
+        let ticket = try XCTUnwrap(tickets.first)
+        let root = try XCTUnwrap(host?.layer)
+        let native = (scale: CGFloat(2), space: CGColorSpaceCreateDeviceRGB())
+        let before = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+        let pixels = Data([0, 0, 255, 255])
+        fails(.stale, try page.deliver(ticket, result: .success(Media(width: 1, height: 1, stride: 4, format: .premultipliedBGRA8, version: 6, pixels: pixels))))
+        try page.deliver(ticket, result: .success(Media(width: 1, height: 1, stride: 4, format: .premultipliedBGRA8, version: 7, pixels: pixels)))
+        let after = try XCTUnwrap(LoomLayerSnapshot.image(of: root, native: native)?.dataProvider?.data as Data?)
+        XCTAssertNotEqual(before, after)
+        XCTAssertEqual(readyCount, 1)
+        page.close()
+        XCTAssertEqual(releases.count, 1)
+        XCTAssertTrue(releases.first === ticket)
+    }
+    @available(macOS 14.0, *)
+    func testApplicationPageMountsDecodedImage() throws {
+        let doc = try LoomCompiler.compile("""
+            state key = 1
+            on show() { emit("seen", key) }
+            Image("avatar").frame(width: 30, height: 30)
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "photos"
+        let images = LoomSnapshotImages()
+        let image = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
+        images.set(image, for: "avatar")
+        let app = LoomApplicationPage(id: "photos", document: doc, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 90, height: 90), images: images, trust: .app)
+        XCTAssertNil(app.view)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        var ready = 0, seen: [LoomApp.Value] = []
+        app.onReady = { ready += 1 }
+        app.onFailure = { XCTFail(String(describing: $0)) }
+        app.onEvent = { _, args in seen += args }
+        app.startSources()
+        drain()
+        XCTAssertEqual(ready, 1)
+        func containsImage(_ layer: CALayer) -> Bool {
+            layer.contents as AnyObject? === image || layer.sublayers?.contains(where: containsImage) == true
+        }
+        XCTAssertTrue(containsImage(try XCTUnwrap(host.layer)))
+        app.set(["key": .int(23)])
+        XCTAssertTrue(app.handle("show"))
+        XCTAssertEqual(seen, [.int(23)])
+        app.page?.close()
+    }
+
+    @available(macOS 14.0, *)
+    func testMacPageComposesOnlyInTheFocusedField() throws {
+        let doc = try LoomCompiler.compile("""
+            state first = ""
+            state last = ""
+            VStack {
+                TextField("First", text: $first).id("first").frame(width: 200, height: 40)
+                TextField("Last", text: $last).id("last").frame(width: 200, height: 40)
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "edit"
+        var host: LoomMacPageView?
+        let destination = LoomView.destination(id: "edit", document: doc, context: context,
+                                               frame: CGRect(x: 0, y: 0, width: 240, height: 120), trust: .app) { (view: LoomPlatformView) in host = view as? LoomMacPageView }
+        let page = try LoomApp.open(document: "edit", in: destination, values: [:], environment: .init(), events: self)
+        let field = try XCTUnwrap(host)
+        defer { page.close() }
+        let current = NSRange(location: NSNotFound, length: 0)
+        XCTAssertTrue(field.send([.int(16), .string("first"), .int(0)]))
+        field.setMarkedText("a", selectedRange: NSRange(location: 1, length: 0), replacementRange: current)
+        XCTAssertTrue(field.hasMarkedText())
+        field.insertText("あ", replacementRange: current)
+        XCTAssertEqual(field.session.value(of: "first"), .string("あ"))
+        XCTAssertFalse(field.hasMarkedText())
+        field.setMarkedText("b", selectedRange: NSRange(location: 1, length: 0), replacementRange: current)
+        XCTAssertTrue(field.send([.int(16), .string("last"), .int(0)]))
+        field.insertText("stale", replacementRange: current)
+        XCTAssertEqual(field.session.value(of: "last"), .string(""))
+        field.insertText("👋", replacementRange: current)
+        XCTAssertEqual(field.selectedRange(), NSRange(location: 2, length: 0))
+        field.layoutSubtreeIfNeeded()
+        XCTAssertTrue(failures.isEmpty)
+    }
+}

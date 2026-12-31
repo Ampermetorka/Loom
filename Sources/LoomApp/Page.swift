@@ -114,7 +114,7 @@ public final class Page {
         mounted = true
         self.session = session
         apply = update
-        session.onPageRetired = { [weak self] in self?.close() }
+        if session.onPageRetired == nil { session.onPageRetired = { [weak self] in self?.close() } }
         session.onPagePresentation = reportsPresentation ? { [weak self] success in
             guard let self, self.session != nil else { return }
             if success {
@@ -137,7 +137,6 @@ public final class Page {
         guard Thread.isMainThread else { DispatchQueue.main.async { self.close() }; return }
         guard let active = session else { return }
         session = nil
-        active.onPageRetired = nil
         active.onPagePresentation = nil
         if active.answering {
             DispatchQueue.main.async { self.finish(active) }
@@ -146,6 +145,7 @@ public final class Page {
 
     private func finish(_ active: LoomRustSession) {
         active.retire()
+        active.onPageRetired = nil
         for ticket in tickets.values { release(ticket) }
         slices.removeAll()
         apply = nil
