@@ -8,6 +8,9 @@ mod format;
 mod key_labels;
 mod keys;
 mod percent;
+mod search_data;
+mod search;
+pub use search::{search_fold, search_words};
 
 pub use capitals::capitalized;
 pub use case::{change_case, compiler_case, has_no_case, swift_cased};

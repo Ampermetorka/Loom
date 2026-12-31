@@ -45,7 +45,7 @@ bus = dbus.SessionBus()
 if sys.argv[1] == "disabled":
     wait_for_owner(bus, False)
     sys.exit(0)
-if sys.argv[1] not in ("search", "empty"):
+if sys.argv[1] not in ("search", "empty", "stale"):
     flags = dbus.bus.NAME_FLAG_DO_NOT_QUEUE | dbus.bus.NAME_FLAG_ALLOW_REPLACEMENT
     assert bus.request_name(BUSY, flags) == dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER
     env = dict(os.environ, LOOM_SEARCH_SMOKE=os.path.abspath(__file__))
@@ -59,6 +59,10 @@ assert bus.request_name(NAME, flags) == dbus.bus.REQUEST_NAME_REPLY_EXISTS
 search = provider(bus)
 rejected(search.GetInitialResultSet, ["ali"])
 bus.request_name(SHELL, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
+if sys.argv[1] == "stale":
+    assert search.GetInitialResultSet(["bob"]) == ["2"]
+    search.ActivateResult("2", ["bob"], 987)
+    sys.exit(0)
 if sys.argv[1] == "empty":
     assert search.GetInitialResultSet(["bob"]) == []
     assert search.GetResultMetas(["1", "2"]) == []

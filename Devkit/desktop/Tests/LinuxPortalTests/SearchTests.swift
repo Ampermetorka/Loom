@@ -1,6 +1,6 @@
+import CLoomHost
 import Foundation
-import LinuxPortal
-import PlatformLinux
+@testable import LinuxPortal
 import PlatformServices
 import XCTest
 
@@ -12,7 +12,7 @@ final class SearchTests: XCTestCase {
         LinuxPlatform.install()
         let application = Platform.current.application, media = Platform.current.mediaControls
         let fallback = Platform.current.searchIndex
-        XCTAssertFalse(fallback is GnomeSearchProvider)
+        XCTAssertFalse(fallback is HostSearchBus)
         LinuxPlatform.install(searchProvider: (busName: "org.example.Occupied", objectPath: "/org/example/Search"))
         weak var replaced = Platform.current.searchIndex
         let endpoint = (busName: "org.example.Search", objectPath: "/org/example/Search")
@@ -53,27 +53,49 @@ final class SearchTests: XCTestCase {
             PlatformSearchEntry(id: "1\0hidden", title: "Alice", detail: "", kind: "Contact"),
             PlatformSearchEntry(id: String(repeating: "x", count: 1025), title: "Alice", detail: "", kind: "Contact"),
         ])
+        let delivered = DispatchSemaphore(value: 0)
         var requests: [PlatformSearchRequest] = []
         index.onRequest = { request in
             XCTAssertTrue(Thread.isMainThread)
             requests.append(request)
-            publisher.hide(["1"])
+            if requests.count == 1 { publisher.hide(["1"]) }
+            if requests.count >= 3 { delivered.signal() }
         }
         defer { index.onRequest = nil }
 
-        try drive(driver, "search")
-        XCTAssertEqual(requests, [.open(id: "1", terms: ["ali", "fr"]), .search(terms: ["alice"]), .search(terms: ["work", "group"])])
+        loom_host_attend { _ = RunLoop.main.run(mode: .default, before: .distantPast) }
+        Thread.detachNewThread {
+            defer { HostMainQueue.async { Platform.current.application.terminate() } }
+            do {
+                try self.drive(driver, "search")
+                guard delivered.wait(timeout: .now() + 5) == .success else { return XCTFail("Missing search requests") }
+                HostMainQueue.async {
+                    // Block attend until D-Bus accepts the activation, then remove Bob before delivery.
+                    XCTAssertTrue(Thread.isMainThread)
+                    do { try self.drive(driver, "stale") } catch { XCTFail(String(describing: error)) }
+                    Platform.current.searchIndex.remove(ids: ["2"])
+                }
+                XCTAssertEqual(delivered.wait(timeout: .now() + 20), .success)
+            } catch { XCTFail(String(describing: error)) }
+        }
+        XCTAssertTrue(LinuxPlatform.run {
+            loom_host_run("Loom search", 480, 320, { _, _, _, _ in }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in })
+        })
+        XCTAssertEqual(requests, [.open(id: "1", terms: ["ali", "fr"]), .search(terms: ["alice"]), .search(terms: ["work", "group"]),
+                                  .search(terms: ["bob"])])
     }
 
     private func drive(_ driver: String, _ step: String) throws {
-        let finished = expectation(description: step)
+        let finished = DispatchSemaphore(value: 0)
         let process = Process()
-        process.terminationHandler = { _ in finished.fulfill() }
+        process.terminationHandler = { _ in finished.signal() }
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-B", driver, step]
         try process.run()
-        wait(for: [finished], timeout: 15)
-        guard !process.isRunning else { return process.terminate() }
+        guard finished.wait(timeout: .now() + 15) == .success else {
+            process.terminate()
+            return XCTFail("Timed out running \(step)")
+        }
         XCTAssertEqual(process.terminationStatus, 0)
     }
 }

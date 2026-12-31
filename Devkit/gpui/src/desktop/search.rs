@@ -1,9 +1,9 @@
+use loom_strings::search_words as words;
 use safer_ffi::prelude::*;
 use serde::de::{Deserialize, Deserializer, Error, SeqAccess, Visitor};
 use std::{
-    cell::RefCell,
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, PoisonError, atomic::{AtomicBool, Ordering}},
 };
 use zbus::{
     blocking::{Connection, connection::Builder},
@@ -12,7 +12,7 @@ use zbus::{
     zvariant::{Signature, Type, Value},
 };
 
-type Call = extern "C" fn(u64, u32, c_slice::Raw<u8>, c_slice::Raw<u8>);
+type Call = extern "C" fn(u64, c_slice::Raw<u8>, c_slice::Raw<u8>);
 type Meta = HashMap<&'static str, Value<'static>>;
 
 struct Search {
@@ -20,10 +20,123 @@ struct Search {
     call: Call,
 }
 
-static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+static CONNECTION: Mutex<Option<(u64, Connection)>> = Mutex::new(None);
 
-thread_local! {
-    static REPLY: RefCell<Vec<Item>> = const { RefCell::new(Vec::new()) };
+static ACTIVE: Mutex<Option<(u64, Index)>> = Mutex::new(None);
+
+struct Activation {
+    token: u64,
+    call: Call,
+    id: Option<String>,
+    terms: Vec<u8>,
+}
+
+static ACTIVATIONS: Mutex<Vec<Activation>> = Mutex::new(Vec::new());
+static ACTIVATION_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn queue_activation(activation: Activation) -> bool {
+    let mut queue = ACTIVATIONS.lock().unwrap_or_else(PoisonError::into_inner);
+    queue.push(activation);
+    !ACTIVATION_PENDING.swap(true, Ordering::Release)
+}
+
+fn enqueue(activation: Activation) {
+    if queue_activation(activation) {
+        super::window::loom_host_signal();
+    }
+}
+
+// Called on the foreground thread, after the existing host has processed updates.
+// Recheck each request after the previous callback, which may itself remove a record.
+pub(super) fn attend() {
+    if !ACTIVATION_PENDING.load(Ordering::Acquire) { return }
+    let pending = {
+        let mut queue = ACTIVATIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        ACTIVATION_PENDING.store(false, Ordering::Release);
+        std::mem::take(&mut *queue)
+    };
+    for Activation { token, call, id, terms } in pending {
+        let Some(known) = with_index(token, |index| {
+            Some(id.as_ref().is_some_and(|id| index.0.contains_key(loom_strings::canonical(id).as_ref())))
+        }) else { continue };
+        let mut bytes = Vec::new();
+        if known && let Some(id) = id {
+            bytes.extend_from_slice(id.as_bytes());
+            bytes.push(0);
+        }
+        call(token, c_slice::Ref::from(bytes.as_slice()).into(), c_slice::Ref::from(terms.as_slice()).into());
+    }
+}
+
+#[derive(Default)]
+struct Index(HashMap<String, Entry>);
+
+struct Entry {
+    id: String,
+    name: String,
+    detail: String,
+    title_words: Vec<String>,
+    detail_words: Vec<String>,
+    icon: Option<Value<'static>>,
+}
+
+impl Entry {
+    fn rank(&self, query: &[String]) -> Option<(usize, usize)> {
+        let (mut details, mut positions) = (0, 0);
+        for word in query {
+            if let Some(position) = self.title_words.iter().position(|s| s.starts_with(word)) {
+                positions += position;
+            } else if self.detail_words.iter().any(|s| s.starts_with(word)) {
+                details += 1;
+            } else {
+                return None;
+            }
+        }
+        Some((details, positions))
+    }
+
+    fn meta(&self) -> Meta {
+        let mut meta = HashMap::from([
+            ("id", Value::from(self.id.clone())),
+            ("name", Value::from(self.name.chars().take(4096).collect::<String>())),
+            ("description", Value::from(self.detail.chars().take(4096).collect::<String>())),
+        ]);
+        if let Some(icon) = &self.icon {
+            meta.insert("icon-data", icon.clone());
+        }
+        meta
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() <= 1024 && !id.contains('\0')
+}
+
+impl Index {
+    fn search(&self, terms: &str) -> Vec<String> {
+        let query = terms.split_terminator('\0').flat_map(words).take(33).collect::<Vec<_>>();
+        if !(1..=32).contains(&query.len()) {
+            return Vec::new();
+        }
+        let mut found: Vec<_> = self.0.values().filter_map(|r| Some((r.rank(&query)?, r))).collect();
+        found.sort_unstable_by(|(a, left), (b, right)| {
+            a.cmp(b).then_with(|| loom_strings::order(&left.name, &right.name))
+                .then_with(|| loom_strings::order(&left.id, &right.id))
+        });
+        found.into_iter().take(100).filter(|(_, r)| valid_id(&r.id)).map(|(_, r)| r.id.clone()).collect()
+    }
+
+    fn metas(&self, ids: &str) -> Vec<Meta> {
+        ids.split_terminator('\0').take(100)
+            .filter_map(|id| self.0.get(loom_strings::canonical(id).as_ref()))
+            .filter(|r| valid_id(&r.id)).map(Entry::meta).collect()
+    }
+}
+
+// Updates can arrive before the serial connection queue reaches connect().
+fn with_index<T: Default>(token: u64, read: impl FnOnce(&Index) -> T) -> T {
+    let active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    active.as_ref().filter(|(id, _)| *id == token).map(|(_, index)| read(index)).unwrap_or_default()
 }
 
 struct Words<const COUNT: usize, const BYTES: usize>(Vec<u8>);
@@ -62,12 +175,11 @@ impl<'de, const COUNT: usize, const BYTES: usize> Visitor<'de> for Words<COUNT, 
 }
 
 impl Search {
-    async fn send(&self, connection: &zbus::Connection, header: &Header<'_>, kind: u32, ids: &[u8], terms: &[u8]) -> fdo::Result<()> {
+    async fn authorize(&self, connection: &zbus::Connection, header: &Header<'_>) -> fdo::Result<()> {
         let bus = fdo::DBusProxy::new(connection).await?;
         let owner = bus.get_name_owner("org.gnome.Shell".try_into().map_err(zbus::Error::from)?).await;
         if let (Some(sender), Ok(owner)) = (header.sender(), owner) {
             if sender.as_str() == owner.as_str() {
-                (self.call)(self.token, kind, c_slice::Ref::from(ids).into(), c_slice::Ref::from(terms).into());
                 return Ok(());
             }
         }
@@ -83,8 +195,8 @@ impl Search {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<Vec<String>> {
-        self.send(connection, &header, 0, &[], &terms.0).await?;
-        Ok(result_ids())
+        self.authorize(connection, &header).await?;
+        Ok(with_index(self.token, |index| index.search(std::str::from_utf8(&terms.0).unwrap())))
     }
 
     async fn get_subsearch_result_set(
@@ -94,8 +206,9 @@ impl Search {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<Vec<String>> {
-        self.send(connection, &header, 1, &previous_results.0, &terms.0).await?;
-        Ok(result_ids())
+        // A refinement may find records outside the previous top 100.
+        drop(previous_results);
+        self.get_initial_result_set(terms, connection, header).await
     }
 
     async fn get_result_metas(
@@ -104,8 +217,8 @@ impl Search {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<Vec<Meta>> {
-        self.send(connection, &header, 2, &identifiers.0, &[]).await?;
-        Ok(result_metas())
+        self.authorize(connection, &header).await?;
+        Ok(with_index(self.token, |index| index.metas(std::str::from_utf8(&identifiers.0).unwrap())))
     }
 
     async fn activate_result(
@@ -119,9 +232,9 @@ impl Search {
         if identifier.len() > 1024 || identifier.contains('\0') {
             return Err(fdo::Error::InvalidArgs("Invalid search identifier".into()));
         }
-        let mut id = identifier.as_bytes().to_vec();
-        id.push(0);
-        self.send(connection, &header, 3, &id, &terms.0).await
+        self.authorize(connection, &header).await?;
+        enqueue(Activation { token: self.token, call: self.call, id: Some(identifier.to_owned()), terms: terms.0 });
+        Ok(())
     }
 
     async fn launch_search(
@@ -131,12 +244,16 @@ impl Search {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        self.send(connection, &header, 4, &[], &terms.0).await
+        self.authorize(connection, &header).await?;
+        enqueue(Activation { token: self.token, call: self.call, id: None, terms: terms.0 });
+        Ok(())
     }
 }
 
 #[ffi_export]
-pub fn loom_search_connect(name: char_p::Ref<'_>, path: char_p::Ref<'_>, token: u64, call: extern "C" fn(u64, u32, c_slice::Raw<u8>, c_slice::Raw<u8>)) {
+pub fn loom_search_connect(name: char_p::Ref<'_>, path: char_p::Ref<'_>, token: u64, call: extern "C" fn(u64, c_slice::Raw<u8>, c_slice::Raw<u8>)) {
+    // The empty index must still accept launch-search; preserve any early publisher updates.
+    update(&mut ACTIVE.lock().unwrap_or_else(PoisonError::into_inner), token, Vec::new());
     let connect = || {
         Builder::session()?
             .replace_existing_names(false)
@@ -145,12 +262,18 @@ pub fn loom_search_connect(name: char_p::Ref<'_>, path: char_p::Ref<'_>, token: 
             .serve_at(path.to_str(), Search { token, call })?
             .build()
     };
-    *CONNECTION.lock().unwrap_or_else(PoisonError::into_inner) = connect().ok();
+    *CONNECTION.lock().unwrap_or_else(PoisonError::into_inner) = connect().ok().map(|connection| (token, connection));
 }
 
 #[ffi_export]
-pub fn loom_search_disconnect() {
-    CONNECTION.lock().unwrap_or_else(PoisonError::into_inner).take();
+pub fn loom_search_disconnect(token: u64) {
+    // Invalidate even late updates that started before this provider was retired.
+    let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if active.as_ref().is_none_or(|(id, _)| *id <= token) {
+        *active = Some((token.saturating_add(1), Index::default()));
+    }
+    drop(active);
+    CONNECTION.lock().unwrap_or_else(PoisonError::into_inner).take_if(|(id, _)| *id == token);
 }
 
 #[derive_ReprC]
@@ -177,67 +300,71 @@ pub struct LoomSearchRow {
     pixels: LoomSearchRange,
     width: i32,
     height: i32,
-    stride: i32,
-    bits: i32,
-    channels: i32,
-    alpha: bool,
-    has_icon: bool,
+    remove: bool,
 }
 
-struct Item {
-    id: String,
-    name: String,
-    detail: String,
-    icon: Option<Value<'static>>,
-}
-
-fn result_ids() -> Vec<String> {
-    REPLY.take().into_iter().map(|item| item.id).collect()
-}
-
-fn result_metas() -> Vec<Meta> {
-    REPLY.take().into_iter().map(|item| {
-        let mut meta = HashMap::from([("id", item.id.into()), ("name", item.name.into()), ("description", item.detail.into())]);
-        if let Some(icon) = item.icon {
-            meta.insert("icon-data", icon);
+impl LoomSearchRow {
+    fn decode(self, bytes: &[u8]) -> Option<(String, Option<Entry>)> {
+        let text = |field: LoomSearchRange| std::str::from_utf8(field.get(bytes)?).ok();
+        let id = text(self.id)?;
+        let key = loom_strings::canonical(id).into_owned();
+        if self.remove {
+            return Some((key, None));
         }
-        meta
-    }).collect()
-}
-
-fn display_text(bytes: &[u8]) -> Option<String> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    Some(text.chars().take(4096).take_while(|&c| c != '\0').collect())
-}
-
-fn items(rows: &[LoomSearchRow], bytes: &[u8]) -> Option<Vec<Item>> {
-    let mut items = Vec::with_capacity(rows.len().min(100));
-    for row in rows.iter().take(100) {
-        let id = row.id.get(bytes)?;
-        if id.len() > 1024 || id.contains(&0) {
-            continue;
-        }
-        let pixels = row.pixels.get(bytes)?;
-        let icon = (row.has_icon && pixels.len() <= 64 * 64 * 4)
-            .then(|| Value::from((row.width, row.height, row.stride, row.alpha, row.bits, row.channels, pixels.to_vec())));
-        items.push(Item {
-            id: std::str::from_utf8(id).ok()?.to_owned(),
-            name: display_text(row.name.get(bytes)?)?,
-            detail: display_text(row.detail.get(bytes)?)?,
-            icon,
+        let name = text(self.name)?;
+        let detail = text(self.detail)?;
+        let pixels = self.pixels.get(bytes)?;
+        let (w, h) = (self.width, self.height);
+        let icon = ((1..=64).contains(&w) && (1..=64).contains(&h) && pixels.len() == (w * h * 4) as usize).then(|| {
+            let mut rgba = pixels.to_vec();
+            for pixel in rgba.chunks_exact_mut(4) {
+                let alpha = u32::from(pixel[3]);
+                if (1..255).contains(&alpha) {
+                    for channel in &mut pixel[..3] {
+                        *channel = ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                    }
+                }
+            }
+            Value::from((w, h, w * 4, true, 8i32, 4i32, rgba))
         });
+        Some((key, Some(Entry {
+            id: id.to_owned(), name: name.replace('\0', "\u{fffd}"), detail: detail.replace('\0', "\u{fffd}"),
+            title_words: words(name), detail_words: words(detail), icon,
+        })))
     }
-    Some(items)
+}
+
+fn update(active: &mut Option<(u64, Index)>, token: u64, changes: Vec<(String, Option<Entry>)>) {
+    if active.as_ref().is_none_or(|(id, _)| *id < token) {
+        *active = Some((token, Index::default()));
+    }
+    if let Some((id, index)) = active && *id == token {
+        for (key, change) in changes {
+            if let Some(record) = change {
+                index.0.insert(key, record);
+            } else {
+                index.0.remove(&key);
+            }
+        }
+    }
 }
 
 #[ffi_export]
-pub fn loom_search_reply(rows: c_slice::Ref<'_, LoomSearchRow>, bytes: c_slice::Ref<'_, u8>) {
-    REPLY.set(items(&rows, &bytes).unwrap_or_default());
+pub fn loom_search_update(token: u64, rows: c_slice::Ref<'_, LoomSearchRow>, bytes: c_slice::Ref<'_, u8>) {
+    if let Some(changes) = rows.iter().map(|row| row.decode(&bytes)).collect::<Option<Vec<_>>>() {
+        update(&mut ACTIVE.lock().unwrap_or_else(PoisonError::into_inner), token, changes);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    static STATE_TEST: Mutex<()> = Mutex::new(());
+    static DELIVERED: Mutex<Vec<(u64, usize, usize)>> = Mutex::new(Vec::new());
+
+    extern "C" fn record_activation(token: u64, ids: c_slice::Raw<u8>, terms: c_slice::Raw<u8>) {
+        DELIVERED.lock().unwrap().push((token, ids.len, terms.len));
+    }
 
     fn range(offset: usize, length: usize) -> LoomSearchRange {
         LoomSearchRange { offset, length }
@@ -247,42 +374,54 @@ mod tests {
         LoomSearchRow { id: range(offset, length), ..Default::default() }
     }
 
-    fn reply(rows: &[LoomSearchRow], bytes: &[u8]) {
-        loom_search_reply(rows.into(), bytes.into());
+    fn put(index: &mut Index, id: &str, name: &str, detail: &str) {
+        let bytes = format!("{id}{name}{detail}");
+        let input = LoomSearchRow {
+            name: range(id.len(), name.len()), detail: range(id.len() + name.len(), detail.len()), ..row(0, id.len())
+        };
+        let (key, record) = input.decode(bytes.as_bytes()).unwrap();
+        index.0.insert(key, record.unwrap());
     }
 
     #[test]
     fn ids_keep_order_and_apply_count_before_validation() {
+        let mut index = Index::default();
         let max = "😀".repeat(256);
-        let bytes = format!("{max}xa\0z");
-        let mut rows = [row(1025, 1); 101];
-        rows[0] = row(0, 1024);
-        rows[1] = row(0, 1025);
-        rows[2] = row(bytes.len(), 0);
-        rows[3] = row(1025, 2);
-        rows[100] = row(1027, 1);
-        reply(&rows, bytes.as_bytes());
-        let mut expected = vec![max, String::new()];
-        expected.extend(vec!["a".to_owned(); 96]);
-        assert_eq!(result_ids(), expected);
-        assert!(result_ids().is_empty());
+        for id in [&max[..], &format!("{max}x"), "", "a\0z", "a", "z"] {
+            put(&mut index, id, "Chat", "");
+        }
+        let ids = format!("{max}\0{max}x\0\0missing\0{}z\0", "a\0".repeat(96));
+        let metas = index.metas(&ids);
+        let mut expected = vec![Value::from(max), Value::from("")];
+        expected.extend(vec![Value::from("a"); 96]);
+        assert_eq!(metas.iter().map(|m| m["id"].clone()).collect::<Vec<_>>(), expected);
+        assert!(index.metas("").is_empty());
+        assert_eq!(index.search("chat").len(), 4);
+        for i in 0..105 {
+            put(&mut index, &format!("{i:03}"), "Z chat", "");
+        }
+        assert_eq!(index.search("chat").len(), 98);
     }
 
     #[test]
     fn fields_can_overlap_and_arrive_in_any_order() {
         let first = LoomSearchRow {
-            name: range(3, 3), detail: range(4, 2), pixels: range(0, 3),
-            width: 1, height: 1, stride: 3, bits: 8, channels: 3, has_icon: true,
-            ..row(6, 1)
+            name: range(4, 3), detail: range(5, 2), pixels: range(0, 4),
+            width: 1, height: 1, ..row(7, 1)
         };
-        reply(&[first, row(3, 3), first], b"\xff\0\x80abc1");
-        let metas = result_metas();
+        let bytes = b"\xff\0\x80\xffabc1";
+        let mut index = Index::default();
+        for r in [first, row(4, 3), first] {
+            let (key, record) = r.decode(bytes).unwrap();
+            index.0.insert(key, record.unwrap());
+        }
+        let metas = index.metas("1\0abc\01\0");
         assert_eq!(metas.len(), 3);
         assert_eq!(metas[0], metas[2]);
         assert_eq!(metas[0]["id"], Value::from("1"));
         assert_eq!(metas[0]["name"], Value::from("abc"));
         assert_eq!(metas[0]["description"], Value::from("bc"));
-        assert_eq!(metas[0]["icon-data"], Value::from((1, 1, 3, false, 8, 3, vec![255u8, 0, 128])));
+        assert_eq!(metas[0]["icon-data"], Value::from((1, 1, 4, true, 8, 4, vec![255u8, 0, 128, 255])));
         assert_eq!(metas[1]["id"], Value::from("abc"));
         assert!(!metas[1].contains_key("icon-data"));
     }
@@ -290,41 +429,118 @@ mod tests {
     #[test]
     fn reply_owns_text_and_pixels_after_return() {
         let text = "😀".repeat(4096);
+        let mut index = Index::default();
         {
             let mut bytes = format!("12a\0b{text}x").into_bytes();
             let start = bytes.len();
-            bytes.extend([42; 16385]);
+            bytes.extend([64, 32, 0, 128].repeat(4096));
+            bytes.push(1);
             let first = LoomSearchRow {
                 name: range(2, 3), detail: range(5, text.len() + 1), pixels: range(start, 16384),
-                width: 64, height: 64, stride: 256, bits: 8, channels: 4, alpha: true, has_icon: true,
-                ..row(0, 1)
+                width: 64, height: 64, ..row(0, 1)
             };
             let second = LoomSearchRow { id: range(1, 1), pixels: range(start, 16385), ..first };
-            reply(&[second, first], &bytes);
+            for r in [second, first] {
+                let (key, record) = r.decode(&bytes).unwrap();
+                index.0.insert(key, record.unwrap());
+            }
         }
-        let metas = result_metas();
+        let metas = index.metas("2\01\0");
         assert_eq!(metas[0]["id"], Value::from("2"));
         assert!(!metas[0].contains_key("icon-data"));
-        assert_eq!(metas[1]["name"], Value::from("a"));
+        assert_eq!(metas[1]["name"], Value::from("a\u{fffd}b"));
         assert_eq!(metas[1]["description"], Value::from(text));
-        assert_eq!(metas[1]["icon-data"], Value::from((64, 64, 256, true, 8, 4, vec![42u8; 16384])));
+        assert_eq!(metas[1]["icon-data"], Value::from((64, 64, 256, true, 8, 4, [128u8, 64, 0, 128].repeat(4096))));
+        assert_eq!(index.search("x"), ["1", "2"]);
     }
 
     #[test]
-    fn malformed_ranges_or_utf8_leave_no_previous_or_partial_reply() {
+    fn malformed_ranges_or_utf8_never_partially_update_the_index() {
+        let _state = STATE_TEST.lock().unwrap();
+        *ACTIVE.lock().unwrap() = None;
         let good = row(0, 1);
+        let publish = |rows: &[LoomSearchRow], bytes: &[u8]| loom_search_update(7, rows.into(), bytes.into());
         for bad in [
             row(usize::MAX, 2), row(3, 0), row(1, 1),
             LoomSearchRow { name: range(1, 1), ..good },
             LoomSearchRow { detail: range(1, 2), ..good },
-            LoomSearchRow { pixels: range(1, usize::MAX), has_icon: true, ..good },
+            LoomSearchRow { pixels: range(1, usize::MAX), ..good },
         ] {
-            reply(&[good], b"x");
-            reply(&[good, bad], b"a\xff");
-            assert!(result_metas().is_empty());
+            publish(&[good], b"x");
+            publish(&[good, bad], b"a\xff");
+            assert!(with_index(7, |i| i.metas("a")).is_empty());
+            assert_eq!(with_index(7, |i| i.metas("x")).len(), 1);
         }
-        reply(&[good], b"x");
-        reply(&[], &[]);
-        assert!(result_ids().is_empty());
+        publish(&[], &[]);
+        assert!(with_index(7, |i| i.metas("")).is_empty());
+        publish(&[LoomSearchRow { remove: true, ..good }], b"x");
+        assert!(with_index(7, |i| i.metas("x")).is_empty());
+        loom_search_update(8, [good].as_slice().into(), b"b".as_slice().into());
+        publish(&[good], b"x");
+        loom_search_disconnect(7);
+        assert_eq!(with_index(8, |i| i.metas("b\0x")).len(), 1);
+        assert!(with_index(7, |i| i.metas("b")).is_empty());
+        loom_search_disconnect(8);
+        loom_search_update(8, [good].as_slice().into(), b"b".as_slice().into());
+        assert!(with_index(8, |i| i.metas("b")).is_empty());
+    }
+
+    #[test]
+    fn queued_activation_rechecks_removal_and_generation_on_main_delivery() {
+        let _state = STATE_TEST.lock().unwrap();
+        *ACTIVE.lock().unwrap() = None;
+        DELIVERED.lock().unwrap().clear();
+        let mut index = Index::default();
+        put(&mut index, "1", "Alice", "");
+        *ACTIVE.lock().unwrap() = Some((19, index));
+        let request = || Activation {
+            token: 19, call: record_activation, id: Some("1".into()), terms: b"alice\0".to_vec(),
+        };
+        assert!(queue_activation(request()));
+        // Simulate the foreground queue blocked after acceptance; the entry disappears before delivery.
+        assert!(DELIVERED.lock().unwrap().is_empty());
+        ACTIVE.lock().unwrap().as_mut().unwrap().1.0.remove("1");
+        attend();
+        assert_eq!(*DELIVERED.lock().unwrap(), [(19, 0, 6)]);
+        // The old generation cannot deliver into a replacement provider.
+        assert!(queue_activation(request()));
+        *ACTIVE.lock().unwrap() = Some((20, Index::default()));
+        attend();
+        assert_eq!(*DELIVERED.lock().unwrap(), [(19, 0, 6)]);
+        assert!(!ACTIVATION_PENDING.load(Ordering::Acquire));
+        attend();
+        assert_eq!(*DELIVERED.lock().unwrap(), [(19, 0, 6)]);
+    }
+
+    #[test]
+    fn all_words_are_required_and_title_position_precedes_name_and_id() {
+        let mut index = Index::default();
+        for (id, title) in [("4", "Daily news"), ("3", "Alice"), ("5", "Bob"), ("1", "News of the day"), ("2", "Daily news")] {
+            put(&mut index, id, title, "news");
+        }
+        assert_eq!(index.search("news"), ["1", "2", "4", "3", "5"]);
+        assert_eq!(index.search("news\0dai"), ["2", "4"]);
+        assert!(index.search("ews").is_empty());
+        assert!(index.search("@").is_empty());
+        assert!(index.search(&"news ".repeat(33)).is_empty());
+        assert_eq!(index.search(&"news ".repeat(32)).len(), 5);
+    }
+
+    #[test]
+    fn matching_and_identity_follow_the_provider() {
+        let mut index = Index::default();
+        for (id, text, query) in [
+            ("1", "ÉMILE (Zoë)", "emile\0ZOE"), ("2", "Андрей Ёлкин", "АНДРЕИ\0елк"),
+            ("3", "team_news-2026", "@team_news\02026"), ("4", "ﾃｽﾄ ＡＢＣ", "abc\0テスト"), ("5", "हिन्दी", "ह"),
+        ] {
+            put(&mut index, id, text, "");
+            assert_eq!(index.search(query), [id]);
+        }
+        assert_eq!(index.search("e\u{301}mi"), ["1"]);
+        put(&mut index, "é", "Anna", "");
+        put(&mut index, "e\u{301}", "Berta", "");
+        assert!(index.search("anna").is_empty());
+        assert_eq!(index.search("ber"), ["e\u{301}"]);
+        assert_eq!(index.metas("é")[0]["name"], Value::from("Berta"));
     }
 }

@@ -22,7 +22,7 @@ public final class LinuxPlatform: HostServices {
     public let screenSharing: PlatformScreenSharing?
     private let fallbackSearchIndex: PlatformSearchIndex
     private let searchLock = NSLock()
-    private var search: GnomeSearchProvider?
+    private var search: HostSearchBus?
     public var searchIndex: PlatformSearchIndex { searchLock.withLock { search ?? fallbackSearchIndex } }
     public let location: PlatformLocation
     public let network: PlatformNetwork
@@ -130,7 +130,7 @@ public final class LinuxPlatform: HostServices {
     }
 
     private func reconfigureSearch(_ endpoint: (busName: String, objectPath: String)?) -> Bool {
-        var previous: GnomeSearchProvider?
+        var previous: HostSearchBus?
         let changed = searchLock.withLock {
             guard endpoint != nil || search != nil else { return false }
             previous = search

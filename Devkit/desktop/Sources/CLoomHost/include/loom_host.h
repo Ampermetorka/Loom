@@ -1068,18 +1068,18 @@ bool loom_fprint_connect(uint64_t generation, void (*_Nonnull event)(uint64_t ge
 bool loom_fprint_call(uint64_t generation, uint32_t id, const char *_Nonnull member, const char *_Nonnull device);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomSearchBytes;
 void loom_search_connect(const char *_Nonnull name, const char *_Nonnull path, uint64_t token,
-                         void (*_Nonnull call)(uint64_t token, uint32_t kind, LoomSearchBytes ids, LoomSearchBytes terms));
-void loom_search_disconnect(void);
+                         void (*_Nonnull call)(uint64_t token, LoomSearchBytes ids, LoomSearchBytes terms));
+void loom_search_disconnect(uint64_t token);
 typedef struct { size_t offset, length; } LoomSearchRange;
 typedef struct {
     LoomSearchRange id, name, detail, pixels;
-    int32_t width, height, stride, bits, channels;
-    bool alpha, hasIcon;
+    int32_t width, height;
+    bool remove;
 } LoomSearchRow;
 typedef struct { const LoomSearchRow *_Nonnull data; size_t length; } LoomSearchRows;
-void loom_search_reply(LoomSearchRows rows, LoomSearchBytes bytes);
-static inline void loom_search_send(const LoomSearchRow *_Nonnull rows, size_t count, const uint8_t *_Nonnull bytes, size_t length) {
-    loom_search_reply((LoomSearchRows){rows, count}, (LoomSearchBytes){bytes, length});
+void loom_search_update(uint64_t token, LoomSearchRows rows, LoomSearchBytes bytes);
+static inline void loom_search_publish(uint64_t token, const LoomSearchRow *_Nonnull rows, size_t count, const uint8_t *_Nonnull bytes, size_t length) {
+    loom_search_update(token, (LoomSearchRows){rows, count}, (LoomSearchBytes){bytes, length});
 }
 typedef enum : uint32_t {
     LoomPlayerPlay, LoomPlayerPause, LoomPlayerTogglePlayPause, LoomPlayerNextTrack, LoomPlayerPreviousTrack, LoomPlayerSeek, LoomPlayerLost,

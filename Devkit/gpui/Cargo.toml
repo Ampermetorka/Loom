@@ -6,7 +6,7 @@ publish = false
 
 [features]
 runtime-render = ["desktop"]
-desktop = ["dep:loom-render", "dep:alsa", "dep:ashpd", "dep:clipboard-win", "dep:cpal", "dep:display-info", "dep:futures", "dep:gpui_platform", "dep:icu_properties", "dep:icu_segmenter", "dep:image", "dep:jiff", "dep:linuxvideo", "dep:log", "dep:loom-audio-payload", "dep:loom-bridge", "dep:loom_media", "dep:loom_wayland_window", "dep:loom-wire-bytes", "dep:lyon_path", "dep:png", "dep:pulseaudio", "dep:raw-window-handle", "dep:resvg", "dep:rustix", "dep:serde", "dep:ttf-parser", "dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr", "dep:windows", "dep:windows-collections", "dep:windows-future", "dep:windows-registry", "dep:winsafe", "dep:x11rb", "dep:zbus", "gpui_platform/text-system"]
+desktop = ["dep:loom-render", "dep:loom-strings", "dep:alsa", "dep:ashpd", "dep:clipboard-win", "dep:cpal", "dep:display-info", "dep:futures", "dep:gpui_platform", "dep:icu_properties", "dep:icu_segmenter", "dep:image", "dep:jiff", "dep:linuxvideo", "dep:log", "dep:loom-audio-payload", "dep:loom-bridge", "dep:loom_media", "dep:loom_wayland_window", "dep:loom-wire-bytes", "dep:lyon_path", "dep:png", "dep:pulseaudio", "dep:raw-window-handle", "dep:resvg", "dep:rustix", "dep:serde", "dep:ttf-parser", "dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr", "dep:windows", "dep:windows-collections", "dep:windows-future", "dep:windows-registry", "dep:winsafe", "dep:x11rb", "dep:zbus", "gpui_platform/text-system"]
 pipewire-camera = ["desktop", "dep:pipewire"]
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support"]
 desktop-tools = ["desktop", "dep:loom-tools"]
@@ -17,6 +17,7 @@ required-features = ["desktop-tools"]
 
 [dependencies]
 loom-bridge = { path = "../../rust/bridge", optional = true }
+loom-strings = { path = "../../rust/strings", optional = true }
 loom-render = { path = "../../rust/render", optional = true }
 loom-tools = { path = "../../rust/tools", optional = true }
 futures = { version = "0.3", optional = true }

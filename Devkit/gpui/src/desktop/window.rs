@@ -2670,6 +2670,8 @@ fn attend() {
     if let Some(work) = ATTEND.get() {
         panes::enter_front();
         work();
+        #[cfg(target_os = "linux")]
+        super::search::attend();
         panes::share_requests();
     }
 }
