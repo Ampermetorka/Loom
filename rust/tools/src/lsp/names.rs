@@ -917,11 +917,12 @@ impl Names {
             .map(|&i| &self.declarations[i])
             .find(|d| self.parameters.get(&d.range.start) == Some(&owner.range.start))
     }
-    pub(super) fn parameter_scope(&self, parameter: &Declaration) -> &[Reference] {
-        let end = parameter.scope.end.max(parameter.range.end);
+    pub(super) fn references_in_scope(&self, binding: &Declaration) -> &[Reference] {
+        let end = binding.scope.end.max(binding.range.end);
+        // The declaration can come before its scope, as in "let x = x".
         let start = self
             .references
-            .partition_point(|r| r.range.start < parameter.range.start);
+            .partition_point(|r| r.range.start < binding.range.start);
         let rest = &self.references[start..];
         &rest[..rest.partition_point(|r| r.range.start < end)]
     }

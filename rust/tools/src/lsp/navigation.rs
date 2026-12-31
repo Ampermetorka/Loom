@@ -476,6 +476,7 @@ impl<'a> Navigation<'a> {
                 let all = &target.open.names().declarations;
                 all.iter().find(|o| o.range.start == *at && o.depth == 0)
             });
+        let scoped = matches!(d.kind, Kind::Local | Kind::Parameter | Kind::TypeParameter);
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |other: &Document| {
@@ -487,10 +488,12 @@ impl<'a> Navigation<'a> {
             let same = |found: Option<(Document, Declaration)>| {
                 found.is_some_and(|(p, found)| p.uri == target.uri && found == d)
             };
-            let candidates = match owner {
-                None => &names.references[..],
-                Some(_) if other.uri == target.uri => names.parameter_scope(&d),
-                Some(_) => &[],
+            let candidates = if !scoped {
+                &names.references[..]
+            } else if other.uri == target.uri {
+                names.references_in_scope(&d)
+            } else {
+                &[]
             };
             let uses = candidates
                 .iter()

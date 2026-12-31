@@ -836,6 +836,32 @@ fn excluding_the_declaration_leaves_room_for_the_last_reference() {
 }
 
 #[test]
+fn local_references_skip_other_bodies_but_still_resolve_the_initializer() {
+    let mut c = Client::new();
+    let page = "untitled:locals";
+    c.open(
+        page,
+        r#"state title = "outside"
+component One() { let title = title; Text(title) }
+component Two() { let title = "B"; Text(title) }
+Text(title)"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    assert_eq!(
+        local_references(&mut c, page, 1, 43, true),
+        [[1, 22, 1, 27], [1, 42, 1, 47]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 1, 31, true),
+        [[0, 6, 0, 11], [1, 30, 1, 35], [3, 5, 3, 10]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 2, 23, false),
+        [[2, 40, 2, 45]]
+    );
+}
+
+#[test]
 fn names_that_resolve_elsewhere_do_not_fill_the_reference_limit() {
     let mut c = Client::new();
     let page = "untitled:shadowed";
