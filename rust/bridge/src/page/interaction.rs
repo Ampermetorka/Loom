@@ -7726,6 +7726,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_field_gives_no_word_to_guess_once_it_is_secret() {
+        install_field_host();
+        let id = hosted(r#"
+            state hidden = false
+            state name = "wrold"
+            TextField("Name", text: $name).lineLimit(3).secure(hidden).frame(width: 200, height: 50)
+        "#);
+        let checker = crate::spelling::given(b"SET UTF-8\n", b"1\nhello\n").id;
+        let asked = || crate::page::spelling::check(id, checker, 0, true, true, Some(1)).unwrap().word.id;
+        type_field(id, Typed::Focus(Some(0), None));
+        let word = asked();
+        assert!(word != 0 && crate::free(word));
+        update_first_slot(id, Input::Bool(true));
+        assert_eq!(asked(), 0);
+        assert!(crate::free(checker));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn the_spelling_of_a_field_hears_what_is_seen_and_typed_but_never_a_secret() {
         install_field_host();
         let id = open(r#"

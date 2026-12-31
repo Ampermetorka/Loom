@@ -3731,7 +3731,7 @@ fn decode_host_text_batch(
                                 let origin = Point { x: number(step[6])?, y: number(step[7])? };
                                 let start = steps.len();
                                 let editor = crate::find::<crate::text_editor::Kept>(integer(step[1])?)?;
-                                let mut editor = editor.try_lock().ok()?;
+                                let mut editor = editor.0.try_lock().ok()?;
                                 let (marks, inks) = editor.shown_marks(showing);
                                 let metrics = editor.layout.draw(area, scale, origin, &marks, &inks, &mut steps)?;
                                 if matches!(step[8], Input::Null) {

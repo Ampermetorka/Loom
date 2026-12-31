@@ -95,7 +95,7 @@ const REFUSED_ANSWER: LoomBridgeAnswer = LoomBridgeAnswer::empty(REFUSED);
 const FAILED_ANSWER: LoomBridgeAnswer = LoomBridgeAnswer::empty(FAILED);
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LoomBridgeAnswer {
     pub id: u64,
     length: usize,

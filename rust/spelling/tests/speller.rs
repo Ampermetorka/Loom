@@ -716,6 +716,34 @@ fn a_checker_that_hangs_stops_nothing() {
 }
 
 #[test]
+fn a_speller_whose_work_fails_does_not_stay_busy() {
+    struct Broken;
+    impl SystemChecker for Broken {
+        fn preferred(&self) -> Vec<String> {
+            panic!("the checker is broken")
+        }
+        fn supported(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn mistakes(&self, _: &[String], _: &[String]) -> Option<Vec<bool>> {
+            None
+        }
+        fn suggestions(&self, _: &str, _: &str, _: usize) -> Vec<String> {
+            Vec::new()
+        }
+        fn learn(&self, _: &str, _: &str) -> bool {
+            false
+        }
+    }
+    let folder = Folder::new(&[]);
+    let speller = Speller::new(folder.surroundings(""), Some(Arc::new(Broken)));
+    let line = units("wrold");
+    assert!(speller.check(&line, &Turn::whole(&line)).is_waiting);
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| speller.run())).is_err());
+    assert_eq!(speller.news(), (0, false));
+}
+
+#[test]
 fn guesses_of_the_system_take_turns_and_do_not_come_too_late() {
     let system = Fake {
         guesses: HashMap::from([
