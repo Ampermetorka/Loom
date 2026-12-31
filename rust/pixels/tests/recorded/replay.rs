@@ -2,6 +2,8 @@ use loom_pixels::{
     Area, Canvas, Cap, Element, Gradient, Image, Ink, Join, Look, Outline, Pen, Place, Round, Spread, round_coverage,
 };
 
+mod program;
+
 pub struct Log<'a>(pub &'a [f64]);
 
 impl Log<'_> {
