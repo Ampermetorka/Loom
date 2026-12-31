@@ -275,6 +275,7 @@ const SPAN_MODIFIERS: &[&str] = &[
     "rounded",
     "code",
     "color",
+    "kerning",
     "background",
     "strikethrough",
     "underline",
@@ -294,6 +295,11 @@ const OWN_SPAN_MODIFIERS: &[(&str, &str, &str)] = &[
         "code",
         ".code()",
         "Styles a Span as inline monospaced code on a rounded fill.",
+    ),
+    (
+        "pill",
+        ".pill(color: color, padding: number)",
+        "Draws a capsule of a color behind a Span.",
     ),
     (
         "spoiler",

@@ -323,12 +323,16 @@ fn a_transition_in_quotes_offers_the_names_of_its_side() {
 }
 
 #[test]
-fn every_documented_accessibility_role_is_offered() {
+fn every_accessibility_role_is_offered() {
     let roles = [
         "button",
+        "buttonWithChildren",
         "checkBox",
         "radioButton",
+        "radioGroup",
+        "switch",
         "staticText",
+        "staticTextValue",
         "link",
         "image",
         "slider",
@@ -338,6 +342,8 @@ fn every_documented_accessibility_role_is_offered() {
         "groupWithChildren",
         "menu",
         "menuItem",
+        "row",
+        "tabGroup",
         "sensitive",
         "none",
     ];
@@ -350,6 +356,20 @@ fn every_documented_accessibility_role_is_offered() {
     for role in roles {
         assert!(role == "none" || Role::named(role).is_some(), "{role}");
     }
+}
+
+#[test]
+fn a_span_offers_its_kerning_and_its_pill() {
+    for name in ["kerning", "pill"] {
+        let usage = format!(r#"Text {{ Span("a").{name}§ }}"#);
+        assert_eq!(labels(&usage, false), [name], "{usage}");
+    }
+}
+
+#[test]
+fn every_material_of_a_3d_mesh_is_offered() {
+    let names = labels("Mesh(.box).material(.§)", false);
+    assert_eq!(names, ["lambert", "unlit", "pbr", "gloss", "shader", "glyphs", "water"]);
 }
 
 fn offered(quoted: &str) -> Vec<String> {

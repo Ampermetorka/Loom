@@ -449,9 +449,13 @@ impl Data<'_> {
             "accessibility" | "accessibilityRole" => values(
                 &[
                     "button",
+                    "buttonWithChildren",
                     "checkBox",
                     "radioButton",
+                    "radioGroup",
+                    "switch",
                     "staticText",
+                    "staticTextValue",
                     "link",
                     "image",
                     "slider",
@@ -461,6 +465,8 @@ impl Data<'_> {
                     "groupWithChildren",
                     "menu",
                     "menuItem",
+                    "row",
+                    "tabGroup",
                     "sensitive",
                     "none",
                 ],
@@ -826,7 +832,7 @@ impl Data<'_> {
             ("Mesh", _) => return list(&["box", "sphere", "plane", "cylinder"], "mesh shape"),
             ("Light", _) => return list(&["directional", "ambient", "point"], "light kind"),
             ("material", _) => {
-                let names = &["lambert", "unlit", "pbr", "glyphs", "water"];
+                let names = &["lambert", "unlit", "pbr", "gloss", "shader", "glyphs", "water"];
                 return named(names, "3D Material", "material", "shading material");
             }
             ("Panel3D", _) => {
