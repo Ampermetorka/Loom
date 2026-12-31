@@ -237,6 +237,18 @@ impl Codegen<'_> {
         {
             self.require_type(a, &right, scope, Some(case.loc), 0)?;
         }
+        for (record, value, ty) in [(b, a, &left), (a, b, &right)] {
+            if scope.has_certain_type(value)
+                && let Ast::Record(fields) = record
+                && let Some((key, Ast::Literal(Value::String(case)))) = fields.first()
+                && key == "case"
+                && let LoomType::Named(name) = ty
+                && self.file.types.get(name).is_some_and(|t| t.payloads.contains_key(&**case))
+            {
+                let at = location_of(value).or_else(|| location_of(record));
+                return Err(error(format!("a case with a payload needs its type: {ty}.{case}(…)"), at));
+            }
+        }
         Ok(())
     }
 

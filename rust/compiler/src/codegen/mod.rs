@@ -174,6 +174,12 @@ impl Scope {
         !self.0.params.borrow().is_empty() || self.0.parent.as_ref().is_some_and(Scope::has_params)
     }
 
+    pub(crate) fn has_certain_type(&self, e: &Ast) -> bool {
+        !self.has_params()
+            || matches!(e, Ast::Ident(name, _) if self.lookup_param(name).is_some()
+                && self.component_call().is_some_and(|(component, _)| component.param_types.contains_key(name)))
+    }
+
     pub(crate) fn set_params(&self, params: BTreeMap<String, (Rc<Ast>, Scope)>) {
         *self.0.params.borrow_mut() = params;
     }

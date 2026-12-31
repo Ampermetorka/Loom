@@ -1167,3 +1167,46 @@ fn a_type_parameter_takes_the_element_type_beside_an_empty_list() {
         assert_eq!(error(&format!("{source}\n{view}")).to_string(), message);
     }
 }
+
+#[test]
+fn a_comparison_with_a_payload_case_needs_the_type_of_the_case() {
+    let page = |condition: &str| {
+        format!(
+            r#"enum Phase {{ idle, busy(int) }}
+state phase: Phase = Phase.busy(4)
+state phases: [Phase] = [Phase.idle, Phase.busy(4)]
+state maybe: Phase? = nil
+state loose = ["case": "busy", "_0": 4]
+component Typed(value: Phase) {{ if value == .busy(4) {{ Text("yes") }} else {{ Text("no") }} }}
+component Either(value, short) {{ if short ? value == .busy(4) : value == Phase.busy(4) {{ Text("yes") }} else {{ Text("no") }} }}
+VStack {{
+    for item in phases {{
+        if {condition} {{ Text("yes") }} else {{ Text("no") }}
+    }}
+}}"#
+        )
+    };
+    let message = "a case with a payload needs its type: Phase.busy(…)";
+    for (condition, at) in [
+        ("phase == .busy(4)", "10:12"),
+        ("item == .busy(4)", "10:12"),
+        ("item != .busy(4)", "10:12"),
+        ("maybe == .busy(4)", "10:12"),
+        ("true && .busy(4) == item", "10:32"),
+    ] {
+        assert_eq!(error(&page(condition)).to_string(), format!("{at}: {message}"), "{condition}");
+    }
+    let typed = page("true").replace("true { Text(\"yes\") }", "true { Typed(value: item) }");
+    assert_eq!(error(&typed).to_string(), format!("6:36: {message}"));
+    let either = page("true").replace("true { Text(\"yes\") }", "true { Either(phase, false)\nEither(loose, true) }");
+    assert_eq!(texts(&either), ["yes"; 4]);
+    for (condition, expected) in [
+        ("item == Phase.busy(4)", ["no", "yes"]),
+        ("item != Phase.busy(4)", ["yes", "no"]),
+        ("item == .idle", ["yes", "no"]),
+        ("item == nil", ["no", "no"]),
+        ("loose == .busy(4)", ["yes", "yes"]),
+    ] {
+        assert_eq!(texts(&page(condition)), expected, "{condition}");
+    }
+}
