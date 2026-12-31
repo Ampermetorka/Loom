@@ -30,30 +30,6 @@ final class DragTests: ScreenTestCase {
         XCTAssertEqual(drag(window, CGPoint(x: 104, y: 100)), ["tap"])
     }
 
-    func testADraggedViewWithAnAnimationStaysUnderThePointer() throws {
-        let screen = try open("""
-        state pos = 0
-        ZStack(alignment: .topLeading) {
-            ZStack { Image("face").frame(width: 40, height: 40) }.frame(width: 40, height: 40)
-                .offset(x: pos).animation(duration: 1, curve: "linear").onDrag { pos = ended ? 0 : dx }
-        }.fillWidth().fillHeight()
-        """)
-        func shown(_ time: Double) throws -> CGFloat {
-            screen.frame(size, scale: 1, time: time)
-            let face = try XCTUnwrap(screen.hostedPage?.presentedArt()?.first { $0.name == "face" })
-            return face.place.bounds(CGRect(origin: .zero, size: face.size)).minX
-        }
-        screen.down(CGPoint(x: 20, y: 20), button: 0, clicks: 1, modifiers: 0)
-        screen.move(CGPoint(x: 80, y: 20), held: true)
-        XCTAssertEqual(try shown(0.1), 60, accuracy: 0.001)
-        screen.up(CGPoint(x: 80, y: 20), button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(try shown(0.2), 60, accuracy: 0.001)
-        XCTAssertEqual(try shown(0.7), 30, accuracy: 0.001)
-        screen.down(CGPoint(x: 20, y: 20), button: 0, clicks: 1, modifiers: 0)
-        screen.move(CGPoint(x: 40, y: 20), held: true)
-        XCTAssertEqual(try shown(0.8), 20, accuracy: 0.001)
-    }
-
     func testADragThatLostItsReleaseEndsAtTheNextPress() throws {
         let screen = try open("""
         Rect().frame(width: 200, height: 200).onDrag { emit("drag", dx, ended, began) }

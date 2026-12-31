@@ -6,6 +6,7 @@ import LoomCore
 import XCTest
 
 final class LineHeightTests: DesktopTextTestCase {
+    #if !os(macOS)
     private func heights(_ source: String) throws -> [CGFloat] {
         let session = try LoomLayoutSession(document: LoomCompiler.compile("VStack(alignment: .leading) { \(source) }"), measurer: typesetter())
         var found: [CGFloat] = []
@@ -13,7 +14,6 @@ final class LineHeightTests: DesktopTextTestCase {
         return found
     }
 
-    #if !os(macOS)
     func testSystemTextHasTheDocumentedLines() throws {
         let sizes = (10...26).map { "Text(\"Hg\").font(size: \($0))" }
         XCTAssertEqual(try heights(sizes.joined(separator: "\n")), [12, 14, 15, 16, 17, 19, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 34])
@@ -66,15 +66,6 @@ final class LineHeightTests: DesktopTextTestCase {
             XCTAssertEqual(picture, try shot(rows.map(\.1), scale: scale), "scale \(scale)")
             XCTAssertNotEqual(picture, try shot(["Text(\"\")"], scale: scale))
         }
-    }
-
-    func testSpansTakeTheLineOfTheTextsOwnFont() throws {
-        let spans = "Text(spans: [[\"text\": \"1\", \"size\": 26], [\"text\": \".50\", \"size\": 11]])"
-        XCTAssertEqual(try heights("\(spans).font(size: 13)\n\(spans).font(size: 20)"), [16, 25])
-    }
-
-    func testAnExplicitLineHeightStays() throws {
-        XCTAssertEqual(try heights("Text(\"a\\nb\").font(size: 13).lineHeight(points: 20)"), [40])
     }
 
     func testNamedFacesKeepTheHostMetrics() throws {

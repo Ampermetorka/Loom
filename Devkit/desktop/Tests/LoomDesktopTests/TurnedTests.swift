@@ -34,15 +34,6 @@ final class TurnedTests: XCTestCase {
         return [color.r, color.g, color.b]
     }
 
-    func testAGlassPanelInAViewWithDepthShowsTheWindow() throws {
-        func panel(_ window: String) throws -> [Int] {
-            try color("ZStack { Rect().fill(\"\(window)\").frame(width: 160, height: 120) ZStack { ZStack { }.frame(width: 80, height: 60).glass() }.transform(matrix: [1, 0, 0, 0.004, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) }", 80, 60)
-        }
-        let red = try panel("#ff0000"), blue = try panel("#0000ff")
-        XCTAssertGreaterThan(red[0] - blue[0], 60)
-        XCTAssertGreaterThan(blue[2] - red[2], 60)
-    }
-
     func testAChildNearTheEyeLeavesItsParentATrapezoid() throws {
         let child = "Rect().fill(\"#0000ff\").frame(width: 80, height: 10).rotation3D(80, axis: \"y\", perspective: 30)"
         let parent = "ZStack { Rect().fill(\"#ff0000\").frame(width: 80, height: 60) \(child) }.frame(width: 80, height: 60).rotation3D(45, axis: \"y\", perspective: 120)"
@@ -83,26 +74,5 @@ final class TurnedTests: XCTestCase {
             XCTAssertGreaterThan(green.count, 200, turn)
             XCTAssertTrue(green.allSatisfy { $0 % 100 > 50 && $0 / 100 > 50 }, turn)
         }
-    }
-
-    func testAFoldedViewThatBlendsIsNotDrawnTwiceAgain() throws {
-        let shader = "shader plain \"\"\"\nLOOM_FILL(plain) { return half4(0, 0, 1, 1); }\n\"\"\"\n"
-        func painter(_ blend: String, shown: Double) throws -> (paint: () throws -> [UInt8], show: (Double) -> Void) {
-            let view = "ZStack { MetalView(\"plain\").fillWidth().fillHeight() ZStack { Rect().fill(\"#00ff00\")\(blend) }.frame(width: 24, height: 20).opacity(shown) }.frame(width: 80, height: 60).rotation3D(40, axis: \"y\").rotation(20)"
-            let stage = try PaintStage(shader + "state shown = \(shown)\nZStack { \(view) }.fillWidth().fillHeight()", CGSize(width: 100, height: 100), paper: .clear, trust: .app)
-            return ({ try self.pixels { stage.frame(0) } }, { stage.set("shown", .double($0)) })
-        }
-        let folded = try painter(".blend(\"plusL\")", shown: 1), plain = try painter("", shown: 0)
-        _ = try folded.paint()
-        let flat = try folded.paint()
-        for _ in 0..<70 { XCTAssertEqual(try folded.paint(), flat) }
-        folded.show(0)
-        _ = try folded.paint()
-        let deep = try plain.paint()
-        XCTAssertEqual(try folded.paint(), deep)
-        folded.show(1)
-        _ = try folded.paint()
-        XCTAssertEqual(try folded.paint(), flat)
-        XCTAssertNotEqual(flat, deep)
     }
 }

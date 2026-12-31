@@ -234,3 +234,28 @@ fn the_color_of_a_tilt_does_not_show_through_faded_text() {
     let [r, g, _] = color(page, 80., 60.);
     assert!(r.abs_diff(g) < 4 && r.abs_diff(128) < 4, "{r} {g}");
 }
+
+#[test]
+fn a_glass_panel_in_a_view_with_depth_shows_the_window() {
+    let panel = |window: &str| {
+        let mut shown = Shown::open(&format!("ZStack {{ Rect().fill(\"{window}\").frame(width: 160, height: 120) ZStack {{ ZStack {{ }}.frame(width: 80, height: 60).glass() }}.transform(matrix: [1, 0, 0, 0.004, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) }}.fillWidth().fillHeight()"), 160., 120., 2.);
+        glass::set_window_effects(true);
+        shown.lit().shot().rgb(80., 60.).map(i32::from)
+    };
+    let (red, blue) = (panel("#ff0000"), panel("#0000ff"));
+    assert!(red[0] - blue[0] > 60 && blue[2] - red[2] > 60, "{red:?} {blue:?}");
+}
+
+#[test]
+fn a_turned_view_is_drawn_the_same_again_after_its_blend_was_hidden() {
+    let open = |blend: &str, shown: f64| Shown::open(&format!("shader plain \"\"\"\nLOOM_FILL(plain) {{ return half4(0, 0, 1, 1); }}\n\"\"\"\nstate shown = {shown:?}\non show(value) {{ shown = value }}\nZStack {{ ZStack {{ MetalView(\"plain\").fillWidth().fillHeight() ZStack {{ Rect().fill(\"#00ff00\"){blend} }}.frame(width: 24, height: 20).opacity(shown) }}.frame(width: 80, height: 60).rotation3D(40, axis: \"y\") }}.fillWidth().fillHeight().background(\"#ffffff\")"), 100., 100., 1.);
+    let mut folded = open(".blend(\"plusL\")", 1.);
+    let flat = folded.shot();
+    for frame in 1..=70 {
+        assert_eq!(folded.at(f64::from(frame) / 60.).shot(), flat, "{frame}");
+    }
+    let deep = open("", 0.).shot();
+    assert_eq!(folded.send("show", &[StateInput::Double(0.)]).shot(), deep);
+    assert_eq!(folded.send("show", &[StateInput::Double(1.)]).shot(), flat);
+    assert_ne!(flat, deep);
+}

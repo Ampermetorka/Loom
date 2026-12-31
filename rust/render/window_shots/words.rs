@@ -107,3 +107,22 @@ fn a_voice_blob_stands_still_with_reduced_motion_and_has_its_color() {
     let shots = [blob("level: 1, animated: false", "").at(1.).shot(), colored("#ff0000"), colored("#0000ff")];
     assert_eq!(distinct(&shots), 3);
 }
+
+#[test]
+fn a_placeholder_takes_the_lines_it_is_given_and_keeps_its_height() {
+    let height = |modifiers: &str, text: &str| {
+        let mut shown = Shown::open(&format!("state text = \"\"\non fill(value) {{ text = value }}\nVStack(alignment: .leading) {{ TextField(\"Tell the people who join what this group is about, who runs it and how to behave\", text: $text).fillWidth(){modifiers}.id(\"field\") }}"), 160., 300., 1.);
+        if !text.is_empty() {
+            shown.send("fill", &[StateInput::Text(text)]).at(0.1);
+        }
+        shown.size_of("field")[1]
+    };
+    let [one, two, all] = ["", ".placeholderLines(2)", ".placeholderLines(0)"].map(|lines| height(lines, ""));
+    let line = two - one;
+    assert!(line > 0. && all > two, "{one} {two} {all}");
+    assert_eq!(((all - one) / line).fract(), 0.);
+    assert_eq!(height(".placeholderLines(0)", "A group for everyone who likes long walks and short talks"), all);
+    let several = height(".lineLimit(2).placeholderLines(0)", "");
+    assert!(several >= all);
+    assert_eq!(height(".lineLimit(2).placeholderLines(0)", "Walks"), several);
+}

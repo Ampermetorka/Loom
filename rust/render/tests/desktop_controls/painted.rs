@@ -248,3 +248,26 @@ fn a_flipped_card_shows_and_clicks_one_side() {
     assert!(screen.tapped(55., 100.).is_empty());
     assert_eq!(screen.tapped(80., 100.), ["front"]);
 }
+
+#[test]
+fn a_dragged_view_with_an_animation_stays_under_the_pointer() {
+    let mut screen = plain(r#"
+        state pos = 0
+        ZStack(alignment: .topLeading) {
+            ZStack { Media("face").frame(width: 40, height: 40) }.frame(width: 40, height: 40)
+                .offset(x: pos).animation(duration: 1, curve: "linear").onDrag { pos = ended ? 0 : dx }
+        }.fillWidth().fillHeight()"#);
+    let left = |screen: &mut Screen, now: f64| {
+        screen.frame_at(now);
+        screen.art().remove(0).place.tx
+    };
+    screen.down(20., 20.);
+    screen.drag_to(80., 20.);
+    assert!((left(&mut screen, 0.1) - 60.).abs() < 0.001);
+    screen.up(80., 20.);
+    assert!((left(&mut screen, 0.1) - 60.).abs() < 0.001);
+    assert!((left(&mut screen, 0.6) - 30.).abs() < 0.001);
+    screen.down(20., 20.);
+    screen.drag_to(40., 20.);
+    assert!((left(&mut screen, 0.8) - 20.).abs() < 0.001);
+}

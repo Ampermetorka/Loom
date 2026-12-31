@@ -114,3 +114,43 @@ fn a_rolling_text_has_the_size_of_its_end() {
     assert_eq!(pending.size_of("sum"), plain.size_of("sum"));
     assert_ne!(pending.shot(), plain.shot());
 }
+
+#[test]
+fn filled_and_centered_pictures_round_their_corners_without_a_clip() {
+    let pictures = Pictures::new()
+        .bitmap("photo", [160, 120], 1., |x, y| [x as u8, y as u8, 90, 255])
+        .icon("tile", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><rect x=\"0\" y=\"0\" width=\"120\" height=\"120\" fill=\"#2060c0\"/></svg>", PictureLook::default());
+    pictures.show();
+    let shot = |name: &str, mode: &str, corners: &str| page(&format!("Image(\"{name}\").contentMode(\"{mode}\").frame(width: 80, height: 80){corners}"), [120.; 2], 1.).shot();
+    for (name, mode) in [("photo", "fill"), ("photo", "center"), ("tile", "fill"), ("tile", "center")] {
+        let rounded = shot(name, mode, ".cornerRadius(40)");
+        assert_eq!(rounded, shot(name, mode, ".cornerRadius(40).clip()"), "{name} {mode}");
+        assert_ne!(rounded, shot(name, mode, ""), "{name} {mode}");
+    }
+    for mode in ["fit", "stretch"] {
+        assert_eq!(shot("photo", mode, ".cornerRadius(40)"), shot("photo", mode, ""), "{mode}");
+    }
+}
+
+#[test]
+fn the_pattern_of_a_wallpaper_follows_its_options() {
+    let pictures = Pictures::new().bitmap("stars", [60, 40], 1., |x, y| [0, 0, 0, if (x / 6 + y / 9) % 3 == 0 { 255 } else { 20 }]);
+    pictures.show();
+    let wall = |colors: &str, options: &str, modifiers: &str| {
+        Shown::open(&format!("ZStack {{ Rect().gradient(colors: [{colors}], type: \"wallpaper\"{options}).frame(width: 120, height: 100){modifiers} }}.fillWidth().fillHeight().background(\"#ffffff\")"), 160., 120., 2.).shots(&[0., 0.1])
+    };
+    let two = "\"#6080a0\", \"#6080a0\"";
+    let stars = ", pattern: \"stars\"";
+    let (plain, mixed) = (wall(two, "", ""), wall(two, stars, ""));
+    assert_ne!(plain, mixed);
+    for options in [", pattern: \"stars\", intensity: 0", ", pattern: \"missing\""] {
+        assert_eq!(plain, wall(two, options, ""), "{options}");
+    }
+    for (options, modifiers) in [(", intensity: 100", ""), (", invert: true", ""), (", patternSize: [300, 100]", ""), (", canvas: [300, 300]", ""), ("", ".cornerRadius(30)"), ("", ".opacity(0.5)")] {
+        assert_ne!(mixed, wall(two, &format!("{stars}{options}"), modifiers), "{options}{modifiers}");
+    }
+    let turn = ".rotation3D(30, axis: \"y\")";
+    let flat = wall(two, ", pattern: \"missing\"", turn);
+    assert_ne!(flat, wall(two, stars, turn));
+    assert_ne!(wall("", stars, ""), wall(two, "", ".hidden(true)"));
+}

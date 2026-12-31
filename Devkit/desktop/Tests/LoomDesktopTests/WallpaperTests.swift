@@ -20,22 +20,6 @@ final class WallpaperTests: XCTestCase {
         return try Data(contentsOf: picture)
     }
 
-    func testThePatternFollowsItsOptions() throws {
-        let plain = try patterned(""), mixed = try patterned(", pattern: \"stars\"")
-        XCTAssertNotEqual(plain, mixed)
-        XCTAssertEqual(plain, try patterned(", pattern: \"stars\", intensity: 0"))
-        XCTAssertEqual(plain, try patterned(", pattern: \"missing\""))
-        for options in [", intensity: 100", ", invert: true", ", patternSize: [300, 100]", ", canvas: [300, 300]"] {
-            XCTAssertNotEqual(mixed, try patterned(", pattern: \"stars\"" + options), options)
-        }
-        XCTAssertNotEqual(mixed, try patterned(", pattern: \"stars\"", ".cornerRadius(30)"))
-        XCTAssertNotEqual(mixed, try patterned(", pattern: \"stars\"", ".opacity(0.5)"))
-        let turn = ".rotation3D(30, axis: \"y\")"
-        let flat = try patterned(", pattern: \"missing\"", turn)
-        XCTAssertNotEqual(flat, try patterned(", pattern: \"stars\"", turn))
-        XCTAssertNotEqual(flat, try patterned("", turn))
-        XCTAssertNotEqual(try patterned(", pattern: \"stars\"", colors: "[]"), try patterned("", ".hidden(true)"))
-    }
     func testAPatternOfTheHostIsPaintedLikeAPatternOfTheDocument() throws {
         for options in ["", ", invert: true", ", patternSize: [300, 100]"] {
             var asked: [CGSize] = []

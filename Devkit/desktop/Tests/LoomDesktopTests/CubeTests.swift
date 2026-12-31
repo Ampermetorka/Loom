@@ -7,66 +7,7 @@ import LoomUI
 import XCTest
 
 final class CubeTests: XCTestCase {
-    private struct Side {
-        let t: Affine
-        let alpha: Double
-    }
-
     private let size = CGSize(width: 200, height: 200)
-
-    private func open(_ faces: String = "", cube: String = "[\"progress\": p, \"direction\": way, \"settle\": settle]", frame: String = "width: 100, height: 40") throws -> Screen {
-        let faces = faces.isEmpty ? "Media(\"one\").frame(\(frame)).onTap { emit(\"one\") }\nMedia(\"two\").frame(\(frame)).onTap { emit(\"two\") }" : faces
-        let source = """
-        state p = 0.0
-        state way = "right"
-        state settle = false
-        state on = true
-        ZStack {
-            ZStack {
-                \(faces)
-            }.frame(\(frame)).cube(on ? \(cube) : nil)
-        }.frame(width: 200, height: 200)
-        """
-        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
-        screen.clock.uptime = { 0 }
-        return screen
-    }
-
-    private func drawn(_ screen: Screen, at time: Double = 0) -> [String: Side] {
-        screen.frame(size, scale: 1, time: time)
-        guard let art = screen.hostedPage?.presentedArt() else { XCTFail("Missing cube faces"); return [:] }
-        return art.reduce(into: [:]) { $0[$1.name] = Side(t: $1.place, alpha: $1.opacity) }
-    }
-
-    func testAClickReachesTheVisibleFace() throws {
-        let screen = try open()
-        var events: [String] = []
-        screen.hear { name, _ in events.append(name) }
-        func click(_ x: Double) -> [String] {
-            events = []
-            screen.click(CGPoint(x: x, y: 100))
-            return events
-        }
-        _ = drawn(screen)
-        XCTAssertEqual(click(100), ["one"])
-        screen.show(["p": .double(0.25)])
-        _ = drawn(screen, at: 1)
-        XCTAssertEqual(click(60), ["two"])
-        XCTAssertEqual(click(120), ["one"])
-        screen.show(["p": .double(1)])
-        _ = drawn(screen, at: 2)
-        XCTAssertEqual(click(100), ["two"])
-    }
-
-    func testFacesInsideTransparentWrappersShareOneLookup() throws {
-        let screen = try open("Group { Media(\"one\").frame(width: 100, height: 40) }\nif on { Media(\"two\").frame(width: 100, height: 40) }")
-        XCTAssertEqual(Array(drawn(screen).keys), ["one"])
-        screen.show(["p": .double(0.5)])
-        let middle = drawn(screen, at: 1)
-        XCTAssertEqual(Set(middle.keys), ["one", "two"])
-        XCTAssertEqual(try XCTUnwrap(middle["one"]).alpha, 0.5, accuracy: 1e-6)
-        XCTAssertEqual(try XCTUnwrap(middle["two"]).alpha, 0.5, accuracy: 1e-6)
-    }
 
     private final class HostedPage: LoomHostFramedControl {
         let view = LoomHostView(frame: .zero)
