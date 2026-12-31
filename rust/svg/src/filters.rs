@@ -600,6 +600,7 @@ impl<'a> Builder<'a> {
             let next = attrs
                 .get(Name::Href)
                 .or_else(|| attrs.get(Name::XlinkHref))
+                .filter(|href| text::starts_with(href, "#"))
                 .and_then(|href| self.ids.get(text::drop_first(href, 1)).copied());
             let Some(next) = next.filter(|&n| self.tree[n].name == "filter" && !chain.contains(&n))
             else {
@@ -950,5 +951,47 @@ fn unquoted_nested_paren_and_trailing_filter_urls_are_rejected() {
         );
         let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
         assert!(compiled.vector.effects.is_empty(), "{attr}");
+    }
+}
+
+#[test]
+fn filter_chain_requires_leading_hash_in_href() {
+    for attr in [
+        "href='xbase'",
+        "xlink:href='xbase'",
+        "href='ébase'",
+        "href='😀base'",
+        "href='?base'",
+        "href=''",
+        "href='https://example.com/a.svg#base'",
+        "href='xbase' xlink:href='#base'",
+    ] {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><defs>\
+             <filter id='base'><feGaussianBlur stdDeviation='2'/></filter>\
+             <filter id='derived' {attr}/>\
+             </defs><rect width='40' height='40' filter='url(#derived)'/></svg>"
+        );
+        let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
+        assert!(compiled.vector.effects.is_empty(), "{attr}");
+    }
+    let missing_hash = "<svg viewBox='0 0 100 100'><defs>\
+        <filter id='ase'><feGaussianBlur stdDeviation='2'/></filter>\
+        <filter id='derived' href='base'/>\
+        </defs><rect width='40' height='40' filter='url(#derived)'/></svg>";
+    let compiled = crate::compile(missing_hash, &crate::Limits::APP).unwrap();
+    assert!(compiled.vector.effects.is_empty());
+
+    for attr in ["href='#base'", "xlink:href='#base'"] {
+        let svg = format!(
+            "<svg viewBox='0 0 100 100'><defs>\
+             <filter id='base'><feGaussianBlur stdDeviation='2'/></filter>\
+             <filter id='derived' {attr}/>\
+             </defs><rect width='40' height='40' filter='url(#derived)'/></svg>"
+        );
+        let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
+        assert!(compiled.warnings.is_empty(), "{attr}: {:?}", compiled.warnings);
+        assert_eq!(compiled.vector.effects.len(), 1, "{attr}");
+        assert_eq!(compiled.vector.effects[0].blur, 2.0, "{attr}");
     }
 }
