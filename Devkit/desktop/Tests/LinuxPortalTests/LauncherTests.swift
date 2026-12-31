@@ -10,7 +10,7 @@ final class LauncherTests: XCTestCase {
             sent($0.count)
             return true
         })
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, launcher: badge).application
     }
 

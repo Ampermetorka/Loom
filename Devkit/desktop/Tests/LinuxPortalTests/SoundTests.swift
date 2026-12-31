@@ -11,7 +11,7 @@ final class SoundTests: XCTestCase {
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: folder) }
 
     func testThePlatformPlaysAndStopsASound() throws {
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         let sounds = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, sounds: HostSounds(folders: [])).sounds
         let file = folder.appendingPathComponent("Звук.wav")
         try silence.write(to: file)
@@ -26,7 +26,7 @@ final class SoundTests: XCTestCase {
     }
 
     func testThePlatformRepeatsASoundUntilItIsStopped() throws {
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         let sounds = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, sounds: HostSounds(folders: [])).sounds
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../media/fixtures").standardizedFileURL
         let file = folder.appendingPathComponent("ring.wav")

@@ -34,7 +34,7 @@ final class SecretTests: XCTestCase {
 
     func testWithoutAKeyringTheInstalledPlatformKeepsItsSecrets() {
         let base = Platform.current
-        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil }))
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: { TimeInterval(0) })
         XCTAssertEqual(platform.secrets is SecretServiceSecrets, base.secrets is SecretServiceSecrets)
     }
 }

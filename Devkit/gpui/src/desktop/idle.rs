@@ -15,7 +15,10 @@ thread_local! {
 
 pub fn received() {
     #[cfg(target_os = "linux")]
-    super::activation::heard();
+    {
+        super::activation::heard();
+        linux::heard();
+    }
     if let Some(received) = RECEIVED.get() {
         received();
     }
@@ -32,6 +35,8 @@ pub fn listen(window: &mut Window) {
 }
 
 pub fn watch(cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    linux::started();
     cx.intercept_keystrokes(|_, _, _| received()).detach();
 }
 

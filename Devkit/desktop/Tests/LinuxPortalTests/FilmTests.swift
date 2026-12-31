@@ -68,7 +68,7 @@ final class FilmTests: XCTestCase {
             try Data("Camera\n".utf8).write(to: node.appendingPathComponent("name"))
             try Data("0\n".utf8).write(to: node.appendingPathComponent("index"))
         }
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, devices: LinuxCaptureDevices(root: root, microphone: microphone), camera: camera.open)
     }
 

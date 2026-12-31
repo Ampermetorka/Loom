@@ -7,7 +7,7 @@ import XCTest
 final class MicrophoneTests: XCTestCase {
     private let queue = DispatchQueue(label: "microphone")
     private var devices: PlatformCaptureDevices {
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle).captureDevices
     }
 

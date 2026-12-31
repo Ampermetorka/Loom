@@ -52,7 +52,7 @@ final class ClipboardTests: XCTestCase {
 
     func testWithoutAClipboardTheInstalledPlatformKeepsItsPasteboard() {
         let base = Platform.current
-        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil }))
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: { TimeInterval(0) })
         XCTAssertTrue(platform.pasteboard === base.pasteboard)
     }
 }

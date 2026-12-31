@@ -640,7 +640,7 @@ final class LinuxPlatformTests: XCTestCase {
         wait(for: [settled], timeout: 5)
     }
 
-    private func idle(mutter: UInt64? = nil) -> LinuxIdleTime {
-        LinuxIdleTime(isWaylandSession: false, mutter: { mutter }, screenSaver: { nil })
+    private func idle(mutter: UInt64? = nil) -> () -> TimeInterval {
+        { mutter.map { TimeInterval($0) / 1000 } ?? 0 }
     }
 }

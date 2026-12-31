@@ -27,7 +27,7 @@ final class HostApplicationTests: XCTestCase {
     private func run(_ body: @escaping (PlatformApplication) throws -> Void) {
         let base = Platform.current
         defer { Platform.install(base) }
-        let idle = LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil })
+        let idle = { TimeInterval(0) }
         Platform.install(LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, control: window.control))
         let application = Platform.current.application
         let tokens = PlatformApplicationEvent.allCases.map { event in

@@ -152,5 +152,5 @@ final class GlobalShortcutTests: XCTestCase {
         return tasks.filter { (try? String(contentsOfFile: "/proc/self/task/\($0)/comm", encoding: .utf8)) == "loom-raw-input\n" }
     }
 
-    private func idle() -> LinuxIdleTime { LinuxIdleTime(isWaylandSession: false, mutter: { nil }, screenSaver: { nil }) }
+    private func idle() -> () -> TimeInterval { { 0 } }
 }
