@@ -5181,7 +5181,6 @@ mod search_field {
 
 control_calls! {
     fn loom_menu_route(stack:u64,code:u32,context:menu::Context,interacted:bool) -> menu::Route = menu::Route::default(), crate::menu_stack::route(stack,code,context,interacted);
-    fn loom_menu_monitor(same:bool,drag:bool,up:bool) -> u32 = 0, menu::monitor(same,drag,up);
 }
 
 fn menu_rows<T>(rows: *const u8, count: usize, missing: T, work: impl FnOnce(&[u8]) -> T) -> T {
@@ -5745,7 +5744,6 @@ extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
     guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
 }
 control_calls! {
-    fn loom_menu_title(length:usize,remove:bool) -> usize = 0, if remove && length>loom_runtime::controls::menu::TITLE_LIMIT {loom_runtime::controls::menu::TITLE_LIMIT} else {0};
     fn loom_menu_return(down:bool,key:u16) -> bool = false, down && matches!(key,36|76);
     fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
 }
@@ -5907,18 +5905,6 @@ extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,widt
             true
         }))
     })
-}
-
-control_calls! {
-    fn loom_menu_slider(low:f64,high:f64,value:f64,has_mid:bool,mid:f64) -> menu::SliderBounds = menu::SliderBounds::default(), menu::slider(low,high,value,has_mid,mid);
-    fn loom_menu_tile_size(size:f64) -> f64 = 26., if size.is_finite() && size > 0. { size } else { 26. };
-    fn loom_menu_element_opens(has_menu:bool,disabled:bool) -> bool = false, has_menu && !disabled;
-    fn loom_menu_point(frame:ControlRect,has_local:bool,lx:f64,ly:f64) -> ControlRect = ControlRect::default(), menu::menu_point(frame,has_local,lx,ly);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_segment(x:f64,frames:*const ControlRect,count:usize)->isize {
-    guard(-1, || if count > 65_536 { -1 } else { lend(frames, count, |f| f.map_or(-1, |f| menu::segment_slot(x, f))) })
 }
 
 #[unsafe(no_mangle)]
