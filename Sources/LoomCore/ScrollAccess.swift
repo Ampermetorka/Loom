@@ -21,8 +21,8 @@ extension Element {
     public var furthestScrollOffset: CGFloat { kind == .hscroll ? CGFloat(scrollArea.limit) : maxScrollOffset }
     public var scrolledFraction: Double { scrollArea.fraction }
 
-    public func scrollOffset(turning page: LoomScrollPage, from offset: CGFloat? = nil) -> CGFloat? {
-        let target = loom_scroll_turn(viewport(offset ?? scrollPosition), page.rawValue)
+    public func scrollOffset(turning page: LoomScrollPage) -> CGFloat? {
+        let target = loom_scroll_turn(viewport(scrollPosition), page.rawValue)
         return target.isNaN ? nil : CGFloat(target)
     }
 

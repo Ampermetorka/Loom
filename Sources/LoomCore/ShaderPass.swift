@@ -114,21 +114,4 @@ public struct LoomShaderPass: Hashable {
         }
         return changed
     }
-
-    public func sameShape(_ other: LoomShaderPass) -> Bool {
-        name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && linearLight == other.linearLight
-            && (within == nil) == (other.within == nil) && args.count == other.args.count
-    }
-
-    public static func mix(_ a: [LoomShaderPass], _ b: [LoomShaderPass], _ t: Float) -> [LoomShaderPass] {
-        guard a.count == b.count else { return b }
-        var out = b
-        for i in out.indices where a[i].sameShape(b[i]) {
-            out[i].radius = a[i].radius + (b[i].radius - a[i].radius) * t
-            out[i].radiusY = a[i].radiusY + (b[i].radiusY - a[i].radiusY) * t
-            if let from = a[i].within, let to = b[i].within { out[i].within = from + (to - from) * t }
-            for j in out[i].args.indices { out[i].args[j] = a[i].args[j] + (b[i].args[j] - a[i].args[j]) * t }
-        }
-        return out
-    }
 }

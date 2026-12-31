@@ -3,7 +3,6 @@ import Foundation
 public enum LoomHostModules {
     private static let lock = NSLock()
     private static var modules: [String: String] = [:]
-    private static var revisions = 0
 
     public static func register(_ path: String, text: String) {
         guard isHostPath(path) else { return }
@@ -11,7 +10,6 @@ public enum LoomHostModules {
         defer { lock.unlock() }
         guard modules[path] != text else { return }
         modules[path] = text
-        revisions += 1
     }
 
     public static func text(_ path: String) -> String? {

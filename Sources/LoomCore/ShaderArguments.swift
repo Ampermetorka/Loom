@@ -83,14 +83,6 @@ public enum LoomShaderArguments {
         return out
     }
 
-    public static func blend(_ from: [SIMD4<Float>], _ to: [SIMD4<Float>], _ t: Float) -> [SIMD4<Float>] {
-        var shown = from
-        for i in 0..<min(from.count, to.count) {
-            shown[i] += (to[i] - from[i]) * t
-        }
-        return shown
-    }
-
     public static func unpack(_ scalars: [Float]) -> [SIMD4<Float>] {
         guard scalars.count >= 4 else { return [] }
         return stride(from: 0, to: scalars.count - 3, by: 4).map { SIMD4(scalars[$0], scalars[$0 + 1], scalars[$0 + 2], scalars[$0 + 3]) }

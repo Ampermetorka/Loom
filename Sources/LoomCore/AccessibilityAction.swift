@@ -1,4 +1,3 @@
-import CLoomBridge
 package struct LoomAccessibilityAction {
     package let name: String, handler: () -> Bool
 

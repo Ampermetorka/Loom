@@ -17,8 +17,6 @@ public enum LoomScreenBuild {
     public struct Compiled {
         public let binary: Data?
         public let inputs: [Input]
-        public var preludeFamilies: [String] = []
-        public var header: LoomScreenHeader?
     }
 
     public static func moduleRoot(from folder: URL) -> URL {
@@ -76,8 +74,8 @@ public enum LoomScreenBuild {
 
     private struct Reply: Decodable {
         let error: String?
-        let inputs: [Input]?, families: [String]?, header: LoomScreenHeader?
-        let errors: [String]?, compiled: [String]?, sources: Int?, screens: [LoomScreenHeader]?
+        let inputs: [Input]?
+        let errors: [String]?, compiled: [String]?
     }
 
     private static func build(_ request: [String: String], prepare: () throws -> (String, LoomLibraries)) throws -> (Reply, Data?) {
@@ -110,8 +108,8 @@ public enum LoomScreenBuild {
 
     public static func compile(file: URL, prelude: LoomCompiler.PreparedPrelude, libraries: LoomLibraries) throws -> Compiled {
         let (reply, bytes) = try build(["file": file.path]) { (prelude.text, libraries) }
-        guard let inputs = reply.inputs, let families = reply.families else { throw LoomBridgeError.failed }
-        return Compiled(binary: bytes, inputs: inputs, preludeFamilies: families, header: reply.header)
+        guard let inputs = reply.inputs else { throw LoomBridgeError.failed }
+        return Compiled(binary: bytes, inputs: inputs)
     }
 
     public static func binary(at url: URL, profile: LoomHostProfile) throws -> Data {
@@ -127,8 +125,6 @@ public enum LoomScreenBuild {
     public struct FolderResult {
         public var ok = true
         public var compiled: [String] = []
-        public var sources = 0
-        public var screens: [LoomScreenHeader] = []
     }
 
     public static func buildFolder(source: URL, output: URL, cache: URL, identity: String, prelude text: String, libraries: () -> LoomLibraries, log: (String) -> Void) -> FolderResult {
@@ -145,9 +141,9 @@ public enum LoomScreenBuild {
             var request = ["source": source.path, "output": output.path, "cache": cache.path, "identity": identity]
             request["prelude"] = text
             let (reply, _) = try build(request, prepare: prepare)
-            guard let errors = reply.errors, let compiled = reply.compiled, let sources = reply.sources, let screens = reply.screens else { throw LoomBridgeError.failed }
+            guard let errors = reply.errors, let compiled = reply.compiled else { throw LoomBridgeError.failed }
             errors.forEach(log)
-            return FolderResult(ok: errors.isEmpty, compiled: compiled, sources: sources, screens: screens)
+            return FolderResult(ok: errors.isEmpty, compiled: compiled)
         } catch {
             log(String(describing: error))
             return FolderResult(ok: false)

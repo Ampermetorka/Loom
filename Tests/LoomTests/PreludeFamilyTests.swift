@@ -45,7 +45,6 @@ final class PreludeFamilyTests: XCTestCase {
             let runs = text.unicodeScalars.split { !parts.contains($0) }.map { String(String.UnicodeScalarView($0)) }
             let expected = Set(runs.filter { !($0.first?.isNumber ?? true) })
             XCTAssertEqual(Set(LoomPreludeNames.words(in: text)), expected, String(text.prefix(40)))
-            XCTAssertEqual(LoomPreludeNames.identifiers(in: text), expected, String(text.prefix(40)))
         }
         XCTAssertEqual(LoomPreludeNames.words(in: String(repeating: "one ", count: 500)), ["one"])
     }

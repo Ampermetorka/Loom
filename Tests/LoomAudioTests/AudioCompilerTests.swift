@@ -20,7 +20,6 @@ final class AudioCompilerTests: XCTestCase {
         XCTAssertTrue(modifiers.contains("audio"))
         let sound = LoomDocCatalog.modifierEntries.first { $0.name == "sound" }
         XCTAssertTrue(sound?.signature.contains("trigger?") ?? false)
-        XCTAssertTrue(LoomSyntax.modifiers.contains("sound"))
         let source = "import audio\non key(code) { audio.pl"
         let items = LoomCompletion.complete(source, cursor: source.utf16.count, data: LoomCompletionData()).items.map(\.label)
         XCTAssertTrue(items.contains { $0.hasPrefix("play") }, "\(items)")

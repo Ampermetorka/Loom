@@ -18,7 +18,6 @@ public enum LoomPressFeedback {
     public static let spring = (mass: 5.0, stiffness: 900.0, damping: 88.0)
     public static let springDuration = 0.3
     public static let springCurve = LoomSpringCurve(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping, settlingIn: springDuration)
-    public static let fadeCurve = LoomTimingCurve(.named("default"))
 
     public static func remaining(after elapsed: Double) -> Double {
         elapsed < springDuration ? springCurve.remaining(at: max(0, elapsed)) : 0

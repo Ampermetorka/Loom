@@ -64,8 +64,6 @@ public enum LoomSeekBar {
 
     public static func usesControlWidth(_ e: Element) -> Bool { isLinear(e) && LoomLinearOptions(e.style.linear).scrubUsesControlWidth }
 
-    public static func isLive(_ e: Element) -> Bool { LoomLinearOptions(e.style.linear).live }
-
     public static func geometry(_ e: Element) -> LoomLinearGeometry {
         var geometry = LoomLinearGeometry()
         geometry.options = LoomLinearOptions(e.style.linear)
@@ -154,8 +152,6 @@ public struct LoomScrubState {
     public private(set) var hover: Hover?
 
     public init() {}
-
-    public var hasHover: Bool { hover != nil }
 
     public mutating func start(_ element: Element, rowKey: Value? = nil) -> Int32? {
         guard let action = element.style.onScrub, !element.style.disabled else { return nil }

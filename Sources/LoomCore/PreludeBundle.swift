@@ -44,8 +44,6 @@ public struct LoomPreludeBundle: Equatable {
 public enum LoomPreludeNames {
     public static func declared(in text: String) -> [String] { names(3, text) }
 
-    public static func identifiers(in text: String) -> Set<String> { Set(words(in: text)) }
-
     package static func words(in text: String) -> [String] { names(4, text) }
 
     private static func names(_ mode: UInt64, _ text: String) -> [String] {

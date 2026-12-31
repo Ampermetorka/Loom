@@ -37,12 +37,6 @@ public enum LoomFocusTraversal {
         !(parent.kind == .fits || parent.isPager) || selectedChild(of: parent) === child
     }
 
-    package static func isSelected(_ element: Element) -> Bool {
-        sequence(first: element, next: \.layoutParent).allSatisfy { child in
-            child.layoutParent.map { includes(child, in: $0) } ?? true
-        }
-    }
-
     public static func isVisible(_ element: Element, in runtime: LoomRustSession, forTab: Bool) -> Bool {
         for child in sequence(first: element, next: \.parent) {
             if child.style.hidden || forTab && child.style.skipsTab { return false }

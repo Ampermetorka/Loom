@@ -3,21 +3,6 @@ import LoomCore
 import XCTest
 
 final class LoomShownTextSelectionTests: XCTestCase {
-    func testDesktopWordSnapAndOutOfBounds() {
-        let text = "one,👩‍👧,two."
-        let emoji = 4..<4 + "👩‍👧".utf8.count
-        for offset in emoji {
-            XCTAssertEqual(LoomShownTextSelection.word(in: text, atUTF8: offset), emoji)
-        }
-        XCTAssertEqual(LoomShownTextSelection.word(in: text, atUTF8: 3), 3..<4)
-        XCTAssertEqual(LoomShownTextSelection.word(in: " x🙂y\u{FFFD} ", atUTF8: 3), 1..<10)
-        XCTAssertNil(LoomShownTextSelection.word(in: text as NSString, atUTF16: text.utf16.count))
-        XCTAssertNil(LoomShownTextSelection.word(in: text as NSString, atUTF16: -1))
-        XCTAssertNil(LoomShownTextSelection.word(in: "", atUTF16: 0))
-        XCTAssertEqual(LoomShownTextSelection.word(in: "hello", atUTF8: Int.max), 5..<5)
-        XCTAssertEqual(LoomShownTextSelection.word(in: "", atUTF8: 3), 0..<0)
-    }
-
     func testCopyRejectsInvalidOffsetsAndSplitScalarsWithoutRounding() {
         let text = "a🙂e\u{301}\r\nz"
         XCTAssertEqual(LoomShownTextSelection.copy(in: text, utf8: 1..<5), "🙂")

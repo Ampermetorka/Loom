@@ -26,9 +26,4 @@ package struct LoomFollowGeometry: Equatable {
     package func scaled(x: CGFloat, y: CGFloat) -> LoomTransform3D {
         relative(LoomTransform3D(affine: LoomTransform(scaleX: x, y: y)))
     }
-
-    package func turned(by angle: Double) -> LoomTransform3D {
-        let mirrored = scaleX * scaleY < 0
-        return relative(LoomTransform3D(affine: LoomTransform(rotationAngle: CGFloat(angle) * (mirrored ? -1 : 1))))
-    }
 }

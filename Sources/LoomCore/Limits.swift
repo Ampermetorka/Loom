@@ -17,7 +17,6 @@ public enum LoomRuntimeLimits {
     public static let longFramesInARow = 3
     public static let imageName = 128
     public static let coordinate = 1e7
-    public static let actionLocals = 255
     public static let defaultAwaitTimeout = 60.0
 
     public static func maxPendingAwaits(for trust: LoomTrust) -> Int {
@@ -43,10 +42,6 @@ public enum LoomRuntimeLimits {
 
     public static func isPlainImageName(_ name: String) -> Bool {
         !name.isEmpty && name.utf8.count <= imageName && !name.hasPrefix(".") && !name.contains("..") && !name.contains("/") && !name.contains("\\") && !name.contains("~") && name.unicodeScalars.allSatisfy { $0.value > 0x20 && $0.value != 0x7f }
-    }
-
-    public static func admits(_ value: Value) -> Bool {
-        consumed(value) <= valueNodes
     }
 
     public static func fitsValueBudget(_ values: [Value], maximum: Int = 512 * 1024) -> Bool {
@@ -102,41 +97,9 @@ public enum LoomRuntimeLimits {
         }
         return remaining >= 0
     }
-
-    static func consumed(_ value: Value, depth: Int = valueDepth) -> Int {
-        var budget = valueNodes
-        return fits(value, &budget, depth) ? valueNodes - budget : valueNodes + 1
-    }
-
-    private static func fits(_ value: Value, _ budget: inout Int, _ depth: Int) -> Bool {
-        budget -= 1
-        guard budget >= 0 else { return false }
-        let items: [Value]
-        switch value {
-        case let .list(list): items = list
-        case let .record(record): items = record.values
-        default: return true
-        }
-        guard !items.isEmpty else { return true }
-        guard depth > 0 else { return false }
-        budget -= items.count
-        guard budget >= 0 else { return false }
-        for item in items where item.isCollection {
-            budget += 1
-            if !fits(item, &budget, depth - 1) { return false }
-        }
-        return true
-    }
 }
 
 extension Value {
-    var isCollection: Bool {
-        switch self {
-        case .list, .record: return true
-        default: return false
-        }
-    }
-
     @_spi(LoomTools) public func traceSize(limit: Int) -> Int? {
         LoomRuntimeLimits.externalSize(self, byteLimit: limit)
     }

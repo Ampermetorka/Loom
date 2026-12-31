@@ -382,16 +382,6 @@ public enum PropKey: UInt16, CaseIterable {
 
     static let valueTagBits: UInt8 = 2
 
-    public static let aliases: [String: PropKey] = {
-        guard let bytes = try? loom_property_aliases(0, [0], 0).bytes() else { return [:] }
-        var reader = LoomRustReader(bytes)
-        guard let pairs: [(String, PropKey)] = reader.items(minimum: 8, { r in
-            guard let name = r.text(), let id = r.count(), let raw = UInt16(exactly: id), let key = PropKey(rawValue: raw) else { return nil }
-            return (name, key)
-        }), reader.isAtEnd else { return [:] }
-        return Dictionary(pairs, uniquingKeysWith: { _, last in last })
-    }()
-
     static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)
     public var isInternal: Bool { Self.flags[Int(rawValue)] & 1 != 0 }
     public var affectsLayout: Bool { Self.flags[Int(rawValue)] & 4 != 0 }

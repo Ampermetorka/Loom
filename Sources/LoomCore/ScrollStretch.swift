@@ -4,8 +4,6 @@ import Foundation
 
 public struct LoomScrollStretch {
     public struct Track: Equatable {
-        static let unbounded: CGFloat = 1e8
-
         let furthest: CGFloat, length: CGFloat, start: Bool, end: Bool
         package var edges: LoomScrollEdges { .init(limit: furthest, length: length, top: start, bottom: end) }
 

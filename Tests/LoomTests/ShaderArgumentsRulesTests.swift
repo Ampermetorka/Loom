@@ -47,10 +47,7 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         XCTAssertEqual(scalars[12], 0)
     }
 
-    func testBlendAndUnpack() {
-        let from = [SIMD4<Float>(0, 10, 20, 30)]
-        let to = [SIMD4<Float>(10, 20, 30, 40)]
-        XCTAssertEqual(LoomShaderArguments.blend(from, to, 0.5), [SIMD4<Float>(5, 15, 25, 35)])
+    func testUnpack() {
         XCTAssertEqual(LoomShaderArguments.unpack([0, 0, 0, 0, 1, 2, 3, 4])[1], SIMD4(1, 2, 3, 4))
         XCTAssertEqual(LoomShaderArguments.unpack([]), [])
     }
@@ -65,7 +62,5 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         XCTAssertEqual(LoomShaderSpec.seconds(from: 3602.5, still: true, moving: true), 2.5)
         XCTAssertNil(LoomScatterGrid(name: "wave", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: true))
         XCTAssertEqual(LoomScatterGrid(name: "scatter", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: false)?.count, 100)
-        let blur = LoomShaderPass(name: nil, radius: 0.005, args: [], scale: 1), shader = LoomShaderPass(name: "swap", radius: 0, args: Array(repeating: 0, count: 32), scale: 1)
-        XCTAssertTrue(blur.sameShape(LoomShaderPass(name: nil, radius: 4, args: [], scale: 1)) && shader.sameShape(shader))
     }
 }

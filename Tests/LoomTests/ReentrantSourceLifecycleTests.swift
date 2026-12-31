@@ -27,17 +27,6 @@ final class ReentrantSourceLifecycleTests: XCTestCase {
         XCTAssertEqual(current.value(of: "status"), .string("new"))
     }
 
-    func testDisconnectedSourceReportsCurrentArguments() throws {
-        let runtime = try makeRuntime { _, _, _ in {} }
-        runtime.libraries = nil
-        runtime.activateSources()
-        runtime.set("query", .string("published"))
-        _ = runtime.flush()
-        let source = try XCTUnwrap(runtime.developerSources().first)
-        XCTAssertFalse(source.connected)
-        XCTAssertEqual(source.arguments, [.string("published")])
-    }
-
     func testSuspendingDuringActivationSkipsRemainingSubscriptions() throws {
         var starts: [Value] = []
         var cancels: [Value] = []

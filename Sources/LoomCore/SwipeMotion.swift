@@ -25,7 +25,6 @@ public struct LoomSwipeMotion {
 
     fileprivate var driver: LoomBridgeObject?
     package var object: LoomBridgeObject? { driver }
-    init() { driver = try? LoomBridgeObject(loom_swipe_open(0)) }
     package init(_ object: LoomBridgeObject) { driver = object }
     private var info: LoomSwipeInfo? { driver.map { loom_swipe_info($0.id) } }
     mutating func writing() -> UInt64 {
@@ -71,11 +70,6 @@ public struct LoomSwipeButtonFrame {
     public var icon: CGRect, title: CGRect, titleOpacity: CGFloat
 }
 
-public struct LoomSwipeFrame {
-    public var offset: CGFloat, strip: CGRect
-    public var buttons: [LoomSwipeButtonFrame], surfaceOpacity: CGFloat
-}
-
 public struct LoomSwipeLayout {
     public typealias Header = (offset: CGFloat, strip: CGRect, distance: CGFloat, surfaceOpacity: CGFloat)
 
@@ -95,11 +89,9 @@ public struct LoomSwipeLayout {
         }
     }
 
-    public let metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat
     package let placed: LoomBridgeObject?
 
     public init(metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat) {
-        (self.metrics, self.buttons, self.direction, self.size, self.scale) = (metrics, buttons, direction, size, scale)
         let m = metrics, p = LoomSwipePlacement(scale: m.scale, shape_w: m.shapeSize.width, shape_h: m.shapeSize.height, slot: m.slotWidth, title: m.titleWidth,
             icon: m.iconMaxSide, radius: m.cornerRadius, expansion: m.expandedIconInset, spacing: m.spacing, edge: m.edgeInset, direction: direction, width: size.width, height: size.height, pixels: scale)
         let labels = buttons.map { b in LoomSwipeLabel(title_w: b.titleSize.width, title_h: b.titleSize.height, icon_w: Double(b.icon?.size.width ?? 0), icon_h: Double(b.icon?.size.height ?? 0),
@@ -116,11 +108,6 @@ public struct LoomSwipeLayout {
         let b = loom_swipe_button(placed?.id ?? 0, m.driver?.id ?? 0, index, distance)
         return .init(slot: b.slot.swipeRect, opacity: b.opacity, scale: b.scale, background: b.background.swipeRect,
                      radius: b.radius, icon: b.icon.swipeRect, title: b.title.swipeRect, titleOpacity: b.title_opacity)
-    }
-
-    public func frame(_ m: LoomSwipeMotion) -> LoomSwipeFrame {
-        let h = header(m)
-        return LoomSwipeFrame(offset: h.offset, strip: h.strip, buttons: buttons.indices.map { buttonFrame(m, $0, distance: h.distance) }, surfaceOpacity: h.surfaceOpacity)
     }
 }
 

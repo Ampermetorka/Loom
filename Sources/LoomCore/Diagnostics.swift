@@ -39,10 +39,6 @@ public final class LoomDiagnostics {
         onEntry?(Entry(kind: kind, name: name, arguments: arguments, value: value, previous: previous,
                        durationMs: started.map { Double(DispatchTime.now().uptimeNanoseconds - $0) / 1_000_000 }))
     }
-
-    public static func label(_ element: Element) -> String {
-        element.storedStyle.id.isEmpty ? "\(element.kind)#\(element.node)" : element.storedStyle.id
-    }
 }
 
 public final class LoomActionDebugger {

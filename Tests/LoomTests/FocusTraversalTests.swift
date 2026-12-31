@@ -34,7 +34,6 @@ final class FocusTraversalTests: XCTestCase {
         XCTAssertTrue(LoomFocusTraversal.isVisible(field, in: runtime, forTab: true))
         runtime.set("page", .int(1))
         _ = session.layout(in: size)
-        XCTAssertFalse(LoomFocusTraversal.isSelected(field))
         XCTAssertFalse(LoomFocusTraversal.isVisible(field, in: runtime, forTab: false))
         let second = order(runtime, keeping: field)
         XCTAssertEqual(second.map { $0.style.id }, ["before", "field1", "after"])
@@ -74,7 +73,6 @@ final class FocusTraversalTests: XCTestCase {
         XCTAssertFalse(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: true))
         XCTAssertTrue(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: false))
         _ = session.layout(in: CGSize(width: 600, height: 200))
-        XCTAssertFalse(LoomFocusTraversal.isSelected(narrow))
         XCTAssertFalse(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: false))
         XCTAssertEqual(order(runtime).map { $0.style.id }, ["wide"])
     }

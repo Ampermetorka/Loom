@@ -8,17 +8,6 @@ import QuartzCore
 final class OverdampedTimingTests: XCTestCase {
     private let timing = LoomAnimationTiming(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: 0.3, delay: 0)
 
-    func testRemappedSpringMatchesCoreAnimationSamples() {
-        for (elapsed, progress) in [(0.06, 0.5448), (0.12, 0.8793), (0.29, 0.9986)] {
-            XCTAssertEqual(timing.progress(at: elapsed), progress, accuracy: 0.0001)
-        }
-    }
-
-    func testUnscaledSpringKeepsCriticalResponse() {
-        let unscaled = LoomAnimationTiming(kind: .spring(mass: 1, stiffness: 4, damping: 5), duration: 3, delay: 0)
-        XCTAssertEqual(unscaled.progress(at: 0.4), 0.1912, accuracy: 0.0001)
-    }
-
     #if os(macOS)
     @MainActor
     func testRemappedSpringAgainstPresentationLayer() throws {

@@ -1,5 +1,4 @@
 import Foundation
-import LoomCore
 
 public struct LoomToken: Equatable {
     public enum Kind: UInt32 {
@@ -26,13 +25,4 @@ public struct LoomDiagnostic: Equatable {
 
 public enum LoomSyntax {
     public static let views: [String] = ["VStack", "HStack", "ZStack", "Text", "Image", "Spacer", "Divider", "Button", "Toggle", "TextField", "SearchField", "TokenField", "Slider", "Progress", "ScrollView", "Pager", "List", "LazyGrid", "Grid", "Rect", "Circle", "Path", "MetalView", "Group", "Wrap", "Spinner", "StepSlider", "Media", "Scene3D", "Particles", "Segments", "ViewThatFits", "RadialProgress", "InfiniteProgress", "VoiceBlob", "PieChart", "Chart", "ChartPreview", "ChartLegend", "Svg", "Span", "Physics", "Mesh", "Light", "Voxels", "Terrain", "Model", "GlyphGrass", "Particles3D", "Emitter3D", "Sprites3D", "NavGrid", "Panel3D", "FireTimer", "TimePicker", "ColorPicker", "CodeField", "KeyEntry", "GlassWave"]
-
-    public static let modifiers: [String] = {
-        var names = Set(PropKey.allCases.map { String(describing: $0) })
-        names.formUnion(["padding", "frame", "font", "bold", "color", "fill", "border", "offset", "onTap", "onChange", "fillWidth", "fillHeight", "grow", "shadow", "cornerRadius", "opacity", "animation", "transition", "lineLimit", "lineBreak", "textAlign", "monospaced", "strikethrough", "underline", "hidden", "clip", "scale", "rotation", "accessibility", "priority", "disabled", "pressColor", "justify", "background", "foreground", "tint", "aspect", "glass", "letters", "body3d", "joint3d", "position", "size", "material", "castShadow", "receiveShadow", "visible", "move", "spin", "tag", "play", "stop", "speed", "time", "attach", "events", "mix", "ascii", "footIK", "lookAt", "springBones", "locomotion", "part", "hoverable", "sway", "meshes", "materialColors"])
-        names.subtract(["binding", "condition", "items", "key", "onTap", "physics", "scene3d", "node3d", "panel3d", "maskContent"])
-        names.insert("onTap")
-        return names.sorted()
-    }()
-
 }

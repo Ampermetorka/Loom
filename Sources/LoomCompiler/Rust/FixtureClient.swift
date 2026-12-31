@@ -51,7 +51,6 @@ extension LoomFixtureExpression {
 
     public func evaluate(resolve: (String, [Value]) throws -> Value) throws -> Value { try evaluate(functions: [], resolve: resolve) }
     public func evaluate(functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> Value { try run("evaluate", functions, resolve) }
-    public func constant() throws -> Value { try run("constant", []) { _, _ in throw LoomBridgeError.refused } }
     public func failure(resolve: (String, [Value]) throws -> Value) throws -> String { try failure(functions: [], resolve: resolve) }
     public func failure(functions: Set<String>, resolve: (String, [Value]) throws -> Value) throws -> String { try run("failure", functions, resolve).text }
 }

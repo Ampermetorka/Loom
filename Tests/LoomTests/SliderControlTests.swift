@@ -91,8 +91,6 @@ final class SliderControlTests: XCTestCase {
         XCTAssertFalse(LoomSeekBar.isLinear(s[2]))
         XCTAssertTrue(LoomSeekBar.isLinear(s[3]))
         XCTAssertTrue(LoomSeekBar.usesControlWidth(s[3]))
-        XCTAssertFalse(LoomSeekBar.isLive(s[3]))
-        XCTAssertTrue(LoomSeekBar.isLive(s[4]))
 
         XCTAssertEqual(LoomSeekBar.scrubValue(s[3], atX: 55.25, width: 216, trackFraction: 47.25 / 200), 55.25 / 216 * 100, accuracy: 1e-12)
         XCTAssertEqual(LoomSeekBar.scrubValue(s[4], atX: 55.25, width: 216, trackFraction: 47.25 / 200), 47.25 / 200 * 100, accuracy: 1e-12)
@@ -172,7 +170,7 @@ final class SliderControlTests: XCTestCase {
         let disabledHover = state.moveHover(to: nil, value: nil)
         XCTAssertEqual(disabledHover.count, 1)
         XCTAssertTrue(disabledHover[0].element === b && disabledHover[0].value == nil)
-        XCTAssertFalse(state.hasHover)
+        XCTAssertNil(state.hover)
 
         runtime.set("offB", .bool(false))
         runtime.flush()
@@ -188,7 +186,7 @@ final class SliderControlTests: XCTestCase {
         } else {
             XCTFail("expected endOnly when disabled even if drag was cleared")
         }
-        XCTAssertFalse(state.hasHover)
+        XCTAssertNil(state.hover)
 
         runtime.set("offA", .bool(false))
         runtime.flush()
