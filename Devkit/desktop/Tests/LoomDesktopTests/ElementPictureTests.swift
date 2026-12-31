@@ -30,7 +30,7 @@ final class ElementPictureTests: LayerWindowTestCase {
     private func draw() {
         guard let stage else { return }
         let size = stage.window.root.frame.size
-        frame(Float(size.width), Float(size.height), 1, LoomHostClock.now)
+        stageFrames(size, step: 0)
     }
 
     private func colors(_ image: LoomPixelImage?, _ points: [(x: Int, y: Int)]) throws -> [String] {

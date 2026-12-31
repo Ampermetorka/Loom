@@ -58,7 +58,7 @@ impl Coverage {
         for (index, item) in instances.iter().enumerate() {
             let props = item.properties.slice(properties).ok_or(Error::Index)?;
             let (secret, capture) = loom_render::runtime::classification(item.kind, props, values, empty_secret_host);
-            if capture {
+            if capture || redacting && s.session.is_protected(item.identity) {
                 if self.guarded.is_empty() { self.guarded.resize(instances.len(), 0); }
                 self.guarded[index] = 3;
             }

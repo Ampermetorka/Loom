@@ -714,9 +714,16 @@ impl NativePage {
             self.media.clear();
             let session_key = (snapshot.session_id, snapshot.session.revision());
             let was_filtered = self.public.is_some() && self.resources.text.revision().is_some_and(|r| r.session == snapshot.session_id);
-            if self.unprotected == Some(session_key) {
+            let element_picture = self.redacting && self.presentation.is_some();
+            if element_picture || self.unprotected == Some(session_key) {
                 if !snapshot.display.is_complete() {
                     return Err(("capture protection".into(), Error::Limit));
+                }
+                if element_picture && !snapshot.display.drawing().is_some_and(|scene| {
+                    !scene.guarded && scene.commands.iter().chain(&scene.entering_media)
+                        .all(|item| snapshot.allows_picture(Some(item.instance as usize), false))
+                }) {
+                    return Err(("protected capture".into(), Error::Resource));
                 }
                 self.public = None;
                 self.guarded = false;
@@ -1124,8 +1131,7 @@ impl Presentation {
         loom_render::runtime::mounted_element(snapshot, self.root)
     }
 
-    fn display(self, snapshot: &Snapshot<'_, '_>) -> Option<loom_render::runtime::Display> {
-        let element = self.element(snapshot)?;
+    fn display(self, snapshot: &Snapshot<'_, '_>, element: u32) -> Option<loom_render::runtime::Display> {
         if self.isolated {
             return loom_render::runtime::alone(snapshot, element);
         }
@@ -1616,15 +1622,10 @@ impl DesktopPages {
         let mut picture = DesktopPage::default();
         picture.root.redacting = true;
         picture.root.presentation = (element != 0).then_some(Presentation { root: element, origin: [0.; 2], isolated });
-        let own = if element == 0 { None } else {
-            loom_bridge::with_page_snapshot(handle, |s| {
-                let id = loom_render::runtime::InstanceId(element);
-                let at = s.layout.mounted_instance(id)?;
-                s.allows_picture(Some(at as usize), true).then(|| {
-                    if isolated { s.layout.shown_opacity(id, crate::desktop::window::staged_at()) } else { Some(1.) }
-                })
-            }).flatten().ok_or(Error::Resource)?
-        };
+        let own = if element != 0 && isolated {
+            let id = loom_render::runtime::InstanceId(element);
+            loom_bridge::with_page_snapshot(handle, |s| s.layout.shown_opacity(id, crate::desktop::window::staged_at())).ok_or(Error::Resource)?
+        } else { None };
         let placing = Placing { opacity: own.unwrap_or(1.), ..placing };
         let Some((source, root, top)) = self.pages.iter().find_map(|(id, _, page)| {
             if *id == handle { return Some((page, &page.root, true)); }
@@ -1638,7 +1639,8 @@ impl DesktopPages {
             picture.root.detached = Some(f64::from(surface.scale));
             picture.root.host_images = self.detached_text.take(handle);
             let result = picture.place(handle, surface, placing, &[], Split::default());
-            if matches!(result, Ok(true)) && picture.root.public.is_none() && !picture.root.guarded {
+            let refused = element != 0 && matches!(result, Err(Error::Resource)) && picture.root.resources.text.revision().is_none();
+            if (matches!(result, Ok(true)) || refused) && picture.root.public.is_none() && !picture.root.guarded {
                 self.detached_text.keep(handle, picture.root.host_images);
             }
             return result;
@@ -1959,8 +1961,12 @@ impl DesktopPage {
             let display;
             let snapshot = match self.root.presentation {
                 Some(part) => {
-                    display = part.display(&snapshot).ok_or(Error::Resource)?;
-                    Snapshot { display: &display, ..snapshot }
+                    let id = loom_render::runtime::InstanceId(part.root);
+                    let at = snapshot.layout.mounted_instance(id).ok_or(Error::Resource)? as usize;
+                    if !snapshot.allows_picture(Some(at), true) { return Err(Error::Resource); }
+                    let element = snapshot.layout.element(at).ok_or(Error::Resource)?;
+                    display = part.display(&snapshot, element).ok_or(Error::Resource)?;
+                    protection::snapshot(&snapshot, Some(&display))
                 }
                 None => snapshot,
             };
@@ -2448,7 +2454,8 @@ fn borrow_children(
             && snapshot.effects.is_empty() && !page.exits.has_active() && page.current(&snapshot, child_active);
         let display;
         let snapshot = if let Some(part) = page.presentation {
-            display = part.display(&snapshot).ok_or(Error::Resource)?;
+            let element = part.element(&snapshot).ok_or(Error::Resource)?;
+            display = part.display(&snapshot, element).ok_or(Error::Resource)?;
             Snapshot { display: &display, ..snapshot }
         } else { snapshot };
         let mut mask = Slots::default();
@@ -2615,6 +2622,14 @@ mod tests {
                 Self(page.id)
             }
 
+            fn protect(&self, at: usize) {
+                let id = loom_bridge::with_page_snapshot(self.0, |s| s.session.instances()[at].identity.0).unwrap();
+                let packet = [b"LPS1LPI1".to_vec(), list(&[text("protectFromCapture"), int(id as i64), vec![2]])].concat();
+                let reply = loom_bridge::loom_page_advance(self.0, packet.as_ptr(), packet.len());
+                assert_eq!(reply.state, 0);
+                assert!(loom_bridge::loom_bridge_free(reply.id));
+            }
+
             fn present_paper(&self) {
                 let path = loom_bridge::with_page_snapshot(self.0, |s| {
                     let steps = s.session.instances().iter().take(2).flat_map(|row| [int(i64::from(row.node.0)), int(0), vec![0]]).collect::<Vec<_>>();
@@ -2681,6 +2696,56 @@ mod tests {
         }
 
         const PAPER: &str = r#"ZStack { Rect().gradient(type: "wallpaper").fillWidth().fillHeight() }.fillWidth().fillHeight()"#;
+
+        #[test]
+        fn a_picture_rechecks_protection_when_drawing() {
+            let _guard = exclusive();
+            let page = Hosted::open(r##"ZStack {
+                Rect().fill("#00ff00").frame(width: 10, height: 10)
+                Spacer().frame(width: 10, height: 10)
+            }.fillWidth().fillHeight()"##);
+            let root = loom_bridge::with_page_snapshot(page.0, |s| {
+                assert!(s.allows_picture(Some(0), true));
+                assert!(s.display.drawing().unwrap().commands.iter().all(|item| item.instance != 2));
+                s.session.instances()[0].identity.0
+            }).unwrap();
+            let mut picture = DesktopPage::default();
+            picture.root.redacting = true;
+            picture.root.presentation = Some(Presentation { root, origin: [0.; 2], isolated: false });
+            page.protect(2);
+            assert_eq!(loom_bridge::with_page_snapshot(page.0, |s| s.allows_picture(Some(0), true)), Some(false));
+            let surface = Surface { width: 120., height: 100., scale: 1., effects: false };
+            assert!(matches!(picture.draw(page.0, surface), Err(Error::Resource)));
+        }
+
+        #[cfg(feature = "capture")]
+        #[test]
+        fn a_picture_redacts_a_newly_protected_hosted_child() {
+            use crate::desktop::stage::soft::panel;
+            let _guard = exclusive();
+            let host = Hosted::open(r##"ZStack {
+                Media("base").fillWidth().fillHeight().background("#0000ff")
+                Rect().fill("#ff0000").fillWidth().fillHeight().preventsCapture()
+            }.fillWidth().fillHeight()"##);
+            let child = Hosted::open(r##"Rect().fill("#00ff00").fillWidth().fillHeight()"##);
+            let card = loom_bridge::with_page_snapshot(host.0, |s| s.session.instances()[1].identity.0).unwrap();
+            let surface = Surface { width: 120., height: 100., scale: 1., effects: false };
+            let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: true, background: 0 };
+            let mut pages = DesktopPages::default();
+            pages.frame();
+            pages.begin_at(0.);
+            assert!(pages.child("base", child.0, 0, false));
+            pages.draw(host.0, surface).unwrap();
+            pages.finish_frame(Scene::default(), |_| None);
+            let pixel = || {
+                panel::loom_panel_begin(1., 1.);
+                assert!(pages.public_picture(host.0, card, surface, placing, false).unwrap());
+                panel::finish_texture(1.).unwrap().2
+            };
+            assert_eq!(pixel(), [0, 255, 0, 255]);
+            child.protect(0);
+            assert_eq!(pixel(), [0, 0, 255, 255]);
+        }
 
         #[test]
         fn a_raised_child_stays_out_of_the_base_while_its_host_is_invisible() {
@@ -3125,6 +3190,7 @@ mod tests {
             panel::loom_panel_begin(200., 100.);
             let surface = Surface { width: 200., height: 100., scale, effects: false };
             let placing = Placing { x: 0., y: 0., opacity: 1., zoom: 1., is_flat: true, background: 0 };
+            assert!(matches!(pages.public_picture(handle, u64::MAX, surface, placing, false), Err(Error::Resource)));
             assert!(pages.public_picture(handle, 0, surface, placing, false).unwrap());
             let shown = panel::loom_panel_end(1, scale);
             panel::loom_panel_close(1);

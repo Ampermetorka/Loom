@@ -591,6 +591,56 @@ mod tests {
 
     #[cfg(feature = "capture")]
     #[test]
+    fn a_public_element_flies_without_its_protected_neighbors() {
+        use crate::desktop::window::{loom_host_page_begin, loom_host_page_element_picture, loom_host_page_place, loom_host_stage_frame, tests::page_config};
+        thread_local! { static PAGE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+        extern "C" fn place(width: f32, height: f32, scale: f32, _: f64) {
+            loom_host_page_begin();
+            loom_host_page_place(PAGE.get(), width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None);
+        }
+        let _guard = exclusive();
+        reset();
+        let source = r##"ZStack(alignment: .topLeading) {
+            Rect().fill("#ffff00").frame(width: 20, height: 10)
+            Rect().fill("#00ff00").frame(width: 10, height: 10)
+            Rect().fill("#ff0000").frame(width: 10, height: 10).preventsCapture()
+            CodeField(count: 4).secretField("pin").background("#0000ff").frame(width: 10, height: 10).offset(x: 10)
+            Media("private").frame(width: 20, height: 10).preventsCapture()
+            ZStack { Rect().fill("#00ff00").frame(width: 10, height: 10).blur(3) }.frame(width: 10, height: 10)
+            ZStack { Rect().fill("#ff0000").frame(width: 10, height: 10).preventsCapture().blur(3) }.frame(width: 10, height: 10)
+        }.frame(width: 200, height: 100)"##;
+        let page = picture_page(source, &page_config(1., 0, &[]));
+        PAGE.set(page);
+        let tick = [b"LPI0".as_slice(), &11_f64.to_le_bytes()].concat();
+        assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
+        loom_host_stage_frame(200., 100., 1., 11., place);
+        let [_, photo, lock, code, media, blurred, private] = loom_bridge::with_presented_page(page, |s| {
+            let children: [u32; 7] = s.layout.layout.tree.children(s.layout.root()).try_into().unwrap();
+            children.map(|child| s.layout.identity(child).0)
+        }).unwrap();
+        for isolated in [false, true] {
+            let take = |id| loom_host_page_element_picture(page, id, 200., 100., 1., 0., 0., isolated);
+            let drawn = panel(1, 1., || {
+                for id in [lock, code, media, private] { assert!(!take(id)); }
+                assert!(take(photo));
+            });
+            let drawn = pixels(1, drawn).unwrap();
+            assert_eq!(drawn.len(), 200);
+            for row in drawn.chunks_exact(20) {
+                assert_eq!(row[..10], [[0, 255, 0, 255]; 10]);
+                assert_eq!(row[10..], [[0; 4]; 10]);
+            }
+            let card = panel(1, 1., || assert!(take(blurred)));
+            let card = pixels(1, card).unwrap();
+            assert!(card[105][1] > 0);
+            assert!(card.iter().all(|pixel| pixel[0] == 0 && pixel[2] == 0));
+        }
+        assert!(loom_bridge::loom_bridge_free(page));
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
     fn a_picture_before_the_first_frame_redacts_private_content_without_presenting_the_page() {
         use crate::desktop::window::{loom_host_page_element_picture, tests::page_config};
         let _guard = exclusive();
