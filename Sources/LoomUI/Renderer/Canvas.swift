@@ -528,13 +528,6 @@ public struct Canvas {
         return loom_fade_end(body(canvas) ? Float(alpha) : 0)
     }
 
-    func crossed(_ progress: Double, from old: (Canvas) -> Bool, to new: (Canvas) -> Bool) -> Bool {
-        guard supportsBlendCapture, loom_fade_begin() else { return false }
-        let holds = old(self)
-        guard loom_fade_begin() else { return loom_fade_end(0) }
-        return loom_cross_end(new(self) && holds ? Float(progress) : 0)
-    }
-
     func mixed(_ e: Element?, _ blend: Blend, _ body: (Canvas) -> Bool) -> Bool {
         guard supportsBlendCapture, loom_fade_begin() else { return false }
         var canvas = self
@@ -577,16 +570,6 @@ public struct Canvas {
         _ = loom_pixels_draw(bgra, bgra.count, UInt32(width), Float(r.left), Float(r.top), Float(r.width), Float(r.height),
                              Float(whole.left), Float(whole.top), Float(whole.width), Float(whole.height),
                              Float(c.tl), Float(c.tr), Float(c.br), Float(c.bl), Float(alpha))
-    }
-
-    func blurred(_ id: UInt32, _ rect: CGRect, picture: CGRect, radius: Double, time: Double, tint: Ink?) -> Bool {
-        if let tint, tint.packed & 0xff == 0 { return false }
-        let whole = t.area(picture), r = t.area(rect), reach = CGFloat(-3 * radius)
-        let (seen, c) = shaped(rect.insetBy(dx: reach, dy: reach), Radii())
-        guard seen.width > 0, seen.height > 0 else { return true }
-        return loom_image_blur(id, time, Float(r.left), Float(r.top), Float(r.width), Float(r.height), Float(whole.left), Float(whole.top), Float(whole.width), Float(whole.height),
-                               Float(seen.left), Float(seen.top), Float(seen.width), Float(seen.height), Float(c.tl), Float(c.tr), Float(c.br), Float(c.bl),
-                               Float(radius * t.magnitude), tint?.packed ?? 0, Float(alpha))
     }
 
     func clipped(to area: Area, _ body: (Canvas) -> Void) {

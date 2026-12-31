@@ -20,15 +20,15 @@ final class VectorStepTests: XCTestCase {
         }
         XCTAssertEqual(verbs, [.move, .line, .quad, .cubic, .close, .move])
         XCTAssertEqual(coordinates, [[1, 2], [3, 4], [5, 6, 7, 8], [9, 10, 11, 12, 13, 14], [], [15, 16]])
-        XCTAssertEqual(content.box(node), CGRect(x: 1, y: 2, width: 14, height: 14))
+        XCTAssertEqual(content.pathBounds(node, at: Affine(), moves: true), CGRect(x: 1, y: 2, width: 14, height: 14))
     }
 
     func testTheBoxOfACurveFollowsItsOutline() throws {
-        func box(_ data: String) throws -> CGRect? {
+        func bounds(_ data: String) throws -> CGRect {
             let content = try LoomSVG.compile("<svg viewBox=\"0 0 100 100\"><path d=\"\(data)\"/></svg>").vector.content
-            return content.box(try XCTUnwrap(content.nodes.last))
+            return content.pathBounds(try XCTUnwrap(content.nodes.last), at: Affine(), moves: true)
         }
-        XCTAssertEqual(try box("M0 0 Q50 100 100 0 Z"), CGRect(x: 0, y: 0, width: 100, height: 50))
-        XCTAssertEqual(try box("M0 0 Q50 100 100 0 M100 80"), CGRect(x: 0, y: 0, width: 100, height: 80))
+        XCTAssertEqual(try bounds("M0 0 Q50 100 100 0 Z"), CGRect(x: 0, y: 0, width: 100, height: 50))
+        XCTAssertEqual(try bounds("M0 0 Q50 100 100 0 M100 80"), CGRect(x: 0, y: 0, width: 100, height: 80))
     }
 }

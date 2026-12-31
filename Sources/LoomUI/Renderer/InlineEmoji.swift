@@ -17,7 +17,7 @@ extension Typesetter.Placed {
 }
 
 extension Painter {
-    func emoji(_ items: [InlineEmoji.Item], of e: Element, at origin: CGPoint, tint: Ink?) -> [InlineEmoji.Picture?] {
-        items.isEmpty ? [] : mountEmoji?(items, e, origin, tint ?? state(of: e)?.tint) ?? []
+    func emoji(_ items: [InlineEmoji.Item], of e: Element, at origin: CGPoint, tint: Ink) -> [InlineEmoji.Picture?] {
+        items.isEmpty ? [] : mountEmoji?(items, e, origin, tint) ?? []
     }
 }

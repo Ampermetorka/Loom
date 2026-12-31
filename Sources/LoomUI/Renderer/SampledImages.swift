@@ -17,10 +17,3 @@ final class SampledImages {
         return loom_samples_get(cache, id, sampling == .nearest, shown.width, shown.height, registered?.ticket ?? 0)
     }
 }
-
-extension Painter {
-    func sampled(_ id: UInt32, _ sampling: LoomImageSampling, _ c: Canvas, _ picture: CGRect, registered: LoomLottieImage? = nil) -> UInt32 {
-        let pixels = CGFloat(c.t.magnitude) * scale
-        return sampling == .linear ? id : images.samples.picture(id, sampling, shown: CGSize(width: picture.width * pixels, height: picture.height * pixels), registered: registered)
-    }
-}

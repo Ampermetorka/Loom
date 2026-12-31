@@ -182,6 +182,46 @@ fn nonoverlapping_faded_grid_is_direct_until_a_transformed_overlap() {
 }
 
 #[test]
+fn round_stroke_overlap_uses_the_shared_sqrt_two_reach() {
+    use loom_runtime::document::VectorNode;
+
+    let frame = Frame {
+        x: 0.,
+        y: 0.,
+        width: 100.,
+        height: 100.,
+    };
+    let stroke = VectorNode {
+        verb_count: 2,
+        fill: VectorPaint::None,
+        stroke: VectorPaint::Color(0xff0000ff),
+        stroke_width: 10.,
+        join: 1,
+        ..Default::default()
+    };
+    let mut nodes = vec![stroke; 3];
+    nodes[0].is_group = true;
+    nodes[0].end = 3;
+    nodes[0].opacity = 0.5;
+    nodes[1].end = 2;
+    nodes[2].end = 3;
+    nodes[2].point_start = 4;
+    let mut picture = VectorPicture {
+        view_box: [0., 0., 100., 100.],
+        verbs: vec![0, 1].into(),
+        nodes: nodes.into(),
+        ..Default::default()
+    };
+    for (second_y, overlaps) in [(24.5, false), (24., true)] {
+        picture.points = [10., 10., 90., 10., 10., second_y, 90., second_y]
+            .into_iter()
+            .collect();
+        let drawing = VectorDrawing::new(&picture, frame, [1.; 4], None, Trust::App).unwrap();
+        assert_eq!(!drawing.list().layers.is_empty(), overlaps);
+    }
+}
+
+#[test]
 fn object_and_user_space_gradients_resolve_from_document_operands() {
     use loom_runtime::document::VectorGradient;
     let mut source = source();

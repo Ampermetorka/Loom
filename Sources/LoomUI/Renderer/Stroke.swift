@@ -23,15 +23,6 @@ final class StrokeOutlines {
 
     deinit { _ = loom_bridge_free(handle.id) }
 
-    func box(_ rect: LoomVectorRect, _ radii: Radii, inset: Double) -> (VectorContent, VectorNode) {
-        var content = VectorContent(), node = VectorNode()
-        content.verbs = Array(repeating: 0, count: 10)
-        content.points = Array(repeating: 0, count: 34)
-        node.verbCount = Int32(loom_stroke_box(handle.id, rect, inset, radii.tl, radii.tr, radii.br, radii.bl,
-                                               &content.verbs, content.verbs.count, &content.points, content.points.count))
-        return (content, node)
-    }
-
     func trace(_ content: VectorContent, _ node: VectorNode, stroke: StrokeTrim?, dash: StrokeDash?, _ draw: (VectorContent, VectorNode) -> Void) -> Bool {
         let part = LoomStrokePart(verb: Int(node.verbStart), count: Int(node.verbCount), point: Int(node.pointStart),
                                   start: stroke?.start ?? 0, end: stroke?.end ?? 1, phase: dash?.phase ?? 0, scale: dash?.scale ?? 1)

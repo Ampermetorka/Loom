@@ -278,42 +278,6 @@ public final class Painter {
         return rowPins?.shift(of: e).map { own.then(.translation(0, Double($0))) } ?? own
     }
 
-    func cross(_ move: LoomSwapMove, _ progress: Double, by size: CGSize, on canvas: Canvas, from old: (Canvas) -> Void, to new: (Canvas) -> Void) {
-        guard progress > 0 else { return old(canvas) }
-        let poses = move.poses(at: progress, across: size), start = stage
-        func paint(_ picture: (Canvas) -> Void, _ pose: LoomSwapMove.Pose) {
-            let canvas = canvas.moved(pose.x, pose.y, opacity: pose.opacity), start = stage
-            if pose.opacity < 1, canvas.faded({ canvas in glass.capture { picture(canvas) } }) { return }
-            rewind(to: start)
-            picture(canvas)
-        }
-        switch move {
-        case .fade:
-            if canvas.crossed(progress, from: { canvas in glass.capture { old(canvas) } }, to: { canvas in glass.capture { new(canvas) } }) { return }
-            rewind(to: start)
-            paint(old, poses.old)
-            paint(new, poses.new)
-        case .push:
-            paint(new, poses.new)
-            paint(old, poses.old)
-        case .moveIn:
-            paint(old, poses.old)
-            paint(new, poses.new)
-        }
-    }
-
-    private struct Stage {
-        let showsGuarded: Bool
-        let strips: Int
-    }
-
-    private var stage: Stage { Stage(showsGuarded: showsGuarded, strips: strips.count) }
-
-    private func rewind(to start: Stage) {
-        showsGuarded = start.showsGuarded
-        if strips.count > start.strips { strips.removeLast(strips.count - start.strips) }
-    }
-
     func below(_ target: Element?, _ e: Element) -> Bool {
         target.map { e === $0 || e.isDescendant(of: $0) } ?? false
     }
@@ -393,70 +357,6 @@ public final class Painter {
         glass.keyWindow() ? selectionInk?(e) ?? palette.colors["selection"] ?? palette.ink(.token("accent"), "accent").faded(0.3) : Ink(rgb: 0xaaaaaa)
     }
 
-    private static let capHeight = 0.7
-
-    public func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0, gray: Bool = false, sampling: LoomImageSampling = .linear, symbol: () -> Bool = { false }) {
-        if art?(name, c, rect) == true || hosted(name, c, rect, radii, mode: mode, tint: tint) { return }
-        let placement = LoomImagePlacement(mode) ?? .fit
-        switch gray ? images.gray(name) : images.art(name) {
-        case let .vector(vector, icon)?:
-            func ink(_ ink: Ink) -> Ink { gray ? Ink(rgba: LoomLinearGray.rgba(ink.packed)) : ink }
-            let size = images.size(name) ?? vector.size
-            func body(_ c: Canvas, _ picture: CGRect) {
-                var c = c, placed = picture
-                let x = picture.width / size.width, y = picture.height / size.height
-                if size.width > 0, size.height > 0, abs(x - y) > 1e-9 {
-                    c.t = Affine.scale(Double(x), Double(y)).then(.translation(Double(picture.minX), Double(picture.minY))).then(c.t)
-                    placed = CGRect(origin: .zero, size: size)
-                }
-                let parts = icon.parts(vector.size, in: placed)
-                if let (plate, radii, color) = parts.plate { c.fill(plate, radii, palette.ink(color).map(ink)) }
-                if let turn = parts.turn { c.t = turn.then(c.t) }
-                c.vector(vector, parts.picture, current: ink(current), tint: tint ?? icon.tint.map { ink(palette.ink($0, "text")) })
-            }
-            let parts = parts(placement, of: size, in: rect, on: c)
-            switch placement {
-            case .fit, .stretch: parts.forEach { body(c, $0.picture) }
-            default: c.clipping(rect, radii) { c in parts.forEach { part in c.clipping(part.target, Radii()) { body($0, part.picture) } } }
-            }
-        case let .bitmap(id, scale)?:
-            let size = CGSize(width: Double(loom_image_width(id)) / scale, height: Double(loom_image_height(id)) / scale)
-            let parts = parts(placement, of: size, in: rect, on: c), sliced = placement.insets != nil
-            let soft: Bool
-            if blur > 0 && !sliced {
-                if !radii.isZero && placement.clips {
-                    var drew = false
-                    c.clipping(rect, radii) { drew = $0.blurred(id, rect, picture: parts[0].picture, radius: blur, time: time, tint: tint) }
-                    soft = drew
-                } else {
-                    soft = c.blurred(id, rect, picture: parts[0].picture, radius: blur, time: time, tint: tint)
-                }
-            } else {
-                soft = false
-            }
-            let shown = sliced || soft ? id : sampled(id, sampling, c, parts[0].picture)
-            if sliced, size.width > 0 {
-                c.clipping(rect, radii) { c in parts.forEach { _ = c.image(id, $0.target, picture: $0.picture, Radii(), time: time, tint: tint) } }
-            } else if !soft, !c.image(shown, parts[0].target, picture: parts[0].picture, radii, time: time, tint: tint) {
-                placeholder(name, c, rect, radii)
-            }
-            if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { pace(1.0 / 60) }
-        case nil: if !images.awaits(name), !symbol() { placeholder(name, c, rect, radii) }
-        }
-    }
-
-    func state(of e: Element) -> (image: String, tint: Ink?)? {
-        let s = e.style
-        guard s.hasStateContent, let target = Self.stateTarget(e), !target.style.disabled else { return nil }
-        if pressLook === target { return (s.pressImage, s.pressImage.isEmpty ? palette.ink(s.pressTint) : nil) }
-        guard hoverContent === target else { return nil }
-        return (s.hoverImage, s.hoverImage.isEmpty ? palette.ink(s.hoverTint) : nil)
-    }
-
-    private static func takesState(_ e: Element) -> Bool { e.kind == .button || e.style.onTap != nil }
-
-    private static func stateTarget(_ e: Element) -> Element? { sequence(first: e, next: \.parent).first(where: takesState) }
-
     private static let pairs: [(UInt32, UInt32)] = [(0xff885e, 0xff516a), (0xffcd6a, 0xffa85c), (0x82b1ff, 0x665fff), (0xa0de7e, 0x54cb68), (0x53edd6, 0x28c9b7), (0x72d5fd, 0x2a9ef1), (0xe0a2f3, 0xd669ed)]
 
     enum Stand {
@@ -475,16 +375,6 @@ public final class Painter {
         }
     }
 
-    private func parts(_ placement: LoomImagePlacement, of size: CGSize, in rect: CGRect, on c: Canvas) -> [(target: CGRect, picture: CGRect)] {
-        guard case let .viewport(attached) = placement else { return placement.parts(of: size, in: rect, snapped: { c.snapped($0) }) }
-        guard let scroll = c.viewport?.inverse else { return [(rect, rect)] }
-        let box = c.place.then(scroll).bounds(rect), x = rect.width / box.width, y = rect.height / box.height
-        guard box.width > 0, box.height > 0 else { return [(rect, rect)] }
-        return [(rect, CGRect(x: rect.minX - (box.minX - attached.minX) * x, y: rect.minY - (box.minY - attached.minY) * y, width: attached.width * x, height: attached.height * y))]
-    }
-
-    private var restingSize: CGSize?
-
     var placeholderTrack: Ink { palette.ink(.token("track"), "track").faded(0.6) }
 
     func stand(_ name: String) -> Stand {
@@ -495,39 +385,7 @@ public final class Painter {
         stands[name] = made
         return made
     }
-    private func placeholder(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii) {
-        switch stand(name) {
-        case .empty: break
-        case .track: c.fill(rect, radii, placeholderTrack)
-        case let .person(gradient, initials):
-            let round = abs(rect.width - rect.height) < 1 && radii.isZero ? Radii(Double(rect.width) / 2) : radii
-            c.fill(rect, round, nil, gradient: gradient)
-            guard !initials.isEmpty else { return }
-            let face = Face(family: Palette.rounded, size: (Double(rect.height) * 0.42).rounded(), weight: 600)
-            let block = type.line(initials, face, Ink(1, 1, 1))
-            let top = Double(rect.midY) + face.size * Self.capHeight / 2 - (block.baselines.first ?? 0)
-            c.text(block, x: Double(rect.minX), y: top, width: Double(rect.width), align: .center)
-        }
-    }
-
     static func source(_ e: Element) -> String { e.style.image.isEmpty ? e.style.text : e.style.image }
-
-    func hosted(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, tint: Ink?) -> Bool {
-        let asked = restingSize ?? rect.size, flying = flights?.picture(named: name) ?? swipes.picture(named: name).map { HostPicture(id: $0) }
-        guard let shown = flying ?? images.hosted(name, asked, mode: mode) else { return images.hostHandles(name) }
-        func paint(_ picture: HostPicture, on c: Canvas) {
-            let size = picture.size
-            if size.width > 0 { _ = c.image(picture.id, rect, picture: (LoomImagePlacement(mode) ?? .fit).rect(of: size, in: rect), radii, time: time, tint: tint) }
-        }
-        if let leaving = shown.leaving {
-            cross(.fade, leaving.arrival, by: rect.size, on: c, from: { paint(HostPicture(id: leaving.id, scale: leaving.scale), on: $0) }, to: { paint(shown, on: $0) })
-            again(1.0 / 60)
-        } else {
-            paint(shown, on: c)
-        }
-        if let next = shown.next { pace(next) }
-        return true
-    }
 
     func toggleChoice(_ e: Element) -> Bool? {
         guard let choice = toggleChoices[ObjectIdentifier(e)], choice.toggle === e else { return nil }

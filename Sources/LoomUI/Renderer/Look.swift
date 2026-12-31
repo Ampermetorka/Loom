@@ -15,7 +15,7 @@ public final class Look {
     enum Surface {
         case none
         case plain(Ink?, border: Double, Ink)
-        case custom(BoxLook?)
+        case custom
 
         var isSeen: Bool {
             if case .none = self { return false }
@@ -57,7 +57,7 @@ public final class Look {
     let padding: Insets
     let blurLimit: Double
     let blur: Double
-    let shadow: BoxShadow?
+    let shadow: LoomShadowPlan?
     let surface: Surface
     let isPlain: Bool
     let isFractional: Bool
@@ -108,14 +108,14 @@ public final class Look {
         opacity = Self.opacity(e)
         padding = e.contentPadding
         blur = Self.blur(e, limit: blurLimit)
-        shadow = BoxShadow(LoomShadowPlan(s), palette)
+        shadow = LoomShadowPlan(s)
         surface = Self.surface(e, shadow, palette)
         hasMatrix = LoomTransform3D(e) != nil
         scrollPath = LoomScrollPath(e)
         posed = holdsBody || hasMatrix || scrollPath != nil || !s.panel3d.isNull || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 || s.rotation != 0 || s.offsetX != 0 || s.offsetY != 0 || !s.rotation3D.isNull
         path = e.kind == .text ? LoomTextPathSpec(s.alongPath) : nil
         isFractional = s.fractionalFrame && e.needsLayer
-        isPlain = !isFractional && path == nil && opacity == 1 && blur == 0 && blend == nil && !posed && !oneSided && !guarded && !hasParticleOverlay && !hasMask && shadow?.plan.usesPath != false && !isShaded
+        isPlain = !isFractional && path == nil && opacity == 1 && blur == 0 && blend == nil && !posed && !oneSided && !guarded && !hasParticleOverlay && !hasMask && shadow?.usesPath != false && !isShaded
         hasStateColor = s.pressColor != nil || s.hoverColor != nil
         isFrameOnly = !surface.isSeen && !hasStateColor && !draws && !groups && !clips && !scrolls
         rounded = s.cornerRadius != 0 || !s.corners.isNull
@@ -137,17 +137,16 @@ public final class Look {
         }
     }
 
-    private static func surface(_ e: Element, _ shadow: BoxShadow?, _ palette: Palette) -> Surface {
+    private static func surface(_ e: Element, _ shadow: LoomShadowPlan?, _ palette: Palette) -> Surface {
         let s = e.style, isPlain = shadow == nil && s.gradient.isNull && s.borderSides.isNull && s.dash.isNull
-        guard s.ripple == nil, ![.textField, .searchField, .segments].contains(e.kind),
-              s.pathData.isEmpty, s.backdrop.isNull, ElementMask.isAbsent(e), s.shader.isNull, s.alphaMorphology.isNull else { return .custom(nil) }
+        guard isPlain, s.ripple == nil, ![.textField, .searchField, .segments].contains(e.kind),
+              s.pathData.isEmpty, s.backdrop.isNull, ElementMask.isAbsent(e), s.shader.isNull, s.alphaMorphology.isNull else { return .custom }
         let ink: Ink?
         switch e.kind {
         case .circle, .rect: ink = palette.ink(s.background ?? s.foreground)
         case .divider, .slider, .progress, .toggle, .stepSlider, .radialProgress: ink = nil
         default: ink = palette.ink(s.background)
         }
-        guard isPlain else { return .custom(BoxLook(e, ink, shadow, palette)) }
         let border = Double(s.borderWidth)
         if ink == nil, border <= 0 { return .none }
         return .plain(ink, border: border, border > 0 ? palette.ink(s.borderColor, "separator") : .clear)
