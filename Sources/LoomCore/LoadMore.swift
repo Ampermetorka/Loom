@@ -25,34 +25,6 @@ extension Element {
     }
 }
 
-public struct LoomLoadMore: Equatable {
-    public var id: String
-    public var threshold: CGFloat
-    public var hasMore: Bool
-    public var loading: Bool
-    public var token: Value
-
-    public static let defaultThreshold: CGFloat = 1500
-
-    public init(id: String, threshold: CGFloat = LoomLoadMore.defaultThreshold, hasMore: Bool = true, loading: Bool = false, token: Value = .null) {
-        self.id = id
-        self.threshold = threshold
-        self.hasMore = hasMore
-        self.loading = loading
-        self.token = token
-    }
-
-    public init?(_ value: Value, fallbackId: String) {
-        guard case let .record(r) = value else { return nil }
-        if let enabled = r["enabled"], !enabled.isTruthy { return nil }
-        id = r["id"]?.asString ?? fallbackId
-        threshold = r["threshold"]?.asDouble.map { CGFloat($0) } ?? LoomLoadMore.defaultThreshold
-        hasMore = r["hasMore"]?.isTruthy ?? true
-        loading = r["loading"]?.isTruthy ?? false
-        token = r["token"] ?? .null
-    }
-}
-
 public final class LoomLoadMoreTracker {
     public init() {}
 

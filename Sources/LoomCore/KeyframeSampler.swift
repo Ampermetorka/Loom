@@ -68,7 +68,6 @@ public struct LoomKeyframeClock {
         return (time.progress.sampled, time.elapsed)
     }
 
-    public func elapsed(at now: Double) -> Double { loom_sampling_progress(clock, now).elapsed }
     public func progress(at now: Double) -> Double? { loom_sampling_progress(clock, now).progress.sampled }
 }
 

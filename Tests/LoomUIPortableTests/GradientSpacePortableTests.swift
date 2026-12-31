@@ -43,7 +43,7 @@ final class GradientSpacePortableTests: XCTestCase {
         let layer = Layer(top: 0, height: 10)
         spaces.set("card", offset: 0) { $0 }
         spaces.bind(layer, space: "card", samples: 2)
-        spaces.resample(layer, in: ())
+        spaces.resample(in: ())
         spaces.set("card", offset: 0) { $0 + 1 }
         spaces.resample(in: ())
         XCTAssertEqual(layer.colors, [1, 11])
@@ -68,16 +68,5 @@ final class GradientSpacePortableTests: XCTestCase {
         layer = nil
         spaces.resample(in: ())
         XCTAssertFalse(spaces.hasBindings)
-    }
-
-    func testDocumentOptionsAreClamped() {
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord([:])), 8)
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord(["samples": .int(1)])), 2)
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord(["samples": .int(500)])), 64)
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord(["samples": .double(1e20)])), 64)
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord(["samples": .double(-1e20)])), 2)
-        XCTAssertEqual(LoomGradientSampling.samples(LoomRecord(["samples": .double(.infinity)])), 8)
-        XCTAssertNil(LoomGradientSampling.sampleAt(LoomRecord(["sampleAt": .double(.nan)])))
-        XCTAssertEqual(LoomGradientSampling.sampleAt(LoomRecord(["sampleAt": .double(12.5)])), 12.5)
     }
 }

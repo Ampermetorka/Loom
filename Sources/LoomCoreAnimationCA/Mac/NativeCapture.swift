@@ -123,10 +123,6 @@ package enum LoomNativeColors {
         return resolved ?? resolve()
     }
 
-    package static func deviceRGB(_ c: CGColor) -> CGColor? {
-        NSColor(cgColor: c)?.usingColorSpace(.deviceRGB)?.cgColor
-    }
-
     package static func adjustingBrightness(_ c: CGColor, _ adjust: (CGFloat) -> CGFloat) -> CGColor? {
         guard let color = NSColor(cgColor: c)?.usingColorSpace(.deviceRGB) else { return nil }
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0

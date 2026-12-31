@@ -268,7 +268,7 @@ final class FlightRegistryTests: XCTestCase {
         XCTAssertEqual(try LoomRecordFields(arrivals.first)["content"], box(4, 5, 20, 10))
     }
 
-    func testAConcealedElementShowsAfterItsLastFlightAndTargetsMergeUniquely() throws {
+    func testAConcealedElementShowsAfterItsLastFlight() throws {
         let (host, _) = try page("""
         VStack {
             Rect().flightSource("send").id("source")
@@ -291,12 +291,6 @@ final class FlightRegistryTests: XCTestCase {
         XCTAssertTrue(registry.holdsConcealed(source))
         XCTAssertTrue(registry.finish(landing))
         XCTAssertFalse(registry.holdsConcealed(source))
-        let merged = LoomFlightWeakElement.merged([
-            [LoomFlightWeakElement(element: first), LoomFlightWeakElement(element: second)],
-            [LoomFlightWeakElement(element: first), LoomFlightWeakElement(element: nil)]
-        ])
-        XCTAssertEqual(merged.count, 2)
-        XCTAssertTrue(merged[0].element === first && merged[1].element === second)
     }
 
     func testPrepareValidatesSourceVisibilityAndFrame() throws {

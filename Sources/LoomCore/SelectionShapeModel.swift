@@ -33,12 +33,4 @@ public enum LoomSelectionShapeModel {
         let r = loom_selection_band(baseline, lineHeight, metrics.descent, metrics.leading)
         return (r.y, r.height)
     }
-
-    public static func lineRects(_ lines: [(frame: CGRect, flush: CGFloat)], width: CGFloat, join: CGFloat,
-                                 padding: (side: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0)) -> [CGRect] {
-        var rects = Array(repeating: LoomControlRect(), count: lines.count)
-        let data = lines.map { LoomSelectionLine(rect: .init($0.frame), flush: $0.flush) }
-        guard loom_selection_lines(data, data.count, width, join, padding.side, padding.top, padding.bottom, &rects) else { return [] }
-        return rects.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-    }
 }

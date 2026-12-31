@@ -4,7 +4,6 @@ import XCTest
 final class SurfaceAndMaterialRulesTests: XCTestCase {
     func testBlendModesMatchDesktopAndUIRules() {
         XCTAssertEqual(LoomBlendMode.modeNames.count, 19)
-        XCTAssertEqual(LoomBlendMode.allNames.count, 23)
         XCTAssertEqual(LoomBlendMode.desktopMode("multiply")?.index, 1)
         XCTAssertEqual(LoomBlendMode.desktopMode("multiply")?.linear, true)
         XCTAssertEqual(LoomBlendMode.desktopMode("multiplyBlendMode")?.index, 1)
@@ -19,16 +18,6 @@ final class SurfaceAndMaterialRulesTests: XCTestCase {
         XCTAssertNil(LoomBlendMode.desktopLayerFilter("plusFoo"))
         XCTAssertEqual(LoomBlendMode.desktopLayerFilter("plusL")?.index, 17)
         XCTAssertEqual(LoomBlendMode.desktopLayerFilter("softLightBlendMode")?.index, 8)
-        XCTAssertTrue(LoomBlendMode.cuts("sourceOut"))
-        XCTAssertTrue(LoomBlendMode.cuts("destinationOut"))
-        XCTAssertTrue(LoomBlendMode.cuts("copy"))
-        XCTAssertFalse(LoomBlendMode.cuts("sourceIn"))
-        XCTAssertEqual(LoomBlendMode.filter("plusL"), .named("plusL"))
-        XCTAssertEqual(LoomBlendMode.filter("multiplyBlendMode"), .named("multiplyBlendMode"))
-        XCTAssertEqual(LoomBlendMode.filter("multiply"), .filter("CIMultiplyBlendMode"))
-        XCTAssertEqual(LoomBlendMode.filter("sourceIn"), .filter("CISourceInCompositing"))
-        XCTAssertNil(LoomBlendMode.filter("sourceInBlendMode"))
-        XCTAssertNil(LoomBlendMode.filter("unknown"))
     }
 
     func testMaterialKindsAndBackdrops() {

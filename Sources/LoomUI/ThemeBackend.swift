@@ -10,10 +10,6 @@ extension LoomTheme {
         return ["systemBlue": system.blue, "systemTeal": system.teal, "systemOrange": system.orange, "systemYellow": system.yellow]
     }
 
-    static func deviceRGB(_ c: CGColor) -> CGColor? {
-        LoomNativeColors.deviceRGB(c)
-    }
-
     static func brightness(_ c: CGColor, _ amount: CGFloat) -> CGColor? {
         LoomNativeColors.adjustingBrightness(c) { $0 * amount }
     }

@@ -29,14 +29,6 @@ public enum GlassSetting {
             : reducesTransparency ? "the processor draws the window" : "this renderer has no effects for \(wanted.rawValue)"
         return "glass: \(active.rawValue), \(reason)"
     }
-
-    private static var reported: String?
-
-    static func report() {
-        guard Log.verbose, summary != reported else { return }
-        reported = summary
-        Log.warn(summary)
-    }
 }
 
 public enum GlassHost {

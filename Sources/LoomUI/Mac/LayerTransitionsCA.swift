@@ -159,22 +159,11 @@ public extension LoomCurve {
 }
 
 protocol LoomPlaybackHost: LoomEffectHost {
-    var mediaOwnerView: LoomHost? { get }
     var presentations: [ObjectIdentifier: LoomHostedPresentation] { get }
     func presentationHost(for element: Element) -> LoomPresentationHost?
 }
 
 extension LoomPlaybackHost {
-    func rehostMedia(under root: CALayer) {
-        let host = mediaOwnerView, view = host?.appKitView
-        var stack: [CALayer] = [root]
-        while let layer = stack.popLast() {
-            if let l = layer as? LoomLayer, let h = l.hosted, h.layer.superlayer === l { h.mount(in: host) }
-            if let text = layer as? TextLayer { text.rehostEmoji(in: view) }
-            if let sublayers = layer.sublayers { stack.append(contentsOf: sublayers) }
-        }
-    }
-
     func playbackPresentation(for layer: LoomLayer) -> CALayer? {
         guard !presentations.isEmpty, let element = layer.owner, let host = presentationHost(for: element),
               let window = hostView?.owningWindow, host.window === window else { return nil }

@@ -108,11 +108,6 @@ package final class LoomFollowHub {
         dirty.removeAll()
         pending.removeAll()
     }
-
-    package func note(_ layer: CALayer) {
-        guard active else { return }
-        dirty.insert(ObjectIdentifier(layer))
-    }
 }
 
 extension LoomFollowGeometry {

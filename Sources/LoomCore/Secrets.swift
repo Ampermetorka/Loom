@@ -52,8 +52,6 @@ public struct LoomRedactor {
     public let secrets: [String]
     var hidesTexts = false
 
-    public var isEmpty: Bool { slots.isEmpty && secrets.isEmpty && !hidesTexts }
-
     public func slot(_ name: String, _ value: Value) -> Value {
         guard slots.contains(name) else { return self.value(value) }
         if case let .string(s) = value, s.isEmpty { return value }

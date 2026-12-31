@@ -345,8 +345,6 @@ final class RichSpanTests: XCTestCase {
         let spansValue: Value = .spans(parsed)
         XCTAssertEqual(LoomSpans.parse(spansValue), richFromList)
         XCTAssertEqual(LoomSpans.plainText(spansValue), LoomSpans.plainText(list))
-        XCTAssertEqual(LoomSpans.hasEmoji(spansValue), true)
-        XCTAssertEqual(LoomSpans.hasSpoiler(spansValue), true)
         XCTAssertEqual(LoomSpans.hasUnderline(spansValue), true)
         XCTAssertEqual(spansValue.isTruthy, true)
         XCTAssertEqual(Value.spans(.empty).isTruthy, false)

@@ -18,7 +18,6 @@ public struct LoomIconBitmap {
     public let color: LoomColor?
 
     public var isMask: Bool { color != nil }
-    public var bytes: Int { LoomIconImagePlan.bitmapBytes(bytesPerRow: image.bytesPerRow, height: image.height) }
 
     func paint<T: LoomIconPaintTarget>(on target: T, rect: CGRect, tint: LoomColor?) {
         guard rect.width > 0, rect.height > 0 else { return }

@@ -2,13 +2,6 @@ import Foundation
 import LoomCore
 
 extension Element {
-    func drawn<Drawing: AnyObject>(by make: @autoclosure () -> Drawing) -> Drawing {
-        if let known = renderObject as? Drawing { return known }
-        let made = make()
-        renderObject = made
-        return made
-    }
-
     public var layerFrame: CGRect { layerFrame(in: frame) }
 
     var clickTurnFrame: CGRect { style.flipsForRightToLeft ? frame : layerFrame }

@@ -2,8 +2,6 @@ import Foundation
 import LoomGeometry
 
 public enum LoomCubeGeometry {
-    public static let settleDuration = 0.25
-
     public static let perspective: LoomTransform3D = {
         var t = LoomTransform3D.identity
         t.m34 = 1.0 / -3500

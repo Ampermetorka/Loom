@@ -46,17 +46,6 @@ final class WindowTransitionTests: LoomUITestCase {
         }
     }
 
-    func testAnOverlayTakesKeyOnlyWhenAsked() throws {
-        let frame = CGRect(x: 0, y: 0, width: 200, height: 200)
-        let quiet = LoomOverlayWindow(document: try Self.fixture(), screenFrame: frame)
-        let opening = LoomOverlayWindow(document: try Self.fixture(), screenFrame: frame)
-        windows += [quiet.window, opening.window]
-        quiet.show(above: nil)
-        opening.show(above: nil, takesKey: true)
-        XCTAssertFalse(quiet.window.canBecomeKey)
-        XCTAssertTrue(opening.window.canBecomeKey)
-    }
-
     static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
     static func setup(opening: Bool, titlebar: CGFloat = 0) -> Setup {
@@ -265,13 +254,14 @@ final class WindowTransitionTests: LoomUITestCase {
         let callWindow = keepWindow(frame: setup.frame)
         let content = NSView(frame: NSRect(origin: .zero, size: setup.frame.size))
         XCTAssertFalse(overlay.window.canBecomeKey)
+        callWindow.contentView = content
         overlay.borrow(content, into: "content")
         XCTAssertTrue(content.superview === overlay.view)
         XCTAssertFalse(content.layer?.animation(forKey: "loom.mirror.transform")?.isRemovedOnCompletion ?? true)
         XCTAssertEqual(content.frame, setup.local(setup.content))
         XCTAssertNotNil(content.layer?.animation(forKey: "loom.mirror.transform"))
         XCTAssertEqual(content.layer?.mask?.name, "loom.mirror.mask")
-        overlay.giveBack(content, to: callWindow)
+        overlay.giveBack(content)
         XCTAssertTrue(callWindow.contentView === content)
         XCTAssertNil(content.layer?.mask)
         XCTAssertNil(content.layer?.animation(forKey: "loom.mirror.transform"))
@@ -283,10 +273,10 @@ final class WindowTransitionTests: LoomUITestCase {
         closing.borrow(content, into: "content")
         XCTAssertTrue(content.superview === closing.view)
         XCTAssertFalse(callWindow.contentView === content)
-        closing.release(content)
-        XCTAssertNil(content.superview)
+        closing.giveBack(content)
+        XCTAssertTrue(callWindow.contentView === content)
         closing.close()
-        XCTAssertNil(content.superview)
+        XCTAssertTrue(callWindow.contentView === content)
     }
 
     func testTheMirrorReportsTheEndOfItsRun() throws {

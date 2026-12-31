@@ -2,22 +2,7 @@ import AppKit
 import LoomCore
 import LoomGeometry
 
-private final class LoomOverlayHostWindow: NSWindow {
-    var takesKey = false
-    override var canBecomeKey: Bool { takesKey }
-}
-
-extension NSWindow: OverlayWindowHost {
-    package func orderOverlay(above window: NSWindow) {
-        level = window.level
-        order(.above, relativeTo: window.windowNumber)
-    }
-
-    package func takeOverlayKey() {
-        (self as? LoomOverlayHostWindow)?.takesKey = true
-        makeKey()
-    }
-}
+extension NSWindow: OverlayWindowHost {}
 
 package enum LoomScreens {
     package static var frames: [CGRect] { NSScreen.screens.map(\.frame) }
@@ -31,7 +16,7 @@ open class LoomOverlayPanel {
     private let presentation: OverlayPresentation<NSView, NSWindow>
 
     package init(content: NSView, screenFrame: CGRect, level: Level) {
-        window = LoomOverlayHostWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         presentation = OverlayPresentation(
             content: content, window: window,
             parent: \.superview, children: \.subviews, owner: \.window,
@@ -56,18 +41,7 @@ open class LoomOverlayPanel {
         window.contentView = content
     }
 
-    open func update() {}
-
     open func stopFollowing(_ hosted: LoomKeyframeTarget) {}
-
-    public func show(above target: NSWindow?, takesKey: Bool = false) {
-        presentation.show(above: target, takesKey: takesKey)
-        update()
-    }
-
-    public func rect(fromScreen rect: CGRect) -> CGRect {
-        presentation.content.convert(window.convertFromScreen(rect), from: nil)
-    }
 
     package func borrow(_ hosted: LoomHost, at frame: CGRect) {
         if let view = hosted.appKitView { borrow(view, at: frame) }
@@ -75,17 +49,6 @@ open class LoomOverlayPanel {
 
     public func borrow(_ hosted: NSView, at frame: CGRect) {
         presentation.borrow(hosted, at: frame)
-    }
-
-    public func giveBack(_ hosted: NSView, to target: NSWindow) {
-        target.disableScreenUpdatesUntilFlush()
-        release(hosted)
-        target.contentView = hosted
-    }
-
-    public func release(_ hosted: NSView) {
-        stopFollowing(hosted)
-        presentation.release(hosted)
     }
 
     public func giveBack(_ hosted: NSView) {

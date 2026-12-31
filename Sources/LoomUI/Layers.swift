@@ -1044,7 +1044,6 @@ final class TextRasterizer {
 }
 
 protocol LoomTextLayerHost: LoomEffectHost {
-    var mediaOwnerView: LoomHost? { get }
     var images: LoomImageSource? { get }
     var emojiLayers: NSHashTable<LoomInlineEmoji> { get }
     var inlineMediaLayers: NSHashTable<LoomInlineEmoji> { get }
@@ -1060,7 +1059,7 @@ extension LoomInlineEmoji {
         if parent == nil { renderer?.emojiLayers.add(self) }
         let ink = box.hostInlineMediaTint ?? tint
         if update(box.emojiRects(), at: origin, in: layer, revealed: revealed, tint: ink, images: renderer?.images, themed: renderer?.theme.images,
-                  host: renderer?.mediaOwnerView, own: { LoomFramesLayer.inline($0, after: $1, size: $2, scale: layer.contentsScale, tint: ink) }) {
+                  host: renderer?.hostView, own: { LoomFramesLayer.inline($0, after: $1, size: $2, scale: layer.contentsScale, tint: ink) }) {
             renderer?.inlineMediaLayers.add(self)
             renderer?.inlineMediaAdded()
         }
@@ -2329,7 +2328,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         else { contents = image }
         if LoomShaders.live > 0 { LoomShaders.contentsChanged() }
         LoomNativeSnapshotState.contentsChanged()
-        LoomPanelContents.contentsChanged()
     }
 
     static func image(for e: Element, size frame: CGSize, theme: LoomTheme, scale: CGFloat) -> CGImage? {

@@ -23,7 +23,6 @@ public struct LoomTextStreamPlan: Equatable {
     public static let fadeOut = 0.12
     public static let fadeIn = 0.06
     public static let timing = LoomTiming.bezier(0.3, 0.1, 0.4, 1)
-    private static let leaving = LoomCurve(kind: .timing("easeOut"), duration: fadeOut, delay: 0)
 
     public let start: CGFloat
     public let end: CGFloat
@@ -47,7 +46,6 @@ public struct LoomTextStreamPlan: Equatable {
     public var to: CGFloat { end + outset }
     public var solid: CGRect { CGRect(x: 0, y: 0, width: to, height: cover.height) }
     public var edge: CGRect { CGRect(x: to, y: 0, width: Self.edgeWidth, height: cover.height) }
-    public var curve: LoomCurve { LoomCurve(kind: .bezier(0.3, 0.1, 0.4, 1), duration: duration, delay: wait) }
 
     public static func visiblePrefix(shown width: CGFloat, outset: CGSize) -> CGFloat { width - outset.width }
 
@@ -55,17 +53,5 @@ public struct LoomTextStreamPlan: Equatable {
 
     public static func suffix(of size: CGSize, from prefix: CGFloat, outset: CGSize) -> CGRect {
         CGRect(x: prefix, y: -outset.height, width: size.width + outset.width - prefix, height: size.height + outset.height * 2)
-    }
-
-    public static func outgoing(at elapsed: Double) -> Double { 1 - leaving.progress(at: elapsed) }
-
-    public func isRunning(at elapsed: Double) -> Bool { elapsed < wait + duration }
-
-    public func visiblePrefix(at elapsed: Double) -> CGFloat { start + (end - start) * CGFloat(curve.progress(at: elapsed)) }
-
-    public func opacity(at x: CGFloat, elapsed: Double) -> Double {
-        let passed = Double((x - visiblePrefix(at: elapsed)) / Self.edgeWidth)
-        guard passed > 0 else { return 1 }
-        return max(0, 1 - passed) * (interrupted ? 1 : min(1, max(0, (elapsed - wait) / Self.fadeIn)))
     }
 }

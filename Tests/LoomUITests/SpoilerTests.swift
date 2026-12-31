@@ -122,7 +122,6 @@ final class SpoilerTests: XCTestCase {
         let doc = try LoomCompiler.compile("Text { Span(\"a \"); Span(\"b\").spoiler(); Span(\"c\").spoiler().bold() }")
         let spans = doc.nodes.lazy.compactMap { $0.props.first { $0.key == .spans }?.value }.first
         guard case let .constant(list)? = spans else { return XCTFail("spans fold") }
-        XCTAssertTrue(LoomSpans.hasSpoiler(list))
         XCTAssertEqual(LoomSpans.parse(list).spoilers, [NSRange(location: 2, length: 2)], "adjacent spoiler runs merge")
     }
 

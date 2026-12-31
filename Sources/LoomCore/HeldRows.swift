@@ -47,10 +47,6 @@ package struct LoomHeldRows {
         lists[ObjectIdentifier(scroll)] = row.map { Hold(scroll: scroll, row: $0, once: once) }
     }
 
-    package func holds(_ scroll: Element, firstScroll: @autoclosure () -> Element?) -> Bool {
-        (first != nil && scroll === firstScroll()) || lists[ObjectIdentifier(scroll)]?.scroll === scroll
-    }
-
     package mutating func release(_ scroll: Element?, firstScroll: @autoclosure () -> Element?) {
         guard let scroll else { self = LoomHeldRows(); return }
         if first != nil, scroll === firstScroll() { first = nil }

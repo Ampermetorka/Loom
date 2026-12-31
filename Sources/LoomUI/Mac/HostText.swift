@@ -89,12 +89,6 @@ extension LoomHostTextLayout {
 }
 
 extension LoomHostTextContentFilter {
-    public func draw(_ line: CTLine, in context: CGContext) {
-        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-            draw(run, in: context, range: CFRange(location: 0, length: CTRunGetGlyphCount(run)))
-        }
-    }
-
     public func draw(_ run: CTRun, in ctx: CGContext, range: CFRange) {
         if run.hasColorGlyphs, drawColorGlyphs(run, in: ctx, range: range) { return }
         CTRunDraw(run, ctx, range)
@@ -311,7 +305,6 @@ public typealias LoomContextNativeShape = NSBezierPath
 public typealias LoomContextNativeColor = NSColor
 
 public extension LoomContextShape {
-    static func bezier(_ path: NSBezierPath) -> Self { .native(path) }
 }
 
 public extension LoomContextColor {

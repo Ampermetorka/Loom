@@ -1693,23 +1693,6 @@ fn autoscroll_requires_a_visible_surface_with_room() {
     assert_eq!(step(true, 0., 2.), 0.);
 }
 
-pub fn wake_offset(current: f64, limit: f64, distance: f64, shown: f64) -> f64 {
-    let next = loom_motion::clamped(current - distance + shown, limit);
-    if (current - next).abs() > 0.01 {
-        next
-    } else {
-        f64::NAN
-    }
-}
-
-#[test]
-fn waking_a_host_keeps_the_shown_offset_inside_the_new_bounds() {
-    assert_eq!(wake_offset(83., 120., 17., -6.), 60.);
-    assert_eq!(wake_offset(83., 40., 17., 0.), 40.);
-    assert_eq!(wake_offset(0., 10., 0., 8.), 8.);
-    assert!(wake_offset(4., 10., 0.001, 0.).is_nan());
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct ViewSwipe {

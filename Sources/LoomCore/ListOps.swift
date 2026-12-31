@@ -3,7 +3,6 @@ import CLoomBridge
 
 public enum LoomListOps {
     public static var enabled: Bool = ProcessInfo.processInfo.environment["TG_LOOM_LIST_OPS"] != "0"
-    public static var offMain: Bool = ProcessInfo.processInfo.environment["TG_LOOM_OFFMAIN_LIST_OPS"] == "1"
 }
 
 public enum LoomListOp: Equatable, Sendable {

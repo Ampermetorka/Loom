@@ -48,7 +48,7 @@ final class UsedModifiersTests: XCTestCase {
         for _ in 0..<3 {
             XCTAssertFalse(document.hasRowPins)
             XCTAssertFalse(copy.hasFlightTargets)
-            XCTAssertEqual(document.containerTransitionNodes.filter { $0 }.count, 1)
+            XCTAssertEqual(document.nodes(flagged: LOOM_NODE_SWAPS_CONTENT).count, 1)
             XCTAssertTrue(copy.uses(.sticky))
         }
     }
@@ -64,16 +64,16 @@ final class UsedModifiersTests: XCTestCase {
     func testAChangedDocumentAnswersForItsOwnNodes() throws {
         let old = try LoomCompiler.compile(Self.source)
         XCTAssertFalse(old.uses(.blend))
-        XCTAssertEqual(old.containerTransitionNodes.filter { $0 }.count, 1)
+        XCTAssertEqual(old.nodes(flagged: LOOM_NODE_SWAPS_CONTENT).count, 1)
         var edited = old
         let box = try XCTUnwrap(edited.nodes.firstIndex { $0.prop(.contentTransition) != nil && $0.kind == .vstack })
         edited.nodes[box].props = edited.nodes[box].props.filter { $0.key != .contentTransition }
         let blend = try LoomCompiler.compile("Rect().blend(\"multiply\")")
         edited.nodes[box].props += try XCTUnwrap(blend.nodes.first { $0.prop(.blend) != nil }).props.filter { $0.key == .blend }
         XCTAssertTrue(edited.uses(.blend))
-        XCTAssertEqual(edited.containerTransitionNodes.filter { $0 }.count, 0)
+        XCTAssertEqual(edited.nodes(flagged: LOOM_NODE_SWAPS_CONTENT).count, 0)
         XCTAssertFalse(old.uses(.blend))
-        XCTAssertEqual(old.containerTransitionNodes.filter { $0 }.count, 1)
+        XCTAssertEqual(old.nodes(flagged: LOOM_NODE_SWAPS_CONTENT).count, 1)
         let decoded = try Document(data: edited.encoded())
         XCTAssertEqual(walkedKeys(decoded), Set(PropKey.allCases.filter { decoded.uses($0) }))
     }
@@ -95,12 +95,12 @@ final class UsedModifiersTests: XCTestCase {
 
     func testViewsOnSeveralThreadsGetTheSameAnswers() throws {
         let expected = try LoomCompiler.compile(Self.source)
-        let nodes = expected.containerTransitionNodes, animated = expected.nodes(flagged: LOOM_NODE_ANIMATES)
+        let nodes = expected.nodes(flagged: LOOM_NODE_SWAPS_CONTENT), animated = expected.nodes(flagged: LOOM_NODE_ANIMATES)
         for _ in 0..<20 {
             let document = try LoomCompiler.compile(Self.source), lock = NSLock()
             var wrong = 0
             DispatchQueue.concurrentPerform(iterations: 32) { _ in
-                let right = document.uses(.sticky) && !document.uses(.mask) && document.containerTransitionNodes == nodes && document.nodes(flagged: LOOM_NODE_ANIMATES) == animated
+                let right = document.uses(.sticky) && !document.uses(.mask) && document.nodes(flagged: LOOM_NODE_SWAPS_CONTENT) == nodes && document.nodes(flagged: LOOM_NODE_ANIMATES) == animated
                 if !right { lock.lock(); wrong += 1; lock.unlock() }
             }
             XCTAssertEqual(wrong, 0)

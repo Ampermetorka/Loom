@@ -78,11 +78,6 @@ final class AccessibilityAdjustableTests: LoomUITestCase {
         XCTAssertEqual(size(view), 0.5)
     }
 
-    func testTheModifierAddsNoTabStop() throws {
-        let view = try makeView(adjustable)
-        XCTAssertTrue(LoomFocusTraversal.order(in: view.runtime, keeping: nil, isInteractive: view.isInteractive).isEmpty)
-    }
-
     func testTheBuiltInSliderStillSteps() throws {
         let view = try makeView("", extra: "Slider(size).frame(width: 100, height: 20).margin(leading: 200, top: 20).onChange { size = newValue }.accessibility(\"Native\")")
         let ax = try element(view, "Native")

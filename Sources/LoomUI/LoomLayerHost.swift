@@ -119,14 +119,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     public var hostedLayers: LoomHostedLayerFactory? { get { pipeline.renderer.hostedLayers } set { pipeline.renderer.hostedLayers = newValue; rebuild() } }
 
-    public weak var mediaVisibilityView: LoomHost? {
-        didSet {
-            guard mediaVisibilityView !== oldValue else { return }
-            pipeline.renderer.mediaVisibilityView = mediaVisibilityView
-            pipeline.renderer.rehostMedia(under: content)
-        }
-    }
-
     public var playsMedia = false { didSet { if playsMedia != oldValue { syncPlayback() } } }
     public var hasPendingUpdate: Bool { cycle.isScheduled || runtime.hasPendingChanges }
     public func updateNow() { update(force: !committed) }

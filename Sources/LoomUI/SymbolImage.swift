@@ -13,7 +13,6 @@ extension LoomSymbolStyle {
     }
 
     static func of(_ symbol: Value, name: String) -> LoomSymbolStyle? { style(from: symbol, isSymbol: ImageLayer.isSymbolName(name)) }
-    static func of(_ e: Element, name: String) -> LoomSymbolStyle? { of(e.style.symbol, name: name) }
     static func fallback(_ symbol: Value, name: String) -> String? { fallback(from: symbol, isSymbol: ImageLayer.isSymbolName(name), available: { isAvailable(name) }) }
     static func fallback(_ e: Element, name: String) -> String? { fallback(e.style.symbol, name: name) }
 

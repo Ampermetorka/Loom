@@ -6,20 +6,6 @@ public enum LoomParticles {
     public static let mostKeyframes = 64
     public static let minimumBurstDuration = 0.02
 
-    public enum Shape: Equatable {
-        case point, line, rectangle, circle, rectangles
-
-        public init(named name: String?) {
-            switch name {
-            case "line": self = .line
-            case "rectangle", "cuboid": self = .rectangle
-            case "circle", "sphere": self = .circle
-            case "rectangles": self = .rectangles
-            default: self = .point
-            }
-        }
-    }
-
     public static func field(_ value: Value, _ name: String) -> Value? {
         guard case let .record(fields) = value else { return nil }
         return fields[name]
@@ -65,8 +51,6 @@ public enum LoomParticles {
         guard case let .list(cells)? = field(value, "cells"), !cells.isEmpty else { return [value] }
         return cells
     }
-
-    public static func rateScale<T: BinaryFloatingPoint>(live: T, limit: T) -> T { live > limit ? limit / live : 1 }
 
     public static func rateScale(_ cells: [LoomParticleCell], limit: Double, span: (LoomParticleCell) -> Double) -> Double {
         let rates = cells.map { LoomParticleRate(birth_rate: $0.birthRate, span: span($0)) }

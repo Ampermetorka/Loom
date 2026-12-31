@@ -91,7 +91,6 @@ LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double 
 double loom_follow_fraction(double time, double start, double span);
 double loom_slide_delta(double current, double x, double y, bool horizontal, double anchor, double top, double leading);
 double loom_slide_request(double distance, double bounce);
-double loom_slide_wake(double current, double limit, double distance, double shown);
 double loom_slide_adopt(double offset, double overscroll, bool vertical);
 uint8_t loom_scroll_event(uint8_t phase, bool vertical, bool follows, bool current, double offset, double previous);
 typedef struct { double value, remaining; bool active; } LoomLiveFlight;

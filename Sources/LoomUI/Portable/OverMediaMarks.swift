@@ -4,7 +4,6 @@ import LoomCore
 final class LoomOverMediaMark {
     static let enabled = ProcessInfo.processInfo.environment["TG_LOOM_SCROLL_MEDIA_ORDER"] != "0"
     weak var element: Element?
-    var suspended = false
 
     init(_ e: Element) {
         element = e

@@ -41,8 +41,6 @@ package struct BorrowedViews<View: AnyObject, Window: AnyObject> {
         loans.append(Loan(view: view, home: home, window: window, frame: frame, below: below.map(Sibling.init)))
     }
 
-    package mutating func release(_ view: View) -> Bool { take(view) != nil }
-
     package mutating func giveBack(_ view: View, siblings: (View) -> [View]) -> (place: Place, frame: CGRect)? {
         guard let loan = take(view) else { return nil }
         if let window = loan.window { return (.content(of: window), loan.frame) }

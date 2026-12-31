@@ -100,11 +100,6 @@ final class LoomGradientSpaces<Layer: LoomGradientSpaceLayer> {
         }
     }
 
-    func resample(_ layer: Layer, in root: Layer.Root) {
-        guard let b = binding(layer) else { return }
-        resample(layer, b, in: root)
-    }
-
     private func resample(_ layer: Layer, _ b: Binding, in root: Layer.Root) {
         guard let extent = layer.gradientExtent(in: root) else { return }
         guard let space = spaces[b.space] else {
@@ -121,9 +116,6 @@ final class LoomGradientSpaces<Layer: LoomGradientSpaceLayer> {
 }
 
 enum LoomGradientSampling {
-    static let defaultSamples = 8
-    static let maxSamples = 64
-
     static func colors<Color>(top: CGFloat, height: CGFloat, samples: Int, sampleAt: CGFloat? = nil, color: (CGFloat) -> Color) -> [Color] {
         let n = max(2, samples)
         if let sampleAt {
@@ -131,15 +123,5 @@ enum LoomGradientSampling {
             return Array(repeating: solid, count: n)
         }
         return (0 ..< n).map { i in color(top + height * CGFloat(i) / CGFloat(n - 1)) }
-    }
-
-    static func sampleAt(_ g: LoomRecord) -> CGFloat? {
-        guard let y = g["sampleAt"]?.asDouble, y.isFinite else { return nil }
-        return CGFloat(y)
-    }
-
-    static func samples(_ g: LoomRecord) -> Int {
-        guard let n = g["samples"]?.asDouble, n.isFinite else { return defaultSamples }
-        return Int(max(2, min(Double(maxSamples), n)))
     }
 }

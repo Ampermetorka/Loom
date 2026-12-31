@@ -6,8 +6,6 @@ struct BodyPlacement {
     let turn: Affine
     private let whole: Affine?
 
-    init(pose: Affine) { (shift, turn, whole) = (.zero, Affine(), pose) }
-
     init(shift: CGPoint, cos: Double, sin: Double) {
         self.shift = shift
         turn = Affine(a: cos, b: sin, c: -sin, d: cos)

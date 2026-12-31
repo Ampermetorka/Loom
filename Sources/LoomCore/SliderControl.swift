@@ -161,12 +161,6 @@ public struct LoomScrubState {
 
     public mutating func clearActive() { active = nil }
 
-    public mutating func cancel() -> (element: Element, action: Int32)? {
-        defer { active = nil }
-        guard let started = active, let element = started.element, !element.style.disabled, element.style.onScrub == started.action else { return nil }
-        return (element, started.action)
-    }
-
     public mutating func finish(element: Element?, isBusy: (Element) -> Bool, isAttached: (Element) -> Bool, sameRow: (Element, Value?) -> Bool = { _, _ in true }) -> Finish {
         let started = active
         active = nil

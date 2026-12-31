@@ -74,7 +74,6 @@ extension LoomPlatformContext {
 }
 final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout, LoomSeedObserver {
     var onSeed: ((Int) -> Void)?
-    func seed(_ value: Int) { onSeed?(value) }
     var theme: LoomTheme {
         didSet {
             if detachedTextSystem?.theme.sameFonts(theme) == false { detachedTextSystem = nil }

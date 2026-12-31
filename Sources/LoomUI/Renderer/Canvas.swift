@@ -52,13 +52,4 @@ public struct Canvas {
         if c.isSmooth { loom_smooth_corners(true) }
         loom_quad(Float(area.left), Float(area.top), Float(area.width), Float(area.height), Float(c.tl), Float(c.tr), Float(c.br), Float(c.bl), ink.faded(alpha).packed, 0, 0)
     }
-
-    public func text(_ block: TextBlock, x: Double, y: Double, width: Double, align: Align, tint: Ink? = nil, lines: Range<Int>? = nil) {
-        let ink = (tint ?? .clear).packed, rise = (block.ascent - block.descent) / 2
-        for line in lines ?? 0..<block.lines {
-            let p = t.line(x + block.lead(line, width: width, align: align), y + block.baselines[line], width: block.widths[line], rise: rise)
-            guard p.scale > 0 else { continue }
-            loom_text_paint(block.id, UInt32(line), Float(p.x), Float(p.y), Float(p.scale), Float(alpha), tint != nil, ink)
-        }
-    }
 }

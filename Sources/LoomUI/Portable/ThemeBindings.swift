@@ -22,9 +22,6 @@ extension ColorRef {
 }
 
 protocol LoomThemeBoundLayer: AnyObject {
-    var owner: Element? { get }
-    var themeSlot: Int32 { get set }
-    var themeBits: ThemeBits { get set }
 }
 
 final class LoomThemeBindings<Layer: LoomThemeBoundLayer> {

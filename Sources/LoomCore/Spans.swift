@@ -579,14 +579,6 @@ private extension LoomRustReader {
 public enum LoomSpans {
     public static let maxSpans = 512
 
-    public static func hasSpoiler(_ v: Value) -> Bool {
-        contains(v, { $0.hasSpoiler }, { $0["spoiler"]?.isTruthy == true })
-    }
-
-    public static func hasEmoji(_ v: Value) -> Bool {
-        contains(v, { $0.hasEmoji }, { $0["emoji"]?.isNull == false })
-    }
-
     public static func hasUnderline(_ v: Value) -> Bool {
         contains(v, { $0.hasUnderline }, { $0["underline"]?.isTruthy == true })
     }

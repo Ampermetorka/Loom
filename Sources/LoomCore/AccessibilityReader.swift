@@ -10,8 +10,6 @@ public enum LoomAccessibilityRole: UInt8 {
     #if DEBUG
     package static var crossing: ((StaticString, String) -> Void)?
     #endif
-
-    public var holdsState: Bool { self == .checkBox || self == .radioButton || self == .toggle }
 }
 
 package enum LoomAccessibilityValue: Equatable {

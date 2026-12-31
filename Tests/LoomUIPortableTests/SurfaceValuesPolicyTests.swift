@@ -8,11 +8,4 @@ final class SurfaceValuesPolicyTests: XCTestCase {
         XCTAssertEqual(LoomSurfaceValues.field(v, "radius", "cornerRadius"), .null)
         XCTAssertEqual(LoomSurfaceValues.number(v, "radius", "cornerRadius", default: 1), 6)
     }
-
-    func testBlendModeFilters() {
-        XCTAssertEqual(LoomBlendMode.filter("multiplyBlendMode"), .named("multiplyBlendMode"))
-        XCTAssertEqual(LoomBlendMode.filter("multiply"), .filter("CIMultiplyBlendMode"))
-        XCTAssertEqual(LoomBlendMode.filter("sourceIn"), .filter("CISourceInCompositing"))
-        XCTAssertNil(LoomBlendMode.filter("unknown"))
-    }
 }

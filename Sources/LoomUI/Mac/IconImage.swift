@@ -140,9 +140,6 @@ public final class LoomIconMaskRep: NSImageRep, LoomIconPixels {
 final class LoomIconImage: NSImage, @unchecked Sendable {
     private let model = LoomIconImageModel<LoomIconMaskRep, LoomIconRaster>()
 
-    public var vector: LoomVector? { model.source?.vector }
-    public var scaling: LoomVectorTable.Scaling { model.source?.scaling ?? .vector }
-
     public static func make(_ vector: LoomVector, scaling: LoomVectorTable.Scaling, raster: LoomIconRaster = .shared) -> LoomIconImage? {
         guard LoomIconImagePlan.acceptsVectorSize(vector.size) else { return nil }
         let image = LoomIconImage(size: vector.size)

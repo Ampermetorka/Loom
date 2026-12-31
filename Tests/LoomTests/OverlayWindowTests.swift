@@ -11,15 +11,8 @@ final class OverlayWindowTests: XCTestCase {
             }
         }
         var events: [String] = []
-        weak var target: Window?
 
         func disableScreenUpdatesUntilFlush() { events.append("defer") }
-        func orderFrontRegardless() { events.append("front") }
-        func orderOverlay(above window: Window) {
-            target = window
-            events.append("above")
-        }
-        func takeOverlayKey() { events.append("key") }
     }
 
     private final class View: LoomHost {
@@ -65,22 +58,6 @@ final class OverlayWindowTests: XCTestCase {
     )
     private let frame = CGRect(x: 2, y: 6, width: 10, height: 20)
 
-    func testOrderingAndTakingKeyAreIndependent() {
-        let target = Window()
-        overlay.show(above: nil, takesKey: false)
-        XCTAssertEqual(overlay.window.events, ["defer", "front"])
-        overlay.window.events = []
-        overlay.show(above: target, takesKey: false)
-        XCTAssertEqual(overlay.window.events, ["defer", "above"])
-        overlay.window.events = []
-        overlay.show(above: nil, takesKey: true)
-        XCTAssertEqual(overlay.window.events, ["defer", "front", "key"])
-        overlay.window.events = []
-        overlay.show(above: target, takesKey: true)
-        XCTAssertTrue(overlay.window.target === target)
-        XCTAssertEqual(overlay.window.events, ["defer", "above", "key"])
-    }
-
     func testWindowContentLeavesOnePlaceholderUntilReturned() throws {
         let window = Window(), view = View()
         view.frame = frame
@@ -118,21 +95,5 @@ final class OverlayWindowTests: XCTestCase {
         XCTAssertTrue(home.subviews.last === child)
         XCTAssertEqual(child.frame, frame)
         XCTAssertTrue(window.events.isEmpty)
-    }
-
-    func testReleaseAndReturningAnOrphanOnlyDetachOutstandingLoans() {
-        let home = View(), view = View()
-        overlay.borrow(view, at: frame)
-        overlay.giveBack(view)
-        XCTAssertNil(view.superview)
-        home.attachToOverlay(view)
-        overlay.borrow(view, at: .zero)
-        overlay.release(view)
-        XCTAssertNil(view.superview)
-        home.attachToOverlay(view)
-        overlay.giveBack(view)
-        overlay.release(view)
-        XCTAssertTrue(view.superview === home)
-        XCTAssertEqual(view.frame, .zero)
     }
 }

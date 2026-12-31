@@ -87,16 +87,6 @@ package struct LoomRustPlace {
         return .list([.int(instance), .double(Double(distance))] + (holdsPull && element?.kind == .scroll ? [.double(Double(offset.y))] : []))
     }
 
-    package mutating func align(to lists: @autoclosure () -> [Element], shift: CGFloat, settled _: () -> Void) -> Bool {
-        guard let element, element.rendered else { return false }
-        rows = row.flatMap { row in lists().first { $0.node == row.node && $0.verticalListPlace?.scroll === element } }
-        guard let distance = distance(deferred: false) else { return false }
-        let target = CGFloat(loom_slide_wake(element.scrollPosition, element.furthestScrollOffset, distance, shift))
-        guard !target.isNaN else { return false }
-        element.settleScroll(at: target); element.touchToRoot()
-        return true
-    }
-
     package func adopt() {
         guard let element, element.rendered, element.kind != .hscroll else { return }
         let target = element.scrollPosition

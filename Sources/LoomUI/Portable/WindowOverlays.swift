@@ -34,10 +34,6 @@ public final class LoomWindowOverlay {
         return presenter.adoptNative(control, forElementId: target)
     }
 
-    public func syncTheme() {
-        if let presenter { view.theme = presenter.theme }
-    }
-
     public func close() {
         guard !isClosed else { return }
         isClosed = true

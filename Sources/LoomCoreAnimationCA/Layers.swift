@@ -50,8 +50,6 @@ public enum LoomBlur {
     public static let animationKey = "loom.blur"
     public static let keyframeKey = "loom.kf.blur"
 
-    public static func filter(_ radius: CGFloat) -> NSObject { LoomBlurFilter.make(radius) }
-
     public static func radius(_ layer: CALayer) -> CGFloat {
         guard layer.filters?.isEmpty == false, let n = layer.value(forKeyPath: keyPath) as? NSNumber else { return 0 }
         return CGFloat(n.doubleValue)
@@ -60,11 +58,6 @@ public enum LoomBlur {
     public static func shownRadius(_ layer: CALayer) -> CGFloat {
         guard layer.animation(forKey: animationKey) != nil || layer.animation(forKey: keyframeKey) != nil, let p = layer.presentation() else { return radius(layer) }
         return radius(p)
-    }
-
-    public static func basic(from: CGFloat, to: CGFloat, duration: Double, timing: CAMediaTimingFunction) -> CABasicAnimation {
-        let a = CABasicAnimation(keyPath, from: NSNumber(value: Double(from)), to: NSNumber(value: Double(to)), seconds: duration, curve: timing)
-        return a
     }
 }
 

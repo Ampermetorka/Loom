@@ -106,11 +106,6 @@ public struct LoomFlightWeakElement {
         }
         return known
     }
-
-    public static func merged(_ lists: [[LoomFlightWeakElement]]) -> [LoomFlightWeakElement] {
-        var seen: Set<ObjectIdentifier> = []
-        return lists.joined().filter { $0.element.map { seen.insert(ObjectIdentifier($0)).inserted } == true }
-    }
 }
 
 public protocol LoomFlightLandingEntry: AnyObject { var record: LoomFlightRecord { get } }

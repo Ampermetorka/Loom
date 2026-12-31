@@ -5,15 +5,6 @@ import LoomGeometry
 
 public enum LoomLabelAlignment: Int {
     case left, right, center, justified, natural
-
-    var text: LoomTextAlignment {
-        switch self {
-        case .left, .justified: return .leading
-        case .right: return .trailing
-        case .center: return .center
-        case .natural: return .natural
-        }
-    }
 }
 
 public enum LoomLabelLineBreak: Int {
@@ -43,7 +34,6 @@ extension LoomCoreTextBackend {
 
 extension LoomCoreTextBackend.Label {
     public var size: CGSize { stacked(width: .greatestFiniteMagnitude)?.size ?? .zero }
-    public var typesetter: LoomTypesetter.Breaker { breaker }
 }
 
 extension LoomCoreTextBackend.Label.Span {

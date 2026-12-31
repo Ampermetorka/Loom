@@ -169,8 +169,6 @@ public final class Field {
         self.spot = edit.caret == spot.offset ? spot : nil
     }
 
-    func whole(_ spot: FieldSpot) -> FieldSpot { FieldSpot(offset: edit.character(at: spot.offset), line: spot.line, isAtGlyph: spot.isAtGlyph) }
-
     public var session: UInt32 { UInt32(truncatingIfNeeded: editor.sessionID) }
 
     func sync() -> Bool {

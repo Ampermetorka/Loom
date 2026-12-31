@@ -20,7 +20,6 @@ enum LoomGlideTrace {
         file.write(Data(line.utf8))
     }
 
-    static func f(_ v: CGFloat) -> String { String(format: "%.1f", Double(v)) }
     #else
     static let enabled = false
 

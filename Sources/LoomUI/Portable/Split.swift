@@ -413,11 +413,6 @@ extension LoomSplit {
         view.setFrameSize(CGSize(width: Swift.max(0, newSize.width), height: Swift.max(0, newSize.height)))
     }
 
-    public static func owning(_ pane: LoomSplitPane) -> LoomSplit? {
-        guard pane.splitPaneIsLoaded, let host = pane.splitPaneView.superview, let split = hosting(host), split.contains(pane: pane) else { return nil }
-        return split
-    }
-
     public static func hosting(_ view: LoomPlatformView) -> LoomSplit? {
         LoomView.liveSplits.live.first { $0.view === view }
     }

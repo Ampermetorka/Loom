@@ -5,8 +5,7 @@ import LoomCoreAnimation
 import LoomCoreAnimationCA
 
 class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, LoomImageLayerHost, LoomShaderHost, LoomGlassHost {
-    weak var hostView: LoomHost?, mediaVisibilityView: LoomHost?
-    var mediaOwnerView: LoomHost? { mediaVisibilityView ?? hostView }
+    weak var hostView: LoomHost?
     var theme: LoomTheme { didSet { themeGeneration &+= 1; suppliedWallpaper = nil } }
     var isPiece = false
     private(set) lazy var screenWallpapers = NSHashTable<Element>.weakObjects()

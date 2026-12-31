@@ -74,11 +74,6 @@ extension LoomView {
 }
 
 extension LoomGlideFollower {
-    @discardableResult
-    public func follow(_ layer: CALayer, path: LoomGlidePath, origin: CGFloat = 0, kinks: [CGFloat], base: CGFloat, position: (CGFloat) -> CGFloat?) -> Outcome {
-        let (times, values) = LoomGlideFollow.keyframes(times: path.times, offsets: path.offsets, origin: origin, kinks: kinks, base: base, position: position)
-        return follow(layer, times: times, values: values, base: base, content: path.content)
-    }
 }
 
 extension CALayer {

@@ -12,10 +12,6 @@ final class FocusTraversalTests: XCTestCase {
         return session
     }
 
-    private func order(_ runtime: LoomRustSession, keeping element: Element? = nil) -> [Element] {
-        LoomFocusTraversal.order(in: runtime, keeping: element) { $0.kind == .button || $0.style.onTap != nil }
-    }
-
     func testPagerUsesTheSelectedPageEvenThroughARepeatingGroup() throws {
         let session = try session("""
         state page = 0
@@ -28,19 +24,11 @@ final class FocusTraversalTests: XCTestCase {
         }
         """)
         let runtime = session.runtime
-        let first = order(runtime)
-        XCTAssertEqual(first.map { $0.style.id }, ["before", "field0", "after"])
-        let field = try XCTUnwrap(first.first { $0.style.id == "field0" })
+        let field = try XCTUnwrap(runtime.root.descendant(id: "field0"))
         XCTAssertTrue(LoomFocusTraversal.isVisible(field, in: runtime, forTab: true))
         runtime.set("page", .int(1))
         _ = session.layout(in: size)
         XCTAssertFalse(LoomFocusTraversal.isVisible(field, in: runtime, forTab: false))
-        let second = order(runtime, keeping: field)
-        XCTAssertEqual(second.map { $0.style.id }, ["before", "field1", "after"])
-        XCTAssertTrue(LoomFocusTraversal.next(in: second, after: field, forward: false) === second.last)
-        XCTAssertTrue(LoomFocusTraversal.next(in: second, after: second.last, forward: true) === second.first)
-        XCTAssertTrue(LoomFocusTraversal.next(in: second, after: second.first, forward: false) === second.last)
-        XCTAssertNil(LoomFocusTraversal.next(in: [], after: nil, forward: true))
     }
 
     func testFocusedFieldUsesItsOwnIdOrTheNearestNamedAncestor() throws {
@@ -52,7 +40,7 @@ final class FocusTraversalTests: XCTestCase {
             }.id("group")
         }.id("outer")
         """)
-        let fields = order(session.runtime)
+        let fields = try XCTUnwrap(session.runtime.root.descendant(id: "group")).children
         XCTAssertEqual(fields.map { LoomFocusTraversal.fieldId($0) }, ["group", "input"])
     }
 
@@ -65,85 +53,19 @@ final class FocusTraversalTests: XCTestCase {
         }
         """)
         let runtime = session.runtime
-        let narrow = try XCTUnwrap(order(runtime).first)
-        XCTAssertEqual(narrow.style.id, "narrow")
+        let narrow = try XCTUnwrap(runtime.root.descendant(id: "narrow"))
         runtime.set("include", .bool(false))
         _ = session.layout(in: size)
-        XCTAssertTrue(order(runtime, keeping: narrow).isEmpty)
         XCTAssertFalse(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: true))
         XCTAssertTrue(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: false))
         _ = session.layout(in: CGSize(width: 600, height: 200))
         XCTAssertFalse(LoomFocusTraversal.isVisible(narrow, in: runtime, forTab: false))
-        XCTAssertEqual(order(runtime).map { $0.style.id }, ["wide"])
-    }
-
-    func testControlsInsideATappableRowFollowTheRow() throws {
-        let session = try session("""
-        state on = false
-        List(spacing: 0) {
-            for i in range(2) key i {
-                HStack {
-                    Button("Accept") {}.id("accept\\(i)")
-                    Text("Decline").onTap {}.id("decline\\(i)")
-                    Toggle(isOn: $on).onTap {}.id("toggle\\(i)")
-                    TextField("Name").id("field\\(i)")
-                    Button("Off") {}.disabled(true).id("off\\(i)")
-                    Button("Mouse") {}.focusable(false).id("mouse\\(i)")
-                }.onTap {}.id("row\\(i)")
-            }
-        }
-        """)
-        XCTAssertEqual(order(session.runtime).map { $0.style.id }, [
-            "row0", "accept0", "decline0", "toggle0", "field0",
-            "row1", "accept1", "decline1", "toggle1", "field1",
-        ])
-    }
-
-    func testShiftTabVisitsTheRowsAndTheirControlsInReverse() throws {
-        let session = try session("""
-        VStack {
-            for i in range(2) key i {
-                HStack {
-                    Text("Name")
-                    Button("Accept") {}.id("accept\\(i)")
-                    Button("Dismiss") {}.id("dismiss\\(i)")
-                }.onTap {}.id("row\\(i)")
-            }
-            HStack { Text("Plain") }.onTap {}.id("plain")
-        }
-        """)
-        let items = order(session.runtime)
-        XCTAssertEqual(items.map { $0.style.id }, ["row0", "accept0", "dismiss0", "row1", "accept1", "dismiss1", "plain"])
-        var backward: [String] = []
-        var current: Element? = nil
-        for _ in items {
-            current = LoomFocusTraversal.next(in: items, after: current, forward: false)
-            backward.append(current?.style.id ?? "")
-        }
-        XCTAssertEqual(backward, items.reversed().map { $0.style.id })
-        XCTAssertEqual(Set(items.map { ObjectIdentifier($0) }).count, items.count)
-    }
-
-    func testViewsHiddenFromScreenReadersAreNotTabStops() throws {
-        let session = try session("""
-        ZStack {
-            Rect().onTap {}.accessibility(role: "none").id("dim")
-            VStack {
-                HStack {
-                    Button("Inner") {}.id("inner")
-                    TextField("Search").id("search")
-                }.accessibility(role: "none").id("decor")
-                Button("Close") {}.id("close")
-            }
-        }
-        """)
-        XCTAssertEqual(order(session.runtime).map { $0.style.id }, ["search", "close"])
     }
 
     func testTheRingFollowsTheFramesAHostDraws() throws {
         let session = try session("ScrollView { VStack(spacing: 0) { Button(\"Close\") {}.frame(width: 40, height: 20) } }")
         let runtime = session.runtime
-        let button = try XCTUnwrap(order(runtime).first)
+        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
         let moved = { (e: Element) in LoomFocusTraversal.absoluteFrame(e).offsetBy(dx: 10, dy: 30) }
         let ring = try XCTUnwrap(LoomFocusTraversal.ring(around: button, in: runtime, drawn: moved))
         XCTAssertEqual(ring.frame, moved(button).insetBy(dx: -3, dy: -3).intersection(moved(runtime.root).insetBy(dx: -3, dy: -3)))
@@ -159,7 +81,7 @@ final class FocusTraversalTests: XCTestCase {
         ScrollView { VStack(spacing: 0) { if shown { HStack { Button("Close") {}.hidden(own) }.hidden(outer) } } }
         """)
         let runtime = session.runtime
-        let button = try XCTUnwrap(order(runtime).first)
+        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
         func ring() -> CGRect? {
             _ = session.layout(in: size)
             return LoomFocusTraversal.ring(around: button, in: runtime)?.frame
@@ -192,7 +114,7 @@ final class FocusTraversalTests: XCTestCase {
         }.id("outer")
         """)
         let runtime = session.runtime
-        let button = try XCTUnwrap(order(runtime).first)
+        let button = try XCTUnwrap(runtime.root.children.first?.children.first)
         XCTAssertNil(LoomFocusTraversal.ring(around: button, in: runtime))
         var moved: [String] = []
         LoomFocusTraversal.reveal(button) { parent, delta in
@@ -237,44 +159,5 @@ final class FocusTraversalTests: XCTestCase {
         rows.pinnedRow = nil
         XCTAssertEqual(LoomFocusTraversal.absoluteFrame(clear), layoutFrame)
         XCTAssertNil(LoomFocusTraversal.ring(around: clear, in: runtime))
-    }
-
-    func testRowsOfAListAreVisitedInDocumentOrderHoweverTheyWereCreated() throws {
-        let source = """
-        state rows = map(range(100), i => ["id": i, "title": "Row \\(i)"])
-        on rename(i) { rows[i].title = "Renamed" }
-        ScrollView { List(spacing: 0) { for r in rows key r.id { Button(r.title) { emit("open", r.id) }.frame(height: 40).id("r\\(r.id)") } } }
-        """
-        func view(_ rows: [Int]) throws -> (LoomRustSession, () -> Void) {
-            let runtime = LoomRustSession(document: try LoomCompiler.compile(source, trust: .app), trust: .app), engine = LoomHostLayout(measurer: FixedMeasurer())
-            let layout = { [size] in
-                _ = runtime.flush()
-                engine.placePage(runtime, in: size, realizedRowsOnly: true)
-            }
-            layout()
-            for row in rows { runtime.realize(runtime.lazyForEaches[0], row: row) }
-            layout()
-            return (runtime, layout)
-        }
-        func ids(_ runtime: LoomRustSession) -> [String] { order(runtime).map { $0.style.id } }
-        XCTAssertEqual(ids(try view([5, 6, 7, 4, 3, 2]).0), ["r2", "r3", "r4", "r5", "r6", "r7"])
-        var (runtime, layout) = try view(Array(0...4))
-        var rows = try XCTUnwrap(runtime.value(of: "rows")?.asList)
-        rows[1] = ["id": 1, "title": "Renamed"]
-        runtime.set("rows", .list(rows))
-        layout()
-        XCTAssertEqual(ids(runtime), ["r0", "r1", "r2", "r3", "r4"])
-        (runtime, layout) = try view(Array(0...4))
-        _ = runtime.handle("rename", [.int(1)])
-        layout()
-        XCTAssertEqual(ids(runtime), ["r0", "r1", "r2", "r3", "r4"])
-        (runtime, layout) = try view(Array(0...4))
-        rows = try XCTUnwrap(runtime.value(of: "rows")?.asList)
-        rows.insert(["id": 100, "title": "New"], at: 0)
-        runtime.set("rows", .list(rows))
-        layout()
-        runtime.realize(runtime.lazyForEaches[0], row: 0)
-        layout()
-        XCTAssertEqual(ids(runtime), ["r100", "r0", "r1", "r2", "r3", "r4"])
     }
 }

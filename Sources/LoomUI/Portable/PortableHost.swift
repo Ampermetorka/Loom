@@ -55,11 +55,8 @@ public extension LoomScreenReport {
 }
 
 extension LoomViewWindow {
-    static var closeNotification: Notification.Name { LoomPresentedWindow.willCloseNotification }
     var hasOwnSheetOrMenu: Bool { system?.hasSheetOrMenu(self) == true }
     func rect(fromScreen rect: CGRect) -> CGRect { CGRect(origin: convertPoint(fromScreen: rect.origin), size: rect.size) }
-    func rect(toScreen rect: CGRect) -> CGRect { CGRect(origin: convertPoint(toScreen: rect.origin), size: rect.size) }
-    func contains(_ window: LoomViewWindow) -> Bool { self === window }
 }
 
 public enum LoomSwipeInput {

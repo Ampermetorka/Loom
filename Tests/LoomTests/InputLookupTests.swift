@@ -55,15 +55,5 @@ final class InputLookupTests: XCTestCase {
     func testAPressDoesNotReachTimeAndCodeFields() throws {
         let root = try root("HStack { Rect().id(\"gap\"); TimePicker(value: [\"hours\": 1, \"minutes\": 2]).id(\"time\"); CodeField(count: 4).id(\"code\") }")
         XCTAssertNil(LoomInputLookup.near(try element("gap", in: root)) { $0.style.id })
-        XCTAssertEqual(LoomInputLookup.first(in: root) { $0.style.id }, "time")
-    }
-
-    func testTheFirstInputIsEnabledAndCanOpen() throws {
-        let root = try root("""
-        VStack { TextField("a").id("a").disabled(true); HStack { TextField("b").id("b"); TextField("c").id("c") }; TextField("d").id("d") }
-        """)
-        XCTAssertEqual(LoomInputLookup.first(in: root) { $0.style.id }, "b")
-        XCTAssertEqual(LoomInputLookup.first(in: root) { $0.style.id == "b" ? nil : $0.style.id }, "c")
-        XCTAssertNil(LoomInputLookup.first(in: root) { _ in nil as String? })
     }
 }

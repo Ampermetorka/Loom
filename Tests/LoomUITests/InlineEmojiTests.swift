@@ -473,7 +473,6 @@ final class InlineEmojiTests: XCTestCase {
         let doc = try LoomCompiler.compile("Text { Span(\"a \"); Span(\"👍\").emoji(\"42\") }")
         let spans = doc.nodes.lazy.compactMap { $0.props.first { $0.key == .spans }?.value }.first
         guard case let .constant(list)? = spans else { return XCTFail("spans fold") }
-        XCTAssertTrue(LoomSpans.hasEmoji(list))
         let rich = LoomSpans.parse(list)
         XCTAssertEqual(rich.emojis.map { $0.id }, ["42"])
         XCTAssertEqual(rich.emojis.first?.range, NSRange(location: 2, length: 2))

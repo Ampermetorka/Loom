@@ -6,7 +6,6 @@ public enum LoomPlans {
     public static let split = load("SplitLayout")
     public static let navigation = load("NavigationLayout")
     public static let sections = load("SectionsLayout")
-    public static let floating = load("FloatingLayout")
     public static let drawer = load("DrawerLayout")
     public static let modal = load("ModalLayout")
     public static let chrome = load("ChromeLayout")

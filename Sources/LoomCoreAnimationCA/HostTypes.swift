@@ -202,10 +202,6 @@ open class LoomPresentationSlot: LoomLayerSlot {
     public var exited: ((NSEvent) -> Void)?
     public var cursor: (() -> Void)?
     public var release: ((NSEvent) -> Void)?
-    public var press: ((NSEvent) -> Void)? {
-        get { slotView.press }
-        set { slotView.press = newValue }
-    }
     public var frame: CGRect {
         get { view.frame }
         set { view.frame = newValue }

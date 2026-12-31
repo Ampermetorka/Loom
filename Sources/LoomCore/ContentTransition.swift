@@ -91,16 +91,4 @@ public struct LoomSourceImageChange {
         self.fade = fade != 0 && hasPicture() ? fade : 0
         clearsWhilePending = !sameContent && self.fade == 0
     }
-
-    public var transition: LoomContentTransition? { fade > 0 ? LoomContentTransition(.fade, fade, easesOut: false) : nil }
-}
-
-public extension Document {
-    var containerTransitionNodes: [Bool] {
-        guard uses(.contentTransition) else { return [] }
-        return memoized("containerTransitionNodes") {
-            let found = nodeFacts.flags.map { $0 & UInt32(LOOM_NODE_SWAPS_CONTENT) != 0 }
-            return found.contains(true) ? found : []
-        }
-    }
 }

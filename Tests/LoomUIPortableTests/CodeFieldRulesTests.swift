@@ -63,15 +63,11 @@ final class CodeFieldRulesTests: XCTestCase {
         XCTAssertEqual(key(36, "\r", busy: true), .ignore)
     }
 
-    func testCellsAreSpokenWithTheirPlaceAndDigit() {
+    func testCellsAreSpokenWithTheirPlace() {
         let plain = LoomCodeFieldNames { $0 }
         XCTAssertEqual(plain.cell(0, of: 5), "Digit 1 of 5")
         XCTAssertEqual(LoomCodeFieldNames { _ in nil }.cell(4, of: 5), "Digit 5 of 5")
         XCTAssertEqual(LoomCodeFieldNames { _ in "Ziffer %d von %d" }.cell(1, of: 5), "Ziffer 2 von 5")
-        var entry = LoomCodeEntry()
-        entry.resize(to: 3)
-        XCTAssertTrue(entry.set(7, at: 1))
-        XCTAssertEqual((0...3).map(entry.text), ["", "7", "", ""])
     }
 
     func testAPasteTakesTheFirstItemWithDigits() {

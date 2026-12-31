@@ -69,7 +69,7 @@ enum LoomFrameCommit {
         LoomLayerTransaction.begin(animated: false)
         action()
         LoomLayerTransaction.commit()
-        if refreshingShaders { contentsChanged() }
+        if refreshingShaders { shaderContentsChanged?() }
     }
 
     static func perform(_ action: @escaping () -> Void) {
@@ -189,12 +189,7 @@ enum LoomFrameCommit {
         LoomLayerTransaction.begin(animated: false)
         for action in batch { action() }
         LoomLayerTransaction.commit()
-        if refresh { contentsChanged() }
-    }
-
-    private static func contentsChanged() {
-        shaderContentsChanged?()
-        LoomPanelContents.contentsChanged()
+        if refresh { shaderContentsChanged?() }
     }
 }
 
@@ -202,11 +197,6 @@ enum LoomRetiredContents {
     private static var retired: [Any] = []
     private static var hopScheduled = false
     private static let queue = DispatchQueue(label: "loom.retired-contents", qos: .userInteractive)
-
-    static func retire(_ contents: Any?) {
-        guard LoomFrameCommit.defers, let old = contents else { return }
-        retired.append(old)
-    }
 
     static func releaseLater() {
         guard !retired.isEmpty, !hopScheduled else { return }

@@ -39,15 +39,15 @@ final class TextDirectionTests: XCTestCase {
     }
 
     func testTheFirstLetterOrMarkDecides() {
-        XCTAssertTrue(LoomTextDirection.isRightToLeft("\u{05D0} more"))
-        XCTAssertFalse(LoomTextDirection.isRightToLeft("more \u{05D0}"))
-        XCTAssertTrue(LoomTextDirection.isRightToLeft("\u{200F}more"))
-        XCTAssertFalse(LoomTextDirection.isRightToLeft("\u{200E}\u{05D0}"))
-        XCTAssertFalse(LoomTextDirection.isRightToLeft("\u{0661}\u{0662} more"))
-        XCTAssertFalse(LoomTextDirection.isRightToLeft("\u{2067}\u{05D0}\u{2069} more"))
-        XCTAssertTrue(LoomTextDirection.isRightToLeft("\u{2066}one \u{2068}two\u{2069}\u{2069} \u{05D0}"))
-        XCTAssertFalse(LoomTextDirection.isRightToLeft("1 \u{2067}\u{05D0} more"))
-        XCTAssertTrue(LoomTextDirection.isRightToLeft("\u{2069}\u{05D0}"))
+        XCTAssertTrue(LoomTextDirection.startsRightToLeft("\u{05D0} more"))
+        XCTAssertFalse(LoomTextDirection.startsRightToLeft("more \u{05D0}"))
+        XCTAssertTrue(LoomTextDirection.startsRightToLeft("\u{200F}more"))
+        XCTAssertFalse(LoomTextDirection.startsRightToLeft("\u{200E}\u{05D0}"))
+        XCTAssertFalse(LoomTextDirection.startsRightToLeft("\u{0661}\u{0662} more"))
+        XCTAssertFalse(LoomTextDirection.startsRightToLeft("\u{2067}\u{05D0}\u{2069} more"))
+        XCTAssertTrue(LoomTextDirection.startsRightToLeft("\u{2066}one \u{2068}two\u{2069}\u{2069} \u{05D0}"))
+        XCTAssertFalse(LoomTextDirection.startsRightToLeft("1 \u{2067}\u{05D0} more"))
+        XCTAssertTrue(LoomTextDirection.startsRightToLeft("\u{2069}\u{05D0}"))
     }
 
     func testTextPastTheLimitIsLeftToRight() throws {

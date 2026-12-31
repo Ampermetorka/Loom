@@ -14,7 +14,6 @@ protocol LoomCaptureLayer: AnyObject {
 }
 
 final class LoomCaptureLimit<Layer: LoomCaptureLayer> where Layer.Related == Layer {
-    static var reach: CGFloat { LoomCaptureTraversal.reach }
     let stop: Layer
     var state: LoomCaptureTraversal
     var copied: Int { state.copied }

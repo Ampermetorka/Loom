@@ -5753,7 +5753,6 @@ control_calls! {
 control_calls! {
     fn loom_slide_delta(current:f64,x:f64,y:f64,horizontal:bool,anchor:f64,top:f64,leading:f64) -> f64 = f64::NAN, scroll::slide_delta(current,x,y,horizontal,anchor,top,leading);
     fn loom_slide_request(distance:f64,bounce:f64) -> f64 = 0., scroll::slide_request(distance,bounce);
-    fn loom_slide_wake(current:f64,limit:f64,distance:f64,shown:f64) -> f64 = f64::NAN, scroll::wake_offset(current,limit,distance,shown);
     fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., scroll::slide_adopt(offset,overscroll,vertical);
 }
 
@@ -5894,20 +5893,6 @@ control_calls! {
 
 control_calls! {
     fn loom_view_swipe(phase:u64,dx:f64,dy:f64,distance:f64,active:bool,enabled:bool,rtl:bool) -> scroll::ViewSwipe = scroll::ViewSwipe::default(), scroll::view_swipe(phase,dx,dy,distance,active,enabled,rtl);
-}
-
-numbers!(find_text::Line);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,width:f64,join:f64,side:f64,top:f64,bottom:f64,output:*mut ControlRect) -> bool {
-    guard(false, || {
-        if count>1_048_576 || overlaps(input,count,output,count) {return false;}
-        lend(input,count,|input|lend_written(output,count,|out|{
-            let (Some(lines),Some(rects))=(input,out) else{return false;};
-            find_text::line_rects(lines,rects,width,join,side,top,bottom);
-            true
-        }))
-    })
 }
 
 control_calls! {

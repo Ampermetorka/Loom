@@ -39,10 +39,5 @@ public struct LoomCodeFieldNames {
 }
 
 extension LoomCodeEntry {
-    public func text(at index: Int) -> String {
-        guard digits.indices.contains(index), let digit = digits[index] else { return "" }
-        return "\(digit)"
-    }
-
     public static func pasted(_ texts: [String]) -> [Int]? { texts.lazy.map(digits(in:)).first { !$0.isEmpty } }
 }

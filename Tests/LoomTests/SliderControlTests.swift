@@ -198,16 +198,6 @@ final class SliderControlTests: XCTestCase {
 
         _ = state.start(a, rowKey: .int(1))
         if case .none = state.finish(element: a, isBusy: { _ in true }, isAttached: { _ in true }, sameRow: { _, _ in false }) {} else { XCTFail("expected none when row changed") }
-
-        _ = state.start(a)
-        let cancelled = state.cancel()
-        XCTAssertTrue(cancelled?.element === a && cancelled?.action == actionA)
-        XCTAssertNil(state.cancel())
-
-        _ = state.start(a)
-        runtime.set("offA", .bool(true))
-        runtime.flush()
-        XCTAssertNil(state.cancel())
     }
 
     func testToggleReleaseAndWriteRules() throws {

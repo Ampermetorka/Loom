@@ -106,7 +106,7 @@ extension LoomHostedMediaHost {
             l.hostedKey = key
             if let h = l.hosted {
                 if (hostView as? LoomView)?.rustPage?.isLive != true { l.insertSublayer(h.layer, at: 0) }
-                h.mount(in: mediaOwnerView)
+                h.mount(in: hostView)
                 if h is LoomHostedMotionLayer { motionHosts.add(l) }
                 if let player = h as? LoomHostedPlaybackLayer {
                     player.onPlaybackEvent = { [weak self, weak l] event in

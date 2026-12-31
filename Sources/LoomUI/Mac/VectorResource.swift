@@ -15,13 +15,6 @@ enum LoomVectorRender {
     static let cache = LoomImageCache<VectorRasterKey>(byteLimit: 32 << 20, countLimit: 512)
     static let srgb = LoomRasterSpace.sRGB
 
-    static func prepared(_ v: LoomVector) -> VectorPrepared {
-        if let p = v.renderCache as? VectorPrepared { return p }
-        let p = VectorPrepared(v.content)
-        v.renderCache = p
-        return p
-    }
-
     static func carryPreparation(from previous: [LoomVector], to next: [LoomVector]) {
         guard !next.isEmpty, !previous.isEmpty else { return }
         var preparedByVector: [LoomVector: VectorPrepared] = [:]
@@ -42,16 +35,6 @@ enum LoomVectorRender {
         guard let c = c, let s = c.converted(to: srgb, intent: .defaultIntent, options: nil), let comps = s.components, comps.count >= 4 else { return 0 }
         func b(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
         return b(comps[0]) << 24 | b(comps[1]) << 16 | b(comps[2]) << 8 | b(comps[3])
-    }
-
-    static func raster(_ v: LoomVector, size: CGSize, scale: CGFloat, current: CGColor, tint: CGColor?) -> CGImage? {
-        let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
-        guard pw > 0, ph > 0, pw <= 8192, ph <= 8192 else { return nil }
-        let key = VectorRasterKey(digest: v.digest, width: pw, height: ph, current: rgba(current), tint: tint.map(rgba) ?? 1)
-        if let hit = cache.get(key) { return hit }
-        let image = render(v, prepared(v), width: pw, height: ph, size: size, current: current, tint: tint)
-        cache.set(key, image)
-        return image
     }
 
     static func render(_ v: LoomVector, _ p: VectorPrepared, width pw: Int, height ph: Int, size: CGSize, current: CGColor, tint: CGColor?) -> CGImage? {

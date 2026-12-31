@@ -43,10 +43,4 @@ final class IconImagePlanTests: XCTestCase {
         XCTAssertNil(LoomIconImagePlan.matchingMaskIndex(pixelsWide: 0, pixelsHigh: 0, maskSizes: sizes))
         XCTAssertNil(LoomIconImagePlan.matchingMaskIndex(pixelsWide: 24, pixelsHigh: 24, maskSizes: sizes))
     }
-
-    func testBitmapBytesHandlesOverflow() {
-        XCTAssertEqual(LoomIconImagePlan.bitmapBytes(bytesPerRow: 64, height: 16), 1024)
-        XCTAssertEqual(LoomIconImagePlan.bitmapBytes(bytesPerRow: 0, height: 16), 0)
-        XCTAssertEqual(LoomIconImagePlan.bitmapBytes(bytesPerRow: Int.max, height: 2), Int.max)
-    }
 }

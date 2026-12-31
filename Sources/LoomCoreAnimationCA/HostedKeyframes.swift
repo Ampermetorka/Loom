@@ -739,8 +739,4 @@ public final class LoomGlideFollower {
         }
         installed.removeAll()
     }
-
-    public func forgetAll() {
-        installed.removeAll()
-    }
 }

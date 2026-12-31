@@ -4,29 +4,6 @@ import LoomGeometry
 public enum LoomFocusTraversal {
     public static let revealMargin: CGFloat = 8
 
-    public static func order(in runtime: LoomRustSession, keeping kept: Element?, isInteractive: (Element) -> Bool) -> [Element] {
-        var out: [Element] = []
-        func visit(_ e: Element, silent: Bool) {
-            if e.style.hidden || e.style.skipsTab { return }
-            let field = e.kind == .textField || e.kind.isFieldInput
-            let silent = silent || e.style.accessibilityRole == "none"
-            if e === kept || !e.style.disabled && (field || !silent && isInteractive(e)) {
-                out.append(e)
-                if !e.style.disabled, e.kind == .button { return }
-            }
-            if e.kind == .fits || e.isPager {
-                if let chosen = selectedChild(of: e) { visit(chosen, silent: silent) }
-                return
-            }
-            let children = e.lazyRows == nil ? e.children : e.children.sorted { rowIndex($0) < rowIndex($1) }
-            for child in children { visit(child, silent: silent) }
-        }
-        visit(runtime.root, silent: false)
-        return out
-    }
-
-    private static func rowIndex(_ row: Element) -> Int { row.locals.last?.asInt ?? 0 }
-
     private static func selectedChild(of element: Element) -> Element? {
         if element.kind == .fits { return element.chosenAlternative }
         let pages = element.layoutChildren
@@ -52,11 +29,6 @@ public enum LoomFocusTraversal {
 
     public static func fieldId(_ e: Element) -> String? {
         sequence(first: e, next: \.parent).first { !$0.style.id.isEmpty }?.style.id
-    }
-
-    public static func next(in items: [Element], after focused: Element?, forward: Bool) -> Element? {
-        guard let index = items.firstIndex(where: { $0 === focused }) else { return forward ? items.first : items.last }
-        return items[(index + (forward ? 1 : -1) + items.count) % items.count]
     }
 
     public static func firstScroll(in root: Element, isVisible: (Element) -> Bool = { !$0.style.hidden },

@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCompiler
 @testable import LoomCore
 import XCTest
@@ -38,7 +39,7 @@ final class ChildSwapTests: XCTestCase {
 
     func testOnlyContainersThatNameATransitionAreFollowed() throws {
         let document = try LoomCompiler.compile("VStack { ZStack { Rect() }.contentTransition(\"fade\") Text(\"a\").contentTransition(\"fade\") ScrollView { Rect() }.contentTransition(\"fade\") }")
-        XCTAssertEqual(zip(document.nodes, document.containerTransitionNodes).filter { $0.1 }.map { $0.0.kind }, [.zstack])
-        XCTAssertEqual(try LoomCompiler.compile("VStack { Text(\"a\").contentTransition(\"fade\") }").containerTransitionNodes, [])
+        XCTAssertEqual(document.nodes(flagged: LOOM_NODE_SWAPS_CONTENT).map { document.nodes[Int($0)].kind }, [.zstack])
+        XCTAssertEqual(try LoomCompiler.compile("VStack { Text(\"a\").contentTransition(\"fade\") }").nodes(flagged: LOOM_NODE_SWAPS_CONTENT), [])
     }
 }

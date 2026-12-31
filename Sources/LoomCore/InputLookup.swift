@@ -27,14 +27,6 @@ public enum LoomInputLookup {
         return found
     }
 
-    public static func first<Target>(in e: Element, open: (Element) -> Target?) -> Target? {
-        if !e.style.disabled, isInput(e), let target = open(e) { return target }
-        for child in e.children {
-            if let target = first(in: child, open: open) { return target }
-        }
-        return nil
-    }
-
     public static func near<Target>(_ e: Element, open: (Element) -> Target?) -> Target? {
         if let field = typed(in: e, depth: reach), let target = open(field) { return target }
         guard let parent = e.parent, let field = typed(in: parent, depth: reach) else { return nil }

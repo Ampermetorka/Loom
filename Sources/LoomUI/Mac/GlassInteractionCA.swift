@@ -73,7 +73,6 @@ struct LoomGlassPlacementMotion {
 
 struct LoomGlassPlacementGeometry {
     var frameValue: LoomGlassPlacementFrame
-    var position: CGPoint { frameValue.position }
     var bounds: CGRect { frameValue.bounds }
     var origin: CGPoint { frameValue.origin }
 

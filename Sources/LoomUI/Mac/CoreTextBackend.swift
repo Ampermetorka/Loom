@@ -90,19 +90,6 @@ extension PickerEmojiRaster {
 }
 
 extension LoomCoreTextBackend.Label {
-    init?(spans: Value, theme: LoomTheme) {
-        let rich = LoomSpans.parse(spans)
-        let source = rich.string as NSString
-        let result = NSMutableAttributedString()
-        for run in rich.runs where run.location >= 0 && run.length > 0 && run.range.upperBound <= source.length {
-            let font = LoomFont.systemFont(ofSize: CGFloat(run.size ?? 13), weight: LoomTheme.weight(run.weight ?? "regular"))
-            let ink = theme.color(run.color, default: "text")
-            result.append(Self(source.substring(with: run.range), font: font, color: ink).storage)
-        }
-        guard result.length > 0 else { return nil }
-        self.init(storage: result)
-    }
-
     public var typesetter: CTTypesetter { CTTypesetterCreateWithAttributedString(storage) }
 
     private static let newlines = CFCharacterSetCreateWithBitmapRepresentation(nil, CFCharacterSetCreateBitmapRepresentation(nil, CFCharacterSetGetPredefined(.newline)))!

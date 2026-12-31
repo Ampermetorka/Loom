@@ -67,10 +67,9 @@ final class ContentTransitionTests: XCTestCase {
             (change(0.4, name: true), 0, false), (change(0.4, name: true, waiting: 0.7), 0.7, false), (change(nil, name: true, waiting: 0.7), 0, false)
         ]
         for (index, row) in rows.enumerated() {
-            XCTAssertEqual([row.change.fade, row.change.transition?.duration ?? 0], [row.fade, row.fade], "row \(index)")
+            XCTAssertEqual(row.change.fade, row.fade, "row \(index)")
             XCTAssertEqual(row.change.clearsWhilePending, row.clears, "row \(index)")
         }
-        XCTAssertEqual(change(0.4).transition, LoomContentTransition.image(0.4, from: .hosted, to: .hosted, hosted: true))
         var looks = 0
         func shown() -> Bool {
             looks += 1

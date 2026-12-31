@@ -39,8 +39,6 @@ public struct Ink: Hashable {
 
     private init(_ c: SIMD4<Double>) { self.init(c.x, c.y, c.z, c.w) }
     private var components: SIMD4<Double> { SIMD4(r, g, b, a) }
-    init(_ c: [Double]) { self.init(c[0], c[1], c[2], c[3]) }
-    var channels: [Double] { [r, g, b, a] }
 
     func shaded(_ k: Double) -> Ink { Ink(ColorRef.scaledBrightness(components, k)) }
     func mixedPremultiplied(_ o: Ink, _ t: Double) -> Ink { Ink(ColorRef.mixedComponents(components, o.components, t)) }

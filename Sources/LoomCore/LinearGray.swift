@@ -88,19 +88,3 @@ public enum LoomLinearGray {
         return shade << 24 | shade << 16 | shade << 8 | color & 0xff
     }
 }
-
-extension VectorContent {
-    public func recolored(_ change: (UInt32) -> UInt32) -> VectorContent {
-        func paint(_ paint: VectorPaint) -> VectorPaint {
-            if case let .color(color) = paint { return .color(change(color)) }
-            return paint
-        }
-        var made = self
-        for i in made.nodes.indices {
-            made.nodes[i].fill = paint(made.nodes[i].fill)
-            made.nodes[i].stroke = paint(made.nodes[i].stroke)
-        }
-        for i in made.gradients.indices { made.gradients[i].colors = made.gradients[i].colors.map(change) }
-        return made
-    }
-}
