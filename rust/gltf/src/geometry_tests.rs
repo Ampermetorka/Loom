@@ -136,6 +136,37 @@ fn card_offsets_survive_very_large_and_very_small_scales() {
 }
 
 #[test]
+fn a_small_matrix_keeps_its_orientation_under_a_scaled_parent() {
+    for scale in [1e-9f64, 1e-24] {
+        let mut w = drawn(4, Some(&[0, 1, 2]));
+        let parent = list(&[1. / scale; 3]);
+        w.nodes = vec![
+            format!(r#"{{"children":[1],"scale":{parent}}}"#),
+            format!(r#"{{"mesh":0,"matrix":[0,{scale},0,0,{scale},0,0,0,0,0,{scale},0,0,0,0,1]}}"#),
+        ];
+        let bytes = payload(&w.glb()).unwrap();
+        let model = model(&bytes);
+        let mesh = &model.meshes()[0];
+        let positions = floats(mesh.positions);
+        for (found, expected) in positions[3..9].iter().zip([0., 1., 0., 1., 0., 0.]) {
+            assert!((found - expected).abs() <= 1e-5, "{scale} {positions:?}");
+        }
+        assert_eq!(indices(mesh), [0, 2, 1]);
+    }
+}
+
+#[test]
+fn a_flattened_matrix_keeps_its_turn_when_the_lost_axis_has_rounding_noise() {
+    let mut w = drawn(4, Some(&[0, 1, 2]));
+    w.nodes = vec![r#"{"mesh":0,"matrix":[1,0,0,0,0,-1,0,0,0,-1.2246468e-16,0,0,0,0,0,1]}"#.into()];
+    let bytes = payload(&w.glb()).unwrap();
+    let positions = floats(model(&bytes).meshes()[0].positions);
+    for (found, expected) in positions[3..9].iter().zip([1., 0., 0., 0., -1., 0.]) {
+        assert!((found - expected).abs() <= 1e-5, "{positions:?}");
+    }
+}
+
+#[test]
 fn a_matrix_node_is_taken_apart() {
     let mut w = drawn(4, Some(&[0, 1, 2]));
     w.nodes = vec![r#"{"mesh":0,"matrix":[0,1,0,0,-1,0,0,0,0,0,1,0,1,2,3,1]}"#.into()];

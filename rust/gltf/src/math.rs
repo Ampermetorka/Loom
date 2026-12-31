@@ -149,11 +149,13 @@ pub fn xyz([x, y, z, _]: V4) -> V3 {
 }
 pub fn decompose(m: Matrix) -> (V3, V4, V3) {
     let [a, b, c, t] = m.map(xyz);
-    let mut s = [a, b, c].map(|v| dot(v, v).sqrt());
-    if dot(a, cross(b, c)) < 0.0 {
+    let [x, y, z] = [a, b, c].map(|v| v.map(f64::from));
+    let mut s = [x, y, z].map(|v| dot64(v, v).sqrt() as f32);
+    if dot64(x, cross64(y, z)) < 0.0 {
         s[0] = -s[0]
     }
-    if s.iter().filter(|n| n.abs() <= 1e-8).count() > 1 || s.iter().any(|n| !n.is_finite()) {
+    let least = 1e-8 * s.iter().fold(0f32, |n, v| n.max(v.abs())).min(1.);
+    if s.iter().filter(|n| n.abs() <= least).count() > 1 || s.iter().any(|n| !n.is_finite()) {
         return (
             t,
             IDENTITY[3],
@@ -162,7 +164,7 @@ pub fn decompose(m: Matrix) -> (V3, V4, V3) {
     }
     let mut rot: [V3; 3] = std::array::from_fn(|i| xyz(m[i]).map(|v| v / s[i]));
     for i in 0..3 {
-        if s[i].abs() <= 1e-8 {
+        if s[i].abs() <= least {
             rot[i] = cross(rot[(i + 1) % 3], rot[(i + 2) % 3])
         }
     }
