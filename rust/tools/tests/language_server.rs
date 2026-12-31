@@ -376,6 +376,50 @@ fn diagnostics_use_the_same_text_as_the_imported_module() {
 }
 
 #[test]
+fn test_command_arguments_are_checked_before_playback() {
+    let bad = r#"test "send" {
+    scenario("default", extra: 1)
+    tap()
+    type("input")
+    expectEvent("sent", times: 1)
+    scroll(20, to: 35)
+    fixture()
+    typo()
+}"#;
+    let root = Folder::new(&[("card.test.loom", bad)]);
+    let uri = root.uri("card.test.loom");
+    let report = loom_tools::check::Environment::default()
+        .check(&root.0.join("card.test.loom"))
+        .unwrap();
+    let check = value(&report.json());
+    let issues = check.field("issues").as_list().unwrap();
+    let mut c = Client::new();
+    c.open(&uri, bad);
+    let editor = c.issues();
+    let errors = &editor[&uri];
+    assert_eq!(issues.len(), 7);
+    assert_eq!(errors.len(), issues.len());
+    for (i, (issue, error)) in issues.iter().zip(errors).enumerate() {
+        assert_eq!(issue.integer("line"), Some(i as i64 + 2));
+        assert_eq!(span(error.field("range"))[0], i as i64 + 1);
+        assert_eq!(error.string("message"), issue.string("message"));
+    }
+    let good = r#"test "send" {
+    fixture("default")
+    set(count: 2)
+    tap("send", x: 1)
+    type("input", "hi")
+    expectEvent("sent", args: [], count: 1)
+    scroll(20, id: "list")
+    scroll(id: "list", to: 35)
+    move("row", to: 2)
+    expect(state("count") == 3)
+}"#;
+    c.change(&uri, &format!(r#"{{"text":{}}}"#, quote(good)));
+    assert!(c.issues()[&uri].is_empty());
+}
+
+#[test]
 fn the_editor_shows_the_warnings_of_loomc_check() {
     let chip = "Text(l10n(\"Count\")).frame(width: 24, height: 24)";
     let allowed = "// loom check: allow";
