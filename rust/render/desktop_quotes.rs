@@ -209,6 +209,7 @@ impl<'a> Quotes<'_, 'a> {
         mut titles: Vec<(Option<Title>, f64)>,
         ends: impl Iterator<Item = u32>,
         [line_height, spacing]: [f64; 2],
+        (room, measured): (f64, &[[f64; 2]]),
         limit: usize,
         clips: bool,
     ) -> Result<Layout<'a>, Error> {
@@ -238,8 +239,11 @@ impl<'a> Quotes<'_, 'a> {
                 baseline += spacing;
             }
             height += line_height;
-            let ink = line.width.ceil();
-            width = width.max(ink + inset);
+            let beside = |inset: f64| {
+                let fits = measured.get(index).is_some_and(|[full, trailing]| full - trailing + inset <= room);
+                inset + if fits { line.width.ceil().min((room - inset).ceil()) } else { line.width.ceil() }
+            };
+            width = width.max(beside(inset));
             bands.push(Band { origin: [space.unwrap_or(0.) * 2., baseline], ascent, descent });
             if is_last && !clips {
                 height += spacing;
@@ -252,7 +256,7 @@ impl<'a> Quotes<'_, 'a> {
                 let frame = Frame {
                     x: 0.,
                     y: baseline - line_height - top,
-                    width: (ink + (quote.space * 2. + GAP).max(inset)).max(titles[part].1),
+                    width: beside((quote.space * 2. + GAP).max(inset)).max(titles[part].1),
                     height: line_height + quote.space * 2. + top,
                 };
                 width = width.max(frame.width);
@@ -493,7 +497,7 @@ mod tests {
             desktop_rows::rows(&mut cache, &text, &spans, FACE, width, inset, limit, cut, desktop_rows::Flow::Drawn).unwrap();
         let block = ShapedText::prepare(&text, FACE, &spans, &rows).unwrap();
         let ends = rows[1..].iter().map(|row| row.bytes.start).chain([end]);
-        quotes.layout(&block, quotes.titles(Face { weight: 500., ..FACE }).unwrap(), ends, [16., 2.], limit, clips).unwrap()
+        quotes.layout(&block, quotes.titles(Face { weight: 500., ..FACE }).unwrap(), ends, [16., 2.], (0., &[]), limit, clips).unwrap()
     }
 
     fn lefts(layout: &Layout<'_>) -> Vec<f64> {

@@ -429,7 +429,8 @@ fn fit_joined(
     rtl: bool,
 ) -> Result<(usize, Option<f64>), Error> {
     let byte = |index: usize| if index == 0 { 0 } else { cs[index - 1].end };
-    if end <= start || !width.is_finite() || !(splits_run(cs, start, spans) || splits_run(cs, end, spans)) {
+    let turns_at_tab = || rtl && spans.len() > 1 && matches!(flow, Flow::Page(None)) && cs[start..end].iter().any(|c| c.tab());
+    if end <= start || !width.is_finite() || !(splits_run(cs, start, spans) || splits_run(cs, end, spans) || turns_at_tab()) {
         return Ok((end, None));
     }
     while end > start {
@@ -616,7 +617,8 @@ pub(super) fn rows(
             }
         }
         let rest = if is_last { held(&cs[start..visible], rtl) } else { 0. };
-        let is_cut = is_last && (end < cs.len() || !drawn && rest > width);
+        let is_wide = if drawn { quoted && matches!(flow, Flow::Page(None)) && ink.unwrap_or(rest) > width } else { rest > width };
+        let is_cut = is_last && (end < cs.len() || is_wide);
         let shows_rest = is_cut
             && match flow {
                 Flow::Measured => rest <= width,
@@ -885,11 +887,12 @@ impl<'t> Laid<'t> {
         line_height: f64,
         limit: usize,
         cut: Cut,
+        advances: &[[f64; 2]],
     ) -> Result<(), Error> {
         let steps = [line_height, self.grid.advance() - line_height];
         let titles = quotes.widths(widths);
         let narrowest = self.narrowest.ceil().min(width);
-        self.quotes = Some(quoted(quotes, &self.block, titles, &mut self.rows, &mut self.end, steps, limit, cut, narrowest)?);
+        self.quotes = Some(quoted(quotes, &self.block, titles, &mut self.rows, &mut self.end, steps, (width, advances), limit, cut, narrowest)?);
         Ok(())
     }
 
@@ -1142,7 +1145,7 @@ pub(super) fn lay<'a>(
             };
             let titles = quotes.titles(desktop_text::face(&title, request.values)?)?;
             let steps = [line_height, grid.advance() - line_height];
-            quoted(quotes, &block, titles, &mut rows, &mut end, steps, limit, cut, narrowest.ceil().min(width))
+            quoted(quotes, &block, titles, &mut rows, &mut end, steps, (0., &[]), limit, cut, narrowest.ceil().min(width))
         })
         .transpose()?;
     Ok(Laid {
@@ -1176,12 +1179,13 @@ fn quoted<'a>(
     rows: &mut Vec<Row>,
     end: &mut u32,
     steps: [f64; 2],
+    room: (f64, &[[f64; 2]]),
     limit: usize,
     cut: Cut,
     narrowest: f64,
 ) -> Result<super::desktop_quotes::Layout<'a>, Error> {
     let ends = rows[1..].iter().map(|row| row.bytes.start).chain([*end]);
-    let mut layout = quotes.layout(block, titles, ends, steps, limit, cut == Cut::Clip)?;
+    let mut layout = quotes.layout(block, titles, ends, steps, room, limit, cut == Cut::Clip)?;
     layout.size.width = layout.size.width.max(narrowest);
     if layout.lines() < rows.len() {
         *end = rows[layout.lines()].bytes.start;
@@ -1244,7 +1248,6 @@ pub(super) fn faces<'a>(
 }
 
 pub(super) struct Reach {
-    pub advances: Vec<[f64; 2]>,
     pub width: f64,
     pub served: Option<[f64; 2]>,
     pub ellipsis: Option<u32>,
@@ -1257,30 +1260,19 @@ pub(super) struct Room<'q, 'a> {
     pub cut: Cut,
 }
 
-pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: Room<'_, '_>) -> Result<Reach, Error> {
+pub(super) fn advances(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>) -> Result<Vec<[f64; 2]>, Error> {
     let cs = clusters(cache, text, &laid.spans, false)?;
     let index = |byte: u32| cs.partition_point(|c| c.end <= byte);
-    let rtl = text.contains('\t') && loom_render::tooltip::starts_right_to_left(text);
     let mut token = None;
     let mut advances = Vec::with_capacity(laid.rows.len());
-    let mut lines = Vec::new();
-    let (mut ink, mut size) = (0_f64, 0_f64);
-    let mut splits = false;
-    let break_width = if laid.quotes.is_none() && room.cut == Cut::Balance && room.limit == usize::MAX {
-        balanced(cache, text, &laid.spans, laid.font, &cs, room.width, Flow::Page(None), rtl)?
-    } else {
-        room.width
-    };
-    let ends = laid.rows.iter().skip(1).map(|row| row.bytes.start).chain([laid.end]);
-    for ((number, row), next_start) in laid.rows.iter().enumerate().zip(ends) {
+    for (number, row) in laid.rows.iter().enumerate() {
         let (start, end) = (index(row.bytes.start), index(row.bytes.start + row.bytes.count));
         let line = resolved(&cs[..end], start);
         let is_split = splits_run(&cs, start, &laid.spans) || splits_run(&cs, end, &laid.spans);
-        splits |= is_split;
         let sum = |part: &[Cluster]| part.iter().fold(0., advance);
         let spaces =
             |part: &[Cluster]| part.iter().rev().take_while(|c| c.whitespace() || c.advance == 0.).filter(|c| c.whitespace()).map(|c| c.advance).sum::<f64>();
-        let [full, trailing] = match row.cut {
+        advances.push(match row.cut {
             None if is_split => {
                 let trailing = spaces(&line[start..]);
                 let bytes = row.bytes.start as usize..(row.bytes.start + row.bytes.count) as usize;
@@ -1309,11 +1301,31 @@ pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: R
                 };
                 [sum(&line[start..head]) + mark + sum(&line[tail..]), spaces(&line[tail..])]
             }
-        };
+        });
+    }
+    Ok(advances)
+}
+
+pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: Room<'_, '_>, advances: &[[f64; 2]]) -> Result<Reach, Error> {
+    let cs = clusters(cache, text, &laid.spans, false)?;
+    let index = |byte: u32| cs.partition_point(|c| c.end <= byte);
+    let rtl = text.contains('\t') && loom_render::tooltip::starts_right_to_left(text);
+    let mut lines = Vec::new();
+    let (mut ink, mut size) = (0_f64, 0_f64);
+    let mut splits = false;
+    let break_width = if laid.quotes.is_none() && room.cut == Cut::Balance && room.limit == usize::MAX {
+        balanced(cache, text, &laid.spans, laid.font, &cs, room.width, Flow::Page(None), rtl)?
+    } else {
+        room.width
+    };
+    let ends = laid.rows.iter().skip(1).map(|row| row.bytes.start).chain([laid.end]);
+    for (((number, row), next_start), [full, trailing]) in laid.rows.iter().enumerate().zip(ends).zip(advances) {
+        let shown = full - trailing;
+        let (start, end) = (index(row.bytes.start), index(row.bytes.start + row.bytes.count));
+        splits |= splits_run(&cs, start, &laid.spans) || splits_run(&cs, end, &laid.spans);
         let inset = room.inset.at(number, row.bytes.start);
-        ink = ink.max(full - trailing);
-        size = size.max(room.width.min(room.width.min(full - trailing) + inset));
-        advances.push([full, trailing]);
+        ink = ink.max(shown);
+        size = size.max(room.width.min(room.width.min(shown) + inset));
         if row.cut.is_none() {
             let shows_rest = number + 1 == laid.rows.len() && row.bytes.start + row.bytes.count > next_start;
             let next_start = if shows_rest { text.len() as u32 } else { next_start };
@@ -1362,7 +1374,7 @@ pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: R
         let fitted = line[line_fit::fitting(&line, start, break_width - inset) - 1].end;
         text.get(..fitted as usize)?.encode_utf16().count().checked_sub(1).map(|units| units as u32)
     });
-    Ok(Reach { advances, width: size, served, ellipsis })
+    Ok(Reach { width: size, served, ellipsis })
 }
 
 pub(super) fn shape<'a>(

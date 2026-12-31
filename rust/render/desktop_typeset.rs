@@ -168,8 +168,9 @@ fn lay<'a>(
     } else {
         (ascent + descent).floor()
     };
+    let advances = desktop_rows::advances(cache, text, &laid)?;
     if !parts.is_empty() {
-        laid.quote(quotes, asked.iter().map(|quote| quote.title), width, line_height, limit, cut)?;
+        laid.quote(quotes, asked.iter().map(|quote| quote.title), width, line_height, limit, cut, &advances)?;
     }
     let rows = if text.is_empty() { 0 } else { laid.rows.len() };
     let truncated = if parts.is_empty() { laid.truncated(text) } else { laid.stops_short(text, limit) };
@@ -189,7 +190,7 @@ fn lay<'a>(
     let Some(lines) = lines.get_mut(..count) else { return Ok(answer) };
     let inset = if parts.is_empty() { desktop_rows::Inset::First(indent.width()) } else { desktop_rows::Inset::Quotes(quotes) };
     let room = desktop_rows::Room { width, inset, limit, cut };
-    let reach = desktop_rows::reach(cache, text, &laid, room)?;
+    let reach = desktop_rows::reach(cache, text, &laid, room, &advances)?;
     answer.width = reach.width;
     answer.ellipsis = reach.ellipsis.unwrap_or(u32::MAX);
     let opened = if opens_line { answer.advance } else { 0. };
@@ -222,8 +223,8 @@ fn lay<'a>(
             flows_right_to_left: text::loom_text_right_to_left(laid.block.handle(), index as u32),
             x: origin[0],
             baseline: origin[1],
-            advance: reach.advances[index][0],
-            trailing: reach.advances[index][1],
+            advance: advances[index][0],
+            trailing: advances[index][1],
             ascent: heights[index].0,
             descent: heights[index].1,
         };
@@ -285,6 +286,40 @@ mod tests {
         let line = &cut[0];
         assert!(line.cut && 0 < line.head && line.head < line.tail && line.tail < 32);
         assert!([line.start, line.head, line.tail, line.end].iter().all(|at| at % 4 == 0));
+    }
+
+    #[test]
+    fn a_quoted_text_stays_in_its_room() {
+        install_bundled();
+        let base = resources::Face { family: ".SystemUIFont", size: 13., weight: 400., flags: 0, color: 255 };
+        let span = |start: usize, end: usize, attachment| {
+            let bytes = TableRange { start: start as u32, count: (end - start) as u32 };
+            resources::Span { bytes, face: base, gap: 0., kern: 0., attachment }
+        };
+        let laid = |text: &str, spans, quote: LoomLayQuote, ask| {
+            let mut lines = [LoomLaidLine::default(); 8];
+            let answer = lay(&mut Default::default(), text, spans, base, ask, &[quote], &mut lines, &mut [Default::default(); 1]).unwrap();
+            (answer, lines)
+        };
+        let picture = "\u{fffc}";
+        for (space, width, limit, cut, expected) in [(0., 100., 0, 1, 31.), (10., 60., 1, 2, 51.), (40., 140., 0, 1, 111.), (4., 45., 1, 0, 39.)] {
+            let ask = LoomLayAsk { width, line_height: -1., limit, cut, ..Default::default() };
+            let quote = LoomLayQuote { start: 0, end: 1, space, ..Default::default() };
+            let (answer, lines) = laid(picture, vec![span(0, 3, Some(250.))], quote, ask);
+            assert!(answer.truncated && lines[0].cut);
+            assert_eq!((answer.lines, lines[0].head, lines[0].tail, answer.width), (1, 0, 3, expected));
+        }
+        let text = "extraordinarily the кто-то the\nfox";
+        let quote = LoomLayQuote { start: 0, end: 34, space: 10., ..Default::default() };
+        let ask = LoomLayAsk { width: 180., line_height: -1., ..Default::default() };
+        assert_eq!(laid(text, vec![span(0, text.len(), None)], quote, ask).0.width, 180.);
+        let (first, rest) = ("עולם quick\ta … שלום incomprehensibilities ", "brown the fox");
+        let text = format!("{first}{rest}");
+        let quote = LoomLayQuote { start: first.encode_utf16().count() as u32, end: text.encode_utf16().count() as u32, space: 4., ..Default::default() };
+        let ask = LoomLayAsk { width: 100., line_height: -1., ..Default::default() };
+        let (answer, lines) = laid(&text, vec![span(0, first.len(), None), span(first.len(), text.len(), None)], quote, ask);
+        assert_eq!(lines[1].start, 17);
+        assert!(lines[..answer.lines as usize].iter().filter(|line| line.end <= 30).all(|line| line.advance - line.trailing <= 100.));
     }
 
     #[test]
