@@ -152,7 +152,8 @@ impl FieldTextRuns {
                 }
                 break;
             };
-            let is_break = matches!(part.text, "\n" | "\r\n");
+            let is_break =
+                matches!(part.text, "\n" | "\r\n" | "\r" | "\u{b}" | "\u{c}" | "\u{85}" | "\u{2028}" | "\u{2029}");
             if !is_break {
                 backwards = is_backwards(line, runs.bytes..runs.bytes + part.text.len());
             }

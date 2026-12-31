@@ -96,6 +96,23 @@ fn a_break_ends_its_run_and_the_caret_before_it_stays_on_its_line() {
 }
 
 #[test]
+fn hard_breaks_keep_the_spoken_caret_out_of_the_previous_run() {
+    for mark in ["\r", "\n", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+        let text = format!("א{mark}");
+        let end = text.encode_utf16().count();
+        let made = FieldTextRuns::new(&text, &[0, text.len()], |_, bytes| bytes.start == 0);
+        assert_eq!(texts(&made, &text), [text.as_str(), ""], "{mark:?}");
+        let first = made.run(0).unwrap();
+        assert!(first.ends_with_break && first.is_backwards);
+        assert_eq!(made.position(end, Some(0)), Position { run: 1, character: 0 });
+        check_round_trip(&made, &text);
+
+        let unseen = FieldTextRuns::new(&text, &[0], |_, _| false);
+        assert_eq!(texts(&unseen, &text), [text.as_str(), ""]);
+    }
+}
+
+#[test]
 fn a_break_that_the_layout_does_not_show_still_ends_a_run() {
     let made = FieldTextRuns::new("ab\ncd\n", &[0], |_, _| false);
     assert_eq!(texts(&made, "ab\ncd\n"), ["ab\n", "cd\n", ""]);
