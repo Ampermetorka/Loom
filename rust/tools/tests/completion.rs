@@ -117,6 +117,26 @@ fn completion_uses_only_the_current_line_after_each_lsp_line_ending() {
 }
 
 #[test]
+fn a_half_typed_type_keeps_the_next_declaration() {
+    let mut client = Client::new(Host::default());
+    for draft in ["state draft: ", "state draft: [", "let draft: ", "func draft() -> "] {
+        for newline in ["\n", "\r\n"] {
+            let source = format!("{draft}{newline}state count = 0{newline}Button(\"+\") {{ $cou‸ }}");
+            assert_eq!(client.inserted(&source), "count", "{source:?}");
+        }
+    }
+    let source = "type Draft {\n    title: \n    count: int\n}\nstate draft: Draft = { title: \"\", count: 0 }\nText(str(draft.cou‸))";
+    assert_eq!(client.inserted(source), "count");
+}
+
+#[test]
+fn a_type_may_start_on_the_next_line() {
+    let mut client = Client::new(Host::default());
+    let source = "type Draft { count: int }\nstate draft:\n    Draft = { count: 0 }\nText(str(draft.cou‸))";
+    assert_eq!(client.inserted(source), "count");
+}
+
+#[test]
 fn completion_follows_the_place_in_the_document() {
     let mut client = Client::new(Host::default());
     for (source, expected) in [

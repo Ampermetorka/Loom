@@ -149,6 +149,20 @@ fn slice(source: &Units, range: Range<usize>) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+fn starts_next_item(tokens: &[Token], at: usize) -> bool {
+    let line = tokens[at].loc.line;
+    at > 0
+        && tokens[at - 1].loc.line < line
+        && tokens.ident(at).is_some()
+        && tokens
+            .get(at + 1)
+            .is_some_and(|next| match next.kind {
+                TokenKind::Ident(_) => next.loc.line == line,
+                TokenKind::Symbol(":" | "(") => !tokens.is_symbol(at - 1, "["),
+                _ => false,
+            })
+}
+
 pub(super) fn read_type(tokens: &[Token], from: usize, source: &Units) -> (Option<String>, usize) {
     let mut at = from;
     let Some(first) = tokens.get(at).map(start) else {
@@ -157,6 +171,9 @@ pub(super) fn read_type(tokens: &[Token], from: usize, source: &Units) -> (Optio
     let mut depth = 0;
     let mut last = first;
     while at < tokens.len() {
+        if starts_next_item(tokens, at) {
+            break;
+        }
         match &tokens[at].kind {
             TokenKind::Symbol("[") => {
                 depth += 1;
