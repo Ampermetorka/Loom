@@ -202,6 +202,14 @@ fn hyphenated_word_keeps_its_right_part() {
 }
 
 #[test]
+fn a_similar_word_does_not_hide_the_corrected_part() {
+    let dict = dictionary("SET UTF-8\nTRY wrodtes\n", "3\ntest\nword\ntestword\n");
+    assert!(dict.accepts("test-word"));
+    assert_eq!(dict.suggestions("test-wrod", 8), ["test-word", "testword"]);
+    assert_eq!(dict.suggestions("test-wrod", 1), ["test-word"]);
+}
+
+#[test]
 fn only_a_few_parts_are_corrected() {
     let dict = english();
     assert_eq!(

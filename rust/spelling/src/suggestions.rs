@@ -258,10 +258,16 @@ impl<'a, 'b> Suggester<'a, 'b> {
             }
         }
         if result.is_empty() {
-            self.pieces(&parts, limit)
-        } else {
-            result
+            return self.pieces(&parts, limit);
         }
+        if parts.len() > 1 && !result.iter().any(|found| found.contains(&0x2D)) {
+            let mut corrected = self.pieces(&parts, limit);
+            corrected.retain(|found| found != source && self.works(|reader| reader.accepts(found)));
+            corrected.append(&mut result);
+            corrected.truncate(limit);
+            return corrected;
+        }
+        result
     }
 
     fn add_found(
@@ -950,10 +956,17 @@ mod tests {
                 self.add(&sim, source, &word, shape, limit, &mut result);
             }
             if result.is_empty() {
-                self.pieces(&parts, limit)
-            } else {
-                result
+                return self.pieces(&parts, limit);
             }
+            if parts.len() > 1 && !result.iter().any(|found| found.contains(&0x2D)) {
+                let mut corrected = self.pieces(&parts, limit);
+                corrected
+                    .retain(|found| found != source && self.works(|reader| reader.accepts(found)));
+                corrected.append(&mut result);
+                corrected.truncate(limit);
+                return corrected;
+            }
+            result
         }
 
         fn add(
