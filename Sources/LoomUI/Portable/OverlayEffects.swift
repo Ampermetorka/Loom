@@ -57,6 +57,7 @@ protocol LoomOverlayEffectHost: LoomPageView {
     var trust: LoomTrust { get }
     var overlayState: LoomOverlayEffects? { get set }
     var effectsHost: LoomPlatformLayer? { get }
+    var isRightToLeftLayout: Bool { get }
     func finishOverlay(after duration: Double, _ work: @escaping () -> Void)
 }
 
@@ -113,7 +114,7 @@ extension LoomOverlayEffectHost {
         let options = LoomOverlayOptions(options)
         let then = Self.handler(options, call: call)
         updateNow()
-        guard let target = overlayRect(.string(id)), let plan = OverlayEffectPlan.play(at: target, options, rightToLeft: userInterfaceLayoutDirection == .rightToLeft),
+        guard let target = overlayRect(.string(id)), let plan = OverlayEffectPlan.play(at: target, options, rightToLeft: isRightToLeftLayout),
               runOverlayEffect(name, plan, then: then) else { then(); return }
     }
 
