@@ -183,6 +183,21 @@ fn a_word_is_finished_by_the_first_space_after_it() {
 }
 
 #[test]
+fn sentence_marks_finish_a_word_and_start_the_next_sentence() {
+    for mark in ['؟', '。', '！', '．', '？'] {
+        assert_eq!(
+            finished_text(&format!("one teh{mark} ")).as_deref(),
+            Some("teh")
+        );
+        assert_eq!(
+            finished_text(&format!("One{mark} Teh ")).as_deref(),
+            Some("^Teh")
+        );
+    }
+    assert_eq!(finished_text("One， Teh ").as_deref(), Some("Teh"));
+}
+
+#[test]
 fn code_addresses_tags_and_joined_words_are_not_finished() {
     for text in [
         "@teh ",

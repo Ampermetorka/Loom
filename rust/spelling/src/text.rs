@@ -318,7 +318,10 @@ fn is_quote(letter: u16) -> bool {
 }
 
 fn ends_sentence(letter: u16) -> bool {
-    matches!(letter, 0x2E | 0x21 | 0x3F | 0x2026)
+    matches!(
+        letter,
+        0x21 | 0x2E | 0x3F | 0x61F | 0x2026 | 0x3002 | 0xFF01 | 0xFF0E | 0xFF1F
+    )
 }
 
 fn opens(letter: u16) -> bool {
