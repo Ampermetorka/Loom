@@ -4800,6 +4800,8 @@ mod row_transitions;
 #[cfg(test)]
 mod side_transitions;
 #[cfg(test)]
+mod chart_tests;
+#[cfg(test)]
 mod slanted_views;
 #[cfg(test)]
 mod waves_and_shakes;

@@ -1,5 +1,5 @@
 use super::super::content_tests::{Stage, run};
-use loom_render::{motion::{ContentPose, CounterRoll}, runtime::StateInput::Int};
+use loom_render::{motion::{ContentPose, CounterRoll}, runtime::StateInput::{Int, Text}};
 
 impl Stage<'_> {
     fn roll(&self) -> Option<&CounterRoll> {
@@ -62,5 +62,35 @@ HStack(spacing: 0) { Rect().frame(width: lead, height: 10) Text("\(n)").counter(
         assert!(!stage.paint(1., &[(1, Int(30))]));
         assert!(stage.paint(2., &[(0, Int(129))]));
         assert_eq!(stage.first_digit(2.), 0.);
+    });
+}
+
+fn fitted_total(stage: &Stage<'_>) -> (bool, Vec<[f64; 2]>, Option<Vec<(String, f64)>>) {
+    let snapshot = stage.page.snapshot().unwrap();
+    let scene = snapshot.display.drawing().unwrap();
+    let pie = scene.commands.iter().find_map(|command| command.pie_labels(snapshot.layout, scene)).unwrap();
+    let line = pie.fitted.get().unwrap();
+    (pie.rolls, line.cells.clone(), line.rolling.clone())
+}
+
+#[test]
+fn the_total_of_a_pie_rolls_from_the_digits_that_were_shown() {
+    let source = r##"state total = "1.2 GB"
+ZStack { PieChart([["id": "a", "count": 1, "color": "#FF3B30"]], text: total).frame(width: 300, height: 200) }"##;
+    run(source, false, |stage| {
+        stage.paint(4., &[]);
+        let (rolls, before, rolling) = fitted_total(stage);
+        assert!(!rolls && rolling.is_none());
+        assert!(stage.paint(4.05, &[(0, Text("1.3 GB"))]));
+        let (_, after, rolling) = fitted_total(stage);
+        assert_eq!(after.len(), 6);
+        let glyphs = rolling.unwrap();
+        let one = glyphs.iter().find(|(text, _)| text == "1").unwrap().1;
+        assert!((one - after[0][0]).abs() < 0.01, "{one}");
+        assert_eq!(before[0][0], after[0][0]);
+        for step in 1..=117 {
+            stage.paint(4.05 + f64::from(step) / 60., &[]);
+        }
+        assert!(!fitted_total(stage).0);
     });
 }
