@@ -720,7 +720,7 @@ impl MenuStack {
     ) -> ChildChange {
         let mut answer = ChildChange::default();
         let count = self.levels.len();
-        if level >= count || row >= self.levels[level].rows.len() {
+        if !self.entry(level, row).is_some_and(|entry| entry.enabled && entry.selectable) {
             return answer;
         }
         if level + 1 < count {

@@ -65,6 +65,19 @@ fn an_open_submenu_stays_another_row_replaces_it_once() {
 }
 
 #[test]
+fn a_delayed_hover_cannot_open_a_now_disabled_submenu() {
+    let mut stack = open(&[(vec![row("Move", ENABLED | SUBMENU)], None)]);
+    let event = Pointer {
+        rows: Rows { hovered: Some(0), highlighted: Some(0) },
+        ..Default::default()
+    };
+    assert_eq!(stack.pointer(0, event, 0.0).open_after, Some(0));
+    stack.rows(0, vec![row("Move", SUBMENU)], None, None, true, 0.0);
+    assert!(!stack.child(0, 0, false, false, false).open);
+    assert_eq!(stack.child(0, 0, true, true, false).load, None);
+}
+
+#[test]
 fn a_submenu_is_asked_for_once_per_row() {
     let mut stack = open(&[(
         vec![
