@@ -249,6 +249,13 @@ extension LoomRustSession {
 }
 
 extension LoomMacDisplay {
+    func bindGradients(to spaces: LoomGradientSpaces<CAGradientLayer>) {
+        gradientSpace = { layer, name, samples, at in
+            if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
+            else { _ = spaces.unbind(layer) }
+        }
+    }
+
     func bindShaders(passthrough: Bool = false) -> () -> Void {
         blurLayer = { radius, scale, rect, flags, contentsScale, list in
             let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
@@ -646,10 +653,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                 layer.resetAnimations()
             }
         }
-        display.gradientSpace = { [spaces = view.renderer.gradientSpaces] layer, name, samples, at in
-            if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
-            else { _ = spaces.unbind(layer) }
-        }
+        display.bindGradients(to: view.renderer.gradientSpaces)
         display.providesTextFields = view.nativeKinds.contains(.textField)
         display.maskImage = { [weak self] name, use in
             if let image = self?.view.appliedTheme.images?(name) { use(image) }

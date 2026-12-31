@@ -1789,6 +1789,32 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(Set(pictures[1]).count, 3)
     }
 
+    func testBothPagesPaintTheGradientOfTheirHost() throws {
+        var pictures: [[Data]] = []
+        try onBothPages("""
+            state colored = true
+            ScrollView { VStack(spacing: 10) { for r in range(0, 12) key r {
+                if colored { Rect().gradient(space: "card", samples: 6).frame(width: 160, height: 50) } else { Rect().fill(.accent).frame(width: 160, height: 50) }
+            } } }.fillWidth().fillHeight()
+            """) { app, host, _ in
+            var shown = [try pixels(app)]
+            host.setGradientSpace("card", offset: 0) { CGColor(srgbRed: min(1, max(0, $0 / 300)), green: 0.5, blue: 0, alpha: 1) }
+            shown.append(try pixels(app))
+            host.scrollPage(to: 90, animated: false)
+            shown.append(try pixels(app))
+            host.setGradientSpace("card", offset: 90) { CGColor(srgbRed: 0, green: min(1, max(0, $0 / 300)), blue: 0.5, alpha: 1) }
+            shown.append(try pixels(app))
+            host.removeGradientSpace("card")
+            shown.append(try pixels(app))
+            app.set(["colored": false])
+            shown.append(try pixels(app))
+            pictures.append(shown)
+        }
+        for index in 0 ..< 6 { XCTAssertEqual(pictures[0][index], pictures[1][index], "\(index)") }
+        XCTAssertEqual(Set(pictures[1]).count, 5)
+        XCTAssertEqual(pictures[1][0], pictures[1][4])
+    }
+
     private func runFrames() {
         let kept = (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible)
         (LoomFrameClock.benchRate, LoomFrameClock.assumeVisible) = (60, true)

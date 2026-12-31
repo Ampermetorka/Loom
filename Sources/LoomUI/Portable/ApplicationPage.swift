@@ -191,6 +191,8 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func invalidateMedia(_ matching: (String) -> Bool)
     func nativeView(id: String) -> LoomPlatformView?
     func releaseNative(id: String) -> LoomPlatformView?
+    func setGradientSpace(_ name: String, offset: CGFloat, color: @escaping (CGFloat) -> LoomColor)
+    func removeGradientSpace(_ name: String)
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func attachmentLayer(id: String) -> LoomPlatformLayer?
     func attachmentLayers(id: String) -> [LoomPlatformLayer]

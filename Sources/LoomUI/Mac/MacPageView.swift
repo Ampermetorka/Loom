@@ -155,6 +155,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             return layer
         }
         display.glassPress = LoomPageLayers.pressPane
+        display.bindGradients(to: renderer.gradientSpaces)
         thumbLenses.show(on: display)
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
@@ -839,7 +840,16 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
     }
 
+    package func setGradientSpace(_ name: String, offset: CGFloat, color: @escaping (CGFloat) -> LoomColor) {
+        renderer.gradientSpaces.set(name, offset: offset, color: color)
+        renderer.sampleGradients(only: name)
+    }
+    package func removeGradientSpace(_ name: String) {
+        if renderer.gradientSpaces.remove(name) { renderer.sampleGradients(only: name) }
+    }
+
     private func finishPresentedShaders() {
+        renderer.sampleGradients()
         finishShaders()
         for (id, layer) in shaders where layer.superlayer == nil {
             layer.endShading()
