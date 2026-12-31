@@ -1,10 +1,20 @@
 import AppKit
 import LoomCore
 
+/// The source of a drag the app started itself. Only such an object makes a drag `app`: AppKit gives no source for another program's drag.
+/// The session also puts `org.loom.app-drag` on its pasteboard, so that the views are asked at all.
+public protocol LoomAppDragSource: NSDraggingSource {
+    var appDragToken: String { get }
+}
+
 extension LoomDropContents {
+    init(_ drag: NSDraggingInfo) {
+        if let own = drag.draggingSource as? LoomAppDragSource { self.init(kinds: DropKinds.app, text: own.appDragToken); return }
+        self.init(drag.draggingPasteboard)
+    }
+
     init(_ board: NSPasteboard) {
         let types = Set(board.types ?? [])
-        if types.contains(LoomDropContents.appDrag) { self.init(kinds: DropKinds.app, text: board.string(forType: LoomDropContents.appDrag) ?? ""); return }
         var files: [String] = []
         if types.contains(.fileURL), let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
             files = urls.map { $0.path }
@@ -96,7 +106,7 @@ extension LoomView: LoomDropReceiver {
     func pageDrop(_ contents: LoomDropContents, phase: String, drag: NSDraggingInfo?) -> Bool? {
         rustPage?.drop(contents, phase: phase, at: drag.map { projectedPoint(fromView: point(of: $0)) } ?? .zero)
     }
-    func dropContents(_ drag: NSDraggingInfo) -> LoomDropContents { LoomDropContents(drag.draggingPasteboard) }
+    func dropContents(_ drag: NSDraggingInfo) -> LoomDropContents { LoomDropContents(drag) }
     func dropElement(under drag: NSDraggingInfo, where accepts: (Element) -> Bool) -> Element? { hit(runtime.root, point(of: drag), accepts)?.0 }
     func inputDropOperation(_ drag: NSDraggingInfo) -> NSDragOperation? { documentTextInput?.dragOperation(drag, at: point(of: drag)) }
     func performInputDrop(_ drag: NSDraggingInfo) -> Bool? { documentTextInput?.performDrop(drag, at: point(of: drag)) }

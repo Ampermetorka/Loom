@@ -6,6 +6,11 @@ import LoomCore
 import LoomNavigation
 @testable import LoomUI
 
+private final class AppDrag: NSObject, LoomAppDragSource {
+    let appDragToken = "token"
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+}
+
 final class MacPageTests: XCTestCase, PageEvents {
     var readyCount = 0
     var tickets: [Ticket] = []
@@ -124,6 +129,9 @@ final class MacPageTests: XCTestCase, PageEvents {
             let drag = ShieldDraggingInfo(files: [], location: host.convert(CGPoint(x: 40, y: 20), to: nil), window: window)
             drag.draggingPasteboard.clearContents()
             drag.draggingPasteboard.setString("token", forType: NSPasteboard.PasteboardType("org.loom.app-drag"))
+            XCTAssertEqual(host.draggingEntered(drag), [], "another program can write the type, it has no source here")
+            host.draggingExited(drag)
+            drag.draggingSource = AppDrag()
             XCTAssertEqual(host.draggingEntered(drag), .copy)
             XCTAssertTrue(host.performDragOperation(drag))
             XCTAssertEqual(app.value(of: "note"), .string("token"))

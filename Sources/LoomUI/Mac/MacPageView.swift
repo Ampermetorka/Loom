@@ -829,7 +829,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private func drop(_ info: NSDraggingInfo, _ phase: String) -> Bool {
         guard page?.closed == false else { return false }
         let p = convert(info.draggingLocation, from: nil)
-        return session.drop(LoomDropContents(info.draggingPasteboard), phase: phase, at: p)
+        return session.drop(LoomDropContents(info), phase: phase, at: p)
     }
     package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
     package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { drop(sender, "over") ? .copy : [] }
