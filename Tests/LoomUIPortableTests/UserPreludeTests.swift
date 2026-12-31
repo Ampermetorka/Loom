@@ -468,7 +468,7 @@ final class UserPreludeTests: XCTestCase {
         let (store, resolver) = try installed()
         for name in try FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path) where name.hasSuffix(".loomc") {
             let url = cacheDirectory.appendingPathComponent(name)
-            let body = try XCTUnwrap(LoomUserPrelude.readCache(url, signer: LoomOverrideSigner { [key] in key })).body
+            let body = try readCopy(url).body
             let stale = try Data(contentsOf: url).dropLast(body.count) + Data("not a document".utf8)
             try stale.write(to: url)
             try LoomOverrideSigner.encode(LoomOverrideSigner.mac(key: key, fileName: name, data: stale)).write(to: LoomScreenResolver.signatureURL(url))

@@ -8,6 +8,7 @@
 //! * `storage`: the folder of changed files and the history store over it (folder and clock are arguments).
 //! * `rules`: which screen a file name belongs to.
 //! * `policy`: what to do with a change when its screen has moved on.
+//! * `prelude_cache`: the signed compiled copies of screens on disk, and the index a start reads them by.
 //! * `waiting`: the changes of a folder that wait, are applied again or have failed.
 
 pub mod decoders;
@@ -16,6 +17,7 @@ pub mod edit;
 pub mod history;
 pub mod merge;
 pub mod policy;
+pub mod prelude_cache;
 pub mod record;
 pub mod rules;
 pub mod signing;

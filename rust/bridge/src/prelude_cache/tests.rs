@@ -1,0 +1,130 @@
+use super::*;
+use crate::{DONE, REFUSED, free};
+use std::{fs, path::PathBuf};
+
+struct Root(PathBuf);
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn root(name: &str) -> Root {
+    let name = format!("prelude-border-{}-{name}", std::process::id());
+    Root(std::env::temp_dir().join(name))
+}
+
+fn request(root: &Root, more: &str) -> String {
+    let own = json::printed(&Value::string(root.0.to_str().unwrap()));
+    format!(r#"{{"v":3,"trust":2,"sensitive":false,"own":{{"path":{own},"abi":"abi-1"}}{more}}}"#)
+}
+
+fn taken(answer: LoomBridgeAnswer) -> Vec<u8> {
+    assert_eq!(answer.state, DONE);
+    let bytes = with(answer.id, |bytes: &Vec<u8>| bytes.clone()).unwrap();
+    assert!(free(answer.id));
+    bytes
+}
+
+fn is_refused(answer: LoomBridgeAnswer) -> bool {
+    (answer.id, answer.state) == (0, REFUSED)
+}
+
+#[test]
+fn a_cache_opens_only_with_a_key_of_the_right_length() {
+    let root = root("keys");
+    let request = request(&root, "");
+    for length in [0, 1, 31, 33, 64] {
+        let opening = open(0, request.as_bytes(), &vec![7; length], &[]);
+        assert!(
+            is_refused(opening.cache) && is_refused(opening.table),
+            "{length}"
+        );
+    }
+    assert!(is_refused(
+        open(0, request.as_bytes(), &[7; 32], &[0; 32]).cache
+    ));
+    let bundled =
+        br#"{"v":3,"trust":2,"sensitive":false,"bundled":{"path":"/pages","abi":"bundled 1"}}"#;
+    assert!(is_refused(open(0, bundled, &[], &[0; 31]).cache));
+    for (request, own_key, bundled_key) in [
+        (request.as_bytes(), &[7; 32][..], &[][..]),
+        (bundled, &[], &[0; 32]),
+        (br#"{"v":3,"trust":2,"sensitive":true}"#, &[], &[]),
+    ] {
+        let opening = open(0, request, own_key, bundled_key);
+        assert_eq!(opening.cache.state, DONE);
+        assert!(is_refused(opening.table));
+        assert!(free(opening.cache.id));
+    }
+}
+
+#[test]
+fn a_copy_crosses_the_border_and_a_broken_one_is_removed() {
+    let root = root("copies");
+    let cache = open(0, request(&root, "").as_bytes(), &[7; 32], &[])
+        .cache
+        .id;
+    let memory = br#"{"id":"a","modules":{"row.loom":"h"},"entry":["memory","","k"]}"#;
+    let document = [0, 255, 10, 34];
+    assert!(store(cache, memory, &document));
+    let told = taken(read(cache, "a", "k", false));
+    let expected = r#"{"entry":["file","","k"],"modules":{"row.loom":"h"}}"#;
+    assert_eq!(String::from_utf8(told).unwrap(), expected);
+    assert_eq!(taken(read(cache, "a", "k", true)), document);
+    for broken in [
+        "",
+        "{}",
+        r#"{"id":"a","entry":["memory","","k"]}"#,
+        r#"{"id":"a","modules":{},"entry":[]}"#,
+    ] {
+        assert!(!store(cache, broken.as_bytes(), &document));
+    }
+    assert!(root.0.join("k.loomc").exists());
+    assert!(!store(cache, br#"{"broken":"k"}"#, &[]));
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+    assert!(is_refused(read(cache, "a", "k", false)));
+    assert!(is_refused(read(cache, "a", "k", true)));
+    assert!(free(cache));
+    assert!(is_refused(read(cache, "a", "k", false)));
+    assert!(!store(cache, memory, &document));
+}
+
+#[test]
+fn a_settled_table_is_restored_when_the_cache_opens_again() {
+    let root = root("tables");
+    let cache = open(0, request(&root, "").as_bytes(), &[7; 32], &[])
+        .cache
+        .id;
+    for key in ["k", "stashed", "gone"] {
+        let copy = format!(r#"{{"id":"a","modules":{{}},"entry":["memory","","{key}"]}}"#);
+        assert!(store(cache, copy.as_bytes(), b"compiled"));
+    }
+    let table = |more: &str| {
+        format!(
+            r#"{{"prelude":"p","components":"/skins/a","entries":{{"a":["file","s","k"],"b":["memory","","stashed"]}},"ineligible":["c"],"skin":true{more}}}"#
+        )
+    };
+    assert!(settle(cache, table("").as_bytes()));
+    assert!(root.0.join("gone.loomc").exists());
+    assert!(settle(cache, table(r#","older":[["gone"]]"#).as_bytes()));
+    assert!(root.0.join("gone.loomc").exists());
+    assert!(settle(cache, table(r#","older":[]"#).as_bytes()));
+    assert!(!root.0.join("gone.loomc").exists());
+    assert!(root.0.join("k.loomc").exists() && root.0.join("stashed.loomc").exists());
+    for broken in ["{}", r#"{"prelude":"p"}"#] {
+        assert!(!settle(cache, broken.as_bytes()));
+    }
+
+    let index = r#","index":{"prelude":"p","components":"/skins/a","stale":false}"#;
+    let opening = open(cache, request(&root, index).as_bytes(), &[7; 32], &[]);
+    let expected = r#"{"entries":{"a":["file","s","k"]},"ineligible":["c"]}"#;
+    assert_eq!(String::from_utf8(taken(opening.table)).unwrap(), expected);
+    let other = request(&root, &index.replace("\"p\"", "\"q\""));
+    let missing = open(0, other.as_bytes(), &[7; 32], &[]);
+    assert!(is_refused(missing.table));
+    for id in [cache, opening.cache.id, missing.cache.id] {
+        assert!(free(id));
+    }
+}

@@ -1,0 +1,196 @@
+use crate::{LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
+use loom_compiler::{
+    Record, Value,
+    changes::{
+        prelude_cache::{Build, Entry, Folder, PreludeCache, StoredCopy, Table, texts},
+        record::object,
+    },
+    json,
+};
+use std::collections::BTreeSet;
+
+const NODE_LIMIT: usize = 1 << 20;
+const DEPTH_LIMIT: usize = 8;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LoomPreludeCacheOpening {
+    pub cache: LoomBridgeAnswer,
+    pub table: LoomBridgeAnswer,
+}
+
+impl LoomPreludeCacheOpening {
+    pub const fn without_cache(answer: LoomBridgeAnswer) -> Self {
+        Self {
+            cache: answer,
+            table: answer,
+        }
+    }
+}
+
+pub fn open(
+    previous: u64,
+    request: &[u8],
+    own_key: &[u8],
+    bundled_key: &[u8],
+) -> LoomPreludeCacheOpening {
+    let Some((cache, table)) = opened(previous, request, own_key, bundled_key) else {
+        return LoomPreludeCacheOpening::without_cache(REFUSED_ANSWER);
+    };
+    LoomPreludeCacheOpening {
+        cache: keep(|_| 0, || Some(cache)),
+        table: table.map_or(REFUSED_ANSWER, |table| {
+            let entries = table.entries.iter();
+            let entries = entries.map(|(id, entry)| (id.as_str(), entry.value()));
+            let ineligible = table.ineligible.iter().map(|id| Value::string(id));
+            answer(object(vec![
+                ("entries", Value::Record(object(entries.collect()))),
+                ("ineligible", Value::list(ineligible.collect())),
+            ]))
+        }),
+    }
+}
+
+fn opened(
+    previous: u64,
+    request: &[u8],
+    own_key: &[u8],
+    bundled_key: &[u8],
+) -> Option<(PreludeCache, Option<Table>)> {
+    let request = record(request)?;
+    let build = Build {
+        version: whole(&request, "v")?,
+        trust: whole(&request, "trust")?,
+        refuses_sensitive: flag(&request, "sensitive")?,
+    };
+    let own = folder(&request, "own", own_key)?;
+    let bundled = folder(&request, "bundled", bundled_key)?;
+    let previous = find::<PreludeCache>(previous);
+    let cache = PreludeCache::new(build, own, bundled, previous.as_deref());
+    let table = match request.get("index") {
+        Some(index) => {
+            let index = index.as_record()?;
+            let (prelude, components) = (text(index, "prelude")?, text(index, "components")?);
+            cache.restore(prelude, components, flag(index, "stale")?)
+        }
+        None => None,
+    };
+    Some((cache, table))
+}
+
+pub fn read(cache: u64, id: &str, key: &str, with_document: bool) -> LoomBridgeAnswer {
+    with(cache, |cache: &PreludeCache| {
+        if with_document {
+            return bytes(|| cache.document(id, key));
+        }
+        cache.load(id, key).map_or(REFUSED_ANSWER, |copy| {
+            let modules = copy.modules.iter();
+            let modules = modules.map(|(path, hash)| (path.as_str(), Value::string(hash)));
+            answer(object(vec![
+                ("entry", copy.entry.value()),
+                ("modules", Value::Record(object(modules.collect()))),
+            ]))
+        })
+    })
+    .unwrap_or(REFUSED_ANSWER)
+}
+
+pub fn store(cache: u64, request: &[u8], document: &[u8]) -> bool {
+    let Some(request) = record(request) else {
+        return false;
+    };
+    with(cache, |cache: &PreludeCache| {
+        let Some(entry) = request.get("entry") else {
+            text(&request, "broken").inspect(|key| cache.discard(key));
+            return false;
+        };
+        let (Some(entry), Some(modules), Some(id)) = (
+            Entry::from_value(entry),
+            request.get("modules").and_then(texts),
+            text(&request, "id"),
+        ) else {
+            return false;
+        };
+        cache.store(id, &StoredCopy { entry, modules }, document)
+    })
+    .unwrap_or(false)
+}
+
+pub fn settle(cache: u64, request: &[u8]) -> bool {
+    let Some((table, older, is_skin)) = record(request).and_then(|request| settled(&request))
+    else {
+        return false;
+    };
+    with(cache, |cache: &PreludeCache| {
+        if let Some(older) = older {
+            cache.clean(&table, older, is_skin);
+        }
+        cache.store_index(&table)
+    })
+    .unwrap_or(false)
+}
+
+fn settled(request: &Record) -> Option<(Table, Option<Vec<BTreeSet<String>>>, bool)> {
+    let entries = request.get("entries")?.as_record()?.iter();
+    let table = Table {
+        prelude: text(request, "prelude")?.into(),
+        components: text(request, "components")?.into(),
+        entries: entries
+            .map(|(id, entry)| Some((id.to_string(), Entry::from_value(entry)?)))
+            .collect::<Option<_>>()?,
+        ineligible: keys(request.get("ineligible")?)?,
+    };
+    let older = match request.get("older") {
+        Some(older) => Some(older.as_list()?.iter().map(keys).collect::<Option<_>>()?),
+        None => None,
+    };
+    Some((table, older, flag(request, "skin")?))
+}
+
+fn answer(record: Record) -> LoomBridgeAnswer {
+    bytes(|| Some(json::printed(&Value::Record(record)).into_bytes()))
+}
+
+fn record(input: &[u8]) -> Option<Record> {
+    json::read(input, NODE_LIMIT, DEPTH_LIMIT, true)?
+        .as_record()
+        .cloned()
+}
+
+fn folder(request: &Record, name: &str, key: &[u8]) -> Option<Option<Folder>> {
+    let Some(folder) = request.get(name) else {
+        return key.is_empty().then_some(None);
+    };
+    let folder = folder.as_record()?;
+    Some(Some(Folder {
+        path: text(folder, "path")?.into(),
+        abi: text(folder, "abi")?.into(),
+        key: key.try_into().ok()?,
+    }))
+}
+
+fn text<'a>(request: &'a Record, name: &str) -> Option<&'a str> {
+    request.get(name)?.as_str()
+}
+
+fn whole(request: &Record, name: &str) -> Option<i64> {
+    match request.get(name)? {
+        Value::Int(number) => Some(*number),
+        _ => None,
+    }
+}
+
+fn flag(request: &Record, name: &str) -> Option<bool> {
+    match request.get(name)? {
+        Value::Bool(flag) => Some(*flag),
+        _ => None,
+    }
+}
+
+fn keys(value: &Value) -> Option<BTreeSet<String>> {
+    let keys = value.as_list()?.iter();
+    keys.map(|key| key.as_str().map(str::to_owned)).collect()
+}
+
+#[cfg(test)]
+mod tests;

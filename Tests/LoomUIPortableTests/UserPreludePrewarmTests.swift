@@ -8,8 +8,16 @@ extension UserPreludeTests {
     func cacheFile(of id: String, signer: LoomOverrideSigner? = nil) throws -> URL? {
         let signer = signer ?? LoomOverrideSigner { [key] in key }
         return try FileManager.default.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil).first {
-            $0.pathExtension == "loomc" && LoomUserPrelude.readHeader($0, signer: signer)?["id"] as? String == id
+            guard $0.pathExtension == "loomc" else { return false }
+            let copy = try readCopy($0), sidecar = try Data(contentsOf: LoomScreenResolver.signatureURL($0))
+            return signer.verify(fileName: $0.lastPathComponent, data: copy.json, sidecar: sidecar) == .signed && copy.header["id"] as? String == id
         }
+    }
+
+    func readCopy(_ url: URL) throws -> (header: [String: Any], json: Data, body: Data) {
+        let data = try Data(contentsOf: url), end = 4 + data.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        let json = data.subdata(in: 4..<end)
+        return (try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any]), json, data.subdata(in: end..<data.count))
     }
 
     func testACachedWarmReadsOnlyHeadersAndTheFirstOpenVerifiesTheBody() throws {
@@ -35,11 +43,11 @@ extension UserPreludeTests {
         try writeComponents("let pageInset = 40")
         _ = install(LoomUserPrelude())
         guard let url = try cacheFile(of: "settings.main") else { return XCTFail("no cached copy") }
-        var (header, body) = try XCTUnwrap(LoomUserPrelude.readCache(url, signer: LoomOverrideSigner { [key] in key }))
+        var (header, _, body) = try readCopy(url)
         header["failure"] = "forged"
         header["modules"] = ["/dev/zero": "0"]
         let json = try JSONSerialization.data(withJSONObject: header, options: [.sortedKeys])
-        try (LoomUserPrelude.lengthPrefix(json.count) + json + body).write(to: url)
+        try (Data((0..<4).map { UInt8(json.count >> (24 - 8 * $0) & 0xff) }) + json + body).write(to: url)
         let compiles = counter.counts.background
         let (store, resolver) = try installed(components: nil)
         XCTAssertEqual(store.status(id: "settings.main"), .applied)

@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -52,10 +51,7 @@ extension LoomUserPrelude {
     public static let sourcesUnavailableReason = "the screen sources aren't available yet"
     public static let noSourceReason = "this screen has no source to compile"
     public static let missingReason = "the compiled copy is missing or was changed, so it is compiling again"
-    public static let cacheExtension = "loomc"
     static let cacheVersion = 3
-    static let maxCacheBytes = loom_prelude_cache_limits().file
-    static let maxHeaderBytes = loom_prelude_cache_limits().header
 
     enum Compiled: Equatable {
         case memory(Data)
@@ -75,6 +71,16 @@ extension LoomUserPrelude {
         let servedKey: String
         let key: String
         let compiled: Compiled
+    }
+
+    struct StoredCopy: Decodable {
+        let entry: [String]
+        let modules: [String: String]
+    }
+
+    struct StoredTable: Decodable {
+        let entries: [String: [String]]
+        let ineligible: Set<String>
     }
 
     struct Table {
@@ -183,23 +189,6 @@ extension LoomUserPrelude {
         guard entry.servedKey == servedKey() else { return .waiting(Self.changedReason) }
         if case let .failure(reason) = entry.compiled { return .fallback(reason) }
         return .applied
-    }
-
-    static func describes(_ header: [String: Any], id: String, key: String) -> Bool {
-        header["v"] as? Int == cacheVersion && header["id"] as? String == id && header["key"] as? String == key
-    }
-
-    static func lengthPrefix(_ length: Int) -> Data {
-        Data([UInt8((length >> 24) & 0xff), UInt8((length >> 16) & 0xff), UInt8((length >> 8) & 0xff), UInt8(length & 0xff)])
-    }
-
-    static func hasBody(_ header: [String: Any]) -> Bool {
-        header["failure"] == nil && header["unchanged"] == nil
-    }
-
-    static func headerLength(_ prefix: Data, fileSize: Int) -> Int? {
-        let length = loom_prelude_header(Array(prefix), prefix.count, fileSize)
-        return length == 0 ? nil : length
     }
 
     struct Analyses {

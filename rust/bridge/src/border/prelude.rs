@@ -1,4 +1,9 @@
-use super::{guard, lend};
+use super::{guard, lend, lend_short};
+use crate::{
+    FAILED_ANSWER, LoomBridgeAnswer, REFUSED_ANSWER,
+    prelude_cache::{self, LoomPreludeCacheOpening},
+};
+use std::str::from_utf8;
 
 #[derive(Debug, Default, PartialEq)]
 #[repr(C)]
@@ -48,52 +53,93 @@ fn retention(
     plan
 }
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct CacheLimits {
-    file: usize,
-    header: usize,
-}
-
-const LIMITS: CacheLimits = CacheLimits {
-    file: 16 << 20,
-    header: 256 << 10,
-};
-
-fn payload_size(header: usize, body: usize) -> Option<usize> {
-    if !(1..=LIMITS.header).contains(&header) {
-        return None;
-    }
-    body.checked_add(header + 4)
-        .filter(|&size| size <= LIMITS.file)
-}
-
-fn header_size(prefix: &[u8], file: isize) -> Option<usize> {
-    let length = u32::from_be_bytes(prefix.try_into().ok()?) as usize;
-    let size = payload_size(length, 0)?;
-    (size <= usize::try_from(file).ok()?).then_some(length)
-}
-
-fn suffix_length(name: &[u8], extension: &[u8]) -> Option<usize> {
-    let base = name.strip_suffix(b".sig").unwrap_or(name);
-    let key = base.strip_suffix(extension)?.strip_suffix(b".")?;
-    Some(name.len() - key.len())
-}
-
 control_calls! {
-    fn loom_prelude_suffix(name:*const u8, count:usize, extension:*const u8, length:usize) -> usize = 0,
-        lend(name, count, |name| lend(extension, length, |extension| suffix_length(name?, extension?))).unwrap_or(0);
-    fn loom_prelude_cache_limits() -> CacheLimits = LIMITS, LIMITS;
-    fn loom_prelude_payload(header:usize, body:usize) -> usize = 0,
-        payload_size(header, body).unwrap_or(0);
-    fn loom_prelude_header(prefix:*const u8, count:usize, file:isize) -> usize = 0,
-        lend(prefix, count, |bytes| header_size(bytes?, file)).unwrap_or(0);
     fn loom_prelude_retain(costs:*const i64, count:usize, previous:isize, cost:i64, max_count:isize, max_cost:i64, evicting:bool) -> Retention = Retention::default(),
         lend(costs, count, |values| match values {
             Some(values) => retention(values, previous, cost, max_count, max_cost, evicting),
             None if count == 0 => retention(&[], previous, cost, max_count, max_cost, evicting),
             None => Retention::default(),
         });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_prelude_cache_open(
+    previous: u64,
+    request: *const u8,
+    length: usize,
+    own_key: *const u8,
+    own_length: usize,
+    bundled_key: *const u8,
+    bundled_length: usize,
+) -> LoomPreludeCacheOpening {
+    guard(
+        LoomPreludeCacheOpening::without_cache(FAILED_ANSWER),
+        || {
+            lend_short(request, length, |request| {
+                lend_short(own_key, own_length, |own_key| {
+                    lend_short(bundled_key, bundled_length, |bundled_key| {
+                        let (Some(request), Some(own_key), Some(bundled_key)) =
+                            (request, own_key, bundled_key)
+                        else {
+                            return LoomPreludeCacheOpening::without_cache(REFUSED_ANSWER);
+                        };
+                        prelude_cache::open(previous, request, own_key, bundled_key)
+                    })
+                })
+            })
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_prelude_cache_read(
+    cache: u64,
+    id: *const u8,
+    id_length: usize,
+    key: *const u8,
+    key_length: usize,
+    with_document: bool,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend_short(id, id_length, |id| {
+            lend_short(key, key_length, |key| {
+                let text = |bytes: Option<_>| bytes.and_then(|bytes| from_utf8(bytes).ok());
+                let (Some(id), Some(key)) = (text(id), text(key)) else {
+                    return REFUSED_ANSWER;
+                };
+                prelude_cache::read(cache, id, key, with_document)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_prelude_cache_store(
+    cache: u64,
+    request: *const u8,
+    length: usize,
+    document: *const u8,
+    document_length: usize,
+) -> bool {
+    guard(false, || {
+        lend_short(request, length, |request| {
+            lend_short(document, document_length, |document| {
+                let (Some(request), Some(document)) = (request, document) else {
+                    return false;
+                };
+                prelude_cache::store(cache, request, document)
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_prelude_cache_settle(cache: u64, request: *const u8, length: usize) -> bool {
+    guard(false, || {
+        lend_short(request, length, |request| {
+            request.is_some_and(|request| prelude_cache::settle(cache, request))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -138,51 +184,5 @@ mod tests {
         );
         assert!(loom_prelude_retain(std::ptr::null(), 0, -1, 1, 1, 1, false).retain);
         assert!(!loom_prelude_retain(std::ptr::null(), 1, -1, 1, 1, 1, false).retain);
-    }
-
-    #[test]
-    fn an_exact_fit_includes_the_length_prefix() {
-        assert_eq!(payload_size(2, LIMITS.file - 6), Some(LIMITS.file));
-        assert_eq!(payload_size(2, LIMITS.file - 5), None);
-        assert_eq!(payload_size(2, usize::MAX), None);
-        assert_eq!(payload_size(0, 0), None);
-        assert_eq!(payload_size(usize::MAX, 0), None);
-        assert_eq!(payload_size(LIMITS.header, 0), Some(4 + LIMITS.header));
-        assert_eq!(payload_size(LIMITS.header + 1, 0), None);
-    }
-
-    #[test]
-    fn a_header_is_a_bounded_big_endian_length_inside_the_file() {
-        let prefix = [0, 1, 2, 3];
-        assert_eq!(header_size(&prefix, 66055), Some(66051));
-        assert_eq!(header_size(&prefix, 66054), None);
-        assert_eq!(header_size(&prefix[..3], 66055), None);
-        assert_eq!(header_size(&[0; 5], 1024), None);
-        assert_eq!(header_size(&[0; 4], 1024), None);
-        assert_eq!(header_size(&[0, 4, 0, 0], 1 << 20), Some(LIMITS.header));
-        assert_eq!(header_size(&[0, 4, 0, 1], 1 << 20), None);
-        assert_eq!(header_size(&[255; 4], isize::MAX), None);
-        assert_eq!(header_size(&prefix, isize::MIN), None);
-    }
-
-    #[test]
-    fn only_a_cache_file_or_its_sidecar_identifies_a_copy() {
-        let suffix = |name: &str| suffix_length(name.as_bytes(), b"loomc");
-        assert_eq!(suffix("0af.loomc"), Some(6));
-        assert_eq!(suffix(".loomc"), Some(6));
-        assert_eq!(suffix("0af.loomc.sig"), Some(10));
-        assert_eq!(suffix("a.b.loomc.loomc.sig"), Some(10));
-        for name in [
-            "launch.index",
-            "launch.index.sig",
-            "0af.sig",
-            "0af.loomc.tmp",
-            "loomc",
-            ".DS_Store",
-            "x.loomc.sig.sig",
-            "a.loomc\0",
-        ] {
-            assert_eq!(suffix(name), None);
-        }
     }
 }

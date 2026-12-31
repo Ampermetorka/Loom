@@ -248,6 +248,7 @@ mod tests {
     }
 }
 
+mod prelude_cache;
 mod picture;
 pub use picture::with_decoded_picture;
 

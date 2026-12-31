@@ -56,7 +56,7 @@ extension UserPreludeTests {
         XCTAssertFalse(relaunch(signer: LoomOverrideSigner { Data(repeating: 9, count: 32) }).0.isPrimed, "an index signed with another key is ignored")
         XCTAssertTrue(relaunch().0.isPrimed)
 
-        let index = cacheDirectory.appendingPathComponent(LoomUserPrelude.launchIndexName)
+        let index = cacheDirectory.appendingPathComponent("launch.index")
         var bytes = try Data(contentsOf: index)
         bytes[bytes.count - 2] ^= 1
         try bytes.write(to: index)
