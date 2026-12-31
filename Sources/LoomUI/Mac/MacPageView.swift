@@ -65,7 +65,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var focusWatch: NSKeyValueObservation?
     private let releasedNatives = NSHashTable<Element>.weakObjects()
     private var tracking: [NSTrackingArea] = [], hovers = false
-    private var reducedMotion = false
+    private var reducedMotion = false, owesAppearance = false
     private lazy var frameClock = LoomFrameClock(view: self)
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
@@ -582,7 +582,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return values
     }
 
-    private func present(appearance: Bool = false) {
+    private func present(appearance changed: Bool = false) {
+        owesAppearance = owesAppearance || changed
         guard let handle = session.handle, page?.closed == false else { return }
         if bounds.isEmpty {
             if session.hasPendingChanges { session.deferFlushForRust(); onUpdate?(LoomMetrics()) }
@@ -603,8 +604,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         session.deferFlushForRust()
         if tokens.isStale(in: session) { dress(base) }
         var theme = base
+        let appearance = owesAppearance
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil, pins: pins?.prepare())
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
+        owesAppearance = false
         if let provider = theme.wallpaperProvider, session.document.uses(.gradient), handle.observe([.string("needsWallpaper")])?.firstFlag == true {
             let wallpaper = provider()
             (theme.wallpaper, theme.wallpaperPhase, theme.wallpaperProvider) = (wallpaper.mode, wallpaper.phase, nil)

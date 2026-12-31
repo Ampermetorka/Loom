@@ -98,6 +98,24 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testAPageThatGetsItsSizeLaterDrawsInTheColorsOfItsTheme() throws {
+        let document = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
+        var theme = LoomTheme.dark
+        theme.colors["accent"] = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        let frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        var pictures: [Data] = []
+        for first in [frame, .zero] {
+            let app = LoomApplicationPage(id: "late", document: document, context: context(theme, "late"), initialState: [:], frame: first, trust: .app)
+            defer { app.page?.close() }
+            app.startSources()
+            app.update(context: context(theme, "late"), themeOnly: true)
+            app.platformView.frame = frame
+            pictures.append(try pixels(app))
+        }
+        XCTAssertEqual(pictures[0], pictures[1])
+    }
+
+    @available(macOS 14.0, *)
     func testAnInsetFromAnUpdateIsShownAndTheFirstRowsOpenWithoutAMove() throws {
         let document = try LoomCompiler.compile("""
             state ready = false
