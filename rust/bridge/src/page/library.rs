@@ -439,9 +439,15 @@ impl Library {
     pub(super) fn environment(
         self: &std::sync::Arc<Self>,
     ) -> loom_runtime::environment::Environment<'static> {
-        let environment = loom_runtime::environment::Environment::default()
-            .with_table()
-            .with_library_host(self.clone());
+        self.onto(loom_runtime::environment::Environment::default().with_table())
+    }
+
+    /// `environment` with what the page's host answers: translations, formats and the locale.
+    pub(super) fn onto<'a>(
+        self: &std::sync::Arc<Self>,
+        environment: loom_runtime::environment::Environment<'a>,
+    ) -> loom_runtime::environment::Environment<'a> {
+        let environment = environment.with_library_host(self.clone());
         if let Some(asker) = self.asker {
             let environment = environment.with_owned_fact_host(HOSTED_OPS, self.clone());
             if self.lookup {

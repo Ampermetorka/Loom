@@ -66,9 +66,11 @@ mod matching;
 #[cfg(feature = "language-server")]
 use loom_tools::find as matching;
 
-#[cfg(all(test, feature = "language-server"))]
+#[cfg(all(test, feature = "page-tests"))]
 #[path = "../../tools/tests/support/mod.rs"]
 mod support;
+#[cfg(feature = "page-tests")]
+mod runs;
 
 fn table(
     request: &loom_compiler::Value,
@@ -217,7 +219,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             }
         } else {
             std::thread::scope(|scope| {
-                std::thread::Builder::new()
+                // The runner's questions to the host's page are answered here, on the caller's thread.
+                #[cfg(feature = "page-tests")]
+                let (questions, asked) = std::sync::mpsc::channel::<runs::Question>();
+                let worker = std::thread::Builder::new()
                     .stack_size(16 << 20)
                     .spawn_scoped(scope, move || {
                         use loom_compiler::language::Fields;
@@ -251,14 +256,20 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         if request.string("operation") == Some("matches") {
                             return Some(matches(&request));
                         }
+                        #[cfg(feature = "page-tests")]
+                        if let Some(result) = runs::call(&request, &questions) {
+                            return Some(result);
+                        }
                         #[cfg(feature = "language-server")]
                         return Some(hosted::call(&request, input));
                         #[cfg(not(feature = "language-server"))]
                         None
                     })
-                    .ok()?
-                    .join()
-                    .ok()?
+                    .ok()?;
+                // Ends when the runner has dropped its end of the channel.
+                #[cfg(feature = "page-tests")]
+                asked.into_iter().for_each(runs::Question::answer);
+                worker.join().ok()?
             })?
         };
         let (status, body) = match result {
@@ -274,19 +285,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 
 #[cfg(feature = "language-server")]
 mod hosted {
-    use loom_compiler::{
-        Prelude, ThemeVocabulary, Value, command,
-        libraries::{Libraries, Library},
-    };
-    use loom_tools::{
-        check::Environment,
-        protocol::{Fields, encode, object},
-    };
+    use super::runs::{environment, field};
+    use loom_compiler::{ThemeVocabulary, Value, command};
+    use loom_tools::protocol::{Fields, encode, object};
     use std::path::Path;
-
-    fn field<'a>(request: &'a Value, key: &str) -> Result<&'a str, String> {
-        request.string(key).ok_or_else(|| format!("missing {key}"))
-    }
 
     fn words(request: &Value, key: &str) -> Result<Vec<String>, String> {
         request
@@ -300,40 +302,6 @@ mod hosted {
                     .ok_or_else(|| format!("invalid {key}"))
             })
             .collect()
-    }
-
-    fn environment(request: &Value) -> Result<Environment, String> {
-        let mut env = Environment::default();
-        if let Some(libraries) = request.field("libraries").as_list() {
-            env.libraries = Libraries::default();
-            for raw in libraries {
-                env.libraries.declare(Library::from_json(&encode(raw))?);
-            }
-        }
-        if let Some(modules) = request.field("modules").as_record() {
-            for (id, text) in modules.iter() {
-                env.modules.insert(
-                    id.to_string(),
-                    text.as_str().ok_or("invalid module")?.to_owned(),
-                );
-            }
-        }
-        if let Some(source) = request.string("prelude") {
-            env.prelude = Some(Prelude::parse(source).map_err(|e| e.to_string())?);
-        }
-        env.trust = match request.string("trust").unwrap_or("app") {
-            "app" => loom_compiler::Trust::App,
-            "user" => loom_compiler::Trust::User,
-            "untrusted" => loom_compiler::Trust::Untrusted,
-            _ => return Err("invalid trust".into()),
-        };
-        if request.contains("strings") {
-            env.strings.extend(super::table(request)?);
-        }
-        if let Some(directory) = request.string("themes") {
-            env.themes = loom_tools::theme_export::themes(Path::new(directory)).into();
-        }
-        Ok(env)
     }
 
     fn check_files(request: &Value, folder: &Path) -> Result<Vec<std::path::PathBuf>, String> {

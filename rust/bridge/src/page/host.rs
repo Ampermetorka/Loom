@@ -42,7 +42,7 @@ pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
 const IMAGE_DIMENSIONS: u32 = 13;
 const SYMBOL_LOOKUP: u32 = 15;
-pub(super) const LOCALE_FIELDS: u32 = 16;
+pub(crate) const LOCALE_FIELDS: u32 = 16;
 pub(super) const SPOILER_HIT: u32 = 17;
 pub(super) const GLASS_WAVES: u32 = 18;
 pub(super) const TEXT_HIT: u32 = 19;
@@ -1110,6 +1110,10 @@ pub(crate) mod tests {
 
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicUsize = AtomicUsize::new(0);
+    /// What host 21 was asked to run besides `shop.price`.
+    pub(crate) static OTHER_ASKS: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+    /// The threads that host 21 was asked on for `shop.price`, a function it wrote itself.
+    pub(crate) static PRICED_ON: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
 
     pub(crate) extern "C" fn native(host: u64, kind: u32, request: u64, length: usize) {
         let question = crate::find::<Vec<u8>>(request).unwrap();
@@ -1136,6 +1140,46 @@ pub(crate) mod tests {
         }
         if kind == TRANSLATION && host == 17 {
             assert!(answer(request, Some(b"word")));
+            return;
+        }
+        // Host 21 also speaks its own language and writes its numbers with a comma.
+        if kind == TRANSLATION && host == 21 {
+            if question.as_slice() == b"greeting" {
+                assert!(answer(request, Some(b"Saved")));
+            }
+            return;
+        }
+        if kind == LOCALE_FIELDS && host == 21 {
+            let text = |text: &str| {
+                let mut value = vec![5];
+                value.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+                value.extend(text.as_bytes());
+                value
+            };
+            let number = [&[3u8][..], &1i64.to_le_bytes()].concat();
+            let fields = match question.first() {
+                Some(7) => vec![text("."), text(","), text(" ")],
+                Some(16) => vec![number; 6],
+                _ => return,
+            };
+            w.byte(6).unwrap();
+            w.count(fields.len()).unwrap();
+            for field in fields {
+                w.put(&field).unwrap();
+            }
+            assert!(answer(request, Some(&w.0)));
+            return;
+        }
+        if kind == FUNCTION && host == 21 {
+            if !question.windows(10).any(|at| at == b"shop.price") {
+                OTHER_ASKS.lock().unwrap().push(question.to_vec());
+            }
+            if question.windows(10).any(|at| at == b"shop.price") {
+                PRICED_ON.lock().unwrap().push(std::thread::current().id());
+                w.byte(5).unwrap();
+                w.string("$7").unwrap();
+                assert!(answer(request, Some(&w.0)));
+            }
             return;
         }
         if kind == FUNCTION && host == 3 {
@@ -1178,7 +1222,7 @@ pub(crate) mod tests {
         assert!(answer(request, Some(&w.0)));
     }
 
-    fn opening() -> Vec<u8> { opening_flags(0) }
+    pub(crate) fn opening() -> Vec<u8> { opening_flags(0) }
 
     fn opening_flags(flags: i64) -> Vec<u8> { opening_mode(flags, false) }
 

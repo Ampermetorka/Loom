@@ -197,6 +197,7 @@ pub(super) struct Screen<'a> {
     functions: &'a super::Functions,
     strings: Vec<(&'a str, &'a str)>,
     translations: &'a Arc<Translations>,
+    system: Option<&'a crate::check::System>,
     pub viewport: Viewport<'a>,
     pub doc: &'a Document,
     pub runtime: Session<'a>,
@@ -205,6 +206,8 @@ pub(super) struct Screen<'a> {
     record_calls: bool,
     record_app_actions: bool,
     pub(super) skipped_actions: Vec<String>,
+    /// The async functions and sources that were asked with no mock, so the page got nothing.
+    pub(super) unanswered: Vec<String>,
     pub(super) emitted_events: Vec<(String, Vec<Value>)>,
     scenario: &'a Scenario,
     mocks: &'a Mocks<'a>,
@@ -226,6 +229,16 @@ pub(super) struct Screen<'a> {
 
 /// Called at the points where a window would redraw: once the page is open and after every mocked reply.
 pub(super) type Observer = Rc<dyn Fn(&mut Screen<'_>) -> Result<(), String>>;
+
+/// Notes a function that had no answer. The standard libraries are the runner's own to answer.
+fn unanswered(names: &mut Vec<String>, name: &str) {
+    let standard = [FunctionKind::Source, FunctionKind::Async]
+        .into_iter()
+        .any(|kind| standard_libraries().function_of_kind(name, kind).is_some());
+    if !standard && !names.iter().any(|known| known == name) {
+        names.push(name.to_owned());
+    }
+}
 
 impl Screen<'_> {
     pub fn run<T>(
@@ -324,6 +337,8 @@ impl Screen<'_> {
                 || name.starts_with("motion.")
             {
                 continue;
+            } else if p.host_functions.is_some() {
+                None
             } else {
                 values.push(&Value::Null);
                 Some(values.len() - 1)
@@ -344,6 +359,7 @@ impl Screen<'_> {
                 host.text_queries(),
                 host.image_dimensions(),
                 dark,
+                p.host_functions.as_ref(),
             );
             let bindings = functions
                 .iter()
@@ -377,6 +393,10 @@ impl Screen<'_> {
                 .with_pure_host(&mocks)
                 .with_fact_host(&Formats::OPCODES, Formats::system().as_ref())
                 .with_library_host(Formats::system().clone());
+            let environment = match &p.system {
+                Some(system) => system(environment),
+                None => environment,
+            };
             let environment = if let Some(draws) = &symbols {
                 environment.with_symbols(draws)
             } else {
@@ -420,6 +440,7 @@ impl Screen<'_> {
                 functions: &p.functions,
                 strings,
                 translations: &p.translations,
+                system: p.system.as_ref(),
                 viewport: Viewport::new(doc, scenario, host, surface.scale, theme),
                 doc,
                 runtime,
@@ -429,6 +450,7 @@ impl Screen<'_> {
                     || scenario.actions.iter().any(|a| a.contains("expectCall")),
                 record_app_actions: surface.record_app_actions,
                 skipped_actions: vec![],
+                unanswered: vec![],
                 emitted_events: vec![],
                 scenario,
                 mocks: &mocks,
@@ -469,6 +491,15 @@ impl Screen<'_> {
                 screen.collect()?;
                 screen.events.clear();
                 screen.emitted_events.clear();
+            }
+            for source in doc.sources.iter() {
+                let slot = doc.state.get(source.slot as usize);
+                if !slot.is_some_and(|slot| scenario.state.contains_key(&*slot.name))
+                    && let Some(name) = doc.functions.get(source.function as usize)
+                    && !scenario.libraries.contains_key(&**name)
+                {
+                    unanswered(&mut screen.unanswered, name);
+                }
             }
             if simulate_mocks {
                 mocks.start()
@@ -961,6 +992,10 @@ impl Screen<'_> {
                 }
             } else if let Some(table) = script.and_then(|v| v.field("byArgument").as_record()) {
                 script = table.get(&args.first().map(Value::text).unwrap_or_default());
+            }
+            // A mock that holds nothing for these arguments is still a mock.
+            if target.is_some() && !self.scenario.libraries.contains_key(name) {
+                unanswered(&mut self.unanswered, name);
             }
             match target {
                 Some(Target::Source(slot, generation)) => {
@@ -1979,6 +2014,10 @@ impl Resolver for ScreenResolver<'_, '_> {
         let environment = Environment::new(&screen.strings, &[])
             .map_err(reason)?
             .with_translations(screen.translations.clone());
+        let environment = match screen.system {
+            Some(system) => system(environment),
+            None => environment,
+        };
         super::values::compute_in(code, environment)
     }
     fn document_function(&self, name: &str) -> bool {

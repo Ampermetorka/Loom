@@ -20,6 +20,10 @@ use std::{
 };
 
 use super::deliveries::Script;
+use crate::check::HostFunctions;
+
+/// Libraries the runtime answers itself unless a scenario mocks them.
+const SYSTEM: [&str; 4] = ["format.", "text.", "time.", "image.size"];
 
 fn answer(v: Input<'_>) -> Option<Input<'_>> {
     v.get("value").or_else(|| v.envelope().whole.then_some(v))
@@ -38,6 +42,7 @@ pub(super) struct Mocks<'a> {
     queries: Option<TextQueries>,
     dimensions: Option<ImageDimensions>,
     dark: bool,
+    functions: Option<&'a HostFunctions>,
     trace: Mutex<Trace>,
     playing: AtomicBool,
 }
@@ -48,6 +53,7 @@ impl<'a> Mocks<'a> {
         queries: Option<TextQueries>,
         dimensions: Option<ImageDimensions>,
         dark: bool,
+        functions: Option<&'a HostFunctions>,
     ) -> Self {
         Self {
             scripts: scripts.collect(),
@@ -55,6 +61,7 @@ impl<'a> Mocks<'a> {
             queries,
             dimensions,
             dark,
+            functions,
             trace: Mutex::default(),
             playing: AtomicBool::new(false),
         }
@@ -133,14 +140,27 @@ impl PureHost for Mocks<'_> {
         Ok(())
     }
 
+    fn packet(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Vec<u8>>> {
+        let Some(functions) = self.functions else { return Ok(None) };
+        // Without letters of the runner's own, a text is measured by the host that draws it.
+        let measures = self.letters.is_none() && loom_runtime::environment::asks_letters(name);
+        if self.scripts.contains_key(name) || (!measures && SYSTEM.iter().any(|library| name.starts_with(library))) {
+            return Ok(None);
+        }
+        let args = args
+            .iter()
+            .map(|&v| export(values, v).map_err(|_| Error::InvalidReference))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(functions(name, &args))
+    }
+
     fn reply(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Input<'_>>> {
         if name == "time.media" && !self.scripts.contains_key(name) {
             static ORIGIN: OnceLock<Instant> = OnceLock::new();
             let media = ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64();
             return Ok(Some(Input::Double(media)));
         }
-        let system = ["format.", "text.", "time.", "image.size"];
-        if system.iter().any(|library| name.starts_with(library)) && !self.scripts.contains_key(name)
+        if SYSTEM.iter().any(|library| name.starts_with(library)) && !self.scripts.contains_key(name)
         {
             return Ok(None);
         }

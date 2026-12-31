@@ -2623,6 +2623,27 @@ pub fn with_page_snapshot<T>(
     Some(work(live.page.snapshot().ok()?))
 }
 
+/// The text measurer of a page's host, for a runner of the same document.
+#[cfg(feature = "page-tests")]
+pub(crate) fn measurer(asker: host::Asker) -> Box<dyn loom_tools::runner::LayoutHost> {
+    Box::new(Measurements { hosted: Some(Hosted::new(asker, false)), ..Measurements::default() })
+}
+
+/// The translations, formats and locale of a page's host, put over the runner's own environment.
+#[cfg(feature = "page-tests")]
+pub(crate) fn system(asker: host::Asker) -> loom_tools::check::System {
+    let library = std::sync::Arc::new(library::Library::hosted(asker, true));
+    std::sync::Arc::new(move |environment| library.onto(environment))
+}
+
+/// The host callback of an open page, to put the runner's questions to it.
+#[cfg(feature = "page-tests")]
+pub(crate) fn asker(id: u64) -> Option<host::Asker> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    Some(guard.as_ref()?.metrics.hosted.as_ref()?.asker)
+}
+
 pub fn with_detached_page<T>(
     id: u64,
     work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,

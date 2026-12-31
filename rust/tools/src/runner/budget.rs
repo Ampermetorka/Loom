@@ -44,7 +44,10 @@ pub fn measure(
 ) -> Result<(Record, bool), String> {
     let scenarios = Scenarios::load(file)?;
     let scenario = scenarios.resolve(case)?;
-    let source = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let source = match &env.source {
+        Some(source) => source.clone(),
+        None => fs::read_to_string(file).map_err(|e| e.to_string())?,
+    };
     let page = compiled_with(file, &source, env, &env.libraries, false)?;
     let kind = page.document.meta.get("presentation");
     let kind = kind.and_then(Value::as_str).unwrap_or("screen").to_owned();

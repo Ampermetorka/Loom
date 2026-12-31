@@ -50,6 +50,14 @@ pub struct Test {
     scenario: Option<String>,
     line: u32,
     error: Option<String>,
+    /// Async functions and sources the test asked with no mock. They decide nothing.
+    unanswered: Vec<String>,
+}
+
+impl Test {
+    fn notes(&self) -> impl Iterator<Item = String> + '_ {
+        self.unanswered.iter().map(|name| format!("no answer given for `{name}`"))
+    }
 }
 
 pub struct Report(pub Vec<Test>);
@@ -64,6 +72,9 @@ impl Report {
         for test in &self.0 {
             if let Some(e) = &test.error {
                 lines.push(format!("{}:{} {}: {e}", test.file, test.line, test.name))
+            }
+            for note in test.notes() {
+                lines.push(format!("{}:{} {}: {note}", test.file, test.line, test.name))
             }
         }
         lines.join("\n")
@@ -85,6 +96,10 @@ impl Report {
                     }
                     if let Some(e) = &test.error {
                         r.set("error", Value::string(e))
+                    }
+                    if !test.unanswered.is_empty() {
+                        let notes = test.notes().map(|note| Value::string(&note)).collect();
+                        r.set("notes", Value::list(notes))
                     }
                 }
                 data
@@ -117,6 +132,9 @@ struct Prepared<'a> {
     fonts: Fonts,
     themes: Arc<[(String, Decoded)]>,
     journal: Option<std::rc::Rc<run::Log>>,
+    invoke: Option<Value>,
+    host_functions: Option<crate::check::HostFunctions>,
+    system: Option<crate::check::System>,
     simulate_mocks: bool,
     observer: Option<screen::Observer>,
 }
@@ -137,14 +155,22 @@ impl Prepared<'_> {
         let scenario = scenarios.resolve(test.scenario.as_deref().unwrap_or("default"))?;
         scenario.validate(&self.compiled, self.registry)?;
         Screen::run(self, scenario, |screen| {
-            for action in &scenario.actions {
-                screen.action(action)?
-            }
-            for step in steps {
-                test.line = step.line;
-                screen.command(step)?
-            }
-            Ok(())
+            let mut play = || {
+                if let Some(value) = &self.invoke {
+                    screen.start_with(value)?
+                }
+                for action in &scenario.actions {
+                    screen.action(action)?
+                }
+                for step in steps {
+                    test.line = step.line;
+                    screen.command(step)?
+                }
+                Ok(())
+            };
+            let result = play();
+            test.unanswered = screen.unanswered.clone();
+            result
         })
     }
 }
@@ -179,12 +205,16 @@ fn run_file<'a>(
                 scenario: selected.map(str::to_owned),
                 line: block.line,
                 error: Some(error.clone()),
+                unanswered: vec![],
             }));
             return Ok(());
         }
     };
     let env = runner.env;
-    let source = read(&screen)?;
+    let source = match &env.source {
+        Some(source) => source.clone(),
+        None => read(&screen)?,
+    };
     let text = source.trim_start_matches('\u{feff}');
     let libraries = registry(&screen, env).map_err(|e| (1, e))?;
     let registry = libraries.as_ref();
@@ -216,6 +246,7 @@ fn run_file<'a>(
                 line: e.line,
                 scenario: selected.map(str::to_owned),
                 error: Some(e.message),
+                unanswered: vec![],
             });
             return Ok(());
         }
@@ -231,6 +262,7 @@ fn run_file<'a>(
             scenario: selected.map(str::to_owned),
             line: block.line,
             error: None,
+            unanswered: vec![],
         };
         test.error = prepared.execute(block, &scenarios, &mut test).err();
         report.0.push(test)
@@ -282,6 +314,7 @@ pub(crate) fn run_as(
                 scenario: selected.map(str::to_owned),
                 line,
                 error: Some(e),
+                unanswered: vec![],
             })
         }
     }
@@ -457,7 +490,8 @@ impl<'a> Runner<'a> {
     ) -> Result<Prepared<'r>, String> {
         let fonts = match self.env.fonts {
             Fonts::Host(open)
-                if doc.functions.iter().any(|name| asks_letters(name))
+                if self.env.functions.is_none()
+                    && doc.functions.iter().any(|name| asks_letters(name))
                     && open(&Scenario::default()).text_queries().is_none() =>
             {
                 eprintln!("this page measures text itself, so its letters are 7×16 pt");
@@ -476,6 +510,9 @@ impl<'a> Runner<'a> {
             fonts,
             themes: self.env.themes.clone(),
             journal: None,
+            invoke: self.env.invoke.clone(),
+            host_functions: self.env.functions.clone(),
+            system: self.env.system.clone(),
             simulate_mocks: false,
             observer: None,
         })
@@ -495,4 +532,21 @@ fn missing_explicit_strings_are_reported_under_the_selected_test_name() {
     let text = report.summary();
     assert!(text.starts_with("0 passed, 1 failed"), "{text}");
     assert!(text.contains("the header collapses as the list scrolls:"), "{text}");
+}
+
+#[test]
+fn a_test_with_no_answer_says_so_whether_it_passed_or_not() {
+    let test = |error: Option<&str>| Test {
+        file: "card.test.loom".into(),
+        name: "a card".into(),
+        scenario: None,
+        line: 1,
+        error: error.map(str::to_owned),
+        unanswered: vec!["app.load".into()],
+    };
+    let report = Report(vec![test(None), test(Some("no"))]);
+    let note = "card.test.loom:1 a card: no answer given for `app.load`";
+    assert_eq!(report.summary(), format!("1 passed, 1 failed\n{note}\ncard.test.loom:1 a card: no\n{note}"));
+    assert_eq!(report.failed(), 1);
+    assert_eq!(report.json().matches("\"notes\":[\"no answer given for `app.load`\"]").count(), 2);
 }

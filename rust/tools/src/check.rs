@@ -407,6 +407,18 @@ pub mod discovery;
 pub use discovery::input_files;
 use discovery::{is_sidecar, sidecar_screen, groups};
 
+/// Answers a pure function that the program hosting a run implements, as the packet a page's host
+/// answers with.
+pub type HostFunctions = Arc<dyn Fn(&str, &[loom_compiler::Value]) -> Option<Vec<u8>> + Send + Sync>;
+
+/// Puts what a hosting program answers over the environment a page runs in: its translations,
+/// its formats and the rest of its locale.
+pub type System = Arc<
+    dyn for<'a> Fn(loom_runtime::environment::Environment<'a>) -> loom_runtime::environment::Environment<'a>
+        + Send
+        + Sync,
+>;
+
 pub struct Environment {
     pub strings: std::collections::HashMap<String, String>,
     pub modules: BTreeMap<String, String>,
@@ -415,6 +427,14 @@ pub struct Environment {
     pub trust: Trust,
     pub fonts: Fonts,
     pub themes: Arc<[(String, crate::theme_export::Decoded)]>,
+    /// What a test run passes to the page's `invoke` handler before the scenario plays.
+    pub invoke: Option<loom_compiler::Value>,
+    /// The host's own pure functions, for a call that no scenario mocks.
+    pub functions: Option<HostFunctions>,
+    /// The text of the screen under test, when it is not the one on disk.
+    pub source: Option<String>,
+    /// The host's system, in place of the runner's own formatter.
+    pub system: Option<System>,
 }
 
 impl Default for Environment {
@@ -427,6 +447,10 @@ impl Default for Environment {
             trust: Trust::App,
             fonts: Fonts::Fixed,
             themes: Arc::default(),
+            invoke: None,
+            functions: None,
+            source: None,
+            system: None,
         }
     }
 }

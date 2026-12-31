@@ -118,6 +118,7 @@ impl<'a> Page<'a> {
                 scenario: None,
                 line: block.line,
                 error: None,
+                unanswered: vec![],
             };
             if let Err(error) = self.prepared.execute(block, &scenarios, &mut test) {
                 failures.push(format!("{}: {error}", test.name))

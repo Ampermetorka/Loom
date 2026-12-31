@@ -57,6 +57,13 @@ impl Screen<'_> {
         let args = Args::read(step, &super::screen::ScreenResolver(std::cell::RefCell::new(&mut *self)))?;
         self.execute(args)
     }
+    /// Calls the page's `invoke` handler with `value`; a page without one is left as it is.
+    pub(crate) fn start_with(&mut self, value: &Value) -> Result<(), String> {
+        if !self.doc.handlers.iter().any(|h| &*h.name == "invoke") {
+            return Ok(());
+        }
+        with_inputs(&[value], |args| self.step(&[Event::Handler("invoke", args)]))
+    }
     pub fn action(&mut self, v: &Value) -> Result<(), String> {
         let Some((name, value)) = v
             .as_record()

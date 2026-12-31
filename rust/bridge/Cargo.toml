@@ -9,7 +9,9 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [features]
-language-server = ["dep:loom-tools"]
+language-server = ["page-tests"]
+# The runner of tests, component contracts and budgets alone, for a host's own process.
+page-tests = ["dep:loom-tools"]
 
 [dependencies]
 loom-code-editor = { path = "../code-editor" }
