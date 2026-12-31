@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashSet;
 
 #[derive(Clone, Default)]
 pub(super) struct MovedRows {
@@ -64,7 +63,8 @@ impl FrameState {
         let values = Values { constants, arena: &self.arena };
         let mut rows = self.moved.rows.clone();
         if !rows.is_empty() {
-            let known: HashSet<_> = self.instances.iter().map(|instance| instance.identity).collect();
+            let mut known = crate::hashing::Set::with_capacity_and_hasher(self.instances.len(), Default::default());
+            known.extend(self.instances.iter().map(|instance| instance.identity));
             rows.retain(|row| known.contains(&row.1));
         }
         let mut indexes = Vec::new();

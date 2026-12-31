@@ -226,7 +226,7 @@ impl Ties {
     }
 
     fn follow(&mut self, doc: &Document<'_>, item: u8, expr: ExprId) -> Result<bool> {
-        let mut seen = HashSet::new();
+        let mut seen = crate::hashing::Set::default();
         let mut left = vec![(expr, true)];
         while let Some((expr, own)) = left.pop() {
             if !seen.insert((expr, own)) {
@@ -306,7 +306,7 @@ pub(super) struct HeaderPlan {
 
 fn adjacent_rows(code: &[Instruction], slot: SlotId, field: Option<StringId>, ordinal: u8) -> Option<u8> {
     use Instruction::*;
-    let mut targets = std::collections::HashSet::new();
+    let mut targets = crate::hashing::Set::default();
     for op in code {
         match op {
             Jump(at) | JumpIfFalse(at) | ShortCircuit(_, at) => { targets.insert(*at as usize); }

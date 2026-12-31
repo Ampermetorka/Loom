@@ -1,6 +1,5 @@
 use super::*;
 use crate::document::Instruction;
-use std::collections::HashSet;
 
 #[derive(Clone, Debug, Default)]
 pub struct RowInputs {
@@ -55,7 +54,7 @@ impl Session<'_> {
         let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
         let mut inputs = RowInputs::default();
         let mut expressions = Vec::new();
-        let mut bound: HashMap<usize, Vec<PropertyValue>> = HashMap::new();
+        let mut bound: crate::hashing::Map<usize, Vec<PropertyValue>> = crate::hashing::Map::default();
         let mut ancestors = Some(list.instance);
         let mut nodes = Vec::new();
         let mut budget = Budget::for_trust(self.trust);
@@ -106,7 +105,7 @@ impl Session<'_> {
             }
         }
         let program = &self.document.program;
-        let mut seen = HashSet::new();
+        let mut seen = crate::hashing::Set::default();
         while let Some(expr) = expressions.pop() {
             if !seen.insert(expr) {
                 continue;

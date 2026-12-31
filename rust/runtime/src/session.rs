@@ -30,7 +30,7 @@ mod rows;
 pub use rows::HostRows;
 mod settle;
 use crate::identity::{Identities, InstanceId};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 mod packed;
 pub(crate) use packed::{Amounts, Snapshot, same_bytes};
@@ -579,8 +579,8 @@ pub struct Session<'a> {
     frame: Box<FrameState>,
     spare: Tables,
     identities: std::cell::Cell<Option<Identities>>,
-    places: HashMap<InstanceId, usize>,
-    protected: HashSet<InstanceId>,
+    places: crate::hashing::Map<InstanceId, usize>,
+    protected: crate::hashing::Set<InstanceId>,
     revision: u64,
     tree_revision: u64,
     tree_before: u64,
@@ -1837,8 +1837,8 @@ impl<'a> Session<'a> {
             frame,
             spare,
             identities: Default::default(),
-            places: HashMap::new(),
-            protected: HashSet::new(),
+            places: crate::hashing::Map::default(),
+            protected: crate::hashing::Set::default(),
             revision: 1,
             tree_revision: 1,
             tree_before: 1,
@@ -2352,7 +2352,27 @@ impl<'a> Session<'a> {
         self.row_resource_base = revision;
         if !self.protected.is_empty() {
             let instances = &self.frame.instances;
-            self.protected.retain(|id| instances.iter().any(|item| item.identity == *id));
+            if self.protected.len() == 1 {
+                if let Some(&id) = self.protected.iter().next()
+                    && !instances.iter().any(|item| item.identity == id)
+                {
+                    self.protected.clear();
+                }
+            } else {
+                let goal = self.protected.len();
+                let mut kept = crate::hashing::Set::with_capacity_and_hasher(goal, Default::default());
+                for item in instances {
+                    if self.protected.contains(&item.identity) {
+                        kept.insert(item.identity);
+                        if kept.len() == goal {
+                            break;
+                        }
+                    }
+                }
+                if kept.len() < goal {
+                    self.protected = kept;
+                }
+            }
         }
         self.tree_before = std::mem::replace(&mut self.tree_revision, revision);
         let previous = std::mem::replace(&mut self.revision, revision);
@@ -2920,7 +2940,7 @@ impl<'a> Session<'a> {
             if update.is_none() {
                 next.compare_tree(&mut self.frame, &self.document.constants, known, &mut self.places, (!reuse).then_some(revision));
                 if self.places.capacity() > 2048 {
-                    self.places = HashMap::new();
+                    self.places = crate::hashing::Map::default();
                 } else {
                     self.places.clear();
                 }

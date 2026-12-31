@@ -524,7 +524,16 @@ impl Scene {
             page.effects.get(&view.element).and_then(|fx| fx.shader())
                 .is_some_and(|shader| shader.is_effect() == clock.frames.is_some())
         });
-        self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
+        if self.named_clocks.len() > 2 {
+            let live: std::collections::HashSet<&str> = self
+                .clocks
+                .iter()
+                .filter_map(|clock| clock.shared.as_deref())
+                .collect();
+            self.named_clocks.retain(|name, _| live.contains(name.as_ref()));
+        } else if !self.named_clocks.is_empty() {
+            self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
+        }
     }
 
     pub fn effect_clock_count(&self) -> usize {
@@ -723,11 +732,20 @@ impl Scene {
 
     fn keep_switches(&mut self) {
         let kept = &self.kept_ranges;
+        let sorted = kept.len() >= 8
+            && kept.windows(2).all(|w| w[0].before.checked_add(w[0].count).is_some_and(|end| end <= w[1].before));
         self.toggle_positions.retain(|_, position| {
             if std::mem::take(&mut position.drawn) {
                 return true;
             }
-            let range = kept.iter().find(|range| (range.before..range.before + range.count).contains(&position.command));
+            let range = if sorted {
+                let at = kept.partition_point(|range| range.before <= position.command);
+                at.checked_sub(1)
+                    .and_then(|i| kept.get(i))
+                    .filter(|range| position.command < range.before + range.count)
+            } else {
+                kept.iter().find(|range| (range.before..range.before + range.count).contains(&position.command))
+            };
             position.command = range.map_or(0, |range| position.command - range.before + range.first);
             range.is_some()
         });

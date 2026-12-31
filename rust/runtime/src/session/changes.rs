@@ -71,7 +71,7 @@ impl Session<'_> {
             events.push(Event::Refresh);
         }
         if !rows.is_empty() {
-            let mut lists = HashMap::with_capacity(self.frame.lists.len());
+            let mut lists = crate::hashing::Map::with_capacity_and_hasher(self.frame.lists.len(), Default::default());
             for (&id, list) in &self.frame.lists {
                 if only.is_some_and(|wanted| wanted != id) { continue; }
                 let node = self.frame.instances[list.instance as usize].node.0;
@@ -311,7 +311,7 @@ impl FrameState {
         prior: &mut Self,
         constants: &crate::binary::Constants<'_>,
         fresh: u64,
-        places: &mut HashMap<InstanceId, usize>,
+        places: &mut crate::hashing::Map<InstanceId, usize>,
         compact: Option<u64>,
     ) {
         let values = Values {

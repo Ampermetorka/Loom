@@ -168,7 +168,7 @@ impl Plan {
             groups: 0,
             kept: RefCell::default(),
         };
-        let mut distinct: HashMap<(u32, [u8; 2]), u32> = HashMap::new();
+        let mut distinct: crate::hashing::Map<(u32, [u8; 2]), u32> = crate::hashing::Map::default();
         for (index, item) in tree.instances.iter().enumerate().skip(owner as usize + 1) {
             if item.parent.is_none_or(|p| p < owner) {
                 break;
