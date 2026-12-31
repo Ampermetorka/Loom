@@ -16,3 +16,4 @@ mod reactivity;
 mod reuse;
 mod rows;
 mod syntax;
+mod texts;

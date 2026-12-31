@@ -348,3 +348,45 @@ fn problem_agrees_with_refusal_on_thirty_thousand_random_patterns() {
         );
     }
 }
+
+fn recorded_categories() -> [Vec<char>; 4] {
+    let lines: Vec<_> = include_str!("categories.txt").lines().collect();
+    ["L", "M", "N", "?"].map(|name| {
+        let ranges = lines.iter().find_map(|line| line.strip_prefix(name)).unwrap();
+        let end = |hex| u32::from_str_radix(hex, 16).unwrap();
+        let ranges = ranges.split_whitespace().map(|range| range.split_once('-').unwrap());
+        ranges.flat_map(|(first, last)| end(first)..=end(last)).filter_map(char::from_u32).collect()
+    })
+}
+
+#[test]
+fn every_letter_mark_and_number_has_the_category_that_swift_recorded() {
+    let [letters, marks, numbers, unassigned] = recorded_categories();
+    for (pattern, expected) in [(r"\p{L}", letters), (r"\p{M}", marks), (r"\p{N}", numbers)] {
+        assert!(expected.len() > 500, "{pattern}");
+        let program = Program::new(pattern, None).unwrap();
+        let known = ('\0'..='\u{1ffff}').filter(|c| unassigned.binary_search(c).is_err());
+        let found: Vec<_> = known.filter(|c| program.matches(c.encode_utf8(&mut [0; 4])).unwrap()).collect();
+        assert!(found == expected, "{pattern}");
+    }
+}
+
+#[test]
+fn trimming_takes_everything_around_the_first_and_the_last_letter_mark_or_number() {
+    let [letters, marks, numbers, _] = recorded_categories();
+    let kept = |c: char| [&letters, &marks, &numbers].iter().any(|list| list.binary_search(&c).is_ok());
+    let cores = [
+        "hello", "two words", "Привет, мир", "Ёжик №5", "مرحبا بك", "مُحَمَّد", "e\u{301}", "a\u{323}\u{301}b", "٣ كتب", "x", "王小明", "𐐀", "line\nbreak", "",
+    ];
+    let edges = ["", " ", "--", "!?", "\n\t", "🙂", "«", "»…", "_", "\u{200d}", "\u{301}"];
+    let cache = Cache::default();
+    for core in cores {
+        for before in edges {
+            for after in edges {
+                let text = format!("{before}{core}{after}");
+                let expected = text.trim_matches(|c| !kept(c));
+                assert_eq!(cache.extract(&text, TRIM, 0).unwrap_or(""), expected, "{text:?}");
+            }
+        }
+    }
+}

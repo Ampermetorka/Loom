@@ -646,3 +646,33 @@ fn failed_fast_loop_reports_updated_output_and_consumed_bytes() {
         );
     }
 }
+
+#[test]
+fn message_codes_are_those_of_rfc_4231() {
+    let long = "This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.";
+    let counted: Vec<u8> = (1..=25).collect();
+    for (key, message, expected) in [
+        (&[0x0b; 20][..], &b"Hi There"[..], "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"),
+        (&[0xaa; 20], &[0xdd; 50], "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"),
+        (&counted, &[0xcd; 50], "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"),
+        (&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First", "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"),
+        (&[0xaa; 131], long.as_bytes(), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"),
+    ] {
+        assert_eq!(hex(&sha256::hmac(key, message)), expected);
+    }
+}
+
+#[test]
+fn digests_and_message_codes_hold_across_the_edges_of_a_block() {
+    let bytes = |count: usize, step: usize, first: usize| -> Vec<u8> { (0..count).map(|at| (at * step + first) as u8).collect() };
+    let (mut digests, mut codes) = (Vec::new(), Vec::new());
+    for length in 0..=200 {
+        let message = bytes(length, 31, length * 7);
+        digests.extend(sha256::digest(&message));
+        codes.extend(sha256::hmac(&bytes(length % 140, 17, length * 13), &message));
+    }
+    assert_eq!(hex(&sha256::digest(&digests)), "f2f2cbebbe91cdad4379f0bbad470fe7106206989522a6badc5c9ca8023871dd");
+    assert_eq!(hex(&sha256::digest(&codes)), "a4f5463236204747b34841dea6f8025b24fc931bbe5bd68232c68800d93f4c0f");
+    let text = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    assert_eq!(hex(&sha256::digest(text)), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+}

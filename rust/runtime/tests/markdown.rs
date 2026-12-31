@@ -319,3 +319,77 @@ fn rich_markdown_keeps_every_script() {
     );
     assert_eq!(parsed.links, ["https://example.org/страница"]);
 }
+
+#[test]
+fn stars_close_the_nearest_fitting_mark() {
+    for (source, expected) in [
+        ("*one **two *three* four** five*", "{i|one }{bi|two three four}{i| five}"),
+        ("***both***", "{bi|both}"),
+        ("***bold** italic*", "{bi|bold}{i| italic}"),
+        ("***italic* bold**", "{bi|italic}{b| bold}"),
+        ("****twice****", "{b|twice}"),
+        ("*one**", "{i|one}*"),
+        ("**one*", "*{i|one}"),
+        ("*open **bold**", "*open {b|bold}"),
+        ("2 * 3 * 5", "2 * 3 * 5"),
+        ("**a** b **c", "{b|a} b **c"),
+    ] {
+        assert_eq!(shown(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_link_leaves_its_title_out_in_both_readers() {
+    for (source, target) in [
+        (r#"[a](https://example.com "Title")"#, "https://example.com"),
+        (r#"[a](https://example.com 'It is "it"')"#, "https://example.com"),
+        ("[a](https://example.com (Title))", "https://example.com"),
+        (r#"[a](https://example.com/b_(c) "Title (d)")"#, "https://example.com/b_(c)"),
+        (r#"[a](https://example.com "say \"hi\"")"#, "https://example.com"),
+        ("[a](\n  https://example.com\n  \"Title\"\n)", "https://example.com"),
+        ("[a](<https://example.com/b c>)", "https://example.com/b c"),
+        (r#"[a](<https://example.com/b)c> "Title")"#, "https://example.com/b)c"),
+        ("[a](<>)", ""),
+        ("[a]()", ""),
+    ] {
+        let source = format!("{source}!");
+        let (basic, parsed) = (parse(&source, true), rich(&source).unwrap());
+        assert_eq!((basic_targets(&basic), link_ranges(&basic)), (vec![target], vec![0..1]), "{source}");
+        assert_eq!((parsed.text.as_str(), linked_runs(&parsed)), ("a!", vec![(0..1, target)]), "{source}");
+    }
+}
+
+#[test]
+fn escaped_signs_with_combining_marks_keep_their_places_in_both_readers() {
+    let source = "📌 [\\!\u{301}\\#️⃣](site/\\#️⃣\\*️⃣)[\\*️⃣](site/#️⃣*️⃣)[次\\Ж\\e\u{301}](\\é\\?\u{301})";
+    let targets = ["site/#️⃣*️⃣", "\\é?\u{301}"];
+    let (basic, parsed) = (parse(source, true), rich(source).unwrap());
+    for text in [&*basic.text, &parsed.text] {
+        assert_eq!(text, "📌 !\u{301}#️⃣*️⃣次\\Ж\\e\u{301}");
+    }
+    assert_eq!((basic_targets(&basic), link_ranges(&basic)), (targets.to_vec(), vec![3..11, 11..17]));
+    let mut links: Vec<(Range<u32>, &str)> = Vec::new();
+    for (range, target) in linked_runs(&parsed) {
+        match links.last_mut() {
+            Some(last) if last.1 == target && last.0.end == range.start => last.0.end = range.end,
+            _ => links.push((range, target)),
+        }
+    }
+    assert_eq!(links, [(3..11, targets[0]), (11..17, targets[1])]);
+}
+
+#[test]
+fn escaped_signs_of_a_label_stay_in_code_and_outside_of_links() {
+    for (source, expected) in [
+        (r"📦 [release\! 1\.0](u)", "📦 {->u|release! 1.0}"),
+        (r"[C:\Users\me](file)", r"{->file|C:\Users\me}"),
+        (r"[`\!` \*literal\*](u)", r"{c->u|\!}{->u| *literal*}"),
+        ("[`\\*️⃣` \\*️⃣](u)", "{c->u|\\*️⃣}{->u| *️⃣}"),
+        (r"Plain\!", r"Plain\!"),
+        ("[`[` key](https://example.com)", "{c->https://example.com|[}{->https://example.com| key}"),
+        ("`[a](` opens [docs](https://example.com)", "{c|[a](} opens {->https://example.com|docs}"),
+        ("[`[a](` docs](https://example.com)", "{c->https://example.com|[a](}{->https://example.com| docs}"),
+    ] {
+        assert_eq!(shown(source), expected, "{source}");
+    }
+}
