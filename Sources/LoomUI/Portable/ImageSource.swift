@@ -1,11 +1,15 @@
 import Foundation
 import LoomApp; import LoomCore
 
-@_exported import class LoomApp.LoomImageRequest
 @_exported import struct LoomApp.LoomImageOptions
+@_exported import class LoomApp.LoomImageRequest
 @_exported import protocol LoomApp.LoomImageSource
+@_exported import enum LoomApp.LoomImageTransformOptionsPlan
 @_exported import protocol LoomApp.LoomInlineMedia
 @_exported import class LoomApp.LoomPickedImages
+@_exported import struct LoomApp.TransformImageArguments
+@_exported import enum LoomApp.TransformImageEmptyColor
+@_exported import enum LoomApp.TransformImageResizeMode
 
 #if LOOM_PORTABLE
 extension LoomInlineMedia {

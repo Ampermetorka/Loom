@@ -73,63 +73,6 @@ public final class LoomImagePipeline: LoomImageSource {
     }
 }
 
-public enum TransformImageResizeMode: Hashable {
-    case fill(LoomColor)
-    case blurBackground
-    case none
-    case fillTransparent
-    case imageColor(LoomColor)
-}
-
-public enum TransformImageEmptyColor: Equatable, Hashable {
-    case color(LoomColor)
-    case fill(LoomColor)
-    case gradient(colors: [LoomColor], intensity: CGFloat, rotation: Int32?)
-}
-
-public struct TransformImageArguments: Hashable {
-    public let corners: LoomImageOptions
-    public let imageSize: NSSize
-    public let boundingSize: NSSize
-    public let resizeMode: TransformImageResizeMode
-    public let emptyColor: TransformImageEmptyColor?
-    public let scale: CGFloat
-    public let mirror: Bool
-    public let someObject: Int
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(imageSize.width)
-        hasher.combine(imageSize.height)
-        hasher.combine(boundingSize.height)
-        hasher.combine(boundingSize.width)
-        hasher.combine(scale)
-        hasher.combine(mirror)
-        hasher.combine(someObject)
-        hasher.combine(emptyColor)
-        hasher.combine(resizeMode)
-        hasher.combine(corners)
-    }
-
-    public var drawingSize: CGSize {
-        LoomImageTransformOptionsPlan.drawingSize(boundingSize: boundingSize)
-    }
-
-    public var drawingRect: CGRect {
-        CGRect(origin: .zero, size: boundingSize)
-    }
-
-    public init(corners: LoomImageOptions, imageSize: NSSize, boundingSize: NSSize, resizeMode: TransformImageResizeMode = .none, emptyColor: TransformImageEmptyColor? = nil, scale: CGFloat = System.backingScale, someObject: Int = 0, mirror: Bool = false) {
-        self.corners = corners
-        self.imageSize = LoomImageTransformOptionsPlan.clampedSize(imageSize, topLeft: corners.topLeft, topRight: corners.topRight)
-        self.boundingSize = LoomImageTransformOptionsPlan.clampedSize(boundingSize, topLeft: corners.topLeft, topRight: corners.topRight)
-        self.resizeMode = resizeMode
-        self.emptyColor = emptyColor
-        self.scale = scale
-        self.someObject = someObject
-        self.mirror = mirror
-    }
-}
-
 public final class ImageDataTransformation {
     public let data: ImageRenderData
     public let prepare: ((TransformImageArguments, ImageRenderData, @escaping () -> Void) -> Void)?
