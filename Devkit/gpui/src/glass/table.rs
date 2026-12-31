@@ -42,7 +42,7 @@ fn pyramid(format: &str) -> EffectShader {
 static SHADERS: LazyLock<[EffectShader; 8]> = LazyLock::new(|| {
     [
         both("glass body", &[LAYOUT, GLASS, include_str!("joined.wgsl")]),
-        full("glass overlay", &[LAYOUT, GLASS]),
+        full("glass overlay", &[LAYOUT, GLASS, include_str!("tinted.wgsl")]),
         both("glass controls", &[LAYOUT, GLASS, CONTROLS]),
         pyramid("rgba8unorm"),
         pyramid("rgba16float"),

@@ -2,10 +2,6 @@
 @group(0) @binding(6) var beneath: texture_2d<f32>;
 @group(0) @binding(7) var<uniform> tint_values: array<vec4f, 13>;
 
-fn frame_color(color: vec4f) -> vec4f {
-    return round(saturate(color) * 255.0) / 255.0;
-}
-
 fn joined(pos: vec4f, color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13>) -> vec4f {
     if (rim == 0.0 && tint <= 0.0) { return color; }
     let src = saturate(color);
@@ -15,11 +11,7 @@ fn joined(pos: vec4f, color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13
 }
 
 fn joined_color(src: vec4f, below: vec4f, rim: f32, tint: f32, values: array<vec4f, 13>) -> vec4f {
-    var result = frame_color(src + below * (1.0 - src.a));
-    if (tint > 0.0) {
-        result = frame_color(vibrant(tint, result, values, values[8].y > 0.0));
-    }
-    if (rim != 0.0) { result = enc4p(vibrant(rim, lin4p(result), V, false)); }
+    let result = overlay_color(frame_color(src + below * (1.0 - src.a)), rim, tint, values);
     if (src.a == 1.0 || below.a == 1.0) { return result; }
     let a = saturate((result.a - below.a) / (1.0 - below.a));
     return vec4f(result.rgb - below.rgb * (1.0 - a), a);

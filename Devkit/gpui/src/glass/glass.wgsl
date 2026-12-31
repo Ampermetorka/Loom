@@ -509,3 +509,16 @@ fn rim_amount(pt: vec2f, S: vec4f) -> f32 {
     if (amount == 0.0) { return b0; }
     return enc4p(vibrant(amount, lin4p(b0), V, false));
 }
+
+fn frame_color(color: vec4f) -> vec4f {
+    return round(saturate(color) * 255.0) / 255.0;
+}
+
+fn overlay_color(color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13>) -> vec4f {
+    var result = color;
+    if (tint > 0.0) {
+        result = frame_color(vibrant(tint, result, values, values[8].y > 0.0));
+    }
+    if (rim != 0.0) { result = enc4p(vibrant(rim, lin4p(result), V, false)); }
+    return result;
+}

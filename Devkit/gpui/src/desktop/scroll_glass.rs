@@ -339,10 +339,10 @@ mod tests {
     use loom_render::{Frame, drawing::GlassStyle, scene_lens};
 
     fn lens(tint: bool) -> BackdropEffect {
-        at(Frame { x: 148., y: 10., width: 88., height: 44. }, tint)
+        at(Frame { x: 148., y: 10., width: 88., height: 44. }, tint, 1.)
     }
 
-    fn at(frame: Frame, tint: bool) -> BackdropEffect {
+    fn at(frame: Frame, tint: bool, opacity: f64) -> BackdropEffect {
         let style = GlassStyle {
             lens: true,
             baked: false,
@@ -365,11 +365,21 @@ mod tests {
         };
         let viewport = Frame { x: 0., y: 0., width: 384., height: 819.2 };
         let program =
-            scene_lens::program(style, tint.then_some([1., 1., 1., 0.6]), frame, 22., viewport, 1.875, true, 1.)
+            scene_lens::program(style, tint.then_some([1., 1., 1., 0.6]), frame, 22., viewport, 1.875, true, opacity)
                 .unwrap();
         let mut effect = crate::glass::decode_transient(&program).unwrap();
         super::super::join::join(&mut effect);
         effect
+    }
+
+    #[test]
+    fn a_fading_lens_keeps_the_body_blend_and_joins_only_tint_and_rim() {
+        let lens = at(Frame { x: 148., y: 10., width: 88., height: 44. }, true, 0.4);
+        let draws: Vec<_> = lens.steps.iter().filter_map(|step| match step {
+            Step::Draw { fragment, .. } => Some(*fragment),
+            _ => None,
+        }).collect();
+        assert_eq!(draws, ["keep_frag", "glass_frag", "tinted_rim_frag", "mix_frag"]);
     }
 
     #[test]
@@ -395,7 +405,7 @@ mod tests {
         let Binding::Uniform(uniform) = &mut bindings[2] else { panic!() };
         Rc::make_mut(uniform)[layout::ELEMENTS] += 1.;
         assert!(!Rc::ptr_eq(&shared, &extract(&shifted, false)));
-        let large = at(Frame { x: 0., y: 0., width: 380., height: 810. }, true);
+        let large = at(Frame { x: 0., y: 0., width: 380., height: 810. }, true, 1.);
         assert!(full_lens(&large, true).is_none());
     }
 
@@ -468,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_sliding_menu_keeps_its_surface_and_samples_the_full_blur_region() {
-        let original = at(Frame { x: 89., y: 274., width: 206., height: 222. }, true);
+        let original = at(Frame { x: 89., y: 274., width: 206., height: 222. }, true, 1.);
         assert!(Passes::build(&original, Mode::Scroll).is_none());
         let moving = Passes::build(&original, Mode::Slide).unwrap();
         let shift = |y| gpui::point(gpui::ScaledPixels(0.), gpui::ScaledPixels(y));
