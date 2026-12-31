@@ -1066,3 +1066,19 @@ fn options_and_a_range_keep_the_pie_and_a_new_type_closes_it() {
     assert_eq!(pies(&charts), [None; 2]);
     assert_eq!([shown(&charts), range(&charts, 1)], [[0.3, 0.6]; 2]);
 }
+
+#[test]
+fn a_hidden_and_restored_preview_does_not_continue_the_old_drag() {
+    let mut charts = card("line", "", r#", range: [0.2, 0.6]).hidden(flag).onChange { emit("range", newValue) }.padding(0"#, "");
+    charts.down(on(&charts, 1, 96.));
+    assert_eq!(range(&charts, 1), [0.2, 0.6]);
+    charts.set(FLAG, Input::Bool(true));
+    charts.set(FLAG, Input::Bool(false));
+    charts.drag(on(&charts, 1, 116.));
+    charts.up(on(&charts, 1, 116.));
+    assert_eq!(range(&charts, 1), [0.2, 0.6]);
+    assert!(charts.calls().is_empty());
+    pull(&mut charts, 96., 116.);
+    let moved = range(&charts, 1);
+    assert!(near(moved[0], 0.3) && near(moved[1], 0.7), "{moved:?}");
+}

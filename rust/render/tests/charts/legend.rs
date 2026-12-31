@@ -759,3 +759,41 @@ fn a_series_that_disappears_and_returns_cannot_take_an_old_click() {
 fn a_series_that_disappears_and_returns_cannot_take_an_old_hold() {
     restored_series(true);
 }
+
+#[test]
+fn a_hidden_and_restored_legend_cannot_take_the_old_hold() {
+    for parent in [false, true] {
+        for long in [false, true] {
+            let hidden = ".hidden(off)";
+            let (own, outer) = if parent { ("", hidden) } else { (hidden, "") };
+            let mut charts = Charts::open(400., 30., &format!(r#"state series = {SERIES}
+state shown = null
+state off = false
+VStack {{ ChartLegend(series: series, visible: $shown).onChange {{ emit("shown", newValue) }}.frame(width: 400, height: 30){own} }}{outer}"#));
+            let point = middle(chip(&charts, 1));
+            charts.down(point);
+            charts.set(2, Input::Bool(true));
+            charts.set(2, Input::Bool(false));
+            if long { charts.wait(0.4); }
+            charts.up(point);
+            let calls = charts.calls();
+            assert!(calls.is_empty(), "parent {parent}, long {long}: {calls:?}");
+            charts.click(point);
+            assert_eq!(charts.calls(), ["shown [b, c]"]);
+        }
+    }
+}
+
+#[test]
+fn an_explicitly_transparent_legend_keeps_its_click() {
+    let mut charts = Charts::open(400., 30., &format!(r#"state series = {SERIES}
+state shown = null
+state off = false
+ChartLegend(series: series, visible: $shown).onChange {{ emit("shown", newValue) }}.frame(width: 400, height: 30).opacity(off ? 0 : 1)"#));
+    let point = middle(chip(&charts, 1));
+    charts.down(point);
+    charts.set(2, Input::Bool(true));
+    charts.set(2, Input::Bool(false));
+    charts.up(point);
+    assert_eq!(charts.calls(), ["shown [b, c]"]);
+}

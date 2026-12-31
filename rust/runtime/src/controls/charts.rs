@@ -15,7 +15,8 @@ use crate::{
         legend::{self, Shown},
         page::{PageLayout, TextHost},
         shapes,
-        tree::{Kind as Element, Tree},
+        style::flag,
+        tree::{Kind as Element, Tree, NIL},
     },
     model::{Frame, Value},
     operations::character_count,
@@ -251,6 +252,20 @@ impl Charts {
             if !keeps.unwrap_or(false) {
                 self.chosen.remove(&element);
             }
+        }
+    }
+
+    pub(crate) fn cancel_hidden(&mut self, tree: &Tree) {
+        let Some(held) = &self.held else { return };
+        let mut element = match held.grip {
+            Grip::Strip { element, .. } | Grip::Chip { element, .. } | Grip::Gap(element) => element,
+        };
+        while element != NIL {
+            if !tree.is_live(element) || tree.style(element).has(flag::HIDDEN) {
+                self.held = None;
+                return;
+            }
+            element = tree.n(element).parent;
         }
     }
 

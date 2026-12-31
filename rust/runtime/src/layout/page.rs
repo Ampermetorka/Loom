@@ -2304,6 +2304,7 @@ impl PageLayout {
             self.release();
             self.find_targets(session, kept)?;
         }
+        self.charts.cancel_hidden(&self.layout.tree);
         self.layout.tree.end_marks();
         self.dirty.some.clear();
         self.dirty.elements.clear();
