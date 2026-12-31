@@ -119,6 +119,7 @@ impl Laid {
         }
         (
             TypedRow {
+                band: None,
                 units,
                 y: self.top(row),
                 height: self.height(),
