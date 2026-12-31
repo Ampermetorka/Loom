@@ -69,7 +69,7 @@ final class FirstLineIndentTests: DesktopTextTestCase {
         let screen = try screen("Text(spans: \(Self.rich)).selectable()\(modifiers).frame(width: 220)")
         let placed = try placed(screen), label = try XCTUnwrap(screen.element(withId: "text"))
         var parts = Parts()
-        placed.block.forEachImageRect(placed.content.marks, origin: { CGPoint(x: placed.block.lead($0, width: placed.width, align: placed.align), y: 0) }) { _, rect, _ in parts.pictures.append(rect) }
+        parts.pictures = placed.content.marks.filter { $0.image != nil }.flatMap { placed.rects($0.start..<$0.end) }
         parts.backgrounds = placed.backgrounds.flatMap { background -> [CGRect] in
             switch background.figure {
             case let .rounded(rect, _), let .pill(rect): return [rect]

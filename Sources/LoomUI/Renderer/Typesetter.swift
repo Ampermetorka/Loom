@@ -171,7 +171,6 @@ public final class TextBlock {
     let quotes: [QuoteBox]
     let mirrored: [Bool]
     var speech: (text: String, turned: Bool, runs: LoomFieldTextRuns)?
-    private(set) var strikes: [(line: Int, rect: CGRect, ink: Ink)] = []
     var stamp = 0 { didSet { layout.stamp = stamp } }
 
 
@@ -193,7 +192,7 @@ public final class TextBlock {
     private var rightToLeft: [Bool] { layout.rightToLeft }
     private var fillsWidth: Bool { layout.fillsWidth }
 
-    fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?] = [], layout: TextLayout, shaper: HostTextShaper) {
+    fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?] = [], layout: TextLayout) {
         (self.layout, smooth) = (layout, key.smooth)
         quotes = layout.boxes.map { QuoteBox(frame: $0.frame, quote: key.quotes[$0.quote].quote, title: titles[$0.quote]) }
         let borrowed = loom_ink_begin()
@@ -225,36 +224,6 @@ public final class TextBlock {
         self.id = borrowed ? 0 : id
         mirrored = layout.bounds.indices.map { loom_text_right_to_left(id, UInt32($0)) }
         widths = layout.bounds.indices.map { Double(loom_text_line_width(id, UInt32($0))) }
-        guard key.spans.contains(where: \.legacyStrike) else { return }
-        var offset = 0
-        for span in key.spans {
-            let from = offset
-            offset += span.text.utf8.count
-            guard span.legacyStrike, span.flags & 4 != 0 else { continue }
-            let cap = shaper.metrics(span.face).font.capHeight
-            for (line, (bytes, cut)) in zip(layout.bounds, layout.cuts).enumerated() {
-                let a = max(from, bytes.lowerBound), b = min(offset, bytes.upperBound)
-                guard a < b else { continue }
-                if let cut {
-                    addStrike(line, a, min(b, cut.lowerBound), cap, span.ink)
-                    addStrike(line, max(a, cut.upperBound), b, cap, span.ink)
-                } else {
-                    addStrike(line, a, b, cap, span.ink)
-                }
-            }
-        }
-    }
-
-    private func addStrike(_ line: Int, _ a: Int, _ b: Int, _ cap: CGFloat, _ ink: Ink) {
-        guard a < b else { return }
-        let span = StrikeSpan(start: CGFloat(x(line, a)), end: CGFloat(x(line, b)),
-                              lineEnd: CGFloat(x(line, end(line))), lineWidth: CGFloat(widths[line]))
-        if span.start == 0, !(a..<b).contains(byte(line, 0)) { return }
-        var rect = span.rect(origin: CGPoint(x: 0, y: baselines[line]), capHeight: cap)
-        if truncated && line == lines - 1 {
-            rect = rect.intersection(CGRect(x: 0, y: rect.minY, width: widths[line], height: 1))
-        }
-        if !rect.isEmpty { strikes.append((line, rect, ink)) }
     }
 
     deinit {
@@ -329,17 +298,6 @@ public final class TextBlock {
             let at = origin(line)
             let band = LoomSelectionShapeModel.band(baseline: at.y + CGFloat(baselines[line]), lineHeight: lineHeight, metrics: lineMetrics[line])
             return extents(line, range.lowerBound, range.upperBound, lineBreak: 0).map { CGRect(x: at.x + CGFloat($0.lowerBound), y: band.y, width: CGFloat($0.upperBound - $0.lowerBound), height: band.height) }
-        }
-    }
-
-    func forEachImageRect(_ marks: [Mark], concealed: Bool = false, origin: (Int) -> CGPoint, draw: (String, CGRect, Mark) -> Void) {
-        Mark.imageFragments(marks, concealed: concealed, lines: lines, bounds: { start($0)..<end($0) }) { name, line, bytes, _, mark in
-            if let cut = layout.cuts[line], cut.lowerBound <= bytes.lowerBound, bytes.upperBound <= cut.upperBound { return }
-            let extent = extent(line, bytes), at = origin(line)
-            let metrics = lineMetrics[line]
-            let frame = loom_inline_band(extent.left, extent.right, metrics.ascent, metrics.descent, at.x, at.y + baselines[line],
-                                         mark.isEmoji, mark.height ?? 0, mark.height != nil, ascent + descent)
-            draw(name, frame.cgFrame, mark)
         }
     }
 
@@ -432,12 +390,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         var tint: Ink?
         var lineHeight: Double?
         var base: Face?
-
-        var splits: Bool { backgrounds.isEmpty && streams }
-
-        var streams: Bool {
-            quotes.isEmpty && !marks.contains { $0.spoiler || $0.image != nil } && !spans.contains { $0.attachment != nil }
-        }
     }
 
     final class Split {
@@ -553,7 +505,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
             return known
         }
         let titles = key.quotes.map { $0.title.map { block(Key(spans: [$0], width: .infinity, limit: 1)) } }
-        let made = TextBlock(key, titles: titles, layout: layout(key.unpainted, titles.map { $0?.size.width }), shaper: shaper)
+        let made = TextBlock(key, titles: titles, layout: layout(key.unpainted, titles.map { $0?.size.width }))
         keep(made)
         if made.id != 0 { blocks[key] = made }
         return made
@@ -662,11 +614,8 @@ public final class Typesetter: LoomHostLinkMeasurer {
             var mark = Mark(start: offset, end: offset + piece.utf8.count, link: run.link, spoiler: run.spoiler, shown: run.spoiler ? shown * shown * (3 - 2 * shown) : 1)
             if let image = run.image ?? run.emoji {
                 mark.image = image
-                mark.imageRGBA = span.ink.packed
                 let own = run.image.flatMap { size($0, for: element) }
                 if let name = run.image { pictures.append((name, own)) }
-                mark.height = own.map { Double($0.height) }
-                mark.isEmoji = run.image == nil
                 span.attachment = own.map { Double($0.width) } ?? shaper.width(of: piece, style: shaper.style(face, italic: run.italic, kern: span.kern))
             }
             if run.spoiler { span.ink = span.ink.faded(mark.shown) }

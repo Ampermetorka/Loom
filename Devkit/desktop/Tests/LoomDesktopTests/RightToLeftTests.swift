@@ -26,10 +26,8 @@ final class RightToLeftTests: TypesetterTestCase {
         let hidden = try XCTUnwrap(marks.first { $0.spoiler })
         let spoiler = try XCTUnwrap(placed.rects(hidden.start..<hidden.end).first)
         let link = try XCTUnwrap(type.links(line).first).frame
-        var picture = CGRect.null
-        placed.block.forEachImageRect(marks, origin: { _ in placed.origin }) { name, rect, _ in
-            if name == "check" { picture = rect }
-        }
+        let image = try XCTUnwrap(marks.first { $0.image == "check" })
+        let picture = try XCTUnwrap(placed.rects(image.start..<image.end).first)
         XCTAssertFalse(picture.isEmpty)
         XCTAssertLessThanOrEqual(spoiler.maxX, picture.minX + 0.01)
         XCTAssertLessThanOrEqual(picture.maxX, link.minX + 2.01)

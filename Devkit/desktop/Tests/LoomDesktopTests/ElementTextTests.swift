@@ -120,13 +120,13 @@ final class ElementTextTests: TypesetterTestCase {
         type = try Typesetter(palette: Palette(file: nil, name: "light"), images: images)
         let e = try open("VStack { Text { Span(\"x\").image(\"photo\") } }")
         let empty = type.measureText(e, maxWidth: 200)
-        XCTAssertNil(type.content(e).marks.first?.height)
+        XCTAssertNil(type.content(e).pictures.first?.size?.height)
         state = 1
-        XCTAssertEqual(type.content(e).marks.first?.height, 20)
+        XCTAssertEqual(type.content(e).pictures.first?.size?.height, 20)
         XCTAssertGreaterThan(type.measureText(e, maxWidth: 200).width, empty.width)
         XCTAssertTrue(type.text(e) === type.text(e))
         picture = CGSize(width: 60, height: 30)
-        XCTAssertEqual(type.content(e).marks.first?.height, 30)
+        XCTAssertEqual(type.content(e).pictures.first?.size?.height, 30)
     }
 
     func testSpoilersAreBuiltForEveryFrame() throws {
