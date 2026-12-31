@@ -3,6 +3,8 @@ use loom_strings::percent_encoded;
 #[test]
 fn parts_of_an_address_are_encoded_as_foundation_does() {
     for (text, part, expected) in [
+        ("Ж 🎁%\0", "query", "%D0%96%20%F0%9F%8E%81%25%00"),
+        ("Ж/🚀:x", "path", "%D0%96/%F0%9F%9A%80:x"),
         ("a:b:c/a:b", "path", "a%3Ab%3Ac/a:b"),
         ("a/b?c", "segment", "a%2Fb%3Fc"),
         ("a/b?c#d", "query", "a/b?c%23d"),
