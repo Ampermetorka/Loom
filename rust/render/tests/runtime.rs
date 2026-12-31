@@ -2623,6 +2623,41 @@ ZStack {
 }
 
 #[test]
+fn moving_a_row_keeps_the_paint_order_set_by_z_index() {
+    use loom_runtime::{display::{Scene, Step}, host::Effect, layout::tree::Kind, model::Value, session::Event};
+
+    let bytes = drawing_document(r#"
+VStack {
+    for item in [1, 2] key item {
+        Rect().background(.white).frame(width: 20 + item, height: 20).zIndex(item)
+    }.onMove { emit("moved", from, to) }
+}
+"#);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let instance = session.instances().iter().position(|view| view.kind == Kind::ForEach as u8).unwrap() as u32;
+    let size = Size { width: 100., height: 100. };
+    let mut page = PageLayout::default();
+    let mut scene = Scene::default();
+    let mut draw = |session: &mut Session<'_>| {
+        page.show(session, &mut Lines, size).unwrap();
+        page.scene(size, Grid::default(), &mut scene);
+        scene.commands.iter().filter_map(|command| match command.step {
+            Step::Fill { shell, .. } => Some((shell.frame.width, shell.frame.y)),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+
+    let before = draw(&mut session);
+    session.step(&[Event::Move { instance, from: 0, to: 1 }]).unwrap();
+    let [Effect::Emit { name, args, .. }] = session.effects() else { panic!("expected a move event") };
+    assert_eq!(session.values().string(*name).unwrap(), "moved");
+    assert_eq!(args.as_slice(), [Value::Int(0), Value::Int(1)]);
+    let after = draw(&mut session);
+    assert_eq!(before.iter().map(|cell| cell.0).collect::<Vec<_>>(), [21., 22.]);
+    assert_eq!(after, [(21., before[1].1), (22., before[0].1)]);
+}
+
+#[test]
 fn a_key_entry_without_a_frame_covers_the_field_it_lies_over() {
     use loom_runtime::layout::tree::Kind;
     let bytes = drawing_document(r#"
