@@ -56,6 +56,19 @@ impl ViewClock {
     }
 }
 
+/// How a transition of a view plays by the clocks of the view and of the views around it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pace {
+    pub speed: f64,
+    pub from: f64,
+}
+
+impl Pace {
+    pub fn hold(self, time: f64) -> f64 {
+        (self.from - time).max(0.)
+    }
+}
+
 fn up(tree: &Tree, e: u32) -> impl Iterator<Item = u32> + '_ {
     std::iter::successors(Some(e), |&at| Some(tree.n(at).parent).filter(|&parent| parent != NIL))
 }
@@ -158,6 +171,23 @@ impl PageLayout {
             self.text_paths.stir(&self.movers.clocks, tree);
             self.text_rolls.stir(&self.movers.clocks, tree);
         }
+    }
+
+    /// A clock that stands is passed over, and a slow one counts as a hundredth: the view has to arrive, and to leave.
+    pub(super) fn transition_pace(&self, e: u32, time: f64) -> Option<Pace> {
+        if !self.movers.is_timed && self.movers.clocks.is_empty() {
+            return None;
+        }
+        let tree = &self.layout.tree;
+        let outer = Some(tree.n(e).parent).filter(|&parent| parent != NIL).and_then(|parent| self.transition_pace(parent, time));
+        let own = self.effects.get(&e).and_then(|effects| effects.timing()).map(|timing| timing.limited(&self.limits));
+        let Some(own) = own.filter(|own| own.speed > 0. && *own != ViewTiming::default()) else { return outer };
+        let outer = outer.unwrap_or(Pace { speed: 1., from: f64::NEG_INFINITY });
+        let hold = self.movers.clocks.0.get(&e).map_or(own.begin, |clock| {
+            (clock.hold - (self.movers.clocks.local(tree, tree.n(e).parent, time) - clock.anchor).max(0.)).max(0.)
+        });
+        let from = if hold > 0. { outer.from.max(time) + hold / outer.speed } else { outer.from };
+        Some(Pace { speed: (outer.speed * own.speed).max(0.01), from })
     }
 
     pub(super) fn clocked_at(&self, e: u32, time: f64) -> f64 {

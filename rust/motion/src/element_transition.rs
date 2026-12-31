@@ -204,7 +204,7 @@ impl Pose {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Span<const N: usize> {
     from: [f64; N],
     to: [f64; N],
@@ -325,6 +325,25 @@ impl Moving {
     pub fn travels(&self) -> bool {
         self.scale.is_some() || self.blur.is_some() || !self.shifts.is_empty() || self.held != Point::default()
     }
+
+    /// Lets what began after `before` play `speed` times as fast, `hold` seconds later.
+    pub fn pace(&mut self, before: &Self, speed: f64, hold: f64) {
+        fn paced<const N: usize>(span: &mut Option<Span<N>>, before: Option<Span<N>>, speed: f64, hold: f64) {
+            if let Some(span) = span.as_mut().filter(|span| before != Some(**span)) {
+                span.curve = span.curve.paced(speed, hold);
+            }
+        }
+        paced(&mut self.opacity, before.opacity, speed, hold);
+        paced(&mut self.scale, before.scale, speed, hold);
+        paced(&mut self.blur, before.blur, speed, hold);
+        for shift in self.shifts.iter_mut().skip(before.shifts.len()) {
+            shift.curve = shift.curve.paced(speed, hold);
+        }
+        if let Some((_, curve)) = self.exit.as_mut().filter(|exit| before.exit != Some(**exit)) {
+            *curve = curve.paced(speed, hold);
+        }
+    }
+
     pub fn moves(&self, time: f64) -> bool {
         if let Some((at, c)) = self.exit {
             return !over(time - at, c);

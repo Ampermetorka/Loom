@@ -257,7 +257,7 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 
 ### speed, timeOffset, beginTime
 
-`speed(s)`, `timeOffset(t)` and `beginTime(t)` set the view's animation clock: `speed(0)` freezes it, `timeOffset` moves it, `beginTime` holds its animations for `t` seconds.
+`speed(s)`, `timeOffset(t)` and `beginTime(t)` set the view's animation clock: `speed(0)` freezes it, `timeOffset` moves it, `beginTime` holds its animations for `t` seconds. A `.transition` keeps the pace it starts with; `speed(0)` doesn't stop it.
 
 ### scrub
 

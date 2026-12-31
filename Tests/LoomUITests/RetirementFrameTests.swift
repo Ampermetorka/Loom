@@ -229,16 +229,6 @@ final class RetirementFrameTests: LoomUITestCase {
         return try XCTUnwrap(context.makeImage()?.dataProvider?.data as Data?)
     }
 
-    func testAnExitOnAFastLayerIsOverSooner() throws {
-        let view = try makeView(rows.replacingOccurrences(of: ".id(", with: ".transition(\"slideRight|slideLeft\").animation(duration: 1.2).speed(4).id("), shown: true)
-        let gone = try XCTUnwrap(view.element(id: "gone")?.renderObject as? LoomLayer)
-        XCTAssertEqual(gone.speed, 4)
-        set(view, "show", .bool(false))
-        waitPastAnimations()
-        waitPastAnimations()
-        XCTAssertNil(gone.superlayer)
-    }
-
     func testALayerLeavesAtOnceWithoutAWindow() throws {
         let view = try loomView(rows, width: 300, height: 100)
         view.structuralAnimation = 60

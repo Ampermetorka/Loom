@@ -152,6 +152,19 @@ impl Curve {
         Self::new(kind, settling(mass, stiffness, damping), delay)
     }
 
+    pub fn paced(self, speed: f64, hold: f64) -> Self {
+        let kind = match self.kind {
+            CurveKind::Spring { mass, stiffness, damping, spring_duration } => CurveKind::Spring {
+                mass,
+                stiffness: stiffness * speed * speed,
+                damping: damping * speed,
+                spring_duration: spring_duration / speed,
+            },
+            kind => kind,
+        };
+        Self::new(kind, self.duration / speed, hold + self.delay / speed)
+    }
+
     pub fn playing_duration(&self) -> f64 {
         let CurveKind::Spring { mass, stiffness, damping, spring_duration: 0.0 } = self.kind else {
             return self.duration;

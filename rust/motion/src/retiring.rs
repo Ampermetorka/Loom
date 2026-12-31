@@ -32,6 +32,11 @@ impl<T> Retired<T> {
         })
     }
 
+    pub fn paced(mut self, before: &Moving, speed: f64, hold: f64) -> Self {
+        self.motion.pace(before, speed, hold);
+        self
+    }
+
     pub fn in_scroll(mut self, scroll: u64, passed: Point, origin: Point) -> Self {
         self.scroll = Some(scroll);
         self.passed = passed;

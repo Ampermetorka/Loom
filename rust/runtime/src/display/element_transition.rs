@@ -1,7 +1,7 @@
 mod exit_groups;
 pub use exit_groups::{ExitGroups, Exits, ExitPlacementSample, ExitShadowSample, Sample as ExitSample, Source as ExitSource};
 pub(crate) use exit_groups::Partings;
-use super::{Grid, Stage, keyframes::Channel, motion::FRAME};
+use super::{Grid, Stage, keyframes::Channel, motion::FRAME, view_clock::Pace};
 use crate::{
     hashing::{Map, Set},
     identity::InstanceId,
@@ -498,7 +498,10 @@ impl PageLayout {
                 update_duration: duration,
                 blur_limit: self.limits.blur,
             };
-            let moving = Moving::entering(Side::read(&text, crate::number::parse_double), context, stage.time);
+            let mut moving = Moving::entering(Side::read(&text, crate::number::parse_double), context, stage.time);
+            if let Some(pace) = self.transition_pace(e, stage.time) {
+                moving.pace(&Moving::default(), pace.speed, pace.hold(stage.time));
+            }
             if moving.moves(stage.time) {
                 self.entrances.active.insert(e, moving);
                 self.entrances.cached_loops.get_mut().remove(&e);
@@ -540,6 +543,7 @@ pub struct Departure {
     settled: bool,
     style: ExitStyle,
     branch: Option<(u32, u64)>,
+    pace: Option<Pace>,
 }
 
 impl Departure {
@@ -548,6 +552,9 @@ impl Departure {
             return false;
         }
         if !page.entrances.active.is_empty() && page.entrances.active.contains_key(&e) {
+            return false;
+        }
+        if self.pace != page.transition_pace(e, page.entrances.time) {
             return false;
         }
         let tree = &page.layout.tree;
@@ -615,14 +622,15 @@ impl Departure {
     }
 
     fn fading(mut self, curve: loom_motion::Curve) -> Self {
-        (self.style, self.branch) = (ExitStyle::Fade(Some(curve)), None);
+        (self.style, self.branch, self.pace) = (ExitStyle::Fade(Some(curve)), None, None);
         self.lifts = false;
         self
     }
 
     pub fn retain<T>(self, visual: T, now: f64) -> Option<loom_motion::retiring::Retired<T>> {
         use loom_motion::retiring::Retired;
-        match self.style {
+        let before = self.pace.map(|pace| (self.motion.clone(), pace));
+        let retired = match self.style {
             ExitStyle::Side(text, context) => Retired::departing(
                 visual,
                 self.motion,
@@ -632,7 +640,11 @@ impl Departure {
             ),
             ExitStyle::Fade(curve) => Retired::fading(visual, self.motion, curve?, now),
             ExitStyle::OnlyMoved => None,
-        }
+        }?;
+        Some(match before {
+            Some((before, pace)) => retired.paced(&before, pace.speed, pace.hold(now)),
+            None => retired,
+        })
     }
 }
 
@@ -681,6 +693,7 @@ impl PageLayout {
             lifts: false,
             lifts_out: false,
             branch: None,
+            pace: None,
         })
     }
 
@@ -753,6 +766,7 @@ impl PageLayout {
             lifts,
             lifts_out,
             branch,
+            pace: self.transition_pace(e, self.entrances.time),
         })
     }
 }

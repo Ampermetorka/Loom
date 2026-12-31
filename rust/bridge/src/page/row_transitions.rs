@@ -445,6 +445,87 @@ fn a_fade_in_a_distant_row_does_not_wake_the_page() {
     assert!(stage.art().is_empty());
 }
 
+fn clocked(style: &str, inner: &str, outer: &str) -> Stage {
+    let mut stage = Stage::open(&format!(r#"
+        state on = false
+        ZStack(alignment: .topLeading) {{
+            Image("base").frame(width: 40, height: 40)
+            if on {{ Image("mark").frame(width: 10, height: 10).transition("{style}|{style}").animation(duration: 1.2, curve: "linear"){inner} }}
+        }}.fillWidth().fillHeight(){outer}"#));
+    stage.drawn(0., &[]);
+    stage
+}
+
+/// What is seen of the mark after each of `waits`, while it comes and then while it leaves.
+fn passes(mut stage: Stage, waits: &[f64]) -> Vec<Option<[f64; 5]>> {
+    let mut seen = Vec::new();
+    for (start, on) in [(10., true), (30., false)] {
+        stage.drawn(start, &[("on", Bool(on))]);
+        for wait in waits {
+            let mark = named(&stage.drawn(start + wait, &[]), &["mark"]);
+            seen.push(mark.first().map(|m| [m.alpha, m.frame.x, m.frame.y, m.frame.width, m.frame.height]));
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_transition_plays_by_the_clock_of_its_view() {
+    let near = |a: &[Option<[f64; 5]>], b: &[Option<[f64; 5]>]| {
+        a.iter().zip(b).all(|pair| match pair {
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6),
+            (a, b) => a.is_none() && b.is_none(),
+        })
+    };
+    let waits = [0.1, 0.28, 0.6, 0.9, 1.1, 1.3, 2.5];
+    let late = r#".animation(duration: 0.8, curve: "easeOut", delay: 0.3)"#;
+    for (style, own) in [("fade", ""), ("slideRight", ""), ("slideRight/1/spring", ""), ("grow", ""), ("softGrow", ""), ("slide", ""), ("fade", late), ("slideRight", late)] {
+        let plain = passes(clocked(style, own, ""), &waits);
+        for (inner, outer, speed) in [
+            (".speed(4)", "", 4.),
+            ("", ".speed(4)", 4.),
+            (".speed(2)", ".speed(2)", 4.),
+            (".speed(0.5)", "", 0.5),
+            (".speed(0)", "", 1.),
+            ("", ".speed(0)", 1.),
+            (".speed(2)", ".speed(0)", 2.),
+        ] {
+            let shown = passes(clocked(style, &format!("{own}{inner}"), outer), &waits.map(|wait| wait / speed));
+            assert!(near(&shown, &plain), "{style} {own} {inner} {outer}: {shown:?}, not {plain:?}");
+        }
+    }
+}
+
+#[test]
+fn a_view_with_a_begin_time_holds_its_entrance_and_leaves_at_once() {
+    let shown = |inner| passes(clocked("fade", inner, ""), &[0.3, 0.5, 1.1, 1.8]).into_iter().map(|mark| mark.map(|m| (m[0] * 100.).round())).collect::<Vec<_>>();
+    assert_eq!(shown(""), [Some(25.), Some(42.), Some(92.), Some(100.), Some(75.), Some(58.), Some(8.), None]);
+    assert_eq!(shown(".beginTime(0.5)"), [None, None, Some(50.), Some(100.), Some(75.), Some(58.), Some(8.), None]);
+}
+
+#[test]
+fn an_exit_on_a_fast_view_is_over_sooner() {
+    let mut stage = clocked("slideRight", ".speed(4)", "");
+    stage.drawn(1., &[("on", Bool(true))]);
+    stage.drawn(5., &[]);
+    stage.drawn(6., &[("on", Bool(false))]);
+    assert_eq!(named(&stage.drawn(6.29, &[]), &["mark"]).len(), 1);
+    assert!(stage.wake().is_some() && stage.transitioning());
+    assert_eq!(named(&stage.drawn(6.31, &[]), &["mark"]), []);
+    assert!(stage.wake().is_none() && !stage.transitioning());
+}
+
+#[test]
+fn an_exit_on_the_slowest_view_still_ends() {
+    let mut stage = clocked("fade", ".speed(0.0000001)", "");
+    stage.drawn(1., &[("on", Bool(true))]);
+    stage.drawn(200., &[]);
+    stage.drawn(201., &[("on", Bool(false))]);
+    assert_eq!(alphas(&named(&stage.drawn(261., &[]), &["mark"])), [0.5]);
+    assert_eq!(named(&stage.drawn(322., &[]), &["mark"]), []);
+    assert_eq!(stage.wake(), None);
+}
+
 #[test]
 fn a_lifted_exit_restores_its_own_scale() {
     lifted_exit(true);
