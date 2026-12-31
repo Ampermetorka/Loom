@@ -3,9 +3,11 @@ use std::{
     fs,
     path::Path,
     sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
 };
 
 const FALLBACKS: [&str; 3] = ["Adwaita", "breeze", "hicolor"];
+const KEPT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Icon {
@@ -22,7 +24,7 @@ struct Theme {
 
 pub(super) struct IconTheme {
     themes: Vec<Vec<Icon>>,
-    known: Mutex<HashMap<String, Vec<Icon>>>,
+    known: Mutex<HashMap<String, (Instant, Vec<Icon>)>>,
 }
 
 pub(super) fn icon_folders<'a>(data: impl IntoIterator<Item = &'a str>, home: &str) -> Vec<String> {
@@ -48,8 +50,17 @@ impl IconTheme {
     }
 
     pub(super) fn icons(&self, name: &str) -> Vec<Icon> {
+        self.icons_at(name, Instant::now())
+    }
+
+    fn icons_at(&self, name: &str, now: Instant) -> Vec<Icon> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        known.entry(name.into()).or_insert_with(|| if name.contains('/') { Vec::new() } else { self.find(name) }).clone()
+        if let Some((_, icons)) = known.get(name).filter(|(searched, _)| now.saturating_duration_since(*searched) < KEPT) {
+            return icons.clone();
+        }
+        let icons = if name.contains('/') { Vec::new() } else { self.find(name) };
+        known.insert(name.into(), (now, icons.clone()));
+        icons
     }
 
     fn find(&self, name: &str) -> Vec<Icon> {
@@ -142,6 +153,30 @@ mod tests {
     #[test]
     fn icon_folders_follow_the_base_directory_rules() {
         assert_eq!(icon_folders(["/data", "/a"], "/home/me"), ["/home/me/.icons", "/data/icons", "/a/icons", "/usr/share/pixmaps"]);
+    }
+
+    #[test]
+    fn a_kept_answer_is_searched_again_after_five_seconds() {
+        let root = TestFolder::new();
+        for name in ["Adwaita", "hicolor"] {
+            root.write(&format!("system/{name}/index.theme"), "[Icon Theme]\nDirectories=48\n[48]\nSize=48\nType=Fixed\n");
+            root.write(&format!("system/{name}/48/other.png"), "");
+        }
+        let theme = theme_of(&root, None);
+        let start = Instant::now();
+        let at = |seconds| {
+            let icons = theme.icons_at("late", start + Duration::from_secs(seconds));
+            icons.iter().map(|icon| icon.path[root.path("").len()..].to_owned()).collect::<Vec<_>>()
+        };
+        assert!(at(0).is_empty());
+        root.write("system/hicolor/48/late.png", "");
+        assert!(at(4).is_empty());
+        assert_eq!(at(5), ["system/hicolor/48/late.png"]);
+        root.write("system/Adwaita/48/late.png", "");
+        assert_eq!(at(9), ["system/hicolor/48/late.png"]);
+        assert_eq!(at(10), ["system/Adwaita/48/late.png"]);
+        fs::remove_file(root.path("system/Adwaita/48/late.png")).unwrap();
+        assert_eq!(at(15), ["system/hicolor/48/late.png"]);
     }
 
     #[test]
