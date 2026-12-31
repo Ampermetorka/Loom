@@ -237,7 +237,7 @@ impl Lane {
                     continue;
                 }
                 if let Coverage::Mask(cutoff) = surface.coverage
-                    && opacity(t.corners(frame), surface, t.overlay(x, y)) < cutoff - 0.001
+                    && opacity(t.corners(frame), surface, t.overlay(x, y)) < cutoff
                 {
                     continue;
                 }

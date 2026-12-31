@@ -296,3 +296,21 @@ fn a_shadow_map_is_made_only_where_a_shadow_can_be_seen() {
         assert!(!draw(&mut renderer, &scene).1, "{name}");
     }
 }
+
+#[test]
+fn cutouts_keep_the_exact_alpha_threshold() {
+    let corners = [[-1., -1., 0.5], [1., -1., 0.5], [1., 1., 0.5], [-1., 1., 0.5]];
+    let draw = |alpha, cutoff| {
+        let surface = Surface {
+            coverage: Coverage::Mask(cutoff),
+            texture: Some(Texture::new(1, 1, vec![alpha; 4]).unwrap()),
+            ..Surface::default()
+        };
+        let scene = Scene { instances: vec![card(corners, u32::MAX, surface)], ..Scene::default() };
+        Renderer::default().draw(&scene, 1, 1).unwrap().pixels[3]
+    };
+    assert_eq!(draw(0, 0.0005), 0);
+    assert_eq!(draw(0, 0.), 255);
+    assert_eq!(draw(128, 128. / 255.), 255);
+    assert_eq!(draw(128, 128. / 255. + 0.0005), 0);
+}

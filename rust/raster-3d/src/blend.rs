@@ -150,12 +150,7 @@ impl Frame {
             return self.opaque(detail, indices, base, &Surface { coverage: Coverage::Opaque, ..surface.clone() });
         }
         if alpha >= SOLID && surface.texture.as_ref().is_none_or(|t| t.has_opaque()) {
-            self.opaque(
-                detail,
-                indices,
-                base,
-                &Surface { coverage: Coverage::Mask(SOLID + 0.001), ..surface.clone() },
-            )?;
+            self.opaque(detail, indices, base, &Surface { coverage: Coverage::Mask(SOLID), ..surface.clone() })?;
         }
         let mut low = [f32::MAX; 3];
         let mut high = [-f32::MAX; 3];
@@ -201,7 +196,7 @@ impl Frame {
                 if let Some(glyph) = GlyphTriangle::new(detail, v, surface).filter(|g| g.cutout()) {
                     self.shadow.cast(world, surface.culls, Some(&|w, dx, dy| glyph.casts(w, dx, dy)));
                 } else if let Coverage::Mask(cutoff) = surface.coverage {
-                    self.shadow.cast(world, surface.culls, Some(&|w, _, _| opacity(v, surface, w) >= cutoff - 0.001));
+                    self.shadow.cast(world, surface.culls, Some(&|w, _, _| opacity(v, surface, w) >= cutoff));
                 } else {
                     self.shadow.cast(world, surface.culls, None);
                 }
