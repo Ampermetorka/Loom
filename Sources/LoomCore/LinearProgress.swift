@@ -101,14 +101,4 @@ public struct LoomLinearGeometry {
         guard c.width > 0 else { return 0 }
         return min(max(max(x - c.minX, 0) / c.width, 0), 1)
     }
-
-    public func visibleRanges(at value: CGFloat) -> [Range<CGFloat>] {
-        var count = 0
-        for r in options.ranges where r.contains(value) { count += 1 }
-        return count == options.ranges.count ? options.ranges : options.ranges.filter { $0.contains(value) }
-    }
-
-    public func frame(of range: Range<CGFloat>, in container: CGRect, scale: CGFloat) -> CGRect {
-        CGRect(x: range.lowerBound * container.width, y: Self.floor((container.height - height) / 2, scale), width: (range.upperBound - range.lowerBound) * container.width, height: height)
-    }
 }
