@@ -26,30 +26,6 @@ final class BoxModelTests: XCTestCase {
 
     private func find(_ root: Element, _ id: String) -> Element { (root.style.id == id ? root : root.descendant(id: id))! }
 
-    func testLaterPaddingAndMarginSidesSurviveAChangeOfTheEarlierValue() throws {
-        let chains = [
-            ".padding(compact ? 6 : 12).padding(top: 0)",
-            ".padding(h: compact ? 6 : 12).padding(leading: 2)",
-            ".padding(top: compact ? 6 : 12).padding(3)",
-            ".padding(compact ? 6 : 12).padding(bottom: compact ? 1 : 2)",
-            ".margin(compact ? 6 : 12).margin(bottom: 1)",
-            ".margin(leading: compact ? 6 : 12).margin(h: 4)"
-        ]
-        for chain in chains {
-            let document = try LoomCompiler.compile("state compact = false\nVStack { Text(\"Title\")\(chain).id(\"title\") }")
-            let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, trust: .untrusted))
-            for compact in [true, false] {
-                runtime.set("compact", .bool(compact))
-                _ = runtime.flush()
-                let fresh = try XCTUnwrap(LoomHeadlessPage.open(document: document, initialState: ["compact": .bool(compact)], trust: .untrusted))
-                for page in [runtime, fresh] { LoomHostLayout(measurer: FixedMeasurer()).placePage(page, in: CGSize(width: 200, height: 200)) }
-                let updated = find(runtime.root, "title"), expected = find(fresh.root, "title")
-                XCTAssertEqual(updated.style.padding, expected.style.padding, "\(chain) compact \(compact)")
-                XCTAssertEqual(updated.frame, expected.frame, "\(chain) compact \(compact)")
-            }
-        }
-    }
-
     func testModifiersOfAGroupFollowTheState() throws {
         let rt = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
         state open = false
@@ -72,36 +48,6 @@ final class BoxModelTests: XCTestCase {
             XCTAssertEqual(find(rt.root, "text").effectiveForeground, ColorRef(.string(open ? "#FF0000" : "#0000FF")))
         }
         XCTAssertEqual(rt.value(of: "log"), .list([.bool(true), .bool(false)]))
-    }
-
-    func testPercentBeforeNonBreakingSpace() throws {
-        let doc = try LoomCompiler.compile("state width = 50%\u{a0}\nText(str(17%\u{a0}5))")
-        XCTAssertEqual(doc.state[0].initial, .string("50%"))
-        XCTAssertEqual(try XCTUnwrap(LoomHeadlessPage.open(document: doc, trust: .untrusted)).root.style.text, "2")
-    }
-
-    func testPercentIsNotModulo() throws {
-        let doc = try LoomCompiler.compile("state a = 7\nstate b = 50%\nText(\"\\(a % 4) \\(a %4)\").frame(width: 10%)")
-        XCTAssertEqual(doc.state[1].initial, .string("50%"))
-        let rt = try XCTUnwrap(LoomHeadlessPage.open(document: doc, trust: .untrusted))
-        _ = rt.flush()
-        XCTAssertEqual(rt.root.style.text, "3 3")
-        XCTAssertEqual(rt.root.style.widthPercent ?? 0, 0.1, accuracy: 0.0001)
-    }
-
-    func testPercentLiteralsIgnoreCommentsBeforeTheDelimiter() throws {
-        let root = try layout("""
-        state proportion = 50% // Half the parent width.
-        ZStack {
-            Rect().frame(width: proportion, height: 20).id("half")
-            Rect().frame(width: 25% /* One quarter. */ /* Of the parent. */, height: 20).id("quarter")
-            Text(str(17% /* The right operand follows
-             this block comment. */ 5)).id("remainder")
-        }.frame(width: 200, height: 80)
-        """, CGSize(width: 200, height: 80))
-        XCTAssertEqual(find(root, "half").frame.width, 100)
-        XCTAssertEqual(find(root, "quarter").frame.width, 50)
-        XCTAssertEqual(find(root, "remainder").style.text, "2")
     }
 
     func testNestedBaselineMeasuresBothLabelsEquallyOften() throws {
@@ -157,29 +103,5 @@ final class BoxModelTests: XCTestCase {
                 XCTAssertEqual(find(runtime.root, "note").frame.height, height, "\(modifier) loose \(loose)")
             }
         }
-    }
-
-    func testBoxPropertiesCompile() throws {
-        let doc = try LoomCompiler.compile("""
-        VStack {
-            Rect().cornerRadius(topLeading: 6, topTrailing: 6)
-            Rect().cornerRadius(18).cornerRadius(bottomTrailing: 4)
-            Text("q").border(.blue, leading: 4)
-            Text("r").border(bottom: 1)
-            Rect().border(.separator, 1, dash: [4, 2])
-        }
-        """)
-        let props = doc.nodes.flatMap { $0.props.map(\.key) }
-        XCTAssertEqual(props.filter { $0 == .corners }.count, 2)
-        XCTAssertEqual(props.filter { $0 == .borderSides }.count, 2)
-        XCTAssertTrue(props.contains(.dash))
-        XCTAssertThrowsError(try LoomCompiler.compile("Rect().cornerRadius(top: 4)"))
-    }
-
-    func testOldDocumentsLayOutTheSame() throws {
-        let source = "VStack(spacing: 6) { HStack { Text(\"a\"); Spacer(); Text(\"bb\") }.padding(8); Rect().frame(height: 10) }"
-        let root = try layout(source, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertEqual(root.frame.height, 48)
-        XCTAssertNil(root.storedStyle.widthPercent)
     }
 }

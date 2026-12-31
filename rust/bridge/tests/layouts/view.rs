@@ -13,30 +13,52 @@ use loom_runtime::{
         rows::Rows,
         tree::{Kind, NIL, Tree},
     },
-    model::{SlotId, Trust},
+    model::{self, SlotId, Trust},
     page::{HostPlacement, LoopPause, Page, Surface},
-    session::{Event, HostRows, ListOp, RowFacts, Session},
+    session::{EvaluatedProperty, Event, HostRows, ListOp, RowFacts, Session},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-#[derive(Default)]
 pub struct Letters {
     pub asked: Vec<String>,
+    kind: LetterKind,
+    shown: HashMap<InstanceId, String>,
 }
+
+#[derive(Clone, Copy)]
+pub struct LetterKind {
+    pub advance: f64,
+    pub line: f64,
+    pub image: [f64; 2],
+    pub baseline: Option<fn(&str) -> Option<f64>>,
+}
+
+pub const PLAIN: LetterKind = LetterKind { advance: 7., line: 16., image: [20., 20.], baseline: None };
 
 impl AccessHost for Letters {}
 
 impl TextHost for Letters {
     fn text(&mut self, item: TextItem<'_>, limit: f64) -> TextAnswer {
         self.asked.push(item.text.into());
-        let width = item.text.chars().count() as f64 * 7.;
-        let wraps = limit.is_finite() && width > limit && limit > 0.;
-        let size = if wraps { Size { width: limit, height: 16. * (width / limit).ceil() } } else { Size { width, height: 16. } };
+        let LetterKind { advance, line, baseline, .. } = self.kind;
+        let count = if baseline.is_some() { item.text.len() } else { item.text.chars().count() };
+        let width = count as f64 * advance;
+        let wraps = limit.is_finite() && width > limit && (limit > 0. || baseline.is_some());
+        let size = if wraps { Size { width: limit, height: line * (width / limit.max(1.)).ceil() } } else { Size { width, height: line } };
         TextAnswer { size, reusable: true }
     }
 
+    fn page_text(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>, _: &[EvaluatedProperty], _: model::Value, _: Option<bool>) -> TextAnswer {
+        self.shown.insert(session.instances()[item.instance as usize].identity, item.text.into());
+        self.text(item, width)
+    }
+
+    fn first_baseline(&mut self, id: InstanceId) -> Option<f64> {
+        self.kind.baseline.and_then(|baseline| baseline(self.shown.get(&id)?))
+    }
+
     fn image(&mut self, _: &str) -> Size {
-        Size { width: 20., height: 20. }
+        Size { width: self.kind.image[0], height: self.kind.image[1] }
     }
 }
 
@@ -45,15 +67,17 @@ pub struct Opening {
     pub size: [f64; 2],
     pub every_row: bool,
     pub right_to_left: bool,
+    pub letters: LetterKind,
+    pub insets: Option<[f64; 2]>,
 }
 
-pub const CHAT: Opening = Opening { size: [200., 400.], every_row: false, right_to_left: false };
+pub const CHAT: Opening = Opening { size: [200., 400.], every_row: false, right_to_left: false, letters: PLAIN, insets: None };
 
 pub struct View {
     pub page: Box<Page<'static>>,
     pub size: [f64; 2],
     pub letters: Letters,
-    surface: Surface,
+    pub surface: Surface,
     told: Vec<(u32, Option<u64>, [f64; 6], bool, bool)>,
 }
 
@@ -71,9 +95,9 @@ impl View {
         environment.eager_rows = opening.every_row;
         let bytes = document.encoded().unwrap();
         let wallpaper = (HostWallpaper::Plain, 0);
-        let mut letters = Letters::default();
+        let mut letters = Letters { asked: vec![], kind: opening.letters, shown: HashMap::new() };
         let page = Page::prepare_hosted(
-            &bytes, Trust::App, &state, None, bindings, environment, surface, None, vec![], wallpaper, true, true, false, LoopPause::FollowWindow, &mut letters,
+            &bytes, Trust::App, &state, None, bindings, environment, surface, opening.insets, vec![], wallpaper, true, true, false, LoopPause::FollowWindow, &mut letters,
         );
         let mut view = Self { page: page.unwrap(), size: opening.size, letters, surface, told: vec![] };
         view.layout();
@@ -148,6 +172,15 @@ impl View {
         self.tree().rows(self.element(self.lists()[0]))
     }
 
+    pub fn measures(&self) -> usize {
+        self.page.snapshot().unwrap().layout.layout.measure_count
+    }
+
+    pub fn children(&self, element: u32) -> Vec<u32> {
+        let tree = self.tree();
+        tree.children(element).iter().flat_map(|&child| if tree.n(child).kind.transparent() { self.children(child) } else { vec![child] }).collect()
+    }
+
     pub fn facts(&mut self) -> &RowFacts {
         let list = self.session().instances()[self.lists()[0]].identity;
         self.page.host_row_facts(list).unwrap()
@@ -190,9 +223,17 @@ impl View {
         Some(read(session.values(), found.value))
     }
 
-    pub fn named(&self, id: &str) -> u32 {
+    fn at(&self, id: &str) -> usize {
         let found = (0..self.session().instances().len()).find(|&at| self.property(at, PropKey::Id).is_some_and(|value| value.text() == id));
-        self.element(found.unwrap_or_else(|| panic!("no {id}")))
+        found.unwrap_or_else(|| panic!("no {id}"))
+    }
+
+    pub fn named(&self, id: &str) -> u32 {
+        self.element(self.at(id))
+    }
+
+    pub fn property_of(&self, id: &str) -> String {
+        self.property(self.at(id), PropKey::Text).unwrap().text()
     }
 
     pub fn frame(&self, element: u32) -> [f64; 4] {
