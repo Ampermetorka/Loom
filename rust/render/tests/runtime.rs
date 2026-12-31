@@ -4315,6 +4315,14 @@ fn a_clip_that_grows_evenly_asks_for_a_frame_only_when_its_edge_covers_the_next_
     assert!((edge.unwrap() - 3.125).abs() < 1e-9 && (wait.unwrap() - (0.875 + 1. / 128.) / 5.).abs() < 1e-9, "{wait:?}");
     let (wait, _) = look(&mut open(&source("[10.003906375, 11.003906375]", "curve: \"linear\"")), 1., 1.);
     assert!(wait.unwrap() < 0.04, "{wait:?}");
+
+    // Three minutes of a voice message: still one frame for a pixel.
+    let mut long = open(&source("[0, 40]", "curve: \"linear\"").replace("duration: 8", "duration: 180"));
+    let (mut now, mut frames) = (1.02, 0);
+    while let (Some(wait), _) = look(&mut long, now, 1.) {
+        (now, frames) = (now + wait, frames + 1);
+    }
+    assert!((180.98..181.05).contains(&now) && (39..=43).contains(&frames), "{now} {frames}");
 }
 
 #[test]

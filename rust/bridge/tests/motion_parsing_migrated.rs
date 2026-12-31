@@ -712,7 +712,7 @@ fn keyframes_parse_tracks_aliases_curves_and_bounds() {
         ("color", Input::List(&color)),
         ("path", Input::List(&path)),
         ("times", Input::List(&times)),
-        ("duration", Input::Double(99.0)),
+        ("duration", Input::Double(9999.0)),
         ("repeat", Input::Bool(true)),
         ("autoreverse", Input::Bool(true)),
         ("delay", Input::Double(-2.0)),
@@ -754,7 +754,7 @@ fn keyframes_parse_tracks_aliases_curves_and_bounds() {
             .collect();
         assert_eq!(paths, ["M0 0", "M1 1"]);
         assert_eq!(plan.options.times, Some(vec![0.0, 0.5, 1.0]));
-        assert_eq!(plan.options.duration, 60.0);
+        assert_eq!(plan.options.duration, 600.0);
         assert_eq!(plan.options.repeat_count, f32::INFINITY);
         assert!(plan.options.autoreverse);
         assert_eq!(plan.options.delay, 0.0);

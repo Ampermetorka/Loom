@@ -37,6 +37,47 @@ fn an_untrusted_timeline_of_sixty_seconds_ends_at_ten_seconds() {
     assert!(free.draw(12., &[]).is_some());
 }
 
+/// A playing voice message: its wave, its time and the ring of a round video share one timeline.
+fn playing(trust: Trust, duration: &str) -> Stage {
+    let mut stage = open(&format!(r##"let texts = map(range(101), second => str(second))
+        ZStack(alignment: .topLeading) {{
+            Rect().fill("#ff0000").frame(width: 200, height: 10).keyframes(width: [0, 180], duration: {duration}, curve: "linear", since: 1).id("wave")
+            Path("M0 0 H100").frame(width: 100, height: 10).border("#ff0000", 2)
+                .keyframes(strokeEnd: [0, 1], lineWidth: [0, 180], duration: {duration}, curve: "linear", since: 1).id("ring")
+            Text("x").keyframes(text: texts, duration: {duration}, since: 1).id("time")
+        }}.fillWidth().fillHeight()"##), trust);
+    stage.draw(0., &[]);
+    stage
+}
+
+fn played(stage: &mut Stage, seconds: f64) -> Option<(f64, f64, usize)> {
+    stage.draw(1. + seconds, &[]);
+    let time = stage.element("time");
+    let text = stage.page(|live| live.page.snapshot().unwrap().layout.letters(time)?.text.parse().ok())?;
+    let (wave, ring) = (stage.look("wave").frame.width, stage.look("ring").border);
+    Some((wave, ring, text))
+}
+
+#[test]
+fn a_timeline_longer_than_a_minute_keeps_its_pace() {
+    for trust in [Trust::App, Trust::User] {
+        for (duration, length) in [("59", 59.), ("180", 180.), ("600", 600.), ("5000", 600.)] {
+            let mut stage = playing(trust, duration);
+            for share in [0.1, 0.33, 0.34, 0.9, 0.995] {
+                let (wave, ring, text) = played(&mut stage, length * share).unwrap();
+                within(wave, 180. * share, 0.01);
+                within(ring, 180. * share, 0.01);
+                assert_eq!(text, (101. * share) as usize, "{duration} {share}");
+            }
+            assert_eq!(played(&mut stage, length + 1.), None, "{duration}");
+            assert_eq!(stage.draw(length + 3., &[]), None, "{duration}");
+        }
+    }
+    let mut limited = playing(Trust::Untrusted, "180");
+    within(played(&mut limited, 5.).unwrap().0, 90., 0.01);
+    assert_eq!(played(&mut limited, 11.), None);
+}
+
 #[test]
 fn an_untrusted_timeline_stops_after_a_hundred_repeats() {
     let (mut limited, mut free) = pair(r#".keyframes(opacity: [1, 0.5], duration: 1, curve: "linear", repeat: 1000)"#);

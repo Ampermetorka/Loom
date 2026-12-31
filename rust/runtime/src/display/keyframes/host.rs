@@ -119,7 +119,7 @@ pub(super) fn options(
     let phase = field(found, "phase").and_then(|value| text(values, value));
     let options = KeyframeOptions {
         times: positions(times, count),
-        duration: bound(number("duration").unwrap_or(1.0), 0.01, 60.0),
+        duration: bound(number("duration").unwrap_or(1.0), 0.01, MotionLimits::TRUSTED.duration),
         repeat_count: match field(found, "repeat") {
             Some(Value::Bool(true)) => f32::INFINITY,
             Some(Value::Bool(false)) | None => 0.0,
@@ -201,7 +201,7 @@ fn numeric(input: Input<'_>) -> Option<Plan<'_>> {
     };
     for &(name, value) in fields {
         match (name, value) {
-            ("duration", n) => plan.options.duration = bound(number(&n)?, 0.01, 60.),
+            ("duration", n) => plan.options.duration = bound(number(&n)?, 0.01, MotionLimits::TRUSTED.duration),
             ("curve", Input::Text(s)) => {
                 plan.options.timing = super::super::timing::named_timing(s)?
             }
@@ -408,6 +408,17 @@ mod tests {
             &[Input::Text("easeIn"); MOST_FRAMES + 1],
         );
         assert_eq!(options.curves.len(), MOST_FRAMES);
+    }
+
+    #[test]
+    fn a_duration_is_finite_and_no_longer_than_the_longest_limit() {
+        let frames = [Input::Int(0), Input::Int(1)];
+        for (duration, kept) in [(0., 0.01), (-1., 0.01), (59., 59.), (180., 180.), (600., 600.), (5000., 600.), (f64::INFINITY, 600.), (f64::NAN, 600.)] {
+            for restart in [None, Some(("restart", Input::Int(1)))] {
+                let fields: Vec<_> = [("x", Input::List(&frames)), ("duration", Input::Double(duration))].into_iter().chain(restart).collect();
+                assert_eq!(with_plan(Input::Record(&fields), |_, plan| plan.options.duration), Some(kept), "{duration}");
+            }
+        }
     }
 
     #[test]
