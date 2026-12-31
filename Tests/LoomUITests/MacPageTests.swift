@@ -1894,6 +1894,31 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(phases.filter { $0 != "changed" }.count, 2)
     }
 
+    func testADirectPageCanBeAnElementOfAnotherAccessibilityTree() throws {
+        let app = LoomApplicationPage(id: "spoken", document: try LoomCompiler.compile("Text(\"Row\")"), context: context(.light, "spoken"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), outer = NSBox(frame: host.frame), other = NSBox(frame: host.frame)
+        let window = self.window(host.frame, outer)
+        defer { app.page?.close(); window.close() }
+        outer.addSubview(host)
+        app.startSources()
+        host.updateNow()
+        XCTAssertFalse(host.isAccessibilityElement())
+        for _ in 0 ..< 2 {
+            host.setAccessibilityElement(true)
+            host.setAccessibilityParent(other)
+            host.setAccessibilityRole(.group)
+            XCTAssertTrue(host.isAccessibilityElement())
+            XCTAssertTrue(host.accessibilityParent() as AnyObject? === other)
+            XCTAssertEqual(host.accessibilityRole(), .group)
+            XCTAssertEqual(host.accessibilityChildren()?.count, 1)
+            host.setAccessibilityElement(false)
+            host.setAccessibilityParent(outer)
+            XCTAssertFalse(host.isAccessibilityElement())
+            XCTAssertTrue(host.accessibilityParent() as AnyObject? === outer)
+        }
+    }
+
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false

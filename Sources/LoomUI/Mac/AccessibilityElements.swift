@@ -75,7 +75,6 @@ extension LoomMacPageView {
         return true
     }
 
-    package override func isAccessibilityElement() -> Bool { false }
     package override func accessibilityChildren() -> [Any]? { spoken(at: nil) }
     package override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         guard let window, let node = spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first as? LoomAccessibilityElement else { return nil }
