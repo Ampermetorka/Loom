@@ -79,7 +79,7 @@ public final class WindowsPlatform: HostServices {
 
     init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
          secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
-         links: WindowsLinkHandler? = nil, devices: PlatformCaptureDevices? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
+         program: String? = nil, devices: PlatformCaptureDevices? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
          base: PlatformServicing = Platform.current, isolatedHelpers: IsolatedBackend? = nil) {
         self.base = base
         helpers = isolatedHelpers.map { Platform.headless(isolatedHelpers: $0) } ?? base
@@ -108,8 +108,7 @@ public final class WindowsPlatform: HostServices {
         self.devices = devices ?? HostCaptureDevices()
         let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
                                      base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain), deliver: Self.onMain)
-        shell.linkHandler = links
-        workspace = HostWorkspace(shell)
+        workspace = HostWorkspace(shell, program: program)
         screens = HostDisplays()
         screenSharing = HostScreenShare()
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
@@ -203,7 +202,7 @@ public final class WindowsPlatform: HostServices {
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
                                        keyboard: HostKeyboard.connect(), shortcuts: HostShortcuts(),
-                                       links: program.map { WindowsLinkHandler(executable: $0, registry: HostRegistry()) }, devices: devices, address: address,
+                                       program: program, devices: devices, address: address,
                                        base: (Platform.current as? WindowsPlatform)?.base ?? Platform.current, isolatedHelpers: ProcessIsolatedBackend(directory: IsolatedHelper.programs))
         Platform.install(platform)
     }

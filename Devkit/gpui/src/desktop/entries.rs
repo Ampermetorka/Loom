@@ -1,3 +1,4 @@
+use super::desktop_program::LoomDesktopProgram;
 use safer_ffi::prelude::*;
 use std::{
     fs,
@@ -378,22 +379,6 @@ fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
 fn replace(path: &str, data: &[u8]) -> bool {
     let file = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
     file.parent().is_some_and(|folder| create_folders(folder).is_ok()) && write_atomically(&file, data).is_ok()
-}
-
-#[derive_ReprC]
-#[repr(C)]
-pub struct LoomDesktopProgram<'a> {
-    executable: char_p::Ref<'a>,
-    home: char_p::Ref<'a>,
-    scheme: char_p::Ref<'a>,
-    handler_file: char_p::Ref<'a>,
-    installed_file: char_p::Ref<'a>,
-    handler_title: char_p::Ref<'a>,
-    share_file: char_p::Ref<'a>,
-    share_title: char_p::Ref<'a>,
-    share_option: char_p::Ref<'a>,
-    share_marker: char_p::Ref<'a>,
-    share_icon: Option<char_p::Ref<'a>>,
 }
 
 fn on_this_desktop<T>(home: char_p::Ref<'_>, run: impl FnOnce(Desktop) -> T) -> T {

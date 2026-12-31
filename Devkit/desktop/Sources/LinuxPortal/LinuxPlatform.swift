@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import HostInput
+@_exported import enum HostInput.HostDesktopEntries
 import PlatformLinux
 import PlatformServices
 import PlatformWindows

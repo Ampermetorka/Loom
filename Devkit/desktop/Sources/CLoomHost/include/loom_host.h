@@ -1045,21 +1045,6 @@ bool loom_monitors_observe(void (*_Nonnull changed)(void));
 LoomArea loom_monitors_front(void);
 void loom_monitors_list(void (*_Nonnull monitor)(const char *_Nonnull name, LoomMonitor monitor));
 double loom_idle_time(bool wayland);
-typedef struct {
-    const char *_Nonnull executable;
-    const char *_Nonnull home;
-    const char *_Nonnull scheme;
-    const char *_Nonnull handler_file;
-    const char *_Nonnull installed_file;
-    const char *_Nonnull handler_title;
-    const char *_Nonnull share_file;
-    const char *_Nonnull share_title;
-    const char *_Nonnull share_option;
-    const char *_Nonnull share_marker;
-    const char *_Nullable share_icon;
-} LoomDesktopProgram;
-void loom_desktop_register(const LoomDesktopProgram *_Nonnull program);
-bool loom_desktop_autostart(const char *_Nonnull executable, const char *_Nonnull home, const char *_Nonnull file, const char *_Nonnull title, const bool *_Nullable on);
 bool loom_programs_connect(void);
 int32_t loom_programs_frontmost(void);
 uint32_t loom_programs_window(int32_t process);
@@ -1082,6 +1067,21 @@ static inline bool loom_secrets_take(size_t index, uint8_t *_Nonnull data, size_
 }
 #endif
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+typedef struct {
+    const char *_Nonnull executable;
+    const char *_Nonnull home;
+    const char *_Nonnull scheme;
+    const char *_Nonnull handler_file;
+    const char *_Nonnull installed_file;
+    const char *_Nonnull handler_title;
+    const char *_Nonnull share_file;
+    const char *_Nonnull share_title;
+    const char *_Nonnull share_option;
+    const char *_Nonnull share_marker;
+    const char *_Nullable share_icon;
+} LoomDesktopProgram;
+void loom_desktop_register(const LoomDesktopProgram *_Nonnull program);
+bool loom_desktop_autostart(const char *_Nonnull executable, const char *_Nonnull home, const char *_Nonnull file, const char *_Nonnull title, const bool *_Nullable on);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPasteboardBytes;
 typedef struct {
     int64_t change_count;

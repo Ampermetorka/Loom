@@ -157,6 +157,10 @@ fn program_app(program: LoomProcess) -> Option<String> {
     framed.or_else(|| loom_win32_shell::process_app(running(program)?.ptr() as u64))
 }
 
+pub(super) fn is_packaged() -> bool {
+    program(std::process::id(), 0).and_then(program_app).is_some()
+}
+
 fn on_screen(window: &ProcessWindow, frame: impl FnOnce(Rect) -> Option<[f64; 4]>) -> Option<LoomScreenWindow> {
     let process = i32::try_from(window.process).ok().filter(|process| *process > 0)?;
     if !window.visible || !window.top_level || window.cloaked || window.minimized {

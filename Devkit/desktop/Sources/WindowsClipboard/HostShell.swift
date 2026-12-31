@@ -38,11 +38,11 @@ final class HostShell: WindowsBrowserShell {
 }
 
 final class HostWorkspace: DesktopWorkspace {
-    private let windows: WindowsWorkspace
+    private let windows: WindowsWorkspace, program: String?
     private static let recycling = HostReplies<Result<[URL], Error>>()
 
-    init(_ windows: WindowsWorkspace) {
-        self.windows = windows
+    init(_ windows: WindowsWorkspace, program: String? = nil) {
+        (self.windows, self.program) = (windows, program)
         super.init(base: windows, browserScheme: "windows-browser", deliver: windows.deliver)
     }
 
@@ -50,6 +50,11 @@ final class HostWorkspace: DesktopWorkspace {
         UInt32(exactly: processIdentifier).flatMap { HostRunningApplication(loom_process_find($0)) }
     }
     override var frontmostApplication: PlatformRunningApplication? { HostRunningApplication(loom_process_foreground()) }
+
+    override func becomeDefaultApplication(toOpenURLsWithScheme scheme: String) {
+        guard let program else { return super.becomeDefaultApplication(toOpenURLsWithScheme: scheme) }
+        HostDesktopEntries.register(executable: program, scheme: scheme, handlerFile: "org.telegram.LinkHandler." + scheme, handlerTitle: "Telegram")
+    }
 
     override func openURI(_ uri: String) -> Bool { windows.openURI(uri) }
     override func openWithBrowser(_ urls: [URL], application: URL) { windows.openWithBrowser(urls, application: application) }

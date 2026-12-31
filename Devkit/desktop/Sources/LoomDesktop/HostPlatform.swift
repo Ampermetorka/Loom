@@ -12,6 +12,7 @@ import PlatformServices
 import LinuxPortal
 #elseif os(Windows)
 import WindowsClipboard
+@_exported import enum HostInput.HostDesktopEntries
 #endif
 #endif
 

@@ -64,7 +64,12 @@ mod files;
 mod icon_theme;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod test_folder;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod desktop_program;
 #[cfg(target_os = "linux")]
+mod entries;
+#[cfg(target_os = "windows")]
+#[path = "entries/windows.rs"]
 mod entries;
 #[cfg(target_os = "linux")]
 mod fprint;
