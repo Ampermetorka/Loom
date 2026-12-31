@@ -329,7 +329,7 @@ impl Scene {
     pub(in crate::desktop) fn refill_travel(&self, generation: u64, time: f64, interval: f64) -> Option<f64> {
         let scroll = self.scroll.as_ref().filter(|s| s.band.generation == generation && s.held.is_none())?;
         let motion = scroll.band.motion;
-        Some(motion.sample(time + 6. * interval).position - motion.sample(time).position)
+        Some(motion.sample(time + 3. * interval).position - motion.sample(time).position)
     }
 
     pub(in crate::desktop) fn refill_at(&self, generation: u64, interval: f64, ahead: bool) -> Option<f64> {

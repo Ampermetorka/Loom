@@ -1160,7 +1160,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 assert!(split > 0);
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
-                assert_eq!(total(Work::Refill), 6);
+                assert_eq!(total(Work::Refill), 7);
                 if binding == RowBinding::Resized && !full {
                     assert_eq!(total(Work::Frame), 1);
                 } else {
@@ -1168,9 +1168,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 }
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
-                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 25, RowBinding::Frames(_) => 241, _ => 12 });
-                assert_eq!(total(Work::Redraw), if echo { 6 } else { 0 });
-                assert_eq!(total(Work::Window), if echo { 6 } else { 0 });
+                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Frames(_) => 274, _ => 14 });
+                assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
+                assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });
                 assert_eq!(total(Work::Gathered), if busy { 2702 } else { 0 });
                 assert_eq!(total(Work::Queued), 0);
