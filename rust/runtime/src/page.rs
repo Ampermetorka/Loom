@@ -2399,7 +2399,7 @@ impl<'doc> Page<'doc> {
         surface.renders_frames && surface.now > self.surface.now
             && matches!(last.event, Input::Wheel { phase: Phase::Changed, .. } | Input::Wheel { momentum: Phase::Changed, .. })
             && rules.iter().all(|input| matches!(input.event, Input::WheelRules { .. }
-                | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_)))
+                | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_) | Input::HostTrackpad(_)))
             && self.display.drawing().is_some_and(|scene| {
                 scene.only_repaints() && scene.repaint_due(self.surface.now, surface.now, true)
             })

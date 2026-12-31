@@ -105,11 +105,11 @@ fn flat_tabs_do_not_enable_the_switch_lens() {
     }
 }
 
-fn int(n: usize) -> Vec<u8> {
+pub(super) fn int(n: usize) -> Vec<u8> {
     [&[3][..], &n.to_le_bytes()].concat()
 }
 
-fn num(n: f64) -> Vec<u8> {
+pub(super) fn num(n: f64) -> Vec<u8> {
     [&[4][..], &n.to_le_bytes()].concat()
 }
 
@@ -1726,7 +1726,7 @@ impl PointerPage {
         self.send_at(kind, at, extra, 2.)
     }
 
-    fn send_at(&self, kind: usize, at: [f64; 2], extra: &[Vec<u8>], now: f64) -> Vec<u8> {
+    pub(super) fn send_at(&self, kind: usize, at: [f64; 2], extra: &[Vec<u8>], now: f64) -> Vec<u8> {
         let [x, y] = at.map(num);
         let command = if kind == 0 { "pointerDown" } else { "pointer" };
         let input = list(&[&[int(kind), x.clone(), y.clone()][..], extra].concat());

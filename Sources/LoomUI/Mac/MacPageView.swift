@@ -502,10 +502,12 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
            !allowsRevealDirection(event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX) {
             return super.scrollWheel(with: event)
         }
+        let raw = event.rawScrollDelta
         if !pointer(3, event, [.double(event.scrollingDeltaX), .double(event.scrollingDeltaY),
                                .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)),
                                .bool(event.hasPreciseScrollingDeltas), .int(Int(event.eventModifiers.rawValue)),
-                               .bool(event.isDirectionInvertedFromDevice)]) { super.scrollWheel(with: event) }
+                               .bool(event.isDirectionInvertedFromDevice), .double(raw.x), .double(raw.y),
+                               .int(raw.count), .double(event.timestamp)]) { super.scrollWheel(with: event) }
     }
     override func magnify(with event: NSEvent) {
         if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]) { super.magnify(with: event) }
