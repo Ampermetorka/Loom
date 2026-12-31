@@ -374,7 +374,9 @@ impl Recording {
                 return Next::End(end);
             }
             starting = starting.filter(|(_, _, tape)| !tape.lost.load(Ordering::Acquire));
-            if let Some(next) = starting.take_if(|(_, _, tape)| tape.written.load(Ordering::Acquire) > 0) {
+            if let Some(next) = starting.take_if(|(_, _, tape)| tape.written.load(Ordering::Acquire) > 0)
+                && inputs.find("").is_some_and(|current| inputs.is_same(&current, &next.0))
+            {
                 return Next::Opened(next);
             }
             let is_lost = is_lost || is_stalled(heard, opened);
@@ -740,6 +742,7 @@ mod tests {
         refusals: AtomicU32,
         failures: AtomicU32,
         silences: AtomicU32,
+        next_default: AtomicU32,
         meanwhile: AtomicUsize,
         opened: Mutex<Vec<(u32, Arc<Tape>)>>,
     }
@@ -798,6 +801,10 @@ mod tests {
             if self.refuses(&self.silences) {
                 return Some((Line(tape.clone()), tape));
             }
+            let next = self.next_default.swap(0, Ordering::SeqCst);
+            if next != 0 {
+                self.default.store(next, Ordering::SeqCst);
+            }
             tape.write(&[*device as f32 / 8.], 1);
             thread::current().unpark();
             lock(&self.opened).push((*device, tape.clone()));
@@ -838,6 +845,16 @@ mod tests {
         parts.extend(drain(&mut queue, 8));
         let opened = lock(&desk.opened).iter().map(|(device, _)| *device).collect();
         (opened, parts, queue.end)
+    }
+
+    #[test]
+    fn the_default_changes_again_while_the_next_microphone_opens() {
+        let desk = Desk { default: 2.into(), next_default: 3.into(), ..Default::default() };
+        let recording = Recording::new(0, ready);
+        let tape = Tape::new(8_000);
+        recording.change(|queue| queue.follow(tape.rate));
+        let Next::Opened((device, ..)) = recording.hear(&desk, "", &1, &tape) else { panic!() };
+        assert_eq!(device, 3);
     }
 
     #[test]
