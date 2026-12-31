@@ -181,7 +181,7 @@ impl<P> FrameStore<P> {
         let before = self.unplay(at);
         let frame = FrameKey { key: key.to_owned(), width, height };
         let now = self.now;
-        let id = if source.repeats() { ClockId::Shared(name.to_owned()) } else { ClockId::Own(owner, element) };
+        let id = if source.repeats() { ClockId::Shared(owner, name.to_owned()) } else { ClockId::Own(owner, element) };
         if matches!(id, ClockId::Own(..)) && self.elements.get(&at).is_some_and(|known| known.frame.key != frame.key) {
             self.clocks.remove(&id);
         }
@@ -309,7 +309,8 @@ impl<P> FrameStore<P> {
             }
             if is_complete && is_shown && (source.resting(range).is_none() || pictures.frames.contains_key(&first)) {
                 clock.shown.get_or_insert_with(|| MediaShown { frame: first, moves: true, events: Vec::new() });
-            } else if is_shown && clock.shown.is_none() {
+            } else if is_shown && (clock.shown.is_none() || moves && !source.repeats() && clock.clock.elapsed(now) == 0.) {
+                clock.shown = None;
                 clock.clock = Default::default();
                 reel.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
             }
@@ -714,6 +715,23 @@ mod tests {
         let hidden = store.reel(0, 1, "frames:a:loop", 8, 8, false, 1024);
         assert_eq!((hidden.frames.len(), hidden.seconds), (1, 0.));
         assert_eq!(run(&mut store, 1.5, "frames:a:loop", 8, 10).0.frames.len(), 10);
+    }
+
+    #[test]
+    fn a_replacement_waits_for_its_first_reel() {
+        for initial in ["frames:a:once:from=0:to=2", "frames:a:once:from=3:to=5:play=0"] {
+            let mut store: FrameStore = FrameStore::default();
+            run(&mut store, 1., initial, 8, 6);
+            let name = "frames:a:once:from=3:to=5:play=1";
+            store.clock_at(2., true, false);
+            assert!(store.reel(0, 1, name, 8, 8, true, 1024).frames.is_empty());
+            let Some(FrameAsk::Frames { request, count, .. }) = store.take_ask() else { panic!() };
+            store.clock_at(2.2, true, false);
+            assert!(store.deliver(request, 32, &vec![0; 256 * count]));
+            let ready = store.reel(0, 1, name, 8, 8, true, 1024);
+            assert_eq!((ready.frames, ready.elapsed, ready.events), (vec![3, 4, 5], 0., vec![]), "{initial}");
+            assert_eq!(run(&mut store, 2.4, name, 8, 6).0.events, [MediaEvent::Ended { frame: 5 }]);
+        }
     }
 
     #[test]
