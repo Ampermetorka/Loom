@@ -21,7 +21,11 @@ pub(crate) fn slot_bit(slot: SlotId) -> u64 {
     1u64 << slot.0.min(63)
 }
 
-#[derive(Clone, Copy, Debug)]
+const ALWAYS_DIRTY: u8 = 1;
+const MOTION_MATH: u8 = 2;
+const WATCHED: u8 = 4;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FieldRead {
     pub(crate) local: u8,
     pub(crate) word: u16,
@@ -35,8 +39,7 @@ pub(crate) struct PropRead {
     pub(crate) fields_start: u32,
     pub(crate) fields_len: u16,
     pub(crate) alias_of: u8,
-    pub(crate) outside: bool,
-    pub(crate) has_motion_math: bool,
+    flags: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,10 +48,10 @@ pub(crate) struct NodeRead {
     pub(crate) slots: u64,
     pub(crate) fields_start: u32,
     pub(crate) fields_len: u16,
-    pub(crate) unsafe_sub: bool,
-    pub(crate) has_watch: bool,
-    pub(crate) has_motion_math: bool,
+    flags: u8,
 }
+
+const _: () = assert!(size_of::<NodeRead>() <= 24 && size_of::<PropRead>() <= 24);
 
 #[derive(Debug, Default)]
 pub(crate) struct RowFieldReads {
@@ -392,9 +395,9 @@ impl PatchedRow {
         let Some(nr) = reads.nodes.get(node.0 as usize) else {
             return true;
         };
-        if nr.unsafe_sub
-            || (nr.has_motion_math && self.motion_overridden)
-            || (nr.has_watch && has_active_watches)
+        if nr.flags & ALWAYS_DIRTY != 0
+            || (nr.flags & MOTION_MATH != 0 && self.motion_overridden)
+            || (nr.flags & WATCHED != 0 && has_active_watches)
             || (nr.slots & self.written_slot_bit) != 0
         {
             return true;
@@ -414,8 +417,8 @@ impl PatchedRow {
         let Some(pr) = reads.props.get(prop_idx) else {
             return true;
         };
-        if pr.outside
-            || (pr.has_motion_math && self.motion_overridden)
+        if pr.flags & ALWAYS_DIRTY != 0
+            || (pr.flags & MOTION_MATH != 0 && self.motion_overridden)
             || (pr.slots & self.written_slot_bit) != 0
         {
             return true;
@@ -426,6 +429,15 @@ impl PatchedRow {
         }
         self.fields_dirty(reads, pr.fields_start, pr.fields_len)
     }
+}
+
+fn store_fields(fields: &mut Vec<FieldRead>, reads: &[FieldRead]) -> u32 {
+    if fields.ends_with(reads) {
+        return (fields.len() - reads.len()) as u32;
+    }
+    let start = fields.len() as u32;
+    fields.extend_from_slice(reads);
+    start
 }
 
 fn add_field(map: &mut Vec<FieldRead>, local: u8, word: u16, bit: u64) {
@@ -693,8 +705,7 @@ impl RowFieldReads {
                 }
                 PropertyValue::Constant(_) | PropertyValue::Action(_) => {}
             }
-            let fields_start = fields.len() as u32;
-            fields.extend_from_slice(&fmap);
+            let fields_start = store_fields(&mut fields, &fmap);
             let fields_len = fmap.len().min(u16::MAX as usize) as u16;
             if fmap.len() > u16::MAX as usize {
                 outside = true;
@@ -705,8 +716,8 @@ impl RowFieldReads {
                 fields_start,
                 fields_len,
                 alias_of,
-                outside,
-                has_motion_math,
+                flags: (if outside { ALWAYS_DIRTY } else { 0 })
+                    | (if has_motion_math { MOTION_MATH } else { 0 }),
             });
         }
 
@@ -727,22 +738,20 @@ impl RowFieldReads {
                 return;
             }
             if state[idx] == 1 {
-                nodes[idx].unsafe_sub = true;
+                nodes[idx].flags |= ALWAYS_DIRTY;
                 return;
             }
             state[idx] = 1;
             let node = doc.tree.nodes[idx];
             let mut whole = 0u64;
             let mut slots = 0u64;
-            let mut unsafe_sub = false;
-            let mut has_watch = false;
-            let mut has_motion_math = false;
+            let mut flags = 0;
             let mut fmap: Vec<FieldRead> = Vec::new();
 
             if (node.kind == 28 && node.locals as usize + node.properties.count as usize > 64)
                 || (node.kind == 16 && node.locals as usize + 2 > 64)
             {
-                unsafe_sub = true;
+                flags |= ALWAYS_DIRTY;
             }
 
             if let Some(children) = node.children.slice(&doc.tree.children) {
@@ -751,20 +760,18 @@ impl RowFieldReads {
                     if let Some(&cn) = nodes.get(child.0 as usize) {
                         whole |= cn.whole_locals;
                         slots |= cn.slots;
-                        unsafe_sub |= cn.unsafe_sub;
-                        has_watch |= cn.has_watch;
-                        has_motion_math |= cn.has_motion_math;
+                        flags |= cn.flags;
                         let s = cn.fields_start as usize;
                         let e = s + cn.fields_len as usize;
                         for entry in &fields[s..e] {
                             add_field(&mut fmap, entry.local, entry.word, entry.mask);
                         }
                     } else {
-                        unsafe_sub = true;
+                        flags |= ALWAYS_DIRTY;
                     }
                 }
             } else {
-                unsafe_sub = true;
+                flags |= ALWAYS_DIRTY;
             }
 
             if matches!(node.kind, 28 | 16) {
@@ -778,12 +785,11 @@ impl RowFieldReads {
             if let Some(raw_props) = doc.tree.properties.get(p_start..p_end) {
                 for (off, raw) in raw_props.iter().enumerate() {
                     if raw.key == 276 {
-                        has_watch = true;
+                        flags |= WATCHED;
                     }
                     let pr = props[p_start + off];
                     slots |= pr.slots;
-                    unsafe_sub |= pr.outside;
-                    has_motion_math |= pr.has_motion_math;
+                    flags |= pr.flags;
                     let mask_locals = node.kind == 28 || (node.kind == 16 && raw.key == 40);
                     let keep = if mask_locals {
                         low_bits(node.locals as usize)
@@ -800,13 +806,12 @@ impl RowFieldReads {
                     }
                 }
             } else {
-                unsafe_sub = true;
+                flags |= ALWAYS_DIRTY;
             }
 
-            let fields_start = fields.len() as u32;
-            fields.extend_from_slice(&fmap);
+            let fields_start = store_fields(fields, &fmap);
             let fields_len = if fmap.len() > u16::MAX as usize {
-                unsafe_sub = true;
+                flags |= ALWAYS_DIRTY;
                 0
             } else {
                 fmap.len() as u16
@@ -816,9 +821,7 @@ impl RowFieldReads {
                 slots,
                 fields_start,
                 fields_len,
-                unsafe_sub,
-                has_watch,
-                has_motion_math,
+                flags,
             };
             state[idx] = 2;
         }
@@ -1260,6 +1263,39 @@ mod tests {
     use crate::document::{Document, Instruction, Program};
     use crate::model::{Node, NodeTable, Property, Trust};
     use crate::session::{Event, Input, ListOp, Session};
+
+    #[test]
+    fn repeated_field_reads_share_only_an_exact_suffix() {
+        let mut fields = Vec::new();
+        let a = FieldRead { local: 1, word: 0, mask: 2 };
+        let b = FieldRead { local: 2, ..a };
+        assert_eq!(store_fields(&mut fields, &[a, b]), 0);
+        assert_eq!(store_fields(&mut fields, &[b]), 1);
+        assert_eq!(store_fields(&mut fields, &[]), 2);
+        assert_eq!(store_fields(&mut fields, &[a, b]), 0);
+        let c = FieldRead { mask: 4, ..b };
+        let d = FieldRead { word: 1, ..c };
+        assert_eq!(store_fields(&mut fields, &[c]), 2);
+        assert_eq!(store_fields(&mut fields, &[d]), 3);
+        assert_eq!(fields, [a, b, c, d]);
+    }
+
+    #[test]
+    fn row_reads_keep_watch_and_motion_conditions_independent() {
+        let mut reads = RowFieldReads::default();
+        for flags in [WATCHED, MOTION_MATH, ALWAYS_DIRTY, WATCHED | MOTION_MATH] {
+            reads.nodes.push(NodeRead { flags, ..Default::default() });
+        }
+        for motion in [false, true] {
+            let row = PatchedRow::new(0, 1, 0, motion, Vec::new());
+            for watching in [false, true] {
+                assert_eq!(row.node_dirty(&reads, NodeId(0), watching), watching);
+                assert_eq!(row.node_dirty(&reads, NodeId(1), watching), motion);
+                assert!(row.node_dirty(&reads, NodeId(2), watching));
+                assert_eq!(row.node_dirty(&reads, NodeId(3), watching), motion || watching);
+            }
+        }
+    }
 
     #[test]
     fn patched_row_skips_unchanged_subtrees_through_let_alias_and_matches_fresh_build() {
