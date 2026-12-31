@@ -150,6 +150,24 @@ fn in_class(class: &str, letter: char) -> Option<bool> {
     })
 }
 
+fn glob_fields(line: &str) -> Option<([&str; 3], Option<&str>)> {
+    let (weight, rest) = line.split_once(':')?;
+    let (kind, pattern) = rest.split_once(':')?;
+    let mut rest = pattern;
+    while let Some((before, after)) = rest.split_once(':') {
+        if before.ends_with('[')
+            && let Some((name, tail)) = after.split_once(":]")
+            && name.bytes().all(|byte| byte.is_ascii_alphabetic())
+        {
+            rest = tail;
+            continue;
+        }
+        let glob = &pattern[..pattern.len() - after.len() - 1];
+        return Some(([weight, kind, glob], after.split(':').next()));
+    }
+    Some(([weight, kind, pattern], None))
+}
+
 #[derive(Default)]
 pub(super) struct FileTypes {
     sensitive: Index,
@@ -163,13 +181,16 @@ impl FileTypes {
         for (order, database) in databases.into_iter().enumerate() {
             let Ok(text) = fs::read_to_string(Path::new(database).join("mime/globs2")) else { continue };
             let mut overrides = Vec::new();
-            let mut previous_sensitive: Option<Vec<&str>> = None;
+            let mut previous_sensitive = None;
             for line in text.split('\n').filter(|line| !line.is_empty() && !line.starts_with('#')) {
-                let fields: Vec<&str> = line.split(':').collect();
-                let case_sensitive = fields.get(3).is_some_and(|flags| flags.split(',').any(|flag| flag == "cs"));
-                let twin = fields.len() == 3 && previous_sensitive.as_deref() == Some(&fields[..]);
-                previous_sensitive = case_sensitive.then(|| fields[..3].to_vec());
-                if fields.len() < 3 || twin {
+                let Some((fields, flags)) = glob_fields(line) else {
+                    previous_sensitive = None;
+                    continue;
+                };
+                let case_sensitive = flags.is_some_and(|flags| flags.split(',').any(|flag| flag == "cs"));
+                let twin = flags.is_none() && previous_sensitive == Some(fields);
+                previous_sensitive = case_sensitive.then_some(fields);
+                if twin {
                     continue;
                 }
                 if fields[2] == "__NOGLOBS__" {
@@ -236,6 +257,22 @@ mod tests {
         for name in ["file", "file.unknown", "pdf", ""] {
             assert_eq!(types.kind(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn file_types_keep_named_classes_in_the_pattern_before_the_flags() {
+        let root = TestFolder::new();
+        root.write(
+            "data/mime/globs2",
+            "50:text/plain:*.txt\n80:text/x-report:Report-[[:digit:][:upper:]].txt:cs\n70:text/x-log:log-[[:digit:]].txt\n",
+        );
+        let data = root.path("data");
+        let types = FileTypes::new([data.as_str()]);
+        assert_eq!(types.kind("Report-3.txt"), Some("text/x-report"));
+        assert_eq!(types.kind("Report-A.txt"), Some("text/x-report"));
+        assert_eq!(types.kind("Report-a.txt"), Some("text/plain"));
+        assert_eq!(types.kind("report-3.txt"), Some("text/plain"));
+        assert_eq!(types.kind("LOG-5.txt"), Some("text/x-log"));
     }
 
     #[test]
