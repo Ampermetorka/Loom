@@ -250,10 +250,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         if request.string("operation") == Some("screens") {
                             return Some(Ok(screens(request.string("root")?)));
                         }
-                        if request.string("operation") == Some("testFiles") {
-                            let path = std::path::Path::new(request.string("path")?);
-                            return Some(discovery::test_files(path, path).map(paths));
-                        }
                         if request.string("operation") == Some("budget") {
                             return Some(budgets::call(&request));
                         }

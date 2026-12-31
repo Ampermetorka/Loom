@@ -487,6 +487,8 @@ struct Measurements {
     missing: bool,
     requests: Option<measurements::Requests>,
     hosted: Option<Hosted>,
+    /// The sizes of the theme's pictures, for a runner; a page asks its host itself.
+    dimensions: Option<loom_runtime::layout::page::ImageDimensions>,
 }
 
 impl Measurements {
@@ -1273,6 +1275,10 @@ impl Measurements {
 }
 
 impl TextHost for Measurements {
+    fn image_dimensions(&self) -> Option<loom_runtime::layout::page::ImageDimensions> {
+        self.dimensions
+    }
+
     fn opening_scene(&mut self, session: &Session<'_>, instance: usize, frame: loom_runtime::model::Frame) -> Option<std::sync::Arc<dyn loom_runtime::host::SceneHost>> {
         loom_render::scene_pictures::opening_scene(session, instance, frame)
     }
@@ -2717,8 +2723,8 @@ pub fn with_page_snapshot<T>(
 
 /// The text measurer of a page's host, for a runner of the same document.
 #[cfg(feature = "page-tests")]
-pub(crate) fn measurer(asker: host::Asker) -> Box<dyn loom_tools::runner::LayoutHost> {
-    Box::new(Measurements { hosted: Some(Hosted::new(asker, false)), ..Measurements::default() })
+pub(crate) fn measurer(asker: host::Asker, dimensions: loom_runtime::layout::page::ImageDimensions) -> Box<dyn loom_tools::runner::LayoutHost> {
+    Box::new(Measurements { hosted: Some(Hosted::new(asker, false)), dimensions: Some(dimensions), ..Measurements::default() })
 }
 
 /// The translations, formats and locale of a page's host, put over the runner's own environment.

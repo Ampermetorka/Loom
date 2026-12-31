@@ -441,7 +441,7 @@ impl Asker {
             && self.ask_with(SYMBOL_LOOKUP, &mut request.0, |reply| Some(reply == [1])) == Some(true)
     }
 
-    pub(super) fn image_dimensions(&self, name: &str) -> Option<[f64; 2]> {
+    pub(crate) fn image_dimensions(&self, name: &str) -> Option<[f64; 2]> {
         if name.is_empty() {
             return None;
         }

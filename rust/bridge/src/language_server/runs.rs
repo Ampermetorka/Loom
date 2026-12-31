@@ -99,8 +99,9 @@ fn function_request(name: &str, args: &[Value]) -> Option<Vec<u8>> {
 }
 
 thread_local! {
-    /// The page whose host measures the runner's text, and the way to the thread that may ask it.
-    static MEASURING: std::cell::RefCell<Option<(Sender<Question>, u64)>> = const { std::cell::RefCell::new(None) };
+    /// The pages whose host measures the runner's text, in a light and in a dark scenario, and the
+    /// way to the thread that may ask them.
+    static MEASURING: std::cell::RefCell<Option<(Sender<Question>, [u64; 2])>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A text question of the runner's measurer, taken to the thread that made the request.
@@ -112,9 +113,16 @@ extern "C" fn relay(page: u64, kind: u32, request: u64, _: usize) {
     }
 }
 
-fn measurer(_: &Scenario) -> Box<dyn LayoutHost> {
-    let page = MEASURING.with_borrow(|held| held.as_ref().map_or(0, |held| held.1));
-    crate::page::measurer(crate::page::host::Asker::new(page, relay))
+fn measurer(scenario: &Scenario) -> Box<dyn LayoutHost> {
+    let dark = scenario.theme.as_deref() == Some("dark");
+    let page = MEASURING.with_borrow(|held| held.as_ref().map_or(0, |held| held.1[usize::from(dark)]));
+    crate::page::measurer(crate::page::host::Asker::new(page, relay), pictured)
+}
+
+/// The size of a picture of the host's theme, which the host's page knows.
+fn pictured(name: &str, dark: bool) -> Option<[f64; 2]> {
+    let page = MEASURING.with_borrow(|held| held.as_ref().map(|held| held.1[usize::from(dark)]))?;
+    crate::page::host::Asker::new(page, relay).image_dimensions(name)
 }
 
 /// The pure functions of the host behind `page`.
@@ -190,7 +198,8 @@ fn running(request: &Value, questions: &Sender<Question>) -> Result<Environment,
         env.fonts = Fonts::Host(measurer);
     }
     env.system = host.map(|page| crate::page::system(crate::page::host::Asker::new(page, relay)));
-    MEASURING.set(host.map(|page| (questions.clone(), page)));
+    let dark = request.integer("darkHost").and_then(|page| u64::try_from(page).ok());
+    MEASURING.set(host.map(|page| (questions.clone(), [page, dark.unwrap_or(page)])));
     Ok(env)
 }
 
@@ -550,5 +559,93 @@ mod tests {
             "{text}"
         );
         assert!(crate::page::host::tests::OTHER_ASKS.lock().unwrap().is_empty());
+    }
+
+    /// A page whose host knows a picture of 15×21 and otherwise measures as `wide`.
+    extern "C" fn pictures(host: u64, kind: u32, request: u64, length: usize) {
+        const IMAGE_DIMENSIONS: u32 = 13;
+        if kind == IMAGE_DIMENSIONS {
+            let mut answer = b"LPI1\x06\x02\0\0\0".to_vec();
+            for side in [15f64, 21.] {
+                answer.push(4);
+                answer.extend(side.to_le_bytes());
+            }
+            assert!(crate::page::host::answer(request, Some(&answer)));
+        } else {
+            wide(host, kind, request, length);
+        }
+    }
+
+    #[test]
+    fn the_size_of_a_theme_picture_is_asked_of_the_host() {
+        let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
+        let opening = crate::page::host::tests::opening();
+        let asker = crate::page::host::Asker::new(1, pictures);
+        let page = crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id;
+
+        let folder = super::super::support::Folder::new();
+        std::fs::write(folder.join("card.loom"), r#"Text("\(imageSize("icon.probe") ?? "nil")").id("size")"#).unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"by the page\" {\n    expect(element(\"size\").text != \"nil\")\n    expect(imageSize(\"icon.probe\") == [15, 21])\n}\n",
+        )
+        .unwrap();
+        let mut request = loom_compiler::Record::empty();
+        request.set("operation", Value::string("test"));
+        request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+        request.set("host", Value::Int(page as i64));
+        request.set("measures", Value::Bool(true));
+        let mut input = String::new();
+        loom_compiler::json::write_value(&Value::Record(request), &mut input);
+        let answer = crate::language_server::request(0, input.as_bytes());
+        let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+        let text = String::from_utf8_lossy(&answer[1..]).into_owned();
+        assert_eq!(loom_compiler::json::parse(&text).unwrap().field("passed"), &Value::Int(1), "{text}");
+    }
+
+    /// A page whose host measures every text as 55×20.
+    extern "C" fn narrow(host: u64, kind: u32, request: u64, length: usize) {
+        if kind == crate::page::host::TEXT {
+            let mut answer = b"LPI1\x06\x02\0\0\0".to_vec();
+            for side in [55f64, 20.] {
+                answer.push(4);
+                answer.extend(side.to_le_bytes());
+            }
+            assert!(crate::page::host::answer(request, Some(&answer)));
+        } else {
+            wide(host, kind, request, length);
+        }
+    }
+
+    #[test]
+    fn a_dark_scenario_is_measured_by_the_dark_page() {
+        let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
+        let opening = crate::page::host::tests::opening();
+        let open = |call| {
+            let asker = crate::page::host::Asker::new(1, call);
+            crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id
+        };
+        let (light, dark) = (open(wide), open(narrow));
+
+        let folder = super::super::support::Folder::new();
+        std::fs::write(folder.join("card.loom"), "VStack { Text(\"hi\").id(\"title\") }").unwrap();
+        std::fs::write(folder.join("card.mock.json"), r#"{"scenarios":{"night":{"theme":"dark"}}}"#).unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"by day\" {\n    expect(element(\"title\").frame.width == 123)\n}\ntest \"by night\" {\n    scenario(\"night\")\n    expect(element(\"title\").frame.width == 55)\n}\n",
+        )
+        .unwrap();
+        let mut request = loom_compiler::Record::empty();
+        request.set("operation", Value::string("test"));
+        request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+        request.set("host", Value::Int(light as i64));
+        request.set("darkHost", Value::Int(dark as i64));
+        request.set("measures", Value::Bool(true));
+        let mut input = String::new();
+        loom_compiler::json::write_value(&Value::Record(request), &mut input);
+        let answer = crate::language_server::request(0, input.as_bytes());
+        let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+        let text = String::from_utf8_lossy(&answer[1..]).into_owned();
+        assert_eq!(loom_compiler::json::parse(&text).unwrap().field("passed"), &Value::Int(2), "{text}");
     }
 }

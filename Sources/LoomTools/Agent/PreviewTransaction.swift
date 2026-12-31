@@ -45,12 +45,12 @@ extension LoomAgentTools {
             }
         }
         if let fixture = file?.deletingPathExtension().appendingPathExtension("test.loom"), FileManager.default.fileExists(atPath: fixture.path) {
-            let report = try tools.runnerTest(fixture: fixture, source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude, context: previewContext(false))
+            let report = try tools.runnerTest(fixture: fixture, source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude, context: previewContext)
             tested = report.tests.count
             failures += report.tests.compactMap { test in test.error.map { test.name + ": " + $0 } }
             notes = report.tests.flatMap { test in (test.notes ?? []).map { test.name + ": " + $0 } }
         }
-        let budget = try tools.runnerBudget(screen: file ?? screenPlace(id), source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude, context: previewContext(scenario.theme == "dark"))
+        let budget = try tools.runnerBudget(screen: file ?? screenPlace(id), source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude, context: previewContext)
         failures += budget["regressions"] as? [String] ?? []
         var review: [String: Any] = ["budget": budget, "passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
         if !notes.isEmpty { review["notes"] = Array(notes.prefix(10)) }
