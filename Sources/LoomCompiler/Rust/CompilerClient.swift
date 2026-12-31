@@ -164,15 +164,3 @@ public enum LoomComponentLayout {
         try CompilerReply.text(["operation": "layout", "source": source, "definition": definition])
     }
 }
-
-public enum LoomShaderLanguage {
-    public static func compile(_ source: String, name: String) throws -> LoomShaderProgram {
-        do {
-            let reply = try CompilerReply.request(["operation": "shader", "name": name, "source": source])
-            guard let data = reply.document, let value = LoomJSON.decodeUTF8(data, maxBytes: 1 << 24, maxNodes: 1 << 20, maxDepth: 48) else { throw LoomBridgeError.failed }
-            return try LoomShaderProgram(value: value)
-        } catch let e as CompileError {
-            throw ShaderLanguageError(message: e.message, line: e.line, column: e.column)
-        }
-    }
-}

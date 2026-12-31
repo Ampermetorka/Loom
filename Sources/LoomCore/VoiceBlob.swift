@@ -19,10 +19,6 @@ public struct LoomVoiceBlobOutline: Equatable {
 }
 
 public enum LoomVoiceBlobGeometry {
-    public static func lerp(_ a: [CGPoint], _ b: [CGPoint], _ t: CGFloat) -> [CGPoint] {
-        zip(a, b).map { p, q in CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t) }
-    }
-
     public static func outline(_ points: [CGPoint]) -> LoomVoiceBlobOutline {
         guard !points.isEmpty else { return LoomVoiceBlobOutline([]) }
         let input = points.flatMap { [Double($0.x), Double($0.y)] }

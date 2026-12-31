@@ -1,5 +1,4 @@
 import Foundation
-import LoomCoreAnimation
 
 public enum LoomSwapMove: Hashable {
     public enum Edge { case left, right, top, bottom }
