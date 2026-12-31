@@ -333,11 +333,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[part.x, part.y, part.width, part.height])?;
                 return Some(w.0);
             }
-            [Input::Text("selectionCopy")] => {
-                let mut w = Writer(Vec::new());
-                w.string(live.selected_string()?)?;
-                return Some(w.0);
-            }
+            [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
             [Input::Text("selectionMenu")] => return live.selection_menu(),
             _ => {}
         }

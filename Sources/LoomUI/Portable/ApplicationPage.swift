@@ -139,6 +139,8 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
+    var selectedPageText: (id: String, range: NSRange, text: String)? { get }
+    func clearTextSelection(inID id: String)
     var focusedFieldId: String? { get }
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool

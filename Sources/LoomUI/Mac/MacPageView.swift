@@ -388,6 +388,14 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 }
 
 extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
+    var selectedPageText: (id: String, range: NSRange, text: String)? {
+        guard var reply = session.handle?.observe([.string("selectionCopy"), .bool(true)]),
+              let id = reply.text(), let start = reply.count(), let text = reply.text() else { return nil }
+        return (id, NSRange(location: start, length: text.utf16.count), text)
+    }
+    func clearTextSelection(inID id: String) {
+        if session.handle?.observe([.string("selectionCopy"), .string(id), .bool(true)])?.firstFlag == true { needsLayout = true }
+    }
     var isEditable: Bool { editing != nil }
     private var firstEditor: UInt64? {
         guard page?.closed == false, NodeKind.pageEditors.contains(where: session.document.has),

@@ -267,7 +267,7 @@ impl LivePage {
         let offered = if let Some(actions) = self.page.offered_edits().ok()? {
             actions
         } else {
-            self.selected_string()?;
+            self.selected()?;
             EditCommand::EDITING.map(|item| item == EditCommand::Copy)
         };
         let mut w = Writer(Vec::new());
@@ -332,10 +332,35 @@ impl LivePage {
         Some(())
     }
 
-    pub(super) fn selected_string(&mut self) -> Option<&str> {
-        check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
-        let s = self.selection.as_ref().filter(|s| !s.range.is_empty())?;
-        s.spot.text.get(s.range.clone())
+    fn selected(&mut self) -> Option<(&Selection, Snapshot<'_, '_>)> {
+        self.selection.as_ref()?;
+        let snap = self.page.snapshot().ok()?;
+        check(&mut self.selection, &snap, &self.metrics);
+        Some((self.selection.as_ref().filter(|s| !s.range.is_empty())?, snap))
+    }
+
+    pub(super) fn selection_copy(&mut self, args: &[Input<'_>]) -> Option<Vec<u8>> {
+        let (s, snap) = self.selected()?;
+        let mut w = Writer(Vec::new());
+        if !args.is_empty() {
+            let at = s.spot.instance;
+            let name = snap.layout.id(snap.session, snap.layout.element(at as usize)?);
+            if name.is_empty() || snap.layout.unique_instance(snap.session, &name, None).ok()? != [Some(at), None] { return None }
+            match args {
+                [Input::Bool(true)] => {
+                    w.string(&name)?;
+                    w.count(s.spot.text.get(..s.range.start)?.encode_utf16().count())?;
+                }
+                [Input::Text(id), Input::Bool(true)] if *id == name => {
+                    self.selection = None;
+                    self.page.mark_text(None, Vec::new());
+                    return Some(vec![1]);
+                }
+                _ => return None,
+            }
+        }
+        w.string(s.spot.text.get(s.range.clone())?)?;
+        Some(w.0)
     }
 
     pub(super) fn update_selection(&mut self, events: &[TimedInput<'_>], modifiers: u32) -> Option<String> {
@@ -379,4 +404,39 @@ impl LivePage {
         }
         Some(())
     }
+}
+
+#[test]
+fn selection_copy_scopes_utf16_and_clear_to_the_owning_text() {
+    use super::{queries::query, stage::{Reply, Stage}};
+    use Input::{Bool, Text};
+    let stage = Stage::ready(r#"VStack {
+        Text("🦆a🌱b").selectable().id("one")
+        Text("🦆a🌱b").selectable().id("two")
+        Text("🦆a🌱b").selectable().id("private").preventsCapture()
+    }"#);
+    let select = |name: &str| stage.page(|live| {
+        live.display_link = true;
+        let at = live.page.named_instance(name).unwrap();
+        let snap = live.page.snapshot().unwrap();
+        let spot = snap.layout.text_spot(snap.session, at, Point::default()).unwrap().unwrap();
+        let identity = selectable(&snap, at).unwrap().0;
+        live.selection = Some(Selection {
+            spot, identity, resources: snap.resources, direct: true, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
+            unit: 1, anchor: 5..9, range: 5..9, press: None, dragged: false,
+        });
+    });
+    let copy = Text("selectionCopy");
+    select("private");
+    assert!(query(stage.id, &[copy, Bool(true)]).is_none());
+    assert!(query(stage.id, &[copy]).is_none());
+    select("one");
+    assert!(query(stage.id, &[copy, Text("two"), Bool(true)]).is_none());
+    let bytes = query(stage.id, &[copy, Bool(true)]).unwrap();
+    let mut reply = Reply(&bytes);
+    assert_eq!((reply.text(), reply.count(), reply.text()), ("one".into(), 3, "🌱".into()));
+    assert!(reply.0.is_empty());
+    assert_eq!(Reply(&query(stage.id, &[copy]).unwrap()).text(), "🌱");
+    assert_eq!(query(stage.id, &[copy, Text("one"), Bool(true)]), Some(vec![1]));
+    assert!(query(stage.id, &[copy]).is_none());
 }

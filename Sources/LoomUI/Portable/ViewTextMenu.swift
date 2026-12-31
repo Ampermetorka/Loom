@@ -43,7 +43,11 @@ extension LoomView {
         activeTextSelection.flatMap { textSelectionPermitted && $0.range.length > 0 ? $0.range : nil }
     }
 
-    public var selectedText: String? { selectedPart.flatMap { LoomShownTextSelection.copy(in: $0.text.string, utf16: $0.range) } }
+    public var selectedPageText: (id: String, range: NSRange, text: String)? {
+        guard let part = selectedPart, let text = LoomShownTextSelection.copy(in: part.text.string, utf16: part.range) else { return nil }
+        return (part.element.style.id, part.range, text)
+    }
+    public var selectedText: String? { selectedPageText?.text }
     public var selectedSpans: LoomRichText? { selectedPart.flatMap { $0.text.spans($0.range) } }
     public var selectedAttributedText: NSAttributedString? { selectedPart.flatMap { attributedText(in: $0.range, of: $0.element, $0.text) } }
     public func hasTextSelection(in element: Element) -> Bool { selectedTextRange != nil && activeTextSelection?.element === element }
