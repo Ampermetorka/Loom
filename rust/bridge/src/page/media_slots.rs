@@ -1201,6 +1201,35 @@ fn a_host_gets_what_cuts_its_view_in_its_own_places() {
 }
 
 #[test]
+fn a_presented_row_stays_in_its_host_while_its_list_scrolls_away() {
+    use super::{Output, motion_tests::test_page, perform, queries};
+    let id = test_page(r#"ZStack(alignment: .topLeading) { ScrollView { VStack(alignment: .leading, spacing: 0) { for i in range(0, 10) key i {
+        ZStack(alignment: .topLeading) { Media("m").frame(width: 20, height: 10).margin(leading: 5, top: 3) }
+            .frame(width: 100, height: 40, alignment: .topLeading).id("row" + str(i))
+    } } }.frame(width: 100, height: 200).id("list") }.fillWidth().fillHeight()"#);
+    let row = {
+        let handle = super::find::<super::PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let list = live.page.named_instance("list").unwrap();
+        perform(live, live.surface, &[], &[loom_runtime::page::Scroll { instance: list, distance: 60. }], Output::Advance).unwrap();
+        let row = live.page.named_instance("row1").unwrap();
+        Input::Int(live.page.snapshot().unwrap().session.instances()[row as usize].identity.0 as i64)
+    };
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let tops = |presented: &[Input<'_>]| {
+        let sent = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(0), Input::Bool(true), Input::List(presented)]).unwrap();
+        [-17., 3., 23., 63.].map(|top| {
+            let place = [5., top, 20., 10., 1.].map(f64::to_le_bytes).concat();
+            sent.windows(place.len()).filter(|bytes| *bytes == place).count()
+        })
+    };
+    assert_eq!(tops(&[]), [1, 0, 1, 1]);
+    assert_eq!(tops(&[row]), [0, 1, 1, 1]);
+    assert!(crate::free(id));
+}
+
+#[test]
 fn every_host_learns_which_side_of_a_cube_its_view_is_on() {
     use super::{motion_tests::test_page, queries};
     let id = test_page(r#"ZStack(alignment: .topLeading) {
