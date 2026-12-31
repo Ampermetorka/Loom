@@ -189,6 +189,80 @@ fn builtins_reject_a_wrong_number_of_arguments() {
 }
 
 #[test]
+fn edits_that_do_not_fit_the_type_of_a_state_are_reported_at_the_edit() {
+    let page = |edit: &str| {
+        format!(
+            r#"enum Tab {{ one, two }}
+type Point {{ x: int }}
+state text: string = "a"
+state number: int = 1
+state tab: Tab = .one
+state point: Point = [x: 1]
+state numbers: [int] = [1]
+state maybe: [int]? = nil
+state named: [string: int] = ["a": 1]
+state points: [Point] = [[x: 1]]
+state loose: value = 1
+Button("a") {{
+    {edit}
+}}"#
+        )
+    };
+    for (edit, expected) in [
+        (r#"text.append("b")"#, "append needs a list, got string"),
+        ("number.append(2)", "append needs a list, got int"),
+        (r#"tab.append("b")"#, "append needs a list, got Tab"),
+        ("point.append(2)", "append needs a list, got Point"),
+        ("named.append(2)", "append needs a list, got [string: int]"),
+        ("text.remove(at: 0)", "remove needs a list, got string"),
+        ("named.remove(at: 0)", "remove needs a list, got [string: int]"),
+        (r#"text[0] = "b""#, "cannot set an item of string"),
+        ("number[0] = 2", "cannot set an item of int"),
+        ("number.x = 2", "unknown field x on int"),
+        ("text.count = 2", "unknown field count on string"),
+        ("numbers[0].x = 2", "unknown field x on int"),
+    ] {
+        let error = diagnostic(&page(edit));
+        assert_eq!((message(&error), line(&error), column(&error)), (expected, 13, 5), "{edit}");
+    }
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    for edit in [
+        "numbers.append(2)",
+        "maybe.append(2)",
+        "loose.append(2)",
+        "loose.remove(at: 0)",
+        "loose[0] = 2",
+        "loose.x = 2",
+        "numbers.remove(at: number)",
+        "numbers.remove(at: number / 2)",
+        "numbers.remove(at: loose)",
+        "numbers[number] = 2",
+        r#"numbers.remove(at: "0")"#,
+        r#"numbers["0"] = 2"#,
+        r#"named["b"] = 2"#,
+        "named[number] = 2",
+        "point.x = 2",
+        "points[0].x = 2",
+        "points.append([x: 2])",
+    ] {
+        assert!(compile(&page(edit), &options).is_ok(), "{edit}");
+    }
+    for edit in ["value.append(1)", "value.remove(at: 0)", "value[0] = 1", "value.x = 1"] {
+        let page = format!(
+            r#"component Entry(value, many = false) {{
+    Button("a") {{ if many {{ {edit} }} else {{ value = 2 }} }}
+}}
+state number: int = 1
+Entry(value: $number)"#
+        );
+        assert!(compile(&page, &options).is_ok(), "{edit}");
+    }
+}
+
+#[test]
 fn casts_top_level_lets_and_two_block_buttons_get_hints() {
     let double = diagnostic("state s = 1\nProgress(Double(s) / 3.0)");
     assert!(message(&double).starts_with("unknown function Double. Numbers need no casts: / is real division"), "{}", message(&double));
