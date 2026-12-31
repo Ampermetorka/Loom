@@ -8170,6 +8170,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         replay_typing(
             include_str!("../../../../Tests/Fixtures/events/typing-undo.json"),
             include_str!("../../../../Tests/Fixtures/events/typing-undo.txt"),
+            "",
             &[18, 11],
         );
     }
@@ -8179,11 +8180,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         replay_typing(
             include_str!("../../../../Tests/Fixtures/events/typing-words.json"),
             include_str!("../../../../Tests/Fixtures/events/typing-words.txt"),
+            if cfg!(windows) { include_str!("../../../tools/tests/typing/words-windows.txt") } else { "" },
             &[11, 10, 6, 6],
         );
     }
 
-    fn replay_typing(fixture: &str, recording: &str, expected: &[usize]) {
+    fn follow_answers(state: &mut (String, [usize; 2], usize), answers: &[&str]) {
+        for line in answers {
+            if let Some(s) = line.strip_prefix("text ") {
+                state.0 = loom_compiler::json::parse(s).unwrap().as_str().unwrap().to_owned();
+            } else if let Some(s) = line.strip_prefix("selection ") {
+                let (a, b) = s.split_once(' ').unwrap();
+                state.1 = [a.parse().unwrap(), b.parse().unwrap()];
+            } else if let Some(s) = line.strip_prefix("undo ") {
+                state.2 = s.parse().unwrap();
+            }
+        }
+    }
+
+    fn replay_typing(fixture: &str, recording: &str, replaced: &str, expected: &[usize]) {
         use Input::{Int, Null, Text};
         use loom_compiler::json::parse;
         use loom_runtime::controls::keyboard::{COMMAND, CONTROL};
@@ -8195,13 +8210,12 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         let source = lines.iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>().join("\n");
         let document = test_document(&source);
         let mut counts = Vec::new();
+        let mut replaced: Vec<_> = replaced.split("\n> ").skip(1).map(|block| block.split_once('\n').unwrap()).collect();
         for sequence in recording.split("== ").skip(1) {
             let id = crate::page::host::tests::hosted_surface(&document, 0, 0);
             let mut steps = 0;
             let mut identity = None;
-            let mut word = String::new();
-            let mut selection = [0, 0];
-            let mut undo = 0;
+            let mut recorded = (String::new(), [0, 0], 0);
             for block in sequence.split("\n> ").skip(1) {
                 let mut lines = block.trim_end().lines();
                 let step = lines.next().unwrap();
@@ -8244,28 +8258,33 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     }
                     _ => panic!("{step}"),
                 }
-                for line in lines {
-                    if let Some(s) = line.strip_prefix("  text ") {
-                        word = parse(s).unwrap().as_str().unwrap().to_owned();
-                    } else if let Some(s) = line.strip_prefix("  selection ") {
-                        let (a, b) = s.split_once(' ').unwrap();
-                        selection = [a.parse().unwrap(), b.parse().unwrap()];
-                    } else if let Some(s) = line.strip_prefix("  undo ") {
-                        undo = s.parse().unwrap();
+                let answers: Vec<_> = lines.map(|line| line.strip_prefix("  ").unwrap()).collect();
+                let mut current = answers.clone();
+                if let Some(at) = replaced.iter().position(|(at, _)| at.trim_end() == step) {
+                    for line in replaced.remove(at).1.lines() {
+                        if let Some(old) = line.strip_prefix("  - ") {
+                            current.remove(current.iter().position(|answer| *answer == old).unwrap());
+                        } else if let Some(new) = line.strip_prefix("  + ") {
+                            current.push(new);
+                        }
                     }
                 }
+                let mut state = recorded.clone();
+                follow_answers(&mut state, &current);
+                follow_answers(&mut recorded, &answers);
                 let field = asked(id, &[Int(17)]);
                 let reply = field.strip_prefix(b"LPU1").unwrap();
                 let (found, mut data) = reply.split_at(8);
                 assert_eq!(identity.get_or_insert_with(|| found.to_vec()), found, "{step}");
                 let shown = text(&mut data);
                 let [_, anchor, caret, _, _, depth] = [(); 6].map(|_| count(&mut data));
-                assert_eq!((&shown, [anchor, caret], depth), (&word, selection, undo), "{step}");
+                assert_eq!((shown, [anchor, caret], depth), state, "{step}");
                 steps += 1;
             }
             assert!(crate::free(id));
             counts.push(steps);
         }
+        assert!(replaced.is_empty(), "{replaced:?}");
         assert_eq!(counts, expected);
     }
 
