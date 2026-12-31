@@ -34,7 +34,7 @@ pub fn lab_targets(id: u64, child: impl Fn(&str) -> Option<u64>) -> Option<Vec<(
         names
             .into_iter()
             .filter_map(|(index, name, nested)| {
-                let r = page.visible_frame(index, None, 0.).ok()??;
+                let r = page.visible_frame(index, None, Some(0.)).ok()??;
                 Some((name, [r.x as f32, r.y as f32, r.width as f32, r.height as f32], nested))
             })
             .collect(),
