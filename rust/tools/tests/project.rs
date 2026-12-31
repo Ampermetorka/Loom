@@ -106,3 +106,47 @@ fn oversized_input_does_not_break_the_next_request() {
     assert!(text.starts_with(r#"{"jsonrpc": "2.0", "id": null, "error": {"code": -32700"#));
     assert!(text.ends_with("\"result\": {}}\n"));
 }
+
+#[test]
+fn a_project_drive_reads_the_strings_beside_the_screen() {
+    let project = std::env::temp_dir().join(format!(
+        "loom tools project strings é {}",
+        std::process::id()
+    ));
+    for (folder, catalog) in [("beside", "beside"), ("kept", "kept/assets"), ("up/page", "up")] {
+        fs::create_dir_all(project.join(folder)).unwrap();
+        fs::create_dir_all(project.join(catalog)).unwrap();
+        fs::write(
+            project.join(folder).join("main.loom"),
+            r#"Text(l10n("Greeting"))"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join(catalog).join("Localizable.strings"),
+            "\"Greeting\" = \"Good morning\";\r\n",
+        )
+        .unwrap();
+    }
+    let server = Project::open(&project, None).unwrap();
+    let mut input =
+        String::from(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#) + "\n";
+    for (i, screen) in ["beside/main.loom", "kept/main.loom", "up/page/main.loom"]
+        .iter()
+        .enumerate()
+    {
+        input.push_str(&format!(
+            r#"{{"jsonrpc":"2.0","id":{},"method":"tools/call","params":{{"name":"loom_drive","arguments":{{"screen":"{screen}"}}}}}}"#,
+            i + 1
+        ));
+        input.push('\n');
+    }
+    let mut output = vec![];
+    server.serve(input.as_bytes(), &mut output).unwrap();
+    fs::remove_dir_all(project).unwrap();
+    for line in String::from_utf8(output).unwrap().lines().skip(1) {
+        let reply = json::parse(line).unwrap();
+        let content = &reply.field("result").field("content").as_list().unwrap()[0];
+        let text = content.string("text").unwrap();
+        assert!(text.contains("Good morning"), "{text}");
+    }
+}

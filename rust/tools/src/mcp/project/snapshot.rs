@@ -65,6 +65,7 @@ impl Snapshot {
                         ".mock.json",
                         ".libraries.json",
                         "TelegramLibraries.json",
+                        "Localizable.strings",
                     ]
                     .iter()
                     .any(|suffix| name.ends_with(suffix))
