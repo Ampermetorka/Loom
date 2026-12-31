@@ -62,8 +62,8 @@ pub enum Ask {
 }
 
 impl Split {
-    pub fn take_acts(&mut self) -> Vec<Act> {
-        std::mem::take(&mut self.acts)
+    pub fn take_acts(&mut self) -> impl Iterator<Item = Act> {
+        self.acts.drain(..)
     }
 
     pub fn act_count(&self) -> usize {
@@ -167,9 +167,8 @@ impl Split {
     }
 
     fn forget_acts(&mut self) {
-        let (kept, gone) = std::mem::take(&mut self.named).into_iter().partition(|&pane| self.holds(pane));
-        self.named = kept;
-        self.acts.extend(gone.into_iter().map(Act::Forget));
+        let gone = self.named.extract_if(.., |&mut pane| !self.dock.holds(pane));
+        self.acts.extend(gone.map(Act::Forget));
     }
 
     fn finish_steps(&mut self, moves: bool) {

@@ -688,12 +688,12 @@ fn closing_nothing_is_ignored_and_a_running_replacement_queues() {
     for pane in [None, Some(second), Some(first), Some(third)] {
         assert_eq!(scene.show(pane, false, VISIBLE), []);
     }
-    assert!(scene.split.holds(first) && scene.split.holds(second) && scene.split.holds(third));
+    assert!(scene.split.dock.holds(first) && scene.split.dock.holds(second) && scene.split.dock.holds(third));
     let removal = Step::Remove { pane: first, leaves: false, animated: true };
     assert_eq!(scene.after(0.35), [removal, Step::Shift, Step::Resume]);
     let queued = scene.split.take_queued();
     assert_eq!(queued.and_then(|request| request.pane), Some(third), "the last request wins");
-    assert!(!scene.split.holds(first) && !scene.split.holds(third));
+    assert!(!scene.split.dock.holds(first) && !scene.split.dock.holds(third));
 }
 
 #[test]
@@ -996,7 +996,7 @@ fn a_divider_needs_an_area() {
 impl Scene {
     fn tell(&mut self, ask: Ask) -> Vec<Act> {
         self.split.tell(self.host, ask, &self.insets);
-        self.split.take_acts()
+        self.split.take_acts().collect()
     }
 
     fn lay_out(&mut self) -> Vec<Act> {
@@ -1011,7 +1011,7 @@ impl Scene {
     fn frame_after(&mut self, seconds: f64) -> Vec<Act> {
         self.change(|host| host.now += seconds);
         assert!(self.split.frame(self.host.now));
-        self.split.take_acts()
+        self.split.take_acts().collect()
     }
 
     fn ask_for(&mut self, pane: Option<u64>, animated: bool, docked: Docked) -> Vec<Act> {
@@ -1039,6 +1039,20 @@ fn unmount(pane: u64, change: impl FnOnce(&mut Removal)) -> Act {
 
 fn at_rest(pane: u64) -> Act {
     Act::Shift(pane, rect(0., 0., 300., 600.))
+}
+
+#[test]
+fn taking_part_of_a_batch_discards_the_rest_but_keeps_the_storage() {
+    let mut scene = Scene::dual(1400., 300.);
+    let request = Request { pane: Some(9), width: 300., content_minimum: 380., ..Request::default() };
+    scene.split.tell(scene.host, Ask::Request(request, Docked::default()), &scene.insets);
+    assert_eq!(scene.split.act_count(), 2);
+    let capacity = scene.split.acts.capacity();
+    assert_eq!(scene.split.take_acts().next(), Some(Act::Own(9)));
+    assert_eq!(scene.split.act_count(), 0);
+    assert_eq!(scene.split.acts.capacity(), capacity);
+    assert!(scene.tell(Ask::Look).is_empty());
+    assert_eq!(scene.ask_for(None, false, Docked::default()), [Act::Layout, Act::Forget(9)]);
 }
 
 #[test]

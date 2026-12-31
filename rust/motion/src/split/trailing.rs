@@ -69,17 +69,16 @@ impl Dock {
     fn pane(&self) -> Option<u64> {
         self.current.or(self.hiding).filter(|_| !self.is_suspended)
     }
+
+    pub(super) fn holds(&self, pane: u64) -> bool {
+        let queued = self.queued.and_then(|request| request.pane);
+        [self.current, self.hiding, self.outgoing, queued].contains(&Some(pane))
+    }
 }
 
 impl Split {
     pub fn can_show_trailing(&self, width: f64, content_minimum: f64) -> bool {
         self.columns.available - width >= content_minimum
-    }
-
-    pub(super) fn holds(&self, pane: u64) -> bool {
-        let dock = &self.dock;
-        let queued = dock.queued.and_then(|request| request.pane);
-        [dock.current, dock.hiding, dock.outgoing, queued].contains(&Some(pane))
     }
 
     pub fn current(&self) -> Option<u64> {
