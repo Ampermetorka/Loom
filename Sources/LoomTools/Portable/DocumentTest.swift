@@ -163,11 +163,11 @@ extension LoomTestScreen {
         return value
     }
 
-    func execute(_ args: FixtureArgs, target: Element? = nil) throws {
+    func execute(_ args: FixtureArgs) throws {
         let plan = try args.plan()
         let id = plan.id
         func existing() throws -> Element {
-            let view = target ?? element(id)
+            let view = element(id)
             let reason: String?
             switch args.name {
             case "tap": reason = view.flatMap(tapProblem)
