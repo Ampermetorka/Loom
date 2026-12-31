@@ -30,9 +30,9 @@ final class SecretTextTests: DesktopTextTestCase {
         return screen
     }
 
-    private func drawn(_ screen: Screen, _ id: String) throws -> String {
+    private func hostValue(_ screen: Screen, _ id: String) throws -> String {
         let e = try element(screen, id)
-        return screen.painter.look(e).text(e, screen.type, width: e.frame.width).content.spans.map(\.text).joined().replacingOccurrences(of: "\u{200b}", with: "")
+        return e.style.secretText.isEmpty ? screen.type.content(e).spans.map(\.text).joined() : screen.type.secret(e.style)
     }
 
     private func holds(_ screen: Screen, _ text: String) -> Bool {
@@ -63,17 +63,17 @@ final class SecretTextTests: DesktopTextTestCase {
 
     func testTheHostTextReplacesTheTextOfTheDocument() throws {
         let screen = try open()
-        XCTAssertEqual(try drawn(screen, "word"), "")
+        XCTAssertEqual(try hostValue(screen, "word"), "")
         let empty = try element(screen, "word").frame.width
         set(screen, "abandon")
-        XCTAssertEqual(try drawn(screen, "word"), "abandon")
+        XCTAssertEqual(try hostValue(screen, "word"), "abandon")
         XCTAssertGreaterThan(try element(screen, "word").frame.width, empty)
         set(screen, "ability")
-        XCTAssertEqual(try drawn(screen, "word"), "ability")
+        XCTAssertEqual(try hostValue(screen, "word"), "ability")
         set(screen, nil)
-        XCTAssertEqual(try drawn(screen, "word"), "")
+        XCTAssertEqual(try hostValue(screen, "word"), "")
         XCTAssertEqual(try element(screen, "word").frame.width, empty)
-        XCTAssertEqual(try drawn(screen, "plain"), "plain")
+        XCTAssertEqual(try hostValue(screen, "plain"), "plain")
     }
 
     func testAFormatDrawsTextOfTheDocumentAroundTheSecret() throws {
@@ -81,9 +81,9 @@ final class SecretTextTests: DesktopTextTestCase {
         state position = 2
         VStack { Text("").secretText("phrase.0", format: str(position) + ". %@ %@").id("word") }
         """)
-        XCTAssertEqual(try drawn(screen, "word"), "")
+        XCTAssertEqual(try hostValue(screen, "word"), "")
         set(screen, "abandon")
-        XCTAssertEqual(try drawn(screen, "word"), "2. abandon %@")
+        XCTAssertEqual(try hostValue(screen, "word"), "2. abandon %@")
     }
 
     func testThePageMeasuresTheFormattedLabelAtItsOwnBaseline() throws {

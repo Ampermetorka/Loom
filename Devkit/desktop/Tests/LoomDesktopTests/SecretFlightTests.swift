@@ -6,6 +6,8 @@ import XCTest
 
 final class SecretFlightTests: DesktopTextTestCase {
     func testCaptureFollowsTheLastShownFrame() throws {
+        let ahead = Desktop.ahead
+        defer { Desktop.ahead = ahead }
         for mode in ["route", "child", "closed", "slide", "flight"] {
             let flying = mode == "flight", child = mode == "child" || mode == "closed"
             let text = #"Text("").secretText("code")"#
@@ -36,7 +38,8 @@ final class SecretFlightTests: DesktopTextTestCase {
                 stageFrames(size, step: 1)
             }
             if mode == "slide" || flying {
-                stageFrames(size, step: 0.99)
+                Desktop.nextFrame = screen.clock.advanced + 0.99
+                stageFrames(size, step: 0)
                 XCTAssertTrue(flying ? screen.isFlightLanding("back") : screen.hostedPage?.hasLeavingViews == true)
                 XCTAssertGreaterThan(loom_text_ascent(held), 0, mode)
                 if flying { XCTAssertFalse(owner.privateBlocks.isEmpty) }
@@ -54,7 +57,8 @@ final class SecretFlightTests: DesktopTextTestCase {
                 permitted.removeAll()
             }
             let previous = route.frameNumber
-            stageFrames(size, step: 0.02)
+            Desktop.nextFrame = screen.clock.advanced + 0.02
+            stageFrames(size, step: 0)
             XCTAssertTrue(screen.canCapture(screen.runtime.root) && !screen.showsGuarded, mode)
             if child { XCTAssertEqual(route.frameNumber == previous, mode == "closed") }
             if mode == "route" { XCTAssertEqual(permitted, [false]) }

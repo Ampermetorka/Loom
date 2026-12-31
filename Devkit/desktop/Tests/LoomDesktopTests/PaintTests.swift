@@ -188,8 +188,8 @@ final class PaintTests: ScreenTestCase {
     }
 
     func testARevealedSpoilerIsNotKept() throws {
-        let (_, label, type, painter) = try label("VStack { Text(spans: [[\"text\": \"open \"], [\"text\": \"secret\", \"spoiler\": true]]).id(\"label\") }")
-        func shown() -> [Double] { painter.look(label).text(label, type, width: 100).content.marks.map(\.shown) }
+        let (_, label, type, _) = try label("VStack { Text(spans: [[\"text\": \"open \"], [\"text\": \"secret\", \"spoiler\": true]]).id(\"label\") }")
+        func shown() -> [Double] { type.content(label, drawing: true).marks.map(\.shown) }
         XCTAssertEqual(shown(), [0])
         type.spoilers.reveal(label)
         type.spoilers.time += 60
@@ -197,14 +197,13 @@ final class PaintTests: ScreenTestCase {
     }
 
     func testTextFollowsItsContainerAndTheTheme() throws {
-        let (runtime, label, type, painter) = try label("""
+        let (runtime, label, type, _) = try label("""
         state loud = false
         VStack { HStack { Text("Hi").id("label") } }.font(size: loud ? 30 : 12).color(loud ? .red : .accent)
         """)
-        func text() -> Look.Text { painter.look(label).text(label, type, width: 100) }
+        func text() -> ElementText { type.text(label, drawing: true) }
         let first = text(), red = type.palette.colors["red"]
         XCTAssertTrue(first === text())
-        XCTAssertFalse(first === painter.look(label).text(label, type, width: 50))
         XCTAssertEqual(first.content.spans.map(\.face.size), [12])
         XCTAssertEqual(first.content.tint, type.palette.colors["accent"])
         runtime.set("loud", .bool(true))

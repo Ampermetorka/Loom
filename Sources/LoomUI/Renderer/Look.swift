@@ -9,21 +9,6 @@ public final class Look {
         case custom
     }
 
-    final class Text {
-        let width: CGFloat
-        let ink: Ink?
-        let content: Typesetter.Content
-        let block: TextBlock
-
-        init(_ e: Element, _ type: Typesetter, width: CGFloat, ink: Ink?) {
-            self.width = width
-            self.ink = ink
-            let text = type.text(e, drawing: true, ink: ink)
-            content = text.content
-            block = type.block(e, text, width: width)
-        }
-    }
-
     let stamp: UInt32
     let palette: Int
     public let hidden: Bool
@@ -31,8 +16,6 @@ public final class Look {
     let surface: Surface
     let hasStateColor: Bool
     let hasMatrix: Bool
-    private var text: Text?, session = 0
-    private var textChanges = false
     var fieldContent: AnyObject?
     var digits: CodeDigits? { fieldContent as? CodeDigits }
     let scrollPath: LoomScrollPath?
@@ -72,21 +55,5 @@ public final class Look {
         let border = Double(s.borderWidth)
         if ink == nil, border <= 0 { return .none }
         return .plain(ink, border: border, border > 0 ? palette.ink(s.borderColor, "separator") : .clear)
-    }
-
-    func text(_ e: Element, _ type: Typesetter, width: CGFloat, ink: Ink? = nil, isGone: Bool = false) -> Text {
-        if let text, isGone || !textChanges && text.width == width && text.ink == ink {
-            type.keep(text.block)
-            return text
-        }
-        let made = Text(e, type, width: width, ink: ink)
-        (text, textChanges) = (made, made.content.marks.contains { $0.image != nil || $0.spoiler })
-        return made
-    }
-
-    func forgetText() { text = nil }
-
-    func follow(session: Int) {
-        if self.session != session { (self.session, text) = (session, nil) }
     }
 }

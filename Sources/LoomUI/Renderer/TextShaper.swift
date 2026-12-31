@@ -37,20 +37,8 @@ final class HostTextShaper: LoomTextShaper {
     var onRetainedParagraph: ((String) -> Void)?
     #endif
     private var converted: [LoomGlyphCluster] = []
-    private var remembers = true
 
     deinit { loom_paragraphs_close(paragraphs) }
-
-    func withoutRemembering<T>(_ body: () -> T) -> T {
-        let before = remembers
-        remembers = false
-        defer {
-            remembers = before
-            loom_text_begin()
-            _ = loom_text_breaks("")
-        }
-        return body()
-    }
 
     func index(_ cut: Cut) -> Int {
         if let index = indices[cut] { return index }
@@ -83,7 +71,7 @@ final class HostTextShaper: LoomTextShaper {
         guard !text.isEmpty else { return [] }
         let cut = cuts[style.face]
         let result = loom_paragraphs_shape(paragraphs, Self.plain(text), cut.face.family, Float(cut.face.size), Float(cut.face.weight),
-                                           Self.flags(cut), Float(style.kern), LoomFontFeatures.tags(of: cut.face.features) ?? "", remembers)
+                                           Self.flags(cut), Float(style.kern), LoomFontFeatures.tags(of: cut.face.features) ?? "", true)
         #if LOOM_CAPTURE
         if result.retained { onRetainedParagraph?(text) }
         #endif

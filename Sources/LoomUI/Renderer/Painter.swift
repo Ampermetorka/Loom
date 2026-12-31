@@ -138,11 +138,9 @@ public final class Painter {
     public func look(_ e: Element) -> Look {
         let kept = e.renderObject
         if let known = (kept as? Look), known.stamp == e.styleStamp, known.palette == type.looks {
-            known.follow(session: type.surface)
             return known
         }
         let made = Look(e, palette, type.looks)
-        made.follow(session: type.surface)
         if kept == nil || kept is Look { e.renderObject = made }
         if e.kind == .codeField { made.fieldContent = (kept as? Look)?.digits ?? CodeDigits(e) }
         if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }

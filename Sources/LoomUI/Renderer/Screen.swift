@@ -138,7 +138,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         visitPages { $0.images.beginFrame(); $0.painter.watch?.begin() }
         defer { visitPages { $0.images.endFrame(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
-        visitPages { $0.forgetOldSecrets(placed: true) }
+        visitPages { if $0.holdsOldSecrets, !$0.runtime.hasPendingChanges { $0.holdsOldSecrets = false } }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.placeStills(on: canvas, in: self)
@@ -928,7 +928,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if holdsSecretInput || !pendingFieldText.isEmpty || holdsOldSecrets {
             takeUpdates(in: size)
             relayout()
-            forgetOldSecrets()
         }
         if !type.secrets.isEmpty && !permitsRustDisplay {
             if hostedPage == nil { _ = updateHostedPage(size, scale: scale, time: time) }

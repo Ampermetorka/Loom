@@ -55,7 +55,7 @@ final class TextLayout {
     fileprivate var stamp = 0
 
     init(_ key: Typesetter.Key, headerWidths: [CGFloat?] = [], type: Typesetter) {
-        let shaper = type.shaper, split = type.split(key.spans, keeps: !key.secret), text = split.text, breaker = split.breaker
+        let shaper = type.shaper, split = type.split(key.spans), text = split.text, breaker = split.breaker
         let face = key.base ?? key.spans.first?.face ?? Face(family: "", size: 13, weight: 400)
         self.face = face
         let metrics = shaper.metrics(face)
@@ -166,7 +166,6 @@ struct GlyphEdges: Equatable {
 public final class TextBlock {
     let layout: TextLayout
     let smooth: Bool
-    let secret: Bool
     let id: UInt32
     let widths: [Double]
     let quotes: [QuoteBox]
@@ -195,7 +194,7 @@ public final class TextBlock {
     private var fillsWidth: Bool { layout.fillsWidth }
 
     fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?] = [], layout: TextLayout, shaper: HostTextShaper) {
-        (self.layout, smooth, secret) = (layout, key.smooth, key.secret)
+        (self.layout, smooth) = (layout, key.smooth)
         quotes = layout.boxes.map { QuoteBox(frame: $0.frame, quote: key.quotes[$0.quote].quote, title: titles[$0.quote]) }
         let borrowed = loom_ink_begin()
         defer { if borrowed { loom_ink_end() } }
@@ -222,7 +221,7 @@ public final class TextBlock {
         for (bytes, cut) in zip(layout.bounds, layout.cuts) {
             loom_text_line(UInt32(bytes.lowerBound), UInt32(bytes.upperBound), cut != nil, UInt32(cut?.lowerBound ?? 0), UInt32(cut?.upperBound ?? 0))
         }
-        let id = key.secret ? loom_text_private_end() : loom_text_end()
+        let id = loom_text_end()
         self.id = borrowed ? 0 : id
         mirrored = layout.bounds.indices.map { loom_text_right_to_left(id, UInt32($0)) }
         widths = layout.bounds.indices.map { Double(loom_text_line_width(id, UInt32($0))) }
@@ -399,7 +398,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         var inField = false
         var natural = false
         var smooth = false
-        var secret = false
 
         public func hash(into hasher: inout Hasher) {
             hasher.combine(width)
@@ -434,7 +432,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         var tint: Ink?
         var lineHeight: Double?
         var base: Face?
-        var secret = false
 
         var splits: Bool { backgrounds.isEmpty && streams }
 
@@ -459,7 +456,8 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     weak var patternOwner: Screen?
     public var palette: Palette { didSet { generation += 1; patternOwner?.painter.releaseOldPattern() } }
-    private(set) var generation = 0, surface = 0, imageRevision = 0
+    private(set) var generation = 0, imageRevision = 0
+    private var surface = 0
     var looks: Int { generation - surface }
     let images: Images
     private(set) var shaper = HostTextShaper()
@@ -484,15 +482,10 @@ public final class Typesetter: LoomHostLinkMeasurer {
     private var splitLength = 0
     static let splitCapacity = 1 << 15
     package private(set) var secrets: [String: String] = [:]
-    struct SecretText {
-        weak var element: Element?
-        let name: String
-    }
     var privatePage: UInt64 = 0 { willSet { if privatePage != 0 && privatePage != newValue { loom_text_private_forget(privatePage) } } }
-    private(set) var secretTexts: [ObjectIdentifier: SecretText] = [:]
     private var frame = 0
     private var surfaceSession = loom_image_session()
-    var needsSweep: Bool { !waiting.isEmpty || !secrets.isEmpty || surfaceSession != loom_image_session() }
+    var needsSweep: Bool { !waiting.isEmpty || surfaceSession != loom_image_session() }
     private var waiting: [ObjectIdentifier?: (element: Element?, images: Set<String>)] = [:]
 
     public init(palette: Palette, images: Images) {
@@ -518,7 +511,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         }
         frame += 1
         guard frame % 8 == 0 else { return }
-        if !secretTexts.isEmpty { secretTexts = secretTexts.filter { $0.value.element != nil } }
         (olderSplits, splits, splitLength) = (splits, [:], 0)
         (olderStarts, starts) = (starts, [:])
         for (key, block) in blocks where block.stamp + (block.lines > 24 ? 8 : 128) <= frame { blocks[key] = nil }
@@ -556,11 +548,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
     }
 
     public func block(_ key: Key) -> TextBlock {
-        if key.secret {
-            let made = shaper.withoutRemembering { TextBlock(key, layout: TextLayout(key.unpainted, type: self), shaper: shaper) }
-            keep(made)
-            return made
-        }
         if let known = blocks[key] {
             keep(known)
             return known
@@ -579,13 +566,13 @@ public final class Typesetter: LoomHostLinkMeasurer {
         return made
     }
 
-    fileprivate func split(_ spans: [Span], keeps: Bool = true) -> Split {
-        let mark = keeps ? spans.hashValue : 0
-        if keeps, let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
-        let start = keeps && spans.count > 1 ? spans[0].hashValue : nil
-        let made = (keeps ? olderSplits[mark]?.first { $0.spans == spans } : nil)
+    fileprivate func split(_ spans: [Span]) -> Split {
+        let mark = spans.hashValue
+        if let made = splits[mark]?.first(where: { $0.spans == spans }) { return made }
+        let start = spans.count > 1 ? spans[0].hashValue : nil
+        let made = olderSplits[mark]?.first { $0.spans == spans }
             ?? Split(spans, shaper, growing: start.flatMap { starts[$0] ?? olderStarts[$0] })
-        guard keeps, splitLength + made.text.length <= Self.splitCapacity else { return made }
+        guard splitLength + made.text.length <= Self.splitCapacity else { return made }
         splitLength += made.text.length
         splits[mark, default: []].append(made)
         if let start { starts[start] = made }
@@ -609,7 +596,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
             return known
         }
         let made = ElementText(e, build(e, drawing: drawing, ink: ink), generation: generation), content = made.content
-        if ink == nil, e.kind == .text, !content.secret, !content.marks.contains(where: \.spoiler), content.pictures.allSatisfy(holds) { e.textLayout = made }
+        if ink == nil, e.kind == .text, e.style.secretText.isEmpty, !content.marks.contains(where: \.spoiler), content.pictures.allSatisfy(holds) { e.textLayout = made }
         return made
     }
 
@@ -637,10 +624,9 @@ public final class Typesetter: LoomHostLinkMeasurer {
             rich.base = face
             return rich
         }
-        let secret = shownText == nil && !s.secretText.isEmpty
-        let text = shownText ?? (secret ? self.secret(s) : parsed?.string ?? s.rawText)
+        let text = shownText ?? (s.secretText.isEmpty ? parsed?.string ?? s.rawText : "")
         let span = Span(text: text.isEmpty ? "\u{200b}" : text, face: face, flags: flags, kern: Double(s.kerning), legacyStrike: s.legacyStrike)
-        return Content(spans: [span], marks: [], tint: base, lineHeight: lineHeight, secret: secret)
+        return Content(spans: [span], marks: [], tint: base, lineHeight: lineHeight)
     }
 
     func content(_ rich: LoomRichText, _ spec: FontSpec, _ base: Ink, _ flags: UInt32, kern: Double, link: ColorRef?, shown: Double, for element: Element? = nil) -> Content {
@@ -719,8 +705,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     public func block(_ e: Element, width: CGFloat) -> TextBlock { block(e, text(e), width: width) }
 
     public func block(_ e: Element, _ text: ElementText, width: CGFloat) -> TextBlock {
-        let made = text.block(width: width) { block(e, content: text.content, width: width) }, id = ObjectIdentifier(e)
-        if made.secret || secretTexts[id] != nil { secretTexts[id] = SecretText(element: e, name: e.style.secretText) }
+        let made = text.block(width: width) { block(e, content: text.content, width: width) }
         keep(made)
         return made
     }

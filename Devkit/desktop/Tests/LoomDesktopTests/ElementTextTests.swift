@@ -160,7 +160,8 @@ final class ElementTextTests: TypesetterTestCase {
         let e = try open("VStack { Text(\"\").secretText(\"phrase\") }")
         _ = type.setSecret("abandon", for: "phrase")
         _ = type.measureText(e, maxWidth: 200)
-        XCTAssertEqual(words(e), "abandon")
+        XCTAssertEqual(type.secret(e.style), "abandon")
+        XCTAssertEqual(words(e), "\u{200b}")
         XCTAssertFalse(e.textLayout is ElementText)
         XCTAssertNotNil(type.firstBaseline(e))
     }
