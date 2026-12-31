@@ -198,6 +198,14 @@ impl Sheet {
     }
 }
 
+pub(crate) fn overhang(map: &Tilemap) -> [i64; 2] {
+    let side = map.tilesets.iter().map(|set| set.tile_width.max(set.tile_height)).max().unwrap_or(0);
+    [map.tile_width, map.tile_height].map(|cell| {
+        let cell = cell.max(1);
+        (side.saturating_sub(cell).max(0).saturating_add(cell - 1) / cell).min(CHUNK)
+    })
+}
+
 pub struct ChunkImage {
     sheet: Sheet,
     left: i64,
@@ -252,8 +260,9 @@ impl ChunkImage {
             return;
         }
         let (left, top) = (self.left, self.top);
-        for y in top..(top + CHUNK).min(h) {
-            for x in left..(left + CHUNK).min(w) {
+        let [beside, around] = overhang(map);
+        for y in (top - around).max(0)..(top + CHUNK + around).min(h) {
+            for x in (left - beside).max(0)..(left + CHUNK + beside).min(w) {
                 let gid = gids[(y * w + x) as usize];
                 let Some((k, local)) = map.tileset(gid) else {
                     continue;

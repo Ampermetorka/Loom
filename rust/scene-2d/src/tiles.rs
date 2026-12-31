@@ -363,7 +363,16 @@ impl Tiles {
         };
         self.map.set_gid(i, x, y, gid);
         self.revision = self.revision.wrapping_add(1);
-        self.slots[k].change = self.revision;
+        let columns = self.layout.columns();
+        let [beside, around] = crate::pixels::overhang(&self.map);
+        let span = |at: i64, reach: i64, count: usize| {
+            ((at - reach).max(0) / CHUNK) as usize..=(((at + reach) / CHUNK) as usize).min(count - 1)
+        };
+        for row in span(y, around, self.layout.rows()) {
+            for column in span(x, beside, columns) {
+                self.slots[row * columns + column].change = self.revision;
+            }
+        }
         if !self.slots[k].dirty {
             self.slots[k].dirty = true;
             self.dirty.push(k);

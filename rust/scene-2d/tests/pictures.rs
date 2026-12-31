@@ -296,3 +296,41 @@ fn negativeViewportSizeUsesStandardizedEdges() {
     assert_eq!(layout.chunks([50., 50., -15., -1.]), Some([1, 2, 3, 3]));
     assert_eq!(layout.chunks([50., 50., -100., 20.]), Some([0, 2, 3, 4]));
 }
+#[test]
+fn a_tile_larger_than_the_grid_is_drawn_whole_across_chunks() {
+    let mut gids = vec![0; 32 * 32];
+    gids[16 * 32 + 15] = 1;
+    let map = Tilemap {
+        width: 32,
+        height: 32,
+        tile_width: 2,
+        tile_height: 2,
+        tilesets: vec![Tileset { first_gid: 1, tile_width: 4, tile_height: 6, columns: 1, tile_count: 1, image_width: 4, image_height: 6, ..Default::default() }],
+        layers: vec![TileLayer { width: 32, height: 32, gids, visible: true, opacity: 1., ..Default::default() }],
+        ..Default::default()
+    };
+    let atlases = [Pixels::new([4, 6], vec![255; 4 * 6 * 4])];
+    let picture = Picture { map: &map, draw: None, atlases: &atlases };
+    let drawn: Vec<usize> = (0..4)
+        .map(|chunk| {
+            picture
+                .pixels(chunk, rect(0, 0, 32, 32), [32, 32])
+                .map_or(0, |image| image.bytes().chunks(4).filter(|texel| texel[3] == 255).count())
+        })
+        .collect();
+    assert_eq!(drawn, [8, 8, 4, 4]);
+
+    let mut tiles = Tiles::new(map, Options::default(), false).unwrap();
+    let view = [0., 0., 64., 64.];
+    tiles.cull(view, Trust::App);
+    assert!(tiles.edit([31., 33.], None, 0));
+    let redrawn: Vec<usize> = tiles
+        .cull(view, Trust::App)
+        .iter()
+        .filter_map(|action| match action {
+            Action::Draw(chunk) => Some(chunk.index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(redrawn, [0, 1, 2, 3]);
+}
