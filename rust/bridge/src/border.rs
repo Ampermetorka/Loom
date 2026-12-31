@@ -5404,9 +5404,9 @@ pub struct SpokenRole {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_access_role(name: *const u8, length: usize) -> SpokenRole {
-    let unknown = SpokenRole { role: 255, hidden: false, secret: false };
-    let unreadable = SpokenRole { hidden: true, ..unknown };
-    guard(unreadable, || {
+    guard(SpokenRole { role: 255, hidden: true, secret: false }, || {
+        let unknown = SpokenRole { role: 255, hidden: false, secret: false };
+        let unreadable = SpokenRole { hidden: true, ..unknown };
         if length > 32 { return unknown; }
         shown_string(name, length, |name| Some(SpokenRole {
             role: Role::named(name).map_or(255, |role| role as u8),
