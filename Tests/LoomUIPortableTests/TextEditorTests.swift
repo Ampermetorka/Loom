@@ -47,7 +47,7 @@ final class TextEditorTests: XCTestCase {
         editor.send("undo:")
         XCTAssertEqual(editor.string, "one two")
         editor.type("!")
-        XCTAssertEqual(editor.allowsAction("redo:"), false)
+        XCTAssertEqual(editor.validation("redo:").allowed, false)
         editor.send("deleteWordBackward:", "deleteWordBackward:")
         XCTAssertEqual(editor.string, "")
     }
@@ -258,7 +258,7 @@ final class TextEditorTests: XCTestCase {
         editor.mark("y", selecting: NSRange(1), replacing: .none)
         editor.unmark()
         XCTAssertEqual(editor.string, "hello")
-        XCTAssertEqual(editor.allowsAction("undo:"), false)
+        XCTAssertEqual(editor.validation("undo:").allowed, false)
     }
 
     func testCancellingMarkedTextKeepsOutsideEditsOnBothSides() {
@@ -382,14 +382,14 @@ final class TextEditorTests: XCTestCase {
         XCTAssertNil(editor.typingAttributes[.attachment])
         XCTAssertEqual(editor.attachmentFrames.map(\.frame), [CGRect(x: 10, y: -5, width: 10, height: 20)])
         XCTAssertEqual(reported, editor.attachmentFrames.map(\.frame))
-        XCTAssertEqual(editor.allowsAction("paste:"), false)
+        XCTAssertEqual(editor.validation("paste:").allowed, false)
         editor.send("selectAll:", "cut:")
         XCTAssertEqual(editor.clipboard?.string, "a(face)b")
         XCTAssertEqual(editor.string, "")
         editor.send("paste:")
         XCTAssertEqual(editor.string, "a(face)b")
         editor.isEditable = false
-        XCTAssertEqual(editor.allowsAction("paste:"), false)
+        XCTAssertEqual(editor.validation("paste:").allowed, false)
         XCTAssertFalse(editor.send("paste:"))
     }
 

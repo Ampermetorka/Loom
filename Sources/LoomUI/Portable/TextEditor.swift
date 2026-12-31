@@ -304,19 +304,23 @@ public class LoomTextEditor: NSObject {
         select(range)
     }
 
-    func allowsAction(_ name: String) -> Bool? {
-        switch name {
-        case "copy:": return selection.length > 0
-        case "cut:", "delete:": return isEditable && selection.length > 0
-        case "paste:", "pasteAsPlainText:": return isEditable && canPaste
-        case "undo:": return isEditable && history.canUndo
-        case "redo:": return isEditable && history.canRedo
-        case "selectAll:": return length > 0
-        case "toggleBoldface:", "toggleItalics:", "toggleUnderline:": return false
-        default:
-            return TextCheckingCommand(name)?.isAllowed(isEditable: isEditable, textLength: length)
-                ?? TextEditorMenuPolicy.allowsCommand(name, isEditable: isEditable, textLength: length, isSpeaking: isSpeaking)
+    func command(_ name: String) -> LoomEditorDecision {
+        loom_editor_decide(name, name.utf8.count, isEditable, length, anchor != head)
+    }
+
+    func validation(_ name: String) -> (allowed: Bool?, toggle: Bool?) {
+        let decision = command(name)
+        let allowed: Bool?
+        switch decision.permission {
+        case LOOM_EDITOR_ALLOW: allowed = true
+        case LOOM_EDITOR_DENY: allowed = false
+        case LOOM_EDITOR_PASTE: allowed = canPaste
+        case LOOM_EDITOR_UNDO: allowed = history.canUndo
+        case LOOM_EDITOR_REDO: allowed = history.canRedo
+        case LOOM_EDITOR_SPEAKING: allowed = isSpeaking
+        default: allowed = nil
         }
+        return (allowed, Self.setting(decision.checking).map { self[keyPath: $0] })
     }
 
     func performAction(_ name: String, sender: Any?) -> Bool {

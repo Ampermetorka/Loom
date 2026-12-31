@@ -5803,8 +5803,8 @@ control_calls! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_editor_allows(name: *const u8, length: usize, editable: bool, text_length: usize, speaking: bool) -> i8 {
-    guard(-1, || shown_string(name, length, |s| Some(editor_menu::allows(s, editable, text_length, speaking).map_or(-1, i8::from))).unwrap_or(-1))
+extern "C" fn loom_editor_decide(name: *const c_char, length: usize, editable: bool, text_length: usize, selected: bool) -> editor_menu::Decision {
+    guard(editor_menu::Decision::default(), || shown_string(name.cast(), length, |s| Some(editor_menu::decide(s, editable, text_length, selected))).unwrap_or_default())
 }
 
 #[unsafe(no_mangle)]

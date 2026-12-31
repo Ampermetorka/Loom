@@ -282,7 +282,16 @@ LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t leng
 typedef struct { size_t start, end; bool updateTyping; } LoomEditorSelection;
 size_t loom_editor_guess_count(size_t count);
 size_t loom_editor_run_end(size_t start, size_t prefix);
-int8_t loom_editor_allows(const uint8_t *_Nullable name, size_t length, bool editable, size_t textLength, bool speaking);
+typedef enum {
+    LOOM_EDITOR_PASS, LOOM_EDITOR_DENY, LOOM_EDITOR_ALLOW, LOOM_EDITOR_PASTE, LOOM_EDITOR_UNDO, LOOM_EDITOR_REDO, LOOM_EDITOR_SPEAKING
+} LoomEditorPermission;
+typedef enum {
+    LOOM_CHECK_OTHER, LOOM_CHECK_NEXT, LOOM_CHECK_PANEL, LOOM_CHECK_IGNORE, LOOM_CHECK_LEARN, LOOM_CHECK_CHANGE,
+    LOOM_CHECK_SPELLING, LOOM_CHECK_GRAMMAR, LOOM_CHECK_CORRECTION, LOOM_CHECK_QUOTES, LOOM_CHECK_DASHES,
+    LOOM_CHECK_REPLACEMENT, LOOM_CHECK_SMART, LOOM_CHECK_LINKS, LOOM_CHECK_DETECTORS
+} LoomEditorChecking;
+typedef struct { LoomEditorPermission permission; LoomEditorChecking checking; } LoomEditorDecision;
+LoomEditorDecision loom_editor_decide(const char *_Nonnull name, size_t length, bool editable, size_t textLength, bool selected);
 bool loom_editor_valid_lookup(const uint8_t *_Nullable text, size_t length);
 size_t loom_editor_replacement_order(const size_t *_Nullable pairs, size_t count, size_t scopeStart, size_t scopeLength, uint32_t *_Nullable out);
 LoomEditorSelection loom_editor_selection(size_t initialStart, size_t initialLength, size_t scopeStart, size_t scopeLength, const size_t *_Nullable edits, size_t count);

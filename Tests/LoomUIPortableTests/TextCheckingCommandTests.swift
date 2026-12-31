@@ -1,30 +1,53 @@
+import CLoomBridge
 import Foundation
 @testable import LoomUI
 import XCTest
 
 final class TextCheckingCommandTests: XCTestCase {
-    func testEveryToggleIsACommandThatIsAlwaysAllowed() {
-        XCTAssertEqual(TextCheckingToggle.allCases.count, 9)
-        for toggle in TextCheckingToggle.allCases {
-            XCTAssertEqual(TextCheckingCommand(toggle.rawValue), .toggle(toggle))
-            XCTAssertEqual(TextCheckingCommand(toggle.rawValue)?.isAllowed(isEditable: false, textLength: 0), true)
+    private let toggles: [String: ReferenceWritableKeyPath<LoomTextEditor, Bool>] = [
+        "toggleContinuousSpellChecking:": \.isContinuousSpellCheckingEnabled,
+        "toggleGrammarChecking:": \.isGrammarCheckingEnabled,
+        "toggleAutomaticSpellingCorrection:": \.isAutomaticSpellingCorrectionEnabled,
+        "toggleAutomaticQuoteSubstitution:": \.isAutomaticQuoteSubstitutionEnabled,
+        "toggleAutomaticDashSubstitution:": \.isAutomaticDashSubstitutionEnabled,
+        "toggleAutomaticTextReplacement:": \.isAutomaticTextReplacementEnabled,
+        "toggleSmartInsertDelete:": \.smartInsertDeleteEnabled,
+        "toggleAutomaticLinkDetection:": \.isAutomaticLinkDetectionEnabled,
+        "toggleAutomaticDataDetection:": \.isAutomaticDataDetectionEnabled,
+    ]
+
+    func testEveryToggleIsACommandThatIsAlwaysAllowed() throws {
+        let editor = GridEditor()
+        editor.isEditable = false
+        XCTAssertEqual(toggles.count, 9)
+        for (name, key) in toggles {
+            let before = editor.validation(name)
+            XCTAssertEqual(before.allowed, true, name)
+            let state = try XCTUnwrap(before.toggle)
+            XCTAssertEqual(state, editor[keyPath: key], name)
+            XCTAssertTrue(editor.performAction(name, sender: nil))
+            XCTAssertEqual(editor[keyPath: key], !state, name)
+            XCTAssertEqual(editor.validation(name).toggle, !state, name)
         }
     }
 
     func testCheckingNeedsTextAndChangingNeedsAnEditableField() {
+        let empty = GridEditor(), readOnly = GridEditor("a")
+        readOnly.isEditable = false
         for name in ["checkSpelling:", "showGuessPanel:"] {
-            XCTAssertEqual(TextCheckingCommand(name)?.isAllowed(isEditable: true, textLength: 0), false, name)
-            XCTAssertEqual(TextCheckingCommand(name)?.isAllowed(isEditable: false, textLength: 1), true, name)
+            XCTAssertEqual(empty.validation(name).allowed, false, name)
+            XCTAssertEqual(readOnly.validation(name).allowed, true, name)
         }
         for name in ["ignoreSpelling:", "learnSpelling:", "changeSpelling:"] {
-            XCTAssertEqual(TextCheckingCommand(name)?.isAllowed(isEditable: false, textLength: 9), false, name)
-            XCTAssertEqual(TextCheckingCommand(name)?.isAllowed(isEditable: true, textLength: 0), true, name)
+            XCTAssertEqual(readOnly.validation(name).allowed, false, name)
+            XCTAssertEqual(empty.validation(name).allowed, true, name)
         }
     }
 
     func testOtherCommandsAreLeftToTheMenu() {
+        let editor = GridEditor("word")
         for name in ["uppercaseWord:", "startSpeaking:", "checkSpelling", "togglecontinuousSpellChecking:", ""] {
-            XCTAssertNil(TextCheckingCommand(name), name)
+            XCTAssertEqual(editor.command(name).checking, LOOM_CHECK_OTHER, name)
         }
     }
 
@@ -40,8 +63,9 @@ final class TextCheckingCommandTests: XCTestCase {
         }
         var menu = TextEditorMenu()
         menu.misspelling = .init(range: NSRange(location: 0, length: 3), word: "teh", guesses: ["the"])
-        let known = Set(actions(menu.items).filter { TextCheckingCommand($0) != nil })
-        XCTAssertEqual(known, Set(TextCheckingToggle.allCases.map(\.rawValue) + ["checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "learnSpelling:"]))
+        let editor = GridEditor()
+        let known = Set(actions(menu.items).filter { editor.command($0).checking != LOOM_CHECK_OTHER })
+        XCTAssertEqual(known, Set(toggles.keys).union(["checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "learnSpelling:"]))
     }
 
     func testTypingChecksTheParagraphUpToTheCaret() {

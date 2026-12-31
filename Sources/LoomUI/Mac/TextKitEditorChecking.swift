@@ -142,7 +142,7 @@ extension LoomTextKitEditor {
 
     private func commandItem(_ title: String, _ action: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
-        if let state = toggleState(action) { item.state = state ? .on : .off }
+        if let key = Self.setting(command(action).checking) { item.state = self[keyPath: key] ? .on : .off }
         return item
     }
 }

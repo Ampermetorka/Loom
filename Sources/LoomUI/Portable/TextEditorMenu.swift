@@ -9,12 +9,6 @@ public enum TextEditorMenuPolicy {
         public let updatesTypingAttributes: Bool
     }
 
-    public static func allowsCommand(_ selectorName: String, isEditable: Bool, textLength: Int, isSpeaking: Bool) -> Bool? {
-        var name = selectorName
-        let answer = name.withUTF8 { loom_editor_allows($0.baseAddress, $0.count, isEditable, textLength, isSpeaking) }
-        return answer < 0 ? nil : answer > 0
-    }
-
     public static func cappedGuesses<T>(_ guesses: [T]) -> [T] {
         Array(guesses.prefix(loom_editor_guess_count(guesses.count)))
     }

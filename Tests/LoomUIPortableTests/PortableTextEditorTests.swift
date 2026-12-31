@@ -337,7 +337,7 @@ final class PortableTextEditorTests: XCTestCase {
         XCTAssertNil(editor.draggedRange)
         key("z", main)
         XCTAssertEqual(editor.string, "one two")
-        XCTAssertEqual(editor.allowsAction("undo:"), false)
+        XCTAssertEqual(editor.validation("undo:").allowed, false)
         key("z", [main, .shift])
         XCTAssertEqual(editor.string, "one twoone ")
     }

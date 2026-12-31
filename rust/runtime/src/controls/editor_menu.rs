@@ -1,18 +1,87 @@
 use std::ops::Range;
 
-pub fn allows(selector: &str, editable: bool, length: usize, speaking: bool) -> Option<bool> {
-    Some(match selector {
-        "uppercaseWord:"
-        | "lowercaseWord:"
-        | "capitalizeWord:"
-        | "replaceQuotesInSelection:"
-        | "replaceDashesInSelection:"
-        | "replaceTextInSelection:" => editable && length > 0,
-        "startSpeaking:" => length > 0,
-        "stopSpeaking:" => speaking,
-        "orderFrontSubstitutionsPanel:" | "lookUpInDictionary:" => true,
-        _ => return None,
-    })
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Permission {
+    #[default]
+    Pass,
+    Deny,
+    Allow,
+    Paste,
+    Undo,
+    Redo,
+    Speaking,
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Checking {
+    #[default]
+    Other,
+    Check,
+    Panel,
+    Ignore,
+    Learn,
+    Change,
+    Spelling,
+    Grammar,
+    Correction,
+    Quotes,
+    Dashes,
+    Replacement,
+    Smart,
+    Links,
+    Detectors,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Decision {
+    pub permission: Permission,
+    pub checking: Checking,
+}
+
+pub fn decide(selector: &str, editable: bool, length: usize, selected: bool) -> Decision {
+    use Checking::*;
+    use Permission::*;
+    let allow = |yes| if yes { Allow } else { Deny };
+    let checking = match selector {
+        "checkSpelling:" => Check,
+        "showGuessPanel:" => Panel,
+        "ignoreSpelling:" => Ignore,
+        "learnSpelling:" => Learn,
+        "changeSpelling:" => Change,
+        "toggleContinuousSpellChecking:" => Spelling,
+        "toggleGrammarChecking:" => Grammar,
+        "toggleAutomaticSpellingCorrection:" => Correction,
+        "toggleAutomaticQuoteSubstitution:" => Quotes,
+        "toggleAutomaticDashSubstitution:" => Dashes,
+        "toggleAutomaticTextReplacement:" => Replacement,
+        "toggleSmartInsertDelete:" => Smart,
+        "toggleAutomaticLinkDetection:" => Links,
+        "toggleAutomaticDataDetection:" => Detectors,
+        _ => Other,
+    };
+    let permission = match checking {
+        Check | Panel => allow(length > 0),
+        Ignore | Learn | Change => allow(editable),
+        Other => match selector {
+            "copy:" => allow(selected),
+            "cut:" | "delete:" => allow(editable && selected),
+            "paste:" | "pasteAsPlainText:" => if editable { Paste } else { Deny },
+            "undo:" => if editable { Undo } else { Deny },
+            "redo:" => if editable { Redo } else { Deny },
+            "selectAll:" | "startSpeaking:" => allow(length > 0),
+            "stopSpeaking:" => Speaking,
+            "toggleBoldface:" | "toggleItalics:" | "toggleUnderline:" => Deny,
+            "uppercaseWord:" | "lowercaseWord:" | "capitalizeWord:" | "replaceQuotesInSelection:"
+            | "replaceDashesInSelection:" | "replaceTextInSelection:" => allow(editable && length > 0),
+            "orderFrontSubstitutionsPanel:" | "lookUpInDictionary:" => Allow,
+            _ => Pass,
+        },
+        _ => Allow,
+    };
+    Decision { permission, checking }
 }
 pub const MAX_GUESSES: usize = 8;
 pub fn guesses<T>(items: &[T]) -> &[T] {
@@ -78,9 +147,23 @@ mod tests {
             ("lookUpInDictionary:", false, 0, false, true),
             ("orderFrontSubstitutionsPanel:", false, 0, false, true),
         ] {
-            assert_eq!(allows(name, edit, len, speak), Some(allowed))
+            let access = decide(name, edit, len, false).permission;
+            assert_eq!(access == Permission::Allow || (access == Permission::Speaking && speak), allowed);
         }
-        assert_eq!(allows("copy:", true, 5, false), None)
+        use Permission::*;
+        for (name, access) in [("paste:", Paste), ("pasteAsPlainText:", Paste), ("undo:", Undo), ("redo:", Redo)] {
+            assert_eq!(decide(name, true, 0, false).permission, access);
+            assert_eq!(decide(name, false, 3, true).permission, Deny);
+        }
+        for name in ["copy:", "cut:", "delete:"] {
+            assert_eq!(decide(name, true, 5, false).permission, Deny);
+            assert_eq!(decide(name, true, 5, true).permission, Allow);
+            assert_eq!(decide(name, false, 5, true).permission, if name == "copy:" { Allow } else { Deny });
+        }
+        assert_eq!(decide("copy", true, 5, true).permission, Pass);
+        assert_eq!(decide("selectAll:", false, 0, false).permission, Deny);
+        assert_eq!(decide("selectAll:", false, 2, false).permission, Allow);
+        assert_eq!(decide("toggleBoldface:", true, 5, true).permission, Deny);
     }
     #[test]
     fn guesses_and_lookup() {

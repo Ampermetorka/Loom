@@ -86,14 +86,12 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
     public func validateItem(_ item: NSValidatedUserInterfaceItem) -> Bool? {
         guard let action = item.action else { return nil }
         if let verdict = commandValidator?(action) { return verdict }
-        if let state = toggleState(NSStringFromSelector(action)) {
-            (item as? NSMenuItem)?.state = state ? .on : .off
-            return true
-        }
-        return allowsCommand(action)
+        let result = validation(NSStringFromSelector(action))
+        if let state = result.toggle { (item as? NSMenuItem)?.state = state ? .on : .off }
+        return result.allowed
     }
 
-    public func allowsCommand(_ action: Selector) -> Bool? { commandValidator?(action) ?? allowsAction(NSStringFromSelector(action)) }
+    public func allowsCommand(_ action: Selector) -> Bool? { commandValidator?(action) ?? validation(NSStringFromSelector(action)).allowed }
 
     public func performCommand(_ action: Selector, sender: Any?) -> Bool {
         commandHandler?(action, sender) == true || performAction(NSStringFromSelector(action), sender: sender)

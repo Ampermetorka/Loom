@@ -67,33 +67,29 @@ extension LoomTextEditor {
         return found.length > 0 ? NSRange(location: found.location, length: found.length) : nil
     }
 
-    private static func setting(_ toggle: TextCheckingToggle) -> ReferenceWritableKeyPath<LoomTextEditor, Bool> {
+    static func setting(_ toggle: LoomEditorChecking) -> ReferenceWritableKeyPath<LoomTextEditor, Bool>? {
         switch toggle {
-        case .spelling: return \.isContinuousSpellCheckingEnabled
-        case .grammar: return \.isGrammarCheckingEnabled
-        case .correction: return \.isAutomaticSpellingCorrectionEnabled
-        case .quotes: return \.isAutomaticQuoteSubstitutionEnabled
-        case .dashes: return \.isAutomaticDashSubstitutionEnabled
-        case .replacement: return \.isAutomaticTextReplacementEnabled
-        case .smartInsertDelete: return \.smartInsertDeleteEnabled
-        case .links: return \.isAutomaticLinkDetectionEnabled
-        case .dataDetectors: return \.isAutomaticDataDetectionEnabled
+        case LOOM_CHECK_SPELLING: return \.isContinuousSpellCheckingEnabled
+        case LOOM_CHECK_GRAMMAR: return \.isGrammarCheckingEnabled
+        case LOOM_CHECK_CORRECTION: return \.isAutomaticSpellingCorrectionEnabled
+        case LOOM_CHECK_QUOTES: return \.isAutomaticQuoteSubstitutionEnabled
+        case LOOM_CHECK_DASHES: return \.isAutomaticDashSubstitutionEnabled
+        case LOOM_CHECK_REPLACEMENT: return \.isAutomaticTextReplacementEnabled
+        case LOOM_CHECK_SMART: return \.smartInsertDeleteEnabled
+        case LOOM_CHECK_LINKS: return \.isAutomaticLinkDetectionEnabled
+        case LOOM_CHECK_DETECTORS: return \.isAutomaticDataDetectionEnabled
+        default: return nil
         }
-    }
-
-    func toggleState(_ name: String) -> Bool? {
-        TextCheckingToggle(rawValue: name).map { self[keyPath: Self.setting($0)] }
     }
 
     func performTextAction(_ name: String) -> Bool? {
         if let change = TextEditorCaseChange(rawValue: name) { return changeCase(change) }
-        switch TextCheckingCommand(name) {
-        case let .toggle(toggle)?:
-            self[keyPath: Self.setting(toggle)].toggle()
+        let checking = command(name).checking
+        if let key = Self.setting(checking) {
+            self[keyPath: key].toggle()
             return true
-        case .check?: return selectNextMisspelling()
-        default: break
         }
+        if checking == LOOM_CHECK_NEXT { return selectNextMisspelling() }
         switch name {
         case "replaceQuotesInSelection:": return replaceInSelection(.quote)
         case "replaceDashesInSelection:": return replaceInSelection(.dash)
