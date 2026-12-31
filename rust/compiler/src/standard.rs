@@ -420,23 +420,22 @@ fn numeric_text(text: &str, limit: usize) -> Option<&str> {
 }
 
 fn character_index(part: &str, text: &str, start: usize) -> i64 {
-    let independent = |b: u8| b < 128 && b != b'\r';
-    if part.bytes().all(independent) && text.bytes().all(independent) {
+    if text::simple(part) && text::simple(text) {
         if start > text.len() {
             return -1;
         }
-        return pattern_index(part.as_bytes(), &text.as_bytes()[start..], start);
+        return pattern_index(part.as_bytes(), text[start..].bytes(), start);
     }
     let (text, part) = (&*canonical(text), &*canonical(part));
-    let clusters: Vec<&str> = text::clusters(text).into_iter().map(|(s, e)| &text[s as usize..e as usize]).collect();
-    if start > clusters.len() {
+    let mut characters = loom_strings::characters(text);
+    if start > 0 && characters.nth(start - 1).is_none() {
         return -1;
     }
-    let needle: Vec<&str> = text::clusters(part).into_iter().map(|(s, e)| &part[s as usize..e as usize]).collect();
-    pattern_index(&needle, &clusters[start..], start)
+    let needle: Vec<_> = loom_strings::characters(part).collect();
+    pattern_index(&needle, characters, start)
 }
 
-fn pattern_index<T: PartialEq>(needle: &[T], text: &[T], start: usize) -> i64 {
+fn pattern_index<T: PartialEq>(needle: &[T], text: impl Iterator<Item = T>, start: usize) -> i64 {
     if needle.is_empty() {
         return start as i64;
     }
@@ -452,11 +451,11 @@ fn pattern_index<T: PartialEq>(needle: &[T], text: &[T], start: usize) -> i64 {
         failure[i] = k;
     }
     let mut matched = 0;
-    for (offset, element) in text.iter().enumerate() {
-        while matched > 0 && *element != needle[matched] {
+    for (offset, element) in text.enumerate() {
+        while matched > 0 && element != needle[matched] {
             matched = failure[matched - 1];
         }
-        if *element == needle[matched] {
+        if element == needle[matched] {
             matched += 1;
         }
         if matched == needle.len() {
@@ -637,6 +636,25 @@ mod tests {
         ] {
             assert_eq!(run(Builtin::StartsWith, &[s(text), s(prefix)]), Value::Bool(expected));
             assert_eq!(run(Builtin::EndsWith, &[s(text), s(suffix)]), Value::Bool(expected));
+        }
+    }
+
+    #[test]
+    fn index_of_starts_at_a_character_boundary() {
+        let text = "a\r\n👩‍💻e\u{301}é";
+        for (text, part, start, expected) in [
+            ("ababacabababababac", "ababac", 9, 12),
+            ("яяяяя猫", "яяя猫", 1, 2),
+            (text, "\r\n", 1, 1),
+            (text, "\n", 1, -1),
+            (text, "💻", 2, -1),
+            (text, "👩‍💻é", 2, 2),
+            (text, "é", 4, 4),
+            (text, "", 5, 5),
+            (text, "", 6, -1),
+            (text, "é", i64::MAX, -1),
+        ] {
+            assert_eq!(run(Builtin::IndexOf, &[s(text), s(part), Value::Int(start)]), Value::Int(expected));
         }
     }
 
