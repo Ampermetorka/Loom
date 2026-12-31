@@ -190,7 +190,7 @@ Text(money(12.5) + ", " + str(days(2024, 1)) + " days")
 - `func name(a, b) = expr`, or a block of `let`s and one `return`, is a pure function. It may read state slots and call other functions; a call re-evaluates when the state it reads changes. Write conditions as `c ? a : b`.
 - A body with an `if`, an assignment or an action call is an action function (the `state` topic, Functions and handlers).
 - Calls with constant arguments to functions that read no state are computed when compiling.
-- Recursion is allowed up to 32 nested calls; deeper calls return `nil`. A call tree shares the expression's step limit (100,000 steps; 4,000,000 in `app` documents), and strings are limited to 1 MB, so runaway work ends as `nil`.
+- Recursion is allowed up to 32 nested calls, or 96 when the call ends the expression, as in `n <= 0 ? 0 : f(n - 1)`; deeper calls return `nil`. A call tree shares the expression's step limit (100,000 steps; 4,000,000 in `app` documents), and strings are limited to 1 MB, so runaway work ends as `nil`.
 - A document's own function takes precedence over newer standard library names such as `clamp`; older built-in names are reserved.
 
 ## Lambdas

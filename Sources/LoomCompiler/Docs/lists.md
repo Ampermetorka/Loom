@@ -8,7 +8,7 @@ Lazy lists and grids, keys, scroll views and their offset, scrolling from an act
 ## Rules
 
 1. A lazy list is `ScrollView { List { for item in items key item.id { … } } }`. Give the `ScrollView` a height: `.grow()` in a `VStack`, or a `frame(height:)`.
-2. A `List` creates rows that come within 1.5 viewports of the visible area and releases rows more than 4 viewports away; a `LazyGrid` keeps 1.5. A row that is not created does not exist for tests (`element(…)`), and `scroll.to` creates it first.
+2. A `List` creates rows that come within 1.5 viewports of the visible area and releases rows more than 4 viewports away; a `LazyGrid` keeps 1.5. Tests build ½ viewport and keep 1.5. A row not built has no `element(…)`; `scroll.to` builds it.
 3. Key every loop over records (`key item.id`): a key keeps a row's state and layers across changes and lets inserts, removals and moves animate. Without `key`, records are keyed by their `id` field, else by position.
 4. A `for` outside `List` and `LazyGrid` builds every row: bound it with `slice(items, 0, 50)` or use a `List`.
 5. One loop iteration may produce several views. The row's top element is the outermost view an iteration produces; `.sticky`, `.section`, `.reveal`, `.moveDisabled` and the row's `.id` go on it.

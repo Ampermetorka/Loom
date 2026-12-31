@@ -87,7 +87,7 @@ Rules the composer checks for every implementation:
 - No `state`, `on`, `func`, `import`, `meta` or root views; no library calls (it compiles with no libraries); no text input controls.
 - When the default implementation has one root view, keep one root view: callers put modifiers on it.
 - `emit` only the contract's events with the listed argument counts. Taps become events; the core screen does the rest.
-- Keep the listed ids and roles. Hover, press and animation come from modifiers (`.hover`, `.pressOpacity`, `.animation`, `.transition`).
+- Keep the listed ids and roles. Hover, press and animation come from modifiers (`.hoverColor`, `.hoverTint`, `.pressOpacity`, `.animation`, `.transition`).
 - `BuiltIn()` draws the next implementation down the chain (the parent skin's, else the prelude's), at most twice. As the only root it splices the parent body in place; elsewhere it becomes a `Group`.
 
 <!-- fragment -->

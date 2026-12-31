@@ -128,7 +128,7 @@ ZStack {
 }.geometry($screen)
 ```
 
-Tests open it with `menu("bubble-1", x: 20, y: 10)`. A tap gives no pointer position, so a menu opened by a button is a popover at its control. The `recipes` topic (Chat) has the whole screen.
+Tests open it with `menu("bubble-1", x: 20, y: 10)`. A menu opened by a button is a popover at its control, not at the pointer. The `recipes` topic (Chat) has the whole screen.
 
 ## Host equivalents
 

@@ -40,7 +40,7 @@ External documents enter as UTF-8 `.loom` source and are compiled by the host; c
 
 ## Decoding
 
-`Document(data:)` validates the magic and version, every index (strings, state, expressions, actions, nodes, shapes), jump targets, that the node graph is a tree, depth, and every collection and string size against `DecodeLimits`. The decoder accepts format versions 1 to `Document.formatVersion` (9); the encoder writes the oldest version that can hold the features a document uses, so documents that do not use newer features keep the same bytes ([format versions](architecture.md#format-versions)). These checks bound malformed input; they are not a bytecode verifier, which is why external input must be source.
+`Document(data:)` validates the magic and version, every index (strings, state, expressions, actions, nodes, shapes), jump targets, that the node graph is a tree, depth, and every collection and string size against `DecodeLimits`. The decoder accepts format versions 1 to `Document.formatVersion` (10); the encoder writes the oldest version that can hold the features a document uses, so documents that do not use newer features keep the same bytes ([format versions](architecture.md#format-versions)). These checks bound malformed input; they are not a bytecode verifier, which is why external input must be source.
 
 ## Runtime limits
 

@@ -138,7 +138,7 @@ The system clock functions `format.time` and `format.dateTime` use the machine�
 Without these variables Linux takes the locale from `LC_ALL`, `LC_TIME` and `LANG`, and `format.number` and chart axes from `LC_ALL`, `LC_NUMERIC` and `LANG`. Windows takes the regional format of the user and the clock set there, 12 or 24 hours; regions that use only 24 hours, such as Russia, keep them.
 
 - `formatDate(ts, template, locale?, zone?)`: `"full"` is the locale's full date with the weekday (`Wednesday, 11 February 2026`). Besides the named styles, any other string made of ICU date-template letters is a template localized for the locale (`setLocalizedDateFormatFromTemplate`): `formatDate(ts, "d MMM yyyy")` is `15 Mar 2024`
-  in British English and `15 мар. 2024 г.` in Russian.
+  in British English and `15 марта 2024 г.` in Russian.
 - `dateParts(ts, zone?)` is a record of the local time: `year`, `month` (1-12), `day`, `hour`, `minute`, `second`, `weekday` (1 is Sunday), `dayOfYear` (1-based) and `tzOffset` in seconds. Pass the current time from `time.now` to compare a date with
   today.
 - `shortTime(hour, minute, locale?)` writes a time of day in the locale's short style (`13:05`, or `1:05 PM`); `uses12HourClock(locale?)` says whether the locale writes an AM/PM marker; `datePattern(template, locale?)` is the locale's pattern for a

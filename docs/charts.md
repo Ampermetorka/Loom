@@ -70,7 +70,7 @@ Chart(
 | `.stackedBars` | Contiguous stacked bars spanning `[x - barWidth, x]`; hover highlights the column and dims the rest |
 | `.percent` | 100% stacked area with `0, 25, 50, 75, 100` ticks and a percentage plus raw value tooltip; can zoom into a 7-day `.pie` with `zoomToPie: true` |
 | `.step` | Horizontal-then-vertical steps; with `dualAxis: true` the crosshair aligns to midpoints |
-| `.pie` | Proportional slices of each series' sum over the visible range, `%` labels on slices of 4.5% or more, radial pop-out on hover |
+| `.pie` | Proportional slices of each series' sum over the visible range, `%` labels on slices of 1.5% or more, radial pop-out on hover |
 
 Options, passed as individual parameters (as above) or as one `options:` record such as `options: ["dualAxis": true]`:
 

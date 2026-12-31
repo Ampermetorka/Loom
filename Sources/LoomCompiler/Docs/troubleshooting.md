@@ -9,8 +9,8 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | Message | Cause | Fix |
 |---|---|---|
 | `expected a $binding` | `$` on a field, a list item, a local or a loop variable, or a value where a control wants `$slot` | Bind a whole slot, or use the plain-value form: `Toggle(value: item.on).onTap { setOn(item.id, !item.on) }` (the `state` topic) |
-| `expected '='` | An assignment target that is not one: `x[i].f += 1`, `x[i].f.toggle()`, `x[i].f.append(e)`, `x[i].f[j].g = e` | Write the whole value: `x[i].f = x[i].f + 1`, `x[i].f = x[i].f + [e]` (the `state` topic, Assignment targets) |
-| `unknown mutation .f` | `x.f.toggle()` or `x.f.append(e)` | `x.f = !x.f`, `x.f = x.f + [e]` |
+| `… cannot be extended here: an assignment target is …` | A target deeper than `x[i].f`: `x[i].f[j].g = e`, `x.a.b = e` | Build the inner value and assign it: `x[i].f = …` (the `state` topic, Assignment targets) |
+| `unknown mutation .f()` | A method that changes nothing, such as `x.sort()` | `x = sort(x)`; the message lists what a target takes |
 | `expected '}': this { is never closed` | A `}` is missing; the indentation decides which block it belongs to | Close the reported block |
 | `state belongs at the top level of the document` (also `func`, `component`, `on`, `type`, `enum`, `meta`) | A declaration inside a view, a component or an action | Move it out; a component gets its state through a parameter |
 | `x is an action function; call it inside an action` | A `func` body holds an `if`, an assignment or an action call, and a view calls it | Keep pure functions to `let`s and `return`, with `c ? a : b` for conditions |
@@ -24,10 +24,9 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `This list row changes height … when its appearance request returns` | The row is shorter or taller while it loads, so the rows around it move | One height for both states ([Rows that wait for a request](#rows-that-wait-for-a-request)) |
 | `these keyframes end at opacity 0, but the view itself has opacity 1` (also `scale`, `x`, `y`, `rotation`, `blur`) | When keyframes end, the view shows its own values again, so a view that faded out flashes | The modifier in the message (the `specialised` topic, A timeline that ends) |
 | `a picture without a size/width/height or a placeholder` | A host-loaded `Image` has no reserved size on one or both axes and no sized `ZStack` placeholder | Give it `.frame(width: …, height: …)`, `.fillWidth().aspect(…)`, or a sized `ZStack` placeholder (the `views` topic, Picture size) |
-| `Button takes ("title") { actions } or { label views }.onTap { actions }, not two blocks` | The SwiftUI form `Button { action } { label }` | Use one of the two forms |
+| `Button takes ("title") { actions } or { label views }.onTap { actions }, not two blocks` | A second block, as in `Button("Save") { save() } { Text("Save") }` | Use one of the two forms |
 | `send(…) is emit(…), which needs an event name …` | A function of your own is named `send` | Rename it (`sendDraft`) |
 | `unknown action modifier .onScrollGeometryChange: …` (also `.task`, `.onSubmit`) | SwiftUI events that do not reach a document | The `start` topic, What a document cannot see or do |
-| `unknown name rootX` in `.onTap` | Only `.onMenu` gets the pointer position | Anchor a drop-down at its control (the `overlays` topic) |
 | `unknown view Picker` (also `Menu`, `Sheet`) | Loom has no such views | `Segments`, or an overlay (the `overlays` topic) |
 | `unknown library ui` | `ui` is a host library | Build the overlay in the document, or pass `--profile` / `--library` |
 | `unknown mocked library function` | The mock file scripts a library `loomc` doesn't declare | Pass the host's `--profile <dir>` or a `--library <manifest.json>` |
@@ -161,10 +160,10 @@ An ordinary compile doesn't run it. A host that checks the text of an editor pas
 | `0:0: unsupported fixture expression` | A lambda in `expect` | `count(where(list, "field", value))` or an index |
 | A test rejects `let`, `if` or `for` | A test body takes only commands | Inline the expression into `expect(…)` |
 | `unknown handler reveal` | A `.reveal` block is not an `on` handler | `swipe("row-id", "option-id")` |
-| `unknown test command move` (also `drag`) | Tests cannot drag | Emit from `.onMove` to an `on move(from, to)` handler and `handle("move", args: [0, 2])` |
+| `unknown test command drag` | Tests cannot drag | Reorder with `move("row-id", to: 2)`. For `.onDrag`, emit to an `on` handler and call it: `handle("dragged", args: [40])` |
 | `expectEvent` counts 0 for an `emit` | The document has an `on` handler with that name, which takes the event | Test the handler's result, or rename the event |
 | `each scenario action is one command, such as {"tap": "id"}` | Two keys in one action, such as `{"handle": "move", "args": [2, 5]}` | `{"handle": {"name": "move", "args": [2, 5]}}` |
-| `unknown docs topic` | `loomc docs` takes a topic, a name or `search <text>` | `loomc docs` lists the topics |
+| `nothing named … in the docs` | `loomc docs` takes a topic, a name or `search <text>` | `loomc docs` lists the topics |
 
 ## Silent surprises
 
@@ -178,7 +177,6 @@ An ordinary compile doesn't run it. A host that checks the text of an editor pas
 | `Segments` titles are cut ("Chanr") | The default width is 68 pt per title plus 6 | `.fillWidth()` or a frame |
 | A count badge drawn with `cornerRadius(…, curve: "drawn")` on a `Text` has no fill | The drawn fill is not drawn on a `Text` leaf | Put the background and the corner on an `HStack` around the text |
 | A highlight `background` inside a word opens a gap | A span background is padded 4 pt on each side | Use `color` or `weight` for part of a word |
-| `contains(text, "")` is false | An empty part never matches | Test `q == "" || contains(text, q)` |
 | A drop-down is cut off at an edge | An ancestor clips or scrolls | Move it out of the clipping container, or use a menu at the pointer |
 | `scrollOffset` after `scroll(3000)` is not 3000 | Rows not yet measured are estimated | Read the offset or check the row (the `testing` topic) |
 | An `on` handler runs several times | It emits its own name | Call a `func` instead; emit a different name to reach the host |
