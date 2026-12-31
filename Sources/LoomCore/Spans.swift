@@ -647,7 +647,7 @@ public enum LoomRichMarkdown {
         return LoomRichText(string: text, runs: runs)
     }
 
-    private static let markers = (UInt8.min...UInt8.max).map { $0 == 42 || $0 == 126 || $0 == 91 || $0 == 96 || $0 == 92 || $0 == 124 }
+    private static let markers = (UInt8.min...UInt8.max).map { "*~[`\\|".utf8.contains($0) }
 
     static func hasMarker(_ text: String) -> Bool {
         let table = markers
