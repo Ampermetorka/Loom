@@ -4,14 +4,13 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalAppearanceBus, PortalGlobalShortcutsBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalContrastBus, PortalScreenCastBus, @unchecked Sendable {
-    private static let shared = HostPortalBus()
+public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBus, PortalCameraBus, PortalGlobalShortcutsBus, PortalMemoryBus, PortalNetworkBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+    static let shared = HostPortalBus()
 
     private let lock = NSLock()
     private let post: ((UInt32) -> Void)?
     private var name = ""
     private var isConnected = false
-    private var hasHighContrast = false
     private let replies = HostReplies<LoomPortalEvent>()
     private let events = HostEventObservers<LoomPortalEvent>()
     private let settings = HostEventObservers<LoomPortalEvent>()
@@ -27,7 +26,6 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBu
 
     public var uniqueName: String { lock.withLock { name } }
     public var observationCount: Int { events.count }
-    var highContrast: Bool { lock.withLock { hasHighContrast } }
     var pendingReplyCount: Int { replies.count }
 
     public func onResponse(handle: String, _ handler: @escaping (PortalFileChooserResponse) -> Void) -> PlatformObservation {
@@ -122,18 +120,10 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBu
         ask({ reply($0.code == 0 ? .proxies($0.texts) : $0.code == 1 ? .missing : .failed) }) { loom_portal_proxies($0, uri) }
     }
 
-    public func read(_ reply: @escaping (PortalAppearanceSnapshot?) -> Void) {
-        ask({
-            let a = $0.appearance
-            reply($0.code == 0 ? PortalAppearanceSnapshot(colorScheme: Int(a.color_scheme), accentColor: a.has_accent ? PortalRGB(red: a.red, green: a.green, blue: a.blue) : nil, enableAnimations: !a.reduced_motion) : nil)
-        }) { loom_portal_appearance($0) }
+    func observeAppearance(_ handler: @escaping () -> Void) -> PlatformObservation {
+        settings.add { if $0.kind == .appearanceChanged { handler() } }
     }
 
-    public func observe(_ handler: @escaping (PortalAppearanceSignal) -> Void) -> PlatformObservation {
-        settings.add { if $0.kind == .appearanceChanged { handler(.changed) } else if $0.kind == .appearanceLost { handler(.invalidated) } }
-    }
-
-    func observeContrast(_ handler: @escaping () -> Void) -> PlatformObservation { settings.add { if $0.kind == .contrastChanged { handler() } } }
     public func close(handle: String) { loom_portal_close(handle) }
     public func close(request: String) { loom_portal_close(request) }
     public func close(session: String) { loom_portal_close(session) }
@@ -172,7 +162,6 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBu
         switch event.kind {
         case .connected: lock.withLock { (name, isConnected) = (event.string, true) }
         case .replied: replies.answer(event.id, event)
-        case .contrastChanged: lock.withLock { hasHighContrast = event.code == 1 }; settings.notify(event)
         case .lost:
             let pending = lock.withLock {
                 isConnected = false
@@ -182,7 +171,7 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalInhibitBu
             let failed = Self.failedEvent()
             pending.forEach { $0(failed) }
             if !pending.isEmpty { HostMainQueue.wake() }
-        case .lowMemory, .appearanceChanged, .networkChanged, .appearanceLost: settings.notify(event)
+        case .lowMemory, .appearanceChanged, .networkChanged: settings.notify(event)
         default: events.notify(event)
         }
     }

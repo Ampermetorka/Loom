@@ -28,7 +28,7 @@ final class HostApplication: LinuxWindowWatchHost {
 
     private let base: PlatformApplication
     private let status: (() -> PlatformStatusItem)?
-    private let appearance: PortalAppearance?
+    private let appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)?
     private let control: HostWindowControl
     private let window = Window()
     private let watch = LinuxWindowWatch()
@@ -39,7 +39,7 @@ final class HostApplication: LinuxWindowWatchHost {
     private var isHiding = false
     private var attentionRequests = 0
 
-    init(base: PlatformApplication, status: (() -> PlatformStatusItem)?, appearance: PortalAppearance?, control: HostWindowControl = HostWindowControl()) {
+    init(base: PlatformApplication, status: (() -> PlatformStatusItem)?, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)?, control: HostWindowControl = HostWindowControl()) {
         self.base = base
         self.status = status
         self.appearance = appearance

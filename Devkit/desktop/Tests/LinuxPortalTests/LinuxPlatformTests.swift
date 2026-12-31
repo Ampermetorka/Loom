@@ -1,3 +1,4 @@
+import CLoomHost
 import HostInput
 import PlatformLinux
 import PlatformServices
@@ -392,6 +393,49 @@ final class LinuxPlatformTests: XCTestCase {
         settle()
         XCTAssertFalse(accessibility.reduceTransparency)
         XCTAssertEqual(changes, 2)
+    }
+
+    func testHostAppearanceSuppliesThemeAccentMotionAndContrast() {
+        let bus = HostPortalBus(connected: true)
+        var raw = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: false)
+        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host)
+        let application = platform.application, accessibility = platform.accessibility
+        XCTAssertEqual(application.effectiveAppearance, .dark)
+        XCTAssertEqual(application.accentColor?.red, 0.25)
+        XCTAssertEqual(application.accentColor?.green, 0.5)
+        XCTAssertEqual(application.accentColor?.blue, 1)
+        XCTAssertTrue(accessibility.reduceMotion)
+        XCTAssertFalse(accessibility.reduceTransparency)
+
+        var events: [String] = []
+        let appearanceToken = application.observeAppearance { events.append("appearance") }
+        let displayToken = accessibility.observeDisplayOptions { events.append("display") }
+        defer { appearanceToken.cancel(); displayToken.cancel() }
+
+        var changed = LoomPortalEvent()
+        changed.kind = .appearanceChanged
+        raw.high_contrast = true
+        bus.receive(changed)
+        settle()
+        XCTAssertEqual(events, ["display"])
+        XCTAssertTrue(accessibility.reduceTransparency)
+
+        events = []
+        raw.has_accent = false
+        bus.receive(changed)
+        settle()
+        XCTAssertEqual(events, ["appearance"])
+        XCTAssertNil(application.accentColor)
+
+        events = []
+        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
+        bus.receive(changed)
+        settle()
+        XCTAssertEqual(events.sorted(), ["appearance", "display"])
+        XCTAssertEqual(application.effectiveAppearance, .light)
+        XCTAssertFalse(accessibility.reduceMotion)
+        XCTAssertFalse(accessibility.reduceTransparency)
     }
 
     func testWithoutAPortalTheAppearanceComesFromTheInstalledPlatform() {

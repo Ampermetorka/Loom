@@ -8,18 +8,19 @@ protocol PortalContrastBus: AnyObject {
 }
 
 final class PortalAccessibilitySource: LinuxAccessibilitySource {
-    private let appearance: PortalAppearance?
+    private let appearance: DesktopAppearance<PortalRGB>?
     private let contrast: PortalContrastBus?
     private let assistive: HostAssistive?
 
-    init(appearance: PortalAppearance?, contrast: PortalContrastBus?, assistive: HostAssistive?) {
+    init(appearance: DesktopAppearance<PortalRGB>?, contrast: PortalContrastBus? = nil, assistive: HostAssistive?) {
         self.appearance = appearance
         self.contrast = contrast
         self.assistive = assistive
     }
 
     func currentState() -> LinuxAccessibilityState {
-        LinuxAccessibilityState(reduceMotion: appearance?.reduceMotion ?? false, reduceTransparency: contrast?.highContrast ?? false,
+        LinuxAccessibilityState(reduceMotion: appearance?.reduceMotion ?? false,
+                                reduceTransparency: (appearance?.reduceTransparency ?? false) || (contrast?.highContrast ?? false),
                                 screenReaderEnabled: assistive?.screenReaderEnabled ?? false)
     }
 

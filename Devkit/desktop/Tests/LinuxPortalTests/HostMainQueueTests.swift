@@ -70,10 +70,9 @@ final class HostMainQueueTests: XCTestCase {
         bus.lookUpProxies(for: "https://example.org") {
             if case .failed = $0 { answers.append("proxy:failed") } else { answers.append("proxy:other") }
         }
-        bus.read { answers.append($0 == nil ? "appearance:nil" : "appearance:ok") }
 
-        XCTAssertEqual(sent.count, 10)
-        XCTAssertEqual(bus.pendingReplyCount, 10)
+        XCTAssertEqual(sent.count, 9)
+        XCTAssertEqual(bus.pendingReplyCount, 9)
         XCTAssertTrue(answers.values.isEmpty)
 
         var wakes = 0
@@ -84,7 +83,7 @@ final class HostMainQueueTests: XCTestCase {
 
         XCTAssertEqual(bus.pendingReplyCount, 0)
         XCTAssertEqual(answers.values.sorted(), [
-            "appearance:nil", "bind:nil", "cam:nil", "cast:nil", "chooser:nil",
+            "bind:nil", "cam:nil", "cast:nil", "chooser:nil",
             "inhibit:nil", "loc:unavailable", "net:nil", "proxy:failed", "sc:nil",
         ])
         XCTAssertGreaterThan(wakes, 0)
@@ -95,8 +94,27 @@ final class HostMainQueueTests: XCTestCase {
             lateAnswered = true
         }
         XCTAssertTrue(lateAnswered)
-        XCTAssertEqual(sent.count, 10)
+        XCTAssertEqual(sent.count, 9)
         XCTAssertEqual(bus.pendingReplyCount, 0)
+    }
+
+    func testHostAppearanceWakesTheWindowWithoutHostReplies() {
+        let bus = HostPortalBus(connected: true)
+        var state = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
+        let appearance = HostAppearance(read: { state }, observe: bus.observeAppearance)
+        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: LinuxPlatform.systemIdleTime(), appearance: appearance)
+        kept.append(platform.application.observeAppearance {})
+        state = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: true)
+        var changed = LoomPortalEvent()
+        changed.kind = .appearanceChanged
+        assertWakes("host appearance") { bus.receive(changed) }
+        let settled = expectation(description: "settled")
+        DispatchQueue.main.async { settled.fulfill() }
+        wait(for: [settled], timeout: 5)
+        XCTAssertEqual(bus.pendingReplyCount, 0)
+        XCTAssertEqual(platform.application.effectiveAppearance, .dark)
+        XCTAssertTrue(platform.accessibility.reduceMotion)
+        XCTAssertTrue(platform.accessibility.reduceTransparency)
     }
 
     func testHostLocationMapsRepliesAndCancellation() throws {
