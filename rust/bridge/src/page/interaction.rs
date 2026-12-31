@@ -7269,6 +7269,36 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_field_locked_after_focus_rejects_edits_without_locking_its_sibling() {
+        use loom_runtime::controls::typing::InputTarget;
+        install_field_host();
+        let id = open(r#"
+            state locked = false
+            state first = "Ada"
+            state last = "Lee"
+            VStack {
+                TextField("First", text: $first).id("first").disabled(locked)
+                TextField("Last", text: $last).id("last")
+            }
+        "#);
+        let focus = |name| type_field(id, Typed::Find(InputTarget::Name(name), Found::Caret));
+        assert_ne!(focus("first") & 1, 0);
+        update_first_slot(id, Input::Bool(true));
+        type_field(id, Typed::Text("1"));
+        type_field(id, Typed::Paste("2"));
+        assert_eq!(focus("first") & 1, 0);
+        assert_eq!(slot_text(id, 1), "Ada");
+        assert_ne!(focus("last") & 1, 0);
+        type_field(id, Typed::Text("3"));
+        assert!(slot_text(id, 2).contains('3'));
+        update_first_slot(id, Input::Bool(false));
+        assert_ne!(focus("first") & 1, 0);
+        type_field(id, Typed::Text("4"));
+        assert!(slot_text(id, 1).contains('4'));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn text_from_outside_never_lands_in_a_secret_or_disabled_field_or_beside_one() {
         install_field_host();
         let id = open(r#"
