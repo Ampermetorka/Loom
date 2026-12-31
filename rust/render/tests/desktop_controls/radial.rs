@@ -97,3 +97,13 @@ fn a_cutout_fades_as_a_whole() {
     assert_eq!(half, faded(".black", ".opacity(0.5)"));
     assert_ne!(half, faded(".white", ""));
 }
+
+#[test]
+fn a_reverse_ring_starts_full_and_finishes_empty() {
+    let render = |progress: f64, clockwise: bool| shot(&format!("RadialProgress(\"impossible\", progress: {progress}, twist: false, animated: false, force: true, clockwise: {clockwise}).color(.red)"));
+    let empty = render(0., true);
+    let full = render(1., true);
+    assert_ne!(empty, full);
+    assert_eq!(render(1., false), empty);
+    assert_eq!(render(0., false), full);
+}

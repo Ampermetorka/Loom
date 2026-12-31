@@ -360,7 +360,7 @@ pub(super) fn draw(
         let mut ink = color;
         ink[3] *= shot.ring_alpha;
         native_arc(&model, spin, frame, ink, pen);
-    } else if shot.ring_alpha > 0. && shot.progress > 0. && model.ring_radius() > 0. {
+    } else if shot.ring_alpha > 0. && (shot.progress > 0. || !model.clockwise) && model.ring_radius() > 0. {
         let turn = spin.as_ref().map_or(0., |s| s.angle(spin_time)) - FRAC_PI_2;
         let end = shot.progress * TAU;
         let (start, stop) = if model.clockwise {
