@@ -278,13 +278,44 @@ impl Moving {
             blur_radius,
         }
     }
+    pub fn start(&self) -> Option<f64> {
+        self.exit.map(|(at, _)| at).or_else(|| {
+            [self.opacity.map(|s| s.start), self.scale.map(|s| s.start), self.blur.map(|s| s.start)].into_iter()
+                .flatten().chain(self.shifts.iter().map(|s| s.start)).reduce(f64::min)
+        })
+    }
     pub fn interval(&self) -> Option<[f64; 2]> {
         if self.blur.is_some() { return None; }
-        let start = self.exit.map(|(at, _)| at).or_else(|| {
-            [self.opacity.map(|s| s.start), self.scale.map(|s| s.start)].into_iter()
-                .flatten().chain(self.shifts.iter().map(|s| s.start)).reduce(f64::min)
-        })?;
-        Some([start, self.end()])
+        Some([self.start()?, self.end()])
+    }
+
+    pub fn ends(&self) -> impl Iterator<Item = f64> + '_ {
+        [self.opacity, self.scale].into_iter().flatten().map(Span::end).chain(self.shifts.iter().map(|s| s.end()))
+    }
+
+    pub fn hosted(side: &HostedSide, size: Size, time: f64, enters: bool) -> Self {
+        let mut moving = Self::default();
+        if let Some((travel, curve)) = side.slide {
+            let by = match travel {
+                Travel::Points(by) => by,
+                Travel::OwnSizes(by) => Point { x: by.x * size.width, y: by.y * size.height },
+            };
+            moving.shift(by, curve, time, enters);
+        }
+        let turn = |gone: f64, curve| {
+            let (from, to) = if enters { (gone, 1.) } else { (1., gone) };
+            Span::new([from], [to], curve, time)
+        };
+        moving.scale = side.scale.map(|(factor, curve)| turn(factor, curve));
+        moving.opacity = side.fade.map(|curve| turn(0., curve));
+        if !enters { moving.exit = Some((time, Curve::named("linear", side.duration, 0.))); }
+        moving
+    }
+
+    pub fn fade_on(&mut self, entered: &mut Self, time: f64) {
+        if let Some(fade) = &mut self.opacity && let Some(shown) = entered.opacity.take() {
+            fade.from = shown.value(time);
+        }
     }
 
     pub fn has_constant_offset(&self) -> bool {

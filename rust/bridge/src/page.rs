@@ -130,6 +130,8 @@ struct LivePage {
     spoken_step: Option<interaction::SpokenStep>,
     media: media_slots::Changes,
     moving_media: media_slots::Changes,
+    hosted_views: media_slots::HostedViews,
+    media_in_slots: bool,
     element_scratch: Vec<u8>,
     display_link: bool,
     control_resources: Vec<Vec<u8>>,
@@ -258,6 +260,8 @@ impl LivePage {
             spoken_step: None,
             media: Default::default(),
             moving_media: Default::default(),
+            hosted_views: Default::default(),
+            media_in_slots: false,
             element_scratch: Vec::new(),
             display_link: false,
             control_resources: Vec::new(),
@@ -1929,12 +1933,17 @@ pub(crate) struct ControlResources<'a> {
     pub(crate) fonts: Option<&'a PageFonts>,
     pub(crate) next_frame: bool,
     hosted: Option<&'a mut Hosted>,
+    hosted_views: &'a media_slots::HostedViews,
     entries: &'a mut Vec<Vec<u8>>,
     pub(crate) native_rolls: Option<Vec<u32>>,
     next: usize,
 }
 
 impl ControlResources<'_> {
+    pub(crate) fn hands_exit(&self, view: u64) -> bool {
+        self.hosted_views.exits(view)
+    }
+
     pub(crate) fn clear(&mut self) {
         self.next = 0;
     }
@@ -2024,6 +2033,7 @@ pub(crate) fn with_display<T>(
         fonts: fonts.as_deref().map(AsRef::as_ref),
         next_frame,
         hosted: live.metrics.hosted.as_mut(),
+        hosted_views: &live.hosted_views,
         next: entries.len(),
         entries,
         native_rolls: None,
@@ -2056,12 +2066,15 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
     let Some(live) = guard.as_mut() else {
         return super::REFUSED_ANSWER;
     };
+    let handed_motion = if live.media_in_slots { None } else {
+        media_slots::shown(&mut live.page, &mut live.hosted_views, id, instance, live.surface.now)
+    };
     let mut scratch = std::mem::take(&mut live.element_scratch);
     let ok = live
         .page
         .snapshot()
         .ok()
-        .and_then(|snapshot| host::shown_element_into(&snapshot, instance, &live.control_resources, &mut scratch))
+        .and_then(|snapshot| host::shown_element_into(&snapshot, instance, &live.control_resources, handed_motion, &mut scratch))
         .is_some();
     if !ok {
         live.element_scratch = scratch;
@@ -3670,6 +3683,8 @@ pub(crate) mod motion_tests {
             },
         ).unwrap().document
     }
+
+    pub(crate) use super::media_slots::exit_of;
 
     pub(crate) fn test_page(source: &str) -> u64 {
         let bytes = test_document(source);

@@ -3572,7 +3572,7 @@ impl Presenter {
         tree.remember(scene, &marks);
         recycle_vec(&mut marks, 4096);
         self.marks = marks;
-        leaving.fill(scene, known, &mut tree);
+        leaving.fill(scene, known, &mut tree, |view| labels.as_ref().is_some_and(|labels| labels.hands_exit(view)));
         let shield = (capture_end > 0).then_some(canvas);
         let _ = effects::mount(s.effects, s.seconds, s.resources, shield, &mut tree, &mut reserve, &protected);
         recycle(&mut first_child);
@@ -3832,6 +3832,9 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         } else {
             if let Some(o) = before {
                 scenes::wait(sink, ctx, *id, o, n);
+                if n.is_leaving && n.identity != 0 && !send_style(sink, ctx, 36, *id, &n.style) {
+                    *n = Node { style: Style { kind: 5, frame: n.style.frame, ..Style::default() }, instance: n.instance, is_leaving: true, ..Node::default() };
+                }
             }
             match before {
                 Some(o) if o.pixels == n.pixels

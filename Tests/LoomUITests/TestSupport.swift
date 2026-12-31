@@ -87,6 +87,31 @@ extension LoomUITestCase {
     }
 }
 
+class HostedTransitionTestCase: LoomUITestCase {
+    var later = 0.0, made: [String: EmptyControl] = [:]
+
+    func view(_ transition: String) throws -> LoomView {
+        try opening("Media(\"page\").frame(width: 120, height: 80).transition(\"\(transition)\").id(\"page\")")
+    }
+
+    func opening(_ content: String, over shown: String = "") throws -> LoomView {
+        let view = try hostedView("state open = false\nZStack(alignment: .topLeading) {\n\(shown)\nif open {\n\(content)\n}\n}.frame(width: 300, height: 300)") { [unowned self] element, _ in
+            let control = EmptyControl(layerBacked: true)
+            made[element.style.image] = control
+            return control
+        }
+        view.rustPage?.clock = { [unowned self] in Date().timeIntervalSince1970 + later }
+        return view
+    }
+
+    func waitUntilRemoved(_ view: NSView) {
+        let deadline = Date().addingTimeInterval(5)
+        while view.superview != nil && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+    }
+}
+
 class StepSliderTestCase: LoomUITestCase {
     override func setUp() {
         super.setUp()
@@ -398,11 +423,7 @@ func pixels(_ image: CGImage) -> [UInt8] {
 }
 
 func natives(_ view: LoomView) -> [NSView] {
-    var found: [NSView] = []
-    view.runtime.root.forEachDescendant { e in
-        if e.kind == .media, let v = view.nativeView(for: e) { found.append(v) }
-    }
-    return found
+    view.natives.values.map { $0.view }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
 }
 
 func event(_ dy: CGFloat, dx: CGFloat = 0, phase: Int64, momentum: Int64 = 0, scrollCount: Int64 = 0, continuous: Bool = true, at time: Double) throws -> NSEvent {
@@ -518,6 +539,17 @@ func layerBackedView() -> NSView {
     let view = NSView()
     view.wantsLayer = true
     return view
+}
+
+func rows(_ key: String, _ layer: CALayer?, _ message: String = "") throws -> (path: String?, seconds: Double, at: (Double) -> Double) {
+    let animation = try XCTUnwrap(layer?.animation(forKey: key) as? CAKeyframeAnimation, message), times = try XCTUnwrap(animation.keyTimes).map(\.doubleValue)
+    let values = try XCTUnwrap(animation.values).map { value in
+        (value as? NSNumber)?.doubleValue ?? (animation.keyPath == "transform" ? (value as? NSValue)?.caTransform3DValue.m11 : (value as? NSValue).map { $0.pointValue.x + $0.pointValue.y }) ?? .nan
+    }
+    return (animation.keyPath, animation.duration, { moment in
+        let next = min(max(1, times.firstIndex { $0 >= moment } ?? 1), times.count - 1)
+        return values[next - 1] + (values[next] - values[next - 1]) * (moment - times[next - 1]) / (times[next] - times[next - 1])
+    })
 }
 
 class EmptyControl: LoomNativeControl {

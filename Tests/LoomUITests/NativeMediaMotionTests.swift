@@ -38,13 +38,15 @@ final class NativeMediaMotionTests: XCTestCase {
     func testRemovedMediaShrinksAboutItsCentreThenLeaves() throws {
         let view = try view()
         let a = try XCTUnwrap(made["m:a"])
+        view.rustPage?.clock = { Date().timeIntervalSince1970 + 1 }
         view.runtime.set("items", items(["b", "c"]))
         view.updateNow()
         XCTAssertTrue(a.view.superview === view, "the leaving view stays until its exit finishes")
         let layer = try XCTUnwrap(a.view.layer)
-        let shrink = try XCTUnwrap(layer.animation(forKey: "loom.retireScale") as? CASpringAnimation)
+        let shrink = try XCTUnwrap(layer.animation(forKey: "loom.retireScale") as? CAKeyframeAnimation), track = try rows("loom.retireScale", layer)
         XCTAssertEqual(shrink.keyPath, "transform")
-        let to = try XCTUnwrap((shrink.toValue as? NSValue)?.caTransform3DValue)
+        for (moment, progress) in NativeSoftTransitionTests.stiff { XCTAssertEqual(track.at(moment), 1 - 0.8 * progress, accuracy: 0.006) }
+        let to = try XCTUnwrap((shrink.values?.last as? NSValue)?.caTransform3DValue)
         let centre = CGPoint(x: 15, y: 15)
         let mapped = CGPoint(x: to.m11 * centre.x + to.m41, y: to.m22 * centre.y + to.m42)
         XCTAssertEqual(to.m11, 0.2, accuracy: 0.0001)
@@ -74,9 +76,9 @@ final class NativeMediaMotionTests: XCTestCase {
         view.runtime.set("items", items(["a", "b", "c", "d"]))
         view.updateNow()
         let d = try XCTUnwrap(made["m:d"])
-        let grow = try XCTUnwrap(d.view.layer?.animation(forKey: "loom.appear") as? CABasicAnimation)
-        XCTAssertEqual((grow.fromValue as? NSValue)?.caTransform3DValue.m11 ?? 0, 0.2, accuracy: 0.0001)
-        XCTAssertEqual(grow.duration, 0.2)
+        let grow = try rows("loom.appear", d.view.layer)
+        XCTAssertEqual(grow.at(0), 0.2, accuracy: 0.0001)
+        XCTAssertEqual(grow.seconds, 0.2, accuracy: 0.0001)
         XCTAssertNotNil(d.view.layer?.animation(forKey: "loom.appearOpacity"))
     }
 

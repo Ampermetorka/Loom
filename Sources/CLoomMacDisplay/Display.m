@@ -2338,6 +2338,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 32:
             for (size_t i = 0; i < count; i++) [display->_scenes forget:children[i]];
             return true;
+        case 36: return getLayer(display->_layers, identifier).sublayers.firstObject.sublayers.count > 0;
         case 33: {
             LoomSceneLayer *scene = (LoomSceneLayer *)getLayer(display->_layers, identifier);
             return ![scene isKindOfClass:LoomSceneLayer.class] || scene.takesFrame;

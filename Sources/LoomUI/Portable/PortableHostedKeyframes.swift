@@ -4,7 +4,7 @@ import LoomApp; import LoomCore
 import LoomNavigation
 
 public enum LoomHostedKeyframes {
-    private static func play(_ track: LoomLayerTrack, _ values: [LoomRunValue], on layer: SimpleLayer, key: String, at now: Double = LoomHostMotion.now(), completion: (() -> Void)? = nil) {
+    fileprivate static func play(_ track: LoomLayerTrack, _ values: [LoomRunValue], on layer: SimpleLayer, key: String, at now: Double = LoomHostMotion.now(), completion: (() -> Void)? = nil) {
         let segments = LoomKeyframeSegments(count: values.count, in: LoomKeyframes(values: [:], times: track.times, duration: track.duration, curves: track.curves))
         let warp = track.whole.map(LoomTimingCurve.init)
         var run = LoomLayerRun(track.path, values: values, begin: (track.since ?? now) + track.delay, duration: track.duration) {
@@ -56,24 +56,20 @@ extension LoomNativeMotion {
 
     private static func isFlipped(_ view: LoomHostView) -> Bool { view.superview?.isFlipped ?? true }
 
-    func appear(_ view: LoomHostView, springPivot: () -> CGPoint?) {
-        guard let enter, let layer = view.layer else { return }
-        if let curve = enter.slide { layer.apply(curve, keyPath: "position", from: enter.offset(in: view.bounds.size, flipped: Self.isFlipped(view)), to: CGPoint.zero, key: Self.appearKey, additive: true) }
-        if let curve = enter.scale {
-            let from = Self.scaledTransform(enter.factor, size: layer.bounds.size, anchor: layer.anchorPoint, pivot: enter.growsFromPivot ? springPivot() : nil)
-            layer.apply(curve, keyPath: "transform", from: from, to: layer.affineTransform, key: Self.appearKey)
+    func appear(_ view: LoomHostView, level: Double?, springPivot: () -> CGPoint?) {
+        guard let layer = view.layer else { return }
+        for (key, track) in tracks(size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(affine: layer.affineTransform), opacity: level ?? Double(layer.opacity), springPivot: springPivot) {
+            LoomHostedKeyframes.play(track, track.values.map { .plain($0) }, on: layer, key: key)
         }
-        if let curve = enter.fade { layer.apply(curve, keyPath: "opacity", from: 0, to: layer.opacity, key: Self.appearOpacityKey) }
     }
 
     func leave(_ view: LoomHostView, completion: @escaping () -> Void) {
-        guard let layer = view.layer, let exit else { return completion() }
-        if let curve = exit.slide { layer.apply(curve, keyPath: "position", from: CGPoint.zero, to: exit.offset(in: view.bounds.size, flipped: Self.isFlipped(view)), key: Self.retireSlideKey, removeOnCompletion: false, additive: true) }
-        if let curve = exit.fade { layer.apply(curve, keyPath: "opacity", from: layer.shownOpacity, to: 0, key: Self.retireKey, removeOnCompletion: false) }
-        if let curve = exit.scale {
-            layer.apply(curve, keyPath: "transform", from: layer.affineTransform, to: Self.scaledTransform(exit.factor, size: layer.bounds.size, anchor: layer.anchorPoint), key: Self.retireScaleKey, removeOnCompletion: false)
-        }
-        var end = LoomLayerRun(LoomRunProperty.expiry, values: [], begin: LoomHostMotion.now(), duration: exit.duration)
+        guard let layer = view.layer else { return completion() }
+        let tracks = tracks(leaves: true, isEntering: Self.appearKeys.contains(where: LoomLayerRuns.of(layer).keys.contains), size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(affine: layer.affineTransform), opacity: Double(layer.opacity))
+        guard let duration = tracks.map(\.track.duration).max() else { return completion() }
+        for key in Self.appearKeys { layer.removeAnimation(forKey: key) }
+        for (key, track) in tracks { LoomHostedKeyframes.play(track, track.values.map { .plain($0) }, on: layer, key: key) }
+        var end = LoomLayerRun(LoomRunProperty.expiry, values: [], begin: LoomHostMotion.now(), duration: duration)
         end.completion = { [weak layer] _ in
             for key in Self.exitKeys { layer?.removeAnimation(forKey: key) }
             completion()

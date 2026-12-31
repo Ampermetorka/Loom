@@ -204,21 +204,6 @@ public final class LoomNativeSlotRegistry {
     }
 }
 
-struct LoomSlotTrack: Equatable {
-    let kind: UInt8, span: [Double], times: [Double], values: [[Double]]
-
-    init?(_ kind: UInt8, _ r: inout LoomRustReader) {
-        func numbers(_ count: Int) -> [Double]? {
-            let found = (0..<count).compactMap { _ in r.double() }
-            return found.count == count ? found : nil
-        }
-        guard let span = numbers(5), let count = r.count(), let width = r.count() else { return nil }
-        let rows = (0..<count).compactMap { _ in numbers(width + 1) }
-        guard rows.count == count else { return nil }
-        (self.kind, self.span, times, values) = (kind, span, rows.map { $0[0] }, rows.map { Array($0.dropFirst()) })
-    }
-}
-
 struct LoomPageSlots {
     struct CubeFace {
         let container: UInt64, index: Int, frame: CGRect, state: LoomCubeState
@@ -273,7 +258,7 @@ struct LoomPageSlots {
                     chain.append(presented[at].element); continue
                 }
                 if tag > 5 {
-                    guard let track = LoomSlotTrack(tag, &r) else { return nil }
+                    guard let track = LoomSlotTrack(&r, kind: tag) else { return nil }
                     tracks.append(track); continue
                 }
                 guard let depth = r.count(), depth <= own.count, let rect = r.rect(), let radius = r.double(), let corners = r.value(), let path = r.value() else { return nil }

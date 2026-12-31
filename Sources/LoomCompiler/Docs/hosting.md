@@ -138,7 +138,9 @@ A host can hand media bytes to a document at run time instead of naming a bundle
 
 ### Host switches and control protocols
 
-- **Hosted media.** Hosted `Media` views take the appear, exit and move of their own `"in|out"` transition, not of a view above them: with `Media(m).transition("springGrow|springShrink").animation(duration: 0.2)` the native view springs in, shrinks about its centre and fades before it is removed, and slides to its new frame.
+- **Hosted media.** Hosted `Media` views take the appear, exit and move of their own `"in|out"` transition: with `Media(m).transition("springGrow|springShrink").animation(duration: 0.2)` the native view springs in, shrinks about its centre and fades before it is removed, and slides to its new frame.
+  Every view above it with such a transition takes it along on the Mac, Linux and Windows alike when that view itself appears or leaves: not when its row is scrolled to, and not when only the `Media` is exchanged inside it. Movements add up, scales are about the centre of the view that has them, and opacities multiply. Moves stay the `Media`'s own.
+  Rust hands these motions over once as finished rows at 120 a second, and a view that leaves while it appears goes on from its place and speed.
   A media view re-created by a theme or document change doesn't animate. Other native controls play their own transition on Linux and Windows, but not on the Mac.
 - **Handing a view to another element.** When the media factory returns a view that an element of the same update already hosts (one renderer view per call endpoint shared by `if paused { Media("v").id("a") } else { Media("v").id("b") }`), the view moves to the new element's frame and stays attached:
   the retired element neither removes it nor runs its exit on it, and the new element doesn't run its appear on it.

@@ -1,26 +1,35 @@
 import Foundation
+import CLoomBridge
+import LoomBridge
 import LoomGeometry
 
 package struct LoomNativeMotion: StylePart {
     static let defaults = LoomNativeMotion()
-    package static let appearKey = "loom.appear", appearOpacityKey = "loom.appearOpacity"
+    package static let appearKey = "loom.appear", appearSlideKey = "loom.appearSlide", appearOpacityKey = "loom.appearOpacity"
     package static let retireKey = "loom.retire", retireScaleKey = "loom.retireScale", retireSlideKey = "loom.retireSlide"
-    package static let exitKeys = [retireKey, retireScaleKey, retireSlideKey]
+    package static let appearKeys = [appearKey, appearSlideKey, appearOpacityKey], exitKeys = [retireScaleKey, retireSlideKey, retireKey]
     static let property = UInt64(0x3fff)
 
-    package struct Side: Hashable {
-        package fileprivate(set) var slide: LoomCurve?, scale: LoomCurve?, fade: LoomCurve?
-        package fileprivate(set) var factor = 0.0, duration = 0.0, growsFromPivot = false
-        fileprivate var x = 0.0, y = 0.0, ownSizes = false
+    package fileprivate(set) var enter: [LoomSlotTrack] = [], move: LoomCurve?, level: Double?, exit: [UInt64]?
+    fileprivate var plainGlide: LoomCurve?, growsFromPivot = false
+    package var glide: LoomCurve? { plainGlide ?? move }
 
-        package func offset(in size: CGSize, flipped: Bool) -> CGPoint {
-            CGPoint(x: ownSizes ? x * size.width : x, y: (ownSizes ? y * size.height : y) * (flipped ? 1 : -1))
-        }
+    private func asked(_ isEntering: Bool) -> [LoomSlotTrack] {
+        guard let exit else { return [] }
+        let command = LoomRustPacket(.list([.string("hostedExit"), .int(Int(truncatingIfNeeded: exit[1])), .bool(isEntering)])).bytes
+        var reader = LoomRustReader((try? loom_page_observe(exit[0], command, command.count).bytes()) ?? [])
+        return reader.items { LoomSlotTrack(&$0) } ?? []
     }
 
-    package fileprivate(set) var enter: Side?, exit: Side?, move: LoomCurve?
-    fileprivate var plainGlide: LoomCurve?
-    package var glide: LoomCurve? { plainGlide ?? move }
+    package func tracks(leaves: Bool = false, isEntering: Bool = false, size: CGSize, anchor: CGPoint, flipped: Bool, from model: LoomTransform3D, opacity: Double, springPivot: () -> CGPoint? = { nil }) -> [(key: String, track: LoomLayerTrack)] {
+        let keys = leaves ? Self.exitKeys : Self.appearKeys, pivot = growsFromPivot && !leaves ? springPivot() : nil
+        return (leaves ? asked(isEntering) : enter).flatMap { track -> [(key: String, track: LoomLayerTrack)] in
+            guard track.kind == 6 else { return [(keys[2], LoomLayerTrack(track, "opacity", stays: leaves) { .number($0[0] * opacity) })] }
+            let scales = track.values.contains { $0[0] != 1 }, slides = track.values.contains { $0[12] != 0 || $0[13] != 0 }
+            return (scales ? [(keys[0], LoomLayerTrack(track, "transform", stays: leaves) { .transform(model.concatenating(Self.scaledTransform($0[0], size: size, anchor: anchor, pivot: pivot))) })] : [])
+                + (slides ? [(leaves || scales ? keys[1] : keys[0], LoomLayerTrack(track, "position", isAdditive: true, stays: leaves) { .point(CGPoint(x: $0[12], y: flipped ? $0[13] : -$0[13])) })] : [])
+        }
+    }
 
     package static func scaledTransform(_ factor: CGFloat, size: CGSize, anchor: CGPoint, pivot: CGPoint? = nil) -> LoomTransform3D {
         let pivot = pivot ?? CGPoint(x: size.width * 0.5, y: size.height * 0.5)
@@ -37,31 +46,15 @@ extension LoomRustReader {
     mutating func hostedMotion() -> LoomNativeMotion? {
         fields(LoomNativeMotion()) { motion, name, reader in
             switch name {
-            case "enter": return reader.side(&motion.enter)
-            case "exit": return reader.side(&motion.exit)
+            case "enter": return reader.items({ LoomSlotTrack(&$0) }).map { motion.enter = $0 } != nil
+            case "level": var level = 1.0; defer { motion.level = level }; return reader.number(&level)
+            case "exit": motion.exit = (0..<2).compactMap { _ in reader.integer(8) }; return motion.exit?.count == 2
+            case "growsFromPivot": motion.growsFromPivot = true; return reader.byte() == 2
             case "move": return reader.curve(&motion.move)
             case "glide": return reader.curve(&motion.plainGlide)
             default: return false
             }
         }
-    }
-
-    private mutating func side(_ result: inout LoomNativeMotion.Side?) -> Bool {
-        result = fields(LoomNativeMotion.Side()) { side, name, reader in
-            switch name {
-            case "slide": return reader.curve(&side.slide)
-            case "scale": return reader.curve(&side.scale)
-            case "fade": return reader.curve(&side.fade)
-            case "x": return reader.number(&side.x)
-            case "y": return reader.number(&side.y)
-            case "factor": return reader.number(&side.factor)
-            case "duration": return reader.number(&side.duration)
-            case "ownSizes": return reader.flag(&side.ownSizes)
-            case "growsFromPivot": return reader.flag(&side.growsFromPivot)
-            default: return false
-            }
-        }
-        return result != nil
     }
 
     private mutating func curve(_ result: inout LoomCurve?) -> Bool {
@@ -96,15 +89,25 @@ extension LoomRustReader {
         return true
     }
 
-    private mutating func flag(_ result: inout Bool) -> Bool {
-        result = byte() == 2
-        return result
-    }
-
     private mutating func fields<T>(_ start: T, _ read: (inout T, String, inout LoomRustReader) -> Bool) -> T? {
         guard byte() == 7, let count = count() else { return nil }
         var result = start
         for _ in 0 ..< count { guard let name = utf8(), read(&result, name, &self) else { return nil } }
         return result
+    }
+}
+
+package struct LoomSlotTrack: Hashable {
+    package let kind: UInt8, span: [Double], times: [Double], values: [[Double]]
+
+    package init?(_ r: inout LoomRustReader, kind: UInt8? = nil) {
+        func numbers(_ count: Int) -> [Double]? {
+            let found = (0..<count).compactMap { _ in r.double() }
+            return found.count == count ? found : nil
+        }
+        guard let kind = kind ?? r.byte(), let span = numbers(5), let count = r.count(), let width = r.count() else { return nil }
+        let rows = (0..<count).compactMap { _ in numbers(width + 1) }
+        guard rows.count == count else { return nil }
+        (self.kind, self.span, times, values) = (kind, span, rows.map { $0[0] }, rows.map { Array($0.dropFirst()) })
     }
 }

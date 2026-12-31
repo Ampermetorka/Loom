@@ -9011,6 +9011,20 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_page_that_the_host_places_has_the_time_of_the_placement() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+
+        let id = hosted("Rect()");
+        requested(id, &[Text("projectChanges"), List(&[])]);
+        for now in [3., 5.] {
+            let options = [Bool(true), Bool(true), Bool(true), Double(250.), Int(16384), Int(64), Bool(true), List(&[])];
+            requested(id, &[Text("place"), List(&small_surface(now)), List(&options), List(&[]), List(&[]), Bool(true), Int(0), Null]);
+            assert_eq!(find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().surface.now, now);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_wheel_turn_stays_when_the_host_places_with_the_offset_it_was_told_before_it() {
         use Input::{Bool, Double, Int, List, Null, Text};
 

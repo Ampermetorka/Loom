@@ -1,4 +1,5 @@
 @testable import LoomCore
+import LoomGeometry
 import XCTest
 
 final class HostedMotionPlanTests: XCTestCase {
@@ -19,36 +20,48 @@ final class HostedMotionPlanTests: XCTestCase {
         func curve(_ timing: String, _ points: [Value]? = nil) -> Value {
             .record(["duration": .double(0.4), "delay": .double(0.1), "timing": .string(timing)].merging(points.map { ["points": .list($0)] } ?? [:]) { $1 })
         }
-        func row(_ motion: Value) -> [UInt8] {
-            [NodeKind.media.rawValue, 2, 0, 0, 0, 0xff, 0x3f] + LoomRustPacket(motion).bytes.dropFirst(4)
+        func row(_ motion: [UInt8]) -> [UInt8] {
+            [NodeKind.media.rawValue, 2, 0, 0, 0, 0xff, 0x3f] + motion
                 + [UInt8(PropKey.image.rawValue & 255), UInt8(PropKey.image.rawValue >> 8)] + LoomRustPacket(.string("clip")).bytes.dropFirst(4)
         }
         func decode(_ bytes: [UInt8]) -> Element? {
             var reader = LoomRustReader(bytes), style = Style()
             return reader.readLeaf(into: &style).map { Element.hostedLeaf(kind: $0.kind, style: style, font: $0.font, foreground: $0.foreground, size: .zero) }
         }
+        func count(_ n: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: n >> ($0 * 8)) } }
+        func double(_ value: Double) -> [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: value.bitPattern >> ($0 * 8)) } }
+        func track(_ kind: UInt8, _ rows: [[Double]]) -> [UInt8] {
+            [kind] + [10, 0.4, 0, 1, -1].flatMap(double) + count(rows.count) + count(rows[0].count - 1) + rows.joined().flatMap(double)
+        }
+        func fields(_ list: [(String, [UInt8])]) -> [UInt8] { [7] + count(list.count) + list.flatMap { count($0.0.utf8.count) + Array($0.0.utf8) + $0.1 } }
+        func packed(_ value: Value) -> [UInt8] { Array(LoomRustPacket(value).bytes.dropFirst(4)) }
+        let grown = [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0, -7, 12, 0, 1], still = [1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
         let points: [Value] = [3, 1000, 500, 0.5].map(Value.double)
-        let side: [String: Value] = ["slide": curve("spring", points), "scale": curve("bezier", points), "fade": curve("easeIn"), "x": .double(1), "y": .double(-1),
-                                     "factor": .double(0.2), "duration": .double(0.4), "ownSizes": .bool(true), "growsFromPivot": .bool(true)]
-        let motion: [String: Value] = ["enter": .record(side), "exit": .record(["fade": curve("linear"), "duration": .double(0.4)]), "move": curve("easeOut"), "glide": curve("easeInOut")]
-        let whole = row(.record(motion)), style = try XCTUnwrap(decode(whole)).style, read = try XCTUnwrap(style.hostedMotion)
+        let whole = row(fields([("enter", count(2) + track(6, [[0] + grown, [1] + still]) + track(9, [[0, 0], [1, 1]])), ("level", [4] + double(0.3)), ("exit", [7, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]), ("growsFromPivot", [2]), ("move", packed(curve("easeOut"))), ("glide", packed(curve("spring", points)))]))
+        let style = try XCTUnwrap(decode(whole)).style, read = try XCTUnwrap(style.hostedMotion)
         XCTAssertEqual(style.image, "clip")
-        XCTAssertEqual(read.enter?.slide, LoomCurve(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: 0.4, delay: 0.1))
-        XCTAssertEqual(read.enter?.scale, LoomCurve(kind: .bezier(3, 1000, 500, 0.5), duration: 0.4, delay: 0.1))
-        XCTAssertEqual(read.enter?.offset(in: size, flipped: false), CGPoint(x: 80, y: 30))
-        XCTAssertEqual([read.enter?.factor, read.enter?.duration], [0.2, 0.4])
-        XCTAssertEqual([read.enter?.growsFromPivot, read.exit?.growsFromPivot], [true, false])
-        let written = try XCTUnwrap(decode(row(.record(["enter": .record(["x": .double(-7), "y": .double(12)])])))?.style.hostedMotion?.enter)
-        XCTAssertEqual([true, false].map { written.offset(in: size, flipped: $0) }, [CGPoint(x: -7, y: 12), CGPoint(x: -7, y: -12)])
-        XCTAssertEqual(read.exit?.fade, LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0.1))
-        XCTAssertEqual([read.move, read.glide], ["easeOut", "easeInOut"].map { LoomCurve(kind: .timing($0), duration: 0.4, delay: 0.1) })
+        XCTAssertEqual([read.move, read.glide], [LoomCurve(kind: .timing("easeOut"), duration: 0.4, delay: 0.1), LoomCurve(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: 0.4, delay: 0.1)])
+        for (flipped, y) in [(true, 12.0), (false, -12)] {
+            let enter = read.tracks(size: size, anchor: .zero, flipped: flipped, from: .identity, opacity: 0.4) { CGPoint(x: 80, y: 30) }
+            XCTAssertEqual(enter.map(\.key), ["loom.appear", "loom.appearSlide", "loom.appearOpacity"])
+            XCTAssertEqual(enter.map(\.track.values), [
+                [.transform(LoomNativeMotion.scaledTransform(0.5, size: size, anchor: .zero, pivot: CGPoint(x: 80, y: 30))), .transform(.identity)],
+                [.point(CGPoint(x: -7, y: y)), .point(.zero)], [.number(0), .number(0.4)],
+            ])
+            XCTAssertEqual(enter.map(\.track.isAdditive), [false, true, false])
+            XCTAssertEqual(enter.map(\.track.duration), [0.4, 0.4, 0.4])
+        }
+        XCTAssertEqual(read.level, 0.3)
+        XCTAssertEqual(read.exit, [7, 9])
+        XCTAssertTrue(read.tracks(leaves: true, size: size, anchor: .zero, flipped: true, from: .identity, opacity: 1).isEmpty)
+        XCTAssertNil(try XCTUnwrap(decode(row(fields([("move", packed(curve("easeOut")))])))).style.hostedMotion?.exit)
         for end in whole.indices {
             XCTAssertNil(decode(Array(whole[..<end])), "\(end)")
         }
-        for (name, value) in [("enters", .record(side)), ("enter", .null), ("enter", .record(["speed": .double(1)])), ("exit", .record(["duration": .int(1)])), ("exit", .record(["ownSizes": .int(1)])),
-                              ("move", .record(["timing": .double(1)])), ("move", curve("spring", Array(points.dropLast()))), ("move", curve("spring")), ("move", curve("bezier")), ("move", curve("swing")), ("move", .record(["duration": .double(0.4)])),
-                              ("exit", .record(["growsFromPivot": .bool(false)])), ("glide", .double(1))] as [(String, Value)] {
-            XCTAssertNil(decode(row(.record([name: value]))), "\(name) \(value)")
+        for (name, value) in [("enters", count(0)), ("enter", [0]), ("enter", count(1)), ("enter", count(1 << 30)), ("level", [3]), ("exit", [1]), ("growsFromPivot", [1])]
+            + [("move", .record(["timing": .double(1)])), ("move", curve("spring", Array(points.dropLast()))), ("move", curve("spring")), ("move", curve("bezier")), ("move", curve("swing")),
+               ("move", .record(["duration": .double(0.4)])), ("glide", .double(1))].map({ (name: String, value: Value) in (name, packed(value)) }) {
+            XCTAssertNil(decode(row(fields([(name, value)]))), "\(name) \(value)")
         }
     }
 }

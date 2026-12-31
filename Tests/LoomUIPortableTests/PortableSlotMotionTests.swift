@@ -73,7 +73,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     private func set(_ slot: String, _ value: Int, in view: LoomView, _ curve: LoomCurve? = nil) {
         if let curve { view.runtime.animateNextFlush(curve.duration, curve: curve) }
         view.runtime.set(slot, .int(value))
-        view.updateNow()
+        drawFrame(view)
     }
 
     private static let linear = LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0)
@@ -125,8 +125,9 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         var made: [String: LoomHostView] = [:]
         let view = try screen("""
         state name = "phone"
+        state hint = ""
         ZStack(alignment: .topLeading) {
-            for step in [name] key step { VStack { Media(step).frame(width: 80, height: 40) }.transition("slideBottom@30/0.2/linear|slideLeft@30/0.2/linear") }
+            for step in [name] key step { VStack { for view in [step + hint] key view { Media(view).frame(width: 80, height: 40) } }.transition("slideBottom@30/0.2/linear|slideLeft@30/0.2/linear") }
         }.frame(width: 300, height: 300)
         """) { element, _ in
             let host = LoomHostView(frame: .zero)
@@ -134,7 +135,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
             return LoomHostedControl(host)
         }
         view.runtime.set("name", .string("code"))
-        view.updateNow()
+        drawFrame(view)
         let phone = try XCTUnwrap(made["phone"]), code = try XCTUnwrap(made["code"])
         pass(0.1)
         XCTAssertEqual(code.shownFrame.minY - code.frame.minY, 15, accuracy: 0.01)
@@ -143,6 +144,10 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         pass(0.11)
         XCTAssertEqual(code.shownFrame, code.frame)
         XCTAssertNil(phone.superview)
+        view.runtime.set("hint", .string("2"))
+        drawFrame(view)
+        XCTAssertEqual(made["code2"]?.shownFrame, code.frame)
+        XCTAssertNil(code.superview)
     }
 
     func testAViewGrowsAndShrinksAroundItsMiddle() throws {
@@ -164,6 +169,21 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         XCTAssertEqual(two.shownFrame, place)
         XCTAssertNil(one.superview)
         XCTAssertEqual(one.shownScale, CGSize(width: 1, height: 1))
+    }
+
+    func testAViewThatLeavesWhileItEntersGoesOnFromWhatIsShown() throws {
+        for (transition, moments) in [("slideLeftFade@40/0.4/linear|fade/0.4/linear", [(0, 0.41, 0.0, 1.0), (1, 0.1, -30, 0.25), (0, 0, -30, 0.25), (0, 0.1, -20, 0.1875), (1, 0, -40, 0), (1, 0.1, -30, 0.25), (1, 0.31, 0, 1)]),
+                                      ("grow@0.5/0.4/linear|shrink@0.5/0.2/linear", [(0, 0.21, 0, 1), (1, 0.1, 15, 0.25), (0, 0, 15, 0.25)]),
+                                      ("|fade/0.4/linear", [(0, 0.1, 0, 0.75), (1, 0, 0, 1), (1, 0.31, 0, 1)])] {
+            let (view, one) = try hosted(steps(transition))
+            for (step, seconds, x, opacity) in moments {
+                show(step, in: view)
+                pass(seconds)
+                XCTAssertEqual(one.shownFrame.minX - one.frame.minX, x, accuracy: 0.01, transition)
+                XCTAssertEqual(one.shownOpacity, opacity, accuracy: 0.001, transition)
+            }
+            XCTAssertTrue(one.superview === view, transition)
+        }
     }
 
     func testASoftGrowthTakesTheSoftSpringAndAShortFade() throws {
@@ -273,6 +293,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         XCTAssertNotNil(view.element(mounting: one))
         show(0, in: view)
         XCTAssertTrue(one.superview === view)
+        XCTAssertEqual(one.shownOpacity, 1)
         pass(0.21)
         XCTAssertNil(one.superview)
     }
@@ -307,8 +328,9 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
                 pass(1)
             }
             change(view)
-            guard let shown = made.last, made.count == 2 else { return false }
-            return shown.shownFrame == shown.frame && shown.superview === view && made[0].superview == nil && !LoomHostMotion.isRunning
+            guard let shown = made.last, made.count == 2, shown.shownFrame == shown.frame, shown.superview === view, made[0].superview == nil, !LoomHostMotion.isRunning else { return false }
+            show(0, in: view)
+            return shown.shownFrame == shown.frame
         }
         XCTAssertFalse(try rests(steps(moving), change: { self.show(2, in: $0) }))
         XCTAssertTrue(try rests(steps("none"), change: { self.show(2, in: $0) }))
@@ -362,6 +384,8 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         XCTAssertTrue(two.superview === view)
         XCTAssertEqual(two.shownOpacity, 1)
         XCTAssertFalse(LoomHostMotion.isRunning)
+        show(0, in: view)
+        XCTAssertEqual(two.shownOpacity, 1)
     }
 
     func testAViewAndItsClipSlideWithAnAnimatedLayout() throws {

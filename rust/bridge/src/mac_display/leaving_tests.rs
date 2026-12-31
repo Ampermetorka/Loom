@@ -8,7 +8,7 @@ thread_local! {
 
 extern "C" fn count(_: usize, event: u32, id: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
     SENT.with_borrow_mut(|sent| sent.push((event, id)));
-    true
+    event != 36
 }
 
 struct Shown {
@@ -493,5 +493,28 @@ fn a_view_that_lifted_goes_on_like_its_block_when_the_block_comes_back() {
         assert_eq!(copies(&shown), (1, 2, 1));
         shown.at(start + 2.5);
         assert_eq!(copies(&shown), (1, 1, 0));
+    }
+}
+
+#[test]
+fn a_hosted_view_leaves_by_its_own_tracks_when_the_view_above_it_leaves() {
+    for (is_hosted, asks_first) in [(true, false), (true, true), (false, false)] {
+        let shown = page(&format!(r#"ZStack {{ {} if shown {{ ZStack {{ {} Media("m").frame(width: 40, height: 20) }}.transition("|fade/1/linear") }} }}"#, red("00"), red("ff")));
+        let place = || shown.tree(|node, ids| ids.iter().copied().filter(|&id| node(id).style.kind == 11).collect::<Vec<_>>());
+        let [media] = place().try_into().unwrap();
+        if is_hosted {
+            let instance = shown.tree(|node, _| node(media).instance);
+            assert_eq!(crate::page::element_into(shown.page, instance, &mut vec![0; 1 << 16]).state, crate::DONE);
+            if asks_first {
+                let view = shown.tree(|node, _| node(media).identity) as i64;
+                motion_tests::exit_of(shown.page, view);
+            }
+        }
+        shown.set(1., false);
+        assert_eq!(SENT.with_borrow(|sent| sent.contains(&(4, media))), is_hosted);
+        for seconds in [1.25, 1.5] {
+            shown.at(seconds);
+            assert_eq!((place().len(), shown.colored(1.).len()), (usize::from(!is_hosted), 1));
+        }
     }
 }

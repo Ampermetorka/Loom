@@ -1,6 +1,7 @@
 import AppKit
 import LoomCore
 import LoomCoreAnimation
+import LoomGeometry
 
 public enum LoomHostedKeyframes {
     private static func object(_ value: LoomAnimatedValue, color: ((Double) -> CGColor)?) -> Any {
@@ -13,6 +14,8 @@ public enum LoomHostedKeyframes {
         default: return value
         }
     }
+
+    fileprivate static func play(_ track: LoomLayerTrack, on layer: CALayer, key: String) { play(track, track.values.map { object($0, color: nil) }, on: layer, key: key) }
 
     private static func play(_ track: LoomLayerTrack, _ values: [Any], on layer: CALayer, key: String, at now: Double = CACurrentMediaTime(), completion: (() -> Void)? = nil) {
         let animation = CAKeyframeAnimation(track.path, values: values, times: track.times.isEmpty ? nil : track.times.map { NSNumber(value: $0) }, seconds: track.duration,
@@ -237,16 +240,14 @@ public struct LoomAppKitInput: LoomInputHost {
 extension LoomNativeMotion {
     private static func isFlipped(_ view: NSView) -> Bool { view.superview?.isFlipped ?? true }
 
-    package func appear(_ view: NSView, springPivot: () -> CGPoint?) {
-        guard let enter else { return }
+    package func appear(_ view: NSView, level: Double?, springPivot: () -> CGPoint?) {
+        for key in Self.exitKeys { view.layer?.removeAnimation(forKey: key) }
+        guard !enter.isEmpty else { return }
         view.wantsLayer = true
         guard let layer = view.layer else { return }
-        if let curve = enter.slide { layer.add(curve.animation(keyPath: "position", from: NSValue(point: enter.offset(in: view.bounds.size, flipped: Self.isFlipped(view))), to: NSValue(point: .zero), additive: true), forKey: Self.appearKey) }
-        if let curve = enter.scale {
-            let from = Self.scaledTransform(enter.factor, size: layer.bounds.size, anchor: layer.anchorPoint, pivot: enter.growsFromPivot ? springPivot() : nil)
-            layer.add(curve.animation(keyPath: "transform", from: NSValue(caTransform3D: CATransform3D(from)), to: NSValue(caTransform3D: layer.transform)), forKey: Self.appearKey)
+        for (key, track) in tracks(size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(layer.transform), opacity: level ?? Double(layer.opacity), springPivot: springPivot) {
+            LoomHostedKeyframes.play(track, on: layer, key: key)
         }
-        if let curve = enter.fade { layer.add(curve.animation(keyPath: "opacity", from: 0, to: layer.opacity), forKey: Self.appearOpacityKey) }
     }
 
     package static func move(_ view: NSView, to frame: CGRect, curve: LoomCurve?) {
@@ -277,26 +278,17 @@ extension LoomNativeMotion {
     }
 
     package func leave(_ view: NSView, live: @escaping (NSView) -> Bool) {
-        guard let layer = view.layer, let exit else {
-            view.removeFromSuperview()
-            return
-        }
-        func retire(_ animation: CAAnimation, _ key: String) {
-            animation.fillMode = .forwards
-            animation.isRemovedOnCompletion = false
-            layer.add(animation, forKey: key)
-        }
+        guard let layer = view.layer else { return view.removeFromSuperview() }
+        let tracks = tracks(leaves: true, isEntering: Self.appearKeys.contains { layer.animation(forKey: $0) != nil }, size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(layer.transform), opacity: Double(layer.opacity))
+        guard !tracks.isEmpty else { return view.removeFromSuperview() }
         LoomLayerTransaction.begin()
         CATransaction.setCompletionBlock { [weak view] in
             guard let view else { return }
             if !live(view) { view.removeFromSuperview() }
             for key in Self.exitKeys { view.layer?.removeAnimation(forKey: key) }
         }
-        if let curve = exit.slide { retire(curve.animation(keyPath: "position", from: NSValue(point: .zero), to: NSValue(point: exit.offset(in: view.bounds.size, flipped: Self.isFlipped(view))), additive: true), Self.retireSlideKey) }
-        if let curve = exit.fade { retire(curve.animation(keyPath: "opacity", from: layer.presentation()?.opacity ?? layer.opacity, to: 0), Self.retireKey) }
-        if let curve = exit.scale {
-            retire(curve.animation(keyPath: "transform", from: NSValue(caTransform3D: layer.transform), to: NSValue(caTransform3D: CATransform3D(Self.scaledTransform(exit.factor, size: layer.bounds.size, anchor: layer.anchorPoint)))), Self.retireScaleKey)
-        }
+        for key in Self.appearKeys { layer.removeAnimation(forKey: key) }
+        for (key, track) in tracks { LoomHostedKeyframes.play(track, on: layer, key: key) }
         LoomLayerTransaction.commit()
     }
 }

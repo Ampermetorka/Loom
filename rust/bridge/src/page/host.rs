@@ -1,5 +1,5 @@
-use super::frame::Writer;
-use loom_motion::{Curve, element_transition::{HostedSide, Side, Travel, hosted, sides}};
+use super::{frame::Writer, media_slots::Handed};
+use loom_motion::{Curve, element_transition::{HostedSide, Side, hosted, sides}};
 use loom_runtime::{
     controls::step_slider::StepSlider,
     display::{SceneShader, curve},
@@ -611,8 +611,8 @@ pub(super) fn append_target(page: &Session<'_>, instance: u32, bytes: &mut Vec<u
     append_rows(page, instance, None, None, false, Rows::Target(None), bytes)
 }
 
-pub(super) fn append_slot(page: &Session<'_>, instance: u32, restriction: Option<Value>, longest: Option<f64>, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, restriction.map(|role| (69, role)), false, Rows::Target(longest), bytes)
+pub(super) fn append_slot(page: &Session<'_>, instance: u32, restriction: Option<Value>, motion: Option<(f64, HandedMotion)>, bytes: &mut Vec<u8>) -> Option<()> {
+    append_rows(page, instance, None, restriction.map(|role| (69, role)), false, Rows::Target(motion), bytes)
 }
 
 pub(super) fn append_press(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
@@ -719,7 +719,7 @@ fn effect_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> O
 #[cfg(test)]
 pub(crate) fn shown_element(page: &Snapshot<'_, '_>, instance: u32, labels: &[Vec<u8>]) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(512);
-    shown_element_into(page, instance, labels, &mut bytes)?;
+    shown_element_into(page, instance, labels, None, &mut bytes)?;
     Some(bytes)
 }
 
@@ -727,6 +727,7 @@ pub(crate) fn shown_element_into(
     page: &Snapshot<'_, '_>,
     instance: u32,
     labels: &[Vec<u8>],
+    handed_motion: Option<HandedMotion>,
     bytes: &mut Vec<u8>,
 ) -> Option<()> {
     if instance & EFFECT == EFFECT {
@@ -737,7 +738,7 @@ pub(crate) fn shown_element_into(
         return Some(());
     }
     if instance & SHOWN_LETTERS == 0 {
-        return element_into(page, instance, bytes);
+        return element_into(page, instance, handed_motion, bytes);
     }
     let copy = (instance & !SHOWN_LETTERS) >> COPY_SHIFT;
     let instance = instance & ((1 << COPY_SHIFT) - 1);
@@ -773,11 +774,12 @@ fn drawn_on_parent(key: u16) -> bool {
     matches!(key, KEYFRAMES_KEY | 59 | 75 | 85..=87 | 115 | 135 | 173 | 177..=180 | 288)
 }
 
-pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, handed_motion: Option<HandedMotion>, bytes: &mut Vec<u8>) -> Option<()> {
     let moved = content_override(page, instance);
     bytes.clear();
-    let longest = (page.session.instances().get(instance as usize)?.kind == Kind::Media as u8).then_some(f64::INFINITY);
-    append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Target(longest), bytes)
+    let is_media = page.session.instances().get(instance as usize)?.kind == Kind::Media as u8;
+    let motion = is_media.then(|| (f64::INFINITY, handed_motion.unwrap_or_default()));
+    append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Target(motion), bytes)
 }
 
 pub(crate) fn metal_shader(page: &Session<'_>, spec: Value, shader: &SceneShader) -> Option<Vec<u8>> {
@@ -807,15 +809,25 @@ pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area
     Some(bytes)
 }
 
-struct HostedMotion {
-    enter: Option<HostedSide>,
-    exit: Option<HostedSide>,
+pub(super) struct HostedMotion {
+    pub enter: Option<HostedSide>,
+    pub exit: Option<HostedSide>,
     moves: Option<Curve>,
     glides: Option<Curve>,
 }
 
+#[derive(Default)]
+pub(crate) struct HandedMotion {
+    pub enter: Vec<Handed>,
+    pub level: Option<f64>,
+    pub exit: Option<[u64; 2]>,
+    pub grows_from_pivot: bool,
+}
+
 impl HostedMotion {
-    fn of(values: Values<'_>, props: &[EvaluatedProperty], longest: f64) -> Option<Self> {
+    pub(super) fn of(page: &Session<'_>, instance: u32, longest: f64) -> Option<Self> {
+        let values = page.values();
+        let props = page.instances().get(instance as usize)?.properties.slice(page.properties())?;
         let last = |key| props.iter().rev().find(|p| p.key == key && p.action.is_none()).map(|p| p.value);
         let Value::String(text) = last(TRANSITION_KEY)? else { return None };
         let text = values.string(text).ok().filter(|text| text.contains('|'))?;
@@ -832,52 +844,34 @@ impl HostedMotion {
             glides: Some(glides).filter(|_| moves != Some(glides)),
         })
     }
+}
 
-    fn write(&self, w: &mut Writer) -> Option<()> {
-        let sides = [("enter", self.enter), ("exit", self.exit)];
-        w.0.reserve(512);
-        let curves = [("move", self.moves), ("glide", self.glides)];
-        w.fields(sides.iter().filter(|s| s.1.is_some()).count() + curves.iter().filter(|c| c.1.is_some()).count())?;
-        for (name, side) in sides {
-            let Some(side) = side else { continue };
-            let curves = [("slide", side.slide.map(|s| s.1)), ("scale", side.scale.map(|s| s.1)), ("fade", side.fade)];
-            let (offset, own_sizes) = match side.slide {
-                Some((Travel::Points(offset), _)) => (offset, false),
-                Some((Travel::OwnSizes(offset), _)) => (offset, true),
-                None => Default::default(),
-            };
-            let numbers = [("x", offset.x), ("y", offset.y), ("factor", side.scale.map_or(0., |s| s.0)), ("duration", side.duration)];
-            let flags = [("ownSizes", own_sizes), ("growsFromPivot", side.grows_from_pivot)];
-            w.string(name)?;
-            w.fields(
-                curves.iter().filter(|c| c.1.is_some()).count()
-                    + numbers.iter().filter(|n| n.1 != 0.).count()
-                    + flags.iter().filter(|f| f.1).count(),
-            )?;
-            for (name, curve) in curves {
-                if let Some(curve) = curve {
-                    w.curve(name, curve)?;
-                }
-            }
-            for (name, n) in numbers.into_iter().filter(|n| n.1 != 0.) {
-                w.number(name, n)?;
-            }
-            for (name, _) in flags.into_iter().filter(|f| f.1) {
-                w.string(name)?;
-                w.byte(2)?;
-            }
+impl HandedMotion {
+    fn write(&self, own: Option<&HostedMotion>, w: &mut Writer) -> Option<()> {
+        let curves = [("move", own.and_then(|own| own.moves)), ("glide", own.and_then(|own| own.glides))];
+        let enters = !self.enter.is_empty();
+        let level = self.level.filter(|_| enters);
+        w.fields(usize::from(enters) + usize::from(level.is_some()) + usize::from(self.exit.is_some()) + usize::from(self.grows_from_pivot) + curves.iter().filter(|c| c.1.is_some()).count())?;
+        if enters {
+            w.string("enter")?;
+            w.count(self.enter.len())?;
+            for track in &self.enter { track.write(w)?; }
+        }
+        if let Some(level) = level { w.number("level", level)?; }
+        if let Some(exit) = self.exit { w.string("exit")?; for number in exit { w.u64(number)?; } }
+        if self.grows_from_pivot {
+            w.string("growsFromPivot")?;
+            w.byte(2)?;
         }
         for (name, curve) in curves {
-            if let Some(curve) = curve {
-                w.curve(name, curve)?;
-            }
+            if let Some(curve) = curve { w.curve(name, curve)?; }
         }
         Some(())
     }
 }
 
 /// `Target` is an element with the actions and slots that a host connects to it.
-enum Rows { Element, Target(Option<f64>), Press, Counter, Inspection { alone: bool } }
+enum Rows { Element, Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
 
 const LEVELS: u32 = 512;
 
@@ -1017,12 +1011,13 @@ fn append_rows(
                         w.value(page.values(), Value::Int(wire.into()), 0)?;
                     }
                 }
-                if let Rows::Target(Some(longest)) = rows
-                    && let Some(motion) = HostedMotion::of(page.values(), slice, longest)
+                if let Rows::Target(Some((longest, handed_motion))) = &rows
+                    && let own = HostedMotion::of(page, instance, *longest)
+                    && (own.is_some() || handed_motion.exit.is_some() || !handed_motion.enter.is_empty())
                 {
                     count = count.checked_add(1)?;
                     w.put(&HOSTED_MOTION_KEY.to_le_bytes())?;
-                    motion.write(&mut w)?;
+                    handed_motion.write(own.as_ref(), &mut w)?;
                 }
                 if page.is_protected(item.identity)
                     || matches!(rows, Rows::Target(Some(_))) && loom_runtime::controls::field_capture::protected_ancestor(page, instance as usize)
@@ -1863,7 +1858,7 @@ pub(crate) mod tests {
                 let items = s.session.instances();
                 let at = items.iter().position(|i| i.kind == kind as u8).unwrap();
                 let mut bytes = Vec::new();
-                element_into(&s, at as u32, &mut bytes).unwrap();
+                element_into(&s, at as u32, None, &mut bytes).unwrap();
                 bytes
             })
             .unwrap()
@@ -1904,7 +1899,7 @@ pub(crate) mod tests {
         let page = hosted(&hex, 1);
         crate::with_page_snapshot(page, |s| {
             let mut bytes = Vec::new();
-            element_into(&s, 0, &mut bytes).unwrap();
+            element_into(&s, 0, None, &mut bytes).unwrap();
             assert!(bytes.windows(4).any(|w| w == b"rest"));
             assert!(!bytes.windows(4).any(|w| w == b"over" || w == b"down"));
             assert!(!bytes.windows(6).any(|w| w == b"accent"));
@@ -1926,7 +1921,7 @@ pub(crate) mod tests {
             looks.begin(&s);
             let [first, moved, different] = [1, 2, 3].map(|at| {
                 let mut bytes = Vec::new();
-                element_into(&s, at, &mut bytes).unwrap();
+                element_into(&s, at, None, &mut bytes).unwrap();
                 (looks.of(&s, s.layout.element(at as usize).unwrap(), at), bytes)
             });
             assert_ne!(first.0, 0);

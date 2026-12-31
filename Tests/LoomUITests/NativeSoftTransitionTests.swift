@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class NativeSoftTransitionTests: LoomUITestCase {
+final class NativeSoftTransitionTests: HostedTransitionTestCase {
     static let behaviors = [
         "1. nativeSoftGrow@1.15/0.3 grows a hosted view from 1.15 on the TGUIKit soft spring (mass 3, stiffness 1000, damping 500, 0.5 s stretched to 0.3 s) with a 0.2 s fade-in",
         "2. nativeSoftGrow without a scale starts from 0.1",
@@ -14,75 +14,43 @@ final class NativeSoftTransitionTests: LoomUITestCase {
         "6. softGrow and softShrink on a hosted view keep their old behaviour: no appear animation and a plain fade out",
     ]
 
-    private var made: [String: EmptyControl] = [:]
-
-    private func view(_ transition: String) throws -> LoomView {
-        let view = try loomView("""
-        state open = false
-        ZStack(alignment: .topLeading) {
-            if open {
-                Media("page").frame(width: 120, height: 80).transition("\(transition)").id("page")
-            }
-        }.frame(width: 300, height: 300)
-        """, width: 300, height: 300)
-        view.media = { [unowned self] e, _ in
-            let m = EmptyControl(layerBacked: true)
-            self.made[e.style.image] = m
-            return m
-        }
-        keepWindow(view, deferred: true)
-        view.updateNow()
-        return view
-    }
-
-    private func scale(_ value: Any?) throws -> CGFloat {
-        let transform = try XCTUnwrap((value as? NSValue)?.caTransform3DValue)
-        return transform.m11
-    }
+    static let soft = [(0, 0), (0.1, 0.2322305), (0.25, 0.6650152), (0.5, 0.94203836), (0.75, 0.9916581), (1, 1)]
+    static let stiff = [(0, 0), (0.1, 0.38343042), (0.25, 0.97610474), (0.3625, 1.065227), (0.5, 1.0272145), (0.75, 0.99590236), (1, 1)]
 
     func testSoftGrowStartsFromTheScaleOnTheSoftSpring() throws {
         let view = try view("nativeSoftGrow@1.15/0.3|")
         open(view)
         let layer = try XCTUnwrap(made["page"]?.view.layer)
-        let spring = try XCTUnwrap(layer.animation(forKey: "loom.appear") as? CASpringAnimation, Self.behaviors[0])
-        XCTAssertEqual(spring.keyPath, "transform", Self.behaviors[0])
-        XCTAssertEqual(spring.mass, 3, Self.behaviors[0])
-        XCTAssertEqual(spring.stiffness, 1000, Self.behaviors[0])
-        XCTAssertEqual(spring.damping, 500, Self.behaviors[0])
-        XCTAssertEqual(spring.duration, 0.5, Self.behaviors[0])
-        XCTAssertEqual(spring.speed, Float(0.5 / 0.3), accuracy: 0.0001, Self.behaviors[0])
-        XCTAssertEqual(try scale(spring.fromValue), 1.15, accuracy: 0.0001, Self.behaviors[0])
-        XCTAssertEqual(try scale(spring.toValue), 1, accuracy: 0.0001, Self.behaviors[0])
-        let fade = try XCTUnwrap(layer.animation(forKey: "loom.appearOpacity") as? CABasicAnimation, Self.behaviors[0])
-        XCTAssertEqual(fade.fromValue as? Float, 0, Self.behaviors[0])
-        XCTAssertEqual(fade.duration, 0.2, accuracy: 0.0001, Self.behaviors[0])
+        let spring = try rows("loom.appear", layer, Self.behaviors[0])
+        XCTAssertEqual(spring.path, "transform", Self.behaviors[0])
+        XCTAssertEqual(spring.seconds, 0.3, accuracy: 0.0001, Self.behaviors[0])
+        for (moment, progress) in Self.soft { XCTAssertEqual(spring.at(moment), 1.15 - 0.15 * progress, accuracy: 0.0015, Self.behaviors[0]) }
+        let fade = try rows("loom.appearOpacity", layer, Self.behaviors[0])
+        XCTAssertEqual(fade.at(0), 0, Self.behaviors[0])
+        XCTAssertLessThan(fade.at(0.6), 1, Self.behaviors[0])
+        XCTAssertEqual(fade.at(2.0 / 3), 1, accuracy: 0.0001, Self.behaviors[0])
     }
 
     func testSoftGrowDefaultsToTenPercent() throws {
         let view = try view("nativeSoftGrow|")
         open(view)
         let layer = try XCTUnwrap(made["page"]?.view.layer)
-        let spring = try XCTUnwrap(layer.animation(forKey: "loom.appear") as? CASpringAnimation, Self.behaviors[1])
-        XCTAssertEqual(try scale(spring.fromValue), 0.1, accuracy: 0.0001, Self.behaviors[1])
+        XCTAssertEqual(try rows("loom.appear", layer, Self.behaviors[1]).at(0), 0.1, accuracy: 0.0001, Self.behaviors[1])
     }
 
     func testShrinkLeavesWithTheBetaFadeAndScale() throws {
         let view = try view("nativeSoftGrow@1.15/0.3|shrink@0.75/0.2/easeOut")
         open(view)
         let page = try XCTUnwrap(made["page"])
+        later += 1
         close(view)
         XCTAssertTrue(page.view.superview === view, Self.behaviors[2])
         let layer = try XCTUnwrap(page.view.layer)
-        let fade = try XCTUnwrap(layer.animation(forKey: "loom.retire") as? CABasicAnimation, Self.behaviors[2])
-        XCTAssertEqual(fade.toValue as? Float, 0, Self.behaviors[2])
-        XCTAssertEqual(fade.duration, 0.2, accuracy: 0.0001, Self.behaviors[2])
-        let shrink = try XCTUnwrap(layer.animation(forKey: "loom.retireScale") as? CABasicAnimation, Self.behaviors[2])
-        XCTAssertEqual(try scale(shrink.toValue), 0.75, accuracy: 0.0001, Self.behaviors[2])
-        XCTAssertEqual(shrink.duration, 0.2, accuracy: 0.0001, Self.behaviors[2])
-        let deadline = Date().addingTimeInterval(5)
-        while page.view.superview != nil && Date() < deadline {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
+        let fade = try rows("loom.retire", layer, Self.behaviors[2]), shrink = try rows("loom.retireScale", layer, Self.behaviors[2])
+        XCTAssertEqual(fade.at(1), 0, accuracy: 0.0001, Self.behaviors[2])
+        XCTAssertEqual(shrink.at(1), 0.75, accuracy: 0.0001, Self.behaviors[2])
+        for seconds in [fade.seconds, shrink.seconds] { XCTAssertEqual(seconds, 0.2, accuracy: 0.0001, Self.behaviors[2]) }
+        waitUntilRemoved(page.view)
         XCTAssertNil(page.view.superview, Self.behaviors[2])
         XCTAssertNil(layer.animation(forKey: "loom.retire"), Self.behaviors[2])
         XCTAssertNil(layer.animation(forKey: "loom.retireScale"), Self.behaviors[2])
@@ -92,27 +60,23 @@ final class NativeSoftTransitionTests: LoomUITestCase {
         let view = try view("|nativeSoftShrink@0.75/0.3")
         open(view)
         let page = try XCTUnwrap(made["page"])
+        later += 1
         close(view)
         let layer = try XCTUnwrap(page.view.layer)
-        let fade = try XCTUnwrap(layer.animation(forKey: "loom.retire") as? CABasicAnimation, Self.behaviors[3])
-        XCTAssertEqual(fade.toValue as? Float, 0, Self.behaviors[3])
-        XCTAssertEqual(fade.duration, 0.2, accuracy: 0.0001, Self.behaviors[3])
-        let spring = try XCTUnwrap(layer.animation(forKey: "loom.retireScale") as? CASpringAnimation, Self.behaviors[3])
-        XCTAssertEqual(spring.mass, 3, Self.behaviors[3])
-        XCTAssertEqual(spring.stiffness, 1000, Self.behaviors[3])
-        XCTAssertEqual(spring.damping, 500, Self.behaviors[3])
-        XCTAssertEqual(spring.speed, Float(0.5 / 0.3), accuracy: 0.0001, Self.behaviors[3])
-        XCTAssertEqual(try scale(spring.toValue), 0.75, accuracy: 0.0001, Self.behaviors[3])
+        let fade = try rows("loom.retire", layer, Self.behaviors[3]), spring = try rows("loom.retireScale", layer, Self.behaviors[3])
+        XCTAssertEqual(fade.at(0), 1, Self.behaviors[3])
+        XCTAssertGreaterThan(fade.at(0.6), 0, Self.behaviors[3])
+        XCTAssertEqual(fade.at(2.0 / 3), 0, accuracy: 0.0001, Self.behaviors[3])
+        XCTAssertEqual(spring.seconds, 0.3, accuracy: 0.0001, Self.behaviors[3])
+        for (moment, progress) in Self.soft { XCTAssertEqual(spring.at(moment), 1 - 0.25 * progress, accuracy: 0.0015, Self.behaviors[3]) }
     }
 
     func testSpringGrowKeepsItsSpring() throws {
         let view = try view("springGrow@1.15/0.3|")
         open(view)
         let layer = try XCTUnwrap(made["page"]?.view.layer)
-        let spring = try XCTUnwrap(layer.animation(forKey: "loom.appear") as? CASpringAnimation, Self.behaviors[4])
-        XCTAssertEqual(spring.mass, 5, Self.behaviors[4])
-        XCTAssertEqual(spring.stiffness, 900, Self.behaviors[4])
-        XCTAssertEqual(spring.damping, 88, Self.behaviors[4])
+        let spring = try rows("loom.appear", layer, Self.behaviors[4])
+        for (moment, progress) in Self.stiff { XCTAssertEqual(spring.at(moment), 1.15 - 0.15 * progress, accuracy: 0.0015, Self.behaviors[4]) }
     }
 
     func testPlainSoftGrowStaysANoOpForHostedViews() throws {
@@ -123,62 +87,75 @@ final class NativeSoftTransitionTests: LoomUITestCase {
         XCTAssertNil(layer.animation(forKey: "loom.appear"), Self.behaviors[5])
         XCTAssertNil(layer.animation(forKey: "loom.appearOpacity"), Self.behaviors[5])
         close(view)
-        XCTAssertNotNil(layer.animation(forKey: "loom.retire") as? CABasicAnimation, Self.behaviors[5])
+        XCTAssertNotNil(layer.animation(forKey: "loom.retire"), Self.behaviors[5])
         XCTAssertNil(layer.animation(forKey: "loom.retireScale"), Self.behaviors[5])
     }
 
-    private func played(_ key: String, _ layer: CALayer) throws -> String? {
-        guard let animation = layer.animation(forKey: key) as? CABasicAnimation else { return nil }
-        let seconds = String(format: "%.2f", animation.duration / Double(animation.speed))
-        var value = ""
-        if animation.keyPath == "transform" { value = String(format: "%.2f ", try scale(key == "loom.appear" ? animation.fromValue : animation.toValue)) }
-        if animation.keyPath == "position", let point = (key == "loom.appear" ? animation.fromValue : animation.toValue) as? NSValue {
-            value = "\(Int(point.pointValue.x)),\(Int(point.pointValue.y)) "
+    func testAViewThatLeavesWhileItEntersGoesOnFromWhatIsShown() throws {
+        let enters = ["loom.appear", "loom.appearOpacity"]
+        for (transition, enters, exits) in [("grow@0.2/0.4/linear|shrink@0.2/0.4/linear", enters, ["loom.retire", "loom.retireScale"]),
+                                            ("slideLeftFade@40/0.4/linear|fade/0.4/linear", enters, ["loom.retire", "loom.retireSlide"]), ("|fade/0.4/linear", [], ["loom.retire"])] {
+            let view = try view(transition), control = EmptyControl(layerBacked: true), layer = try XCTUnwrap(control.view.layer)
+            keepWindow(view, frame: NSRect(x: -20000, y: -20000, width: 300, height: 300)).orderBack(nil)
+            view.media = { _, _ in control }
+            for (step, seconds, keys) in [(open, 0.1, enters), (close, 0.05, exits), (open, 0.05, enters)] {
+                step(view)
+                RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+                XCTAssertEqual(layer.animationKeys()?.sorted() ?? [], keys, transition)
+                if keys.isEmpty { XCTAssertEqual(layer.presentation()?.opacity, 1, transition) }
+                for key in keys {
+                    let shown = try XCTUnwrap(layer.presentation()), track = try rows(key, layer), since = CACurrentMediaTime() - (layer.animation(forKey: key)?.beginTime ?? 0)
+                    let value = track.path == "opacity" ? Double(shown.opacity) : track.path == "position" ? shown.position.x - layer.position.x : shown.transform.m11
+                    XCTAssertEqual(value, track.at(since / track.seconds), accuracy: track.path == "position" ? 2 : 0.05, "\(transition) \(key)")
+                }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            XCTAssertTrue(control.view.superview === view, transition)
+            XCTAssertNil(layer.animationKeys(), transition)
         }
-        if let spring = animation as? CASpringAnimation { return "\(value)\(seconds) spring \(Int(spring.mass)) \(Int(spring.stiffness)) \(Int(spring.damping))" }
-        let named: [(String, CAMediaTimingFunctionName)] = [("linear", .linear), ("easeIn", .easeIn), ("easeOut", .easeOut), ("easeInOut", .easeInEaseOut)]
-        return "\(value)\(seconds) " + (named.first { animation.timingFunction == CAMediaTimingFunction(name: $0.1) }?.0 ?? "none")
     }
 
-    func testAHostedViewPlaysTheTimesOfItsOwnSides() throws {
-        let easeIn = ".animation(duration: 0.35, curve: \"easeIn\")", spring = ".animation(spring: 0.4, bounce: 0, delay: 0.1, duration: 0.45)"
-        let cases: [(transition: String, animation: String, enters: [String?], leaves: [String?]?)] = [
-            ("none|none", "", [nil, nil], [nil, nil, "0.20 easeInOut"]),
-            ("none|none", easeIn, [nil, nil], [nil, nil, "0.35 easeIn"]),
-            ("fade|", "", [nil, "0.20 easeInOut"], nil),
-            ("fade|", easeIn, [nil, "0.35 easeIn"], nil),
-            ("fade|fade", spring, [nil, "0.45 easeInOut"], [nil, nil, "0.45 easeInOut"]),
-            ("opacity/0.4|fade/0.3", easeIn, [nil, "0.40 easeInOut"], [nil, nil, "0.30 easeInOut"]),
-            ("fade/0.4/spring|fade/0.4/spring", "", [nil, "0.40 easeInOut"], [nil, nil, "0.40 easeInOut"]),
-            ("fade//spring|shrink@0.5//spring", easeIn, [nil, "0.35 easeIn"], [nil, "0.50 0.35 easeIn", "0.35 easeIn"]),
-            ("springGrow/0.4/spring|springShrink/0.4/spring", "", ["0.20 0.40 spring 5 900 88", "0.40 easeInOut"], [nil, "0.20 0.40 spring 5 900 88", "0.40 easeInOut"]),
-            ("softGrow|softShrink", easeIn, [nil, nil], [nil, nil, "0.30 easeIn"]),
-            ("shrink|softGrow", "", [nil, nil], [nil, nil, "0.30 easeInOut"]),
-            ("pop|nativeSoftGrow@0.5", "", [nil, nil], [nil, nil, "0.30 easeInOut"]),
-            ("grow@300/0.4/linear|shrink@-2/0.4/linear", "", ["100.00 0.40 linear", "0.40 linear"], [nil, "0.00 0.40 linear", "0.40 linear"]),
-            ("slideRight|slideBottomFade", "", ["50,0 0.20 easeInOut", nil], ["0,20 0.20 easeInOut", nil, "0.20 easeInOut"]),
-            ("slideTopFade@9/0.4/spring|slideLeft@7/0.4/spring", "", ["0,-9 0.40 spring 3 1000 500", "0.40 easeOut"], ["-7,0 0.40 spring 3 1000 500", nil, nil]),
-        ]
+    private final class CountedView: NSView {
+        final class Layer: CALayer {
+            var added: [String] = []
+            override func add(_ animation: CAAnimation, forKey key: String?) { added.append(key ?? ""); super.add(animation, forKey: key) }
+        }
+        override func makeBackingLayer() -> CALayer { Layer() }
+    }
+
+    func testAViewIsHandedItsMotionOnceInEveryPageAndNothingIsComputedWhileItPlays() throws {
         for list in ["", "ScrollView { List(spacing: 0) { for row in [1, 2] key row { Text(\"row\") } } }.frame(width: 300, height: 100)"] {
-            for (transition, animation, enters, leaves) in cases {
-                let hosted = NSView(frame: NSRect(x: 0, y: 0, width: 50, height: 20)), name = "\(transition) \(animation) \(list)"
-                hosted.wantsLayer = true
+            for follows in [false, true] {
                 let view = try loomView("""
                 state open = false
                 ZStack(alignment: .topLeading) {
                     \(list)
-                    if open { Media("page").frame(width: 120, height: 80).transition("\(transition)")\(animation) }
+                    if open { VStack { Media("page").frame(width: 50, height: 20) }.transition("slideRightFade@40/0.4/spring|slideBottomFade@60/0.4/spring") }
                 }.frame(width: 300, height: 300)
-                """, width: 300, height: 300)
-                view.media = { _, _ in LoomHostedControl(hosted, keepsSize: true) }
-                keepWindow(view, deferred: true)
+                """, width: 300, height: 300), hosted = CountedView(frame: NSRect(x: 0, y: 0, width: 50, height: 20)), name = "\(list) \(follows)"
+                var asked = 0
+                keepWindow(view, frame: NSRect(x: -20000, y: -20000, width: 300, height: 300)).orderBack(nil)
+                hosted.wantsLayer = true
+                let layer = try XCTUnwrap(hosted.layer as? CountedView.Layer)
+                view.media = { _, _ in LoomHostedControl(hosted, opacity: follows, motion: follows, transforms: follows, keepsSize: true) }
+                view.rustPage?.clock = { asked += 1; return Date().timeIntervalSince1970 }
                 view.updateNow()
-                open(view)
-                let layer = try XCTUnwrap(hosted.layer)
-                XCTAssertEqual(try ["loom.appear", "loom.appearOpacity"].map { try played($0, layer) }, enters, name)
-                close(view)
-                XCTAssertEqual(hosted.superview === view, leaves != nil, name)
-                XCTAssertEqual(try ["loom.retireSlide", "loom.retireScale", "loom.retire"].map { try played($0, layer) }, leaves ?? [nil, nil, nil], name)
+                for (step, keys, ends) in [(open, ["loom.appear", "loom.appearOpacity"], [40.0, 0]), (close, ["loom.retire", "loom.retireSlide"], [0, 60])] {
+                    layer.added = []
+                    step(view)
+                    XCTAssertGreaterThan(asked, 0, name)
+                    asked = 0
+                    let slide = try rows(keys.first { $0 != "loom.retire" }!, layer, name)
+                    XCTAssertEqual([slide.at(0), slide.at(1)], ends, name)
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                    XCTAssertTrue(hosted.superview === view, name)
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+                    XCTAssertEqual(asked, 0, name)
+                    XCTAssertFalse(view.frameClockRunning, name)
+                    view.syncNativesAfterPluginMove()
+                    XCTAssertEqual(layer.added.sorted(), keys, name)
+                    XCTAssertEqual(hosted.superview === view, keys[0] == "loom.appear", name)
+                }
             }
         }
     }
@@ -210,16 +187,12 @@ final class NativeSoftTransitionTests: LoomUITestCase {
             for (animation, plain, curved) in cases {
                 let hosted = Moved(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
                 hosted.wantsLayer = true
-                let view = try loomView("""
+                let view = try hostedView("""
                 state left = 0
                 ZStack(alignment: .topLeading) {
                     Media("page").frame(width: 50, height: 20).transition("fade|fade")\(animation).margin(leading: left)
                 }.frame(width: 300, height: 300, alignment: .topLeading)
-                """, width: 300, height: 300)
-                view.nativeMovesFollowCurve = followsCurve
-                view.media = { _, _ in LoomHostedControl(hosted, keepsSize: true) }
-                keepWindow(view, deferred: true)
-                view.updateNow()
+                """, configure: { $0.nativeMovesFollowCurve = followsCurve }) { _, _ in LoomHostedControl(hosted, keepsSize: true) }
                 hosted.moves = []
                 view.runtime.set("left", .int(40)); view.updateNow()
                 XCTAssertEqual(hosted.frame.minX, 40, animation)

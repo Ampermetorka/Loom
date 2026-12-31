@@ -805,6 +805,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let surface = Surface { dark, fields, ..surface(settings)? };
                     if let Some(hosted) = &mut live.metrics.hosted { hosted.prepare(&mut live.page, &surface); }
                     live.page.place_host_frames(&mut live.metrics, surface, options, &previous, kept, (later, step, margin)).ok()?;
+                    live.surface.now = surface.now;
                     let layout = &live.page.snapshot().ok()?.layout.layout;
                     let after = [layout.measure_count, layout.place_count, layout.arrange_count, layout.move_count, layout.list_walks];
                     let flags = u8::from(live.page.snapshot().ok()?.layout.awaits_rows())

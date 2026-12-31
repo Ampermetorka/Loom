@@ -886,7 +886,7 @@ impl LivePage {
             w.byte(snapshot.layout.is_uncovered(element).into())?;
             write_leaf(&mut w, snapshot.layout, element, |w| {
                 let mut look = Vec::new();
-                super::host::element_into(&snapshot, leaf.instance, &mut look)?;
+                super::host::element_into(&snapshot, leaf.instance, None, &mut look)?;
                 w.put(&look)
             })?;
         }

@@ -546,6 +546,14 @@ impl PageLayout {
         Some((motion.fade_in(time)?, time, motion.end()))
     }
 
+    pub fn entrance(&self, element: u32, is_new: bool) -> Option<loom_motion::element_transition::Moving> {
+        let begins = if self.entrances.observes() {
+            let mut above = std::iter::successors(Some(element), |&e| Some(self.layout.tree.n(e).parent).filter(|&e| e != NIL));
+            self.entrances.pending.contains_key(&element) && above.all(|e| !self.entrances.realized.contains(e))
+        } else { is_new };
+        self.entrances.active.get(&element).cloned().or_else(|| begins.then(loom_motion::element_transition::Moving::default))
+    }
+
     pub fn transition_pose(&self, element: u32) -> Option<loom_motion::element_transition::Pose> {
         self.entrances.pose(element)
     }
@@ -797,6 +805,10 @@ impl OrderedExit {
 }
 
 impl ExitGroups {
+    pub fn leaving(&self, id: u64) -> Option<&loom_motion::element_transition::Moving> {
+        Some(self.active.iter().find(|e| e.exit.id() == id)?.playback()?.0)
+    }
+
     pub fn playback(&self, sample: &Sample, entered: Option<Pose>, before: Affine, after: Affine) -> Option<(Pose, Affine, crate::display::Loop)> {
         self.cleanup?;
         let (moving, interval) = self.active.iter().find(|e| e.exit.id() == sample.id)?.playback()?;

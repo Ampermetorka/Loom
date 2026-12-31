@@ -244,7 +244,7 @@ impl<'a> Leaving<'a> {
         Some(())
     }
 
-    pub(super) fn fill(self, scene: &Scene, former: &Tree, tree: &mut Tree) {
+    pub(super) fn fill(self, scene: &Scene, former: &Tree, tree: &mut Tree, hands_exit: impl Fn(u64) -> bool) {
         let parts = self.leaves.into_iter().flat_map(|leaf| {
             let id = leaf.sample.id;
             leaf.parts.into_iter().filter_map(move |part| Some((id, part.holder?, part)))
@@ -268,7 +268,8 @@ impl<'a> Leaving<'a> {
             let start = tree.nodes.len();
             for &at in &part.nodes {
                 let (id, node) = &former.nodes[at];
-                let mut node = Node { identity: 0, instance: u32::MAX, is_leaving: true, ..node.clone() };
+                let identity = if node.style.kind == 11 && !node.is_leaving && hands_exit(node.identity) { node.identity } else { 0 };
+                let mut node = Node { identity, instance: u32::MAX, is_leaving: true, ..node.clone() };
                 if node.looped.as_ref().is_some_and(|plan| plan.0.is_entrance()) {
                     node.looped = None;
                 }

@@ -968,6 +968,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("native"), Input::List(kinds), ..] => {
             let wanted = super::media_slots::requested(kinds)?;
+            live.media_in_slots = wanted[usize::from(Kind::Media as u8)];
             let snapshot = page.snapshot().ok()?;
             let protected = match &request[2..] {
                 [] => &[][..],
@@ -995,8 +996,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 [Input::List(presented), Input::Bool(shields)] => (*presented, *shields),
                 _ => return None,
             };
-            let changes = if mode == "movingMedia" { &mut live.moving_media } else { &mut live.media };
-            changes.write(page, live.surface.now, kinds, since as u64, controls, presented, shields, mode, &mut w)?
+            let (changes, hosted_views) = if mode == "movingMedia" { (&mut live.moving_media, None) } else { (&mut live.media, Some((&mut live.hosted_views, id))) };
+            changes.write(page, live.surface.now, kinds, since as u64, controls, presented, shields, mode, hosted_views, &mut w)?
+        }
+        [Input::Text("hostedExit"), Input::Int(key), Input::Bool(entered)] => {
+            let tracks = live.hosted_views.leave(key as u64, entered, live.surface.now, &page.snapshot().ok()?);
+            w.count(tracks.len())?;
+            for track in tracks { track.write(&mut w)?; }
         }
         [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, live.surface.now, kinds, &mut w)?,
         [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {
@@ -2532,7 +2538,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             let element = snapshot.layout.element(at as usize)?;
             let mut bytes = Vec::new();
-            host::element_into(&snapshot, at, &mut bytes)?;
+            host::element_into(&snapshot, at, None, &mut bytes)?;
             w.floats(&[snapshot.layout.text_frame_in_page(element).width])?;
             w.put(&bytes)?;
         }

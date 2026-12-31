@@ -22,6 +22,12 @@ package struct LoomLayerTrack {
         return (shown, tracks)
     }
 
+    init(_ track: LoomSlotTrack, _ path: String, isAdditive: Bool = false, stays: Bool, value: ([Double]) -> LoomAnimatedValue) {
+        (name, self.path, duration, delay, offset, since, whole, curves) = ("", path, track.span[1], 0, 0, nil, nil, [])
+        (self.isAdditive, fillsBefore, fillsAfter, self.stays, repeats, isDiscrete) = (isAdditive, true, stays, stays, false, false)
+        (times, values) = (track.times, track.values.map(value))
+    }
+
     private init?(_ reader: inout LoomRustReader) {
         func flag() -> Bool { reader.byte() == 1 }
         func numbers() -> [Double]? { reader.items(minimum: 8) { $0.double() } }

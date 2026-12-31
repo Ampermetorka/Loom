@@ -2247,6 +2247,9 @@ impl<'a> Session<'a> {
     pub fn state(&self) -> &[Value] {
         &self.frame.slots
     }
+    pub fn next_identity(&self) -> u64 {
+        self.next_identity
+    }
     pub fn instances(&self) -> &[Instance] {
         &self.frame.instances
     }
