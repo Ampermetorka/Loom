@@ -512,10 +512,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var aboveNativesInScrolls = false { didSet { if aboveNativesInScrolls != oldValue { raisesAgain() } } }
     public var mediaFollowsScroll = false { didSet { if mediaFollowsScroll != oldValue { raisesAgain() } } }
     public var liftsContentOverMedia = false { didSet { if liftsContentOverMedia != oldValue { raisesAgain() } } }
-    var overMedia = LoomOverMediaMarks()
-    var markedContent: [Value] = [], raisedIdentities: [ObjectIdentifier: Value] = [:]
+    var asksRaised = false
     @_spi(LoomDesktop) public internal(set) var scrollRaises: [LoomScrollRaise] = []
-    @_spi(LoomDesktop) public internal(set) var viewsInRaisedParts: [(part: Element, view: LoomHostView)] = []
+    @_spi(LoomDesktop) public internal(set) var viewsInRaisedParts: [(part: Int, view: LoomHostView)] = []
     public var copyText: LoomTextCopier? { didSet { surface.textRules.copies = copyText } }
     public var copyAttributedText: LoomAttributedTextCopier?
     public var textMenu: LoomTextMenuPresenter?
@@ -1207,7 +1206,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             }
         }
         stackHostedViews()
-        syncRaisedContent(over: mounted.lazy.filter { $0.kind == .media }, hosted: hostedViews(in: self))
+        syncRaisedContent(media: mounted.lazy.filter { $0.kind == .media }, hosted: hostedViews(in: self))
         if hostedLayers != nil { refreshInlinePlayback() } else { syncNativePlayback() }
     }
 
@@ -1313,7 +1312,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func raisesAgain() {
-        overMedia.removeAll()
         if committed { updateNow() }
     }
 

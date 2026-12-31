@@ -102,7 +102,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return placement.success || decline("display or native resource unavailable", reported: true)
     }
 
-    private var raisedScrolls: ArraySlice<ObjectIdentifier> { hostedPage?.raisedScrolls.prefix(28) ?? [] }
+    private var raisedScrolls: ArraySlice<Int> { hostedPage?.raisedScrolls.prefix(28) ?? [] }
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         defer { if parent == nil { RenderWindows.current.shield(!drawsRustPage || showsGuarded) } }

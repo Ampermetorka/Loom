@@ -4,10 +4,10 @@ import LoomCore
 
 enum RaisedPlane: Hashable {
     case view
-    case over(ObjectIdentifier)
-    case scroll(ObjectIdentifier)
+    case over(Int)
+    case scroll(Int)
 
-    var host: ObjectIdentifier? {
+    var host: Int? {
         switch self {
         case .view: nil
         case let .over(host), let .scroll(host): host

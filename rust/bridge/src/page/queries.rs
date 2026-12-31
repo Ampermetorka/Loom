@@ -1436,9 +1436,29 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             lift(page)?;
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
+        // The views above natives that the host's settings leave on no plane.
+        [Input::Text("unraised"), Input::Int(host)] => {
+            for id in super::raised::unraised(page, &live.raised, host as u64)? { w.u64(id.0)?; }
+        }
         // A press over the host's native views. The answer is 0, 1, or 2 and a slot: the slot's host layer
         // has a shape of its own that the outcome depends on, so the host asks it and asks here again.
-        [Input::Text("foreground"), x, y, scroll, part, Input::Int(host), Input::List(marked), Input::List(shaped), Input::List(missed)] => {
+        // The host's views that move with scroll views or lie inside raised parts: which planes it needs.
+        [Input::Text("hostedPlanes"), Input::Int(host), Input::List(media), Input::List(slots)] => {
+            let (media, slots) = (super::interaction::missed_layers(media)?, super::interaction::missed_layers(slots)?);
+            let found = super::raised::hosted(page, &mut live.raised, host as u64, &media, &slots)?;
+            w.count(found.scrolls.len())?;
+            for (scroll, views) in found.scrolls {
+                w.u64(scroll.0)?;
+                w.count(views.len())?;
+                for view in views { w.u64(view.0)?; }
+            }
+            w.count(found.parts.len())?;
+            for (view, part) in found.parts {
+                w.u64(view.0)?;
+                w.u64(part.0)?;
+            }
+        }
+        [Input::Text("foreground"), x, y, scroll, part, Input::List(shaped), Input::List(missed)] => {
             let point = Point { x: number(x)?, y: number(y)? };
             lift(page)?;
             let snapshot = page.snapshot().ok()?;
@@ -1447,8 +1467,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 _ => None,
             };
             let (scroll, part) = (at(scroll), at(part));
-            let marked = marked.iter().filter_map(|&id| at(id)).collect();
-            let raised = super::raised::views(page, scroll, part, host as u64, &marked)?;
+            drop(snapshot);
+            if let Some(scroll) = scroll {
+                let f = page.inspected_frame(scroll).ok()?;
+                if !(point.x >= f.x && point.y >= f.y && point.x < f.x + f.width && point.y < f.y + f.height) {
+                    w.byte(0)?;
+                    return Some(w.0);
+                }
+            }
+            let raised = super::raised::views(page, &live.raised, scroll, part)?;
             let missed = super::interaction::missed_layers(missed)?;
             let shaped = super::interaction::missed_layers(shaped)?;
             let mut without = |layers: Vec<loom_runtime::identity::InstanceId>| {
@@ -2263,14 +2290,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 })?;
             }
         }
-        [Input::Text("raiseInScrolls"), Input::List(scrolls)] => {
-            let mut parts = Vec::new();
-            for (scroll, &ways) in scrolls.iter().enumerate() {
-                let Input::List(ways) = ways else { return None };
-                parts.extend(row_ways::rows(page, ways)?.into_iter().flatten().map(|id| (id, scroll)));
-            }
-            page.raise_in_scrolls(parts);
-            w.byte(1)?;
+        // The planes the host draws over its natives, as pairs of a kind (0 a scroll view, 1 a part) and a view.
+        [Input::Text("raiseInScrolls"), Input::List(planes), Input::List(presented)] => {
+            let planes = planes.chunks(2).map(|plane| match *plane {
+                [Input::Int(0), Input::Int(id)] => Some(super::raised::Over::Scroll(loom_runtime::identity::InstanceId(id as u64))),
+                [Input::Int(1), Input::Int(id)] => Some(super::raised::Over::Part(loom_runtime::identity::InstanceId(id as u64))),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?;
+            let presented = super::interaction::missed_layers(presented)?;
+            w.byte(super::raised::draw_in(page, &live.raised, &planes, &presented)?.into())?;
         }
         [Input::Text("found"), Input::List(marks)] => {
             let marks = marks.iter().map(|&mark| found_mark(mark)).collect::<Option<Vec<_>>>()?;
@@ -6324,13 +6352,18 @@ fn raised_page(source: &str) -> (u64, Vec<i64>) {
     (id, identities)
 }
 
+/// The identity of the view with this `.id`.
+#[cfg(test)]
+fn called(id: u64, name: &str) -> i64 {
+    let bytes = query(id, &[Input::Text("lentRow"), Input::Text(name)]).unwrap();
+    i64::from_le_bytes(bytes[..8].try_into().unwrap())
+}
+
 #[cfg(test)]
 #[derive(Clone, Copy, Default)]
 struct Press<'a> {
     scroll: Option<i64>,
     part: Option<i64>,
-    host: i64,
-    marked: &'a [Input<'a>],
     shaped: &'a [Input<'a>],
     missed: &'a [Input<'a>],
 }
@@ -6339,18 +6372,42 @@ struct Press<'a> {
 fn press(id: u64, x: f64, y: f64, press: Press<'_>) -> Vec<u8> {
     let optional = |value: Option<i64>| value.map_or(Input::Null, Input::Int);
     query(id, &[Input::Text("foreground"), Input::Double(x), Input::Double(y), optional(press.scroll), optional(press.part),
-        Input::Int(press.host), Input::List(press.marked), Input::List(press.shaped), Input::List(press.missed)]).unwrap()
+        Input::List(press.shaped), Input::List(press.missed)]).unwrap()
+}
+
+#[cfg(test)]
+type Planes = (Vec<(i64, Vec<i64>)>, Vec<(i64, i64)>);
+
+/// What the page answers a host with these settings about the media and other views it has.
+#[cfg(test)]
+fn planes(id: u64, host: i64, media: &[i64], views: &[i64]) -> Planes {
+    let list = |ids: &[i64]| ids.iter().map(|&id| Input::Int(id)).collect::<Vec<_>>();
+    let (media, views) = (list(media), list(views));
+    let bytes = query(id, &[Input::Text("hostedPlanes"), Input::Int(host), Input::List(&media), Input::List(&views)]).unwrap();
+    let mut at = 0;
+    let mut take = |size: usize| {
+        let mut value = [0; 8];
+        value[..size].copy_from_slice(&bytes[at..at + size]);
+        at += size;
+        i64::from_le_bytes(value)
+    };
+    let scrolls = (0..take(4)).map(|_| {
+        let scroll = take(8);
+        (scroll, (0..take(4)).map(|_| take(8)).collect())
+    }).collect();
+    let parts = (0..take(4)).map(|_| (take(8), take(8))).collect();
+    (scrolls, parts)
 }
 
 #[test]
 fn a_press_is_the_raised_views_where_they_are_painted() {
-    let (id, ids) = raised_page(r##"
+    let (id, _) = raised_page(r##"
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: 180).aboveNatives()
+                Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: 180).aboveNatives().id("outside")
                 Rect().fill("#00ff00").frame(width: 40, height: 40).hitThrough().aboveNatives()
             }.frame(width: 100, height: 100).clip()
-            Rect().fill("#0000ff").frame(width: 40, height: 40).offset(x: 30, y: 140).aboveNatives()
+            Rect().fill("#0000ff").frame(width: 40, height: 40).offset(x: 30, y: 140).aboveNatives().id("moved")
             ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 200, top: 100).aboveNatives().onLongPress { emit("long") }
             ZStack { Spacer() }.frame(width: 40, height: 40).margin(leading: 250, top: 100).aboveNatives()
             Rect().fill("#000000").frame(width: 40, height: 40).margin(leading: 120)
@@ -6363,9 +6420,9 @@ fn a_press_is_the_raised_views_where_they_are_painted() {
     assert_eq!(root(220., 120.), [1], "a raised container with a gesture is painted");
     assert_eq!(root(270., 120.), [0], "a bare one is not");
     assert_eq!(root(130., 10.), [0], "painted but not raised");
-    let moved = ids[4];
+    let (moved, other) = (called(id, "moved"), called(id, "outside"));
     assert_eq!(press(id, 50., 150., Press { missed: &[Input::Int(moved)], ..Press::default() }), [0], "its host layer declines the point");
-    let shaped = [Input::Int(ids[2]), Input::Int(moved)];
+    let shaped = [Input::Int(other), Input::Int(moved)];
     let asked = press(id, 50., 150., Press { shaped: &shaped, ..Press::default() });
     assert_eq!((asked[0], &asked[1..]), (2, &moved.to_le_bytes()[..]), "the page names the slot whose shape decides");
     assert_eq!(press(id, 50., 150., Press { shaped: &shaped[..1], ..Press::default() }), [1], "once asked, it is not named again");
@@ -6375,38 +6432,108 @@ fn a_press_is_the_raised_views_where_they_are_painted() {
 
 #[test]
 fn raised_content_over_a_part_is_what_is_drawn_above_it() {
-    let (id, ids) = raised_page(r##"
+    let (id, _) = raised_page(r##"
         ZStack(alignment: .topLeading) {
             Rect().fill("#ff0000").frame(width: 100, height: 100).aboveNatives()
-            ZStack(alignment: .topLeading) { Rect().fill("#00ff00").frame(width: 100, height: 100) }.aboveNatives()
+            ZStack(alignment: .topLeading) { Media("inside").frame(width: 100, height: 100) }.aboveNatives().id("part")
             Rect().fill("#0000ff").frame(width: 40, height: 40).aboveNatives()
         }.frame(width: 300, height: 200)
     "##);
-    let part = Some(ids[2]);
+    let part = Some(called(id, "part"));
     assert_eq!(press(id, 20., 20., Press { part, ..Press::default() }), [1], "drawn above the part");
     assert_eq!(press(id, 80., 80., Press { part, ..Press::default() }), [0], "only the part and what lies under it");
     assert_eq!(press(id, 80., 80., Press::default()), [1]);
+    let ids = super::with_page_snapshot(id, |s| s.session.instances().iter().map(|i| i.identity.0 as i64).collect::<Vec<_>>()).unwrap();
+    let above = [Input::Int(1), Input::Int(part.unwrap())];
+    assert_eq!(query(id, &[Input::Text("raiseInScrolls"), Input::List(&above), Input::List(&[])]).unwrap(), [1]);
+    let drawn = super::with_page_snapshot(id, |s| s.layout.raised_in_scrolls().iter().map(|&(view, plane)| (view.0 as i64, plane)).collect::<Vec<_>>()).unwrap();
+    assert_eq!(drawn, [(*ids.last().unwrap(), 0)], "what is raised at the root and drawn after the part shares its plane");
     assert!(crate::free(id));
 }
 
 #[test]
-fn the_host_decides_whether_a_scroll_view_raises_its_content() {
-    let (id, ids) = raised_page(r##"
-        ScrollView {
-            ZStack(alignment: .topLeading) {
-                Rect().fill("#ff0000").frame(width: 100, height: 40).aboveNatives()
-                Rect().fill("#00ff00").frame(width: 100, height: 40).margin(top: 40)
-            }
+fn a_host_hears_which_part_each_of_its_views_is_in_and_which_scroll_view_raises_over_it() {
+    let (id, _) = raised_page(r##"
+        ZStack(alignment: .topLeading) {
+            ZStack { Media("inside").frame(width: 40, height: 40) }.margin(top: 100).aboveNatives().id("panel")
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    Media("moving").frame(width: 100, height: 40)
+                    Rect().fill("#ff0000").frame(width: 100, height: 40).aboveNatives().id("heading")
+                }
+            }.frame(width: 300, height: 100).id("scroll")
         }.frame(width: 300, height: 200)
     "##);
-    let (scroll, plain) = (Some(ids[0]), [Input::Int(ids[3])]);
-    let within = |host, y, marked| press(id, 10., y, Press { scroll, host, marked, ..Press::default() });
-    assert_eq!(within(0, 10., &[]), [0]);
-    assert_eq!(within(1, 10., &[]), [1]);
-    assert_eq!(press(id, 10., 10., Press { host: 1, ..Press::default() }), [0], "it moves with the scroll view, not with the root");
-    assert_eq!(within(3, 50., &[]), [0]);
-    assert_eq!(within(3, 50., &plain), [1], "content the host marked as over media moves with it too");
+    let media = |name| super::with_page_snapshot(id, |s| {
+        let session = s.session;
+        session.instances().iter().find(|item| item.properties.slice(session.properties()).unwrap().iter()
+            .any(|p| p.key == 29 && session.values().text(p.value).is_ok_and(|text| text == name))).unwrap().identity.0 as i64
+    }).unwrap();
+    let (moving, inside) = (media("moving"), media("inside"));
+    let (scroll, panel, heading) = (called(id, "scroll"), called(id, "panel"), called(id, "heading"));
+    let (scrolls, parts) = planes(id, 1 | 4, &[moving, inside], &[moving, inside]);
+    assert_eq!(scrolls, [(scroll, vec![moving])], "the media view moves with its scroll view");
+    assert_eq!(parts, [(inside, panel)]);
+    assert_eq!(press(id, 10., 10., Press { scroll: Some(scroll), ..Press::default() }), [1]);
+    assert_eq!(press(id, 10., 10., Press::default()), [0], "it moves with the scroll view, not with the root");
+    assert_eq!(press(id, 10., 150., Press { scroll: Some(scroll), ..Press::default() }), [0], "outside the scroll view");
+    let (scrolls, _) = planes(id, 1 | 8, &[], &[inside]);
+    assert_eq!(scrolls, [(scroll, vec![inside])], "a view drawn behind the raising scroll view goes under its content");
+    let (scrolls, parts) = planes(id, 0, &[moving], &[moving, inside]);
+    assert!(scrolls.is_empty(), "a host that raises nothing in scroll views");
+    assert_eq!(parts, [(inside, panel)]);
+    let unraised = query(id, &[Input::Text("unraised"), Input::Int(0)]).unwrap();
+    assert_eq!(unraised, heading.to_le_bytes(), "its heading then stays where it is");
+    let over = |planes: &[Input<'_>]| query(id, &[Input::Text("raiseInScrolls"), Input::List(planes), Input::List(&[])]).unwrap();
+    planes(id, 1 | 4, &[moving], &[moving]);
+    assert_eq!(over(&[Input::Int(0), Input::Int(scroll)]), [1]);
+    assert_eq!(over(&[Input::Int(0), Input::Int(scroll)]), [0], "nothing changed");
+    assert_eq!(over(&[]), [1]);
     assert!(crate::free(id));
+}
+
+#[cfg(test)]
+const PHOTO_PAGE: &str = r##"state faded = false
+    state late = false
+    ScrollView {
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#111111").frame(width: 40, height: 18).id("behind")
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Media("photo").frame(width: 200, height: 120)
+                    Rect().fill("#222222").frame(width: 40, height: 18).offset(x: 0, y: 40)
+                }
+                Rect().fill("#333333").frame(width: 40, height: 18).offset(x: 0, y: 70)
+            }.opacity(faded ? 0.5 : 1)
+            Rect().fill("#444444").frame(width: 40, height: 18).offset(x: 150, y: 90)
+            Rect().fill("#555555").frame(width: 40, height: 18).offset(x: 221, y: 0)
+            if late { ZStack { Media("late").frame(width: 20, height: 20) }.margin(leading: 100, top: 40) }
+        }
+    }.frame(width: 400, height: 300).id("scroll")"##;
+
+#[cfg(test)]
+fn over_photo(source: &str, host: i64) -> impl Fn(f64, f64) -> u8 + use<> {
+    let (id, _) = raised_page(source);
+    let scroll = called(id, "scroll");
+    let media = super::with_page_snapshot(id, |s| s.session.instances().iter().filter(|i| i.kind == Kind::Media as u8).map(|i| i.identity.0 as i64).collect::<Vec<_>>()).unwrap();
+    planes(id, host, &media, &media);
+    move |x, y| press(id, x, y, Press { scroll: Some(scroll), ..Press::default() })[0]
+}
+
+#[test]
+fn what_is_drawn_after_media_and_over_it_stays_over_it_while_the_media_scrolls() {
+    let over = over_photo(PHOTO_PAGE, 4);
+    assert_eq!(over(160., 95.), 0, "the host does not keep content over its media");
+    let over = over_photo(PHOTO_PAGE, 2 | 4);
+    assert_eq!(over(160., 95.), 1, "a sibling after the media that covers it");
+    assert_eq!(over(5., 45.), 1, "beside it, inside the same frame");
+    assert_eq!(over(5., 75.), 1, "after the frame around it");
+    assert_eq!(over(225., 5.), 0, "beside the media");
+    assert_eq!(over(5., 5.), 0, "drawn before the media");
+    let over = over_photo(&PHOTO_PAGE.replace("state faded = false", "state faded = true"), 2 | 4);
+    assert_eq!((over(5., 45.), over(5., 75.), over(160., 95.)), (0, 0, 1), "a faded ancestor keeps its content, not what follows it");
+    let over = over_photo(&PHOTO_PAGE.replace("state late = false", "state late = true"), 2 | 4);
+    assert_eq!((over(5., 45.), over(160., 95.)), (0, 0), "content drawn before a later media stays under it");
 }
 
 #[test]

@@ -1030,7 +1030,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private func currentSurface() -> Surface {
         Surface(size: view.bounds.size, scale: view.themeScale, flags: (view.appliedTheme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0)
                 | (reducesMotion ? 4 : 0) | 16 | 16777216 | Self.hostFlags(view.runtime.document, reducesMotion, frozen: view.renderer.dustFrozen)
-                | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0),
+                | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaOrder.enabled ? 2097152 : 0),
                 resources: (resources &+ view.appliedTheme.identity &+ view.layoutEngine.mediaGeneration) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: view.scrollInsets?.bottom ?? 0, hasInsets: view.scrollInsets != nil,
                 barTop: view.scrollerInsets.top, barBottom: view.scrollerInsets.bottom, indicator: LoomScrollIndicator.pageStyle(dark: view.appliedTheme.isDark))
     }

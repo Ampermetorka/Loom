@@ -62,12 +62,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], hasTurned = false, slotsMoved = false, drafts: [Value] = [], raised: [Set<Value>] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], hasTurned = false, slotsMoved = false, drafts: [Value] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: [Value]?, markedText: HostedText?, rowCounts: [ObjectIdentifier: Int] = [:]
-    private(set) var raisedScrolls: [ObjectIdentifier] = []
+    private(set) var raisedScrolls: [Int] = []
+    private var drawsPlanes = false
     private(set) var scrolling = false
     private(set) var turnedList: LoomRustPlace?
     var holdsLists: Bool { (hasRow || !isAwake) && !scrolls.isEmpty }
@@ -532,31 +533,18 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func giveRaised(of screen: Screen) -> Bool {
-        var ways: [ObjectIdentifier: [Value]] = [:], scrolls: [ObjectIdentifier: Set<Value>] = [:]
         let painter = screen.painter
-        func raise(_ e: Element, over part: ObjectIdentifier? = nil) {
-            guard let plane = painter.plane(of: e), let host = plane.host ?? part, let way = runtime.pagePath(to: e, &ways) else { return }
-            scrolls[host, default: []].insert(.list(way))
-        }
-        var part: ObjectIdentifier?
-        func walk(_ parent: Element, isRaised: Bool) {
-            for e in Element.stackedByDepth(parent.children) {
-                if e.style.aboveNatives { raise(e, over: isRaised ? nil : part) }
-                walk(e, isRaised: isRaised || e.style.aboveNatives)
-                if !isRaised, painter.scrollPlanes.contains(.over(ObjectIdentifier(e))) { part = ObjectIdentifier(e) }
-            }
-        }
-        if painter.scrollPlanes.contains(where: { $0 != .view }) {
-            painter.overMedia.values.forEach { raise($0) }
-            if screen.document.uses(.aboveNatives) { walk(screen.runtime.root, isRaised: false) }
-        }
-        let presented = painter.presentedElements?().compactMap { runtime.pagePath(to: $0, &ways) } ?? []
-        if !presented.isEmpty { scrolls[ObjectIdentifier(painter)] = Set(presented.map { .list($0) }) }
-        raisedScrolls = scrolls.keys.sorted { UInt(bitPattern: $0) < UInt(bitPattern: $1) }
-        let new = raisedScrolls.map { scrolls[$0] ?? [] }
-        guard new != raised else { return true }
-        raised = new
-        return observe([.string("raiseInScrolls"), .list(new.map { .list(Array($0)) })]) != nil && tick()
+        let planes = painter.scrollPlanes.compactMap { plane -> (id: Int, kind: Int)? in
+            if case let .over(id) = plane { return (id, 1) }
+            return plane.host.map { ($0, 0) }
+        }.sorted { $0 < $1 }
+        let presented = runtime.handles(painter.presentedElements?() ?? [], observe: observe).map { Value.int($0.id) }
+        raisedScrolls = planes.map(\.id) + (presented.isEmpty ? [] : [-1])
+        guard !raisedScrolls.isEmpty || drawsPlanes else { return true }
+        drawsPlanes = !raisedScrolls.isEmpty
+        var reply = observe([.string("raiseInScrolls"), .list(planes.flatMap { [.int($0.kind), .int($0.id)] }), .list(presented)])
+        guard let changed = reply?.byte() else { return false }
+        return changed == 0 || tick()
     }
 
     func giveFound(of screen: Screen) -> Bool {

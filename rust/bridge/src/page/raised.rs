@@ -1,13 +1,29 @@
 //! Which views the page paints above the host's native views on Linux and Windows,
 //! and whether a press at a point is theirs.
 
-use loom_runtime::{hashing::Set, layout::tree::Kind, page::{Page, Snapshot}, values::Values};
+use loom_runtime::{hashing::Set, identity::InstanceId, layout::tree::Kind, model::Value, page::{Page, Snapshot}, values::Values};
 
+const OPACITY: u16 = 22;
+const HIDDEN: u16 = 41;
+const OFFSET_X: u16 = 44;
+const OFFSET_Y: u16 = 45;
 const ABOVE_NATIVES: u16 = 201;
 /// The host raises content inside its vertical scroll views.
 pub(super) const IN_SCROLLS: u64 = 1;
 /// The host keeps later content over media that scrolls.
 pub(super) const LIFTS: u64 = 2;
+/// The host's media views move with their scroll view.
+pub(super) const MEDIA_FOLLOWS: u64 = 4;
+/// Every hosted view of the host moves with its scroll view.
+pub(super) const HOSTED_FOLLOWS: u64 = 8;
+
+/// What the page keeps between the host's questions about its hosted views.
+#[derive(Default)]
+pub(super) struct State {
+    /// Views drawn after media that scrolls, which therefore stay over it.
+    marks: Set<InstanceId>,
+    host: u64,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Plane {
@@ -21,15 +37,22 @@ struct Above {
     in_scroll: bool,
 }
 
-fn above(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<Above> {
+fn prop(page: &Snapshot<'_, '_>, at: u32, key: u16) -> Option<Value> {
     let item = page.session.instances().get(at as usize)?;
-    let props = item.properties.slice(page.session.properties())?;
-    let Some(value) = props.iter().rev().find(|p| p.key == ABOVE_NATIVES).map(|p| p.value) else { return Some(Above::default()) };
+    item.properties.slice(page.session.properties())?.iter().rev().find(|p| p.key == key).map(|p| p.value)
+}
+
+fn above(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<Above> {
+    let Some(value) = prop(page, at, ABOVE_NATIVES) else { return Some(Above::default()) };
     let field = |name| values.lookup(value, name).ok().and_then(|field| values.truth(field).ok());
     Some(match value {
-        loom_runtime::model::Value::Record(_) => Above { raised: field("value").unwrap_or(true), in_scroll: field("inScroll").unwrap_or(false) },
+        Value::Record(_) => Above { raised: field("value").unwrap_or(true), in_scroll: field("inScroll").unwrap_or(false) },
         _ => Above { raised: values.truth(value).ok()?, in_scroll: false },
     })
+}
+
+fn hidden(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> bool {
+    prop(page, at, HIDDEN).is_some_and(|value| values.truth(value).unwrap_or(false))
 }
 
 fn kind(page: &Snapshot<'_, '_>, at: u32) -> Option<Kind> {
@@ -67,6 +90,11 @@ fn plane(page: &Snapshot<'_, '_>, at: u32, in_scroll: bool, in_lists: bool) -> O
 
 /// The scroll view that content the host marked as lying over media moves with.
 fn over_media(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<Plane> {
+    over_media_from(page, values, at).map(Plane::Scroll)
+}
+
+/// The vertical scroll view above `at` that raised content over it would move with.
+fn over_media_from(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<u32> {
     let mut found = None;
     let mut next = parent(page, at);
     while let Some(x) = next {
@@ -83,7 +111,7 @@ fn over_media(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<P
         }
         next = parent(page, x);
     }
-    found.map(Plane::Scroll)
+    found
 }
 
 fn wanted(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32, host: u64, marked: &Set<u32>) -> Option<Plane> {
@@ -107,9 +135,10 @@ pub(super) fn drawn(page: &mut Page<'_>, host: u64) -> Option<Set<u32>> {
 /// The views a press may belong to: those of the plane of `scroll`, or of the root.
 /// With `part`, only views drawn over it and outside it: a native view inside that part
 /// already lies under everything else of the part.
-pub(super) fn views(page: &mut Page<'_>, scroll: Option<u32>, part: Option<u32>, host: u64, marked: &Set<u32>) -> Option<Set<u32>> {
+pub(super) fn views(page: &mut Page<'_>, state: &State, scroll: Option<u32>, part: Option<u32>) -> Option<Set<u32>> {
     let page = page.snapshot().ok()?;
     let values = page.session.values();
+    let (host, marked) = (state.host, &marked(&page, &values, state));
     let target = scroll.map_or(Plane::Root, Plane::Scroll);
     let mut found = Set::default();
     for at in 0..page.session.instances().len() as u32 {
@@ -131,4 +160,294 @@ pub(super) fn views(page: &mut Page<'_>, scroll: Option<u32>, part: Option<u32>,
         });
     }
     Some(found)
+}
+
+/// The marked views that nothing drawn after them keeps down now.
+fn marked(page: &Snapshot<'_, '_>, values: &Values<'_>, state: &State) -> Set<u32> {
+    if state.marks.is_empty() { return Set::default() }
+    let tree = Tree::new(page);
+    state.marks.iter().filter_map(|&id| page.layout.mounted_instance(id)).filter(|&at| stays_over_media(page, values, &tree, at)).collect()
+}
+
+struct Tree {
+    children: Vec<Vec<u32>>,
+}
+
+impl Tree {
+    fn new(page: &Snapshot<'_, '_>) -> Self {
+        let instances = page.session.instances();
+        let mut children = vec![Vec::new(); instances.len()];
+        for (at, item) in instances.iter().enumerate() {
+            if let Some(parent) = item.parent && let Some(list) = children.get_mut(parent as usize) { list.push(at as u32); }
+        }
+        Tree { children }
+    }
+
+    fn holds_media(&self, page: &Snapshot<'_, '_>, at: u32) -> bool {
+        kind(page, at) == Some(Kind::Media) || self.children[at as usize].iter().any(|&child| self.holds_media(page, child))
+    }
+}
+
+fn frame(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> Option<[f64; 4]> {
+    let e = page.layout.element(at as usize)?;
+    let f = page.layout.layout.tree.n(e).frame;
+    let offset = |key| prop(page, at, key).and_then(|value| values.double(value)).unwrap_or(0.);
+    Some([f.x + offset(OFFSET_X), f.y + offset(OFFSET_Y), f.width, f.height])
+}
+
+/// Content of these rows and scroll views is never lifted past them.
+fn lift_stops(page: &Snapshot<'_, '_>, at: u32) -> bool {
+    page.layout.element(at as usize).is_some_and(|e| page.layout.layout.tree.is_lazy(e))
+        || matches!(kind(page, at), Some(Kind::Scroll | Kind::HScroll | Kind::List | Kind::HList))
+}
+
+/// Whether a view that fades, turns or scales its content can still hand it up.
+fn keeps_lifted(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32) -> bool {
+    let number = |key, plain: f64| prop(page, at, key).and_then(|value| values.double(value)).unwrap_or(plain);
+    // pressScale, scale, scaleX, scaleY, rotation, then transform, rotation3D and cube.
+    number(OPACITY, 1.) >= 1.
+        && [81, 46, 146, 147].into_iter().all(|key| number(key, 1.) == 1.)
+        && number(47, 0.) == 0.
+        && [84, 78, 183].into_iter().all(|key| prop(page, at, key).is_none_or(|value| value == Value::Null))
+}
+
+fn stays_over_media(page: &Snapshot<'_, '_>, values: &Values<'_>, tree: &Tree, at: u32) -> bool {
+    let mut current = at;
+    while let Some(parent) = parent(page, current) {
+        if lift_stops(page, parent) { break }
+        if !keeps_lifted(page, values, parent) { return false }
+        let mut after = false;
+        for &sibling in &tree.children[parent as usize] {
+            if after && !hidden(page, values, sibling) && tree.holds_media(page, sibling) { return false }
+            after |= sibling == current;
+        }
+        current = parent;
+    }
+    true
+}
+
+struct Marking<'a, 'b, 'c, 'd> {
+    page: &'a Snapshot<'b, 'c>,
+    values: &'a Values<'d>,
+    tree: &'a Tree,
+    state: &'a mut State,
+    rect: [f64; 4],
+    in_scroll: Option<bool>,
+    raises: bool,
+}
+
+impl Marking<'_, '_, '_, '_> {
+    fn identity(&self, at: u32) -> Option<InstanceId> {
+        Some(self.page.session.instances().get(at as usize)?.identity)
+    }
+
+    fn transparent(&self, at: u32) -> bool {
+        kind(self.page, at).is_some_and(Kind::transparent)
+            && !self.page.layout.element(at as usize).is_some_and(|e| self.page.layout.layout.tree.is_lazy(e))
+    }
+
+    /// False once something covers the media that nothing can raise.
+    fn mark(&mut self, at: u32) -> bool {
+        if hidden(self.page, self.values, at) || kind(self.page, at) == Some(Kind::Spacer) { return true }
+        if self.transparent(at) {
+            let tree = self.tree;
+            return tree.children[at as usize].iter().all(|&child| self.mark(child));
+        }
+        let Some([x, y, width, height]) = frame(self.page, self.values, at) else { return true };
+        let [left, top, wide, tall] = self.rect;
+        if !(width > 0. && height > 0. && x < left + wide && left < x + width && y < top + tall && top < y + height) { return true }
+        let Some(id) = self.identity(at) else { return true };
+        if self.state.marks.contains(&id) { return true }
+        if !*self.in_scroll.get_or_insert(self.raises) { return false }
+        self.state.marks.insert(id);
+        true
+    }
+
+    fn unmark(&mut self, at: u32) {
+        if self.transparent(at) {
+            let tree = self.tree;
+            for &child in &tree.children[at as usize] { self.unmark(child); }
+        } else if let Some(id) = self.identity(at) {
+            self.state.marks.remove(&id);
+        }
+    }
+
+    /// Marks what is drawn after `media` and over it, up to the row or scroll view that holds it.
+    fn over(&mut self, media: u32) {
+        let mut blocker = None;
+        let mut at = media;
+        while let Some(parent) = parent(self.page, at) {
+            if lift_stops(self.page, parent) { break }
+            if !keeps_lifted(self.page, self.values, parent) { blocker = Some(parent); }
+            at = parent;
+        }
+        let Some(rect) = frame(self.page, self.values, media) else { return };
+        self.rect = rect;
+        let mut current = media;
+        while let Some(parent) = parent(self.page, current) {
+            if lift_stops(self.page, parent) { break }
+            let tree = self.tree;
+            let siblings = &tree.children[parent as usize];
+            if siblings.len() > 1 && kind(self.page, parent) != Some(Kind::Fits) && siblings.last() != Some(&current)
+                && let Some(index) = siblings.iter().position(|&s| s == current)
+            {
+                let mut start = index + 1;
+                if blocker.is_none()
+                    && let Some(last) = (index + 1..siblings.len()).rev()
+                        .find(|&i| !hidden(self.page, self.values, siblings[i]) && tree.holds_media(self.page, siblings[i]))
+                {
+                    start = last + 1;
+                }
+                let kept = if blocker.is_none() { start } else { siblings.len() };
+                for &sibling in &siblings[index + 1..kept] { self.unmark(sibling); }
+                if blocker.is_none() {
+                    for &sibling in &siblings[start..] {
+                        if !self.mark(sibling) { return }
+                    }
+                }
+            }
+            if !kind(self.page, parent).is_some_and(Kind::transparent)
+                && let Some([x, y, ..]) = frame(self.page, self.values, parent)
+            {
+                self.rect[0] += x;
+                self.rect[1] += y;
+            }
+            if blocker == Some(parent) { blocker = None; }
+            current = parent;
+        }
+    }
+}
+
+/// The vertical scroll view a hosted view moves with.
+fn container(page: &Snapshot<'_, '_>, at: u32, host: u64) -> Option<u32> {
+    if host & HOSTED_FOLLOWS == 0 && !(host & MEDIA_FOLLOWS != 0 && kind(page, at) == Some(Kind::Media)) { return None }
+    std::iter::successors(parent(page, at), |&x| parent(page, x)).find(|&x| kind(page, x) == Some(Kind::Scroll))
+}
+
+pub(super) struct Hosted {
+    /// Each scroll view whose content the host raises, with the hosted views inside or behind it.
+    pub scrolls: Vec<(InstanceId, Vec<InstanceId>)>,
+    /// Hosted views inside a part of the page that is raised at the root, in paint order, with the part.
+    pub parts: Vec<(InstanceId, InstanceId)>,
+}
+
+/// The planes the host needs for the views it has in `slots`.
+pub(super) fn hosted(page: &mut Page<'_>, state: &mut State, host: u64, media: &[InstanceId], slots: &[InstanceId]) -> Option<Hosted> {
+    let page = page.snapshot().ok()?;
+    let values = page.session.values();
+    if state.host != host {
+        state.marks.clear();
+        state.host = host;
+    }
+    state.marks.retain(|&id| page.layout.mounted_instance(id).is_some());
+    let hosted: Vec<u32> = slots.iter().filter_map(|&id| page.layout.mounted_instance(id)).collect();
+    if host & LIFTS != 0 {
+        let tree = Tree::new(&page);
+        for media in media.iter().filter_map(|&id| page.layout.mounted_instance(id)) {
+            let raises = over_media_from(&page, &values, media).is_some();
+            Marking { page: &page, values: &values, tree: &tree, state, rect: [0.; 4], in_scroll: None, raises }.over(media);
+        }
+    }
+    let marked = marked(&page, &values, state);
+    let identity = |at: u32| page.session.instances().get(at as usize).map(|item| item.identity);
+    let mut order = loom_runtime::hashing::Map::default();
+    page.layout.visit_paint_order(|_, at| {
+        let next = order.len();
+        order.entry(at).or_insert(next);
+    });
+    let rank = |at: u32| order.get(&at).copied().unwrap_or(0);
+    let mut scrolls: Vec<(u32, Vec<u32>)> = Vec::new();
+    let mut parts = Vec::new();
+    for &at in &hosted {
+        let root = std::iter::successors(Some(at), |&x| parent(&page, x))
+            .filter(|&x| above(&page, &values, x).is_some_and(|a| a.raised) && wanted(&page, &values, x, host, &marked) == Some(Plane::Root))
+            .last();
+        if let Some(part) = root { parts.push((at, part)); }
+        let Some(scroll) = container(&page, at, host) else { continue };
+        match scrolls.iter_mut().find(|(known, _)| *known == scroll) {
+            Some((_, views)) => views.push(at),
+            None => scrolls.push((scroll, vec![at])),
+        }
+    }
+    parts.sort_by_key(|&(at, _)| rank(at));
+    if host & IN_SCROLLS != 0 {
+        for at in 0..page.session.instances().len() as u32 {
+            if !above(&page, &values, at)?.raised { continue }
+            let Some(Plane::Scroll(scroll)) = wanted(&page, &values, at, host, &marked) else { continue };
+            if scrolls.iter().any(|(known, _)| *known == scroll) { continue }
+            let behind: Vec<u32> = hosted.iter().copied().filter(|&view| rank(view) < rank(scroll)).collect();
+            if !behind.is_empty() { scrolls.push((scroll, behind)); }
+        }
+    }
+    Some(Hosted {
+        scrolls: scrolls.into_iter().filter_map(|(scroll, views)| Some((identity(scroll)?, views.into_iter().filter_map(identity).collect()))).collect(),
+        parts: parts.into_iter().filter_map(|(view, part)| Some((identity(view)?, identity(part)?))).collect(),
+    })
+}
+
+/// A plane the host draws over its native views.
+pub(super) enum Over {
+    /// Raised content that moves with this scroll view.
+    Scroll(InstanceId),
+    /// Content raised at the root that is drawn after this part.
+    Part(InstanceId),
+}
+
+/// Tells the page which of its views are drawn in which of the host's planes, and in the plane of the
+/// views it presents elsewhere. True if that changed.
+pub(super) fn draw_in(page: &mut Page<'_>, state: &State, planes: &[Over], presented: &[InstanceId]) -> Option<bool> {
+    let parts = {
+        let page = page.snapshot().ok()?;
+        let values = page.session.values();
+        let marked = marked(&page, &values, state);
+        let host = state.host;
+        let count = page.session.instances().len() as u32;
+        let raised: Vec<Option<Plane>> = (0..count).map(|at| {
+            (above(&page, &values, at).is_some_and(|a| a.raised) || marked.contains(&at))
+                .then(|| wanted(&page, &values, at, host, &marked)).flatten()
+        }).collect();
+        let over: Vec<(u32, usize)> = planes.iter().enumerate().filter_map(|(index, plane)| match plane {
+            Over::Part(id) => Some((page.layout.mounted_instance(*id)?, index)),
+            Over::Scroll(_) => None,
+        }).collect();
+        let mut parts = Vec::new();
+        let mut put = |at: u32, index: usize| {
+            if let Some(item) = page.session.instances().get(at as usize) { parts.push((item.identity, index)); }
+        };
+        if !planes.is_empty() {
+            for (index, plane) in planes.iter().enumerate() {
+                let Over::Scroll(id) = plane else { continue };
+                let Some(scroll) = page.layout.mounted_instance(*id) else { continue };
+                for at in (0..count).filter(|&at| raised[at as usize] == Some(Plane::Scroll(scroll))) { put(at, index); }
+            }
+            let mut passed = None;
+            let mut waiting: Option<(u32, usize)> = None;
+            page.layout.visit_paint_order(|_, at| {
+                let inside = |root: u32| std::iter::successors(Some(at), |&x| parent(&page, x)).any(|x| x == root);
+                if let Some((part, index)) = waiting && !inside(part) {
+                    passed = Some(index);
+                    waiting = None;
+                }
+                let covered = std::iter::successors(parent(&page, at), |&x| parent(&page, x))
+                    .any(|x| above(&page, &values, x).is_some_and(|a| a.raised));
+                if raised[at as usize] == Some(Plane::Root) && !covered && let Some(index) = passed { put(at, index); }
+                if let Some(&(part, index)) = over.iter().find(|&&(part, _)| part == at) { waiting = Some((part, index)); }
+            });
+        }
+        parts.extend(presented.iter().map(|&id| (id, planes.len())));
+        parts
+    };
+    Some(page.raise_in_scrolls(parts))
+}
+
+/// Views above natives that stay where they are: inside a list or a horizontal scroll view, or in a
+/// scroll view whose content this host does not raise.
+pub(super) fn unraised(page: &mut Page<'_>, state: &State, host: u64) -> Option<Vec<InstanceId>> {
+    let page = page.snapshot().ok()?;
+    let values = page.session.values();
+    let marked = marked(&page, &values, state);
+    Some(page.session.instances().iter().enumerate().filter_map(|(at, item)| {
+        let at = at as u32;
+        (above(&page, &values, at)?.raised && wanted(&page, &values, at, host, &marked).is_none()).then_some(item.identity)
+    }).collect())
 }

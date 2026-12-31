@@ -70,7 +70,7 @@ fn change(page: &mut Page<'_>, change: Change, active: bool) {
             offset: Some([0., 24.]), fades: true, height: None, start: 0.8, curve: loom_motion::Curve::named("linear", 1., 0.),
         })]),
         Change::MovedRow => {}
-        Change::Presented => page.raise_in_scrolls(active.then_some((id, 0)).into_iter().collect()),
+        Change::Presented => { page.raise_in_scrolls(active.then_some((id, 0)).into_iter().collect()); }
         Change::Raised | Change::Sunk => {}
     }
 }

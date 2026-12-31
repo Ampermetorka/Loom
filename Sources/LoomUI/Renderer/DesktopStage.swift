@@ -1458,11 +1458,6 @@ public final class DesktopStage: LoomWindowSystem {
             hosted[id] = surface
             let planes = raising[ObjectIdentifier(view)]
             surface.painter.holdRaised(planes != nil, over: planes ?? [])
-            surface.painter.overMedia = planes == nil ? [:] : Dictionary(view.contentOverMedia.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { $1 })
-            surface.painter.raisedPlane = { [weak view] in
-                guard let space = view?.raisedSpace(of: $0) else { return nil }
-                return space.host.map { .scroll(ObjectIdentifier($0)) } ?? .view
-            }
             surface.painter.holdsContent = lifting.contains(ObjectIdentifier(view))
             surface.inLayers = [:]
             let layers = inPlace[ObjectIdentifier(view)] ?? []
@@ -1726,7 +1721,7 @@ public final class DesktopStage: LoomWindowSystem {
                     raisedDocument = Placed(id: Self.id(view) + ".raised", fill: .clear, document: document, frame: whole, scale: scale, clip: shown, radius: radius, corners: corners, opacity: opacity, raises: .view)
                     for raise in document.scrollRaises {
                         guard let last = subviews.last(where: { raise.views.contains(ObjectIdentifier($0)) && !Self.isSunk($0) }) else { continue }
-                        let scroll = ObjectIdentifier(raise.scroll)
+                        let scroll = raise.scroll
                         scrollDocuments[ObjectIdentifier(last), default: []].append(Placed(id: Self.id(view) + ".over\(UInt(bitPattern: scroll))", fill: .clear, document: document, frame: whole, scale: scale, clip: shown, radius: radius, corners: corners, opacity: opacity, raises: .scroll(scroll)))
                     }
                     if subviews.contains(where: { !$0.isHidden && Self.isSunk($0) }) {
@@ -1786,17 +1781,16 @@ public final class DesktopStage: LoomWindowSystem {
         liftedDocument.map { placed.append($0) }
     }
 
-    private static func lifted(in document: LoomView, besides inPlace: Set<ObjectIdentifier>) -> [(part: ObjectIdentifier, views: [LoomHostView])] {
+    private static func lifted(in document: LoomView, besides inPlace: Set<ObjectIdentifier>) -> [(part: Int, views: [LoomHostView])] {
         guard document.paintsDocument, document.surface is Screen, document.contentLayer.zPosition <= 0 || document.raisesInForeground else { return [] }
         return document.viewsInRaisedParts.reduce(into: []) { lifted, next in
             guard next.view.superview === document, !inPlace.contains(ObjectIdentifier(next.view)), !isSunk(next.view) else { return }
-            let part = ObjectIdentifier(next.part)
-            if lifted.last?.part != part { lifted.append((part, [])) }
+            if lifted.last?.part != next.part { lifted.append((next.part, [])) }
             lifted[lifted.count - 1].views.append(next.view)
         }
     }
 
-    private func raise(_ raised: Placed, _ lifted: [(part: ObjectIdentifier, views: [LoomHostView])], clip: CGRect, rounding: Rounding = Rounding(), into placed: inout [Placed]) {
+    private func raise(_ raised: Placed, _ lifted: [(part: Int, views: [LoomHostView])], clip: CGRect, rounding: Rounding = Rounding(), into placed: inout [Placed]) {
         placed.append(raised)
         guard raised.raises == .view, raised.presented == nil else { return }
         for (part, views) in lifted {

@@ -2681,11 +2681,8 @@ mod tests {
             }
 
             fn present_paper(&self) {
-                let path = loom_bridge::with_page_snapshot(self.0, |s| {
-                    let steps = s.session.instances().iter().take(2).flat_map(|row| [int(i64::from(row.node.0)), int(0), vec![0]]).collect::<Vec<_>>();
-                    list(&steps)
-                }).unwrap();
-                let packet = [b"LPI1".to_vec(), list(&[text("raiseInScrolls"), list(&[list(&[path])])])].concat();
+                let id = loom_bridge::with_page_snapshot(self.0, |s| s.session.instances()[1].identity.0).unwrap();
+                let packet = [b"LPI1".to_vec(), list(&[text("raiseInScrolls"), list(&[]), list(&[int(id as i64)])])].concat();
                 let reply = loom_bridge::loom_page_observe(self.0, packet.as_ptr(), packet.len());
                 assert_eq!((reply.state, reply.reason), (0, 0));
                 assert!(loom_bridge::loom_bridge_free(reply.id));

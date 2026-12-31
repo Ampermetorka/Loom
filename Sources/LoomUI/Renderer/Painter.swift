@@ -55,8 +55,6 @@ public final class Painter {
     var mountEmoji: (([InlineEmoji.Item], Element, CGPoint, Ink?) -> [InlineEmoji.Picture?])?
     var found: [ObjectIdentifier: [FoundMark]] = [:]
     private(set) var scrollPlanes: Set<RaisedPlane> = []
-    var overMedia: [ObjectIdentifier: Element] = [:]
-    var raisedPlane: ((Element) -> RaisedPlane?)?
     var holdsContent = false
     var isStage = false
     var presentedElements: (() -> [Element])?
@@ -105,12 +103,6 @@ public final class Painter {
 
     func holdRaised(_: Bool, over scrolls: Set<RaisedPlane> = []) {
         scrollPlanes = scrolls
-    }
-
-    func plane(of e: Element) -> RaisedPlane? {
-        guard e.style.aboveNatives || overMedia[ObjectIdentifier(e)] != nil else { return nil }
-        guard let raisedPlane else { return .view }
-        return raisedPlane(e).flatMap { $0 == .view || scrollPlanes.contains($0) ? $0 : nil }
     }
 
     public func look(_ e: Element) -> Look {
