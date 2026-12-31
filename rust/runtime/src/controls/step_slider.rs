@@ -193,11 +193,9 @@ impl StepSlider {
         if self.count == 0 {
             return None;
         }
-        let next = self
-            .current
-            .saturating_add_signed(delta)
-            .min(self.count - 1);
-        if next == self.current {
+        let current = Self::index(self.target(), self.count);
+        let next = current.saturating_add_signed(delta).min(self.count - 1);
+        if next == current {
             return None;
         }
         self.committed = None;
