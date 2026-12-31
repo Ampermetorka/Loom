@@ -600,10 +600,6 @@ impl Shape {
             },
         })
     }
-
-    pub fn stretched(from: [f64; 2], to: [f64; 2], size: [f64; 2]) -> [f64; 2] {
-        super::scene::stretched(from, to, size)
-    }
 }
 
 fn gradient(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shades>> {

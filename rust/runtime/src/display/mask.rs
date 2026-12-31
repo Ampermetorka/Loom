@@ -220,4 +220,40 @@ mod moving_tests {
             assert_eq!(sample(name, 50.), None);
         }
     }
+
+    #[test]
+    fn shimmer_alpha_peaks_at_the_middle_of_the_band() {
+        let shimmer = MaskOperand::moving("shimmer", None, None, None).unwrap();
+        let start = shimmer.at(100., 0.).unwrap();
+        let half = shimmer.at(100., 0.8).unwrap();
+        let next = shimmer.at(100., 2.4).unwrap();
+        assert!((start.center + 30.).abs() <= 1e-6);
+        assert!((start.alpha(0.) - 0.35).abs() <= 1e-6);
+        assert!((half.center - 50.).abs() <= 1e-6);
+        for (x, alpha) in [
+            (50., 1.),
+            (65., 0.675),
+            (35., 0.675),
+            (80., 0.35),
+            (20., 0.35),
+            (90., 0.35),
+        ] {
+            assert!((half.alpha(x) - alpha).abs() <= 1e-6);
+        }
+        assert!((next.center - 50.).abs() <= 1e-6);
+    }
+
+    #[test]
+    fn pending_and_thinking_sample_the_default_band() {
+        let start = MaskOperand::moving("pending", None, None, None).unwrap().at(100., 3.).unwrap();
+        assert_eq!(
+            [start.center, start.reach, start.middle, start.rest],
+            [-40., 40., 0.3, 1.]
+        );
+        let half = MaskOperand::moving("thinking", None, None, None).unwrap().at(100., 0.5).unwrap();
+        assert!((half.center - 50.).abs() <= 1e-6);
+        assert!((half.alpha(50.) - 0.6).abs() <= 1e-6);
+        assert!((half.alpha(0.) - 1.).abs() <= 1e-6);
+        assert_eq!(MaskOperand::moving("circle", None, None, None), None);
+    }
 }

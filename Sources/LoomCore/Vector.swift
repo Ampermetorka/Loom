@@ -63,8 +63,6 @@ public struct VectorNode: Hashable {
     public var dashOffset: Float = 0
     public var effect: Int32 = -1
 
-    public var isStroked: Bool { !stroke.isNone && strokeWidth > 0 }
-
     public init() {}
 }
 

@@ -93,57 +93,6 @@ fn answers_of_many_threads_stay_apart() {
     assert!(loom_bridge_free(opened));
 }
 
-fn mask_at(name: &str, time: f64) -> loom_runtime::display::MaskBand {
-    loom_mask_sample(
-        name.as_ptr(),
-        name.len(),
-        100.,
-        time,
-        f64::NAN,
-        f64::NAN,
-        f64::NAN,
-    )
-}
-
-#[test]
-fn shimmer_alpha_peaks_at_the_middle_of_the_band() {
-    let start = mask_at("shimmer", 0.);
-    let half = mask_at("shimmer", 0.8);
-    let next = mask_at("shimmer", 2.4);
-    for band in [start, half, next] {
-        assert_ne!(band.rest, 0.);
-    }
-    assert!((start.center + 30.).abs() <= 1e-6);
-    assert!((loom_mask_alpha(start, 0.) - 0.35).abs() <= 1e-6);
-    assert!((half.center - 50.).abs() <= 1e-6);
-    for (x, alpha) in [
-        (50., 1.),
-        (65., 0.675),
-        (35., 0.675),
-        (80., 0.35),
-        (20., 0.35),
-        (90., 0.35),
-    ] {
-        assert!((loom_mask_alpha(half, x) - alpha).abs() <= 1e-6);
-    }
-    assert!((next.center - 50.).abs() <= 1e-6);
-}
-
-#[test]
-fn pending_and_thinking_sample_the_default_band() {
-    let start = mask_at("pending", 3.);
-    assert_eq!(
-        [start.center, start.reach, start.middle, start.rest],
-        [-40., 40., 0.3, 1.]
-    );
-    let half = mask_at("thinking", 0.5);
-    assert_ne!(half.rest, 0.);
-    assert!((half.center - 50.).abs() <= 1e-6);
-    assert!((loom_mask_alpha(half, 50.) - 0.6).abs() <= 1e-6);
-    assert!((loom_mask_alpha(half, 0.) - 1.).abs() <= 1e-6);
-    assert_eq!(mask_at("circle", 0.).rest, 0.);
-}
-
 #[test]
 fn blur_stops_arrive_as_ordered_location_and_alpha_pairs() {
     let mut pairs = [[0.; 2]; 90];
