@@ -1747,6 +1747,26 @@ final class MacPageTests: XCTestCase, PageEvents {
 
     private static let longList = "ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth() } } }.id(\"list\").fillWidth().fillHeight()"
 
+    func testBothPagesRunAHandlerNowAndDrawWithTheNextUpdate() throws {
+        try onBothPages("""
+            state tall = 20
+            state twice = 0
+            on grow(by) { tall = tall + by twice = tall * 2 }
+            VStack(spacing: 0) { Rect().fill(.accent).frame(width: 100, height: tall).id("card") }.fillWidth().fillHeight()
+            """) { _, host, choice in
+            let before = host.pageRect(id: "card")
+            XCTAssertFalse(host.dispatch("absent"), choice)
+            XCTAssertTrue(host.dispatch("grow", [.int(10)]), choice)
+            XCTAssertTrue(host.dispatch("grow", [.int(10)]), choice)
+            XCTAssertEqual(host.value(of: "twice"), .int(80), choice)
+            XCTAssertEqual(before?.height, 20, choice)
+            XCTAssertTrue(host.hasPendingUpdate, choice)
+            host.updateNow()
+            XCTAssertEqual(host.pageRect(id: "card")?.height, 40, choice)
+            XCTAssertFalse(host.hasPendingUpdate, choice)
+        }
+    }
+
     func testBothPagesShowTheirNewPlaceAtOnceAfterAJump() throws {
         var pictures: [[Data]] = []
         try onBothPages("ScrollView { VStack(spacing: 10) { for r in range(0, 12) key r { Rect().fill(.accent).frame(width: 160, height: 50) } } }.fillWidth().fillHeight()") { app, host, _ in
