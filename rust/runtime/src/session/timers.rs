@@ -221,7 +221,9 @@ impl Turn<'_, '_> {
         }
         target_local(target, handle, locals);
         if kind == 3 && handle != Value::Null {
+            let scope = locals.len();
             self.ops(body, locals, depth + 1)?;
+            locals.truncate(scope);
         }
         Ok(())
     }

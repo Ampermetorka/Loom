@@ -1341,6 +1341,46 @@ test "fractional delay" {
 }
 
 #[test]
+fn a_local_inside_a_throttle_does_not_replace_a_later_local() {
+    let dir = support::Folder::new();
+    let page = dir.join("save.loom");
+    fs::write(
+        &page,
+        r#"state saved = 0
+state shown = ""
+on save(id) {
+    throttle("save", 1) {
+        let copy = id * 10
+        saved = copy
+    }
+    let label = "Item \(id)"
+    shown = label
+}
+on handle(id) {
+    let timer = throttle("save", 1) {
+        let copy = id * 10
+        saved = copy
+    }
+    let label = "Item \(id)"
+    shown = timer == nil ? "nil" : label
+}
+Text(shown)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        page.with_extension("test.loom"),
+        r#"test "discarded" { handle("save", args: [3]) expect(saved == 30) expect(shown == "Item 3") }
+test "kept" { handle("handle", args: [4]) expect(saved == 40) expect(shown == "Item 4") }
+test "throttled" { handle("save", args: [3]) handle("save", args: [5]) expect(saved == 30) expect(shown == "Item 5") }
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&page, &Environment::default(), None, None).unwrap();
+    assert_eq!(report.summary(), "3 passed, 0 failed");
+}
+
+#[test]
 fn a_function_that_cannot_run_in_an_expression_says_why() {
     let dir = std::env::temp_dir().join(format!("loom-function-error-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
