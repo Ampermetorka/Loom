@@ -5,8 +5,8 @@ use crate::{
         Point,
         characters::Characters,
         hit::HitWalk,
-        input_keys::digit,
-        keyboard::SHIFT,
+        input_keys::{digit, navigation},
+        keyboard::{COMMAND, CONTROL, SHIFT},
         pickers::{TimeKey, TimePicker, TimeValue, time_key},
         typing::{Outcome, Report, Typed},
     },
@@ -137,6 +137,7 @@ impl Page<'_> {
         let mut outcome = Outcome::default();
         let Some(entry) = self.layout.time_entry() else { return Ok(outcome) };
         let typed = match input {
+            Typed::Key { code, flags, .. } if navigation(code) != Some("escape") && flags & (COMMAND | CONTROL) != 0 => None,
             Typed::Key { code, flags, .. } if digit(code).is_none() || host_holds => {
                 match time_key(code, flags & SHIFT != 0, busy, true) {
                     TimeKey::Digit(digit) => entry.type_digit(digit, busy, true),

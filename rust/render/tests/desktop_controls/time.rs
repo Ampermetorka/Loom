@@ -576,3 +576,35 @@ fn a_removed_time_field_does_not_take_focus_from_another_field() {
     screen.write("3");
     assert_eq!(screen.times(), ["9:3"]);
 }
+
+#[test]
+fn command_and_control_shortcuts_do_not_move_time_fields() {
+    use loom_runtime::controls::{input_keys::code, keyboard::{COMMAND, CONTROL, SHIFT}, typing::Typed};
+    for flags in [COMMAND, CONTROL, COMMAND | SHIFT, CONTROL | SHIFT] {
+        for key in ["tab", "left", "right"] {
+            let mut screen = open(NINE);
+            screen.tap_field(0);
+            let outcome = screen.outcome(Typed::Key { code: code(key).unwrap(), letter: None, flags });
+            assert!(!outcome.handled, "modified {key} {flags} was consumed");
+            assert!(screen.times().is_empty());
+            assert!(screen.edits());
+            assert_eq!(screen.time_rows().iter().map(|row| row.is_focused).collect::<Vec<_>>(), [false, true, false]);
+            screen.write("7");
+            assert_eq!(screen.times(), ["7:5"]);
+        }
+    }
+}
+
+#[test]
+fn unmodified_navigation_and_shift_tab_still_move_time_fields() {
+    use loom_runtime::controls::{input_keys::code, keyboard::SHIFT, typing::Typed};
+    let mut screen = open(NINE);
+    screen.tap_field(0);
+    for (key, flags, expected) in [("tab", 0, [false, false, true]), ("tab", SHIFT, [false, true, false]), ("right", 0, [false, false, true]), ("left", 0, [false, true, false])] {
+        assert!(screen.outcome(Typed::Key { code: code(key).unwrap(), letter: None, flags }).handled);
+        assert_eq!(screen.time_rows().iter().map(|row| row.is_focused).collect::<Vec<_>>(), expected);
+    }
+    assert!(screen.outcome(Typed::Key { code: code("escape").unwrap(), letter: None, flags: 0 }).handled);
+    assert!(!screen.edits());
+    assert!(screen.times().is_empty());
+}
