@@ -176,7 +176,6 @@ class LoomLayer: LoomMotionLayer {
     static var geometryGeneration = 0
 
     var mayMove = false
-    var hasFilters = false
     var pressTransform: CATransform3D?
     private(set) var modelCornerRadius: CGFloat = 0
     private(set) var modelCornerContinuous = false
@@ -2106,8 +2105,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
 
     var isSourceBacked: Bool { picture.key != nil }
 
-    var stateImage: String?
-    var stateTint: CGColor?
     private var shownTint: UInt64?
 
     override func commonInit() {
@@ -2122,8 +2119,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         fixed = nil
         plainKey = nil
         if !keepContents, contents != nil { contents = nil }
-        stateImage = nil
-        stateTint = nil
         shownTint = nil
     }
 
@@ -2156,7 +2151,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
     }
 
     func reloadThemed(_ e: Element, theme: LoomTheme) {
-        if let source, source.handles(stateImage ?? e.style.image) { return }
+        if let source, source.handles(e.style.image) { return }
         fixed = nil
         plainKey = nil
         picture.key = nil
@@ -2214,8 +2209,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         let options = transforms ? ImageLayer.options(e) : LoomImageOptions()
         if transforms {
             if modelCornerRadius != 0 { cornerRadius = 0 }
-            if hasFilters || filters != nil { filters = nil }
-            hasFilters = false
+            if filters != nil { filters = nil }
         }
         let space = sourceRasterSpace(e, source)
         let k = LoomSourceImageKey(name: name, width: size.width, height: size.height, scale: scale, options: transforms ? options : nil, space: space, tint: tint.map(ImageLayer.colorKey), gray: e.style.linearGray, greyTint: e.style.greyTint)
@@ -2381,7 +2375,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
             return
         }
         if let source = source, source.handles(e.style.image) {
-            load(e, from: source, tint: stateTint ?? ImageLayer.ownTint(e, theme: theme))
+            load(e, from: source, tint: ImageLayer.ownTint(e, theme: theme))
             if !e.style.holdsFirst, let held = picture.letGo() { applyLoaded(held.image, animated: false) }
             return
         }
@@ -2392,7 +2386,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         let mode = e.style.contentMode, gravity = ImageLayer.gravity(mode)
         if appliedGravity != gravity { contentsGravity = gravity }
         if ImageLayer.clips(mode), !masksToBounds { masksToBounds = true }
-        let requested = stateImage ?? e.style.image, symbolFallback = LoomSymbolStyle.fallback(e, name: requested), name = symbolFallback ?? requested
+        let requested = e.style.image, symbolFallback = LoomSymbolStyle.fallback(e, name: requested), name = symbolFallback ?? requested
         if !theme.symbolsOnly, !LoomImageNames.watched.isEmpty, LoomImageNames.watched[name] != nil { LoomImageNames.note(self, name: name, theme: theme) }
         guard !name.isEmpty else {
             if plainKey != nil, contents != nil, e.style.crossfade > 0 { crossfade(e.style.crossfade) }
@@ -2402,7 +2396,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
             return
         }
         let scale = contentsScale, space: CGColorSpace? = rasterSpace !== LoomRasterSpace.sRGB && LoomRasterSpace.inRowGroup(e) ? rasterSpace : nil
-        let tint = stateTint ?? ImageLayer.ownTint(e, theme: theme), tintKey = tint.map(ImageLayer.colorKey)
+        let tint = ImageLayer.ownTint(e, theme: theme), tintKey = tint.map(ImageLayer.colorKey)
         let colorKey = ImageLayer.colorKey(theme.color(e.effectiveForeground, default: "accent")), imageScale = theme.resolvedImageScale(fallback: scale), icons = theme.icons?.identity ?? 0
         if symbolFallback == nil, let f = fixed, contents != nil, plainKey?.name == name, f.mode == mode, f.color == colorKey, f.scale == scale, f.imageScale == imageScale, f.space === space, f.tint == tintKey, f.gray == e.style.linearGray, f.greyTint == e.style.greyTint, f.icons == icons { return }
         fixed = nil
