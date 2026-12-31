@@ -1394,7 +1394,7 @@ impl FieldEditor {
                     } else if !self.edit.replace_range(
                         rules,
                         explicit.map(|_| range.clone()),
-                        made,
+                        &value,
                         EditKind::Other,
                     )? {
                         return Ok(());

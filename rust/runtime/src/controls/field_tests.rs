@@ -713,6 +713,24 @@ fn full_capacity_keeps_draft_visible_then_trims_on_finish() {
 }
 
 #[test]
+fn the_limit_cannot_hide_a_disallowed_character_in_a_commit() {
+    for input in [
+        Commit { text: "3x", cursor: 1 },
+        Replace { start: 1, end: 2, text: "3x", cursor: 1 },
+    ] {
+        let mut field = FieldEditor::new("12", false, 2, 1);
+        field.edit.allow = "[0-9]".into();
+        apply(&mut field, None, Select { start: 1, end: 2 });
+        apply(&mut field, None, input);
+        assert_eq!(field.edit.text(), "12");
+        assert_eq!(field.edit.selection(), 1..2);
+        assert_eq!(field.edit.undo_depth(), 0);
+        apply(&mut field, None, Commit { text: "34", cursor: 1 });
+        assert_eq!(field.edit.text(), "13");
+    }
+}
+
+#[test]
 fn the_limit_and_undo_at_each_commit_path() {
     for path in 0..4 {
         let mut field = FieldEditor::new("ab", false, 3, 1);
