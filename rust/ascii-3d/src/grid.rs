@@ -23,6 +23,35 @@ pub struct FineRegion {
     pub height: usize,
 }
 
+fn additional_cells([left, top, right, bottom]: [usize; 4], previous: &[[f32; 4]]) -> usize {
+    let mut overlaps = [[0; 4]; MAX_FINE_RECTS];
+    let mut count = 0;
+    for &rect in previous {
+        let [x0, y0, x1, y1] = rect.map(|v| v as usize);
+        if x0 < right && x1 > left && y0 < bottom && y1 > top {
+            overlaps[count] = [x0, y0, x1.min(right), y1];
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return (right - left) * (bottom - top);
+    }
+    let spans = &mut overlaps[..count];
+    spans.sort_unstable_by_key(|r| r[0]);
+    let mut cells = 0;
+    for y in top..bottom {
+        let mut x = left;
+        for &[x0, y0, x1, y1] in spans.iter() {
+            if y0 <= y && y < y1 {
+                cells += x0.saturating_sub(x);
+                x = x.max(x1);
+            }
+        }
+        cells += right - x;
+    }
+    cells
+}
+
 impl Grid {
     fn fit(drawable: [usize; 2], scale: f32, config: &Config<'_>, budget: u64, pixel: u64) -> (Self, u64) {
         let cell = config.cell.map(|v| ((v * scale).round() as usize).max(2));
@@ -110,7 +139,7 @@ impl Grid {
     }
 
     pub fn fine_rects(&self, target: [usize; 2], rects: &[[f32; 4]], out: &mut [[f32; 4]; MAX_FINE_RECTS]) -> usize {
-        self.fine_region(target, rects, 2, out).count
+        self.select_detail(target, rects, 2, out, |[l, t, r, b], _| (r - l) * (b - t)).count
     }
 
     pub fn fine_region(
@@ -120,6 +149,17 @@ impl Grid {
         level: usize,
         out: &mut [[f32; 4]; MAX_FINE_RECTS],
     ) -> FineRegion {
+        self.select_detail(target, rects, level, out, additional_cells)
+    }
+
+    fn select_detail(
+        &self,
+        target: [usize; 2],
+        rects: &[[f32; 4]],
+        level: usize,
+        out: &mut [[f32; 4]; MAX_FINE_RECTS],
+        cost: impl Fn([usize; 4], &[[f32; 4]]) -> usize,
+    ) -> FineRegion {
         let [w, h] = self.cell;
         let [cols, rows] = self.size;
         if rects.is_empty() || w < 4 || h < 4 || cols == 0 || rows == 0 || cols > MAX_SIZE || rows > MAX_SIZE {
@@ -128,7 +168,7 @@ impl Grid {
         let level = level.clamp(2, 4);
         let (mut left, mut top, mut right, mut bottom) = (cols, rows, 0, 0);
         let (sx, sy) = (target[0] as f32 / w as f32, target[1] as f32 / h as f32);
-        let (mut count, mut area) = (0, 0.);
+        let (mut count, mut area) = (0, 0);
         for &[l, t, r, b] in rects.iter().take(32) {
             if ![l, t, r, b].into_iter().all(f32::is_finite) || r <= l || b <= t {
                 continue;
@@ -141,14 +181,18 @@ impl Grid {
             let y0 = (t * sy - 1.).floor().max(0.);
             let x1 = (r * sx + 1.).ceil().min(cols as f32);
             let y1 = (b * sy + 1.).ceil().min(rows as f32);
-            let next = (x1 - x0) * (y1 - y0);
-            if x1 > x0 && y1 > y0 && area + next <= MAX_FINE_CELLS as f32 {
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            let rect = [x0, y0, x1, y1];
+            let next = cost(rect.map(|v| v as usize), &out[..count]);
+            if area + next <= MAX_FINE_CELLS {
                 area += next;
                 left = left.min(x0 as usize);
                 top = top.min(y0 as usize);
                 right = right.max(x1 as usize);
                 bottom = bottom.max(y1 as usize);
-                out[count] = [x0, y0, x1, y1];
+                out[count] = rect;
                 count += 1;
                 if count == out.len() {
                     break;
@@ -160,7 +204,7 @@ impl Grid {
         }
         FineRegion {
             count,
-            cells: area as usize,
+            cells: area,
             level,
             slot_x: (w / level).max(2),
             slot_y: (h / level).max(2),

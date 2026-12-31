@@ -61,6 +61,24 @@ fn fine_rects_obey_the_height_area_and_count_caps() {
 }
 
 #[test]
+fn overlapping_detail_rects_share_the_parent_cell_budget() {
+    let grid = Grid { cell: [8, 8], size: [256, 64], scene: [512, 512] };
+    let inputs = [
+        [0., 0., 0.375, 0.375],
+        [0.125, 0., 0.5, 0.375],
+        [0.25, 0., 0.375, 0.375],
+        [0.875, 0., 1., 0.375],
+        [0., 0.5, 0.125, 0.875],
+    ];
+    let mut rects = [[0.; 4]; MAX_FINE_RECTS];
+    let region = grid.fine_region([2048, 512], &inputs, 3, &mut rects);
+    assert_eq!(region.count, 4);
+    assert_eq!(region.cells, (129 + 33) * 25);
+    assert_eq!(rects[1], [31., 0., 129., 25.]);
+    assert_eq!(rects[3], [223., 0., 256., 25.]);
+}
+
+#[test]
 fn lower_bounds_replace_negative_zero() {
     let c =
         Config { glow: -0., hue_shift: -0., fog: Some([-0., -0.]), aerial_range: Some([-0., 0.]), ..Config::default() }
