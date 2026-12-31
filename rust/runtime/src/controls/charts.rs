@@ -174,6 +174,7 @@ enum Grip {
         drag: Drag,
     },
     Chip {
+        element: u32,
         index: usize,
         series: String,
         due: Option<f64>,
@@ -230,6 +231,18 @@ impl Charts {
             let same = ChartSource::read(values, props)
                 .and_then(|source| Ok(source.kind == *kind && source.data(SAMPLES)? == *data));
             if !same.unwrap_or(false) {
+                self.held = None;
+            }
+        }
+        if let Some(Held {
+            grip: Grip::Chip { element: legend, index, series, .. },
+            ..
+        }) = &self.held
+            && *legend == element
+        {
+            let same = ChartSource::read(values, props)
+                .and_then(|source| Ok(source.ids()?.get(*index) == Some(series)));
+            if kind != Element::ChartLegend || !same.unwrap_or(false) {
                 self.held = None;
             }
         }
@@ -866,10 +879,11 @@ pub(super) fn route(
             dirty |= page.press_strip(session, target.identity, hit.instance, (point, hit.point, clicks), changes)?;
         } else if target.control.kind == Kind::ChartLegend {
             let mut grip = Grip::Gap;
-            if let Some(index) = page.chip_at(hit.instance, hit.point)
+            if let Some(element) = page.element(hit.instance as usize)
+                && let Some(index) = page.chip_at(hit.instance, hit.point)
                 && let Some(series) = page.series_id(session, hit.instance, index)?
             {
-                grip = Grip::Chip { index, series, due: Some(input.time + SOLO_DELAY), soloed: false };
+                grip = Grip::Chip { element, index, series, due: Some(input.time + SOLO_DELAY), soloed: false };
             }
             page.charts.held = Some(Held { id: target.identity, point, grip });
         }
@@ -898,7 +912,7 @@ pub(super) fn route(
                 dirty |= page.drag_strip(session, instance, *drag, local, changes)?;
             }
         }
-        Grip::Chip { index, series, due, soloed } => {
+        Grip::Chip { index, series, due, soloed, .. } => {
             let mut target = None;
             if let Some((instance, local)) = place
                 && page.chip_at(instance, local) == Some(*index)

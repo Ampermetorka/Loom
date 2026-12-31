@@ -729,3 +729,33 @@ fn drawn_chips_are_the_ones_the_layout_measured() {
         assert_eq!(drawn[2].y + 30., height, "{room}");
     }
 }
+
+fn restored_series(hold_until_due: bool) {
+    let names = ["joined", "left", "muted"].map(named);
+    let all = [Input::Record(&names[0]), Input::Record(&names[1]), Input::Record(&names[2])];
+    let remaining = [Input::Record(&names[0]), Input::Record(&names[2])];
+    let mut charts = pressed();
+    charts.set(0, Input::List(&all));
+    let point = middle(chip(&charts, 1));
+    charts.down(point);
+    charts.set(0, Input::List(&remaining));
+    charts.set(0, Input::List(&all));
+    if hold_until_due {
+        charts.wait(0.4);
+    }
+    charts.up(point);
+    let calls = charts.calls();
+    assert!(calls.is_empty(), "restored series, hold={hold_until_due}: {calls:?}");
+    charts.click(point);
+    assert_eq!(charts.calls(), ["shown [joined, muted]"]);
+}
+
+#[test]
+fn a_series_that_disappears_and_returns_cannot_take_an_old_click() {
+    restored_series(false);
+}
+
+#[test]
+fn a_series_that_disappears_and_returns_cannot_take_an_old_hold() {
+    restored_series(true);
+}
