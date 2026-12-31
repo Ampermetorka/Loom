@@ -6,5 +6,6 @@ publish = false
 
 [dev-dependencies]
 tar = { version = "0.4", default-features = false }
+unicode-segmentation = "1"
 
 [workspace]
