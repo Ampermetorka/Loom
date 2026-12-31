@@ -1837,6 +1837,19 @@ struct Word<'a> {
 
 impl<'a> Edits<'a> {
     fn new(source: &str, units: &'a Units, symbols: &Symbols, prefix: &Range<usize>) -> Self {
+        if prefix.end < units.len()
+            && (units.is_name(prefix.end) || units.is(prefix.end, '.'))
+            && matches!(context(units, prefix.end), Context::Text(_))
+        {
+            let mut end = units.name_end(prefix.end);
+            while units.is(end, '.') {
+                end = units.name_end(end + 1);
+            }
+            return Self {
+                prefix: prefix.start..end,
+                word: None,
+            };
+        }
         let word = || {
             let cursor = prefix.end;
             let opens = |c: &char| units.is(cursor - 1, *c);

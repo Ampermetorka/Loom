@@ -747,3 +747,18 @@ fn accepting_a_function_before_an_if_block_adds_arguments() {
         "state list = []\nVStack { if isEmpty() { Text(\"none\") } }"
     );
 }
+
+#[test]
+fn accepting_a_quoted_choice_replaces_the_rest_of_the_value() {
+    for marked in [
+        r#"Text("a").textAlign("cen|ter")"#,
+        r#"Text("a").textAlign("|leading")"#,
+        r#"Text("a").textAlign("ce|")"#,
+    ] {
+        assert_eq!(
+            accept("center", marked),
+            r#"Text("a").textAlign("center")"#,
+            "{marked}"
+        );
+    }
+}
