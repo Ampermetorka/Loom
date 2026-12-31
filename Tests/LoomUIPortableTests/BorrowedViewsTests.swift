@@ -68,6 +68,15 @@ final class BorrowedViewsTests: XCTestCase {
         }
     }
 
+    func testAViewStaysAboveItsOtherSiblingsWhenItsNeighbourIsGone() throws {
+        var borrowed = Borrowed()
+        borrow(c, &borrowed)
+        borrow(b, &borrowed)
+        XCTAssertTrue(borrowed.release(b))
+        try giveBack(c, &borrowed)
+        XCTAssertEqual(order, "ac")
+    }
+
     func testAViewFromAnotherHomeIsNotASibling() throws {
         let other = View("other")
         other.children = [View("d")]
@@ -94,12 +103,15 @@ final class BorrowedViewsTests: XCTestCase {
         guard case .bottom? = borrowed.giveBack(a, siblings: \.children)?.place else { return XCTFail("a closed window cannot take the view") }
     }
 
-    func testAReturnedViewIsForgottenAndASecondLoanKeepsTheFirstPlace() throws {
+    func testAReleasedViewIsForgottenAndASecondLoanKeepsTheFirstPlace() throws {
         var borrowed = Borrowed()
         borrow(b, &borrowed)
         borrowed.borrow(b, frame: .zero, home: nil, siblings: [], window: nil)
         try giveBack(b, &borrowed)
         XCTAssertEqual(order, "abc")
+        borrow(b, &borrowed)
+        XCTAssertTrue(borrowed.release(b))
+        XCTAssertFalse(borrowed.release(b))
         XCTAssertTrue(borrowed.lastFirst.isEmpty)
     }
 }
