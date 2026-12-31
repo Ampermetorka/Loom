@@ -1125,6 +1125,22 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_of_only_line_breaks_does_not_split_a_search_query() {
+        for system in [System::Linux, System::Windows] {
+            let mut field = Typing::new(InstanceId(1), "telegram", false, 0, system);
+            field.is_search = true;
+            let drop = |text| Typed::Land { point: Point::default(), offset: Some(4), text };
+            for text in ["\n", "\r\n", "\n\n"] {
+                let result = field.apply(&AsciiCharacters, &Rows::default(), system, drop(text)).unwrap();
+                assert_eq!(field.editor.edit.text(), "telegram");
+                assert!(!result.handled);
+            }
+            field.apply(&AsciiCharacters, &Rows::default(), system, drop("a\r\nb")).unwrap();
+            assert_eq!(field.editor.edit.text(), "telea bgram");
+        }
+    }
+
+    #[test]
     fn dragging_the_selection_moves_the_text_once_and_can_be_undone() {
         use super::Press;
         for system in [System::Linux, System::Windows] {
