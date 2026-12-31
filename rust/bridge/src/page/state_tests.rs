@@ -1873,7 +1873,6 @@ fn a_hosted_list_requests_more_when_loading_ends_without_a_scroll() {
 }
 
 #[test]
-#[cfg(target_vendor = "apple")]
 fn the_direct_mac_host_paints_the_bound_search_in_place_of_the_hint() {
     for query in ["", "language"] {
         let page = PointerPage::at_size(&format!(r#"
@@ -1883,6 +1882,10 @@ fn the_direct_mac_host_paints_the_bound_search_in_place_of_the_hint() {
         let handle = crate::find::<super::PageHandle>(page.0).unwrap();
         let at = handle.lock().unwrap().as_mut().unwrap().page.named_instance("target").unwrap();
         let parts = crate::mac_display::shown(page.0, 2., at);
+        if !cfg!(target_vendor = "apple") {
+            assert!(parts.is_empty());
+            continue;
+        }
         assert!(!parts.iter().any(|node| node.kind == 13));
         let mut nodes = parts;
         let mut labels = Vec::new();
