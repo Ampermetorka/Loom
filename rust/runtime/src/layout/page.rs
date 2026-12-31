@@ -14,7 +14,7 @@ use crate::hashing::{Map, WordHasher};
 use crate::display::{
     View,
     Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
-    MotionLimits, Movers, Paint, Pose, Reach, Rgba, Scene, Theme,
+    MotionLimits, Movers, Paint, Paints, Pose, Reach, Rgba, Scene, Theme,
 };
 use crate::controls::{Point, code_entry::TypedCode, field_drag::FieldHold, field_style::FieldHost};
 use crate::identity::InstanceId;
@@ -491,7 +491,7 @@ pub struct PageLayout {
     pub(super) laid: Option<LayoutKey>,
     pub(super) scratch: ScrollScratch,
     serial: u64,
-    pub(crate) paints: Vec<Paint>,
+    pub(crate) paints: Paints,
     pub(crate) raised: usize,
     blend_paths: Option<std::sync::Arc<[crate::document::BlendPath]>>,
     pub(crate) lists_children: bool,
@@ -600,7 +600,7 @@ static PAGES: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 struct RowLayoutBuffers {
     bound: Vec<Bound>,
-    paints: Vec<Paint>,
+    paints: Paints,
     nodes: Vec<super::tree::Node>,
     elements: Vec<u32>,
     heights: Vec<f64>,
@@ -658,11 +658,12 @@ impl PageLayout {
             buffers.facts = cleared(&mut learned.facts.keys);
         }
         buffers.nodes = cleared(&mut tree.nodes);
-        buffers.paints = cleared(&mut self.paints);
+        self.paints.clear();
+        buffers.paints = std::mem::take(&mut self.paints);
         buffers.bound = cleared(&mut self.bound);
         let bytes = buffers.nodes.capacity() * size_of::<super::tree::Node>()
             + buffers.bound.capacity() * size_of::<Bound>()
-            + buffers.paints.capacity() * size_of::<Paint>()
+            + buffers.paints.capacity_bytes()
             + buffers.elements.capacity() * size_of::<u32>()
             + (buffers.offsets.capacity() + buffers.heights.capacity() + buffers.keys.capacity() + buffers.facts.capacity()) * 8;
         if bytes <= 512 * 1024 {
@@ -727,7 +728,7 @@ impl Default for PageLayout {
             laid: None,
             scratch: ScrollScratch::default(),
             serial: PAGES.fetch_add(1, Ordering::Relaxed),
-            paints: Vec::new(),
+            paints: Paints::default(),
             raised: 0,
             blend_paths: None,
             lists_children: true,
@@ -2884,14 +2885,14 @@ impl PageLayout {
             self.record(e, owns);
         }
         let tree = &self.layout.tree;
-        let paint = &mut self.paints[e as usize];
+        let paint = &self.paints[e as usize];
         let was_reached = tree.n(e).has(bit::REACHED);
         let repaints = !self.reaches.is_empty() && *paint != next.paint;
         let clips = paint.clips != next.paint.clips;
         let lifts = paint.depth != next.paint.depth;
         self.raised += usize::from(next.paint.depth != 0.0);
         self.raised -= usize::from(paint.depth != 0.0);
-        *paint = next.paint;
+        self.paints.set(e as usize, next.paint);
         let mut next_pose = next.pose;
         let mut pose_still = next.pose_still;
         if side & side::REFRESHED != 0 {

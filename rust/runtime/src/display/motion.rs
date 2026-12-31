@@ -2742,7 +2742,7 @@ fn placed_sides_of(tree: &Tree, poses: &Map<u32, super::paint::Pose>, e: u32, [t
 
 fn traits_of<'a>(
     tree: &Tree,
-    paints: &[super::paint::Paint],
+    paints: &super::paint::Paints,
     poses: &Map<u32, super::paint::Pose>,
     pictures: usize,
     e: u32,
@@ -2784,7 +2784,7 @@ fn traits_of<'a>(
     }
 }
 
-fn in_mask_of(tree: &Tree, paints: &[super::paint::Paint], mut e: u32) -> bool {
+fn in_mask_of(tree: &Tree, paints: &super::paint::Paints, mut e: u32) -> bool {
     while e != NIL {
         if paints[e as usize].masks {
             return true;

@@ -47,30 +47,141 @@ pub struct Paint {
     pub is_disabled: bool,
 }
 
+impl Paint {
+    const DEFAULT: Self = Self {
+        radius: 0.0,
+        border: 0.0,
+        opacity: 1.0,
+        depth: 0.0,
+        background: Ink::NONE,
+        foreground: Ink::NONE,
+        tint: Ink::NONE,
+        border_ink: Ink::NONE,
+        vector: NONE,
+        align: Align::Start,
+        clips: false,
+        corners: false,
+        natural: false,
+        insets: false,
+        masks: false,
+        has_state: false,
+        groups_transform: false,
+        separate_plane: false,
+        is_disabled: false,
+    };
+}
+
 impl Default for Paint {
     fn default() -> Self {
-        Self {
-            radius: 0.0,
-            border: 0.0,
-            opacity: 1.0,
-            depth: 0.0,
-            background: Ink::NONE,
-            foreground: Ink::NONE,
-            tint: Ink::NONE,
-            border_ink: Ink::NONE,
-            vector: NONE,
-            align: Align::Start,
-            clips: false,
-            corners: false,
-            natural: false,
-            insets: false,
-            masks: false,
-            has_state: false,
-            groups_transform: false,
-            separate_plane: false,
-            is_disabled: false,
+        Self::DEFAULT
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Paints {
+    slots: Vec<u32>,
+    custom: Vec<(Paint, u32)>,
+}
+
+impl Paints {
+    pub(crate) fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub(crate) fn reserve_exact(&mut self, additional: usize) {
+        self.slots.reserve_exact(additional);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.slots.capacity()
+    }
+
+    pub(crate) fn capacity_bytes(&self) -> usize {
+        self.slots.capacity() * size_of::<u32>() + self.custom.capacity() * size_of::<(Paint, u32)>()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.slots.clear();
+        self.custom.clear();
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<&Paint> {
+        let &slot = self.slots.get(index)?;
+        Some(if slot == NONE { &Paint::DEFAULT } else { &self.custom[slot as usize].0 })
+    }
+
+    pub(crate) fn push(&mut self, paint: Paint) {
+        self.slots.push(NONE);
+        self.set(self.slots.len() - 1, paint);
+    }
+
+    pub(crate) fn set(&mut self, index: usize, paint: Paint) {
+        let slot = self.slots[index];
+        if paint == Paint::DEFAULT && paint.radius.to_bits() | paint.border.to_bits() | paint.depth.to_bits() == 0 {
+            if slot != NONE {
+                self.custom.swap_remove(slot as usize);
+                if let Some(&(_, moved)) = self.custom.get(slot as usize) {
+                    self.slots[moved as usize] = slot;
+                }
+                self.slots[index] = NONE;
+            }
+        } else if slot == NONE {
+            self.slots[index] = self.custom.len() as u32;
+            self.custom.push((paint, index as u32));
+        } else {
+            self.custom[slot as usize].0 = paint;
         }
     }
+}
+
+impl std::ops::Index<usize> for Paints {
+    type Output = Paint;
+
+    fn index(&self, index: usize) -> &Paint {
+        self.get(index).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::IndexMut<usize> for Paints {
+    fn index_mut(&mut self, index: usize) -> &mut Paint {
+        if self.slots[index] == NONE {
+            self.slots[index] = self.custom.len() as u32;
+            self.custom.push((Paint::DEFAULT, index as u32));
+        }
+        &mut self.custom[self.slots[index] as usize].0
+    }
+}
+
+#[test]
+fn default_paints_share_storage_while_custom_paints_move_and_change() {
+    let mut paints = Paints::default();
+    paints.reserve_exact(1024);
+    for _ in 0..1024 {
+        paints.push(Paint::default());
+    }
+    assert_eq!(paints.custom.capacity(), 0);
+    assert!(paints.get(1024).is_none());
+    let masked = Paint { masks: true, ..Paint::default() };
+    let faded = Paint { opacity: 0.5, ..Paint::default() };
+    paints.set(18, masked);
+    paints.set(777, faded);
+    paints.set(18, Paint::default());
+    assert_eq!(paints[777], faded);
+    paints.set(777, masked);
+    assert_eq!(paints[18], Paint::default());
+    assert_eq!(paints[777], masked);
+    assert_eq!(paints.custom.len(), 1);
+    paints.set(777, Paint::default());
+    assert!(paints.custom.is_empty());
+    paints.set(18, Paint { depth: -0.0, ..Paint::default() });
+    assert!(paints[18].depth.is_sign_negative());
+    paints.clear();
+    paints.push(faded);
+    assert_eq!(paints[0], faded);
+    assert_eq!(paints.custom.len(), 1);
+    assert!(paints.get(18).is_none());
 }
 
 pub(crate) mod key {
