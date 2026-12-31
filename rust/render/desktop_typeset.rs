@@ -185,10 +185,7 @@ fn lay<'a>(
     let inset = if parts.is_empty() { desktop_rows::Inset::First(indent.width()) } else { desktop_rows::Inset::Quotes(quotes) };
     let room = desktop_rows::Room { width, inset, limit, cut };
     let reach = desktop_rows::reach(cache, text, &laid, room)?;
-    answer.width = match &laid.quotes {
-        Some(quotes) => quotes.size.width,
-        None => reach.width,
-    };
+    answer.width = reach.width;
     answer.ellipsis = reach.ellipsis.unwrap_or(u32::MAX);
     answer.height = laid.quotes.as_ref().map_or(answer.advance * count.max(1) as f64, |quotes| quotes.size.height);
     if let Some(quotes) = &laid.quotes {

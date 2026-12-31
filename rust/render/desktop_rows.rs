@@ -1323,10 +1323,10 @@ pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: R
             lines.push((start, index(next_start), inset));
         }
     }
-    let mut size = size.ceil();
+    let mut size = laid.quotes.as_ref().map_or(size.ceil(), |quotes| quotes.size.width);
     let widest = if text.contains('\t') || room.width >= f64::MAX { size } else { room.width };
     let least = |width: f64| width.clamp(f64::from_bits(1), f64::MAX);
-    if size > 0. && laid.quotes.is_none() {
+    if size > 0. {
         let mut wider = Vec::new();
         for &(start, end, inset) in &lines {
             let kept = line_fit::widths(&cs, start, &[end as isize], least(break_width.min(f64::MAX) - inset));
