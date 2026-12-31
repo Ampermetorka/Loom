@@ -1,6 +1,6 @@
 use super::effects::Fields;
 use super::motion::FRAME;
-use super::scene::{Effect, Pen, SceneGradient, Shell, Step, axial};
+use super::scene::{Effect, GradientShape, Pen, Playing, SceneGradient, Shell, Step, axial};
 use super::theme::{Ink, Rgba, Theme};
 use crate::model::{Frame, TableRange, Value};
 use crate::values::Result;
@@ -21,6 +21,20 @@ pub struct Shimmer {
     duration: f64,
     is_static: bool,
     vertical: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ShimmerLoop {
+    shimmer: Shimmer,
+    shell: Shell,
+    now: f64,
+    colors: [Rgba; 3],
+}
+
+struct Band {
+    from: [f64; 2],
+    to: [f64; 2],
+    clip: Option<Frame>,
 }
 
 enum Moment {
@@ -143,73 +157,101 @@ impl Shimmer {
 
     fn band(&self, theme: &Theme, shell: Shell, time: Option<f64>, moving: bool, pen: &mut Pen<'_>) {
         let shell = if self.outside.is_some() { Shell { radii: [0.0; 4], ..shell } } else { shell };
-        let [base, shine, fill] = [self.base, self.shine, self.fill].map(|ink| theme.color(ink, "clear"));
+        let colors = [self.base, self.shine, self.fill].map(|ink| theme.color(ink, "clear"));
+        let [base, shine, fill] = colors;
         if base[3] > 0.0 {
             pen.put(Step::Fill { shell, color: base });
         }
-        let bounds = shell.frame;
-        let size = [bounds.width, bounds.height];
+        let size = [shell.frame.width, shell.frame.height];
         let visible_sweep = shine[3] > 0.0 || (fill[3] > 0.0 && (fill != base || base[3] < 1.0));
         if !visible_sweep || !self.reaches_band(size) {
             return;
         }
-        let Some(moment) = time.map(|time| self.moment(size, time)) else { return };
-        let light = [(0.0, clear(shine)), (0.5, shine), (1.0, clear(shine))];
+        let Some(now) = time else { return };
         if pen.scene().native_loops {
             if base[3] <= 0.0 {
                 let to = if self.vertical { [0.0, self.band] } else { [self.band, 0.0] };
-                shade(pen, shell, [0.0; 2], to, &light);
+                shade(pen, shell, [0.0; 2], to, &light(shine));
             }
             return;
         }
-        let (way, until_next) = match moment {
-            Moment::Resting(seconds) => {
-                if moving {
-                    pen.again(seconds);
-                }
-                return;
+        let playing = ShimmerLoop { shimmer: *self, shell, now, colors };
+        let (band, wait) = playing.band(0.0);
+        let first = pen.reached();
+        if let Some(Band { from, to, clip }) = band {
+            let above = pen.level();
+            if let Some(frame) = clip {
+                pen.open(Effect::Clip(Shell { frame, radii: [0.0; 4], smooth: false }));
             }
-            Moment::Moving { way, until_next } => (way, until_next),
-        };
-        let area = self.area.unwrap_or(size);
-        let [mut x, mut y] = self.origin.map(|at| -at);
-        let (width, height) = if self.vertical {
-            y += way - self.band;
-            (area[0], self.band)
-        } else {
-            x += way - self.band;
-            (self.band, area[1])
-        };
-        if !(x + width > 0.0 && x < size[0] && y + height > 0.0 && y < size[1]) {
-            let passed = if self.vertical { y >= size[1] } else { x >= size[0] };
-            if moving {
-                pen.again(if passed { until_next } else { FRAME });
-            }
-            return;
+            playing.lights(|stops| shade(pen, shell, from, to, stops));
+            pen.close(above);
         }
         if moving {
-            pen.again(FRAME);
+            pen.plays(first, (None, [shell.frame.x, shell.frame.y]), Playing::Shimmer(playing), wait);
         }
-        let lit = if self.vertical { [x, 0.0, x + width, size[1]] } else { [0.0, y, size[0], y + height] };
-        let above = pen.level();
-        if lit[0] > 0.0 || lit[1] > 0.0 || lit[2] < size[0] || lit[3] < size[1] {
-            let (left, top) = (lit[0].max(0.0), lit[1].max(0.0));
-            let frame = Frame {
-                x: bounds.x + left,
-                y: bounds.y + top,
-                width: lit[2].min(size[0]) - left,
-                height: lit[3].min(size[1]) - top,
-            };
-            pen.open(Effect::Clip(Shell { frame, radii: [0.0; 4], smooth: false }));
-        }
-        let to = if self.vertical { [x, y + height] } else { [x + width, y] };
-        if fill[3] > 0.0 && (fill != base || base[3] < 1.0) {
-            let stops = [(0.0, clear(fill)), (0.0, fill), (1.0, fill), (1.0, clear(fill))];
-            shade(pen, shell, [x, y], to, &stops);
-        }
-        shade(pen, shell, [x, y], to, &light);
-        pen.close(above);
     }
+}
+
+impl ShimmerLoop {
+    pub fn shell(&self) -> Shell {
+        self.shell
+    }
+
+    fn band(&self, elapsed: f64) -> (Option<Band>, f64) {
+        let (Self { shimmer, shell: Shell { frame, .. }, now, .. }, size) = (self, [self.shell.frame.width, self.shell.frame.height]);
+        let (way, until_next) = match shimmer.moment(size, now + elapsed) {
+            Moment::Resting(wait) => return (None, wait),
+            Moment::Moving { way, until_next } => (way, until_next),
+        };
+        let area = shimmer.area.unwrap_or(size);
+        let [mut x, mut y] = shimmer.origin.map(|at| -at);
+        let (width, height) = if shimmer.vertical {
+            y += way - shimmer.band;
+            (area[0], shimmer.band)
+        } else {
+            x += way - shimmer.band;
+            (shimmer.band, area[1])
+        };
+        if !(x + width > 0.0 && x < size[0] && y + height > 0.0 && y < size[1]) {
+            let passed = if shimmer.vertical { y >= size[1] } else { x >= size[0] };
+            return (None, if passed { until_next } else { FRAME });
+        }
+        let lit = if shimmer.vertical { [x, 0.0, x + width, size[1]] } else { [0.0, y, size[0], y + height] };
+        let (left, top) = (lit[0].max(0.0), lit[1].max(0.0));
+        let clip = (left > 0.0 || top > 0.0 || lit[2] < size[0] || lit[3] < size[1]).then(|| Frame {
+            x: frame.x + left,
+            y: frame.y + top,
+            width: lit[2].min(size[0]) - left,
+            height: lit[3].min(size[1]) - top,
+        });
+        let to = if shimmer.vertical { [x, y + height] } else { [x + width, y] };
+        (Some(Band { from: [x, y], to, clip }), FRAME)
+    }
+
+    fn lights(&self, mut shade: impl FnMut(&[(f64, Rgba)])) {
+        let [base, shine, fill] = self.colors;
+        if fill[3] > 0.0 && (fill != base || base[3] < 1.0) {
+            shade(&[(0.0, clear(fill)), (0.0, fill), (1.0, fill), (1.0, clear(fill))]);
+        }
+        shade(&light(shine));
+    }
+
+    pub fn sample(&self, elapsed: f64, mut draw: impl FnMut(Option<Frame>, f64, &[(f64, Rgba)])) -> f64 {
+        let (band, wait) = self.band(elapsed);
+        if let Some(Band { from, to, clip }) = band {
+            self.lights(|colors| {
+                let mut stops = colors.to_vec();
+                if let GradientShape::Linear { angle } = axial(from, to, [self.shell.frame.width, self.shell.frame.height], &mut stops, 0) {
+                    draw(clip, angle, &stops);
+                }
+            });
+        }
+        wait
+    }
+}
+
+fn light(shine: Rgba) -> [(f64, Rgba); 3] {
+    [(0.0, clear(shine)), (0.5, shine), (1.0, clear(shine))]
 }
 
 fn shade(pen: &mut Pen<'_>, shell: Shell, from: [f64; 2], to: [f64; 2], colors: &[(f64, Rgba)]) {
@@ -440,7 +482,7 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     off_cross.draw(&theme, shell, Some(1.2), true, &mut pen);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.next_wake(), None);
 
     let off_sweep = Shimmer {
         origin: [500.0, 0.0],
@@ -451,7 +493,7 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     off_sweep.draw(&theme, shell, Some(1.2), true, &mut pen);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.next_wake(), None);
 
     let off_sweep_right = Shimmer {
         origin: [-200.0, 0.0],
@@ -462,7 +504,7 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     off_sweep_right.draw(&theme, shell, Some(1.2), true, &mut pen);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.next_wake(), None);
 
     let clear_shine = Shimmer {
         base: clear_ink,
@@ -475,7 +517,7 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     clear_shine.draw(&theme, shell, Some(1.2), true, &mut pen);
-    assert_eq!(scene.wake, None);
+    assert_eq!(scene.next_wake(), None);
 
     let visible = Shimmer {
         area: Some([100.0, 50.0]),
@@ -485,7 +527,7 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     visible.draw(&theme, shell, Some(1.2), true, &mut pen);
-    assert_eq!(scene.wake, Some(FRAME));
+    assert_eq!(scene.next_wake(), Some(FRAME));
 
     let wide = Shimmer {
         area: Some([660.0, 80.0]),
@@ -497,5 +539,61 @@ fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     let mut scene = Scene::default();
     let mut pen = scene.pen(0, 0);
     wide.draw(&theme, shell, Some(2.0), true, &mut pen);
-    assert!(scene.wake.is_some_and(|w| (w - 1.0).abs() < 1e-6));
+    assert!(scene.next_wake().is_some_and(|w| (w - 1.0).abs() < 1e-6));
+}
+
+#[test]
+fn a_playing_shimmer_shows_what_a_page_drawn_at_that_moment_shows() {
+    use super::scene::Scene;
+
+    let mut theme = Theme::standard(false);
+    let (base, shine) = (theme.ink("#dddddd", false), theme.ink("#ffffff", false));
+    let clear_ink = theme.ink("clear", false);
+    let frame = Frame { x: 30., y: 12., width: 300., height: 100. };
+    let shell = Shell { frame, radii: [8.; 4], smooth: false };
+    let plain = Shimmer {
+        base, shine, fill: base, outside: None, area: None, origin: [0.; 2],
+        band: 320., duration: 1.5, is_static: false, vertical: false,
+    };
+    let row = Shimmer { area: Some([660., 80.]), origin: [220., 10.], band: 180., ..plain };
+    let two = Shimmer { base: clear_ink, fill: shine, band: 40., ..row };
+    let shown = |scene: &Scene| {
+        let mut clip = None;
+        let mut shades = Vec::new();
+        for command in &scene.commands {
+            match command.step {
+                Step::Group { effect: Effect::Clip(shell), .. } => clip = Some(shell.frame),
+                Step::Shade { gradient, .. } => {
+                    let gradient = scene.gradients[gradient as usize];
+                    let GradientShape::Linear { angle } = gradient.shape else { panic!() };
+                    shades.push((clip, angle, gradient.stops.slice(&scene.stops).unwrap().to_vec()));
+                }
+                _ => {}
+            }
+        }
+        shades
+    };
+    let (mut moving, mut resting) = (0, 0);
+    for shimmer in [plain, row, two].into_iter().flat_map(|one| [one, Shimmer { vertical: true, ..one }]) {
+        let draw = |time| {
+            let mut scene = Scene::default();
+            shimmer.draw(&theme, shell, Some(time), true, &mut scene.pen(0, 0));
+            scene
+        };
+        let page = draw(7.25);
+        assert_eq!(page.wake, None);
+        let (at, (end, _, playing)) = (0..page.commands.len()).find_map(|at| Some((at, page.playing_at(at)?))).unwrap();
+        let Playing::Shimmer(playing) = playing else { panic!() };
+        assert_eq!((at, end), (usize::from(shimmer.base == base), page.commands.len()));
+        for step in 0..200 {
+            let elapsed = f64::from(step) / 64.;
+            let mut shades = Vec::new();
+            let wait = playing.sample(elapsed, |clip, angle, stops| shades.push((clip, angle, stops.to_vec())));
+            let page = draw(7.25 + elapsed);
+            assert_eq!(shades, shown(&page));
+            assert_eq!(page.next_wake(), Some(wait));
+            if shades.is_empty() { resting += 1 } else { moving += 1 }
+        }
+    }
+    assert!(moving > 300 && resting > 100, "{moving} {resting}");
 }

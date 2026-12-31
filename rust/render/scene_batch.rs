@@ -115,30 +115,40 @@ mod scroll_edge;
 pub(super) use scroll_edge::Bending;
 
 pub(in super::super) struct ParticleStep {
-    particles: std::sync::Arc<drawing::ParticleLoop>,
+    playing: drawing::Playing,
     start: f64,
     canvas: Canvas,
     asset: Option<ImageAsset>,
+    between: bool,
 }
 
 impl ParticleStep {
     pub(in super::super) fn bounds(&self) -> gpui::Bounds<gpui::Pixels> {
         let image = self.asset.as_ref().map(|asset| [asset.size.width, asset.size.height]);
-        let [x, y, w, h] = placement(self.canvas.t.bounds(self.particles.bounds(image)));
+        let area = match &self.playing {
+            drawing::Playing::Particles(particles) => particles.bounds(image),
+            drawing::Playing::Shimmer(shimmer) => shimmer.shell().frame,
+        };
+        let [x, y, w, h] = placement(self.canvas.t.bounds(area));
         host::rect(x, y, w, h)
     }
 
     pub(in super::super) fn fixed_image(&self) -> bool {
-        self.asset.is_some() && self.particles.constant_tint()
+        self.asset.is_some() && matches!(&self.playing, drawing::Playing::Particles(particles) if particles.constant_tint())
+    }
+
+    #[cfg(target_os = "android")]
+    pub(in super::super) fn rests_with_particles(&self) -> bool {
+        matches!(self.playing, drawing::Playing::Particles(_))
     }
 
     pub(in super::super) fn paint(&self, time: f64, by: gpui::Point<gpui::Pixels>, image: &crate::desktop::media::Draw, window: &mut gpui::Window) {
-        let Some(asset) = &self.asset else { return };
+        let (Some(asset), drawing::Playing::Particles(particles)) = (&self.asset, &self.playing) else { return };
         let mut t = self.canvas.t;
         t.tx += f64::from(by.x);
         t.ty += f64::from(by.y);
         let mut count = 0;
-        self.particles.sample(time - self.start, |[x, y], scale, _, _, color| {
+        particles.sample(time - self.start, |[x, y], scale, _, _, color| {
             let (width, height) = (asset.size.width * scale, asset.size.height * scale);
             let frame = Frame { x: x - width / 2., y: y - height / 2., width, height };
             let [x, y, w, h] = placement(t.bounds(frame));
@@ -155,10 +165,28 @@ impl ParticleStep {
         canvas.t.tx += f64::from(by.x);
         canvas.t.ty += f64::from(by.y);
         let mut batch = Batch::new(DisplayList::default(), false);
+        let particles = match &self.playing {
+            drawing::Playing::Particles(particles) => particles,
+            drawing::Playing::Shimmer(shimmer) => return self.shine(shimmer, &mut batch, canvas, time).unwrap_or(-1.),
+        };
         let picture = self.asset.as_ref().map(|asset| (asset, asset.size));
-        self.particles.sample(time - self.start, |spot, scale, side, tint, color| {
+        particles.sample(time - self.start, |spot, scale, side, tint, color| {
             Painter::spark(&mut batch, canvas, picture, spot, scale, side, tint, color).is_ok()
         }).unwrap_or(-1.)
+    }
+
+    fn shine(&self, shimmer: &drawing::ShimmerLoop, batch: &mut Batch<'_>, canvas: Canvas, time: f64) -> Result<f64, Error> {
+        let mut drawn = Ok(());
+        let wait = shimmer.sample(time - self.start, |clip, angle, colors| {
+            let stops: Vec<_> = colors.iter().map(|&(at, color)| ColorStop { at: at as f32, color: packed(color, canvas.alpha) }).collect();
+            let shade = |batch: &mut Batch<'_>| linear(batch, canvas, shape(shimmer.shell()), angle, &stops, self.between);
+            let shown = match clip {
+                Some(frame) => clipped(batch, canvas, BoxShape { frame, ..Default::default() }, shade),
+                None => shade(batch),
+            };
+            drawn = drawn.and(shown);
+        });
+        drawn.map(|()| wait)
     }
 }
 
@@ -519,6 +547,21 @@ fn list(
     let exact = (canvas.t != Affine::IDENTITY || list.quads.iter().any(|q| q.shape.needs_contour()))
         .then_some(canvas.t);
     runtime_batch::drawing(batch, list, opacity, exact)
+}
+
+fn linear(batch: &mut Batch<'_>, canvas: Canvas, shape: BoxShape, angle: f64, stops: &[ColorStop], between: bool) -> Result<(), Error> {
+    let range = TableRange { start: 0, count: stops.len() as u32 };
+    let quad = Quad { shape, gradient: Some(Gradient { angle: angle as f32, stops: range }), ..Default::default() };
+    if between {
+        super::transform::contour(quad, 0., canvas.t);
+        host::loom_gradient(angle as f32);
+        for stop in stops {
+            host::loom_gradient_stop(stop.at, stop.color);
+        }
+        host::loom_path_fill(0, false);
+        return Ok(());
+    }
+    list(batch, canvas, DisplayList { commands: &[Draw::Quad(0)], quads: &[quad], stops, ..Default::default() }, 1.)
 }
 
 fn fill(batch: &mut Batch<'_>, canvas: Canvas, shape: BoxShape, color: Rgba) -> Result<(), Error> {
@@ -1037,28 +1080,40 @@ impl Painter<'_> {
                 }
             }
             let step = command.step;
-            if matches!(step, Step::Spark { .. } | Step::Fill { .. })
-                && let Some((end, start, particles)) = scene.particles_at(at)
+            if matches!(step, Step::Spark { .. } | Step::Fill { .. } | Step::Shade { .. } | Step::Group { effect: Effect::Clip(_), .. })
+                && let Some((end, start, playing)) = scene.playing_at(at)
             {
                 let separate = end <= range_end && canvas.alpha == 1. && !canvas.mixing && canvas.t.straight()
-                    && (batch.depth == 0 || !batch.keeps_wholes) && batch.blend.is_none();
+                    && (batch.depth == 0 || !batch.keeps_wholes || matches!(playing, drawing::Playing::Shimmer(shimmer) if {
+                        let shape = BoxShape { frame: canvas.t.bounds(shimmer.shell().frame), ..Default::default() };
+                        let area = RoundedRect::pixels(shape, stage(|s| f64::from(s.scale))).rect;
+                        batch.clips[..batch.depth].iter().all(|clip| !clip.reaches(area) || clip.holds(area))
+                    })) && batch.blend.is_none()
+                    && self.mixed_fill.as_ref().is_none_or(|(own, _)| *own != command.element);
                 if let Some((first, clip)) = stage(|s| {
                     #[cfg(test)]
                     if host::cycle::REFUSES.get() { return None; }
                     (separate && s.can_play()).then_some((s.frame.items.len(), *s.clips.last()?))
                 }) {
                     batch.spend(end - at - 1)?;
-                    for i in at..end {
-                        self.step(batch, i, scene.commands[i].step, canvas)?;
-                    }
                     let asset = match step {
                         Step::Spark { art: Some(id), .. } => self.frame.resources.particle_art(id).cloned(),
                         _ => None,
                     };
-                    let draw = ParticleStep { particles: particles.clone(), start, canvas, asset };
+                    let between = matches!(playing, drawing::Playing::Shimmer(shimmer) if self.between(command.element, shimmer.shell().frame, canvas));
+                    let draw = ParticleStep { playing: playing.clone(), start, canvas, asset, between };
+                    let wait = match playing {
+                        drawing::Playing::Particles(particles) => {
+                            for i in at..end {
+                                self.step(batch, i, scene.commands[i].step, canvas)?;
+                            }
+                            particles.wait
+                        }
+                        drawing::Playing::Shimmer(shimmer) => draw.shine(shimmer, batch, canvas, start)?,
+                    };
                     stage(|s| {
                         let draw = host::part::Draw::Particles(std::rc::Rc::new(draw), Default::default());
-                        s.add_part(draw, clip, first..s.frame.items.len(), particles.wait);
+                        s.add_part(draw, clip, first..s.frame.items.len(), wait);
                     });
                     at = end;
                     continue;
@@ -3473,36 +3528,7 @@ impl Painter<'_> {
             radius,
         };
         let picture = match gradient.shape {
-            GradientShape::Linear { angle } => {
-                let quad = Quad {
-                    shape,
-                    gradient: Some(Gradient {
-                        angle: angle as f32,
-                        stops: range,
-                    }),
-                    ..Default::default()
-                };
-                if between {
-                    super::transform::contour(quad, 0., canvas.t);
-                    host::loom_gradient(angle as f32);
-                    for stop in &stops {
-                        host::loom_gradient_stop(stop.at, stop.color);
-                    }
-                    host::loom_path_fill(0, false);
-                    return Ok(());
-                }
-                return list(
-                    batch,
-                    canvas,
-                    DisplayList {
-                        commands: &[Draw::Quad(0)],
-                        quads: &[quad],
-                        stops: &stops,
-                        ..Default::default()
-                    },
-                    1.,
-                );
-            }
+            GradientShape::Linear { angle } => return linear(batch, canvas, shape, angle, &stops, between),
             GradientShape::Radial { center, radius } => {
                 if radius.iter().any(|r| *r <= 0.) {
                     return Ok(());

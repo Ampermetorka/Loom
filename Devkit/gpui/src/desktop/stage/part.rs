@@ -544,7 +544,7 @@ impl Part {
         if self.is_particle() {
             if !crate::desktop::surface::visible() { return true; }
             #[cfg(target_os = "android")]
-            if gpui_platform::pause_particles() { return true; }
+            if gpui_platform::pause_particles() && matches!(&self.draw, Draw::Particles(step, _) if step.rests_with_particles()) { return true; }
         }
         false
     }

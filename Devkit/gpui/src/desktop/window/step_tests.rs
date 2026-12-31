@@ -4924,6 +4924,80 @@ fn moving_word_dust_leaves_the_media_deadline_and_sleeps_when_hidden() {
     }
 }
 
+const SHIMMERS: [&str; 5] = [
+    r##"Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"], band: 40).frame(width: 90, height: 40)"##,
+    r##"VStack(spacing: 6) {
+        Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ffffff"], within: [90, 46], band: 60).frame(width: 90, height: 20).cornerRadius(6)
+        Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ffffff"], within: [90, 46], at: [10, 26], band: 60).frame(width: 60, height: 20).cornerRadius(6)
+    }"##,
+    r##"Rect().gradient(type: "shimmer", colors: ["#00000000", "#ffffff", "#3390ec"], vertical: true, static: true).frame(width: 70, height: 50)"##,
+    r##"ZStack {
+        Rect().fill("#20a040").frame(width: 90, height: 40)
+        Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"], band: 40).frame(width: 80, height: 30).blend("multiply")
+    }"##,
+    r##"VStack(spacing: 0) {
+        for row in [1, 2] key row {
+            HStack(spacing: 6) {
+                Rect().cornerRadius(4).gradient(type: "shimmer", colors: ["#74839133", "#ff0000", "clear"], band: 40).frame(width: 24, height: 24)
+                Rect().cornerRadius(4).gradient(type: "shimmer", colors: ["#74839133", "#ff0000", "clear"], band: 40).frame(width: 40, height: 12)
+            }.padding(8).background("#ffffff").transition("|fade/1/linear")
+        }
+    }.cornerRadius(12).clip()"##,
+];
+
+#[test]
+fn a_shimmer_moves_without_the_page_and_matches_full_frames() {
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for document in SHIMMERS {
+        for scale in [1., 2.] {
+            for opacity in [1., 0.5] {
+                let page = Page { open: open_words, document, at: [7.5, 3., 1., opacity], ..PAGE };
+                let mut stand = PageStand::new(page, scale);
+                stand.0.pass(moment(1));
+                let before = (STAGED.get(), ADVANCED.get());
+                let steps = [2, 6, 11, 24, 39, 49, 80, 120];
+                let shown = steps.map(|step| {
+                    stand.0.pass(moment(step));
+                    stand.0.pixels()
+                });
+                assert!(shown.windows(2).any(|pair| pair[0] != pair[1]));
+                let is_mixed = document.contains("blend");
+                assert_eq!((STAGED.get(), ADVANCED.get()) == before, opacity == 1. && !is_mixed, "{document}");
+                drop(stand);
+                for (step, image) in steps.into_iter().zip(&shown) {
+                    assert!(page_without_turns(page, scale, moment(step)) == *image, "step {step}, scale {scale}, opacity {opacity}, {document}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shimmer_draws_nothing_while_it_rests_or_the_window_is_hidden() {
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let page = Page { open: open_words, document: SHIMMERS[2], ..PAGE };
+    let mut stand = PageStand::new(page, 2.);
+    let before = (STAGED.get(), stand.0.painted());
+    let mut waits = Vec::new();
+    for tick in 1..=270 {
+        emoji_tick(&mut stand, tick);
+        SHOWN.with_borrow(|shown| {
+            let scene = &shown.as_ref().unwrap().scene;
+            let next = || scene.next_turn().or(scene.next_look());
+            waits.push(next().unwrap() - (10. + f64::from(tick) / 90.));
+            surface::set_visible(false);
+            assert!(next().is_none());
+            surface::set_visible(true);
+        });
+    }
+    let presented = stand.0.painted().1 - before.1.1;
+    assert_eq!(STAGED.get(), before.0);
+    assert!(waits.iter().any(|wait| *wait > 0.9));
+    assert!((1..=60).contains(&presented), "{presented}");
+}
+
 #[test]
 fn a_fling_carries_hidden_words_and_their_clock_without_staging_the_page() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};

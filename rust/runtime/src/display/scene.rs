@@ -120,6 +120,12 @@ pub enum GradientShape {
     Conic { center: [f64; 2], angle: f64 },
 }
 
+#[derive(Clone)]
+pub enum Playing {
+    Particles(Arc<super::ParticleLoop>),
+    Shimmer(super::ShimmerLoop),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneGradient {
     pub shape: GradientShape,
@@ -423,7 +429,7 @@ pub struct Scene {
     picture_turns: Vec<(usize, PictureTurn)>,
     fade_turns: Vec<(usize, super::FadeTurn)>,
     scrollers: Vec<(usize, super::ScrollerFade)>,
-    particles: Vec<(usize, usize, Arc<super::ParticleLoop>)>,
+    playing: Vec<(usize, usize, Playing)>,
     composed: f64,
     pub(crate) clock: f64,
     pub(super) native_loops: bool,
@@ -958,10 +964,10 @@ impl Scene {
     }
 
     #[inline]
-    pub fn particles_at(&self, command: usize) -> Option<(usize, f64, &Arc<super::ParticleLoop>)> {
-        let index = self.particles.binary_search_by_key(&command, |known| known.0).ok()?;
-        let (_, end, particles) = &self.particles[index];
-        Some((*end, self.composed + self.clock, particles))
+    pub fn playing_at(&self, command: usize) -> Option<(usize, f64, &Playing)> {
+        let index = self.playing.binary_search_by_key(&command, |known| known.0).ok()?;
+        let (_, end, playing) = &self.playing[index];
+        Some((*end, self.composed + self.clock, playing))
     }
 
     pub fn arc_at(&self, command: usize) -> Option<super::Endless> {
@@ -976,7 +982,7 @@ impl Scene {
         let fins = self.fins.partition_point(|fins| (fins.first as usize) < first)..self.fins.len();
         let arcs = self.arcs.partition_point(|known| known.0 < first)..self.arcs.len();
         let scrollers = self.scrollers.partition_point(|known| known.0 < first)..self.scrollers.len();
-        let particles = self.particles.partition_point(|known| known.0 < first)..self.particles.len();
+        let playing = self.playing.partition_point(|known| known.0 < first)..self.playing.len();
         for copy in 1..copies.count {
             let opacity = copies.opacity(copy);
             if first == end || opacity <= 0. {
@@ -1008,9 +1014,9 @@ impl Scene {
                 let (command, fade) = self.scrollers[at];
                 self.scrollers.push((command + shift, fade));
             }
-            for at in particles.clone() {
-                let (start, end, flow) = &self.particles[at];
-                self.particles.push((start + shift, end + shift, flow.clone()));
+            for at in playing.clone() {
+                let (start, end, one) = &self.playing[at];
+                self.playing.push((start + shift, end + shift, one.clone()));
             }
             for at in arcs.clone() {
                 let (command, arc) = self.arcs[at];
@@ -1053,7 +1059,7 @@ impl Scene {
         self.picture_turns.clear();
         self.fade_turns.clear();
         self.scrollers.clear();
-        self.particles.clear();
+        self.playing.clear();
         self.commands.clear();
         self.pin_groups.clear();
         self.lifted = None;
@@ -1378,6 +1384,24 @@ impl Pen<'_> {
             self.turn_in(seconds);
             self.into.arcs.push((self.into.commands.len(), arc));
         }
+    }
+
+    pub(super) fn reached(&self) -> usize {
+        self.into.commands.len()
+    }
+
+    pub(super) fn plays(&mut self, first: usize, (art, spot): (Option<u32>, [f64; 2]), playing: Playing, seconds: f64) {
+        if self.unseen {
+            return;
+        }
+        if first == self.reached() {
+            self.put(Step::Spark { art, spot, scale: 0., side: 0., tint: None, color: [0.; 4] });
+        }
+        if first == self.reached() {
+            return self.again(seconds);
+        }
+        self.into.playing.push((first, self.reached(), playing));
+        self.turn_in(seconds);
     }
 
     fn turn_in(&mut self, seconds: f64) {
@@ -4278,17 +4302,12 @@ impl Traversal<'_> {
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip, base) {
                         let end = pen.into.commands.len();
                         if !pen.unseen && emitter.loops_separately() && (first < end || !self.native_loops && first < MAX_LAYERS) {
-                            if first == end {
-                                let art = emitter.art(0).map(|name| {
-                                    pen.into.arts.push(name.clone());
-                                    arts
-                                });
-                                pen.put(Step::Spark { art, spot: [frame.x, frame.y], scale: 0., side: 0., tint: None, color: [0.; 4] });
-                            }
-                            let end = pen.into.commands.len();
+                            let art = emitter.art(0).filter(|_| first == end).map(|name| {
+                                pen.into.arts.push(name.clone());
+                                arts
+                            });
                             let particles = super::ParticleLoop::new(flow, now, base, [frame.x, frame.y], wake);
-                            pen.into.particles.push((first, end, Arc::new(particles)));
-                            pen.turn_in(wake);
+                            pen.plays(first, (art, [frame.x, frame.y]), Playing::Particles(Arc::new(particles)), wake);
                         } else {
                             pen.again(wake);
                         }
