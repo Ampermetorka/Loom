@@ -101,7 +101,8 @@ fn open<T>(
         scenario.validate(&prepared.compiled, prepared.registry)?;
         let palette = theme
             .map(|value| theme::load(value, &mut scenario))
-            .transpose()?;
+            .transpose()?
+            .map(|(colors, _)| colors);
         let surface = Surface {
             scale,
             palette,
@@ -132,7 +133,7 @@ fn prepared<'a>(file: &Path, env: &'a Environment) -> Result<Prepared<'a>, Inspe
         .map_err(InspectionError::Compile)?;
     Ok(located(file, compiled, &env.libraries, env, file.parent())?)
 }
-fn located<'a>(
+pub(super) fn located<'a>(
     file: &Path,
     compiled: Compiled,
     libraries: &'a Libraries,
@@ -205,7 +206,7 @@ fn foreground(screen: &Screen<'_>, index: usize) -> (usize, Ink) {
         .unwrap_or((index, Ink::NONE))
 }
 
-fn kind_of(screen: &Screen<'_>, i: usize) -> Option<NodeKind> {
+pub(super) fn kind_of(screen: &Screen<'_>, i: usize) -> Option<NodeKind> {
     let kind = screen.runtime.instances()[i].kind;
     NodeKind::ALL.iter().copied().find(|k| *k as u8 == kind)
 }
@@ -713,7 +714,7 @@ impl<'a> Desktop<'a> {
             return Ok(());
         };
         let png = if let Some(paint) = self.paint {
-            let (_, image) = shot::rasterize_screen(screen, 1., None, paint)?;
+            let (_, image) = shot::rasterize_screen(screen, 1., None, |surface, snapshot| paint(surface, snapshot, None))?;
             shot::encode_picture(&image).ok_or("could not encode screenshot PNG")?
         } else {
             shot::capture_screen(screen, 1., None)

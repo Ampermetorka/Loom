@@ -3,6 +3,9 @@ mod proof_pictures;
 pub(crate) use proof_pictures::set_theme_pictures;
 #[path = "first_pictures.rs"]
 mod first_pictures;
+#[path = "own_pictures.rs"]
+mod own_pictures;
+pub use own_pictures::set_own;
 #[path = "desktop_symbol_fill.rs"]
 mod symbol_fill;
 use super::{loom_image_session, runtime_samples::Samples, still, symbol};
@@ -62,7 +65,7 @@ impl HostPicture {
     }
 
     fn is_awaited(self) -> bool {
-        self.state() == PictureState::Pending && !self.has_tint && RESOLVE.get().is_some()
+        self.state() == PictureState::Pending && !self.has_tint && (RESOLVE.get().is_some() || own_pictures::is_set())
     }
 
     pub fn is_inked(&self) -> bool {
@@ -260,6 +263,9 @@ fn slot_picture(
     seconds: f64,
     current: u32,
 ) -> HostPicture {
+    if let Some(image) = own_pictures::answer(name, [width, height], scale, current) {
+        return image;
+    }
     if let Some(resolve) = MEDIA.get().or_else(|| RESOLVE.get())
         && let (Ok(n), Ok(m)) = (
             char_p::Box::try_from(name.to_owned()),
@@ -341,9 +347,10 @@ impl HostRequest {
     fn query(&self) -> CheckedPicture {
         let [width, height] = self.size;
         let epoch = ASSET_EPOCH.get();
-        let image = MEDIA.get().filter(|_| self.slot).or_else(|| RESOLVE.get()).map(|resolve| {
+        let own = own_pictures::answer(self.name.to_str(), self.size, self.scale, self.current);
+        let image = own.or_else(|| MEDIA.get().filter(|_| self.slot).or_else(|| RESOLVE.get()).map(|resolve| {
             resolve(self.name.as_ref().into(), self.mode.as_ref().into(), width, height, self.scale, self.current)
-        }).unwrap_or_default();
+        })).unwrap_or_default();
         let registration = if image.registered && image.ticket == 0 && ASSET_EPOCH.get() == epoch {
             Registration::read(self.name.as_ref(), image)
         } else { None };
@@ -963,7 +970,8 @@ impl NamedPictures {
     }
 
     fn resolve_plain(&mut self, name: &str, theme: bool) -> Option<HostPicture> {
-        let mut image = HostPicture::default();
+        let mut image = own_pictures::answer(name, [0.; 2], 1., 0).unwrap_or_default();
+        self.owned.extend(ticket(image));
         if let Some(resolve) = RESOLVE.get() {
             let named = char_p::Box::try_from(name.to_owned()).ok()?;
             let mode = char_p::Box::try_from(String::new()).ok()?;
@@ -1129,7 +1137,9 @@ impl NamedPictures {
             return Ok(None);
         }
         if image.id == 0 && absent.as_ref().is_some_and(|asked| asked.answer.is_awaited()) {
-            self.missing.insert(request.name.to_string());
+            if self.stands_in.is_none() {
+                self.missing.insert(request.name.to_string());
+            }
             return Ok(None);
         }
         if image.id == 0

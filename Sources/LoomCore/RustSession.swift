@@ -1218,7 +1218,6 @@ public final class LoomRustSession {
     private(set) var due = Double.infinity
     package private(set) var clock = 0.0
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
-    package var onAnimation: ((Double) -> Void)?
     package var windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)?
     package weak var scrollReplies: LoomScrollReplies?
     private var timers: LoomActionTimers?
@@ -1842,7 +1841,6 @@ public final class LoomRustSession {
         if command.first != .string("send"), activated || !changed.isEmpty && command.dropFirst().first?.asList?.first?.asInt.map({ $0 == 0 || $0 == 1 }) == true { runtime?.countUserAction() }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         let pageID = actions.isEmpty ? nil : handle?.id
-        if ms > 0 { onAnimation?(Double(ms) / 1000) }
         schedule(deadline)
         runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
         if activated, command.first != .string("send") { owner?.actionStarts() }

@@ -43,12 +43,12 @@ class ProjectToolsTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "runs a shell script")
     def test_running_check_reports_findings_without_an_error(self):
         with tempfile.TemporaryDirectory() as folder:
-            desktop = Path(folder, "desktop")
-            desktop.write_text('#!/bin/sh\n[ "$2" = --check ] || exit 2\ngrep -q broken "$1" && exit 2\necho "$1:7: rows-jump"\nexit 1\n')
-            desktop.chmod(0o755)
+            tools = Path(folder, "loom-tools")
+            tools.write_text('#!/bin/sh\n[ "$2" = --check ] || exit 2\ngrep -q broken "$1" && exit 2\necho "$1:7: rows-jump"\nexit 1\n')
+            tools.chmod(0o755)
             Path(folder, "page.loom").write_text('Text("a")', encoding="utf-8")
             Path(folder, "broken.loom").write_text("broken", encoding="utf-8")
-            with mock.patch.dict(os.environ, LOOM_DESKTOP=str(desktop)):
+            with mock.patch.dict(os.environ, LOOM_TOOLS=str(tools)):
                 found, broken = self.run_tools(folder, ("loom_run_check", dict(screen="page.loom")), ("loom_run_check", dict(screen="broken.loom")))
             self.assertFalse(found["isError"], found)
             self.assertEqual(found["content"][0]["text"], "page.loom:7: rows-jump\n")
@@ -79,7 +79,7 @@ print(json.dumps(json.loads(contracts.read_text(encoding="utf-8"))))
 print("unrelated copied:", (Path(__file__).parent / "contracts.json").is_file())
 """, encoding="utf-8")
             driver = str(Path(__file__).with_name("drive.py").resolve())
-            with mock.patch.dict(os.environ, LOOM_DESKTOP=sys.executable):
+            with mock.patch.dict(os.environ, LOOM_TOOLS=sys.executable):
                 direct = subprocess.run([sys.executable, "-I", "-B", driver, str(screen), "--check",
                                          "--prelude", str(profile / "prelude.loom")],
                                         capture_output=True, encoding="utf-8", timeout=30)
@@ -93,7 +93,7 @@ print("unrelated copied:", (Path(__file__).parent / "contracts.json").is_file())
             self.assertIn("unrelated copied: False", checked["content"][0]["text"])
             contracts = profile / "contracts.json"
             contracts.write_bytes(b" " * ((2 << 20) + 1))
-            with mock.patch.dict(os.environ, LOOM_DESKTOP=sys.executable):
+            with mock.patch.dict(os.environ, LOOM_TOOLS=sys.executable):
                 too_large, = self.run_tools(folder, ("loom_run_check", dict(screen="screen.loom")),
                                             prelude="profile/prelude.loom")
                 self.assertTrue(too_large["isError"], too_large)

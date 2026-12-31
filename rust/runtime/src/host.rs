@@ -88,6 +88,15 @@ pub type TextQueries = fn(&TextQuery<'_>) -> Option<TextFacts>;
 pub type DrawsSymbol = fn(name: &str, is_dark: bool) -> bool;
 pub type TextStyles = std::collections::BTreeMap<String, (f64, String)>;
 
+#[derive(Clone)]
+pub enum NamedPicture {
+    Waiting,
+    File { path: std::path::PathBuf, scale: f64 },
+    Vector(std::rc::Rc<[u8]>),
+}
+
+pub type PictureSource = std::rc::Rc<dyn Fn(&str) -> Option<NamedPicture>>;
+
 pub trait PureHost: Sync {
     fn image_size(&self, _name: &str) -> Option<[f64; 2]> {
         None

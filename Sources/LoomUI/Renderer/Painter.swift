@@ -127,12 +127,10 @@ public final class Painter {
     func resetWake() { (wake, paced) = (nil, nil) }
 
     func again(_ seconds: Double) {
-        watch?.ask(in: seconds)
         wake = min(wake ?? seconds, seconds)
     }
 
     func pace(_ seconds: Double) {
-        watch?.ask(in: seconds)
         if seconds > 0.05 { wake = min(wake ?? seconds, seconds) } else { paced = min(paced ?? seconds, seconds) }
     }
 

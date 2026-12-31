@@ -2389,6 +2389,7 @@ impl loom_render::software::GlyphSource for TestGlyphs {
 fn host_paint(
     surface: loom_render::list::Surface,
     snapshot: crate::runner::shot::PageSnapshot<'_, '_>,
+    _: Option<[f32; 4]>,
 ) -> Result<loom_render::picture_layer::PictureLayer> {
     let mut entries = Vec::new();
     let mut blocks = Vec::new();

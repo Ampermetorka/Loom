@@ -5,7 +5,7 @@ use loom_render::{
     page_text::{FieldLines, TextPlace, TextRequest, host_text::host_text_ref, requested, requested_with_font},
     runtime::{Align, Size, Theme},
     text::{
-        AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, Session, ShownText, TextAnswer, TextHost,
+        AccessHost, DrawsSymbol, EvaluatedProperty, ImageItem, InstanceId, PictureSource, Session, ShownText, TextAnswer, TextHost,
         TextItem, TextLink, TextPress, TextQueries, TextSpot, TextStyles, Value, Values, content,
     },
 };
@@ -275,6 +275,10 @@ impl TextHost for DesktopMeasurer {
         self.pictures = resources::NamedPictures::default();
         self.pictures.proof_appearance = appearance;
         crate::desktop::media::named_pictures::set_theme_pictures(folder);
+    }
+
+    fn set_pictures(&mut self, source: Option<PictureSource>) {
+        crate::desktop::media::named_pictures::set_own(source);
     }
 
     fn marker_width(&mut self, size: f32) -> Option<f64> {

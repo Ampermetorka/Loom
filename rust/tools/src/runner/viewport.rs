@@ -1,8 +1,10 @@
 use super::values::reason;
 use crate::{Value, protocol::object, scenario::Scenario};
 use loom_compiler::Document;
+use loom_motion::transforms::Matrix;
 use loom_runtime::{
-    host::{DrawsSymbol, TextQueries, TextStyles},
+    controls::Point,
+    host::{DrawsSymbol, PictureSource, TextQueries, TextStyles},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -120,6 +122,7 @@ pub trait LayoutHost {
     }
     fn set_text_styles(&mut self, _styles: Option<&TextStyles>) {}
     fn set_theme_pictures(&mut self, _folder: Option<&Path>) {}
+    fn set_pictures(&mut self, _source: Option<PictureSource>) {}
     fn lines(
         &mut self,
         item: TextItem<'_>,
@@ -156,6 +159,10 @@ impl<T: TextHost> LayoutHost for T {
     }
     fn set_theme_pictures(&mut self, folder: Option<&Path>) {
         TextHost::set_theme_pictures(self, folder)
+    }
+
+    fn set_pictures(&mut self, source: Option<PictureSource>) {
+        TextHost::set_pictures(self, source)
     }
     fn lines(
         &mut self,
@@ -441,6 +448,54 @@ impl<'a> Viewport<'a> {
             ancestor = node.parent;
         }
         None
+    }
+    pub fn origin(&self, element: u32) -> Point {
+        let tree = &self.page.layout.tree;
+        let turned = |e: u32, point: Point| {
+            match self.page.mounted_transform(e, tree.n(e).frame, false).and_then(|(matrix, _)| matrix) {
+                Some(Matrix(m)) => Point {
+                    x: m[0] * point.x + m[4] * point.y + m[12],
+                    y: m[1] * point.x + m[5] * point.y + m[13],
+                },
+                None => point,
+            }
+        };
+        let place = |e: u32, point: Point| {
+            let frame = tree.n(e).frame;
+            let mut point = turned(e, Point { x: point.x + frame.x, y: point.y + frame.y });
+            if let Some((base, shift, scale, mirrored)) = self.page.scroll_path_transform(e) {
+                let x = if mirrored { base.x + base.width } else { base.x };
+                point.x = x + (point.x - x) * scale + shift[0];
+                point.y = base.y + (point.y - base.y) * scale + shift[1];
+            }
+            point
+        };
+        let mut point = place(element, Point::default());
+        let mut inside = vec![element];
+        let mut parent = tree.n(element).parent;
+        while parent != loom_runtime::layout::tree::NIL {
+            let node = tree.n(parent);
+            if node.kind.transparent() {
+                if node.kind == Kind::ForEach
+                    && tree.is_lazy(parent)
+                    && let Some((views, shift)) = self.page.pinned_views(parent)
+                    && inside.iter().any(|view| views.contains(view))
+                {
+                    point.y += shift;
+                }
+                inside.push(parent);
+            } else {
+                if matches!(node.kind, Kind::Scroll | Kind::HScroll) {
+                    let offset = tree.offset(parent);
+                    point.x -= offset.x;
+                    point.y -= offset.y;
+                }
+                point = place(parent, point);
+                inside = vec![parent];
+            }
+            parent = node.parent;
+        }
+        point
     }
     pub fn bounds(&self, i: usize) -> (Frame, bool) {
         let Some(e) = self.page.element(i) else {

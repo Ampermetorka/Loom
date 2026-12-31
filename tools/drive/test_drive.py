@@ -44,18 +44,22 @@ class DriverTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "runs a shell script")
     def test_check_passes_the_report_and_the_exit_status(self):
         with tempfile.TemporaryDirectory() as folder:
-            desktop, screen = Path(folder, "desktop"), Path(folder, "a.loom")
-            desktop.write_text('#!/bin/sh\nwhile [ "$1" != --json ]; do echo "$1" >&2; shift; done\necho \'{"findings":[]}\' > "$2"\nexit 1\n')
-            desktop.chmod(0o755)
+            tools, screen = Path(folder, "loom-tools"), Path(folder, "a.loom")
+            tools.write_text('#!/bin/sh\nwhile [ "$1" != --json ]; do echo "$1" >&2; shift; done\necho \'{"findings":[]}\' > "$2"\nexit 1\n')
+            tools.chmod(0o755)
             screen.write_text('Text("a")')
             command = [sys.executable, str(Path(drive.__file__)), str(screen), "--check", "--case", "busy", "--size", "300x200", "--json"]
-            environment = dict(os.environ, LOOM_DESKTOP=str(desktop))
+            environment = dict(os.environ, LOOM_TOOLS=str(tools))
             result = subprocess.run(command, env=environment, capture_output=True, text=True)
             self.assertEqual((result.returncode, json.loads(result.stdout)), (1, {"findings": []}))
             for word in ("--check", "busy", "300x200"):
                 self.assertIn(word, result.stderr.split())
             refused = subprocess.run([*command, "--night"], env=environment, capture_output=True, text=True)
             self.assertEqual(refused.returncode, 2)
+            missing = subprocess.run(command, env=dict(environment, LOOM_TOOLS=str(tools) + "-gone", LOOM_DESKTOP=str(tools)),
+                                     capture_output=True, text=True)
+            self.assertEqual((missing.returncode, missing.stdout), (2, ""))
+            self.assertIn("loom-tools-gone", missing.stderr)
 
     def test_insets_of_stacked_rows(self):
         rows = [dict(depth=0, path="@0", kind="vstack")]

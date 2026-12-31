@@ -423,7 +423,9 @@ pub(crate) fn render_preview(request: PreviewRequest<'_>) -> Result<PreviewRende
             ));
         }
         let (layers, image) = if let Some(host_paint) = host_paint {
-            rasterize_screen(screen, HostedShot::BACKING, None, host_paint)?
+            rasterize_screen(screen, HostedShot::BACKING, None, |surface, snapshot| {
+                host_paint(surface, snapshot, None)
+            })?
         } else {
             let size = screen.viewport.size;
             let frame = Frame {
@@ -679,7 +681,7 @@ impl<'a> HostedShot<'a> {
     }
 }
 
-pub type Paint<'a> = dyn Fn(Surface, PageSnapshot<'_, '_>) -> Result<PictureLayer, String> + 'a;
+pub type Paint<'a> = dyn Fn(Surface, PageSnapshot<'_, '_>, Option<[f32; 4]>) -> Result<PictureLayer, String> + 'a;
 
 pub(super) fn rasterize_screen(
     screen: &mut Screen<'_>,
@@ -919,7 +921,7 @@ fn command_using(
     ))
 }
 
-pub(super) fn output_path(path: &str) -> Result<PathBuf, String> {
+pub(super) fn output_path(path: impl AsRef<Path>) -> Result<PathBuf, String> {
     let path = std::path::absolute(path).map_err(|error| error.to_string())?;
     let mut output = PathBuf::new();
     for component in path.components() {
@@ -1001,10 +1003,14 @@ pub(super) fn check_output(path: &Path, protected: &[PathBuf]) -> Result<(), Str
     }
 }
 
-struct OutputStage(PathBuf);
+pub(super) struct OutputStage(PathBuf);
 
 impl OutputStage {
-    fn new(parent: &Path) -> Result<Self, String> {
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(super) fn new(parent: &Path) -> Result<Self, String> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         loop {
             let index = NEXT.fetch_add(1, Ordering::Relaxed);

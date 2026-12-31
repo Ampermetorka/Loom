@@ -1,7 +1,7 @@
 use crate::{
     Record, Value, files, json,
     scenario::Scenario,
-    theme_export::{hex_rgba, unpack},
+    theme_export::{Decoded, decode, hex_rgba, unpack},
 };
 use loom_runtime::display::Rgba;
 use std::path::Path;
@@ -45,7 +45,10 @@ pub(in crate::runner) fn preview_palette(
     colors
 }
 
-pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, Rgba)>, String> {
+pub(in crate::runner) fn load(
+    value: &str,
+    scenario: &mut Scenario,
+) -> Result<(Vec<(String, Rgba)>, Option<Decoded>), String> {
     let lower = value.to_ascii_lowercase();
     let (path, name) = if let Some(index) = lower.find(".json:") {
         (Some(&value[..index + 5]), &value[index + 6..])
@@ -56,6 +59,7 @@ pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, 
         (None, value)
     };
     let mut colors = Vec::new();
+    let mut decoded = None;
     let dark = if let Some(path) = path {
         let bytes = files::bytes(Path::new(path), 2 << 20, false)?;
         let Some(Value::Record(slots)) = json::read(&bytes, 65536, 24, true) else {
@@ -77,6 +81,7 @@ pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, 
             let rgba = hex_rgba(text).ok_or_else(|| format!("bad color {text} for {key}"))?;
             colors.push((key.to_string(), unpack(rgba)));
         }
+        decoded = slots.get(name).and_then(Value::as_record).and_then(decode);
         dark
     } else {
         matches!(name, "Night" | "dark")
@@ -85,5 +90,5 @@ pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, 
         apply_light_defaults(&mut colors);
     }
     scenario.theme = Some(if dark { "dark" } else { "light" }.into());
-    Ok(colors)
+    Ok((colors, decoded))
 }

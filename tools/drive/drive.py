@@ -11,18 +11,26 @@ import tempfile
 import threading
 
 
-def binary():
-    name = "LoomDesktop.exe" if os.name == "nt" else "LoomDesktop"
-    desktop = Path(__file__).resolve().parents[2] / "Devkit" / "desktop"
-    if os.getenv("LOOM_DESKTOP"):
-        return Path(os.environ["LOOM_DESKTOP"]).resolve(strict=True)
-    for folder in ("dist/LoomDesktop", ".build/release", ".build/debug"):
-        file = desktop / folder / name
+programs = {
+    "LoomDesktop": ("LOOM_DESKTOP", ("desktop/dist/LoomDesktop", "desktop/.build/release", "desktop/.build/debug"),
+                    "Devkit/desktop/package.sh"),
+    "loom-tools": ("LOOM_TOOLS", ("gpui/target/release", "gpui/target/debug"),
+                   "cargo build --release --manifest-path Devkit/gpui/Cargo.toml --features desktop-tools --bin loom-tools"),
+}
+
+
+def binary(program="LoomDesktop"):
+    variable, folders, build = programs[program]
+    if os.getenv(variable):
+        return Path(os.environ[variable]).resolve(strict=True)
+    name = program + ".exe" if os.name == "nt" else program
+    for folder in folders:
+        file = Path(__file__).resolve().parents[2] / "Devkit" / folder / name
         if file.is_file():
             return file
     if shutil.which(name):
         return shutil.which(name)
-    raise ValueError("Build LoomDesktop with Devkit/desktop/package.sh or set LOOM_DESKTOP to its executable")
+    raise ValueError(f"Build {program} with {build} or set {variable} to its executable")
 
 
 escaped = {code: f"\\u{code:04x}" for code in (0x85, *range(0x2028, 0x202f), *range(0x2066, 0x206a))}
@@ -432,7 +440,8 @@ def run(args, host, temp):
         setup["reducedMotion"] = True
     if not isinstance(args.steps, list) or len(args.steps) > 100:
         raise ValueError("--steps expects at most 100 actions")
-    command = [binary(), file.resolve(), "--check" if args.check else "--drive", "--scale", str(args.scale), *extra]
+    command = [binary("loom-tools" if args.check else "LoomDesktop"), file.resolve(),
+               "--check" if args.check else "--drive", "--scale", str(args.scale), *extra]
     if args.case:
         command += ["--scenario", args.case]
     if args.check:

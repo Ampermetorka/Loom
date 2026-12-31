@@ -47,15 +47,12 @@ struct Options {
                        [--select x,y,x,y,clicks] [--swipe x,y,dx] [--pinch x,y,scale] [--wait seconds] [--glass gpui|flat]
                        [--mouse-down x,y] [--mouse-drag x,y] [--mouse-up x,y]
 
-           LoomDesktop screen.loom --check [--data mock,none,one,many] [--steps open,scroll,resize,close] [--find rows-jump,needless-drawing] [--pictures new-directory] [--json report.json]
-               (close has no frames of its own yet: the screen is released at the end of every run)
     """ + testUsage + spellUsage
 
     let screen: URL?
-    var drive = false, check = false
+    var drive = false
     var query: String?
-    var checkData: [String]?, checkSteps: [String]?, checkKinds: [String]?
-    var checkPictures: URL?
+    var checkData: [String]?
     var tokens: Int?
     var component: String?, previews: String?
     var contracts: URL?, out: URL?
@@ -81,7 +78,6 @@ struct Options {
     var verbose = false, isFixture = false, watch = false
     var spell: String?
     var glass: GlassBackend?
-    var report: URL?
     var background: String?, title: String?
     let home: Bool
 
@@ -142,7 +138,6 @@ struct Options {
             seenOptions.append(argument)
             switch argument {
             case "--fixture": isFixture = true; continue
-            case "--check": check = true; continue
             #if LOOM_PORTABLE
             case "--watch": watch = true; continue
             #else
@@ -170,10 +165,7 @@ struct Options {
                 guard let count = Int(value), count > 0 else { throw Failure("--tokens needs a positive integer") }
                 tokens = count
             #endif
-            case "--pictures": checkPictures = URL(fileURLWithPath: value, isDirectory: true)
             case "--data": checkData = value.split(separator: ",").map(String.init)
-            case "--steps": checkSteps = value.split(separator: ",").map(String.init)
-            case "--find": checkKinds = value.split(separator: ",").map(String.init)
             case "--mock": mock = URL(fileURLWithPath: value)
             case "--prelude": prelude = URL(fileURLWithPath: value)
             case "--scenario": scenario = value
@@ -240,7 +232,6 @@ struct Options {
             case "--mouse-down", "--mouse-drag", "--mouse-up":
                 let v = try numbers(value, 2, argument)
                 steps.append(.mouse(argument == "--mouse-down" ? 1 : argument == "--mouse-drag" ? 3 : 2, v[0], v[1]))
-            case "--json": report = URL(fileURLWithPath: value)
             case "--wait": steps.append(.wait(try numbers(value, 1, argument)[0]))
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }
@@ -268,27 +259,8 @@ struct Options {
         guard contracts == nil else { throw Failure("--contracts requires --previews") }
         guard out == nil || previews != nil || drive else { throw Failure("--out requires --previews") }
         let toolMode = drive || query != nil || previews != nil
-        if check {
-            let allowed = ["--check", "--data", "--steps", "--find", "--pictures", "--json", "--prelude", "--scenario", "--mock", "--size", "--scale", "--theme", "--strings", "--media", "--icons"]
-            if let otherOption = seenOptions.first(where: { !allowed.contains($0) }) { throw Failure("--check cannot be combined with \(otherOption)") }
-            guard screen != nil else { throw Failure("--check requires a screen") }
-            if checkPictures != nil, explicitThemeName != nil { throw Failure("--pictures needs both Day and Night; pass a theme file without a name") }
-            if let directory = checkPictures, let report {
-                let parent = report.standardizedFileURL.deletingLastPathComponent()
-                var isFolder: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isFolder), isFolder.boolValue else {
-                    throw Failure("--json needs an existing parent directory")
-                }
-                func canonical(_ url: URL) -> String {
-                    let file = url.standardizedFileURL
-                    return file.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(file.lastPathComponent).path.lowercased()
-                }
-                let folder = canonical(directory), path = canonical(report)
-                guard path != folder, !path.hasPrefix(folder + "/") else { throw Failure("--json must be outside the new picture directory") }
-                guard !FileManager.default.fileExists(atPath: report.path) else { throw Failure("--pictures requires a new --json file") }
-            }
-        } else if checkData != nil && !drive || checkSteps != nil || checkKinds != nil || checkPictures != nil {
-            throw Failure("--data, --steps, --find and --pictures require --check")
+        if checkData != nil, !drive {
+            throw Failure("--data requires --drive")
         } else if toolMode, previews == nil {
             let modes: [(String, [String])] = [
                 ("--drive", ["--data", "--out", "--strings", "--scale", "--theme", "--icons", "--media"]),

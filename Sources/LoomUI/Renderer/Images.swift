@@ -493,13 +493,10 @@ public final class Images {
 
     func kind(_ name: String) -> LoomContentTransition.Picture { name.isEmpty ? .none : lookup(name) != nil || art(name) == nil ? .hosted : .plain }
 
-    public var held: ((String) -> Bool)?
-
     func maskArt(_ name: String) -> Art? { picture(name).map { .bitmap($0, scale: 1) } ?? themeArt(name) }
 
     func size(_ name: String) -> CGSize? { size(name, mask: false) }
     private func size(_ name: String, mask: Bool) -> CGSize? {
-        if !mask, held?(name) == true { return nil }
         if !mask, hostHandles(name) { return hostSize?(name) }
         switch mask ? maskArt(name) : art(name) {
         case let .vector(vector, icon)?:
@@ -515,7 +512,6 @@ public final class Images {
     }
 
     func loading(_ name: String) -> Bool {
-        if held?(name) == true { return true }
         guard case let .bitmap(id, _)? = art(name) else { return false }
         return probe(id).state == 0
     }

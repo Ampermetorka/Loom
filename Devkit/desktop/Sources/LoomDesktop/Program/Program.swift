@@ -52,24 +52,6 @@ public enum LoomDesktopProgram {
                 if let predicate = options.query { try reportJSON(DesktopDocumentTests.query(screen, predicate: predicate, options: options)) }
             }
             if let variants = options.previews { try reportJSON(DesktopDocumentTests.previews(options.screen, variantsText: variants, options: options)) }
-            if options.check, let screen = options.screen {
-                do {
-                    let report = try ScreenCheck.run(screen, options: options)
-                    if !report.findings.isEmpty { print(report.text) }
-                    if let file = options.report {
-                        let encoder = JSONEncoder()
-                        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                        try encoder.encode(report).write(to: file, options: options.checkPictures == nil ? [] : .withoutOverwriting)
-                    }
-                    if let entries = report.pictures, let folder = options.checkPictures { print("Saved \(entries.count) pictures in \(folder.path)") }
-                    for run in report.runs { Log.warn("\(run.data): \(run.rows) rows, \(run.frames) frames, \(String(format: "%.1f", run.seconds)) s") }
-                    exit(report.findings.isEmpty ? 0 : 1)
-                } catch {
-                    let missing = options.prelude == nil && "\(error)".contains("telegram:")
-                    Log.warn("\(error)" + (missing ? "; pass --prelude with the app's prelude.loom" : ""))
-                    exit(2)
-                }
-            }
             #endif
             #if os(macOS)
             ReducedMotion.install()
@@ -130,7 +112,7 @@ public enum LoomDesktopProgram {
             exit(0)
         } catch {
             Log.warn("\(error)")
-            exit(CommandLine.arguments.contains("--check") ? 2 : 1)
+            exit(1)
         }
     }
 }

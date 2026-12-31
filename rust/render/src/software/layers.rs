@@ -793,25 +793,30 @@ impl<'a> Painter<'a> {
         if !part.positive() {
             return Ok(());
         }
-        if !shifted
-            && device.a == 1.
-            && device.d.abs() == 1.
-            && device.b == 0.
-            && device.c == 0.
-            && device.tx.fract() == 0.
-            && device.ty.fract() == 0.
-            && integral(clip)
-            && (0. ..=1.).contains(&opacity)
-        {
-            PictureLayer::dimensions(part.points(1.))?;
-            let used = part.intersect(Edges::frame(device.bounds(area_frame(content.used()))));
+        if !shifted && (0. ..=1.).contains(&opacity) && PictureLayer::dimensions(part.points(1.)).is_ok() {
+            let on_pixels = device.a == 1.
+                && device.d.abs() == 1.
+                && device.b == 0.
+                && device.c == 0.
+                && device.tx.fract() == 0.
+                && device.ty.fract() == 0.
+                && integral(clip);
+            let used = edges(content.used());
+            let reach = if on_pixels || !used.positive() { 0. } else { 1. };
+            let around = Edges {
+                left: used.left - reach,
+                top: used.top - reach,
+                right: used.right + reach,
+                bottom: used.bottom + reach,
+            };
+            let used = part.intersect(Edges::frame(device.bounds(around.points(1.))));
             if !used.positive() {
                 return Ok(());
             }
             if PictureLayer::dimensions(used.points(1.)).is_ok() {
                 part = used;
             }
-            if device.d == 1. && opacity == 1. {
+            if on_pixels && device.d == 1. && opacity == 1. {
                 let area = Area {
                     columns: placed.left as i64..placed.right as i64,
                     rows: placed.top as i64..placed.bottom as i64,
@@ -1607,6 +1612,34 @@ impl<'a> Painter<'a> {
 #[cfg(test)]
 mod turned_tests {
     use super::*;
+
+    #[test]
+    fn a_turned_layer_is_the_same_when_only_its_used_part_is_drawn() {
+        let side = |left: f64, top: f64, right: f64, bottom: f64| Edges { left, top, right, bottom };
+        let clip = side(0., 0., 380., 720.);
+        let pixels: Vec<u8> = (0..23 * 17).flat_map(|i| [i as u8 / 3, i as u8 / 2, i as u8, i as u8]).collect();
+        for angle in [0., 0.3, 1.2, std::f64::consts::PI, 5.] {
+            for (zoom, slant, tx, ty) in [([1., 1.], 0., 200., 90.), ([1., -1.], 0., 200., 90.), ([-1., 1.], 0., 200., 90.), ([-1.3, 0.9], 0.2, 200.25, 90.5), ([0.7, 0.7], 0., 200.25, 90.5), ([1.9, 1.9], 0., 2.4, 700.6), ([0.2, 0.2], 0., 200.25, 85.3), ([1.6, 0.4], 0.5, 200.6, 85.3)] {
+                for cut in [clip, side(190.5, 70.25, 210., 100.)] {
+                    let (sin, cos) = f64::sin_cos(angle);
+                    let device = Affine { a: cos * zoom[0], b: sin * zoom[0], c: (slant * cos - sin) * zoom[1], d: (slant * sin + cos) * zoom[1], tx, ty };
+                    let mut small = PictureLayer::covering(Frame { x: -500., y: -500., width: 1000., height: 1000. }).unwrap();
+                    let part = Area { columns: -11..12, rows: -8..9 };
+                    small.ink().canvas_mut().replace_rect(&part, &pixels, 23);
+                    let bytes = small.bgra().to_vec();
+                    let mut whole = small.empty();
+                    assert!(whole.ink().canvas_mut().replace_bytes(&bytes));
+                    let [first, second] = [&small, &whole].map(|layer| {
+                        let mut image = PictureLayer::covering(clip.points(1.)).unwrap();
+                        image.ink().canvas_mut().replace_bytes(&[90; 380 * 720 * 4]);
+                        Painter::turned_pixels(&mut image, device, layer, cut, 0.8, false).unwrap();
+                        image
+                    });
+                    assert!(first.bgra() == second.bgra(), "{angle} {zoom:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn translated_emoji_touches_only_its_own_pixels() {

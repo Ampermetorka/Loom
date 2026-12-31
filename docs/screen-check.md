@@ -1,15 +1,16 @@
 # Checking a screen
 
-`LoomDesktop --check` runs a document without a window, with generated data, and reports what goes wrong while it runs. It has been run on macOS and Linux; the Windows build has the same code and has not been run. An ordinary run of a screen does nothing differently.
+`loom-tools <screen> --check` runs a document without a window, with generated data, and reports what goes wrong while it runs. It is part of the `desktop-tools` build, which measures text with real fonts. It has been run on Linux; the macOS and Windows builds have the same code and have not been run.
 
 ```sh
-./LoomDesktop screens/chats.loom --check
-./LoomDesktop screens/chats.loom --check --data none,one,many --steps open,scroll,resize,close --find rows-jump --json report.json
+cargo build --release --manifest-path Devkit/gpui/Cargo.toml --features desktop-tools --bin loom-tools
+loom-tools screens/chats.loom --check
+loom-tools screens/chats.loom --check --data none,one,many --steps open,scroll,resize,close --find rows-jump --json report.json
 ```
 
-The screen driver finds the program by itself: `python3 tools/drive/drive.py my.loom --check` in a Loom checkout, `tools/loom/loom drive <screen-id> --check` in Telegram, which adds the prelude, the texts and the theme of the app. Both take `--case`, `--size`, `--scale` and `--json`.
+The screen driver finds the program by itself: `python3 tools/drive/drive.py my.loom --check` in a Loom checkout, `tools/loom/loom drive <screen-id> --check` in Telegram, which adds the prelude, the texts and the theme of the app. Both take `--case`, `--size`, `--scale` and `--json`. They look for `loom-tools` in `LOOM_TOOLS`, in `Devkit/gpui/target` and in `PATH`, and stop with an error when it is not there.
 
-The exit status is 0 without findings, 1 with findings and 2 when the document can't be run. Without options it runs every kind of data, every step and every kind of finding. It takes `--prelude`, `--mock`, `--scenario`, `--theme`, `--strings`, `--media`, `--icons`, `--size` and `--scale` like a run of the screen. A screen that imports `telegram:` modules needs the app's `prelude.loom`. On Linux and Windows the libraries of `name.libraries.json` beside the document are read too.
+The exit status is 0 without findings, 1 with findings and 2 when the document can't be run or a frame can't be drawn, as when a protected view hides the window from captures. Without options it runs every kind of data, every step and every kind of finding. It takes `--prelude`, `--mock`, `--scenario`, `--theme`, `--strings`, `--media`, `--icons`, `--size` and `--scale`. A screen that imports `telegram:` modules needs the app's `prelude.loom`. The libraries of `name.libraries.json` beside the document are read too, and their mocks answer the calls of the screen.
 
 ## What a run does
 
@@ -31,7 +32,7 @@ The records are made with a fixed seed, so two runs see the same data. Each run 
 | `resize` | the window gets 60 pt narrower, 120 pt wider and returns |
 | `close` | no frames of its own yet: the screen is released at the end of every run, with or without this step |
 
-`after` and `every` follow that clock. A picture from `--media` arrives 12 to 21 frames after the screen first asks for it, the same frame on every run.
+`after`, `every` and `time` follow that clock. A picture from `--media` arrives 12 to 21 frames after the screen first asks for it, the same frame on every run.
 
 ## rows-jump
 
@@ -71,7 +72,7 @@ Image("photo").frame(width: 120, height: 90)
 
 ## flashes
 
-Run `LoomDesktop screen.loom --check --find flashes --json report.json`. A finding points to the frame in which a visible list row or picture went blank. The same content must come back in the next frame, in the same place. A first load, a lasting placeholder and a different replacement are quiet. The check starts over when the screen scrolls, resizes, animates, changes rows or enters another step.
+Run `loom-tools screen.loom --check --find flashes --json report.json`. A finding points to the frame in which a visible list row or picture went blank. The same content must come back in the next frame, in the same place. A first load, a lasting placeholder and a different replacement are quiet. The check starts over when the screen scrolls, resizes, animates, changes rows or enters another step.
 
 This row hides its current text while a refresh is in flight. If the answer comes one frame later the user sees the row blink.
 
@@ -159,25 +160,23 @@ Each finding is one line of text, `file:line: kind: message (element, data, step
 
 ## Adding a kind of finding
 
-A kind is a type conforming to `CheckKind` in a file of its own under `Devkit/desktop/Sources/LoomDesktop/ScreenCheck/`, added to the list `CheckKinds.all`. A new instance sees one run. `start` gets the screen before the first frame, for a kind that has to turn something on. `see` gets each frame:
+A kind is a file of its own under `rust/tools/src/runner/screen_check/`, with a type that has a `NAME`. Its name goes into `KINDS` and its value into `Check::play` in `mod.rs`. A new value sees one run. `see` gets each frame as a `Moment`:
 
-- `items`: the views of the tree with their line, path, origin and size in the window, parent and scroll views around them, and `work`, the place for what each view cost in the frame, which is empty until a kind counts it,
-- `picture()`: the pixels of the frame, drawn only when a kind asks,
-- `data`, `step` and `index`,
-- `changed`: what happened since the frame before: scrolled distances, a resize, an announced animation, a change of state, a change of which rows exist,
-- `screen`: the running screen.
+- `items`: the views of the tree with their line, path, origin and size in the window, parent and scroll views around them,
+- `data`, `step` and `index`, and `view`, the size of the window,
+- what happened since the frame before: `scrolled`, `resized`, `rows_changed` and `animating`, an announced animation.
 
-It returns the findings it is sure of. `finish` returns what was waiting for a later frame.
+A kind that looks at the picture also gets the `Lens`. The pixels of the frame are drawn only when a kind asks, once for all kinds. `see` returns the findings it is sure of. A kind that waits for a later frame returns the rest from `finish`, as `rows-jump` does.
 
 ## Picture set
 
 Pass --pictures with a new directory under an existing parent:
 
 ```sh
-LoomDesktop chats.loom --check --mock seed.json --data none,one,many --steps open --pictures shots --json report.json
+loom-tools chats.loom --check --mock seed.json --data none,one,many --steps open --pictures shots --json report.json
 ```
 
-This keeps the ordinary checks and adds 48 native PNGs for visual inspection: Day/Night, narrow (380 × 720)/wide (1080 × 720), normal/long labels and LTR/RTL, for each selected data case. Without --pictures there are no extra runs or picture files. Omit --json for images alone. Captures always use the last of 45 open frames (index 44), at 1×. The ordinary run still honors its own size, steps and scale.
+This keeps the ordinary checks and adds 48 PNGs for visual inspection: Day/Night, narrow (380 × 720)/wide (1080 × 720), normal/long labels and LTR/RTL, for each selected data case. Without --pictures there are no extra runs or picture files. Omit --json for images alone. Captures always use the last of 45 open frames (index 44), at 1×. The ordinary run still honors its own size, steps and scale.
 
 Seed at least one row to exercise the generated data cases. As in the ordinary check, the many case targets 20,000 rows but falls back to 200 for eager lists. For pictures, initial mock state and first-frame state updates are combined before generating rows, so an update cannot undo the selected workload. The report records the actual generated initial workload, not later changes made by screen actions; a screen with no seeded row data reports zero. The long-text variant expands localization values and conventional label fields in state and mock updates (title, heading, body, etc.). It does not rewrite source literals or translate strings. A hard-coded screen can legitimately look identical in some variants.
 

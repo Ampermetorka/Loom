@@ -5,7 +5,6 @@ import LoomRenderer
 
 enum CheckData {
     static let many = 20_000
-    static let manyBuilt = 200
 
     private struct Random {
         var seed: UInt64 = 0x5EED

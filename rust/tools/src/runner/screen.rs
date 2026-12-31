@@ -189,7 +189,9 @@ pub(super) struct Surface {
     pub palette: Option<Vec<(String, loom_runtime::display::Rgba)>>,
     pub rows: RowWindow,
     pub suspend_sources: bool,
+    pub runs_clocks: bool,
     pub record_app_actions: bool,
+    pub pictures: Option<loom_runtime::host::PictureSource>,
 }
 
 pub(super) struct Screen<'a> {
@@ -220,6 +222,7 @@ pub(super) struct Screen<'a> {
     journal: Option<Rc<Log>>,
     active: Option<InstanceId>,
     time: f64,
+    pub animated: f64,
     pub opened: std::time::Instant,
     observer: Option<Observer>,
     pub styles: Option<&'a TextStyles>,
@@ -305,6 +308,7 @@ impl Screen<'_> {
         };
         let styles = project.and_then(|theme| theme.fonts.as_ref());
         host.set_text_styles(styles);
+        host.set_pictures(surface.pictures);
         let palette = surface.palette.or_else(|| Some(project?.palette()));
         let simulate_mocks = !surface.suspend_sources && (p.simulate_mocks || p.journal.is_some());
         let mut values = scenario.state.values().collect::<Vec<_>>();
@@ -324,6 +328,9 @@ impl Screen<'_> {
             let name = f.name.as_str();
             let script = scenario.libraries.get(name);
             let source = simulate_mocks && f.kind == FunctionKind::Source;
+            if surface.runs_clocks && script.is_none() && matches!(name, "time.tick" | "time.now" | "time.frame") {
+                continue;
+            }
             let result = if f.kind != FunctionKind::Pure && !source {
                 None
             } else if let Some(v) = script {
@@ -463,6 +470,7 @@ impl Screen<'_> {
                 journal: p.journal.clone(),
                 active: None,
                 time: 0.,
+                animated: 0.,
                 opened: std::time::Instant::now(),
                 observer: p.observer.clone(),
                 styles,
@@ -847,6 +855,10 @@ impl Screen<'_> {
         let mut queued_scroll = false;
         let mut immediate = Vec::new();
         for _ in 0..10000 {
+            let animation = f64::from(self.runtime.animation_ms());
+            if animation > 0. {
+                self.animated = self.animated.max((self.time + animation) / 1000.);
+            }
             if let Some(journal) = &self.journal {
                 journal.hide(self.secret_slots().into_iter())
             }

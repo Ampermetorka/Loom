@@ -89,7 +89,8 @@ def page(folder, name):
 
 def call(root, prelude, binary, name, args):
     validate(name, args)
-    executable = str(binary())
+    checks = name == "loom_run_check"
+    executable = str(binary("loom-tools" if checks else "LoomDesktop"))
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve() / "Loom"
         folder.mkdir()
@@ -100,7 +101,7 @@ def call(root, prelude, binary, name, args):
         if name != "loom_survey":
             keys = {"reducedMotion": "reduced_motion", "interruptAt": "interrupt_at"}
             options = {keys.get(k, k): v for k, v in args.items() if k != "screen"}
-            options["check"] = name == "loom_run_check"
+            options["check"] = checks
             strip = folder.parent / "frames.svg"
             if options.pop("strip", False):
                 options["strip"] = str(strip)
@@ -122,13 +123,13 @@ def call(root, prelude, binary, name, args):
                     command.extend(["--" + key, str(args[key])])
         with tempfile.TemporaryFile() as output:
             run = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                                 env=dict(os.environ, LOOM_DESKTOP=executable, PYTHONUTF8="1"), timeout=600)
+                                 env=dict(os.environ, PYTHONUTF8="1", **{"LOOM_TOOLS" if checks else "LOOM_DESKTOP": executable}), timeout=600)
             output.seek(0)
             data = output.read(65537)
             text = data[:65536].decode("utf-8", errors="replace").replace(str(folder) + os.sep, "")
             if len(data) > 65536:
                 text += "\nTruncated to 64 KiB. Narrow the request."
-            reply = result(text, run.returncode > 1 or run.returncode != 0 and name != "loom_run_check")
+            reply = result(text, run.returncode > 1 or run.returncode != 0 and not checks)
             if not run.returncode and args.get("strip"):
                 if strip.stat().st_size > 8 << 20:
                     return result("The requested frames exceed 8 MiB. Reduce size or scale.", True)

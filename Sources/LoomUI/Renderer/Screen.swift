@@ -135,8 +135,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if rustWheelMoves { RenderWindows.current.redraw(46) }
         }
         _ = dressByState()
-        visitPages { $0.images.beginFrame(); $0.painter.watch?.begin(at: $0.painter.time, playing: $0.hostedPage?.takeCalls("drawingActivity") ?? []) }
-        defer { visitPages { $0.images.endFrame(); $0.painter.watch?.end(); $0.hostingView?.didDrawEmoji() } }
+        visitPages { $0.images.beginFrame(); $0.painter.watch?.begin() }
+        defer { visitPages { $0.images.endFrame(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
         visitPages { $0.forgetOldSecrets(placed: true) }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
@@ -544,8 +544,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
     var pageRules: String?
-    @_spi(LoomDesktop) public var pageTime: Double? { runtime.clock }
-    @_spi(LoomDesktop) public func observePageAnimations(_ receive: @escaping (Double) -> Void) { runtime.onAnimation = receive }
     public let clock: Clock
     private(set) lazy var timers = Clock(like: clock, runs: keepsTimers)
     var bell: (due: Double, source: DispatchSourceTimer)?, isRinging = false

@@ -15,7 +15,7 @@ use loom_tools::{
     },
     scenario::Scenario,
 };
-use std::process::ExitCode;
+use std::{cell::RefCell, process::ExitCode};
 
 fn main() -> ExitCode {
     loom_tools::driver::with_deep_stack(run)
@@ -27,9 +27,12 @@ fn run() -> ExitCode {
         &args,
         |command| {
             with_glyphs(|glyphs| {
+                let page = RefCell::new(NativePage::default());
                 command(
                     Fonts::Host(fonts),
-                    Some(&|surface, snapshot| paint(surface, snapshot, glyphs, None)),
+                    Some(&|surface, snapshot, background| {
+                        paint_page(&mut page.borrow_mut(), surface, snapshot, glyphs, background)
+                    }),
                 )
             })
         },
@@ -81,7 +84,16 @@ fn paint(
     glyphs: &dyn GlyphSource,
     background: Option<[f32; 4]>,
 ) -> Result<PictureLayer, String> {
-    let mut native = NativePage::default();
+    paint_page(&mut NativePage::default(), surface, snapshot, glyphs, background)
+}
+
+fn paint_page(
+    native: &mut NativePage,
+    surface: Surface,
+    snapshot: PageSnapshot<'_, '_>,
+    glyphs: &dyn GlyphSource,
+    background: Option<[f32; 4]>,
+) -> Result<PictureLayer, String> {
     let prepared = native.shot_scene(&snapshot)?;
     let runtime = prepared.frame();
     let (width, height) = if background.is_some() {

@@ -13,6 +13,7 @@ loom-compiler = { path = "../compiler" }
 loom-gltf = { path = "../gltf" }
 loom-mockups = { path = "../mockups" }
 loom-model-payload = { path = "../model-payload" }
+loom-motion = { path = "../motion" }
 loom-numbers = { path = "../numbers" }
 loom-regex = { path = "../regex" }
 loom-runtime = { path = "../runtime", features = ["probe"] }
@@ -25,5 +26,3 @@ loom-wire-bytes = { path = "../wire-bytes" }
 loom-render = { path = "../render" }
 loom-code-editor = { path = "../code-editor" }
 
-[dev-dependencies]
-loom-motion = { path = "../motion" }

@@ -1,0 +1,9 @@
+import time
+
+state rotation = 0 from time.tick(500)
+
+VStack(alignment: .top) {
+    Rect().fill("red").frame(width: 50, height: 20 + 30 * (rotation % 2))
+    Rect().fill("blue").frame(width: 50, height: 20).id("low")
+    Spacer()
+}

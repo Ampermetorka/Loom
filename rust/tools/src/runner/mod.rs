@@ -16,6 +16,7 @@ mod mocks;
 pub mod preview;
 pub mod previews;
 mod screen;
+pub(crate) mod screen_check;
 pub mod steps;
 pub mod shot;
 pub mod strings;

@@ -1253,15 +1253,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             w.count(snapshot.effects.iter().filter(|effect| !loom_runtime::page::effects::draws(&effect.name)).count())?;
         }
-        [Input::Text("drawingActivity")] => {
-            let s = page.snapshot().ok()?;
-            let active = s.session.instances().iter().enumerate().filter_map(|(i, item)| {
-                (s.layout.plays_keyframes(s.layout.element(i)?, s.seconds)
-                    && !loom_runtime::controls::field_capture::protected_ancestor(s.session, i))
-                    .then(|| super::swipes::without_argument((item.identity, item.node.0)))
-            });
-            super::swipes::write_keys(&mut w, active.collect())?;
-        }
         [Input::Text("pressedBar")] => {
             if let Some(at) = page.pressed_scroll_bar() {
                 let item = page.session().instances().get(at as usize)?;

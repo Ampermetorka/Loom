@@ -409,6 +409,7 @@ pub trait TextHost {
     }
     fn set_text_styles(&mut self, _: Option<&crate::host::TextStyles>) {}
     fn set_theme_pictures(&mut self, _: Option<&std::path::Path>) {}
+    fn set_pictures(&mut self, _: Option<crate::host::PictureSource>) {}
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }
@@ -618,6 +619,13 @@ impl PageLayout {
     pub fn follows(&self, session: &Session<'_>) -> bool {
         let behind = session.revision().saturating_sub(self.revision);
         behind == 0 || behind == 1 && session.changed().is_some_and(<[u32]>::is_empty) && session.altered().is_none_or(<[u32]>::is_empty)
+    }
+
+    pub fn remeasure(&mut self) {
+        if let Some(root) = self.element(0) {
+            self.layout.tree.invalidate_subtree(root);
+            self.invalidate_layout();
+        }
     }
 
     pub(crate) fn invalidate_layout(&mut self) {

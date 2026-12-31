@@ -2909,10 +2909,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn invalidate_host_layout(&mut self) {
-        if let Some(root) = self.layout.element(0) {
-            self.layout.layout.tree.invalidate_subtree(root);
-            self.layout.invalidate_layout();
-        }
+        self.layout.remeasure();
     }
 
     pub fn host_row_facts(&mut self, id: InstanceId) -> Result<&crate::session::RowFacts> {

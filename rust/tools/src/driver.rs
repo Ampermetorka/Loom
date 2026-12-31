@@ -19,8 +19,13 @@ pub fn drives_file(args: &[String]) -> bool {
     matches!(args, [file, flag, ..] if file != "export-profile" && flag == "--drive")
 }
 
+pub fn checks_file(args: &[String]) -> bool {
+    matches!(args, [file, flag, ..] if file != "export-profile" && flag == "--check")
+}
+
 pub fn handles(args: &[String]) -> bool {
     drives_file(args)
+        || checks_file(args)
         || matches!(
             args.first().map(String::as_str),
             Some(
@@ -176,6 +181,16 @@ pub fn run_with_desktop(
             Err(e) => {
                 eprintln!("{e}");
                 ExitCode::FAILURE
+            }
+        });
+    }
+    if checks_file(args) {
+        return desktop(&|fonts, paint| match check_screen(args, fonts, paint) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(2)
             }
         });
     }
@@ -419,6 +434,108 @@ pub fn run_with_desktop(
             ExitCode::from(2)
         }
     }
+}
+
+fn check_screen(
+    args: &[String],
+    fonts: Fonts,
+    paint: Option<&crate::runner::shot::Paint<'_>>,
+) -> Result<bool, String> {
+    use crate::{arguments::OPTIONS, runner::screen_check, scenario::Scenarios};
+    let paint = paint.ok_or("--check needs the desktop-tools build of loom-tools for text and pictures")?;
+    let mut options = OPTIONS.to_vec();
+    options.extend([
+        "--data", "--steps", "--find", "--scenario", "--mock", "--size", "--scale", "--strings", "--theme", "--media", "--icons",
+        "--pictures",
+    ]);
+    let mut args = args.to_vec();
+    let json = match args.iter().position(|arg| arg == "--json") {
+        Some(at) if at + 1 < args.len() => args.drain(at..at + 2).nth(1),
+        Some(_) => return Err("--json needs a value".into()),
+        None => None,
+    };
+    let parsed = Arguments::parse("check", &args, &options, &["--check"])?;
+    parsed.require("check", 1..=1)?;
+    let get = |name: &str| parsed.values.get(name).copied();
+    let mut setup = prelude::desktop(&parsed)?.measured_with(fonts);
+    let file = std::path::Path::new(parsed.words[0]).canonicalize().map_err(|e| e.to_string())?;
+    match get("--strings") {
+        Some(path) => setup.env.strings = crate::runner::strings::load(path.as_ref())?,
+        None => crate::runner::strings::load_nearby(&file, &mut setup.env)?,
+    }
+    let scenarios = match get("--mock") {
+        Some(path) => Scenarios::json(&fs::read(path).map_err(|e| format!("{path}: {e}"))?)?,
+        None => Scenarios::load(&file)?,
+    };
+    let size = get("--size")
+        .map(|text| {
+            text.split_once('x')
+                .and_then(|(w, h)| Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?)))
+                .filter(|(w, h)| [w, h].iter().all(|side| (1.0..=4096.).contains(*side)))
+                .ok_or("--size needs WxH")
+        })
+        .transpose()?;
+    let request = screen_check::Request {
+        data: get("--data"),
+        steps: get("--steps"),
+        find: get("--find"),
+        size,
+        scale: crate::runner::drive::scale(&parsed)?,
+        theme: get("--theme"),
+        media: get("--media"),
+        icons: get("--icons"),
+        pictures: get("--pictures"),
+        paint,
+    };
+    if let Some(pictures) = request.pictures {
+        if request.theme.is_some_and(|theme| !theme.to_ascii_lowercase().ends_with(".json")) {
+            return Err("--pictures needs both Day and Night; pass a theme file without a name".into());
+        }
+        if let Some(json) = &json {
+            separate_report(json.as_ref(), pictures.as_ref())?;
+        }
+    }
+    let scenario = scenarios.resolve(get("--scenario").unwrap_or("default"))?;
+    let report = screen_check::run(&file, &setup.env, scenario, &request).map_err(|error| {
+        let missing = get("--prelude").is_none() && error.contains("telegram:");
+        error + if missing { "; pass --prelude with the app's prelude.loom" } else { "" }
+    })?;
+    if !report.is_clean() {
+        println!("{}", report.text());
+    }
+    if let Some(path) = json {
+        fs::OpenOptions::new()
+            .write(true)
+            .truncate(request.pictures.is_none())
+            .create(request.pictures.is_none())
+            .create_new(request.pictures.is_some())
+            .open(&path)
+            .and_then(|mut file| file.write_all(report.json().as_bytes()))
+            .map_err(|e| format!("{path}: {e}"))?;
+    }
+    if let (Some(count), Some(folder)) = (report.saved(), request.pictures) {
+        println!("Saved {count} pictures in {folder}");
+    }
+    for run in report.runs() {
+        eprintln!("{run}");
+    }
+    Ok(report.is_clean())
+}
+
+fn separate_report(report: &std::path::Path, pictures: &std::path::Path) -> Result<(), String> {
+    let placed = |path: &std::path::Path| {
+        let path = std::path::absolute(path).ok()?;
+        let folder = path.parent()?.canonicalize().ok().filter(|folder| folder.is_dir())?;
+        Some(std::path::PathBuf::from(folder.join(path.file_name()?).to_string_lossy().to_lowercase()))
+    };
+    let report_place = placed(report).ok_or("--json needs an existing parent directory")?;
+    if placed(pictures).is_some_and(|pictures| report_place.starts_with(pictures)) {
+        return Err("--json must be outside the new picture directory".into());
+    }
+    if fs::symlink_metadata(report).is_ok() {
+        return Err("--pictures requires a new --json file".into());
+    }
+    Ok(())
 }
 
 fn verdict(args: &[String], result: Result<(String, bool), String>) -> ExitCode {
