@@ -8,8 +8,9 @@ use super::{
         text::encode_unicode,
         types::{self, CONCEALED, FILE_NAMES, FILE_URL, HTML, JPEG, PNG, RTF, STRING, URL},
     },
-    Fake, board, held, hold,
+    Fake, board, finish, held, hold,
 };
+use std::time::{Duration, Instant};
 
 const RICH: &str = "TelegramRichTextMessagePboardType";
 const MARKS: [&str; 3] = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
@@ -206,6 +207,19 @@ fn one_copy_is_one_change_with_all_its_formats_and_falls_back_to_plain_text() {
     board.system.state().contention = 0;
     assert_eq!(desk.text(STRING).as_deref(), Some("next"));
     assert!(!names(&board).contains(&"HTML Format".into()));
+}
+
+#[test]
+fn a_copy_and_a_read_give_up_while_another_program_keeps_the_clipboard() {
+    let (board, mut copy) = (board(), Copy::default());
+    let mut desk = desk(&board, &mut copy);
+    theirs(&board);
+    board.system.state().busy_until = Some(Instant::now() + Duration::from_secs(3600));
+    assert_eq!(finish(&board, || Some(desk.write(&[(HTML, b"<b>hi</b>"), (STRING, b"hi")]))), None);
+    assert_eq!(finish(&board, || desk.text(STRING)), None);
+    assert_eq!(finish(&board, || desk.data(PNG)), None);
+    board.system.state().busy_until = Some(Instant::now() + Duration::from_millis(150));
+    assert_eq!(finish(&board, || desk.text(STRING)).as_deref(), Some("theirs"));
 }
 
 #[test]

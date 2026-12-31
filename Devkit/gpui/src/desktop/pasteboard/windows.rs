@@ -35,7 +35,7 @@ const PICTURE_LIMIT: usize = 64 << 20;
 const BITMAP_LIMIT: usize = 128 << 20;
 const HEADER: usize = 124;
 const FIELDS: usize = 12;
-const PATIENCE: Duration = Duration::from_millis(100);
+const PATIENCE: Duration = Duration::from_millis(200);
 const PAUSE: Duration = Duration::from_millis(5);
 
 pub(super) trait System: Send + Sync {
@@ -129,7 +129,7 @@ impl<S: System> Board<S> {
             return None;
         }
         let done = self.turn(false) == Turn::Done;
-        self.stage.set(if done { Stage::Read } else { Stage::Failed });
+        self.stage.set(if done { Stage::Read } else { Stage::Trying(end) });
         result.filter(|_| done)
     }
 
