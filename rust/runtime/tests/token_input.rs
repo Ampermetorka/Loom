@@ -211,6 +211,24 @@ fn the_cross_removes_its_token_when_it_is_pressed_and_released_on_it() {
 }
 
 #[test]
+fn releasing_over_the_clipped_part_of_a_cross_does_not_remove_the_person() {
+    use loom_runtime::controls::wheel::Phase;
+    let mut window = Window::open();
+    let frame = window.page.control_frame(window.fields()[2]).unwrap();
+    let x = frame.x + CLEARS[0];
+    window.send(&[Touch::Wheel {
+        point: Point { x, y: frame.y + FIRST },
+        dx: 0., dy: -15., phase: Phase::Changed, momentum: Phase::None,
+        precise: true, modifiers: 0, inverted: false,
+    }]);
+    assert_eq!(window.scroll(2), 15.);
+    assert!(window.drag([x, frame.y + 2.], [x, frame.y - 2.]));
+    assert_eq!(window.log(), "");
+    assert!(window.click(x, frame.y + 2.));
+    assert_eq!(window.log(), "low 1");
+}
+
+#[test]
 fn a_press_does_not_remove_a_token_that_replaced_the_pressed_one() {
     for (between, log) in [(&[][..], ""), (&[1, 2], "1")] {
         let mut window = Window::open();

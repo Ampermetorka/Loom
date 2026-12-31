@@ -538,6 +538,10 @@ impl PageLayout {
         let (Some(places), Some(e)) = (self.tokens.places.get(&field), self.element(instance as usize)) else {
             return Ok(None);
         };
+        let bounds = Frame { x: 0., y: 0., ..self.layout.tree.n(e).frame };
+        if !contains(bounds, p) {
+            return Ok(None);
+        }
         let keys = &places.keys;
         let origin = self.token_origin(e, places);
         let point = Point { x: p.x - origin.x, y: p.y - origin.y };
