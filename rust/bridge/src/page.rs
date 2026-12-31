@@ -3502,7 +3502,8 @@ pub(crate) fn advance_display(id: u64, now: f64) -> Option<()> {
     let page = find::<PageHandle>(id)?;
     let mut guard = page.try_lock().ok()?;
     let live = guard.as_mut()?;
-    if !live.display_link { return None }
+    let is_laid = live.page.snapshot().ok().is_some_and(|s| s.layout.follows(s.session));
+    if !live.display_link || !is_laid { return None }
     tick(live, now, Output::Advance)?;
     audio::follow(live);
     Some(())
