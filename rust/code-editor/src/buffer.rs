@@ -310,11 +310,11 @@ impl CodeBuffer {
     /// Types one character, or a text that is not a single character.
     pub fn type_text(&mut self, typed: &str) {
         let single = !typed.is_empty() && loom_strings::character_length(typed) == typed.len();
+        if single && crate::text::is_newline(typed) {
+            return self.newline();
+        }
         if !single || self.selection.length != 0 {
             return self.replace(self.selection, &units(typed), None, true);
-        }
-        if crate::text::is_newline(typed) {
-            return self.newline();
         }
         let edit = CodeTyping::new(&self.text, self.syntax).insertion(typed, self.selection.location);
         let plain = edit.range.is_none() && edit.selection.is_none();
@@ -322,7 +322,7 @@ impl CodeBuffer {
     }
 
     pub fn newline(&mut self) {
-        let edit = CodeTyping::new(&self.text, self.syntax).newline(self.selection.location);
+        let edit = CodeTyping::new(&self.text, self.syntax).newline_replacing(self.selection);
         self.apply(CodeEdit { text: edit.text, range: Some(self.selection), selection: edit.selection }, false);
     }
 

@@ -35,6 +35,22 @@ fn typing_pairs_brackets_and_steps_over_the_closer() {
 }
 
 #[test]
+fn return_over_a_selection_indents_between_the_remaining_braces() {
+    let replace = |typed| {
+        let mut code = loom("  VStack {Text()}\r\n", 10);
+        code.select(NsRange::new(10, 6));
+        if typed {
+            code.type_text("\n");
+        } else {
+            code.newline();
+        }
+        (code.text(), code.head())
+    };
+    let expected = ("  VStack {\r\n      \r\n  }\r\n".to_owned(), 18);
+    assert_eq!([replace(false), replace(true)], [expected.clone(), expected]);
+}
+
+#[test]
 fn backspace_removes_an_empty_pair_and_whole_characters() {
     let mut code = loom("()", 1);
     code.delete(Move::Left);

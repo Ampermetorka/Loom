@@ -143,6 +143,11 @@ impl<'a> CodeTyping<'a> {
     }
 
     pub fn newline(&self, caret: usize) -> CodeEdit {
+        self.newline_replacing(NsRange::new(caret, 0))
+    }
+
+    pub(crate) fn newline_replacing(&self, selection: NsRange) -> CodeEdit {
+        let caret = selection.location;
         let units = self.units;
         let range = line_range(units, NsRange::new(caret, 0));
         let end = range.max();
@@ -157,7 +162,7 @@ impl<'a> CodeTyping<'a> {
             return CodeEdit::text(format!("{newline}{indent}"));
         }
         let inner = format!("{newline}{indent}{}", " ".repeat(Self::INDENT_WIDTH));
-        match self.character(Some(caret)) {
+        match self.character(Some(selection.max())) {
             Some(next) if is_closer(next) => CodeEdit {
                 selection: Some(NsRange::new(caret + inner.encode_utf16().count(), 0)),
                 text: Some(format!("{inner}{newline}{indent}")),
