@@ -216,7 +216,7 @@ pub(super) fn check(
         };
         let compiled = match prelude_error {
             Some(error) => Err(error.clone()),
-            None => files::check(source, &options, &mut || {
+            None => files::check(source, &options, host.theme.as_ref(), &mut || {
                 crate::check::localization::unknown(source, &host.strings, |text, line| {
                     errors.push((true, CompileError::new(text, line, 1)))
                 })
