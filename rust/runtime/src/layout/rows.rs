@@ -4,7 +4,6 @@ use super::style::max;
 use super::tree::{NIL, Point};
 use crate::hashing::Map;
 use crate::session::Edit;
-use std::collections::VecDeque;
 use std::ops::Range;
 
 pub const NONE_ROW: usize = usize::MAX;
@@ -116,19 +115,68 @@ impl Default for Rows {
     }
 }
 
-struct Waiting(Map<u64, VecDeque<usize>>);
+enum Queue {
+    Empty,
+    One(usize),
+    Many { head: usize, tail: usize },
+}
+
+struct Waiting {
+    by_key: Map<u64, Queue>,
+    links: Vec<(usize, usize)>,
+}
 
 impl Waiting {
-    fn of(known: &[u64], among: impl IntoIterator<Item = usize>) -> Self {
-        let mut waiting: Map<u64, VecDeque<usize>> = Map::default();
+    fn of(known: &[u64], among: impl IntoIterator<Item = usize>, capacity: usize) -> Self {
+        let mut by_key: Map<u64, Queue> = if capacity == 0 {
+            Map::default()
+        } else {
+            Map::with_capacity_and_hasher(capacity, Default::default())
+        };
+        let mut links = Vec::new();
         for at in among {
-            waiting.entry(known[at]).or_default().push_back(at);
+            by_key
+                .entry(known[at])
+                .and_modify(|queue| match queue {
+                    Queue::Empty => *queue = Queue::One(at),
+                    Queue::One(first) => {
+                        let head = links.len();
+                        let tail = head + 1;
+                        links.push((*first, tail));
+                        links.push((at, usize::MAX));
+                        *queue = Queue::Many { head, tail };
+                    }
+                    Queue::Many { tail, .. } => {
+                        let next = links.len();
+                        links[*tail].1 = next;
+                        links.push((at, usize::MAX));
+                        *tail = next;
+                    }
+                })
+                .or_insert(Queue::One(at));
         }
-        Self(waiting)
+        Self { by_key, links }
     }
 
     fn pop(&mut self, key: u64) -> Option<usize> {
-        self.0.get_mut(&key)?.pop_front()
+        let queue = self.by_key.get_mut(&key)?;
+        match queue {
+            Queue::Empty => None,
+            Queue::One(at) => {
+                let first = *at;
+                *queue = Queue::Empty;
+                Some(first)
+            }
+            Queue::Many { head, .. } => {
+                let (at, next) = self.links[*head];
+                if next == usize::MAX {
+                    *queue = Queue::Empty;
+                } else {
+                    *head = next;
+                }
+                Some(at)
+            }
+        }
     }
 }
 
@@ -149,10 +197,11 @@ impl Rows {
                     next += 1;
                 }
             }
-            Waiting::of(known, left.into_iter().chain(next..old.end))
+            let capacity = left.len() + (old.end - next);
+            Waiting::of(known, left.into_iter().chain(next..old.end), capacity)
         } else {
             let is_built = |&at: &usize| self.elements.get(at).is_some_and(|&row| row != NIL);
-            Waiting::of(known, old.filter(is_built))
+            Waiting::of(known, old.filter(is_built), 0)
         };
         for (source, &key) in sources.iter_mut().zip(keys) {
             *source = source.or_else(|| waiting.pop(key));
@@ -734,5 +783,21 @@ mod hint_tests {
         assert_eq!(rows.reflow_through, Some(2));
         apply_reflow(&mut rows);
         assert_eq!(rows.offsets, [0.0, 10.0, 20.0, 40.0, 50.0, 60.0, 70.0]);
+    }
+
+    #[test]
+    fn waiting_preserves_fifo_order_for_unique_and_duplicate_keys() {
+        let known = [10, 20, 10, 30, 10, 20];
+        let mut waiting = Waiting::of(&known, 0..known.len(), known.len());
+        assert_eq!(waiting.pop(30), Some(3));
+        assert_eq!(waiting.pop(30), None);
+        assert_eq!(waiting.pop(10), Some(0));
+        assert_eq!(waiting.pop(10), Some(2));
+        assert_eq!(waiting.pop(10), Some(4));
+        assert_eq!(waiting.pop(10), None);
+        assert_eq!(waiting.pop(20), Some(1));
+        assert_eq!(waiting.pop(20), Some(5));
+        assert_eq!(waiting.pop(20), None);
+        assert_eq!(waiting.pop(99), None);
     }
 }

@@ -803,7 +803,7 @@ fn find_in_list(
         };
         if let Some(hash) = hash {
             if keys.index.is_none() {
-                let mut index = HashMap::with_capacity(list_len);
+                let mut index = crate::hashing::Map::with_capacity_and_hasher(list_len, Default::default());
                 for i in 0..list_len {
                     let row = turn.state.arena.list_item(list_start, i);
                     let item = keys.key(turn, row, i)?;

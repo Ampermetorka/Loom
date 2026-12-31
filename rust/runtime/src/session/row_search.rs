@@ -1,6 +1,5 @@
 use super::*;
-use crate::{document::Instruction, hashing::WordHasher};
-use std::{collections::HashSet, hash::BuildHasherDefault};
+use crate::{document::Instruction, hashing::{Map, Set}};
 
 const ID: u16 = 48;
 const CONDITION: u16 = 38;
@@ -89,12 +88,12 @@ struct Search<'t> {
     base: u8,
     bind: bool,
     ids: Vec<Option<ExprId>>,
-    starts: HashMap<u32, Vec<Prefix>>,
-    skipped: HashSet<u32>,
+    starts: Map<u32, Vec<Prefix>>,
+    skipped: Set<u32>,
     id: &'t str,
-    carriers: HashSet<u32, BuildHasherDefault<WordHasher>>,
-    lets: HashMap<usize, Vec<PropertyValue>>,
-    needed: HashSet<usize>,
+    carriers: Set<u32>,
+    lets: Map<usize, Vec<PropertyValue>>,
+    needed: Set<usize>,
     expressions: Vec<ExprId>,
 }
 
@@ -204,7 +203,7 @@ impl Search<'_> {
 
     fn find_needed(&mut self, turn: &mut Turn<'_, '_>) -> Result<()> {
         let program = &turn.doc.program;
-        let mut seen = HashSet::new();
+        let mut seen = Set::default();
         while let Some(expr) = self.expressions.pop() {
             if !seen.insert(expr) {
                 continue;
@@ -396,10 +395,10 @@ impl Session<'_> {
             let children = node.children.slice(&turn.doc.tree.children).ok_or(Error::InvalidReference)?;
             let mut search = Search {
                 id: &id, base: node.locals, bind,
-                starts: HashMap::new(), ids: Vec::new(), skipped: HashSet::new(),
-                carriers: HashSet::default(),
-                lets: HashMap::new(),
-                needed: HashSet::new(),
+                starts: Map::default(), ids: Vec::new(), skipped: Set::default(),
+                carriers: Set::default(),
+                lets: Map::default(),
+                needed: Set::default(),
                 expressions: Vec::new(),
             };
             let mut carries = false;

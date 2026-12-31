@@ -116,7 +116,7 @@ pub(super) struct Keys {
     pub(super) extractor: Extractor,
     pub(super) scope: Vec<Value>,
     pub(super) hashes: Option<RandomState>,
-    pub(super) index: Option<HashMap<u64, usize>>,
+    pub(super) index: Option<crate::hashing::Map<u64, usize>>,
 }
 
 impl Keys {
@@ -190,7 +190,7 @@ impl Keys {
         }
         if batch && let Some(hash) = self.hash(turn.values(), key)? {
             if self.index.is_none() {
-                let mut index = HashMap::with_capacity(rows.len());
+                let mut index = crate::hashing::Map::with_capacity_and_hasher(rows.len(), Default::default());
                 for (i, &row) in rows.iter().enumerate() {
                     let item = self.key(turn, row, i)?;
                     if let Some(h) = self.hash(turn.values(), item)? {
