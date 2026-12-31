@@ -421,7 +421,7 @@ fn a_long_name_is_cut_to_the_field() {
 #[test]
 fn the_height_stops_at_108_and_an_addition_scrolls_to_the_previous_end() {
     let field = Field::open();
-    let layers = crate::mac_display::kept(field.page.0, field.at);
+    let layers = crate::mac_display::kept(field.page.0, 1., field.at);
     let drawn = || {
         let outer = layers().swap_remove(0);
         let container = &outer.parts[0];

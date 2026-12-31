@@ -60,8 +60,10 @@ impl Field {
     }
     fn draw(&self, time: f64, scale: f64) -> Vec<Shown> {
         self.render(time, 300);
-        let at = crate::with_page_snapshot(self.page.0, |s| s.session.instances().iter().position(|item| item.identity.0 as i64 == self.id)).flatten();
-        crate::mac_display::shown(self.page.0, scale, at.unwrap() as u32)
+        crate::mac_display::shown(self.page.0, scale, self.at())
+    }
+    fn at(&self) -> u32 {
+        crate::with_page_snapshot(self.page.0, |s| s.session.instances().iter().position(|item| item.identity.0 as i64 == self.id)).flatten().unwrap() as u32
     }
     fn frames(&self, mut now: f64) -> Vec<f64> {
         let mut asked = Vec::new();
@@ -383,10 +385,16 @@ fn a_frame_brings_the_cells_the_digits_and_the_outline_of_a_code() {
 #[test]
 fn a_typed_digit_rises_and_grows_and_a_deleted_one_shrinks_away() {
     let field = Field::open(SECRET, LAYERS);
+    let layers = crate::mac_display::kept(field.page.0, 1.3, field.at());
+    let draw = |time| {
+        field.render(time, 300);
+        layers()
+    };
+    assert_eq!(digits(&draw(0.9)[..4]), [""; 4]);
     field.type_digits("7");
-    let pose = |time| field.draw(time, 1.3).swap_remove(0).parts.remove(0).parts.remove(0);
+    let pose = |time| draw(time).swap_remove(0).parts.remove(0).parts.remove(0);
     let entry = pose(1.);
-    let corner = field.draw(1., 1.3)[0].frame;
+    let corner = draw(1.)[0].frame;
     assert!(entry.frame[0] - corner[0] == 20. && (entry.frame[1] - corner[1] - 7. - (8. * 1.3_f64).floor() / 1.3).abs() < 1e-9);
     assert_eq!((entry.args, entry.color[3]), ([1., 0., 0., 1., 0., 0.], 1.));
     for elapsed in [0., 0.03, 0.05, 0.1, 0.15, 0.2] { near(&entry, 1. + elapsed, CodeDigitMotion::entering(elapsed)); }
@@ -396,8 +404,8 @@ fn a_typed_digit_rises_and_grows_and_a_deleted_one_shrinks_away() {
     let exit = pose(2.);
     for elapsed in [0., 0.05, 0.1, 0.2] { near(&exit, 2. + elapsed, CodeDigitMotion::leaving(elapsed, 1.)); }
     assert_eq!((exit.args, exit.color[3]), ([0.01, 0., 0., 0.01, 0., 0.], 0.));
-    assert_eq!(digits(&field.draw(2.1, 1.3)[..4]), ["7", "", "", ""]);
-    assert_eq!(digits(&field.draw(2.3, 1.3)[..4]), [""; 4]);
+    assert_eq!(digits(&draw(2.1)[..4]), ["7", "", "", ""]);
+    assert_eq!(digits(&draw(2.3)[..4]), [""; 4]);
 }
 
 #[cfg(target_os = "macos")]

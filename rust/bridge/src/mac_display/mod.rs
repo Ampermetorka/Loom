@@ -4012,11 +4012,11 @@ pub(crate) fn shown(page: u64, scale: f64, instance: u32) -> Vec<Shown> {
 }
 
 #[cfg(test)]
-pub(crate) fn kept(page: u64, instance: u32) -> impl Fn() -> Vec<Shown> {
+pub(crate) fn kept(page: u64, scale: f64, instance: u32) -> impl Fn() -> Vec<Shown> {
     extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool { true }
     let handle = open();
     move || {
-        present(handle.id, page, 1., 0, accept).unwrap();
+        present(handle.id, page, scale, 0, accept).unwrap();
         let state = find::<Mutex<Presenter>>(handle.id).unwrap();
         let state = state.lock().unwrap();
         crate::page::with_display(page, |_, labels| field_parts(&state.previous, labels, instance)).unwrap()
