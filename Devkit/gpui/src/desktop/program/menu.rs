@@ -62,16 +62,20 @@ impl Page {
         if self.0.hands.editor().is_some() {
             return self.open_edits([caret[0], caret[1] + caret[3]]);
         }
+        if let Some(at) = self.focused_middle() {
+            let [x, y] = point(at);
+            self.touch(at, 0, &[Input::Int(control::CONTEXT_MENU), x, y]);
+        }
+    }
+
+    pub(super) fn focused_middle(&self) -> Option<[f64; 2]> {
         let middle = with_page(self.0.id, |page| {
             let focused = page.focused_identity()?;
             let instance = page.snapshot().ok()?.session.instances().iter().position(|instance| instance.identity == focused)?;
             let frame = page.visible_frame(instance as u32, None, Some(0.)).ok()??;
             Some([frame.x + frame.width / 2., frame.y + frame.height / 2.])
         });
-        if let Some(at) = middle.flatten() {
-            let [x, y] = point(at);
-            self.touch(at, 0, &[Input::Int(control::CONTEXT_MENU), x, y]);
-        }
+        middle.flatten()
     }
 
     fn open_edits(&self, at: [f64; 2]) {

@@ -935,3 +935,55 @@ mod hovered_submenu {
         assert!((inner.unwrap()[1] - selected[1]).abs() < 1.5, "{inner:?} {selected:?}");
     }
 }
+
+#[test]
+fn a_menu_opened_from_the_keyboard_stands_at_the_focused_element() {
+    let source = r#"
+        ZStack(alignment: .topLeading) {
+            Rect().fill(.blue).frame(width: 60, height: 40).margin(leading: 100, top: 100).onTap { emit("menu") }.onMenu { emit("menu") }
+        }.fillWidth().fillHeight()
+    "#;
+    for name in ["space", "enter", "menu"] {
+        let (heard, picture) = film(source, [300., 300.], |index, page| {
+            match index {
+                0 => mouse_at(page, 250., 250., false),
+                1 => press(page, "tab"),
+                2 => press(page, name),
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!(heard, ["menu"], "{name}");
+        assert_eq!([[135, 125], [135, 112]].map(|at| color(&picture, at)), ["green", "blue"], "{name}");
+    }
+}
+
+#[test]
+fn a_menu_that_the_pointer_opens_after_a_key_stands_at_the_pointer() {
+    let source = r#"
+        ZStack(alignment: .topLeading) {
+            Rect().fill(.blue).frame(width: 60, height: 40).margin(leading: 100, top: 100).onTap { emit("pressed") }
+            ScrollView {
+                VStack(spacing: 0) {
+                    Rect().fill(.blue).frame(width: 60, height: 60)
+                    Rect().fill(.blue).frame(width: 60, height: 200).onHover { if hovering { emit("menu") } }
+                }
+            }.frame(width: 60, height: 100)
+        }.fillWidth().fillHeight()
+    "#;
+    let moves: [&dyn Fn(&Page); 2] = [&|page| mouse_at(page, 20., 80., false), &|page| page.wheel_by([20., 30.], [0., -60.])];
+    for (turn, place) in moves.into_iter().zip([[25, 82], [25, 32]]) {
+        let (heard, picture) = film(source, [300., 300.], |index, page| {
+            match index {
+                0 => mouse_at(page, 20., 30., false),
+                1 => press(page, "tab"),
+                2 => press(page, "space"),
+                3 => turn(page),
+                _ => return index < 6,
+            }
+            true
+        });
+        assert_eq!(heard, ["pressed", "menu"]);
+        assert_eq!([place, [135, 125]].map(|at| color(&picture, at)), ["green", "blue"]);
+    }
+}

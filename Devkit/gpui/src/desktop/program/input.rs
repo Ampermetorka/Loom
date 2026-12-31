@@ -94,6 +94,7 @@ pub(super) struct Editor {
 #[derive(Default)]
 pub(super) struct Hands {
     pub(super) pointer: Cell<Option<[f64; 2]>>,
+    pub(super) keyed: Cell<Option<[f64; 2]>>,
     pub(super) is_pressed: Cell<bool>,
     turns: Cell<bool>,
     looked: Cell<Option<[u64; 2]>>,
@@ -335,6 +336,7 @@ impl Page {
         let wheel = [
             Input::Int(control::WHEEL), x, y, dx, dy, phases[0], phases[1], Input::Bool(is_precise), Input::Int(0), Input::Bool(true),
         ];
+        self.0.hands.keyed.set(None);
         self.0.hands.pointer.set(Some(at));
         let is_consumed = self.turn(at, modifiers, &[Input::List(&rolls), Input::List(&wheel)]);
         self.0.hands.turns.set(true);
@@ -380,6 +382,9 @@ impl Page {
 
     pub(super) fn pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) {
         let hands = &self.0.hands;
+        if matches!(kind, 1 | 2) || kind == 0 && hands.pointer.get() != Some(at) {
+            hands.keyed.set(None);
+        }
         if self.has_popup() {
             return self.point_at_popup(kind, at, button, clicks, modifiers);
         }
@@ -482,6 +487,7 @@ impl Page {
         let letter = if name.len() == 1 { Input::Text(name) } else { Input::Null };
         let keys = MODIFIERS.iter().filter(|(mask, _)| modifiers & mask != 0).fold(0, |keys, (_, flag)| keys | i64::from(*flag));
         let editor = self.0.hands.editor.get();
+        self.0.hands.keyed.set(matches!(name, "space" | "enter" | "menu").then(|| self.focused_middle()).flatten());
         if name == "menu" {
             return self.open_menu_at_caret();
         }

@@ -212,7 +212,7 @@ impl Page {
             let x = if view.is_right_to_left { frame.x + frame.width - anchor.x + width } else { frame.x + anchor.x - width };
             Some([x, frame.y + anchor.y])
         });
-        let trigger = anchored.or(pointer).unwrap_or(view.size.map(|side| side / 2.));
+        let trigger = anchored.or(self.0.hands.keyed.get()).or(pointer).unwrap_or(view.size.map(|side| side / 2.));
         let stays = anchored.is_some();
         let frame = self.menu_place(size, |place| (place.trigger, place.stays) = (turned(trigger), stays));
         let mut stack = MenuStack::new(true);
