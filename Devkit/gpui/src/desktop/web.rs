@@ -1,40 +1,25 @@
-use super::window::mask;
+use super::{
+    page_json::Parts,
+    page_keys::{self, PageKeys},
+    web_visits::{self, Act, Kind, Setup, Shell, called, ticket},
+    window::mask,
+};
 use gpui::Modifiers;
 use loom_win32_shell::web::{Area, Client, Event, Navigation, Options, Page, Reply, Response, available};
 use safer_ffi::prelude::*;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
+    fs,
+    path::Path,
     rc::Rc,
     time::Duration,
 };
-use winsafe::{GetKeyState, co};
+use winsafe::{GetKeyState, HWND, co, prelude::*};
 
-const COMMITTED: u32 = 0;
-const COMPLETED: u32 = 1;
-const DOWNLOAD: u32 = 2;
-const ADDRESS: u32 = 3;
-const TITLE: u32 = 4;
-const HISTORY: u32 = 5;
-const MESSAGE: u32 = 6;
-const WINDOW: u32 = 7;
-const DIALOG: u32 = 8;
-const PERMISSION: u32 = 9;
-const RESOURCE: u32 = 10;
-const ANSWER: u32 = 11;
-const CLOSED: u32 = 12;
-const CRASHED: u32 = 13;
-const FOCUSED: u32 = 14;
-const LEFT: u32 = 15;
-const PRESSED: u32 = 16;
-const USER: u32 = 1;
-const REDIRECT: u32 = 2;
-const BODY: u32 = 4;
-const FRAME: u32 = 8;
 const PATIENCE: Duration = Duration::from_secs(5);
 
-type Allows = extern "C" fn(u32, u64, i32, u32, char_p::Raw) -> bool;
-type Takes = extern "C" fn(u32, u32, u32) -> bool;
+type Takes = extern "C" fn(u32, char_p::Raw, u32) -> bool;
 type Receive = extern "C" fn(u32, u32, u64, i32, char_p::Raw, char_p::Raw);
 
 enum Waiting {
@@ -44,11 +29,12 @@ enum Waiting {
 }
 
 thread_local! {
-    static HOOKS: Cell<Option<(Allows, Takes, Receive)>> = const { Cell::new(None) };
+    static HOOKS: Cell<Option<(Takes, Receive)>> = const { Cell::new(None) };
     static PAGES: RefCell<HashMap<u32, Rc<Page>>> = RefCell::default();
+    static KEYS: RefCell<HashMap<u32, PageKeys>> = RefCell::default();
     static SPARE: RefCell<Option<(Owner, Rc<Page>)>> = RefCell::default();
     static WAITING: RefCell<HashMap<(u32, u64), Waiting>> = RefCell::default();
-    static TICKET: Cell<u64> = const { Cell::new(0) };
+    static DUE: RefCell<HashMap<usize, Box<dyn FnOnce()>>> = RefCell::default();
 }
 
 fn text(value: String) -> char_p::Box {
@@ -58,60 +44,114 @@ fn text(value: String) -> char_p::Box {
     })
 }
 
-fn send(id: u32, kind: u32, number: u64, value: i32, first: String, second: String) {
-    if let Some((_, _, receive)) = HOOKS.get() {
-        let (first, second) = (text(first), text(second));
-        receive(id, kind, number, value, first.as_ref().into(), second.as_ref().into());
+fn tell(id: u32, event: web_visits::Event) {
+    if let Some((_, receive)) = HOOKS.get() {
+        let (first, second) = (text(event.first), text(event.second));
+        receive(id, event.kind as u32, event.number, event.value, first.as_ref().into(), second.as_ref().into());
+    }
+}
+
+extern "system" fn due(window: HWND, _: co::WM, timer: usize, _: u32) {
+    let _ = window.KillTimer(timer);
+    if let Some(then) = DUE.with_borrow_mut(|due| due.remove(&timer)) {
+        then();
+    }
+}
+
+struct Pages;
+
+impl Shell for Pages {
+    fn act(&self, id: u32, act: Act) {
+        let Some(page) = page(id) else { return };
+        match act {
+            Act::Navigate(url) => page.navigate(&url),
+            Act::Reload => page.reload(),
+            Act::Stop => page.stop(),
+            Act::Call { number, method, values } => page.call(&method, &values, move |answer| called(id, number, answer)),
+        }
+    }
+
+    fn tell(&self, id: u32, event: web_visits::Event) {
+        tell(id, event);
+    }
+
+    fn later(&self, time: Duration, then: Box<dyn FnOnce()>) {
+        match HWND::NULL.SetTimer(0, time.as_millis() as u32, Some(due)) {
+            Ok(timer) => drop(DUE.with_borrow_mut(|waiting| waiting.insert(timer, then))),
+            Err(_) => then(),
+        }
     }
 }
 
 struct Bridge(u32);
 
 impl Bridge {
-    fn ask(&self, kind: u32, value: i32, text: String, reply: Waiting) {
-        let ticket = TICKET.get() + 1;
-        TICKET.set(ticket);
-        WAITING.with_borrow_mut(|waiting| waiting.insert((self.0, ticket), reply));
-        send(self.0, kind, ticket, value, text, String::new());
+    fn offers(&self, name: String, modifiers: u32) -> bool {
+        let Some((takes, _)) = HOOKS.get() else { return false };
+        takes(self.0, text(name).as_ref().into(), modifiers)
+    }
+
+    fn keys<T>(&self, ask: impl FnOnce(&mut PageKeys) -> T) -> Option<T> {
+        KEYS.with_borrow_mut(|keys| keys.get_mut(&self.0).map(ask))
+    }
+
+    fn send(&self, kind: Kind, value: i32) {
+        tell(self.0, web_visits::Event { value, ..web_visits::Event::new(kind) });
+    }
+
+    fn ask(&self, kind: Kind, value: i32, first: String, reply: Waiting) {
+        let number = ticket();
+        WAITING.with_borrow_mut(|waiting| waiting.insert((self.0, number), reply));
+        tell(self.0, web_visits::Event { number, value, first, ..web_visits::Event::new(kind) });
     }
 }
 
 impl Client for Bridge {
     fn allows(&self, navigation: Navigation) -> bool {
-        let Some((allows, _, _)) = HOOKS.get() else { return false };
-        let flags = [(navigation.user, USER), (navigation.redirect, REDIRECT), (navigation.body, BODY), (navigation.frame, FRAME)];
-        let flags = flags.iter().filter(|(set, _)| *set).map(|(_, flag)| flag).sum();
-        let url = text(navigation.url);
-        allows(self.0, navigation.id, navigation.kind, flags, url.as_ref().into())
+        let Navigation { id, url, kind, user, redirect, body, frame } = navigation;
+        let navigation = web_visits::Navigation { id, url, kind, user, redirect, body };
+        if frame { web_visits::allows_frame(self.0, &navigation) } else { web_visits::allows(self.0, navigation) }
     }
 
     fn takes(&self, key: u32, repeats: bool) -> bool {
-        let Some((_, takes, _)) = HOOKS.get() else { return false };
+        let Some(name) = page_keys::name(key) else { return false };
         let [control, alt, shift] = [co::VK::CONTROL, co::VK::MENU, co::VK::SHIFT].map(|key| GetKeyState(key).0);
-        takes(self.0, key, mask(Modifiers { control, alt, shift, ..Default::default() }) | u32::from(repeats) << 5)
+        let modifiers = mask(Modifiers { control, alt, shift, ..Default::default() }) | u32::from(repeats) << 5;
+        self.keys(|keys| keys.asks_first(&name, modifiers)) == Some(true) && self.offers(name, modifiers)
     }
 
     fn receive(&self, event: Event) {
-        let none = String::new();
+        let id = self.0;
         match event {
-            Event::Committed(navigation) => send(self.0, COMMITTED, navigation, 0, none.clone(), none),
-            Event::Completed(navigation, status) => send(self.0, COMPLETED, navigation, status.unwrap_or(-1), none.clone(), none),
-            Event::Download => send(self.0, DOWNLOAD, 0, 0, none.clone(), none),
-            Event::Address(url) => send(self.0, ADDRESS, 0, 0, url, none),
-            Event::Title(title) => send(self.0, TITLE, 0, 0, title, none),
-            Event::History(back) => send(self.0, HISTORY, 0, back.into(), none.clone(), none),
-            Event::Message { text, source, main } => send(self.0, MESSAGE, 0, main.into(), text, source),
-            Event::Window { url, user } => send(self.0, WINDOW, 0, user.into(), url, none),
-            Event::Dialog { kind, text, reply } => self.ask(DIALOG, kind, text, Waiting::Dialog(reply)),
-            Event::Permission { kind, reply } => self.ask(PERMISSION, kind, none, Waiting::Permission(reply)),
-            Event::Resource { url, reply } => self.ask(RESOURCE, 0, url, Waiting::Resource(reply)),
-            Event::Closed => send(self.0, CLOSED, 0, 0, none.clone(), none),
-            Event::Crashed => send(self.0, CRASHED, 0, 0, none.clone(), none),
-            Event::Focused(focused) => send(self.0, FOCUSED, 0, focused.into(), none.clone(), none),
-            Event::Left { back } => send(self.0, LEFT, 0, back.into(), none.clone(), none),
+            Event::Committed(navigation) => web_visits::commit(id, navigation),
+            Event::Completed(navigation, status) => web_visits::complete(id, navigation, status),
+            Event::Download => web_visits::download(id),
+            Event::Address(url) => web_visits::show(id, &url),
+            Event::Title(title) => web_visits::retitle(id, title),
+            Event::History(back) => web_visits::history(id, back),
+            Event::Message { text, source, main } => match self.keys(|keys| keys.left(&text)).flatten() {
+                Some(Some((name, modifiers))) => {
+                    self.offers(name, modifiers);
+                }
+                Some(None) => {}
+                None => web_visits::message(id, &text, source, main),
+            },
+            Event::Window { url, user } => web_visits::open_window(id, &url, user),
+            Event::Dialog { kind, text, reply } => match web_visits::dialog(id, kind) {
+                Ok(kind) => self.ask(kind, 0, text, Waiting::Dialog(reply)),
+                Err(answer) => reply(answer),
+            },
+            Event::Permission { kind, reply } if web_visits::asks_permission(id, kind) => self.ask(Kind::Permission, kind, String::new(), Waiting::Permission(reply)),
+            Event::Permission { reply, .. } => reply(Some(false)),
+            Event::Resource { url, reply } if web_visits::serves(id) => self.ask(Kind::Resource, 0, url, Waiting::Resource(reply)),
+            Event::Resource { reply, .. } => reply(None),
+            Event::Closed => self.send(Kind::Closed, 0),
+            Event::Crashed => web_visits::crash(id),
+            Event::Focused(focused) => self.send(Kind::Focused, focused.into()),
+            Event::Left { back } => self.send(Kind::Left, back.into()),
             Event::Pressed { button, x, y } => {
-                let place = u64::from(x as u32) << 32 | u64::from(y as u32);
-                send(self.0, PRESSED, place, button, none.clone(), none);
+                let number = u64::from(x as u32) << 32 | u64::from(y as u32);
+                tell(id, web_visits::Event { number, value: button, ..web_visits::Event::new(Kind::Pressed) });
             }
         }
     }
@@ -183,73 +223,48 @@ pub fn loom_web_available() -> bool {
 }
 
 #[ffi_export]
-pub fn loom_web_observe(
-    allows: extern "C" fn(u32, u64, i32, u32, char_p::Raw) -> bool,
-    takes: extern "C" fn(u32, u32, u32) -> bool,
-    receive: extern "C" fn(u32, u32, u64, i32, char_p::Raw, char_p::Raw),
-) {
-    HOOKS.set(Some((allows, takes, receive)));
+pub fn loom_web_observe(takes: extern "C" fn(u32, char_p::Raw, u32) -> bool, receive: extern "C" fn(u32, u32, u64, i32, char_p::Raw, char_p::Raw)) {
+    HOOKS.set(Some((takes, receive)));
+    web_visits::listen(Rc::new(Pages));
 }
 
-#[ffi_export]
-pub fn loom_web_open(
-    id: u32,
-    folder: char_p::Ref<'_>,
-    profile: char_p::Ref<'_>,
-    schemes: char_p::Ref<'_>,
-    private: bool,
-    inspectable: bool,
-    transparent: bool,
-) -> bool {
-    let options = Options {
-        folder: folder.to_string(),
-        profile: profile.to_string(),
-        private,
-        inspectable,
-        transparent,
-        schemes: schemes.to_str().split_whitespace().map(str::to_owned).collect(),
-    };
-    let Some((owner, page)) = open(options) else { return false };
+fn start(id: u32, options: &Parts) -> Option<()> {
+    let Setup { folder, profile, is_private: private, is_inspectable: inspectable, is_transparent: transparent, schemes, scripts } = web_visits::setup(options);
+    fs::create_dir_all(&folder).ok()?;
+    let (owner, page) = open(Options { folder, profile, private, inspectable, transparent, schemes })?;
+    page.add_script(&page_keys::script("window.chrome && window.chrome.webview"));
+    scripts.iter().for_each(|script| page.add_script(script));
+    KEYS.with_borrow_mut(|keys| keys.insert(id, PageKeys::default()));
     PAGES.with_borrow_mut(|pages| pages.insert(id, page));
-    owner.0.set(Bridge(id)).is_ok()
+    owner.0.set(Bridge(id)).ok()
 }
 
 #[ffi_export]
-pub fn loom_web_add_script(id: u32, source: char_p::Ref<'_>) {
-    if let Some(page) = page(id) {
-        page.add_script(source.to_str());
-    }
+pub fn loom_web_open(id: u32, options: char_p::Ref<'_>) -> bool {
+    let options = Parts::read(options.to_str()).filter(|options| options.flag("locked") != Some(true));
+    let is_open = options.and_then(|options| start(id, &options)).is_some();
+    web_visits::open(id, is_open);
+    is_open
 }
 
 #[ffi_export]
-pub fn loom_web_navigate(id: u32, url: char_p::Ref<'_>) {
-    if let Some(page) = page(id) {
-        page.navigate(url.to_str());
-    }
+pub fn loom_web_load(id: u32, load: u32, url: char_p::Ref<'_>, referrer: Option<char_p::Ref<'_>>) {
+    web_visits::load(id, load, url.to_string(), referrer.map(|referrer| referrer.to_string()));
 }
 
 #[ffi_export]
 pub fn loom_web_reload(id: u32) {
-    if let Some(page) = page(id) {
-        page.reload();
-    }
+    web_visits::reload(id);
 }
 
 #[ffi_export]
 pub fn loom_web_stop(id: u32) {
-    if let Some(page) = page(id) {
-        page.stop();
-    }
+    web_visits::stop(id);
 }
 
 #[ffi_export]
-pub fn loom_web_call(id: u32, ticket: u64, method: char_p::Ref<'_>, parameters: char_p::Ref<'_>) {
-    if let Some(page) = page(id) {
-        page.call(method.to_str(), parameters.to_str(), move |answer| {
-            let known = answer.is_some();
-            send(id, ANSWER, ticket, known.into(), answer.unwrap_or_default(), String::new());
-        });
-    }
+pub fn loom_web_ask(id: u32, ticket: u64, action: char_p::Ref<'_>, values: char_p::Ref<'_>) -> bool {
+    web_visits::ask(id, ticket, action.to_str(), values.to_str())
 }
 
 #[ffi_export]
@@ -291,6 +306,9 @@ pub fn loom_web_hide(id: u32) {
 
 #[ffi_export]
 pub fn loom_web_answer(id: u32, ticket: u64, answer: i32) {
+    if web_visits::answer(id, ticket, answer > 0) {
+        return;
+    }
     match WAITING.with_borrow_mut(|waiting| waiting.remove(&(id, ticket))) {
         Some(Waiting::Dialog(reply)) => reply(answer > 0),
         Some(Waiting::Permission(reply)) => reply((answer >= 0).then_some(answer > 0)),
@@ -310,17 +328,24 @@ pub fn loom_web_respond(id: u32, ticket: u64, status: i32, headers: char_p::Ref<
 
 #[ffi_export]
 pub fn loom_web_close(id: u32) {
+    let calls = web_visits::close(id);
     let page = PAGES.with_borrow_mut(|pages| pages.remove(&id));
+    KEYS.with_borrow_mut(|keys| keys.remove(&id));
     if let Some(page) = page {
         page.close();
     }
     let waiting: Vec<Waiting> = WAITING.with_borrow_mut(|waiting| waiting.extract_if(|(page, _), _| *page == id).map(|(_, reply)| reply).collect());
     drop(waiting);
+    web_visits::drop_calls(calls);
 }
 
 #[ffi_export]
 pub fn loom_web_clear_cache(folder: char_p::Ref<'_>) {
-    let spare = open(Options { folder: folder.to_string(), transparent: true, ..Default::default() });
+    let folder = web_visits::folder(folder.to_str(), &[]);
+    if !Path::new(&folder).exists() {
+        return;
+    }
+    let spare = open(Options { folder, transparent: true, ..Default::default() });
     if let Some((_, page)) = &spare {
         page.clear_cache();
         page.keep_for(PATIENCE);
@@ -331,7 +356,7 @@ pub fn loom_web_clear_cache(folder: char_p::Ref<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::{panes, processes, window::screen, window_handle::loom_window_handle};
+    use crate::desktop::{page_json::quoted, panes, processes, window::screen, window_handle::loom_window_handle};
     use futures::channel::oneshot;
     use gpui::{AsyncApp, Bounds, WindowBounds, WindowOptions, point, px, size};
     use std::{fs, thread, time::Duration};
@@ -382,7 +407,9 @@ mod tests {
                         loom_web_clear_cache(name.as_ref());
                     }
                     let spare = SPARE.with_borrow(|spare| spare.as_ref().map(|(_, page)| Rc::as_ptr(page)));
-                    loom_web_open(PAGE, name.as_ref(), c"".into(), c"".into(), !follows, false, follows);
+                    let store = if follows { "shared" } else { "private" };
+                    let options = format!("{{\"folder\":{},\"store\":\"{store}\",\"transparent\":{follows}}}", quoted(name.to_str()));
+                    loom_web_open(PAGE, char_p::Box::try_from(options).unwrap().as_ref());
                     let is_taken = spare.is_some() && spare == page(PAGE).map(|page| Rc::as_ptr(&page));
                     place(&window, false);
                     found.set(Some(check(window, cx).await).filter(|_| is_taken == follows));
@@ -404,21 +431,21 @@ mod tests {
     #[test]
     fn a_page_opens_in_the_one_that_cleared_the_cache() {
         thread_local!(static TITLES: RefCell<Vec<u32>> = RefCell::default());
-        extern "C" fn allows(_: u32, _: u64, _: i32, _: u32, _: char_p::Raw) -> bool {
-            true
-        }
-        extern "C" fn takes(_: u32, _: u32, _: u32) -> bool {
+        extern "C" fn takes(_: u32, _: char_p::Raw, _: u32) -> bool {
             false
         }
-        extern "C" fn receive(id: u32, kind: u32, _: u64, _: i32, _: char_p::Raw, _: char_p::Raw) {
-            if kind == TITLE {
+        extern "C" fn receive(id: u32, kind: u32, number: u64, _: i32, _: char_p::Raw, _: char_p::Raw) {
+            if kind == Kind::Decide as u32 {
+                loom_web_answer(id, number, 1);
+            }
+            if kind == Kind::Title as u32 {
                 TITLES.with_borrow_mut(|titles| titles.push(id));
             }
         }
         if available() {
             let known = in_a_window("follows", true, async |window, cx| {
-                loom_web_observe(allows, takes, receive);
-                loom_web_navigate(PAGE, c"data:text/html,<title>new</title>".into());
+                loom_web_observe(takes, receive);
+                loom_web_load(PAGE, 1, c"data:text/html,<title>new</title>".into(), None);
                 let is_shown = finds("document.title=='new'", cx).await && knows_its_place(&window, cx).await;
                 (is_shown, TITLES.take().contains(&PAGE))
             });

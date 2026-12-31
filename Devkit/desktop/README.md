@@ -811,7 +811,7 @@ A running preview has a thread of its own. A window is drawn with `PrintWindow`,
 
 ## Web pages
 
-`Platform.current.webViews` opens web pages on Windows with the WebView2 runtime, which is part of Windows 11. It is `nil` when the runtime is missing. The rules are in `PlatformWindows`; here is the control behind them: `windows_shell/src/web.rs` holds it, `HostWebViews.swift` passes its events on, and `WebPane.swift` is the view that gives it a place in the window.
+`Platform.current.webViews` opens web pages on Windows with the WebView2 runtime, which is part of Windows 11. It is `nil` when the runtime is missing. The rules are in `web_visits.rs`, `windows_shell/src/web.rs` holds the control, `HostWebViews.swift` passes its events on, and `WebPane.swift` is the view that gives it a place in the window.
 
 A page keeps its data in the `Web` folder of the app. A private one uses InPrivate mode. Pages with an own scheme have a folder of their own, because WebView2 fixes the schemes for each folder. Saved passwords, autofill, downloads, sign-in dialogs of servers and links into other programs are off. A page asks again for the camera and the microphone each time. `prefers-color-scheme` in a page follows the theme of the app, not that of Windows. When the browser process of WebView2 ends, its pages fail with an error, and loading or reloading a page starts it again.
 
@@ -819,13 +819,13 @@ A click or Tab gives the keys to the page. Tab goes into the page when nothing i
 
 The handlers of the window hear a press anywhere in the page, also in a frame. On Windows it comes from `WM_PARENTNOTIFY`, so a script can't fake one.
 
-They hear keys of the page too, on Windows and Linux in the order of the Mac. Escape goes to the window first, and to the page when no handler takes it. While an element of the page fills the screen, Escape only ends that. Ctrl with a letter or a digit goes to the page first, and then to the window unless the page called `preventDefault`. Typing, Tab, the arrows and Ctrl with A, B, C, I, U, V, X, Y or Z stay with the page. Ctrl and the wheel don't change its size. `HostPageKeys.swift` holds this rule for both systems.
+They hear keys of the page too, on Windows and Linux in the order of the Mac. Escape goes to the window first, and to the page when no handler takes it. While an element of the page fills the screen, Escape only ends that. Ctrl with a letter or a digit goes to the page first, and then to the window unless the page called `preventDefault`. Typing, Tab, the arrows and Ctrl with A, B, C, I, U, V, X, Y or Z stay with the page. Ctrl and the wheel don't change its size. `page_keys.rs` holds this rule for both systems.
 
 The page is a child window, so it lies above what Loom draws in its place. A modal, a notice or a menu of its window stays visible: `DesktopStage` finds the places that they cover, and `web.rs` cuts them out of the page. While a modal or a menu is open, the page takes no clicks, and Tab doesn't go into it. Tooltips, a `LoomPopoverSurface` and what a document raises with `aboveNatives` still lie under the page. The page and the cuts have square corners. On Windows a page in a frame inside another frame can't send messages, and keeps the shortcuts with Ctrl.
 
 `WebViewTests` run the control with local pages from an own scheme and need no network.
 
-On Linux the pages come from WebKitGTK in a program of its own, `loom-webkit` from `Devkit/webkit`. LoomDesktop starts it on the first use of `webViews` and talks to it over a socket pair, so it doesn't link GTK. The rules are in `PlatformLinux`, and `HostWebPage.swift` passes the events on. The program lies next to `LoomDesktop`, or `LOOM_WEBKIT` names it. Without it, or without WebKitGTK 4.1, `webViews` is `nil`. `package.sh` adds it when the WebKitGTK headers are there. `prefers-color-scheme` in a page follows the theme of the app, not that of the system.
+On Linux the pages come from WebKitGTK in a program of its own, `loom-webkit` from `Devkit/webkit`. LoomDesktop starts it on the first use of `webViews` and talks to it over a socket pair, so it doesn't link GTK. The rules are in `webkit/visits.rs`, `HostWebPage.swift` passes the events on, and `web_addresses.txt` keeps how Foundation reads addresses, so that the rules compare them the same way. The program lies next to `LoomDesktop`, or `LOOM_WEBKIT` names it. Without it, or without WebKitGTK 4.1, `webViews` is `nil`. `package.sh` adds it when the WebKitGTK headers are there. `prefers-color-scheme` in a page follows the theme of the app, not that of the system.
 
 ```sh
 sudo apt-get install libwebkit2gtk-4.1-dev

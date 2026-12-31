@@ -2,7 +2,6 @@
 import CLoomHost
 import Foundation
 import PlatformServices
-import PlatformWindows
 import WinSDK
 import XCTest
 @testable import WindowsClipboard
@@ -75,7 +74,7 @@ final class WebViewTests: XCTestCase {
                 reply(.success(PlatformWebResponse(status: page == nil ? 404 : 200, headers: headers, body: Data((page ?? "none").utf8))))
                 return nil
             }]
-            view = WindowsWebViews(host: HostWebViews(folder: folder)).makeView(setup) { [unowned self] in receive($0) }
+            view = HostWebViews(folder: folder).makeView(setup) { [unowned self] in receive($0) }
         }
 
         private func receive(_ event: PlatformWebEvent) {
@@ -103,7 +102,7 @@ final class WebViewTests: XCTestCase {
         }
 
         func click(_ id: String) {
-            loom_web_call(HostWebViews.lastPage?.id ?? 0, 0, "Runtime.evaluate", #"{"userGesture": true, "expression": "document.getElementById('\#(id)').click()"}"#)
+            loom_web_ask(HostWebViews.lastPage?.id ?? 0, 0, "Runtime.evaluate", #"{"userGesture": true, "expression": "document.getElementById('\#(id)').click()"}"#)
         }
 
         func ask(_ function: String, isolated: Bool = false) -> Any? {
@@ -339,7 +338,7 @@ final class WebViewTests: XCTestCase {
 
     func testEscapeLeavesTheFullScreenOfThePageFirst() throws {
         try typing { typing in
-            loom_web_call(HostWebViews.lastPage?.id ?? 0, 0, "Runtime.evaluate", #"{"userGesture": true, "expression": "document.body.requestFullscreen()"}"#)
+            loom_web_ask(HostWebViews.lastPage?.id ?? 0, 0, "Runtime.evaluate", #"{"userGesture": true, "expression": "document.body.requestFullscreen()"}"#)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
             XCTAssertEqual(typing.browser.ask("return document.fullscreenElement != null") as? Bool, true)
             typing.pane.takesKey = { _ in true }
@@ -389,7 +388,7 @@ final class WebViewTests: XCTestCase {
             let size = typing.browser.ask("return devicePixelRatio") as? Double
             for _ in 0 ..< 3 { typing.turnWheel() }
             XCTAssertTrue(typing.heard().contains("Ctrl+wheel"))
-            loom_web_call(typing.page.id, 0, "Input.synthesizePinchGesture", #"{"x": 200, "y": 150, "scaleFactor": 2, "gestureSourceType": "mouse"}"#)
+            loom_web_ask(typing.page.id, 0, "Input.synthesizePinchGesture", #"{"x": 200, "y": 150, "scaleFactor": 2, "gestureSourceType": "mouse"}"#)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
             XCTAssertEqual(typing.browser.ask("return devicePixelRatio * visualViewport.scale") as? Double, size)
         }

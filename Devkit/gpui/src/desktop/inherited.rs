@@ -157,7 +157,7 @@ fn parse(bytes: &[u8]) -> Option<BTreeSet<Name>> {
     reader.text.all(|next| matches!(next, ' ' | '\n' | '\r' | '\t')).then_some(names)
 }
 
-fn quoted(value: &str, text: &mut String) {
+pub fn quoted(value: &str, text: &mut String) {
     text.push('"');
     for next in value.chars() {
         match next {

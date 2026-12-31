@@ -1,8 +1,9 @@
-mod events;
+pub mod events;
 mod pages;
+mod visits;
 
 use super::media::MAX_PAGE_SIDE;
-use events::{Event, LoomWebkitEvent, LoomWebkitEventKind, listen, tell};
+use events::{LoomWebkitEvent, listen};
 use gpui::{App, Keystroke, Modifiers};
 pub use pages::watch;
 use pages::{Arrived, RUN, Run, Sheet, arrive, drawn};
@@ -213,8 +214,8 @@ fn typed(key: &Keystroke, down: bool, held: bool, clipboard: impl FnOnce() -> Op
     let Modifiers { shift, control, alt, platform, .. } = key.modifiers;
     let code = [shift, control, alt, platform, down, held].iter().enumerate().fold(0, |flags, (bit, on)| flags | u32::from(*on) << bit);
     let pasted = if is_paste(down, key.modifiers, &key.key) { clipboard() } else { None };
-    let text = Some(pasted.or_else(|| key.key_char.clone()).unwrap_or_default());
-    tell(Event { code, text, detail: Some(key.key.clone()), ..Event::new(LoomWebkitEventKind::Key, page) });
+    let text = pasted.or_else(|| key.key_char.clone()).unwrap_or_default();
+    pages::key(page, &key.key, &text, code);
     true
 }
 
@@ -223,7 +224,7 @@ pub fn takes(key: &Keystroke, down: bool, held: bool, cx: &App) -> bool {
 }
 
 #[ffi_export]
-pub fn loom_webkit_start(path: char_p::Ref<'_>, event: extern "C" fn(LoomWebkitEvent)) -> bool {
+pub fn loom_webkit_start(path: char_p::Ref<'_>, event: extern "C" fn(LoomWebkitEvent) -> bool) -> bool {
     listen(Arc::new(move |told| told.send(event)));
     start(|| launch(path.to_str()))
 }

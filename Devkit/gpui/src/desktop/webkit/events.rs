@@ -1,7 +1,6 @@
-use loom_wire_bytes::json::{Number, NumberMode, Scanner, ValueStart};
+use crate::desktop::page_json::{Json, Parts};
 use safer_ffi::prelude::*;
 use std::{
-    borrow::Cow,
     ptr,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -146,7 +145,7 @@ impl Event {
         Self { kind, page, ..Self::default() }
     }
 
-    pub fn send(self, receive: extern "C" fn(LoomWebkitEvent)) {
+    pub fn send(self, receive: extern "C" fn(LoomWebkitEvent) -> bool) -> bool {
         let string = |text: String| char_p::Box::try_from(text.replace('\0', "")).ok();
         let (text, detail) = (self.text.and_then(string), self.detail.and_then(string));
         let titles: Vec<_> = self.options.into_iter().filter_map(|choice| Some((string(choice.title)?, choice.command.and_then(string), [choice.enabled, choice.header, choice.checked]))).collect();
@@ -168,7 +167,7 @@ impl Event {
             field: self.field,
             options: LoomWebkitOptions { data: if options.is_empty() { ptr::null() } else { options.as_ptr() }, length: options.len() },
             history: LoomWebkitHistory { data: if history.is_empty() { ptr::null() } else { history.as_ptr() }, back: self.back.len(), forward: self.forward.len() },
-        });
+        })
     }
 }
 
@@ -176,7 +175,7 @@ fn raw(text: &Option<char_p::Box>) -> Option<char_p::Raw> {
     text.as_ref().map(|text| text.as_ref().into())
 }
 
-type Listener = Arc<dyn Fn(Event) + Send + Sync>;
+type Listener = Arc<dyn Fn(Event) -> bool + Send + Sync>;
 
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
 
@@ -184,115 +183,9 @@ pub fn listen(listener: Listener) {
     *LISTENER.lock().unwrap_or_else(PoisonError::into_inner) = Some(listener);
 }
 
-pub fn tell(event: Event) {
+pub fn tell(event: Event) -> bool {
     let listener = LISTENER.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some(listener) = listener {
-        listener(event);
-    }
-}
-
-const DEPTH: usize = 512;
-
-pub struct Json<'a> {
-    source: &'a str,
-    start: ValueStart<'a>,
-}
-
-pub struct Parts<'a>(Vec<(Cow<'a, str>, Json<'a>)>);
-
-fn value<'a>(scanner: &mut Scanner<'a>, text: &'a str, depth: usize) -> Option<Json<'a>> {
-    let from = scanner.cursor();
-    let start = scanner.read_value_start(depth > 0, NumberMode::Exact, false)?;
-    if matches!(start, ValueStart::Array | ValueStart::Object) {
-        parts(scanner, text, &start, depth - 1, &mut |_, _| {})?;
-    }
-    Some(Json { source: &text[from..scanner.cursor()], start })
-}
-
-fn parts<'a>(scanner: &mut Scanner<'a>, text: &'a str, open: &ValueStart, depth: usize, each: &mut impl FnMut(Cow<'a, str>, Json<'a>)) -> Option<()> {
-    let is_object = *open == ValueStart::Object;
-    let close = if is_object { b'}' } else { b']' };
-    if scanner.take(close) {
-        return Some(());
-    }
-    loop {
-        let name = if is_object { scanner.read_string(false)? } else { Cow::Borrowed("") };
-        if is_object && !scanner.take_member_separator() {
-            return None;
-        }
-        each(name, value(scanner, text, depth)?);
-        if scanner.take_container_end(close, false)? {
-            return Some(());
-        }
-    }
-}
-
-impl<'a> Parts<'a> {
-    pub fn read(text: &'a str) -> Option<Self> {
-        Self::inside(text, ValueStart::Object)
-    }
-
-    fn inside(text: &'a str, open: ValueStart) -> Option<Self> {
-        let (mut scanner, mut found) = (Scanner::from_text(text, false), Vec::new());
-        scanner.skip_whitespace();
-        scanner.read_value_start(true, NumberMode::Exact, false).filter(|start| *start == open)?;
-        parts(&mut scanner, text, &open, DEPTH - 1, &mut |name, value| found.push((name, value)))?;
-        scanner.skip_whitespace();
-        scanner.is_at_end().then_some(Self(found))
-    }
-
-    pub fn get(&self, wanted: &str) -> Option<&Json<'a>> {
-        let (_, found) = self.0.iter().rev().find(|(name, _)| name == wanted)?;
-        (found.start != ValueStart::Null).then_some(found)
-    }
-
-    pub fn list(&self, name: &str) -> Vec<Json<'a>> {
-        let list = self.get(name).and_then(|list| Self::inside(list.source, ValueStart::Array));
-        list.map_or_else(Vec::new, |list| list.0.into_iter().map(|(_, value)| value).collect())
-    }
-
-    pub fn text(&self, name: &str) -> Option<String> {
-        match &self.get(name)?.start {
-            ValueStart::String(text) => Some(text.to_string()),
-            _ => None,
-        }
-    }
-
-    pub fn flag(&self, name: &str) -> Option<bool> {
-        match self.get(name)?.start {
-            ValueStart::Bool(flag) => Some(flag),
-            _ => None,
-        }
-    }
-
-    pub fn number(&self, name: &str) -> f64 {
-        self.get(name).and_then(Json::double).unwrap_or_default()
-    }
-}
-
-impl<'a> Json<'a> {
-    fn parts(&self) -> Option<Parts<'a>> {
-        Parts::read(self.source)
-    }
-
-    pub fn double(&self) -> Option<f64> {
-        match self.start {
-            ValueStart::Number(Number::Int(number)) => Some(number as f64),
-            ValueStart::Number(Number::Double(number)) => Some(number),
-            _ => None,
-        }
-    }
-
-    pub fn whole(&self) -> Option<i64> {
-        match self.start {
-            ValueStart::Number(Number::Int(number)) => Some(number),
-            _ => None,
-        }
-    }
-
-    pub fn source(&self) -> String {
-        self.source.to_owned()
-    }
+    listener.is_some_and(|listener| listener(event))
 }
 
 fn color(text: Option<String>, fallback: [f64; 4]) -> LoomWebkitColor {
@@ -421,31 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn broken_text_is_refused() {
-        for text in ["", "{", "[]", r#"{"a"}"#, r#"{"a":1} 2"#, r#"{"a":[1,]}"#, r#"{"a":[}"#] {
-            assert!(Parts::read(text).is_none(), "{text}");
-        }
-        assert!(Parts::read(" {} ").is_some());
-    }
-
-    #[test]
-    fn a_text_as_deep_as_swift_reads_is_read_and_a_deeper_one_is_refused() {
-        let nested = |depth: usize| format!("{{\"a\":{}{}}}", "[".repeat(depth - 1), "]".repeat(depth - 1));
-        for depth in [2, 128, DEPTH] {
-            assert!(Parts::read(&nested(depth)).is_some(), "{depth}");
-        }
-        for depth in [DEPTH + 1, 100_000] {
-            assert!(Parts::read(&nested(depth)).is_none(), "{depth}");
-        }
-        assert!(Parts::read(&format!("{{\"a\":{}", "[".repeat(100_000))).is_none());
-    }
-
-    #[test]
     fn a_missing_part_is_null_and_a_text_with_a_zero_arrives() {
         type Parts = (u32, bool, bool, [usize; 3]);
         static PARTS: Mutex<Vec<Parts>> = Mutex::new(Vec::new());
-        extern "C" fn record(event: LoomWebkitEvent) {
+        extern "C" fn record(event: LoomWebkitEvent) -> bool {
             PARTS.lock().unwrap().push((event.page, event.text.is_some(), event.options.data.is_null(), [event.options.length, event.history.back, event.history.forward]));
+            true
         }
         Event::new(LoomWebkitEventKind::Title, 1).send(record);
         let options = vec![Choice::default(), Choice::default()];

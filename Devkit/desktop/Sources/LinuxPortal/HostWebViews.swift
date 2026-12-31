@@ -1,10 +1,10 @@
 import CLoomHost
 import Foundation
 import HostInput
-import PlatformLinux
 import PlatformServices
 
-public final class HostWebViews: LinuxWebHost {
+public final class HostWebViews: PlatformWebViews {
+    public let opensLockedDownPages = false
     public static var makePane: () -> HostWebPane? = { nil }
     private let helper: String
     let folder: String
@@ -27,33 +27,14 @@ public final class HostWebViews: LinuxWebHost {
 
     private(set) lazy var isAvailable = HostWebEngine.shared.start(helper)
 
-    var views: PlatformWebViews { LinuxWebViews(host: self, deliver: HostMainQueue.async) }
-
-    public func open(_ setup: PlatformWebViewSetup, client: LinuxWebPageClient) -> LinuxWebPage? {
-        guard HostWebEngine.shared.start(helper) else { return nil }
-        let page = HostWebPage(options(setup), scrolls: setup.scrollsVertically, pane: Self.makePane(), client: client)
-        guard page.id != 0 else {
-            page.close()
-            return nil
-        }
+    public func makeView(_ setup: PlatformWebViewSetup, _ handler: @escaping (PlatformWebEvent) -> Void) -> PlatformWebView {
+        let opens = !setup.isLockedDown && HostWebEngine.shared.start(helper)
+        let page = HostWebPage(opens ? HostWebText.options(setup, folder: folder) : nil, loaders: setup.loaders, pane: opens ? Self.makePane() : nil, handler)
+        if page.id == 0 { page.leavePane() }
         return page
     }
 
-    func options(_ setup: PlatformWebViewSetup) -> [String: Any] {
-        let store: String
-        switch setup.store {
-        case .shared: store = "shared"
-        case .ephemeral: store = "private"
-        case let .profile(id): store = id.uuidString.lowercased()
-        }
-        let message = (try? JSONSerialization.data(withJSONObject: setup.messageName, options: .fragmentsAllowed)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
-        return [
-            "folder": folder, "store": store, "message": setup.messageName, "schemes": setup.loaders.keys.map { $0.lowercased() }.sorted(),
-            "inspectable": setup.isInspectable, "transparent": setup.isTransparent,
-            "scripts": [["source": HostPageKeys.script(channel: "window.webkit.messageHandlers[\(message)]"), "end": false, "main": false]]
-                + setup.scripts.map { ["source": $0.source, "end": $0.time == .documentEnd, "main": $0.mainFrameOnly] },
-        ]
-    }
+    public func canLoad(scheme: String) -> Bool { HostWebEngine.shared.send("loads", ["scheme": scheme]) }
 
     public func clearCache() { if HostWebEngine.shared.start(helper) { HostWebEngine.shared.send("clear", ["folder": folder]) } }
 }

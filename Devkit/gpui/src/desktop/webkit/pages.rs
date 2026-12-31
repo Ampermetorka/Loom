@@ -1,10 +1,15 @@
 use super::{
-    events::{Event, Json, LoomWebkitEventKind as Kind, Parts, event, tell},
+    events::{Choice, Event, LoomWebkitArea, LoomWebkitEventKind as Kind, LoomWebkitField, event, tell},
     lock,
+    visits::{self, Visits},
 };
 use crate::desktop::{
     media::{loom_image_close, loom_image_create, show_page},
-    panes, window,
+    page_json::{Json, Parts, quoted},
+    page_keys::{self, PageKeys},
+    panes,
+    web_page::loads,
+    window,
 };
 use futures::{
     StreamExt,
@@ -21,6 +26,8 @@ use std::{
 
 const STEP: f64 = 40.;
 const BUTTONS: [u32; 4] = [1, 3, 2, 8];
+const DOWN: u32 = 16;
+const COMMAND: u32 = 16;
 
 #[derive_ReprC]
 #[repr(u32)]
@@ -30,6 +37,8 @@ pub enum LoomWebkitInputKind {
     Press,
     Release,
     Wheel,
+    Show,
+    Hide,
 }
 
 #[derive_ReprC]
@@ -49,6 +58,7 @@ pub struct LoomWebkitInput {
 pub enum Arrived {
     Text(u64, String),
     Failed(u32, u64),
+    Refused(u32),
     Ended(u64),
 }
 
@@ -76,7 +86,15 @@ enum Menu {
     Paste(i64),
 }
 
-struct Page {
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    width: i64,
+    height: i64,
+    scale: f64,
+    dark: bool,
+}
+
+pub struct Page {
     run: u64,
     ended: bool,
     awaiting: bool,
@@ -85,6 +103,14 @@ struct Page {
     questions: HashMap<u32, i64>,
     held: Option<u32>,
     picture: u32,
+    scrolls: bool,
+    place: Option<Place>,
+    scale: f64,
+    fills_screen: bool,
+    field: Option<(LoomWebkitArea, LoomWebkitField)>,
+    composed: String,
+    keys: PageKeys,
+    pub visits: Visits,
 }
 
 pub static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -207,8 +233,45 @@ impl Page {
         hold(id, false);
     }
 
+    fn typing(&self, id: u32) -> Event {
+        let (area, field) = self.field.unwrap_or_default();
+        Event { flag: self.field.is_some(), area, field, text: Some(self.composed.clone()), ..Event::new(Kind::Field, id) }
+    }
+
+    fn compose(&mut self, id: u32, text: String) -> Option<Event> {
+        (text != self.composed).then(|| {
+            self.composed = text;
+            self.typing(id)
+        })
+    }
+
+    fn leave_field(&mut self, id: u32) -> Option<Event> {
+        let was_typing = self.field.take().is_some() | !std::mem::take(&mut self.composed).is_empty();
+        was_typing.then(|| self.typing(id))
+    }
+
+    fn show(&mut self, id: u32, width: f64, height: f64, across: f64, dark: bool) -> bool {
+        let next = Place { width: width.round() as i64, height: height.round() as i64, scale: width / across, dark };
+        if across <= 0. || self.place == Some(next) || next.width <= 0 || next.height <= 0 {
+            return false;
+        }
+        let Place { width, height, scale, dark } = next;
+        let sent = self.push(id, "size", &format!("\"width\":{width},\"height\":{height},\"scale\":{scale},\"dark\":{dark}"));
+        if sent {
+            (self.place, self.scale) = (Some(next), scale);
+        }
+        sent
+    }
+
+    fn hide(&mut self, id: u32) -> bool {
+        self.held = None;
+        self.place.take().is_some() && self.push(id, "hide", "")
+    }
+
     fn end(&mut self, id: u32) {
         self.ended = true;
+        (self.field, self.fills_screen) = (None, false);
+        self.composed.clear();
         self.dismiss(id);
         self.held = None;
         unfocus(id);
@@ -234,8 +297,26 @@ impl Page {
         match event.kind {
             Kind::Ended => self.end(id),
             Kind::Options if event.options.is_empty() => self.dismiss(id),
-            Kind::Options => event.ticket = self.offer(id, Menu::Options(event.options.len())),
-            Kind::Paste => event.ticket = self.offer(id, Menu::Paste(question.unwrap_or_default())),
+            Kind::Options => {
+                let LoomWebkitArea { x, y, width, height } = event.area;
+                event.area = LoomWebkitArea { x: x / self.scale, y: y / self.scale, width: width / self.scale, height: height / self.scale };
+                event.ticket = self.offer(id, Menu::Options(event.options.len()));
+            }
+            Kind::Paste => {
+                event.options = vec![Choice { command: Some("paste".into()), enabled: true, ..Choice::default() }];
+                event.ticket = self.offer(id, Menu::Paste(question.unwrap_or_default()));
+            }
+            Kind::Field => {
+                self.field = event.flag.then_some((event.area, event.field));
+                if self.field.is_none() {
+                    self.composed.clear();
+                }
+                event.text = Some(self.composed.clone());
+            }
+            Kind::FullScreen => {
+                self.fills_screen = event.flag;
+                return None;
+            }
             _ => {
                 if let Some(question) = question {
                     event.ticket = ticket();
@@ -276,10 +357,7 @@ impl Page {
                 sent
             }
             "run" | "call" | "find" => !self.ended && self.push(id, action, &joined(format!("\"call\":{ticket}"), rest)),
-            "hide" => {
-                self.held = None;
-                self.push(id, action, rest)
-            }
+            "commit" | "insert" => Parts::read(values).and_then(|values| values.text("text")).is_some_and(|text| !text.is_empty()) && self.push(id, action, rest),
             _ => self.push(id, action, rest),
         }
     }
@@ -289,8 +367,17 @@ impl Page {
         if ![x, y, dx, dy].iter().all(|part| part.is_finite()) {
             return false;
         }
+        match kind {
+            LoomWebkitInputKind::Show => return self.show(id, x, y, dx, modifiers != 0),
+            LoomWebkitInputKind::Hide => return self.hide(id),
+            _ => {}
+        }
         let modifiers = modifiers & 15;
+        let [x, y, dx, dy] = [x, y, dx, dy].map(|part| part * self.scale);
         if kind == LoomWebkitInputKind::Wheel {
+            if !self.scrolls && dx == 0. {
+                return false;
+            }
             let (dx, dy) = (-dx / STEP, -dy / STEP);
             return self.push(id, "wheel", &format!("\"x\":{x},\"y\":{y},\"dx\":{dx},\"dy\":{dy},\"modifiers\":{modifiers}"));
         }
@@ -306,7 +393,7 @@ impl Page {
     }
 }
 
-fn with<T>(id: u32, change: impl FnOnce(&mut Page) -> T) -> Option<T> {
+pub fn with<T>(id: u32, change: impl FnOnce(&mut Page) -> T) -> Option<T> {
     PAGES.with_borrow_mut(|pages| pages.get_mut(&id).map(change))
 }
 
@@ -316,6 +403,46 @@ pub fn focused() -> Option<u32> {
 
 pub fn hears_keys(page: u32) -> bool {
     with(page, |page| !page.ended) == Some(true)
+}
+
+pub fn key(id: u32, name: &str, text: &str, flags: u32) -> bool {
+    let is_down = flags & DOWN != 0;
+    let modifiers = flags & !DOWN | if flags & 2 != 0 { COMMAND } else { 0 };
+    let Some(asks) = with(id, |page| is_down && !page.fills_screen && page.composed.is_empty() && page.keys.asks_first(name, modifiers)) else { return false };
+    if asks && offers(id, name.to_owned(), modifiers) {
+        return true;
+    }
+    if is_down && text.is_empty() && name.chars().count() == 1 && flags & 14 == 0 {
+        return false;
+    }
+    if is_down && !text.is_empty() {
+        compose(id, String::new());
+    }
+    let (text, held) = (quoted(text), flags & 15);
+    with(id, |page| match name {
+        "c" | "v" | "x" if held == 2 => match (is_down, name) {
+            (false, _) => false,
+            (_, "v") => text != "\"\"" && page.push(id, "insert", &format!("\"text\":{text}")),
+            _ => page.push(id, "copy", &format!("\"cuts\":{}", name == "x")),
+        },
+        _ => page.push(id, "key", &format!("\"key\":{},\"text\":{text},\"modifiers\":{held},\"down\":{is_down}", quoted(name))),
+    })
+    .unwrap_or(false)
+}
+
+fn offers(id: u32, name: String, modifiers: u32) -> bool {
+    tell(Event { detail: Some(name), code: modifiers, ..Event::new(Kind::Key, id) })
+}
+
+fn show_typing(changed: Option<Event>) {
+    if let Some(event) = changed {
+        tell(event);
+        window::redraw_from_host(31);
+    }
+}
+
+fn compose(id: u32, text: String) {
+    show_typing(with(id, |page| page.compose(id, text)).flatten());
 }
 
 pub fn draw() -> bool {
@@ -356,9 +483,14 @@ fn end_run(run: u64) {
         .collect()
     });
     for id in ended {
-        if with(id, |_| ()).is_some() {
-            tell(Event::new(Kind::Ended, id));
-        }
+        crash(id);
+    }
+}
+
+fn crash(id: u32) {
+    if with(id, |_| ()).is_some() {
+        tell(Event::new(Kind::Ended, id));
+        visits::crash(id);
     }
 }
 
@@ -376,7 +508,7 @@ fn abandon(id: u32, attempt: u64) {
         return;
     };
     if !was_ended {
-        tell(Event::new(Kind::Ended, id));
+        crash(id);
     }
     if with(id, |page| page.attempt == attempt) == Some(true) {
         tell(Event::new(Kind::Abandoned, id));
@@ -387,8 +519,20 @@ fn hear(run: u64, text: &str) {
     let Some(values) = Parts::read(text) else { return };
     let Some(name) = values.text("event") else { return };
     let Some(id) = values.get("page").and_then(Json::whole).and_then(|page| page.try_into().ok()) else { return };
-    if let Some(event) = with(id, |page| if page.run == run { page.hear(id, &name, &values) } else { None }).flatten() {
-        tell(event);
+    let Some(event) = with(id, |page| if page.run == run { page.hear(id, &name, &values) } else { None }).flatten() else { return };
+    if event.kind == Kind::Field {
+        return show_typing(Some(event));
+    }
+    if event.kind == Kind::Ended {
+        return crash(id);
+    }
+    let left = values.text("body").filter(|_| event.kind == Kind::Message).and_then(|body| with(id, |page| page.keys.left(&body))?);
+    match left {
+        Some(Some((name, modifiers))) => {
+            offers(id, name, modifiers);
+        }
+        Some(None) => {}
+        None => visits::receive(event),
     }
 }
 
@@ -401,15 +545,25 @@ pub fn loom_webkit_receive() {
         match item {
             Some(Arrived::Text(run, text)) => hear(run, &text),
             Some(Arrived::Failed(page, attempt)) => abandon(page, attempt),
+            Some(Arrived::Refused(page)) => visits::refused(page),
             Some(Arrived::Ended(run)) => end_run(run),
             None => return,
         }
     }
 }
 
+fn with_keys(options: &Parts) -> String {
+    let Some(message) = options.get("message") else { return options.without(&["scrolls"]) };
+    let script = quoted(&page_keys::script(&format!("window.webkit.messageHandlers[{}]", message.source())));
+    let first = format!("{{\"source\":{script},\"end\":false,\"main\":false}}");
+    let scripts = [vec![first], options.list("scripts").iter().map(Json::source).collect()].concat().join(",");
+    format!("{},\"scripts\":[{scripts}]", options.without(&["scrolls", "scripts"]))
+}
+
 #[ffi_export]
 pub fn loom_webkit_open(options: char_p::Ref<'_>) -> u32 {
-    let Some(rest) = members(options.to_str()) else { return 0 };
+    let Some(options) = Parts::read(options.to_str()) else { return 0 };
+    let rest = with_keys(&options);
     let (last, ticket) = LAST.get();
     let id = last + 1;
     LAST.set((id, ticket));
@@ -418,8 +572,25 @@ pub fn loom_webkit_open(options: char_p::Ref<'_>) -> u32 {
         run.number
     });
     let Some(run) = run else { return 0 };
-    let page = Page { run, ended: false, awaiting: false, attempt: 0, menu: None, questions: HashMap::new(), held: None, picture: 0 };
-    if !page.push(id, "open", rest) {
+    let page = Page {
+        run,
+        ended: false,
+        awaiting: false,
+        attempt: 0,
+        menu: None,
+        questions: HashMap::new(),
+        held: None,
+        picture: 0,
+        scrolls: options.flag("scrolls").unwrap_or(true),
+        place: None,
+        scale: 1.,
+        fills_screen: false,
+        field: None,
+        composed: String::new(),
+        keys: PageKeys::default(),
+        visits: Visits::default(),
+    };
+    if !page.push(id, "open", &rest) {
         if let Some(run) = lock(&RUN).as_mut() {
             run.sheets.remove(&id);
         }
@@ -433,7 +604,41 @@ pub fn loom_webkit_open(options: char_p::Ref<'_>) -> u32 {
 pub fn loom_webkit_send(page: u32, action: char_p::Ref<'_>, ticket: u32, values: char_p::Ref<'_>) -> bool {
     let (action, values) = (action.to_str(), values.to_str());
     if page == 0 {
-        return members(values).is_some_and(|rest| push(None, action, rest));
+        return match action {
+            "loads" => Parts::read(values).and_then(|values| values.text("scheme")).is_some_and(|scheme| loads(&scheme)),
+            _ => members(values).is_some_and(|rest| push(None, action, rest)),
+        };
+    }
+    if let ("key" | "compose", Some(values)) = (action, Parts::read(values)) {
+        let text = values.text("text").unwrap_or_default();
+        if action == "key" {
+            return key(page, &values.text("key").unwrap_or_default(), &text, values.number("flags") as u32);
+        }
+        compose(page, text);
+        return true;
+    }
+    match action {
+        "load" => visits::load(page, ticket, values),
+        "stop" => visits::stop(page),
+        "answer" => visits::answer(page, ticket, values).unwrap_or_else(|| pass(page, action, ticket, values)),
+        "reload" | "go" => {
+            visits::leave(page);
+            pass(page, action, ticket, values)
+        }
+        _ => pass(page, action, ticket, values),
+    }
+}
+
+pub fn pass(page: u32, action: &str, ticket: u32, values: &str) -> bool {
+    match action {
+        "load" | "reload" | "go" => {
+            show_typing(with(page, |state| state.leave_field(page)).flatten());
+            if with(page, |state| state.menu.is_some()) == Some(true) {
+                tell(Event::new(Kind::Options, page));
+            }
+        }
+        "commit" | "insert" => compose(page, String::new()),
+        _ => {}
     }
     let failed = with(page, |state| {
         let sent = state.send(page, action, ticket, values);
@@ -457,6 +662,7 @@ pub fn loom_webkit_focus(page: u32, focused: bool, step: i32) {
         FOCUS.set(Some((panes::current(), page)));
     } else {
         unfocus(page);
+        compose(page, String::new());
     }
     with(page, |state| {
         if !focused {
@@ -474,6 +680,7 @@ pub fn loom_webkit_focus(page: u32, focused: bool, step: i32) {
 
 #[ffi_export]
 pub fn loom_webkit_close(page: u32) {
+    visits::refuse(page);
     let Some(mut closed) = PAGES.with_borrow_mut(|pages| pages.remove(&page)) else { return };
     closed.dismiss(page);
     closed.push(page, "close", "");
@@ -490,12 +697,16 @@ pub fn loom_webkit_close(page: u32) {
 pub mod tests {
     use super::{super::*, *};
     use crate::desktop::media::{loom_image_height, loom_image_width};
-    use std::{io::Write as _, sync::mpsc::Receiver};
+    use std::{
+        io::Write as _,
+        sync::{atomic::AtomicBool, mpsc::Receiver},
+    };
 
     pub static ALONE: Mutex<()> = Mutex::new(());
+    static TAKES: AtomicBool = AtomicBool::new(false);
     const SOON: Duration = Duration::from_secs(5);
 
-    struct Helper {
+    pub struct Helper {
         stream: UnixStream,
         events: Receiver<Event>,
         _alone: Option<MutexGuard<'static, ()>>,
@@ -509,7 +720,7 @@ pub mod tests {
 
     fn connect() -> (UnixStream, Receiver<Event>) {
         let (send, events) = channel();
-        listen(Arc::new(move |event| drop(send.send(event))));
+        listen(Arc::new(move |event| send.send(event).is_ok() && TAKES.load(Ordering::Relaxed)));
         let (stream, ours) = UnixStream::pair().unwrap();
         ours.set_read_timeout(Some(SOON)).unwrap();
         begin(stream, (), |_| {}).unwrap();
@@ -529,14 +740,15 @@ pub mod tests {
     }
 
     impl Helper {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let alone = lock(&ALONE);
             *lock(&QUEUE) = Queue::default();
+            TAKES.store(false, Ordering::Relaxed);
             let (stream, events) = connect();
             Self { stream, events, _alone: Some(alone) }
         }
 
-        fn quit(&mut self) {
+        pub fn quit(&mut self) {
             let Some(run) = lock(&RUN).as_ref().map(|run| run.number) else { return };
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
             until(|| lock(&QUEUE).items.iter().any(|item| matches!(item, Arrived::Ended(ended) if *ended == run)));
@@ -547,7 +759,7 @@ pub mod tests {
             (self.stream, self.events) = connect();
         }
 
-        fn command(&mut self) -> String {
+        pub fn command(&mut self) -> String {
             let mut length = [0; 4];
             self.stream.read_exact(&mut length).unwrap();
             let mut text = vec![0; u32::from_le_bytes(length) as usize];
@@ -564,12 +776,12 @@ pub mod tests {
             self.stream.write_all(&[&head, [kind].as_slice(), body].concat()).unwrap();
         }
 
-        fn take(&self) -> Vec<Event> {
+        pub fn take(&self) -> Vec<Event> {
             loom_webkit_receive();
             self.events.try_iter().filter(|event| event.kind != Kind::Waiting).collect()
         }
 
-        fn hear(&mut self, page: u32, name: &str, rest: &str) -> Vec<Event> {
+        pub fn hear(&mut self, page: u32, name: &str, rest: &str) -> Vec<Event> {
             self.write(TEXT, format!("{{\"event\":\"{name}\",\"page\":{page}{rest}}}").as_bytes());
             until(has_arrived);
             self.take()
@@ -585,24 +797,37 @@ pub mod tests {
             self.open()
         }
 
-        fn open(&mut self) -> u32 {
+        pub fn open(&mut self) -> u32 {
             let page = loom_webkit_open(c"{\"store\":\"private\"}".into());
             assert_eq!(self.command(), format!("{{\"do\":\"open\",\"page\":{page},\"store\":\"private\"}}"));
             page
         }
     }
 
-    fn send(page: u32, action: &str, ticket: u32, values: &str) -> bool {
+    pub fn send(page: u32, action: &str, ticket: u32, values: &str) -> bool {
         let [action, values] = [action, values].map(|text| char_p::Box::try_from(text.to_owned()).unwrap());
         loom_webkit_send(page, action.as_ref(), ticket, values.as_ref())
     }
 
-    fn asks(page: u32, action: &str, rest: &str) -> String {
+    pub fn asks(page: u32, action: &str, rest: &str) -> String {
         format!("{{\"do\":\"{action}\",\"page\":{page}{rest}}}")
     }
 
     fn kinds(events: &[Event]) -> Vec<Kind> {
         events.iter().map(|event| event.kind).collect()
+    }
+
+    fn show(page: u32, width: f64, height: f64, across: f64, dark: bool) -> bool {
+        loom_webkit_input(page, LoomWebkitInput { kind: LoomWebkitInputKind::Show, x: width, y: height, dx: across, dy: 0., button: 0, clicks: 0, modifiers: dark.into() })
+    }
+
+    fn hide(page: u32) -> bool {
+        loom_webkit_input(page, LoomWebkitInput { kind: LoomWebkitInputKind::Hide, x: 0., y: 0., dx: 0., dy: 0., button: 0, clicks: 0, modifiers: 0 })
+    }
+
+    fn place(helper: &mut Helper, page: u32) {
+        assert!(show(page, 1., 1., 1., false));
+        helper.command();
     }
 
     fn mouse(page: u32, kind: LoomWebkitInputKind, button: u32) {
@@ -621,7 +846,7 @@ pub mod tests {
         helper.restart();
         let new = helper.open();
         let events = helper.hear(new, "paste", ",\"question\":12");
-        assert_eq!(events.iter().map(|event| (event.kind, event.page)).collect::<Vec<_>>(), [(Kind::Ended, old), (Kind::Paste, new)]);
+        assert_eq!(events.iter().map(|event| (event.kind, event.page)).collect::<Vec<_>>(), [(Kind::Ended, old), (Kind::Failed, old), (Kind::Paste, new)]);
         assert_eq!((FOCUS.get(), HELD.get()), (None, Some(new)));
         assert!(!send(old, "reload", 0, "{}"));
         arrive(Arrived::Ended(LAST_RUN.load(Ordering::Relaxed) - 1));
@@ -633,18 +858,18 @@ pub mod tests {
     #[test]
     fn a_size_is_refused_only_by_a_page_that_ended_and_the_next_page_takes_it() {
         let mut helper = Helper::new();
-        let size = "{\"width\":100,\"height\":80,\"scale\":1,\"dark\":false}";
+        let size = |page| show(page, 100., 80., 100., false);
         let taken = |page| asks(page, "size", ",\"width\":100,\"height\":80,\"scale\":1,\"dark\":false");
         let old = helper.open();
-        assert!(send(old, "size", 0, size));
+        assert!(size(old));
         assert_eq!(helper.command(), taken(old));
         helper.quit();
-        assert!(!send(old, "size", 0, size));
-        assert_eq!(kinds(&helper.take()), [Kind::Ended]);
+        assert!(!size(old));
+        assert_eq!(kinds(&helper.take()), [Kind::Ended, Kind::Failed]);
         helper.restart();
-        assert!(!send(old, "size", 0, size));
+        assert!(!size(old));
         let new = helper.open();
-        assert!(send(new, "size", 0, size));
+        assert!(size(new));
         assert_eq!(helper.command(), taken(new));
     }
 
@@ -656,7 +881,7 @@ pub mod tests {
         until(has_arrived);
         let run = LAST_RUN.load(Ordering::Relaxed);
         helper.quit();
-        assert_eq!(kinds(&helper.take()), [Kind::Ended]);
+        assert_eq!(kinds(&helper.take()), [Kind::Ended, Kind::Failed]);
         arrive(Arrived::Text(run - 1, format!("{{\"event\":\"started\",\"page\":{page}}}")));
         assert_eq!(kinds(&helper.take()), []);
     }
@@ -715,7 +940,7 @@ pub mod tests {
         helper.quit();
         helper.take();
         assert!(!send(page, "load", 0, "{\"url\":\"a\"}"));
-        assert_eq!(kinds(&helper.take()), [Kind::Abandoned]);
+        assert_eq!(kinds(&helper.take()), [Kind::Address, Kind::Abandoned]);
 
         helper.restart();
         let page = helper.open();
@@ -724,10 +949,10 @@ pub mod tests {
         with(page, |page| page.run = LAST_RUN.load(Ordering::Relaxed));
         assert!(send(page, "load", 0, "{\"url\":\"b\"}"));
         assert_eq!(helper.command(), asks(page, "load", ",\"url\":\"b\""));
-        assert_eq!(kinds(&helper.take()), []);
+        assert_eq!(kinds(&helper.take()), [Kind::Address, Kind::Address]);
         with(page, |page| page.run = 0);
         assert!(!send(page, "load", 0, "{\"url\":\"c\"}"));
-        assert_eq!(kinds(&helper.take()), [Kind::Ended, Kind::Abandoned]);
+        assert_eq!(kinds(&helper.take()), [Kind::Address, Kind::Ended, Kind::Address, Kind::Failed, Kind::Abandoned]);
     }
 
     #[test]
@@ -754,7 +979,7 @@ pub mod tests {
         assert_eq!(helper.hear(page, "options", ",\"entries\":[]")[0].options, []);
         assert_eq!(HELD.get(), None);
         let menu = offer(&mut helper, 1);
-        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended]);
+        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended, Kind::Failed]);
         assert!(!send(page, "answer", menu, "{\"index\":0}"));
         assert_eq!(HELD.get(), None);
     }
@@ -826,8 +1051,9 @@ pub mod tests {
         loom_webkit_focus(page, false, 0);
         mouse(page, Move, 0);
         assert_eq!(helper.commands(), [pointer(page, 1, 3, true), asks(page, "focus", ",\"value\":false"), pointer(page, 0, 1, false)]);
+        place(&mut helper, page);
         mouse(page, Press, 2);
-        assert!(send(page, "hide", 0, "{}"));
+        assert!(hide(page));
         mouse(page, Move, 0);
         assert_eq!(helper.commands(), [pointer(page, 1, 2, true), asks(page, "hide", ""), pointer(page, 0, 1, false)]);
         mouse(page, Press, 9);
@@ -844,7 +1070,7 @@ pub mod tests {
     fn a_crashed_page_is_silent_until_it_loads_again() {
         let mut helper = Helper::new();
         let page = helper.open();
-        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended]);
+        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended, Kind::Failed]);
         assert_eq!(kinds(&helper.hear(page, "finished", "")), []);
         assert_eq!(kinds(&helper.hear(page, "crashed", "")), []);
         for action in ["run", "call", "find"] {
@@ -855,9 +1081,9 @@ pub mod tests {
         assert_eq!(helper.commands(), [asks(page, "reload", ""), asks(page, "find", ",\"call\":7,\"text\":\"a\"")]);
         assert_eq!(kinds(&helper.hear(page, "started", "")), [Kind::Started]);
         assert_eq!(kinds(&helper.hear(page, "finished", "")), [Kind::Finished]);
-        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended]);
+        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended, Kind::Failed]);
         assert_eq!(kinds(&helper.hear(page, "started", "")), [Kind::Started]);
-        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended]);
+        assert_eq!(kinds(&helper.hear(page, "crashed", "")), [Kind::Ended, Kind::Failed]);
         helper.hear(page, "started", "");
         loom_webkit_close(page);
         assert_eq!(kinds(&helper.hear(page, "crashed", "")), []);
@@ -886,9 +1112,11 @@ pub mod tests {
         assert_eq!((picture.kind, picture.page), (Kind::Picture, page));
         assert_eq!((loom_image_width(picture.code), loom_image_height(picture.code)), (2, 1));
         loom_webkit_receive();
-        assert!(send(page, "hide", 0, "{}"));
+        assert_eq!(helper.command(), asks(page, "shown", ""));
+        place(&mut helper, page);
+        assert!(hide(page));
         helper.hear(page, "options", ",\"entries\":[{\"title\":\"One\"}]");
-        assert_eq!(helper.commands(), [asks(page, "shown", ""), asks(page, "hide", "")]);
+        assert_eq!(helper.commands(), [asks(page, "hide", "")]);
         helper.paint(page, 8);
         until(has_arrived);
         assert_eq!(kinds(&helper.take()), []);
@@ -918,7 +1146,7 @@ pub mod tests {
         helper.paint(next, 9);
         until(has_arrived);
         let events = helper.take();
-        assert_eq!(events.iter().map(|event| (event.kind, event.page)).collect::<Vec<_>>(), [(Kind::Picture, next), (Kind::Ended, page)]);
+        assert_eq!(events.iter().map(|event| (event.kind, event.page)).collect::<Vec<_>>(), [(Kind::Picture, next), (Kind::Ended, page), (Kind::Failed, page)]);
         assert_eq!(helper.command(), asks(next, "shown", ""));
     }
 
@@ -937,31 +1165,223 @@ pub mod tests {
         assert_eq!(helper.command(), asks(page, "shown", ""));
     }
 
+    fn strike(page: u32, name: &str, text: &str, flags: u32) -> bool {
+        send(page, "key", 0, &format!("{{\"key\":{},\"text\":{},\"flags\":{flags}}}", quoted(name), quoted(text)))
+    }
+
+    fn typed_key(page: u32, name: &str, text: &str, modifiers: u32, down: bool) -> String {
+        asks(page, "key", &format!(",\"key\":\"{name}\",\"text\":\"{text}\",\"modifiers\":{modifiers},\"down\":{down}"))
+    }
+
+    fn offered(helper: &Helper) -> Vec<(String, u32)> {
+        helper.events.try_iter().filter(|event| event.kind == Kind::Key).map(|event| (event.detail.unwrap(), event.code)).collect()
+    }
+
     #[test]
-    fn a_key_goes_to_the_app_and_never_to_the_page_by_itself() {
+    fn a_focused_page_has_the_keys_and_the_app_only_escape() {
         let mut helper = Helper::new();
         let page = helper.open();
         let press = |text: &'static str, down| typed(&Keystroke::parse(text).unwrap(), down, false, || Some("pasted".into()));
-        let told = |helper: &Helper| helper.events.try_iter().map(|event| (event.kind, event.detail.unwrap(), event.text.unwrap(), event.code)).collect::<Vec<_>>();
         assert!(!press("escape", true));
         loom_webkit_focus(page, true, -1);
-        let tab = |down| asks(page, "key", &format!(",\"key\":\"tab\",\"text\":\"\",\"modifiers\":1,\"down\":{down}"));
-        assert_eq!(helper.commands(), [asks(page, "focus", ",\"value\":true"), tab(true), tab(false)]);
+        assert_eq!(helper.commands(), [asks(page, "focus", ",\"value\":true"), typed_key(page, "tab", "", 1, true), typed_key(page, "tab", "", 1, false)]);
         assert!(press("escape", true) && press("ctrl-f", true) && press("ctrl-v", true) && press("ctrl-v", false));
-        let key = |name: &str, text: &str, code| (Kind::Key, name.to_owned(), text.to_owned(), code);
-        assert_eq!(told(&helper), [key("escape", "", 16), key("f", "", 18), key("v", "pasted", 18), key("v", "", 2)]);
-        assert!(send(page, "stop", 0, "{}"));
-        assert_eq!(helper.command(), asks(page, "stop", ""));
+        assert_eq!(offered(&helper), [("escape".to_owned(), 0)]);
+        assert_eq!(helper.commands(), [typed_key(page, "escape", "", 0, true), typed_key(page, "f", "", 2, true), asks(page, "insert", ",\"text\":\"pasted\"")]);
 
         helper.hear(page, "options", ",\"entries\":[{\"title\":\"One\"}]");
         assert!(!press("escape", true));
         helper.hear(page, "options", ",\"entries\":[]");
         with(page, |page| page.ended = true);
-        assert!(press("a", true));
+        assert!(press("escape", true));
         with(page, |page| page.ended = false);
-        assert!(press("a", true));
-        assert_eq!(told(&helper).len(), 1);
+        assert_eq!(offered(&helper), []);
         loom_webkit_focus(page, false, 0);
         assert!(!press("a", true));
+    }
+
+    #[test]
+    fn escape_that_the_app_takes_never_reaches_the_page() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        TAKES.store(true, Ordering::Relaxed);
+        assert!(strike(page, "escape", "", 16) && strike(page, "escape", "", 48));
+        assert_eq!(offered(&helper), [("escape".to_owned(), 0), ("escape".to_owned(), 32)]);
+        assert!(strike(page, "escape", "", 0));
+        assert!(send(page, "compose", 0, "{\"text\":\"x\"}"));
+        assert!(strike(page, "escape", "", 16));
+        assert!(send(page, "compose", 0, "{\"text\":\"\"}"));
+        helper.take();
+        assert_eq!(kinds(&helper.hear(page, "fullscreen", ",\"value\":true")), []);
+        assert!(strike(page, "escape", "", 16));
+        assert_eq!(helper.commands(), [false, true, true].map(|down| typed_key(page, "escape", "", 0, down)));
+        assert_eq!(offered(&helper), []);
+        helper.hear(page, "fullscreen", ",\"value\":false");
+        assert!(strike(page, "escape", "", 16));
+        assert_eq!(offered(&helper).len(), 1);
+    }
+
+    #[test]
+    fn a_shortcut_that_the_page_leaves_goes_to_the_app_once_and_is_no_message() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        assert!(strike(page, "g", "", 16 | 2 | 1 | 32));
+        assert_eq!(helper.command(), typed_key(page, "g", "", 3, true));
+        let left = ",\"body\":\"key left by the page 71\"";
+        let heard = helper.hear(page, "message", left);
+        assert_eq!(heard.iter().map(|event| (event.kind, event.detail.as_deref(), event.code)).collect::<Vec<_>>(), [(Kind::Key, Some("g"), 51)]);
+        assert_eq!(kinds(&helper.hear(page, "message", left)), []);
+        assert_eq!(kinds(&helper.hear(page, "message", ",\"body\":\"71\"")), [Kind::Message]);
+        assert_eq!(kinds(&helper.hear(page, "message", ",\"body\":{\"a\":\"key left by the page 71\"}")), [Kind::Message]);
+    }
+
+    #[test]
+    fn editing_keys_copy_cut_and_paste_only_when_pressed() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        assert!(strike(page, "c", "", 18) && strike(page, "x", "", 18) && strike(page, "v", "a\"b", 18));
+        assert!(!strike(page, "v", "", 18));
+        for name in ["c", "x", "v"] {
+            assert!(!strike(page, name, "", 2));
+        }
+        assert!(strike(page, "c", "", 19));
+        let cuts = |cuts: bool| asks(page, "copy", &format!(",\"cuts\":{cuts}"));
+        assert_eq!(helper.commands(), [cuts(false), cuts(true), asks(page, "insert", ",\"text\":\"a\\\"b\""), typed_key(page, "c", "", 3, true)]);
+    }
+
+    #[test]
+    fn a_dead_key_waits_for_its_letter() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let composed = |helper: &Helper| helper.events.try_iter().map(|event| (event.kind, event.text.unwrap())).collect::<Vec<_>>();
+        assert!(send(page, "compose", 0, "{\"text\":\"\u{b4}\"}"));
+        assert!(!strike(page, "'", "", 16));
+        assert_eq!(composed(&helper), [(Kind::Field, "\u{b4}".to_owned())]);
+        assert!(strike(page, "'", "", 0) && strike(page, "enter", "", 16) && strike(page, "'", "", 18));
+        assert_eq!(composed(&helper), []);
+        assert!(strike(page, "e", "\u{e9}", 16));
+        assert_eq!(composed(&helper), [(Kind::Field, String::new())]);
+        let sent = [typed_key(page, "'", "", 0, false), typed_key(page, "enter", "", 0, true), typed_key(page, "'", "", 2, true), typed_key(page, "e", "\u{e9}", 0, true)];
+        assert_eq!(helper.commands(), sent);
+    }
+
+    #[test]
+    fn text_ends_what_was_composed_and_an_empty_one_is_not_sent() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        for (action, text, sent) in [("commit", "a", true), ("insert", "b", true), ("commit", "", false)] {
+            assert!(send(page, "compose", 0, "{\"text\":\"x\"}"));
+            assert_eq!(send(page, action, 0, &format!("{{\"text\":\"{text}\"}}")), sent);
+            assert_eq!(helper.events.try_iter().filter_map(|event| event.text).collect::<Vec<_>>(), ["x", ""]);
+        }
+        assert_eq!(helper.commands(), [asks(page, "commit", ",\"text\":\"a\""), asks(page, "insert", ",\"text\":\"b\"")]);
+    }
+
+    #[test]
+    fn leaving_the_page_or_its_field_ends_the_field_and_what_was_composed() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let field = ",\"field\":{\"x\":1,\"y\":2,\"height\":16,\"size\":12}";
+        let state = |helper: &Helper| helper.events.try_iter().filter(|event| event.kind == Kind::Field).map(|event| (event.kind, event.flag, event.text.unwrap_or_default())).collect::<Vec<_>>();
+        for action in ["load", "reload", "go"] {
+            assert!(helper.hear(page, "field", field)[0].flag);
+            send(page, "compose", 0, "{\"text\":\"x\"}");
+            assert!(send(page, action, 0, "{\"url\":\"https://a.test\"}"));
+            assert_eq!(state(&helper), [(Kind::Field, true, "x".into()), (Kind::Field, false, String::new())]);
+            assert!(send(page, action, 0, "{\"url\":\"https://a.test\"}"));
+            assert_eq!(state(&helper), []);
+        }
+        helper.hear(page, "field", field);
+        send(page, "compose", 0, "{\"text\":\"x\"}");
+        loom_webkit_focus(page, false, 0);
+        assert_eq!(state(&helper), [(Kind::Field, true, "x".into()), (Kind::Field, true, String::new())]);
+        send(page, "compose", 0, "{\"text\":\"x\"}");
+        assert_eq!(helper.hear(page, "field", ",\"field\":null").last().map(|event| (event.flag, event.text.clone())), Some((false, Some(String::new()))));
+        helper.hear(page, "field", field);
+        send(page, "compose", 0, "{\"text\":\"x\"}");
+        helper.hear(page, "crashed", "");
+        assert_eq!(with(page, |page| (page.field.is_none(), page.composed.is_empty())), Some((true, true)));
+    }
+
+    #[test]
+    fn a_size_is_sent_once_and_only_when_it_can_be_drawn() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let size = |width, height, across, dark| show(page, width, height, across, dark);
+        let sent = |width: u32, height: u32, scale: f64, dark: bool| asks(page, "size", &format!(",\"width\":{width},\"height\":{height},\"scale\":{scale},\"dark\":{dark}"));
+        for (width, height, across) in [(10., 10., 0.), (10., 10., -1.), (0.4, 10., 10.), (10., 0.4, 10.), (-10., 10., 10.)] {
+            assert!(!size(width, height, across, false), "{width} {height} {across}");
+        }
+        assert!(!hide(page));
+        assert!(size(200.5, 99.4, 100.25, false));
+        assert!(!size(200.5, 99.4, 100.25, false));
+        assert!(size(200.5, 99.4, 100.25, true));
+        assert!(hide(page) && !hide(page));
+        assert!(size(200.5, 99.4, 100.25, true));
+        assert_eq!(helper.commands(), [sent(201, 99, 2., false), sent(201, 99, 2., true), asks(page, "hide", ""), sent(201, 99, 2., true)]);
+    }
+
+    #[test]
+    fn places_follow_the_scale_of_the_page() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        assert!(show(page, 200., 100., 100., false));
+        assert!(loom_webkit_input(page, LoomWebkitInput { kind: LoomWebkitInputKind::Wheel, x: 3., y: 4., dx: 40., dy: -20., button: 0, clicks: 0, modifiers: 0 }));
+        mouse(page, LoomWebkitInputKind::Move, 0);
+        helper.command();
+        assert_eq!(helper.command(), asks(page, "wheel", ",\"x\":6,\"y\":8,\"dx\":-2,\"dy\":1,\"modifiers\":0"));
+        assert_eq!(helper.command(), asks(page, "pointer", ",\"kind\":0,\"x\":3,\"y\":4,\"clicks\":1,\"modifiers\":1,\"button\":1,\"held\":false"));
+        let menu = helper.hear(page, "options", ",\"entries\":[{\"title\":\"One\"}],\"x\":2,\"y\":4,\"width\":6,\"height\":8").remove(0);
+        assert_eq!((menu.flag, menu.area), (true, LoomWebkitArea { x: 1., y: 2., width: 3., height: 4. }));
+    }
+
+    #[test]
+    fn a_page_that_does_not_scroll_leaves_the_wheel_unless_it_goes_across() {
+        let mut helper = Helper::new();
+        let page = loom_webkit_open(c"{\"store\":\"private\",\"scrolls\":false}".into());
+        assert_eq!(helper.command(), asks(page, "open", ",\"store\":\"private\""));
+        let wheel = |dx, dy| loom_webkit_input(page, LoomWebkitInput { kind: LoomWebkitInputKind::Wheel, x: 0., y: 0., dx, dy, button: 0, clicks: 0, modifiers: 0 });
+        assert_eq!([wheel(0., 40.), wheel(0., -4.), wheel(40., 40.)], [false, false, true]);
+    }
+
+    #[test]
+    fn a_page_hears_its_keys_before_the_scripts_of_the_app() {
+        for name in ["foo\"bar\\baz", "foo\nbar"] {
+            let mut helper = Helper::new();
+            let name = quoted(name);
+            let options = format!("{{\"message\":{name},\"scripts\":[{{\"source\":\"own\",\"end\":true,\"main\":true}}],\"store\":\"private\"}}");
+            let options = char_p::Box::try_from(options).unwrap();
+            assert_ne!(loom_webkit_open(options.as_ref()), 0);
+            let command = helper.command();
+            let command = Parts::read(&command).unwrap();
+            assert_eq!((command.get("message").unwrap().source(), command.text("store").as_deref()), (name.clone(), Some("private")));
+            let scripts = command.list("scripts");
+            assert_eq!(scripts.len(), 2);
+            let first = scripts[0].source();
+            let keys = Parts::read(&first).unwrap();
+            assert!(keys.text("source").unwrap().contains(&format!("window.webkit.messageHandlers[{name}]")));
+            assert_eq!((keys.flag("end"), keys.flag("main")), (Some(false), Some(false)));
+            assert_eq!(scripts[1].source(), "{\"source\":\"own\",\"end\":true,\"main\":true}");
+        }
+    }
+
+    #[test]
+    fn a_question_for_the_clipboard_is_a_menu_with_paste_alone() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let menu = helper.hear(page, "paste", ",\"question\":1").remove(0);
+        assert_eq!((menu.kind, menu.flag, menu.options), (Kind::Paste, false, vec![Choice { command: Some("paste".into()), enabled: true, ..Choice::default() }]));
+    }
+
+    #[test]
+    fn leaving_the_page_closes_its_menu_but_a_script_address_does_not() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        for (action, values, closes) in [("load", "javascript:1", false), ("load", "https://a.test", true), ("reload", "", true), ("go", "", true)] {
+            helper.hear(page, "options", ",\"entries\":[{\"title\":\"One\"}]");
+            assert!(send(page, action, 0, &format!("{{\"url\":\"{values}\"}}")));
+            let menus: Vec<_> = helper.take().into_iter().filter(|event| event.kind == Kind::Options).map(|event| event.options).collect();
+            assert_eq!(menus, if closes { vec![vec![]] } else { vec![] }, "{action} {values}");
+        }
     }
 }

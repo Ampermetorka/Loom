@@ -43,7 +43,7 @@ final class WebViewTests: XCTestCase {
             }]
             change(setup)
             let views = HostWebViews(helper: try WebViewTests.helper(), folder: WebViewTests.folder)
-            view = views.views.makeView(setup) { [weak self] in self?.receive($0) }
+            view = views.makeView(setup) { [weak self] in self?.receive($0) }
             page = HostWebEngine.shared.latest
         }
 
@@ -113,7 +113,7 @@ final class WebViewTests: XCTestCase {
 
         func press(_ keys: String..., flags: UInt32 = 0) {
             for key in keys {
-                for down: UInt32 in [16, 0] { browser.page?.key(key, text: flags == 0 && key.count == 1 ? key : "", flags: flags | down) }
+                for down: UInt32 in [16, 0] { browser.page?.send("key", ["key": key, "text": flags == 0 && key.count == 1 ? key : "", "flags": Int(flags | down)]) }
             }
             WebViewTests.turn(for: 0.5)
         }
@@ -137,7 +137,7 @@ final class WebViewTests: XCTestCase {
                 typing.browser.click(30, 40)
                 typing.browser.wait { !typing.browser.messages.isEmpty }
                 XCTAssertEqual(typing.browser.messages.last?.fields["typed"], answer)
-                XCTAssertEqual(typing.pane.log, ["[\"Insert\"] true"])
+                XCTAssertEqual(typing.pane.log, ["[\"paste\"] true"])
             }
         }
     }
@@ -312,7 +312,7 @@ final class WebViewTests: XCTestCase {
         browser.page?.focus()
         browser.click(20, 20)
         _ = browser.ask("while (document.activeElement.id !== 'field') await new Promise(requestAnimationFrame)")
-        for down: UInt32 in [16, 0] { browser.page?.key("ж", text: "ж", flags: down) }
+        for down: UInt32 in [16, 0] { browser.page?.send("key", ["key": "ж", "text": "ж", "flags": Int(down)]) }
         browser.wait { browser.messages.last?.fields["typed"] == "ж" }
         browser.page?.send("insert", ["text": "жук"])
         browser.wait { browser.messages.last?.fields["typed"] == "жжук" }
@@ -346,9 +346,9 @@ final class WebViewTests: XCTestCase {
         browser.wait { (page.field?.caret.minX ?? 0) > start + 10 }
         XCTAssertEqual(page.composed, "")
         page.compose("´")
-        page.key("'", text: "", flags: 16)
+        page.send("key", ["key": "'", "text": "", "flags": 16])
         XCTAssertEqual(page.composed, "´")
-        page.key("e", text: "é", flags: 16)
+        page.send("key", ["key": "e", "text": "é", "flags": 16])
         browser.wait { browser.messages.last?.fields["typed"] == "日本é" }
         XCTAssertEqual(page.composed, "")
         browser.view.run("document.activeElement.blur()", completion: nil)
@@ -402,7 +402,7 @@ final class WebViewTests: XCTestCase {
 
     func testAPageIsDrawnInPixels() throws {
         let browser = try Browser()
-        browser.page?.send("size", ["width": 300, "height": 120, "scale": 1.5])
+        browser.page?.show(CGSize(width: 300, height: 120), across: 200)
         browser.load("two")
         browser.wait { browser.page?.picture.map { loom_image_width($0) == 300 && loom_image_height($0) == 120 } == true }
         XCTAssertEqual(browser.ask("return innerWidth") as? Int, 200)
@@ -478,7 +478,7 @@ final class WebViewTests: XCTestCase {
 
     private func browser(showing page: String, width: Int? = nil, height: Int = 0, scale: Int = 1) throws -> Browser {
         let browser = try Browser()
-        if let width { browser.page?.send("size", ["width": width, "height": height, "scale": scale]) }
+        if let width { browser.page?.show(CGSize(width: width, height: height), across: CGFloat(width / scale)) }
         browser.load(page)
         browser.wait()
         _ = browser.take()

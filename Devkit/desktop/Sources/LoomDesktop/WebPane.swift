@@ -89,7 +89,6 @@ final class WebPane: LoomHostView, HostWebPane, NativePane, LoomFocusObserver {
 #if os(Linux)
 extension WebPane {
     private var opener: Screen? { Desktop.windows[windowID]?.stage.map { $0.embeddedScreens.first ?? $0.screen } }
-    var pasteTitle: String { LoomEditCommand.paste.title { opener?.localized($0) } }
 
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
         let commands = ["cut": LoomEditCommand.cut, "copy": .copy, "paste": .paste, "selectAll": .selectAll, "copyLink": .copyLink]
