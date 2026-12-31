@@ -409,6 +409,13 @@ impl Driver {
     pub fn mesh(&mut self, id: u32, asset: Option<&loom_raster_3d::Mesh>) -> bool {
         self.picture.mesh(id, asset)
     }
+    pub(crate) fn pick(&self, point: [f64; 2], accepts: impl FnMut(Id) -> bool) -> Option<(Id, V)> {
+        let (projection, size) = self.view?;
+        let (o, d) = projection.ray(point, size)?;
+        let inside =
+            crate::raster::seen_from_inside(&self.picture.scene.instances, &self.picture.slots);
+        self.scene.snapshot().pick_drawn(o, d, accepts, inside)
+    }
     pub fn listener(&self) -> Option<([V; 3], bool)> {
         let (projection, _) = self.view?;
         let eye = self.picture.scene.view.eye;
@@ -694,8 +701,14 @@ impl Driver {
             || pictures_slide
             || animated_letters
             || self.materials.values().any(|program| program.reads_time());
-        self.panels
-            .compose(&snapshot, size, layout, picture, self.holds_panels);
+        self.panels.compose(
+            &snapshot,
+            size,
+            layout,
+            picture,
+            &self.picture.slots,
+            self.holds_panels,
+        );
         let ascii = self.ascii.as_ref().filter(|_| picture.view.ascii).and_then(|style| {
             let target = self.raster_size?;
             let scale = (target[0] as f32 / size[0]).min(target[1] as f32 / size[1]);

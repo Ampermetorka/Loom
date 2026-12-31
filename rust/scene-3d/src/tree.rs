@@ -343,7 +343,16 @@ impl Snapshot<'_> {
                 })
         })
     }
-    pub fn pick(&self, o: V, d: V, mut accepts: impl FnMut(Id) -> bool) -> Option<(Id, V)> {
+    pub fn pick(&self, o: V, d: V, accepts: impl FnMut(Id) -> bool) -> Option<(Id, V)> {
+        self.pick_drawn(o, d, accepts, |_, _, _| Some(0.))
+    }
+    pub(crate) fn pick_drawn(
+        &self,
+        o: V,
+        d: V,
+        mut accepts: impl FnMut(Id) -> bool,
+        from_inside: impl Fn(usize, V, V) -> Option<f32>,
+    ) -> Option<(Id, V)> {
         if !o.iter().all(|x| x.abs() <= 1e9) || !d.iter().all(|x| x.abs() <= 1e6) {
             return None;
         }
@@ -362,7 +371,10 @@ impl Snapshot<'_> {
             let d = xyz(transform(inv, [d[0], d[1], d[2], 0.]));
             let hit = match land {
                 Some(land) => land.read(|ground| ground.ray(o, d)).map(|(t, _)| t),
-                None => local.ray(o, d),
+                None => match local.ray(o, d) {
+                    Some(0.) => from_inside(i, o, d),
+                    hit => hit,
+                },
             };
             if let Some(t) = hit {
                 if best.is_none_or(|b| t < b.0) {

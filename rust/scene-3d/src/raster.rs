@@ -1,4 +1,6 @@
-use super::{Id, Material, Snapshot, Surface, Trust, document::lettering::Lettering};
+use super::{
+    Id, Material, Snapshot, Surface, Trust, V, cross, document::lettering::Lettering, dot, sub,
+};
 use loom_raster_3d::{self as raster, Mesh};
 use std::collections::HashMap;
 
@@ -60,6 +62,29 @@ impl ModelLook {
 pub(crate) fn multiplied(a: u32, b: u32) -> u32 {
     let [a, b] = [a.to_le_bytes(), b.to_le_bytes()];
     u32::from_le_bytes(std::array::from_fn(|i| (u32::from(a[i]) * u32::from(b[i]) / 255) as u8))
+}
+
+pub(crate) fn seen_from_inside(
+    instances: &[raster::Instance],
+    slots: &[usize],
+) -> impl Fn(usize, V, V) -> Option<f32> {
+    move |slot, o, d| {
+        let parts = instances.iter().zip(slots).filter(|part| *part.1 == slot);
+        let hits = parts.flat_map(|(part, _)| {
+            let corners = part.mesh.indices().as_chunks::<3>().0.iter();
+            corners.filter_map(move |corners| {
+                let [a, b, c] = corners.map(|i| part.mesh.vertices()[i as usize].position);
+                let (across, up, from) = (sub(b, a), sub(c, a), sub(o, a));
+                let (normal, turn) = (cross(across, up), cross(from, d));
+                let facing = -dot(normal, d);
+                let (u, v) = (dot(up, turn) / facing, -dot(across, turn) / facing);
+                let t = dot(from, normal) / facing;
+                let is_drawn = facing > 0. || facing < 0. && !part.surface.culls;
+                (is_drawn && u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001 && t > 0.).then_some(t)
+            })
+        });
+        hits.min_by(f32::total_cmp)
+    }
 }
 
 impl Trust {

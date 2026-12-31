@@ -272,6 +272,7 @@ impl PagePanels {
         size: [f32; 2],
         layout: Option<&loom_runtime::layout::page::PageLayout>,
         picture: &mut loom_raster_3d::Scene,
+        slots: &[usize],
         enabled: bool,
     ) {
         self.shown.clear();
@@ -305,10 +306,11 @@ impl PagePanels {
                 depth: style.depth,
                 mode: u8::from(style.texture),
             };
+            let inside = crate::raster::seen_from_inside(&picture.instances, slots);
             let placement = panel.place(|centre, dist| {
                 let delta = sub(centre, eye);
                 dist > 0.0001
-                    && s.pick(eye, delta.map(|v| v / dist), |_| true)
+                    && s.pick_drawn(eye, delta.map(|v| v / dist), |_| true, &inside)
                         .is_some_and(|(_, hit)| length(sub(hit, eye)) < dist - 0.02)
             });
             if p.shown && style.texture {

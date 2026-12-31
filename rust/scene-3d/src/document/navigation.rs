@@ -368,7 +368,7 @@ impl DocumentScene {
         let (projection, size) = self.driver.view?;
         let (o, d) = projection.ray(point, size)?;
         let s = self.driver.scene.snapshot();
-        let hit = s.pick(o, d, |mut id| {
+        let hit = self.driver.pick(point, |mut id| {
             if !hover {
                 return true;
             }
@@ -764,9 +764,9 @@ impl DocumentScene {
                 Some(GameAnswer::Node(self.name_of(&snapshot, hit).into()))
             }
             "g3d.pick" => {
-                let (projection, size) = self.driver.view?;
-                let (o, d) = projection.ray([float(0)? as f64, float(1)? as f64], size)?;
-                let (id, position) = snapshot.pick(o, d, |_| true)?;
+                let (id, position) = self
+                    .driver
+                    .pick([float(0)? as f64, float(1)? as f64], |_| true)?;
                 let id = self.name_of(&snapshot, id).to_owned();
                 Some(
                     if args.get(2).is_some_and(|&v| values.truth(v) == Ok(true)) {

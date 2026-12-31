@@ -433,6 +433,186 @@ fn a_tap_reaches_a_button_through_the_projection_of_its_panel() {
     assert_eq!(off, None);
 }
 
+fn hall(inner_size: f32, double_sided: bool, faces_in: bool) -> loom_scene_3d::ModelAsset<'static> {
+    use loom_model_payload::{Material, Mesh, Model, Words};
+    let words = |values: Vec<u32>| {
+        let bytes: Vec<_> = values.into_iter().map(u32::to_le_bytes).collect();
+        Words::from_little_endian_words(bytes.leak())
+    };
+    let floats = |values: Vec<f32>| words(values.into_iter().map(f32::to_bits).collect());
+    let w = inner_size / 2.;
+    let ends = [-w, w]
+        .map(|z| [[-w, -w, z], [w, -w, z], [w, w, z], [-w, w, z]])
+        .concat()
+        .concat();
+    let mut indices = vec![0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6];
+    if !faces_in {
+        indices.reverse();
+    }
+    let material = Material {
+        surface: Default::default(),
+        normal: None,
+        finish: None,
+        name: "wall",
+        color: [1., 0., 0., 1.],
+        metalness: 0.,
+        roughness: 1.,
+        texture: -1,
+        lighting: 4,
+        double_sided,
+    };
+    let mesh = Mesh {
+        colors: &[],
+        targets: Vec::new(),
+        morph_weights: words(Vec::new()),
+        name: "wall",
+        joint_indices: &[],
+        joint_weights: words(Vec::new()),
+        cards: words(Vec::new()),
+        positions: floats(ends),
+        normals: floats([0., 0., 1.].repeat(8)),
+        texcoords: floats(vec![0.5; 16]),
+        material: 0,
+        indices: words(indices),
+    };
+    let model = Model::rigged(
+        vec![material],
+        Vec::new(),
+        vec![mesh],
+        Vec::new(),
+        Vec::new(),
+    );
+    loom_scene_3d::ModelAsset::prepare(Box::leak(Box::new(model)), loom_scene_3d::Trust::App)
+        .unwrap()
+}
+
+fn inside(nodes: &str) -> Shown {
+    let source = format!(
+        "Scene3D(camera: .perspective(fov: 45, position: [0, 0, 4], target: [0, 0, 0]), shadows: false, linear: true) {{\nLight(.ambient, intensity: 1)\n{nodes}\n}}.frame(width: 400, height: 400)"
+    );
+    let mut shown = Shown::open(&source, Trust::App, [400., 400.]);
+    for (name, size, double_sided, faces_in) in [
+        ("hall", 10., false, true),
+        ("shell", 10., false, false),
+        ("glasshouse", 10., true, false),
+        ("palace", 30., false, true),
+    ] {
+        shown
+            .scene
+            .model_asset(name, Some(hall(size, double_sided, faces_in)))
+            .unwrap();
+    }
+    shown
+}
+
+#[test]
+fn a_tap_from_inside_a_node_names_what_the_picture_shows() {
+    let hall = r#"Model("hall").id("hall")"#;
+    let shell = r#"Model("shell").id("shell")"#;
+    let glasshouse = r#"Model("glasshouse").id("glasshouse")"#;
+    let palace = r#"Model("palace").id("palace")"#;
+    let crate_box = r#"Mesh(.box).size([20, 20, 20]).id("crate")"#;
+    let lamp = r##"Mesh(.box).color("#00ff00").id("lamp")"##;
+    let tree = r##"Mesh(.box).size([2, 2, 2]).color("#00ff00").position([0, 0, -8]).id("tree")"##;
+    let edge = r#"Mesh(.box).size([2, 2, 2]).position([0, 0, 3]).id("edge")"#;
+    let mirrored = r#"Model("hall").scale([-1, 1, 1]).id("mirrored")"#;
+    let middle = |shown: &mut Shown| {
+        shown.see(|sight| {
+            let mut renderer = loom_raster_3d::Renderer::default();
+            let image = renderer.draw(sight.frame.picture, 100, 100).unwrap();
+            <[u8; 4]>::try_from(&image.pixels[(50 * 100 + 50) * 4..][..4]).unwrap()
+        })
+    };
+    let empty = middle(&mut inside(""));
+    let mut wrong = Vec::new();
+    for (nodes, expected) in [
+        (vec![hall], "hall"),
+        (vec![hall, lamp], "lamp"),
+        (vec![hall, tree], "hall"),
+        (vec![mirrored, tree], "mirrored"),
+        (vec![glasshouse, tree], "glasshouse"),
+        (vec![glasshouse, lamp], "lamp"),
+        (vec![shell, tree], "tree"),
+        (vec![shell, lamp], "lamp"),
+        (vec![shell], ""),
+        (vec![crate_box, tree], "tree"),
+        (vec![crate_box, lamp], "lamp"),
+        (vec![crate_box], ""),
+        (vec![edge, lamp], "lamp"),
+        (vec![edge], ""),
+        (vec![palace, hall], "hall"),
+        (vec![palace, shell], "palace"),
+        (vec![crate_box, hall], "hall"),
+        (vec![palace, hall, lamp], "lamp"),
+    ] {
+        for nodes in [nodes.clone(), nodes.into_iter().rev().collect()] {
+            let mut shown = inside(&nodes.join("\n"));
+            let pixel = middle(&mut shown);
+            let is_drawn = pixel != empty;
+            for hover in [false, true] {
+                let named = shown
+                    .scene
+                    .pointer_hit([200., 200.], hover)
+                    .map_or(String::new(), |hit| hit.0);
+                if named != expected || is_drawn == expected.is_empty() {
+                    wrong.push(format!(
+                        "{nodes:?}, hover {hover}: {named:?}, not {expected:?}, pixel {pixel:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let mut shown = inside(hall);
+    shown.see(|_| ());
+    let (_, [_, _, z]) = shown.scene.pointer_hit([200., 200.], false).unwrap();
+    assert!((z + 5.).abs() < 0.002, "{z}");
+}
+
+#[test]
+fn a_panel_seen_from_inside_a_node_is_behind_only_what_the_picture_shows() {
+    let hall = r#"Model("hall")"#;
+    let shell = r#"Model("shell")"#;
+    let glasshouse = r#"Model("glasshouse")"#;
+    let palace = r#"Model("palace")"#;
+    let crate_box = "Mesh(.box).size([20, 20, 20])";
+    let edge = "Mesh(.box).size([2, 2, 2]).position([0, 0, 3])";
+    let board = "Mesh(.box).size([4, 4, 0.2]).position([0, 0, 2])";
+    let mut wrong = Vec::new();
+    for (nodes, z, expected) in [
+        ("".to_owned(), 0, false),
+        (hall.to_owned(), 0, false),
+        (hall.to_owned(), -8, true),
+        (glasshouse.to_owned(), 0, false),
+        (glasshouse.to_owned(), -8, true),
+        (shell.to_owned(), 0, false),
+        (shell.to_owned(), -8, false),
+        (crate_box.to_owned(), 0, false),
+        (crate_box.to_owned(), -15, false),
+        (edge.to_owned(), 0, false),
+        (format!("{palace}\n{hall}"), 0, false),
+        (format!("{palace}\n{hall}"), -8, true),
+        (format!("{palace}\n{shell}"), -8, false),
+        (format!("{hall}\n{board}"), 0, true),
+        (format!("{crate_box}\n{board}"), 0, true),
+    ] {
+        let mut shown = inside(&format!(
+            "{nodes}\nPanel3D(width: 3) {{ Button(\"Tap\") {{ }}.frame(width: 200, height: 100) }}.position([0, 0, {z}])"
+        ));
+        shown.see(|sight| {
+            let [card] = sight.frame.panels else { panic!() };
+            let takes_tap = card.hit([200., 200.]).is_some();
+            if card.placement.behind != expected || takes_tap == expected {
+                wrong.push(format!(
+                    "{nodes}, panel at {z}: behind {}, takes the tap {takes_tap}",
+                    card.placement.behind
+                ));
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn a_panel_of_layers_is_a_picture_without_light_and_shadows() {
     for (mode, is_solid) in [("", false), (".layers, ", false), (".texture, ", true)] {
