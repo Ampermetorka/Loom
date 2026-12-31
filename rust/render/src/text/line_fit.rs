@@ -82,7 +82,9 @@ impl Scalar {
             return true;
         }
         let Some(next) = next else { return self.ideograph() };
-        (self.ideograph() || next.ideograph()) && self.opens == 0 && !self.joiner()
+        let stop = matches!(self.value, 0x3001 | 0x3002 | 0xff01 | 0xff0c | 0xff0e | 0xff1a | 0xff1b | 0xff1f);
+        let latin = stop && char::from_u32(next.value).is_some_and(|c| c.is_ascii_alphanumeric());
+        (latin || self.ideograph() || next.ideograph()) && self.opens == 0 && !self.joiner()
             && next.closes == 0 && !next.joiner() && !next.nonstarter()
     }
 }
@@ -493,6 +495,14 @@ mod tests {
         for text in ["ちよ", "きや", "コア", "漢字", "っち", "ー長"] {
             assert!(shaped(text, None)[0].allowed(), "{text}");
         }
+    }
+
+    #[test]
+    fn fallback_breaks_after_a_full_width_stop_only_before_latin_letters_and_digits() {
+        let breaks = |s: &str| shaped(s, None).into_iter().filter(|c| c.allowed())
+            .map(|c| c.location + c.length).collect::<Vec<_>>();
+        assert_eq!(breaks("a。b？5"), [2, 4]);
+        assert_eq!(breaks("a。\"b！'c，%d、/e？-"), [15]);
     }
 
     #[test]

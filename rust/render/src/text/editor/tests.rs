@@ -1400,3 +1400,12 @@ fn random_spans_equal_a_value_for_each_character() {
         }
     }
 }
+
+#[test]
+fn a_full_width_comma_or_stop_lets_a_latin_word_start_the_next_line() {
+    for text in ["请打开设置，iPhone", "请打开设置。iPhone", "请打开设置！iPhone", "設定です、iPhone"] {
+        let mark = text.len() - "iPhone".len();
+        let lines = pieces(&mut plain(text, 100.));
+        assert_eq!(lines, [&text[..mark], "iPhone"], "{text}");
+    }
+}
