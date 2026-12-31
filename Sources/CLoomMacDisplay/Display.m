@@ -1261,36 +1261,91 @@ static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMac
 - (id<CAAction>)actionForKey:(NSString *)event { return (id<CAAction>)NSNull.null; }
 @end
 
+// The same delay the Swift curve plays: the animation waits inside a group and shows its start meanwhile.
+static CAAnimation *morphLater(CABasicAnimation *animation, double delay) {
+    if (delay <= 0) return animation;
+    animation.fillMode = kCAFillModeBackwards;
+    double total = delay + animation.duration / animation.speed;
+    if (!isfinite(total) || total >= 86400) {
+        animation.beginTime = CACurrentMediaTime() + delay;
+        return animation;
+    }
+    animation.beginTime = delay;
+    CAAnimationGroup *late = [CAAnimationGroup animation];
+    late.animations = @[animation];
+    late.duration = total;
+    return late;
+}
+
 static CAAnimation *morphTween(NSString *key, id from, id to, double seconds, double delay, CAMediaTimingFunction *timing) {
     CABasicAnimation *tween = [CABasicAnimation animationWithKeyPath:key];
     tween.fromValue = from;
     tween.toValue = to;
     tween.duration = seconds;
     tween.timingFunction = timing;
-    if (delay <= 0) return tween;
-    tween.beginTime = delay;
-    tween.fillMode = kCAFillModeBackwards;
-    CAAnimationGroup *late = [CAAnimationGroup animation];
-    late.animations = @[tween];
-    late.duration = delay + seconds;
-    return late;
+    return morphLater(tween, delay);
 }
 
-void LoomMacPlayMorph(CALayer *outgoing, CALayer *moving, CALayer *incoming, CGFloat scale, const LoomTextMorphLayer *layers, size_t count,
+static CAAnimation *morphViewCurve(const LoomMacMorphCurve *curve, NSString *key, id from, id to) {
+    if (curve->kind != 2) {
+        CAMediaTimingFunction *timing = [CAMediaTimingFunction functionWithControlPoints:curve->x1 :curve->y1 :curve->x2 :curve->y2];
+        return morphTween(key, from, to, curve->duration, curve->delay, timing);
+    }
+    CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:key];
+    spring.fromValue = from;
+    spring.toValue = to;
+    spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    spring.mass = curve->mass;
+    spring.stiffness = curve->stiffness;
+    spring.damping = curve->damping;
+    spring.duration = curve->settle > 0 ? curve->settle : spring.settlingDuration;
+    if (curve->settle > 0) spring.speed = (float)(spring.duration / curve->duration);
+    return morphLater(spring, curve->delay);
+}
+
+static void morphBlur(CALayer *group, double from, double to, double seconds, CAMediaTimingFunction *timing) {
+    id filter = [NSClassFromString(@"CAFilter") filterWithType:@"gaussianBlur"];
+    [filter setValue:@(to) forKey:@"inputRadius"];
+    group.filters = filter ? @[filter] : @[];
+    [group addAnimation:morphTween(@"filters.gaussianBlur.inputRadius", @(from), @(to), seconds, 0, timing) forKey:@"loom.blur"];
+}
+
+// A text that changes its height is uncovered as the view animates.
+static void morphReveal(CALayer *container, CGFloat from, const LoomMacMorphCurve *curve, CAMediaTimingFunction *easeOut) {
+    CGSize size = container.bounds.size;
+    if (fabs(from - size.height) <= 0.5) return;
+    const CGFloat slack = 8;
+    CALayer *reveal = [CALayer layer];
+    CGColorRef black = CGColorCreateGenericGray(0, 1);
+    reveal.backgroundColor = black;
+    CGColorRelease(black);
+    reveal.anchorPoint = CGPointZero;
+    reveal.frame = CGRectMake(-size.width, -slack, size.width * 3, size.height + slack);
+    id start = [NSValue valueWithRect:NSMakeRect(0, 0, size.width * 3, from + slack)], end = [NSValue valueWithRect:reveal.bounds];
+    [reveal addAnimation:curve->kind ? morphViewCurve(curve, @"bounds", start, end) : morphTween(@"bounds", start, end, 0.2, 0, easeOut) forKey:@"bounds"];
+    container.mask = reveal;
+}
+
+void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, LoomTextMorphPlan plan, CGFloat revealFrom,
                       CGImageRef oldLetters, CGImageRef newLetters, CGImageRef oldText, CGImageRef newText,
-                      NSArray *fills, LoomMacCurve curve) {
-    CALayer *groups[3] = {outgoing, moving, incoming};
+                      NSArray *fills, LoomMacMorphCurve curve) {
+    CALayer *groups[3];
+    for (int i = 0; i < 3; i++) {
+        groups[i] = [LoomLetterLayer layer];
+        groups[i].frame = container.bounds;
+        [container addSublayer:groups[i]];
+    }
     CGImageRef pictures[4] = {oldLetters, newLetters, oldText, newText};
     unsigned behind[3] = {0, 0, 0};
     CAMediaTimingFunction *easing = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
     CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < plan.count; i++) {
         const LoomTextMorphLayer *spec = &layers[i];
         if (spec->group > 2 || spec->picture > 5) continue;
         CALayer *layer = [LoomLetterLayer layer];
         if (spec->picture < 4) {
             layer.contents = (__bridge id)pictures[spec->picture];
-            layer.contentsScale = scale;
+            layer.contentsScale = container.contentsScale;
             layer.contentsRect = CGRectMake(spec->part_x, spec->part_y, spec->part_width, spec->part_height);
         } else if (spec->fill < fills.count) {
             layer.backgroundColor = (__bridge CGColorRef)fills[spec->fill];
@@ -1302,23 +1357,26 @@ void LoomMacPlayMorph(CALayer *outgoing, CALayer *moving, CALayer *incoming, CGF
         CGPoint rest = layer.position;
         CGPoint from = CGPointMake(rest.x + spec->from.x, rest.y + spec->from.y);
         CGPoint to = CGPointMake(rest.x + spec->to.x, rest.y + spec->to.y);
-        BOOL follows = !spec->eases && curve;
+        BOOL follows = !spec->eases && curve.kind;
         if (!CGPointEqualToPoint(from, to)) {
             id start = [NSValue valueWithPoint:from], end = [NSValue valueWithPoint:to];
             layer.position = to;
-            [layer addAnimation:follows ? curve(@"position", start, end) : morphTween(@"position", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.position"];
+            [layer addAnimation:follows ? morphViewCurve(&curve, @"position", start, end) : morphTween(@"position", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.position"];
         }
         if (spec->from.scale != spec->to.scale) {
             CATransform3D full = CATransform3DMakeScale(spec->to.scale, spec->to.scale, 1);
             id start = [NSValue valueWithCATransform3D:CATransform3DMakeScale(spec->from.scale, spec->from.scale, 1)], end = [NSValue valueWithCATransform3D:full];
             layer.transform = full;
-            [layer addAnimation:follows ? curve(@"transform", start, end) : morphTween(@"transform", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.transform"];
+            [layer addAnimation:follows ? morphViewCurve(&curve, @"transform", start, end) : morphTween(@"transform", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.transform"];
         }
         if (spec->from.opacity != spec->to.opacity) {
             layer.opacity = (float)spec->to.opacity;
             [layer addAnimation:morphTween(@"opacity", @((float)spec->from.opacity), @((float)spec->to.opacity), spec->fade, spec->fade_delay, easeOut) forKey:@"morph.opacity"];
         }
     }
+    if (plan.blur_out > 0) morphBlur(groups[0], 0, 2.5, plan.blur_out, easeOut);
+    if (plan.blur_in > 0) morphBlur(groups[2], 3, 0, plan.blur_in, easeOut);
+    morphReveal(container, revealFrom, &curve, easeOut);
 }
 
 id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding mount) {

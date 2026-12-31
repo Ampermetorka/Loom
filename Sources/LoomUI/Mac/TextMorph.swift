@@ -5,7 +5,6 @@ import LoomCore
 
 final class TextMorph {
     static let maxGlyphs = 600, maxBands = 160
-    static let easeOut = CAMediaTimingFunction(name: .easeOut)
 
     let container: CALayer
     let target: UInt64
@@ -165,6 +164,26 @@ final class TextMorph {
             return carets
         }
 
+        /// The animation of the view as the display plays it.
+        private var settings: LoomMacMorphCurve {
+            var settings = LoomMacMorphCurve()
+            guard let curve else { return settings }
+            (settings.duration, settings.delay) = (curve.duration, curve.delay)
+            let timing: CAMediaTimingFunction
+            switch curve.kind {
+            case let .spring(mass, stiffness, damping, settle):
+                (settings.kind, settings.mass, settings.stiffness, settings.damping, settings.settle) = (2, Double(mass), Double(stiffness), Double(damping), Double(settle))
+                return settings
+            case let .timing(name): timing = curve.timingFunction(name)
+            case let .bezier(x1, y1, x2, y2): timing = LoomTiming.bezier(x1, y1, x2, y2).function
+            }
+            var first: [Float] = [0, 0], second: [Float] = [0, 0]
+            timing.getControlPoint(at: 1, values: &first)
+            timing.getControlPoint(at: 2, values: &second)
+            (settings.kind, settings.x1, settings.y1, settings.x2, settings.y2) = (1, first[0], first[1], second[0], second[1])
+            return settings
+        }
+
         private func play(_ mode: UInt32, _ a: LoomGlyphAtlas?, _ b: LoomGlyphAtlas?, pictures: (old: CGImage, new: CGImage)? = nil, drawn: Drawn? = nil) -> TextMorph? {
             let glyphs = (a?.glyphs ?? []) + (b?.glyphs ?? [])
             let letters = glyphs.map {
@@ -196,24 +215,12 @@ final class TextMorph {
                                               pictures.map { raster(mode == 2 ? old : new, $0.old) } ?? none, pictures.map { raster(new, $0.new) } ?? none,
                                               letters, letters.count, cells, cells.count, fills, fills.count, old.isHosted, change, &layers, layers.count)
             guard plan.total > 0 else { return nil }
-            let container = LetterLayer(), outgoing = LetterLayer(), moving = LetterLayer(), incoming = LetterLayer()
+            let container = LetterLayer()
             container.frame = new.bounds
             container.contentsScale = max(1, scale)
-            for l in [outgoing, moving, incoming] {
-                l.frame = container.bounds
-                container.addSublayer(l)
-            }
-            LoomMacPlayMorph(outgoing, moving, incoming, container.contentsScale, layers, plan.count, a?.image, b?.image, pictures?.old, pictures?.new, colors,
-                             curve.map { curve -> LoomMacCurve in { curve.animation(keyPath: $0, from: $1, to: $2) } })
-            if plan.blur_out > 0 { blur(outgoing, from: 0, to: 2.5, duration: plan.blur_out) }
-            if plan.blur_in > 0 { blur(incoming, from: 3, to: 0, duration: plan.blur_in) }
+            LoomMacPlayMorph(container, layers, plan, old.bounds.height, a?.image, b?.image, pictures?.old, pictures?.new, colors, settings)
             let counts = Counts(moved: plan.moved, removed: plan.removed, inserted: plan.inserted, lines: plan.lines)
             return TextMorph(container: container, target: new.box.serial, size: new.bounds.size, total: plan.total, counts: counts, drawn: drawn)
-        }
-
-        private func blur(_ l: CALayer, from: CGFloat, to: CGFloat, duration: Double) {
-            l.filters = [LoomBlur.filter(to)]
-            l.add(LoomBlur.basic(from: from, to: to, duration: duration, timing: TextMorph.easeOut), forKey: LoomBlur.animationKey)
         }
     }
 
@@ -225,17 +232,6 @@ final class TextMorph {
         container.add(clock, forKey: "morph.clock")
         guard SnapshotReplay.time == nil else { return SnapshotReplay.queue.schedule(after: total, done) }
         LoomFrameCommit.afterAnimations(on: container, keys: ["morph.clock"], done)
-    }
-
-    func reveal(from height: CGFloat, curve: LoomCurve?) {
-        guard abs(height - size.height) > 0.5 else { return }
-        let slack: CGFloat = 8, reveal = CALayer()
-        reveal.backgroundColor = CGColor(gray: 0, alpha: 1)
-        reveal.anchorPoint = .zero
-        reveal.frame = CGRect(x: -size.width, y: -slack, width: size.width * 3, height: size.height + slack)
-        let from = NSValue(rect: CGRect(x: 0, y: 0, width: size.width * 3, height: height + slack)), to = NSValue(rect: reveal.bounds)
-        reveal.add(curve?.animation(keyPath: "bounds", from: from, to: to) ?? CABasicAnimation("bounds", from: from, to: to, seconds: 0.2, curve: .init(name: .easeOut)), forKey: "bounds")
-        container.mask = reveal
     }
 
     func finish() {
@@ -277,7 +273,6 @@ final class LoomMorphingText: LoomInlineEmoji {
             return
         }
         morph = next
-        next.reveal(from: old.side.bounds.height, curve: curve)
         next.run(in: layer) { [weak self, weak next] in
             if let self, let next, self.morph === next { self.end() }
         }

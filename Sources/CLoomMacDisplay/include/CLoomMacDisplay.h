@@ -28,11 +28,18 @@ id _Nullable LoomMacKeptPaint(CALayer *layer);
 id _Nullable LoomMacKeptMedia(CALayer *layer);
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint);
 
-// Puts the layers of a morph of a text into its three groups and starts their animations. curve is the animation of the view.
-typedef CAAnimation * _Nonnull (^LoomMacCurve)(NSString *keyPath, id from, id to);
-void LoomMacPlayMorph(CALayer *outgoing, CALayer *moving, CALayer *incoming, CGFloat scale, const LoomTextMorphLayer *layers, size_t count,
+// The animation of the view for a morph of a text, passed once. kind: 0 none, 1 a timing curve with the control points
+// x1, y1, x2, y2, 2 a spring, whose settle is 0 when the spring decides its own length.
+typedef struct {
+    int kind;
+    float x1, y1, x2, y2;
+    double duration, delay, mass, stiffness, damping, settle;
+} LoomMacMorphCurve;
+// Builds a morph of a text inside its container: the groups of leaving, moving and entering layers, their blur, the
+// reveal of a height that changes from revealFrom, and every layer of the plan with its animations.
+void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, LoomTextMorphPlan plan, CGFloat revealFrom,
                       CGImageRef _Nullable oldLetters, CGImageRef _Nullable newLetters, CGImageRef _Nullable oldText, CGImageRef _Nullable newText,
-                      NSArray *fills, LoomMacCurve _Nullable curve);
+                      NSArray *fills, LoomMacMorphCurve curve);
 
 typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertical; } LoomMacSlideMove;
 typedef struct { double distance; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
