@@ -13,11 +13,6 @@ public enum LoomModalMorphContext {
         }
     }
 
-    public static let snapshotMaxAge: TimeInterval = ModalMorphSource.snapshotMaxAge
-    public static let ownerMaxAge: TimeInterval = ModalMorphSource.ownerMaxAge
-
-    public static var acceptsOwner: (LoomHost) -> Bool = { $0.ownsMorphs }
-
     static let sources = ModalContextPolicy<AnyObject>()
     private static let regions = ModalContextPolicy<InteractionContentAnchor.Region>()
 
@@ -48,14 +43,12 @@ public enum LoomModalMorphContext {
         handoff.clear()
     }
 
-    public static var hasSnapshot: Bool { handoff.hasSnapshot }
-
     public static func consumeSnapshot() -> Snapshot? {
         handoff.consumeSnapshot(at: Date.timeIntervalSinceReferenceDate).map { Snapshot(image: $0.image, screenRect: $0.screenRect) }
     }
 
     public static func registerOwner(_ host: LoomHost) {
-        handoff.registerOwner(acceptsOwner(host) ? host : nil, at: Date.timeIntervalSinceReferenceDate)
+        handoff.registerOwner(host.ownsMorphs ? host : nil, at: Date.timeIntervalSinceReferenceDate)
     }
 
     public static func clearOwner(_ host: LoomHost) {

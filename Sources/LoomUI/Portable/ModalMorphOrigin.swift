@@ -9,9 +9,7 @@ struct ModalMorphOrigin<Image, Corners, Live> {
     }
 
     struct Control {
-        let isHeld: Bool
-        let landsLive: Bool
-        let live: () -> Live?
+        let live: (() -> Live?)?
         let shape: () -> Shape
     }
 
@@ -20,13 +18,8 @@ struct ModalMorphOrigin<Image, Corners, Live> {
     private var image: Image?
     private var shape: Shape?
 
-    mutating func opened(from shape: Shape, image: Image?, landsLive: Bool) {
-        self.image = image
-        self.shape = landsLive ? nil : shape
-    }
-
-    func control(usesSource: Bool, usesRegion: Bool, source: () -> Control?, region: () -> Control?) -> Control? {
-        (usesSource ? source() : nil) ?? (usesRegion ? region() : nil)
+    mutating func opened(from shape: Shape?, image: Image?) {
+        (self.shape, self.image) = (shape, image)
     }
 
     func landing(on control: Control?, container: CGRect) -> Landing? {
@@ -34,8 +27,8 @@ struct ModalMorphOrigin<Image, Corners, Live> {
             guard let shape, let image else { return nil }
             return (shape: shape, image: image, live: nil)
         }
-        guard control.landsLive else { return (shape: control.shape(), image: image, live: nil) }
-        guard control.isHeld, loom_nav_moves(container.width, container.height), let live = control.live() else { return nil }
+        guard let landing = control.live else { return (shape: control.shape(), image: image, live: nil) }
+        guard loom_nav_moves(container.width, container.height), let live = landing() else { return nil }
         return (shape: control.shape(), image: nil, live: live)
     }
 }

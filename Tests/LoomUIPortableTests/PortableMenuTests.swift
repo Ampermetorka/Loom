@@ -894,7 +894,7 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         editor.detach()
     }
 
-    func testDismissalFlightTakesOverViewAndMovesLayerToTarget() throws {
+    func testDismissalFlightMovesLayerToTarget() throws {
         let flightChrome = try LoomCompiler.compile("""
         state requested = [200, 120]
         state bw = 0
@@ -912,24 +912,6 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         }.frame(width: bw, height: bh)
         """)
         content = TestModalContent(flightChrome)
-        let viewModal = present(animated: false)
-        let box = LoomHostView(frame: CGRect(x: 50, y: 60, width: 200, height: 100))
-        let card = LoomHostView(frame: CGRect(x: 10, y: 20, width: 60, height: 30))
-        window.root.addSubview(box)
-        box.addSubview(card)
-        let shown = card.convert(card.bounds, to: nil), target = CGRect(x: 0, y: 0, width: 20, height: 10)
-        let modalView = viewModal.rootView.view, start = card.convert(card.bounds, to: modalView)
-        viewModal.dismiss(.scaleToRect(target, card))
-        XCTAssertTrue(card.superview === modalView)
-        XCTAssertEqual(card.convert(card.bounds, to: nil), shown)
-        XCTAssertEqual(viewModal.rootView.value("flight"), LoomDocumentModal.flight(start, target)[0])
-        XCTAssertNotNil(card.layer?.keyframes)
-        pass(0.025)
-        XCTAssertGreaterThan(card.layer?.shownFrame.minX ?? 0, start.minX)
-        pass(1)
-        XCTAssertNil(viewModal.content)
-
-        content = TestModalContent(flightChrome)
         let layerModal = present(animated: false)
         let source = LoomHostView(frame: CGRect(x: 50, y: 60, width: 200, height: 100)), layer = SimpleLayer()
         window.root.addSubview(source)
@@ -945,6 +927,14 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         XCTAssertGreaterThan(layer.shownFrame.minX, layerStart.minX)
         pass(1)
         XCTAssertNil(layerModal.content)
+
+        content = TestModalContent(flightChrome)
+        let emptyModal = present(animated: false), unplaced = SimpleLayer()
+        emptyModal.dismiss(.scaleLayerToRect(destination, unplaced, source, .zero))
+        XCTAssertNil(unplaced.superlayer)
+        XCTAssertEqual(emptyModal.rootView.value("flight"), .null)
+        pass(1)
+        XCTAssertNil(emptyModal.content)
     }
 
     func testOpeningNonPassiveModalResetsArrowCursor() {

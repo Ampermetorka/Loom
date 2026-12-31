@@ -124,15 +124,9 @@ final class TestPlaybackControl: LoomHostProvider, LoomNativePlaybackControl {
     func setPlayable(_ playable: Bool) { changes.append(playable) }
 }
 
-final class TestMorphSourceView: LoomHostView, LoomMorphHoldObserving, LoomMorphCornerProviding {
-    var holds: [Bool] = []
+final class TestMorphSourceView: LoomHostView, LoomMorphCornerProviding {
     var morphCornerRadius: CGFloat { get { cornerRadius } set { cornerRadius = newValue } }
     var morphCorners: LoomPlatformCorners { get { maskedCorners } set { maskedCorners = newValue } }
-    func morphHoldDidChange(_ isHeld: Bool) { holds.append(isHeld) }
-}
-
-final class TestLiveLandingSource: LoomHostView, LoomMorphLiveLandingSource {
-    let morphLandingLayer: LoomPlatformLayer? = SimpleLayer()
 }
 
 final class TestTrackedPage: LoomHostView {
@@ -149,7 +143,11 @@ final class TestModalContent: LoomDocumentModalContent {
     var modalTraits = LoomDocumentModal.Traits()
     var modalCornerRadius: CGFloat = 10
     var modalBackgroundColor: LoomColor?
-    var events: [String] = []
+    var events: [String] = [] { didSet { if events.count > oldValue.count { heard(events[events.count - 1]) } } }
+    var resizes: [String] = []
+    var layouts: [String] = []
+    var heard: (String) -> Void = { _ in }
+    var whenReady: (@escaping () -> Void) -> () -> Void = { ready in ready(); return {} }
     var isDetached = false
     var border: Double?
     var handlesEscape = true
@@ -167,12 +165,19 @@ final class TestModalContent: LoomDocumentModalContent {
 
     func modalAttach(_ modal: LoomDocumentModal?, window: LoomHostWindow) { self.modal = modal; isDetached = modal == nil; events.append(modal == nil ? "detach" : "attach") }
     func modalLoad() { events.append("load") }
+    func modalWhenReady(_ ready: @escaping () -> Void) -> () -> Void { whenReady(ready) }
     func modalWillAppear() { events.append("willAppear") }
     func modalDidAppear(_ animated: Bool) { events.append("didAppear") }
     func modalWillDisappear() { events.append("willDisappear") }
     func modalDidDisappear() { events.append("didDisappear") }
-    func modalLayout(_ frame: CGRect, duration: Double?, curve: String) { view.frame = frame }
-    func modalDidResize(_ size: CGSize, animated: Bool) { modalSize = size }
+    func modalLayout(_ frame: CGRect, duration: Double?, curve: String) {
+        view.frame = frame
+        layouts.append("\(Int(frame.width))x\(Int(frame.height)) \(duration ?? 0)")
+    }
+    func modalDidResize(_ size: CGSize, animated: Bool) {
+        modalSize = size
+        resizes.append("\(Int(size.width))x\(Int(size.height)) \(animated)")
+    }
 
     func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
         events.append(action)

@@ -241,11 +241,9 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
-use modal::{order, resize};
+use modal::order;
 
 control_calls! {
-    fn loom_modal_resize(size:Size, animated:bool, opening:bool, place:resize::Place) -> resize::Resize = Default::default(),
-        resize::resize(size, animated, opening, place);
     fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
         super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
 }

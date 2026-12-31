@@ -24,8 +24,6 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         public func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
     }
 
-    typealias Carrier = LoomDocumentModalCarrier
-
     public let loomView: LoomView
     public let containerHost = LoomPresentationHost(frame: .zero)
     public let contentView: LoomPlatformView
@@ -39,7 +37,8 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     public var onParentResize: ((CGSize) -> Void)?
     public var footerView: LoomPlatformView?
     private let imageStore = LoomDocumentModalImageStore<LoomPixelImage>()
-    var containerBinding = ModalContainerBinding()
+    private weak var presentedContainer: Element?
+    private var presentsContainer = false
     private var context: LoomUIContext
 
     public var images: [String: LoomPixelImage] {
@@ -75,7 +74,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         view.addSubview(loomView)
         Self.joinRunLoopCommit()
         syncContainer()
-        if LoomDocumentModalViewPlan.shouldUpdateInitially(isPresented: containerBinding.isPresented, hasPendingUpdate: loomView.hasPendingUpdate) { loomView.updateNow() }
+        if !presentsContainer || loomView.hasPendingUpdate { loomView.updateNow() }
         containerHost.frame = containerFrame
     }
 
@@ -112,9 +111,8 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     private func parentDidResize() {
         let newSize = bounds.size
         Self.joinRunLoopCommit()
-        for (name, value) in LoomDocumentModalViewPolicy.resizeStateValues(size: newSize) {
-            loomView.runtime.set(name, value)
-        }
+        loomView.runtime.set("bw", .double(Double(newSize.width)))
+        loomView.runtime.set("bh", .double(Double(newSize.height)))
         loomView.frame = bounds
         loomView.updateNow()
         onParentResize?(newSize)
@@ -127,7 +125,13 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
     }
 
     public func set(_ values: [String: Value], animation: (duration: Double, curve: LoomCurve?)? = nil) {
-        guard LoomDocumentModal.apply(values, to: loomView.runtime) else { return }
+        let runtime = loomView.runtime
+        var changed = false
+        for (key, value) in values where runtime.value(of: key) != value {
+            runtime.set(key, value)
+            changed = true
+        }
+        guard changed else { return }
         Self.joinRunLoopCommit()
         if let animation { loomView.runtime.animateNextFlush(animation.duration, curve: animation.curve) }
         loomView.updateNow()
@@ -137,7 +141,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
 
     public func refreshContent() {
         prepareContentRefresh()
-        if let element = loomView.element(id: LoomDocumentModalViewPlan.contentElementID) { contentControl.applySlot(element) }
+        if let element = loomView.element(id: "modal.content") { contentControl.applySlot(element) }
     }
 
     public func update(context: LoomUIContext) {
@@ -154,21 +158,18 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         refreshContent()
     }
 
-    func play(_ event: String, _ arguments: [Value], moving carriers: [Carrier] = [], content: LoomPlatformView? = nil, flight: LoomPlatformLayer? = nil, holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) {
+    var windowMotion: [(carrier: String, target: LoomKeyframeTarget)] { [("chrome", view), ("box", containerHost)] }
+
+    func play(_ event: String, _ arguments: [Value], moving targets: [(carrier: String, target: LoomKeyframeTarget)] = [], holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) {
         Self.joinRunLoopCommit()
         _ = loomView.handle(event, arguments)
-        LoomDocumentModalMotionPlan.run(carriers: carriers, movesValue: value("moves"), completion: completion) { carrier, id, end in
-            switch carrier {
-            case .chrome:
-                return loomView.mirrorKeyframes(of: id, onto: view, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end)
-            case .box:
-                return loomView.mirrorKeyframes(of: id, onto: containerHost, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end)
-            case .content:
-                return content.map { loomView.mirrorKeyframes(of: id, onto: $0, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end) } ?? false
-            case .flight:
-                return flight.map { loomView.mirrorKeyframes(of: id, onto: $0, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: end) } ?? false
-            }
+        var pending = completion, last: String?
+        if case let .record(moves)? = value("moves") { last = moves["done"]?.asString }
+        for (carrier, target) in targets {
+            let ends = carrier == last
+            if loomView.mirrorKeyframes(of: "modal.motion.\(carrier)", onto: target, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: ends ? pending : nil), ends { pending = nil }
         }
+        pending?()
         loomView.forgetKeyframeMirrors()
     }
 
@@ -177,43 +178,56 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         _ = loomView.handle(event, arguments)
         for (carrier, ids) in elements {
             for layer in ids.flatMap({ id in loomView.element(id: id)?.appKitLayer.map { [$0] } ?? loomView.attachmentLayers(id: id) }) {
-                _ = loomView.mirrorKeyframes(of: LoomDocumentModalViewPlan.motionKey(for: carrier), onto: layer)
+                _ = loomView.mirrorKeyframes(of: "modal.motion.\(carrier)", onto: layer)
             }
         }
         loomView.forgetKeyframeMirrors()
     }
 
-    func takeOver(_ content: LoomPlatformView) -> CGRect {
-        let frame = content.convert(content.bounds, to: view)
-        view.addSubview(content)
-        content.frame = frame
-        return frame
-    }
-
-    func fly(_ content: LoomPlatformView, to rect: CGRect) {
-        let frame = takeOver(content)
-        play("fly", LoomDocumentModal.flight(layerRect(frame), layerRect(rect)), moving: [.flight], flight: content.layer, holdsLastFrame: true)
-    }
-
     func fly(_ flying: LoomPlatformLayer, from rect: CGRect, of source: LoomPlatformView, to destination: CGRect) {
         guard let layer else { return }
         let start = layerRect(source.convert(rect, to: view)), end = layerRect(destination)
-        guard LoomDocumentModal.Closing.shouldFlyLayer(oldRect: start) else { return }
+        guard !start.isEmpty else { return }
         LoomLayerTransaction.begin(animated: false)
         flying.removeFromSuperlayer()
         flying.anchorPoint = .zero
         flying.frame = start
         layer.addSublayer(flying)
-        play("fly", LoomDocumentModal.flight(start, end), moving: [.flight], flight: flying, holdsLastFrame: true)
+        play("fly", LoomDocumentModal.flight(start, end), moving: [("flight", flying)], holdsLastFrame: true)
         LoomLayerTransaction.commit()
     }
 
     private func makeMedia(_ element: Element) -> LoomNativeControl? {
-        switch LoomDocumentModal.MediaSlot(element.style.image) {
-        case .content: return contentControl
-        case .footer: return footerView.map { HostedControl(view: $0) }
-        case nil: return nil
+        let slot = element.style.image
+        if slot.hasPrefix("modal:content") { return contentControl }
+        return slot == "modal:footerView" ? footerView.map { HostedControl(view: $0) } : nil
+    }
+
+    private func layout(_ id: String) -> CGRect? { loomView.pageRect(id, skipHidden: false, layoutOnly: true) }
+
+    private func layoutInContainer(_ id: String) -> CGRect? {
+        guard let frame = layout(id) else { return nil }
+        let origin = containerFrame.origin
+        return frame.offsetBy(dx: -origin.x, dy: -origin.y)
+    }
+
+    public var containerElement: Element? { loomView.element(id: "modal.container") }
+    public var containerFrame: CGRect { layout("modal.container") ?? .zero }
+    public var pageFrame: CGRect { layoutInContainer("modal.page") ?? clipFrame }
+    public var clipFrame: CGRect { layoutInContainer("modal.content") ?? containerHost.bounds }
+
+    private func syncContainer() {
+        guard !isMorphing else { return }
+        let container = containerElement
+        guard container !== presentedContainer || presentsContainer != (container != nil) else { return }
+        (presentedContainer, presentsContainer) = (container, container != nil)
+        guard let container else {
+            loomView.setPresentationHosts([])
+            containerHost.removeFromSuperview()
+            return
         }
+        if containerHost.superview == nil { loomView.addSubview(containerHost) }
+        loomView.setPresentationHosts([(container, containerHost)])
     }
 }
 

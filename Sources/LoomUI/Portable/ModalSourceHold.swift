@@ -5,7 +5,6 @@ protocol ModalHeldSource: AnyObject {
     var isHidden: Bool { get set }
     var heldOpacity: Float? { get set }
     var hostsVisualEffect: Bool { get }
-    func holdDidChange(_ isHeld: Bool)
 }
 
 private enum ModalRestoration {
@@ -32,7 +31,6 @@ final class ModalSourceHold<Source: ModalHeldSource> {
             heldSources[view] = (1, .opacity(view.heldOpacity))
             view.heldOpacity = 0
         }
-        view.holdDidChange(true)
     }
 
     func release() {
@@ -47,6 +45,5 @@ final class ModalSourceHold<Source: ModalHeldSource> {
         case let .hidden(hidden): view.isHidden = hidden
         case let .opacity(opacity): if let opacity { view.heldOpacity = opacity }
         }
-        view.holdDidChange(false)
     }
 }

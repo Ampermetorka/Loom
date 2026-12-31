@@ -372,23 +372,6 @@ final class DocumentModalTests: XCTestCase {
         XCTAssertNil(modal.rootView.view.superview)
     }
 
-    func testAViewThatFliesAwayKeepsItsPlaceOnScreen() throws {
-        let window = window(), root = try XCTUnwrap(window.contentView), modal = try flyingModal(in: window)
-        let box = NSView(frame: NSRect(x: 50, y: 60, width: 200, height: 100)), card = NSView(frame: NSRect(x: 10, y: 20, width: 60, height: 30))
-        card.wantsLayer = true
-        root.addSubview(box)
-        box.addSubview(card)
-        let shown = card.convert(card.bounds, to: nil), target = NSRect(x: 0, y: 0, width: 20, height: 10), view = modal.rootView.view
-        let start = card.convert(card.bounds, to: view)
-        modal.dismiss(.scaleToRect(target, card))
-        XCTAssertTrue(view.superview === root)
-        XCTAssertTrue(card.superview === view)
-        XCTAssertEqual(card.convert(card.bounds, to: nil), shown)
-        XCTAssertEqual(modal.rootView.value("flight"), LoomDocumentModal.flight(view.convertToLayer(start), view.convertToLayer(target))[0])
-        XCTAssertEqual(card.layer?.animationKeys()?.isEmpty, false)
-        waitUntilClosed(modal)
-    }
-
     func testALayerThatFliesAwayStartsWhereItsSourceIs() throws {
         let window = window(), root = try XCTUnwrap(window.contentView), modal = try flyingModal(in: window)
         let source = NSView(frame: NSRect(x: 50, y: 60, width: 200, height: 100)), layer = CALayer()

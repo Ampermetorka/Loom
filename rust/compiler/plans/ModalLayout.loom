@@ -5,7 +5,7 @@ on metrics() {
     plan = [
         "modalCorner": tokens.modalCornerRadius ?? 20, "header": tokens.modalHeaderHeight ?? 56,
         "footer": tokens.modalFooterHeight ?? 60, "dim": (tokens.modalDimOpacity ?? 60) / 100,
-        "button": tokens.modalButtonSize ?? 36,
+        "button": tokens.modalButtonSize ?? 36, "smallest": 2,
         "sourceCoverage": (tokens.modalSourceCoverage ?? 70) / 100, "fadeFrequency": tokens.modalFadeFrequency ?? 21,
         "fadeDamping": (tokens.modalFadeDamping ?? 100) / 100,
         "resize": (tokens.modalResize ?? 200) / 1000, "dismiss": (tokens.modalDismiss ?? 250) / 1000,
@@ -38,10 +38,6 @@ on modalInput(event, handles, redirect, closing, closable, accepts, cancels, foo
         : event == "accept" && !accepts || event == "cancel" && !cancels ? "close"
         : event
     plan = ["action": action, "consume": event == "escape" || busy]
-}
-
-on modalFocus(request) {
-    plan = ["focus": request == nil ? "preserve" : request ? "controller" : "clear"]
 }
 
 on modalRoot(bounds, inset, full, initial) {

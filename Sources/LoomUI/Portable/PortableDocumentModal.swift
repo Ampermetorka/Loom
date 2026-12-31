@@ -36,8 +36,6 @@ extension LoomHostView: ModalHeldSource {
         get { Float(alphaValue) }
         set { if let newValue { alphaValue = CGFloat(newValue) } }
     }
-
-    func holdDidChange(_ isHeld: Bool) { (self as? LoomMorphHoldObserving)?.morphHoldDidChange(isHeld) }
 }
 
 extension LoomHost {

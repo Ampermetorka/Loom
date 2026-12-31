@@ -6,17 +6,10 @@ final class ModalSourceHoldTests: XCTestCase {
         var isHidden = false
         var heldOpacity: Float?
         let hostsVisualEffect: Bool
-        var changes: [Bool] = []
-        var changed: () -> Void = {}
 
         init(effect: Bool = false, opacity: Float? = 0.7) {
             hostsVisualEffect = effect
             heldOpacity = opacity
-        }
-
-        func holdDidChange(_ isHeld: Bool) {
-            changes.append(isHeld)
-            changed()
         }
     }
 
@@ -29,7 +22,6 @@ final class ModalSourceHoldTests: XCTestCase {
         hold.release()
         XCTAssertNil(hold.source)
         XCTAssertEqual(source.heldOpacity, 0.7)
-        XCTAssertEqual(source.changes, [true, false])
     }
 
     func testASourceWithAnEffectIsHiddenAndKeepsItsOpacity() {
@@ -51,11 +43,9 @@ final class ModalSourceHoldTests: XCTestCase {
             holds[first].release()
             holds[first].release()
             XCTAssertEqual([source.isHidden, source.heldOpacity == 0], [effect, !effect])
-            XCTAssertEqual(source.changes, [true])
             holds[1 - first].release()
             XCTAssertFalse(source.isHidden)
             XCTAssertEqual(source.heldOpacity, 0.7)
-            XCTAssertEqual(source.changes, [true, false])
         }
     }
 
@@ -75,16 +65,6 @@ final class ModalSourceHoldTests: XCTestCase {
         source.heldOpacity = 0.2
         hold.release()
         XCTAssertEqual(source.heldOpacity, 0.2)
-        XCTAssertEqual(source.changes, [true, false])
-    }
-
-    func testTheSourceIsFreeBeforeItHearsAboutTheRelease() {
-        let source = Source(), hold = ModalSourceHold<Source>()
-        hold.hold(source)
-        var held: Source? = source
-        source.changed = { held = hold.source }
-        hold.release()
-        XCTAssertNil(held)
     }
 
     func testARemovedSourceIsNotKeptAlive() {

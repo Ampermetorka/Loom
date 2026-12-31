@@ -67,9 +67,6 @@ typedef struct { intptr_t top, blur, dimmed; } LoomModalOrder;
 LoomModalOrder loom_modal_order(LoomModalMember *_Nonnull members, size_t count, intptr_t changing, bool closing);
 
 typedef struct { double width, height; } LoomModalSize;
-typedef struct { LoomModalSize bounds; LoomControlRect current; bool bordered, sheet, top, bottom; } LoomModalPlace;
-typedef struct { LoomModalSize content; LoomControlRect container; double duration; bool animates, moves; } LoomModalResize;
-LoomModalResize loom_modal_resize(LoomModalSize size, bool animated, bool opening, LoomModalPlace place);
 typedef struct { double x, y; } LoomModalPoint;
 typedef struct {
     double radius, controlRadius, border, alpha, shadow;

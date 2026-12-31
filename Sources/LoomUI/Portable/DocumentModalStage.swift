@@ -40,11 +40,8 @@ final class LoomModalStage {
     func letGo() { held = nil }
 
     func insertionAnchor(in root: LoomHost, isOverlay: Bool) -> LoomHost? {
-        modalInsertionAnchor(
-            isOverlay: isOverlay, subviews: { root.appKitView?.subviews ?? [] },
-            isOverlayRoot: LoomDocumentModal.isOverlayRoot,
-            floatsAbove: LoomDocumentModal.host.floatsAbove
-        )
+        guard !isOverlay, let subviews = root.appKitView?.subviews else { return nil }
+        return subviews.first(where: LoomDocumentModal.isOverlayRoot) ?? subviews.first(where: LoomDocumentModal.host.floatsAbove)
     }
 
     func focus(_ target: LoomFocusTarget?) { window.makeFirstResponder(target as? LoomPlatformResponder) }
@@ -73,40 +70,14 @@ extension LoomDocumentModal {
     }
 }
 
-extension LoomDocumentModalView {
-    private typealias Plan = LoomDocumentModalViewPlan
-    private func layout(_ id: String) -> CGRect? { loomView.pageRect(id, skipHidden: false, layoutOnly: true) }
-
-    public var containerElement: Element? { loomView.element(id: Plan.containerElementID) }
-    public var containerFrame: CGRect { Plan.resolvedFrame(elementFrame: layout(Plan.containerElementID)) }
-    public var pageFrame: CGRect { LoomDocumentModal.relativeFrame(layout(Plan.pageElementID), container: containerFrame, missing: clipFrame) }
-    public var clipFrame: CGRect { LoomDocumentModal.relativeFrame(layout(Plan.contentElementID), container: containerFrame, missing: containerHost.bounds) }
-
-    func syncContainer() {
-        switch containerBinding.update(containerElement, isMorphing: isMorphing) {
-        case .unchanged: break
-        case let .attach(element):
-            if Plan.shouldAttachContainer(isAttached: containerHost.superview != nil) { loomView.addSubview(containerHost) }
-            loomView.setPresentationHosts([(element, containerHost)])
-        case .detach:
-            loomView.setPresentationHosts([])
-            containerHost.removeFromSuperview()
-        }
-    }
-}
-
 struct ModalLiveControl {
     let layer: LoomPlatformLayer
     let host: LoomPlatformView
 }
 
 extension ModalMorphOrigin.Control where Image == LoomPixelImage, Corners == LoomPlatformCorners, Live == ModalLiveControl {
-    init(view: LoomPlatformView, isHeld: Bool, in target: LoomPlatformView, shape: @escaping (LoomPlatformView) -> (radius: CGFloat, corners: LoomPlatformCorners)) {
-        let source = view as? LoomMorphLiveLandingSource
-        self.init(isHeld: isHeld, landsLive: source != nil, live: {
-            guard let layer = source?.morphLandingLayer, let host = view.superview else { return nil }
-            return ModalLiveControl(layer: layer, host: host)
-        }, shape: {
+    init(view: LoomPlatformView, in target: LoomPlatformView, shape: @escaping (LoomPlatformView) -> (radius: CGFloat, corners: LoomPlatformCorners)) {
+        self.init(live: nil, shape: {
             let rect = target.convert(view.bounds, from: view)
             let outline = shape(view)
             return .init(rect: rect, radius: outline.radius, corners: outline.corners)
@@ -114,8 +85,8 @@ extension ModalMorphOrigin.Control where Image == LoomPixelImage, Corners == Loo
     }
 
     init(region: LoomDocumentModal.Region, isHeld: Bool, in target: LoomPlatformView) {
-        self.init(isHeld: isHeld, landsLive: region.landingLayer != nil, live: {
-            region.landingLayer?().map { ModalLiveControl(layer: $0, host: region.view) }
+        self.init(live: region.landingLayer.map { landing in
+            { isHeld ? landing().map { ModalLiveControl(layer: $0, host: region.view) } : nil }
         }, shape: {
             .init(rect: target.convert(region.rect, from: region.view), radius: region.cornerRadius, corners: LoomModalMorph.allCorners)
         })

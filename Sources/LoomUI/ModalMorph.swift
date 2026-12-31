@@ -6,9 +6,7 @@ public final class LoomModalMorph {
     public static let allCorners = LoomModalTransition.allCorners
 
     public static var reduceMotion: () -> Bool = systemReducesMotion
-    public static var captureScreenRect: ((CGRect, UInt32) -> CGImage?)?
     public static var primaryScreenHeight: () -> CGFloat? = systemScreenHeight
-    public static var durationScale: () -> Double = { 1 }
     public static var beep: () -> Void = systemBeep
 
     private let transition: LoomModalTransition
@@ -29,8 +27,7 @@ public final class LoomModalMorph {
     }
 
     static func image(_ request: ModalMorphCapture.Request) -> CGImage? {
-        if let captureScreenRect { return captureScreenRect(request.screenRect, request.window) }
-        return capture(LoomModalMorphGeometry.cgScreenRect(nsRect: request.screenRect, primaryScreenHeight: primaryScreenHeight()), window: request.window)
+        capture(LoomModalMorphGeometry.cgScreenRect(nsRect: request.screenRect, primaryScreenHeight: primaryScreenHeight()), window: request.window)
     }
 
     package static func capture(_ cg: CGRect, window: UInt32) -> CGImage? {

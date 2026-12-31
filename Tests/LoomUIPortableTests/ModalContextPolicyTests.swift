@@ -37,6 +37,21 @@ final class ModalContextPolicyTests: XCTestCase {
         XCTAssertNil(Anchor.frame(in: 1) { _ in .zero })
     }
 
+    func testOnlyAFilledFiniteRectIsAnAnchor() {
+        XCTAssertTrue(InteractionContentAnchor.isValid(CGRect(x: 10, y: 20, width: 30, height: 40)))
+        XCTAssertTrue(InteractionContentAnchor.isValid(CGRect(x: -10, y: -20, width: 30, height: 40)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(.zero))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: 0, width: 0, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: 0, width: 10, height: 0)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(.null))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: CGFloat.nan, width: 10, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: -CGFloat.infinity, y: 0, width: 10, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: CGFloat.infinity, width: 10, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 10)))
+        XCTAssertFalse(InteractionContentAnchor.isValid(CGRect(x: 0, y: 0, width: 10, height: -CGFloat.infinity)))
+    }
+
     func testAnyObjectCanBeASource() {
         final class View {}
         let context = ModalContextPolicy<AnyObject>()

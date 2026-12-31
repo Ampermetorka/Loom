@@ -16,6 +16,10 @@ final class ModalContextPolicy<Value> {
 }
 
 extension InteractionContentAnchor {
+    static func isValid(_ rect: CGRect) -> Bool {
+        !rect.isEmpty && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
+    }
+
     static func child<View>(_ index: Int, in children: [View]) -> View? {
         children.indices.contains(index) ? children[index] : nil
     }

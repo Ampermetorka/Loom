@@ -1,16 +1,6 @@
 import CLoomBridge
 import Foundation
 
-protocol ModalStackMember: AnyObject {
-    associatedtype Window: AnyObject
-    func member(in window: Window?, dims: Bool) -> LoomModalMember
-}
-
-struct ModalOrder<Modal> {
-    let top, dimmed: Modal?
-    let blurs: [(modal: Modal, isShown: Bool)]
-}
-
 struct ModalStack<Modal: AnyObject> {
     private struct Entry {
         weak var modal: Modal?
@@ -38,26 +28,14 @@ struct ModalStack<Modal: AnyObject> {
     }
 }
 
-extension ModalStack where Modal: ModalStackMember {
-    func order(in window: Modal.Window?, changing: Modal? = nil, closing: Bool = false) -> ModalOrder<Modal> {
+extension ModalStack where Modal == LoomDocumentModal {
+    func order(in window: LoomPlatformWindow?, changing: LoomDocumentModal? = nil, closing: Bool = false) -> (top: LoomDocumentModal?, dimmed: LoomDocumentModal?, blurs: [(modal: LoomDocumentModal, isShown: Bool)]) {
         let modals = presented
         var members = modals.map { $0.member(in: window, dims: changing != nil) }
         let order = loom_modal_order(&members, members.count, modals.firstIndex { $0 === changing } ?? -1, closing)
-        func modal(_ index: Int) -> Modal? { index < 0 ? nil : modals[index] }
-        return ModalOrder(top: modal(order.top), dimmed: modal(order.dimmed),
-                          blurs: members.indices.filter { members[$0].setsBlur }.map { (modals[$0], $0 == order.blur) })
+        func modal(_ index: Int) -> LoomDocumentModal? { index < 0 ? nil : modals[index] }
+        return (modal(order.top), modal(order.dimmed), members.indices.filter { members[$0].setsBlur }.map { (modals[$0], $0 == order.blur) })
     }
-}
-
-func modalInsertionAnchor<View>(
-    isOverlay: Bool,
-    subviews: () -> [View],
-    isOverlayRoot: (View) -> Bool,
-    floatsAbove: @autoclosure () -> (View) -> Bool
-) -> View? {
-    guard !isOverlay else { return nil }
-    return subviews().first(where: isOverlayRoot)
-        ?? subviews().first(where: floatsAbove())
 }
 
 func modalsCoverNavigation<Modal: AnyObject>(_ presented: [Modal], inside own: Modal?, showsContent: (Modal) -> Bool, covers: (Modal) -> Bool) -> Bool {
