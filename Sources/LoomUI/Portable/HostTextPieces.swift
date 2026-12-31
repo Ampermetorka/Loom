@@ -152,27 +152,43 @@ private extension LoomClusterStyle {
 public extension LoomHostTextLayout {
     func character(at point: CGPoint) -> (nearest: Int, under: Int, isInside: Bool) {
         guard let index = lines.indices.first(where: { point.y <= origins[$0].y + lines[$0].metrics.descent }) ?? lines.indices.last else { return (0, 0, false) }
-        let line = lines[index], origin = origins[index], x = point.x - origin.x, metrics = line.metrics
-        let nearest = max(0, line.character(at: CGPoint(x: x, y: 0)))
-        let under = line.glyphIndex(at: x)
-        return (nearest, under ?? nearest, under != nil && point.y >= origin.y - metrics.ascent && point.y <= origin.y + metrics.descent)
+        let line = lines[index], origin = origins[index], metrics = line.metrics, hit = line.hit(at: point.x - origin.x)
+        let nearest = max(0, hit.character)
+        return (nearest, hit.glyph ?? nearest, hit.glyph != nil && point.y >= origin.y - metrics.ascent && point.y <= origin.y + metrics.descent)
     }
 
-    func frames(of range: NSRange) -> [CGRect] {
-        var frames: [CGRect] = []
-        for (line, origin) in zip(lines, origins) where NSIntersectionRange(line.characterRange, range).length > 0 {
+    func frames(of range: NSRange) -> [CGRect] { frames(of: [range])[0] }
+
+    func frames(of ranges: [NSRange]) -> [[CGRect]] {
+        func partial(_ run: LoomLineRun, of range: NSRange) -> NSRange? {
+            let part = NSIntersectionRange(range, run.range)
+            return !run.isToken && part.length > 0 && part != run.range ? part : nil
+        }
+        var asked: [(line: LoomShapedLine, range: NSRange, ink: Bool)] = []
+        var parts: [(index: Int, line: LoomShapedLine, origin: CGPoint, range: NSRange, runs: [LoomLineRun]?)] = []
+        for (line, origin) in zip(lines, origins) {
+            let lineRange = line.characterRange
+            let touched = ranges.enumerated().filter { NSIntersectionRange(lineRange, $0.element).length > 0 }
+            guard !touched.isEmpty else { continue }
+            let runs = line.mixesDirections ? line.directionRuns : nil
+            for (index, range) in touched {
+                parts.append((index, line, origin, range, runs))
+                asked += (runs?.compactMap { partial($0, of: range) } ?? [range]).map { (line, $0, true) }
+            }
+        }
+        var frames = [[CGRect]](repeating: [], count: ranges.count), spots = LoomShapedLine.spots(asked).makeIterator()
+        for (index, line, origin, range, runs) in parts {
             let metrics = line.metrics
             func append(_ start: CGFloat, _ end: CGFloat) {
-                frames.append(CGRect(x: origin.x + start, y: origin.y - metrics.ascent, width: end - start, height: metrics.ascent + metrics.descent))
+                frames[index].append(CGRect(x: origin.x + start, y: origin.y - metrics.ascent, width: end - start, height: metrics.ascent + metrics.descent))
             }
-            if line.mixesDirections {
-                let runs = line.directionRuns.map { run in
-                    let part = NSIntersectionRange(range, run.range)
-                    guard !run.isToken, part.length > 0, part != run.range else { return run }
-                    return LoomLineRun(range: part, extent: line.glyphExtent(of: part), isRightToLeft: run.isRightToLeft)
+            if let runs {
+                let shown = runs.map { run in
+                    guard let part = partial(run, of: range) else { return run }
+                    return LoomLineRun(range: part, extent: spots.next()?.ink, isRightToLeft: run.isRightToLeft)
                 }
-                for span in line.runSpans(range, skipsTokens: true, in: runs) { append(span.lowerBound, span.upperBound) }
-            } else if let extent = line.glyphExtent(of: range) {
+                for span in line.runSpans(range, skipsTokens: true, in: shown) { append(span.lowerBound, span.upperBound) }
+            } else if let extent = spots.next()?.ink {
                 append(extent.minX, extent.maxX)
             }
         }

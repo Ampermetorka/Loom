@@ -249,12 +249,47 @@ fn a_held_label_keeps_no_characters() {
             .collect();
         open(&units, &letters, &[Span { end: units.len() as isize, style: 0 }], &[Look::default()], &[4], &[])
     };
-    let Label { classes, unlike, spans, looks, clusters, readings, tabs, reshaped, progress } = secret("open sesame 42");
-    let other = secret("mina turtle 17");
+    let (first, other) = (secret("open sesame 42"), secret("mina turtle 17"));
+    for label in [&first, &other] {
+        let line = label.line(0, 14, true).unwrap();
+        label.keep(LineName::of(&line.row, 0, 0, 0), line.row.logical, line.placed);
+    }
+    let Label { classes, unlike, spans, looks, clusters, readings, tabs, reshaped, progress, rows } = first;
+    assert_eq!(rows.into_inner().unwrap().lines, other.rows().lines);
     assert_eq!((classes, unlike, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.spans, other.looks, other.tabs, 0));
     let held = |clusters: &[Shaped]| {
         clusters.iter().map(|c| (c.location, c.length, c.style, c.advance, c.whitespace, c.tab, c.allowed, c.hard)).collect::<Vec<_>>()
     };
     assert_eq!(held(&clusters), held(&other.clusters));
     assert!(reshaped.into_inner().unwrap().is_empty() && progress.into_inner().unwrap().is_none());
+}
+
+#[test]
+fn a_line_answers_the_same_from_its_kept_places_and_when_laid_again() {
+    let mark = std::sync::Arc::new(held(&[2.], &[]));
+    let marks = |id| (id == 7).then(|| mark.clone());
+    let text = held(&[4., 6., 5.], &[]);
+    let line = mark.line(0, 1, true).unwrap();
+    let cut = text.cut(&text.line(0, 3, true).unwrap(), 9., &Mark { line: &line, looks: mark.looks() }, 0);
+    for row in [text.line(0, 3, true).unwrap(), cut] {
+        let name = LineName::of(&row.row, 7, 0, 1);
+        let asks = [(0, 3, true), (2, 0, true), (0, 1, false)]
+            .map(|(location, length, ink)| SpotAsk { line: name, location, length, ink });
+        let answer = |label: &Label| {
+            let mut spots = [Spot::default(); 3];
+            label.spots(&asks, &mut spots, marks);
+            (spots, label.hit(name, 5., -1, marks))
+        };
+        let laid = answer(&held(&[4., 6., 5.], &[]));
+        assert_eq!((laid.0[1].to, laid.0[1].extent, laid.0[2].extent), (laid.0[1].from, Default::default(), Default::default()));
+        assert!(laid.0[0].extent.found);
+        let kept = held(&[4., 6., 5.], &[]);
+        kept.keep(name, row.row.logical, row.placed.clone());
+        assert_eq!(answer(&kept), laid);
+        for start in 0..200 {
+            kept.keep(LineName { start, ..name }, 0, row.placed.clone());
+        }
+        assert!(kept.rows().places <= kept.room() + row.placed.len() + 1);
+        assert_eq!(answer(&kept), laid);
+    }
 }

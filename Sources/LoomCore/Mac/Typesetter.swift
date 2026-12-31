@@ -513,6 +513,29 @@ extension CTLine: LoomLineGeometry, LoomFlowLine {
         return nil
     }
 
+    package func hit(at x: CGFloat) -> (character: Int, glyph: Int?) { (character(at: CGPoint(x: x, y: 0)), glyphIndex(at: x)) }
+
+    package struct Spot {
+        fileprivate let line: CTLine
+        fileprivate let range: NSRange
+        fileprivate var known: LoomLineExtent?? = nil
+        package var start: LoomLineCaret { line.caret(at: range.location) }
+        package var end: LoomLineCaret { line.caret(at: NSMaxRange(range)) }
+        package var ink: LoomLineExtent? { known ?? line.glyphExtent(of: range) }
+    }
+
+    package static func spots(_ asks: [(line: CTLine, range: NSRange, ink: Bool)]) -> LazyMapSequence<[(line: CTLine, range: NSRange, ink: Bool)], Spot> {
+        asks.lazy.map { Spot(line: $0.line, range: $0.range) }
+    }
+
+    package static func inked(_ asks: [(line: CTLine, ranges: [NSRange])]) -> [Spot] {
+        asks.flatMap { line, ranges in zip(ranges, line.glyphExtents(of: ranges)).map { Spot(line: line, range: $0, known: $1) } }
+    }
+
+    package static func offsets(_ asks: [(line: CTLine, range: NSRange)], in text: NSString) -> LazyMapSequence<[(line: CTLine, range: NSRange)], (start: CGFloat, end: CGFloat)> {
+        asks.lazy.map { $0.line.offsets(of: $0.range, in: text) }
+    }
+
     package func character(at point: CGPoint) -> Int {
         let index = CTLineGetStringIndexForPosition(self, point)
         return index == kCFNotFound ? index : index + textStart

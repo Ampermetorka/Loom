@@ -61,10 +61,7 @@ package protocol LoomLineGeometry: AnyObject {
     var contextColorStart: Int? { get }
     func caret(at index: Int) -> LoomLineCaret
     func character(at point: CGPoint) -> Int
-    func glyphIndex(at x: CGFloat) -> Int?
     func pen(flush: CGFloat, width: CGFloat) -> CGFloat
-    func glyphExtent(of range: NSRange) -> LoomLineExtent?
-    func glyphExtents(of ranges: [NSRange]) -> [LoomLineExtent?]
     func clusters(in text: NSString) -> [LoomLineCluster]
 }
 
@@ -88,24 +85,20 @@ package protocol LoomGlyphRun {
 }
 
 extension LoomLineGeometry {
-    package func offsets(of range: NSRange, in text: NSString) -> (start: CGFloat, end: CGFloat) {
-        (caret(at: range.location).primary, caret(at: NSMaxRange(range)).primary)
-    }
-
-    package func visualSpans(_ range: NSRange, skipsTokens: Bool = false) -> [ClosedRange<CGFloat>] {
-        let spans = mixesDirections ? runSpans(range, skipsTokens: skipsTokens) : []
+    package func visualSpans(_ range: NSRange, skipsTokens: Bool = false, at known: LoomShapedLine.Spot? = nil) -> [ClosedRange<CGFloat>] {
+        let spans = mixesDirections ? runSpans(range, skipsTokens: skipsTokens, at: known) : []
         guard spans.isEmpty else { return spans }
-        let start = caret(at: range.location).primary, end = caret(at: NSMaxRange(range)).primary
+        let start = known?.start.primary ?? caret(at: range.location).primary, end = known?.end.primary ?? caret(at: NSMaxRange(range)).primary
         return [min(start, end)...max(start, end)]
     }
 
-    package func runSpans(_ selection: NSRange, skipsTokens: Bool = false, in runs: [LoomLineRun]? = nil) -> [ClosedRange<CGFloat>] {
+    package func runSpans(_ selection: NSRange, skipsTokens: Bool = false, in runs: [LoomLineRun]? = nil, at known: LoomShapedLine.Spot? = nil) -> [ClosedRange<CGFloat>] {
         let spans = (runs ?? directionRuns).compactMap { run -> ClosedRange<CGFloat>? in
             let part = NSIntersectionRange(selection, run.range)
             guard part.length > 0, let extent = run.extent, !(skipsTokens && run.isToken) else { return nil }
             let (leading, trailing) = run.isRightToLeft ? (extent.maxX, extent.minX) : (extent.minX, extent.maxX)
-            let start = part.location == run.range.location ? leading : caret(at: part.location).primary
-            let end = NSMaxRange(part) == NSMaxRange(run.range) ? trailing : caret(at: NSMaxRange(part)).primary
+            let start = part.location == run.range.location ? leading : known?.start.primary ?? caret(at: part.location).primary
+            let end = NSMaxRange(part) == NSMaxRange(run.range) ? trailing : known?.end.primary ?? caret(at: NSMaxRange(part)).primary
             return start == end ? nil : min(start, end)...max(start, end)
         }
         return spans.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { joined, span in

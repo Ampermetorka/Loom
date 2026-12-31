@@ -67,13 +67,15 @@ extension TextSystem {
         var advances: [CGFloat] = []
         if let line = whole.lines.first {
             var u = 0
-            for (i, seg) in segments.enumerated() {
-                let range = NSRange(location: u, length: seg.text.utf16.count)
-                let spans = line.visualSpans(range)
+            let asked = segments.map { segment in
+                defer { u += segment.text.utf16.count }
+                return (line: line, range: NSRange(location: u, length: segment.text.utf16.count), ink: false)
+            }
+            for (i, ((_, range, _), spot)) in zip(asked, LoomShapedLine.spots(asked)).enumerated() {
+                let spans = line.visualSpans(range, at: spot)
                 let left = spans[0].lowerBound + whole.origins[0].x, width = spans[spans.count - 1].upperBound - spans[0].lowerBound
-                u = NSMaxRange(range)
-                if !seg.numeric, line.containsRightToLeft {
-                    boxes[i] = whole.piece(TextPieceRange(from: range.location, to: u))
+                if !segments[i].numeric, line.containsRightToLeft {
+                    boxes[i] = whole.piece(TextPieceRange(from: range.location, to: NSMaxRange(range)))
                     offsets.append(0)
                     advances.append(LoomCounterRuntimePlan.rtlAdvance(left: left, width: width))
                 } else {

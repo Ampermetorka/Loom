@@ -2,8 +2,8 @@
 
 use crate::{find, keep};
 use loom_render::text::{
-    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Source, Wanted},
-    line_geometry::{self, Found, Laid, Placed, Question, Run},
+    label::{Ask, Label, Letter, Line, LineName, Mark, Missing, Row, Source, Spot, SpotAsk, Wanted},
+    line_geometry::{self, Found, Hit, Laid, Placed, Question, Run},
 };
 
 #[repr(C)]
@@ -100,6 +100,9 @@ pub fn line(id: u64, question: Question, letters: &[Letter], buffers: Buffers) -
         return refused;
     }
     row.runs = runs;
+    if draws {
+        label.keep(LineName { start: row.location, length: row.length, ..Default::default() }, row.logical, buffers.placed[..row.glyphs].to_vec());
+    }
     *slot = row;
     let laid = Laid {
         width: row.width,
@@ -131,6 +134,9 @@ pub fn lay(id: u64, ask: Ask, mark: Marked, wanted: Wanted, letters: &[Letter], 
     match stacked {
         Ok(Some(stacked)) => {
             let (lines, glyphs, runs, short) = buffers.write(&stacked.lines);
+            for Line { row, placed, .. } in stacked.lines {
+                label.keep(LineName::of(&row, mark.id, mark.start, mark.length), row.logical, placed);
+            }
             Lay {
                 width: stacked.width,
                 height: stacked.height,
@@ -151,4 +157,15 @@ pub fn lay(id: u64, ask: Ask, mark: Marked, wanted: Wanted, letters: &[Letter], 
             Lay { wants_mark: true, mark_at: at, mark_styled: styled, ..Default::default() }
         }
     }
+}
+
+pub fn spots(id: u64, asks: &[SpotAsk], out: &mut [Spot]) -> bool {
+    let Some(label) = find::<Label>(id) else { return false };
+    label.spots(asks, out, find::<Label>);
+    true
+}
+
+pub fn character(id: u64, line: LineName, x: f64, fallback: isize) -> Hit {
+    let refused = Hit { character: fallback, ..Default::default() };
+    find::<Label>(id).map_or(refused, |label| label.hit(line, x, fallback, find::<Label>))
 }

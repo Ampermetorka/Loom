@@ -1463,13 +1463,13 @@ public final class TextSystem: TextMeasurer {
 
     func drawnWidth(_ spans: Value, style: Style) -> CGFloat? {
         guard let box = box(for: TextSystem.key(spans: spans, style: style, lineLimit: nil), width: .greatestFiniteMagnitude) else { return nil }
-        return box.lines.reduce(0) { widest, line in
+        let asked = box.lines.map { line in
             let start = line.characterRange.location
             var end = start
             box.string.getLineStart(nil, end: nil, contentsEnd: &end, for: NSRange(location: start, length: 0))
-            let extent = line.glyphExtent(of: NSRange(location: start, length: end - start))
-            return max(widest, extent.map { $0.maxX - $0.minX } ?? 0)
+            return (line: line, range: NSRange(location: start, length: end - start), ink: true)
         }
+        return LoomShapedLine.spots(asked).reduce(0) { widest, spot in max(widest, spot.ink.map { $0.maxX - $0.minX } ?? 0) }
     }
 
     func box(for k: TextKey, width: CGFloat) -> TextBox? {

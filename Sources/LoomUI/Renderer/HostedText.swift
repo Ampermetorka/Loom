@@ -101,13 +101,15 @@ public final class HostedText {
             pictures.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a))
         }
         tiles = layout.splitsLetters || layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : pictureTiles
-        links = layout.links.compactMap { link in
+        let drawn = layout.frames(of: layout.links.map(\.range) + layout.actions.compactMap(\.range))
+        links = zip(layout.links, drawn).compactMap { link, frames in
             guard let range = string.bytes(link.range) else { return nil }
-            return (layout.string.substring(with: link.range), link.target, range, layout.frames(of: link.range))
+            return (layout.string.substring(with: link.range), link.target, range, frames)
         }
+        var found = drawn.dropFirst(layout.links.count).makeIterator()
         actions = layout.actions.map { action in
             Action(id: action.id, payload: action.payload, cursor: action.cursor, label: { [text = layout.string] in action.spokenLabel(in: text) },
-                   isArea: action.range == nil, frames: action.frames(layout.frames(of:)))
+                   isArea: action.range == nil, frames: action.frames { _ in found.next() ?? [] })
         }
         (spoilers, spoilerInk, reveal) = (layout.spoilers.map(\.rect), layout.spoilerColor.flatMap(Ink.init), layout.onSpoilerReveal)
         (emoji, emojiInk) = (layout.emojiRects, layout.inlineMediaTint.flatMap(Ink.init))

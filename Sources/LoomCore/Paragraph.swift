@@ -140,30 +140,39 @@ extension LoomParagraphShape {
     }
 
     public func textRects(for range: NSRange) -> [(line: Int, rect: CGRect)] {
-        rects(for: range) { line, part in
-            let start = line.line.caret(at: part.location), end = line.line.caret(at: NSMaxRange(part))
+        rects(for: [range], ink: false) { _, _, spot in
+            let start = spot.start, end = spot.end
             guard start.primary == end.primary else { return [min(start.primary, end.primary)...max(start.primary, end.primary)] }
             return [min(start.primary, start.secondary, end.secondary)...max(start.primary, start.secondary, end.secondary)]
-        } origin: { lines[$0].frame.minX }
+        } origin: { lines[$0].frame.minX }[0]
     }
 
-    public func coverRects(for range: NSRange) -> [(line: Int, rect: CGRect)] {
+    public func coverRects(for range: NSRange) -> [(line: Int, rect: CGRect)] { coverRects(for: [range])[0] }
+
+    public func coverRects(for ranges: [NSRange]) -> [[(line: Int, rect: CGRect)]] {
         let origins = glyphOrigins()
-        return rects(for: range) { line, part in
-            let spans = line.line.visualSpans(part, skipsTokens: true), left = spans[0].lowerBound, right = spans[spans.count - 1].upperBound
-            guard let ink = line.line.glyphExtent(of: part), ink.minX < left - 0.5 || ink.maxX > right + 0.5 else { return spans }
+        return rects(for: ranges, ink: true) { line, part, spot in
+            let spans = line.line.visualSpans(part, skipsTokens: true, at: spot), left = spans[0].lowerBound, right = spans[spans.count - 1].upperBound
+            guard let ink = spot.ink, ink.minX < left - 0.5 || ink.maxX > right + 0.5 else { return spans }
             return [min(left, ink.minX)...max(right, ink.maxX)]
         } origin: { origins[$0].x }
     }
 
-    private func rects(for range: NSRange, spans: (Line, NSRange) -> [ClosedRange<CGFloat>], origin: (Int) -> CGFloat) -> [(line: Int, rect: CGRect)] {
-        var result: [(line: Int, rect: CGRect)] = []
+    private func rects(for ranges: [NSRange], ink: Bool, spans: (Line, NSRange, LoomShapedLine.Spot) -> [ClosedRange<CGFloat>], origin: (Int) -> CGFloat) -> [[(line: Int, rect: CGRect)]] {
+        var parts: [(at: Int, index: Int)] = [], asks: [(line: LoomShapedLine, range: NSRange, ink: Bool)] = []
         for (index, line) in lines.enumerated() {
-            let part = NSIntersectionRange(range, line.range)
-            guard part.length > 0 else { continue }
-            let metrics = line.line.metrics
-            for span in spans(line, part) {
-                result.append((index, CGRect(x: span.lowerBound + origin(index), y: line.frame.minY - line.frame.height + 2,
+            for (at, range) in ranges.enumerated() {
+                let part = NSIntersectionRange(range, line.range)
+                guard part.length > 0 else { continue }
+                parts.append((at, index))
+                asks.append((line.line, part, ink))
+            }
+        }
+        var result = [[(line: Int, rect: CGRect)]](repeating: [], count: ranges.count)
+        for (((at, index), ask), spot) in zip(zip(parts, asks), LoomShapedLine.spots(asks)) {
+            let line = lines[index], metrics = line.line.metrics
+            for span in spans(line, ask.range, spot) {
+                result[at].append((index, CGRect(x: span.lowerBound + origin(index), y: line.frame.minY - line.frame.height + 2,
                                              width: span.upperBound - span.lowerBound, height: line.frame.height + ceil(metrics.descent - metrics.leading))))
             }
         }

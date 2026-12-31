@@ -4,6 +4,8 @@ use super::{
     stack::{self, Stack},
 };
 use loom_text_tools::composed_starts;
+mod rows;
+pub use rows::{LineName, Spot, SpotAsk};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -58,6 +60,8 @@ pub struct Row {
     pub contains_rtl: bool,
     pub starts_rtl: bool,
     pub cut: bool,
+    pub truncation: u8,
+    pub room: f64,
 }
 
 #[derive(Clone, Default)]
@@ -179,6 +183,7 @@ pub struct Label {
     tabs: bool,
     reshaped: Mutex<Reshaped>,
     progress: Mutex<Option<Progress>>,
+    rows: Mutex<rows::Rows>,
 }
 
 pub struct Source<'a> {
@@ -214,6 +219,7 @@ impl Label {
             tabs: false,
             reshaped: Default::default(),
             progress: Default::default(),
+            rows: Default::default(),
         };
         let added = label.shape(letters);
         let kept = earlier.map_or(0, |earlier| index_at(&earlier.clusters, offset));
@@ -448,7 +454,7 @@ impl Label {
         levels.truncate(clip.count);
         placed.truncate(clip.count);
         let (ascent, descent, leading) = self.metrics(&clusters, mark.looks);
-        let row = Row { ascent, descent, leading, cut: true, cut_start: clip.start, cut_end: clip.end, ..line.row };
+        let row = Row { ascent, descent, leading, cut: true, cut_start: clip.start, cut_end: clip.end, truncation, room: width, ..line.row };
         let mut cut = Line { row, clusters, levels, placed, rtl: false };
         cut.set(clip.line);
         cut

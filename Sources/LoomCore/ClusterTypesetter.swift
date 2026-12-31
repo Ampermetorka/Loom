@@ -71,6 +71,10 @@ extension LoomClusterBreaker {
 }
 
 extension LoomClusterLine {
+    package static func offsets(_ asks: [(line: LoomClusterLine, range: NSRange)], in text: NSString) -> [(start: CGFloat, end: CGFloat)] {
+        spots(asks.map { ($0.line, $0.range, false) }).map { ($0.start.primary, $0.end.primary) }
+    }
+
     package func leftToRightSpan(of range: NSRange, in text: NSString) -> ClosedRange<CGFloat>? {
         guard runsLeftToRight else { return nil }
         let start = caret(at: range.location).primary, end = caret(at: NSMaxRange(range)).primary

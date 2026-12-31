@@ -38,7 +38,7 @@ struct LoomParagraphShaper {
         while !layout.flow.done { appendLine() }
         result.size = CGSize(width: layout.flow.width, height: layout.flow.height)
         result.blocks = layout.backgrounds
-        result.embeddedItems = decorations.placedEmbeddedItems(in: result)
+        result.embeddedItems = decorations.place(in: result)
         result.decorations = decorations.items
         if options.fillsWidth { result.size.width = max(result.size.width, width) }
         return result

@@ -54,17 +54,23 @@ extension LoomHostTextAction {
 enum LoomEmbeddedText {
     static func rects(_ ranges: [NSRange], lines: [LoomShapedLine], origins: [CGPoint], truncated: Bool = true) -> [CGRect?] {
         var out = [CGRect?](repeating: nil, count: ranges.count)
+        var asked: [(line: LoomShapedLine, ranges: [NSRange])] = [], found: [(pending: [Int], line: NSRange, metrics: LoomLineMetrics, origin: CGPoint)] = []
         for (line, origin) in zip(lines, origins) {
             let lineRange = line.characterRange
-            let pending = ranges.indices.filter { out[$0] == nil && NSIntersectionRange(lineRange, ranges[$0]) == ranges[$0] }
+            let pending = ranges.indices.filter { NSIntersectionRange(lineRange, ranges[$0]) == ranges[$0] }
             guard !pending.isEmpty else { continue }
-            let metrics = line.metrics
+            asked.append((line, pending.map { ranges[$0] }))
+            found.append((pending, lineRange, line.metrics, origin))
+        }
+        var spots = LoomShapedLine.inked(asked).makeIterator()
+        for (pending, lineRange, metrics, origin) in found {
             let ascent = metrics.ascent, descent = metrics.descent
-            for (n, extent) in zip(pending, line.glyphExtents(of: pending.map { ranges[$0] })) {
-                let start = ranges[n].location, end = NSMaxRange(ranges[n])
+            for n in pending {
+                guard let spot = spots.next(), out[n] == nil else { continue }
+                let start = ranges[n].location, extent = spot.ink
                 var secondary: CGFloat = 0
                 if extent == nil || lineRange.location != start, truncated || (extent?.minX ?? 0) <= 0 {
-                    let caret = line.caret(at: start)
+                    let caret = spot.start
                     if lineRange.location != start, caret.primary == 0 { continue }
                     secondary = caret.secondary
                 }
@@ -74,7 +80,7 @@ enum LoomEmbeddedText {
                     right = ceil(extent.maxX)
                 } else {
                     left = floor(secondary)
-                    right = ceil(line.caret(at: end).secondary)
+                    right = ceil(spot.end.secondary)
                 }
                 guard abs(right - left) < 200 else { continue }
                 let rect = LoomInlineMediaFrame.rect(from: min(left, right), to: max(left, right), ascent: ascent, descent: descent)
@@ -245,11 +251,13 @@ public struct LoomHostTextLayout {
         return emojis.map { ($0.rect, $0.id, LoomInlineEmoji.isConcealed($0.rect, by: covers)) }
     }
 
-    public func embeddedRect(for range: NSRange) -> CGRect? {
-        guard range.location >= 0, range.location < string.length,
-              range.length > 0, range.length <= string.length - range.location,
-              lines.count == origins.count else { return nil }
-        return LoomEmbeddedText.rects([range], lines: lines, origins: origins)[0]
+    public func embeddedRect(for range: NSRange) -> CGRect? { embeddedRects(for: [range])[0] }
+
+    public func embeddedRects(for ranges: [NSRange]) -> [CGRect?] {
+        let rects = lines.count == origins.count ? LoomEmbeddedText.rects(ranges, lines: lines, origins: origins) : ranges.map { _ in nil }
+        return zip(ranges, rects).map { range, rect in
+            range.location >= 0 && range.location < string.length && range.length > 0 && range.length <= string.length - range.location ? rect : nil
+        }
     }
 
     public var inkBand: (top: CGFloat, height: CGFloat)? {

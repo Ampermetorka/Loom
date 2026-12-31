@@ -93,6 +93,8 @@ typedef struct {
     intptr_t cutStart, cutEnd, logical;
     size_t glyphs, runs;
     bool containsRTL, startsRTL, isCut;
+    uint8_t truncation;
+    double room;
 } LoomLabelRow;
 LoomLabelLine loom_label_line(uint64_t text, LoomLineQuestion question, const LoomLabelLetter *_Nullable letters, size_t count,
                               LoomLabelRow *_Nullable row, LoomPlacedGlyph *_Nullable placed, size_t places,
@@ -165,10 +167,18 @@ typedef struct { double min, max; bool found; } LoomLabelExtent;
 typedef struct { intptr_t character, location; bool found; } LoomLabelHit;
 bool loom_glyph_plain(uint16_t unit);
 bool loom_glyph_reuse(const char *_Nonnull text, size_t length, const intptr_t *_Nonnull borders, size_t count);
-LoomLabelCaret loom_label_caret(const LoomPlacedGlyph *_Nonnull placed, size_t count, size_t logical,
-                                intptr_t location, intptr_t length, intptr_t index);
-LoomLabelHit loom_label_character(const LoomPlacedGlyph *_Nonnull placed, size_t count, double x, intptr_t fallback);
-LoomLabelExtent loom_label_extent(const LoomPlacedGlyph *_Nonnull placed, size_t count, intptr_t location, intptr_t length);
+typedef struct {
+    intptr_t start, length;
+    double room;
+    uint64_t mark;
+    intptr_t markStart, markLength;
+    uint8_t truncation;
+    bool cut;
+} LoomLineName;
+typedef struct { LoomLineName line; intptr_t location, length; bool ink; } LoomSpotAsk;
+typedef struct { LoomLabelCaret from, to; LoomLabelExtent extent; } LoomLabelSpot;
+bool loom_label_spots(uint64_t text, const LoomSpotAsk *_Nullable asks, LoomLabelSpot *_Nullable spots, size_t count);
+LoomLabelHit loom_label_character(uint64_t text, LoomLineName line, double x, intptr_t fallback);
 
 #define LOOM_TEXT_SAVE 1u
 #define LOOM_TEXT_CONFIGURE 2u

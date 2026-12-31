@@ -92,7 +92,7 @@ public struct LoomClusterStyle {
 
 public final class LoomClusterLine: LoomLineGeometry {
     public struct Glyphs {
-        public let range: NSRange
+        public fileprivate(set) var range: NSRange
         public let x: CGFloat
         public let advance: CGFloat
         public let isRightToLeft: Bool
@@ -103,19 +103,20 @@ public final class LoomClusterLine: LoomLineGeometry {
 
     public let characterRange: NSRange
     public let metrics: LoomLineMetrics
-    public let glyphs: [Glyphs]
+    public private(set) var glyphs: [Glyphs]
     public let cut: Range<Int>?
     public let containsRightToLeft: Bool
     public let startsRightToLeft: Bool
     private let row: LoomLabelRow
-    private let placed: [LoomPlacedGlyph]
     private let directions: [LoomLabelRun]
     fileprivate let styles: [LoomClusterStyle]
     fileprivate let breaker: LoomClusterBreaker
     fileprivate let shift: Int
+    private let mark: LoomClusterLine?
 
-    fileprivate init(_ row: LoomLabelRow, placed: [LoomPlacedGlyph], runs: [LoomLabelRun], styles: [LoomClusterStyle], breaker: LoomClusterBreaker, shift: Int = 0) {
-        (self.row, self.placed, directions, self.styles, self.breaker, self.shift) = (row, placed, runs, styles, breaker, shift)
+    fileprivate init(_ row: LoomLabelRow, placed: [LoomPlacedGlyph], runs: [LoomLabelRun], styles: [LoomClusterStyle], breaker: LoomClusterBreaker,
+                     shift: Int = 0, mark: LoomClusterLine? = nil) {
+        (self.row, directions, self.styles, self.breaker, self.shift, self.mark) = (row, runs, styles, breaker, shift, mark)
         characterRange = NSRange(location: row.location, length: row.length)
         metrics = row.metrics
         cut = row.cut
@@ -129,11 +130,13 @@ public final class LoomClusterLine: LoomLineGeometry {
 
     public func moved(by delta: Int) -> LoomClusterLine {
         guard delta != 0 else { return self }
-        var row = row, placed = placed, runs = directions
+        var row = row, runs = directions
         row.location += delta
-        for index in placed.indices { placed[index].location += delta }
         for index in runs.indices { runs[index].location += delta }
-        return LoomClusterLine(row, placed: placed, runs: runs, styles: styles, breaker: breaker, shift: shift + delta)
+        let line = LoomClusterLine(row, placed: [], runs: runs, styles: styles, breaker: breaker, shift: shift + delta, mark: mark)
+        line.glyphs = glyphs
+        for index in line.glyphs.indices { line.glyphs[index].range.location += delta }
+        return line
     }
 
     public var typographicBounds: LoomLineMetrics { metrics }
@@ -150,30 +153,54 @@ public final class LoomClusterLine: LoomLineGeometry {
 
     public var contextColorStart: Int? { glyphs.first { $0.style.color == nil }?.range.location }
 
-    public func caret(at index: Int) -> LoomLineCaret {
-        let caret = loom_label_caret(placed, placed.count, max(0, row.logical), characterRange.location, characterRange.length, index)
-        return LoomLineCaret(primary: caret.primary, secondary: caret.secondary)
+    private var name: LoomLineName {
+        LoomLineName(start: row.location - shift, length: row.length, room: row.room, mark: mark?.breaker.id ?? 0,
+                     markStart: mark.map { $0.row.location - $0.shift } ?? 0, markLength: mark?.row.length ?? 0, truncation: row.truncation, cut: row.isCut)
     }
 
-    public func character(at point: CGPoint) -> Int {
-        loom_label_character(placed, placed.count, Double(point.x), characterRange.location).character
+    private func question(_ range: NSRange, ink: Bool) -> LoomSpotAsk {
+        LoomSpotAsk(line: name, location: range.location - shift, length: range.length, ink: ink)
     }
 
-    package func glyphIndex(at x: CGFloat) -> Int? {
-        let hit = loom_label_character(placed, placed.count, Double(x), characterRange.location)
-        return hit.found ? hit.location : nil
+    private func spot(_ range: NSRange, ink: Bool) -> Spot {
+        var ask = question(range, ink: ink), spot = LoomLabelSpot()
+        _ = breaker.call { loom_label_spots($0, &ask, &spot, 1) }
+        return spot
+    }
+
+    public func caret(at index: Int) -> LoomLineCaret { spot(NSRange(location: index, length: 0), ink: false).start }
+
+    public func character(at point: CGPoint) -> Int { hit(at: point.x).character }
+
+    package func glyphIndex(at x: CGFloat) -> Int? { hit(at: x).glyph }
+
+    package func hit(at x: CGFloat) -> (character: Int, glyph: Int?) {
+        let hit = breaker.call { loom_label_character($0, name, Double(x), characterRange.location - shift) }
+        return (hit.character + shift, hit.found ? hit.location + shift : nil)
     }
 
     public func pen(flush: CGFloat, width: CGFloat) -> CGFloat {
         max(0, (width - metrics.inkWidth) * flush)
     }
 
-    public func glyphExtent(of range: NSRange) -> LoomLineExtent? {
-        let extent = loom_label_extent(placed, placed.count, range.location, range.length)
-        return extent.found ? LoomLineExtent(minX: extent.min, maxX: extent.max) : nil
+    public func glyphExtent(of range: NSRange) -> LoomLineExtent? { spot(range, ink: true).ink }
+
+    package static func spots(_ asks: [(line: LoomClusterLine, range: NSRange, ink: Bool)]) -> [Spot] {
+        var result: [Spot] = [], rest = asks[...]
+        result.reserveCapacity(asks.count)
+        while let breaker = rest.first?.line.breaker {
+            let questions = rest.prefix { $0.line.breaker.id == breaker.id }.map { $0.line.question($0.range, ink: $0.ink) }
+            var spots = [LoomLabelSpot](repeating: LoomLabelSpot(), count: questions.count)
+            _ = breaker.call { loom_label_spots($0, questions, &spots, spots.count) }
+            result += spots
+            rest = rest.dropFirst(questions.count)
+        }
+        return result
     }
 
-    public func glyphExtents(of ranges: [NSRange]) -> [LoomLineExtent?] { ranges.map { glyphExtent(of: $0) } }
+    package static func inked(_ asks: [(line: LoomClusterLine, ranges: [NSRange])]) -> [Spot] {
+        spots(asks.flatMap { line, ranges in ranges.map { (line, $0, true) } })
+    }
 
     public func clusters(in text: NSString) -> [LoomLineCluster] {
         glyphs.filter { !$0.isToken }.map { LoomLineCluster(location: $0.range.location, extent: LoomLineExtent(minX: $0.x, maxX: $0.x + $0.advance)) }
@@ -199,6 +226,14 @@ public final class LoomClusterLine: LoomLineGeometry {
         let laid = breaker.lay(ask, rows: 1, places: characterRange.length + mark.characterRange.length) { _, _ in mark }
         return laid?.lines.first?.moved(by: shift) ?? self
     }
+}
+
+extension LoomClusterLine { package typealias Spot = LoomLabelSpot }
+
+extension LoomLabelSpot {
+    package var start: LoomLineCaret { LoomLineCaret(primary: from.primary, secondary: from.secondary) }
+    package var end: LoomLineCaret { LoomLineCaret(primary: to.primary, secondary: to.secondary) }
+    package var ink: LoomLineExtent? { extent.found ? LoomLineExtent(minX: extent.min, maxX: extent.max) : nil }
 }
 
 private extension LoomLabelRow {
@@ -309,7 +344,9 @@ public struct LoomClusterBreaker {
         containsTabs = opened.tabs
     }
 
-    private func call<R>(_ body: (UInt64) -> R) -> R { held.object?.use(body) ?? body(0) }
+    fileprivate func call<R>(_ body: (UInt64) -> R) -> R { held.object?.use(body) ?? body(0) }
+
+    fileprivate var id: UInt64 { held.object?.id ?? 0 }
 
     private func paragraph(at start: Int) -> (contentsEnd: Int, end: Int) {
         let end = start + max(1, suggestedCount(at: start, width: .infinity))
@@ -385,7 +422,7 @@ public struct LoomClusterBreaker {
         var marked: LoomClusterLine?
         var answer = LoomLabelLay()
         while true {
-            let held = LoomLabelMark(id: marked?.breaker.held.object?.id ?? 0, start: marked.map { $0.characterRange.location - $0.shift } ?? 0, length: marked?.characterRange.length ?? 0)
+            let held = LoomLabelMark(id: marked?.breaker.id ?? 0, start: marked.map { $0.characterRange.location - $0.shift } ?? 0, length: marked?.characterRange.length ?? 0)
             answer = call { loom_label_lay($0, ask, held, wanted.location, wanted.length, letters, letters.count, &rows, rows.count, &placed, placed.count, &runs, runs.count) }
             let next = NSRange(location: answer.wantedStart, length: answer.wantedLength)
             if next.length > 0, next != wanted {
@@ -407,7 +444,7 @@ public struct LoomClusterBreaker {
         let found = rows.prefix(answer.lines)
         return (answer, found, found.map { row in
             defer { (glyph, run) = (glyph + row.glyphs, run + row.runs) }
-            return LoomClusterLine(row, placed: Array(placed[glyph..<glyph + row.glyphs]), runs: Array(runs[run..<run + row.runs]), styles: styles, breaker: self)
+            return LoomClusterLine(row, placed: Array(placed[glyph..<glyph + row.glyphs]), runs: Array(runs[run..<run + row.runs]), styles: styles, breaker: self, mark: row.isCut ? marked : nil)
         })
     }
 

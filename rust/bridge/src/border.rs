@@ -5097,8 +5097,8 @@ control_calls! {
 use loom_render::text::glyph_reuse;
 use loom_render::text::label;
 use crate::labels;
-use loom_render::text::line_geometry::{self, Caret, Extent, Found, Hit, Laid, Placed, Run};
-numbers!(Placed Run label::Letter label::Span label::Look label::Row);
+use loom_render::text::line_geometry::{self, Found, Hit, Laid, Placed, Run};
+numbers!(Placed Run label::Letter label::Span label::Look label::Row label::SpotAsk label::Spot);
 
 fn lend_optional_written<T: Number, R>(data: *mut T, length: usize, work: impl FnOnce(Option<&mut [T]>) -> R) -> R {
     if length == 0 {
@@ -5124,12 +5124,13 @@ control_calls! {
         lend(text, length, |bytes| lend(borders, count, |edges| {
             bytes.zip(edges).is_some_and(|(bytes, edges)| glyph_reuse::keeps_glyphs(bytes, edges))
         }));
-    fn loom_label_caret(placed:*const Placed, count:usize, logical:usize, location:isize, length:isize, index:isize) -> Caret = Caret::default(),
-        lend(placed, count, |gs| gs.map(|gs| line_geometry::caret(gs, logical, location, length, index)).unwrap_or_default());
-    fn loom_label_character(placed:*const Placed, count:usize, x:f64, fallback:isize) -> Hit = Hit { character: fallback, ..Default::default() },
-        lend(placed, count, |gs| line_geometry::hit(gs.unwrap_or_default(), x, fallback));
-    fn loom_label_extent(placed:*const Placed, count:usize, location:isize, length:isize) -> Extent = Extent::default(),
-        lend(placed, count, |gs| gs.map(|gs| line_geometry::extent(gs, location, length)).unwrap_or_default());
+    fn loom_label_spots(id:u64, asks:*const label::SpotAsk, spots:*mut label::Spot, count:usize) -> bool = false, {
+        apart(&[span(asks, count)], &[span(spots, count)]) && lend(asks, count, |asks| lend_written(spots, count, |spots| {
+            asks.zip(spots).is_some_and(|(asks, spots)| labels::spots(id, asks, spots))
+        }))
+    };
+    fn loom_label_character(id:u64, line:label::LineName, x:f64, fallback:isize) -> Hit = Hit { character: fallback, ..Default::default() },
+        labels::character(id, line, x, fallback);
 }
 
 #[cfg(test)]
@@ -5152,23 +5153,29 @@ fn held_line(id: u64, location: isize, length: isize, row: &mut label::Row, plac
 #[cfg(test)]
 #[test]
 fn loom_label_geometry_refuses_missing_and_short_buffers() {
+    use loom_render::text::line_geometry::{Caret, Extent};
     let text = held(&[4., 6.], &[]);
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default(); 2], [Run::default(); 2]);
-    let none = std::ptr::null();
     assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).line.kept, 2);
     assert_eq!((placed[1].x, placed[1].logical), (4., 1));
     assert_eq!((row.glyphs, row.runs, runs[0].max), (2, 1, 10.));
     assert_eq!(held_line(text.id, 0, 2, &mut row, &mut [], &mut []).line.kept, 0);
     assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed[..1], &mut runs).line.kept, -1);
     assert_eq!(held_line(0, 0, 2, &mut row, &mut placed, &mut runs).line.kept, -1);
-    assert_eq!(loom_label_caret(placed.as_ptr(), 2, 2, 0, 2, 1), Caret { primary: 4., secondary: 4. });
-    assert_eq!(loom_label_caret(placed.as_ptr(), 2, 9, 0, 2, 1), Caret::default());
-    assert_eq!(loom_label_caret(none, 2, 2, 0, 2, 1), Caret::default());
-    assert_eq!((loom_label_character(placed.as_ptr(), 2, 9., -1).character, loom_label_character(none, 2, 9., -7).character), (2, -7));
-    assert_eq!((loom_label_character(placed.as_ptr(), 2, 3., -1), loom_label_character(none, 2, 3., -7)),
+    let line = label::LineName { length: 2, ..Default::default() };
+    let spot = |id, location, length| {
+        let (ask, mut spot) = (label::SpotAsk { line, location, length, ink: true }, label::Spot::default());
+        (loom_label_spots(id, &ask, &mut spot, 1), spot)
+    };
+    let at = |edge| Caret { primary: edge, secondary: edge };
+    assert_eq!((spot(text.id, 1, 0).1.from, spot(text.id, 1, 0).1.to), (at(4.), at(4.)));
+    assert_eq!((spot(0, 1, 0), spot(u64::MAX, 1, 0)), ((false, label::Spot::default()), (false, label::Spot::default())));
+    assert!(!loom_label_spots(text.id, std::ptr::null(), std::ptr::null_mut(), 1));
+    assert_eq!((loom_label_character(text.id, line, 9., -1).character, loom_label_character(0, line, 9., -7).character), (2, -7));
+    assert_eq!((loom_label_character(text.id, line, 3., -1), loom_label_character(0, line, 3., -7)),
                (Hit { character: 1, location: 0, found: true }, Hit { character: -7, ..Default::default() }));
-    assert_eq!(loom_label_extent(placed.as_ptr(), 2, 0, 2), Extent { min: 0., max: 10., found: true });
-    assert_eq!(loom_label_extent(none, 2, 0, 2), Extent::default());
+    assert_eq!(spot(text.id, 0, 2).1.extent, Extent { min: 0., max: 10., found: true });
+    assert_eq!(spot(0, 0, 2).1.extent, Extent::default());
     assert!(loom_bridge_free(text.id));
 }
 
