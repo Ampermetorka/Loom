@@ -730,3 +730,36 @@ fn an_instance_stops_under_reduced_motion_while_its_opacity_follows_the_document
         near(stage.look("box").opacity, 1.);
     }
 }
+
+#[test]
+fn a_selection_that_travels_out_of_view_leaves_its_old_row_after_a_late_frame() {
+    let mut stage = Stage::open(r#"
+        state selected = 1
+        ScrollView {
+            List(spacing: 0) {
+                for row in range(0, 12) key row {
+                    ZStack(alignment: .topLeading) {
+                        Image("topic\(row)").frame(width: 72, height: 60)
+                        if row == selected {
+                            Image("selection").frame(width: 8, height: 60)
+                                .matchedGeometry("mfv.selection").animation(duration: 0.15, curve: "easeOut")
+                        }
+                    }.frame(width: 72).padding(bottom: 8)
+                }
+            }
+        }.frame(width: 72, height: 200)
+    "#);
+    stage.size = [72., 200.];
+    let shown = |stage: &Stage| -> Vec<_> {
+        stage.art().into_iter().filter(|picture| picture.name == "selection").map(|picture| picture.frame.y).collect()
+    };
+    stage.draw(0., &[]);
+    stage.draw(2., &[]);
+    assert_eq!(shown(&stage), [68.]);
+    stage.draw(4.1, &[("selected", Int(4))]);
+    stage.draw(4.35, &[]);
+    assert_eq!(shown(&stage), [0.; 0]);
+    stage.draw(6., &[("selected", Int(2))]);
+    stage.draw(8., &[]);
+    assert_eq!(shown(&stage), [136.]);
+}

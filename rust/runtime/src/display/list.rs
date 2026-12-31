@@ -617,12 +617,13 @@ impl PageLayout {
         let mut entrance_wake = None;
         self.tick_rows(stage.time);
         let swipes_left = self.swipes_left();
+        let travels = self.matching.moving();
         self.matching.begin(stage, viewport, grid);
         self.entrances.hosted = self.entrances.retained && self.native_loops && into.exits == super::Exits::Hosted;
         self.matching.hosted = self.entrances.hosted;
         self.plan_rows(stage.time, self.entrances.hosted && self.hosts_row_wheel, stage.reduces_motion);
         self.begin_entrances(Some(stage), viewport, grid, &mut entrance_wake);
-        let flights = swipes_left || self.has_entrances() || !self.row_flights.is_empty() || !into.flights.is_empty();
+        let flights = travels || swipes_left || self.has_entrances() || !self.row_flights.is_empty() || !into.flights.is_empty();
         if flights {
             into.shown = None;
         }
