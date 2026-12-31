@@ -1,9 +1,12 @@
-#if os(Windows) && LOOM_PLATFORM_SERVICES
+#if LOOM_PLATFORM_SERVICES
+#if os(Windows)
 import CLoomHost
+#endif
 import Foundation
 
 enum HostKeyboard {
     static let selectionDidChange = Notification.Name("WindowsClipboard.keyboardSelectionDidChange")
+    #if os(Windows)
     private static let lock = NSLock()
     private static var found: (all: [String], selected: String?) = ([], nil)
 
@@ -22,5 +25,6 @@ enum HostKeyboard {
             return found
         }
     }
+    #endif
 }
 #endif
