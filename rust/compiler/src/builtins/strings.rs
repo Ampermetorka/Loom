@@ -45,6 +45,26 @@ fn words(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> {
 }
 
 pub(super) fn trimmed(text: &str) -> &str {
+    let tail = text.trim_start();
+    if !crate::text::surely_splits(text, text.len() - tail.len()) {
+        return trimmed_words(text);
+    }
+    let candidate = tail.trim_end();
+    let mut clean_end = crate::text::surely_splits(tail, candidate.len());
+    for (at, c) in candidate.char_indices().rev() {
+        if c.is_whitespace() {
+            clean_end = false;
+        } else if crate::text::surely_splits(candidate, at) {
+            if clean_end {
+                return candidate;
+            }
+            return &tail[..at + trimmed_words(&tail[at..]).len()];
+        }
+    }
+    ""
+}
+
+fn trimmed_words(text: &str) -> &str {
     let mut words = words(text);
     let Some(first) = words.next() else { return "" };
     let end = words.last().map_or(first.end, |last| last.end);
@@ -136,4 +156,25 @@ pub(super) fn unicode(op: Builtin, first: &Value, second: &Value) -> Value {
         _ => return Value::Null,
     }
     string(result)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn trim_respects_whole_whitespace_graphemes_at_the_edges() {
+        for (text, expected) in [
+            ("\u{3000}\r\n", ""),
+            (" \u{301}alpha", "alpha"),
+            ("alpha \u{301}", "alpha"),
+            ("  весна \u{301} \u{301}  ", "весна"),
+            (" 👩‍💻 ", "👩‍💻"),
+            (" \u{301}alpha \u{301} beta \u{301}", "alpha \u{301} beta"),
+            ("  text \u{600} ", "text \u{600} "),
+            (" \u{600} \u{301} ", "\u{600} \u{301}"),
+            ("\r\nfirst\r\nsecond\r\n", "first\r\nsecond"),
+            ("  words with spaces  ", "words with spaces"),
+        ] {
+            assert_eq!(super::trimmed(text), expected, "{text:?}");
+        }
+    }
 }
