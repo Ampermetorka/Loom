@@ -2,7 +2,6 @@ import XCTest
 import LoomApp
 @testable import LoomUI
 import LoomCompiler
-import LoomCore
 
 final class PageTests: XCTestCase, PageEvents {
     var readyCount = 0
@@ -367,6 +366,7 @@ final class PageTests: XCTestCase, PageEvents {
     }
 
     func testEnvironment() throws {
+        _ = (LoomColor.clear, LoomColorSpace(name: LoomColorSpace.sRGB), LoomFont.named("Helvetica", size: 1))
         let page = try start("Text(env.reduceMotion ? \"still\" : \"moving\")")
         defer { page.close() }
         let size = try XCTUnwrap(view.theme.fontSizes.first)

@@ -5,6 +5,8 @@ import LoomCore
 @_exported import struct LoomCore.LoomBarButtonSpec
 @_exported import struct LoomCore.LoomCall
 @_exported import class LoomCore.LoomCallToken
+@_exported import typealias LoomCore.LoomColor
+@_exported import typealias LoomCore.LoomColorSpace
 @_exported import struct LoomCore.LoomCompilationFailure
 @_exported import struct LoomCore.LoomCompletionHints
 @_exported import struct LoomCore.LoomComponentContract
@@ -12,6 +14,7 @@ import LoomCore
 @_exported import class LoomCore.LoomDocumentEvaluator
 @_exported import class LoomCore.LoomDocumentValue
 @_exported import protocol LoomCore.LoomEnvironment
+@_exported import typealias LoomCore.LoomFont
 @_exported import class LoomCore.LoomFunction
 @_exported import enum LoomCore.LoomHostModules
 @_exported import class LoomCore.LoomLibraries
@@ -49,16 +52,13 @@ extension Value {
         try check(operation, remaining: &remaining, depth: 0)
     }
 
-    static func checkFields(_ fields: [String: Value], _ operation: PageFailure.Operation) throws {
-        var remaining = LoomRuntimeLimits.stateBytes - 32
-        try checkFields(fields, operation, remaining: &remaining, depth: 0)
-    }
-
-    private static func checkFields(_ fields: some Sequence<(key: String, value: Value)>, _ operation: PageFailure.Operation, remaining: inout Int, depth: Int) throws {
+    @discardableResult static func checkFields(_ fields: some Sequence<(key: String, value: Value)>, _ operation: PageFailure.Operation, remaining: Int = LoomRuntimeLimits.stateBytes - 32, depth: Int = 0) throws -> Int {
+        var remaining = remaining
         for (key, value) in fields {
             try Value.string(key).check(operation, remaining: &remaining, depth: depth)
             try value.check(operation, remaining: &remaining, depth: depth + 1)
         }
+        return remaining
     }
 
     private func check(_ operation: PageFailure.Operation, remaining: inout Int, depth: Int) throws {
@@ -79,7 +79,7 @@ extension Value {
                     guard remaining >= 0 else { throw PageFailure(.resourceLimit, operation) }
                 }
             }
-        case let .record(fields): try Self.checkFields(fields, operation, remaining: &remaining, depth: depth)
+        case let .record(fields): remaining = try Self.checkFields(fields, operation, remaining: remaining, depth: depth)
         case let .list(items):
             for value in items { try value.check(operation, remaining: &remaining, depth: depth + 1) }
         default: break
