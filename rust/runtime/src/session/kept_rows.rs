@@ -11,6 +11,7 @@ const KNOWN: u8 = 16;
 pub(super) const SIZES: u8 = 32;
 const UNSET: u32 = u32::MAX;
 const EAGER_LIMIT: usize = 512;
+const BLOCK: usize = 64;
 
 pub(super) struct RowPlan {
     pub(super) ordinal: usize,
@@ -30,7 +31,7 @@ pub(super) enum ChecksTable {
 
 pub(super) struct LazyChecks {
     uses: Uses,
-    ranges: Vec<TableRange>,
+    blocks: Vec<Option<Box<[TableRange; BLOCK]>>>,
     items: Vec<(u32, u8)>,
 }
 
@@ -152,14 +153,15 @@ impl Uses {
 impl LazyChecks {
     pub(super) fn of(&mut self, doc: &Document<'_>, id: NodeId) -> Result<&[(u32, u8)]> {
         let index = id.0 as usize;
-        let range = *self.ranges.get(index).ok_or(Error::InvalidReference)?;
-        let range = if range.start == UNSET {
-            let range = collect_checks(doc, id, &mut self.uses, &mut self.items)?;
-            self.ranges[index] = range;
-            range
-        } else {
-            range
-        };
+        if index >= doc.tree.nodes.len() {
+            return Err(Error::InvalidReference);
+        }
+        let block = self.blocks.get_mut(index / BLOCK).ok_or(Error::InvalidReference)?;
+        let ranges = block.get_or_insert_with(|| Box::new([TableRange { start: UNSET, count: 0 }; BLOCK]));
+        let range = &mut ranges[index % BLOCK];
+        if range.start == UNSET {
+            *range = collect_checks(doc, id, &mut self.uses, &mut self.items)?;
+        }
         Ok(range.slice(&self.items).unwrap_or(&[]))
     }
 }
@@ -242,7 +244,7 @@ impl RowPlan {
         } else {
             ChecksTable::Lazy(LazyChecks {
                 uses: reads,
-                ranges: vec![TableRange { start: UNSET, count: 0 }; node_count],
+                blocks: vec![None; node_count.div_ceil(BLOCK)],
                 items,
             })
         };
@@ -540,4 +542,40 @@ impl<'a> Turn<'a, '_> {
         let instance = (i64::from(next.instance) + instance_shift) as u32;
         self.state.dependencies.add(instance, property, next.source, &mut next.reads);
     }
+}
+
+#[test]
+fn lazy_checks_allocate_only_visited_blocks_and_reuse_the_ranges() {
+    use crate::binary::DecodeProfile;
+    use crate::document::decode;
+
+    let hex = include_str!("../../tests/fixtures/kept-rows.txt").trim();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let mut doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let node = Node {
+        kind: 28,
+        locals: 2,
+        properties: TableRange { start: 0, count: 1 },
+        children: TableRange::default(),
+    };
+    let last = EAGER_LIMIT + BLOCK;
+    doc.tree.nodes = vec![node; last + 1];
+    doc.tree.properties = vec![Property { key: 39, value: PropertyValue::Binding(SlotId(0)) }];
+    doc.tree.nodes[1].properties.count = 0;
+    doc.tree.children = vec![NodeId(0), NodeId(1), NodeId(last as u32)];
+    let list = Node { kind: 16, children: TableRange { start: 0, count: 3 }, ..node };
+    let ChecksTable::Lazy(mut checks) = RowPlan::new(&doc, &list).unwrap().checks else { panic!() };
+    assert!(checks.blocks.iter().all(Option::is_none));
+    assert!(matches!(checks.of(&doc, NodeId(last as u32 + 1)), Err(Error::InvalidReference)));
+    assert_eq!(checks.of(&doc, NodeId(0)).unwrap(), &[(0, ALWAYS)]);
+    assert!(checks.of(&doc, NodeId(1)).unwrap().is_empty());
+    assert_eq!(checks.blocks.iter().flatten().count(), 1);
+    for _ in 0..2 {
+        assert_eq!(checks.of(&doc, NodeId(last as u32)).unwrap(), &[(0, ALWAYS)]);
+    }
+    assert_eq!(checks.blocks.iter().flatten().count(), 2);
+    assert_eq!(checks.items.len(), 2);
 }
