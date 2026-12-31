@@ -22,7 +22,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         get { super.needsLayout }
         set { super.needsLayout = newValue; if newValue, presenting { asked = true } }
     }
-    private var held: (work: DispatchWorkItem, point: CGPoint)?
+    private var held: (work: DispatchWorkItem, point: CGPoint)?, windowPress: CGPoint?
     private var base: LoomTheme, tokens: LoomDocumentTokenState
     package var makeRevealIcon: LoomRevealIconFactory?
     package var allowsRevealDirection: ((CGFloat) -> Bool)?
@@ -540,6 +540,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
     }
 
+    package func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
+        updateNow()
+        guard scale > 0, let layer, let frame = pageRect(id: source, skipHidden: false), let layers = namedLayers(id: source), let plane = layers.first?.superlayer else { return nil }
+        return LoomLayerSnapshot.image(of: layers, in: plane.convert(frame, from: layer), relativeTo: plane, scale: scale)
+    }
+
     package func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
         guard !id.isEmpty, page?.closed == false, let handle = session.handle,
               handle.enqueueScroll(id, kind: 4, value: text.scale, animated: animated && !reducedMotion) else { return false }
@@ -943,11 +949,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if answer.hold >= 0 {
             let work = DispatchWorkItem { [weak self, window = event.locationInWindow, flags = event.modifierFlags.rawValue] in
                 guard let self, let point = held?.point, self.window != nil else { return }
-                if session.pointer([.int(12), .double(point.x), .double(point.y)], window: window, flags: flags, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
+                if session.pointer([.int(12), .double(point.x), .double(point.y), .bool(windowPress == nil || pressReachesWindow(nil))], window: window, flags: flags, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
             }
             held = (work, p)
             LoomView.scheduleLongPressWork(answer.hold, work)
         }
+        if kind == 0 { windowPress = answer.flags & 16 == 0 ? nil : window?.frame.origin }
         if answer.flags & 1 != 0 {
             if answer.flags & 32 != 0 {
                 send([.int(16), .null, .double(p.x), .double(p.y), .int(event.clickCount), .bool(event.modifierFlags.contains(.shift))])
@@ -1000,7 +1007,17 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         return menu
     }
-    package override func mouseUp(with event: NSEvent) { if !hostTakes(event) { pointer(1, event, [.null, .bool(false)]) } }
+    private func pressReachesWindow(_ cursor: CGPoint?) -> Bool {
+        guard let window, window.frame.origin == windowPress, let content = window.contentView else { return false }
+        let cursor = cursor ?? window.mouseLocationOutsideOfEventStream
+        return visibleRect.contains(convert(cursor, from: nil)) && content.hitTest(content.superview?.convert(cursor, from: nil) ?? cursor) === self
+    }
+    package override func mouseUp(with event: NSEvent) {
+        if hostTakes(event) { return }
+        if windowPress != nil, event.modifierFlags.contains(.control) || !pressReachesWindow(event.locationInWindow) { pointer(7, event, []) }
+        else { pointer(1, event, [.null, .bool(false)]) }
+        windowPress = nil
+    }
     package override func mouseDragged(with event: NSEvent) { if !hostTakes(event) { pointer(6, event, [.double(dragThreshold)]) } }
     package override func mouseMoved(with event: NSEvent) {
         if isCoveredByViewAbove(at: event.locationInWindow) { return hovers ? mouseExited(with: event) : () }

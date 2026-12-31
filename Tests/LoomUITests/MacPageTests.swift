@@ -754,6 +754,69 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesGiveThePictureOfOneElementWithoutWhatLiesBehindIt() throws {
+        let document = try LoomCompiler.compile("""
+            ZStack {
+                Rect().fill("#ff0000").frame(width: 80, height: 30)
+                ZStack {
+                    HStack(spacing: 4) { Text("Ink").font(size: 13); Rect().fill("#00ff00").frame(width: 10, height: 10) }.frame(width: 60, height: 20).id("ink")
+                }.opacity(0.002)
+                Text("Words").font(size: 13).id("words")
+            }.fillWidth().fillHeight()
+            """)
+        var pictures: [[NSBitmapImageRep]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "artwork", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 100, height: 60), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            host.updateNow()
+            pictures.append(try ["ink", "words"].map { NSBitmapImageRep(cgImage: try XCTUnwrap(host.artworkImage(source: $0, scale: 2), "\($0) \(original)")) })
+            XCTAssertNil(host.artworkImage(source: "none", scale: 2))
+        }
+        for (old, new) in zip(pictures[0], pictures[1]) {
+            XCTAssertEqual([old.pixelsWide, old.pixelsHigh], [new.pixelsWide, new.pixelsHigh])
+            XCTAssertEqual(new.colorAt(x: 0, y: 0)?.alphaComponent, 0)
+            let colors = (0 ..< new.pixelsHigh).flatMap { y in (0 ..< new.pixelsWide).compactMap { new.colorAt(x: $0, y: y) } }.filter { $0.alphaComponent > 0.4 }
+            XCTAssertGreaterThan(colors.filter { $0.greenComponent < 0.3 }.count, 20)
+            XCTAssertFalse(colors.contains { $0.redComponent > 0.5 })
+        }
+    }
+
+    @available(macOS 14.0, *)
+    func testAPressThatAsksTheWindowEndsWhenAnotherViewCoversThePage() throws {
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.windowPointerPress()
+            """)
+        let app = LoomApplicationPage(id: "window", document: document, context: context(.light, nil), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), root = NSView(frame: host.frame), window = self.window(host.frame, root)
+        defer { app.page?.close(); window.close() }
+        root.addSubview(host)
+        app.startSources()
+        host.updateNow()
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: 40, y: 20), modifierFlags: [], timestamp: 1,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        host.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(app.value(of: "taps"), .int(1))
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        let cover = NSView(frame: root.bounds)
+        root.addSubview(cover)
+        host.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(app.value(of: "taps"), .int(1))
+        cover.removeFromSuperview()
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        host.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(app.value(of: "taps"), .int(2))
+    }
+
+    @available(macOS 14.0, *)
     func testAPageTellsItsChangesOutsideAWindow() throws {
         let document = try LoomCompiler.compile("""
             state shown = 0
