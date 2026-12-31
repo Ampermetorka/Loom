@@ -9,7 +9,7 @@ use crate::tree::{Spot, Stack, Text};
 use crate::{Block, Editor, Field, Kind, Paragraph, ParagraphFormat, Style};
 
 impl Editor {
-    fn previous(&self, position: usize) -> usize {
+    pub(crate) fn previous(&self, position: usize) -> usize {
         if let Some((region, local)) = self.document.text(position) {
             if local > 0 {
                 return region.start + self.letter(&region, local - 1).0;
@@ -29,14 +29,9 @@ impl Editor {
     }
 
     fn letter(&self, region: &Text, local: usize) -> (usize, usize) {
-        let runs = self.document.block(&region.id).and_then(|block| block.runs(region.field));
-        match runs {
-            Some(runs) => {
-                let range = composed_sequence(&units(runs), local);
-                (range.start, range.end)
-            }
-            None => (local, local + 1),
-        }
+        let letters: Vec<u16> = self.text_of(region).encode_utf16().collect();
+        let range = composed_sequence(&letters, local);
+        (range.start, range.end)
     }
 
     fn step_before(&mut self, position: usize) {
@@ -261,7 +256,7 @@ impl Editor {
             let previous = self.previous(self.head);
             self.editing(Joins::Nothing, false, |editor| {
                 editor.remove_block(&Stack::new(), spot.index);
-                editor.place(previous);
+                editor.place(previous.min(editor.document.size()));
             });
         } else if media || closed {
             self.step_before(self.head);
@@ -486,7 +481,7 @@ impl Editor {
         self.paragraph_break(true);
     }
 
-    fn after_table(&self, index: usize) -> Option<usize> {
+    pub(crate) fn after_table(&self, index: usize) -> Option<usize> {
         let (start, block) = self.document.node_starts().nth(index + 1)?;
         match &block.kind {
             Kind::Table(table) => self.document.cell_start(start, table, 0, 0),

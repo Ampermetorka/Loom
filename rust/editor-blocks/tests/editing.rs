@@ -325,6 +325,62 @@ fn an_indivisible_thing_is_replaced_or_deleted_in_its_place() {
     assert_state(&editor, "'ab'", 2);
 }
 
+const MOVEMENTS: [Movement; 8] = [
+    Movement::Left,
+    Movement::Right,
+    Movement::WordLeft,
+    Movement::WordRight,
+    Movement::ParagraphBackward,
+    Movement::ParagraphForward,
+    Movement::DocumentStart,
+    Movement::DocumentEnd,
+];
+
+fn move_by(editor: &mut Editor, movement: Movement) -> usize {
+    editor.execute(Command::Move { movement, extending: false });
+    editor.selection().1
+}
+
+#[test]
+fn paragraphs_are_the_lines_between_breaks() {
+    let mut editor = editor(vec![paragraph("p", "ab\ncd"), paragraph("q", "ef")], 5, 5);
+    assert_eq!(move_by(&mut editor, Movement::ParagraphBackward), 4);
+    assert_eq!(move_by(&mut editor, Movement::ParagraphBackward), 1);
+    assert_eq!(move_by(&mut editor, Movement::ParagraphForward), 4);
+    assert_eq!(move_by(&mut editor, Movement::ParagraphForward), 8);
+}
+
+#[test]
+fn a_word_is_deleted_no_further_than_the_line() {
+    let mut editor = editor(vec![paragraph("p", "one two\nsix")], 8, 8);
+    editor.execute(Command::DeleteTo { movement: Movement::WordLeft, forward: false });
+    assert_state(&editor, "'one /six'", 5);
+    editor.execute(Command::DeleteTo { movement: Movement::WordRight, forward: true });
+    assert_state(&editor, "'one six'", 5);
+    assert!(editor.allows(Offer::Undo) && !editor.allows(Offer::Copy));
+}
+
+#[test]
+fn a_cancelled_composition_leaves_the_document_as_it_was() {
+    let mut editor = editor(vec![paragraph("p", "ab")], 2, 2);
+    editor.execute(Command::Mark { text: "に".into(), selected: (1, 0) });
+    assert_eq!(editor.marked(), Some((2, 1)));
+    editor.execute(Command::CancelMarked);
+    assert_eq!(editor.marked(), None);
+    assert_state(&editor, "'ab'", 2);
+}
+
+#[test]
+fn up_and_down_add_a_paragraph_past_a_block_that_traps_the_caret() {
+    let code = block("c", Kind::Code { language: None, runs: run("x") });
+    let mut editor = editor(vec![code], 4, 4);
+    let key = Vertical { down: true, place: 4, first_line: true, last_line: true, at_edge: true };
+    editor.execute(Command::Vertical(key));
+    assert_state(&editor, "code::'x' ''", 8);
+    editor.execute(Command::Vertical(Vertical { down: false, place: 4, ..key }));
+    assert_state(&editor, "'' code::'x' ''", 1);
+}
+
 /// Key presses in any order at any place: nothing panics, the selection stays inside, and undo brings back
 /// every document it came from.
 #[test]
@@ -368,7 +424,7 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
             let size = editor.document().size();
             let anchor = next(size + 1);
             let head = if next(3) == 0 { next(size + 1) } else { anchor };
-            let command = match next(30) {
+            let command = match next(38) {
                 0 | 1 => Command::Select { anchor, head },
                 2 => Command::InsertText("z".into()),
                 3 => Command::InsertNewline,
@@ -395,12 +451,28 @@ fn any_order_of_key_presses_stays_whole_and_undoes() {
                 25 => Command::InsertInlineButton(1),
                 26 => Command::ReplaceAtom { at: anchor, number: None },
                 27 => Command::SelectTile { block: BlockId("new1".into()), tile: next(2) },
-                28 => Command::Undo,
+                28 => Command::Move { movement: MOVEMENTS[next(8)], extending: next(2) == 0 },
+                29 => Command::DeleteTo { movement: MOVEMENTS[next(8)], forward: next(2) == 0 },
+                30 => Command::Tab { backwards: next(2) == 0 },
+                31 => Command::Vertical(Vertical {
+                    down: next(2) == 0,
+                    place: anchor,
+                    first_line: next(2) == 0,
+                    last_line: next(2) == 0,
+                    at_edge: next(2) == 0,
+                }),
+                32 => Command::SelectWord { at: anchor },
+                33 => Command::SelectAll,
+                34 => Command::Mark { text: "にほ".into(), selected: (next(3), next(2)) },
+                35 => Command::CancelMarked,
+                36 => Command::Undo,
                 _ => Command::Redo,
             };
+            let shown = format!("{command:?}");
             editor.execute(command);
+            let shown = format!("{shown} -> {:?} {}", editor.selection(), editor.document().size());
             let (anchor, head) = editor.selection();
-            assert!(anchor.max(head) <= editor.document().size(), "round {round}");
+            assert!(anchor.max(head) <= editor.document().size(), "round {round}: {shown}");
         }
         while editor.can_undo() {
             editor.execute(Command::Undo);

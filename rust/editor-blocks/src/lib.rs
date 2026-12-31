@@ -2,11 +2,13 @@
 //! whole document, as `nodeStart`, `textStart` and `textLength` of the Swift editor do.
 #![forbid(unsafe_code)]
 
+mod compose;
 mod editor;
 mod format;
 mod keys;
 mod media;
 mod model;
+mod navigate;
 mod numbers;
 mod places;
 mod positions;
@@ -16,6 +18,7 @@ mod typing;
 
 pub use editor::{Command, Editor};
 pub use format::Target;
+pub use navigate::{Movement, Offer, Vertical};
 
 pub use model::{
     Alignment, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind, List, Marker,

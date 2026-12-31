@@ -84,7 +84,8 @@ impl Editor {
     pub(crate) fn typing(&self, region: &Text, local: usize) -> u32 {
         let block = self.document.block(&region.id);
         let code = self.is_code(region);
-        if let (Some(number), false) = (self.typed_as, code) {
+        let composing = self.composing_as.or_else(|| self.marked.as_ref().map(|marked| marked.number));
+        if let (Some(number), false) = (composing.or(self.typed_as), code) {
             return number;
         }
         let runs = block.and_then(|block| block.runs(region.field)).filter(|_| !code);

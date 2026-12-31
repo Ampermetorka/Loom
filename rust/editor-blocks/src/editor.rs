@@ -3,7 +3,10 @@
 
 use loom_runtime::controls::history::{History, Phase};
 
-use crate::{Block, BlockId, ButtonAlignment, Document, GroupKind, Marker, MediaKind, Numbers, Style, Target};
+use crate::compose::Composition;
+use crate::{
+    Block, BlockId, ButtonAlignment, Document, GroupKind, Marker, MediaKind, Movement, Numbers, Style, Target, Vertical,
+};
 
 const STEPS: usize = 100;
 
@@ -44,6 +47,16 @@ pub enum Command {
     InsertAtom { number: Option<u32>, replacing: Option<usize> },
     InsertInlineButton(u32),
     ReplaceAtom { at: usize, number: Option<u32> },
+    Move { movement: Movement, extending: bool },
+    DeleteTo { movement: Movement, forward: bool },
+    Tab { backwards: bool },
+    Vertical(Vertical),
+    SelectWord { at: usize },
+    SelectParagraph { at: usize },
+    SelectAll,
+    Mark { text: String, selected: (usize, usize) },
+    Unmark,
+    CancelMarked,
     Undo,
     Redo,
 }
@@ -55,10 +68,16 @@ pub(crate) enum Joins {
     Deleting,
 }
 
-struct Before {
+pub(crate) struct Before {
     blocks: Vec<Block>,
     anchor: usize,
     head: usize,
+}
+
+impl Before {
+    pub(crate) fn new(blocks: Vec<Block>, anchor: usize, head: usize) -> Self {
+        Self { blocks, anchor, head }
+    }
 }
 
 struct Change {
@@ -76,7 +95,11 @@ pub struct Editor {
     pub(crate) head: usize,
     history: History<Change>,
     pending: Option<Before>,
-    run: Option<(Joins, usize)>,
+    pub(crate) run: Option<(Joins, usize)>,
+    pub(crate) marked: Option<Composition>,
+    pub(crate) composing_as: Option<u32>,
+    pub(crate) original: Option<Before>,
+    pub(crate) continues_composition: bool,
     made: u64,
     pub(crate) typed_as: Option<u32>,
     pub(crate) tile: Option<(BlockId, usize)>,
@@ -107,6 +130,10 @@ impl Editor {
             made,
             typed_as: None,
             tile: None,
+            marked: None,
+            composing_as: None,
+            original: None,
+            continues_composition: false,
         }
     }
 
@@ -131,13 +158,17 @@ impl Editor {
     }
 
     pub fn execute(&mut self, command: Command) {
+        let composes = matches!(command, Command::InsertText(_) | Command::Mark { .. } | Command::CancelMarked);
+        if !composes && !matches!(command, Command::TypeAs(_)) {
+            self.marked = None;
+        }
         match command {
             Command::Select { anchor, head } => {
                 let end = self.document.size();
                 (self.anchor, self.head) = (anchor.min(end), head.min(end));
                 self.typed_as = None;
             }
-            Command::InsertText(text) => self.insert_text(&text),
+            Command::InsertText(text) => self.insert_composed(&text),
             Command::InsertNewline => self.insert_newline(),
             Command::Return { leaving_block } => self.insert_return(leaving_block),
             Command::DeleteBackward => self.delete_backward(),
@@ -171,6 +202,16 @@ impl Editor {
             Command::InsertAtom { number, replacing } => self.insert_atom(number, replacing),
             Command::InsertInlineButton(number) => self.insert_inline_button(number),
             Command::ReplaceAtom { at, number } => self.replace_atom(at, number),
+            Command::Move { movement, extending } => self.move_caret(movement, extending),
+            Command::DeleteTo { movement, forward } => self.delete_to(movement, forward),
+            Command::Tab { backwards } => self.move_to_cell(!backwards),
+            Command::Vertical(key) => self.move_vertically(key),
+            Command::SelectWord { at } => self.select_word(at),
+            Command::SelectParagraph { at } => self.select_paragraph(at),
+            Command::SelectAll => self.select_all(),
+            Command::Mark { text, selected } => self.mark(&text, selected),
+            Command::Unmark => {}
+            Command::CancelMarked => self.cancel_composition(),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
         }
@@ -205,10 +246,11 @@ impl Editor {
     pub(crate) fn editing(&mut self, joins: Joins, replacing_selection: bool, body: impl FnOnce(&mut Self)) {
         let caret = self.head;
         let continues = joins != Joins::Nothing && self.anchor == caret && self.run == Some((joins, caret));
-        if !continues {
+        let original = self.original.take();
+        if !continues && !self.continues_composition {
             self.close();
-            let blocks = self.document.blocks.clone();
-            self.pending = Some(Before { blocks, anchor: self.anchor, head: self.head });
+            let current = || Before::new(self.document.blocks.clone(), self.anchor, self.head);
+            self.pending = Some(original.unwrap_or_else(current));
         }
         if replacing_selection && self.has_selection() {
             self.replace_selection("");

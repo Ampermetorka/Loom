@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The steps of `tests/recorded` that replay today. It only grows: with more cases or more commands.
-const REPLAYED: usize = 830;
+const REPLAYED: usize = 1078;
 
 /// The key presses that answer as recorded from the recorded state before them.
-const ALONE: usize = 1487;
+const ALONE: usize = 1809;
 
 /// Plays the app: it keeps what each number means, and registers it before Rust can meet it.
 #[derive(Default)]
@@ -284,6 +284,13 @@ fn loses_media(kind: &str, before: &[Value], after: &[Value]) -> bool {
     kind == "quote" && media(after) < media(before)
 }
 
+/// The code languages of the top level. A key that changed one may have left spaces around it, which the Swift
+/// layout counts and the recorded document doesn't show, so a place after it can't be rebuilt.
+fn languages(blocks: &[Value]) -> Vec<String> {
+    let code = blocks.iter().filter(|block| string(field(block, "type")) == "code");
+    code.map(|block| optional(field(block, "value"), "language").map_or("", string).to_string()).collect()
+}
+
 /// Does what a case names; `false` for a command the crate doesn't have yet.
 fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<String, String>) -> bool {
     let kind = string(field(given, "do"));
@@ -369,6 +376,35 @@ fn play(editor: &mut Editor, app: &mut App, given: &Value, names: &mut HashMap<S
             let number = (!latex.is_empty()).then(|| app.atom(editor, "formula", &Value::string(&latex)));
             Command::InsertAtom { number, replacing: app.formula_at_selection(editor) }
         }
+        "moveLeft"
+        | "moveRight"
+        | "moveWordLeft"
+        | "moveWordRight"
+        | "moveToBeginningOfDocument"
+        | "moveToEndOfDocument" => {
+            let movement = match kind {
+                "moveLeft" => Movement::Left,
+                "moveRight" => Movement::Right,
+                "moveWordLeft" => Movement::WordLeft,
+                "moveWordRight" => Movement::WordRight,
+                "moveToBeginningOfDocument" => Movement::DocumentStart,
+                _ => Movement::DocumentEnd,
+            };
+            Command::Move { movement, extending: false }
+        }
+        "insertTab" => Command::Tab { backwards: false },
+        "insertBacktab" => Command::Tab { backwards: true },
+        "selectAll" => Command::SelectAll,
+        "selectWord" => Command::SelectWord { at: integer(field(given, "at")) },
+        "selectParagraph" => Command::SelectParagraph { at: integer(field(given, "at")) },
+        "mark" => {
+            let selected = list(field(given, "selected"));
+            Command::Mark {
+                text: string(field(given, "text")).into(),
+                selected: (integer(&selected[0]), integer(&selected[1])),
+            }
+        }
+        "unmark" => Command::Unmark,
         "undo" => Command::Undo,
         "redo" => Command::Redo,
         "toggle" | "setLink" | "removeLink" => {
@@ -441,6 +477,13 @@ fn replay(name: &str, case: &str) -> Result<usize, String> {
             return Err(format!("{at}\n  recorded {}\n  found    {found}", Value::list(expected).text()));
         }
         previous.insert(doc.clone(), expected.clone());
+        let marked = optional(&step, "marked").map(|range| {
+            let range = list(range);
+            (integer(&range[0]), integer(&range[1]))
+        });
+        if editor.marked() != marked {
+            return Err(format!("{at}\n  recorded marked {marked:?}\n  found    {:?}", editor.marked()));
+        }
         let selection = (integer(field(&step, "anchor")), integer(field(&step, "head")));
         let undo = (flag(&step, "undo"), flag(&step, "redo"));
         if editor.selection() != selection || (editor.can_undo(), editor.can_redo()) != undo {
@@ -498,6 +541,7 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
         let mut recorded: HashMap<(String, String), Value> = HashMap::new();
         let mut states: HashMap<String, (Vec<Value>, usize, usize, bool)> = HashMap::new();
         let mut seen: HashSet<String> = HashSet::new();
+        let mut first_languages: HashMap<String, Vec<String>> = HashMap::new();
         for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
             let step = parse(line);
             let doc = string(field(&step, "doc")).to_string();
@@ -547,10 +591,24 @@ fn every_recorded_key_press_answers_from_the_state_before_it() {
                 "insertInlineButton",
                 "insertEmoji",
                 "insertFormula",
+                "moveLeft",
+                "moveRight",
+                "moveWordLeft",
+                "moveWordRight",
+                "moveToBeginningOfDocument",
+                "moveToEndOfDocument",
+                "insertTab",
+                "insertBacktab",
+                "selectAll",
+                "selectWord",
+                "selectParagraph",
             ]
             .contains(&kind);
+            let first = first_languages.entry(doc.clone()).or_insert_with(|| languages(&expected));
+            let hidden_spaces = kind == "moveToEndOfDocument" && *first != languages(&expected);
             if let Some((blocks, anchor_before, head_before, special_before)) = states.get(&doc)
                 && key
+                && !hidden_spaces
                 && !special_before
                 && !loses_media(kind, blocks, &expected)
                 // Swift sends the caret to 0 after a new line in a quote inside a quote; the crate doesn't.
