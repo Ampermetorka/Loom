@@ -405,6 +405,9 @@ impl TabGroup {
             locked: self.elements.locked,
             reduced,
         };
+        if reduced && !self.reduced {
+            self.stop_marker();
+        }
         if !self.settings.hidden && self.lens.is_some() != has_lens {
             self.lens = has_lens.then(|| Slide::new(self.follows_tabs()));
         }
@@ -420,6 +423,11 @@ impl TabGroup {
         }
         self.is_stale = false;
         self.settle()
+    }
+
+    fn stop_marker(&mut self) {
+        self.place = Track::new(*self.place.target());
+        self.lens = None;
     }
 
     fn settle(&mut self) -> bool {
@@ -481,7 +489,10 @@ impl TabGroup {
         for step in std::mem::take(&mut self.bar.steps) {
             match step {
                 Move::Attach => self.moves.retain(|key, _| self.keys.contains(key)),
-                Move::Leave => self.moves.clear(),
+                Move::Leave => {
+                    self.moves.clear();
+                    self.stop_marker();
+                }
                 Move::Pose(index, pose, transition, from) => {
                     let track = self
                         .moves

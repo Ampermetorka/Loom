@@ -331,6 +331,29 @@ fn the_marker_rests_under_the_selected_tab_and_under_what_the_tabs_draw() {
 }
 
 #[test]
+fn interrupted_slide_when_the_bar_returns() {
+    let bytes = document();
+    for lens in [true, false] {
+        let mut bar = Bar::open(&bytes, lens);
+        bar.show(0.);
+        bar.group(3, false, false);
+        bar.show(1.);
+        bar.show(1.05);
+        bar.set("shown", Input::Bool(false));
+        bar.group(3, false, true);
+        bar.show(1.06);
+        bar.set("shown", Input::Bool(true));
+        bar.group(3, false, false);
+        bar.show(1.1);
+        let mut fresh = Bar::open(&bytes, lens);
+        fresh.group(3, false, false);
+        fresh.show(1.1);
+        assert_eq!(bar.pill(), fresh.pill());
+        assert_eq!(bar.scene.wake, None);
+    }
+}
+
+#[test]
 fn a_dark_theme_marks_the_tab_more_strongly() {
     let bytes = document();
     let mut bar = Bar::open(&bytes, false);
@@ -691,6 +714,27 @@ fn a_lens_inks_what_it_covers_in_the_selected_colour_unless_it_is_whole_or_its_t
     assert_eq!(selected.inked(Step::Pixels { shell, picture: 0, frame: look.frame }), None);
     let copied = |command: &loom_runtime::display::Command| matches!(command.step, Step::Group { effect: Effect::Replica { .. }, .. });
     assert!(!bar.scene.commands.iter().any(copied));
+}
+
+#[test]
+fn reducing_motion_stops_a_tab_slide_at_the_selected_item() {
+    let bytes = document();
+    for lens in [false, true] {
+        let mut bar = Bar::open(&bytes, lens);
+        bar.show(0.);
+        bar.group(2, false, false);
+        bar.show(1.);
+        bar.show(1.1);
+        assert_ne!(bar.pill().unwrap().1, slot(2));
+        bar.stage.reduces_motion = true;
+        bar.show(1.12);
+        let mut still = Bar::open(&bytes, lens);
+        still.stage.reduces_motion = true;
+        still.group(2, false, false);
+        still.show(1.12);
+        assert_eq!(bar.pill(), still.pill());
+        assert_eq!(bar.scene.wake, None);
+    }
 }
 
 #[test]
