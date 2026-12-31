@@ -1184,6 +1184,16 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                                .bool(event.isDirectionInvertedFromDevice), .double(raw.x), .double(raw.y),
                                .int(raw.count), .double(event.timestamp)]) { super.scrollWheel(with: event) }
     }
+    package func pagerWheel(_ event: LoomInputEvent) -> Bool {
+        guard session.document.uses(.pager), page?.closed == false else { return false }
+        updateNow()
+        let p = convert(event.locationInWindow, from: nil)
+        let answer = session.pointer([.int(29), .double(p.x), .double(p.y), .double(event.scrollingDeltaX), .double(event.scrollingDeltaY),
+                                      .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)), .bool(LoomView.isScrollInverted)],
+                                     window: event.locationInWindow, flags: UInt(event.eventModifiers.rawValue), time: Date().timeIntervalSince1970)
+        if answer?.changed == true { needsLayout = true }
+        return answer.map { $0.flags & 4 != 0 } == true
+    }
     package override func magnify(with event: NSEvent) {
         if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]) { super.magnify(with: event) }
     }

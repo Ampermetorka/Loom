@@ -22,6 +22,20 @@ private final class PageSlot: LoomNativeControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
 }
 
+private final class HostWheel: NSEvent {
+    private let distance: CGFloat, step: NSEvent.Phase
+    init(_ distance: CGFloat, _ step: NSEvent.Phase) { (self.distance, self.step) = (distance, step); super.init() }
+    required init?(coder: NSCoder) { fatalError() }
+    override var type: NSEvent.EventType { .scrollWheel }
+    override var scrollingDeltaX: CGFloat { distance }
+    override var scrollingDeltaY: CGFloat { 0 }
+    override var phase: NSEvent.Phase { step }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var hasPreciseScrollingDeltas: Bool { true }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
+    override var locationInWindow: NSPoint { NSPoint(x: 50, y: 50) }
+}
+
 final class MacPageTests: XCTestCase, PageEvents {
     var readyCount = 0
     var tickets: [Ticket] = []
@@ -746,6 +760,41 @@ final class MacPageTests: XCTestCase, PageEvents {
                 XCTAssertLessThan(zip(old, new).reduce(into: 0) { $0 = max($0, abs(Int($1.0) - Int($1.1))) }, 20)
             }
         }
+    }
+
+    @available(macOS 14.0, *)
+    func testBothPagesTurnByAWheelOfTheHost() throws {
+        let document = try LoomCompiler.compile("""
+            state page = 0
+            state turns = 0
+            Pager(selection: page) { Rect().fill(.accent) Rect().fill(.separator) }.onChange { page = newValue turns = turns + 1 }.frame(width: 100, height: 100).id("pager")
+            """)
+        let plain = try LoomCompiler.compile("Rect().fill(.accent).frame(width: 100, height: 100)")
+        let toNext: CGFloat = LoomView.isScrollInverted ? -1 : 1
+        func wheel(_ dx: CGFloat, _ phase: NSEvent.Phase) -> NSEvent { HostWheel(dx * toNext, phase) }
+        var reports: [[Bool]] = []
+        for original in [true, false] {
+            func page(_ document: Document) throws -> LoomApplicationPage {
+                let app = LoomApplicationPage(id: "pages", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+                app.startSources()
+                app.platformView.updateNow()
+                return app
+            }
+            let app = try page(document), empty = try page(plain)
+            defer { app.page?.close(); empty.page?.close() }
+            let host = try XCTUnwrap(app.platformView)
+            var taken: [Bool] = []
+            for event in [wheel(0, .began), wheel(30, .changed), wheel(40, .changed), wheel(0, .ended)] { taken.append(host.pagerWheel(event)) }
+            XCTAssertEqual(app.value(of: "page"), .int(1), "\(original)")
+            XCTAssertEqual(app.value(of: "turns"), .int(1), "\(original)")
+            for event in [wheel(0, .began), wheel(-30, .changed), wheel(-40, .changed), wheel(0, .ended)] { taken.append(host.pagerWheel(event)) }
+            XCTAssertEqual(app.value(of: "page"), .int(0), "\(original)")
+            for event in [wheel(0, .began), wheel(30, .changed)] { taken.append(empty.platformView.pagerWheel(event)) }
+            reports.append(taken)
+        }
+        XCTAssertEqual(reports[0], [false, true, true, false, false, true, true, false, false, false])
+        XCTAssertEqual(reports[0], reports[1])
     }
 
     @available(macOS 14.0, *)

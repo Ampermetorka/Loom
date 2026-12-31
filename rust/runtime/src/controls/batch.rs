@@ -421,6 +421,14 @@ pub enum Input<'a> {
         modifiers: u32,
         inverted: bool,
     },
+    PagerWheel {
+        point: Point,
+        dx: f64,
+        dy: f64,
+        phase: Phase,
+        momentum: Phase,
+        inverted: bool,
+    },
     WheelRules {
         rolls: bool,
         embedded: bool,
@@ -1109,6 +1117,7 @@ impl Controls {
                 | Input::DragBegin { point, .. }
                 | Input::DragMove { point, .. }
                 | Input::DragEnd { point, .. }
+                | Input::PagerWheel { point, .. }
                 | Input::Wheel { point, .. } => Some(point),
                 _ => None,
             });
@@ -2174,6 +2183,11 @@ impl Controls {
                     use super::wheel::Axis;
                     let along = if vertical { Axis::Vertical } else { Axis::Horizontal };
                     self.stretch_edge(scene, point, delta, along, None, input.time);
+                }
+                Input::PagerWheel { point, dx, dy, phase, momentum, inverted } => {
+                    if self.pager_wheel(scene, point, dx, dy, phase, momentum, inverted, input.time) {
+                        self.changes.push(Change::Consumed);
+                    }
                 }
                 Input::WheelRules { rolls, embedded } => {
                     self.rolls_wheel = rolls;

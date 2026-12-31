@@ -569,7 +569,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
                         Control::BarPress { .. } | Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
-                        | Control::Wheel { .. } | Control::ContextMenu { .. } | Control::Pinch { .. }
+                        | Control::Wheel { .. } | Control::PagerWheel { .. } | Control::ContextMenu { .. } | Control::Pinch { .. }
                         | Control::DragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
                     };
@@ -713,7 +713,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             || live.display_link && matches!(change, Change::Scroll { .. } | Change::RowSwipe(_) | Change::SwipeDrag { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
-                        Control::BarPress { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
+                        Control::BarPress { .. } | Control::PagerWheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => false,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;

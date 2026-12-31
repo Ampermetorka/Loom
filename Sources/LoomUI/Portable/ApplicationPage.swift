@@ -187,6 +187,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl, LoomThemeRea
     func firstTextInputResponder() -> LoomPlatformResponder?
     var hasPendingUpdate: Bool { get }
     func updateNow()
+    func pagerWheel(_ event: LoomInputEvent) -> Bool
     func invalidateMedia(_ matching: (String) -> Bool)
     func releaseNative(id: String) -> LoomPlatformView?
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?

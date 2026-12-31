@@ -32,6 +32,7 @@ pub mod control {
     pub const ESCAPE: i64 = 26;
     pub const CANCEL_SCROLL: i64 = 27;
     pub const BAR_PRESS: i64 = 28;
+    pub const PAGER_WHEEL: i64 = 29;
 }
 
 pub mod typing {
