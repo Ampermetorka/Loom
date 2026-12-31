@@ -69,6 +69,7 @@ const CODE_LIMIT: usize = 4096;
 enum LocalBinding {
     Let,
     Var,
+    Typed,
 }
 
 #[derive(Clone)]
@@ -338,7 +339,7 @@ impl Scope {
     pub(crate) fn lookup_mutable(&self, name: &str) -> Option<i32> {
         let name = &*loom_strings::canonical(name);
         if let Some(&l) = self.0.locals.borrow().get(name) {
-            return (self.0.local_bindings.borrow().get(name) == Some(&LocalBinding::Var)).then_some(l);
+            return matches!(self.0.local_bindings.borrow().get(name), Some(LocalBinding::Var | LocalBinding::Typed)).then_some(l);
         }
         if self.0.params.borrow().contains_key(name) {
             return None;
@@ -357,6 +358,26 @@ impl Scope {
         } else {
             self.0.local_bindings.borrow_mut().remove(name);
         }
+    }
+
+    fn declare_local(&self, name: &str, ty: LoomType) {
+        self.set_type(name, Some(ty));
+        let name = &*loom_strings::canonical(name);
+        if let Some(binding @ LocalBinding::Var) = self.0.local_bindings.borrow_mut().get_mut(name) {
+            *binding = LocalBinding::Typed;
+        }
+    }
+
+    fn declared_local(&self, name: &str) -> Option<LoomType> {
+        let key = &*loom_strings::canonical(name);
+        if self.0.locals.borrow().contains_key(key) {
+            let is_typed = self.0.local_bindings.borrow().get(key) == Some(&LocalBinding::Typed);
+            return self.lookup_type(name).filter(|_| is_typed);
+        }
+        if self.0.params.borrow().contains_key(key) {
+            return None;
+        }
+        self.0.parent.as_ref()?.declared_local(name)
     }
 
     pub(crate) fn bind_constant(&self, name: &str, value: Value, constants: &Scope) {

@@ -142,7 +142,23 @@ impl Codegen<'_> {
         Ok(())
     }
 
+    fn check_assignment(&self, statement: &Stmt, ty: &LoomType, scope: &Scope) -> Result<()> {
+        match statement {
+            Stmt::Assign(_, value, loc) => self.require_type(value, ty, scope, Some(*loc), 0),
+            Stmt::Compound(name, op, value, loc) => {
+                let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *loc)), Box::new(value.clone()));
+                self.require_type(&combined, ty, scope, Some(*loc), 0)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn check_mutation(&self, statement: &Stmt, scope: &Scope) -> Result<()> {
+        if let Stmt::Assign(name, ..) | Stmt::Compound(name, ..) = statement
+            && let Some(ty) = scope.declared_local(name)
+        {
+            return if scope.has_params() { Ok(()) } else { self.check_assignment(statement, &ty, scope) };
+        }
         if self.file.state_types.is_empty() {
             return Ok(());
         }
@@ -162,16 +178,11 @@ impl Codegen<'_> {
             Err(error(format!("use a declared field to update {ty}"), Some(loc)))
         };
         match statement {
-            Stmt::Assign(name, value, loc) | Stmt::Compound(name, _, value, loc)
+            Stmt::Assign(name, _, loc) | Stmt::Compound(name, _, _, loc)
                 if scope.lookup_mutable(name).is_none() =>
             {
                 if let Some(ty) = self.target_type(name, *loc, scope)? {
-                    if let Stmt::Compound(_, op, _, _) = statement {
-                        let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *loc)), Box::new(value.clone()));
-                        self.require_type(&combined, ty, scope, Some(*loc), 0)?;
-                    } else {
-                        self.require_type(value, ty, scope, Some(*loc), 0)?;
-                    }
+                    self.check_assignment(statement, ty, scope)?;
                 }
             }
             Stmt::Toggle(name, loc) => {
@@ -260,8 +271,9 @@ impl Codegen<'_> {
                         None if self.checks_types() => Some(self.inferred_local_type(value, *mutable, &scope)),
                         None => None,
                     };
-                    if ty.is_some() {
-                        inner.set_type(name, ty);
+                    match ty {
+                        Some(ty) if declared.is_some() => inner.declare_local(name, ty),
+                        ty => inner.set_type(name, ty),
                     }
                     scope = inner;
                 }

@@ -420,7 +420,7 @@ impl Codegen<'_> {
         let after = scope.child();
         after.bind_local(name, mutable);
         if !mutable { after.mark_let(name); }
-        if let Some(ty) = declared { after.set_type(name, Some(ty.clone())); }
+        if let Some(ty) = declared { after.declare_local(name, ty.clone()); }
         let mut inner = ctx;
         inner.next_action = self.compile_tail(tail, &after, ctx)?;
         let working = scope.child();
@@ -486,7 +486,7 @@ impl Codegen<'_> {
                     inner.bind_local(name, *mutable);
                     if !mutable { inner.mark_let(name); }
                     if let Some(declared) = declared {
-                        inner.set_type(name, Some(declared.clone()));
+                        inner.declare_local(name, declared.clone());
                     } else if self.checks_types() {
                         let symbol = self.symbol(function, scope.module());
                         if let Some(result) = self.file.function_types.get(&symbol).and_then(|t| t.result.clone()) {
@@ -615,8 +615,9 @@ impl Codegen<'_> {
                         }
                         None => None,
                     };
-                    if ty.is_some() {
-                        inner.set_type(name, ty);
+                    match ty {
+                        Some(ty) if declared.is_some() => inner.declare_local(name, ty),
+                        ty => inner.set_type(name, ty),
                     }
                     scope = inner;
                 }

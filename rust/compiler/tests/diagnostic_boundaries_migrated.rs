@@ -263,6 +263,62 @@ Entry(value: $number)"#
 }
 
 #[test]
+fn a_new_value_of_a_typed_local_must_fit_its_type() {
+    let page = |start: &str, edit: &str| {
+        format!(
+            r#"type Point {{ x: int }}
+async func text() -> string {{
+    return "a"
+}}
+Button("a") {{
+    {start}
+    {edit}
+}}"#
+        )
+    };
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    for (start, edit, expected) in [
+        ("var total: int = 1", r#"total = "a""#, "expected int, got string"),
+        ("var total: int = 1", "if total == 1 { total = true }", "expected int, got bool"),
+        ("var total: int = 1", r#"after(1) { total = "a" }"#, "expected int, got string"),
+        ("var total: int = 1", r#"for i in [1, 2] { total = "a" }"#, "expected int, got string"),
+        ("var name: string = await text()", "name = 2", "expected string, got int"),
+        (r#"var name: string = "\(await text())""#, "name = 2", "expected string, got int"),
+        ("var point: Point = [x: 1]", r#"point = [x: "a"]"#, "expected int, got string"),
+        ("var numbers: [int] = []", r#"numbers = ["a"]"#, "expected int, got string"),
+    ] {
+        let error = compile(&page(start, edit), &options).err().map(|e| (e.line, e.message));
+        assert_eq!(error, Some((7, expected.to_owned())), "{start} {edit}");
+    }
+    for (start, edit) in [
+        ("var total: int = 1", "total += 2"),
+        ("var total: double = 1", "total = 2"),
+        ("var total: int? = nil", "total = 2\n    total = nil"),
+        ("var total: value = 1", r#"total = "a""#),
+        ("var total = 1", r#"total = "a""#),
+        ("var total: int = 1", r#"if total == 1 { var total = 2; total = "a" }"#),
+        ("var name: string = await text()", "name = await text()"),
+        ("var point: Point = [x: 1]", "point = [x: 2]"),
+        ("var numbers: [int] = []", "numbers = numbers + [1]"),
+        ("var job: value = nil", "job = after(1) { emit(\"done\") }"),
+    ] {
+        assert!(compile(&page(start, edit), &options).is_ok(), "{start} {edit}");
+    }
+    let component = r#"component Entry(value, many = false) {
+    Button("a") {
+        var total: int = 1
+        if many { total = value }
+        emit("total", total)
+    }
+}
+Entry(value: "a")"#;
+    assert!(compile(component, &options).is_ok());
+}
+
+#[test]
 fn casts_top_level_lets_and_two_block_buttons_get_hints() {
     let double = diagnostic("state s = 1\nProgress(Double(s) / 3.0)");
     assert!(message(&double).starts_with("unknown function Double. Numbers need no casts: / is real division"), "{}", message(&double));
