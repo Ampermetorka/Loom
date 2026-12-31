@@ -412,6 +412,7 @@ fn fit_joined(
     mut end: usize,
     width: f64,
     flow: Flow,
+    rtl: bool,
 ) -> Result<(usize, Option<f64>), Error> {
     let byte = |index: usize| if index == 0 { 0 } else { cs[index - 1].end };
     if end <= start || !width.is_finite() || !(splits_run(cs, start, spans) || splits_run(cs, end, spans)) {
@@ -420,11 +421,15 @@ fn fit_joined(
     while end > start {
         let bytes = range(byte(start), byte(end));
         let ink = if flow == Flow::Page && let [span] = spans && span.gap == 0.
-            && let Some(row) = text.get(byte(start) as usize..byte(end) as usize).map(str::trim_end)
-            && !row.contains('\t')
+            && let Some(row) = text.get(byte(start) as usize..byte(end) as usize)
         {
-            cache.clusters(row, span.face, span.kern, true)?
-                .iter().map(|c| f64::from(c.advance)).sum()
+            if row.contains('\t') {
+                let run = Span { bytes: range(0, row.len() as u32), ..*span };
+                held(&clusters(cache, row, &[run])?, rtl)
+            } else {
+                cache.clusters(row.trim_end(), span.face, span.kern, true)?
+                    .iter().map(|c| f64::from(c.advance)).sum()
+            }
         } else {
             resources::ShapedText::prepare(text, face, spans, &[Row { bytes, cut: None }])?
                 .measured_line(0, false)?.width
@@ -488,7 +493,7 @@ fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'
         while start < cs.len() && count <= limit {
             let end = next(cs, start, w, rtl);
             start = if flow == Flow::Page {
-                fit_joined(cache, text, spans, face, cs, start, end, w, flow)?.0
+                fit_joined(cache, text, spans, face, cs, start, end, w, flow, rtl)?.0
             } else { end };
             count += 1;
         }
@@ -569,7 +574,7 @@ pub(super) fn rows(
             },
         };
         let width = width - inset;
-        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow, rtl), width, flow)?;
+        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow, rtl), width, flow, rtl)?;
         let is_last = rows.len() + 1 == limit && cut != Cut::Clip;
         let rest = if is_last { held(&cs[start..], rtl) } else { 0. };
         let is_cut = is_last && (end < cs.len() || !drawn && rest > width);
@@ -638,14 +643,17 @@ pub(super) fn rows(
             }
         }
         if row.cut.is_none() {
-            let kept = held(&cs[start..shown], rtl);
+            let line = &cs[start..shown];
+            let kept = if page && line.iter().all(|c| c.whitespace() || c.advance == 0.) { 0. } else { held(line, rtl) };
             let actual = if page && !shows_rest { ink.unwrap_or(kept) } else { kept };
-            if page && !shows_rest && (actual < kept || cut == Cut::Balance && offered > width) {
+            if page && !shows_rest && (actual < kept || cut == Cut::Balance && offered > width && kept > 0.) {
                 let room = line_fit::widths(&cs, start, &[end as isize], width);
                 if let Some(room) = room {
                     narrowest = narrowest.max((inset + room.lower).min(offered));
                 } else if !tabs && end > start + 1 {
                     joined_width = joined_width.max(inset + kept);
+                } else if !tabs && kept > width && next(&cs, start, (inset + kept).ceil() - inset, rtl) != end {
+                    narrowest = offered;
                 }
                 narrowest = narrowest.max((inset + actual).min(offered));
             } else {
@@ -1477,7 +1485,7 @@ mod tests {
                 let width = (ink.max(advance) + advance) / 2.;
                 let expected = if ink > advance { end - 1 } else { end };
                 assert_eq!(next(&cs, 0, width, false), end);
-                assert_eq!(fit_joined(&mut cache, text, &spans, face, &cs, 0, end, width, Flow::Drawn).unwrap().0, expected);
+                assert_eq!(fit_joined(&mut cache, text, &spans, face, &cs, 0, end, width, Flow::Drawn, false).unwrap().0, expected);
                 let (lines, ..) = rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
                 assert_eq!(lines[0].bytes.count, cs[expected - 1].end);
                 if ink > advance {
