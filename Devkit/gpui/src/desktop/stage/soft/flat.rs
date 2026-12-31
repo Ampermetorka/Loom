@@ -412,7 +412,7 @@ mod tests {
             loom_path_line(30., y + 10.);
             assert!(path_cycle_at(&[RED, BLUE], 0., 0.04));
             loom_path_stroke(RED, 3., 1, 1);
-            loom_round_end(0., 0., 100., height, 10., 10., 10., 10., false);
+            loom_round_end([0., 0., 100., height], [10.; 4], false);
             assert_eq!(STAGE.with_borrow_mut(|s| s.end_cycles()).is_some(), is_held, "{y} of {height}");
         }
     }
@@ -564,7 +564,7 @@ mod tests {
                         quad(70., if then > first { 125. } else { 90. }, 40., 20., over);
                     }
                 });
-                loom_round_end(0., 0., 200., 200., 12., 12., 12., 12., false);
+                loom_round_end([0., 0., 200., 200.], [12.; 4], false);
                 AT.set(then);
                 let scene = crate::desktop::stage::end();
                 assert_eq!(scene.has_parts() && scene.step(crate::desktop::window::staged_at() + 1.).is_some(), plays, "{first} {then} {over:x} {scale}");
@@ -672,7 +672,7 @@ mod tests {
         loom_clip_push(20., 20., 100., 90.);
         loom_round_begin();
         block(0., 0., 200., 200., RED);
-        loom_round_end(20., 20., 100., 90., 20., 20., 20., 20., false);
+        loom_round_end([20., 20., 100., 90.], [20.; 4], false);
         loom_clip_pop();
         let drawn = pictures();
         assert_eq!(drawn.iter().map(|draw| draw.bounds).collect::<Vec<_>>(), [rect(20., 20., 100., 20.), rect(20., 90., 100., 20.)]);
@@ -682,7 +682,7 @@ mod tests {
         loom_clip_push(20., 20., 30., 30.);
         loom_round_begin();
         block(0., 0., 200., 200., RED);
-        loom_round_end(20., 20., 30., 30., 15., 15., 15., 15., false);
+        loom_round_end([20., 20., 30., 30.], [15.; 4], false);
         let [draw] = &pictures()[..] else { panic!() };
         assert_eq!(draw.bounds, rect(20., 20., 30., 30.));
         assert!(STAGE.with_borrow(|s| s.frame.items[0].clip.is_empty()));
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(count(), 0);
         loom_round_begin();
         paint();
-        loom_round_end(10., 10., 40., 40., 9., 9., 9., 9., false);
+        loom_round_end([10., 10., 40., 40.], [9.; 4], false);
         assert_eq!((count(), pictures().len()), (2, 0));
     }
 

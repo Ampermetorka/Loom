@@ -527,8 +527,6 @@ fn placement(f: Frame) -> [f32; 4] {
 
 fn frosted(shape: BoxShape, frost: loom_render::glass::Frost, opacity: f64) -> bool {
     use crate::desktop::backdrop::{LoomBackdrop, loom_backdrop};
-    let [x, y, w, h] = placement(shape.frame);
-    let [a, b, c, d] = shape.radii;
     let look = LoomBackdrop {
         blur: frost.blur as f32,
         saturation: frost.saturation as f32,
@@ -539,7 +537,12 @@ fn frosted(shape: BoxShape, frost: loom_render::glass::Frost, opacity: f64) -> b
         darken: frost.darken,
         tint: frost.tint,
     };
-    loom_backdrop(x, y, w, h, a, b, c, d, look, loom_render::glass::FADE_LEVELS.as_slice().into())
+    loom_backdrop(
+        placement(shape.frame),
+        shape.radii,
+        look,
+        &loom_render::glass::FADE_LEVELS,
+    )
 }
 
 fn faded(color: u32, opacity: f64) -> u32 {
@@ -1388,15 +1391,14 @@ impl<'a> Batch<'a> {
                     return Ok(());
                 }
                 let shape = clip.points(scale);
-                let [x, y, w, h] = placement(shape.frame);
-                let [a, b, c, d] = shape.radii;
+                let frame @ [x, y, w, h] = placement(shape.frame);
                 super::loom_clip_push(x, y, w, h);
                 layer::loom_round_begin();
                 *self.clips.get_mut(self.depth).ok_or(Error::Limit)? = clip;
                 self.depth += 1;
                 draw(self, children, opacity)?;
                 self.depth -= 1;
-                layer::loom_round_end(x, y, w, h, a, b, c, d, s.smooth);
+                layer::loom_round_end(frame, shape.radii, s.smooth);
                 super::loom_clip_pop();
                 Ok(())
             }

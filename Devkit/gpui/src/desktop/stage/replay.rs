@@ -731,7 +731,9 @@ mod tests {
         set_window_effects(true);
         let look = LoomBackdrop { blur: 6., saturation: 1.8, edge: -40., opacity: 0.5, tone: 0x1e1e1e99, ..Default::default() };
         let levels = [0.25; 32];
-        let paint = |x, y| frame(|| assert!(loom_backdrop(x, y, 100., 60., 1., 2., 3., 4., look, levels[..].into())));
+        let radii = [1., 2., 3., 4.];
+        let paint =
+            |x, y| frame(|| assert!(loom_backdrop([x, y, 100., 60.], radii, look, &levels)));
         let (first, second) = (paint(10., 50.), paint(17., 30.));
         let [_, below] = first.items() else { panic!("a quad and a backdrop") };
         let carried = moved(&below.shape, point(px(7.), px(-20.)), |start, _| start);
@@ -1050,10 +1052,13 @@ mod tests {
                 row_at.whole
             })
         };
-        let cut = || loom_round_end(80., 80., 40., 40., 12., 12., 12., 12., true);
+        let cut = || loom_round_end([80., 80., 40., 40.], [12.; 4], true);
         assert_eq!(kept(false, || assert!(loom_fade_begin()), || assert!(loom_fade_end(0.5))), [false, false, true, true, true]);
-        assert_eq!(kept(false, || loom_round_begin(), cut), [false, false, true, true, true]);
-        assert_eq!(kept(true, || loom_round_begin(), cut), [true; 5]);
+        assert_eq!(
+            kept(false, loom_round_begin, cut),
+            [false, false, true, true, true]
+        );
+        assert_eq!(kept(true, loom_round_begin, cut), [true; 5]);
         assert_eq!(kept(false, || {}, || {}), [true; 5]);
         reset();
         text::reset();

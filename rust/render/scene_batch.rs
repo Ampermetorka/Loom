@@ -4026,11 +4026,10 @@ impl Painter<'_> {
         }
         let magnitude = canvas.t.magnitude();
         let own = seen(batch, canvas, shell);
-        let [x, y, w, h] = placement(own.frame);
+        let frame @ [_, _, w, h] = placement(own.frame);
         if w <= 0. || h <= 0. || canvas.alpha <= 0. {
             return true;
         }
-        let [a, b, c, d] = own.radii;
         let edge = filter.fade().map_or(0., |fade| {
             let edge = fade.edge.max(1.).min(shell.frame.height) * magnitude;
             if fade.rises { -edge } else { edge }
@@ -4047,7 +4046,7 @@ impl Painter<'_> {
         };
         let at = (batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty())
             .then(|| stage(|s| s.frame.items.len()));
-        let drawn = loom_backdrop(x, y, w, h, a, b, c, d, look, FADE_LEVELS.as_slice().into());
+        let drawn = loom_backdrop(frame, own.radii, look, &FADE_LEVELS);
         if let Some(at) = at
             && stage(|s| s.frame.items.get(at).is_some_and(|item| matches!(item.shape, host::Shape::Backdrop(_))))
         {
@@ -4073,14 +4072,14 @@ impl Frost {
         let y = (f.y * k + by[1]) as f32;
         let w = (f.width * k) as f32;
         let h = (f.height * k) as f32;
-        let [a, b, c, d] = self.own.radii.map(|r| (f64::from(r) * k) as f32);
+        let radii = self.own.radii.map(|r| (f64::from(r) * k) as f32);
         let look = LoomBackdrop {
             blur: (self.blur * k) as f32,
             edge: (self.edge * k) as f32,
             opacity: self.look.opacity.clamp(0., 1.) * opacity as f32,
             ..self.look
         };
-        loom_backdrop(x, y, w, h, a, b, c, d, look, FADE_LEVELS.as_slice().into())
+        loom_backdrop([x, y, w, h], radii, look, &FADE_LEVELS)
     }
 }
 

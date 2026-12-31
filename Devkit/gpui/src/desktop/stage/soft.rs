@@ -4085,7 +4085,7 @@ mod tests {
         assert!(loom_fade_end(0.5));
         loom_round_begin();
         block(150., 100., 40., 40.);
-        loom_round_end(150., 100., 40., 40., 20., 0., 0., 0., false);
+        loom_round_end([150., 100., 40., 40.], [20., 0., 0., 0.], false);
         assert!(loom_turn_end(-1., 0., 0., 1., 300., 0., 0.5));
         let turned = turned().pop().unwrap();
         let [w, _] = turned.picture.texture.size;
@@ -4353,7 +4353,7 @@ mod tests {
             for (left, opacity) in [(0., 0.5), (30., 0.5), (0., 0.25)] {
                 let draw = |x, opacity| {
                     let look = LoomBackdrop { blur: 8., saturation: 1., opacity, edge, ..Default::default() };
-                    assert!(loom_backdrop(x, 10., 40., 40., 3., 3., 3., 3., look, levels[..].into()));
+                    assert!(loom_backdrop([x, 10., 40., 40.], [3.; 4], look, &levels));
                 };
                 start();
                 let mark = snapshot_mark();
@@ -4695,7 +4695,8 @@ mod tests {
             })
         };
         let steps = [12.625, 12.625, 12.875, 14. * 0.92].map(|size| vec![size]);
-        assert_eq!(sizes(|| loom_round_begin(), || loom_round_end(0., 0., 400., 400., 60., 60., 60., 60., true)), steps);
+        let round = || loom_round_end([0., 0., 400., 400.], [60.; 4], true);
+        assert_eq!(sizes(loom_round_begin, round), steps);
         assert_eq!(sizes(|| assert!(loom_fade_begin()), || assert!(loom_fade_end(0.5))), steps);
         assert_eq!(sizes(|| assert!(loom_fade_begin()), || assert!(loom_mix_end(1, false, 1.))), steps);
         assert_eq!(sizes(|| {}, || { loom_blend(1, false); square(0., 0.); }), steps);

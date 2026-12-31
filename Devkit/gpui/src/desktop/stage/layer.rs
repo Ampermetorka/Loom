@@ -448,7 +448,7 @@ pub fn loom_round_begin() {
     });
 }
 
-pub fn loom_round_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, smooth: bool) {
+pub fn loom_round_end([x, y, w, h]: [f32; 4], [a, b, c, d]: [f32; 4], smooth: bool) {
     finish_round(rect(x, y, w, h), corners(a, b, c, d), smooth);
 }
 
@@ -576,8 +576,7 @@ mod tests {
         loom_clip_push(100., 100., 100., 80.);
         loom_round_begin();
         block_of(x, y, side);
-        let [a, b, c, d] = radii;
-        loom_round_end(100., 100., 100., 80., a, b, c, d, smooth);
+        loom_round_end([100., 100., 100., 80.], radii, smooth);
         !groups().is_empty()
     }
 
@@ -617,7 +616,7 @@ mod tests {
             loom_part_begin();
             ring(132.5, 153.5, 20.5, 2.);
             assert!(loom_part_end(0., again) > 0);
-            loom_round_end(100., 100., 300., 80., 20., 20., 20., 20., false);
+            loom_round_end([100., 100., 300., 80.], [20.; 4], false);
             assert!(groups().is_empty());
             assert_eq!(STAGE.with_borrow_mut(|s| s.end_parts().len()), 1);
         }
@@ -658,7 +657,7 @@ mod tests {
                 }
                 if kind == 3 { loom_path_fill(0x00ff00ff, round % 3 == 0) } else { loom_path_stroke(0x00ff00ff, width, cap, join) }
             }
-            loom_round_end(8., 8., 48., 48., radii[0], radii[1], radii[2], radii[3], false);
+            loom_round_end([8., 8., 48., 48.], radii, false);
             if !groups().is_empty() {
                 continue;
             }
@@ -873,14 +872,14 @@ mod tests {
             loom_clip_push(100., 100., 100., 80.);
             loom_round_begin();
             block(x, y);
-            loom_round_end(100., 100., 100., 80., 20., 0., 0., 0., false);
+            loom_round_end([100., 100., 100., 80.], [20., 0., 0., 0.], false);
             loom_clip_pop();
         };
         clipped(130., 100.);
         clipped(170., 150.);
         loom_round_begin();
         square(100., 100.);
-        loom_round_end(100., 100., 100., 80., 20., 0., 0., 0., false);
+        loom_round_end([100., 100., 100., 80.], [20., 0., 0., 0.], false);
         assert_eq!((count(), groups().len()), (3, 0));
         clipped(90., 90.);
         let area = rect(100., 100., 100., 80.);
@@ -899,7 +898,7 @@ mod tests {
             loom_clip_push(0., 0., 100., 80.);
             loom_round_begin();
             assert!(loom_glass(crate::glass::tests::shift_program(120, 0.).as_slice().into()));
-            loom_round_end(0., 0., 100., 80., radii[0], radii[1], radii[2], radii[3], false);
+            loom_round_end([0., 0., 100., 80.], radii, false);
             assert_eq!(groups().len(), if cuts { 3 } else { 0 });
         }
         reset();
@@ -929,7 +928,7 @@ mod tests {
                 loom_round_begin();
                 let [a, b, c, d] = radii;
                 image(Draw::fitted(bounds, corners(a, b, c, d), dummy_image(2, 2)));
-                loom_round_end(100., 100., 80., 80., 40., 40., 40., 40., false);
+                loom_round_end([100., 100., 80., 80.], [40.; 4], false);
                 assert_eq!(!groups().is_empty(), cuts, "{name} at {scale}");
             }
         }
@@ -951,7 +950,7 @@ mod tests {
             image(Draw::fitted(clip, radii, data.clone()));
             let curve = if smooth { CornerCurve::Continuous } else { CornerCurve::Circular };
             STAGE.with_borrow(|s| assert_eq!(sticks_out(s.frame.items.last().unwrap(), &clip, &radii, curve, 1.), cuts, "{smooth}"));
-            loom_round_end(0., 0., 200., 200., 40., 40., 40., 40., smooth);
+            loom_round_end([0., 0., 200., 200.], [40.; 4], smooth);
             assert_eq!(!groups().is_empty(), cuts, "{smooth}");
         }
         reset();
@@ -977,7 +976,7 @@ mod tests {
             loom_round_begin();
             loom_smooth_corners(smooth);
             image(Draw::fitted(area, radii, data.clone()));
-            loom_round_end(0., 0., 200., 120., 20., 20., 20., 20., true);
+            loom_round_end([0., 0., 200., 120.], [20.; 4], true);
             assert_eq!(!groups().is_empty(), cuts, "{area:?} {radii:?} {smooth}");
         }
         reset();
@@ -1024,7 +1023,7 @@ mod tests {
             loom_round_begin();
             let place = rect(x, y, w, h);
             super::super::image(Draw { bounds: place, image: place, radii: corners(0., radius, 0., 0.), opacity: 1., data: data.clone() });
-            loom_round_end(100., 100., 100., 80., 0., 20., 0., 0., false);
+            loom_round_end([100., 100., 100., 80.], [0., 20., 0., 0.], false);
             loom_clip_pop();
             !groups().is_empty()
         };
@@ -1068,11 +1067,11 @@ mod tests {
         if captured {
             loom_blur_begin();
         }
-        let ([x, y, w, h], [a, b, c, d]) = (clip, radii);
+        let [x, y, w, h] = clip;
         loom_clip_push(x, y, w, h);
         loom_round_begin();
         block_of(x, y, w);
-        loom_round_end(x, y, w, h, a, b, c, d, smooth);
+        loom_round_end(clip, radii, smooth);
         let groups = groups();
         let count = groups.len() / 3;
         assert!(groups[..count].iter().all(|(_, group, _)| *group == Group::Keep { clears: false }));
@@ -1233,7 +1232,7 @@ mod shots {
             loom_path_close();
             loom_path_fill(0xffff00ff, false);
         }
-        loom_round_end(10., 10., 40., 40., 16., 16., 16., 16., false);
+        loom_round_end([10., 10., 40., 40.], [16.; 4], false);
     }
 
     #[test]
@@ -1379,12 +1378,12 @@ mod shots {
     }
 
     fn in_rows(radii: [f32; 4], smooth: bool) {
-        let ([x, y, w, h], [a, b, c, d]) = (SHEET, radii);
+        let [x, y, w, h] = SHEET;
         below();
         loom_clip_push(x, y, w, h);
         loom_round_begin();
         sheet(radii);
-        loom_round_end(x, y, w, h, a, b, c, d, smooth);
+        loom_round_end(SHEET, radii, smooth);
         loom_clip_pop();
         quad(70., 5., 30., 0x8000ff80);
     }
@@ -1547,7 +1546,7 @@ mod shots {
             loom_clip_push(4., 4., 50., 50.);
             loom_round_begin();
             assert!(loom_glass(crate::glass::tests::shift_program(120, 60.).as_slice().into()));
-            loom_round_end(4., 4., 50., 50., 20., 0., 0., 0., false);
+            loom_round_end([4., 4., 50., 50.], [20., 0., 0., 0.], false);
             loom_clip_pop();
         });
         for (x, y, color) in [(2., 30., 0xff0000), (5., 5., 0xff0000), (8., 8., 0xff0000), (12., 12., 0x0000ff), (5., 30., 0x0000ff), (5., 53., 0x0000ff), (5., 56., 0xff0000)] {
@@ -1593,7 +1592,7 @@ mod shots {
             loom_path_fill(0x0000ffff, false);
             assert!(loom_fade_end(0.5));
             loom_quad(0., 0., 5., 5., 0., 0., 0., 0., 0x00ff00ff, 0., 0);
-            loom_round_end(10., 10., 40., 40., 0., 0., 20., 0., false);
+            loom_round_end([10., 10., 40., 40.], [0., 0., 20., 0.], false);
         });
         for (x, y, color) in [(12., 12., 0xff8080), (30., 30., 0x8080ff), (48., 30., 0x8080ff), (49., 49., 0xffffff), (5., 30., 0xffffff), (2., 2., 0x00ff00)] {
             near(&shot, x, y, color, 2).unwrap();

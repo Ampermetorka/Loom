@@ -420,7 +420,7 @@ mod tests {
         for (blur, runs) in [(2., false), (16., true)] {
             start();
             let look = LoomBackdrop { blur, saturation: 1., opacity: 1., ..Default::default() };
-            assert!(loom_backdrop(90., 0., 30., 90., 0., 0., 0., 0., look, [].as_slice().into()));
+            assert!(loom_backdrop([90., 0., 30., 90.], [0.; 4], look, &[]));
             card(20., 20., 80., 60., 0., SOLID);
             assert_eq!(end().is_still(), !runs, "{blur}");
         }

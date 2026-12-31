@@ -1670,7 +1670,7 @@ mod diff_tests {
             Elem::GroupOpen([x, y, w, h]) => assert!(loom_group_begin(x, y, w, h, true)),
             Elem::GroupClose(o) => assert!(loom_group_end(1, o)),
             Elem::RoundOpen => loom_round_begin(),
-            Elem::RoundClose([x, y, w, h], r) => loom_round_end(x, y, w, h, r, r, r, r, false),
+            Elem::RoundClose(frame, r) => loom_round_end(frame, [r; 4], false),
             Elem::Turned([x, y, w, h], deg, color) => {
                 let (sin, cos) = deg.to_radians().sin_cos();
                 if loom_turn_begin() {

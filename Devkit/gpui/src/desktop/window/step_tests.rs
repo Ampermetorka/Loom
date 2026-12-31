@@ -179,9 +179,9 @@ fn show(part: &Part, time: f64) {
             DRAWN.set(loom_image_paint(PICTURE.get(), 0., x, y, w, h, x, y, w, h, 3., 3., 3., 3., 0, 1., 1., None));
         }
         Part::Glass(side) => assert!(loom_glass(shift_program(side, 0.).as_slice().into())),
-        Part::Frost([x, y, w, h], radius, opacity) => {
+        Part::Frost(frame, radius, opacity) => {
             let look = LoomBackdrop { blur: 3., saturation: 1.4, opacity, tint: 0x40506060, ..Default::default() };
-            assert!(loom_backdrop(x, y, w, h, radius, radius, radius, radius, look, [].as_slice().into()));
+            assert!(loom_backdrop(frame, [radius; 4], look, &[]));
         }
         Part::Gradient([x, y, w, h], angle, a, b, c) => {
             loom_gradient(angle);
@@ -216,7 +216,7 @@ fn show(part: &Part, time: f64) {
             loom_quad(x, y, w, h, 0., 0., 0., 0., color, 0., 0);
         }
         Part::RoundOpen => loom_round_begin(),
-        Part::RoundClose([x, y, w, h], radius) => loom_round_end(x, y, w, h, radius, radius, radius, radius, false),
+        Part::RoundClose(frame, radius) => loom_round_end(frame, [radius; 4], false),
         Part::FadeOpen => {
             assert!(loom_fade_begin());
         }
@@ -313,13 +313,13 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_round_begin();
             ring(10., 10.);
             let (x, y, radius) = if content == Content::Round { (-10., -10., 4.) } else { (8., 8., 12.) };
-            loom_round_end(x, y, 80., 50., radius, radius, radius, radius, false);
+            loom_round_end([x, y, 80., 50.], [radius; 4], false);
         }
         Content::Pill => {
             loom_round_begin();
             block(0., 0., 80., 60., 0x204080ff);
             ring(16., 9.);
-            loom_round_end(8., 6., 50., 20., 10., 10., 10., 10., false);
+            loom_round_end([8., 6., 50., 20.], [10.; 4], false);
         }
         Content::Faded => {
             assert!(loom_fade_begin());

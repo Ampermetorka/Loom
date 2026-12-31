@@ -399,7 +399,7 @@ mod tests {
 
     fn drop(x: f32, y: f32, w: f32, h: f32) -> bool {
         let look = LoomBackdrop { blur: 8., saturation: 1., opacity: 1., ..LoomBackdrop::default() };
-        loom_backdrop(x, y, w, h, 6., 6., 6., 6., look, [].as_slice().into())
+        loom_backdrop([x, y, w, h], [6.; 4], look, &[])
     }
 
     fn last() -> media::Draw {
@@ -976,7 +976,7 @@ mod tests {
         let in_round = || {
             loom_round_begin();
             wheel();
-            loom_round_end(-20., -20., 240., 240., 4., 4., 4., 4., false);
+            loom_round_end([-20., -20., 240., 240.], [4.; 4], false);
         };
         let in_fade = || {
             loom_fade_begin();
@@ -1124,7 +1124,7 @@ mod tests {
         quad(0., 0., 90., 60., 0xff0000ff);
         quad(20., 20., 30., 20., 0x00ff00ff);
         assert!(loom_mix_end(1, true, 1.));
-        loom_round_end(10., 10., 60., 40., 10., 10., 10., 10., false);
+        loom_round_end([10., 10., 60., 40.], [10.; 4], false);
         loom_clip_pop();
         assert!(loom_mix_end(1, true, 0.5));
         let mixed = last();

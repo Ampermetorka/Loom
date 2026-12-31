@@ -3462,7 +3462,7 @@ mod speck_tests {
                     loom_text_paint(id, 0, 20., 40., scale, 1., false, 0);
                     match view {
                         View::Open => {}
-                        View::Cut => layer::loom_round_end(0., 0., 80., 60., 28., 28., 28., 28., true),
+                        View::Cut => layer::loom_round_end([0., 0., 80., 60.], [28.; 4], true),
                         View::Fading => assert!(layer::loom_fade_end(0.998)),
                     }
                     scene = end();
@@ -3600,7 +3600,7 @@ mod speck_tests {
         let rounded = || {
             layer::loom_round_begin();
             page();
-            layer::loom_round_end(0., 0., 100., 80., 12., 12., 12., 12., false);
+            layer::loom_round_end([0., 0., 100., 80.], [12.; 4], false);
         };
         for (name, draw) in [("crossed", &crossed as &dyn Fn()), ("rounded", &rounded)] {
             reset();

@@ -4181,7 +4181,7 @@ mod tests {
         let scale = 0.9_f64;
         let look = LoomBackdrop { blur: blur as f32, saturation: 1., opacity: 1., ..Default::default() };
         host::begin(viewport, 1.);
-        assert!(loom_backdrop(0., 0., 40., 40., 0., 0., 0., 0., look, (&[][..]).into()));
+        assert!(loom_backdrop([0., 0., 40., 40.], [0.; 4], look, &[]));
         let recorded = host::end().frame.clone().unwrap();
         let own = BoxShape { frame, radii: [0.; 4], smooth: false };
         let source = Source {
@@ -4245,7 +4245,7 @@ mod tests {
         let mut batch = Batch::new(DisplayList::default(), false);
         groups.draw(&scene, &mut batch, None, None, |_| true).unwrap();
         let direct = LoomBackdrop { blur: (blur * scale) as f32, opacity: 0.5, ..look };
-        assert!(loom_backdrop(2., 2., 36., 36., 0., 0., 0., 0., direct, (&[][..]).into()));
+        assert!(loom_backdrop([2., 2., 36., 36.], [0.; 4], direct, &[]));
         let built = host::end();
         host::swap(&mut local);
         set_window_effects(effects);

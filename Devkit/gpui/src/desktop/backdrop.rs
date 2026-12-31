@@ -6,7 +6,6 @@ use super::{
 use gpui::{
     BackdropEffect, Bounds, Corners, EffectBinding, EffectBlend, EffectFormat, EffectShader, EffectStep, EffectTarget, EffectTexture, Pixels, ScaledPixels, Window, point, px, size,
 };
-use safer_ffi::prelude::c_slice;
 use std::{ops::Range, rc::Rc};
 
 static SHADER: EffectShader = EffectShader { label: "backdrop", source: include_str!("backdrop.wgsl"), half_source: None };
@@ -16,7 +15,6 @@ const SIDE: f32 = 32.;
 pub const MAX_SIGMA: f32 = 400.;
 const MIN_SIGMA: f32 = 0.1;
 
-#[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct LoomBackdrop {
     pub blur: f32,
@@ -363,14 +361,21 @@ impl Look for Backdrop {
     }
 }
 
-pub fn loom_backdrop(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, look: LoomBackdrop, levels: c_slice::Ref<'_, f32>) -> bool {
+pub fn loom_backdrop(
+    [x, y, w, h]: [f32; 4],
+    [a, b, c, d]: [f32; 4],
+    look: LoomBackdrop,
+    levels: &[f32],
+) -> bool {
     let numbers = [look.blur, look.saturation, look.brightness, look.edge, look.opacity];
     if numbers.iter().chain(levels.iter()).any(|v| !v.is_finite()) {
         return false;
     }
     let mut kept = [1.; LEVELS];
     if look.edge != 0. {
-        let Ok(levels) = <[f32; LEVELS]>::try_from(levels.as_slice()) else { return false };
+        let Ok(levels) = <[f32; LEVELS]>::try_from(levels) else {
+            return false;
+        };
         kept = levels;
     }
     let look = LoomBackdrop { opacity: look.opacity.clamp(0., 1.), ..look };
@@ -559,7 +564,7 @@ mod picture_tests {
     }
 
     fn drop(x: f32, y: f32, w: f32, h: f32, radius: f32, look: LoomBackdrop, levels: &[f32]) -> bool {
-        loom_backdrop(x, y, w, h, radius, radius, radius, radius, look, levels.into())
+        loom_backdrop([x, y, w, h], [radius; 4], look, levels)
     }
 
     fn halves() {
@@ -673,6 +678,8 @@ mod picture_tests {
             assert!(drop(0., 0., 24., 64., 0., look, &levels));
             assert!(drop(32., 0., 24., 64., 0., LoomBackdrop { edge: -32., ..look }, &levels));
             assert!(!drop(0., 0., 8., 8., 0., look, &levels[1..]));
+            assert!(!drop(0., 0., 8., 8., 0., look, &[1.; LEVELS + 1]));
+            assert!(!drop(0., 0., 8., 8., 0., look, &[f32::NAN; LEVELS]));
             assert!(!drop(0., 0., 8., 8., 0., LoomBackdrop { blur: f32::NAN, ..look }, &levels));
         });
         let all = [(12., 16., 0x000000), (12., 48., 0x808080), (12., 63., 0xfafafa), (44., 48., 0x000000), (44., 16., 0x808080), (44., 1., 0xfafafa)]
