@@ -57,6 +57,41 @@ fn looks_around_the_fill_keep_it_bare() {
 }
 
 #[test]
+fn a_wallpaper_fill_uses_the_screen_a_bounded_canvas_or_its_own_frame() {
+    use super::{Grid, Scene, Shell, Size, Step};
+    use crate::display::{HostWallpaper, Theme, effects::Fields, wallpaper::Wallpaper};
+    use crate::identity::InstanceId;
+    use crate::model::Frame;
+
+    let own = Frame { width: 900., height: 21_000., ..Frame::default() };
+    let fill = |fields: &[(&str, Input<'_>)]| {
+        let constants = crate::binary::Constants::default();
+        let mut arena = Arena::default();
+        let record = Input::Record(fields).value(&constants, &mut arena).unwrap();
+        let values = Values { constants: &constants, arena: &arena };
+        let mut theme = Theme::standard(false);
+        let paper = Wallpaper::read(&Fields { values, record }, &mut theme, 60.).unwrap().unwrap();
+        let mut scene = Scene::default();
+        PageLayout::default().scene(Size { width: 800., height: 600. }, Grid::default(), &mut scene);
+        let shell = Shell { frame: own, radii: [0.; 4], smooth: false };
+        paper.draw(&theme, &(HostWallpaper::Plain, 0), InstanceId(0), shell, None, &mut scene.pen(0, 0));
+        let Step::Fill { shell, .. } = scene.commands.last().unwrap().step else { panic!() };
+        shell.frame
+    };
+    assert_eq!(fill(&[("canvas", Input::Text("screen"))]), Frame { width: 800., height: 600., ..own });
+    let fixed = [Input::Int(300), Input::Double(20_000.)];
+    assert_eq!(fill(&[("canvas", Input::List(&fixed))]), Frame { width: 300., height: 16_384., ..own });
+    assert_eq!(fill(&[]), own);
+    for canvas in [
+        Input::Null, Input::Text("view"), Input::List(&[Input::Int(300)]), Input::List(&[Input::Int(0), Input::Int(10)]),
+        Input::List(&[Input::Double(f64::INFINITY), Input::Double(100.)]),
+        Input::List(&[Input::Double(f64::NAN), Input::Double(100.)]),
+    ] {
+        assert_eq!(fill(&[("canvas", canvas)]), own);
+    }
+}
+
+#[test]
 fn a_border_or_a_child_ends_a_bare_fill() {
     let mut page = PageLayout::default();
     let element = page.layout.tree.create_default(Kind::Rect);

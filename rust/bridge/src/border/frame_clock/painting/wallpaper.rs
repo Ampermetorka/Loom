@@ -1,15 +1,11 @@
 use crate::border::{Number, guard, lend, lend_written, overlaps};
 use crate::vectors::LoomVectorPoint as Point;
 use loom_motion::Rect;
-use loom_runtime::{display::{Pattern, Pixels}, model::Frame};
+use loom_runtime::display::Pixels;
 
 impl Number for [f32; 3] {}
 
 control_calls! {
-    fn loom_wallpaper_canvas(width:f64,height:f64) -> Point = Point::default(), {
-        let [x, y] = Pixels::canvas([width, height]).unwrap_or_default();
-        Point { x, y }
-    };
     fn loom_wallpaper_ends(width:f64,height:f64,rotation:f64) -> Rect = Rect::ZERO, {
         let ([x, y], [u, v]) = Pixels::endpoints([width, height], rotation);
         Rect::new(x, y, u, v)
@@ -19,15 +15,6 @@ control_calls! {
             for (dst, [x, y]) in out.iter_mut().zip(Pixels::phase(phase)) { *dst = Point { x, y }; }
         }
     });
-    fn loom_wallpaper_tiles(rect:Rect,w:f64,h:f64,tiled:bool,bottom:bool,tiles:*mut Rect,count:usize) -> usize = 0,
-        lend_written(tiles, count, |out| {
-            let Some(out) = out else { return 0 };
-            let pattern = Pattern { name: None, size: None, tiled, blends: false, opacity: 1., from_bottom: bottom };
-            let frame = Frame { x: rect.min_x(), y: rect.min_y(), width: rect.width(), height: rect.height() };
-            let found = pattern.tiles([w, h], frame);
-            for (dst, tile) in out.iter_mut().zip(&found) { *dst = Rect::new(tile.x, tile.y, tile.width, tile.height); }
-            found.len().min(count)
-        });
     fn loom_wallpaper_pixels(width:usize,height:usize,stride:usize,padded:bool,flip:bool,colors:*const [f32;3],
         points:*const Point,length:usize,bytes:*mut u8,count:usize) -> () = (), {
         if overlaps(colors, length, bytes, count) || overlaps(points, length, bytes, count) { return; }

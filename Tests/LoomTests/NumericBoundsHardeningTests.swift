@@ -18,8 +18,6 @@ final class NumericBoundsHardeningTests: XCTestCase {
                 XCTAssertTrue(end.x.isFinite && end.y.isFinite)
             }
         }
-        XCTAssertNil(LoomWallpaperLayout.canvas(.list([.double(.infinity), .double(100)]), screen: CGSize(width: 100, height: 100)))
-        XCTAssertNil(LoomWallpaperLayout.canvas(.list([.double(.nan), .double(100)]), screen: CGSize(width: 100, height: 100)))
     }
 
     func testFormatFileSizeHandlesNonFiniteInputSafely() {

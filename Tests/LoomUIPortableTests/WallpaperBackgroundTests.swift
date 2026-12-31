@@ -7,19 +7,6 @@ final class WallpaperBackgroundTests: XCTestCase {
 
     private let chat = CGSize(width: 300, height: 200)
 
-    func testTilesFromTheBottomMirrorTilesFromTheTop() {
-        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100), image = CGSize(width: 40, height: 40)
-        let topDown = LoomWallpaperLayout.tileFrames(in: bounds, image: image, tiled: true, fromBottom: false)
-        let bottomUp = LoomWallpaperLayout.tileFrames(in: bounds, image: image, tiled: true, fromBottom: true)
-        XCTAssertEqual(topDown.count, bottomUp.count)
-        XCTAssertFalse(topDown.isEmpty)
-        for (a, b) in zip(topDown, bottomUp) {
-            XCTAssertEqual(b.minX, a.minX, accuracy: 0.001)
-            XCTAssertEqual(b.minY, bounds.height - a.maxY, accuracy: 0.001)
-            XCTAssertEqual(b.size, a.size)
-        }
-    }
-
     func testPicturesFillOrFitInWholePoints() {
         XCTAssertEqual(Wallpaper.filling(chat, with: CGSize(width: 70, height: 30)), CGSize(width: 466, height: 200))
         XCTAssertEqual(Wallpaper.filling(chat, with: .zero), chat)

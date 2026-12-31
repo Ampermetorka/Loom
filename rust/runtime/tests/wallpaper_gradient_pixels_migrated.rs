@@ -122,6 +122,22 @@ fn can_animate_and_tile_frames_share_exact_boundary_rules() {
 }
 
 #[test]
+fn bottom_tiles_mirror_top_tiles() {
+    let bounds = Frame { x: 0., y: 0., width: 100., height: 100. };
+    let mut pattern = Pattern { name: None, size: None, tiled: true, blends: false, opacity: 1., from_bottom: false };
+    let top = pattern.tiles([40., 40.], bounds);
+    pattern.from_bottom = true;
+    let bottom = pattern.tiles([40., 40.], bounds);
+    assert!(!top.is_empty());
+    assert_eq!(top.len(), bottom.len());
+    for (a, b) in top.iter().zip(bottom) {
+        assert!((b.x - a.x).abs() <= 0.001);
+        assert!((b.y - (bounds.height - (a.y + a.height))).abs() <= 0.001);
+        assert_eq!((b.width, b.height), (a.width, a.height));
+    }
+}
+
+#[test]
 fn wallpaper_motion_padded_pixels_and_reduce_motion() {
     let mut animator = Pixels::animator();
     let size = [240.0, 120.0];

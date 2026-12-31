@@ -29,18 +29,4 @@ public enum LoomWallpaperLayout {
         let line = loom_wallpaper_ends(size.width, size.height, rotation)
         return (CGPoint(x: line.x, y: line.y), CGPoint(x: line.width, y: line.height))
     }
-
-    public static func canvas(_ value: Value?, screen: CGSize) -> CGSize? {
-        if case .string("screen")? = value { return screen }
-        guard case let .list(sides)? = value, sides.count == 2 else { return nil }
-        let size = loom_wallpaper_canvas(sides[0].asDouble ?? 0, sides[1].asDouble ?? 0)
-        return size.x > 0 ? CGSize(width: size.x, height: size.y) : nil
-    }
-
-    public static func tileFrames(in frame: CGRect, image: CGSize, tiled: Bool, fromBottom: Bool) -> [CGRect] {
-        let rect = LoomControlRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
-        var tiles = [LoomControlRect](repeating: .init(), count: tiled ? 256 : 1)
-        let n = loom_wallpaper_tiles(rect, image.width, image.height, tiled, fromBottom, &tiles, tiles.count)
-        return tiles.prefix(n).map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-    }
 }
