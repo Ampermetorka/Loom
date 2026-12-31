@@ -39,9 +39,24 @@ fn id(value: &Value) -> String {
     }
 }
 
+fn queue_body(item: &Item) -> Option<Value> {
+    let Item::Message(bytes) = item else {
+        return None;
+    };
+    // Both requests and cancellations need an "id" key. Only a Unicode escape
+    // can spell it another way. Leave all other messages for the worker.
+    if let Ok(text) = str::from_utf8(bytes)
+        && !text.contains("\"id\"")
+        && !text.contains("\\u")
+    {
+        return None;
+    }
+    server::parse(item).ok()
+}
+
 impl Queue {
     fn push(&self, item: Item) {
-        let body = server::parse(&item).ok();
+        let body = queue_body(&item);
         let mut waiting = self.waiting.lock().unwrap();
         if let Some(message) = &body
             && message.string("method") == Some("$/cancelRequest")
@@ -187,3 +202,36 @@ const WIRE_FIELDS: &[&[&str]] = &[
     ],
     &["signatures", "activeSignature", "activeParameter"],
 ];
+
+#[test]
+fn queue_leaves_plain_notifications_for_the_worker() {
+    let change = Item::Message(
+        br#"{"method":"textDocument/didChange","params":{"contentChanges":[{"text":"a\nb"}]}}"#
+            .to_vec(),
+    );
+    assert!(queue_body(&change).is_none());
+    let queue = Queue::default();
+    queue.push(change);
+    let msg = queue.next(false).0.unwrap();
+    assert_eq!(
+        server::parse(&msg.item).unwrap().string("method"),
+        Some("textDocument/didChange")
+    );
+}
+
+#[test]
+fn queue_cancels_only_the_matching_id_even_with_escaped_keys() {
+    let queue = Queue::default();
+    for body in [
+        r#"{"method":"a","id":12}"#,
+        r#"{"method":"b","i\u0064":"12"}"#,
+        r#"{"method":"$/cancelRequest","params":{"\u0069d":"12"}}"#,
+    ] {
+        queue.push(Item::Message(body.as_bytes().to_vec()));
+    }
+    let first = queue.next(false).0.unwrap();
+    assert_eq!(first.key.as_deref(), Some("n12"));
+    assert!(!first.cancelled);
+    assert!(queue.next(false).0.unwrap().cancelled);
+    assert!(queue.next(false).0.is_none());
+}
