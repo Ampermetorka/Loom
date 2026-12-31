@@ -212,3 +212,19 @@ fn a_section_sets_the_duration_and_inset_slots_scale_it() {
     let section = Plan::new(stage, Change { section: Some(0.25), ..change }, page, page);
     assert_eq!(section.duration, 0.25);
 }
+
+#[test]
+fn a_hundred_pages_shown_before_any_transition_ends_all_leave() {
+    let mut stack = Stack::new(EMPTY);
+    let turns: Vec<u64> = (2..=101)
+        .map(|screen| {
+            stack.apply(Command::Insert(screen, isize::MAX));
+            let turn = stack.begin(screen);
+            stack.commit(turn);
+            turn
+        })
+        .collect();
+    for &turn in &turns[..99] {
+        assert_ne!(stack.depart(turn, true, false, false), Departure::Stay, "turn {turn}");
+    }
+}

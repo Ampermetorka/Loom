@@ -1,7 +1,9 @@
 use crate::pages::{Page, PageMetrics, ScreenNavigation, StageGeometry, Staging, Turn};
 use std::collections::VecDeque;
 
-const REMEMBERED_TURNS: usize = 64;
+/// A page that left is taken out when its transition ends and asks with its turn. A forgotten turn keeps the
+/// page, so there has to be room for every page that can be shown before the first transition ends.
+const REMEMBERED_TURNS: usize = 4096;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
