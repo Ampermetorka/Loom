@@ -302,7 +302,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return LoomRustSession(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(values, for: document),
                                lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
                                maximumElements: context.maximumElements,
-                               spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
+                               text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
     }
 
     private func show(_ document: Document, on page: Page, _ context: LoomUIContext) {

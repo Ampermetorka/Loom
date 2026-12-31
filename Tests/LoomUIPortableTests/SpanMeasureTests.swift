@@ -60,6 +60,26 @@ final class SpanMeasureTests: XCTestCase {
         XCTAssertGreaterThan(large[0], small[0] * 1.5)
     }
 
+    func testTheFirstRunGivesTheLineHeightWhenTheBaseFontIsNotDrawn() throws {
+        let layout = try XCTUnwrap(environment() as? LoomSpanTextLayout)
+        func size(_ spans: [Value], _ font: Value, _ name: String = "text.measure", width: Value = .null) throws -> [Double] {
+            try XCTUnwrap(LoomTextMeasure.hostMeasurement(name, [.list(spans), font, width], layout: layout)?.asList?.compactMap(\.asDouble))
+        }
+        func height(_ spans: [Value], _ font: Value, _ name: String = "text.measure") throws -> Double { try size(spans, font, name)[1] }
+        let large: Value = .record(["text": .string("Balance"), "size": .int(26)]), plain: Value = .record(["text": .string(" of today")])
+        let line = try height([.record(["text": .string("Balance")])], .int(26))
+        XCTAssertGreaterThan(line, try height([plain], .null))
+        for font in [Value.null, .int(13), .record(["size": .int(15)])] {
+            for name in ["text.measure", "text.size"] { XCTAssertEqual(try height([large, plain], font, name), line, accuracy: 0.001) }
+        }
+        XCTAssertEqual(try height([.record(["text": .string("")]), large], .null), line, accuracy: 0.001)
+        let words: Value = .record(["text": .string(" of today and of all the days before it")]), wrapped = try size([large, words], .null, width: .int(120))
+        XCTAssertGreaterThan(wrapped[2], 1)
+        XCTAssertEqual(wrapped[1], line * wrapped[2], accuracy: 0.001)
+        XCTAssertEqual(try size([large, plain], .null)[0], try size([large], .null)[0] + size([plain], .int(13))[0], accuracy: 2)
+        XCTAssertLessThan(try height([plain, .record(["text": .string("small"), "size": .int(9)])], .null), line)
+    }
+
     func testSizeAndDrawingSizeAreAnsweredToo() throws {
         let runtime = try runtime(environment())
         let measured = try answer("measure", message, width: 100_000, in: runtime)

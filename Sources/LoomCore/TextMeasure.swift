@@ -163,16 +163,23 @@ public enum LoomTextMeasure {
         default: return nil
         }
         let font = args.count > 1 && !args[1].isNull ? args[1] : .int(13)
-        guard let style = rendererStyle(font) else { return nil }
+        guard var style = rendererStyle(font) else { return nil }
         let plan = Self.plans[name == "text.measure" ? 0 : name == "text.drawingSize" ? 2 : 1]
         if empty { return sizeValue(0, 0, lines: plan.drawing ? nil : 0) }
         if case let .string(text) = spans { spans = .spans(LoomParsedSpans(plain: text)) }
         let room = room(args.count > 2 ? args[2] : nil, args.count > 3 ? args[3] : nil)
         guard let result = layout.loomSpanTextSize(spans, style: style, maxWidth: room.width, lineLimit: room.lines),
               result.size.width.isFinite, result.size.height.isFinite, result.size.width >= 0, result.size.height >= 0, result.lines >= 0 else { return nil }
+        var height = result.size.height, isRendered = false
+        if name == "text.measure", case let .record(record) = font { isRendered = record["rendered"]?.isTruthy == true }
+        if !plan.drawing, !isRendered, case let .list(items) = spans, let first = items.first(where: { !LoomSpans.text($0).isEmpty }),
+           let run = Question(name, [.list([first]), args.count > 1 ? args[1] : .null])?.runs.first {
+            style.font = run.font.spec
+            height = layout.loomSpanTextSize(.spans(LoomParsedSpans(plain: "x")), style: style, maxWidth: .greatestFiniteMagnitude, lineLimit: 1).map { $0.size.height * CGFloat(result.lines) } ?? height
+        }
         let width = plan.rounded ? result.size.width.rounded(.up) : result.size.width
         if plan.drawing { return sizeValue(layout.loomDrawnWidth(spans, style: style) ?? width, result.size.height) }
-        return sizeValue(width, result.size.height, lines: result.lines)
+        return sizeValue(width, height, lines: result.lines)
     }
 
     static func outlineTransform(at position: LoomPoint, advance: CGFloat) -> LoomTransform {
@@ -194,6 +201,13 @@ public enum LoomTextMeasure {
                   let features = input.utf8(), let name = input.utf8(), let style = input.utf8() else { return nil }
             (self.size, self.kern, self.weight, self.design, self.features, self.name, self.style) = (size, kern, weight, design, features, name, style)
             (monospaced, digits, explicitWeight, explicitSize) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, flags & 8 != 0)
+        }
+
+        var spec: FontSpec {
+            var spec = FontSpec(style: style.isEmpty ? nil : style, size: explicitSize || style.isEmpty ? size : nil, weight: explicitWeight ? weight : nil,
+                                monospaced: monospaced ? true : nil, digits: digits ? true : nil, design: FontSpec.designCode(.string(design)), features: features)
+            spec.family = name
+            return spec
         }
     }
 

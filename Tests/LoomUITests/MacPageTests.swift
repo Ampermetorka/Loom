@@ -474,6 +474,50 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesMeasureRunsInTheFontOfTheirFirstRun() throws {
+        let document = try LoomCompiler.compile("""
+            import text
+            state size = nil
+            on measure(spans, font, width) { size = text.measure(spans, font, width) }
+            on size(spans, font, width) { size = text.size(spans, font, width) }
+            Rect()
+            """)
+        func run(_ text: String, _ fields: [String: LoomApp.Value]) -> LoomApp.Value { .record(LoomRecord(fields.merging(["text": .string(text)]) { $1 })) }
+        let sources: [[LoomApp.Value]] = [
+            [run("Balance", ["size": .int(24)])],
+            [run("5", ["size": .int(16), "weight": .string("medium")]), run(" / 100", ["size": .int(14)])],
+            [run("", ["size": .int(40)]), run("After nothing", ["font": .record(["size": .int(20), "weight": .string("bold")])])],
+            [run("mono", ["mono": .bool(true), "size": .int(18)]), run(" and plain words that wrap", [:])],
+            [run("Plain", [:]), run(" then large", ["size": .int(30)])],
+            [run("Named", ["name": .string("Georgia"), "size": .int(22)]), run(" and plain", [:])],
+            [run("Styled", ["style": .string("title")]), run(" and plain", [:])],
+        ]
+        let pages = try [true, false].map { original in
+            let app = LoomApplicationPage(id: "measure", document: document, context: context(.light, original ? "off" : "measure"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            app.platformView.updateNow()
+            return app
+        }
+        defer { pages.forEach { $0.page?.close() } }
+        let sessions = try pages.map { app in try XCTUnwrap(app.view?.runtime ?? (app.platformView as? LoomMacPageView)?.session) }
+        for (index, spans) in sources.enumerated() {
+            for font in [LoomApp.Value.null, .int(13), .record(["size": .int(15), "rendered": .bool(true)])] {
+                for event in ["measure", "size"] {
+                    for width in [LoomApp.Value.null, .int(90)] {
+                        let sizes = sessions.map { session -> [Double] in
+                            XCTAssertTrue(session.handle(event, [.list(spans), font, width]))
+                            return session.value(of: "size")?.asList?.compactMap(\.asDouble) ?? []
+                        }
+                        XCTAssertEqual(sizes[0].count, 3)
+                        for (old, new) in zip(sizes[0], sizes[1]) { XCTAssertEqual(old, new, accuracy: 0.001, "\(index) \(event) \(font) \(width) \(sizes)") }
+                    }
+                }
+            }
+        }
+    }
+
     func testNamedTrackPlaysOnceOnEitherMount() throws {
         let doc = try LoomCompiler.compile(#"Rect().frame(width: 10, height: 10).id("fade").keyframes(opacity: [1, 0], duration: 1)"#)
         for direct in [false, true] {
