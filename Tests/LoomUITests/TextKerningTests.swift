@@ -37,7 +37,7 @@ final class TextKerningTests: XCTestCase {
             XCTAssertEqual(got.count, want.count, text)
             for (a, b) in zip(got, want) { XCTAssertEqual(a, b, accuracy: 0.001, text) }
             XCTAssertNotEqual(kerned.size.width, plain.size.width, text)
-            XCTAssertEqual(Double(kerned.size.width), ceil(LoomTextMeasure.measure(text, font: .record(["size": .int(13), "kern": .double(kern)]), maxWidth: nil, lineLimit: nil, exact: true)[0]), accuracy: 0.01, text)
+            XCTAssertEqual(Double(kerned.size.width), ceil(LoomTextMeasure.measure(.string(text), font: .record(["size": .int(13), "kern": .double(kern)]), maxWidth: nil, lineLimit: nil, exact: true)[0]), accuracy: 0.01, text)
         }
     }
 
@@ -93,7 +93,7 @@ final class TextKerningTests: XCTestCase {
                 XCTAssertEqual(got.count, want.count, text)
                 for (x, y) in zip(got, want) { XCTAssertEqual(x, y, accuracy: 0.001, text) }
             }
-            let measured = LoomTextMeasure.measure(text, font: .record(["size": .double(11.5), "name": .string("Menlo-Regular"), "kern": .double(Double(kern))]), maxWidth: lines == 0 ? .double(Double(width)) : nil, lineLimit: nil)
+            let measured = LoomTextMeasure.measure(.string(text), font: .record(["size": .double(11.5), "name": .string("Menlo-Regular"), "kern": .double(Double(kern))]), maxWidth: lines == 0 ? .double(Double(width)) : nil, lineLimit: nil)
             XCTAssertEqual(measured[0], Double(host.size.width), accuracy: 0.01, text)
             XCTAssertEqual(Int(measured[2]), host.lines.count, text)
         }

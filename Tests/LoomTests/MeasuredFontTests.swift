@@ -6,13 +6,13 @@ final class MeasuredFontTests: XCTestCase {
     private typealias Question = (_ source: Value, _ font: Value, _ fonts: LoomTextFontProvider?) -> Value
 
     private let questions: [(name: String, ask: Question)] = [
-        ("measure", { LoomTextMeasure.value(LoomTextMeasure.measure($0, font: $1, maxWidth: nil, lineLimit: nil, fonts: $2)) }),
-        ("wrapped", { LoomTextMeasure.value(LoomTextMeasure.measure($0, font: $1, maxWidth: .int(60), lineLimit: nil, fonts: $2)) }),
-        ("cut", { LoomTextMeasure.value(LoomTextMeasure.measure($0, font: $1, maxWidth: .int(60), lineLimit: .int(1), exact: true, fonts: $2)) }),
-        ("drawing", { LoomTextMeasure.drawingSize($0.text, font: $1, fonts: $2) }),
-        ("container", { LoomTextMeasure.containerSize($0.text, font: $1, fonts: $2) }),
-        ("wrapped container", { LoomTextMeasure.containerValue($0.text, font: $1, maxWidth: .int(60), fonts: $2) }),
-        ("frames", { LoomTextMeasure.frameValues($0, font: $1, maxWidth: .int(60), lineLimit: .int(2), fonts: $2) }),
+        ("measure", { LoomTextMeasure.query("text.measure", [$0, $1], environment: $2) }),
+        ("wrapped", { LoomTextMeasure.query("text.measure", [$0, $1, 60], environment: $2) }),
+        ("cut", { LoomTextMeasure.query("text.size", [$0, $1, 60, 1], environment: $2) }),
+        ("drawing", { LoomTextMeasure.query("text.drawingSize", [$0, $1], environment: $2) }),
+        ("container", { LoomTextMeasure.query("text.containerSize", [$0, $1], environment: $2) }),
+        ("wrapped container", { LoomTextMeasure.query("text.containerSize", [$0, $1, 60], environment: $2) }),
+        ("frames", { LoomTextMeasure.query("text.frames", [$0, $1, 60, 2], environment: $2) }),
     ]
 
     private let sources: [Value] = [
@@ -63,11 +63,10 @@ final class MeasuredFontTests: XCTestCase {
         }
     }
 
-    func testAFontThatIsNotANumberIsFoundAgain() {
+    func testAFontThatIsNotANumberIsFoundAgain() throws {
         for font: Value in [.double(.nan), ["size": .double(.nan), "kern": .double(.nan)]] {
-            _ = LoomTextMeasure.measure("ill", font: font, maxWidth: nil, lineLimit: nil)
-            let key = LoomTextMeasure.MeasureKey(text: "ill", font: KConstant(value: font), width: LoomTextMeasure.width(nil), lineLimit: 0, exact: false)
-            XCTAssertNotNil(LoomTextMeasure.sizes[key])
+            _ = LoomTextMeasure.query("text.size", ["ill", font])
+            XCTAssertNotNil(LoomTextMeasure.details.answer(to: try XCTUnwrap(TextDetails.Question("text.size", ["ill", font]))))
         }
     }
 }

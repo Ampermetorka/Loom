@@ -5589,8 +5589,8 @@ control_calls! {
     fn loom_text_limit(count:i64) -> i64 = 0, loom_runtime::environment::line_limit(count);
     fn loom_text_outline(x:f64,y:f64,width:f64,height:f64,scale:f64) -> loom_runtime::environment::InkBounds = Default::default(),
         loom_runtime::environment::outline(x, y, width, height, scale);
-    fn loom_text_measurement(key:*const u8,length:usize,spans:bool,rendered:bool) -> loom_runtime::environment::TextMeasurement = Default::default(),
-        code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name, spans, rendered).unwrap_or_default());
+    fn loom_text_measurement(key:*const u8,length:usize) -> loom_runtime::environment::TextMeasurement = Default::default(),
+        code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name).unwrap_or_default());
     fn loom_text_answer_width(plan:loom_runtime::environment::TextMeasurement,width:f64,height:f64,lines:i64) -> f64 = -1.,
         plan.width(width, height, lines).unwrap_or(-1.);
     fn loom_text_font_size(n:f64) -> f64 = 13., crate::page::fonts::size(n);

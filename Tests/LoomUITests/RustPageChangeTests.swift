@@ -3351,7 +3351,7 @@ final class RustPageChangeTests: XCTestCase {
         let scope = UUID().uuidString, registry = LoomHostText.shared, palette = LoomTheme.light.identity
         defer { registry.removeScope(scope) }
         func layout(_ text: String) throws -> LoomHostTextLayout {
-            try XCTUnwrap(TextSystem.prepareParagraph(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]), maxWidth: 240, centered: false)).withPaletteIdentity(palette)
+            try XCTUnwrap(TextSystem.shapeAttributedText(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]), maxWidth: 240, alignment: .leading)).withPaletteIdentity(palette)
         }
         let caption = try layout("Read   more").withEmojis([(NSRange(location: 5, length: 1), "123", CGRect(x: 33, y: 0, width: 14, height: 14))])
         let date = try layout("edited   13:48")

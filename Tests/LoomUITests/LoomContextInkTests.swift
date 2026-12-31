@@ -34,7 +34,7 @@ final class LoomContextInkTests: XCTestCase {
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: CGFloat.infinity, height: CGFloat.infinity), theme: .light)
         let text = NSAttributedString(string: "Expires in 0:55", attributes: [.font: NSFont.systemFont(ofSize: 12), .kern: -0.24])
-        XCTAssertEqual(ink.size, try XCTUnwrap(TextSystem.prepareSingleLine(text, maxWidth: 1000)).size)
+        XCTAssertEqual(ink.size, try XCTUnwrap(TextSystem.shapeAttributedText(text, maxWidth: 1000, alignment: .center, mode: .singleLine)).size)
     }
 
     func testAttributedLabelRetainsRunsAndSnapshotsDoNotChangeOnReuse() throws {
@@ -79,7 +79,7 @@ final class LoomContextInkTests: XCTestCase {
             ink.prepare(state: ["label": .string(label)], size: CGSize(width: CGFloat.infinity, height: CGFloat.infinity), theme: .light)
             let font = LoomTheme.light.font(FontSpec(size: 11, weight: "bold", design: 2))
             let text = NSAttributedString(string: label, attributes: [.font: font])
-            let expected = try XCTUnwrap(TextSystem.prepareSingleLine(text, maxWidth: 1000))
+            let expected = try XCTUnwrap(TextSystem.shapeAttributedText(text, maxWidth: 1000, alignment: .center, mode: .singleLine))
             XCTAssertEqual(ink.size, CGSize(width: expected.size.width + 6, height: expected.size.height + 4))
             let image = try XCTUnwrap(ink.renderedImage(scale: 2))
             XCTAssertEqual(image.width, Int(ink.size.width * 2))

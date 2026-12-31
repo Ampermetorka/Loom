@@ -287,7 +287,7 @@ final class CoreTextBackendTests: XCTestCase {
         let native = try XCTUnwrap(NSFont(name: "Georgia", size: 14))
         for text in ["12:45", "Today", "שלום abc"] {
             let attributed = NSAttributedString(string: text, attributes: [.font: native, .foregroundColor: NSColor.red])
-            let legacy = try XCTUnwrap(TextSystem.prepareSingleLine(attributed, maxWidth: 400, centered: false))
+            let legacy = try XCTUnwrap(TextSystem.shapeAttributedText(attributed, maxWidth: 400, alignment: .leading, mode: .singleLine))
             var request = LoomTextRequest(text, font: font, maxWidth: 400, lineLimit: 1, alignment: .leading)
             request.lineMode = .singleLine
             let lifted = try XCTUnwrap(backend.coreLayout(request, theme: .light, nativeFont: native, nativeInk: .red))

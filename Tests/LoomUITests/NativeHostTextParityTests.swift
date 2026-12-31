@@ -65,7 +65,7 @@ final class NativeHostTextParityTests: HostTextTestCase {
             XCTAssertEqual(a.x, b.x, accuracy: 0.001, label)
             XCTAssertEqual(a.y, b.y, accuracy: 0.001, label)
         }
-        let measured = LoomTextMeasure.measure(text, font: .record(["size": .double(Double(size)), "weight": .string(weight)]),
+        let measured = LoomTextMeasure.measure(.string(text), font: .record(["size": .double(Double(size)), "weight": .string(weight)]),
                                                maxWidth: .double(Double(width)), lineLimit: .int(lines))
         XCTAssertEqual(measured, [Double(host.size.width), Double(host.size.height), Double(host.lines.count)], label)
         for scale in [CGFloat(1), 2] {

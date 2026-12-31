@@ -17,7 +17,7 @@ final class TextMeasureTests: XCTestCase {
         for (fontValue, width, limit) in Self.fonts {
             let font = LoomTextMeasure.font(fontValue)
             for text in Self.samples where limit != 1 || !text.contains("\n") {
-                let measured = LoomTextMeasure.measure(text, font: fontValue, maxWidth: width.isFinite && width < 1e10 ? .double(Double(width)) : nil, lineLimit: limit.map { .int($0) })
+                let measured = LoomTextMeasure.measure(.string(text), font: fontValue, maxWidth: width.isFinite && width < 1e10 ? .double(Double(width)) : nil, lineLimit: limit.map { .int($0) })
                 let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.textColor])
                 let legacy = TextSystem.shapeAttributedText(attributed, maxWidth: width, alignment: .leading, lineLimit: limit)
                 XCTAssertEqual(measured[0], Double(legacy?.size.width ?? 0), accuracy: 0.01, "\(text) \(fontValue)")
@@ -238,8 +238,8 @@ final class TextMeasureTests: XCTestCase {
 
     func testSizeGivesTheUnroundedAttributedStringWidth() throws {
         for (text, size) in [("End-to-end Encrypted", 13.0), ("Sample Contact", 26.0), ("office ffi fl", 15.0), ("محمد عبد الله", 13.0)] {
-            let exact = LoomTextMeasure.measure(text, font: .double(size), maxWidth: nil, lineLimit: nil, exact: true)
-            let rounded = LoomTextMeasure.measure(text, font: .double(size), maxWidth: nil, lineLimit: nil)
+            let exact = LoomTextMeasure.measure(.string(text), font: .double(size), maxWidth: nil, lineLimit: nil, exact: true)
+            let rounded = LoomTextMeasure.measure(.string(text), font: .double(size), maxWidth: nil, lineLimit: nil)
             let legacy = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: CGFloat(size))]).size()
             XCTAssertEqual(exact[0], Double(legacy.width), accuracy: 0.01, text)
             XCTAssertEqual(rounded[0], ceil(exact[0]), text)
@@ -273,9 +273,9 @@ final class TextMeasureTests: XCTestCase {
         let record: Value = .record(["size": .double(11.5), "name": .string("Menlo-Regular"), "kern": .double(Double(kern))])
         for text in ["0000 0000 0000", "UQAR EBVW 7c2G", "EQDtFpEwcFAEcRe5mLVh2N6C0x"] {
             let attributed = NSAttributedString(string: text, attributes: [.font: menlo, .kern: kern])
-            let exact = LoomTextMeasure.measure(text, font: record, maxWidth: nil, lineLimit: nil, exact: true)
+            let exact = LoomTextMeasure.measure(.string(text), font: record, maxWidth: nil, lineLimit: nil, exact: true)
             XCTAssertEqual(exact[0], Double(attributed.size().width), accuracy: 0.01, text)
-            let plain = LoomTextMeasure.measure(text, font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil, exact: true)
+            let plain = LoomTextMeasure.measure(.string(text), font: .record(["size": .double(11.5), "name": .string("Menlo-Regular")]), maxWidth: nil, lineLimit: nil, exact: true)
             XCTAssertEqual(exact[0] - plain[0], Double(kern) * Double(text.utf16.count), accuracy: 0.01, text)
             let clusters = LoomTextMeasure.clusterValues(.string(text), font: record, maxWidth: nil, lineLimit: nil).asList ?? []
             let line = CTLineCreateWithAttributedString(attributed)

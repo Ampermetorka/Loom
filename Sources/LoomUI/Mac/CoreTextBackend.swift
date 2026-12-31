@@ -43,14 +43,6 @@ extension TextSystem {
         if emphasized { draw(.semibold) }
     }
 
-    public static func prepareSingleLine(_ text: NSAttributedString, maxWidth: CGFloat, centered: Bool = true) -> LoomHostTextLayout? {
-        shapeAttributedText(text, maxWidth: maxWidth, alignment: centered ? .center : .leading, mode: .singleLine)
-    }
-
-    public static func prepareParagraph(_ text: NSAttributedString, maxWidth: CGFloat, centered: Bool) -> LoomHostTextLayout? {
-        return shapeAttributedText(text, maxWidth: maxWidth, alignment: centered ? .center : .leading)
-    }
-
     public static func shapeAttributedText(_ text: NSAttributedString, maxWidth: CGFloat, alignment: AttributedTextAlignment, lineLimit: Int? = nil, truncation: CTLineTruncationType = .end, mode: LoomTextLineMode = .standard, vouchedKeys: Set<String> = []) -> LoomHostTextLayout? {
         let label = LoomCoreTextBackend.Label(storage: text)
         guard mode != .textView || (maxWidth.isFinite && maxWidth > 0 && label.firstFont != nil) else { return nil }

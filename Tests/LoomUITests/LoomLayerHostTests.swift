@@ -355,7 +355,7 @@ final class LoomLayerHostTests: XCTestCase {
         for (hosted, updates) in [(false, true), (false, false), (true, true), (true, false)] {
             let name = "\(hosted ? "Host" : "Plain") text drawn \(updates ? "before" : "by") the capture"
             let string = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.black])
-            let generation = registry.register("label", try XCTUnwrap(TextSystem.prepareParagraph(string, maxWidth: 400, centered: false)).withFixedColors())
+            let generation = registry.register("label", try XCTUnwrap(TextSystem.shapeAttributedText(string, maxWidth: 400, alignment: .leading)).withFixedColors())
             var span: LoomRecord = ["text": .string(name)]
             if hosted { span["host"] = .string("label"); span["gen"] = .int(Int(generation)) }
             let label = try document("state spans = []\nText(spans: spans).size(20).foreground(\"#000000\")"), state = ["spans": Value.list([.record(span)])]
