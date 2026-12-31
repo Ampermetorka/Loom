@@ -790,16 +790,6 @@ extern "C" fn loom_text_image_place(
     guard(Default::default(), || frame.image([width, height], image_scale, scale, shown, only, spoiler))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_playback(visible: bool, foreground: bool, covered: bool, background: bool, hosts: usize) -> paint::Playback {
-    guard(Default::default(), || paint::playback(visible, foreground, covered, background, hosts))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_start(playing: bool, playable: bool, leaves: bool, since: f64, now: f64, dwell: f64, budget: isize) -> paint::Start {
-    guard(Default::default(), || paint::start(playing, playable, leaves, since, now, dwell, budget))
-}
-
 impl Number for text_tools::LoomPieceGlyph {}
 impl Number for text_tools::LoomPieceSpan {}
 
@@ -1873,7 +1863,7 @@ mod tests {
 
     #[test]
     fn a_finished_scroll_flight_has_no_time_left() {
-        assert_eq!(loom_scroll_displayed(0., 0., 0., 10., 12.).remaining, 0.);
+        assert_eq!(scroll::displayed(0., 0., 0., 10., 12.).remaining, 0.);
     }
 
     #[test]
@@ -3771,29 +3761,6 @@ extern "C" fn loom_picture_host_view(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_fit(
-    picture: loom_render::picture_layer::host::Picture,
-    width: f64,
-    height: f64,
-    scale: f64,
-) -> crate::picture_layer::host::Placement {
-    guard(Default::default(), || {
-        let frame = picture.frame(width, height);
-        crate::picture_layer::host::Placement {
-            frame: frame.into(),
-            nearest: picture.nearest(frame, scale),
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_align(frame: crate::picture_layer::Rect, scale: f64) -> crate::picture_layer::Rect {
-    guard(EMPTY_HOST_RECT, || {
-        loom_render::picture_layer::host::whole(frame.into(), scale).into()
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_host_area(
     host: u64,
     read: crate::picture_layer::host::Read,
@@ -5291,20 +5258,11 @@ fn loom_label_open_refuses_missing_storage() {
 
 use crate::navigation as nav;
 
-use loom_runtime::controls::text_drop::{self, Transfer};
+use loom_runtime::controls::text_drop;
 
 control_calls! {
-    fn loom_drop_hover(index:usize,start:isize,count:usize,same:bool,offer:text_drop::Offer,local:bool,flags:u32) -> text_drop::Hover = Default::default(), {
-        let offer = if local { text_drop::Offer::local(flags) } else { offer };
-        offer.hover(index, text_tools::dragged(start,count).as_ref(), same)
-    };
-    fn loom_drop_removed(start:isize,count:usize,moved:bool,length:usize) -> bool = false,
-        text_drop::removed(text_tools::dragged(start,count),moved,length).is_some();
     fn loom_editor_follow(positions:text_tools::EditorPositions,delta:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
         positions.follow(delta,length,original,external);
-    fn loom_drop_begin(index:usize,start:isize,count:usize,same:bool,moving:bool,length:usize) -> Transfer = Transfer{finished:true,..Default::default()},
-        Transfer::new(index,text_tools::dragged(start,count),same,moving,length);
-    fn loom_drop_reply(step:Transfer,accepted:bool) -> Transfer = Transfer{finished:true,..Default::default()}, step.reply(accepted);
     fn loom_text_service(sends:bool,send_ok:bool,returns:bool,return_ok:bool,selected:bool,editable:bool) -> bool = false,
         text_drop::service(sends.then_some(send_ok),returns.then_some(return_ok),selected,editable);
 }
@@ -5329,14 +5287,8 @@ control_calls! {
             }))
         })).unwrap_or_default()
     };
-    fn loom_text_limits() -> usize = 0, loom_runtime::environment::LIMITS.clusters;
-    fn loom_text_room(width:f64,lines:i64) -> crate::page::fonts::Room = Default::default(), crate::page::fonts::Room::new(width, lines);
-    fn loom_text_outline(x:f64,y:f64,width:f64,height:f64,scale:f64) -> loom_runtime::environment::InkBounds = Default::default(),
-        loom_runtime::environment::outline(x, y, width, height, scale);
     fn loom_text_measurement(key:*const u8,length:usize) -> loom_runtime::environment::TextMeasurement = Default::default(),
         code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name).unwrap_or_default());
-    fn loom_text_answer_width(plan:loom_runtime::environment::TextMeasurement,width:f64,height:f64,lines:i64) -> f64 = -1.,
-        plan.width(width, height, lines).unwrap_or(-1.);
 }
 
 use crate::find_text;
@@ -5468,7 +5420,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_scroll_displayed(old:f64,residual:f64,start:f64,duration:f64,now:f64) -> scroll::LiveFlight = scroll::LiveFlight::default(), scroll::displayed(old,residual,start,duration,now);
     fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit);
 }
 
@@ -5522,8 +5473,6 @@ control_calls! {
 control_calls! {
     fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);
     fn loom_paging_handle(id:u64,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,phase,momentum,dx,dy,time,inverted,answer,frame);
-    fn loom_paging_offset(current:f64,delta:f64,selected:i64,count:i64,width:f64) -> scroll::PagingTravel = scroll::PagingTravel::rest(current), scroll::paging_offset(current,delta,selected,count,width);
-    fn loom_paging_target(selected:i64,offset:f64,width:f64,speed:f64) -> i64 = selected, loom_runtime::controls::paging::target(selected,offset,width,speed);
 }
 
 control_calls! {
@@ -5578,11 +5527,6 @@ struct EditorSelection {
 #[unsafe(no_mangle)]
 extern "C" fn loom_editor_decide(name: *const c_char, length: usize, editable: bool, text_length: usize, selected: bool) -> editor_menu::Decision {
     guard(editor_menu::Decision::default(), || shown_string(name.cast(), length, |s| Some(editor_menu::decide(s, editable, text_length, selected))).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_editor_valid_lookup(text: *const u8, length: usize) -> bool {
-    guard(false, || shown_string(text, length, |s| Some(editor_menu::valid_lookup(s))).unwrap_or(false))
 }
 
 #[unsafe(no_mangle)]

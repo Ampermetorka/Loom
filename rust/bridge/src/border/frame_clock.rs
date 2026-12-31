@@ -60,9 +60,6 @@ control_calls! {
             let Some([pacer]) = states else { return false };
             pacer.frame(timestamp, clock::clamped_frame_period(period), end, work, native_period)
         });
-    fn loom_clock_commit(batching:bool, inside:bool, frame:bool, host:bool, delivery:bool, scheduled:bool, stepped:bool)
-        -> loom_motion::scheduler::Commit = Default::default(),
-        loom_motion::scheduler::Commit::plan(batching, inside, frame, host, delivery, scheduled, stepped);
     fn loom_clock_schedule(screen:f32, cap:f32, threshold:f32, automatic:bool, rate:f64, capped:bool, divisor:i64, fast:bool,
                            intervals:*const f64, count:usize, low_power:bool, scroll:bool) -> Schedule = Schedule::default(), {
         let top = clock::top_rate(cap, screen);

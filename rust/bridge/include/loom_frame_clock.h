@@ -34,8 +34,6 @@ void loom_pacer_resume(LoomPacer *_Nonnull state, double now);
 bool loom_pacer_step(LoomPacer *_Nonnull state, double timestamp, double period, double end, double work, double native_period);
 
 typedef struct { float minimum, maximum, preferred; bool valid; } LoomRateChoice;
-typedef struct { bool pending, queueHost, queueDelivery, scheduleDrain, drainNow, bracketTick, topLevel, bracketFrame; } LoomCommit;
-LoomCommit loom_clock_commit(bool batching, bool inside, bool frame, bool host, bool delivery, bool scheduled, bool stepped);
 typedef struct { LoomRateChoice choice; double timer; int64_t divisor; float nativeRate; bool pace; double shared; } LoomClockSchedule;
 LoomClockSchedule loom_clock_schedule(float screen, float cap, float threshold, bool automatic, double rate, bool capped, int64_t divisor, bool fast, const double *_Nonnull intervals, size_t count, bool low_power, bool scroll);
 typedef struct { intptr_t rate; double refresh, period, beat, target, stepped; } LoomClockWindow;

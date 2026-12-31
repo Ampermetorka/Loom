@@ -911,6 +911,7 @@ mod slide_tests {
     }
 }
 
+#[cfg(test)]
 #[repr(C)]
 #[derive(Default)]
 pub struct LiveFlight {
@@ -918,6 +919,7 @@ pub struct LiveFlight {
     pub(crate) remaining: f64,
     active: bool,
 }
+#[cfg(test)]
 pub fn displayed(old: f64, residual: f64, start: f64, duration: f64, now: f64) -> LiveFlight {
     let remaining = NavigationPlan::remaining(Some(start + duration), now, 0.);
     let active = remaining > 0. && residual.is_finite();
@@ -1297,19 +1299,11 @@ impl PagingFrame {
     }
 }
 
+#[cfg(test)]
 #[repr(C)]
 pub struct PagingTravel {
     offset: f64,
     neighbor: i64,
-}
-
-impl PagingTravel {
-    pub fn rest(offset: f64) -> Self {
-        Self {
-            offset,
-            neighbor: -1,
-        }
-    }
 }
 
 #[repr(C)]
@@ -1372,6 +1366,7 @@ pub fn paging_handle(
     .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub fn paging_offset(
     current: f64,
     delta: f64,
