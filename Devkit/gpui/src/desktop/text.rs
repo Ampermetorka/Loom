@@ -2995,11 +2995,11 @@ pub(super) fn host_face<'a>(
     weight: f32,
     flags: u32,
     tags: char_p::Ref<'_>,
-) -> crate::runtime_render::resources::Face<'a> {
+) -> crate::desktop::runtime_render::resources::Face<'a> {
     if !tags.to_str().is_empty() {
         loom_text_features(flags >> 16, tags);
     }
-    crate::runtime_render::resources::Face {
+    crate::desktop::runtime_render::resources::Face {
         family,
         size,
         weight,
