@@ -31,6 +31,9 @@ public enum LoomAccessibilityDisplay {
         settings.refresh()
         guard LoomRustPage.isOn else { return }
         let reduced = reduceMotion()
-        for page in LoomRustSession.pages { page.reducesMotion = reduced }
+        for owner in LoomRustSession.owners {
+            (owner as? LoomRustPage)?.reducesMotion = reduced
+            (owner as? LoomMacPageView)?.reducedMotion = reduced
+        }
     }
 }

@@ -17,6 +17,9 @@ extension LoomView {
         guard LoomNavigationStage.rightToLeft != on else { return }
         LoomNavigationStage.rightToLeft = on
         for view in liveViews.live { view.applyLayoutDirection() }
+        #if os(macOS) && !LOOM_PORTABLE
+        for owner in LoomRustSession.owners { (owner as? LoomMacPageView)?.userInterfaceLayoutDirection = on ? .rightToLeft : .leftToRight }
+        #endif
         for split in liveSplits.live { split.needsLayout = true }
         for section in liveSections.live { section.view.needsLayout = true }
     }

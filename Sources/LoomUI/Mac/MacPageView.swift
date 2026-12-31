@@ -71,7 +71,15 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var focusWatch: NSKeyValueObservation?
     private let releasedNatives = NSHashTable<Element>.weakObjects()
     private var tracking: [NSTrackingArea] = [], hovers = false
-    private var reducedMotion = false, owesAppearance = false
+    private var owesAppearance = false
+    package override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            guard userInterfaceLayoutDirection != oldValue else { return }
+            session.set(LoomView.environmentDirectionSlot, .bool(userInterfaceLayoutDirection == .rightToLeft))
+            needsLayout = true
+        }
+    }
+    var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
     private lazy var frameClock = LoomFrameClock(view: self)
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
@@ -282,7 +290,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                                 replacing old: LoomRustSession? = nil) -> LoomRustSession {
         let environment = ContextEnvironment(context)
         environment.textSystem = text
-        return LoomRustSession(document: document, environment: environment, initialState: values,
+        return LoomRustSession(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(values, for: document),
                                lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
                                maximumElements: context.maximumElements,
                                spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
@@ -297,6 +305,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         pins = document.hasRowPins ? LoomRowPins(view: self) : nil
         display.raisesInScrolls = document.meta["aboveNativesInScrolls"]?.isTruthy == true
         session.delegate = self
+        LoomAccessibilityDisplay.adopt(session)
         renderer.loadShaders(of: document) { [weak self] in
             self?.shaderGeneration &+= 1
             self?.needsLayout = true
