@@ -266,6 +266,68 @@ impl Drop for Session {
     }
 }
 
+fn recorded_bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| u8::try_from(c).unwrap()).collect()
+}
+
+#[test]
+fn replies_are_the_recorded_bytes_of_swift() {
+    const SCREEN: &str = "meta width = 300\nmeta height = 400\nText(\"Proof\").id(\"proof\")\n";
+    let recording: Vec<Value> = include_str!("fixtures/inspector-swift.jsonl")
+        .lines()
+        .map(|line| json::parse(line).unwrap())
+        .collect();
+    assert_eq!(recording.len(), 292);
+    for input in [false, true] {
+        let s = Session::start_with(SCREEN, input);
+        let pid = format!("\"pid\":{}", std::process::id());
+        let socket = s.socket.replace('/', "\\/");
+        let normal = |bytes: Vec<u8>| {
+            String::from_utf8(bytes)
+                .unwrap()
+                .replace(&pid, "\"pid\":PID")
+                .replace(&s.token, "TOKEN")
+                .replace(&socket, "SOCKET")
+        };
+        for record in recording
+            .iter()
+            .filter(|r| r.field("input").is_truthy() == input)
+        {
+            let text =
+                |name| String::from_utf8(recorded_bytes(record.string(name).unwrap())).unwrap();
+            if record.string("info").is_some() {
+                assert_eq!(
+                    normal(fs::read(s.main.with_file_name("info.json")).unwrap()),
+                    text("info")
+                );
+                continue;
+            }
+            let mut request =
+                recorded_bytes(&record.string("send").unwrap().replace("{T}", &s.token));
+            if let Some(pad) = record.integer("pad") {
+                request.resize(request.len() + usize::try_from(pad).unwrap(), b'a');
+                request.extend(recorded_bytes(record.string("end").unwrap()));
+            }
+            let mut stream = UnixStream::connect(&s.socket).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            let _ = stream
+                .write_all(&request)
+                .and_then(|()| stream.shutdown(std::net::Shutdown::Write));
+            let mut reply = Vec::new();
+            let _ = stream.read_to_end(&mut reply);
+            let (reply, expected) = (normal(reply), text("reply"));
+            let sent = String::from_utf8_lossy(&request[..request.len().min(120)]);
+            if sent.contains("\"cmd\":\"fling\"") && expected == "{\"ok\":true}\n" {
+                assert!(reply.contains("\"ok\":true"), "{sent}: {reply}");
+            } else {
+                assert_eq!(reply, expected, "input={input} {sent}");
+            }
+        }
+    }
+}
+
 #[test]
 fn failures_are_the_same_text_as_in_swift() {
     let s = Session::start(false);
