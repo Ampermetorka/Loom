@@ -271,7 +271,7 @@ impl MediaPlayers {
             self.retained &= if !playing.insert(id) {
                 cycle.shared()
             } else if cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
-                play(id, cycle, f64::INFINITY)
+                play(id, cycle, f64::INFINITY) || !cycle.restages
             } else {
                 let wait = wait();
                 let plays = play(id, cycle, wait);

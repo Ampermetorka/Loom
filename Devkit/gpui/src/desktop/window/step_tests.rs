@@ -3091,6 +3091,49 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
 }
 
 #[test]
+fn a_waiting_sticker_that_cannot_play_alone_leaves_the_others_playing_without_the_page() {
+    use media::frame_pictures::*;
+    let _guard = exclusive();
+    let page = Page { document: r#"VStack(spacing: 0) {
+        Media("frames:k:loop").frame(width: 16, height: 16)
+        Media("frames:late:loop").frame(width: 16, height: 16).opacity(0.5)
+    }"#, open: |doc, scale, flags| {
+        let id = open_words(doc, scale, flags);
+        loom_frames_never_key(id, true, false, false);
+        id
+    }, ..PAGE };
+    let mut stand = PageStand::new(page, 1.);
+    for tick in 1..=4 {
+        let mut key = [0u8; 16];
+        loop {
+            let ask = loom_frames_take_ask(key.as_mut_slice().into());
+            match ask.kind {
+                0 => break,
+                1 if key[..ask.key_length as usize] == *b"k" => loom_frames_opened(b"k".as_slice().into(), 16, 16, 2, 10, false),
+                2 => {
+                    let mut pixels = vec![255u8; (ask.width * ask.height * 4 * ask.count) as usize];
+                    pixels[0] = 0;
+                    assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
+                }
+                _ => {}
+            }
+        }
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        emoji_tick(&mut stand, tick);
+    }
+    stand.0.repaint();
+    let start = stand.0.painted();
+    let first = stand.0.pixels();
+    let changed = (5..=40).filter(|&tick| {
+        emoji_tick(&mut stand, tick);
+        stand.0.pixels() != first
+    }).count();
+    assert!(changed > 0);
+    assert_eq!(stand.0.painted().0, start.0);
+    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+}
+
+#[test]
 fn decoded_batches_reach_the_fling_without_reentering_the_page() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
     use media::frame_pictures::{loom_frames_take_ask, loom_frames_deliver, loom_frames_opened, loom_frames_never_key};
