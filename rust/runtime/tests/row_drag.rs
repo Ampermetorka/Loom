@@ -289,11 +289,35 @@ fn moved_rows_do_not_fade_while_a_row_is_held() {
 }
 
 #[test]
+fn rows_are_in_place_at_once_when_motion_is_reduced() {
+    let bytes = page();
+    for (right_to_left, x) in [(false, 40.), (true, 260.)] {
+        let [mut calm, mut plain] = [true, false].map(|reduces_motion| {
+            let mut list = Dragged::open(&bytes, 300., 300.);
+            list.surface = Surface { reduces_motion, right_to_left, ..list.surface };
+            list.hear(Input::ClickPress { point: Point { x, y: 26. }, clicks: 1 });
+            list
+        });
+        for y in [50., 84.] {
+            let before = shown(&plain.page);
+            calm.drag(x, y);
+            plain.drag(x, y);
+            assert_ne!(shown(&calm.page), before, "{y}, rtl {right_to_left}");
+            plain.wait(0.5);
+            assert_eq!(shown(&calm.page), shown(&plain.page), "{y}, rtl {right_to_left}");
+        }
+        calm.hear(Input::Release { point: Point { x, y: 84. }, window_local: None, cancelled: false });
+        plain.release(x, 84.);
+        assert_eq!((shown(&calm.page), &*calm.host.log), (shown(&plain.page), "card 0>2 "), "rtl {right_to_left}");
+    }
+}
+
+#[test]
 fn rows_dragged_to_a_new_place_match_swift() {
     let mut lines = include_str!("fixtures/row-drag.txt").lines();
     let bytes = bytes(lines.next().unwrap());
     for line in lines {
-        let [look, rtl, steps, expected] = line.split('|').collect::<Vec<_>>()[..] else {
+        let [_, rtl, steps, expected] = line.split('|').collect::<Vec<_>>()[..] else {
             panic!("{line}");
         };
         let mut surface = Surface {
@@ -303,7 +327,6 @@ fn rows_dragged_to_a_new_place_match_swift() {
             },
             now: 1.,
             right_to_left: rtl == "true",
-            reduces_motion: look == "calm",
             ..Default::default()
         };
         let mut host = Host::default();
@@ -340,7 +363,7 @@ fn rows_dragged_to_a_new_place_match_swift() {
                 page.step_inputs(&[], &[input], surface, &mut host, tap)
                     .unwrap();
             }
-            let place = format!("{look}, rtl {rtl}, {steps}, step {index} {step}");
+            let place = format!("rtl {rtl}, {steps}, step {index} {step}");
             let (parts, log) = expected.rsplit_once(',').unwrap();
             assert_eq!(host.log, log, "{place}");
             let expected: Vec<Part> = parts

@@ -479,5 +479,5 @@ fn randomized_stacks_match_the_quadratic_shrink_pass() {
         hash = hash.wrapping_mul(31) ^ digest(&source, width);
     }
     hash = hash.wrapping_mul(31) ^ digest(&wide_stack(), 900.);
-    assert_eq!(hash, 0x0b57_1b6d_50fa_5e62);
+    assert_eq!(hash, 0x5788_c1c5_2d67_e65a);
 }

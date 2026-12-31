@@ -34,8 +34,8 @@ fn the_first_direct_scene_starts_its_clock_and_delivers_ticks() {
 }
 
 #[test]
-fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
-    use crate::mac_display::{open_with_controls, slide_tests::accept};
+fn the_direct_mac_host_plays_a_row_slide_without_asking_for_frames() {
+    use crate::mac_display::{open_with_controls, painted_tracks, slide_tests::accept};
     let document = motion_tests::test_document(r##"
         List {
             Rect().fill("#ff0000").frame(width: 120, height: 40).id("row")
@@ -44,7 +44,7 @@ fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
     "##);
     let mut reference = Vec::new();
     for flags in [0, 1 << 25] {
-        let page = host::tests::hosted_document(&document, 1);
+        let page = motion_tests::hosted(host::tests::hosted_document(&document, 1));
         let display = open_with_controls(true).id;
         let show = |now| crate::border::loom_ca_present(display, page, 2., 0, Some(accept), now);
         let surface = list(&[300, 300, 0, 1, 2, flags, 0, 1].map(int));
@@ -53,9 +53,8 @@ fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
         assert_eq!(show(0.), 0);
         assert_eq!(show(f64::NAN), crate::FAILED);
         motion_tests::slide(page, 1., 20.);
-        let requested = if flags == 0 { 0 } else { 4 };
-        assert_eq!(show(0.) & 4, requested);
-        assert_eq!(show(0.), requested);
+        assert_eq!([show(0.), show(0.)], [1, 0]);
+        assert!(painted_tracks(page).contains(&6));
         for (slot, now) in [1.5_f64, 2.1].into_iter().enumerate() {
             if flags == 0 {
                 assert_eq!(show(now), crate::FAILED);
@@ -65,12 +64,13 @@ fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
                 assert!(result < crate::FAILED);
                 reference.push((result, motion_tests::rect(page, "row")));
             } else {
-                assert_eq!(show(now), reference[slot].0 | if now < 2. { 4 } else { 0 });
+                assert_eq!(show(now), reference[slot].0);
                 assert_eq!(motion_tests::rect(page, "row"), reference[slot].1);
             }
             assert!(!host::DISPLAY_TICK.get());
         }
         assert_eq!(show(0.), 0);
+        assert!(!painted_tracks(page).contains(&6));
         assert!(crate::free(page));
         assert_eq!(show(3.), crate::FAILED);
         assert!(crate::free(display));
