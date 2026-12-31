@@ -273,10 +273,14 @@ public final class LoomApplicationPage: PageEvents {
 
     deinit { page?.cancellationEvents = requests; page?.close() }
 
+    #if os(macOS) && !LOOM_PORTABLE
+    private var settings: LoomApp.Environment { .init(direction: LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight, reducedMotion: LoomAccessibilityDisplay.reduceMotion()) }
+    #endif
+
     public func startSources() {
         (view?.runtime ?? page?.session)?.activateSources()
         #if os(macOS) && !LOOM_PORTABLE
-        (platformView as? LoomMacPageView)?.apply(.init(), context: nil)
+        (platformView as? LoomMacPageView)?.apply(settings, context: nil)
         #endif
     }
 
@@ -299,7 +303,7 @@ public final class LoomApplicationPage: PageEvents {
                 base = next
             }
             #if os(macOS) && !LOOM_PORTABLE
-            if let host = platformView as? LoomMacPageView { return host.apply(.init(), context: base) }
+            if let host = platformView as? LoomMacPageView { return host.apply(settings, context: base) }
             #endif
             if themeOnly { view.update(theme: context) }
             else { view.update(context: base); view.runtime.restoreDeferredFlush() }
