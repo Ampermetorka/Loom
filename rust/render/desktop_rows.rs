@@ -586,9 +586,24 @@ pub(super) fn rows(
             },
         };
         let width = width - inset;
-        let (end, ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow, rtl), width, flow, rtl)?;
+        let (mut end, mut ink) = fit_joined(cache, text, spans, face, &cs, start, wrapped(&cs, start, width, flow, rtl), width, flow, rtl)?;
         let is_last = rows.len() + 1 == limit && cut != Cut::Clip;
-        let rest = if is_last { held(&cs[start..], rtl) } else { 0. };
+        let mut visible = cs.len();
+        if drawn && is_last {
+            let shorter = cs.iter().rposition(|c| !c.whitespace()).map_or(0, |i| i + 1);
+            let trailing = &cs[shorter..];
+            if start < shorter && trailing.iter().any(|c| !c.blank()) && !trailing.iter().any(|c| c.hard()) {
+                visible = shorter;
+            }
+        }
+        if visible < cs.len() && end < cs.len() && !cs[start..visible].iter().any(|c| c.hard()) {
+            let fitted = wrapped(&cs[..visible], start, width, flow, rtl);
+            let (fitted, measured) = fit_joined(cache, text, spans, face, &cs[..visible], start, fitted, width, flow, rtl)?;
+            if fitted == visible {
+                (end, ink) = (cs.len(), measured);
+            }
+        }
+        let rest = if is_last { held(&cs[start..visible], rtl) } else { 0. };
         let is_cut = is_last && (end < cs.len() || !drawn && rest > width);
         let shows_rest = is_cut
             && match flow {
@@ -655,7 +670,7 @@ pub(super) fn rows(
             }
         }
         if row.cut.is_none() {
-            let line = &cs[start..shown];
+            let line = &cs[start..shown.min(visible)];
             let kept = if page && line.iter().all(|c| c.whitespace() || c.advance == 0.) { 0. } else { held(line, rtl) };
             let actual = if page && !shows_rest { ink.unwrap_or(kept) } else { kept };
             if page && !shows_rest && (actual < kept || cut == Cut::Balance && offered > width && kept > 0.) {
@@ -1588,6 +1603,47 @@ mod tests {
             rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
         }
         assert!(Rc::ptr_eq(&first, &clusters(&mut cache, text, &spans, false).unwrap()));
+    }
+
+    #[test]
+    fn a_last_line_whose_letters_fit_is_not_cut_for_the_held_spaces_after_them() {
+        crate::desktop::text::tests::install_bundled();
+        let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        for (visible, held) in [("one two", "   \u{a0} "), ("first\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   "), ("ab\r\n \t\u{2116}5", " \u{a0}  \u{3000}  \u{a0}   ")] {
+            let text = format!("{visible}{held}");
+            let mut cache = Paragraphs::default();
+            let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
+            let last = visible.rsplit('\n').next().unwrap();
+            let fits = cache.clusters(last, face, 0., true).unwrap().iter().map(|c| f64::from(c.advance)).sum::<f64>().max(28.) + 14.;
+            let limit = visible.split('\n').count();
+            for cut in [Cut::End, Cut::Middle, Cut::Start] {
+                for flow in [Flow::Page(None), Flow::Drawn] {
+                    let (lines, _, cut_width, narrowest, end) = rows(&mut cache, &text, &spans, face, fits, Inset::First(0.), limit, cut, flow).unwrap();
+                    assert_eq!((lines.len(), lines.last().unwrap().cut.map(|c| c.start), cut_width, end as usize), (limit, None, None, text.len()), "{visible:?}");
+                    assert!(narrowest <= fits);
+                }
+            }
+        }
+        let text = "ab\r\ncd \u{a0}  \u{3000}  \u{a0}   ";
+        let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
+        for cut in [Cut::Middle, Cut::Start] {
+            for flow in [Flow::Page(None), Flow::Drawn] {
+                let (lines, ..) = rows(&mut Paragraphs::default(), text, &spans, face, 60., Inset::First(0.), 1, cut, flow).unwrap();
+                assert_eq!((lines.len(), lines[0].cut.map(|c| c.start), lines[0].bytes.count as usize), (1, None, text.len()));
+            }
+        }
+    }
+
+    #[test]
+    fn blank_lines_after_the_last_line_still_cut_it() {
+        crate::desktop::text::tests::install_bundled();
+        let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        let text = "one\r\n \u{a0} ";
+        let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
+        for flow in [Flow::Page(None), Flow::Drawn] {
+            let (lines, _, _, _, end) = rows(&mut Paragraphs::default(), text, &spans, face, 200., Inset::First(0.), 1, Cut::End, flow).unwrap();
+            assert!(lines[0].cut.is_some() && (end as usize) < text.len(), "{end}");
+        }
     }
 
     #[test]
