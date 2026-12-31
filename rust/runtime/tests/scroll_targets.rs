@@ -472,4 +472,10 @@ fn centered_reveal_is_independent_of_the_presented_offset() {
     assert_eq!(center(200., 0., 0., 2000., 2., 5., 20.), 0.);
     assert!(center(200., 0., 0., 190., 2., 100., 20.).is_nan());
     assert_eq!(center(200., 0., 0., 220., 2., 100., 20.), 10.);
+    let plain = |row, height| center(600., 0., 0., 2000., 2., row, height);
+    assert_eq!([plain(1000., 41.), plain(1000., 700.)], [721., 1000.]);
+    let below = |row, height| center(600., 50., 0., 2050., 2., row, height);
+    assert_eq!([below(1050., 40.), below(60., 40.), below(2030., 20.)], [770., 50., 1450.]);
+    let between = |row| center(600., 50., 30., 2080., 1., row, 41.);
+    assert_eq!([between(1050.), between(2040.)], [786., 1480.]);
 }
