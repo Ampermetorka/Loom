@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{Record, Value, json, service};
+use loom_compiler::{Options, Record, Trust, Value, compile, json, libraries::Libraries, service};
 
 fn record(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Record(Record::from_pairs(fields.into_iter().map(|(key, value)| (key.into(), value))))
@@ -245,6 +245,33 @@ fn errors_in_imported_declarations_name_the_module_file() {
         let error = diagnostic_with(&source, "app", Some((module, Some("/modules/n.loom"))));
         let file = error.get("file").and_then(Value::as_str).unwrap_or("screen");
         assert_eq!(format!("{file}:{}", line(&error)), expected, "{module}\n{screen}");
+    }
+}
+
+#[test]
+fn a_control_bound_to_a_state_of_another_type_is_reported() {
+    let page = |view: &str| {
+        format!("component Row(on) {{ Toggle(isOn: on) }}\ncomponent Entry(value, kind = \"text\") {{ if kind == \"switch\" {{ Toggle(isOn: value) }} else {{ TextField(\"a\", text: value) }} }}\nstate count: int = 1\nstate level: double = 0.5\nstate name: string = \"a\"\nstate open: bool = false\nstate loose: value = 1\nstate plain = 1\nVStack {{\n    {view}\n}}")
+    };
+    for (view, expected, at) in [
+        ("Toggle(isOn: $count)", "expected bool, got int", 18),
+        ("Toggle($name)", "expected bool, got string", 12),
+        ("TextField(\"Age\", text: $count)", "expected string, got int", 28),
+        ("SearchField(\"Find\", text: $open)", "expected string, got bool", 31),
+        ("Slider(value: $name)", "expected number, got string", 19),
+    ] {
+        let error = diagnostic(&page(view));
+        assert_eq!((message(&error), line(&error), column(&error)), (expected, 10, at), "{view}");
+    }
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    for view in [
+        "Toggle(isOn: $open)", "Toggle($open)", "Toggle(isOn: $loose)", "Toggle(isOn: $plain)", "Row(on: $open)", "Entry(value: $name)", "Entry(value: $open, kind: \"switch\")",
+        "TextField(\"Name\", text: $name)", "TextField(\"Name\", text: $loose)", "Slider(value: $count)", "Slider(value: $level)",
+    ] {
+        assert!(compile(&page(view), &options).is_ok(), "{view}");
     }
 }
 
