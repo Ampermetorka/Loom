@@ -142,7 +142,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     var allowsHitTest: ((CGPoint) -> Bool)?
     override func hitTest(_ point: CGPoint) -> LoomPlatformView? { allowsHitTest?(convert(point, from: superview)) == false ? nil : super.hitTest(point) }
     override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    var firstMouse: ((LoomPlatformEvent?) -> Bool)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstMouse?(event) ?? true }
     var loomCallOrigin: AnyObject { self }
     func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [LoomApp.Value]) { page?.emit(name, args) }
     func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) { needsLayout = true }

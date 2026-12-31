@@ -222,6 +222,23 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testNamedTrackPlaysOnceOnEitherMount() throws {
+        let doc = try LoomCompiler.compile(#"Rect().frame(width: 10, height: 10).id("fade").keyframes(opacity: [1, 0], duration: 1)"#)
+        for direct in [false, true] {
+            let app = LoomApplicationPage(id: "motion", document: doc, context: .init(theme: .light, localize: { $0 }),
+                initialState: [:], frame: CGRect(x: 0, y: 0, width: 30, height: 30), trust: .app, mountsPlatformView: direct)
+            app.startSources()
+            app.platformView.updateNow()
+            XCTAssertEqual(app.view == nil, direct)
+            let target = CALayer()
+            XCTAssertFalse(app.platformView.playKeyframes(of: "absent", onto: target))
+            XCTAssertTrue(app.platformView.playKeyframes(of: "fade", onto: target))
+            XCTAssertFalse((target.animationKeys() ?? []).isEmpty)
+            XCTAssertTrue(app.view?.keyframeMirrors.isEmpty ?? true)
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testApplicationPicturesFollowTheSource() throws {
         let doc = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 30, height: 20) }"#)
         for direct in [true, false] {

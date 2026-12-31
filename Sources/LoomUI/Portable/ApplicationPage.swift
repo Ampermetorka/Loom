@@ -133,6 +133,7 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var sounds: LoomAudioAssetSource? { get set }
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
+    var firstMouse: ((LoomPlatformEvent?) -> Bool)? { get set }
     var allowsHitTest: ((CGPoint) -> Bool)? { get set }
     var windowAttachment: UInt64 { get }
     var hasTextInput: Bool { get }
