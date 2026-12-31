@@ -169,16 +169,6 @@ extension LoomHostLayout {
 }
 
 extension LoomRustSession {
-    func projectedLocals(_ list: Element) -> [[Value]]? {
-        var result: [[Value]] = []
-        for i in 0..<list.rowCount where !list.isLazyRowRealized(i) {
-            guard var reply = handle?.observe([.string("findRowTree"), .int(Int(list.node)), .int(i), .null, .int(2048)]),
-                  reply.value() != nil, let row = reply.readTree(document) else { return nil }
-            result.append(row.locals)
-        }
-        return result
-    }
-
     func headers(_ list: Element) throws -> (sticky: [Int]?, fixed: Bool) {
         let id = try XCTUnwrap(list.scrollInstance)
         var reply = try XCTUnwrap(handle?.observe([.string("stickyRows"), .int(Int(truncatingIfNeeded: id))]))
