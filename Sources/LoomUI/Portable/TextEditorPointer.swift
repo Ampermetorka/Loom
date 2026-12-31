@@ -98,7 +98,7 @@ extension LoomTextEditor {
         (anchor, head) = target.location < origin.location ? (end, start) : (start, end)
         applySelectionFilter(from: origin)
         verticalGoal = nil
-        closeUndoGroup()
+        breakUndoCoalescing()
         updateTypingAttributes()
         selectionDidChange()
     }

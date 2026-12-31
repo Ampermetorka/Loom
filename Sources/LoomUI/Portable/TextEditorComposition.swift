@@ -21,7 +21,7 @@ extension LoomTextEditor {
             return
         }
         if composition == nil {
-            closeUndoGroup()
+            breakUndoCoalescing()
             composition = Composition(text: attributedText, selection: selection, attributes: typingAttributes)
         } else if range != markedRange {
             composition?.singleRange = false
@@ -92,7 +92,7 @@ extension LoomTextEditor {
         }
         let committedState = editState
         if hasChanges {
-            closeUndoGroup()
+            breakUndoCoalescing()
             history.beginUndoGrouping()
             history.record(changed, replacing: removed, in: original.text, selection: original.selection)
             history.endUndoGrouping()
@@ -140,7 +140,7 @@ extension LoomTextEditor {
             pendingDrag = next.pending.location == NSNotFound ? nil : (pending.event, NSRange(next.pending), next.press)
         }
         guard ownedStorageEdits == 0 else { return }
-        closeUndoGroup()
+        breakUndoCoalescing()
         history.removeActions(of: self)
         (anchor, head) = (next.anchor, next.head)
         if let original = composition {

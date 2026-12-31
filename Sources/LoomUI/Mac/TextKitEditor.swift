@@ -280,7 +280,7 @@ final class EditorUndoManager: UndoManager, TextEditorHistory {
 
     private func apply(_ action: () -> Void) {
         guard editor?.allowsHistoryChanges?() != false else { return }
-        editor?.closeUndoGroup()
+        editor?.breakUndoCoalescing()
         let outermost = !applying
         applying = true
         action()

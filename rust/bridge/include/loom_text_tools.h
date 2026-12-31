@@ -227,7 +227,9 @@ typedef struct {
     uint64_t text;
     size_t bytes;
 } LoomHistoryState;
-bool loom_history_continues(uint8_t kind, uint8_t prior, intptr_t end, size_t start, size_t length, bool empty);
+typedef struct { size_t end; bool typing, deleting; } LoomEditRun;
+typedef struct { LoomEditRun run; bool begin, finish; } LoomEditStep;
+LoomEditStep loom_history_edit(LoomEditRun run, uint8_t kind, size_t start, size_t length, size_t inserted);
 LoomHistoryState loom_history_group(uint64_t id, size_t limit, bool begin);
 LoomHistoryState loom_history_add(uint64_t id, size_t limit, uint64_t owner, uint64_t action, LoomHistoryEdit edit,
                                   const char *_Nullable text, size_t bytes, const size_t *_Nonnull runs, size_t count);

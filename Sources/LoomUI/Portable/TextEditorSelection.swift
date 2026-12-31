@@ -43,7 +43,7 @@ extension LoomTextEditor {
         if user { applySelectionFilter(from: current) }
         verticalGoal = nil
         if user {
-            closeUndoGroup()
+            breakUndoCoalescing()
             updateTypingAttributes()
         }
         selectionDidChange()

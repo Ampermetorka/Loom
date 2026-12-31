@@ -51,6 +51,8 @@ final class TextEditorTests: XCTestCase {
         XCTAssertEqual(editor.validation("redo:").allowed, false)
         editor.send("deleteWordBackward:", "deleteWordBackward:")
         XCTAssertEqual(editor.string, "")
+        XCTAssertTrue(editor.send("undo:"))
+        XCTAssertEqual(editor.string, "one two!")
     }
 
     func testBackspaceErasesOneSignOfASyllableAndDeleteAllOfThem() {

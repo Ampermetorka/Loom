@@ -20,7 +20,7 @@ extension LoomTextEditor {
 
     func checkPendingText() {
         guard let range = textChecking.takePendingRange(isComposing: composition != nil) else { return }
-        checkText(in: range, skippingCaretWord: openGroup == .typing)
+        checkText(in: range, skippingCaretWord: openGroup?.typing == true)
     }
 
     func recheckSkippedWord() -> Bool {

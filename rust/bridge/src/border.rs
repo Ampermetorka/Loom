@@ -5547,10 +5547,11 @@ control_calls! {
 }
 
 use crate::editor_history::{self, State as HistoryState};
+use loom_runtime::controls::field::{EditRun, EditStep};
 
 control_calls! {
-    fn loom_history_continues(kind:u8,prior:u8,end:isize,start:usize,length:usize,empty:bool) -> bool = false,
-        editor_history::continues(kind,prior,end,start,length,empty);
+    fn loom_history_edit(run:EditRun,kind:u8,start:usize,length:usize,inserted:usize) -> EditStep = EditStep::default(),
+        editor_history::edit(run,kind,start,length,inserted);
     fn loom_history_group(id:u64,limit:usize,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(editor_history::opened(id,limit), |s| s.group(begin));
     fn loom_history_add(id:u64,limit:usize,owner:u64,action:u64,edit:editor_history::Edit,text:*const u8,bytes:usize,runs:*const usize,count:usize)
         -> HistoryState = HistoryState::default(), lend_optional(text, bytes, |text| lend_optional(runs, count, |runs| {

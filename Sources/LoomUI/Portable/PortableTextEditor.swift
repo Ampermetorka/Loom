@@ -99,12 +99,12 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     public var isApplyingHistory: Bool { (history as? TextEditorUndoStack)?.isApplying == true }
 
     public func registerUndo(_ action: @escaping () -> Void) {
-        if !isApplyingHistory { closeUndoGroup() }
+        if !isApplyingHistory { breakUndoCoalescing() }
         (history as? TextEditorUndoStack)?.register(action)
     }
 
     public func clearHistory() {
-        closeUndoGroup()
+        breakUndoCoalescing()
         history.removeAllActions()
     }
 

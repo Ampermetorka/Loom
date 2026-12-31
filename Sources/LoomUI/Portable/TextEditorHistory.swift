@@ -89,7 +89,7 @@ final class TextEditorUndoStack: TextEditorHistory {
 
     private func apply(undo: Bool) {
         guard editor?.allowsHistoryChanges?() != false, !isApplying else { return }
-        editor?.closeUndoGroup()
+        editor?.breakUndoCoalescing()
         while true {
             let step = loom_history_next(id, undo)
             update(step)

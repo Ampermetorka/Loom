@@ -77,8 +77,7 @@ public class LoomTextEditor: NSObject {
     var anchor = 0
     var head = 0
     var verticalGoal: CGPoint?
-    var openGroup: EditKind?
-    var lastEditLocation: Int?
+    var openGroup: LoomEditRun?
     var composition: Composition?
     var focused = false
     var isInKeyWindow = true {
@@ -131,7 +130,7 @@ public class LoomTextEditor: NSObject {
         blinkTimer?.invalidate()
         bounceTimer?.invalidate()
         history.removeActions(of: self)
-        closeUndoGroup()
+        breakUndoCoalescing()
         for stack in sharedHistories.live { stack.removeActions(of: self) }
     }
 
@@ -239,7 +238,7 @@ public class LoomTextEditor: NSObject {
             _ = edit(.other, replacing: NSRange(location: 0, length: length), with: text, checks: false)
             return
         }
-        closeUndoGroup()
+        breakUndoCoalescing()
         history.removeAllActions()
         mutateText { lines.setText(text) }
         setSelection(NSRange(location: length, length: 0), user: false)
@@ -342,7 +341,7 @@ public class LoomTextEditor: NSObject {
         case "undo:", "redo:":
             guard isEditable else { return false }
             unmark()
-            closeUndoGroup()
+            breakUndoCoalescing()
             let undoes = name == "undo:"
             guard undoes ? history.canUndo : history.canRedo else { return false }
             if undoes { history.undo() } else { history.redo() }
@@ -390,15 +389,15 @@ public class LoomTextEditor: NSObject {
     func edit(_ kind: EditKind, replacing range: NSRange, with text: NSAttributedString, checks: Bool) -> Bool {
         guard isEditable else { return false }
         if checks, let shouldChangeText, !shouldChangeText(range, text) { return false }
-        if !groupsEdits, !loom_history_continues(kind.rawValue, openGroup?.rawValue ?? 0, lastEditLocation ?? -1, range.location, range.length, text.length == 0) {
-            closeUndoGroup()
+        let step = groupsEdits ? nil : loom_history_edit(openGroup ?? .init(), kind.rawValue, range.location, range.length, text.length)
+        if step?.begin == true {
+            breakUndoCoalescing()
             history.beginUndoGrouping()
-            openGroup = kind
         }
+        openGroup = step?.run
         change(range, to: text)
-        lastEditLocation = range.location + text.length
         upstreamIndex = nil
-        if kind == .other, !groupsEdits { closeUndoGroup() }
+        if step?.finish == true { breakUndoCoalescing() }
         anchor = range.location + text.length
         head = anchor
         verticalGoal = nil
@@ -421,7 +420,6 @@ public class LoomTextEditor: NSObject {
     func applyHistory(range: NSRange, text: NSAttributedString, selection: NSRange) {
         change(range, to: text)
         openGroup = nil
-        lastEditLocation = nil
         anchor = selection.location
         head = NSMaxRange(selection)
         verticalGoal = nil
@@ -430,17 +428,14 @@ public class LoomTextEditor: NSObject {
         selectionDidChange()
     }
 
-    public func breakUndoCoalescing() { closeUndoGroup() }
-
-    func closeUndoGroup() {
-        let wasOpen = openGroup != nil
+    public func breakUndoCoalescing() {
+        guard openGroup != nil else { return }
         openGroup = nil
-        lastEditLocation = nil
-        if wasOpen, history.groupingLevel > 0 { history.endUndoGrouping() }
+        if history.groupingLevel > 0 { history.endUndoGrouping() }
     }
 
     func editAsOneStep(_ body: () -> Bool) -> Bool {
-        closeUndoGroup()
+        breakUndoCoalescing()
         history.beginUndoGrouping()
         groupsEdits = true
         let result = body()

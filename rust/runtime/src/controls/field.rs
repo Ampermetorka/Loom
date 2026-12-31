@@ -11,14 +11,36 @@ pub enum EditKind {
     Other,
 }
 
-impl EditKind {
-    pub fn continues(self, prior: Self, end: usize, range: Range<usize>) -> bool {
-        self == prior
-            && match self {
-                Self::Typing => range == (end..end),
-                Self::Deleting => range.start == end || range.end == end,
-                Self::Other => false,
-            }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditRun {
+    pub end: usize,
+    pub typing: bool,
+    pub deleting: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EditStep {
+    pub run: EditRun,
+    pub begin: bool,
+    pub finish: bool,
+}
+
+impl EditRun {
+    pub fn record(self, kind: EditKind, range: Range<usize>, end: usize) -> EditStep {
+        let continues = match kind {
+            EditKind::Typing => self.typing && range == (self.end..self.end),
+            EditKind::Deleting => self.deleting && (range.start == self.end || range.end == self.end),
+            EditKind::Other => false,
+        };
+        let finish = kind == EditKind::Other;
+        let run = if finish {
+            Self::default()
+        } else {
+            Self { end, typing: kind == EditKind::Typing, deleting: kind == EditKind::Deleting }
+        };
+        EditStep { run, begin: !continues, finish }
     }
 }
 
@@ -105,7 +127,7 @@ pub struct TextEdit {
     marked: Option<Range<usize>>,
     origin: Option<Snapshot>,
     group: Option<Snapshot>,
-    run: Option<(EditKind, usize)>,
+    run: EditRun,
     undo: VecDeque<Snapshot>,
     future: Vec<Snapshot>,
 }
@@ -130,7 +152,7 @@ impl TextEdit {
             marked: None,
             origin: None,
             group: None,
-            run: None,
+            run: EditRun::default(),
             undo: VecDeque::new(),
             future: Vec::new(),
         }
@@ -157,11 +179,11 @@ impl TextEdit {
     }
 
     pub fn is_typing(&self) -> bool {
-        self.run.is_some_and(|(kind, _)| kind == EditKind::Typing)
+        self.run.typing
     }
 
     pub fn is_deleting(&self) -> bool {
-        self.run.is_some_and(|(kind, _)| kind == EditKind::Deleting)
+        self.run.deleting
     }
 
     pub(crate) fn for_display(&self) -> Self {
@@ -253,7 +275,7 @@ impl TextEdit {
     }
 
     pub fn select(&mut self, anchor: usize, caret: usize) {
-        self.run = None;
+        self.run = EditRun::default();
         self.state.anchor = self.snapped(anchor);
         self.state.caret = self.snapped(caret);
     }
@@ -299,7 +321,7 @@ impl TextEdit {
     }
 
     fn commit(&mut self, old: Snapshot) {
-        self.run = None;
+        self.run = EditRun::default();
         self.future.clear();
         self.append_undo(old);
     }
@@ -308,11 +330,11 @@ impl TextEdit {
         if self.group.is_some() || self.state.text == old.text {
             return;
         }
-        let continues = self.run.is_some_and(|(prior, end)| kind.continues(prior, end, range));
-        if !continues {
+        let step = self.run.record(kind, range, self.caret());
+        if step.begin {
             self.commit(old);
         }
-        self.run = (kind != EditKind::Other).then_some((kind, self.caret()));
+        self.run = step.run;
     }
 
     fn finish(&mut self) {
@@ -832,7 +854,7 @@ impl TextEdit {
 
     fn restore(&mut self, snapshot: Snapshot) {
         self.state = snapshot;
-        self.run = None;
+        self.run = EditRun::default();
         self.marked = None;
         self.origin = None;
         self.source = None;
