@@ -183,6 +183,8 @@ fn standard_libraries() -> &'static loom_compiler::libraries::Libraries {
     STANDARD.get_or_init(loom_compiler::libraries::Libraries::standard)
 }
 
+pub(super) type Pictures = Box<dyn FnOnce(&Theme) -> loom_runtime::host::PictureSource>;
+
 #[derive(Default)]
 pub(super) struct Surface {
     pub scale: Option<f64>,
@@ -191,7 +193,7 @@ pub(super) struct Surface {
     pub suspend_sources: bool,
     pub runs_clocks: bool,
     pub record_app_actions: bool,
-    pub pictures: Option<loom_runtime::host::PictureSource>,
+    pub pictures: Option<Pictures>,
     pub is_window: bool,
 }
 
@@ -314,7 +316,6 @@ impl Screen<'_> {
         };
         let styles = project.and_then(|theme| theme.fonts.as_ref());
         host.set_text_styles(styles);
-        host.set_pictures(surface.pictures);
         let palette = surface.palette.or_else(|| Some(project?.palette()));
         let simulate_mocks = !surface.suspend_sources && (p.simulate_mocks || p.journal.is_some());
         let mut values = scenario.state.values().collect::<Vec<_>>();
@@ -457,6 +458,7 @@ impl Screen<'_> {
             } else {
                 Theme::standard(dark)
             };
+            host.set_pictures(surface.pictures.map(|open| open(&theme)));
             let mut screen = Screen {
                 sites: &p.sites,
                 functions: &p.functions,

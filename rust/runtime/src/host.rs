@@ -92,7 +92,32 @@ pub type TextStyles = std::collections::BTreeMap<String, (f64, String)>;
 pub enum NamedPicture {
     Waiting,
     File { path: std::path::PathBuf, scale: f64 },
-    Vector(std::rc::Rc<[u8]>),
+    Vector(std::rc::Rc<[u8]>, PictureLook),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PictureLook {
+    pub is_template: bool,
+    pub tint: Option<u32>,
+    pub plate: Option<PicturePlate>,
+    pub is_flipped: bool,
+    pub is_mirrored: bool,
+    pub zoom: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PicturePlate {
+    pub corner: PlateCorner,
+    pub color: u32,
+    pub inset: f64,
+    pub side: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlateCorner {
+    Square,
+    Round,
+    Circle,
 }
 
 pub type PictureSource = std::rc::Rc<dyn Fn(&str) -> Option<NamedPicture>>;

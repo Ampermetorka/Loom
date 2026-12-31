@@ -29,7 +29,6 @@ pub use command::{Request, command, run};
 pub(crate) use command::{command_with_fonts, is_survey};
 use loom_compiler::{Compiled, NodeKind, PropKey, libraries::Libraries};
 use loom_runtime::display::Ink;
-use loom_runtime::host::PictureSource;
 use loom_runtime::model::{Frame, SlotId};
 use loom_runtime::number::parse_double;
 pub use query::{command as query, tool as query_tool};
@@ -118,7 +117,7 @@ fn open<T>(
         let surface = Surface {
             scale: desktop.scale,
             palette,
-            pictures: desktop.pictures.clone(),
+            pictures: desktop.named.clone().map(|named| named.source()),
             is_window: true,
             ..Surface::default()
         };
@@ -693,7 +692,7 @@ pub(crate) struct Desktop<'a> {
     scale: Option<f64>,
     theme: Option<String>,
     is_themed: bool,
-    pictures: Option<PictureSource>,
+    named: Option<Rc<screen_check::Named>>,
     output: Option<PathBuf>,
     paint: Option<&'a shot::Paint<'a>>,
 }
@@ -727,13 +726,13 @@ impl<'a> Desktop<'a> {
             None
         };
         let get = |name| parsed.values.get(name).copied();
-        let named = screen_check::Named::beside(file, get("--media"), get("--icons"))?;
+        let named = Rc::new(screen_check::Named::beside(file, get("--media"), get("--icons"))?);
         Ok(Self {
             data: get("--data"),
             scale: scale(parsed)?,
             theme: screen_check::theme_file(file, get("--theme")),
             is_themed: true,
-            pictures: Some(Rc::new(move |name| named.find(name))),
+            named: Some(named),
             output,
             paint,
         })

@@ -294,3 +294,52 @@ VStack {
     assert_eq!([icon, photo, small_icon, small_photo], [40., 80., 20., 40.]);
     assert!(title > small_title * 1.8, "{title} {small_title}");
 }
+
+#[test]
+fn icons_of_a_folder_keep_their_colors_plate_turn_and_size() {
+    let folder = Folder::new("icon-looks");
+    fs::create_dir_all(folder.path("icons")).unwrap();
+    folder.write("icons/mark.svg", r##"<svg width="18" height="12" viewBox="0 0 18 12"><path d="M0 0H18V4H6V12H0Z" fill="currentColor"/><rect x="12" y="8" width="6" height="4" fill="#00aa44"/></svg>"##);
+    folder.write("icons/icons.json", r##"{
+        "plain": {"file": "mark.svg", "plate": "round:red:2", "tint": null, "note": 1},
+        "large": {"file": "mark.svg", "zoom": 1.5},
+        "square": {"file": "mark.svg", "plate": "square:#3478f6:3:24"},
+        "badge": {"file": "mark.svg", "plate": "circle:#ff9500:1:24", "tint": "#0000ff", "mirror": true, "flip": true},
+        "tinted": {"file": "mark.svg", "tint": "#ff0000", "mirror": true}
+    }"##);
+    let shot = |name: &str| {
+        let file = folder.write("screen.loom", &format!(r##"ZStack(alignment: .topLeading) {{ Image("{name}").color("#00aaff").id("icon") }}"##));
+        let picture = folder.path("shot.png");
+        let output = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg(file)
+            .args(["--drive", "--scale", "1", "--out", &picture])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
+        let page = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+        let icon = list(&page, "rows").iter().find(|row| row.as_record().unwrap().get("id") == Some(&Value::string("icon"))).unwrap();
+        let [x, y, width, height] = [0, 1, 2, 3].map(|i| list(icon, "frame")[i].as_double().unwrap());
+        let image = image::open(picture).unwrap().to_rgba8();
+        let at = move |column: f64, row: f64| image.get_pixel((x + column) as u32, (y + row) as u32).0;
+        ([width, height], at)
+    };
+    let (sky, green, none) = ([0, 170, 255, 255], [0, 170, 68, 255], [0; 4]);
+    let (red, blue, plate, orange) = ([255, 0, 0, 255], [0, 0, 255, 255], [52, 120, 246, 255], [255, 149, 0, 255]);
+    for (name, size, pixels) in [
+        ("plain", [18., 12.], [((1., 1.), sky), ((15., 10.), green), ((9., 9.), none)]),
+        ("large", [27., 18.], [((1., 1.), sky), ((22., 15.), green), ((13., 13.), none)]),
+        ("square", [24., 24.], [((4., 7.), sky), ((18., 16.), green), ((12., 12.), plate)]),
+        ("badge", [24., 24.], [((19., 16.), blue), ((5., 7.), blue), ((12., 12.), orange)]),
+        ("tinted", [18., 12.], [((16., 10.), red), ((2., 10.), red), ((9., 9.), none)]),
+        ("theme:mark:#ff0000", [18., 12.], [((1., 10.), red), ((15., 10.), red), ((9., 9.), none)]),
+    ] {
+        let (shown, at) = shot(name);
+        assert_eq!(shown, size, "{name}");
+        for ((column, row), color) in pixels {
+            assert_eq!(at(column, row), color, "{name} at {column}, {row}");
+        }
+    }
+    folder.write("icons/icons.json", r#"{"plain": {"file": "mark.svg", "tint": 5}}"#);
+    let output = Command::new(env!("CARGO_BIN_EXE_loom-tools")).arg(folder.path("screen.loom")).arg("--drive").output().unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("plain is not an icon"));
+}

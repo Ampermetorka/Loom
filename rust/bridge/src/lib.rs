@@ -255,9 +255,10 @@ mod tests {
 
 mod prelude_cache;
 mod picture;
-pub use picture::with_decoded_picture;
+pub use picture::{VectorPlacement, with_decoded_picture};
 
 mod picture_layer;
+pub use picture_layer::Rect as PictureRect;
 mod clock;
 pub use clock::{FiniteTrack, continue_window_track, window_track};
 mod scroll;

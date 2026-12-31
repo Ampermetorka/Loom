@@ -96,18 +96,18 @@ pub(crate) fn quote_slice(
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub(crate) struct VectorPlacement {
-    sx: f64,
-    sy: f64,
-    tx: f64,
-    ty: f64,
-    plate: crate::picture_layer::Rect,
-    radius: f64,
-    color: u32,
+pub struct VectorPlacement {
+    pub sx: f64,
+    pub sy: f64,
+    pub tx: f64,
+    pub ty: f64,
+    pub plate: crate::picture_layer::Rect,
+    pub radius: f64,
+    pub color: u32,
 }
 
 impl VectorPlacement {
-    pub(crate) fn vector(self, width: usize, height: usize, current: u32, tint: u64, source: &[u8]) -> Option<Vec<u8>> {
+    pub fn vector(self, width: usize, height: usize, current: u32, tint: u64, source: &[u8]) -> Option<Vec<u8>> {
         use loom_render::{
             Frame, geometry::Affine,
             list::{Surface, Trust},

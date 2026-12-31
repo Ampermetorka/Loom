@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Rect {
+pub struct Rect {
     pub x: f64,
     pub y: f64,
     pub width: f64,

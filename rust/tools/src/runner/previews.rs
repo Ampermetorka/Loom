@@ -15,7 +15,7 @@ use loom_code_editor::{
     sheet::SheetGrid,
 };
 use loom_render::picture_layer::PictureLayer;
-use loom_runtime::{host::PictureSource, model::Frame};
+use loom_runtime::model::Frame;
 use loom_strings::characters;
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -133,7 +133,7 @@ pub fn command_with_host(
             Some(background),
             Some(palette.clone()),
         );
-        shot.pictures = named.clone().map(|named| -> PictureSource { Rc::new(move |name| named.find(name)) });
+        shot.pictures = named.as_ref().map(|named| named.source());
         let raster = capture(shot)?;
         let tile = Tile::from_layer(&raster.pixels)?;
         remaining = remaining

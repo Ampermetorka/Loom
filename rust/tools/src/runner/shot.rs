@@ -597,7 +597,7 @@ pub struct HostedShot<'a> {
     background: Option<[f32; 4]>,
     palette: Option<Vec<(String, loom_runtime::display::Rgba)>>,
     rows: super::screen::RowWindow,
-    pub(super) pictures: Option<loom_runtime::host::PictureSource>,
+    pub(super) pictures: Option<super::screen::Pictures>,
 }
 
 pub struct PreviewRaster {
