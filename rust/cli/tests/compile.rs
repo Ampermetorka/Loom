@@ -131,6 +131,21 @@ fn a_page_is_compiled_with_an_exported_profile_or_with_its_parts() {
     assert_eq!(parts.code, Some(0), "{}", parts.stderr);
 }
 
+#[test]
+fn fmt_refuses_a_page_with_an_unclosed_string() {
+    let folder = Folder::new();
+    write(&folder, "open.loom", "VStack {\nText(\"\"\"\n  one\n      two\n}\n");
+    let refused = loomc(&folder, &["fmt", "open.loom"]);
+    assert_eq!(refused.code, Some(1));
+    assert_eq!(refused.stdout, "");
+    assert_eq!(refused.stderr, "open.loom: a string is not closed\n");
+
+    write(&folder, "closed.loom", "VStack {\nText(\"\"\"\n  one\n      two\n\"\"\")\n}\n");
+    let formatted = loomc(&folder, &["fmt", "closed.loom"]);
+    assert_eq!(formatted.code, Some(0), "{}", formatted.stderr);
+    assert_eq!(formatted.stdout, "VStack {\n    Text(\"\"\"\n  one\n      two\n\"\"\")\n}\n");
+}
+
 #[cfg(windows)]
 #[test]
 fn commands_read_and_write_on_a_share() {

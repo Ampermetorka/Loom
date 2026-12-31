@@ -1678,6 +1678,28 @@ fn outlines_and_formatting() {
     );
 }
 #[test]
+fn formatting_waits_until_every_string_is_closed() {
+    let options = r#"{"textDocument":{"uri":"untitled:a"},"options":{"tabSize":4,"insertSpaces":true}}"#;
+    let verse = "\"\"\"\n  one\n      two  \n\n\n   three\n";
+    let mut c = Client::new();
+    for source in [
+        format!("VStack {{\nText({verse}}}"),
+        format!("VStack {{\nText(\"a)\nText({verse}\"\"\")\n}}"),
+        "VStack {\nText(\"a \\(b)\nText(\"one\n   two\n\n\n three\")\n}".to_owned(),
+    ] {
+        c.open("untitled:a", &source);
+        let reply = c.ask("textDocument/formatting", options);
+        assert_eq!(reply.field("result").as_list().unwrap().len(), 0, "{source}");
+    }
+    c.open("untitled:a", &format!("VStack {{\nText(\"a\") #\nText({verse}\"\"\")\n}}"));
+    let reply = c.ask("textDocument/formatting", options);
+    assert_eq!(
+        reply.field("result").as_list().unwrap()[0].string("newText").unwrap(),
+        format!("VStack {{\n    Text(\"a\") #\n    Text({verse}\"\"\")\n}}")
+    );
+}
+
+#[test]
 fn a_module_changed_on_disk_is_read_when_a_document_is_saved() {
     let root = Folder::new(&[("parts.loom", "component Tile(a) { Text(a) }")]);
     let main = root.uri("main.loom");

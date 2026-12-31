@@ -618,14 +618,13 @@ impl Server {
                 } else {
                     " ".repeat(opts.integer("tabSize").unwrap_or(4).clamp(1, 16) as usize)
                 };
-                let (text, _) = formatter::format(doc.text.as_str(), &indent, 1);
-                if text == doc.text.as_str() {
-                    Value::list(vec![])
-                } else {
-                    array([object([
+                let source = doc.text.as_str();
+                match formatter::format_closed(source, &indent) {
+                    Some(text) if text != source => array([object([
                         ("newText", string(&text)),
                         ("range", range(&doc.text, 0, doc.text.units())),
-                    ])])
+                    ])]),
+                    _ => Value::list(vec![]),
                 }
             }
             _ => return Some(error(id, -32601, &format!("Unknown method {method}"))),

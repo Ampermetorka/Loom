@@ -34,6 +34,11 @@ impl Kind {
     }
 }
 
+pub fn format_closed(source: &str, indent: &str) -> Option<String> {
+    let (_, unclosed) = Lexer::new(source, 0, 1).tokens_without_invalid();
+    unclosed.is_none().then(|| format(source, indent, 1).0)
+}
+
 pub fn format(source: &str, indent: &str, tracked_line: usize) -> (String, usize) {
     let mut tokens = Vec::new();
     let ranges = Lexer::new(source, 0, 1).formatting_tokens(|offset, kind| tokens.push((offset, Kind::of(kind))));

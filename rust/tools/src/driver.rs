@@ -429,9 +429,9 @@ pub fn run_with_desktop(
         [cmd, args @ ..] if cmd == "check" => check_command::run(args),
         [cmd, args @ ..] if cmd == "docs" => command_result(args, crate::docs::run(args)),
         [cmd, path] if cmd == "fmt" => match fs::read_to_string(path).and_then(|source| {
-            io::stdout()
-                .lock()
-                .write_all(crate::formatter::format(&source, "    ", 1).0.as_bytes())
+            let text = crate::formatter::format_closed(&source, "    ")
+                .ok_or_else(|| io::Error::other("a string is not closed"))?;
+            io::stdout().lock().write_all(text.as_bytes())
         }) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
