@@ -1,4 +1,3 @@
-import CLoomBridge
 import CLoomHost
 import LoomCore
 import LoomGeometry
@@ -41,7 +40,7 @@ final class ScrollActions {
         let pending = requests
         requests.removeAll()
         screen.finishOpening()
-        for request in pending where request.submit(to: handle.id, queues: true).taken {
+        for request in pending where request.enqueue({ handle.enqueueScroll($0, kind: $1, anchor: $2, value: $3, animated: $4, duration: $5) }) {
             movingPage = page
             page.dirty = true
         }

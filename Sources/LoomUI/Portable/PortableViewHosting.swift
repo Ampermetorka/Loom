@@ -1,5 +1,4 @@
 #if LOOM_PORTABLE
-import CLoomBridge
 import Foundation
 import LoomApp; import LoomCore
 import LoomNavigation
@@ -115,9 +114,8 @@ extension LoomView: LoomPendingRevealHost {
     private var showsGlides: Bool { window != nil && !isHiddenOrHasHiddenAncestor && !LoomView.input.reducesMotion }
 
     func revealMinimally(id: String, edge: LoomRevealEdge, previous: String?) {
-        guard let session = runtime.pageSession, let page = session.handle else { return }
-        let name = Array(id.utf8), anchor = Array((previous ?? "").utf8)
-        guard loom_scroll_enqueue(page.id, name, name.count, edge == .top ? 5 : 6, anchor, anchor.count, 0, showsGlides, .nan, true).taken else { return }
+        guard let session = runtime.pageSession, let page = session.handle,
+              page.enqueueScroll(id, kind: edge == .top ? 5 : 6, anchor: previous ?? "", animated: showsGlides) else { return }
         session.dirty = true
         LoomHostMotion.requestFrame(in: window, reason: 77)
     }

@@ -438,7 +438,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
-    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen")))
+    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "scrollEnqueue" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen" | "physicsBudget")))
         && let Some(end) = page.motion_end()
         && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         && (live.surface.now..=end).contains(&time.as_secs_f64())
@@ -2715,6 +2715,64 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = page.named_instance(name)?;
             let layout = page.snapshot().ok()?.layout;
             w.byte(layout.holds_row(layout.element(at as usize)?).into())?;
+        }
+        [Input::Text("physicsBudget"), Input::Int(actions), Input::Bool(focused), Input::Bool(visible), ref rest @ ..] => {
+            use loom_runtime::display::physics_plans::{Budget, BudgetInput};
+            let limits = match *rest {
+                [] => None,
+                [bodies, joints, particles, containers, seconds, fps, milliseconds, slow_frames, steps, hz, moving, fixed, game_fps, game_hz, game_steps, cpu, over_seconds, idle, sprites, pixels, frames, Input::Bool(games)] => Some(Budget {
+                    bodies: integer(bodies)?,
+                    joints: integer(joints)?,
+                    particles: integer(particles)?,
+                    containers: integer(containers)?,
+                    seconds: number(seconds)?,
+                    fps: number(fps)?,
+                    milliseconds: number(milliseconds)?,
+                    slow_frames: integer(slow_frames)?,
+                    steps: integer(steps)?,
+                    hz: number(hz)?,
+                    moving: integer(moving)?,
+                    fixed: integer(fixed)?,
+                    game_fps: number(game_fps)?,
+                    game_hz: number(game_hz)?,
+                    game_steps: integer(game_steps)?,
+                    cpu: number(cpu)?,
+                    over_seconds: integer(over_seconds)?,
+                    idle: number(idle)?,
+                    sprites: integer(sprites)?,
+                    pixels: integer(pixels)?,
+                    frames: integer(frames)?,
+                    games,
+                }),
+                _ => return None,
+            };
+            page.set_physics_budget(limits, BudgetInput { actions: actions as u64, focused, visible });
+        }
+        [Input::Text("scrollEnqueue"), Input::Text(name), kind, Input::Text(anchor), value, Input::Bool(animated), duration, Input::Bool(queues)] => {
+            let kind: u8 = integer(kind)?;
+            let (amount, previous) = if matches!(kind, 5 | 6) {
+                let height = (!anchor.is_empty()).then(|| {
+                    let instance = page.named_instance(anchor)?;
+                    page.snapshot().ok()?.layout.reveal_location(instance, u32::MAX).map(|(frame, _)| frame.height)
+                }).flatten();
+                match height {
+                    Some(height) => (height, None),
+                    None => (0., (!anchor.is_empty()).then_some(anchor)),
+                }
+            } else { (number(value)?, None) };
+            let request = crate::scroll::request(name, kind, anchor, amount, animated, number(duration)?)?;
+            if queues {
+                page.request_scroll_after(request, previous);
+            } else {
+                let preview = page.scroll_moved_by(&request)?;
+                w.floats(&[preview.edge])?;
+                w.u32(preview.instance)?;
+                if let Some(to) = preview.destination {
+                    w.u64(page.snapshot().ok()?.session.instances().get(preview.instance as usize)?.identity.0)?;
+                    w.floats(&[to.offset])?;
+                    w.byte(to.sticks_to_bottom.into())?;
+                }
+            }
         }
         [Input::Text("scrollInstance"), name] => {
             let at = page.scroll_instance(match name {
@@ -6916,5 +6974,32 @@ fn reveal_and_scroll_queries_round_trip_through_observe() {
     assert_eq!(f64::from_le_bytes(in_feed[32..40].try_into().unwrap()), 120.);
     assert_eq!(query(id, &[Input::Text("revealLocation"), Input::Text(""), Input::Null]), None);
     assert_eq!(query(id, &[Input::Text("revealLocation"), Input::Text("missing"), Input::Null]), None);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn physics_budget_and_scroll_enqueue_round_trip_through_observe() {
+    let id = super::motion_tests::test_page(r#"ScrollView {
+        VStack(spacing: 0) {
+            Rect().frame(height: 120).id("first")
+            Rect().frame(height: 40).id("target")
+            Rect().frame(height: 600)
+        }.fillWidth()
+    }.id("feed").fillWidth().fillHeight()"#);
+    assert_eq!(query(id, &[Input::Text("physicsBudget"), Input::Int(1), Input::Bool(true), Input::Bool(true)]), Some(Vec::new()));
+    assert_eq!(query(id, &[
+        Input::Text("physicsBudget"), Input::Int(2), Input::Bool(true), Input::Bool(true),
+        Input::Int(300), Input::Int(100), Input::Int(300), Input::Int(4),
+        Input::Double(2.), Input::Double(60.), Input::Double(4.), Input::Int(8), Input::Int(4), Input::Double(120.),
+        Input::Int(64), Input::Int(256), Input::Double(60.), Input::Double(60.), Input::Int(2), Input::Double(40.),
+        Input::Int(3), Input::Double(60.), Input::Int(64), Input::Int(65_536), Input::Int(64), Input::Bool(true),
+    ]), Some(Vec::new()));
+    assert_eq!(query(id, &[Input::Text("physicsBudget"), Input::Int(2), Input::Bool(true), Input::Bool(true), Input::Int(1)]), None);
+    let preview = query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(2), Input::Text(""), Input::Double(80.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(false)]).unwrap();
+    assert_eq!(preview.len(), 29);
+    assert_eq!(f64::from_le_bytes(preview[20..28].try_into().unwrap()), 80.);
+    assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(2), Input::Text(""), Input::Double(80.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), Some(Vec::new()));
+    assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("target"), Input::Int(6), Input::Text("first"), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), Some(Vec::new()));
+    assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(99), Input::Text(""), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), None);
     assert!(crate::free(id));
 }

@@ -81,12 +81,11 @@ final class PendingRevealHostTests: XCTestCase {
         func revealMinimally(id: String, edge: LoomRevealEdge, previous: String?) {
             updateForMinimalReveal()
             guard let handle = runtime.pageSession?.handle else { return XCTFail("missing Rust page") }
-            let name = Array(id.utf8), anchor = Array((previous ?? "").utf8)
             func offset() -> CGFloat? {
                 (try? handle.use { loom_page_motion($0) }.bytes()).flatMap(LoomRustScroll.read)?.scrolls.first?.offset.y
             }
             let before = offset()
-            XCTAssertTrue(loom_scroll_enqueue(handle.id, name, name.count, edge == .top ? 5 : 6, anchor, anchor.count, 0, false, .nan, true).taken)
+            XCTAssertTrue(handle.enqueueScroll(id, kind: edge == .top ? 5 : 6, anchor: previous ?? "", animated: false))
             XCTAssertTrue(runtime.render([.double(200), .double(100), .double(0), .int(1), .double(1), .int(0), .null, .int(0)], []))
             guard let after = offset() else { return XCTFail("missing scroll") }
             log.append(after == before ? "in sight" : "scroll \(Int(after))")

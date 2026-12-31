@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public struct LoomTransform3D: Equatable, Sendable {
@@ -24,68 +23,63 @@ public struct LoomTransform3D: Equatable, Sendable {
     }
 
     public static let identity = LoomTransform3D()
-
     public var isIdentity: Bool { self == .identity }
 
     public init(affine m: LoomTransform) {
         self.init(m11: m.a, m12: m.b, m13: 0, m14: 0, m21: m.c, m22: m.d, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0, m41: m.tx, m42: m.ty, m43: 0, m44: 1)
     }
 
-    package var matrix: LoomTransformMatrix {
-        LoomTransformMatrix(elements: (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44))
-    }
-
-    private init(_ matrix: LoomTransformMatrix) {
-        let m = matrix.elements
-        self.init(m11: m.0, m12: m.1, m13: m.2, m14: m.3, m21: m.4, m22: m.5, m23: m.6, m24: m.7,
-                  m31: m.8, m32: m.9, m33: m.10, m34: m.11, m41: m.12, m42: m.13, m43: m.14, m44: m.15)
-    }
-
     public init(rotationAngle angle: CGFloat, x: CGFloat, y: CGFloat, z: CGFloat) {
-        self.init(loom_matrix_rotation(angle, x, y, z))
+        guard x.isFinite, y.isFinite, z.isFinite else { self.init(); return }
+        let scale = max(abs(x), max(abs(y), abs(z)))
+        guard scale != 0 else { self.init(); return }
+        let ux = x / scale, uy = y / scale, uz = z / scale, length = (ux * ux + uy * uy + uz * uz).squareRoot()
+        let nx = ux / length, ny = uy / length, nz = uz / length, s = sin(angle), c = cos(angle), r = 1 - c
+        self.init(m11: nx * nx * r + c, m12: nx * ny * r + nz * s, m13: nx * nz * r - ny * s, m14: 0,
+                  m21: nx * ny * r - nz * s, m22: ny * ny * r + c, m23: ny * nz * r + nx * s, m24: 0,
+                  m31: nx * nz * r + ny * s, m32: ny * nz * r - nx * s, m33: nz * nz * r + c, m34: 0,
+                  m41: 0, m42: 0, m43: 0, m44: 1)
     }
 
     public func interpolated(to b: LoomTransform3D, by k: CGFloat) -> LoomTransform3D {
-        Self(loom_matrix_mix(matrix, b.matrix, k))
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * k }
+        return LoomTransform3D(m11: mix(m11, b.m11), m12: mix(m12, b.m12), m13: mix(m13, b.m13), m14: mix(m14, b.m14),
+                               m21: mix(m21, b.m21), m22: mix(m22, b.m22), m23: mix(m23, b.m23), m24: mix(m24, b.m24),
+                               m31: mix(m31, b.m31), m32: mix(m32, b.m32), m33: mix(m33, b.m33), m34: mix(m34, b.m34),
+                               m41: mix(m41, b.m41), m42: mix(m42, b.m42), m43: mix(m43, b.m43), m44: mix(m44, b.m44))
     }
 
     public func concatenating(_ b: LoomTransform3D) -> LoomTransform3D {
-        Self(loom_matrix_concat(matrix, b.matrix))
+        func dot(_ a1: CGFloat, _ a2: CGFloat, _ a3: CGFloat, _ a4: CGFloat, _ b1: CGFloat, _ b2: CGFloat, _ b3: CGFloat, _ b4: CGFloat) -> CGFloat { a1 * b1 + a2 * b2 + a3 * b3 + a4 * b4 }
+        return LoomTransform3D(
+            m11: dot(m11, m12, m13, m14, b.m11, b.m21, b.m31, b.m41), m12: dot(m11, m12, m13, m14, b.m12, b.m22, b.m32, b.m42), m13: dot(m11, m12, m13, m14, b.m13, b.m23, b.m33, b.m43), m14: dot(m11, m12, m13, m14, b.m14, b.m24, b.m34, b.m44),
+            m21: dot(m21, m22, m23, m24, b.m11, b.m21, b.m31, b.m41), m22: dot(m21, m22, m23, m24, b.m12, b.m22, b.m32, b.m42), m23: dot(m21, m22, m23, m24, b.m13, b.m23, b.m33, b.m43), m24: dot(m21, m22, m23, m24, b.m14, b.m24, b.m34, b.m44),
+            m31: dot(m31, m32, m33, m34, b.m11, b.m21, b.m31, b.m41), m32: dot(m31, m32, m33, m34, b.m12, b.m22, b.m32, b.m42), m33: dot(m31, m32, m33, m34, b.m13, b.m23, b.m33, b.m43), m34: dot(m31, m32, m33, m34, b.m14, b.m24, b.m34, b.m44),
+            m41: dot(m41, m42, m43, m44, b.m11, b.m21, b.m31, b.m41), m42: dot(m41, m42, m43, m44, b.m12, b.m22, b.m32, b.m42), m43: dot(m41, m42, m43, m44, b.m13, b.m23, b.m33, b.m43), m44: dot(m41, m42, m43, m44, b.m14, b.m24, b.m34, b.m44))
     }
 
     public func translatedBy(x: CGFloat, y: CGFloat, z: CGFloat) -> LoomTransform3D {
-        Self(loom_matrix_translate(matrix, x, y, z))
+        LoomTransform3D(m11: m11, m12: m12, m13: m13, m14: m14, m21: m21, m22: m22, m23: m23, m24: m24, m31: m31, m32: m32, m33: m33, m34: m34,
+                        m41: m41 + (x * m11 + y * m21 + z * m31), m42: m42 + (x * m12 + y * m22 + z * m32), m43: m43 + (x * m13 + y * m23 + z * m33), m44: m44 + (x * m14 + y * m24 + z * m34))
     }
 
     public func scaledBy(x: CGFloat, y: CGFloat, z: CGFloat) -> LoomTransform3D {
-        Self(loom_matrix_scale(matrix, x, y, z))
+        LoomTransform3D(m11: m11 * x, m12: m12 * x, m13: m13 * x, m14: m14 * x, m21: m21 * y, m22: m22 * y, m23: m23 * y, m24: m24 * y,
+                        m31: m31 * z, m32: m32 * z, m33: m33 * z, m34: m34 * z, m41: m41, m42: m42, m43: m43, m44: m44)
     }
 
     public func rotatedBy(angle: CGFloat, x: CGFloat, y: CGFloat, z: CGFloat) -> LoomTransform3D {
-        Self(loom_matrix_rotate(matrix, angle, x, y, z))
+        LoomTransform3D(rotationAngle: angle, x: x, y: y, z: z).concatenating(self)
     }
 }
 
 #if !canImport(QuartzCore)
 public typealias CATransform3D = LoomTransform3D
-
 public let CATransform3DIdentity = LoomTransform3D.identity
-
 public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t.isIdentity }
-
 public func CATransform3DConcat(_ a: CATransform3D, _ b: CATransform3D) -> CATransform3D { a.concatenating(b) }
-
-public func CATransform3DTranslate(_ t: CATransform3D, _ tx: CGFloat, _ ty: CGFloat, _ tz: CGFloat) -> CATransform3D {
-    t.translatedBy(x: tx, y: ty, z: tz)
-}
-
-public func CATransform3DScale(_ t: CATransform3D, _ sx: CGFloat, _ sy: CGFloat, _ sz: CGFloat) -> CATransform3D {
-    t.scaledBy(x: sx, y: sy, z: sz)
-}
-
-public func CATransform3DRotate(_ t: CATransform3D, _ angle: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
-    t.rotatedBy(angle: angle, x: x, y: y, z: z)
-}
-
+public func CATransform3DTranslate(_ t: CATransform3D, _ tx: CGFloat, _ ty: CGFloat, _ tz: CGFloat) -> CATransform3D { t.translatedBy(x: tx, y: ty, z: tz) }
+public func CATransform3DScale(_ t: CATransform3D, _ sx: CGFloat, _ sy: CGFloat, _ sz: CGFloat) -> CATransform3D { t.scaledBy(x: sx, y: sy, z: sz) }
+public func CATransform3DRotate(_ t: CATransform3D, _ angle: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { t.rotatedBy(angle: angle, x: x, y: y, z: z) }
 public func CATransform3DMakeAffineTransform(_ m: CGAffineTransform) -> CATransform3D { LoomTransform3D(affine: m) }
 #endif

@@ -2470,19 +2470,9 @@ pub(crate) fn menu_rows(id: u64, entries: &[loom_runtime::controls::submenu::Ent
     guard.as_mut()?.page.menu_rows(entries, point, highlight).ok()
 }
 
-pub(crate) fn reveal_height(id: u64, name: &str) -> Option<f64> {
-    if name.is_empty() { return None; }
-    let handle = find::<PageHandle>(id)?;
-    let guard = handle.try_lock().ok()?;
-    let page = &guard.as_ref()?.page;
-    let instance = page.named_instance(name)?;
-    let (frame, _) = page.snapshot().ok()?.layout.reveal_location(instance, u32::MAX)?;
-    Some(frame.height)
-}
-
-#[repr(C)]
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScrollJump {
+pub(crate) struct ScrollJump {
     edge: f64,
     scroll: isize,
     identity: u64,
@@ -2491,12 +2481,14 @@ pub struct ScrollJump {
     taken: bool,
 }
 
+#[cfg(test)]
 impl Default for ScrollJump {
     fn default() -> Self {
         Self { edge: 0., scroll: -1, identity: u64::MAX, offset: 0., sticks_to_bottom: false, taken: false }
     }
 }
 
+#[cfg(test)]
 pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::ScrollRequest, previous: Option<&str>, queues: bool) -> Option<ScrollJump> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2853,16 +2845,6 @@ fn write_physics_event(out: &mut frame::Writer, name: &str, label: &str, fields:
         out.byte(4)?;
         out.floats(&[field])?;
     }
-    Some(())
-}
-
-pub(crate) fn physics_budget(
-    id: u64, limits: Option<loom_runtime::display::physics_plans::Budget>,
-    input: loom_runtime::display::physics_plans::BudgetInput,
-) -> Option<()> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    guard.as_mut()?.page.set_physics_budget(limits, input);
     Some(())
 }
 

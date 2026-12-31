@@ -1,6 +1,4 @@
-import CLoomBridge
 import Foundation
-import LoomBridge
 import LoomCore
 
 public struct LoomEffectBudget: Equatable {
@@ -37,15 +35,13 @@ public struct LoomEffectBudget: Equatable {
     package static let unoptimizedSlowdown: Double = 1
     #endif
 
-    package var physicsLimits: LoomPhysicsBudget {
+    package var physicsLimits: [Value] {
         let game = continuous ?? .plugin
-        return LoomPhysicsBudget(bodies: bodies, joints: joints, particles: particles, containers: containers,
-                                 seconds: runSeconds, fps: framesPerSecond, milliseconds: frameMilliseconds * Self.unoptimizedSlowdown,
-                                 slowFrames: slowFramesToStop, steps: stepsPerFrame, hz: stepHz,
-                                 moving: game.movingBodies, fixed: game.staticBodies, gameFPS: game.framesPerSecond,
-                                 gameHz: game.stepHz, gameSteps: game.stepsPerFrame, cpu: game.cpuMillisecondsPerSecond * Self.unoptimizedSlowdown,
-                                 overSeconds: game.overBudgetSecondsToPause, idle: game.idleSeconds,
-                                 sprites: game.sprites, pixels: game.spritePixels, frames: game.spriteFrames, games: continuous != nil)
+        return [.int(bodies), .int(joints), .int(particles), .int(containers), .double(runSeconds), .double(framesPerSecond),
+                .double(frameMilliseconds * Self.unoptimizedSlowdown), .int(slowFramesToStop), .int(stepsPerFrame), .double(stepHz),
+                .int(game.movingBodies), .int(game.staticBodies), .double(game.framesPerSecond), .double(game.stepHz), .int(game.stepsPerFrame),
+                .double(game.cpuMillisecondsPerSecond * Self.unoptimizedSlowdown), .int(game.overBudgetSecondsToPause), .double(game.idleSeconds),
+                .int(game.sprites), .int(game.spritePixels), .int(game.spriteFrames), .bool(continuous != nil)]
     }
 }
 
@@ -99,8 +95,6 @@ public struct LoomUserActionGate: Equatable {
 extension LoomRustSession {
     @discardableResult
     package func setPhysicsBudget(_ budget: LoomEffectBudget?, focused: Bool, visible: Bool) -> Bool {
-        guard let handle else { return false }
-        let input = LoomPhysicsBudgetInput(actions: userActions, focused: focused, visible: visible)
-        return handle.use { loom_page_physics_budget($0, budget != nil, budget?.physicsLimits ?? .init(), input) }
+        handle?.observe([.string("physicsBudget"), .int(Int(truncatingIfNeeded: userActions)), .bool(focused), .bool(visible)] + (budget?.physicsLimits ?? [])) != nil
     }
 }

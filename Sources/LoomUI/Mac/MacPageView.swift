@@ -512,8 +512,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             guard let self, page?.closed == false else { return }
             updateNow()
             guard let handle = session.handle else { return }
-            let name = Array(id.utf8), anchor = Array((previous ?? "").utf8)
-            if loom_scroll_enqueue(handle.id, name, name.count, edge == .top ? 5 : 6, anchor, anchor.count, 0, !reducedMotion, .nan, true).taken { present() }
+            if handle.enqueueScroll(id, kind: edge == .top ? 5 : 6, anchor: previous ?? "", animated: !reducedMotion) { present() }
         }
     }
 
@@ -542,9 +541,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     package func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
-        guard !id.isEmpty, page?.closed == false, let handle = session.handle else { return false }
-        let name = Array(id.utf8)
-        guard loom_scroll_enqueue(handle.id, name, name.count, 4, [], 0, text.scale, animated && !reducedMotion, .nan, true).taken else { return false }
+        guard !id.isEmpty, page?.closed == false, let handle = session.handle,
+              handle.enqueueScroll(id, kind: 4, value: text.scale, animated: animated && !reducedMotion) else { return false }
         present()
         guard session.handle === handle, let frame = pageRect(id: id, skipHidden: true) else { return false }
         if flash { _ = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(text.theme), delay: 0, in: content) }

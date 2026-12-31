@@ -1173,12 +1173,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
     func enqueue(_ request: LoomScrollRequest) -> Bool { request.enqueue(jump) }
     private func jump(_ id: String, _ kind: UInt8, _ anchor: String, _ value: CGFloat, _ animated: Bool, _ duration: Double) -> Bool {
-        let id = Array(id.utf8), anchor = Array(anchor.utf8), moving = isLive ? view.layerScroll?.moving : nil
+        let moving = isLive ? view.layerScroll?.moving : nil
         if moving != nil { flushPendingSync() }
         guard isLive, let page else { return false }
-        func ask(queues: Bool) -> LoomScrollJump { loom_scroll_enqueue(page.id, id, id.count, kind, anchor, anchor.count, value, animated, duration, queues) }
-        if let e = moving, case let jump = ask(queues: false), places.contains(where: { $0.element === e && $0.instance == jump.scroll }) { view.layerScroll?.yield(e, toEdge: jump.edge) }
-        guard ask(queues: true).taken else { return false }
+        if let e = moving, let jump = page.previewScroll(id, kind: kind, anchor: anchor, value: value, animated: animated, duration: duration), places.contains(where: { $0.element === e && $0.instance == jump.scroll }) { view.layerScroll?.yield(e, toEdge: jump.edge) }
+        guard page.enqueueScroll(id, kind: kind, anchor: anchor, value: value, animated: animated, duration: duration) else { return false }
         scrollingToRow = true; return true
     }
     private func readMotion() -> [LoomRustScroll]? {

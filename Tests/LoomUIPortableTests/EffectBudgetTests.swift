@@ -1,3 +1,4 @@
+import LoomCore
 import XCTest
 @testable import LoomUI
 
@@ -10,13 +11,13 @@ final class EffectBudgetTests: XCTestCase {
     }
 
     func testThePageGetsEveryLimitOfASurface() {
-        let effect = LoomEffectBudget.plugin.physicsLimits, game = LoomEffectBudget.pluginGame.physicsLimits
-        XCTAssertEqual([effect.bodies, effect.joints, effect.particles, effect.containers, effect.slowFrames, effect.steps], [300, 100, 300, 4, 8, 4])
-        XCTAssertEqual([effect.seconds, effect.fps, effect.hz, effect.milliseconds], [2, 60, 120, 4 * LoomEffectBudget.unoptimizedSlowdown])
-        XCTAssertEqual([game.bodies, game.moving, game.fixed, game.gameSteps, game.overSeconds, game.sprites, game.pixels, game.frames], [320, 64, 256, 2, 3, 64, 65_536, 64])
-        XCTAssertEqual([game.gameFPS, game.gameHz, game.idle, game.cpu], [60, 60, 60, 40 * LoomEffectBudget.unoptimizedSlowdown])
-        XCTAssertFalse(effect.games)
-        XCTAssertTrue(game.games)
+        let slow = LoomEffectBudget.unoptimizedSlowdown
+        XCTAssertEqual(LoomEffectBudget.plugin.physicsLimits,
+                       [.int(300), .int(100), .int(300), .int(4), .double(2), .double(60), .double(4 * slow), .int(8), .int(4), .double(120),
+                        .int(64), .int(256), .double(60), .double(60), .int(2), .double(40 * slow), .int(3), .double(60), .int(64), .int(65_536), .int(64), .bool(false)])
+        XCTAssertEqual(LoomEffectBudget.pluginGame.physicsLimits,
+                       [.int(320), .int(100), .int(300), .int(4), .double(2), .double(60), .double(4 * slow), .int(8), .int(4), .double(120),
+                        .int(64), .int(256), .double(60), .double(60), .int(2), .double(40 * slow), .int(3), .double(60), .int(64), .int(65_536), .int(64), .bool(true)])
     }
 
     func testUserActionGateCreditsAndRefresh() {
