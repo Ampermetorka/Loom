@@ -443,8 +443,8 @@ impl Page<'_> {
     }
 
     pub fn takes_row_press(&mut self, point: Point, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
-        if self.has_row_moves() && !self.layout.follows(&self.session) {
-            self.catch_up(surface, host)?;
+        if self.has_row_moves() {
+            self.follow_session(surface, host)?;
         }
         self.row_keeps_focus(point)
     }

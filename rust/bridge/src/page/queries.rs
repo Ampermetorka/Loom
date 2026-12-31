@@ -434,6 +434,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         out.u32(at)?;
         return Some(out.0);
     }
+    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
+        live.page.follow_session(live.surface, &mut live.metrics).ok()?;
+    }
     let page = &mut live.page;
     if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "measure" | "measureHost" | "offscreen")))
         && let Some(end) = page.motion_end()
@@ -4875,6 +4878,41 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
         let rect = anchor_the_app_asks_for(r#"component Button(id) { Rect().frame(width: 36, height: 36).id(id) }
             VStack { Button(id: "header-more") }"#, "header-more", None);
         assert_eq!(rect.map(|r| [r[2], r[3]]), Some([36., 36.]));
+    }
+
+    #[test]
+    fn a_click_between_a_change_and_the_next_frame_finds_the_rows_that_are_left() {
+        use loom_runtime::{model::SlotId, session::Event};
+        let id = test_page(r#"state rows = [1, 2, 3]
+            VStack(alignment: .leading, spacing: 0) {
+                for r in rows key r { Rect().frame(width: 40, height: 20).tapOnPress().id("row{r}") }
+                Rect().frame(width: 40, height: 20).tapOnPress().id("tail")
+                Spacer()
+            }.fillWidth().fillHeight()"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let perform = |events: &[Event<'static>]| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            super::super::perform(live, surface, events, &[], super::super::Output::Advance).unwrap();
+        };
+        let names = |y| {
+            let reply = query(id, &[Input::Text("hitIDs"), Input::Double(10.), Input::Double(y)]).unwrap();
+            let mut left = reply.as_slice();
+            let mut names = Vec::new();
+            while let Some((length, rest)) = left.split_first_chunk::<4>() {
+                let (name, rest) = rest.split_at(u32::from_le_bytes(*length) as usize);
+                names.push(String::from_utf8(name.to_vec()).unwrap());
+                left = rest;
+            }
+            names
+        };
+        perform(&[]);
+        assert_eq!(names(70.), ["tail"]);
+        handle.lock().unwrap().as_mut().unwrap().page.with_session(|s| s.step(&[Event::Set(SlotId(0), Input::List(&[]))])).unwrap();
+        assert!(names(70.).is_empty());
+        assert_eq!(names(10.), ["tail"]);
+        assert!(crate::free(id));
     }
 
     #[test]

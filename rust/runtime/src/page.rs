@@ -2068,6 +2068,11 @@ impl<'doc> Page<'doc> {
         self.snapshot()
     }
 
+    pub fn follow_session(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        if self.layout.follows(&self.session) { return Ok(()) }
+        self.catch_up(surface, host)
+    }
+
     fn catch_up(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         self.step_events(&[], &[], surface, host, false, false)?;
         self.look_again(surface, host)
