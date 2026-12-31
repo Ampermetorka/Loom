@@ -38,12 +38,7 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertEqual(TextRollModel.sampleCount(duration: .nan), 2)
     }
 
-    func testScrollFlightAndVariableBlurClampExtremeValues() {
-        let track = LoomScrollFlightTiming.pinTrack(from: 10, begin: 0, end: 1e20) { _ in 0.5 }
-        XCTAssertEqual(track.times.count, 12_001)
-        let nanTrack = LoomScrollFlightTiming.pinTrack(from: 10, begin: 0, end: .infinity) { _ in 0.5 }
-        XCTAssertEqual(nanTrack.times.count, 2)
-
+    func testVariableBlurClampsExtremeValues() {
         let dims = LoomVariableBlurPlan.pixelDimensions(maskHeight: 1e20, scale: 2)
         XCTAssertEqual(dims.width, 2)
         XCTAssertEqual(dims.height, 16384)

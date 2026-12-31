@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomCoreAnimation
@@ -23,8 +24,11 @@ extension LoomRowPins {
         guard let content = page?.jumpLayer(scroll), let animation = content.animation(forKey: key) else { return nil }
         let end = animation.beginTime + animation.duration
         return LoomRowMotion.verticalFlight(on: content, key: key) { from, begin, progress in
-            let track = LoomScrollFlightTiming.pinTrack(from: from, begin: begin, end: end, progress: progress)
-            return LoomGlidePath(times: track.times, offsets: track.offsets, content: content)
+            let span = end - begin
+            let steps = loom_pin_steps(span)
+            let times = (0...steps).map { loom_pin_time(begin, span, $0, steps) }
+            let offsets = times.map { CGFloat(loom_pin_offset(from, progress($0 - begin))) }
+            return LoomGlidePath(times: times, offsets: offsets, content: content)
         }
     }
 
@@ -123,9 +127,9 @@ extension ScrollLayer {
             a = CABasicAnimation(keyPath: "position")
             a.timingFunction = LoomCurve.timingFunction(timing)
         } else {
-            let params = LoomScrollFlightTiming.criticalSpring(duration: duration)
-            let spring = CASpringAnimation("position", mass: params.mass, stiffness: params.stiffness, damping: params.damping, seconds: duration)
-            spring.initialVelocity = params.initialVelocity
+            let parameters = loom_scroll_spring(duration)
+            let spring = CASpringAnimation("position", mass: 1, stiffness: parameters.x, damping: parameters.y, seconds: duration)
+            spring.initialVelocity = 0
             a = spring
         }
         (a.fromValue, a.toValue) = (NSValue(point: CGPoint(x: 0, y: displacement)), NSValue(point: .zero))
