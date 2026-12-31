@@ -4330,52 +4330,25 @@ control_calls! {
         lend(input,len,|data|data.map_or(crate::page::document::tables::INVALID,|d|crate::page::document::tables::prefix(d,limits)));
     fn loom_document_validate(input:*const u8,len:usize,limits:loom_runtime::binary::ReadLimits,vectors:LoomVectorLimits,names:bool) -> crate::page::document::tables::Read = crate::page::document::tables::INVALID,
         lend(input,len,|data|data.map_or(crate::page::document::tables::INVALID,|d|crate::page::document::tables::validate(d,limits,vectors,names)));
-    fn loom_handler_arguments(parameters:usize,supplied:usize) -> crate::page::document::Arguments = crate::page::document::arguments(0,0), crate::page::document::arguments(parameters,supplied);
-    fn loom_document_async(exclusive:bool,actions:u32) -> bool = true, crate::page::document::asynchronous(exclusive,actions);
     fn loom_binary_version(requested:u16,uses:crate::page::document::Uses,asynchronous:bool,shapes:bool,vectors:bool) -> u16 = requested, crate::page::document::version(requested,uses,asynchronous,shapes,vectors);
-    fn loom_host_blur_limit(trust:u8) -> f64 = 0.0, crate::page::library::blur_limit(trust);
     fn loom_host_reason(code:u8) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::library::sensitive_reason(code);
-    fn loom_host_allows(trust:u8,access:u8) -> bool = false, crate::page::library::allows(trust,access);
-    fn loom_host_restricted(access:u8) -> bool = true, crate::page::library::restricted(access);
     fn loom_host_grants(kind:u8,access:u8,sensitive:bool) -> u64 = u64::MAX, crate::page::library::grants(kind,access,sensitive);
-    fn loom_shape_policy() -> crate::page::merge::ShapePolicy = Default::default(), crate::page::merge::shape_policy();
-    fn loom_shape_plan(count:usize,size:usize,next:u32) -> crate::page::merge::ShapePlan = Default::default(), crate::page::merge::shape_plan(count,size,next);
-    fn loom_shape_recent(count:usize) -> usize = 0, crate::page::merge::recent_slot(count);
-    fn loom_shape_pair_slot(occupied:usize,id:u32) -> usize = 0, crate::page::merge::pair_slot(occupied,id);
     fn loom_list_merge(matched:*mut isize,count:usize,removed:*mut isize,old:usize,places:*mut isize,length:usize) -> usize = 0, {
         if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
     };
-    fn loom_color_short(mode:u64,head:u64,tail:u64,len:usize) -> u64 = u64::MAX, crate::page::color::short(mode,head,tail,len);
     fn loom_color_hex(value:u32) -> crate::page::color::Hex = Default::default(), crate::page::color::hex(value);
     fn loom_style_features(input:*const u8,len:usize) -> u16 = 0, lend(input,len,|b| b.map_or(0,crate::page::style::features));
     fn loom_style_feature_names(id:u16) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::style::feature_names(id);
-    fn loom_style_inherited(font:crate::page::style::Font) -> crate::page::style::Inherited = Default::default(), crate::page::style::inherited(font);
-    fn loom_style_line_height(value:f64,points:bool,positive:bool) -> u16 = 0, crate::page::style::line_height(value,points,positive);
-    fn loom_style_read_height(bits:u16,points:bool) -> f64 = f64::NAN, crate::page::style::read_height(bits,points);
     fn loom_color_pack(c:crate::page::color::Components) -> u32 = 0, loom_runtime::environment::pack_components(c.0);
     fn loom_style_edges(id:u16,n:f64,sides:crate::page::style::Edges) -> crate::page::style::Edges = Default::default(), crate::page::style::edges(id,n,sides);
-    fn loom_style_count(id:u16,n:isize,present:bool) -> isize = 0, crate::page::style::count(id,present.then_some(n));
-    fn loom_style_crossfade(seconds:f64,present:bool,boolean:bool) -> f64 = 0., crate::page::style::crossfade(seconds,present,boolean);
-    fn loom_style_markdown(enabled:bool,links:bool,custom:bool) -> u8 = 0, crate::page::style::markdown(enabled,links,custom);
     fn loom_style_scalar(id:u16,n:f64) -> f64 = f64::NAN, crate::page::style::scalar(id,n);
     fn loom_style_choice(id:u16,text:*const u8,len:usize) -> u8 = 0, code_text(text,len,0,|s|crate::page::style::choice(id,s));
-    fn loom_style_short_choice(id:u16,head:u64,tail:u64,len:usize) -> u8 = 0, crate::page::style::short_text(head,tail,len,|name|crate::page::style::choice(id,name));
-    fn loom_style_invalidate(subtree:bool,root:bool) -> crate::page::style::Invalidation = crate::page::style::invalidate(true,true), crate::page::style::invalidate(subtree,root);
-    fn loom_style_place_child(kind:u8,hidden:bool) -> u8 = 0, crate::page::style::place_child(kind,hidden);
-    fn loom_style_scrolls(kind:u8,pager:bool,disabled:bool,width:f64,height:f64,content_width:f64,content_height:f64) -> bool = false, crate::page::style::scrolls(kind,pager,disabled,width,height,content_width,content_height);
-    fn loom_style_page_index(value:f64,count:usize) -> usize = 0, loom_runtime::layout::tree::Tree::page_index(value,count);
     fn loom_style_order_rows(indices:*const i64,count:usize,order:*mut usize) -> bool = false, {
         if overlaps(indices,count,order,count) { return false; }
         lend(indices,count,|data|lend_written(order,count,|out|Some(crate::page::style::order_rows(data?,out?)))).unwrap_or(false)
     };
-    fn loom_style_rtl_align(value:u8,natural:bool) -> u8 = value, crate::page::style::rtl_align(value,natural);
-    fn loom_style_toggle(key:u16,missing:bool,enabled:bool) -> bool = false, crate::page::style::toggle(key,missing,enabled);
-    fn loom_style_layers(enabled:bool,in_scroll:bool) -> u8 = 0, crate::page::style::layers(enabled,in_scroll);
-    fn loom_style_radius(numeric:bool,value:f64,missing:bool,truth:bool) -> f64 = -1.0, crate::page::style::radius(numeric,value,missing,truth);
     fn loom_style_extent(text:*const u8,len:usize) -> crate::page::style::Extent = Default::default(), code_text(text,len,Default::default(),crate::page::style::extent);
-    fn loom_style_short_extent(head:u64,tail:u64,len:usize) -> crate::page::style::Extent = Default::default(), crate::page::style::short_text(head,tail,len,crate::page::style::extent);
-    fn loom_style_coordinate(value:f64,length:bool) -> f64 = f64::NAN, crate::page::style::coordinate(value,length);
     fn loom_style_drop_kinds(input:*const u8,len:usize) -> u8 = 7, lend(input,len,|b| b.map_or(7,crate::page::style::drop_kinds));
     fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, code_text(name,len,u8::MAX,crate::page::style::node);
     fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, code_text(name,len,u16::MAX,crate::page::style::property);
