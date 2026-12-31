@@ -389,6 +389,20 @@ fn an_icon_that_joins_or_leaves_a_title_fades_and_grows() {
 }
 
 #[test]
+fn a_fractional_pill_is_as_visible_on_open_as_after_a_swipe() {
+    for rtl in [false, true] {
+        let open = |place| show_in(&format!(r#"state place = {place}
+            ZStack {{ Segments(titles: ["Friends", "Archive"], selected: 0, position: place).frame(width: 100) }}"#), rtl);
+        let first = open("0.75");
+        let mut swiped = open("0.0");
+        swiped.set("place", Input::Double(0.75));
+        assert_eq!(swiped.pill_at(1.), 0.75);
+        assert!(swiped.moved() > 0.);
+        assert_eq!(first.moved(), swiped.moved());
+    }
+}
+
+#[test]
 fn the_pill_follows_a_fractional_position_and_slides_to_a_new_selection() {
     let source = format!("state tab = 0\nstate place = 0.0\nZStack {{ Segments(titles: {THREE}, selected: tab, position: place) }}");
     let mut screen = show(&source);

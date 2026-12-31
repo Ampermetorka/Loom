@@ -503,7 +503,7 @@ impl Segments {
             && let Some(i) = self.choice.index
             && i < self.layout.count()
         {
-            self.reveal(i as f64);
+            self.reveal(self.position.unwrap_or(i as f64));
         }
         self.viewport = self.layout.style.size.x;
         let max = self.layout.maximum;
