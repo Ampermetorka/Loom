@@ -38,6 +38,7 @@ impl Projection {
         let mut shared = Map::default();
         let mut compared = Map::default();
         let mut remaining = 8 * BUDGET;
+        let mut inherited = vec![None; instances.len()];
         for (at, item) in instances.iter().enumerate() {
             if item.locals.count == 0 {
                 continue;
@@ -77,7 +78,8 @@ impl Projection {
             if let Some(mut carried) = carried {
                 next.bytes.put(carried.next()?)?;
             } else {
-                host::append_inspected(session, at as u32, &mut next.bytes.0)?;
+                let above = item.parent.and_then(|parent| inherited[parent as usize]);
+                inherited[at] = Some(host::append_inspected_below(session, at as u32, above, &mut next.bytes)?);
             }
             next.fields.push(start..next.bytes.0.len() as u32);
             if next.bytes.0.len() + next.fields.len() * 8 + next.items.len() * 32 > BUDGET {

@@ -877,10 +877,70 @@ impl HostedMotion {
 }
 
 /// `Target` is an element with the actions and slots that a host connects to it.
-enum Rows { Element, Target(Option<f64>), Press, Counter, Inspection }
+enum Rows { Element, Target(Option<f64>), Press, Counter, Inspection { alone: bool } }
+
+const LEVELS: u32 = 512;
 
 pub(super) fn append_inspected(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, None, false, Rows::Inspection, bytes)
+    append_rows(page, instance, None, None, false, Rows::Inspection { alone: false }, bytes)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Above {
+    start: u32,
+    end: u32,
+    levels: u32,
+}
+
+pub(super) fn append_inspected_below(
+    page: &Session<'_>,
+    instance: u32,
+    parent: Option<Above>,
+    w: &mut Writer,
+) -> Option<Above> {
+    append_rows(page, instance, None, None, false, Rows::Inspection { alone: true }, &mut w.0)?;
+    let start = w.0.len() as u32;
+    let mut levels = 0;
+    let mut next = page.instances().get(instance as usize)?.parent;
+    while let Some(at) = next {
+        let item = page.instances().get(at as usize)?;
+        append_passed_down(page, item, false, w)?;
+        levels += 1;
+        next = item.parent;
+        if let Some(above) = parent {
+            w.0.extend_from_within(above.start as usize..above.end as usize);
+            levels += above.levels;
+            next = None;
+        }
+    }
+    (levels < LEVELS).then_some(Above { start, end: w.0.len() as u32, levels })
+}
+
+#[cfg(test)]
+thread_local! { pub(super) static LEVELS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[inline]
+fn append_passed_down(page: &Session<'_>, item: &loom_runtime::session::Instance, presses: bool, w: &mut Writer) -> Option<()> {
+    #[cfg(test)]
+    LEVELS_READ.set(LEVELS_READ.get() + 1);
+    let mut count = 0u32;
+    let mut count_pos = 0usize;
+    for p in item.properties.slice(page.properties())? {
+        if p.action.is_none() && (is_inherited(p.key) || presses && p.key == 48) {
+            if count == 0 {
+                w.byte(item.kind)?;
+                count_pos = w.0.len();
+                w.u32(0)?;
+            }
+            count = count.checked_add(1)?;
+            w.put(&p.key.to_le_bytes())?;
+            w.value(page.values(), p.value, 0)?;
+        }
+    }
+    if count > 0 {
+        w.0[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
+    }
+    Some(())
 }
 
 fn append_rows(
@@ -903,7 +963,7 @@ fn append_rows(
         let mut depth = 0;
         while let Some(at) = next {
             depth += 1;
-            if depth > 512 {
+            if depth > LEVELS {
                 return None;
             }
             let item = page.instances().get(at as usize)?;
@@ -911,12 +971,11 @@ fn append_rows(
             let is_drawn_still = matches!(Kind::from_code(item.kind), Some(Kind::Text | Kind::Image));
             let slice = item.properties.slice(page.properties())?;
             next = item.parent;
-            let mut count = 0u32;
-            let mut count_pos = 0usize;
             if own {
+                let mut count = 0u32;
                 let is_text = item.kind == Kind::Text as u8;
                 w.byte(item.kind)?;
-                count_pos = w.0.len();
+                let count_pos = w.0.len();
                 w.u32(0)?;
                 if counter {
                     let monospaced = slice.iter().rev().find(|p| p.key == 53 && p.action.is_none()).is_some_and(|p| p.value == Value::Bool(true));
@@ -933,8 +992,8 @@ fn append_rows(
                 }
                 for p in slice {
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
-                    if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection) { continue; }
-                    if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection)
+                    if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection { .. }) { continue; }
+                    if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection { .. })
                         || !(is_text && p.key == DIRECTION_KEY || is_drawn_still && drawn_on_parent(p.key)))
                     {
                         count = count.checked_add(1)?;
@@ -942,7 +1001,7 @@ fn append_rows(
                         w.value(page.values(), p.value, 0)?;
                     }
                 }
-                if matches!(rows, Rows::Target(_) | Rows::Inspection) {
+                if matches!(rows, Rows::Target(_) | Rows::Inspection { .. }) {
                     for p in slice {
                         // Keys of properties end far below these two bits.
                         let (bit, wire) = match (p.action, p.binding) {
@@ -987,22 +1046,11 @@ fn append_rows(
                     w.value(page.values(), value, 0)?;
                 }
                 w.0[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
+                if matches!(rows, Rows::Inspection { alone: true }) {
+                    break;
+                }
             } else {
-                for p in slice {
-                    if p.action.is_none() && (is_inherited(p.key) || matches!(rows, Rows::Press) && p.key == 48) {
-                        if count == 0 {
-                            w.byte(item.kind)?;
-                            count_pos = w.0.len();
-                            w.u32(0)?;
-                        }
-                        count = count.checked_add(1)?;
-                        w.put(&p.key.to_le_bytes())?;
-                        w.value(page.values(), p.value, 0)?;
-                    }
-                }
-                if count > 0 {
-                    w.0[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
-                }
+                append_passed_down(page, item, matches!(rows, Rows::Press), &mut w)?;
             }
         }
         Some(())
@@ -1110,6 +1158,20 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design:
 pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn an_element_has_at_most_511_elements_above_it() {
+        let page = crate::page::motion_tests::test_page("VStack { Rect() }.font(size: 13)");
+        crate::page::with_page_snapshot(page, |s| {
+            for (levels, fits) in [(0, true), (510, true), (511, false)] {
+                let mut w = Writer(vec![7, 8, 9]);
+                let found = append_inspected_below(s.session, 1, Some(Above { start: 1, end: 3, levels }), &mut w);
+                assert_eq!(found.map(|above| above.levels), fits.then_some(levels + 1));
+                assert!(w.0.ends_with(&[8, 9]));
+            }
+        }).unwrap();
+        assert!(crate::free(page));
+    }
 
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicUsize = AtomicUsize::new(0);

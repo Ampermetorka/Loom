@@ -6026,6 +6026,53 @@ fn rows_that_share_a_large_list_are_kept_when_only_the_window_moves() {
     assert!(crate::free(page));
 }
 
+fn nested_rows(rows: usize, levels: usize) -> u64 {
+    let looks = [".foreground(.accent)", ".font(size: 13)", "", ".font(size: 14, weight: .bold)"];
+    let mut row = "Rect()".to_string();
+    for level in 0..levels {
+        row = format!("VStack {{ Rect() {row} }}{}", looks[level % 4]);
+    }
+    motion_tests::test_page(&format!("VStack {{ Rect() VStack {{ for n in range({rows}) key n {{ {row} }} }}.monospaced(true) }}.font(size: 20)"))
+}
+
+fn check_captured(session: &loom_runtime::session::Session<'_>, captured: &super::projection::Projection) -> (usize, usize) {
+    let (mut elements, mut levels) = (0, 0);
+    for (at, item) in session.instances().iter().enumerate() {
+        let Some(mut fields) = captured.fields(item.identity) else {
+            assert_eq!(item.locals.count, 0);
+            continue;
+        };
+        let before = host::LEVELS_READ.get();
+        let mut whole = Vec::new();
+        host::append_inspected(session, at as u32, &mut whole).unwrap();
+        (elements, levels) = (elements + 1, levels + host::LEVELS_READ.get() - before);
+        assert_eq!(fields.next_back().unwrap(), whole, "element {at}");
+    }
+    (elements, levels)
+}
+
+#[test]
+fn elements_take_the_values_from_above_their_parent_without_reading_them_again() {
+    let page = nested_rows(30, 12);
+    super::with_page_snapshot(page, |s| {
+        let mut kept = Vec::new();
+        host::LEVELS_READ.set(0);
+        let all = super::projection::Projection::capture(s.session, None, None, &mut kept).unwrap();
+        let read = host::LEVELS_READ.get();
+        let (elements, levels) = check_captured(s.session, &all);
+        assert_eq!(elements, 30 * 26);
+        assert!(levels > 7 * elements, "{levels} levels above {elements} elements");
+        assert!(read <= elements + 2 * 30, "{read} levels read for {elements} elements");
+        for step in [2, 3, 7] {
+            let mut kept: Vec<_> = (0..s.session.instances().len()).map(|at| at % step == 0).collect();
+            let some = super::projection::Projection::capture(s.session, Some(&all), None, &mut kept).unwrap();
+            assert_eq!(check_captured(s.session, &some), (elements, levels));
+            assert!(kept.iter().zip(s.session.instances()).all(|(&kept, item)| kept || item.locals.count == 0));
+        }
+    }).unwrap();
+    assert!(crate::free(page));
+}
+
 #[test]
 fn elements_are_sent_again_only_when_their_own_list_changes() {
     let page = motion_tests::test_page(r#"
