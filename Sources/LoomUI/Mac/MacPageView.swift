@@ -9,7 +9,7 @@ import LoomNavigation
 
 package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost {
     private weak var page: Page?
-    let session: LoomRustSession
+    private(set) var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
     package var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     package var onFrameSizeChange: ((CGSize, CGSize) -> Void)?
@@ -40,8 +40,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private(set) var pins: LoomRowPins?
     let renderer: LoomPageLayers
     private var imageSource: LoomImageSource?
-    private let deliveredImages: LoomImageSource?
+    private var deliveredImages: LoomImageSource?
     private var mediaFactory: LoomNativeControlFactory?
+    private let hostMedia: LoomNativeControlFactory?
     private var layerFactory: LoomHostedLayerFactory?
     package var trust: LoomTrust { session.trust }
     package var runtime: LoomRustSession { session }
@@ -59,6 +60,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var slots = LoomPageSlots(), artworks: [UInt64: Element] = [:], stillSlots = Set<UInt64>()
     private var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, place: CGRect, frame: CGRect, clips: [ObjectIdentifier])] = [:]
     private var slotTracks: [ObjectIdentifier: LoomSlotPlay] = [:]
+    private var reusableMedia: [String: [LoomNativeControl]] = [:]
     private let followedOpacity = LoomFollowedOpacity()
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
     private var makeHostField: LoomNativeControlFactory?
@@ -76,21 +78,17 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         self.page = page
         (imageSource, deliveredImages) = (source, images)
         layerFactory = layers
+        hostMedia = media
         mediaFactory = document.has(.media) ? media ?? context.makeNativeControl : nil
         acceptsFocus = document.meta["acceptsFocus"]?.isTruthy ?? true
         backgroundToken = document.meta["background"]?.asString ?? "background"
         (base, tokens) = (context.theme, LoomDocumentTokenState(document: document, initialState: values))
         let theme = base.applyingDocumentTokens(document.meta, state: tokens.value)
-        let environment = ContextEnvironment(context)
         text = TextSystem(theme: theme, hostTextRegistry: texts)
         (text.hostTextTrust, text.images) = (trust, source)
         text.measureMedia = mediaMeasure
         text.measureNativeControl = context.measureNativeControl
-        environment.textSystem = text
-        session = LoomRustSession(document: document, environment: environment, initialState: values,
-                                  lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
-                                  maximumElements: context.maximumElements,
-                                  spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
+        session = Self.session(document, context, values, text, trust)
         display = LoomMacDisplay(root: content, enabled: true)
         renderer = LoomPageLayers(theme: theme, root: content)
         renderer.textSystem = text
@@ -98,14 +96,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.trust = trust
         renderer.images = source
         renderer.hostedLayers = layers
-        renderer.glassFactory = context.makeGlass
-        renderer.glassGroupFactory = context.makeGlassGroup
-        display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
-        if display.providesTextFields && document.uses(.rich) { makeHostField = context.makeNativeControl }
-        (textMenu, copyText, copyAttributedText) = (context.textMenu, context.copyText, context.copyAttributedText)
         super.init(frame: frame)
         _ = LoomView.installScrollLibrary
-        if document.hasRowPins { pins = LoomRowPins(view: self) }
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         for plane in planes {
@@ -113,13 +105,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             layer?.addSublayer(plane)
         }
         display.upperRoot.zPosition = 1
-        display.raisesInScrolls = document.meta["aboveNativesInScrolls"]?.isTruthy == true
-        session.delegate = self
         renderer.hostView = self
-        renderer.loadShaders(of: document) { [weak self] in
-            self?.shaderGeneration &+= 1
-            self?.needsLayout = true
-        }
         finishShaders = display.bindShaders(passthrough: true)
         display.afterPresent = { [weak self] in
             if let self, !slots.mounts.isEmpty {
@@ -148,19 +134,6 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         display.glassPress = LoomPageLayers.pressPane
         thumbLenses.show(on: display)
-        if document.uses(.scene3d) {
-            display.sceneModel = LoomPlugins.sceneModel
-            display.sceneChanged = { [weak self] in self?.resourcesChanged() }
-        }
-        session.onPageRetired = { [weak self, weak page] in
-            self?.setFrames(false)
-            self?.pinRows(to: nil)
-            self?.dropReveal()
-            self?.releaseFlights()
-            self?.releaseSlots()
-            self?.releaseShaders()
-            page?.close()
-        }
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
         }
@@ -288,11 +261,86 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             }
             return layer
         }
-        if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) }
+        show(document, on: page, context)
+    }
+
+    private static func session(_ document: Document, _ context: LoomUIContext, _ values: [String: LoomApp.Value], _ text: TextSystem, _ trust: LoomTrust,
+                                replacing old: LoomRustSession? = nil) -> LoomRustSession {
+        let environment = ContextEnvironment(context)
+        environment.textSystem = text
+        return LoomRustSession(document: document, environment: environment, initialState: values,
+                               lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
+                               maximumElements: context.maximumElements,
+                               spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
+    }
+
+    private func show(_ document: Document, on page: Page, _ context: LoomUIContext) {
+        renderer.glassFactory = context.makeGlass
+        renderer.glassGroupFactory = context.makeGlassGroup
+        display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
+        makeHostField = display.providesTextFields && document.uses(.rich) ? context.makeNativeControl : nil
+        (textMenu, copyText, copyAttributedText) = (context.textMenu, context.copyText, context.copyAttributedText)
+        pins = document.hasRowPins ? LoomRowPins(view: self) : nil
+        display.raisesInScrolls = document.meta["aboveNativesInScrolls"]?.isTruthy == true
+        session.delegate = self
+        renderer.loadShaders(of: document) { [weak self] in
+            self?.shaderGeneration &+= 1
+            self?.needsLayout = true
+        }
+        if document.uses(.scene3d) {
+            display.sceneModel = LoomPlugins.sceneModel
+            display.sceneChanged = { [weak self] in self?.resourcesChanged() }
+        }
+        session.onPageRetired = { [weak self, weak page] in
+            self?.setFrames(false)
+            self?.pinRows(to: nil)
+            self?.dropReveal()
+            self?.releaseFlights()
+            self?.releaseSlots()
+            self?.releaseShaders()
+            page?.close()
+        }
+        if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) } else { unregisterDraggedTypes() }
+    }
+
+    func replace(_ document: Document, on next: Page, context: LoomUIContext, values: [String: LoomApp.Value], images: LoomImageSource?) throws {
+        guard !session.answering, !presenting else { throw PageFailure(.busy, .update) }
+        let opening = Self.session(document, context, values, text, trust, replacing: session)
+        guard opening.pageSession != nil else { throw PageFailure(opening.failure, operation: .update) }
+        opening.actionTimerClock = session.actionTimerClock
+        held?.work.cancel()
+        (held, windowPress, awaited) = (nil, nil, nil)
+        for element in slots.mounts.values.map(\.element) where element.kind == .media {
+            guard let control = element.renderObject as? LoomNativeControl, !(control is LoomChildDocumentControl) else { continue }
+            element.renderObject = nil
+            reusableMedia[element.style.image, default: []].append(control)
+        }
+        session.delegate = nil
+        page?.close()
+        (page, session, deliveredImages, opened) = (next, opening, images, false)
+        tokens = LoomDocumentTokenState(document: document, initialState: values)
+        show(document, on: next, context)
+        mediaFactory = document.has(.media) ? mediaFactory ?? hostMedia ?? context.makeNativeControl : mediaFactory
+        if let name = document.meta["background"]?.asString { backgroundToken = name }
+        if let focus = document.meta["acceptsFocus"] { acceptsFocus = focus.isTruthy }
+        if scrollElasticity != .automatic { sendElasticity() }
+        dress(context.theme)
+        paintBackground()
+        (owesAppearance, needsLayout) = (true, true)
+        watchFocus()
+    }
+
+    func releaseReusableMedia() {
+        for control in reusableMedia.values.joined() {
+            (control as? LoomNativePlaybackControl)?.setPlayable(false)
+            undress(control.view)
+            control.mountHost.removeFromSuperview()
+        }
+        reusableMedia = [:]
     }
 
     package required init?(coder: NSCoder) { nil }
-    deinit { releaseSlots(); releaseShaders() }
+    deinit { releaseSlots(); releaseReusableMedia(); releaseShaders() }
 
     package override var isFlipped: Bool { true }
     package override func makeBackingLayer() -> CALayer { LoomRootLayer() }
@@ -406,10 +454,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.space = LoomRasterSpace.of(window)
         setFrames(false)
         if window != nil { needsLayout = true } else { closeWindowOverlays() }
+        watchFocus()
+        windowAttachment &+= 1; onWindowChange?(.attachment(window))
+    }
+    private func watchFocus() {
         focusWatch = makeHostField == nil ? nil : window?.observe(\.firstResponder) { [weak self] _, _ in
             if Thread.isMainThread { self?.publishFocusedField() } else { DispatchQueue.main.async { self?.publishFocusedField() } }
         }
-        windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
 
     package override func viewDidHide() { super.viewDidHide(); setFrames(false); onHostHide?() }
@@ -572,8 +623,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         needsLayout = true
     }
     package var scrollElasticity = LoomScrollElasticity.automatic {
-        didSet { if scrollElasticity != oldValue { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) } }
+        didSet { if scrollElasticity != oldValue { sendElasticity() } }
     }
+    private func sendElasticity() { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) }
     private var onPageScroll: ((any LoomScrollMetrics) -> Void)?, shownScroll: CGPoint?
     package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { (onPageScroll, shownScroll) = (report, pageScroll?.scrollOffset) }
     private func reportScroll() {
@@ -854,8 +906,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             let isField = element.kind == .textField
             let existing = element.renderObject as? LoomNativeControl, factory = isField ? makeHostField : media
             if existing == nil, releasedNatives.contains(element) { continue }
-            guard let control = existing ?? (isField ? nil : makeChildDocumentControl(element)) ?? factory?(element, { [weak self, weak element] value in
-                guard let self, let element, element.renderObject != nil else { return }
+            weak var made: LoomNativeControl?
+            guard let control = existing ?? (isField ? nil : makeChildDocumentControl(element) ?? reusableMedia[element.style.image]?.popLast()) ?? factory?(element, { [weak self] value in
+                guard let self, let made, let element = slots.mounts.values.first(where: { $0.element.renderObject === made })?.element else { return }
                 if element.kind == .textField {
                     LoomNativeControlChange.apply(value, to: element, in: session) { _ in [] }
                 } else if let change = element.style.onChange {
@@ -869,6 +922,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                     LoomNativeControlChange.submit(text, of: element, in: session, field: nil)
                 }
             }
+            made = control
             element.renderObject = control
             let place = element.frame, last = existing == nil ? nil : shown.removeValue(forKey: id)
             let style = isField ? element.styleCopy : nil, stamp = LoomHostedStamp(style: isField ? 0 : element.styleStamp, theme: text.theme.identity, size: place.size)
@@ -906,6 +960,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         let now = Date().timeIntervalSince1970
         playTracks(playing, in: &slotTracks, frameTime: now, stepped: now)
         if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
+        if !reusableMedia.isEmpty { releaseReusableMedia() }
         if !again, slots.mounts.contains(where: { isStill($1) && !$1.isAtRest && !stillSlots.contains($0) }) { return updateSlots() != nil && mountSlots(again: true) }
         return true
     }
@@ -927,6 +982,14 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return slots.mounts.values.first { mount in
             (mount.element.renderObject as? LoomNativeTextInput).map { view === $0.responder || view.isDescendant(of: $0.view) } == true
         }?.element
+    }
+    var hostedTyping: (id: String, selection: NSRange?)? {
+        focusedField.flatMap(LoomFocusTraversal.fieldId).map { ($0, (window?.firstResponder as? NSText)?.selectedRange) }
+    }
+    func resume(_ typing: (id: String, selection: NSRange?)) {
+        guard focusField(id: typing.id, selectAll: false), let selection = typing.selection, let editor = window?.firstResponder as? NSText,
+              NSMaxRange(selection) <= editor.string.utf16.count else { return }
+        editor.selectedRange = selection
     }
     private func publishFocusedField() {
         guard page?.closed == false else { return }

@@ -1299,7 +1299,7 @@ public final class LoomRustSession {
         self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, maximumElements: maximumElements, spanTextLayout: spanTextLayout, imageSizes: imageSizes, text: text, drawsPins: drawsPins, pageRules: pageRules, mode: .hosted)
     }
 
-    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, text: TextMeasurer? = nil, drawsPins: Bool = false, windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)? = nil, pageRules: String? = nil, mode: Opening) {
+    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, text: TextMeasurer? = nil, drawsPins: Bool = false, windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)? = nil, pageRules: String? = nil, mode: Opening, replacing old: LoomRustSession? = nil) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.text = text
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
@@ -1319,7 +1319,7 @@ public final class LoomRustSession {
         guard mode != .borrowed else { return }
         if trust < .app { resetSlotLimits() }
         resolveHost()
-        openHost()
+        openHost(replacing: old?.handle)
     }
 
     private func adopt(_ facts: UInt32) {
@@ -1348,10 +1348,10 @@ public final class LoomRustSession {
         DispatchQueue.global(qos: .utility).async { withExtendedLifetime(slots) {} }
     }
 
-    private func openHost(_ previous: LoomBridgeObject? = nil, reopening: Bool = false, isScoped: Bool = true) {
+    private func openHost(_ previous: LoomBridgeObject? = nil, reopening: Bool = false, isScoped: Bool = true, replacing old: LoomBridgeObject? = nil) {
         let platform = opening == .platform
         pageRefused = false
-        guard permitsPageSession, open(nil, [:], scope: reopening ? previous : libraries?.documentScope?.handle, reopening: reopening, isScoped: isScoped) else {
+        guard permitsPageSession, open(nil, [:], scope: reopening ? previous : libraries?.documentScope?.handle, reopening: reopening, isScoped: isScoped, replacing: old) else {
             handle = nil
             pageRefused = true
             root = Element(node: document.root, kind: .spacer)
@@ -1371,7 +1371,7 @@ public final class LoomRustSession {
         pending.needsLayout = true
     }
 
-    private func open(_ settings: Value?, _ initialState: [String: Value], scope: LoomBridgeObject?, reopening: Bool = false, isScoped: Bool = true) -> Bool {
+    private func open(_ settings: Value?, _ initialState: [String: Value], scope: LoomBridgeObject?, reopening: Bool = false, isScoped: Bool = true, replacing old: LoomBridgeObject? = nil) -> Bool {
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
         let bytes = settings != nil ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) }
             : (trust == .app ? document.bundledBytes : nil) ?? [UInt8](document.encoded())
@@ -1395,8 +1395,9 @@ public final class LoomRustSession {
         if let id = scope.map({ Value.int(Int(truncatingIfNeeded: $0.id)) }) {
             mode += isScoped ? [.string("documentScope"), reopening ? .list([id]) : id] : [.string("swipedRows"), id]
         }
+        if let old { mode += [.string("replaces"), .int(Int(truncatingIfNeeded: old.id))] }
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
-        let answered = withExtendedLifetime(scope) { loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask) }
+        let answered = withExtendedLifetime((scope, old)) { loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask) }
         chunks = []; chunkShapes = []; rowsAhead = nil
         wallAhead = .nan
         if answered.refusal.length > 0 { runtime?.exceeded = (try? answered.refusal.bytes()).map { String(decoding: $0, as: UTF8.self) } }

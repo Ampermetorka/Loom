@@ -9,6 +9,7 @@ pub(crate) mod document;
 pub(crate) mod style;
 pub(crate) mod expression;
 pub(crate) mod spans;
+mod carried;
 mod effects;
 mod facts;
 mod flight_deck;
@@ -153,6 +154,7 @@ struct LivePage {
     screen_stack: Option<Box<screen_stack::Navigation>>,
     surface: Surface,
     shown: (f64, f64),
+    carried: Option<carried::Carried>,
 }
 
 impl Drop for LivePage {
@@ -288,6 +290,7 @@ impl LivePage {
             split: 0,
             screen_stack: None,
             shown: (f64::NAN, 0.),
+            carried: None,
         })
     }
 
@@ -1795,6 +1798,10 @@ pub(crate) fn open_with_facts(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
+                let (mode, replaced) = match mode {
+                    [mode @ .., Input::Text("replaces"), page] => (mode, Some(find::<PageHandle>(integer::<u64>(*page)?)?)),
+                    _ => (mode, None),
+                };
                 let (mode, swiped) = match mode {
                     [mode @ .., Input::Text("swipedRows"), page] => (mode, integer::<u64>(*page).and_then(find::<PageHandle>)),
                     _ => (mode, None),
@@ -1948,7 +1955,7 @@ pub(crate) fn open_with_facts(
                 };
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 if let (Ok(page), true) = (&mut page, lookup) { page.set_hosts_text(); }
-                Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous, swiped)))
+                Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous, swiped, replaced)))
             });
             match opened {
                 None if checked.is_some() || broken.is_some() => {
@@ -1972,7 +1979,12 @@ pub(crate) fn open_with_facts(
                 Some(Ok((live, ..))) if live.metrics.missing => {
                     refuse("a text or a picture was not measured".into())
                 }
-                Some(Ok((mut live, previous, swiped))) => {
+                Some(Ok((mut live, previous, swiped, replaced))) => {
+                    if let Some(replaced) = replaced {
+                        let mut replaced = replaced.try_lock().ok()?;
+                        let replaced = replaced.as_mut().filter(|page| page.page.session().trust() == access)?;
+                        live.carried = carried::Carried::of(replaced);
+                    }
                     if let Some(previous) = previous {
                         let mut previous = previous.try_lock().ok()?;
                         let previous = previous.as_mut()?;

@@ -594,6 +594,15 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     Some(w.0)
 }
 
+pub(super) fn reopen(live: &mut super::LivePage, name: &str, selection: Option<[usize; 2]>, surface: Surface) {
+    use loom_runtime::controls::typing::InputTarget;
+    if type_into(live, Typed::Find(InputTarget::Name(name), Found::Caret), surface).is_none() { return }
+    if let Some(range) = selection && live.page.field_edit().is_some_and(|edit| range[1] <= edit.length()) {
+        type_into(live, Typed::Select(range), surface);
+    }
+    track_editor(live);
+}
+
 fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> Option<Vec<u8>> {
     typed_reply(live, input, surface, false)
 }

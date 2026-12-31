@@ -952,6 +952,10 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     } else {
                         perform(live, surface, &events, &scrolls, Output::Advance)?;
                     }
+                    if let Some(carried) = live.carried.take() {
+                        carried.place(live, surface);
+                        perform(live, surface, &[], &[], Output::Advance)?;
+                    }
                     let shown = live.page.snapshot().ok()?;
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;

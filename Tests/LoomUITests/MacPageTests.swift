@@ -11,6 +11,12 @@ private final class AppDrag: NSObject, LoomAppDragSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
 }
 
+private final class PageSlot: LoomNativeControl {
+    let view: LoomPlatformView = NSView()
+    init(_ page: LoomPlatformView) { view.addSubview(page) }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
 final class MacPageTests: XCTestCase, PageEvents {
     var readyCount = 0
     var tickets: [Ticket] = []
@@ -720,6 +726,80 @@ final class MacPageTests: XCTestCase, PageEvents {
             XCTAssertEqual(try top("down"), 947, "\(original)")
             XCTAssertEqual(try top("offset"), 300, "\(original)")
             XCTAssertEqual(try top("top"), 0, "\(original)")
+        }
+    }
+
+    func testBothPagesTakeAChangedDocumentAndKeepTheirPlace() throws {
+        func document(_ version: Int, _ gap: Int) throws -> Document {
+            try LoomCompiler.compile("""
+                state count = 1
+                state draft = ""
+                state fresh = \(version)
+                on add() { count += \(version) }
+                on show() { emit("version", \(version)) }
+                VStack(spacing: 0) {
+                    Rect().frame(width: 220, height: \(gap)).id("gap")
+                    Media("inner").id("inner").frame(width: 220, height: 30)
+                    TextField("Draft", text: $draft).id("draft").frame(width: 200, height: 24)
+                    ScrollView(.horizontal) { Rect(.accent).frame(width: 900, height: 10) }.id("strip").frame(width: 220, height: 10)
+                    ScrollView {
+                        List(spacing: 0) { for row in range(0, 200) key row { Rect(.accent).frame(height: 30).id("row_\\(row)") } }
+                    }.id("list").fillWidth().fillHeight()
+                }
+                """)
+        }
+        let first = try document(1, 10), second = try document(2, 40)
+        for original in [true, false] {
+            let inner = LoomApplicationPage(id: nil, document: try LoomCompiler.compile("state open = false\nRect(.accent).fillWidth().fillHeight()"),
+                                            context: context(.light, original ? "off" : nil), initialState: [:], frame: .zero, trust: .app)
+            defer { inner.page?.close() }
+            let app = LoomApplicationPage(id: "reload", document: first, context: context(.light, original ? "off" : nil), initialState: ["count": 5],
+                                          frame: CGRect(x: 0, y: 0, width: 220, height: 300), media: { _, _ in PageSlot(inner.platformView) }, trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.onFailure = { XCTFail("\($0)") }
+            var versions: [LoomApp.Value] = []
+            app.onEvent = { name, arguments in if name == "version" { versions += arguments } }
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            host.updateNow()
+            XCTAssertTrue(app.handle("add"))
+            app.set(["draft": "hello there"])
+            host.scrollRows(in: "strip", to: 120, animated: false)
+            host.scrollRows(in: "list", to: 1215, animated: false)
+            host.updateNow()
+            XCTAssertTrue(host.focusField(id: "draft", selectAll: true))
+            host.updateNow()
+            let row = try XCTUnwrap(host.pageRect(id: "row_41")), strip = LoomPageScroll(host.rowSession?.handle, named: "strip")?.scrollOffset.x
+            XCTAssertEqual(host.pageScroll?.scrollOffset.y, 1215, "\(original)")
+
+            app.reload(context: context(.light, original ? "off" : nil), document: second)
+            XCTAssertTrue(app.platformView === host)
+            XCTAssertEqual(host.pageRect(id: "gap")?.height, 40, "\(original)")
+            if !original {
+                XCTAssertEqual(host.pageScroll?.scrollOffset.y, 1215)
+                XCTAssertEqual(host.pageRect(id: "row_41"), row.offsetBy(dx: 0, dy: 30))
+            }
+            XCTAssertEqual(LoomPageScroll(host.rowSession?.handle, named: "strip")?.scrollOffset.x, strip, "\(original)")
+            XCTAssertEqual(app.value(of: "count"), 6, "\(original)")
+            XCTAssertEqual(app.value(of: "fresh"), 2, "\(original)")
+            XCTAssertEqual(app.value(of: "draft"), "hello there", "\(original)")
+            XCTAssertEqual(host.focusedFieldId, "draft", "\(original)")
+            XCTAssertTrue(inner.platformView.superview?.superview === host, "\(original)")
+            if let page = host as? LoomMacPageView {
+                XCTAssertTrue(window.firstResponder === page)
+                XCTAssertEqual(page.selectedRange(), NSRange(location: 0, length: 11))
+                page.insertText("bye", replacementRange: NSRange(location: NSNotFound, length: 0))
+                XCTAssertEqual(app.value(of: "draft"), "bye")
+            }
+            XCTAssertTrue(app.handle("add") && app.handle("show"))
+            XCTAssertEqual(app.value(of: "count"), 8, "\(original)")
+            XCTAssertEqual(versions, [2], "\(original)")
+
+            inner.set(["open": true])
+            inner.reload(context: context(.light, original ? "off" : nil), document: try LoomCompiler.compile("state open = false\nstate next = 3\nRect(.accent).fillWidth().fillHeight()"))
+            XCTAssertEqual(inner.value(of: "open"), true, "\(original)")
+            XCTAssertEqual(inner.value(of: "next"), 3, "\(original)")
         }
     }
 

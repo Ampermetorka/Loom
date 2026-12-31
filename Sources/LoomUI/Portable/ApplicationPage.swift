@@ -219,6 +219,7 @@ public final class LoomApplicationPage: PageEvents {
     public var onEvent: ((String, [LoomApp.Value]) -> Void)?
     public var onFailure: ((PageFailure) -> Void)?
     private let id: String
+    private var hasStarted = false, wasReady = false
 
     public init(id: String?, document: Document, context: LoomUIContext, initialState: [String: LoomApp.Value], frame: CGRect,
                 images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil,
@@ -228,15 +229,9 @@ public final class LoomApplicationPage: PageEvents {
         if #available(macOS 14.0, *), mountsPlatformView, trust == .app, context.platform.opensDirectly(document, id: self.id) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
-                let delivery = document.has(.image) || document.has(.media) ? PageImages(page) { [weak self] name in
-                    guard let images = self?.platformView?.images, images.handles(name) else { return nil }
-                    return UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue))
-                } : nil
-                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery, media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, texts: hostTextRegistry)
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, texts: hostTextRegistry)
                 platformView = host
-                try page.attach(host.session) { [weak self] environment in
-                    host.apply(environment, context: self?.base.applying(environment))
-                }
+                try attach(host, to: page)
             }
             perform { page = try Page(self.id, destination, initialState, .init(), self) }
             return
@@ -277,10 +272,44 @@ public final class LoomApplicationPage: PageEvents {
     deinit { page?.cancellationEvents = requests; page?.close() }
 
     #if os(macOS) && !LOOM_PORTABLE
+    private func delivery(_ page: Page, _ document: Document) -> PageImages? {
+        guard document.has(.image) || document.has(.media) else { return nil }
+        return PageImages(page) { [weak self] name in
+            guard let images = self?.platformView?.images, images.handles(name) else { return nil }
+            return UInt64(bitPattern: Int64(images.contentIdentity(name).hashValue))
+        }
+    }
+
+    private func attach(_ host: LoomMacPageView, to page: Page) throws {
+        try page.attach(host.session) { [weak self] environment in
+            host.apply(environment, context: self?.base.applying(environment))
+        }
+    }
+
+    private func reload(_ host: LoomMacPageView, context: LoomUIContext, document: Document) {
+        guard let old = page?.session, old.document != document else { return update(context: context) }
+        guard context.platform.opensDirectly(document, id: id) else { onFailure?(PageFailure(.refused, .update)); return }
+        let destination = Destination { [self] page, _, values, _ in
+            var next = context
+            if requests != nil { try next.bind(page, document: document, trust: old.trust) }
+            try host.replace(document, on: page, context: next, values: values, images: delivery(page, document))
+            base = next
+            try attach(host, to: page)
+        }
+        perform {
+            let typing = host.hostedTyping
+            page = try Page(id, destination, LoomReloadState.slots(of: old), .init(), self)
+            if hasStarted { startSources() }
+            host.updateNow()
+            if let typing { host.resume(typing) }
+        }
+    }
+
     private var settings: LoomApp.Environment { .init(direction: LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight, reducedMotion: LoomAccessibilityDisplay.reduceMotion()) }
     #endif
 
     public func startSources() {
+        hasStarted = true
         (view?.runtime ?? page?.session)?.activateSources()
         #if os(macOS) && !LOOM_PORTABLE
         (platformView as? LoomMacPageView)?.apply(settings, context: nil)
@@ -318,6 +347,9 @@ public final class LoomApplicationPage: PageEvents {
     }
 
     public func reload(context: LoomUIContext, document: Document, preservingInteraction: Bool = true, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let host = platformView as? LoomMacPageView { return reload(host, context: context, document: document) }
+        #endif
         guard let view else { onFailure?(PageFailure(.unavailable, .update)); return }
         let old = view.runtime
         var context = context
@@ -343,7 +375,11 @@ public final class LoomApplicationPage: PageEvents {
     }
 
     public func action(_ page: Page, name: String, arguments: [LoomApp.Value]) { onEvent?(name, arguments) }
-    public func ready(_ page: Page) { onReady?() }
+    public func ready(_ page: Page) {
+        guard !wasReady else { return }
+        wasReady = true
+        onReady?()
+    }
     public func needRows(_ page: Page, list: String, after: RowID?, limit: Int) { onEvent?("needRows", [.string(list), after.map(LoomApp.Value.string) ?? .null, .int(limit)]) }
     public func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {
         guard let requests else { return perform { try page.reply(to: request, result: .failure(PageFailure(.unavailable, .call))) } }
