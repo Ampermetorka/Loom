@@ -260,7 +260,15 @@ impl Answers {
                 _ => {}
             }
         }
-        self.scales.retain(|scale| scale.change.to != 1.0 || scale.change.is_moving(time - scale.start));
+        if let Some((_, still)) = &mut self.down {
+            *still = stage.reduces_motion;
+        }
+        self.scales.retain_mut(|scale| {
+            if stage.reduces_motion {
+                scale.change.from = scale.change.to;
+            }
+            scale.change.to != 1.0 || scale.change.is_moving(time - scale.start)
+        });
         self.ripples.retain(|ripple| ripple.wave.opacity(time) > 0.0);
         self.pulls.settle(time);
     }
