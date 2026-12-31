@@ -265,4 +265,25 @@ mod tests {
         lay(c"vault");
         assert!(held("vault") && !held("zebra") && !held("quartz"));
     }
+
+    #[test]
+    fn a_line_counts_utf8_bytes_and_leaves_out_only_its_final_newline() {
+        install_bundled();
+        let lay = |text: &std::ffi::CStr, limit, cut, width| {
+            loom_text_begin();
+            loom_text_span(text.into(), c".SystemUIFont".into(), 14., 400., 0, 0xff, 0., 0.);
+            loom_text_base(c".SystemUIFont".into(), 14., 400., 0, 0xff);
+            let mut lines = [LoomLaidLine::default(); 8];
+            let ask = LoomLayAsk { width, line_height: -1., limit, cut, editing: true, ..Default::default() };
+            let count = loom_text_lay(ask, [].as_slice().into(), lines.as_mut_slice().into(), [].as_mut_slice().into()).lines;
+            lines[..count as usize].to_vec()
+        };
+        let ends = |text| lay(text, 0, 0, 400.).iter().map(|line| (line.start, line.end)).collect::<Vec<_>>();
+        assert_eq!(ends(c"a😀e\u{301}\r\n\n漢\n"), [(0, 9), (10, 10), (11, 14), (15, 15)]);
+        assert_eq!(ends(c"a\n\nbcd\r"), [(0, 1), (2, 2), (3, 7), (7, 7)]);
+        let cut = lay(c"😀😀😀😀😀😀😀😀", 1, 1, 60.);
+        let line = &cut[0];
+        assert!(line.cut && 0 < line.head && line.head < line.tail && line.tail < 32);
+        assert!([line.start, line.head, line.tail, line.end].iter().all(|at| at % 4 == 0));
+    }
 }

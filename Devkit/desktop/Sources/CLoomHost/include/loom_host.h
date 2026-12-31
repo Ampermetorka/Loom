@@ -60,12 +60,6 @@ bool loom_paragraphs_read(LoomParagraphs *_Nonnull cache, LoomClusterBuffer outp
 static inline bool loom_paragraphs_copy(LoomParagraphs *_Nonnull cache, LoomTextCluster *_Nonnull data, size_t length) {
     return loom_paragraphs_read(cache, (LoomClusterBuffer){data, length});
 }
-typedef struct { size_t start, end, cut_start, cut_end; bool has_cut; } LoomParagraphLine;
-typedef struct { LoomParagraphLine *_Nonnull data; size_t length; } LoomParagraphLines;
-void loom_paragraphs_project(const char *_Nonnull source, LoomParagraphLines lines);
-static inline void loom_paragraphs_project_lines(const char *_Nonnull source, LoomParagraphLine *_Nonnull data, size_t length) {
-    loom_paragraphs_project(source, (LoomParagraphLines){data, length});
-}
 uint32_t loom_text_breaks(const char *_Nonnull text);
 uint32_t loom_text_break(uint32_t index);
 typedef struct {

@@ -299,23 +299,3 @@ fn private_lines_and_counters_never_enter_either_generation() {
     }
     loom_paragraphs_close(cache);
 }
-
-#[test]
-fn projected_lines_and_cuts_count_utf8_and_drop_only_the_final_lf() {
-    let line = |start, end| LoomParagraphLine { start, end, ..Default::default() };
-    let cut = |start, end, cut_start, cut_end| LoomParagraphLine {
-        start, end, cut_start, cut_end, has_cut: true,
-    };
-    let mut rows = [
-        cut(0, 7, 2, 4), line(7, 8), cut(8, 10, 8, 9), line(10, 10), cut(1, 3, 1, 2),
-    ];
-    loom_paragraphs_project(c"a😀e\u{301}\r\n\n漢\n".into(), rows.as_mut_slice().into());
-    assert_eq!(
-        rows,
-        [cut(0, 9, 1, 6), line(10, 10), cut(11, 14, 11, 14), line(15, 15), cut(1, 5, 1, 1)]
-    );
-
-    let mut rows = [line(0, 2), line(2, 3), cut(3, 20, 4, 20), line(8, 8)];
-    loom_paragraphs_project(c"a\n\nbcd\r".into(), rows.as_mut_slice().into());
-    assert_eq!(rows, [line(0, 1), line(2, 2), cut(3, 7, 4, 7), line(7, 7)]);
-}

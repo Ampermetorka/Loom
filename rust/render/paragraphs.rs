@@ -363,32 +363,6 @@ fn append(result: &mut Vec<Cluster>, line: &[Cluster], offset: u32) {
 
 use safer_ffi::{layout::Opaque, prelude::*};
 
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LoomParagraphLine {
-    start: usize,
-    end: usize,
-    cut_start: usize,
-    cut_end: usize,
-    has_cut: bool,
-}
-
-#[ffi_export]
-pub fn loom_paragraphs_project(source: char_p::Ref<'_>, mut lines: c_slice::Mut<'_, LoomParagraphLine>) {
-    let source = source.to_str();
-    let mut cursor = loom_render::text::Utf16Cursor::new(source);
-    for line in lines.iter_mut() {
-        line.start = cursor.byte(line.start);
-        if line.has_cut {
-            line.cut_start = cursor.byte(line.cut_start);
-            line.cut_end = cursor.byte(line.cut_end).max(line.cut_start);
-        }
-        let end = cursor.byte(line.end).max(line.start);
-        line.end = loom_render::text::line_end(source, line.start, end);
-    }
-}
-
 #[derive(Default)]
 pub struct HostParagraphs {
     paragraphs: Paragraphs,
