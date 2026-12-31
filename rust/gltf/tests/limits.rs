@@ -261,6 +261,48 @@ fn payload_bytes() {
     );
 }
 
+#[test]
+fn payload_bytes_counts_every_part() {
+    let mut f = File::default();
+    let a = f.triangle();
+    let joints = f.view(&[0, 1, 0, 0].repeat(3));
+    f.accessors.push(format!(
+        r#"{{"bufferView":{joints},"componentType":5121,"count":3,"type":"VEC4"}}"#
+    ));
+    let j = f.accessors.len() - 1;
+    let w = f.floats(&[0.5, 0.5, 0., 0.].repeat(3), "VEC4", 4);
+    let delta = f.floats(&[0., 0., 1.].repeat(3), "VEC3", 3);
+    let times = f.floats(&[0., 1.], "SCALAR", 1);
+    let weights = f.floats(&[0., 1.], "SCALAR", 1);
+    let moves = f.floats(&[0., 0., 0., 1., 0., 0.], "VEC3", 3);
+    let png = f.view(PNG);
+    let primitive = format!(
+        r#"{{"attributes":{{{a},"TEXCOORD_0":{},"JOINTS_0":{j},"WEIGHTS_0":{w}}},"material":0,"targets":[{{"POSITION":{delta}}}]}}"#,
+        f.floats(&[0., 0., 1., 0., 0., 1.], "VEC2", 2)
+    );
+    let data = f.glb(&format!(
+        r#""meshes":[{{"primitives":[{primitive}],"weights":[0]}}],"skins":[{{"joints":[1,2]}}],"nodes":[{{"name":"body","mesh":0,"skin":0}},{{"name":"abcd"}},{{"name":"b"}}],"scenes":[{{"nodes":[0,1,2]}}],"materials":[{{"name":"paint","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],"images":[{{"bufferView":{png},"mimeType":"image/png"}}],"textures":[{{"source":0}}],"animations":[{{"name":"go","samplers":[{{"input":{times},"output":{weights}}},{{"input":{times},"output":{moves}}}],"channels":[{{"sampler":0,"target":{{"node":0,"path":"weights"}}}},{{"sampler":1,"target":{{"node":1,"path":"translation"}}}}]}}]"#
+    ));
+    let bytes = run(&data, opts()).unwrap();
+    let result = model(&bytes);
+    assert_eq!(
+        [
+            result.textures().len(),
+            result.joints().len(),
+            result.clips().len(),
+            result.morph_clips().len()
+        ],
+        [1, 2, 1, 1],
+        "every part is in the payload"
+    );
+    bounds(
+        &data,
+        bytes.len(),
+        |o, n| o.limits.payload_bytes = n,
+        over("model exceeds the payload limits"),
+    );
+}
+
 fn skinned() -> Vec<u8> {
     let mut f = File::default();
     let a = f.triangle();

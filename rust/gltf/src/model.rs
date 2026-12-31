@@ -731,17 +731,14 @@ fn name(bytes: &mut Vec<u8>, text: &str) {
 fn floats(bytes: &mut Vec<u8>, values: &[f32]) {
     bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()))
 }
-fn encode(
+fn head(
     materials: &[Material],
     meshes: &[Mesh],
     textures: &[image::Image],
-    scene: &Scene,
     skeleton: &skin::Skeleton,
     clips: &[animation::Clip],
-    morphs: &[morph::MorphClip],
-    limits: Limits,
-) -> Result<Vec<u8>> {
-    let has_targets = meshes.iter().any(|m| !m.targets.deltas.is_empty());
+    has_targets: bool,
+) -> Vec<u8> {
     let extended = has_targets
         || materials
             .iter()
@@ -806,72 +803,40 @@ fn encode(
             word(&mut out, m.finish as u32)
         }
     }
-    for image in textures {
-        word(&mut out, image.width as u32);
-        word(&mut out, image.height as u32);
-        out.extend_from_slice(&image.pixels);
-    }
-    for m in meshes {
-        let flags = u32::from(!m.normals.is_empty())
-            | (u32::from(!m.uvs.is_empty()) << 1)
-            | (u32::from(!m.weights.joints.is_empty()) << 2)
-            | (u32::from(!m.name.is_empty()) << 3)
-            | (u32::from(!m.cards.is_empty()) << 4)
-            | (u32::from(!m.colors.is_empty()) << 5)
-            | (u32::from(!m.targets.deltas.is_empty()) << 6);
-        word(&mut out, (m.positions.len() / 3) as u32);
-        word(&mut out, (m.indices.len() / 3) as u32);
-        word(&mut out, flags);
-        word(&mut out, m.material.map_or(u32::MAX, |n| n as u32));
-        if !m.name.is_empty() {
-            name(&mut out, &m.name)
-        }
-        let mut remaining = limits
-            .payload_bytes
-            .checked_sub(out.len())
-            .ok_or_else(size_error)?;
-        for count in [
-            m.positions.len(),
-            m.normals.len(),
-            m.uvs.len(),
-            m.cards.len(),
-            m.indices.len(),
-            m.weights.joints.len() / 2,
-            m.weights.values.len(),
-        ] {
-            remaining = remaining
-                .checked_sub(count.checked_mul(4).ok_or_else(size_error)?)
-                .ok_or_else(size_error)?;
-        }
-        if m.colors.len() > remaining {
-            return Err(size_error());
-        }
-        out.try_reserve(limits.payload_bytes - remaining + m.colors.len() - out.len())
-            .map_err(|_| size_error())?;
-        for v in [&m.positions, &m.normals, &m.uvs] {
-            floats(&mut out, v)
-        }
-        out.extend(m.weights.joints.iter().flat_map(|v| v.to_le_bytes()));
-        floats(&mut out, &m.weights.values);
-        floats(&mut out, &m.cards);
-        out.extend_from_slice(&m.colors);
+    out
+}
+fn body_size(meshes: &[Mesh], textures: &[image::Image]) -> usize {
+    let images = textures.iter().map(|image| 8 + image.pixels.len());
+    let meshes = meshes.iter().map(|m| {
+        let name = if m.name.is_empty() {
+            0
+        } else {
+            4 + m.name.len()
+        };
+        let values = [
+            &m.positions,
+            &m.normals,
+            &m.uvs,
+            &m.cards,
+            &m.weights.values,
+        ];
+        let mut words = 4 + m.indices.len() + values.iter().map(|v| v.len()).sum::<usize>();
         if !m.targets.deltas.is_empty() {
-            word(&mut out, m.targets.deltas.len() as u32);
-            floats(&mut out, &m.targets.weights);
-            for [p, n] in &m.targets.deltas {
-                word(
-                    &mut out,
-                    u32::from(!p.is_empty()) | u32::from(!n.is_empty()) << 1,
-                );
-                floats(&mut out, p);
-                floats(&mut out, n);
-                if out.len() > limits.payload_bytes {
-                    return Err(size_error());
-                }
-            }
+            let deltas = m.targets.deltas.iter().map(|[p, n]| 1 + p.len() + n.len());
+            words += 1 + m.targets.weights.len() + deltas.sum::<usize>();
         }
-        out.extend(m.indices.iter().flat_map(|v| v.to_le_bytes()));
-    }
+        name + 4 * words + 2 * m.weights.joints.len() + m.colors.len()
+    });
+    images.chain(meshes).sum()
+}
+fn tail(
+    scene: &Scene,
+    skeleton: &skin::Skeleton,
+    clips: &[animation::Clip],
+    morphs: &[morph::MorphClip],
+    has_targets: bool,
+) -> Vec<u8> {
+    let mut out = Vec::new();
     for j in &skeleton.joints {
         let n = &scene.nodes[j.node];
         name(&mut out, &j.name);
@@ -913,15 +878,64 @@ fn encode(
                 word(&mut out, track.times.len() as u32);
                 floats(&mut out, &track.times);
                 floats(&mut out, &track.weights);
-                if out.len() > limits.payload_bytes {
-                    return Err(size_error());
-                }
             }
         }
     }
-    if out.len() > limits.payload_bytes {
-        return Err(size_error());
+    out
+}
+fn encode(
+    mut out: Vec<u8>,
+    meshes: Vec<Mesh>,
+    textures: Vec<image::Image>,
+    tail: &[u8],
+    size: usize,
+) -> Result<Vec<u8>> {
+    out.try_reserve_exact(size - out.len())
+        .map_err(|_| size_error())?;
+    for image in textures {
+        word(&mut out, image.width as u32);
+        word(&mut out, image.height as u32);
+        out.extend_from_slice(&image.pixels);
     }
+    for m in meshes {
+        let flags = u32::from(!m.normals.is_empty())
+            | (u32::from(!m.uvs.is_empty()) << 1)
+            | (u32::from(!m.weights.joints.is_empty()) << 2)
+            | (u32::from(!m.name.is_empty()) << 3)
+            | (u32::from(!m.cards.is_empty()) << 4)
+            | (u32::from(!m.colors.is_empty()) << 5)
+            | (u32::from(!m.targets.deltas.is_empty()) << 6);
+        word(&mut out, (m.positions.len() / 3) as u32);
+        word(&mut out, (m.indices.len() / 3) as u32);
+        word(&mut out, flags);
+        word(&mut out, m.material.map_or(u32::MAX, |n| n as u32));
+        if !m.name.is_empty() {
+            name(&mut out, &m.name)
+        }
+        for v in [m.positions, m.normals, m.uvs] {
+            floats(&mut out, &v)
+        }
+        out.extend(m.weights.joints.into_iter().flat_map(|v| v.to_le_bytes()));
+        for v in [m.weights.values, m.cards] {
+            floats(&mut out, &v)
+        }
+        out.extend_from_slice(&m.colors);
+        if !m.targets.deltas.is_empty() {
+            word(&mut out, m.targets.deltas.len() as u32);
+            floats(&mut out, &m.targets.weights);
+            for [p, n] in m.targets.deltas {
+                word(
+                    &mut out,
+                    u32::from(!p.is_empty()) | u32::from(!n.is_empty()) << 1,
+                );
+                floats(&mut out, &p);
+                floats(&mut out, &n);
+            }
+        }
+        out.extend(m.indices.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    out.extend_from_slice(tail);
+    debug_assert_eq!(out.len(), size);
     Ok(out)
 }
 pub fn encoded_payload(
@@ -1075,11 +1089,6 @@ fn build_payload(
         }
     }
     textures.finish_glass();
-    let pack = |materials: &[Material], meshes: &[Mesh], textures: &[image::Image]| {
-        encode(
-            materials, meshes, textures, &scene, &skeleton, &clips, &morphs, limits,
-        )
-    };
     let mut alphas = Vec::new();
     if !originals.is_empty() {
         for (index, mesh) in meshes.iter_mut().enumerate() {
@@ -1097,47 +1106,56 @@ fn build_payload(
             }
         }
     }
-    let mut packed = pack(&materials, &meshes, &textures.decoded);
-    if packed.is_err() && !originals.is_empty() {
-        for (i, alpha, texture, surface) in originals {
+    let has_targets = meshes.iter().any(|m| !m.targets.deltas.is_empty());
+    let tail = tail(&scene, &skeleton, &clips, &morphs, has_targets);
+    let measure = |materials: &[Material], meshes: &[Mesh], textures: &[image::Image]| {
+        let head = head(materials, meshes, textures, &skeleton, &clips, has_targets);
+        let size = head.len() + body_size(meshes, textures) + tail.len();
+        (head, size)
+    };
+    let mut packed = measure(&materials, &meshes, &textures.decoded);
+    if packed.1 > limits.payload_bytes && !originals.is_empty() {
+        for (i, alpha, texture, surface) in originals.drain(..) {
             let m = &mut materials[i];
             (m.color[3], m.texture, m.surface) = (alpha, texture, surface);
         }
-        for (index, values) in coordinates {
+        for (index, values) in coordinates.drain(..) {
             meshes[index].uvs = values;
         }
-        for (index, old) in alphas {
+        for (index, old) in alphas.drain(..) {
             for (p, alpha) in meshes[index].colors.chunks_exact_mut(4).zip(old) {
                 p[3] = alpha;
             }
         }
         textures.decoded.truncate(original_count);
-        packed = pack(&materials, &meshes, &textures.decoded);
+        packed = measure(&materials, &meshes, &textures.decoded);
     }
-    let out = match packed {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            for (m, &o) in materials.iter_mut().zip(&material_list) {
-                if m.finish >= paintings as i32 {
-                    average(m, o, &mut textures, &builder.store, resolve)?;
-                    m.finish = -1
-                }
-                if m.normal >= paintings as i32 {
-                    m.normal = -1
-                }
-                if m.surface.emission_texture >= paintings as i32 {
-                    m.surface.emission_texture = -1;
-                    m.surface.emission = [0.; 3];
-                    m.surface.emission_wrap = 0;
-                }
+    drop((originals, coordinates, alphas));
+    if packed.1 > limits.payload_bytes {
+        for (m, &o) in materials.iter_mut().zip(&material_list) {
+            if m.finish >= paintings as i32 {
+                average(m, o, &mut textures, &builder.store, resolve)?;
+                m.finish = -1
             }
-            for mesh in &mut meshes {
-                mesh.colors.clear()
+            if m.normal >= paintings as i32 {
+                m.normal = -1
             }
-            textures.decoded.truncate(paintings);
-            pack(&materials, &meshes, &textures.decoded)?
+            if m.surface.emission_texture >= paintings as i32 {
+                m.surface.emission_texture = -1;
+                m.surface.emission = [0.; 3];
+                m.surface.emission_wrap = 0;
+            }
         }
-    };
+        for mesh in &mut meshes {
+            mesh.colors.clear()
+        }
+        textures.decoded.truncate(paintings);
+        packed = measure(&materials, &meshes, &textures.decoded);
+        if packed.1 > limits.payload_bytes {
+            return Err(size_error());
+        }
+    }
+    let (head, size) = packed;
     let invalid = || Malformed("model does not form a valid payload".into());
     if materials.len() > limits.materials
         || textures.decoded.len() > limits.textures
@@ -1154,6 +1172,8 @@ fn build_payload(
     {
         return Err(invalid());
     }
+    drop((builder.store, clips, morphs));
+    let out = encode(head, meshes, textures.decoded, &tail, size)?;
     use loom_model_payload::Error as ModelError;
     loom_model_payload::decode(&out, limits).map_err(|e| match e {
         ModelError::LimitExceeded => size_error(),
