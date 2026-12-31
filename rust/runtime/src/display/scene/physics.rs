@@ -209,6 +209,12 @@ impl Body {
             sides: Sides::read(f)?,
         })
     }
+
+    fn retuned(&self, next: &Self) -> bool {
+        self.platformer.is_some()
+            && next.platformer.is_some()
+            && Self { platformer: next.platformer, gravity: next.gravity, ..self.clone() } == *next
+    }
 }
 
 impl Body {
@@ -579,12 +585,16 @@ impl Simulations {
     ) -> Option<Transform> {
         let sim = self.worlds.get_mut(&world)?;
         let start = position * sim.config.scale;
-        let Some(member) = sim.members.get_mut(&id).filter(|m| m.body == item.body && m.size == item.size) else {
+        let Some(member) = sim.members.get_mut(&id).filter(|m| m.size == item.size && (m.body == item.body || m.body.retuned(&item.body))) else {
             sim.remove(id);
             let index = sim.add(id, item, position, angle)?;
             return Some(sim.world.interpolated_transform(index, sim.shown_alpha));
         };
         let index = member.id;
+        let retuned = item.body.platformer.filter(|_| member.body != item.body);
+        if retuned.is_some() {
+            member.body.clone_from(&item.body);
+        }
         member.drawn = true;
         member.name = name(item.name);
         member.label = item.label;
@@ -611,6 +621,9 @@ impl Simulations {
         if displaced {
             sim.world.set_transform(index, position, sim.world.angle(index));
             sim.wake_softs();
+        }
+        if let Some(spec) = retuned {
+            sim.retune_controller(spec, index, item.size);
         }
         Some(sim.world.interpolated_transform(index, sim.shown_alpha))
     }
@@ -934,7 +947,8 @@ impl Simulation {
             return None;
         }
         if let Some(spec) = body.platformer {
-            self.attach_controller(spec, id, size, &shape);
+            let filter = loom_scene_2d::BodyFilter { id, category: shape.category, mask: shape.mask };
+            self.attach_controller(spec, filter, size);
         }
         if body.kind == BodyType::Static && let Some(room) = &mut self.room { room.statics += 1; }
         self.order += 1;
@@ -1287,6 +1301,37 @@ mod tests {
             worlds.connect(WORLD, |_| None);
             worlds.finish();
         }
+    }
+
+    #[test]
+    fn a_platformer_keeps_moving_when_its_options_change() {
+        let hero = |jumps| {
+            let mut values = [None; 13];
+            values[5] = Some(jumps);
+            let platformer = Some(platformer::Spec { keys: true, values });
+            let body = Body { kind: BodyType::Kinematic, platformer, velocity: V2::ZERO, spin: 0., ..moving() };
+            Item { body, ..item(None) }
+        };
+        let start = V2::new(1., 3.8);
+        let mut worlds = Simulations::default();
+        let mut shown = start;
+        run(&mut worlds, 30, |worlds| {
+            shown = worlds.place(WORLD, ITEM, hero(0.), start, 0.).unwrap().p;
+            let sim = worlds.worlds.get_mut(&WORLD).unwrap();
+            let body = sim.members[&ITEM].id;
+            sim.controllers.get_mut(body).unwrap().input.walk = 1.;
+        });
+        assert!(shown.x > 2., "{shown:?}");
+        let hold = |worlds: &Simulations| {
+            let sim = &worlds.worlds[&WORLD];
+            let hero = sim.controllers.get(sim.members[&ITEM].id).unwrap();
+            (hero.state.velocity, hero.input.walk, hero.tuning.air_jumps)
+        };
+        let (velocity, walk, jumps) = hold(&worlds);
+        assert!(velocity[0] > 0. && jumps == 0);
+        let next = worlds.place(WORLD, ITEM, hero(1.), start, 0.).unwrap().p;
+        assert_eq!(next, shown);
+        assert_eq!(hold(&worlds), (velocity, walk, 1));
     }
 
     #[test]

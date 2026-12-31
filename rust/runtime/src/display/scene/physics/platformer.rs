@@ -1,4 +1,4 @@
-use super::{Fields, InstanceId, Result, ShapeDef, Simulation, Simulations, V2, World, flag};
+use super::{Fields, InstanceId, Result, Simulation, Simulations, V2, World, flag};
 use loom_game::CastHit;
 use loom_physics_2d::box_cast::BoxCast;
 use loom_scene_2d::{BodyFilter, Controller, ControllerPhysics, ControllerRecord};
@@ -22,8 +22,8 @@ const OPTIONS: [&str; 13] = [
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Spec {
-    keys: bool,
-    values: [Option<f32>; OPTIONS.len()],
+    pub(super) keys: bool,
+    pub(super) values: [Option<f32>; OPTIONS.len()],
 }
 
 impl Spec {
@@ -103,23 +103,12 @@ impl ControllerPhysics for Space<'_> {
 }
 
 impl Simulation {
-    pub(super) fn attach_controller(
-        &mut self,
-        spec: Spec,
-        id: i32,
-        size: [f64; 2],
-        shape: &ShapeDef,
-    ) {
-        let filter = BodyFilter {
-            id,
-            category: shape.category,
-            mask: shape.mask,
-        };
+    pub(super) fn attach_controller(&mut self, spec: Spec, filter: BodyFilter, size: [f64; 2]) {
         if let Some(controller) = Controller::new(
             filter,
             size,
             self.config.scale,
-            pair(self.world.position(id)),
+            pair(self.world.position(filter.id)),
             spec.keys,
             |key| {
                 let i = OPTIONS.iter().position(|&k| k == key)?;
@@ -127,6 +116,17 @@ impl Simulation {
             },
         ) {
             self.controllers.set(controller);
+        }
+    }
+
+    pub(super) fn retune_controller(&mut self, spec: Spec, id: i32, size: [f64; 2]) {
+        let Some(old) = self.controllers.get(id) else {
+            return;
+        };
+        let (filter, state, input) = (old.filter, old.state.clone(), old.input);
+        self.attach_controller(spec, filter, size);
+        if let Some(controller) = self.controllers.get_mut(id) {
+            (controller.state, controller.input) = (state, input);
         }
     }
 
@@ -183,7 +183,7 @@ impl Simulations {
 mod tests {
     use super::*;
     use crate::model::{Frame, Trust};
-    use loom_physics_2d::types::BodyType;
+    use loom_physics_2d::types::{BodyType, ShapeDef};
 
     #[test]
     fn controller_walks_on_the_ground_and_jumps() {
