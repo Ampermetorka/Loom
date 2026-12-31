@@ -606,6 +606,9 @@ impl Data<'_> {
             }
             return self.value_completions(partial, scope);
         }
+        if self.reads_value(receiver, &chain) {
+            return self.value_completions(partial, scope);
+        }
         if !matches!(previous, Some('}' | ')')) {
             return rank(&index.modifiers, partial);
         }

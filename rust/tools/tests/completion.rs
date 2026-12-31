@@ -2141,6 +2141,24 @@ fn hover_resolves_theme_color_and_font_tokens_without_hijacking_modifiers() {
 }
 
 #[test]
+fn a_nested_field_an_item_and_a_result_offer_functions_of_values() {
+    let mut client = Client::new(Host::default());
+    for receiver in ["item.author.name", "items[0]", "items[0].name", "item?.author.name", "title(item)"] {
+        let page = format!(
+            "state items = []\nstate item = nil\nfunc title(item) = item.name\nText({receiver}.‸).font(size: 14)"
+        );
+        let labels = client.labels(&page);
+        assert!(labels.iter().any(|label| label == "upper"), "{receiver}: {labels:?}");
+        assert!(!labels.iter().any(|label| label == "padding"), "{receiver}");
+    }
+    for view in ["Text(item.author.name)", "VStack { Text(title(item)) }", "Text(\"a\").bold()"] {
+        let labels = client.labels(&format!("state item = nil\nfunc title(item) = item.name\n{view}.‸"));
+        assert!(labels.iter().any(|label| label == "padding"), "{view}");
+        assert!(!labels.iter().any(|label| label == "upper"), "{view}");
+    }
+}
+
+#[test]
 fn hover_resolves_parameter_labels_after_comments_and_interpolations() {
     let mut client = Client::new(Host::default());
     for (source, expected) in [
