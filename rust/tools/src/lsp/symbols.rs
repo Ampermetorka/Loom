@@ -1223,6 +1223,11 @@ impl Symbols {
         tokens.is_ident(i, "await") && !matches!(tokens.symbol(i.wrapping_sub(1)), Some("." | "?."))
     }
 
+    pub(super) fn local_named_at(&self, range: &Range<usize>) -> Option<&Local> {
+        let parameters = self.bodies.iter().flat_map(|(_, locals)| locals);
+        self.locals.iter().chain(parameters).find(|l| l.range == *range)
+    }
+
     pub fn locals_at(&self, offset: usize) -> Vec<&Local> {
         let mut out: Vec<&Local> = self.parameters_at(offset).iter().collect();
         out.extend(self.locals.iter().filter(|l| {
