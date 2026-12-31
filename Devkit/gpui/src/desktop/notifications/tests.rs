@@ -1722,6 +1722,38 @@ fn center_sounds_are_enabled_with_every_server() {
 }
 
 #[test]
+fn center_a_late_answer_cannot_take_a_reused_banner_from_another_account() {
+    let mut h = CenterHarness::default_ready();
+    h.center.backend.holds_replies = true;
+    h.post("m");
+    h.close(1);
+    h.center.backend.last_id = 0;
+    h.post_full("m", 2, Some("new"), "", None, None, None);
+    h.answer(1);
+    h.answer(0);
+    assert_eq!(h.delivered(), ["m/2"]);
+    assert!(h.pending().is_empty());
+    h.invoke(1, "default");
+    assert_eq!(h.delegate_log, ["delivered m/2", "opened m/2"]);
+}
+
+#[test]
+fn center_a_cancelled_post_cannot_close_a_reused_banner() {
+    let mut h = CenterHarness::default_ready();
+    h.center.backend.holds_replies = true;
+    h.post("old");
+    h.remove_pending(&["old"]);
+    h.close(1);
+    h.center.backend.last_id = 0;
+    h.post("new");
+    h.answer(1);
+    h.answer(0);
+    assert_eq!(h.center.backend.shown, BTreeMap::from([(1, "new".into())]));
+    assert_eq!(h.delivered(), ["new/1"]);
+    assert_eq!(h.results, ["old cancelled", "new ok"]);
+}
+
+#[test]
 fn center_the_same_identifier_in_two_accounts_stays_separate() {
     let mut h = CenterHarness::default_ready();
     h.post_full("m1", 1, None, "", None, None, None);
