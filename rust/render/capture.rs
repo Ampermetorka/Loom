@@ -82,7 +82,6 @@ impl Capture {
         &mut self,
         revision: Revision,
         input: Input<'_>,
-        checkpoint: bool,
     ) -> Result<AnyWindowHandle, Error> {
         let presenter = self.presenter.clone();
         let surface = self.surface;
@@ -97,11 +96,7 @@ impl Capture {
                     text::install(window.text_system().clone());
                     effects = window.supports_backdrop_effects() && super::glass::is_allowed();
                     if !cfg!(target_os = "macos") {
-                        let initial = Surface {
-                            effects,
-                            scale: if checkpoint { surface.scale } else { window.scale_factor() },
-                            ..surface
-                        };
+                        let initial = Surface { effects, ..surface };
                         result = presenter
                             .borrow_mut()
                             .update(initial, revision, input)
@@ -135,7 +130,7 @@ impl Capture {
         input: impl Into<Input<'a>>,
     ) -> Result<Option<image::RgbaImage>, Error> {
         history.exchange(&mut self.presenter.borrow_mut());
-        let image = self.render_as(revision, input, true);
+        let image = self.render(revision, input);
         history.exchange(&mut self.presenter.borrow_mut());
         image
     }
@@ -145,15 +140,6 @@ impl Capture {
         revision: Revision,
         input: impl Into<Input<'a>>,
     ) -> Result<Option<image::RgbaImage>, Error> {
-        self.render_as(revision, input, false)
-    }
-
-    fn render_as<'a>(
-        &mut self,
-        revision: Revision,
-        input: impl Into<Input<'a>>,
-        checkpoint: bool,
-    ) -> Result<Option<image::RgbaImage>, Error> {
         if self.presenter.borrow().last == Some((self.surface, revision)) {
             return Ok(None);
         }
@@ -161,7 +147,7 @@ impl Capture {
         let first = self.handle.is_none();
         let handle = match self.handle {
             Some(handle) => handle,
-            None => self.first_draw(revision, input, checkpoint)?,
+            None => self.first_draw(revision, input)?,
         };
         let damage = self
             .context
