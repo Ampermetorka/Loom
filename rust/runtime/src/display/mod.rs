@@ -178,6 +178,7 @@ mod kept;
 pub use kept::{KeptCommands, KeptRange};
 pub use list::{Display, DisplayLayer, Grid, Op};
 pub use paint::{Paint, Pose};
+pub(crate) use paint::Paints;
 pub(crate) use scene::game_art::GameQueries;
 pub use scene::game_art::images::{MapImages, TileImage};
 pub use scene::{
