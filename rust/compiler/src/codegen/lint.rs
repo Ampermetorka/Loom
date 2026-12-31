@@ -241,6 +241,24 @@ impl Codegen<'_> {
         }
     }
 
+    pub(super) fn lint_effect_color(&mut self, e: &Ast, scope: &Scope, loc: Location) {
+        match e {
+            Ast::List(items) => items.iter().for_each(|item| self.lint_effect_color(item, scope, loc)),
+            Ast::Ternary(_, a, b) | Ast::Binary(BinaryOp::Coalesce, a, b) => {
+                self.lint_effect_color(a, scope, loc);
+                self.lint_effect_color(b, scope, loc);
+            }
+            _ => {
+                let found = self.warnings.len();
+                self.lint_theme(PropKey::Tint, &PropValue::Constant(Value::Bool(false)), e, scope, loc);
+                for warning in &mut self.warnings[found..] {
+                    *warning = warning.clone().linted("bad-constant");
+                    warning.strict = false;
+                }
+            }
+        }
+    }
+
     pub(super) fn lint_titled_button_ink(&mut self, modifiers: &[Modifier], loc: Location, scope: &Scope) {
         if !self.lints {
             return;

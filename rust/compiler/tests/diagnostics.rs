@@ -389,6 +389,47 @@ VStack {
 }
 
 #[test]
+fn unknown_colours_of_effects_are_warnings() {
+    let found = theme_lints(
+        r##"state on = false
+VStack {
+    Rect().shadow(radius: 4, color: .secondry)
+    Rect().gradient(colors: [.accent, .bacground])
+    Rect().glass(tint: on ? .card : .cardd)
+    Rect().backdrop(blur: 4, tint: "#12")
+}"##,
+    );
+    assert_eq!(found.iter().map(|w| w.line).collect::<Vec<_>>(), [3, 4, 5, 6]);
+    assert!(found.iter().all(|w| !w.strict));
+    assert_eq!(
+        found.iter().map(|w| w.message.as_str()).collect::<Vec<_>>(),
+        [
+            "unknown colour token .secondry (did you mean .secondary?)",
+            "unknown colour token .bacground (did you mean .background?)",
+            "unknown colour token .cardd (did you mean .card?)",
+            "malformed colour \"#12\": write a theme token such as .accent, or #rgb, #rrggbb or #rrggbbaa",
+        ]
+    );
+}
+
+#[test]
+fn known_and_dynamic_colours_of_effects_are_not_reported() {
+    assert!(
+        theme_lints(
+            r##"meta tokens = ["glow": "accent@0.5"]
+state on = false
+state ink = "accent"
+VStack {
+    Rect().shadow(radius: 4, color: .glow).gradient(colors: on ? [.accent, "#fff"] : [color(.card, opacity: 0.5), .clear])
+    Rect().glass(tint: ink).backdrop(blur: 4, tint: "accent.darker")
+    Rect().shadow(color: color(light: .card, dark: "#000000")).gradient(colors: [ink, "\(ink)"])
+}"##
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn declared_token_layers_extend_the_theme() {
     assert!(
         theme_lints(
