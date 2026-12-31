@@ -1214,10 +1214,11 @@ public final class LoomRustSession {
     public var activeSubscriptions: Int { subscriptions.indices.reduce(0) { $0 + (subscriptions[$1]?.cancel != nil || runsInRust(document.sources[$1]) ? 1 : 0) } }
     private func runsInRust(_ source: Source) -> Bool { currentBindings?.sources[Int(source.function)] == nil && LoomLibraries.clock(document.functions[Int(source.function)]) != nil }
     private var awaitingReply = false
-    weak var text: TextMeasurer?
+    package weak var text: TextMeasurer?
     var measuring: [Element]?
     var measuringLeaf = false
     private var projection: (environment: LoomFindEnvironment, text: TextMeasurer?)?
+    package var onRendered: (() -> Void)?
     package func searchRows(_ request: [Value], environment: LoomFindEnvironment, text: TextMeasurer?) -> LoomRustReader? {
         guard projection == nil else { return nil }
         projection = (environment, text)
@@ -1661,9 +1662,10 @@ public final class LoomRustSession {
             command.append(pins.settings)
             var read = false
             guard accept(command, reply: { read = pins.read(&$0) }) != nil, read else { dirty = true; return false }
-            return true
+        } else {
+            guard accept(command) != nil else { dirty = true; return false }
         }
-        guard accept(command) != nil else { dirty = true; return false }
+        onRendered?()
         return true
     }
     package func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {

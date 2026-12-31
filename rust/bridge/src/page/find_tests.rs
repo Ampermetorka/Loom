@@ -1211,3 +1211,61 @@ fn two_lists_in_one_scroll_keep_their_search_rows_apart() {
         assert!(page.ask("findEnd", &[Int(id)]).is_some());
     }
 }
+
+extern "C" fn finds(host: u64, kind: u32, request: u64, length: usize) {
+    if kind != host::FOUND_TEXT {
+        return host::tests::native(host, kind, request, length);
+    }
+    let answer = host::with_fast_request(request, <[u8]>::to_vec).unwrap_or_else(|| (*crate::find::<Vec<u8>>(request).unwrap()).clone());
+    let start = answer.windows(4).position(|at| at == b"row ").unwrap();
+    let end = start + answer[start..].windows(6).position(|at| at == b"Needle").unwrap() + 6;
+    let mut w = Writer(b"LPI1".to_vec());
+    let letters = (0..end - start).flat_map(|unit| [Int(unit as i64), Int(1), Double(unit as f64), Double(0.), Double(1.), Double(10.), Int(0)]);
+    List(vec![word(std::str::from_utf8(&answer[start..end]).unwrap()), Bool(false), List(letters.collect())]).write(&mut w);
+    assert!(host::answer(request, Some(&w.0)));
+}
+
+#[test]
+fn the_page_finds_reveals_and_marks_a_text_itself() {
+    let opened = bridge::open_hosted(Some(&test_document(ROWS)), 2, Some(&host::tests::opening()), host::Asker::new(1, finds));
+    let page = TestPage(opened.id);
+    let basis = || List(vec![Int(1)]);
+    let next = || {
+        let mut reply = page.ask("findNext", &[Int(64)]).unwrap();
+        (reply.bytes(1)[0], reply.count(), reply.count() as u32)
+    };
+    let finish = || loop {
+        let told = next();
+        if told.0 != 0 { return told; }
+    };
+    let marked = || page.live(|live| {
+        live.show_found();
+        live.page.snapshot().unwrap().session.instances().iter().enumerate().filter_map(|(at, _)| {
+            let snapshot = live.page.snapshot().unwrap();
+            let marks = snapshot.layout.found_marks(snapshot.layout.element(at)?);
+            (!marks.is_empty()).then(|| marks.iter().map(|mark| mark.1[3]).collect::<Vec<_>>())
+        }).collect::<Vec<_>>()
+    });
+    assert!(page.ask("findNext", &[Int(4)]).is_none());
+    page.ask("findText", &[word("needle"), basis(), Bool(false)]).unwrap();
+    assert!(marked().is_empty());
+    assert_eq!(finish(), (1, 100, u32::MAX));
+    let seen = marked();
+    assert!(!seen.is_empty() && seen.iter().flatten().all(|&ink| ink == 0.18));
+    assert!(page.ask("findSelect", &[Int(100)]).is_none());
+    page.ask("findSelect", &[Int(70)]).unwrap();
+    assert_eq!(marked().into_iter().flatten().filter(|&ink| ink == 0.4).count(), 1);
+    let top = page.live(|live| {
+        let snapshot = live.page.snapshot().unwrap();
+        let at = live.page.named_instance("scroll").unwrap();
+        snapshot.layout.layout.tree.offset(snapshot.layout.element(at as usize).unwrap()).y
+    });
+    assert!((70. * 32. - top - 240.).abs() < 240., "{top}");
+    assert_eq!(next(), (1, 100, 70));
+    page.set(1, word("new"));
+    assert!(marked().is_empty());
+    assert_eq!(finish(), (1, 100, 70));
+    page.ask("findText", &[Null, Null, Bool(false)]).unwrap();
+    assert!(page.live(|live| live.finder.is_none() && live.find.searches.is_empty()));
+    assert!(marked().is_empty());
+}

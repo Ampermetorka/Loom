@@ -5798,6 +5798,13 @@ fn is_transparent(session: &super::Session<'_>, props: &[loom_runtime::session::
 }
 
 pub(super) fn write_row_target(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32, row: u32, w: &mut Writer) -> Option<()> {
+    let (scroll, target) = row_target(snapshot, node, row)?;
+    w.u32(scroll)?;
+    w.byte(0)?;
+    w.floats(&[target])
+}
+
+pub(super) fn row_target(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32, row: u32) -> Option<(u32, f64)> {
     let (mut at, id, _) = search_list(snapshot, node)?;
     loop {
         let item = snapshot.session.instances().get(at as usize)?;
@@ -5806,9 +5813,7 @@ pub(super) fn write_row_target(snapshot: &loom_runtime::page::Snapshot<'_, '_>, 
             let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
             if list != id { return None; }
             let height = snapshot.layout.layout.tree.n(scroll).frame.height;
-            w.u32(at)?;
-            w.byte(0)?;
-            return w.floats(&[origin + rows.offsets.get(row as usize)? - height / 2.]);
+            return Some((at, origin + rows.offsets.get(row as usize)? - height / 2.));
         }
         at = item.parent?;
     }

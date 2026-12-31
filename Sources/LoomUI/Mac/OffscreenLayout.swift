@@ -73,6 +73,10 @@ extension TextSystem: LoomRustMeasurer {
             let box = self.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
             guard box.key.host != nil, !box.links.isEmpty || !box.actions.isEmpty else { return nil }
             return LoomRustPacket(.list([.bool(!box.actions.isEmpty), .string(box.string as String), box.spokenLinks])).bytes
+        case 31:
+            var style = Style()
+            guard let width = request.double(), let height = request.double(), let isOpen = request.byte(), let leaf = request.readLeaf(into: &style) else { return nil }
+            return LoomRustPacket(foundInk(style, font: leaf.font, foreground: leaf.foreground, size: CGSize(width: width, height: height), revealed: isOpen != 0)).bytes
         case 25:
             var style = Style()
             guard let area = request.rect(), let bytes = request.counts(), bytes.count.isMultiple(of: 2),
@@ -92,5 +96,14 @@ extension TextSystem: LoomRustMeasurer {
             })).bytes
         default: return nil
         }
+    }
+
+    func foundInk(_ style: Style, font: FontSpec, foreground: ColorRef?, size: CGSize, revealed: Bool) -> Value {
+        let key = key(style, font: font, foreground: foreground)
+        guard !key.secret else { return .int(0) }
+        guard key.host == nil else { return .int(2) }
+        let box = box(style, font: font, foreground: foreground, maxWidth: size.width)
+        let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: size), inset: Insets(), align: style.pageTextFlow.align)
+        return box.ink(at: origin, revealed: revealed, color: theme.color(foreground, default: "text"))
     }
 }

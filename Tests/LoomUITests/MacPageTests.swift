@@ -686,6 +686,74 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesFindTheSameTextsAndMarkThemInTheSamePlace() throws {
+        let document = try LoomCompiler.compile("""
+            state title = "needle"
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).padding(h: 9, v: 4).id("title")
+                    List(spacing: 6) {
+                        for row in range(0, 90) key row {
+                            Text(row % 3 == 0 ? "Row \\(row) hides a **Needle** and one more needle at the end" : "Row \\(row) is plain").markdown().padding(h: 12)
+                        }
+                    }
+                }
+            }.fillWidth().fillHeight()
+            """)
+        for theme in [LoomTheme.light, .dark] {
+            var offsets: [CGFloat] = [], inks: [[CGRect]] = []
+            for original in [true, false] {
+                let app = LoomApplicationPage(id: "find", document: document, context: context(theme, original ? "off" : nil), initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 220, height: 200), trust: .app)
+                let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+                defer { app.page?.close(); window.close() }
+                XCTAssertEqual(app.view != nil, original)
+                app.startSources()
+                let before = try pixels(app)
+                var results: [[String: LoomApp.Value]] = []
+                func settle(_ count: Int) { for _ in 0 ..< 200 where results.count < count { drain() } }
+                let finder = LoomPageFinder(projection: LoomTextFindProjection())
+                finder.onResult = { results.append($0) }
+                finder.find("needle", in: host)
+                settle(2)
+                XCTAssertEqual(results.last, ["status": "complete", "count": 60, "kept": .null], "\(original)")
+                finder.select(41)
+                XCTAssertTrue(host.isDescendant(of: try XCTUnwrap(window.contentView)))
+                offsets.append(try XCTUnwrap(LoomPageScroll(host.rowSession?.handle)).scrollOffset.y)
+                let marked = [UInt8](try pixels(app))
+                func marks() throws -> [CGRect] {
+                    var found: [CGRect] = [], layers = [try XCTUnwrap(host.layer)]
+                    while let layer = layers.popLast() {
+                        if let color = layer.backgroundColor ?? (layer as? CAShapeLayer)?.fillColor, [0.18, 0.4].contains(where: { abs($0 - color.alpha) < 0.001 }) {
+                            found.append(layer.convert(layer.bounds, to: host.layer))
+                        }
+                        layers += layer.sublayers ?? []
+                    }
+                    return found.sorted { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+                }
+                inks.append(try marks())
+                XCTAssertGreaterThan(inks.last?.count ?? 0, 3)
+                XCTAssertNotEqual(marked, [UInt8](before))
+                app.set(["title": "other"])
+                settle(3)
+                drain()
+                finder.find("", in: host)
+                host.updateNow()
+                XCTAssertEqual(try marks(), [])
+                finder.find("nowhere", in: host)
+                results = []
+                settle(2)
+                XCTAssertEqual(results.last?["count"], 0)
+                finder.close()
+            }
+            XCTAssertGreaterThan(offsets[0], 1000)
+            XCTAssertEqual(offsets[0], offsets[1], accuracy: 0.5)
+            XCTAssertEqual(inks[0].count, inks[1].count)
+            for (old, new) in zip(inks[0], inks[1]) { XCTAssertEqual(old, new) }
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testAPageTellsItsChangesOutsideAWindow() throws {
         let document = try LoomCompiler.compile("""
             state shown = 0

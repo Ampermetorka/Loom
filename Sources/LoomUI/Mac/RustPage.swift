@@ -711,7 +711,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
-        case 0, 1, 10, 25: return textSystem.measurement(kind, request, keeping: keptSpans)
+        case 0, 1, 10, 25, 31: return textSystem.measurement(kind, request, keeping: keptSpans)
         case 18: return [LoomGlassWaves.available && LoomGlassWaves.enabled() ? 1 : 0]
         case 14, 17, 19: return textSystem.measurement(kind, request)
         case 5:

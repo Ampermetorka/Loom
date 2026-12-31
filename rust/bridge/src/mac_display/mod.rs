@@ -3600,7 +3600,16 @@ impl Presenter {
                 tree.add(lens, raised, site);
                 return Some(());
             }
+            let found = if matches!(cmd.step, Step::Content(Op::Text { .. })) { s.layout.found_marks(cmd.element) } else { &[] };
+            let ([x, y, ..], identity, instance) = (node.style.frame, node.identity, node.instance);
             tree.add(id, node, place);
+            for &(mark, color) in found {
+                let mut style = Style { kind: 28, color, ..Style::default() };
+                style.rect(snapped(Frame { x: x + mark.x, y: y + mark.y, ..mark }, scale));
+                let (place, id) = reserve(identity, style.kind)?;
+                tree.add(id, Node { identity, instance, style, ..Node::default() }, place);
+                tree.push_child(parent, id)?;
+            }
             Some(())
         };
         let mut omitted_until = 0;

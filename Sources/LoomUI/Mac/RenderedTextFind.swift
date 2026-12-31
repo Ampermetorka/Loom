@@ -28,13 +28,7 @@ extension LoomView {
 
     private func ink(_ leaf: inout LoomRustReader, size: CGSize, revealed: Bool) -> Value? {
         var style = Style()
-        guard let text = leaf.readLeaf(into: &style) else { return nil }
-        let key = textSystem.key(style, font: text.font, foreground: text.foreground)
-        guard !key.secret else { return .int(0) }
-        guard key.host == nil else { return .int(2) }
-        guard let box = textSystem.cachedBox(key, width: size.width) else { return .int(1) }
-        let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: size), inset: Insets(), align: style.pageTextFlow.align)
-        return box.ink(at: origin, revealed: revealed, color: theme.color(text.foreground, default: "text"))
+        return leaf.readLeaf(into: &style).map { textSystem.foundInk(style, font: $0.font, foreground: $0.foreground, size: size, revealed: revealed) }
     }
 
     func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject) -> [Value]? {

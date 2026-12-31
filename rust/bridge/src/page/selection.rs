@@ -65,7 +65,7 @@ impl Line {
 pub(super) struct Selection {
     spot: TextSpot,
     direct: bool,
-    identity: InstanceId,
+    pub(super) identity: InstanceId,
     resources: u64,
     cached: Vec<u8>,
     lines: Vec<Line>,
