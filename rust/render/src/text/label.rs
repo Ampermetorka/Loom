@@ -4,6 +4,7 @@ use super::{
     stack::{self, Stack},
 };
 use loom_text_tools::{composed_starts, seam};
+pub mod flow;
 mod rows;
 pub mod walk;
 pub use rows::{LineName, Spot, SpotAsk};
