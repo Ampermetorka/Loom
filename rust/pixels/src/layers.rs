@@ -230,9 +230,13 @@ impl Canvas {
         if !(gradient.size[0] > 0.0 && gradient.size[1] > 0.0) || gradient.colors.is_empty() {
             return;
         }
+        let coverage = shaped(area, inverse, &[round], |point| round.coverage(point));
+        self.fill_gradient(gradient, inverse, coverage);
+    }
+
+    pub fn fill_gradient(&mut self, gradient: &Gradient, inverse: &Place, coverage: Runs) {
         let table = ramp_table(gradient.colors, gradient.places);
         let along: Point = std::array::from_fn(|axis| gradient.end[axis] - gradient.start[axis]);
-        let coverage = shaped(area, inverse, &[round], |point| round.coverage(point));
         let (length, turn) = (along[0] * along[0] + along[1] * along[1], along[1].atan2(along[0]));
         let index = |column: i64, row: i64| {
             let point = inverse.center(column, row);

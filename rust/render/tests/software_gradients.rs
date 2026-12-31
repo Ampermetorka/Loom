@@ -316,6 +316,25 @@ fn shimmer_moves_across_a_shared_area_and_covers_rounded_corners() {
 }
 
 #[test]
+fn a_border_does_not_thicken_the_rounded_edge_of_a_gradient_page() {
+    for scale in [1., 2.] {
+        let draw = |border: &str| {
+            let source = format!(
+                r##"Rect().frame(width: 16, height: 12).gradient(colors: ["#ff0000", "#0000ff"]).cornerRadius(4){border}"##
+            );
+            page(&source, surface(16., 12., scale), 0.)
+        };
+        let plain = draw("");
+        let bordered = draw(r##".border("#00ff00", 2)"##);
+        assert_ne!(plain.bgra(), bordered.bgra());
+        let pixels = plain.bgra().chunks_exact(4).zip(bordered.bgra().chunks_exact(4));
+        for (i, (a, b)) in pixels.enumerate() {
+            assert_eq!(a[3], b[3], "pixel {i} at {scale}x");
+        }
+    }
+}
+
+#[test]
 fn gradients_and_solid_boxes_cover_the_same_corners() {
     for scale in [1., 2.] {
         for (radii, smooth) in [

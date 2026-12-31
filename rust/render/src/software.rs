@@ -496,6 +496,18 @@ impl<'a> Painter<'a> {
             }
             return Ok(());
         }
+        self.rounded_quad(image, quad, shape, part, None);
+        Ok(())
+    }
+
+    fn rounded_quad(
+        &self,
+        image: &mut PictureLayer,
+        quad: Quad,
+        shape: RoundedRect,
+        part: Edges,
+        gradient: Option<&loom_pixels::Gradient<'_>>,
+    ) {
         let frame = shape.rect.points(1.);
         let middle = [frame.x + frame.width / 2., frame.y + frame.height / 2.];
         let edge = self.edge_width();
@@ -532,13 +544,18 @@ impl<'a> Painter<'a> {
             let line = bgra(quad.border_color);
             let is_bordered = quad.border > 0. && line[3] > 0.;
             let canvas = image.ink().canvas_mut();
-            if quad.color & 255 != 0 {
+            if gradient.is_some() || quad.color & 255 != 0 {
                 let coverage = if is_bordered {
                     edge.coverage_below(&area, &inverse, &outer, &inner, line[3])
                 } else {
                     edge.coverage(&area, &inverse, &outer, None)
                 };
-                canvas.fill(bgra(quad.color), &coverage);
+                if let Some(gradient) = gradient {
+                    let local = Place { tx: -frame.x, ty: -frame.y, ..inverse };
+                    canvas.fill_gradient(gradient, &local, coverage);
+                } else {
+                    canvas.fill(bgra(quad.color), &coverage);
+                }
             }
             if is_bordered {
                 canvas.fill(line, &edge.coverage(&area, &inverse, &outer, Some(&inner)));
@@ -567,7 +584,6 @@ impl<'a> Painter<'a> {
                 );
             }
         }
-        Ok(())
     }
 
     fn straight(

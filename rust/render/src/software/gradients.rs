@@ -20,7 +20,7 @@ impl Painter<'_> {
             [stop] => quad.color = stop.color,
             [first, .., last] if first.at >= last.at => quad.color = last.color,
             [first, .., last] => {
-                self.fill_gradient(image, quad.shape, clip, stops, |[width, height]| {
+                return self.fill_gradient(image, quad, clip, stops, |[width, height]| {
                     let [cos, sin] = direction(f64::from(gradient.angle % 360.) / 360.);
                     let (dx, dy) = (width * sin, -height * cos);
                     let scale = (dx.abs() + dy.abs()) / (dx * dx + dy * dy);
@@ -29,11 +29,7 @@ impl Painter<'_> {
                         [0.5 + dx * t, 0.5 + dy * t]
                     };
                     (Spread::Axial, at(first.at), at(last.at))
-                })?;
-                if quad.border == 0. || quad.border_color & 255 == 0 {
-                    return Ok(());
-                }
-                quad.color = 0;
+                });
             }
         }
         self.quad(image, quad, clip)
@@ -64,17 +60,19 @@ impl Painter<'_> {
             (Spread::Conic, direction(f64::from(turns)))
         };
         let end = [start[0] + delta[0], start[1] + delta[1]];
-        self.fill_gradient(image, picture.shape, clip, stops, |_| (spread, start, end))
+        let quad = Quad { shape: picture.shape, ..Quad::default() };
+        self.fill_gradient(image, quad, clip, stops, |_| (spread, start, end))
     }
 
     fn fill_gradient(
         &self,
         image: &mut PictureLayer,
-        bounds: BoxShape,
+        quad: Quad,
         clip: Edges,
         stops: &[ColorStop],
         axis: impl FnOnce([f64; 2]) -> (Spread, [f64; 2], [f64; 2]),
     ) -> Result<(), PaintError> {
+        let bounds = quad.shape;
         let shape = if bounds.radii == [0.; 4] && !self.rounded_clip {
             let rect = Edges::frame(bounds.frame).device(self.scale, true);
             if !frame_ok(rect.points(1.)) {
@@ -127,7 +125,16 @@ impl Painter<'_> {
             colors: &colors[..stops.len()],
             places: Some(&places[..stops.len()]),
         };
-        self.paint_gradient(image, bounds, shape, part, &gradient)
+        let bordered = quad.border > 0. && quad.border_color & 255 != 0;
+        if bordered && shape.radii != [0.; 4] && !bounds.needs_contour() {
+            self.rounded_quad(image, quad, shape, part, Some(&gradient));
+            return Ok(());
+        }
+        self.paint_gradient(image, bounds, shape, part, &gradient)?;
+        if bordered {
+            self.quad(image, Quad { color: 0, ..quad }, clip)?;
+        }
+        Ok(())
     }
 
     fn paint_gradient(

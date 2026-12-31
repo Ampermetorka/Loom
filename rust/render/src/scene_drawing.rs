@@ -200,8 +200,16 @@ impl SceneDrawing {
         let mut joined = Vec::new();
         let mut skip_glass_until = 0usize;
         let mut baked_rim: Option<(usize, BoxShape, f64, bool)> = None;
+        let mut group_ends = Vec::new();
         for (at, item) in scene.commands.iter().enumerate() {
             let step = anchors.place(at, item, resources.layout(), display);
+            let closes_group = group_ends.last() == Some(&at);
+            while group_ends.last() == Some(&at) {
+                group_ends.pop();
+            }
+            if let Step::Group { end, .. } = step && !scene.gradients.is_empty() {
+                group_ends.push(end as usize);
+            }
             drawing.mark_whole(resources.layout().is_some_and(|layout| !layout.is_fractional(item.element)));
             if has_groups && !joined.contains(&at) {
                 while scene
@@ -819,12 +827,26 @@ impl SceneDrawing {
                 Step::Border { shell, stroke }
                     if stroke.dash.count == 0 && stroke.trim.is_none() =>
                 {
-                    drawing.quad(Quad {
+                    let border = Quad {
                         shape: shape(shell),
                         border_color: packed(stroke.color, 1.),
                         border: stroke.width as f32,
                         ..Default::default()
-                    })
+                    };
+                    if !closes_group && shell.radii != [0.; 4]
+                        && let Some(previous) = scene.commands[..at].last()
+                        && previous.element == item.element && previous.instance == item.instance
+                        && matches!(previous.step, Step::Shade { .. })
+                        && let Some(&Command::Quad(i)) = drawing.commands.last()
+                        && let fill = &mut drawing.quads[i as usize]
+                        && fill.gradient.is_some() && fill.shape == border.shape
+                    {
+                        fill.border = border.border;
+                        fill.border_color = border.border_color;
+                        drawing.quad(Quad::default())
+                    } else {
+                        drawing.quad(border)
+                    }
                 }
                 Step::Border { shell, stroke } => {
                     match drawing.paths.border(shape(shell), stroke, &scene.dashes)? {
