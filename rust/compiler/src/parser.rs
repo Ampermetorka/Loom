@@ -405,10 +405,10 @@ impl Parser {
             let key = self.ident()?;
             self.expect("=")?;
             if f.meta.iter().any(|m| m.key == key) {
-                return Err(self.error(format!("duplicate meta {key}")));
+                return Err(Self::error_at(format!("duplicate meta {key}"), l));
             }
             if matches!(key.as_str(), "requires" | "libraries") {
-                return Err(self.error(format!("meta {key} is written by the compiler from `requires` and `import`")));
+                return Err(Self::error_at(format!("meta {key} is written by the compiler from `requires` and `import`"), l));
             }
             let value = self.expr()?;
             f.meta.push(Meta { key, value, loc: l });
@@ -431,7 +431,7 @@ impl Parser {
             let l = self.loc();
             let name = self.ident()?;
             if f.types.contains_key(&name) || LoomType::is_builtin(&name) {
-                return Err(self.error(format!("duplicate type {name}")));
+                return Err(Self::error_at(format!("duplicate type {name}"), l));
             }
             let declaration = self.type_declaration(is_enum, l)?;
             f.types.insert(name.clone(), std::rc::Rc::new(declaration));
@@ -478,7 +478,7 @@ impl Parser {
             if self.current_ident().is_some() {
                 let name = self.ident()?;
                 if !name.chars().all(|c| c.is_alphabetic() || c.is_numeric() || c == '_' || is_mark(c)) {
-                    return Err(self.error(format!("bad import name {name}")));
+                    return Err(Self::error_at(format!("bad import name {name}"), l));
                 }
                 if !self.is_ident("from") {
                     if self.module_aliases.contains(&name) {
@@ -565,6 +565,7 @@ impl Parser {
             if self.is_symbol("(") {
                 self.next();
                 while !self.is_symbol(")") {
+                    let at = self.loc();
                     let parameter = self.ident()?;
                     if self.is_symbol(":") {
                         self.next();
@@ -576,7 +577,7 @@ impl Parser {
                         default = Some(self.expr()?);
                     }
                     if params.iter().any(|(n, _)| *n == parameter) {
-                        return Err(self.error(format!("duplicate parameter {parameter}")));
+                        return Err(Self::error_at(format!("duplicate parameter {parameter}"), at));
                     }
                     params.push((parameter, default));
                     self.comma_or(")")?;
@@ -603,7 +604,7 @@ impl Parser {
         let l = self.loc();
         let name = self.ident()?;
         if name == "openingMeta" {
-            return Err(self.error("on openingMeta is written by the compiler for `meta` values that read state"));
+            return Err(Self::error_at("on openingMeta is written by the compiler for `meta` values that read state", l));
         }
         let mut params = Vec::new();
         if self.is_symbol("(") {
@@ -630,9 +631,10 @@ impl Parser {
         if self.is_symbol("<") {
             self.next();
             loop {
+                let at = self.loc();
                 let parameter = self.ident()?;
                 if generics.len() >= 8 || !generics.insert(parameter.clone()) || LoomType::is_builtin(&parameter) {
-                    return Err(self.error(format!("invalid type parameter {parameter}")));
+                    return Err(Self::error_at(format!("invalid type parameter {parameter}"), at));
                 }
                 if !self.is_symbol(",") {
                     break;
@@ -645,9 +647,10 @@ impl Parser {
         let mut params: Vec<String> = Vec::new();
         let mut annotations = BTreeMap::new();
         while !self.is_symbol(")") {
+            let at = self.loc();
             let parameter = self.ident()?;
             if params.contains(&parameter) {
-                return Err(self.error(format!("duplicate parameter {parameter}")));
+                return Err(Self::error_at(format!("duplicate parameter {parameter}"), at));
             }
             params.push(parameter.clone());
             if self.is_symbol(":") {
@@ -675,7 +678,7 @@ impl Parser {
                 .insert(name.clone(), FunctionTypes { parameters: annotations, result, generics: generics.clone() });
         }
         if params.len() > 16 {
-            return Err(self.error(format!("func {name} takes at most 16 parameters")));
+            return Err(Self::error_at(format!("func {name} takes at most 16 parameters"), l));
         }
         if force_async {
             let body = self.action_block()?;
@@ -1822,6 +1825,7 @@ impl Parser {
         let mut fields = vec![("case".to_string(), Expr::Literal(Value::string(&name)))];
         let mut position = 0;
         while !self.is_symbol(")") {
+            let at = self.loc();
             let key = match self.take_label() {
                 Some(label) => label,
                 None => {
@@ -1830,7 +1834,7 @@ impl Parser {
                 }
             };
             if fields.iter().any(|(k, _)| *k == key) {
-                return Err(self.error(format!("duplicate argument {key}")));
+                return Err(Self::error_at(format!("duplicate argument {key}"), at));
             }
             fields.push((key, self.expr()?));
             if fields.len() > 16 {

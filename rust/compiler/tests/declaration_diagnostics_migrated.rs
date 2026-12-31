@@ -135,3 +135,24 @@ state pair: Pair = ["ann": 1, "bob": 2]
 "#;
     assert!(compiled(&format!("{record}{}", source(r#"[...pair, "cat": 3]"#))).is_ok());
 }
+
+#[test]
+fn a_rejected_name_is_reported_at_the_name() {
+    let many = (0..17).map(|i| format!("p{i}")).collect::<Vec<_>>().join(", ");
+    for (source, line, column, message) in [
+        ("meta icon = \"a\"\nmeta icon = \"b\"\nText(\"\")", 2, 6, "duplicate meta icon"),
+        ("meta requires = \"a\"\nText(\"\")", 1, 6, "meta requires is written by the compiler"),
+        ("type Row { id: int }\ntype Row { id: int }\nText(\"\")", 2, 6, "duplicate type Row"),
+        ("enum Tab { all }\nenum Tab { all }\nText(\"\")", 2, 6, "duplicate type Tab"),
+        ("component Row(title, title) { Text(title) }\nText(\"\")", 1, 22, "duplicate parameter title"),
+        ("func sum(a, a) = a\nText(\"\")", 1, 13, "duplicate parameter a"),
+        ("func same<T, T>(a: T) -> T = a\nText(\"\")", 1, 14, "invalid type parameter T"),
+        ("on openingMeta { }\nText(\"\")", 1, 4, "on openingMeta is written by the compiler"),
+        ("state shape = .box(size: 1, size: 2)\nText(\"\")", 1, 29, "duplicate argument size"),
+        (&format!("func sum({many}) = p0\nText(\"\")"), 1, 6, "func sum takes at most 16 parameters"),
+    ] {
+        let failure = diagnostic(source);
+        assert!(failure.message.starts_with(message), "{source}: {failure}");
+        assert_eq!((failure.line, failure.column), (line, column), "{source}: {failure}");
+    }
+}
