@@ -169,7 +169,6 @@ LoomBlockFlow loom_block_begin(LoomBlockOptions options, const LoomLayoutBlock *
 bool loom_block_advance(LoomBlockFlow *_Nonnull flow, LoomBlockOptions options, const LoomLayoutBlock *_Nonnull blocks,
                         size_t count, intptr_t length, double width, bool rtl);
 
-double loom_label_lift(double height, double spacing, double cap, double referenceHeight, double referenceCap);
 typedef struct { double primary, secondary; } LoomLabelCaret;
 typedef struct { double min, max; bool found; } LoomLabelExtent;
 typedef struct { intptr_t character, location; bool found; } LoomLabelHit;

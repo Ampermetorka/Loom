@@ -5352,8 +5352,6 @@ control_calls! {
             })).unwrap_or(Found { line: Laid { kept: -1, ..Default::default() }, ..Default::default() })
         }
     };
-    fn loom_label_lift(height:f64, spacing:f64, cap:f64, reference_height:f64, reference_cap:f64) -> f64 = 0.,
-        label_stack::lift(height, spacing, cap, reference_height, reference_cap);
     fn loom_label_lay(id:u64, ask:label::Ask, mark:labels::Marked, wanted_start:isize, wanted_length:isize,
                       letters:*const label::Letter, count:usize, rows:*mut label::Row, row_room:usize,
                       placed:*mut Placed, places:usize, runs:*mut Run, run_room:usize)
