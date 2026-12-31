@@ -446,3 +446,47 @@ ZStack(alignment: .topLeading) {
     leave(&mut page, &files);
     assert!(names(&page).is_empty());
 }
+
+#[test]
+fn hiding_a_scroll_view_during_a_file_drag_stops_its_autoscroll() {
+    let offset = |p: &Page<'_>| {
+        let s = p.snapshot().unwrap();
+        let at = s.session.instances().iter().enumerate().find(|(i, _)| s.layout.instance_has_id(s.session, *i as u32, "list").unwrap()).unwrap().0;
+        s.layout.layout.tree.offset(s.layout.element(at).unwrap()).y
+    };
+    let mut results = Vec::new();
+    for (inner, outer, gone) in [("", "", false), (".hidden(gone)", "", true), ("", ".hidden(gone)", true)] {
+        let source = format!(r#"state seen = ""
+            state gone = false
+            ZStack(alignment: .topLeading) {{
+                ZStack(alignment: .topLeading) {{
+                    ScrollView {{
+                        VStack(spacing: 0) {{
+                            for i in range(12) key i {{
+                                Rect().frame(width: 100, height: 40).onDrop {{ seen = "drop" }}
+                            }}
+                        }}
+                    }}.frame(width: 100, height: 100).id("list"){inner}
+                }}{outer}
+            }}.frame(width: 400, height: 300)"#);
+        let mut p = page(&source, Trust::App);
+        assert_eq!(offset(&p), 0.);
+        assert!(over(&mut p, 50., 95., &files()));
+        if gone {
+            p.step(&[Event::Set(SlotId(SWITCH), Input::Bool(true))], &[], Surface { now: 0.1, ..surface() }, &mut Room).unwrap();
+        }
+        p.step(&[], &[], Surface { now: 0.4, ..surface() }, &mut Room).unwrap();
+        p.step(&[], &[], Surface { now: 0.5, ..surface() }, &mut Room).unwrap();
+        p.drag_left(&files(), Surface { now: 0.55, ..surface() }, &mut Room).unwrap();
+        if gone {
+            p.step(&[Event::Set(SlotId(SWITCH), Input::Bool(false))], &[], Surface { now: 0.6, ..surface() }, &mut Room).unwrap();
+        }
+        let ended = offset(&p);
+        assert!(p.drag_over(Point { x: 50., y: 95. }, &files(), Surface { now: 1., ..surface() }, &mut Room).unwrap());
+        p.step(&[], &[], Surface { now: 1.4, ..surface() }, &mut Room).unwrap();
+        results.push((ended, offset(&p)));
+    }
+    assert!(results[0].0 > 0., "visible list must still autoscroll: {results:?}");
+    assert_eq!([results[1].0, results[2].0], [0.; 2], "a hidden list must not continue autoscrolling: {results:?}");
+    assert!(results.iter().all(|&(ended, after)| after > ended), "a fresh drag must still scroll: {results:?}");
+}

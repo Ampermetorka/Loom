@@ -4377,7 +4377,7 @@ impl<'doc> Page<'doc> {
             else {
                 return Ok(());
             };
-            let moved = if let Some(e) = page.layout.live(pending.list) {
+            let moved = if let Some(e) = page.layout.live(pending.list).filter(|&e| !page.layout.is_hidden(e)) {
                 page.layout.cancel_scroll(e);
                 page.slides.stop(pending.list);
                 let moved = page.layout.follow_scroll(e, pending.step);
@@ -4389,6 +4389,9 @@ impl<'doc> Page<'doc> {
                 }
                 moved
             } else {
+                if let Some(state) = &mut page.interaction {
+                    state.drops.rest();
+                }
                 false
             };
             if moved {
