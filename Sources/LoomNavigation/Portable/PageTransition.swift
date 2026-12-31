@@ -43,19 +43,3 @@ public struct LoomStageGeometry: Equatable {
         loom_route_duration(input, base)
     }
 }
-
-struct LoomPageFrameChange: Equatable {
-    enum Step: UInt8, Equatable { case keep, place, animate }
-
-    let slidesFrom: CGFloat?, growsFrom: CGRect?
-
-    static func step(from current: CGRect, to target: CGRect, animated: Bool, hasLayer: Bool) -> Step {
-        Step(rawValue: loom_nav_step(.init(current), .init(target), animated, hasLayer)) ?? .keep
-    }
-
-    init(shownY: CGFloat, shownBounds: CGRect, placedY: CGFloat, placedBounds: CGRect) {
-        let change = loom_nav_resize(shownY, .init(shownBounds), placedY, .init(placedBounds))
-        slidesFrom = change & 1 == 0 ? nil : shownY
-        growsFrom = change & 2 == 0 ? nil : shownBounds
-    }
-}

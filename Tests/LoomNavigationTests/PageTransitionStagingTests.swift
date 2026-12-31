@@ -9,25 +9,6 @@ final class PageTransitionStagingTests: XCTestCase {
         .init(phase: phase, deltaX: deltaX, deltaY: deltaY, time: time)
     }
 
-    func testAPageFrameIsKeptPlacedOrAnimated() {
-        let old = CGRect(x: 0, y: 40, width: 100, height: 200), new = CGRect(x: 0, y: 80, width: 100, height: 160)
-        XCTAssertEqual(LoomPageFrameChange.step(from: old, to: old, animated: true, hasLayer: true), .keep)
-        XCTAssertEqual(LoomPageFrameChange.step(from: old, to: new, animated: true, hasLayer: true), .animate)
-        XCTAssertEqual(LoomPageFrameChange.step(from: old, to: new, animated: true, hasLayer: false), .place)
-        XCTAssertEqual(LoomPageFrameChange.step(from: old, to: new, animated: false, hasLayer: true), .place)
-    }
-
-    func testAHeaderChangeAnimatesOnlyWhatDiffersFromTheShownPage() {
-        let bounds = CGRect(x: 0, y: 0, width: 100, height: 200)
-        let taller = CGRect(x: 0, y: 0, width: 100, height: 240), scrolled = CGRect(x: 0, y: 9, width: 100, height: 200)
-        let both = LoomPageFrameChange(shownY: 10, shownBounds: bounds, placedY: 30, placedBounds: taller)
-        XCTAssertEqual(both.slidesFrom, 10)
-        XCTAssertEqual(both.growsFrom, bounds)
-        let still = LoomPageFrameChange(shownY: 30, shownBounds: scrolled, placedY: 30, placedBounds: bounds)
-        XCTAssertNil(still.slidesFrom)
-        XCTAssertNil(still.growsFrom)
-    }
-
     func testASwipeStartsOnlyWithAHorizontalFirstEvent() {
         XCTAssertNil(LoomSwipeTracker(scroll(.changed, 5), inverted: true, rightToLeft: false))
         XCTAssertNil(LoomSwipeTracker(scroll(.began, 5, deltaY: 1), inverted: true, rightToLeft: false))

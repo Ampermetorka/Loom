@@ -88,9 +88,9 @@ extension NSView {
         let presentation = layer.presentation() ?? layer, y = presentation.position.y, bounds = presentation.bounds
         LoomLayerTransaction.begin(animated: false)
         frame = next
-        let change = LoomPageFrameChange(shownY: y, shownBounds: bounds, placedY: layer.position.y, placedBounds: layer.bounds)
-        if let y = change.slidesFrom { addStageAnimation(timing, key: "loom.header.position", keyPath: "position.y", from: y, to: layer.position.y) }
-        if let bounds = change.growsFrom { addStageAnimation(timing, key: "loom.header.bounds", keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)) }
+        let change = loom_nav_resize(y, .init(bounds), layer.position.y, .init(layer.bounds))
+        if change & UInt8(LOOM_NAV_FRAME_SLIDE) != 0 { addStageAnimation(timing, key: "loom.header.position", keyPath: "position.y", from: y, to: layer.position.y) }
+        if change & UInt8(LOOM_NAV_FRAME_GROW) != 0 { addStageAnimation(timing, key: "loom.header.bounds", keyPath: "bounds", from: NSValue(rect: bounds), to: NSValue(rect: layer.bounds)) }
         LoomLayerTransaction.commit()
     }
 

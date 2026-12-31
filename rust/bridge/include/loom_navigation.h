@@ -70,6 +70,10 @@ bool loom_nav_backward(double delta, double time);
 bool loom_nav_moved(uint8_t phase);
 double loom_nav_settle(LoomSwipeSample sample, uint8_t phase, double distance);
 uint8_t loom_nav_end(LoomSwipeSample sample, uint8_t phase, double width, double time, bool cancelled, bool flings);
+#define LOOM_NAV_FRAME_KEEP 0
+#define LOOM_NAV_FRAME_ANIMATE 2
+#define LOOM_NAV_FRAME_SLIDE 1
+#define LOOM_NAV_FRAME_GROW 2
 uint8_t loom_nav_step(LoomControlRect current, LoomControlRect target, bool animated, bool layer);
 uint8_t loom_nav_resize(double y, LoomControlRect shown, double placedY, LoomControlRect placed);
 typedef struct { double reserved, bottom, top, overflow; } LoomHeaderStep;
