@@ -5262,7 +5262,7 @@ impl<'doc> Page<'doc> {
         let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
-            Some(typing) if typing.identity == identity && typing.secure() == secure => typing,
+            Some(typing) if typing.identity == identity && typing.secure() == secure && typing.secret == (secure || has_secret_name) => typing,
             slot => slot.insert(Typing::field(identity, &text, multiline, limit, system, secure)),
         };
         typing.is_search = search;
