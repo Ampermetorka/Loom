@@ -282,3 +282,21 @@ fn a_disabled_field_has_no_bar() {
     window.hover(295., middle);
     assert_eq!(window.bars(), [[0.; 4]; 0]);
 }
+
+#[test]
+fn the_scroll_skin_leaves_the_token_field_bar_alone() {
+    let mut window = Window::open(PLAIN);
+    let y = window.middle();
+    window.hover(297., y);
+    let wide = window.bars();
+    assert_eq!(wide.len(), 1, "{wide:?}");
+    assert_eq!(wide[0][2], 8.);
+    window.surface.indicator = Some(loom_runtime::controls::scroll::Indicator {
+        width: 14., expanded: 18., radius: 1., inset: 9., top: Some(10.), bottom: Some(10.),
+        hold: 3., fade: 2., color: None,
+    });
+    window.page.step(&[], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.bars(), wide);
+    window.hover(100., y);
+    assert_eq!(window.bars()[0][2], 6.);
+}

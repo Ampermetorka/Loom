@@ -1,42 +1,6 @@
-import CLoomBridge
 import Foundation
-import LoomGeometry
 
 public enum LoomScroller {
     public static let shortest: CGFloat = 24, squeezed: CGFloat = 8
     public static let width: CGFloat = 3, hoverWidth: CGFloat = 7, inset: CGFloat = 2, hold = 1.0, fade = 0.3
-    public static func strength(after age: Double) -> Double { strength(after: age, hold: hold, fade: fade) }
-    public static func strength(after age: Double, hold: Double, fade: Double) -> Double {
-        loom_bar_strength(age, hold, fade)
-    }
-}
-
-public struct LoomScrollTrack {
-    public let width: CGFloat, top: CGFloat, length: CGFloat
-    public let style: LoomScrollIndicator.Style?
-    private let offset: CGFloat, scroller: LoomScrollBar, fixedWidths: (resting: CGFloat, expanded: CGFloat)?
-
-    public init?(width: CGFloat, height: CGFloat, contentHeight: CGFloat, scrollerInsets: (top: CGFloat, bottom: CGFloat),
-                 chromeInsets: (top: CGFloat, bottom: CGFloat), style: LoomScrollIndicator.Style?, margin: CGFloat = 0,
-                 fixedWidths: (resting: CGFloat, expanded: CGFloat)? = nil, minimumTrack: CGFloat = 0, offset: CGFloat = 0) {
-        (self.width, self.style, self.fixedWidths, self.offset) = (width, style, fixedWidths, offset)
-        let result = loom_indicator_track(LoomScrollIndicator.indicator(style), height, contentHeight, scrollerInsets.top, scrollerInsets.bottom, chromeInsets.top, chromeInsets.bottom, margin, minimumTrack)
-        guard result.needed else { return nil }
-        (top, length) = (CGFloat(result.top), CGFloat(result.length))
-        scroller = LoomScrollBar(start: result.start, track: result.track, visible: height, content: contentHeight)
-    }
-    public init?(_ element: Element, style: LoomScrollIndicator.Style?, margin: CGFloat = 0, fixedWidths: (CGFloat, CGFloat)? = nil) {
-        self.init(width: element.frame.width, height: element.frame.height, contentHeight: element.contentSize.height,
-                  scrollerInsets: element.shownScrollerInsets, chromeInsets: (element.contentInsetTop, element.contentInsetBottom),
-                  style: style, margin: margin, fixedWidths: fixedWidths, offset: element.scrollPosition)
-    }
-    package func indicator(_ value: CGFloat?) -> LoomIndicatorKnob {
-        .init(bar: scroller, style: LoomScrollIndicator.indicator(style), width: width,
-              normal: Double(fixedWidths?.resting ?? .nan), hover: Double(fixedWidths?.expanded ?? .nan), offset: Double(value ?? offset))
-    }
-    public var knob: CGRect { rect(expanded: false) }
-    public func rect(at offset: CGFloat? = nil, expanded: Bool, scale: CGFloat? = nil) -> CGRect {
-        let rect = loom_indicator_frame(indicator(offset), expanded, Double(scale ?? .nan))
-        return CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
-    }
 }

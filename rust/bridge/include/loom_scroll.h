@@ -32,7 +32,6 @@ double loom_glide_speed(uint64_t id, double time);
 bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offsets, size_t count);
 
 typedef struct { double start, track, visible, content; } LoomScrollBar;
-double loom_bar_strength(double age, double hold, double fade);
 
 typedef struct { double x, y, width, height; } LoomControlRect;
 double loom_scroll_clamped(double offset, double limit);
@@ -44,13 +43,6 @@ bool loom_scroll_bottom(double value, double limit);
 double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
 LoomControlRect loom_scroll_spring(double duration);
 double loom_scroll_leading(double value, double limit, bool horizontal, bool rtl, bool pager);
-typedef struct { double width, expanded, inset, radius, top, bottom; bool styled; } LoomIndicatorStyle;
-typedef struct { double top, length, start, track; bool needed; } LoomIndicatorTrack;
-typedef struct { LoomScrollBar bar; LoomIndicatorStyle style; double width, normal, hover, offset; } LoomIndicatorKnob;
-double loom_indicator_width(LoomIndicatorStyle style, bool hover);
-double loom_indicator_radius(LoomIndicatorStyle style, double width, bool hover);
-LoomIndicatorTrack loom_indicator_track(LoomIndicatorStyle style, double height, double content, double top, double bottom, double chromeTop, double chromeBottom, double margin, double minimum);
-LoomControlRect loom_indicator_frame(LoomIndicatorKnob knob, bool expanded, double scale);
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);

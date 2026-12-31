@@ -260,11 +260,7 @@ public final class Painter {
     }
 
 
-    func indicator(_ e: Element) -> Double {
-        if bar.shown === e { return 1 }
-        guard let scrolled, scrolled.element === e else { return 0 }
-        return LoomScrollIndicator.strength(age: time - scrolled.at, style: ScrollBar.style(for: e))
-    }
+    func indicator(_ e: Element) -> Double { bar.shown === e ? 1 : 0 }
 }
 
 extension Screen {

@@ -73,7 +73,7 @@ final class OpeningRowsTests: XCTestCase {
 
     private func place(_ screen: Screen) throws -> [String] {
         let rows = try thread(screen), scroll = try scroller(screen)
-        return ["rows \(rows.children.compactMap { $0.locals.last?.asInt })", "offset \(scroll.scrollOffset.y)", "height \(scroll.contentSize.height)", "bar \(String(describing: ScrollBar.Track(scroll)?.knob))"]
+        return ["rows \(rows.children.compactMap { $0.locals.last?.asInt })", "offset \(scroll.scrollOffset.y)", "height \(scroll.contentSize.height)", "bar \(String(describing: screen.knob(of: scroll)))"]
     }
 
     func testAChatOpensWithTheSamePictureInEveryFrame() throws {

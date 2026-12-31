@@ -60,7 +60,7 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         view.scroll(scroll, toOffset: scroll.maxScrollOffset / 2, animated: false)
         let x = view.bounds.maxX - 5
-        let start = layer.knobRect(offset: scroll.scrollOffset.y, contentSize: scroll.contentSize)
+        let start = view.knob(scroll, at: scroll.scrollOffset.y)
         view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: x, y: start.midY)))
 
         let oldMaximum = scroll.maxScrollOffset
@@ -68,7 +68,7 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         view.updateNow()
         XCTAssertGreaterThan(scroll.maxScrollOffset, oldMaximum)
 
-        let end = layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize)
+        let end = view.knob(scroll, at: scroll.maxScrollOffset)
         view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: x, y: end.midY)))
         view.updateNow()
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 1)

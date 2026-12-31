@@ -75,18 +75,21 @@ final class ScrollTargetsTests: LoomUITestCase {
 
     func testScrollerInsetsShortenOnlyTheirKnobTrack() throws {
         let view = try twoScrollView()
-        let a = try XCTUnwrap(view.scrollElement(id: "a").flatMap(view.scrollBar))
-        let b = try XCTUnwrap(view.scrollElement(id: "b").flatMap(view.scrollBar))
-        XCTAssertEqual(a.scrollerInsets.top, 50)
-        a.showIndicator(); b.showIndicator()
-        XCTAssertEqual(a.scrollerInsets.bottom, 10)
-        XCTAssertEqual(b.scrollerInsets.top, 0)
+        let a = try XCTUnwrap(view.scrollElement(id: "a"))
+        let b = try XCTUnwrap(view.scrollElement(id: "b"))
+        try XCTUnwrap(view.scrollBar(of: a)).showIndicator()
+        try XCTUnwrap(view.scrollBar(of: b)).showIndicator()
+        func gaps(_ e: Element) -> [CGFloat] {
+            [view.knob(e, at: 0).minY, e.frame.height - view.knob(e, at: e.contentSize.height - e.frame.height).maxY]
+        }
+        XCTAssertEqual(gaps(a), [50, 10])
+        XCTAssertEqual(gaps(b)[0], 0)
         view.scrollerInsets = NSEdgeInsets(top: 7, left: 0, bottom: 3, right: 0)
-        XCTAssertEqual(a.scrollerInsets.top, 50)
-        XCTAssertEqual(b.scrollerInsets.top, 7)
+        XCTAssertEqual(gaps(a), [50, 10])
+        XCTAssertEqual(gaps(b), [7, 3])
         view.runtime.set("inset", .int(80))
         view.updateNow()
-        XCTAssertEqual(a.scrollerInsets.top, 80)
+        XCTAssertEqual(gaps(a)[0], 80)
     }
 
     func testAJumpRemainsCenteredWhenEarlierRowsAreMeasured() throws {

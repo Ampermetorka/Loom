@@ -486,13 +486,13 @@ final class TokenTests: DesktopTextTestCase {
     func testTheBarOfAnOverflowingFieldCanBeDragged() throws {
         let screen = try openTokens(Self.plain, people: 40, named: false), element = try element(screen, "t")
         XCTAssertTrue(screen.focus(on: "t"))
-        let knob = try XCTUnwrap(ScrollBar.Track(element)).knob
-        screen.down(CGPoint(x: knob.midX, y: knob.midY), button: 0, clicks: 1, modifiers: 0)
+        let knob = CGPoint(x: element.frame.width - 5, y: try XCTUnwrap(screen.knob(of: element)).midY)
+        screen.down(CGPoint(x: knob.x, y: knob.y), button: 0, clicks: 1, modifiers: 0)
         XCTAssertTrue(screen.bar.shown === element)
-        screen.move(CGPoint(x: knob.midX, y: 190), held: true)
+        screen.move(CGPoint(x: knob.x, y: 190), held: true)
         screen.frame(size, scale: 1, time: 0)
         XCTAssertEqual(element.scrollOffset.y, 52, accuracy: 0.01)
-        screen.up(CGPoint(x: knob.midX, y: 190), button: 0, clicks: 1, modifiers: 0)
+        screen.up(CGPoint(x: knob.x, y: 190), button: 0, clicks: 1, modifiers: 0)
         screen.frame(size, scale: 1, time: 0)
         XCTAssertNil(screen.bar.shown)
         XCTAssertTrue(screen.editing)
@@ -500,23 +500,9 @@ final class TokenTests: DesktopTextTestCase {
         XCTAssertEqual(events, [])
     }
 
-    func testTheScrollSkinLeavesTheTokenFieldBarAlone() throws {
-        hold(LoomScrollIndicator.style, nil) { LoomScrollIndicator.style = $0 }
-        let screen = try openTokens(Self.plain, people: 40, named: false), field = try element(screen, "t")
-        let plain = try XCTUnwrap(ScrollBar.Track(field))
-        LoomScrollIndicator.style = .init(width: 14, radius: 1, inset: 9, day: .black, night: .white, top: 10, bottom: 10, hoverWidth: 18, hold: 3, fade: 2)
-        let styled = try XCTUnwrap(ScrollBar.Track(field))
-        XCTAssertNil(styled.style)
-        XCTAssertEqual(styled.knob, plain.knob)
-        XCTAssertEqual(styled.rect(expanded: true), plain.rect(expanded: true))
-        XCTAssertEqual(styled.knob.width, 6)
-        XCTAssertEqual(styled.rect(expanded: true).width, 8)
-    }
-
     func testADisabledFieldHasNoBar() throws {
         let screen = try openTokens(Self.plain + ".disabled(true)", people: 40, named: false), element = try element(screen, "t")
         XCTAssertGreaterThan(element.maxScrollOffset, 0)
-        XCTAssertNil(ScrollBar.Track(element))
         screen.move(CGPoint(x: 295, y: 50), held: false)
         XCTAssertNil(screen.bar.shown)
     }

@@ -2565,9 +2565,8 @@ final class ScrollLayer: LoomLayer {
         return scroll?.content === content ? scroll : nil
     }
 
-    private var appliedOffset = CGPoint.zero
-    private(set) var appliedContentSize = CGSize.zero
-    private var appliedViewport = CGSize.zero
+    typealias Knob = (frame: CGRect, radius: CGFloat)
+    private(set) var knobs: (resting: Knob, expanded: Knob)?
 
     override func commonInit() {
         super.commonInit()
@@ -2586,21 +2585,18 @@ final class ScrollLayer: LoomLayer {
     override func configure(_ e: Element, theme: LoomTheme) {
         let style = LoomScrollIndicator.style
         indicator.backgroundColor = LoomScrollIndicator.color(dark: theme.isDark, style: style) ?? LoomTheme.faded(theme.color(nil, default: "secondary"), to: 0.6)
-        let radius = LoomScrollIndicator.radius(width: LoomScrollIndicator.width(expanded: false, style: style), expanded: false, style: style)
-        if !indicatorExpanded, indicator.cornerRadius != radius { indicator.cornerRadius = radius }
     }
 
-    func placeIndicator(offset: CGPoint, contentSize: CGSize, viewport: CGSize) {
-        appliedOffset = offset
-        appliedContentSize = contentSize
-        appliedViewport = viewport
-        guard !horizontal, showsIndicator, contentSize.height > viewport.height + 1 else {
+    func placeIndicator(_ knobs: (resting: Knob, expanded: Knob)?) {
+        self.knobs = knobs
+        guard !horizontal, showsIndicator, let knobs else {
             dropIndicatorFlash()
             if !showsIndicator { hideIndicator() }
             return
         }
-        let knob = knobRect(offset: offset.y, contentSize: contentSize)
-        if indicator.frame != knob { indicator.frame = knob }
+        let knob = indicatorExpanded ? knobs.expanded : knobs.resting
+        if indicator.frame != knob.frame { indicator.frame = knob.frame }
+        if indicator.cornerRadius != knob.radius { indicator.cornerRadius = knob.radius }
     }
 
     private(set) var indicatorExpanded = false
@@ -2608,10 +2604,11 @@ final class ScrollLayer: LoomLayer {
     func setIndicatorExpanded(_ expanded: Bool) {
         guard indicatorExpanded != expanded else { return }
         indicatorExpanded = expanded
-        let target = knobRect(offset: appliedOffset.y, contentSize: appliedContentSize)
+        let knob = expanded ? knobs?.expanded : knobs?.resting
+        let target = knob?.frame ?? .zero
         let from = indicator.presentation()?.frame ?? indicator.frame
         indicator.frame = target
-        indicator.cornerRadius = LoomScrollIndicator.radius(width: target.width, expanded: expanded, style: LoomScrollIndicator.style)
+        indicator.cornerRadius = knob?.radius ?? 0
         if target != .zero, from != .zero, from != target {
             let bounds = CABasicAnimation(keyPath: "bounds")
             bounds.fromValue = NSValue(rect: CGRect(origin: .zero, size: from.size))
@@ -2628,19 +2625,6 @@ final class ScrollLayer: LoomLayer {
         if expanded { showIndicator() } else { flashIndicator() }
     }
 
-    var scrollerInsets = NSEdgeInsets()
-    var chromeInsets = NSEdgeInsets()
-
-    func scrollTrack(contentSize: CGSize) -> LoomScrollTrack? {
-        LoomScrollTrack(width: appliedViewport.width, height: appliedViewport.height, contentHeight: contentSize.height,
-                        scrollerInsets: (scrollerInsets.top, scrollerInsets.bottom), chromeInsets: (chromeInsets.top, chromeInsets.bottom),
-                        style: LoomScrollIndicator.style, minimumTrack: LoomScroller.shortest)
-    }
-
-    func knobRect(offset: CGFloat, contentSize: CGSize, rounded: Bool = true) -> CGRect {
-        scrollTrack(contentSize: contentSize)?.rect(at: offset, expanded: indicatorExpanded, scale: rounded ? max(1, contentsScale) : 1024) ?? .zero
-    }
-
     func showIndicator() {
         guard indicatorScrollable else { return }
         indicatorHideAt = .infinity
@@ -2649,7 +2633,7 @@ final class ScrollLayer: LoomLayer {
     }
 
 
-    var indicatorScrollable: Bool { !horizontal && showsIndicator && scrollTrack(contentSize: appliedContentSize) != nil }
+    var indicatorScrollable: Bool { !horizontal && showsIndicator && knobs != nil }
 
     static var indicatorClock: () -> CFTimeInterval = CACurrentMediaTime
     static var scheduleIndicatorWork: (CFTimeInterval, @escaping () -> Void) -> Void = { delay, work in

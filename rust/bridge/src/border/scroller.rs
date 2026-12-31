@@ -1,6 +1,5 @@
-use super::Scroller;
 use crate::scroll::{ScrollBar, test_bar};
-use loom_runtime::controls::scroll::ScrollerPress;
+use loom_runtime::controls::scroll::{Scroller, ScrollerPress};
 
 fn scroller() -> ScrollBar {
     test_bar(10., 200., 300., 1200.)

@@ -390,7 +390,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private struct Opening: Equatable { let document: ObjectIdentifier, trust: LoomTrust, theme: Int, filter: AnyHashable?, isDark: Bool, locale: String, wallpaper: LoomWallpaperMode?, wallpaperPhase: Int, generation: Int, segments: LoomCompactSegmentStyle? }
-    private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool, barTop: CGFloat, barBottom: CGFloat }
+    private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool, barTop: CGFloat, barBottom: CGFloat, indicator: Value? }
     private struct Drawn {
         let request: [UInt8], size: CGSize, theme: Int, scale: CGFloat, elements: [Element], layer: CALayer
     }
@@ -1084,7 +1084,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0)
                 | (view.runtime.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072)),
                 resources: (resources &+ view.appliedTheme.identity &+ view.layoutEngine.mediaGeneration) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: view.scrollInsets?.bottom ?? 0, hasInsets: view.scrollInsets != nil,
-                barTop: view.scrollerInsets.top, barBottom: view.scrollerInsets.bottom)
+                barTop: view.scrollerInsets.top, barBottom: view.scrollerInsets.bottom, indicator: LoomScrollIndicator.pageStyle(dark: view.appliedTheme.isDark))
     }
 
     var clock: (() -> TimeInterval)?
@@ -1092,7 +1092,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private func surfaceValues(_ s: Surface) -> [Value] {
         var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(frameTime), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
         base += s.hasInsets ? [.double(Double(s.top)), .double(Double(s.bottom))] : [.null, .null]
-        base += [hostRowWindows() ?? .list([]), .null, .null, .null, LoomScrollIndicator.pageStyle(dark: s.flags & 1 != 0) ?? .null, .double(0), .list([.double(Double(s.barTop)), .double(Double(s.barBottom))])]
+        base += [hostRowWindows() ?? .list([]), .null, .null, .null, s.indicator ?? .null, .double(0), .list([.double(Double(s.barTop)), .double(Double(s.barBottom))])]
         return base
     }
 

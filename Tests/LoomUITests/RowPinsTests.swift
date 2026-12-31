@@ -75,7 +75,7 @@ final class RowPinsTests: LoomUITestCase {
                 clock += 1.0 / 120
                 list.layerScrollMotion.tick(1.0 / 120)
                 list.rustPage?.flushPendingSync()
-                XCTAssertEqual(bar.indicator.frame, bar.knobRect(offset: scroll.scrollOffset.y, contentSize: scroll.contentSize))
+                XCTAssertEqual(bar.indicator.frame, list.knob(scroll, at: scroll.scrollOffset.y))
                 return scroll.scrollOffset.y
             })
         }

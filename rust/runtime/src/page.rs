@@ -3056,6 +3056,10 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.pressed_bar()
     }
 
+    pub fn indicator_style(&self) -> Option<crate::controls::scroll::Indicator> {
+        self.layout.scrollers.style
+    }
+
     pub fn holds_scroll_thumb(&self) -> bool {
         self.interaction.as_ref().is_some_and(|i| i.controls.holds_thumb())
     }

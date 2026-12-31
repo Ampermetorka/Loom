@@ -188,13 +188,20 @@ final class LoomRustScrollBars {
     }
 
     private func update(_ index: Int, _ element: Element) {
-        let layer = bars[index].layer, insets = element.styleScrollerInsets ?? (view.scrollerInsets.top, view.scrollerInsets.bottom)
+        let layer = bars[index].layer
         layer.contentsScale = view.renderer.scale
-        layer.scrollerInsets = NSEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
-        layer.chromeInsets = NSEdgeInsets(top: element.contentInsetTop, left: 0, bottom: element.contentInsetBottom, right: 0)
         layer.showsIndicator = element.style.scrollIndicators
         layer.configure(element, theme: view.theme)
-        layer.placeIndicator(offset: element.scrollOffset, contentSize: element.contentSize, viewport: element.frame.size)
+        layer.placeIndicator(knobs(of: element))
+    }
+
+    func knobs(of element: Element, at offset: CGFloat? = nil) -> (resting: ScrollLayer.Knob, expanded: ScrollLayer.Knob)? {
+        let insets = element.styleScrollerInsets ?? (view.scrollerInsets.top, view.scrollerInsets.bottom)
+        let geometry = [element.frame.width, element.frame.height, element.contentSize.height, offset ?? element.scrollOffset.y, max(1, view.renderer.scale),
+                        insets.top, insets.bottom, element.contentInsetTop, element.contentInsetBottom]
+        var reply = view.runtime.pageSession?.request([.string("barKnobs")] + geometry.map { .double(Double($0)) }, observing: true)
+        guard let resting = reply?.rect(), let radius = reply?.double(), let expanded = reply?.rect(), let rounding = reply?.double() else { return nil }
+        return ((resting, CGFloat(radius)), (expanded, CGFloat(rounding)))
     }
 
     private func attach(_ index: Int, _ element: Element) {

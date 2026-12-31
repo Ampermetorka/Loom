@@ -2796,6 +2796,20 @@ fn page_pointer_scrub_hover() {
 }
 
 #[test]
+fn a_skin_without_a_hover_width_widens_the_knob_to_the_default() {
+    let page = motion_tests::test_page(r#"Scroll { Rect().frame(height: 1000) }"#);
+    for (width, hovered) in [(8., 8.), (3., 7.)] {
+        let style = [num(width), vec![0], num(2.), num(2.), vec![0], vec![0], num(1.), num(0.25), vec![0]];
+        let surface = list(&[&[200, 200, 1, 1, 1, 0, 0, 0].map(int)[..], &[vec![0], vec![0], list(&[]), vec![0], vec![0], vec![0], list(&style)]].concat());
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        let geometry = [200., 200., 1000., 0., 1., 0., 0., 0., 0.].map(Input::Double);
+        let knobs = super::queries::query(page, &[&[Input::Text("barKnobs")][..], &geometry].concat()).unwrap();
+        let knob_width = |at: usize| f64::from_le_bytes(knobs[8 * at..8 * at + 8].try_into().unwrap());
+        assert_eq!([knob_width(2), knob_width(7)], [width, hovered]);
+    }
+}
+
+#[test]
 fn page_pointer_scroll_bar() {
     let page = PointerPage::open(r#"ScrollView { Rect().frame(width: 90, height: 500).id("target") }.fillWidth().fillHeight()"#);
     let start = page.center()[1];

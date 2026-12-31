@@ -1218,6 +1218,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             w.count(snapshot.effects.iter().filter(|effect| !loom_runtime::page::effects::draws(&effect.name)).count())?;
         }
+        [Input::Text("barKnobs"), ref geometry @ ..] => {
+            let mut values = [0.0; 9];
+            if geometry.len() != values.len() {
+                return None;
+            }
+            for (value, &input) in values.iter_mut().zip(geometry) {
+                *value = number(input)?;
+            }
+            let [width, height, content, offset, scale, top, bottom, chrome_top, chrome_bottom] = values;
+            let knobs = loom_runtime::controls::scroll::Indicator::knobs(page.indicator_style(), [width, height], content, offset, scale, [top, bottom], [chrome_top, chrome_bottom]);
+            for (frame, radius) in knobs.into_iter().flatten() {
+                w.floats(&frame)?;
+                w.floats(&[radius])?;
+            }
+        }
         [Input::Text("pressedBar")] => {
             if let Some(at) = page.pressed_scroll_bar() {
                 let item = page.session().instances().get(at as usize)?;

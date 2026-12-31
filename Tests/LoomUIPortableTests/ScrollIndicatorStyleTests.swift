@@ -24,17 +24,10 @@ final class ScrollIndicatorStyleTests: XCTestCase {
     func testTheSkinControlsTheSharedFadeWithDefaultsWhenUnset() {
         XCTAssertEqual(LoomScrollIndicator.holdTime(style: style), 1.5)
         XCTAssertEqual(LoomScrollIndicator.fadeTime(style: style), 0.25)
-        XCTAssertEqual(LoomScrollIndicator.strength(age: 1, style: style), 1)
-        XCTAssertEqual(LoomScrollIndicator.strength(age: 1.625, style: style), 0.5)
-        XCTAssertEqual(LoomScrollIndicator.strength(age: 1.75, style: style), 0)
-        XCTAssertEqual(LoomScrollIndicator.strength(age: 1.15, style: nil), LoomScroller.strength(after: 1.15))
         var defaults = style
         defaults.hold = nil
         defaults.fade = nil
         XCTAssertEqual(LoomScrollIndicator.holdTime(style: defaults), LoomScroller.hold)
         XCTAssertEqual(LoomScrollIndicator.fadeTime(style: defaults), LoomScroller.fade)
-        defaults.fade = 0
-        XCTAssertEqual(LoomScrollIndicator.strength(age: 0.5, style: defaults), 1)
-        XCTAssertEqual(LoomScrollIndicator.strength(age: LoomScroller.hold, style: defaults), 0)
     }
 }

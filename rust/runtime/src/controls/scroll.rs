@@ -15,6 +15,29 @@ pub struct Indicator {
 }
 
 impl Indicator {
+    pub fn knobs(
+        style: Option<Self>,
+        size: [f64; 2],
+        content: f64,
+        offset: f64,
+        scale: f64,
+        scroll: [f64; 2],
+        chrome: [f64; 2],
+    ) -> Option<[([f64; 4], f64); 2]> {
+        let [top, bottom] = style.map_or(scroll.map(|inset| inset.max(0.)), |style| style.insets(scroll, chrome));
+        let bar = Scroller { start: top, track: (size[1] - top - bottom).max(24.), visible: size[1], content };
+        if !bar.needed() {
+            return None;
+        }
+        let (y, height) = bar.knob(offset, scale);
+        let inset = style.map_or(Scroller::INSET, |style| style.inset);
+        let radius = style.map_or(f64::NAN, |style| style.radius);
+        let widths = style.map_or([Scroller::WIDTH, Scroller::HOVER_WIDTH], |style| [style.width, style.expanded]);
+        Some([(widths[0], false), (widths[1], true)].map(|(width, expanded)| {
+            ([size[0] - inset - width, y, width, height], Scroller::radius(width, expanded, radius))
+        }))
+    }
+
     pub fn insets(self, scroll: [f64; 2], chrome: [f64; 2]) -> [f64; 2] {
         Scroller::track_insets(scroll, chrome, [self.top, self.bottom])
     }
@@ -408,6 +431,40 @@ mod tests {
         assert!(!bar(200., 200., 201.).needed());
         assert!(bar(200., 200., 202.).needed());
     }
+    fn skin(width: f64, expanded: f64, radius: f64) -> Indicator {
+        Indicator { width, expanded, radius, inset: 4., top: Some(6.), bottom: Some(7.), hold: 1., fade: 0.3, color: None }
+    }
+
+    #[test]
+    fn a_skin_chooses_the_knob_width_radius_and_inset() {
+        let knobs = |style, offset| Indicator::knobs(style, [200., 200.], 1000., offset, 2., [10., 40.], [30., 20.]).unwrap();
+        let [resting, hover] = knobs(Some(skin(8., 10., 2.)), 0.);
+        assert_eq!((resting.0[..3].to_vec(), resting.1), (vec![188., 36., 8.], 2.));
+        assert_eq!((hover.0[..3].to_vec(), hover.1), (vec![186., 36., 10.], 5.));
+        let end = knobs(Some(skin(8., 10., 2.)), 800.)[0].0;
+        assert_eq!(end[1] + end[3], 153.);
+        assert_eq!(knobs(Some(skin(14., 16., 2.)), 0.)[0].0[0], 182.);
+        assert_eq!(knobs(Some(skin(3., 7., 5.)), 0.)[0].1, 1.5);
+        let [plain, wide] = knobs(None, 800.);
+        assert_eq!((plain.0[0], plain.0[2], plain.1), (195., 3., 1.5));
+        assert_eq!((wide.0[0], wide.0[2], wide.1), (191., 7., 3.5));
+        assert_eq!(plain.0[1] + plain.0[3], 160.);
+        assert_eq!(knobs(None, 0.)[0].0[1], 10.);
+    }
+
+    #[test]
+    fn content_that_fits_has_no_knob() {
+        assert_eq!(Indicator::knobs(None, [200., 200.], 201., 0., 2., [0.; 2], [0.; 2]), None);
+    }
+
+    #[test]
+    fn skin_gaps_respect_both_scroller_and_chrome_insets() {
+        let ([scroll, chrome], none) = ([[10., 40.], [30., 20.]], None);
+        assert_eq!(Scroller::track_insets(scroll, chrome, [none, none]), [10., 40.]);
+        assert_eq!(Scroller::track_insets(scroll, chrome, [Some(6.), Some(7.)]), [36., 47.]);
+        assert_eq!(Scroller::track_insets(scroll, chrome, [none, Some(7.)]), [10., 47.]);
+    }
+
     #[test]
     fn bar_sizes() {
         assert_eq!(
@@ -419,6 +476,7 @@ mod tests {
             ],
             [12., 3., 7., 2.]
         );
+        assert_eq!([Scroller::TOKENS_MARGIN, Scroller::TOKENS_WIDTH, Scroller::TOKENS_HOVER_WIDTH], [2., 6., 8.]);
     }
     #[test]
     fn a_notch_of_the_wheel_rolls_to_where_it_points() {
@@ -452,6 +510,8 @@ mod tests {
         }
         assert!((Scroller::strength(1.15, 1., 0.3) - 0.5).abs() <= 0.001);
         assert_eq!(Scroller::strength(2., 1., 0.3), 0.);
+        assert_eq!([1., 1.625, 1.75].map(|age| Scroller::strength(age, 1.5, 0.25)), [1., 0.5, 0.]);
+        assert_eq!([0.5, 1.].map(|age| Scroller::strength(age, 1., 0.)), [1., 0.]);
     }
     #[test]
     fn track_hold_pages_until_knob_covers_pointer() {

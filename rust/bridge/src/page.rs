@@ -418,7 +418,7 @@ fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::
         }
     };
     let style = loom_runtime::controls::scroll::Indicator {
-        width: number(width)?, expanded: number(expanded)?, inset: number(inset)?, radius: number(radius)?,
+        width: number(width)?, expanded: optional(expanded)?.unwrap_or(loom_runtime::controls::scroll::Scroller::HOVER_WIDTH.max(number(width)?)), inset: number(inset)?, radius: number(radius)?,
         top: optional(top)?, bottom: optional(bottom)?, hold: number(hold)?, fade: number(fade)?, color,
     };
     Some(Some(style).filter(|style| style.valid()))

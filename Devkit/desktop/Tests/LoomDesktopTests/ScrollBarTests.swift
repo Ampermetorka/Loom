@@ -76,35 +76,33 @@ final class ScrollBarTests: ScreenTestCase {
     func testTheSkinShapesTheTrackAndKeepsDraggingOnIt() throws {
         hold(LoomScrollIndicator.style, .init(width: 8, radius: 2, inset: 4, day: nil, night: nil, top: 6, bottom: 7, hoverWidth: 10)) { LoomScrollIndicator.style = $0 }
         let screen = try open(list(".scrollerInsets(top: 10, bottom: 40).contentInsets(top: 30, bottom: 20)")), scroll = try scroll(screen)
-        let track = try XCTUnwrap(ScrollBar.Track(scroll))
-        XCTAssertEqual(track.top, 36)
-        XCTAssertEqual(track.length, 117)
-        XCTAssertEqual(track.knob.minY, 36)
-        XCTAssertEqual(track.knob.minX, 188)
-        XCTAssertEqual(track.knob.width, 8)
-        XCTAssertEqual(track.rect(expanded: true).minX, 186)
-        XCTAssertEqual(track.rect(expanded: true).width, 10)
-        press(screen, 187, track.knob.midY)
+        let top = try XCTUnwrap(screen.knob(of: scroll))
+        XCTAssertEqual(top.minY, 36)
+        XCTAssertEqual(top.minX, 188)
+        XCTAssertEqual(top.width, 8)
+        XCTAssertEqual(screen.knob(of: scroll, expanded: true)?.minX, 186)
+        XCTAssertEqual(screen.knob(of: scroll, expanded: true)?.width, 10)
+        press(screen, 187, top.midY)
         XCTAssertTrue(screen.bar.shown === scroll)
-        drag(screen, 187, track.top + track.length / 2)
+        drag(screen, 187, 36 + 117 / 2)
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset / 2, accuracy: 0.01)
-        drag(screen, 187, track.top + track.length + 20)
+        drag(screen, 187, 36 + 117 + 20)
         XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 0.01)
-        XCTAssertEqual(try XCTUnwrap(ScrollBar.Track(scroll)).knob.maxY, 153)
+        XCTAssertEqual(screen.knob(of: scroll)?.maxY, 153)
         release(screen, 187, 190)
         LoomScrollIndicator.style = nil
-        let plain = try XCTUnwrap(ScrollBar.Track(scroll))
-        XCTAssertEqual(plain.top, 10)
-        XCTAssertEqual(plain.knob.minX, 195)
-        XCTAssertEqual(plain.knob.width, 3)
-        XCTAssertEqual(plain.knob.maxY, 160, accuracy: 0.000001)
-        LoomScrollIndicator.style = .init(width: 14, radius: 2, inset: 4, day: nil, night: nil, hoverWidth: 5)
-        let narrowHover = try XCTUnwrap(ScrollBar.Track(scroll))
         screen.frame(size, scale: 1, time: 1)
+        let plain = try XCTUnwrap(screen.knob(of: scroll))
+        XCTAssertEqual(plain.minX, 195)
+        XCTAssertEqual(plain.width, 3)
+        XCTAssertEqual(plain.maxY, 160, accuracy: 0.000001)
+        LoomScrollIndicator.style = .init(width: 14, radius: 2, inset: 4, day: nil, night: nil, hoverWidth: 5)
+        screen.frame(size, scale: 1, time: 1)
+        let narrowHover = try XCTUnwrap(screen.knob(of: scroll))
         for (x, held) in [(181.0, false), (183, true)] {
-            press(screen, x, narrowHover.knob.midY)
+            press(screen, x, narrowHover.midY)
             XCTAssertEqual(screen.bar.held === scroll, held, "\(x)")
-            release(screen, x, narrowHover.knob.midY)
+            release(screen, x, narrowHover.midY)
         }
     }
 
@@ -138,7 +136,7 @@ final class ScrollBarTests: ScreenTestCase {
         LoomScrollIndicator.style = style
         let stage = try PaintStage(list(), size, theme: theme)
         stage.frame(0)
-        let scroll = try scroll(stage.screen), knob = try XCTUnwrap(ScrollBar.Track(scroll)).knob
+        let scroll = try scroll(stage.screen), knob = try XCTUnwrap(stage.screen.knob(of: scroll))
         hover(stage.screen, knob.midX, knob.midY)
         if !expanded { hover(stage.screen, size.width / 2, size.height / 2) }
         return try XCTUnwrap(TestPNG.decode(try stage.shot(age)))
@@ -252,5 +250,16 @@ final class ScrollBarTests: ScreenTestCase {
         window.files = ["/tmp/a.png"]
         XCTAssertTrue(window.dropFiles(at: CGPoint(x: 195, y: 100)))
         XCTAssertEqual(events, ["drop 1"])
+    }
+}
+
+extension Screen {
+    func knob(of element: Element, expanded: Bool = false) -> CGRect? {
+        let insets = element.shownScrollerInsets
+        let geometry = [element.frame.width, element.frame.height, element.contentSize.height, element.scrollPosition, 1024,
+                        insets.top, insets.bottom, element.contentInsetTop, element.contentInsetBottom]
+        var reply = runtime.request([.string("barKnobs")] + geometry.map { .double(Double($0)) }, observing: true)
+        guard let resting = reply?.rect(), reply?.double() != nil, let wide = reply?.rect() else { return nil }
+        return expanded ? wide : resting
     }
 }
