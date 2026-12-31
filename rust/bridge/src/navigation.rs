@@ -96,33 +96,34 @@ pub fn key_route(locked: bool, covered: bool, depth: isize) -> KeyRoute {
 #[repr(C)]
 #[derive(Default)]
 pub struct PageFrame {
-    rect: ControlRect,
-    offset: f64,
+    pub(crate) rect: ControlRect,
+    pub(crate) offset: f64,
     keep: f64,
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct Layout {
-    width: f64,
-    height: f64,
-    host: f64,
-    inset: f64,
-    overflow: f64,
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
-    requested: f64,
-    reserve: f64,
-    bar: f64,
-    behind: bool,
-    absorbs: bool,
-    full: bool,
-    resize: bool,
-    show: bool,
-    swipe: bool,
-    update: bool,
-    tied: bool,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) host: f64,
+    pub(crate) inset: f64,
+    pub(crate) overflow: f64,
+    pub(crate) left: f64,
+    pub(crate) top: f64,
+    pub(crate) right: f64,
+    pub(crate) bottom: f64,
+    pub(crate) requested: f64,
+    pub(crate) reserve: f64,
+    pub(crate) bar: f64,
+    pub(crate) behind: bool,
+    pub(crate) absorbs: bool,
+    pub(crate) full: bool,
+    pub(crate) resize: bool,
+    pub(crate) show: bool,
+    pub(crate) swipe: bool,
+    pub(crate) update: bool,
+    pub(crate) tied: bool,
 }
 
 impl Layout {
@@ -181,10 +182,10 @@ impl Layout {
 #[repr(C)]
 #[derive(Default)]
 pub struct Columns {
-    leading: f64,
-    trailing: f64,
-    header_x: f64,
-    width: f64,
+    pub(crate) leading: f64,
+    pub(crate) trailing: f64,
+    pub(crate) header_x: f64,
+    pub(crate) width: f64,
 }
 
 pub fn columns(

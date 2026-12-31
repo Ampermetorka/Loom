@@ -1,10 +1,20 @@
 state tokens = nil
 state plan = nil
-state navigation = ["pages": [], "height": 0, "rtl": false, "reduced": false]
+state navigation = ["pages": [], "height": 0, "headers": [], "installation": 0, "reduced": false]
 state reserved = 0
 
 func slide(seconds) = ["duration": seconds, "mass": 3, "stiffness": 1000, "damping": 500, "springDuration": 0.5]
+func route(seconds) = navigation.curve == "spring" ? slide(seconds) : ["duration": seconds, "curve": navigation.curve]
+func restore(seconds) = navigation.section ? route(seconds) : ["duration": seconds, "curve": "easeOut"]
 func headerMotion(reduced) = ["duration": reduced ? 0 : 0.2, "curve": "easeOut"]
+
+func rowsMotion(leaving) = ["duration": navigation.reduced && !leaving ? 0 : navigation.headerDuration, "curve": navigation.headerCurve]
+func inset(page) = page.behind ? 0 : reserved - navigation.height
+func pageY(page) = page.y + inset(page)
+func pageHeight(page) = max(0, page.height - inset(page))
+func barHeight(page) = page.barHeight ?? tokens.navigationBarHeight ?? 64
+func surface(page) = barHeight(page) + page.offset + (page.behind ? reserved - navigation.height : 0)
+func contentY(page) = page.real ? surface(page) : 0
 
 on metrics() {
     let spring = slide(0)
@@ -14,22 +24,40 @@ on metrics() {
 }
 
 ZStack(alignment: .topLeading) {
-    ZStack(alignment: .topLeading) {
-        for page in navigation.pages key page.slot {
-            ZStack(alignment: .topLeading) {
+    for installation in [navigation.installation] key installation {
+        ZStack(alignment: .topLeading) {
+            for page in navigation.pages key page.instance {
                 ZStack(alignment: .topLeading) {
-                    Media(page.backdrop).fillWidth().fillHeight().opacity(page.opacity == 0 ? 1 : page.alpha)
-                        .animation(curve: slide(page.shade)).id(page.backdrop)
-                    Media(page.slot).fillWidth().fillHeight().id(page.slot)
-                    Media(page.bar).fillWidth().frame(height: tokens.navigationBarHeight ?? 64).id(page.bar)
-                }.fillWidth().fillHeight().opacity(page.opacity)
-                    .animation(duration: page.fade, curve: "easeOut")
-            }.fillWidth().fillHeight().offset(x: navigation.rtl ? -page.x : page.x)
-                .animation(curve: slide(page.slide))
-        }
-        if navigation.height > 0 || reserved > 0 {
-            Media(navigation.header).fillWidth().frame(height: navigation.extent).offset(y: -navigation.extent).id(navigation.header)
-        }
-    }.fillWidth().fillHeight().padding(bottom: reserved).offset(y: navigation.height)
-        .animation(curve: headerMotion(navigation.reduced)).id("rows")
+                    if page.underlay != nil {
+                        Media(page.underlay).frame(width: navigation.width, height: navigation.stageHeight)
+                            .offset(y: -pageY(page)).opacity(page.opacity).animation(curve: restore(page.fade)).id(page.underlay)
+                    }
+                    ZStack(alignment: .topLeading) {
+                        Media(page.backdrop).fillWidth().frame(height: page.height + page.y)
+                            .offset(y: -pageY(page)).opacity(page.opacity)
+                            .animation(curve: restore(page.fade)).id(page.backdrop)
+                    }.fillWidth().fillHeight().opacity(page.alpha).animation(curve: route(page.shade))
+                    ZStack(alignment: .topLeading) {
+                        Media(page.slot).frame(width: page.content, height: max(0, pageHeight(page) - contentY(page)))
+                            .offset(x: page.leading, y: contentY(page)).id(page.slot)
+                        if barHeight(page) > 0 {
+                            Media(page.bar).fillWidth().frame(height: surface(page)).id(page.bar)
+                        }
+                    }.fillWidth().fillHeight().opacity(page.opacity)
+                        .animation(curve: restore(page.fade))
+                }.frame(width: page.width, height: pageHeight(page)).offset(x: page.x, y: pageY(page) - reserved)
+                    .animation(curve: route(page.slide))
+            }
+            for header in navigation.headers key header.slot {
+                ZStack(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        Media(header.slot).frame(width: navigation.headerWidth, height: header.extent)
+                            .offset(x: navigation.headerX, y: header.y).animation(curve: rowsMotion(header.leaving)).id(header.slot)
+                    }.offset(y: -navigation.height).animation(curve: rowsMotion(false))
+                }.frame(width: navigation.headerWidth, height: header.extent)
+                    .keyframes(y: header.entry == 0 ? [] : [-header.entry, 0], duration: navigation.headerDuration, curve: navigation.headerCurve)
+            }
+        }.fillWidth().fillHeight().padding(bottom: reserved).offset(y: navigation.height)
+            .animation(curve: rowsMotion(false)).id("rows")
+    }
 }.fillWidth().fillHeight().layoutDirection(.leftToRight)
