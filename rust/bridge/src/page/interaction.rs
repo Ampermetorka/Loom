@@ -314,8 +314,10 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
     use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, typing::Row};
     if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     if text.is_empty() {
+        let line = measured_rows(snap, metrics, instance, area, " ");
+        let (y, height) = line.as_ref().and_then(|line| line.rows.first()).map_or((area.y, area.height), |row| (row.y, row.height));
         let place = Letter { start: 0, end: 0, leading: area.x, trailing: area.x, rtl: false };
-        let row = Row { y: area.y, height: area.height, places: CaretPlaces::new(&[place], false, false), ..Row::default() };
+        let row = Row { y, height, places: CaretPlaces::new(&[place], false, false), ..Row::default() };
         return Some(Rows { rows: vec![row], area });
     }
     let mut bytes = super::host::text_rows(snap, instance, text, area)?;

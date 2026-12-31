@@ -371,7 +371,14 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if let window { onWindowChange?(.backingProperties(window)) }
     }
     package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?
-    package override func layout() { super.layout(); present(); onHostLayout?() }
+    package override func layout() {
+        super.layout()
+        for _ in 0 ..< 3 {
+            present()
+            if !session.hasPendingChanges { break }
+        }
+        onHostLayout?()
+    }
     package override func viewWillMove(toWindow next: NSWindow?) {
         if next !== window { onWindowWillChange?(next) }
         super.viewWillMove(toWindow: next)
@@ -491,10 +498,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if liftsContentOverMedia, media != nil { flags |= 2097152 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
                                        .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ shaderGeneration) & Int.max)]
-        if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) {
-            values += [scrollInsets.map { .double($0.top) } ?? .null, scrollInsets.map { .double($0.bottom) } ?? .null,
-                       .list([]), .null, .null, .null, style]
-        } else if let scrollInsets { values += [.double(scrollInsets.top), .double(scrollInsets.bottom)] }
+        values += [scrollInsets.map { .double($0.top) } ?? .null, scrollInsets.map { .double($0.bottom) } ?? .null, .list([]),
+                   display.providesTextFields ? .list([.double(-2), .bool(true)]) : .null]
+        if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) { values += [.null, .null, style] }
         return values
     }
 

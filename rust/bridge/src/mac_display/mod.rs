@@ -3448,8 +3448,14 @@ impl Presenter {
                 && let Some(mark) = s.layout.marked_text(cmd.element)
             {
                 let origin = frame_on_page(&s.layout.layout.tree, cmd.element);
+                let caret = match prop_value(285) {
+                    Value::String(id) => s.session.values().string(id).ok(),
+                    _ => None,
+                };
+                let caret = caret.into_iter().chain(["fieldCaret", "indicator"]).filter(|_| mark.from == mark.to);
+                let ink = caret.filter_map(|name| s.layout.theme.resolve_color(name)).next();
                 for rect in s.layout.marked_rects(cmd.element) {
-                    let mut color = s.layout.theme.token("accent");
+                    let mut color = ink.unwrap_or_else(|| s.layout.theme.token("accent"));
                     if mark.from != mark.to && rect.height > 1. { color[3] *= 0.25; }
                     let mut style = Style { kind: 28, color, ..Style::default() };
                     style.rect(snapped(Frame { x: origin.x + rect.x, y: origin.y + rect.y, ..*rect }, scale));

@@ -583,6 +583,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.libraries = libraries
         context.platform.directPage = "keys"
+        context.nativeControls = [.textField]
+        context.makeNativeControl = { _, _ in nil }
         let app = LoomApplicationPage(id: "keys", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
         let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
@@ -640,7 +642,17 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "last"), .string("searchtaken"))
         XCTAssertEqual(app.value(of: "query"), .string(""))
         XCTAssertFalse(view.hasEnteredText)
+        func place(_ length: Int) -> CGRect {
+            view.convert(window.convertFromScreen(view.firstRect(forCharacterRange: NSRange(location: 0, length: length), actualRange: nil)), from: nil)
+        }
+        let caret = place(0)
+        XCTAssertEqual(caret.minX, 0, accuracy: 0.5)
+        XCTAssertLessThan(caret.height, 24)
+        XCTAssertEqual(caret.midY, 60, accuracy: 2)
         view.insertText("keep", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.updateNow()
+        XCTAssertEqual(place(1).minX, 0, accuracy: 0.5)
+        XCTAssertEqual(place(1).height, caret.height)
         XCTAssertEqual(app.value(of: "query"), .string("keep"))
         XCTAssertTrue(view.hasEnteredText)
     }
@@ -649,8 +661,9 @@ final class MacPageTests: XCTestCase, PageEvents {
     func testHostFollowsTheFirstScrollOfBothPages() throws {
         let document = try LoomCompiler.compile("""
             state rows = range(40)
+            state offset = 0
             VStack(spacing: 0) {
-                Text("Title").frame(height: 20)
+                Text("Title " + str(offset)).frame(height: 20)
                 ScrollView { List(spacing: 0) { for row in rows key row { Rect().fill(.accent).frame(width: 100, height: 20) }.rowHeight(20) } }.id("list").fillWidth().fillHeight()
             }
             """)
@@ -670,10 +683,11 @@ final class MacPageTests: XCTestCase, PageEvents {
                 seen += [scroll.scrollOffset.y, scroll.contentSize.height, scroll.frame.height, scroll.contentInsetTop, scroll.contentInsetBottom]
             }
             note(try XCTUnwrap(host.pageScroll))
-            host.followPageScroll(note)
+            host.followPageScroll { note($0); app.set(["offset": .double($0.scrollOffset.y)]) }
             for y in [120.0, 120, 400, 0] {
                 host.scrollPage(to: y, animated: false)
                 host.updateNow()
+                XCTAssertFalse(!original && host.hasPendingUpdate)
             }
             told.append(seen)
             let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0))
