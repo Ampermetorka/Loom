@@ -91,6 +91,7 @@ fn lanes(chunks: &[Lanes], last: &Lanes) -> (Lanes, Lanes) {
     (low, high)
 }
 
+#[inline]
 pub(crate) fn gain_of_finite_products(a: &[f64], b: &[f64]) -> f64 {
     let product = |a: &Lanes, b: &Lanes| -> Lanes { std::array::from_fn(|lane| a[lane] * b[lane]) };
     let ((a_chunks, _), (b_chunks, _)) = (a.as_chunks::<LANES>(), b.as_chunks::<LANES>());

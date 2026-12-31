@@ -269,6 +269,8 @@ pub(crate) struct Totals {
     row: Vec<f64>,
     widest: Vec<f64>,
     spreads: Vec<Option<Spread>>,
+    active: Vec<(usize, f64, bool)>,
+    prefix: Vec<f64>,
 }
 
 impl Totals {
@@ -380,8 +382,33 @@ impl Totals {
         part.start + position(self.sums(data, part, 0), value)
     }
 
+    fn sum_at(&self, data: &ChartData, index: usize) -> f64 {
+        let mut sum = 0.0;
+        for &(layer, weight) in &self.layers {
+            sum += positive(data.series()[layer].values()[index]) * weight;
+        }
+        sum
+    }
+
     fn find_widest(&mut self, data: &ChartData, edges: &[usize], normalized: bool) {
         let range = edges[0]..edges[edges.len() - 1];
+        let len = range.len();
+        self.active.clear();
+        for &(layer, weight) in &self.layers {
+            if has_part(data, &(layer, weight), &range) {
+                let plain = weight == 1.0 && data.series()[layer].is_positive(&range);
+                self.active.push((layer, weight, plain));
+            }
+        }
+        let count = self.active.len();
+        if normalized
+            && count > 0
+            && count <= 64
+            && self.active.iter().all(|&(_, weight, _)| weight.is_finite())
+        {
+            self.find_widest_prefix(data, edges, &range);
+            return;
+        }
         self.shares.clear();
         let mut has_bounds = normalized;
         if normalized {
@@ -393,15 +420,23 @@ impl Totals {
             has_bounds = is_finite(totals) && is_finite(&self.shares);
         }
         self.heights.clear();
-        self.heights.resize(range.len(), 0.0);
-        self.row.resize(range.len(), 0.0);
-        self.widest.resize(range.len(), 0.0);
+        self.heights.resize(len, 0.0);
+        self.row.resize(len, 0.0);
+        self.widest.resize(len, 0.0);
         self.spreads.clear();
         self.spreads.resize(edges.len() - 1, None);
-        let has_part = |layer: &&(usize, f64)| has_part(data, layer, &range);
-        let count = self.layers.iter().filter(has_part).count();
-        for (order, layer) in self.layers.iter().filter(has_part).enumerate() {
-            add_layers(&mut self.heights, data, std::slice::from_ref(layer), range.start, false);
+        for order in 0..count {
+            let (layer, weight, plain) = self.active[order];
+            let values = &data.series()[layer].values()[range.clone()];
+            if plain {
+                for (height, value) in self.heights.iter_mut().zip(values) {
+                    *height += *value;
+                }
+            } else {
+                for (height, value) in self.heights.iter_mut().zip(values) {
+                    *height += positive(*value) * weight;
+                }
+            }
             let is_last = order + 1 == count;
             for (widest, edge) in self.spreads.iter_mut().zip(edges.windows(2)) {
                 let part = edge[0] - range.start..edge[1] - range.start;
@@ -423,6 +458,138 @@ impl Totals {
                 if next.gain() > gain || is_last && !(widest.is_some() && gain > next.gain()) {
                     self.widest[part].copy_from_slice(row);
                     *widest = Some(next);
+                }
+            }
+        }
+    }
+
+    fn find_widest_prefix(&mut self, data: &ChartData, edges: &[usize], range: &Range<usize>) {
+        let len = range.len();
+        let count = self.active.len();
+        let needed = count * len;
+        if self.prefix.len() < needed {
+            self.prefix.resize(needed, 0.0);
+        }
+        let (layer0, weight0, plain0) = self.active[0];
+        let values0 = &data.series()[layer0].values()[range.clone()];
+        if plain0 {
+            self.prefix[..len].copy_from_slice(values0);
+        } else {
+            for (dst, &value) in self.prefix[..len].iter_mut().zip(values0) {
+                *dst = positive(value) * weight0;
+            }
+        }
+        for order in 1..count {
+            let (layer, weight, plain) = self.active[order];
+            let values = &data.series()[layer].values()[range.clone()];
+            let (prev_all, curr_all) = self.prefix.split_at_mut(order * len);
+            let prev = &prev_all[(order - 1) * len..];
+            let curr = &mut curr_all[..len];
+            if plain {
+                for ((dst, &before), &value) in curr.iter_mut().zip(prev).zip(values) {
+                    *dst = before + value;
+                }
+            } else {
+                for ((dst, &before), &value) in curr.iter_mut().zip(prev).zip(values) {
+                    *dst = before + positive(value) * weight;
+                }
+            }
+        }
+        let totals = &self.prefix[(count - 1) * len..needed];
+        self.start = range.start;
+        self.count = len;
+        self.sums.resize(self.sums.len().max(len), 0.0);
+        self.sums[..len].copy_from_slice(totals);
+        self.shares.resize(len, 0.0);
+        let mut safe_shares = true;
+        let mut has_any_zero = false;
+        for (share, &total) in self.shares.iter_mut().zip(totals) {
+            let inv = if total > 0.0 { 1.0 / total } else { 0.0 };
+            *share = inv;
+            has_any_zero |= total == 0.0;
+            safe_shares &= total.is_finite() && inv.is_finite() && (total == 0.0 || inv.is_normal());
+        }
+        self.row.resize(len, 0.0);
+        self.widest.resize(len, 0.0);
+        self.spreads.clear();
+        self.spreads.resize(edges.len() - 1, None);
+        if !safe_shares {
+            for order in 0..count {
+                let heights = &self.prefix[order * len..(order + 1) * len];
+                let is_last = order + 1 == count;
+                for (widest, edge) in self.spreads.iter_mut().zip(edges.windows(2)) {
+                    let part = edge[0] - range.start..edge[1] - range.start;
+                    let gain = widest.map_or(f64::NEG_INFINITY, |widest: Spread| widest.gain());
+                    let row = &mut self.row[part.clone()];
+                    row.copy_from_slice(&heights[part.clone()]);
+                    for (share, &total) in row.iter_mut().zip(&totals[part.clone()]) {
+                        *share = if total > 0.0 { *share / total } else { 0.0 };
+                    }
+                    let next = Spread::of(row);
+                    if next.gain() > gain || is_last && !(widest.is_some() && gain > next.gain()) {
+                        self.widest[part].copy_from_slice(row);
+                        *widest = Some(next);
+                    }
+                }
+            }
+            return;
+        }
+        let limit = if !has_any_zero && count > 1 { count - 1 } else { count };
+        for (edge_index, edge) in edges.windows(2).enumerate() {
+            let part = edge[0] - range.start..edge[1] - range.start;
+            let sh = &self.shares[part.clone()];
+            let mut best_approx = f64::NEG_INFINITY;
+            let mut runner_up = f64::NEG_INFINITY;
+            let mut best_order = 0usize;
+            for order in 0..limit {
+                let offset = order * len;
+                let h = &self.prefix[offset + part.start..offset + part.end];
+                let gain = gain_of_finite_products(h, sh);
+                if !gain.is_finite() {
+                    best_approx = f64::NAN;
+                    break;
+                }
+                if gain > best_approx {
+                    runner_up = best_approx;
+                    best_approx = gain;
+                    best_order = order;
+                } else if gain > runner_up {
+                    if order > 0 {
+                        let prev_offset = (order - 1) * len;
+                        if h == &self.prefix[prev_offset + part.start..prev_offset + part.end] {
+                            continue;
+                        }
+                    }
+                    runner_up = gain;
+                }
+            }
+            let second = if limit < count { runner_up.max(0.0) } else { runner_up };
+            if best_approx.is_finite() && best_approx - second > 2.0 * SHARE_ERROR {
+                let src = &self.prefix[best_order * len + part.start..best_order * len + part.end];
+                let row = &mut self.widest[part.clone()];
+                for ((dst, &height), &total) in row.iter_mut().zip(src).zip(&totals[part]) {
+                    *dst = if total > 0.0 { height / total } else { 0.0 };
+                }
+                self.spreads[edge_index] = Some(Spread::of(row));
+            } else {
+                let widest = &mut self.spreads[edge_index];
+                for order in 0..count {
+                    let offset = order * len;
+                    let heights = &self.prefix[offset + part.start..offset + part.end];
+                    let gain = widest.map_or(f64::NEG_INFINITY, |widest: Spread| widest.gain());
+                    if gain_of_finite_products(heights, sh) + SHARE_ERROR < gain {
+                        continue;
+                    }
+                    let row = &mut self.row[part.clone()];
+                    for ((dst, &height), &total) in row.iter_mut().zip(heights).zip(&totals[part.clone()]) {
+                        *dst = if total > 0.0 { height / total } else { 0.0 };
+                    }
+                    let next = Spread::of(row);
+                    let is_last = order + 1 == count;
+                    if next.gain() > gain || is_last && !(widest.is_some() && gain > next.gain()) {
+                        self.widest[part.clone()].copy_from_slice(row);
+                        *widest = Some(next);
+                    }
                 }
             }
         }
@@ -523,9 +690,11 @@ impl Stack {
                     pair += 1;
                     self.edges.push(edge(pair));
                 }
-                let end = if pair == pairs { window.end } else { edge(pair) };
-                let start = self.indices.get(self.scale.len()).map_or(self.edges[0], |index| *index);
-                self.totals.sums(data, start..end, 0);
+                if is_short {
+                    let end = if pair == pairs { window.end } else { edge(pair) };
+                    let start = self.indices.get(self.scale.len()).map_or(self.edges[0], |index| *index);
+                    self.totals.sums(data, start..end, 0);
+                }
             } else if !is_short {
                 let range = self.edges[0]..self.edges[1];
                 let (spread, low, high) = self.totals.widest_pair(data, range.clone());
@@ -546,18 +715,25 @@ impl Stack {
                 }
             }
             if normalized {
-                self.keep_totals();
+                self.keep_totals(data);
             }
         }
         self.indices.extend(edge(pairs)..window.end);
         if normalized {
-            self.keep_totals();
+            self.keep_totals(data);
         }
     }
 
-    fn keep_totals(&mut self) {
-        let Totals { sums, start, .. } = &self.totals;
-        self.scale.extend(self.indices[self.scale.len()..].iter().map(|index| sums[index - start]));
+    fn keep_totals(&mut self, data: &ChartData) {
+        for &index in &self.indices[self.scale.len()..] {
+            let Totals { sums, start, count, .. } = &self.totals;
+            let sum = if index >= *start && index < *start + *count {
+                sums[index - start]
+            } else {
+                self.totals.sum_at(data, index)
+            };
+            self.scale.push(sum);
+        }
     }
 }
 

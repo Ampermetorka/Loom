@@ -349,3 +349,60 @@ fn single_series_preserves_step_across_sparse_gap_and_dense_column() {
 fn shared_columns_preserve_steps_and_each_series_extrema() {
     assert_step_paths(&[[3.0, 0.0, 5.0, 2.0], [4.0, 9.0, 1.0, 6.0]]);
 }
+
+#[test]
+fn normalized_prefix_matches_plain_search_on_edge_cases() {
+    let x = timeline(1200);
+    let len = x.len();
+
+    let mut zero_a = vec![5.0; len];
+    let mut zero_b = vec![5.0; len];
+    let mut zero_mid = vec![0.0; len];
+    for i in [10, 11, 200, 511, 512, 700] {
+        zero_a[i] = 0.0;
+        zero_b[i] = 0.0;
+    }
+    zero_a[30] = 2.0;
+    zero_b[30] = 8.0;
+    zero_a[35] = 8.0;
+    zero_b[35] = 2.0;
+    zero_mid[400] = 3.0;
+    zero_mid[405] = 0.0;
+    let weights = [1.0, 0.5, 1.0];
+    let data = chart(&x, &[&zero_a, &zero_mid, &zero_b]);
+    for budget in [16, 40, 120] {
+        let result = decimate_stacked(&data, &weights, 0..len, budget, true).unwrap();
+        let expected: Vec<_> =
+            plain_samples(&[&zero_a, &zero_mid, &zero_b], &weights, 0..len, budget, true).iter().map(|&i| x[i]).collect();
+        assert_eq!(result.xs, expected, "zeros/ties budget={budget}");
+    }
+
+    let mut sub_a = vec![1e-310; len];
+    let mut sub_b = vec![1e-310; len];
+    sub_a[50] = 5e-310;
+    sub_b[50] = 1e-310;
+    let sub_data = chart(&x, &[&sub_a, &sub_b]);
+    let sub_res = decimate_stacked(&sub_data, &[1.0, 1.0], 0..len, 32, true).unwrap();
+    let sub_exp: Vec<_> =
+        plain_samples(&[&sub_a, &sub_b], &[1.0, 1.0], 0..len, 32, true).iter().map(|&i| x[i]).collect();
+    assert_eq!(sub_res.xs, sub_exp, "subnormal totals");
+
+    let mut huge_a = vec![1e307; len];
+    let mut huge_b = vec![1e307; len];
+    huge_a[60] = 2e307;
+    huge_b[60] = 5e306;
+    let huge_data = chart(&x, &[&huge_a, &huge_b]);
+    let huge_res = decimate_stacked(&huge_data, &[1.0, 1.0], 0..len, 32, true).unwrap();
+    let huge_exp: Vec<_> =
+        plain_samples(&[&huge_a, &huge_b], &[1.0, 1.0], 0..len, 32, true).iter().map(|&i| x[i]).collect();
+    assert_eq!(huge_res.xs, huge_exp, "huge totals");
+
+    let many_rows: Vec<Vec<f64>> = (0..66).map(|s| noisy(len, 100 + s as u64)).collect();
+    let many_refs: Vec<&[f64]> = many_rows.iter().map(Vec::as_slice).collect();
+    let many_weights = vec![1.0; 66];
+    let many_data = chart(&x, &many_refs);
+    let many_res = decimate_stacked(&many_data, &many_weights, 0..len, 32, true).unwrap();
+    let many_exp: Vec<_> =
+        plain_samples(&many_refs, &many_weights, 0..len, 32, true).iter().map(|&i| x[i]).collect();
+    assert_eq!(many_res.xs, many_exp, "over 64 series fallback");
+}
