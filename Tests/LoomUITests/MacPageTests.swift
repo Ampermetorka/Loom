@@ -471,6 +471,10 @@ final class MacPageTests: XCTestCase, PageEvents {
             ##"Text("Heavy").fontWeight(.bold).hoverColor(.accent)"##,
             ##"Text(spans: [["text": "12", "weight": "bold"]]).counter()"##,
             ##"Text("34").markdown().counter()"##,
+            ##"Text("Mono 1111 words").monospaced()"##,
+            ##"Text("11:11 to 08:08").monospaced("digits")"##,
+            ##"Text("Starts later").firstLineIndent(20)"##,
+            ##"Text("169 open").fontFeatures(["cv09", "ss01"])"##,
             ##"Text { Span("שלום ").weight("bold"); Span("עולם").link("t.me") }"##,
         ]
         let rows = texts.map { "HStack { \($0) }.frame(height: 24)" }.joined(separator: "\n")
