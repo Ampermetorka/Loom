@@ -5,10 +5,11 @@ use loom_vectors::{
     geometry::{Rect, Transform},
     path::{CLOSE, CUBIC, LINE, MAX_BYTES, MOVE, Path, QUAD},
 };
-use std::{borrow::Cow, fmt::Write, sync::Arc};
+use std::{borrow::Cow, cell::OnceCell, fmt::Write, sync::Arc};
 
 pub(super) struct Outline {
     data: Arc<str>,
+    stroke: OnceCell<Option<(f64, Rect)>>,
     run: Option<Run>,
     pub shown: Option<Arc<str>>,
 }
@@ -32,6 +33,38 @@ fn parse(data: &str) -> Option<Path> {
 
 fn bounds(path: &Path) -> Option<Rect> {
     path_bounds(&path.verbs, path.points.iter().copied(), true).ok()?
+}
+
+fn control_polygon_length(path: &Path) -> Option<f64> {
+    let distance = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let mut points = path.points.iter().copied();
+    let mut previous = [0.; 2];
+    let mut start = previous;
+    let mut length = 0.;
+    for &verb in &path.verbs {
+        let count = match verb {
+            MOVE => {
+                start = points.next()?;
+                previous = start;
+                continue;
+            }
+            CLOSE => {
+                length += distance(previous, start);
+                previous = start;
+                continue;
+            }
+            LINE => 1,
+            QUAD => 2,
+            CUBIC => 3,
+            _ => return None,
+        };
+        for _ in 0..count {
+            let point = points.next()?;
+            length += distance(previous, point);
+            previous = point;
+        }
+    }
+    Some(length)
 }
 
 fn refit(path: &mut Path, old: Option<Rect>, new: Option<Rect>, frame: Frame) {
@@ -170,9 +203,20 @@ impl Outline {
     pub fn new(data: &Arc<str>) -> Box<Self> {
         Box::new(Self {
             data: data.clone(),
+            stroke: OnceCell::new(),
             run: None,
             shown: None,
         })
+    }
+
+    pub(super) fn stroke_length(&self, frame: Frame, fits: bool) -> Option<f64> {
+        let &(length, bounds) = self.stroke.get_or_init(|| {
+            let path = parse(&self.data)?;
+            Some((control_polygon_length(&path)?, bounds(&path)?))
+        }).as_ref()?;
+        let scale = if fits { Transform::fit(bounds, frame.width, frame.height).a } else { 1. };
+        let length = length * scale;
+        length.is_finite().then_some(length)
     }
 
     pub fn move_on(&mut self, by: f64) {
@@ -249,6 +293,7 @@ impl Outline {
         if !Arc::ptr_eq(&self.data, next) && self.data != *next {
             self.run = self.retarget(next, fits, frame, pace, keeps, now);
             self.data = next.clone();
+            self.stroke.take();
         }
         self.shown = self
             .run

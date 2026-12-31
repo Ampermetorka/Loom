@@ -24,10 +24,10 @@ impl<T: Copy + Blended> Track<T> {
 }
 
 impl Track<[f64; 2]> {
-    pub(super) fn next_step(&self, now: f64, shown: &Shown) -> f64 {
+    pub(super) fn next_step(&self, now: f64, edge: impl FnOnce() -> Option<f64>) -> f64 {
         let Some((from, Pace { start, curve })) = self.start.as_deref() else { return FRAME };
         if curve.kind != CurveKind::Preset(Preset::Linear) { return FRAME; }
-        let edge = 2. * (shown.frame.width + shown.frame.height + 2. * shown.border);
+        let Some(edge) = edge() else { return FRAME };
         let way = edge * (self.target[0] - from[0]).abs().max((self.target[1] - from[1]).abs());
         let begins = start + curve.delay - now;
         (begins.max(0.) + 0.125 * curve.duration / way).min(begins + curve.duration).max(FRAME)

@@ -3172,7 +3172,13 @@ impl PageLayout {
         let moving = motion.runs_besides_trim();
         let runs = moving || motion.trim_runs();
         let mut wake = runs.then(|| match motion.dress.as_deref() {
-            Some(dress) if !moving => dress.trim.next_step(track_time, &shown),
+            Some(dress) if !moving && kind != Kind::Svg => dress.trim.next_step(track_time, || {
+                let edge = 2. * (shown.frame.width + shown.frame.height + 2. * shown.border);
+                match motion.path.as_deref() {
+                    Some(path) => path.stroke_length(shown.frame, !effects.original_size).map(|length| edge.max(length)),
+                    None => Some(edge),
+                }
+            }),
             _ => FRAME,
         });
         if moving {

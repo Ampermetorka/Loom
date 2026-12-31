@@ -4073,9 +4073,10 @@ fn a_mark_that_plays_on_its_own_shows_what_a_page_drawn_at_that_moment_shows() {
 fn a_ring_that_moves_slowly_asks_for_a_frame_only_when_it_has_moved() {
     use loom_runtime::{display::Step, model::SlotId, page::Page, session::{Event, Input}};
 
-    let open = |left: f64, motion: &str| {
+    let ring = "M50 0 C22.386 0 0 22.386 0 50 C0 77.614 22.386 100 50 100 C77.614 100 100 77.614 100 50 C100 22.386 77.614 0 50 0";
+    let open = |path: &str, left: f64, motion: &str| {
         let source = format!(r##"state left = 1.0
-            ZStack {{ Path("M50 0 C22.386 0 0 22.386 0 50 C0 77.614 22.386 100 50 100 C77.614 100 100 77.614 100 50 C100 22.386 77.614 0 50 0")
+            ZStack {{ Path("{path}")
                 .border("#ff0000", 8).lineCap("butt").stroke(start: 0, end: left).frame(width: 8, height: 8){motion} }}"##);
         let mut page = Page::open_bytes(compiled(&source).leak(), Trust::App, &[], &[], beat(0.9), &mut Room).unwrap();
         page.step(&[], &[], beat(0.9), &mut Room).unwrap();
@@ -4092,7 +4093,7 @@ fn a_ring_that_moves_slowly_asks_for_a_frame_only_when_it_has_moved() {
         (scene.next_wake(), end.unwrap())
     };
     for (left, seconds, expected) in [(0.9, 10., 51..=53), (0.9997, 1., 1..=2), (0.5, 1., 60..=62)] {
-        let mut page = open(left, &format!(".animation(duration: {seconds:?}, curve: \"linear\")"));
+        let mut page = open(ring, left, &format!(".animation(duration: {seconds:?}, curve: \"linear\")"));
         let (mut now, mut frames, mut last) = (1., 0, 1.);
         while let (Some(wait), end) = look(&mut page, now) {
             assert!((end - (1. - (1. - left) * (now - 1.) / seconds)).abs() < 1e-6, "{end} at {now}");
@@ -4107,10 +4108,14 @@ fn a_ring_that_moves_slowly_asks_for_a_frame_only_when_it_has_moved() {
         ".animation(duration: 10, curve: \"easeOut\")",
         ".opacity(left).animation(duration: 10, curve: \"linear\")",
     ] {
-        assert_eq!(look(&mut open(0.9, motion), 2.).0, Some(1. / 60.), "{motion}");
+        assert_eq!(look(&mut open(ring, 0.9, motion), 2.).0, Some(1. / 60.), "{motion}");
     }
-    let (wait, end) = look(&mut open(0.9, ".animation(duration: 10, curve: \"linear\", delay: 3)"), 1.);
+    let (wait, end) = look(&mut open(ring, 0.9, ".animation(duration: 10, curve: \"linear\", delay: 3)"), 1.);
     assert!((wait.unwrap() - 3. - 0.125 / 0.64).abs() < 1e-6 && end == 1., "{wait:?} {end}");
+
+    let zigzag = "M0 0 H8 V1 H0 V2 H8 V3 H0 V4 H8 V5 H0 V6 H8 V7 H0 V8 H8";
+    let mut page = open(zigzag, 0.9, ".animation(duration: 1, curve: \"linear\")");
+    assert_eq!(look(&mut page, 1.).0, Some(1. / 60.));
 }
 
 #[test]
