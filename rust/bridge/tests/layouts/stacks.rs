@@ -6,16 +6,16 @@ use loom_runtime::{
     session::{Input, ListOp},
 };
 
-const NARROW: LetterKind = LetterKind { advance: 7.25, line: 13.5, image: |_| [19.5, 16.25], baseline: Some(|text| (!text.starts_with('!')).then_some(9.25)) };
-const WIDE: LetterKind = LetterKind { advance: 7., line: 17., image: |_| [20., 20.], baseline: Some(|text| Some(if text.contains('!') { 5. } else { 13. })) };
+const NARROW: LetterKind = LetterKind { advance: 7.25, line: 13.5, image: |_| [19.5, 16.25], baseline: Some(|text| (!text.starts_with('!')).then_some(9.25)), ..PLAIN };
+const WIDE: LetterKind = LetterKind { line: 17., baseline: Some(|text| Some(if text.contains('!') { 5. } else { 13. })), ..PLAIN };
 
 fn open(source: &str, state: &[(&str, Value)], size: [f64; 2], letters: LetterKind) -> View {
     View::new(source, state, Opening { size, letters, ..CHAT })
 }
 
-type Placed = (u8, [u64; 4], Option<u32>, Option<[u64; 4]>);
+pub type Placed = (u8, [u64; 4], Option<u32>, Option<[u64; 4]>);
 
-fn placed(view: &View) -> Vec<Placed> {
+pub fn placed(view: &View) -> Vec<Placed> {
     fn collect(view: &View, instance: usize, out: &mut Vec<Placed>) {
         let (element, tree) = (view.element(instance), view.tree());
         if view.property(instance, PropKey::Hidden) == Some(true.into()) {

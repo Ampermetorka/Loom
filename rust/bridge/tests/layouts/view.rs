@@ -21,8 +21,41 @@ use std::collections::{BTreeMap, HashMap};
 
 pub struct Letters {
     pub asked: Vec<String>,
+    pub breaks_asked: usize,
     kind: LetterKind,
     shown: HashMap<InstanceId, String>,
+    broken: HashMap<InstanceId, bool>,
+}
+
+fn words(text: &str, font: f64, line_limit: i64, limit: f64) -> Size {
+    let advance = (font / 2.).ceil();
+    let (mut lines, mut line, mut widest) = (1, 0., 0_f64);
+    for word in text.split_whitespace() {
+        let width = word.chars().count() as f64 * advance;
+        if line == 0. {
+            line = width;
+        } else if line + advance + width <= limit {
+            line += advance + width;
+        } else {
+            widest = widest.max(line);
+            if line_limit > 0 && lines >= line_limit {
+                line = 0.;
+                break;
+            }
+            lines += 1;
+            line = width;
+        }
+    }
+    Size { width: widest.max(line).min(limit).ceil(), height: lines as f64 * (font + 4.) }
+}
+
+fn font(session: &Session<'_>, instance: u32) -> f64 {
+    let chain = std::iter::successors(Some(instance), |&at| session.instances()[at as usize].parent);
+    let sizes = chain.filter_map(|at| {
+        let properties = session.instances()[at as usize].properties.slice(session.properties()).unwrap();
+        session.values().double(properties.iter().rev().find(|property| property.key == PropKey::FontSize as u16)?.value)
+    });
+    sizes.into_iter().next().unwrap_or(13.)
 }
 
 #[derive(Clone, Copy)]
@@ -31,9 +64,10 @@ pub struct LetterKind {
     pub line: f64,
     pub image: fn(&str) -> [f64; 2],
     pub baseline: Option<fn(&str) -> Option<f64>>,
+    pub breaks_words: bool,
 }
 
-pub const PLAIN: LetterKind = LetterKind { advance: 7., line: 16., image: |_| [20., 20.], baseline: None };
+pub const PLAIN: LetterKind = LetterKind { advance: 7., line: 16., image: |_| [20., 20.], baseline: None, breaks_words: false };
 
 impl AccessHost for Letters {}
 
@@ -49,8 +83,20 @@ impl TextHost for Letters {
     }
 
     fn page_text(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>, _: &[EvaluatedProperty], _: model::Value, _: Option<bool>) -> TextAnswer {
-        self.shown.insert(session.instances()[item.instance as usize].identity, item.text.into());
-        self.text(item, width)
+        let id = session.instances()[item.instance as usize].identity;
+        self.shown.insert(id, item.text.into());
+        if !self.kind.breaks_words {
+            return self.text(item, width);
+        }
+        self.asked.push(item.text.into());
+        let font = font(session, item.instance);
+        self.broken.insert(id, words(item.text, font, item.line_limit, f64::INFINITY).width > width);
+        TextAnswer { size: words(item.text, font, item.line_limit, width), reusable: self.kind.baseline.is_some() }
+    }
+
+    fn text_broke(&mut self, id: InstanceId) -> Option<bool> {
+        self.breaks_asked += 1;
+        self.kind.baseline.and(self.broken.get(&id).copied())
     }
 
     fn first_baseline(&mut self, id: InstanceId) -> Option<f64> {
@@ -70,15 +116,19 @@ pub struct Opening {
     pub right_to_left: bool,
     pub letters: LetterKind,
     pub insets: Option<[f64; 2]>,
+    pub pass_limit: Option<[usize; 2]>,
+    pub holds_hidden_pages: bool,
 }
 
-pub const CHAT: Opening = Opening { size: [200., 400.], every_row: false, right_to_left: false, letters: PLAIN, insets: None };
+pub const CHAT: Opening = Opening { size: [200., 400.], every_row: false, right_to_left: false, letters: PLAIN, insets: None, pass_limit: None, holds_hidden_pages: false };
 
 pub struct View {
     pub page: Box<Page<'static>>,
     pub size: [f64; 2],
     pub letters: Letters,
     pub surface: Surface,
+    pub pass_limit: Option<[usize; 2]>,
+    pub holds_hidden_pages: bool,
     told: Vec<(u32, Option<u64>, [f64; 6], bool, bool)>,
 }
 
@@ -96,11 +146,11 @@ impl View {
         environment.eager_rows = opening.every_row;
         let bytes = document.encoded().unwrap();
         let wallpaper = (HostWallpaper::Plain, 0);
-        let mut letters = Letters { asked: vec![], kind: opening.letters, shown: HashMap::new() };
+        let mut letters = Letters { asked: vec![], breaks_asked: 0, kind: opening.letters, shown: HashMap::new(), broken: HashMap::new() };
         let page = Page::prepare_hosted(
             &bytes, Trust::App, &state, None, bindings, environment, surface, opening.insets, vec![], wallpaper, true, true, false, LoopPause::FollowWindow, &mut letters,
         );
-        let mut view = Self { page: page.unwrap(), size: opening.size, letters, surface, told: vec![] };
+        let mut view = Self { page: page.unwrap(), size: opening.size, letters, surface, pass_limit: opening.pass_limit, holds_hidden_pages: opening.holds_hidden_pages, told: vec![] };
         view.layout();
         view
     }
@@ -111,15 +161,16 @@ impl View {
 
     pub fn layout(&mut self) {
         self.surface.viewport = Size { width: self.size[0], height: self.size[1] };
+        let [least_pass_limit, measures_per_view] = self.pass_limit.unwrap_or([16_384, 64]);
         let options = HostPlacement {
             curve: None,
             heights: vec![],
-            holds_hidden_pages: false,
+            holds_hidden_pages: self.holds_hidden_pages,
             resize: false,
             reflow: false,
             margin: 250.,
-            least_pass_limit: 16_384,
-            measures_per_view: 64,
+            least_pass_limit,
+            measures_per_view,
             fractional: false,
         };
         let told = std::mem::take(&mut self.told);

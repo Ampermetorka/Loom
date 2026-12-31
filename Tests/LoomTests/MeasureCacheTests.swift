@@ -32,19 +32,6 @@ final class MeasureCacheTests: XCTestCase {
         func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
     }
 
-    private func frames(_ e: Element, _ out: inout [CGRect]) {
-        out.append(e.frame)
-        for c in e.children { frames(c, &out) }
-    }
-
-    private func freshFrames(_ document: Document, _ state: [String: Value], _ size: CGSize) -> [CGRect] {
-        guard let fresh = LoomHeadlessPage.open(document: document, initialState: state, trust: .untrusted) else { XCTFail("Could not open reference page"); return [] }
-        LoomHostLayout(measurer: WordMeasurer()).placePage(fresh, in: size)
-        var out: [CGRect] = []
-        frames(fresh.root, &out)
-        return out
-    }
-
     func testElementStaysWithinItsMallocClass() {
         #if canImport(ObjectiveC)
         XCTAssertLessThanOrEqual(class_getInstanceSize(Element.self), 592)
@@ -80,69 +67,6 @@ final class MeasureCacheTests: XCTestCase {
         XCTAssertEqual(engine.measureCount, afterFourth, "the two most recent older answers survive")
         XCTAssertEqual(engine.probe(runtime, stack, p1), a1)
         XCTAssertGreaterThan(engine.measureCount, afterFourth, "the least recent answer was evicted")
-    }
-
-    func testInvalidationForgetsEveryEntry() throws {
-        let document = try LoomCompiler.compile("""
-        state big = false
-        state words = "one two three four"
-        VStack { Text(words).font(size: big ? 20 : 13) }
-        """)
-        let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, trust: .untrusted))
-        let engine = LoomHostLayout(measurer: WordMeasurer())
-        let narrow = CGSize(width: 50, height: 900), wide = CGSize(width: 300, height: 900)
-        engine.placePage(runtime, in: narrow)
-        engine.placePage(runtime, in: wide)
-        let warm = engine.measureCount
-        engine.placePage(runtime, in: narrow)
-        engine.placePage(runtime, in: wide)
-        XCTAssertEqual(engine.measureCount, warm)
-        let changes: [(String, Value)] = [("big", .bool(true)), ("words", .string("five six")), ("big", .bool(false))]
-        for (name, value) in changes {
-            runtime.set(name, value)
-            _ = runtime.flush()
-            var state: [String: Value] = [:]
-            for slot in ["big", "words"] { state[slot] = runtime.value(of: slot) }
-            for (i, size) in [narrow, wide, narrow].enumerated() {
-                let before = engine.measureCount
-                engine.placePage(runtime, in: size)
-                if i < 2 {
-                    XCTAssertGreaterThan(engine.measureCount, before, "\(name) at \(size.width) after the change")
-                } else {
-                    XCTAssertEqual(engine.measureCount, before, "\(name) at \(size.width) cached again")
-                }
-                var a: [CGRect] = []
-                frames(runtime.root, &a)
-                XCTAssertEqual(a, freshFrames(document, state, size), "\(name) at \(size.width)")
-            }
-        }
-        runtime.root.invalidateSubtreeLayout()
-        XCTAssertNil(runtime.root.measuredFor)
-        XCTAssertTrue(runtime.root.subtreeNeedsLayout)
-        let before = engine.measureCount
-        engine.placePage(runtime, in: wide)
-        XCTAssertGreaterThan(engine.measureCount, before)
-        runtime.invalidateAllLayout()
-        runtime.root.forEachInSubtree { XCTAssertNil($0.measuredFor) }
-    }
-
-    func testATextIsMeasuredOncePerChangeAtItsWidth() throws {
-        let runtime = try loomRuntime("""
-        state count = 0
-        Text("\\(count)")
-        """)
-        let measurer = WordMeasurer()
-        let engine = LoomHostLayout(measurer: measurer)
-        let size = CGSize(width: 400, height: 800)
-        engine.placePage(runtime, in: size)
-        for n in 1...20 {
-            runtime.set("count", .int(n))
-            _ = runtime.flush()
-            let before = measurer.calls
-            engine.placePage(runtime, in: size)
-            XCTAssertEqual(measurer.calls - before, 1, "update \(n)")
-            XCTAssertEqual(runtime.root.textMeasureWidth, 400)
-        }
     }
 
     func testPlacementMeasuresATextAgainAfterAnyChangeOrAtAnotherWidth() throws {

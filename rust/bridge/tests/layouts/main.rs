@@ -5,5 +5,6 @@
 mod language;
 mod grids;
 mod lists;
+mod random;
 mod stacks;
 mod view;
