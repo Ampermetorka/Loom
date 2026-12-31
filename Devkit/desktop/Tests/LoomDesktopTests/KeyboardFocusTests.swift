@@ -47,7 +47,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         }
         let row = try heard(among: ["Anna", "Last"])
         XCTAssertEqual(row.label, "Anna")
-        for (label, role, event) in [("Accept", Access.Role.button, "accept"), ("Decline", .button, "decline"), ("Anna", .toggle, nil), ("Note", .field, nil), ("Hold", .text, nil)] as [(String, Access.Role, String?)] {
+        for (label, role, event) in [("Accept", Access.Role.button, "accept"), ("Decline", .button, "decline"), ("Anna, Accept, Decline, Hold", .toggle, nil), ("Note", .field, nil), ("Hold", .text, nil)] as [(String, Access.Role, String?)] {
             let control = try heard(among: ["Anna", label, "Last"])
             XCTAssertEqual(control.label, label)
             XCTAssertEqual(control.role, role)

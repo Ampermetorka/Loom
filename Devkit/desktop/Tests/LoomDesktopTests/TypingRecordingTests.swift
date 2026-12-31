@@ -95,9 +95,10 @@ final class TypingRecordingTests: DesktopTextTestCase {
             values += [("undo", "\(edit.undoDepth)"), ("redo", "\(edit.canRedo)")]
             if let place = place() { values.append(("caret", place)) }
         }
-        for node in screen.accessNodes() where !node.element.style.id.isEmpty {
+        for node in screen.accessNodes() {
+            guard let id = elementID(node), !id.isEmpty else { continue }
             let isField = node.role == .field || node.role == .area || node.role == .search
-            values.append(("reads." + node.element.style.id, EventRecording.quoted(isField ? node.value : node.label)))
+            values.append(("reads." + id, EventRecording.quoted(isField ? node.value : node.label)))
         }
         return values
     }
