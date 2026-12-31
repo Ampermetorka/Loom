@@ -11,36 +11,12 @@ public struct LoomShownMask: Equatable {
     public var path: LoomShapePath?
 }
 
-final class LoomLayerKeyframeMask {
-    private let layer = SimpleLayer()
-    private let plan: LoomKeyframeMaskPlan, ring: CGFloat
-
-    init?(_ frames: LoomKeyframes, on target: SimpleLayer) {
-        guard target.mask == nil, let plan = LoomKeyframeMaskPlan(frames, bounds: CGRect(origin: .zero, size: target.bounds.size), ySign: target.hasFlippedSublayers ? -1 : 1, limit: LoomKeyframes.farthest) else { return nil }
-        (self.plan, ring) = (plan, CGFloat(plan.ring))
-        layer.name = LoomKeyframeMirrorSampling.maskName
-        layer.cornerCurve = plan.isContinuous(on: target.cornerCurve == .continuous) ? .continuous : .circular
-        (layer.backgroundColor, layer.borderWidth) = (plan.inverted ? nil : .black, ring)
-        show(at: .infinity)
-        target.mask = layer
-    }
-
-    func insets(_ times: [Double], on target: SimpleLayer) -> [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-        let size = target.bounds.size, flip = target.hasFlippedSublayers
-        return times.map {
-            let r = plan.shown(at: $0).rect, bottom = size.height - r.maxY
-            return (r.minX, flip ? bottom : r.minY, size.width - r.maxX, flip ? r.minY : bottom)
-        }
-    }
-
-    func show(at progress: Double) {
-        let mask = plan.shown(at: progress), outer = mask.rect.insetBy(dx: -ring, dy: -ring)
-        layer.frame = outer
-        layer.cornerRadius = CGFloat(mask.radius) + ring
-    }
-}
-
 extension SimpleLayer {
+    func show(_ clip: LoomKeyframeMask) {
+        frame = clip.rect.insetBy(dx: -borderWidth, dy: -borderWidth)
+        cornerRadius = CGFloat(clip.radius) + borderWidth
+    }
+
     private static let shapeMaskName = "loom.shapeMask"
     var shapeMask: LoomShapeLayer? { (mask as? LoomShapeLayer).flatMap { $0.name == Self.shapeMaskName ? $0 : nil } }
 

@@ -209,6 +209,60 @@ final class PortableKeyframeMaskTests: HeldMotionTestCase {
         XCTAssertEqual(try [alpha(layer, 50, 70), alpha(layer, 50, 10)], [1, 0])
     }
 
+    func testLayerAndClipReadTheSameWindowTickWithUnevenStops() throws {
+        let layer = try box()
+        layer.isGeometryFlipped = true
+        var keys = frames(["x": [0, 2, 8], "y": [4, 8, 0], "scaleX": [1, 2, 4], "scaleY": [2, 3, 1],
+                           "opacity": [0, 1, 0], "cornerRadius": [0, 4, 8], "maskWidth": [0, 40, 100], "maskHeight": [0, 20, 80],
+                           "maskX": [0, 4, 0], "maskY": [0, 8, 0]])
+        keys.times = [0, 0.25, 1]
+        layer.applyKeyframes(keys, options(holds: true), completion: nil)
+        XCTAssertEqual(layer.windowFrames.count, 10)
+        LoomHostMotion.advance(to: now + 0.625)
+        XCTAssertEqual(layer.keyframes?.pose.offset, CGPoint(x: 5, y: 4))
+        XCTAssertEqual(layer.shownScale, CGSize(width: 3, height: 2))
+        XCTAssertEqual(layer.shownOpacity, 0.5)
+        XCTAssertEqual(layer.shownCornerRadius, 6)
+        assert(layer.shownMask, CGRect(x: 17, y: 19, width: 70, height: 50), radius: 0)
+        pass(1)
+        XCTAssertTrue(layer.windowFrames.isEmpty)
+        assert(layer.shownMask, whole, radius: 0)
+    }
+
+    func testWindowKeyframesAndTimedKeyframesDrawIdenticalClips() throws {
+        let tracked = try box(), timed = try box()
+        var keys = frames(["x": [0, 4, 0], "opacity": [1, 0.25, 0.5], "scale": [1, 0.75, 1],
+                           "maskWidth": [36, 64, 100], "maskHeight": [12, 32, 80], "maskX": [-4, 0, 0], "maskY": [4, 0, 0]])
+        keys.times = [0, 0.25, 1]
+        tracked.applyKeyframes(keys, options(holds: true), completion: nil)
+        keys.since = now
+        timed.applyKeyframes(keys, options(holds: true), completion: nil)
+        XCTAssertFalse(tracked.windowFrames.isEmpty)
+        XCTAssertTrue(timed.windowFrames.isEmpty)
+        for dt in [0.125, 0.125, 0.375, 0.375] {
+            pass(dt)
+            for theme in [LoomTheme.light, .dark] {
+                let color = theme.color(nil, default: "text")
+                tracked.backgroundColor = color
+                timed.backgroundColor = color
+                let rows = try [tracked, timed].map { layer in
+                    try XCTUnwrap(layer.flattened(scale: 2, visible: whole).flatMap { LoomBitmap.packedRows($0.image) })
+                }
+                XCTAssertTrue(rows[0].contains { $0 != 0 })
+                XCTAssertTrue(rows[0] == rows[1])
+            }
+        }
+    }
+
+    func testALocalStartBeforeTheLastWindowTickKeepsItsOwnTime() throws {
+        LoomHostMotion.advance(to: now + 2)
+        let layer = try box()
+        layer.applyKeyframes(frames(["opacity": [0, 1], "maskWidth": [0, 100]]), options(), completion: nil)
+        pass(0.5)
+        XCTAssertEqual(layer.shownOpacity, 0.5)
+        assert(layer.shownMask, CGRect(x: 25, y: 0, width: 50, height: 80), radius: 0)
+    }
+
     func testTheLimitsOfTheTrustHold() {
         let view = page()
         var ends = 0
