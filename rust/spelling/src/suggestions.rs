@@ -192,9 +192,10 @@ impl<'a, 'b> Suggester<'a, 'b> {
             return Vec::new();
         }
         let dict = self.reader.dictionary;
-        let Some(word) = dict.rules.input.apply_for_suggest(source, LONGEST) else {
+        let Some(mut word) = dict.rules.input.apply_for_suggest(source, LONGEST) else {
             return Vec::new();
         };
+        dict.rules.ignore(&mut word);
         if word.is_empty() {
             return Vec::new();
         }

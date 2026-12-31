@@ -120,6 +120,14 @@ fn one_mistake_plain_words() {
 }
 
 #[test]
+fn ignored_letters_do_not_count_as_extra_mistakes() {
+    let dict = dictionary("SET UTF-8\nIGNORE ـ\nMAXNGRAMSUGS 0\n", "1\nكتاب\n");
+    assert!(dict.accepts("كــتاب"));
+    assert!(!dict.accepts("كــاتب"));
+    assert_first(&dict, &[("كاتب", "كتاب"), ("كــاتب", "كتاب")]);
+}
+
+#[test]
 fn one_mistake_affixed_words() {
     assert_first(&english(), &[("partyes", "parties")]);
     assert_first(&russian(), &[("машны", "машины"), ("гуляеет", "гуляет")]);
