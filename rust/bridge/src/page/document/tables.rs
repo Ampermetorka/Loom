@@ -492,7 +492,6 @@ pub(super) enum MacPageException {
     SectionControllers,
     NativePaintOrder,
     PinnedHeader,
-    HostedContainer,
     ShaderSource,
     AudioPlayback,
 }
@@ -531,7 +530,6 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
         let value = |name: &str| keys.iter().zip(values).find(|&(&key, _)| doc.constants.string(key) == Some(name)).map(|(_, &value)| value);
         if value("sections").is_some() { return Some(SectionControllers); }
         if value("nativesFollowPaintOrder").is_some_and(|value| doc.truth(value)) { return Some(NativePaintOrder); }
-        if value("containerBackground").is_some() && value("host").is_some() { return Some(HostedContainer); }
     }
     if uses(RowPin) { return Some(PinnedHeader); }
     if uses(Shader) { return Some(ShaderSource); }

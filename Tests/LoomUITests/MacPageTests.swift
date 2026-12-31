@@ -130,15 +130,36 @@ final class MacPageTests: XCTestCase, PageEvents {
     @available(macOS 14.0, *)
     func testAccountHeaderAcceptsProvidersBeforeOrAfterMount() throws {
         let avatar = "settingsRoot:avatar:1:peer:2:letters:22"
+        let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Sidebar", functions: [
+            LoomFunction("header", kind: .source, access: .app, summary: "Account"),
+            LoomFunction("destination", kind: .source, access: .app, summary: "Selection")
+        ])])
+        var header, destination: ((LoomApp.Value) -> Void)?
+        libraries.implementSource("probe.header") { _, _, send in header = send; return { header = nil } }
+        libraries.implementSource("probe.destination") { _, _, send in destination = send; return { destination = nil } }
         let doc = try LoomCompiler.compile("""
-            state header = ["status": "", "video": "settingsRootVideo:info:1"]
-            HStack {
-                Image("\(avatar)").frame(width: 54, height: 54)
-                Media(header.video).frame(width: 54, height: 54)
-                if header.status != "" { Media(header.status).frame(width: 20, height: 20) }
+            meta background = "clear"
+            meta containerBackground = "listBackground"
+            meta host = "SettingsUI.SettingsRootHost"
+            import probe
+            state header = nil from probe.header()
+            state destination = nil from probe.destination()
+            state selected = ""
+            on change(name) { if name == "destination" { selected = destination.screen ?? "" } }
+            VStack {
+                if header != nil {
+                    HStack {
+                        Image(header.avatar).frame(width: 54, height: 54)
+                        Media(header.video).frame(width: 54, height: 54)
+                        if header.status != "" { Media(header.status).frame(width: 20, height: 20) }
+                    }
+                }
+                Rect().frame(width: 120, height: 24).fill(selected == "settings.general" ? .accent : .background).id("general")
             }
-            """)
-        for late in [false, true] {
+            """, libraries: libraries, trust: .app)
+        for (theme, late) in [(LoomTheme.light, false), (.light, true), (.dark, false), (.dark, true)] {
+            var context = LoomUIContext(theme: theme, localize: { $0 })
+            context.libraries = libraries
             let images = FakeImageSource()
             images.prefix = "settingsRoot:avatar:"
             images.synchronous = false
@@ -148,7 +169,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 players[player.key] = player
                 return player
             }
-            let app = LoomApplicationPage(id: "header", document: doc, context: LoomUIContext(theme: .light, localize: { $0 }),
+            let app = LoomApplicationPage(id: "header", document: doc, context: context,
                 initialState: [:], frame: CGRect(x: 0, y: 0, width: 320, height: 120), images: late ? nil : images,
                 layers: late ? nil : layers, trust: .app)
             let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
@@ -160,8 +181,12 @@ final class MacPageTests: XCTestCase, PageEvents {
                 host.updateNow()
             }
             drain()
+            try XCTUnwrap(header)(["avatar": .string(avatar), "status": "", "video": "settingsRootVideo:info:1"])
+            drain()
+            host.updateNow()
             let video = try XCTUnwrap(players["settingsRootVideo:info:1"])
             XCTAssertNotNil(video.layer.superlayer)
+            drain()
             let request = try XCTUnwrap(images.loads.first)
             XCTAssertEqual(request.name, avatar)
             request.update(nil, false)
@@ -169,8 +194,14 @@ final class MacPageTests: XCTestCase, PageEvents {
             let photo = FakeImageSource.image("photo")
             request.update(photo, true)
             let status = "settingsRootStatus:2:1:4:1:5"
-            app.set(["header": ["video": "settingsRootVideo:info:1", "status": .string(status)]])
+            let unselected = try XCTUnwrap(host.snapshot(id: "general", scale: 2))
+            try XCTUnwrap(header)(["avatar": .string(avatar), "video": "settingsRootVideo:info:1", "status": .string(status)])
+            try XCTUnwrap(destination)(["screen": "settings.general"])
+            drain()
             host.updateNow()
+            XCTAssertEqual(app.value(of: "selected"), .string("settings.general"))
+            let selected = try XCTUnwrap(host.snapshot(id: "general", scale: 2))
+            XCTAssertNotEqual(bytes(unselected), bytes(selected))
             let mark = try XCTUnwrap(players[status])
             XCTAssertNotNil(mark.layer.superlayer)
             XCTAssertNotNil(video.layer.superlayer)
@@ -334,7 +365,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
         check(try LoomCompiler.compile(#"Button("Close") {}.glass(radius: 18)"#), true)
         check(try LoomCompiler.compile(#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), true)
-        check(try LoomCompiler.compile("meta host = \"Test.Host\"\nmeta containerBackground = \"card\"\nText(\"Title\")"), false)
+        check(try LoomCompiler.compile("meta host = \"Test.Host\"\nmeta containerBackground = \"card\"\nText(\"Title\")"), true)
         context.platform.directPage = "off"
         check(plain, false)
     }
