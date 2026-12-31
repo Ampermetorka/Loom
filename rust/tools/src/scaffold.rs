@@ -33,9 +33,10 @@ pub fn contents(kind: &str, name: &str) -> Result<Vec<(String, String)>, String>
     }
     let body = r#"Text(label).id("title")"#;
     if kind == "component" {
-        if include_str!("../resources/views.txt")
-            .lines()
-            .any(|view| view == symbol)
+        if loom_compiler::NodeKind::named(&symbol).is_some()
+            || include_str!("../resources/views.txt")
+                .lines()
+                .any(|view| view == symbol)
         {
             symbol.push_str("Component")
         }

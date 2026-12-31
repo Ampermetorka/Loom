@@ -86,6 +86,9 @@ fn built_in_names_and_generated_fixtures() {
     for (kind, name, symbol) in [
         ("component", "text", "TextComponent"),
         ("component", "v-stack", "VStackComponent"),
+        ("component", "check-box", "CheckBoxComponent"),
+        ("component", "story-ring", "StoryRingComponent"),
+        ("component", "scroll", "ScrollComponent"),
         ("component", "status-label", "StatusLabel"),
         ("screen", "v-stack", "VStackComponent"),
     ] {
