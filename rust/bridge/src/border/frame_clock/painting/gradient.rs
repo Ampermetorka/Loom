@@ -39,6 +39,4 @@ control_calls! {
             };
             Gradient { start: point(start), end: point(end), angle, kind }
         });
-    fn loom_gradient_stretch(x:f64,y:f64,u:f64,v:f64,w:f64,h:f64) -> Point = point([u, v]),
-        point(Shape::stretched([x, y], [u, v], [w, h]));
 }

@@ -1,4 +1,4 @@
-use super::{LoomBridgeAnswer, bytes, frame::Writer};
+use super::{LoomBridgeAnswer, bytes};
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
     controls::{drops::DropKinds, named_anchor, page::elastic_edges},
@@ -58,18 +58,6 @@ pub(crate) fn node(text: &str) -> u8 {
 
 pub(crate) fn property(text: &str) -> u16 {
     PropKey::named(text).map_or(u16::MAX, |key| key as u16)
-}
-
-pub(crate) fn aliases(_: u64, _: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let mut writer = Writer(Vec::new());
-        writer.count(PropKey::aliases().len())?;
-        for &(name, key) in PropKey::aliases() {
-            writer.string(name)?;
-            writer.u32(key as u32)?;
-        }
-        Some(writer.0)
-    })
 }
 
 fn property_key(id: u16) -> Option<PropKey> {

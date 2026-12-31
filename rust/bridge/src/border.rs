@@ -286,7 +286,6 @@ crate::border! {
     answer loom_shader_diagnostic = crate::shader::metal_diagnostic;
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_color_transform = crate::page::color::transform;
-    answer loom_property_aliases = crate::page::style::aliases;
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
     answer loom_text_feature_tags = crate::page::fonts::features;
@@ -4358,9 +4357,6 @@ use crate::clock::ParsedCurve;
 
 control_calls! {
     fn loom_overlay_path(flight:crate::overlay::LoomOverlayFlight) -> crate::overlay::LoomOverlayPath = Default::default(), crate::overlay::path(flight);
-    fn loom_mask_strips(band:loom_runtime::display::MaskBand,bounds:crate::dust::Strip,scale:f64,by:f64,from:f64,out:*mut crate::dust::Strip,capacity:usize) -> usize = 0, {
-        lend_mut(out, capacity, |out| out.map_or(0, |out| crate::dust::strips(band, bounds, scale, by, from, out)))
-    };
     fn loom_mask_sample(name:*const u8,count:usize,width:f64,time:f64,band:f64,alpha:f64,period:f64) -> loom_runtime::display::MaskBand = Default::default(), {
         code_text(name, count, Default::default(), |name| {
             loom_runtime::display::MaskOperand::moving(name, Some(band), Some(alpha), Some(period))
@@ -5429,7 +5425,7 @@ use crate::flight;
 
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};
 const _: () = assert!(size_of::<DustWord>() == 8 * size_of::<u64>());
-numbers!(ControlRect DustWord crate::dust::Strip);
+numbers!(ControlRect DustWord);
 
 control_calls! {
     fn loom_reorder_offset(index:isize,delta:isize,low:isize,high:isize) -> isize = -1, nav::reorder_offset(index,delta,low,high);

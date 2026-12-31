@@ -108,7 +108,6 @@ uint16_t loom_style_property(const char *_Nonnull name, size_t length);
 uint16_t loom_style_kind_flags(uint8_t id);
 uint8_t loom_style_property_flags(uint16_t id);
 uint8_t loom_style_anchor(const char *_Nonnull name, size_t length, bool rtl);
-LoomBridgeAnswer loom_property_aliases(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_expression_evaluate(const uint8_t *_Nonnull program, size_t program_length, uint32_t expression, bool app, const uint8_t *_Nonnull input, size_t length, LoomPageAsk _Nonnull ask);
 enum {
     LOOM_FACT_WATCHES_CHANGES = 1u << 0,

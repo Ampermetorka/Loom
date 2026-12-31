@@ -6,9 +6,6 @@
 
 typedef struct { double center, reach, middle, rest; } LoomMaskBand;
 LoomMaskBand loom_mask_sample(const char *_Nonnull name, size_t count, double width, double time, double band, double alpha, double period);
-typedef struct { double left, top, right, bottom, alpha; } LoomMaskStrip;
-size_t loom_mask_strips(LoomMaskBand band, LoomMaskStrip bounds, double scale, double by, double from,
-                        LoomMaskStrip *_Nonnull out, size_t capacity);
 double loom_mask_alpha(LoomMaskBand band, double x);
 
 typedef struct { uint64_t generation; bool revealed, windowFrozen, faded; } LoomDustPlayback;
