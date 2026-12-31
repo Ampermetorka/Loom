@@ -4,34 +4,6 @@ import LoomCore
 import XCTest
 
 final class TextSelectionTests: DesktopTextTestCase {
-    private func piece(_ text: String, _ offset: Int, _ unit: TextSelection.Unit) -> String {
-        String(decoding: Array(text.utf8)[TextSelection.span(text, offset, unit)], as: UTF8.self)
-    }
-
-    func testUnitsKeepWholeCharacters() {
-        XCTAssertEqual(piece("Héllo wörld_1!", 2, .word), "Héllo")
-        XCTAssertEqual(piece("Héllo wörld_1!", 8, .word), "wörld_1")
-        XCTAssertEqual(piece("Héllo wörld_1!", 15, .word), "!")
-        XCTAssertEqual(piece("a 👩‍👧 b", 5, .word), "👩‍👧")
-        XCTAssertEqual(piece("one\ntwo three\nfour", 6, .paragraph), "two three")
-        XCTAssertEqual(piece("one\ntwo", 0, .whole), "one\ntwo")
-        XCTAssertEqual(TextSelection.span("é", 1, .character), 0..<0)
-        for unit in [TextSelection.Unit.character, .word, .paragraph, .whole] { XCTAssertEqual(TextSelection.span("", 4, unit), 0..<0) }
-    }
-
-    func testSharedParagraphAndCopyBoundaries() {
-        let text = "one\r\n🙂 two\n"
-        XCTAssertEqual(TextSelection.part(text, TextSelection.span(text, 1, .paragraph)), "one\r")
-        XCTAssertEqual(TextSelection.span(text, 4, .paragraph), 5..<5)
-        XCTAssertEqual(TextSelection.part(text, TextSelection.span(text, 6, .word)), "🙂")
-        XCTAssertEqual(TextSelection.part(text, TextSelection.span(text, 10, .paragraph)), "🙂 two")
-        XCTAssertEqual(TextSelection.span(text, text.utf8.count, .paragraph), text.utf8.count..<text.utf8.count)
-        XCTAssertEqual(TextSelection.span("don't", 3, .word), 0..<5)
-        XCTAssertEqual(TextSelection.span("word", 4, .word), 4..<4)
-        XCTAssertEqual(TextSelection.part(text, 6..<9), "")
-        XCTAssertEqual(TextSelection.part(text, 0..<Int.max), "")
-    }
-
     func testADoubleClickSelectsTheWordUnderThePointerInBothDirections() throws {
         func selectable(_ text: String) throws -> Screen {
             try open("Text(\"\(text)\").selectable().frame(width: 400, height: 100)", size: CGSize(width: 400, height: 100))

@@ -444,6 +444,28 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return tick()
     }
 
+    private func letters(of hosted: HostedText) -> Value {
+        let text = hosted.text, whole = text.indices.map { NSRange($0...$0, in: text) }
+        return .list([.string(text), .list(hosted.shapedLines.map { line, at in
+            let range = line.characterRange, inside = whole.filter { NSIntersectionRange($0, range) == $0 }
+            let spots = zip(inside, LoomShapedLine.spots(inside.map { (line, $0, true) })).compactMap { letter, spot in
+                spot.ink.map { ink -> Value in
+                    .list([.int(letter.location), .int(NSMaxRange(letter)), .double(Double(at.x + ink.minX)), .double(Double(at.x + ink.maxX)), .bool(spot.start.primary * 2 > ink.minX + ink.maxX)])
+                }
+            }
+            return .list([.int(range.location), .int(NSMaxRange(range)), .double(Double(at.y)), .double(Double(line.metrics.ascent)), .double(Double(line.metrics.descent)), .list(spots)])
+        })])
+    }
+
+    func select(_ e: Element, at p: CGPoint, _ mode: Int, _ range: Range<Int>? = nil) -> (text: TextSelection, isCovered: Bool)? {
+        let hosted = (runtime.delegate as? Screen)?.type.hosted(e), origin = hosted?.origin(in: e) ?? .zero
+        let ask: [Value] = [.int(mode), .double(Double(p.x - origin.x)), .double(Double(p.y - origin.y)),
+                            range.map { .list([.int($0.lowerBound), .int($0.upperBound)]) } ?? .null, hosted.flatMap { mode == TextSelection.drag ? nil : letters(of: $0) } ?? .null]
+        guard let way = path(e), var reply = observe([.string("markText"), .list(way), .list(ask)]),
+              let covered = reply.byte(), let start = reply.count(), let end = reply.count(), let shown = reply.text() else { return nil }
+        return (TextSelection(e, shown, start..<end), covered == 1)
+    }
+
     func focus(_ element: Element?) {
         let way = element.flatMap(path)
         guard element == nil || way != nil else { return }

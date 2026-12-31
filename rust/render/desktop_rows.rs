@@ -842,6 +842,27 @@ impl<'t> Laid<'t> {
         self.lines(&metrics, &bands).letters(&request.text, &hidden)
     }
 
+    pub fn page_letters(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+    ) -> Result<loom_bridge::PageLetters, Error> {
+        let mut widths = Vec::new();
+        let measured = self.measured(&mut widths, request.inner.width)?;
+        let origin = measured.origin(request);
+        let bands = self.bands(origin, request, &measured)?;
+        let metrics = self.line_metrics()?;
+        let middle = if self.quotes.is_some() {
+            let font = self.font.metrics()?;
+            f64::from(font.ascent - font.descent) / 2.
+        } else {
+            self.grid.baseline(0) - self.grid.advance() / 2.
+        };
+        let height = self.fixed.unwrap_or(self.height);
+        let lines = self.lines(&metrics, &bands).page_lines(&request.text, height, middle)?;
+        let headers = self.quotes.iter().flat_map(|quotes| quotes.headers(request)).map(|(_, frame)| frame).collect();
+        Ok(loom_bridge::PageLetters { text: request.text.clone(), headers, top: origin[1], height: measured.size.height, lines })
+    }
+
     pub(super) fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
         (0..self.rows.len()).map(|line| self.metrics_of(line)).collect()
     }
@@ -1672,6 +1693,88 @@ mod tests {
             let frames = stage.page.link_frames(0, &mut host).unwrap();
             assert!(matches!(frames.as_slice(), [None, Some(_)]), "{frames:?}");
         });
+    }
+
+    fn letters_of_page_text(source: &str, right_to_left: bool) -> (loom_bridge::PageLetters, String) {
+        let mut found = None;
+        super::super::content_tests::run(source, false, |stage| {
+            stage.surface.right_to_left = right_to_left;
+            stage.paint(1., &[]);
+            let mut host = super::super::DesktopMeasurer::new(1.);
+            let snapshot = stage.page.snapshot().unwrap();
+            let at = snapshot.session.instances().iter()
+                .position(|item| item.kind == loom_render::Kind::Text as u8).unwrap() as u32;
+            let spot = snapshot.layout.text_spot(snapshot.session, at, Default::default()).unwrap().unwrap();
+            let letters = host.at_spot(spot.clone(), snapshot.session, |laid, request| laid.page_letters(request)).unwrap();
+            let text = spot.text.clone();
+            let shown = stage.page.shown_text(at, &mut host).unwrap().unwrap();
+            let ours: Vec<_> = letters.lines.iter().enumerate().flat_map(|(line, row)| {
+                row.letters.iter().map(move |letter| (line, row.left + letter.left, letter.right - letter.left))
+            }).collect();
+            assert_eq!(ours.len(), shown.letters.len(), "{source}");
+            for ((line, x, width), letter) in ours.into_iter().zip(&shown.letters) {
+                assert_eq!(line, letter.line, "{source}");
+                assert!((x - letter.frame.x).abs() < 0.01 && (width - letter.frame.width).abs() < 0.01, "{source} {x} {:?}", letter.frame);
+            }
+            found = Some((letters, text));
+        });
+        let (letters, text) = found.unwrap();
+        for line in &letters.lines {
+            let mut next = line.bytes.start;
+            for letter in &line.letters {
+                assert_eq!(letter.bytes.start, next, "{source}");
+                assert!(text.get(letter.bytes.clone()).is_some() && letter.left <= letter.right, "{source}");
+                next = letter.bytes.end;
+            }
+            assert_eq!(next, line.bytes.end, "{source}");
+            assert!(line.y < line.middle && line.middle < line.y + line.height, "{source} {} {} {}", line.y, line.middle, line.height);
+        }
+        assert!(letters.lines.windows(2).all(|pair| pair[0].middle < pair[1].middle), "{source}");
+        (letters, text)
+    }
+
+    #[test]
+    fn page_letters_cover_every_line_of_a_plain_and_a_wrapped_text() {
+        let (plain, _) = letters_of_page_text(r#"Text("one two")"#, false);
+        assert_eq!((plain.lines.len(), plain.lines[0].letters.len()), (1, 7));
+        assert!(plain.lines[0].letters.iter().all(|letter| !letter.backwards));
+        assert_eq!(plain.lines[0].end_x, plain.lines[0].width);
+        let (wrapped, text) = letters_of_page_text(r#"VStack { Text("alpha bravo gamma delta").lineLimit(5).frame(width: 70) }"#, false);
+        assert!(wrapped.lines.len() > 1, "{}", wrapped.lines.len());
+        assert_eq!(wrapped.lines.last().unwrap().bytes.end, text.len());
+    }
+
+    #[test]
+    fn page_letters_keep_blank_lines_and_whole_emoji() {
+        let (blank, _) = letters_of_page_text(r#"Text("one\n\nthree")"#, false);
+        let bytes: Vec<_> = blank.lines.iter().map(|line| (line.bytes.start, line.bytes.end, line.letters.len())).collect();
+        assert_eq!(bytes, [(0, 4, 4), (4, 5, 1), (5, 10, 5)]);
+        let (emoji, text) = letters_of_page_text(r#"Text("a🇺🇸👨‍👩‍👧b")"#, false);
+        let parts: Vec<_> = emoji.lines[0].letters.iter().map(|letter| &text[letter.bytes.clone()]).collect();
+        assert_eq!(parts, ["a", "🇺🇸", "👨‍👩‍👧", "b"]);
+    }
+
+    #[test]
+    fn page_letters_run_backwards_in_right_to_left_text() {
+        let (hebrew, _) = letters_of_page_text(r#"Text("שלום עולם")"#, true);
+        let letters = &hebrew.lines[0].letters;
+        assert!(letters.iter().all(|letter| letter.backwards));
+        assert!(letters.first().unwrap().left > letters.last().unwrap().left);
+    }
+
+    #[test]
+    fn page_letters_start_after_a_first_line_indent() {
+        let (indented, _) = letters_of_page_text(r#"VStack { Text("alpha bravo gamma delta").firstLineIndent(12).lineLimit(5).frame(width: 90) }"#, false);
+        assert!(indented.lines.len() > 1);
+        assert!((indented.lines[0].left - indented.lines[1].left - 12.).abs() < 0.01);
+    }
+
+    #[test]
+    fn page_letters_leave_a_quote_header_out() {
+        let (quoted, text) = letters_of_page_text(r#"Text(spans: [["text": "one", "quote": ["id": "a", "header": "First"]]])"#, false);
+        assert_eq!(text, "one");
+        assert_eq!(quoted.lines.len(), 1);
+        assert!(quoted.lines[0].y > quoted.top + 10., "{} {}", quoted.lines[0].y, quoted.top);
     }
 
     #[test]

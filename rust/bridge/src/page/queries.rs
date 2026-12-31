@@ -339,6 +339,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             _ => {}
         }
     }
+    if let [Input::Text("markText"), way, Input::List(ask)] = request {
+        return live.select_at(*way, ask);
+    }
     if let [Input::Text("editing"), args @ ..] = request {
         return super::interaction::editing(id, live, args, reason);
     }

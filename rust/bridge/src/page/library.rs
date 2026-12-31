@@ -20,6 +20,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
+    ops::Range,
     sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
@@ -234,7 +235,34 @@ pub fn set_page_texts(texts: PageTexts, titles: PageTitles) {
     let _ = TEXTS.set((texts, titles));
 }
 
+pub struct PageLetter {
+    pub bytes: Range<usize>,
+    pub left: f64,
+    pub right: f64,
+    pub backwards: bool,
+}
+
+pub struct PageLine {
+    pub bytes: Range<usize>,
+    pub left: f64,
+    pub width: f64,
+    pub end_x: f64,
+    pub middle: f64,
+    pub y: f64,
+    pub height: f64,
+    pub letters: Vec<PageLetter>,
+}
+
+pub struct PageLetters {
+    pub text: String,
+    pub headers: Vec<Frame>,
+    pub top: f64,
+    pub height: f64,
+    pub lines: Vec<PageLine>,
+}
+
 pub struct PageSpots {
+    pub letters: fn(&super::Hosted, TextSpot, &Session<'_>) -> Option<PageLetters>,
     pub shown: fn(&super::Hosted, TextSpot, &Session<'_>) -> Option<ShownText>,
     pub press: fn(&super::Hosted, TextSpot, &Session<'_>) -> Option<TextPress>,
     pub links: fn(&super::Hosted, TextSpot, &Session<'_>, &[TextLink]) -> Option<Vec<Option<Frame>>>,

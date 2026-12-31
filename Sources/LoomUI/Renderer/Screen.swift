@@ -1352,9 +1352,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !held { cancelGlass() }
         if held { dragToggle(p) }
         if held { dragRustEntry(p, modifiers: modifiers) }
-        if held, selectingText, var selection = painter.selection, let e = selection.element, let local = inside(p, of: e),
-           selection.hasDragged || hypot(p.x - pressStart.x, p.y - pressStart.y) > 2 {
-            selection.extend(to: type.selectable(e).offset(local, under: selection.unit != .character))
+        if held, selectingText, let e = painter.selection?.element, let local = inside(p, of: e),
+           let selection = hostedPage?.select(e, at: local, TextSelection.drag)?.text {
             painter.selection = selection
             if !selection.range.isEmpty {
                 painter.pressed = nil
@@ -1780,21 +1779,18 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let found = hit(p) { takesText($0) || Self.interactive($0) }.flatMap { $0.element.style.selectable && Self.enabledText($0.element) ? $0 : nil }
         let pressed = pressTarget(p, Self.outranksText) == nil ? found : nil
         if extending, maySelect?() != false, let selection = painter.selection, let e = selection.element, let local = inside(p, of: e) {
-            let isOnText = pressed?.element === e, placed = type.selectable(e)
+            let isOnText = pressed?.element === e
             if isOnText || !selection.range.isEmpty {
-                if placed.extends(to: local) { painter.selection?.grow(to: placed.offset(local, under: false)) }
+                if let grown = hostedPage?.select(e, at: local, TextSelection.grow, selection.range)?.text { painter.selection = grown }
                 if isOnText { (pressedLink, selectionGrew) = (nil, true) }
                 return isOnText
             }
         }
         painter.selection = nil
         guard maySelect?() != false, let (e, local) = pressed else { return false }
-        let placed = type.selectable(e)
-        guard placed.covers(local) else { return false }
-        let unit = LoomTextPress.unit(clicks: clicks, selectsWhole: e.style.selectWhole)
-        let link = unit == .word ? type.marks(e, at: local, slop: 1).first { $0.link != nil } : nil
-        painter.selection = link.map { TextSelection(e, placed.text, placed.span(of: $0), by: .word) }
-            ?? TextSelection(e, placed.text, at: placed.offset(local, under: clicks > 1), by: unit)
+        let link = clicks > 1 ? type.marks(e, at: local, slop: 1).first { $0.link != nil } : nil
+        painter.selection = hostedPage?.select(e, at: local, max(1, clicks), link.map(type.selectable(e).span))?.text
+        guard painter.selection != nil else { return false }
         selectingText = true
         if clicks > 1 { pressedLink = nil }
         return clicks > 1
@@ -1950,8 +1946,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else if let link {
             range = placed.span(of: link)
         } else if anywhere {
-            let word = TextSelection.span(placed.text, placed.offset(local, under: true), .word)
-            range = placed.covers(local) && !TextSelection.part(placed.text, word).allSatisfy(\.isWhitespace) ? word : nil
+            let word = hostedPage?.select(e, at: local, TextSelection.look)
+            range = word.flatMap { $0.isCovered && !$0.text.selected.allSatisfy(\.isWhitespace) ? $0.text.range : nil }
         } else {
             return false
         }
@@ -1959,7 +1955,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if e.style.selectable, let range, !range.isEmpty { painter.selection = TextSelection(e, placed.text, range) }
         let p = placement.apply(p)
         top.pressStart = p
-        showEditMenu(PageMenu(copied: link?.link ?? range.map { TextSelection.part(placed.text, $0) } ?? placed.text), at: p, link: link != nil)
+        showEditMenu(PageMenu(copied: link?.link ?? range.map { TextSelection(e, placed.text, $0).selected } ?? placed.text), at: p, link: link != nil)
         requestHostFrame(236)
         return true
     }

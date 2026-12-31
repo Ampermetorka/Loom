@@ -47,7 +47,7 @@ pub use interaction::{TypingHost, set_dictionary, set_typing_host};
 pub(crate) mod library;
 pub use library::{
     PageFonts, PageStyle, PageText, PageTexts, letters_arrived, letters_measured, page_fonts,
-    PageSpots, set_page_spots, set_page_texts, set_text_queries,
+    PageLetter, PageLetters, PageLine, PageSpots, set_page_spots, set_page_texts, set_text_queries,
 };
 mod list_moves;
 mod measurements;

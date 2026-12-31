@@ -2,6 +2,8 @@
 import Foundation
 import LoomCore
 
+public protocol LoomWordSurface: LoomViewSurface { func word(at point: CGPoint) -> NSRange? }
+
 public extension LoomView {
     var permitsTextSelection: (() -> Bool)? {
         get { surface.textRules.permits }
@@ -42,7 +44,7 @@ public extension LoomView {
     func nativeParagraphLink(at point: CGPoint) -> (target: String, frame: CGRect)? { nativeParagraphText == nil ? nil : surface.text(at: point)?.link }
     func nativeParagraphWordRange(at point: CGPoint) -> NSRange? {
         guard textSelectionPermitted, nativeParagraphText != nil, let text = surface.text(at: point), !text.element.style.disabled else { return nil }
-        return text.word
+        return (surface as? LoomWordSurface)?.word(at: point)
     }
 
     var holdsHostedTextSelection: Bool { textSelectionPermitted && window?.focusTarget === self && hostedTextSelection?.hasSelection() == true }

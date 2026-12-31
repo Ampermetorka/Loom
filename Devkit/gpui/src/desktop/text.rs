@@ -3218,7 +3218,6 @@ pub fn loom_text_glyph(id: u32, line: u32, byte: u32) -> LoomTextGlyph {
     read_line(id, line, |l| l.glyph(byte as usize))
 }
 
-#[ffi_export]
 pub fn loom_text_byte(id: u32, line: u32, x: f32) -> u32 {
     read_line(id, line, |l| l.index(finite(x)) as u32)
 }

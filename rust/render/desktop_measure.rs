@@ -9,7 +9,7 @@ use loom_render::{
     },
 };
 use crate::desktop::text::{loom_ink_begin, loom_ink_end};
-use loom_bridge::PageText;
+use loom_bridge::{PageLetters, PageText};
 use std::{cell::RefCell, collections::HashMap};
 
 const KEPT: usize = 1 << 16;
@@ -172,6 +172,10 @@ pub(super) fn page_shown(host: &loom_bridge::Hosted, spot: TextSpot, session: &S
     on_page(host, spot, session, |laid, request| Ok(ShownText { letters: laid.shown_letters(request)?, text: request.text.to_string() }))
 }
 
+pub(super) fn page_letters(host: &loom_bridge::Hosted, spot: TextSpot, session: &Session<'_>) -> Option<PageLetters> {
+    on_page(host, spot, session, |laid, request| laid.page_letters(request))
+}
+
 pub(super) fn page_press(host: &loom_bridge::Hosted, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
     let at = [spot.point.x, spot.point.y];
     on_page(host, spot, session, |laid, request| laid.press_at(request, at))?
@@ -324,7 +328,7 @@ impl DesktopMeasurer {
         Some(clusters.iter().map(|c| f64::from(c.advance)).sum::<f64>().ceil())
     }
 
-    fn at_spot<T>(
+    pub(super) fn at_spot<T>(
         &mut self,
         spot: TextSpot,
         session: &Session<'_>,

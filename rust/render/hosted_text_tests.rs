@@ -30,7 +30,7 @@ extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
     answer(page, kind, request, length);
 }
 
-fn opened(source: &str, fonts: Vec<u8>) -> Page {
+pub(super) fn opened(source: &str, fonts: Vec<u8>) -> Page {
     crate::desktop::fonts::loom_host_on_fonts(changed);
     ASKED.lock().unwrap().clear();
     LETTERS.lock().unwrap().clear();
@@ -49,7 +49,7 @@ fn asked_texts() -> usize {
     asked.iter().filter(|kind| TEXTS.contains(kind)).count()
 }
 
-fn places(page: &Page) -> Vec<[f64; 4]> {
+pub(super) fn places(page: &Page) -> Vec<[f64; 4]> {
     loom_bridge::with_page_snapshot(page.id, |shown| {
         let items = shown.session.instances().iter().enumerate();
         items
@@ -247,6 +247,95 @@ fn the_titles_of_segments_are_measured_where_they_are_drawn() {
     assert_eq!(asked_texts(), 0);
 }
 
+fn text_way(page: &Page) -> Vec<u8> {
+    loom_bridge::with_page_snapshot(page.id, |s| {
+        let items = s.session.instances();
+        let mut at = items.iter().position(|item| item.kind == loom_render::Kind::Text as u8);
+        let mut steps = Vec::new();
+        while let Some(index) = at {
+            steps.push([int(items[index].node.0.into()), int(0), vec![0]]);
+            at = items[index].parent.map(|parent| parent as usize);
+        }
+        steps.reverse();
+        list(&steps.concat())
+    }).unwrap()
+}
+
+const LOOK: i64 = 0;
+const DRAG: i64 = -1;
+const GROW: i64 = -2;
+
+struct Taken {
+    covered: bool,
+    range: std::ops::Range<usize>,
+    text: String,
+}
+
+impl Taken {
+    fn part(&self) -> &str { &self.text[self.range.clone()] }
+}
+
+fn select(page: &mut Page, at: [f64; 2], mode: i64, given: Option<std::ops::Range<usize>>, letters: Option<Vec<u8>>) -> Option<Taken> {
+    let [x, y, ..] = places(page)[0];
+    let given = given.map_or(vec![0], |range| list(&[int(range.start as i64), int(range.end as i64)]));
+    let ask = list(&[int(mode), num(at[0] - x), num(at[1] - y), given, letters.unwrap_or(vec![0])]);
+    let way = text_way(page);
+    let packet = [b"LPI1".to_vec(), list(&[text("markText"), way, ask])].concat();
+    let answer = loom_bridge::loom_page_observe(page.id, packet.as_ptr(), packet.len());
+    if answer.state != 0 { return None }
+    let reply = read(answer);
+    let mut reader = Reader(&reply);
+    let (covered, start, end) = (reader.byte() == 1, reader.count(), reader.count());
+    Some(Taken { covered, range: start..end, text: reader.text() })
+}
+
+pub(super) fn clicked(page: &mut Page, at: [f64; 2], clicks: i64) -> String {
+    select(page, at, clicks, None, None).map_or(String::new(), |taken| taken.part().to_owned())
+}
+
+fn dragged(page: &mut Page, from: [f64; 2], to: [f64; 2]) -> String {
+    select(page, from, 1, None, None).unwrap();
+    select(page, to, DRAG, None, None).unwrap().part().to_owned()
+}
+
+fn words_page(content: &str) -> (Page, [f64; 4]) {
+    let at = content.rfind("\n        VStack").map_or(0, |found| found + 1);
+    let (head, body) = content.split_at(at);
+    let page = opened(&format!("{head}VStack(alignment: .leading) {{ {body} }}"), vec![0]);
+    let frame = places(&page)[0];
+    (page, frame)
+}
+
+#[test]
+fn a_drag_both_ways_from_the_middle_takes_the_whole_text() {
+    let _guard = exclusive();
+    for (content, shown, rows) in [
+        (r#"Text("plain words here").selectable()"#, "plain words here", 1.),
+        (r#"Text("abc אבג דה def").selectable()"#, "abc אבג דה def", 1.),
+        ("Text(\"first\r\\nsecond\").selectable()", "first\r\nsecond", 2.),
+        (r#"Text(spans: [["text": "one\ntwo\nthree", "quote": ["id": "q"]]]).selectable()"#, "one\ntwo\nthree", 3.),
+        (r#"Text(spans: [["text": "seen "], ["text": "secret", "spoiler": true]]).selectable()"#, "seen secret", 1.),
+        (r#"Text("**bold** and [a link](https://example.com)").markdown().selectable()"#, "bold and a link", 1.),
+        (r#"Text(spans: [["text": "before "], ["text": "x", "image": "photo"], ["text": " after"]]).selectable()"#, "before x after", 1.),
+    ] {
+        let (mut page, [x, y, width, height]) = words_page(content);
+        let from = [x + width / 2., y + height / rows / 2.];
+        let tail = dragged(&mut page, from, [x + width + 50., y + height + 50.]);
+        let head = dragged(&mut page, from, [x - 50., y - 50.]);
+        assert_eq!(head + &tail, shown, "{content}");
+    }
+}
+
+#[test]
+fn a_drag_over_a_cut_row_stops_before_the_ellipsis() {
+    let _guard = exclusive();
+    let shown = "a long row of words that cannot fit in the narrow frame";
+    let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text("{shown}").lineLimit(1).frame(width: 120).selectable()"#));
+    let from = [x + 2., y + height / 2.];
+    let taken = dragged(&mut page, from, [x + width + 500., y + height + 50.]);
+    assert!(!taken.is_empty() && shown.starts_with(&taken) && taken.len() < shown.len() / 2, "{taken}");
+}
+
 #[test]
 fn a_double_click_takes_one_word_where_words_have_no_spaces_between_them() {
     let _guard = exclusive();
@@ -256,31 +345,191 @@ fn a_double_click_takes_one_word_where_words_have_no_spaces_between_them() {
         ("ภาษาไทยง่าย", &["ภาษา", "ไทย", "ง่าย"]),
         ("ordinary words", &["ordinary", " ", "words"]),
     ] {
-        let mut page = opened(&format!(r#"VStack(alignment: .leading) {{ Text("{shown}").selectable() }}"#), vec![0]);
-        let [x, y, width, height] = places(&page)[0];
-        let letter = width / shown.chars().count() as f64;
-        let parts = shown.char_indices().enumerate().map(|(index, (at, c))| {
-            let left = letter * index as f64;
-            list(&[int(at as i64), int((at + c.len_utf8()) as i64), num(left), num(left + letter), flag(false)])
-        });
-        let parts = list(&parts.collect::<Vec<_>>());
-        let line = [int(0), int(shown.len() as i64), num(0.), num(width), num(height / 2.), num(height * 0.8), num(height * 0.2), num(width), parts];
-        *LETTERS.lock().unwrap() = list(&[num(height), num(height), list(&[list(&line)])]);
-        let mut found = Vec::new();
-        for index in 0..shown.chars().count() {
-            let at = [x + letter * (index as f64 + 0.5), y + height / 2.];
-            let place = [num(at[0]), num(at[1]), int(0), flag(true)];
-            let reply = page.reply(&place, &[list(&[int(0), num(at[0]), num(at[1]), int(2)])]);
-            let start = reply.windows(4).position(|mark| mark == b"LPT1").unwrap() + 4;
-            let mut state = Reader(&reply[start..]);
-            state.text();
-            state.take(12);
-            found.push(state.text());
-            page.up(at);
-        }
-        let wanted = words.iter().flat_map(|word| word.chars().map(move |_| *word)).collect::<Vec<_>>();
-        assert_eq!(found, wanted);
+        let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text("{shown}").selectable()"#));
+        let mut found: Vec<String> = (0..width as usize)
+            .map(|step| clicked(&mut page, [x + step as f64 + 0.5, y + height / 2.], 2))
+            .filter(|word| !word.is_empty())
+            .collect();
+        found.dedup();
+        assert_eq!(found, words);
     }
+}
+
+#[test]
+fn a_double_click_finds_each_word_beside_a_padded_background() {
+    let _guard = exclusive();
+    for background in ["", ".background(.red)", ".background(.red, padding: 10)", ".background(.red, padding: 0)", ".badge(.red)", ".pill(.red)"] {
+        let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text {{ Span("one "); Span("two"){background}; Span(" three") }}.selectable()"#));
+        let mut found: Vec<String> = (0..width as usize)
+            .map(|step| clicked(&mut page, [x + step as f64 + 0.5, y + height / 2.], 2))
+            .filter(|word| !word.trim().is_empty())
+            .collect();
+        found.dedup();
+        assert_eq!(found, ["one", "two", "three"], "{background}");
+    }
+}
+
+#[test]
+fn a_triple_click_takes_the_paragraph_under_the_pointer() {
+    let _guard = exclusive();
+    let (mut page, [x, y, _, height]) = words_page(r#"Text("first line\nsecond line").selectable()"#);
+    assert_eq!(clicked(&mut page, [x + 4., y + height / 4.], 3), "first line");
+    assert_eq!(clicked(&mut page, [x + 4., y + height * 0.75], 3), "second line");
+}
+
+#[test]
+fn a_double_click_finds_the_words_of_an_indented_first_line_where_they_are_drawn() {
+    let _guard = exclusive();
+    let words = |indent: &str, row: f64, shift: f64| {
+        let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text("alpha beta\ngamma delta"){indent}.frame(width: 300).selectable()"#));
+        (0..(width - shift) as usize)
+            .step_by(3)
+            .map(|step| clicked(&mut page, [x + shift + step as f64 + 0.5, y + height * row], 2))
+            .collect::<Vec<_>>()
+    };
+    let plain = words("", 0.25, 39.);
+    let indented = words(".firstLineIndent(39)", 0.25, 39.);
+    assert!(plain.iter().any(|word| word == "beta"), "{plain:?}");
+    assert_eq!(words("", 0.25, 0.)[..20], indented[..20]);
+    assert_eq!(words("", 0.75, 0.)[..20], words(".firstLineIndent(39)", 0.75, 0.)[..20]);
+}
+
+#[test]
+fn a_hidden_container_drops_the_selection() {
+    let _guard = exclusive();
+    let (mut page, [x, y, width, height]) = words_page(
+        r#"state gone = false
+        on hide() { gone = true }
+        VStack(alignment: .leading) { Text("Hello brave world").selectable() }.hidden(gone)"#,
+    );
+    let at = [x + width / 2., y + height / 2.];
+    assert_eq!(clicked(&mut page, at, 2), "brave");
+    assert!(select(&mut page, [at[0] + 2., at[1]], DRAG, None, None).is_none());
+    assert_eq!(select(&mut page, [at[0] + 3., at[1]], DRAG, None, None).unwrap().part(), "brave");
+    assert_eq!(select(&mut page, at, DRAG, None, None).unwrap().part(), "brave");
+    page.send(&[int(1), text("hide"), list(&[])]);
+    page.frame(1.);
+    assert!(select(&mut page, at, DRAG, None, None).is_none());
+}
+
+#[test]
+fn a_double_click_takes_the_word_under_the_pointer_in_both_directions() {
+    let _guard = exclusive();
+    for words in [["one", "two", "three"], ["שלום", "עולם", "טוב"], ["שלום", "abc", "עולם"], ["one", "שלום", "two"]] {
+        let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text("{}").selectable()"#, words.join(" ")));
+        let mut found: Vec<_> = (0..(width * 2.) as usize)
+            .map(|step| clicked(&mut page, [x + step as f64 / 2. + 0.25, y + height / 2.], 2))
+            .filter(|word| !word.trim().is_empty())
+            .collect();
+        found.dedup();
+        if found[0] != words[0] { found.reverse(); }
+        assert_eq!(found, words);
+    }
+}
+
+#[test]
+fn a_drag_after_a_double_click_takes_whole_words_past_the_end_of_the_line() {
+    let _guard = exclusive();
+    for (line, starts, ends) in [("one two", 4., 40.), ("שלום עולם", -4., -40.)] {
+        let (_, [_, _, width, _]) = words_page(&format!(r#"Text("{line}").selectable()"#));
+        let (mut page, [x, y, _, height]) = words_page(&format!(r#"Text("{line}\nthree").selectable()"#));
+        let (near, far) = if ends > 0. { (x, x + width) } else { (x + width, x) };
+        let row = y + height / 4.;
+        assert_ne!(clicked(&mut page, [near + starts, row], 2), line);
+        assert_eq!(select(&mut page, [far + ends, row], DRAG, None, None).unwrap().part(), line);
+    }
+}
+
+#[test]
+fn a_shift_press_grows_the_selection_and_never_loses_it() {
+    let _guard = exclusive();
+    let (mut page, [x, y, width, height]) = words_page(r#"Text("one two three\nfour").selectable()"#);
+    let grown = |page: &mut Page, at, from| select(page, at, GROW, Some(from), None).unwrap().range;
+    assert_eq!(grown(&mut page, [x + width - 1., y + height / 4.], 0..3), 0..13);
+    assert_eq!(grown(&mut page, [x + 0.1, y + height / 4.], 4..7), 0..7);
+    assert_eq!(grown(&mut page, [x + width - 1., y + height * 0.75], 0..3), 0..3);
+    assert_eq!(grown(&mut page, [x + width + 50., y + height + 50.], 0..3), 0..3);
+    assert!(select(&mut page, [x, y], GROW, Some(0..99), None).is_none());
+    assert!(select(&mut page, [x, y], GROW, None, None).is_none());
+}
+
+#[test]
+fn more_clicks_take_a_word_a_paragraph_or_the_whole_text() {
+    let _guard = exclusive();
+    let taken = |content: &str| {
+        let (mut page, [x, y, _, _]) = words_page(content);
+        [1, 2, 3, 4, 5].map(|clicks| clicked(&mut page, [x + 2., y + 4.], clicks))
+    };
+    assert_eq!(taken(r#"Text("one two three\nfour").selectable()"#), ["", "one", "one two three", "one", "one"]);
+    assert_eq!(taken(r#"Text("one two three\nfour").selectable("all")"#), ["", "one two three\nfour", "one two three", "one two three\nfour", "one two three\nfour"]);
+}
+
+#[test]
+fn a_look_finds_a_word_and_leaves_the_selection_alone() {
+    let _guard = exclusive();
+    let (mut page, [x, y, width, height]) = words_page(r#"Text("Hello brave world").selectable()"#);
+    let row = y + height / 2.;
+    assert_eq!(clicked(&mut page, [x + 2., row], 2), "Hello");
+    let look = select(&mut page, [x + width / 2., row], LOOK, None, None).unwrap();
+    assert!(look.covered);
+    assert_eq!(look.part(), "brave");
+    assert!(!select(&mut page, [x + width + 9., row], LOOK, None, None).unwrap().covered);
+    assert_eq!(select(&mut page, [x + width / 2., row], DRAG, None, None).unwrap().part(), "Hello brave");
+    let (mut plain, [x, y, _, height]) = words_page(r#"Text("Hello brave world")"#);
+    assert_eq!(select(&mut plain, [x + 2., y + height / 2.], LOOK, None, None).unwrap().part(), "Hello");
+    assert!(select(&mut plain, [x + 2., y + height / 2.], 2, None, None).is_none());
+}
+
+#[test]
+fn a_press_on_the_header_of_a_quote_takes_nothing() {
+    let _guard = exclusive();
+    let (mut page, [x, y, _, height]) = words_page(r#"Text(spans: [["text": "let one = 1", "quote": ["id": "a", "header": "Swift"]]]).selectable()"#);
+    assert_eq!(clicked(&mut page, [x + 20., y + 10.], 2), "");
+    assert_eq!(clicked(&mut page, [x + 20., y + height - 10.], 2), "let");
+}
+
+#[test]
+fn a_double_click_takes_the_link_that_the_app_names() {
+    let _guard = exclusive();
+    let (mut page, [x, y, width, height]) = words_page(r#"Text("see [one **two** three](https://example.com) now").markdown().selectable()"#);
+    let row = y + height / 2.;
+    let link = select(&mut page, [x + width / 2., row], 2, Some(4..17), None).unwrap();
+    assert_eq!(link.part(), "one two three");
+    assert_eq!(select(&mut page, [x + width + 30., row], DRAG, None, None).unwrap().part(), "one two three now");
+}
+
+fn host_letters(shown: &str, rows: &[&[(i64, i64, f64, f64, bool)]]) -> Vec<u8> {
+    let rows: Vec<_> = rows.iter().enumerate().map(|(index, row)| {
+        let letters: Vec<_> = row.iter().map(|&(from, to, left, right, turned)| list(&[int(from), int(to), num(left), num(right), flag(turned)])).collect();
+        let (start, end) = (row.iter().map(|g| g.0).min().unwrap(), row.iter().map(|g| g.1).max().unwrap());
+        list(&[int(start), int(end), num(12. + 20. * index as f64), num(12.), num(4.), list(&letters)])
+    }).collect();
+    list(&[text(shown), list(&rows)])
+}
+
+#[test]
+fn a_text_of_the_app_is_selected_by_the_letters_the_app_gives() {
+    let _guard = exclusive();
+    let shown = "a👍 אב\ncd";
+    let letters = || Some(host_letters(shown, &[
+        &[(0, 1, 5., 15., false), (1, 3, 15., 35., false), (3, 4, 35., 40., false), (5, 6, 40., 50., true), (4, 5, 50., 60., true)],
+        &[(7, 8, 5., 15., false), (8, 9, 15., 25., false)],
+    ]));
+    let (mut page, [x, y, ..]) = words_page(r#"Text("a").selectable()"#);
+    let mut press = |at: [f64; 2], clicks| select(&mut page, [x + at[0], y + at[1]], clicks, None, letters()).map(|taken| taken.part().to_owned());
+    assert_eq!(press([16., 8.], 2).as_deref(), Some("a👍"));
+    assert_eq!(press([41., 8.], 2).as_deref(), Some("אב"));
+    assert_eq!(press([20., 28.], 2).as_deref(), Some("cd"));
+    assert_eq!(press([20., 28.], 3).as_deref(), Some("cd"));
+    assert_eq!(press([2., 8.], 2), None);
+    assert_eq!(press([20., 18.], 2), None);
+    assert_eq!(press([6., 8.], 1).as_deref(), Some(""));
+    let mut drag = |at: [f64; 2]| select(&mut page, [x + at[0], y + at[1]], DRAG, None, None).unwrap().part().to_owned();
+    assert_eq!(drag([33., 8.]), "a👍");
+    assert_eq!(drag([48., 8.]), "a👍 א");
+    assert_eq!(drag([99., 99.]), shown);
+    let grown = select(&mut page, [x + 14., y + 28.], GROW, Some(0..1), letters()).unwrap();
+    assert_eq!(grown.part(), "a👍 אב\nc");
 }
 
 fn lines_at_width_30(words: &str) -> (f64, f64) {

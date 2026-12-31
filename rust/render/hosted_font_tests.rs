@@ -82,6 +82,20 @@ fn missing_families_draw_the_same_letters_as_the_system() {
 }
 
 #[test]
+fn a_text_is_selected_in_the_font_that_the_theme_gives_to_its_style() {
+    let _guard = exclusive();
+    let words = |look: &str| {
+        let mut page = super::texts::opened(&format!(r#"VStack(alignment: .leading) {{ Text("Keeps the rig calibrated"){look}.selectable() }}"#), theme());
+        let [x, y, _, height] = super::texts::places(&page)[0];
+        (0..260).map(|step| super::texts::clicked(&mut page, [x + f64::from(step) + 0.5, y + height / 2.], 2)).collect::<Vec<_>>()
+    };
+    let named = words(r#".font("body")"#);
+    assert!(named.iter().any(|word| word == "calibrated"), "{named:?}");
+    assert_eq!(named, words(r#".font(size: 16, weight: "medium")"#));
+    assert_ne!(named, words(""));
+}
+
+#[test]
 fn a_text_is_drawn_in_the_font_that_the_theme_gives_to_its_style_and_weight() {
     let _guard = exclusive();
     for (look, family, size, weight, flags) in [

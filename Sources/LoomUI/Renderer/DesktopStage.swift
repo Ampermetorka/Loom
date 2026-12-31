@@ -79,7 +79,7 @@ private extension Face {
 }
 
 extension LoomView: ScreenTextHost {
-    func opensTextMenu(_ element: Element, at local: CGPoint, anywhere: Bool) -> Bool? { (surface as? Screen).flatMap { openTextMenu($0.text(element, at: local), anywhere: anywhere) } }
+    func opensTextMenu(_ element: Element, at local: CGPoint, anywhere: Bool) -> Bool? { (surface as? Screen).flatMap { openTextMenu($0.text(element, at: local, word: $0.word(in: element, at: local)), anywhere: anywhere) } }
 }
 
 extension Screen {
@@ -90,7 +90,7 @@ extension Screen {
     }
 }
 
-extension Screen: LoomViewSurface {
+extension Screen: LoomWordSurface {
     convenience init(_ request: LoomViewSurfaceRequest) throws {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
@@ -407,11 +407,17 @@ extension Screen: LoomViewSurface {
         hit(point) { $0.kind == .text }.map { text($0.element, at: $0.local) }
     }
 
-    func text(_ element: Element, at local: CGPoint) -> LoomSurfaceText {
+    public func word(at point: CGPoint) -> NSRange? { hit(point) { $0.kind == .text }.flatMap { word(in: $0.element, at: $0.local) } }
+
+    func word(in element: Element, at local: CGPoint) -> NSRange? {
+        hostedPage?.select(element, at: local, TextSelection.look).map { $0.text.text.units($0.text.range) }
+    }
+
+    func text(_ element: Element, at local: CGPoint, word: NSRange? = nil) -> LoomSurfaceText {
         let placed = type.selectable(element), marks = type.marks(element, at: local, slop: 1), link = marks.first { $0.link != nil && $0.shown > 0 }
         let found = link.flatMap { link in type.links(element).first { $0.target == link.link && $0.frame.insetBy(dx: 0, dy: -1).contains(local) } }
         let range = link.flatMap { $0.start < $0.end ? placed.text.units(placed.span(of: $0)) : nil }
-        return LoomSurfaceText(element, word: placed.text.units(TextSelection.span(placed.text, placed.offset(local, under: true), .word)),
+        return LoomSurfaceText(element, word: word ?? NSRange(location: 0, length: 0),
                                link: link?.link.map { ($0, view(found?.frame ?? placed.area, of: element)) }, linkRange: range,
                                linkHeader: link != nil && range == nil ? found?.text : nil, isConcealed: marks.contains { $0.spoiler && $0.shown == 0 })
     }

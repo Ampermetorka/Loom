@@ -2,8 +2,8 @@ import CLoomBridge
 import Foundation
 
 public enum LoomShownTextSelection {
-    private static func range(_ text: String, _ offset: Int, utf16: Bool, paragraph: Bool) -> Range<Int>? {
-        let r = loom_shown_range(Array(text.utf8), text.utf8.count, offset, utf16, paragraph)
+    private static func range(_ text: String, _ offset: Int, paragraph: Bool) -> Range<Int>? {
+        let r = loom_shown_range(Array(text.utf8), text.utf8.count, offset, true, paragraph)
         return r.start < 0 ? nil : r.start..<r.end
     }
 
@@ -12,10 +12,8 @@ public enum LoomShownTextSelection {
         return String(scalars[s..<e])
     }
 
-    public static func word(in string: NSString, atUTF16 offset: Int) -> NSRange? { range(string as String, offset, utf16: true, paragraph: false).map { NSRange($0) } }
-    public static func word(in text: String, atUTF8 offset: Int) -> Range<Int> { range(text, offset, utf16: false, paragraph: false) ?? 0..<0 }
-    public static func paragraph(in text: String, atUTF16 offset: Int) -> NSRange { NSRange(range(text, offset, utf16: true, paragraph: true) ?? 0..<0) }
-    public static func paragraph(in text: String, atUTF8 offset: Int) -> Range<Int> { range(text, offset, utf16: false, paragraph: true) ?? 0..<0 }
+    public static func word(in string: NSString, atUTF16 offset: Int) -> NSRange? { range(string as String, offset, paragraph: false).map { NSRange($0) } }
+    public static func paragraph(in text: String, atUTF16 offset: Int) -> NSRange { NSRange(range(text, offset, paragraph: true) ?? 0..<0) }
 
     public static func copy(in string: NSString, utf16 range: NSRange) -> String? {
         guard (0...string.length).contains(range.location), (0...string.length - range.location).contains(range.length) else { return nil }

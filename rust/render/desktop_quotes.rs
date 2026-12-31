@@ -336,10 +336,13 @@ impl<'a> Layout<'a> {
     }
 
     pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&'a str, Frame)> + Clone {
+        self.headers(request).filter_map(|(link, frame)| Some((link?, frame)))
+    }
+
+    pub(super) fn headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (Option<&'a str>, Frame)> + Clone {
         let [x, y] = request.block_origin(self.size);
-        self.boxes.iter().filter(|part| part.title.is_some()).filter_map(move |part| {
-            let frame = Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame };
-            Some((part.quote.link?, frame))
+        self.boxes.iter().filter(|part| part.title.is_some()).map(move |part| {
+            (part.quote.link, Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame })
         })
     }
 

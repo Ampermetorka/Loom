@@ -69,7 +69,6 @@ final class SpanBackgroundTests: XCTestCase {
             let moved = try XCTUnwrap(padded.screen.type.links(padded.label).first).frame
             XCTAssertEqual(moved.minX, link.minX + padding, accuracy: 0.01, background)
             XCTAssertEqual(moved.maxX, link.maxX + padding * 2, accuracy: 0.01, background)
-            for byte in 0...block.end(0) { XCTAssertEqual(block.byte(0, block.x(0, byte)), byte, background) }
         }
     }
 

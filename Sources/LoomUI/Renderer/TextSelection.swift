@@ -2,48 +2,15 @@ import Foundation
 import LoomCore
 
 struct TextSelection {
-    typealias Unit = LoomTextPress.Unit
+    static let look = 0, drag = -1, grow = -2
 
     public weak var element: Element?
     let text: String
-    let unit: Unit
-    let anchor: Range<Int>
-    private(set) var range: Range<Int>
-    private(set) var hasDragged = false
+    let range: Range<Int>
 
-    init(_ element: Element, _ text: String, at offset: Int, by unit: Unit) {
-        self.init(element, text, Self.span(text, offset, unit), by: unit)
-    }
+    init(_ element: Element, _ text: String, _ range: Range<Int>) { (self.element, self.text, self.range) = (element, text, range) }
 
-    init(_ element: Element, _ text: String, _ range: Range<Int>, by unit: Unit = .character) {
-        (self.element, self.text, self.unit, anchor, self.range) = (element, text, unit, range, range)
-    }
-
-    mutating func extend(to offset: Int) {
-        hasDragged = true
-        let reached = Self.span(text, offset, unit)
-        range = min(anchor.lowerBound, reached.lowerBound)..<max(anchor.upperBound, reached.upperBound)
-    }
-
-    mutating func grow(to offset: Int) {
-        range = LoomTextPress.extended(range, to: Self.span(text, offset, .character).lowerBound)
-    }
-
-    var selected: String { Self.part(text, range) }
-
-    static func part(_ text: String, _ range: Range<Int>) -> String { LoomShownTextSelection.copy(in: text, utf8: range) ?? "" }
-
-    static func span(_ text: String, _ offset: Int, _ unit: Unit) -> Range<Int> {
-        let bytes = text.utf8, limit = bytes.count
-        let at = max(0, min(limit, offset))
-        if unit == .whole { return 0..<limit }
-        if unit == .word { return LoomShownTextSelection.word(in: text, atUTF8: at) }
-        if unit == .paragraph { return LoomShownTextSelection.paragraph(in: text, atUTF8: at) }
-        var index = text.startIndex
-        while index < text.endIndex, bytes.distance(from: bytes.startIndex, to: text.index(after: index)) <= at { index = text.index(after: index) }
-        let caret = bytes.distance(from: bytes.startIndex, to: index)
-        return caret..<caret
-    }
+    var selected: String { LoomShownTextSelection.copy(in: text, utf8: range) ?? "" }
 }
 
 protocol ScreenTextHost: AnyObject {
@@ -58,9 +25,6 @@ protocol ScreenTextHost: AnyObject {
 protocol SelectableText {
     var text: String { get }
     var area: CGRect { get }
-    func covers(_ p: CGPoint) -> Bool
-    func extends(to p: CGPoint) -> Bool
-    func offset(_ p: CGPoint, under: Bool) -> Int
     func selectionRects(_ range: Range<Int>) -> [CGRect]
     func span(of link: Mark) -> Range<Int>
 }
@@ -94,31 +58,14 @@ extension Typesetter {
 
         func covers(_ p: CGPoint) -> Bool {
             guard block.lines > 0, p.y >= origin.y, p.y <= origin.y + block.size.height, !isHeader(p) else { return false }
-            let line = line(p), lead = Double(origin.x) + block.lead(line, width: width, align: align)
+            let line = block.line(at: Double(p.y - origin.y)), lead = Double(origin.x) + block.lead(line, width: width, align: align)
             return Double(p.x) >= lead && Double(p.x) <= lead + block.widths[line]
-        }
-
-        func extends(to p: CGPoint) -> Bool {
-            guard block.lines > 0 else { return false }
-            let line = line(p)
-            return Double(p.x - origin.x) < block.lead(line, width: width, align: align) + block.widths[line]
         }
 
         func span(of link: Mark) -> Range<Int> {
             let parts = link.start < link.end ? content.marks.filter { $0.link == link.link } : []
             let end = parts.reduce(link.end) { $1.start == $0 ? $1.end : $0 }
             return parts.reversed().reduce(link.start) { $1.end == $0 ? $1.start : $0 }..<end
-        }
-
-        private func line(_ p: CGPoint) -> Int { block.line(at: Double(p.y - origin.y)) }
-
-        func offset(_ p: CGPoint, under: Bool = false) -> Int {
-            guard block.lines > 0 else { return 0 }
-            let line = line(p), x = Double(p.x - origin.x) - block.lead(line, width: width, align: align)
-            let nearest = max(block.start(line), min(block.end(line), block.byte(line, x)))
-            guard under, nearest > block.start(line) else { return nearest }
-            let bytes = text.utf8, before = bytes.distance(from: bytes.startIndex, to: text.index(before: bytes.index(bytes.startIndex, offsetBy: nearest)))
-            return nearest == block.end(line) || block.covers(line, before..<nearest, x) ? before : nearest
         }
 
         private var lineHeight: CGFloat { CGFloat(content.lineHeight ?? (block.ascent + block.descent).rounded(.down)) }

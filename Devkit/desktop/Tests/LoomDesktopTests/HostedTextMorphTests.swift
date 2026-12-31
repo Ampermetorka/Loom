@@ -1,7 +1,7 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 @_spi(LoomDesktop) import LoomUI
 import XCTest
 
@@ -47,6 +47,27 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
     }
 
     private func words(_ count: Int, _ word: String = "word") -> String { (0..<count).map { "\(word)\($0)" }.joined(separator: " ") }
+
+    func testThePointerOverATextOfTheAppAsksForNoWord() throws {
+        let screen = try open(layout("hello brave world"), ".selectable()"), view = try XCTUnwrap(self.view), place = view.rect(of: try XCTUnwrap(view.element(id: "text")))
+        view.nativeParagraphText = label("hello brave world")
+        var words = 0, looks = 0
+        view.setPointerCursor { point in
+            looks += 1
+            return view.concealsSpoiler(at: point) || view.nativeParagraphLink(at: point) != nil ? "pointingHand" : nil
+        }
+        LoomAccessibilityRole.crossing = { _, sent in if sent.contains("markText") { words += 1 } }
+        defer { LoomAccessibilityRole.crossing = nil }
+        for step in 1...6 {
+            let p = CGPoint(x: place.minX + place.width * CGFloat(step) / 7, y: place.midY)
+            screen.move(p, held: false)
+            screen.followCursor(p, scrolling: true)
+        }
+        XCTAssertGreaterThan(looks, 5)
+        XCTAssertEqual(words, 0)
+        XCTAssertEqual(view.nativeParagraphWordRange(at: CGPoint(x: place.midX, y: place.midY)), NSRange(location: 6, length: 5))
+        XCTAssertEqual(words, 1)
+    }
 
     func testASelectedHostTextAsksItsBoxesOnlyForAnotherSelectionOrLayout() throws {
         let screen = try Screen(document: LoomCompiler.compile("Text(spans: [[\"text\": \"hello world\"]]).selectable()"), title: "", size: size, state: [:])

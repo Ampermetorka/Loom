@@ -171,7 +171,6 @@ public final class TextBlock {
     }
 
     func x(_ line: Int, _ byte: Int) -> Double { Double(loom_text_x(id, UInt32(line), UInt32(byte))) }
-    func byte(_ line: Int, _ x: Double) -> Int { Int(loom_text_byte(id, UInt32(line), Float(x))) }
     func glyph(_ line: Int, _ byte: Int) -> GlyphEdges {
         let glyph = loom_text_glyph(id, UInt32(line), UInt32(byte))
         return GlyphEdges(left: Double(glyph.left), right: Double(glyph.right), start: Int(glyph.start), backwards: glyph.backwards)
@@ -244,12 +243,6 @@ public final class TextBlock {
     func extent(_ line: Int, _ bytes: Range<Int>) -> (left: Double, right: Double, gap: Double) {
         let extent = loom_text_extent(id, UInt32(line), UInt32(bytes.lowerBound), UInt32(bytes.upperBound))
         return (Double(extent.left), Double(extent.right), Double(extent.gap))
-    }
-
-    func covers(_ line: Int, _ bytes: Range<Int>, _ x: Double) -> Bool {
-        guard runsRightToLeft else { return x >= self.x(line, bytes.lowerBound) && x < self.x(line, bytes.upperBound) }
-        let edges = extent(line, bytes)
-        return x >= edges.left && x < edges.right
     }
 
     private func extent(_ line: Int, _ bytes: Range<Int>, lineEnd: Int) -> ClosedRange<Double> {

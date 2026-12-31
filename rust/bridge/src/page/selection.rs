@@ -3,8 +3,7 @@ use crate::find_text;
 use loom_runtime::{
     controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, SHIFT}, shown_text},
     identity::InstanceId,
-    display::contains_right_to_left,
-    layout::page::{ShownLetter, TextSpot},
+    layout::page::TextSpot,
     model::{Frame, Value},
     page::Snapshot,
     session::Input,
@@ -18,6 +17,10 @@ const BEHIND: u32 = 0xaaaa_aaff;
 const CHARACTER: u8 = 0;
 const WORD: u8 = 1;
 const PARAGRAPH: u8 = 2;
+
+const LOOK: i64 = 0;
+const DRAG: i64 = -1;
+const GROW: i64 = -2;
 
 pub(crate) fn union<T: Ord>(a: Range<T>, b: Range<T>) -> Range<T> {
     a.start.min(b.start)..a.end.max(b.end)
@@ -52,14 +55,27 @@ struct Line {
     glyphs: Range<usize>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tie {
+    Recorded,
+    Start,
+    Passed,
+}
+
 impl Line {
-    fn offset(&self, glyphs: &[Glyph], x: f64, under: bool) -> usize {
+    fn offset(&self, glyphs: &[Glyph], x: f64, under: bool, tie: Tie) -> usize {
         let x = x - self.left;
+        let x = if tie == Tie::Start { f64::from(x as f32) } else { x };
         let distance = |g: &Glyph| (g.left - x).max(x - g.right);
-        let Some(g) = glyphs[self.glyphs.clone()].iter().min_by(|a, b| distance(a).total_cmp(&distance(b))) else {
+        let row = &glyphs[self.glyphs.clone()];
+        let held = row.iter().find(|g| tie != Tie::Recorded && x >= g.left && x < g.right);
+        let is_break = |g: &Glyph| tie == Tie::Start && g.right <= g.left;
+        let nearer = |a: &&Glyph, b: &&Glyph| is_break(a).cmp(&is_break(b)).then(distance(a).total_cmp(&distance(b)));
+        let Some(g) = held.or_else(|| row.iter().min_by(nearer)) else {
             return self.start;
         };
-        if under || (x * 2. < g.left + g.right) != g.backwards {
+        let middle = g.left + g.right;
+        if under || tie == Tie::Start && x * 2. == middle || (x * 2. < middle) != g.backwards {
             g.bytes.start
         } else {
             g.bytes.end
@@ -67,8 +83,50 @@ impl Line {
     }
 }
 
+struct HostLetters {
+    text: String,
+    lines: Vec<Line>,
+    glyphs: Vec<Glyph>,
+}
+
+fn host_letters(value: Input<'_>) -> Option<HostLetters> {
+    let &[Input::Text(shown), rows] = list(value)? else { return None };
+    let mut bytes = Vec::with_capacity(shown.len() + 1);
+    for (at, c) in shown.char_indices() {
+        bytes.extend(std::iter::repeat_n(at, c.len_utf16()));
+    }
+    bytes.push(shown.len());
+    let byte = |unit: Input<'_>| bytes.get(integer::<usize>(unit)?).copied();
+    let place = |value| scalar(value).filter(|x| x.is_finite());
+    let (mut lines, mut glyphs) = (Vec::<Line>::new(), Vec::new());
+    let mut below = None;
+    for &row in list(rows)? {
+        let &[start, end, baseline, ascent, descent, letters] = list(row)? else { return None };
+        let (start, end) = (byte(start)?, byte(end)?);
+        let (baseline, ascent, descent) = (place(baseline)?, place(ascent)?, place(descent)?);
+        let first = glyphs.len();
+        for &letter in list(letters)? {
+            let &[from, to, left, right, Input::Bool(backwards)] = list(letter)? else { return None };
+            let bytes = byte(from)?..byte(to)?;
+            if bytes.is_empty() || bytes.start < start || bytes.end > end { return None }
+            glyphs.push(Glyph { bytes, left: place(left)?, right: place(right)?, backwards });
+        }
+        let row = &mut glyphs[first..];
+        let left = row.iter().map(|g| g.left).reduce(f64::min).unwrap_or(0.);
+        let right = row.iter().map(|g| g.right).reduce(f64::max).unwrap_or(left);
+        for g in row { (g.left, g.right) = (g.left - left, g.right - left); }
+        let (y, height) = (baseline - ascent, ascent + descent);
+        let middle = below.map_or(y + height / 2., |(middle, bottom): (f64, f64)| 2. * bottom - middle);
+        below = Some((middle, y + height));
+        lines.push(Line { start, end, end_x: right - left, left, width: right - left, middle, y, height, glyphs: first..glyphs.len() });
+    }
+    Some(HostLetters { text: shown.to_owned(), lines, glyphs })
+}
+
 pub(super) struct Selection {
     spot: TextSpot,
+    headers: Vec<Frame>,
+    tie: Tie,
     direct: bool,
     source: String,
     links: Vec<Range<usize>>,
@@ -101,7 +159,7 @@ impl Selection {
         }
         Some(Self {
             spot, direct, source, links, identity, resources: snap.resources, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
-            unit, anchor: 0..0, range: 0..0, press: None, dragged: false,
+            headers: Vec::new(), tie: Tie::Recorded, unit, anchor: 0..0, range: 0..0, press: None, dragged: false,
         })
     }
 
@@ -150,44 +208,28 @@ impl Selection {
             }
             return Some((top, height));
         }
-        if let Some(spots) = metrics.hosted.as_ref()?.own_spots() {
-            let shown = (spots.shown)(metrics.hosted.as_ref()?, self.spot.clone(), snap.session)?;
-            return self.follow(&shown.letters);
+        if let Some(spots) = super::library::page_spots() {
+            let hosted = metrics.hosted.as_ref()?;
+            let _fonts = hosted.library.as_ref().map(|library| library.lend_fonts());
+            let letters = (spots.letters)(hosted, TextSpot { text: self.source.clone(), ..self.spot.clone() }, snap.session)?;
+            let mut lines = Vec::with_capacity(letters.lines.len());
+            let mut glyphs = Vec::new();
+            for line in letters.lines {
+                let first = glyphs.len();
+                glyphs.extend(line.letters.into_iter().map(|g| Glyph { bytes: g.bytes, left: g.left, right: g.right, backwards: g.backwards }));
+                lines.push(Line {
+                    start: line.bytes.start, end: line.bytes.end, end_x: line.end_x, left: line.left, width: line.width,
+                    middle: line.middle, y: line.y, height: line.height, glyphs: first..glyphs.len(),
+                });
+            }
+            self.keep(lines, glyphs);
+            (self.spot.text, self.headers, self.tie) = (letters.text, letters.headers, Tie::Start);
+            return Some((letters.top, letters.height));
         }
         let mut query = self.spot.instance.to_le_bytes().to_vec();
         metrics.hosted.as_ref()?.asker.ask_with(GLYPHS, &mut query, |answer| {
             packet(answer, |value| self.read(value))
         })
-    }
-
-    fn follow(&mut self, letters: &[ShownLetter]) -> Option<(f64, f64)> {
-        self.glyphs.clear();
-        self.lines.clear();
-        self.cached.clear();
-        let mut ends = loom_strings::characters(&self.spot.text).scan((0, 0), |(unit, byte), character| {
-            *unit += character.encode_utf16().count();
-            *byte += character.len();
-            Some((*unit, *byte - character.len()..*byte))
-        });
-        for row in letters.chunk_by(|a, b| a.line == b.line) {
-            let left = row.iter().map(|letter| letter.frame.x).fold(f64::INFINITY, f64::min);
-            let right = row.iter().map(|letter| letter.frame.x + letter.frame.width).fold(left, f64::max);
-            let first = self.glyphs.len();
-            for letter in row {
-                let (_, bytes) = ends.find(|(end, _)| *end == letter.units.end)?;
-                let backwards = contains_right_to_left(self.spot.text.get(bytes.clone())?);
-                let from = letter.frame.x - left;
-                self.glyphs.push(Glyph { bytes, left: from, right: from + letter.frame.width, backwards });
-            }
-            let (start, last) = (self.glyphs.get(first)?.bytes.start, self.glyphs.last()?);
-            let Frame { y, height, .. } = row.first()?.frame;
-            self.lines.push(Line {
-                start, end: last.bytes.end, end_x: if last.backwards { last.left } else { last.right }, left, width: right - left,
-                middle: y + height / 2., y, height, glyphs: first..self.glyphs.len(),
-            });
-        }
-        let (first, last) = (self.lines.first()?, self.lines.last()?);
-        Some((first.y, last.y + last.height - first.y))
     }
 
     fn read(&mut self, value: Input<'_>) -> Option<(f64, f64)> {
@@ -219,18 +261,24 @@ impl Selection {
                 middle: top + scalar(mid)?, y: top + band.y, height: band.height, glyphs: first..glyphs.len(),
             });
         }
+        self.keep(lines, glyphs);
+        Some((top, height))
+    }
+
+    fn keep(&mut self, lines: Vec<Line>, glyphs: Vec<Glyph>) {
         if self.lines != lines || self.glyphs != glyphs {
             self.lines = lines;
             self.glyphs = glyphs;
             self.cached.clear();
         }
-        Some((top, height))
     }
 
     fn refresh(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
         let instance = snap.layout.mounted_instance(self.identity)?;
         selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
+        if !self.direct && snap.layout.is_hidden(snap.layout.element(instance as usize)?) { return None }
+        if self.tie == Tie::Passed { return Some(()) }
         let mut spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
         if spot.text != self.source { return None }
         spot.text.clone_from(&self.spot.text);
@@ -241,6 +289,10 @@ impl Selection {
             self.place(snap, metrics)?;
         }
         Some(())
+    }
+
+    fn offset(&self, line: &Line, x: f64, under: bool) -> usize {
+        line.offset(&self.glyphs, x, under, self.tie)
     }
 
     fn line(&self, p: Point) -> Option<&Line> {
@@ -261,10 +313,10 @@ impl Selection {
         let Some(line) = self.line(p) else { return };
         let (anchor, reached) = if shift {
             if p.x >= line.left + line.width { return; }
-            let at = line.offset(&self.glyphs, p.x, false);
+            let at = self.offset(line, p.x, false);
             (&self.range, at..at)
         } else {
-            (&self.anchor, self.span(line.offset(&self.glyphs, p.x, self.unit != CHARACTER)))
+            (&self.anchor, self.span(self.offset(line, p.x, self.unit != CHARACTER)))
         };
         let range = union(anchor.clone(), reached);
         if self.range != range {
@@ -314,6 +366,28 @@ impl Selection {
         }
         rects
     }
+
+    fn covers(&self, p: Point, top: f64, height: f64) -> bool {
+        let Some(line) = self.line(p) else { return false };
+        let x = p.x - line.left;
+        if self.tie == Tie::Passed {
+            return p.y >= line.y && p.y <= line.y + line.height
+                && self.glyphs[line.glyphs.clone()].iter().any(|g| x >= g.left && x < g.right);
+        }
+        hit_line(line, p, top, height) && !self.headers.iter().any(|h| hit(p.x - h.x, p.y - h.y, h.width, h.height))
+    }
+
+    fn answer(&self, covered: bool) -> Option<Vec<u8>> {
+        let mut w = Writer(vec![covered.into()]);
+        w.count(self.range.start)?;
+        w.count(self.range.end)?;
+        w.string(&self.spot.text)?;
+        Some(w.0)
+    }
+}
+
+fn asked_by_swift(direct: bool, metrics: &Measurements) -> bool {
+    !direct && super::library::page_spots().is_some() && metrics.hosted.as_ref().is_some_and(|host| host.own_spots().is_none())
 }
 
 fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -> Option<(String, Vec<Range<usize>>)> {
@@ -330,7 +404,8 @@ fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -
 }
 
 pub(super) fn check(selection: &mut Option<Selection>, snap: &Snapshot<'_, '_>, metrics: &Measurements) {
-    if let Some(selected) = selection && selected.refresh(snap, metrics).is_none() {
+    if let Some(selected) = selection && !asked_by_swift(selected.direct, metrics)
+        && selected.refresh(snap, metrics).is_none() {
         *selection = None;
     }
 }
@@ -382,7 +457,7 @@ impl LivePage {
         let p = place.spot.point;
         let line = place.line(p)?;
         let is_inside = hit_line(line, p, top, height);
-        let at = line.offset(&place.glyphs, p.x, true);
+        let at = place.offset(line, p.x, true);
         let link = target.as_ref().and_then(|_| place.link_range(&snap, at));
         let word = if is_inside { shown_word(&place.spot.text, at, false) } else { None };
         let text = place.spot.text.clone();
@@ -435,15 +510,69 @@ impl LivePage {
         let p = spot.point;
         let mut selection = Selection { press: Some(point), ..Selection::new(spot, unit, self.display_link, &snap, &self.metrics)? };
         let (top, height) = selection.place(&snap, &self.metrics)?;
-        let line = selection.line(p)?;
-        if !hit_line(line, p, top, height) { return None }
-        let at = line.offset(&selection.glyphs, p.x, unit != CHARACTER);
+        if !selection.covers(p, top, height) { return None }
+        let at = selection.offset(selection.line(p)?, p.x, unit != CHARACTER);
         let link = if unit == WORD {
             selection.link_range(&snap, at)
         } else { None };
         selection.anchor = link.unwrap_or_else(|| selection.span(at));
         selection.range = selection.anchor.clone();
         Some(selection)
+    }
+
+    pub(super) fn select_at(&mut self, way: Input<'_>, ask: &[Input<'_>]) -> Option<Vec<u8>> {
+        let &[Input::Int(mode), x, y, given, letters] = ask else { return None };
+        let point = Point { x: number(x)?, y: number(y)? };
+        let id = super::row_ways::rows(&self.page, &[way])?.pop()??;
+        let snap = self.page.snapshot().ok()?;
+        if mode == DRAG {
+            let s = self.selection.as_mut().filter(|s| s.identity == id)?;
+            s.refresh(&snap, &self.metrics)?;
+            if !s.dragged && s.press.is_some_and(|from| (point.x - from.x).hypot(point.y - from.y) <= 2.) { return None }
+            s.dragged = true;
+            s.extend(point, false);
+            return s.answer(true);
+        }
+        let instance = snap.layout.mounted_instance(id)?;
+        let whole = selectable(&snap, instance).map(|found| found.1);
+        if mode != LOOK && whole.is_none() { return None }
+        let unit = match mode {
+            LOOK => WORD,
+            GROW => CHARACTER,
+            clicks => find_text::unit(clicks as isize, whole == Some(true)),
+        };
+        let spot = snap.layout.text_spot(snap.session, instance, point).ok()??;
+        let mut s = Selection::new(spot, unit, false, &snap, &self.metrics)?;
+        let (top, height) = if matches!(letters, Input::Null) {
+            s.place(&snap, &self.metrics)?
+        } else {
+            let found = host_letters(letters)?;
+            (s.spot.text, s.lines, s.glyphs, s.tie) = (found.text, found.lines, found.glyphs, Tie::Passed);
+            (0., 0.)
+        };
+        let given = match given {
+            Input::Null => None,
+            _ => {
+                let &[from, to] = list(given)? else { return None };
+                let range = integer(from)?..integer(to)?;
+                s.spot.text.get(range.clone())?;
+                Some(range)
+            }
+        };
+        if mode == GROW {
+            s.range = given?;
+            s.extend(point, true);
+            return s.answer(true);
+        }
+        let covered = s.covers(point, top, height);
+        if mode != LOOK && !covered { return None }
+        let at = s.offset(s.line(point)?, point.x, unit != CHARACTER);
+        s.anchor = given.filter(|_| unit == WORD).unwrap_or_else(|| s.span(at));
+        s.range = s.anchor.clone();
+        s.press = Some(point);
+        let answer = s.answer(covered);
+        if mode != LOOK { self.selection = Some(s); }
+        answer
     }
 
     pub(super) fn mark_selection(&mut self) -> Option<()> {
@@ -530,6 +659,10 @@ impl LivePage {
     }
 
     pub(super) fn select_text(&mut self, events: &[TimedInput<'_>], modifiers: u32, w: &mut Writer) -> Option<()> {
+        if asked_by_swift(self.display_link, &self.metrics) {
+            self.metrics.presses.clear();
+            return Some(());
+        }
         let copy = self.update_selection(events, modifiers)?;
         if let Some(s) = &mut self.selection {
             if s.cached.is_empty() { s.cached = s.encode()?; }
@@ -557,7 +690,7 @@ fn selection_copy_scopes_utf16_and_clear_to_the_owning_text() {
         let spot = snap.layout.text_spot(snap.session, at, Point::default()).unwrap().unwrap();
         let identity = selectable(&snap, at).unwrap().0;
         live.selection = Some(Selection {
-            source: spot.text.clone(), links: Vec::new(), spot, identity, resources: snap.resources, direct: true, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
+            source: spot.text.clone(), links: Vec::new(), spot, identity, resources: snap.resources, direct: true, headers: Vec::new(), tie: Tie::Recorded, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
             unit: 1, anchor: 5..9, range: 5..9, press: None, dragged: false,
         });
     });
@@ -574,4 +707,29 @@ fn selection_copy_scopes_utf16_and_clear_to_the_owning_text() {
     assert_eq!(Reply(&query(stage.id, &[copy]).unwrap()).text(), "🌱");
     assert_eq!(query(stage.id, &[copy, Text("one"), Bool(true)]), Some(vec![1]));
     assert!(query(stage.id, &[copy]).is_none());
+}
+
+#[test]
+fn a_pointer_on_the_edge_of_a_letter_is_on_the_next_one() {
+    let glyph = |start: usize, backwards| Glyph { bytes: start..start + 3, left: start as f64 * 10., right: start as f64 * 10. + 30., backwards };
+    let line = Line { start: 0, end: 9, end_x: 90., left: 5., width: 90., middle: 10., y: 0., height: 20., glyphs: 0..3 };
+    let row = |backwards| [0, 3, 6].map(|start| glyph(start, backwards));
+    let at = |x, under, tie| line.offset(&row(false), x, under, tie);
+    assert_eq!([Tie::Recorded, Tie::Start, Tie::Passed].map(|tie| at(35., true, tie)), [0, 3, 3]);
+    assert_eq!([Tie::Recorded, Tie::Start, Tie::Passed].map(|tie| at(35., false, tie)), [3, 3, 3]);
+    assert_eq!([Tie::Recorded, Tie::Start, Tie::Passed].map(|tie| at(50., false, tie)), [6, 3, 6]);
+    assert_eq!([50. + 1e-12, 50. - 1e-12, 50.01].map(|x| at(x, false, Tie::Start)), [3, 3, 6]);
+    assert_eq!([35. + 1e-12, 35. - 1e-12, 34.99].map(|x| at(x, true, Tie::Start)), [3, 3, 0]);
+    assert_eq!([Tie::Recorded, Tie::Start, Tie::Passed].map(|tie| line.offset(&row(true), 50., false, tie)), [3, 3, 3]);
+    assert_eq!([Tie::Start, Tie::Passed].map(|tie| [at(-9., true, tie), at(999., true, tie), at(999., false, tie)]), [[0, 6, 9]; 2]);
+}
+
+#[test]
+fn a_pointer_past_the_end_of_a_line_is_not_on_its_line_break() {
+    let glyph = |bytes, left, right| Glyph { bytes, left, right, backwards: true };
+    let glyphs = [glyph(3..4, 0., 0.), glyph(0..3, 1e-9, 30.)];
+    let line = Line { start: 0, end: 4, end_x: 0., left: 0., width: 30., middle: 10., y: 0., height: 20., glyphs: 0..2 };
+    assert_eq!([true, false].map(|under| line.offset(&glyphs, -9., under, Tie::Start)), [0, 3]);
+    let line = Line { glyphs: 0..1, ..line };
+    assert_eq!(line.offset(&glyphs, -9., true, Tie::Start), 3);
 }

@@ -2,6 +2,7 @@ use super::{
     Error, TableRange,
     resources::{Face, Row, Span},
 };
+use loom_bridge::{PageLetter, PageLine};
 use loom_render::{
     Frame,
     inline::Band,
@@ -530,6 +531,45 @@ impl Lines<'_> {
             letters.push(ShownLetter { units, frame, line });
         }
         Ok(letters)
+    }
+
+    pub fn page_lines(&self, text: &str, line_height: f64, middle: f64) -> Result<Vec<PageLine>, Error> {
+        use crate::desktop::text as renderer;
+        let mut lines = Vec::with_capacity(self.rows.len());
+        for (line, row) in self.rows.iter().enumerate() {
+            let index = line as u32;
+            let bytes = row.bytes.start..row.bytes.start + row.bytes.count;
+            let next_row = self.rows.get(line + 1).map_or(text.len() as u32, |row| row.bytes.start);
+            let rest = text.get(bytes.start as usize..next_row.max(bytes.end) as usize).ok_or(Error::Index)?;
+            let mut from = bytes.start;
+            let mut letters = Vec::new();
+            for character in characters(rest) {
+                let next = from + character.len() as u32;
+                let Some([left, right]) = self.edges(character, from, line, bytes.end) else { break };
+                let covered = |range: &TableRange| range.start < next && range.start + range.count > from;
+                if row.cut.as_ref().is_some_and(covered) {
+                    from = next;
+                    continue;
+                }
+                let backwards = renderer::loom_text_glyph(self.block, index, from).backwards;
+                letters.push(PageLetter { bytes: from as usize..next as usize, left, right, backwards });
+                from = next;
+            }
+            let [left, baseline] = self.bands.get(line).ok_or(Error::Index)?.origin;
+            let (y, height) = selection_shape::band(baseline, line_height, self.metrics.get(line).ok_or(Error::Index)?.1);
+            let width = renderer::loom_text_line_width(self.block, index);
+            lines.push(PageLine {
+                bytes: bytes.start as usize..from as usize,
+                left,
+                width: width.into(),
+                end_x: renderer::loom_text_x(self.block, index, bytes.end).min(width).into(),
+                middle: baseline - middle,
+                y,
+                height,
+                letters,
+            });
+        }
+        Ok(lines)
     }
 
     fn edges(&self, character: &str, from: u32, line: usize, end: u32) -> Option<[f64; 2]> {
