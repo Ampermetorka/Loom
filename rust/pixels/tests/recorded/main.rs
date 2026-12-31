@@ -94,7 +94,7 @@ fn blurred(words: &mut Words) -> Vec<u8> {
 fn joined(words: &mut Words) -> Vec<u8> {
     let [width, height, even_odd] = words.sizes();
     let mut values = vec![0.0; width * height];
-    coverage(&words.numbers(), width, height, even_odd == 1, &mut values).unwrap();
+    coverage(&Log(&words.numbers()).shapes(), width, height, even_odd == 1, &mut values).unwrap();
     little_endian(&values)
 }
 
@@ -116,7 +116,7 @@ fn pictured(words: &mut Words) -> Vec<u8> {
             mask: (!mask.is_empty()).then_some(&mask),
             is_crisp: is_crisp == 1,
         };
-        draw(&mut pixels, &page, &words.numbers(), &images, Some(&clip)).unwrap();
+        draw(&mut pixels, &page, &Log(&words.numbers()).picture(), &images, Some(&clip)).unwrap();
     }
     pixels
 }
