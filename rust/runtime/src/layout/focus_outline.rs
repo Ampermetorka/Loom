@@ -515,7 +515,8 @@ impl PageLayout {
                 || search && crate::controls::search::query(edit.text()) == typed
         };
         let source = update.map(|u| u.edit).filter(|edit| holds(edit));
-        let shown = old.map(|f| &f.edit);
+        let ended = update.is_some_and(|u| u.edit.marked().is_none());
+        let shown = old.map(|f| &f.edit).filter(|edit| !ended || edit.marked().is_none());
         let known = source.or(shown.filter(|edit| holds(edit)));
         let hidden = shown.filter(|edit| {
             let dots = edit.committed_text();

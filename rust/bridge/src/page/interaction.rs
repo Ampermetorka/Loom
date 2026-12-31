@@ -7477,6 +7477,34 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_composition_the_page_refuses_leaves_the_field_when_it_ends() {
+        install_field_host();
+        for end in [Typed::Unmark, Typed::Text("ㅁ"), Typed::Text("ㅠ")] {
+            let id = hosted(
+                r#"
+                state number = "12"
+                TextField("Number", text: $number).frame(width: 200, height: 40).onChange {
+                    number = replace(replace(number, "ㅁ", ""), "ㅠ", "")
+                }
+            "#,
+            );
+            let shown = || {
+                crate::page::queries::query(id, &[Input::Text("editing")]).unwrap();
+                let marked = crate::with_page_snapshot(id, |s| s.layout.active_field(0).unwrap().edit.marked()).unwrap();
+                (edited(id).unwrap(), marked, slot_text(id, 0))
+            };
+            type_field(id, Typed::Focus(Some(0), None));
+            type_field(id, Typed::Marked { text: "ㅁ", start: 1, end: 1 });
+            assert_eq!(shown(), (("12ㅁ".into(), 3..3), Some(2..3), "12".into()));
+            type_field(id, end);
+            assert_eq!(shown(), (("12".into(), 2..2), None, "12".into()), "{end:?}");
+            type_field(id, Typed::Text("3"));
+            assert_eq!(shown(), (("123".into(), 3..3), None, "123".into()), "{end:?}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn every_commit_of_an_input_method_reaches_the_handler_at_once() {
         install_field_host();
         let id = hosted(
