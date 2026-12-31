@@ -6170,7 +6170,7 @@ impl PageLayout {
         if scope.pass.viewport.is_some() && clip == scope.clip && matches!(kind, Kind::InfiniteProgress | Kind::FireTimer | Kind::Spinner | Kind::RadialProgress) {
             pen.unseen |= !overlaps(frame, scope.visible_clip());
         }
-        let frame = if kind == Kind::Segments { super::list::inset(frame, self.insets(e)) } else { frame };
+        let frame = if matches!(kind, Kind::Segments | Kind::ColorPicker) { super::list::inset(frame, self.insets(e)) } else { frame };
         if let Some(effects) = effects {
             if let Some(pie) = effects.pie().as_ref() {
                 let inks = super::pie::inks(paint, &self.theme);

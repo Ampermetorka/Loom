@@ -1,6 +1,6 @@
 use super::*;
 
-const VIEWS: [(&str, u32, u32); 7] = [
+const VIEWS: [(&str, u32, u32); 8] = [
     ("Image(\"\").background(\"#ff0000\").cornerRadius(10).border(\"#0000ff\", 4)", 80, 40),
     ("Media(\"\").background(\"#ff0000\").shadow(radius: 6)", 80, 40),
     ("Progress(0.25)", 120, 6),
@@ -8,6 +8,7 @@ const VIEWS: [(&str, u32, u32); 7] = [
     ("Slider(value: $amount, min: 0, max: 100, knob: 12)", 120, 22),
     ("Segments(titles: [\"One\", \"Two\"], selected: 0)", 160, 40),
     ("Toggle(value: true)", 44, 24),
+    ("ColorPicker(color: \"#2481cc\")", 160, 100),
 ];
 
 #[test]
