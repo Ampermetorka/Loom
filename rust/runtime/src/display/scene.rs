@@ -5280,23 +5280,18 @@ impl Traversal<'_> {
         } else {
             scope
         };
-        let sticks = rows && self.has_headers(e);
-        let pin = if sticks {
-            self.pinned_views_inline(e)
-        } else {
-            None
-        };
+        let held = if scope.presenting() { self.held_headers(e) } else { None };
         let below_rare;
         let below;
-        let inner = if let Some((views, _)) = pin.as_ref() {
-            below_rare = ScopeRare { pinned: views.as_slice(), ..scope.rare_or_empty() };
+        let inner = if let Some(held) = &held {
+            below_rare = ScopeRare { pinned: &held.views, ..scope.rare_or_empty() };
             below = Scope { rare: Some(&below_rare), ..*scope };
             &below
         } else {
             scope
         };
         let pages = if scope.presenting() && kind == Kind::HScroll { self.layout.tree.attached_slides(e) } else { None };
-        into.breaks += usize::from(sticks || pages.is_some());
+        into.breaks += usize::from(held.is_some() || pages.is_some());
         let has_tabs = self.tabs.element().is_some();
         if has_tabs && self.tabs.element() != Some(e) {
             self.mark_inside(e, scope.origin, into);
@@ -5380,11 +5375,9 @@ impl Traversal<'_> {
         if let Some(tab) = picked.filter(|&tab| self.hosts_tab(e, tab)) {
             self.show_picked_tab(e, tab, inner, into);
         }
-        if let Some((views, dy)) = pin {
+        for (child, dy) in held.iter().flat_map(|held| held.placed()) {
             let origin = [scope.origin[0], scope.origin[1] + dy + self.movers.updates.scrolled.slide[1]];
-            for &child in views.as_slice() {
-                self.compose(child, &Scope { origin, ..*scope }, into);
-            }
+            self.compose(child, &Scope { origin, ink: self.inherited_ink(child, e, scope.ink), ..*scope }, into);
         }
         if rows && into.rolling.is_some_and(|(moving, _)| moving == e)
             && let Some((range, _)) = &mut into.coverage && range.start == start
