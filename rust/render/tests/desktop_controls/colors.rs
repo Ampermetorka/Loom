@@ -284,3 +284,42 @@ fn a_short_color_picker_does_not_paint_its_disc_over_the_brightness_row() {
     let picture = screen.picture();
     assert_eq!(picture.pixels[30 * picture.width + 19], [255, 255, 255, 255]);
 }
+
+#[test]
+fn a_hidden_and_restored_picker_does_not_continue_the_old_drag() {
+    for parent in [false, true] {
+        let hidden = ".hidden(off)";
+        let (own, outer) = if parent { ("", hidden) } else { (hidden, "") };
+        let source = format!(r##"state off = false
+            VStack {{ ColorPicker(color: "#2481cc").frame(width: 350, height: 122){own}.onChange {{ emit("color", newValue) }} }}{outer}"##);
+        let mut screen = Screen::open(&source, surface(350., 122.));
+        screen.sweep(&[(100., 30.)]);
+        assert_eq!(screen.colors().len(), 1);
+        screen.set("off", Input::Bool(true));
+        screen.frame();
+        screen.set("off", Input::Bool(false));
+        screen.frame();
+        screen.drag_to(200., 50.);
+        screen.up(200., 50.);
+        let events = screen.colors();
+        assert!(events.is_empty(), "parent={parent}: {events:?}");
+        screen.gesture(&[(100., 30.), (200., 50.)]);
+        assert!(!screen.colors().is_empty());
+    }
+}
+
+#[test]
+fn an_explicitly_transparent_picker_keeps_its_drag() {
+    let source = r##"state off = false
+        ColorPicker(color: "#2481cc").frame(width: 350, height: 122).opacity(off ? 0 : 1).onChange { emit("color", newValue) }"##;
+    let mut screen = Screen::open(source, surface(350., 122.));
+    screen.sweep(&[(100., 30.)]);
+    assert_eq!(screen.colors().len(), 1);
+    for off in [true, false] {
+        screen.set("off", Input::Bool(off));
+        screen.frame();
+    }
+    screen.drag_to(200., 50.);
+    screen.up(200., 50.);
+    assert_eq!(screen.colors().len(), 2);
+}
