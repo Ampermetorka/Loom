@@ -80,6 +80,7 @@ impl Ink {
 #[derive(Clone)]
 pub struct Theme {
     pub dark: bool,
+    pub flat_glass: bool,
     pub compact: Option<crate::controls::segments::Compact>,
     tokens: Map<Cow<'static, str>, Rgba>,
     names: Map<Box<str>, Ink>,
@@ -231,6 +232,7 @@ impl Theme {
         }
         Self {
             dark,
+            flat_glass: false,
             compact: None,
             tokens,
             names: Map::default(),
@@ -244,6 +246,7 @@ impl Theme {
     pub fn new(dark: bool, tokens: HashMap<String, Rgba>) -> Self {
         Self {
             dark,
+            flat_glass: false,
             compact: None,
             tokens: tokens.into_iter().map(|(name, rgba)| (Cow::Owned(name), rgba)).collect(),
             names: Map::default(),
@@ -277,6 +280,7 @@ impl Theme {
         }
         Self {
             dark: self.dark,
+            flat_glass: self.flat_glass,
             compact: self.compact,
             tokens: next,
             names: Map::default(),

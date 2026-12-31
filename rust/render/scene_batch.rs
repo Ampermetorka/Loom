@@ -3969,7 +3969,7 @@ impl Painter<'_> {
                 return Ok(end);
             }
             let color = if plain { color } else { page.theme.token("surface") };
-            fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color)?;
+            fill(batch, canvas, BoxShape::segment(frame), color)?;
             return Ok(end);
         }
         let mut panel = Quad::default();
@@ -4108,6 +4108,13 @@ impl Painter<'_> {
                 border_color: border.map_or(0, |ink| packed(ink, canvas.alpha)),
                 ..Default::default()
             });
+        }
+        let element = self.scene.commands[at].element;
+        if filter.fade().is_some()
+            && let Some(page) = self.layout.filter(|page| page.paint(element).background.shown().is_none())
+            && let Some(color) = page.segment_plate(element)
+        {
+            return fill(batch, canvas, BoxShape::segment(shell.frame), color);
         }
         filter
             .covered(shell, false)

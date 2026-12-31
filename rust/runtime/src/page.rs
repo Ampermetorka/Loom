@@ -6119,13 +6119,17 @@ impl<'doc> Page<'doc> {
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;
-        let theme_changed = surface.dark != self.surface.dark;
+        let theme_changed = surface.dark != self.surface.dark || surface.flat_glass != self.surface.flat_glass;
+        let theme = |session: &Session<'_>| {
+            let mut theme = session.theme(surface.dark);
+            theme.flat_glass = surface.flat_glass;
+            theme
+        };
         if self.revision == 0 {
-            self.layout.theme = self.session.theme(surface.dark);
+            self.layout.theme = theme(&self.session);
         } else if theme_changed || environment_changed {
             self.layout.sync(&self.session)?;
-            self.layout
-                .wear(self.session.theme(surface.dark), &self.session)?;
+            self.layout.wear(theme(&self.session), &self.session)?;
         }
         if self.revision == 0
             || environment_changed

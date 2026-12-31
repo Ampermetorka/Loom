@@ -2446,7 +2446,8 @@ impl PageLayout {
     }
 
     pub fn segment_plate(&self, element: u32) -> Option<Rgba> {
-        if !self.effects.get(&element)?.extra.as_deref()?.implicit_segment_panel {
+        let extra = self.effects.get(&element)?.extra.as_deref()?;
+        if !extra.implicit_segment_panel && (extra.segments.is_none() || extra.backdrop.is_none()) {
             return None;
         }
         let paint = self.paints.get(element as usize)?;
