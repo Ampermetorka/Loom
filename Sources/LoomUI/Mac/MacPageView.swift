@@ -158,6 +158,23 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if needsLayout { layoutSubtreeIfNeeded() }
     }
 
+    func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)? {
+        guard self.page?.closed == false, let page = session.handle, var hit = page.observe([.string("tap"), .double(point.x), .double(point.y)]),
+              let key = hit.integer(8), hit.integer(4) != nil, hit.double() != nil, hit.double() != nil, let frame = hit.rect(),
+              var name = page.observe([.string("elementName"), .int(Int(truncatingIfNeeded: key))]), let id = name.text(), !id.isEmpty else { return nil }
+        return (id, frame)
+    }
+
+    func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage? {
+        let scale = scale ?? text.scale
+        guard !id.isEmpty, self.page?.closed == false, let page = session.handle, let layer, let frame = pageRect(id: id, skipHidden: true),
+              LoomElementPicturePlan.fits(frame.size, scale: scale), page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true,
+              var target = page.observe([.string("namedLayer"), .string(id)]), target.integer(8) != nil,
+              let node = target.integer(4), let ordinal = target.integer(4) else { return nil }
+        let layers = display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
+        return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
+    }
+
     func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
         guard !id.isEmpty, page?.closed == false, let handle = session.handle else { return false }
         let name = Array(id.utf8)

@@ -75,6 +75,11 @@ private extension LoomUIContext {
 }
 
 public extension LoomView {
+    func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)? {
+        guard let element = interactiveElement(at: point), !element.style.id.isEmpty else { return nil }
+        return (element.style.id, rect(of: element))
+    }
+
     static func destination<Host: LoomPlatformView>(id: DocumentID, document: Document, context: LoomUIContext, frame: CGRect, trust: LoomTrust,
                             mediaVersion: ((String) -> UInt64?)? = nil, mount: @escaping (Host) -> Void) -> Destination {
         Destination { page, requested, values, environment in
@@ -129,6 +134,8 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     var hasPendingUpdate: Bool { get }
     func updateNow()
     func invalidateMedia(_ matching: (String) -> Bool)
+    func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
+    func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
