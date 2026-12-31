@@ -14,7 +14,7 @@ pub fn unit(clicks: isize, whole: bool) -> u8 {
 }
 
 pub fn pressed(x: f64, y: f64, px: f64, py: f64) -> bool {
-    (x.ceil() - px.ceil()).abs() <= 1. && (y.ceil() - py.round()).abs() <= 1.
+    (x.ceil() - px.ceil()).abs() <= 1. && (y.ceil() - py.ceil()).abs() <= 1.
 }
 
 pub fn supports(code: u8, pager: bool, width: f64, height: f64) -> bool {

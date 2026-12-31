@@ -198,6 +198,9 @@ fn a_small_move_is_still_a_press() {
         dragged(Input::List(&press), None, false, [(0, 1), (0, 2)], &[(0, 4)])
     };
     assert_eq!(moved(11.9, 20.), None);
+    assert_eq!(moved(9.2, 20.2), None);
+    assert_eq!(moved(10.2, 19.2), None);
+    assert_eq!(moved(10.2, 18.2), Some(Some((1, 1))));
     assert_eq!(moved(13., 20.), Some(Some((1, 1))));
     assert_eq!(moved(10., 23.), Some(Some((1, 1))));
 }
