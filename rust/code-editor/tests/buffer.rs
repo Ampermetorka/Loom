@@ -201,6 +201,16 @@ fn a_line_ends_before_its_carriage_return() {
 }
 
 #[test]
+fn an_emoji_between_words_is_its_own_double_click_target() {
+    let mut code = loom("pay📎now", 8);
+    assert_eq!(code.unit(2, 3), NsRange::new(3, 2));
+    assert_eq!(code.unit(2, 5), NsRange::new(5, 3));
+    code.delete(Move::WordLeft);
+    assert_eq!(code.text(), "pay📎");
+    assert_eq!(loom("a𐐀b", 0).unit(2, 1), NsRange::new(0, 4));
+}
+
+#[test]
 fn clicks_select_a_word_and_a_line() {
     let code = CodeBuffer::new("one two\nthree", Syntax::Loom);
     assert_eq!(code.unit(1, 5), NsRange::new(5, 0));

@@ -65,13 +65,6 @@ pub struct CodeBuffer {
     characters: Vec<usize>,
 }
 
-fn is_word(unit: u16) -> bool {
-    if unit == 95 {
-        return true;
-    }
-    char::from_u32(unit.into()).is_none_or(|letter| letter.is_alphabetic() || letter.is_numeric())
-}
-
 fn is_lead(unit: u16) -> bool {
     unit & 0xFC00 == 0xD800
 }
@@ -300,15 +293,15 @@ impl CodeBuffer {
             return NsRange::new(offset, 0);
         }
         let at = offset.min(length - 1);
-        if !is_word(self.text[at]) {
+        if !self.is_word(at) {
             let range = composed(&self.text, at);
             return NsRange::new(range.start, range.len());
         }
         let (mut start, mut end) = (at, at + 1);
-        while start > 0 && is_word(self.text[start - 1]) {
+        while start > 0 && self.is_word(start - 1) {
             start -= 1;
         }
-        while end < length && is_word(self.text[end]) {
+        while end < length && self.is_word(end) {
             end += 1;
         }
         NsRange::new(start, end - start)
@@ -556,20 +549,28 @@ impl CodeBuffer {
         if offset > 0 { self.character(offset - 1).location } else { 0 }
     }
 
+    fn is_word(&self, at: usize) -> bool {
+        let start = if self.splits_pair(at) { at - 1 } else { at };
+        char::decode_utf16(self.text[start..].iter().copied())
+            .next()
+            .and_then(Result::ok)
+            .is_some_and(|letter| letter == '_' || letter.is_alphanumeric())
+    }
+
     fn word(&self, offset: usize, forward: bool) -> usize {
         let mut at = offset;
         if forward {
-            while at < self.length() && !is_word(self.text[at]) {
+            while at < self.length() && !self.is_word(at) {
                 at += 1;
             }
-            while at < self.length() && is_word(self.text[at]) {
+            while at < self.length() && self.is_word(at) {
                 at += 1;
             }
         } else {
-            while at > 0 && !is_word(self.text[at - 1]) {
+            while at > 0 && !self.is_word(at - 1) {
                 at -= 1;
             }
-            while at > 0 && is_word(self.text[at - 1]) {
+            while at > 0 && self.is_word(at - 1) {
                 at -= 1;
             }
         }
