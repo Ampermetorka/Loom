@@ -484,11 +484,15 @@ impl<'a> Builder<'a> {
         let mut out = Vec::new();
         let mut rest = value;
         while let Some(open) = text::find_char(rest, '(') {
-            let Some(close) = closing(rest, open) else {
-                break;
-            };
             let lower = text::lowercased(&rest[..open]);
             let name = text::trimmed_lines(&lower);
+            let Some(close) = (if name == "url" {
+                crate::clips::url_close(rest, open + 1)
+            } else {
+                closing(rest, open)
+            }) else {
+                break;
+            };
             let body = &rest[open + 1..close];
             let filter = if name == "url" {
                 self.referenced_filter(&format!("url({body})"))
@@ -880,5 +884,61 @@ fn identity_color_matrices_keep_the_input_of_the_next_filter() {
         let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
         assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
         assert_eq!(compiled.vector.effects[0].blur, 2.0);
+    }
+}
+
+#[test]
+fn quoted_filter_urls_resolve_with_parentheses() {
+    for attr in [
+        r##"'url("#f)1")'"##,
+        r##""url('#f)1')""##,
+        r##"'url(  "#f)1"  )'"##,
+        r##"'url("#f(1")'"##,
+        r##""url('#f(1')""##,
+    ] {
+        let svg = format!(
+            concat!(
+                r#"<svg viewBox="0 0 100 100"><defs>"#,
+                r#"<filter id="f)1"><feGaussianBlur stdDeviation="2"/></filter>"#,
+                r#"<filter id="f(1"><feGaussianBlur stdDeviation="2"/></filter>"#,
+                r#"</defs><rect width="40" height="40" filter={}/></svg>"#
+            ),
+            attr
+        );
+        let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
+        assert!(compiled.warnings.is_empty(), "{attr}: {:?}", compiled.warnings);
+        assert_eq!(compiled.vector.effects.len(), 1, "{attr}");
+        assert_eq!(compiled.vector.effects[0].blur, 2.0, "{attr}");
+    }
+    let chained = concat!(
+        r#"<svg viewBox="0 0 100 100"><defs>"#,
+        r#"<filter id="f)1"><feGaussianBlur stdDeviation="2"/></filter>"#,
+        r##"</defs><rect width="40" height="40" filter='url("#f)1") blur(3px)'/></svg>"##
+    );
+    let compiled = crate::compile(chained, &crate::Limits::APP).unwrap();
+    assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+    assert_eq!(compiled.vector.effects.len(), 2);
+    assert_eq!(compiled.vector.effects[0].blur, 2.0);
+    assert_eq!(compiled.vector.effects[1].blur, 3.0);
+}
+
+#[test]
+fn unquoted_nested_paren_and_trailing_filter_urls_are_rejected() {
+    for attr in [
+        r##"'url(#f(1))'"##,
+        r##"'url("#f)1") extra'"##,
+        r##"'url("#f1)'"##,
+    ] {
+        let svg = format!(
+            concat!(
+                r#"<svg viewBox="0 0 100 100"><defs>"#,
+                r#"<filter id="f(1"><feGaussianBlur stdDeviation="2"/></filter>"#,
+                r#"<filter id="f)1"><feGaussianBlur stdDeviation="2"/></filter>"#,
+                r#"</defs><rect width="40" height="40" filter={}/></svg>"#
+            ),
+            attr
+        );
+        let compiled = crate::compile(&svg, &crate::Limits::APP).unwrap();
+        assert!(compiled.vector.effects.is_empty(), "{attr}");
     }
 }

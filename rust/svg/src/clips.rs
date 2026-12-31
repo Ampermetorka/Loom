@@ -10,6 +10,30 @@ fn is_url(raw: &str) -> bool {
     text::lowercased(raw).contains("url(")
 }
 
+pub(crate) fn url_close(raw: &str, start: usize) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    let mut at = start;
+    let mut quote = 0u8;
+    while at < bytes.len() {
+        let b = bytes[at];
+        if quote != 0 {
+            if b == b'\\' && at + 1 < bytes.len() {
+                at += 2;
+                continue;
+            }
+            if b == quote {
+                quote = 0;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = b;
+        } else if b == b')' {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
 fn url_reference(raw: &str) -> Option<&str> {
     let raw = text::trimmed(raw);
     if !text::starts_with(&text::lowercased(raw), "url(") {

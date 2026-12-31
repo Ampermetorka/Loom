@@ -59,8 +59,10 @@ impl<'a> Builder<'a> {
         if lower == "none" {
             return None;
         }
-        let closes_at_end = text::find_char(value, ')').is_some_and(|at| at + 1 == value.len());
-        if !text::starts_with(&lower, "url(") || !closes_at_end {
+        let closes_at_end = text::starts_with(&lower, "url(")
+            && crate::clips::url_close(value, text::offset(value, 4))
+                .is_some_and(|at| at + 1 == value.len());
+        if !closes_at_end {
             self.warn(format!(
                 "mask takes only url(#id); {} is ignored",
                 text::prefix(value, 32)
@@ -614,5 +616,56 @@ impl<'a> Builder<'a> {
         }
         self.cut(start, &[shape], 1.0)?;
         Ok(Some(true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Limits, compile};
+
+    fn compile_mask(mask: &str) -> (bool, Vec<String>) {
+        let svg = format!(
+            concat!(
+                r#"<svg viewBox="0 0 20 20"><defs>"#,
+                r#"<mask id="m)1"><rect width="20" height="20" fill="white" fill-opacity="0.5"/></mask>"#,
+                r#"<mask id="m(1"><rect width="20" height="20" fill="white" fill-opacity="0.5"/></mask>"#,
+                r#"<mask id="m1"><rect width="20" height="20" fill="white" fill-opacity="0.5"/></mask>"#,
+                r#"</defs><rect width="10" height="10" fill="red" mask={}/></svg>"#
+            ),
+            mask
+        );
+        let compiled = compile(&svg, &Limits::APP).unwrap();
+        let masked = compiled.vector.nodes.iter().any(|n| n.group && n.clip >= 0);
+        (masked, compiled.warnings)
+    }
+
+    #[test]
+    fn quoted_mask_urls_resolve_with_parentheses() {
+        for mask in [
+            r##"'url("#m)1")'"##,
+            r##""url('#m)1')""##,
+            r##"'url(  "#m)1"  )'"##,
+            r##"'url("#m(1")'"##,
+            r##""url('#m(1')""##,
+            r##"'URL("#m)1")'"##,
+        ] {
+            let (masked, warnings) = compile_mask(mask);
+            assert!(masked, "{mask}: {warnings:?}");
+            assert!(warnings.is_empty(), "{mask}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn malformed_and_trailing_mask_urls_are_rejected() {
+        for mask in [
+            r##"'url("#m)1") extra'"##,
+            r##"'url("#m1") extra'"##,
+            r##"'url("#m1)'"##,
+            r##"'url(#m(1))'"##,
+        ] {
+            let (masked, warnings) = compile_mask(mask);
+            assert!(!masked, "{mask}: {warnings:?}");
+            assert!(!warnings.is_empty(), "{mask}");
+        }
     }
 }
