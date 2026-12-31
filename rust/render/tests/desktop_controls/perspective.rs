@@ -13,7 +13,6 @@ fn drawn(x: f64, y: f64) -> (f64, f64) {
     (120. + across / depth, 80. + down / depth)
 }
 
-/// The two numbers that every view told after a click at the point.
 fn click(screen: &mut Screen, (x, y): (f64, f64)) -> Vec<[f64; 2]> {
     screen.click(x, y);
     let told = |event: String| {

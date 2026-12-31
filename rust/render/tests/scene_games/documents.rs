@@ -61,7 +61,7 @@ VStack(spacing: 0) {
 fn space_throws_a_pebble_in_the_pebble_mill_and_r_starts_over() {
     let bytes = compile(include_str!("../../../../Tests/Fixtures/demos/games/pebblemill.loom"));
     let mut game = Game::sized(&bytes, Trust::App, 640., 600.);
-    game.send("key", &[Input::Text("space")]);
+    assert!(game.page.takes_key("space", 0, game.surface, &mut Host).unwrap());
     assert_eq!(game.state("next"), Whole(1));
     for _ in 0..120 {
         game.run(1);

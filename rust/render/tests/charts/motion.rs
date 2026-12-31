@@ -1065,7 +1065,6 @@ Chart(type: .percent, series: series, x: days, zoomToPie: true, loading: loading
 
 type Face = (bool, Vec<f64>);
 
-/// The shown kind and slices, the picture that fades away with its progress, and the zoom.
 fn faces(charts: &Charts) -> (Face, Option<(Option<Face>, f64)>, bool) {
     charts.part(0, |source, shown, frame| {
         let face = |source: &ChartSource<'_>| {
