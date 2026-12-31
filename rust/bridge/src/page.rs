@@ -646,6 +646,10 @@ struct Hosted {
     prep_entries: Vec<(u64, u32, i64, usize, usize, bool, Option<f64>)>,
 }
 
+fn measured(text: PageText) -> ([f64; 2], Option<bool>, Option<f64>) {
+    ([text.size.width, text.size.height], text.broke, Some(text.baseline))
+}
+
 impl Hosted {
     fn new(asker: host::Asker, raw_inputs: bool) -> Self {
         Self {
@@ -711,8 +715,12 @@ impl Hosted {
     fn own_text(&self, instance: u32, width: f64, session: &Session<'_>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
         if !self.measures(instance, session) { return None; }
         let _fonts = self.library.as_ref()?.lend_fonts();
-        let text = library::page_texts()?(instance, width, session)?;
-        Some(([text.size.width, text.size.height], text.broke, Some(text.baseline)))
+        library::page_texts()?(instance, width, session).map(measured)
+    }
+
+    fn own_title(&self, title: &str, size: f32, weight: Option<&str>, design: Option<&str>) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
+        let _fonts = self.library.as_ref()?.lend_fonts();
+        library::page_titles()?(title, size, weight, design).map(measured)
     }
 
     fn charge(&mut self, size: usize) {
@@ -1005,7 +1013,10 @@ impl Hosted {
         {
             return Some(known.size);
         }
-        let ([width, height], broke, baseline) = self.text_sizes()?;
+        let ([width, height], broke, baseline) = match self.own_title(title, size, weight, design) {
+            Some(known) => known,
+            None => self.text_sizes()?,
+        };
         let size = Size { width, height };
         let sample = TextSample {
             raw_width: f64::INFINITY,

@@ -43,9 +43,7 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
         return None;
     }
     let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
-    let is_owner = loom_ink_begin();
-    let measured = PAGES.with(|pages| {
-        let (paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
+    measuring(|paragraphs, theme| {
         requested(session, instance, props, text, spans, place(width), |request| {
             let unknown = |_: &str, _: &str| Err(super::Error::Resource);
             let laid = desktop_rows::lay(paragraphs, Flow::Drawn, &request, theme, None, |_| Err(super::Error::Resource), unknown);
@@ -54,6 +52,26 @@ pub(super) fn page_text(instance: u32, width: f64, session: &Session<'_>) -> Opt
             Some(PageText { size, broke: shape.broke.filter(|_| laid.indent.width() == 0.), baseline: shape.baseline })
         })
         .ok()?
+    })
+}
+
+pub(super) fn page_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>) -> Option<PageText> {
+    let weight = weight.and_then(super::desktop_text::weight).unwrap_or(400.);
+    let text = if title.is_empty() { "\u{200b}" } else { title };
+    measuring(|paragraphs, _| {
+        let family = super::desktop_text::family(design, weight);
+        let face = resources::Face { family, size, weight, flags: 0, color: 255 };
+        let laid = desktop_rows::plain(paragraphs, text, face, f64::INFINITY, 1).ok()?;
+        let (size, shape) = sized(&laid, text, f64::INFINITY)?;
+        Some(PageText { size, broke: shape.broke, baseline: shape.baseline })
+    })
+}
+
+fn measuring<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> Option<T>) -> Option<T> {
+    let is_owner = loom_ink_begin();
+    let measured = PAGES.with(|pages| {
+        let (paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
+        measure(paragraphs, theme)
     });
     if is_owner {
         loom_ink_end();

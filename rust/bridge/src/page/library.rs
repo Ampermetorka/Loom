@@ -22,7 +22,7 @@ use std::{
 };
 
 static LETTERS: OnceLock<TextQueries> = OnceLock::new();
-static TEXTS: OnceLock<PageTexts> = OnceLock::new();
+static TEXTS: OnceLock<(PageTexts, PageTitles)> = OnceLock::new();
 static ARRIVED: RwLock<ArrivedLetters> = RwLock::new(ArrivedLetters {
     letters: VecDeque::new(),
     count: 0,
@@ -224,12 +224,18 @@ pub struct PageText {
 
 pub type PageTexts = fn(u32, f64, &Session<'_>) -> Option<PageText>;
 
-pub fn set_page_texts(texts: PageTexts) {
-    let _ = TEXTS.set(texts);
+pub type PageTitles = fn(&str, f32, Option<&str>, Option<&str>) -> Option<PageText>;
+
+pub fn set_page_texts(texts: PageTexts, titles: PageTitles) {
+    let _ = TEXTS.set((texts, titles));
 }
 
 pub(super) fn page_texts() -> Option<PageTexts> {
-    TEXTS.get().copied()
+    TEXTS.get().map(|hooks| hooks.0)
+}
+
+pub(super) fn page_titles() -> Option<PageTitles> {
+    TEXTS.get().map(|hooks| hooks.1)
 }
 
 struct ArrivedLetters {

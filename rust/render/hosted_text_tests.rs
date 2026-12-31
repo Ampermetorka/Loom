@@ -92,6 +92,47 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
 }
 
 #[test]
+fn the_titles_of_segments_are_measured_where_they_are_drawn() {
+    let _guard = exclusive();
+    let page = opened(r#"VStack { Segments(titles: ["One", "Two hundred"], selected: 0) Text("Below") }"#, vec![0]);
+    assert!(!places(&page).is_empty());
+    assert_eq!(asked_texts(), 0);
+}
+
+fn lines_at_width_30(words: &str) -> (f64, f64) {
+    let page = opened(&format!(r#"VStack {{ Text("a") VStack {{ Text("{words}") }}.frame(width: 30) }}"#), vec![0]);
+    let found = places(&page);
+    let [[_, _, one_width, line], [_, _, width, height]] = [found[0], found[1]];
+    assert!(line > 0. && one_width > 0.);
+    assert_eq!(asked_texts(), 0);
+    (width, height / line)
+}
+
+#[test]
+fn an_arabic_word_wider_than_its_room_is_broken_inside() {
+    let _guard = exclusive();
+    let (width, lines) = lines_at_width_30("فسيكفيكهموالمستضعفينوالاستقلالية");
+    assert!(width <= 30. && lines >= 3., "{width} {lines}");
+}
+
+#[test]
+fn a_line_break_among_joined_emoji_keeps_each_of_them_whole() {
+    let _guard = exclusive();
+    let family = "👨\u{200d}👩\u{200d}👧\u{200d}👦";
+    let (_, one) = lines_at_width_30(family);
+    let (width, lines) = lines_at_width_30(&family.repeat(6));
+    assert!(one < 2., "{one}");
+    assert!(width <= 30. && lines > 2. && lines < 7., "{width} {lines}");
+}
+
+#[test]
+fn mixed_directions_take_the_size_of_their_lines() {
+    let _guard = exclusive();
+    let (width, lines) = lines_at_width_30("שלום hello עולם world مرحبا 2026");
+    assert!(width <= 30. && lines >= 5., "{width} {lines}");
+}
+
+#[test]
 fn texts_are_measured_again_when_the_fonts_or_the_scale_of_their_page_change() {
     let _guard = exclusive();
     let source = r#"VStack(alignment: .leading) {
