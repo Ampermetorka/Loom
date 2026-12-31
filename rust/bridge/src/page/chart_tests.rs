@@ -199,7 +199,6 @@ fn a_badge_that_comes_under_a_still_pointer_is_there_at_once() {
     assert_eq!(pie(&stage).badge, Some(("Music".to_owned(), 1.)));
 }
 
-/// The plates that the painter puts behind the badges: their middle and how much of them shows.
 fn plates(stage: &Stage) -> Vec<([f64; 2], f64)> {
     stage.page(|live| {
         let snapshot = live.page.snapshot().unwrap();
