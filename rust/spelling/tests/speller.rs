@@ -541,6 +541,19 @@ fn right_words_announce_nothing() {
 }
 
 #[test]
+fn a_waiting_check_finishes_joined_words_on_first_use() {
+    let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
+    system.right.lock().unwrap().insert("en-US", vec!["pel", "pel·lícula", "well"]);
+    let speller = folder.served(&system);
+    let line = units("pel·licula pel·lícula-well");
+    let (check, faults) = speller.settled(&line, &Turn::whole(&line));
+    assert!(faults.is_empty());
+    assert_eq!(check.misspellings, [4..10]);
+    assert!(!check.is_waiting);
+    assert_eq!(check.jobs, 0);
+}
+
+#[test]
 fn a_word_with_a_sign_is_asked_whole_when_its_piece_is_wrong() {
     let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
     system
