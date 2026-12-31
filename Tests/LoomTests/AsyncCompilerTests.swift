@@ -131,7 +131,7 @@ final class AsyncCompilerTests: XCTestCase {
         """)
         let data = doc.encoded()
         XCTAssertEqual(data[4], 4)
-        XCTAssertFalse(doc.actions.contains { $0.isAsync || $0.usesV7 })
+        XCTAssertFalse(doc.actions.contains { $0.isAsync })
         XCTAssertEqual(try Document(data: data), doc)
     }
 

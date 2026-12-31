@@ -11,48 +11,6 @@ final class CodegenDispatchTests: XCTestCase {
         return try XCTUnwrap(doc.nodes.first)
     }
 
-    func testBuiltinNamedMatchesAllCasesAliasesStandardNamesAndMisses() {
-        let aliases: [String: Builtin] = [
-            "len": .count,
-            "string": .str,
-            "tr": .l10n,
-            "sorted": .sort,
-            "reversed": .reverse,
-            "where": .filterEq,
-            "length": .utf16,
-            "colour": .color,
-            "hsla": .hsl,
-            "substr": .substring,
-            "$mergeRecord": .mergeRecord,
-            "$removeAt": .removeAt,
-            "$entries": .entries
-        ]
-        let caseNames = Set(Builtin.allCases.map { String(describing: $0) })
-        for alias in aliases.keys {
-            XCTAssertFalse(caseNames.contains(alias), alias)
-        }
-        for builtin in Builtin.allCases where !builtin.isInternal {
-            let name = String(describing: builtin)
-            XCTAssertEqual(Builtin.named(name), builtin, name)
-        }
-        for (alias, expected) in aliases {
-            XCTAssertEqual(Builtin.named(alias), expected, alias)
-        }
-        for missing in ["", "entries", "unknown", "COUNT", "len ", "colorEffect", "text", "onChange", "fooBar", "$count", "isInternal"] {
-            XCTAssertNil(Builtin.named(missing), missing)
-        }
-    }
-
-    func testEachOpNamedMatchesAllCasesAliasesAndMisses() {
-        let names: [String: EachOp] = [
-            "map": .map, "filter": .filter, "sum": .sum, "sortBy": .sortBy, "any": .any, "all": .all, "count": .count, "len": .count,
-            "find": .find, "first": .find, "findIndex": .findIndex, "minBy": .minBy, "maxBy": .maxBy, "reduce": .reduce, "groupBy": .groupBy
-        ]
-        XCTAssertEqual(Set(names.values), Set(EachOp.allCases))
-        for (name, expected) in names { XCTAssertEqual(EachOp.named(name), expected, name) }
-        for missing in ["", "last", "sort", "min", "MAP", "map ", "length"] { XCTAssertNil(EachOp.named(missing), missing) }
-    }
-
     func testOrdinaryShaderEffectColorAndValidationModifiers() throws {
         let ordinary = try firstChild("""
         state taps = 0

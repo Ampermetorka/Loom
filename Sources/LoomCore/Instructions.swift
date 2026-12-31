@@ -2,8 +2,6 @@ public enum UnaryOp: UInt8 { case not, neg }
 
 public enum BinaryOp: UInt8 {
     case add, sub, mul, div, mod, eq, ne, lt, le, gt, ge, and, or, coalesce
-
-    public var shortCircuits: Bool { self == .and || self == .or || self == .coalesce }
 }
 
 public enum Builtin: UInt8, CaseIterable {
@@ -30,25 +28,10 @@ public enum Builtin: UInt8, CaseIterable {
     case keyLabel
 
     public var isInternal: Bool { self == .entries }
-
-    private static let names = Dictionary(uniqueKeysWithValues: allCases.filter { !$0.isInternal }.map { (String(describing: $0), $0) })
-        .merging([
-            "len": .count, "string": .str, "tr": .l10n, "sorted": .sort, "reversed": .reverse, "where": .filterEq, "length": .utf16,
-            "colour": .color, "hsla": .hsl, "substr": .substring, "$mergeRecord": .mergeRecord, "$removeAt": .removeAt, "$entries": .entries,
-        ]) { $1 }
-
-    public static func named(_ name: String) -> Builtin? { names[name] }
 }
 
 public enum EachOp: UInt8, CaseIterable {
     case map, filter, sum, sortBy, any, all, count, find, findIndex, minBy, maxBy, reduce, groupBy
-
-    private static let names = Dictionary(uniqueKeysWithValues: allCases.map { (String(describing: $0), $0) })
-        .merging(["len": .count, "first": .find]) { $1 }
-
-    public static func named(_ name: String) -> EachOp? { names[name] }
-
-    public var frame: Int { self == .reduce ? 3 : 2 }
 }
 
 public enum Instr: Hashable {

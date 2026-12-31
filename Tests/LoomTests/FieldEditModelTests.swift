@@ -12,7 +12,6 @@ final class FieldEditModelTests: XCTestCase {
         XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 99).rejected)
         XCTAssertTrue(field.event(.commitText, "D", cursor: 1, session: 41).committed)
         XCTAssertEqual(field.text, "CD")
-        XCTAssertEqual(field.commitCount, 2)
     }
 
     func testBoundsClampingOnRangesAndQueries() {

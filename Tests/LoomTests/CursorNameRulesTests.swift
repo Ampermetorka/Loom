@@ -17,11 +17,4 @@ final class CursorNameRulesTests: XCTestCase {
         XCTAssertNil(LoomCursorName(named: ""))
         XCTAssertNil(LoomCursorName(named: "telepathy"))
     }
-
-    func testCompletionNamesAreCanonical() {
-        XCTAssertEqual(LoomCursorName.completionNames.count, 17)
-        for name in LoomCursorName.completionNames {
-            XCTAssertEqual(LoomCursorName(named: name)?.rawValue, name)
-        }
-    }
 }

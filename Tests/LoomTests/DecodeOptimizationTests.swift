@@ -615,7 +615,6 @@ final class DecodeOptimizationTests: XCTestCase {
         assertFailure(treeBytes, "tree too deep", at: Int(tree.nodes[0].children[0]), limits: limits, context: "vstack child depth")
 
         limits = DecodeLimits()
-        limits.maxInstrs = 0
         XCTAssertEqual(try Document(data: bytes, limits: limits), document)
         var long = Document(nodes: [Node(kind: .spacer)])
         long.exprs = [Expr(code: [Instr](repeating: .push(.null), count: 4096))]

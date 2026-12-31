@@ -1,4 +1,3 @@
-import LoomCompiler
 import LoomCore
 import LoomCoreAnimation
 import XCTest
@@ -97,17 +96,5 @@ final class ContentTransitionTests: XCTestCase {
         let old = CGRect(x: 40, y: 10, width: 20, height: 16)
         XCTAssertEqual(LoomContentTransition.origin(leaving: old, for: CGRect(x: 30, y: 10, width: 40, height: 16)), old.origin)
         XCTAssertEqual(LoomContentTransition.origin(leaving: old, for: CGRect(x: 40, y: 70, width: 20, height: 16)), CGPoint(x: 40, y: 70))
-    }
-
-    func testOnlyNodesThatDeclareATransitionAreFollowed() throws {
-        XCTAssertEqual(try LoomCompiler.compile("VStack { Text(\"a\") Image(\"b\") }").contentTransitionNodes, [])
-        let document = try LoomCompiler.compile("""
-        state on = false
-        VStack { Text("a") Text("b").contentTransition(on ? "fade" : "") Text("c").counter() Image("d").crossfade(on ? 0.2 : 0) }
-        """)
-        let found = document.contentTransitionNodes
-        XCTAssertEqual(found.count, document.nodes.count)
-        XCTAssertEqual(found.filter { $0 }.count, 3)
-        XCTAssertEqual(zip(document.nodes, found).filter { $0.1 }.map { $0.0.kind }, [.text, .text, .image])
     }
 }

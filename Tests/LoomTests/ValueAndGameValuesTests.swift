@@ -80,30 +80,28 @@ final class ValueAndGameValuesTests: XCTestCase {
         ]
 
         XCTAssertEqual(args.finiteDouble(at: 0), 10.0)
-        XCTAssertEqual(args.finiteFloat(at: 1), 2.5)
+        XCTAssertEqual(args[1].asFiniteFloat, 2.5)
         XCTAssertEqual(args.clampedFloat(at: 2, limit: 1e6), -1e6)
         XCTAssertEqual(args.clampedFloat(at: 0, in: 1...8), 8)
         XCTAssertEqual(args.clampedFloat(at: 3, in: 2...5), 2)
         XCTAssertNil(args.finiteDouble(at: 4))
-        XCTAssertNil(args.finiteFloat(at: 5))
+        XCTAssertNil(args[5].asFiniteFloat)
         XCTAssertNil(args.clampedFloat(at: 6, limit: 1e6))
-        XCTAssertNil(args.finiteFloat(at: 7))
-        XCTAssertNil(args.finiteFloat(at: 8))
-        XCTAssertNil(args.finiteFloat(at: -1))
-        XCTAssertNil(args.finiteFloat(at: args.count))
+        XCTAssertNil(args[7].asFiniteFloat)
+        XCTAssertNil(args[8].asFiniteFloat)
+        XCTAssertNil(args.finiteDouble(at: -1))
+        XCTAssertNil(args.finiteDouble(at: args.count))
     }
 
     func testFiniteFloatRejectsOverflowAfterNarrowing() {
         let maximum = Double(Float.greatestFiniteMagnitude)
         let args: [Value] = [.double(maximum), .double(-maximum), .double(1e100), .double(-1e100), .string("1e100"), .string("-1e100")]
-        XCTAssertEqual(args.finiteFloat(at: 0), Float.greatestFiniteMagnitude)
-        XCTAssertEqual(args.finiteFloat(at: 1), -Float.greatestFiniteMagnitude)
+        XCTAssertEqual(args[0].asFiniteFloat, Float.greatestFiniteMagnitude)
+        XCTAssertEqual(args[1].asFiniteFloat, -Float.greatestFiniteMagnitude)
         for value in args.dropFirst(2) {
             XCTAssertNotNil(value.asFiniteDouble)
             XCTAssertNil(value.asFiniteFloat)
         }
-        XCTAssertNil(args.finiteFloat(at: 2))
-        XCTAssertNil(args.finiteFloat(at: 3))
         XCTAssertEqual(args.clampedFloat(at: 2, limit: 1e6), 1e6)
         XCTAssertEqual(args.clampedFloat(at: 3, limit: 1e6), -1e6)
     }

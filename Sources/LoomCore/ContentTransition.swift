@@ -121,14 +121,6 @@ public struct LoomSourceImageChange {
 }
 
 public extension Document {
-    var contentTransitionNodes: [Bool] {
-        guard uses(.contentTransition, .counter, .crossfade) else { return [] }
-        return memoized("contentTransitionNodes") {
-            let found = nodeFacts.flags.map { $0 & UInt32(LOOM_NODE_CHANGES_CONTENT) != 0 }
-            return found.contains(true) ? found : []
-        }
-    }
-
     var containerTransitionNodes: [Bool] {
         guard uses(.contentTransition) else { return [] }
         return memoized("containerTransitionNodes") {

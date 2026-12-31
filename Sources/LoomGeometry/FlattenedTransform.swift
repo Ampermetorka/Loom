@@ -12,10 +12,4 @@ extension LoomTransform3D {
         let c = (m21 - x * m24) / w, d = (m22 - y * m24) / w
         return LoomTransform(a: a, b: b, c: c, d: d, tx: x - a * point.x - c * point.y, ty: y - b * point.x - d * point.y)
     }
-
-    public var facesAway: Bool {
-        let normal = m11 * m22 - m12 * m21
-        let determinant = m11 * (m22 * m33 - m23 * m32) - m12 * (m21 * m33 - m23 * m31) + m13 * (m21 * m32 - m22 * m31)
-        return normal * (determinant < 0 ? -1 : 1) < 0
-    }
 }

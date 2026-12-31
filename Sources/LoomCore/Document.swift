@@ -653,7 +653,6 @@ public struct Action: Hashable {
     public var exclusive: Bool
     private(set) var wireTags: UInt32
     public var isAsync: Bool { loom_document_async(exclusive, wireTags) }
-    public var usesV7: Bool { isAsync }
 
     public init(ops: [ActionOp], exclusive: Bool = false) {
         self.init(ops: ops, tags: Action.tags(ops))

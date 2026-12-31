@@ -25,9 +25,8 @@ final class SpoilerDustRecipeTests: XCTestCase {
 
     func testMediaDustGrowsInTheTimeOfItsRecipe() throws {
         for recipe in [SpoilerDustRecipe.movingMedia, .stationaryMedia] {
-            XCTAssertEqual(recipe.growthDuration, 0.4)
             guard case let .life("scale", _, locations?, _)? = recipe.behaviors.last else { return XCTFail() }
-            XCTAssertEqual(try XCTUnwrap(locations.last) * Double(recipe.lifetime), recipe.growthDuration)
+            XCTAssertEqual(try XCTUnwrap(locations.last) * Double(recipe.lifetime), 0.4)
         }
     }
 

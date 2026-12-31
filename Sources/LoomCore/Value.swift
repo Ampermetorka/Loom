@@ -163,11 +163,6 @@ extension Array where Element == Value {
     }
 
     @inlinable
-    public func finiteFloat(at index: Int) -> Float? {
-        indices.contains(index) ? self[index].asFiniteFloat : nil
-    }
-
-    @inlinable
     public func clampedFloat(at index: Int, in range: ClosedRange<Double>) -> Float? {
         indices.contains(index) ? self[index].clampedFloat(in: range) : nil
     }

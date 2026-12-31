@@ -21,8 +21,6 @@ extension Element {
         return (row, pin.dy)
     }
 
-    public func headerShift(of child: Element) -> CGFloat? { shift(of: child) { $0.pinnedHeader } }
-
     public func stickyViews(in row: Element) -> [Element] {
         guard !stickyNodes.isEmpty else { return [row] }
         var views: [Element] = [], isMixed = false

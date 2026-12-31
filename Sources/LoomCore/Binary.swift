@@ -17,7 +17,6 @@ public struct DecodeLimits {
     public var maxBytes = Int(DecodeLimits.defaults.bytes)
     public var maxNodes = Int(DecodeLimits.defaults.nodes)
     public var maxExprs = Int(DecodeLimits.defaults.expressions)
-    public var maxInstrs = 64
     public var maxStrings = Int(DecodeLimits.defaults.strings)
     public var maxCollection = Int(DecodeLimits.defaults.collection)
     public var maxDepth = Int(DecodeLimits.defaults.depth)

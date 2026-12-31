@@ -56,7 +56,6 @@ public struct VectorEffectBudget {
     public static let largestGroup = 3_145_728
 
     static func work(_ effect: VectorEffect) -> Int { 1 + effect.shadows.count + (effect.blur > 0 ? 3 : 0) }
-    public static func largestArea(of effect: VectorEffect) -> Int { min(largestGroup, whole / work(effect)) }
 
     public private(set) var left: Int
 

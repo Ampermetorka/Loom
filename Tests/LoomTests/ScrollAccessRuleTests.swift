@@ -11,14 +11,6 @@ final class ScrollAccessRuleTests: XCTestCase {
         return e
     }
 
-    func testOnlyAnAreaWithRoomToScrollIsOneForAScreenReader() {
-        XCTAssertTrue(area(.scroll, content: CGSize(width: 300, height: 900)).isScrollArea)
-        XCTAssertTrue(area(.hscroll, content: CGSize(width: 900, height: 200)).isScrollArea)
-        XCTAssertFalse(area(.scroll, content: CGSize(width: 300, height: 200)).isScrollArea)
-        XCTAssertFalse(area(.hscroll, content: CGSize(width: 300, height: 900)).isScrollArea)
-        XCTAssertFalse(area(.vstack, content: CGSize(width: 300, height: 900)).isScrollArea)
-    }
-
     func testAPageCanStartWhereAGlideIsGoing() {
         let list = area(.scroll, content: CGSize(width: 300, height: 1_200), offset: CGPoint(x: 0, y: 100))
         XCTAssertEqual(list.scrollOffset(turning: .down), 276)

@@ -19,7 +19,6 @@ public struct SpoilerDustRecipe: Equatable {
     package let massRange: Double
     package let behaviors: [Behavior]
 
-    public var growthDuration: Double { Double(lifetime) * Self.growth }
     package var hasFinger: Bool { behaviors.contains(.finger) }
 
     public static let text = SpoilerDustRecipe(lifetime: 1, velocityRange: 20, mass: 3, massRange: 2, behaviors: [.finger, twinkle(times: 1)])

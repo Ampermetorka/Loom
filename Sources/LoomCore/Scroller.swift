@@ -3,7 +3,7 @@ import Foundation
 import LoomGeometry
 
 public enum LoomScroller {
-    public static let reach: CGFloat = 12, shortest: CGFloat = 24, squeezed: CGFloat = 8
+    public static let shortest: CGFloat = 24, squeezed: CGFloat = 8
     public static let width: CGFloat = 3, hoverWidth: CGFloat = 7, inset: CGFloat = 2, hold = 1.0, fade = 0.3
     public static func strength(after age: Double) -> Double { strength(after: age, hold: hold, fade: fade) }
     public static func strength(after age: Double, hold: Double, fade: Double) -> Double {

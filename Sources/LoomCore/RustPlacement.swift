@@ -2,7 +2,7 @@ import CLoomBridge
 import LoomGeometry
 
 public final class LoomHostLayout {
-    public private(set) var moveCount = 0, placeCount = 0, arrangeCount = 0, listWalks = 0
+    public private(set) var placeCount = 0, arrangeCount = 0, listWalks = 0
     package var presentsPlacement = false
     var leftPlaces: [(element: Element, frame: CGRect)]?
     var leftOffsets: [(element: Element, offset: CGPoint)]?
@@ -97,11 +97,10 @@ public final class LoomHostLayout {
         let options: Value = .list([.bool(holdsHiddenPages), .bool(visibleResizeOnly), .bool(visibleReflowOnly), .double(resizeMargin), .int(leastPassLimit), .int(measuresPerView), .bool(fractionalFrames), .list(hints), curve.map { .list($0.event) } ?? .null])
         lastPage = runtime
         guard runtime.accept([.string("place"), .list(surface), options, .list(prior), .list(kept), .bool(later), .int(step), margin.map { .double(Double($0)) } ?? .null], reply: { r in
-            guard let measures = r.count(), let places = r.count(), let arrangements = r.count(), let moves = r.count(), let walks = r.count() else { return }
+            guard let measures = r.count(), let places = r.count(), let arrangements = r.count(), r.count() != nil, let walks = r.count() else { return }
             self.measureCount &+= measures
             self.placeCount &+= places
             self.arrangeCount &+= arrangements
-            self.moveCount &+= moves
             self.listWalks &+= walks
             guard let flags = r.byte(), r.isAtEnd else { return }
             self.awaitsRows = flags & 1 != 0

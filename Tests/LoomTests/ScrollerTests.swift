@@ -3,7 +3,7 @@ import XCTest
 
 final class ScrollerTests: XCTestCase {
     func testTheSizesOfTheBar() {
-        XCTAssertEqual([LoomScroller.reach, LoomScroller.width, LoomScroller.hoverWidth, LoomScroller.inset], [12, 3, 7, 2])
+        XCTAssertEqual([LoomScroller.width, LoomScroller.hoverWidth, LoomScroller.inset], [3, 7, 2])
     }
 
     func testTheBarStaysASecondAndThenFades() {

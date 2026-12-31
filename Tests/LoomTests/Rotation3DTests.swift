@@ -33,17 +33,6 @@ final class Rotation3DTests: XCTestCase {
         XCTAssertEqual(tipped.m24, 0)
     }
 
-    func testAViewTurnedPastItsEdgeFacesAway() throws {
-        for (angle, away) in [(0.0, false), (89, false), (91, true), (180, true), (269, true), (271, false), (-120, true)] {
-            for axis in ["x", "y"] {
-                let turned = LoomRotation3D(.record(["value": .double(angle), "axis": .string(axis)]))?.transform ?? .identity
-                XCTAssertEqual(turned.facesAway, away, "\(axis) \(angle)")
-                XCTAssertEqual(turned.scaledBy(x: -1, y: 1, z: 1).facesAway, away, "\(axis) \(angle)")
-            }
-            XCTAssertFalse((LoomRotation3D(.record(["value": .double(angle), "axis": .string("z")]))?.transform ?? .identity).facesAway)
-        }
-    }
-
     func testHugeAnglesAndTinyPerspectivesStayFinite() throws {
         for (angle, perspective) in [(1e200, 500.0), (-1e308, 500), (30, 1e-320)] {
             let turned = try rotation(["value": .double(angle), "perspective": .double(perspective)]).transform

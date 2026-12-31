@@ -220,7 +220,6 @@ public final class LoomRustSession {
     public private(set) var changeCount = 0
     public private(set) var childGeneration = 0
     public private(set) var hasBeenBusy = false
-    public private(set) var hasAdjustables = false
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0, realizedTooltipCount = 0
     package private(set) var pointerCensus: PointerCensus = []
@@ -1289,7 +1288,7 @@ public final class LoomRustSession {
         (hasBlocksPaging, hasSwallowsScroll) = (has(LOOM_FACT_BLOCKS_PAGING), has(LOOM_FACT_SWALLOWS_SCROLL))
         (hasDragThresholds, hasBusy) = (has(LOOM_FACT_HAS_DRAG_THRESHOLDS), has(LOOM_FACT_BUSY))
         hasBeenBusy = hasBeenBusy || has(LOOM_FACT_ALWAYS_BUSY)
-        (hasTransitions, hasOpacity, hasAdjustables) = (has(LOOM_FACT_HAS_TRANSITIONS), has(LOOM_FACT_HAS_OPACITY), has(LOOM_FACT_HAS_ADJUSTABLES))
+        (hasTransitions, hasOpacity) = (has(LOOM_FACT_HAS_TRANSITIONS), has(LOOM_FACT_HAS_OPACITY))
         guard opening != .borrowed else { return }
         (hoverHandlers, scrubHandlers, pressHandlers) = (has(LOOM_FACT_HEARS_HOVER), has(LOOM_FACT_HEARS_SCRUB), has(LOOM_FACT_HEARS_PRESS))
         (dropTargets, pinchHandlers) = (has(LOOM_FACT_TAKES_DROPS), has(LOOM_FACT_HEARS_PINCH))

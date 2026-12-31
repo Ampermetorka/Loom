@@ -16,10 +16,6 @@ public struct LoomSwipeParameters {
         (self.width, self.buttonWidth, self.spacing, self.edgeInset) = (width, buttonWidth, spacing, edgeInset)
         (self.sideInset, self.count, self.isDestructive, self.displayScale) = (sideInset, count, isDestructive, displayScale)
     }
-
-    var config: LoomSwipeConfig {
-        .init(width: width, button_width: buttonWidth, spacing: spacing, edge: edgeInset, side: sideInset, count: count, destructive: isDestructive, scale: displayScale)
-    }
 }
 
 public struct LoomSwipeMotion {
@@ -109,10 +105,6 @@ public struct LoomSwipeLayout {
         let labels = buttons.map { b in LoomSwipeLabel(title_w: b.titleSize.width, title_h: b.titleSize.height, icon_w: Double(b.icon?.size.width ?? 0), icon_h: Double(b.icon?.size.height ?? 0),
             offset: Double(b.icon?.offset ?? 0), icon: b.icon == nil ? 0 : 1, fits: b.icon?.fits == true ? 1 : 0) }
         placed = try? LoomBridgeObject(loom_swipe_layout(p, labels, labels.count))
-    }
-
-    public func parameters(isDestructive: Bool) -> LoomSwipeParameters {
-        LoomSwipeParameters(width: Double(size.width), buttonWidth: Double(metrics.shapeSize.width), spacing: Double(metrics.spacing), edgeInset: Double(metrics.edgeInset), sideInset: 0, count: buttons.count, isDestructive: isDestructive, displayScale: Double(scale))
     }
 
     public func header(_ m: LoomSwipeMotion) -> Header {

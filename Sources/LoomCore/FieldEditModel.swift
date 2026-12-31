@@ -1,6 +1,3 @@
-import CLoomBridge
-import Foundation
-
 public struct LoomFieldEditResult: Equatable, Hashable, Sendable {
     public var textChanged: Bool
     public var selectionChanged: Bool
@@ -35,7 +32,6 @@ public struct LoomFieldEditor: Equatable, Sendable {
 
     public static func == (lhs: Self, rhs: Self) -> Bool { LoomTextEdit.equal(lhs.edit, rhs.edit, full: true) }
     public var sessionID: UInt64 { edit.state.session }
-    public var commitCount: Int { Int(clamping: edit.state.commits) }
     public var batchDepth: Int { edit.state.batch }
 
     public init(text: String = "", multiline: Bool = false, limit: Int = 0, sessionID: UInt64 = 0) {
@@ -44,7 +40,6 @@ public struct LoomFieldEditor: Equatable, Sendable {
     }
 
     public var text: String { edit.text }
-    public var limit: Int { edit.limit }
 
     @discardableResult
     public mutating func event(_ action: LoomTextEdit.Action, _ text: String = "", start: Int = 0, end: Int = 0, cursor: Int = 0, session: UInt64? = nil) -> LoomFieldEditResult {

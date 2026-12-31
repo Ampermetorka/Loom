@@ -32,9 +32,6 @@ final class VectorEffectTests: XCTestCase {
         XCTAssertFalse(large.spend(one, width: 2048, height: 1537))
         XCTAssertTrue(large.spend(one, width: 2048, height: 1536))
         XCTAssertFalse(large.spend(one, width: 2048, height: 1536))
-        var both = three
-        both.blur = 1
-        XCTAssertEqual([one, three, both, VectorEffect()].map(VectorEffectBudget.largestArea), [3_145_728, 3_145_728, 2_796_202, 3_145_728])
     }
 
     func testTheReachEndsWithTheLargestBlur() {

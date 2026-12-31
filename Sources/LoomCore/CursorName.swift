@@ -20,12 +20,6 @@ public enum LoomCursorName: String, CaseIterable, Equatable, Sendable {
     case contextualMenu
     case disappearingItem
 
-    public static let completionNames: [String] = [
-        "arrow", "pointingHand", "iBeam", "iBeamVertical", "crosshair", "openHand", "closedHand",
-        "resizeLeftRight", "resizeUpDown", "resizeLeft", "resizeRight", "resizeUp", "resizeDown",
-        "operationNotAllowed", "dragCopy", "dragLink", "contextualMenu",
-    ]
-
     public init?(named name: String) {
         switch name {
         case "pointer", "hand": self = .pointingHand

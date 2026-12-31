@@ -120,10 +120,6 @@ public struct LoomShaderPass: Hashable {
             && (within == nil) == (other.within == nil) && args.count == other.args.count
     }
 
-    public static func sameShape(_ a: [LoomShaderPass], _ b: [LoomShaderPass]) -> Bool {
-        a.count == b.count && zip(a, b).allSatisfy { $0.sameShape($1) }
-    }
-
     public static func mix(_ a: [LoomShaderPass], _ b: [LoomShaderPass], _ t: Float) -> [LoomShaderPass] {
         guard a.count == b.count else { return b }
         var out = b
