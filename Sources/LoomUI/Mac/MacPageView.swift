@@ -85,7 +85,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
-    private(set) lazy var tooltips = session.document.uses(.tooltip) ? LoomTooltips(self) { [weak self] in self?.syncTooltips() } : nil
+    private(set) var tooltips: LoomTooltips?
     var hapticState: LoomHapticState?
     var spokenParts: [LoomSpokenPart: LoomAccessibilityElement] = [:], spokenRevision: UInt64?
     var busyAnnouncement = LoomBusyAnnouncement(), busyAnnouncer: ((String) -> Void)?
@@ -308,6 +308,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         display.raisesInScrolls = document.meta["aboveNativesInScrolls"]?.isTruthy == true
         session.delegate = self
         LoomAccessibilityDisplay.adopt(session)
+        tooltips?.show([])
+        tooltips = document.uses(.tooltip) ? LoomTooltips(self) { [weak self] in self?.syncTooltips() } : nil
+        spokenParts.values.forEach { $0.silence() }
+        (spokenParts, spokenRevision) = ([:], nil)
         renderer.loadShaders(of: document) { [weak self] in
             self?.shaderGeneration &+= 1
             self?.needsLayout = true

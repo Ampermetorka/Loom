@@ -929,7 +929,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 on add() { count += \(version) }
                 on show() { emit("version", \(version)) }
                 VStack(spacing: 0) {
-                    Rect().frame(width: 220, height: \(gap)).id("gap")
+                    Rect().frame(width: 220, height: \(gap)).tooltip("tip \(version)").accessibility("part \(version)").id("gap")
                     Media("inner").id("inner").frame(width: 220, height: 30)
                     TextField("Draft", text: $draft).id("draft").frame(width: 200, height: 24)
                     ScrollView(.horizontal) { Rect(.accent).frame(width: 900, height: 10) }.id("strip").frame(width: 220, height: 10)
@@ -964,8 +964,19 @@ final class MacPageTests: XCTestCase, PageEvents {
             let row = try XCTUnwrap(host.pageRect(id: "row_41")), strip = LoomPageScroll(host.rowSession?.handle, named: "strip")?.scrollOffset.x
             XCTAssertEqual(host.pageScroll?.scrollOffset.y, 1215, "\(original)")
 
+            func tips() -> [LoomTooltipRegion] {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                return (app.view?.tooltips ?? (host as? LoomMacPageView)?.tooltips)?.regions ?? []
+            }
+            func parts() -> [String] { (host.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }.filter { $0.hasPrefix("part") } }
+            XCTAssertEqual(tips().map(\.text), ["tip 1"], "\(original)")
+            XCTAssertEqual(parts(), ["part 1"], "\(original)")
+
             app.reload(context: context(.light, original ? "off" : nil), document: second)
             XCTAssertTrue(app.platformView === host)
+            XCTAssertEqual(tips().map(\.text), ["tip 2"], "\(original)")
+            XCTAssertEqual(tips().first?.rect, host.pageRect(id: "gap"), "\(original)")
+            XCTAssertEqual(parts(), ["part 2"], "\(original)")
             XCTAssertEqual(host.pageRect(id: "gap")?.height, 40, "\(original)")
             if !original {
                 XCTAssertEqual(host.pageScroll?.scrollOffset.y, 1215)
