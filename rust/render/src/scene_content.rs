@@ -111,6 +111,7 @@ pub(crate) fn visit_text(
     let mut end_of_copy = 0;
     let mut copied = None;
     let mut hidden_until = 0;
+    let mut last = None;
     for (at, &Command { element, instance, step }) in scene.commands.iter().enumerate() {
         let (frame, op) = match step {
             Step::Group { effect: Effect::Replica { .. }, end } => {
@@ -141,6 +142,9 @@ pub(crate) fn visit_text(
             _ => continue,
         };
         if at < end_of_copy && !copied.get_or_insert_with(std::collections::HashSet::new).insert((instance, element)) {
+            continue;
+        }
+        if last.replace((instance, element, op)) == Some((instance, element, op)) {
             continue;
         }
         let layer = DisplayLayer {

@@ -153,3 +153,44 @@ fn a_new_text_ends_its_jumping_letters() {
     shown.send("rename", &[]).play(1);
     assert_eq!(shown.letters(), (0, 0));
 }
+
+fn ink(shot: &Shot, [top, bottom]: [u32; 2]) -> f64 {
+    let rows = image::imageops::crop_imm(&shot.picture, 0, top, shot.picture.width(), bottom - top).to_image();
+    rows.pixels().map(|pixel| f64::from(255 - pixel.0[1])).sum()
+}
+
+fn same_below(first: &Shot, second: &Shot, top: u32) -> bool {
+    let row = (top * first.picture.width() * 4) as usize;
+    first.picture.as_raw()[row..] == second.picture.as_raw()[row..]
+}
+
+#[test]
+fn a_page_stays_while_the_letters_of_a_bubble_jump() {
+    let mut shown = Shown::open(include_str!("../../../Tests/Fixtures/bubble-letters.loom"), 380., 420., 1.);
+    let rest = shown.shot();
+    let bubble = rest.rgb(200., 60.);
+    assert_eq!(shown.hover(60., 40.).letters(), (1, 31));
+    for _ in 0..40 {
+        let shot = shown.play(1).shot();
+        assert!(same_below(&shot, &rest, 140));
+        assert_eq!(shot.rgb(200., 60.), bubble);
+        assert_ne!(shot, rest);
+    }
+}
+
+#[test]
+fn every_letter_of_equal_texts_is_drawn_until_it_is_back() {
+    let text = "Text(\"HH HH\").font(20).color(\"#000000\").frame(width: 40)";
+    let mut shown = open(&format!("import p2d\non jump() {{ p2d.jump(\"one\") p2d.jump(\"two\") }}\nPhysics(gravity: [0, 1500], bounds: false) {{ VStack(spacing: 60) {{ {text}.letters().id(\"one\")\n{text}.letters().id(\"two\")\n{text} }}.padding(top: 150, leading: 140) }}{FILL}.background(\"#ffffff\")"));
+    let rest = shown.shot();
+    let all = ink(&rest, [0, 480]);
+    assert_eq!(shown.does("jump").letters(), (2, 8));
+    let mut frames = 0;
+    while shown.letters().0 > 0 && frames < 300 {
+        let shot = shown.play(1).shot();
+        assert!((0.94..1.01).contains(&(ink(&shot, [0, 480]) / all)), "frame {frames}");
+        assert!(same_below(&shot, &rest, 340), "frame {frames}");
+        frames += 1;
+    }
+    assert_eq!(shown.shot(), rest);
+}
