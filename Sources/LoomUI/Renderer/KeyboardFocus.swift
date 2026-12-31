@@ -33,17 +33,11 @@ extension Screen {
 
     func operate(_ name: String, modifiers: UInt32 = 0) -> Bool {
         guard focused != nil, hostHasFocus else { return nestedScreens.contains { $0.operate(name, modifiers: modifiers) } }
-        #if LOOM_PORTABLE
         guard let takes = hostedPage?.focusTakes(name) else { return true }
         if name != "escape", let host = hosting, host.parent.isBusy(host.element) {
             return takes || LoomFocusedControlKey.consumesWhenBusy(name)
         }
         if takes { rustKey(name, modifiers: modifiers, window: nil, reserved: true) }
         return takes
-        #else
-        guard let e = focused else { return false }
-        return LoomFocusedControlKey.handle(name, on: e, isBusy: isBusy(e), clear: unfocus,
-            activate: { press(e, modifiers, flipping: e.kind == .toggle ? e : nil) }, adjust: { step(e, by: $0) })
-        #endif
     }
 }

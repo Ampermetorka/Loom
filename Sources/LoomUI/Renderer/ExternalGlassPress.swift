@@ -2,9 +2,7 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomGeometry
-#if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
-#endif
 
 final class ExternalGlassPress {
     public weak var element: Element?
@@ -59,7 +57,6 @@ extension Painter {
     }
 }
 
-#if LOOM_PORTABLE
 @_spi(LoomDesktop) extension Screen: LoomDesktopGlassPressSurface {
     public func canPressGlass(_ element: Element) -> Bool {
         painter.canPressGlass(element, in: runtime.root)
@@ -90,4 +87,3 @@ extension Painter {
         for child in nested.values { child.cancelExternalGlassPresses() }
     }
 }
-#endif

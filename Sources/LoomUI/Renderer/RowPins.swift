@@ -15,11 +15,7 @@ final class RowPins {
         let source: UInt64
 
         init(_ page: Screen) {
-            #if LOOM_PORTABLE
             scroll = page.hostedPage?.scrollGeneration ?? -1
-            #else
-            scroll = 0
-            #endif
             source = scroll < 0 || page.runtime.dirty ? 0 : page.runtime.handle?.id ?? 0
             state = page.runtime.changeCount
             layout = page.runtime.layoutRevision
@@ -29,7 +25,6 @@ final class RowPins {
 
     private var seen: Revision?
     var lags: Bool { source.map(Revision.init) != seen }
-    #if LOOM_PORTABLE
     private func observeScroll() {
         guard let source, !source.runtime.dirty, let page = source.hostedPage, let instance = changes.sourceScroll,
               let id = page.scrolls.first(where: { $0.instance == instance })?.identity,
@@ -43,13 +38,10 @@ final class RowPins {
         moved = false
         return lags || source == nil && changes.source != 0 || changes.release != nil
     }
-    #endif
 
     func follow(_ source: Screen?) {
         guard self.source !== source else { return }
-        #if LOOM_PORTABLE
         self.source?.hostedPage?.pinScroll = nil
-        #endif
         (self.source, seen) = (source, nil)
         changes.holding = false
         changes.release = nil
@@ -83,9 +75,7 @@ final class RowPins {
         rendering = true
         defer { rendering = false }
         guard draw(changes) else { return false }
-        #if LOOM_PORTABLE
         if previous != changes.sourceScroll { observeScroll() }
-        #endif
         moved = changes.changed
         if moved { motionRevision &+= 1 }
         changes.presented()

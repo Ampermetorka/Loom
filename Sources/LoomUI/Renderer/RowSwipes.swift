@@ -107,7 +107,6 @@ final class RowSwipes {
     }
 }
 
-#if LOOM_PORTABLE
 extension RowSwipes {
     func refusals(dx: Double, dy: Double, precise: Bool) -> (late: Bool, leading: Bool, trailing: Bool) {
         guard precise, abs(dx) > abs(dy), !tracks else { return (false, false, false) }
@@ -135,4 +134,3 @@ extension RowSwipes {
         return icons
     }
 }
-#endif

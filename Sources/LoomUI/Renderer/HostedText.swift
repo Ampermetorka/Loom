@@ -61,9 +61,7 @@ public final class HostedText {
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool
     let steps: [Step]
-    #if LOOM_PORTABLE
     private let editor: LoomHostTextLayout.Editor?
-    #endif
     let tiles: Tiles?, pictureTiles: Tiles
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
     let actions: [Action]
@@ -73,7 +71,6 @@ public final class HostedText {
     let before: (text: HostedText, since: Double)?
     private let uncovered: ((text: HostedText, since: Double)) -> HostedText
 
-    #if LOOM_PORTABLE
     init(_ layout: LoomHostTextLayout, generation: UInt64, palette: Palette, before: (text: HostedText, since: Double)? = nil) {
         self.generation = generation
         editor = layout.editor
@@ -116,23 +113,18 @@ public final class HostedText {
         self.before = before
         uncovered = { HostedText(layout.withSpoilers([], color: nil), generation: generation, palette: palette, before: $0) }
     }
-    #else
-    init?() { nil }
-    #endif
 
     func rustSteps(at origin: CGPoint, current: Ink?, covers: Bool) -> [Value] {
         func rgba(_ ink: Ink) -> [Value] { [ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) } }
         func rect(_ r: CGRect, _ tag: Int, _ ink: Ink?) -> Value {
             .list([.int(tag), .double(Double(r.minX + origin.x)), .double(Double(r.minY + origin.y)), .double(Double(r.width)), .double(Double(r.height))] + (ink.map(rgba) ?? [.null]))
         }
-        #if LOOM_PORTABLE
         if let editor {
             let showing: Value = editor.showing.map { .list([.int($0.location), .int(NSMaxRange($0))]) } ?? .null
             return [.list([.int(3), .int(Int(truncatingIfNeeded: editor.id)), .double(Double(editor.area.minY)), .double(Double(editor.area.height)),
                            .double(Double(editor.scale)), showing, .double(Double(origin.x)), .double(Double(origin.y)),
                            current.map { .list(rgba($0)) } ?? .null])]
         }
-        #endif
         var encoded: [Value] = current == nil && tiles != nil ? [] : steps.map { step in
             switch step {
             case let .fill(frame, ink): return rect(frame, 0, ink)
@@ -174,7 +166,6 @@ public final class HostedText {
     }
 }
 
-#if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
 
 final class LabelShaper: LoomTextShaper {
@@ -207,4 +198,3 @@ final class LabelShaper: LoomTextShaper {
         return shaper.mask(of: text, face, italic: font.isItalic, scale: Float(scale), x: Float(x))
     }
 }
-#endif

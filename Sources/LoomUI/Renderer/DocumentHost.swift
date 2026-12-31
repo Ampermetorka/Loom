@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import LoomCore
 @_spi(LoomDesktop) import LoomUI
 
@@ -45,4 +44,3 @@ final class DesktopSecretInput: LoomSecretHolder {
         }
     }
 }
-#endif

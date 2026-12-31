@@ -66,38 +66,28 @@ extension Screen {
     public func movesItself(_ element: Element) -> Bool { movingParts([element]).contains(ObjectIdentifier(element)) }
 
     public func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> {
-        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.movingParts(parts) ?? [] }
-        #endif
         return []
     }
 
     public func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
         painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: clock.now)
-        #if LOOM_PORTABLE
         if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: clock.now) }
-        #endif
         if !painter.rowMoves.isEmpty { requestHostFrame(185) }
     }
 
     public func ghost(of row: Element) -> AnyObject? {
-        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.ghost(of: row) }
-        #endif
         return nil
     }
 
     public func removeGhosts(_ ids: Set<AnyHashable>) {
-        #if LOOM_PORTABLE
         hostedPage?.removeGhosts(ids)
-        #endif
     }
 
     public func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double) {
-        #if LOOM_PORTABLE
         guard let ghost = ghost as? RustHostedPage.RowGhost else { return }
         hostedPage?.fade(ghost, as: id, at: frame.origin, duration: duration, start: clock.now)
         requestHostFrame(186)
-        #endif
     }
 }

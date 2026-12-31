@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-#if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
 
 extension Screen: LoomScrollSurface {
@@ -46,34 +45,3 @@ extension LoomHostView {
 
     var isReachable: Bool { window.map { $0.system?.hasSheetOrMenu($0) != true && Self.reachableRoots(in: $0.root)?.contains { isDescendant(of: $0) } != false } ?? true }
 }
-#else
-extension Screen {
-    func missedLayers(_ p: CGPoint) -> [Value] { [] }
-    func hostInHitShape(_ e: Element, _ p: CGPoint) -> Bool { e.inHitShape(p) }
-    var allowsPressScaling: Bool { true }
-    var ignoresPointer: Bool { false }
-    var pressedHost: PressedHost? { nil }
-    func beforePress(_ p: CGPoint) -> CGPoint { p }
-    var hostBounces: Bool { true }
-    var hostRow: Element? { nil }
-    func hostRaises(_ e: Element) -> Bool { true }
-    func hostTakesRaised(_ p: CGPoint, over scroll: ObjectIdentifier) -> Bool { false }
-    var hostLeavesOut: (Element) -> Bool { { _ in false } }
-    func hostFocuses(_ e: Element) {}
-    func hostShows(_ e: Element) -> Bool { true }
-    func hostKeepsFocus(at p: CGPoint) -> Bool { false }
-    var hostTakesFocus: Bool { true }
-    var hearsPointer: Bool { true }
-    var hostHasFocus: Bool { true }
-    var allowsKeys: Bool { true }
-    func checksWindowPointer(_ e: Element) -> Bool { false }
-    func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hit(p, { $0 === e })?.local }
-    func passSecondary() {}
-    func windowPointerHit(_ e: Element, at p: CGPoint) -> CGPoint? { nil }
-    func pressOutsideGlass(_ e: Element, at p: CGPoint) {}
-    func dragOutsideGlass(to p: CGPoint) {}
-    func releaseOutsideGlass() {}
-    var hostLoopPause: Value { .null }
-    func cancelHostedRowEntrance(of element: Element) {}
-}
-#endif

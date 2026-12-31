@@ -93,9 +93,7 @@ extension Screen {
     }
 
     var glideTarget: (element: Element, offset: CGFloat)? {
-        #if LOOM_PORTABLE
         if glideOwner?.kind == .page { return hostedPage?.glideTarget }
-        #endif
         return nil
     }
 
@@ -220,9 +218,7 @@ extension Screen {
         swipe.cancel()
         guard let pager = swipe.pager, pager.parent != nil || pager === runtime.root else { return }
         let (selected, target) = swipe.state.finish(pager, width: swipe.width, at: clock.now)
-        #if LOOM_PORTABLE
         if hostedPage?.settle() == true, target == selected { hostedPage?.isAwake = true }
-        #endif
         (pager.revealAnimationFrom, pager.pagerOffset, pager.scrollOffset.x) = (pager.scrollOffset.x, 0, pager.pagerRest(page: selected, width: swipe.width))
         if cancelled { pager.pagerKeep = -1 }
         else if target != selected {

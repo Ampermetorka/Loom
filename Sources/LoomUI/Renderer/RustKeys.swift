@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 import LoomSpelling
@@ -327,4 +326,3 @@ extension Screen {
         return flags & 1 != 0
     }
 }
-#endif

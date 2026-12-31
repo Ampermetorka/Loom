@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import CLoomHost
 import Foundation
 import LoomApp; import LoomCore
@@ -61,4 +60,3 @@ extension LoomFrames {
         }
     }
 }
-#endif

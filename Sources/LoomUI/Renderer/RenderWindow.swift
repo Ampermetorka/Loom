@@ -2,10 +2,8 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomGeometry
-#if LOOM_PORTABLE
 import LoomNavigation
 import LoomUI
-#endif
 
 public struct RenderedField {
     public var session: UInt32
@@ -117,7 +115,6 @@ public enum RenderWindows {
     static func holding(_ screen: Screen) -> LoomRenderWindow { all.first { $0.shown.contains { $0 === screen } } ?? current }
 }
 
-#if LOOM_PORTABLE
 public extension LoomRenderWindow {
     func whenOpen(_ work: () -> Void) {
         perform { if loom_host_select_window(id) == id { work() } }
@@ -144,10 +141,5 @@ extension Screen {
         if let window = hostingView?.window { RenderWindows.redraw(window, reason: reason) } else { RenderWindows.current.redraw(reason) }
     }
 }
-#else
-extension Screen {
-    func redraw(_ reason: UInt32 = 44) { RenderWindows.current.redraw(reason) }
-}
-#endif
 
 func requestHostFrame(_ reason: UInt32) { RenderWindows.current.redraw(reason) }

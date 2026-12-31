@@ -1,8 +1,6 @@
 import Foundation
 import LoomCore
-#if LOOM_PORTABLE
 import LoomUI
-#endif
 
 final class Tooltips {
     static let delay = 1.0
@@ -51,10 +49,8 @@ final class Tooltips {
 
     func current(in root: Element) -> (text: String, at: CGPoint)? {
         guard shown, isOver, let point else { return nil }
-        #if LOOM_PORTABLE
         if let pageTip, target != nil { return (pageTip.text, point) }
         if let tooltip = target as? LoomHostTooltips { return Optional(tooltip.text()).flatMap { $0.isEmpty ? nil : ($0, point) } }
-        #endif
         guard let element = target as? Element, sequence(first: element, next: \.parent).allSatisfy({ !$0.style.hidden }), element.parent != nil || element === root, !element.style.tooltip.isEmpty else { return nil }
         return (element.style.tooltip, point)
     }

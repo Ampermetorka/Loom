@@ -2,7 +2,6 @@ import CLoomHost
 import Foundation
 import LoomCore
 
-#if LOOM_PORTABLE
 import LoomNavigation
 @_spi(LoomDesktop) import LoomUI
 
@@ -164,17 +163,3 @@ private extension Access.Node {
     }
     static let deepestView = 1024, deepestHost = 64
 }
-#else
-struct HostedOwners {}
-
-extension Screen {
-    func performHosted(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {}
-    var hidesHostedViews: Bool { false }
-    func hostNode(in area: CGRect) -> Access.Node? {
-        guard let speech = viewSpeech?(), let role = speech.role else { return nil }
-        return Access.Node(element: runtime.root, screen: self, role: Access.Role(role), frame: area, label: speech.label ?? "", owner: self)
-    }
-    func hostMark(in area: CGRect) -> Access.Node? { nil }
-    static func placeHosts(_ nodes: [Access.Node], readsSensitive: Bool) -> [Access.Node] { nodes }
-}
-#endif

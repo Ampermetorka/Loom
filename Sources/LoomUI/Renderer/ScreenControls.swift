@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 import LoomUI
@@ -66,4 +65,3 @@ extension Screen: LoomSurfaceControls {
         return nil
     }
 }
-#endif

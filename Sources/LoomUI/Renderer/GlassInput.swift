@@ -4,17 +4,13 @@ import LoomCore
 
 extension Screen {
     public func segmentFrames(of e: Element) -> [CGRect] {
-        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.segmentFrames(of: e) ?? [] }
-        #endif
         return []
     }
 
     public func scrollsTitles(_ e: Element) -> Bool {
         guard e.kind == .segments else { return false }
-        #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.scrollsTitles(e) == true }
-        #endif
         return false
     }
 

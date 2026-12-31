@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 import LoomNavigation
@@ -41,4 +40,3 @@ public protocol PaintedPane: PlacedPane, LoomFocusObserver {
     func mouse(_ kind: UInt32, at point: CGPoint, button: UInt32, clicks: UInt32, modifiers: UInt32)
     func scroll(at point: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Bool
 }
-#endif

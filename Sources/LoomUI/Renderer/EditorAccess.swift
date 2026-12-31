@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 @_spi(LoomDesktop) import LoomUI
@@ -59,4 +58,3 @@ extension Screen {
         return true
     }
 }
-#endif

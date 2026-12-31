@@ -107,7 +107,6 @@ public final class Images {
     var close: (UInt32) -> Void = loom_image_close
     private var session = loom_image_session()
 
-    #if LOOM_PORTABLE
     static let inkKey = "LoomRenderer.inkResources"
     private static var inkResources: Images? { Thread.current.threadDictionary[inkKey] as? Images }
     private static var pageOwner: Screen? { inkResources == nil ? Screen.rustResourceOwner : nil }
@@ -119,10 +118,8 @@ public final class Images {
         return screen.images.pageImage(name, mode: mode, size: CGSize(width: width, height: height), scale: scale,
                                        current: Ink(rgba: current), painter: screen.painter, flights: screen.top.flights, media: media)
     }
-    #endif
 
     public init(icons: URL?, media: URL?) throws {
-        #if LOOM_PORTABLE
         _ = Environment.answersClusters
         loom_host_page_text_images_source { host, generation, request in
             guard let text = Images.pageOwner?.rustHostText(String(cString: host)), text.generation == generation else { return }
@@ -161,7 +158,6 @@ public final class Images {
         loom_host_page_media_source { Images.requestImage(String(cString: $0), String(cString: $1), $2, $3, $4, $5, media: true) }
         loom_host_page_image_source { Images.requestImage(String(cString: $0), String(cString: $1), $2, $3, $4, $5, media: false) }
         loom_host_page_model_source { Images.pageOwner?.requestModel(String(cString: $0), $1) }
-        #endif
         let isSet = icons?.pathExtension.lowercased() == "lvt"
         iconSet = isSet ? try icons.map(LoomIconCatalog.init(file:)) : nil
         folder = isSet ? nil : icons

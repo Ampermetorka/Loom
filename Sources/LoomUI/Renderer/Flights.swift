@@ -1,9 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomApp; import LoomCore
-#if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
-#endif
 
 public final class FlightPicture {
     public let id: UInt32
@@ -11,12 +9,10 @@ public final class FlightPicture {
 
     init(_ id: UInt32) { self.id = id }
 
-    #if LOOM_PORTABLE
     init?(_ image: LoomPixelImage) {
         id = loom_image_create()
         guard id > 0, PicturePixels.show(image, as: id) else { return nil }
     }
-    #endif
 
     deinit { if session == loom_image_session() { loom_image_close(id) } }
 
@@ -150,9 +146,7 @@ public final class Flights {
     }
 
     private func notifyChanged() {
-        #if LOOM_PORTABLE
         LoomFlights.notifyChanged()
-        #endif
     }
 
     func update(_ screen: Screen) -> Bool {

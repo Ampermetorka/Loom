@@ -1,9 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
-#if LOOM_PORTABLE
 import LoomUI
-#endif
 
 extension Screen {
     var pointerCursorKind: UInt32 { frontCursor ?? 0 }
@@ -79,11 +77,7 @@ extension Screen {
     private var aimsTooltip: Bool { tooltips.isAimed || hoveredChild?.aimsTooltip == true }
 
     var isUnderMenu: Bool {
-        #if LOOM_PORTABLE
         LoomMenuPresenter.isShown && hostingView.map(LoomMenuWindow.holds) != true
-        #else
-        false
-        #endif
     }
 
     private var isTooltipTaken: Bool {
@@ -142,9 +136,7 @@ extension Screen {
         if frameRoot?.drawing != true { drawnPlaces.2 = nil }
         if let parent, parent.hoveredChild !== self { return parent.pressedChild == nil && parent.hoveredHolders.contains { $0 === self } ? hover(p) : () }
         if let child = child(p) {
-            #if LOOM_PORTABLE
             if drawsRustPage { _ = hostedPage?.settle() }
-            #endif
             enterChild(child, at: p)
             let moved = movesUnderPointer
             child.hoverAfterScroll(child.local(p))

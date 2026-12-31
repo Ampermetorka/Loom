@@ -16,9 +16,7 @@ extension Painter {
 
     func themeWallpaperPicture() -> UInt32? {
         guard case let .pattern(image, _, _, _, _)? = palette.wallpaper().mode else { return nil }
-        #if LOOM_PORTABLE
         if let screen = Screen.rustResourceOwner, screen.painter === self { type.patternOwner = screen }
-        #endif
         return picture(of: image)?.id
     }
 }

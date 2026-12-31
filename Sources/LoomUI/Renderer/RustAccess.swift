@@ -1,13 +1,10 @@
 import Foundation
 import LoomCore
-#if LOOM_PORTABLE
 import CLoomBridge
-#endif
 
 extension Screen {
     private func isReadable(_ sensitive: Bool) -> Bool { !(isOutsideAccess && !hidesHostedViews || isWithheld(sensitive)) }
 
-    #if LOOM_PORTABLE
     func finishRustPage(at time: Double) {
         answerRustWishes()
         if Self.rustTypist == nil { publish() } else { publishRustField() }
@@ -109,7 +106,4 @@ extension Screen {
         }
         return node
     }
-    #else
-    func rustNodes(readsSensitive _: Bool, in _: CGRect) -> [Access.Node] { [] }
-    #endif
 }

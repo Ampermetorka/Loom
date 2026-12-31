@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomAudio
 import LoomUI
@@ -17,4 +16,3 @@ extension Screen: LoomAudioHost {
         return parent.loomIsVisible && parent.nested.values.contains { $0 === self }
     }
 }
-#endif

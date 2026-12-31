@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import Foundation
 @_spi(LoomDesktop) import LoomUI
 
@@ -20,8 +19,3 @@ extension Screen {
         requestHostFrame(179)
     }
 }
-#else
-extension Screen {
-    func tapOnPress(_ activate: () -> Void) { activate() }
-}
-#endif
