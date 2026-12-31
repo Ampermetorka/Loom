@@ -2965,6 +2965,9 @@ final class LoomRustLayerPage {
         let upper = host.pipeline.renderer.raisedHost?() ?? host.content
         if display.upperRoot.superlayer !== upper { upper.addSublayer(display.upperRoot) }
         for plane in [host.content, display.lowerRoot, root, display.upperRoot] { plane.frame = CGRect(origin: .zero, size: size); plane.contentsScale = scale }
+        let enclosing = TextRasterizer.shared.syncDepth
+        TextRasterizer.shared.syncDepth = 0
+        defer { TextRasterizer.shared.syncDepth = enclosing }
         if display.present(page: page.id, scale: scale) == .fallback { return fail(display.fallbackReason ?? "display") }
         finishShaders()
         let motion = page.motion

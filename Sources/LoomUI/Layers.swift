@@ -954,7 +954,7 @@ final class TextRasterizer {
         }
     }
 
-    private var syncDepth = 0
+    var syncDepth = 0
     private var syncJobs: [Job] = [], liveJobs: [LiveJob] = [], hostRasters: [HostRaster] = []
     private var syncUnique: [Key: Int] = [:], syncFirst: [Int] = [], syncSlot: [Int] = []
     private var liveUnique: [LiveTextLayer.Key: Int] = [:], liveFirst: [Int] = [], liveSlot: [Int] = []
