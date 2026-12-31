@@ -651,10 +651,10 @@ final class MacPageTests: XCTestCase, PageEvents {
             state rows = range(40)
             VStack(spacing: 0) {
                 Text("Title").frame(height: 20)
-                ScrollView { VStack(spacing: 0) { for row in rows key row { Rect().fill(.accent).frame(width: 100, height: 20) } } }.id("list").fillWidth().fillHeight()
+                ScrollView { List(spacing: 0) { for row in rows key row { Rect().fill(.accent).frame(width: 100, height: 20) }.rowHeight(20) } }.id("list").fillWidth().fillHeight()
             }
             """)
-        var told: [[CGFloat]] = []
+        var told: [[CGFloat]] = [], places: [CGFloat] = []
         for original in [true, false] {
             let app = LoomApplicationPage(id: "scroll", document: document, context: context(.light, original ? "off" : "scroll"), initialState: [:],
                                           frame: CGRect(x: 0, y: 0, width: 200, height: 220), trust: .app)
@@ -682,7 +682,16 @@ final class MacPageTests: XCTestCase, PageEvents {
             if let view = app.view { view.scrollWheel(with: event, scrolling: try XCTUnwrap(view.firstScroll())) } else { host.scrollWheel(with: event) }
             host.updateNow()
             XCTAssertEqual(host.pageScroll?.scrollOffset.y, 30, "\(original)")
+            host.holdRows(in: "list", at: .init(key: .int(10), offset: 5))
+            XCTAssertEqual(host.rowPosition(in: "list")?.key, .int(10))
+            for (first, held) in [(-5, true), (-8, false)] {
+                if !held { host.holdRows(in: "list", at: nil) }
+                app.set(["rows": .list((first ..< 40).map { .int($0) })])
+                host.updateNow()
+                places.append(try XCTUnwrap(host.pageScroll).scrollOffset.y)
+            }
         }
+        XCTAssertEqual(places, [325, 385, 325, 385])
         XCTAssertEqual(told[0], [0, 840, 200, 30, 10, 120, 840, 200, 30, 10, 400, 840, 200, 30, 10, 0, 840, 200, 30, 10])
         XCTAssertEqual(told[1], told[0])
     }

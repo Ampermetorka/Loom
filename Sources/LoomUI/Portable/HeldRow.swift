@@ -60,6 +60,13 @@ public extension LoomPageView {
         }
     }
 
+    func holdRows(in scope: String, at position: LoomView.LoomScrollPosition?) {
+        if let view = self as? LoomView { _ = view.setScrollPosition(position, inScrollWithID: scope); return }
+        guard rowSession?.request([.string("holdRow"), .string(scope)] + (position.map { [$0.key, .double($0.offset), .bool(false)] } ?? [])) != nil, position != nil else { return }
+        needsLayout = true
+        updateNow()
+    }
+
     func updateRows(in scope: String, holding position: LoomView.LoomScrollPosition?, keepingOffset: Bool, animated: Bool) {
         if let view = self as? LoomView {
             let duration = view.structuralAnimation
