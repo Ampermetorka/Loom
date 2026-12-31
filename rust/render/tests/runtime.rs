@@ -2599,6 +2599,50 @@ ZStack {
 }
 
 #[test]
+fn a_lifted_group_is_drawn_above_a_lower_view_and_keeps_the_order_of_its_own() {
+    use loom_runtime::layout::tree::Kind;
+    let bytes = drawing_document(r#"
+ZStack {
+    Group {
+        Rect().background(.white).frame(width: 10, height: 20).zIndex(-1)
+        Rect().background(.white).frame(width: 12, height: 20)
+    }.zIndex(2)
+    Rect().background(.white).frame(width: 20, height: 20).zIndex(1)
+}
+"#);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let size = Size { width: 100., height: 100. };
+    let mut page = PageLayout::default();
+    page.show(&mut session, &mut Lines, size).unwrap();
+    let mut display = Display::default();
+    page.display(size, Grid::default(), &mut display);
+    let widths = display.layers.iter()
+        .filter(|layer| page.layout.n(layer.element).kind == Kind::Rect)
+        .map(|layer| layer.frame.width).collect::<Vec<_>>();
+    assert_eq!(widths, [20., 10., 12.]);
+}
+
+#[test]
+fn a_key_entry_without_a_frame_covers_the_field_it_lies_over() {
+    use loom_runtime::layout::tree::Kind;
+    let bytes = drawing_document(r#"
+ZStack {
+    KeyEntry(text: "123", selection: [3, 3])
+}.frame(width: 240, height: 136)
+"#);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let size = Size { width: 240., height: 136. };
+    let mut page = PageLayout::default();
+    page.show(&mut session, &mut Lines, size).unwrap();
+    let mut display = Display::default();
+    page.display(size, Grid::default(), &mut display);
+    let entries = display.layers.iter()
+        .filter(|layer| page.layout.n(layer.element).kind == Kind::KeyEntry)
+        .map(|layer| (layer.frame.width, layer.frame.height)).collect::<Vec<_>>();
+    assert_eq!(entries, [(240., 136.)]);
+}
+
+#[test]
 fn a_vertical_list_that_bends_also_draws_the_rows_just_below_its_edge() {
     use loom_runtime::{display::{Scene, Step}, layout::tree::Kind};
     for (axis, modifier, bends, last) in [("", ".bendsBottom()", true, 78.), ("", ".bendsBottom(false)", false, 70.), ("(.horizontal)", ".bendsBottom()", false, 70.)] {
