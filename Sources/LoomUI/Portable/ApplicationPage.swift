@@ -189,6 +189,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func updateNow()
     func pagerWheel(_ event: LoomInputEvent) -> Bool
     func invalidateMedia(_ matching: (String) -> Bool)
+    func nativeView(id: String) -> LoomPlatformView?
     func releaseNative(id: String) -> LoomPlatformView?
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func attachmentLayer(id: String) -> LoomPlatformLayer?

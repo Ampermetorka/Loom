@@ -941,9 +941,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         present()
     }
 
+    private func native(id: String) -> (element: Element, control: LoomNativeControl)? {
+        guard !id.isEmpty, let element = slots.mounts.values.first(where: { $0.element.style.id == id })?.element else { return nil }
+        return (element.renderObject as? LoomNativeControl).map { (element, $0) }
+    }
+    package func nativeView(id: String) -> LoomPlatformView? { native(id: id)?.control.view }
     package func releaseNative(id: String) -> LoomPlatformView? {
-        guard !id.isEmpty, let element = slots.mounts.values.first(where: { $0.element.style.id == id })?.element,
-              let control = element.renderObject as? LoomNativeControl else { return nil }
+        guard let (element, control) = native(id: id) else { return nil }
         element.renderObject = nil
         undress(control.view)
         releasedNatives.add(element)

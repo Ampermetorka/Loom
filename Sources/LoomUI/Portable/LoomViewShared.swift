@@ -166,6 +166,8 @@ public extension LoomView {
         interactionView(id: id, capturesSnapshot: true)
     }
 
+    func nativeView(id: String) -> LoomPlatformView? { pageElement(id: id).flatMap(nativeView(for:)) }
+
     @discardableResult
     func releaseNative(id: String) -> LoomPlatformView? { pageElement(id: id).flatMap(releaseNative(for:)) }
 

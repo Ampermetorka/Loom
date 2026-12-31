@@ -1767,6 +1767,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesGiveTheHostedViewOfAnElement() throws {
+        var slot: PageSlot?
+        try onBothPages("HStack(spacing: 0) { Rect().frame(width: 30, height: 40).id(\"plain\") Media(\"native\").id(\"native\").frame(width: 60, height: 40) }.fillWidth()",
+                        media: { _, _ in slot = PageSlot(); return slot }) { _, host, choice in
+            XCTAssertTrue(try XCTUnwrap(host.nativeView(id: "native")) === slot?.view, choice)
+            XCTAssertEqual(host.nativeView(id: "native")?.frame, host.pageRect(id: "native"), choice)
+            XCTAssertNil(host.nativeView(id: "plain"), choice)
+            XCTAssertNil(host.nativeView(id: ""), choice)
+            XCTAssertNotNil(host.releaseNative(id: "native"), choice)
+            XCTAssertNil(host.nativeView(id: "native"), choice)
+        }
+    }
+
     func testBothPagesShowTheirNewPlaceAtOnceAfterAJump() throws {
         var pictures: [[Data]] = []
         try onBothPages("ScrollView { VStack(spacing: 10) { for r in range(0, 12) key r { Rect().fill(.accent).frame(width: 160, height: 50) } } }.fillWidth().fillHeight()") { app, host, _ in
