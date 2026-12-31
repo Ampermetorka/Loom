@@ -451,13 +451,21 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                     Value::string(out)
                 });
             }
-            let pad_parts = clusters(&pad);
-            let repetitions = missing / pad_parts.len();
-            let tail: String = pad_parts[..missing % pad_parts.len()].concat();
+            let mut period = 0;
+            let mut end = 0;
+            for character in loom_strings::characters(&pad).take(missing) {
+                period += 1;
+                end += character.len();
+            }
+            let repetitions = if period == missing { 0 } else { missing / period };
+            if repetitions > 0 {
+                end = loom_strings::characters(&pad).take(missing % period).map(str::len).sum();
+            }
+            let tail = &pad[..end];
             if repetitions > STRING_LIMIT / pad.len() || repetitions * pad.len() + tail.len() + s.len() > STRING_LIMIT {
                 return Value::Null;
             }
-            let filler = pad.repeat(repetitions) + &tail;
+            let filler = pad.repeat(repetitions) + tail;
             Value::string(&if f == PadStart { filler + &s } else { s.into_owned() + &filler })
         }
         Sin => loom_numbers::sin(a0.as_number()).into(),
@@ -734,6 +742,22 @@ mod tests {
         assert_eq!(whole, title);
         let (Value::String(a), Value::String(b)) = (title, whole) else { unreachable!() };
         assert!(Rc::ptr_eq(&a, &b));
+    }
+
+    #[test]
+    fn padding_preserves_whole_unicode_characters_and_their_spelling() {
+        let text = "a\u{301}";
+        let pad = "\r\n👩‍💻e\u{301}!";
+        let twice = pad.repeat(2);
+        let repeated = format!("{twice}\r\n👩‍💻");
+        for (width, filler) in [(4, "\r\n👩‍💻e\u{301}"), (5, pad), (9, &twice), (11, &repeated)] {
+            let args = [s(text), Int(width), s(pad)];
+            assert_eq!(call(PadStart, &args), s(&format!("{filler}{text}")));
+            assert_eq!(call(PadEnd, &args), s(&format!("{text}{filler}")));
+        }
+        let over_limit = [s("x"), Int((STRING_LIMIT / 2 + 1) as i64), s("é")];
+        assert_eq!(call(PadStart, &over_limit), Null);
+        assert_eq!(call(PadEnd, &over_limit), Null);
     }
 
     #[test]
