@@ -1560,6 +1560,59 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testResigningTheDirectPageEmptiesThePickerFieldAndTheTextCaret() throws {
+        let document = try LoomCompiler.compile("""
+            state time = ["hours": 9, "minutes": 5, "seconds": nil]
+            state name = ""
+            VStack {
+                TimePicker(time: time).frame(width: 120, height: 30).id("t")
+                TextField("Name", text: $name).id("name").frame(width: 200, height: 40)
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "blur"
+        let app = LoomApplicationPage(id: "blur", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        let accent = LoomTheme.light.color(nil, default: "accent")
+        func fills() -> Int {
+            host.layoutSubtreeIfNeeded()
+            var layers = [host.layer].compactMap { $0 }, count = 0
+            while let layer = layers.popLast() {
+                if layer.backgroundColor == accent { count += 1 }
+                layers += layer.sublayers ?? []
+            }
+            return count
+        }
+        XCTAssertTrue(window.makeFirstResponder(host))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(host.send([.int(16), .string("t"), .int(0)]))
+        XCTAssertTrue(host.isEditable)
+        XCTAssertEqual(fills(), 1)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(host.isEditable)
+        XCTAssertEqual(fills(), 0)
+        XCTAssertTrue(window.makeFirstResponder(host))
+        XCTAssertFalse(host.isEditable)
+        XCTAssertEqual(fills(), 0)
+        let current = NSRange(location: NSNotFound, length: 0)
+        XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+        host.insertText("ab", replacementRange: current)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(host.isEditable)
+        XCTAssertEqual(app.value(of: "name"), .string("ab"))
+        XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+        XCTAssertTrue(window.firstResponder === host)
+        host.insertText("c", replacementRange: current)
+        XCTAssertEqual(app.value(of: "name"), .string("abc"))
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""

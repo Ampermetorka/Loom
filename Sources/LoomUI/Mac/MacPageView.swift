@@ -918,6 +918,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     package override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
         _ = releaseKeys(nil)
+        send([.int(16), .null])
         return true
     }
 

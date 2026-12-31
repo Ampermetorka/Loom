@@ -3140,7 +3140,7 @@ impl Presenter {
                         Kind::TokenField => steps::token_field(scene, &s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                         _ => steps::time_picker(&s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                     };
-                    if !labels.direct || kind != Kind::SearchField {
+                    if !labels.direct || !matches!(kind, Kind::SearchField | Kind::TimePicker) {
                         let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
                         field.style.control(frame, kind as u8);
                         field.style.args[5] = scale;
