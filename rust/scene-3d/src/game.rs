@@ -278,7 +278,7 @@ impl Agent {
             let [x, _, z] = sub(q, p);
             let flat = [x, 0., z];
             let l = length(flat);
-            if l <= (self.speed * h).max(0.05) {
+            if l <= 0.05 || self.index + 1 < self.path.len() && l <= self.speed * h {
                 self.index += 1;
                 continue;
             }

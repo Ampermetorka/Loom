@@ -181,6 +181,32 @@ fn batch_and_preview() {
     assert!(!p.hover(Some(HERO), false, false))
 }
 #[test]
+fn a_final_stride_moves_the_character_before_reporting_arrival() {
+    let mut nav = Navigation::default();
+    nav.mesh = Some(loom_game::NavMesh::new(
+        &[[[-3., 0., -3.], [-3., 0., 3.], [3., 0., 3.], [3., 0., -3.]]],
+        0.35,
+        0.05,
+    ));
+    let mut out = Vec::new();
+    let dt = 1. / 60.;
+    for (speed, remaining) in [(4., 0.06), (50., 0.75)] {
+        let goal = [0., 0., 1.];
+        let here = [-remaining, 0., 1.];
+        assert_eq!(nav.navigate(1, here, goal, speed), Some(Walk::Wake(1)));
+        nav.step(dt, &[(1, here)], &mut out);
+        let [Walk::Move(1, [vx, 0., 0.])] = out[..] else {
+            panic!("expected a final move, got {out:?}");
+        };
+        assert!((vx * dt - remaining).abs() < 1e-6);
+        out.clear();
+        nav.step(dt, &[(1, goal)], &mut out);
+        assert_eq!(out, [Walk::Arrive(1)]);
+        out.clear();
+    }
+}
+
+#[test]
 fn nav_agents_arrive_in_body_order() {
     let mut nav = Navigation::default();
     nav.mesh = Some(loom_game::NavMesh::new(
