@@ -11,7 +11,6 @@ public enum ModelPreviewPayloadError: Error, Equatable {
 }
 
 public struct ModelPreviewPayload: Equatable {
-    public static let maxPositionMagnitude: Float = 1e9
 
     public enum Lighting: UInt32 {
         case blinn = 0
@@ -274,7 +273,6 @@ public struct ModelPreviewPayload: Equatable {
     private static let doubleSidedFlag: UInt32 = 1
     private static let namedFlag: UInt32 = 2
     private static let extendedFlag: UInt32 = 4
-    private static let extensionBytes = 32
     private static let normalMapFlag: UInt32 = 256
     private static let finishMapFlag: UInt32 = 512
     private static let normalsFlag: UInt32 = 1
@@ -284,7 +282,6 @@ public struct ModelPreviewPayload: Equatable {
     private static let cardsFlag: UInt32 = 16
     private static let colorsFlag: UInt32 = 32
     private static let morphFlag: UInt32 = 64
-    public static let maxCardOffset: Float = 30
     private static let trackTranslationFlag: UInt32 = 1
     private static let trackRotationFlag: UInt32 = 2
     private static let trackScaleFlag: UInt32 = 4
@@ -298,366 +295,12 @@ public struct ModelPreviewPayload: Equatable {
         return meshes.contains { !$0.jointIndices.isEmpty || !$0.jointWeights.isEmpty }
     }
 
-    public func estimatedEncodedBytes() -> Int? {
-        var total = requiresVersion2 || requiresVersion3 ? 32 : 20
-        func add(_ amount: Int) -> Bool {
-            guard amount >= 0 else { return false }
-            let (next, overflow) = total.addingReportingOverflow(amount)
-            guard !overflow else { return false }
-            total = next
-            return true
-        }
-        func addMul(_ count: Int, _ stride: Int) -> Bool {
-            guard count >= 0, stride >= 0 else { return false }
-            let (product, overflow) = count.multipliedReportingOverflow(by: stride)
-            guard !overflow else { return false }
-            return add(product)
-        }
-        guard addMul(materials.count, 36) else { return nil }
-        for material in materials where !material.name.isEmpty {
-            guard add(4), add(material.name.utf8.count) else { return nil }
-        }
-        guard addMul(materials.count { $0.isExtended }, Self.extensionBytes) else { return nil }
-        for material in materials {
-            guard add((material.normalTexture >= 0 ? 8 : 0) + (material.finishTexture >= 0 ? 4 : 0)) else { return nil }
-        }
-        for texture in textures {
-            guard add(8), add(texture.pixels.count) else { return nil }
-        }
-        for mesh in meshes {
-            guard add(16), add(mesh.name.isEmpty ? 0 : 4 + mesh.name.utf8.count),
-                  addMul(mesh.positions.count, 4),
-                  addMul(mesh.normals.count, 4),
-                  addMul(mesh.texcoords.count, 4),
-                  addMul(mesh.jointIndices.count, 2),
-                  addMul(mesh.jointWeights.count, 4),
-                  addMul(mesh.cards.count, 4),
-                  add(mesh.colors.count),
-                  addMul(mesh.indices.count, 4) else {
-                return nil
-            }
-            guard !mesh.morphTargets.isEmpty else { continue }
-            guard add(4), addMul(mesh.morphWeights.count, 4) else { return nil }
-            for target in mesh.morphTargets {
-                guard add(4), addMul(target.positions.count, 4), addMul(target.normals.count, 4) else { return nil }
-            }
-        }
-        if let skeleton {
-            for joint in skeleton.joints {
-                guard add(4 + joint.name.utf8.count + 4 + 26 * 4) else { return nil }
-            }
-        }
-        for clip in animations {
-            guard add(4 + clip.name.utf8.count + 12) else { return nil }
-            for track in clip.tracks {
-                guard add(12),
-                      addMul(track.times.count, 4),
-                      addMul(track.translations.count, 4),
-                      addMul(track.rotations.count, 4),
-                      addMul(track.scales.count, 4) else {
-                    return nil
-                }
-            }
-            for event in clip.events {
-                guard add(8 + event.name.utf8.count) else { return nil }
-            }
-        }
-        guard hasMorphs else { return total }
-        guard add(4) else { return nil }
-        for clip in morphClips {
-            guard add(4 + clip.name.utf8.count + 8) else { return nil }
-            for track in clip.tracks {
-                guard add(8), addMul(track.times.count, 4), addMul(track.weights.count, 4) else { return nil }
-            }
-        }
-        return total
-    }
-
-    static func isValidName(_ name: String, maxBytes: Int) -> Bool {
-        let utf8 = name.utf8
-        guard !utf8.isEmpty, utf8.count <= maxBytes else {
-            return false
-        }
-        return !utf8.contains { $0 < 32 || $0 == 47 || $0 == 92 || $0 == 127 }
-    }
-
-    private static func isValidQuaternion(_ q: SIMD4<Float>) -> Bool {
-        guard q.x.isFinite, q.y.isFinite, q.z.isFinite, q.w.isFinite else {
-            return false
-        }
-        let lenSq = simd_length_squared(q)
-        return lenSq.isFinite && lenSq >= 0.96 && lenSq <= 1.04
-    }
-
-    private static func isValidMatrix(_ m: simd_float4x4) -> Bool {
-        let cols = [m.columns.0, m.columns.1, m.columns.2, m.columns.3]
-        for c in cols {
-            guard c.x.isFinite, c.y.isFinite, c.z.isFinite, c.w.isFinite else {
-                return false
-            }
-        }
-        return true
-    }
-
-    private static func allFinite(_ values: [Float]) -> Bool {
-        let largest = values.reduce(UInt32(0)) { max($0, $1.bitPattern & 0x7fff_ffff) }
-        return largest < Float.infinity.bitPattern
-    }
-
     public func validate(limits: ModelPreviewLimits) throws {
-        guard let encodedBytes = estimatedEncodedBytes(), encodedBytes <= limits.maxPayloadBytes else {
-            throw ModelPreviewPayloadError.limitExceeded
-        }
-        guard materials.count <= limits.maxMaterials, textures.count <= limits.maxTextures, meshes.count <= limits.maxMeshes else {
-            throw ModelPreviewPayloadError.limitExceeded
-        }
-        guard !meshes.isEmpty else {
-            throw ModelPreviewPayloadError.empty
-        }
-        let jointCount: Int
-        if let skeleton {
-            guard !skeleton.joints.isEmpty else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard skeleton.joints.count <= limits.maxJoints, skeleton.joints.count <= Int(UInt16.max) else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            jointCount = skeleton.joints.count
-            for joint in skeleton.joints {
-                guard Self.isValidName(joint.name, maxBytes: limits.maxNameBytes) else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                guard joint.parentIndex >= -1, Int(joint.parentIndex) < jointCount else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                guard joint.bindTranslation.x.isFinite, joint.bindTranslation.y.isFinite, joint.bindTranslation.z.isFinite,
-                      joint.bindScale.x.isFinite, joint.bindScale.y.isFinite, joint.bindScale.z.isFinite,
-                      Self.isValidQuaternion(joint.bindRotation),
-                      Self.isValidMatrix(joint.inverseBindMatrix) else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-            }
-            var visit = [UInt8](repeating: 0, count: jointCount)
-            for start in 0 ..< jointCount where visit[start] == 0 {
-                var current = start
-                var steps = 0
-                while current >= 0 {
-                    if visit[current] == 1 {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    if visit[current] == 2 {
-                        break
-                    }
-                    visit[current] = 1
-                    steps += 1
-                    guard steps <= jointCount else {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    let next = Int(skeleton.joints[current].parentIndex)
-                    if next < 0 {
-                        break
-                    }
-                    current = next
-                }
-                current = start
-                while current >= 0 && visit[current] == 1 {
-                    visit[current] = 2
-                    let next = Int(skeleton.joints[current].parentIndex)
-                    current = next
-                }
-            }
-        } else {
-            jointCount = 0
-        }
-
-        guard animations.count <= limits.maxAnimationClips else {
-            throw ModelPreviewPayloadError.limitExceeded
-        }
-        if !animations.isEmpty && jointCount == 0 {
+        let read = try Self.decode(encoded(), limits: limits)
+        guard read.meshes == meshes, read.textures == textures, read.skeleton == skeleton, read.animations == animations, read.morphClips == morphClips,
+              materials.allSatisfy({ $0.normalTexture >= -1 && $0.finishTexture >= -1 && $0.normalScale.isFinite }) else {
             throw ModelPreviewPayloadError.malformed
         }
-
-        var textureBytes = 0
-        for texture in textures {
-            guard texture.width >= 1, texture.height >= 1, texture.width <= limits.maxTextureDimension, texture.height <= limits.maxTextureDimension else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            let (pixels, overflow1) = texture.width.multipliedReportingOverflow(by: texture.height)
-            let (byteCount, overflow2) = pixels.multipliedReportingOverflow(by: 4)
-            guard !overflow1, !overflow2, texture.pixels.count == byteCount else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            let (nextTextureBytes, overflow3) = textureBytes.addingReportingOverflow(texture.pixels.count)
-            guard !overflow3, nextTextureBytes <= limits.maxTextureBytes else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            textureBytes = nextTextureBytes
-        }
-
-        func validateOptionalName(_ name: String) throws {
-            guard name.utf8.count <= limits.maxNameBytes else { throw ModelPreviewPayloadError.limitExceeded }
-            guard !name.utf8.contains(0) else { throw ModelPreviewPayloadError.malformed }
-        }
-
-        for material in materials {
-            try validateOptionalName(material.name)
-            let values = [material.color.x, material.color.y, material.color.z, material.color.w, material.metalness, material.roughness]
-            guard values.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }) else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard [material.texture, material.emission.texture, material.normalTexture, material.finishTexture].allSatisfy({ $0 >= -1 && Int($0) < textures.count }), material.normalScale.isFinite else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            let glow = material.emission.color
-            guard [glow.x, glow.y, glow.z].allSatisfy({ $0 >= 0 && $0 <= 1 }) else { throw ModelPreviewPayloadError.malformed }
-            if case let .mask(cutoff) = material.coverage {
-                guard cutoff >= 0, cutoff <= 1 else { throw ModelPreviewPayloadError.malformed }
-            }
-        }
-
-        var vertices = 0
-        var triangles = 0
-        for mesh in meshes {
-            try validateOptionalName(mesh.name)
-            let vertexCount = mesh.vertexCount
-            guard vertexCount >= 1, mesh.positions.count == vertexCount * 3, !mesh.indices.isEmpty, mesh.indices.count % 3 == 0 else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard mesh.normals.isEmpty || mesh.normals.count == vertexCount * 3, mesh.texcoords.isEmpty || mesh.texcoords.count == vertexCount * 2 else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard mesh.jointIndices.isEmpty == mesh.jointWeights.isEmpty else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard mesh.cards.isEmpty || mesh.cards.count == vertexCount * 2, mesh.cards.allSatisfy({ abs($0) <= ModelPreviewPayload.maxCardOffset }) else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard mesh.colors.isEmpty || mesh.colors.count == vertexCount * 4 else { throw ModelPreviewPayloadError.malformed }
-            if !mesh.jointIndices.isEmpty {
-                guard jointCount > 0, mesh.jointIndices.count == vertexCount * 4, mesh.jointWeights.count == vertexCount * 4 else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-            }
-            guard mesh.material >= -1, Int(mesh.material) < materials.count else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            let (nextVertices, vOverflow) = vertices.addingReportingOverflow(vertexCount)
-            let (nextTriangles, tOverflow) = triangles.addingReportingOverflow(mesh.triangleCount)
-            guard !vOverflow, !tOverflow, nextVertices <= limits.maxVertices, nextTriangles <= limits.maxTriangles else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            vertices = nextVertices
-            triangles = nextTriangles
-            guard Self.allFinite(mesh.positions), Self.allFinite(mesh.normals), Self.allFinite(mesh.texcoords) else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            if !mesh.jointIndices.isEmpty {
-                var base = 0
-                for _ in 0 ..< vertexCount {
-                    let j0 = Int(mesh.jointIndices[base])
-                    let j1 = Int(mesh.jointIndices[base + 1])
-                    let j2 = Int(mesh.jointIndices[base + 2])
-                    let j3 = Int(mesh.jointIndices[base + 3])
-                    guard j0 < jointCount, j1 < jointCount, j2 < jointCount, j3 < jointCount else {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    let w0 = mesh.jointWeights[base]
-                    let w1 = mesh.jointWeights[base + 1]
-                    let w2 = mesh.jointWeights[base + 2]
-                    let w3 = mesh.jointWeights[base + 3]
-                    guard w0.isFinite, w1.isFinite, w2.isFinite, w3.isFinite,
-                          w0 >= 0, w1 >= 0, w2 >= 0, w3 >= 0,
-                          w0 <= 1.01, w1 <= 1.01, w2 <= 1.01, w3 <= 1.01 else {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    let sum = w0 + w1 + w2 + w3
-                    guard sum.isFinite, abs(sum - 1) <= 0.02 else {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    base += 4
-                }
-            }
-            let bound = UInt32(vertexCount)
-            guard mesh.indices.reduce(0, { max($0, $1) }) < bound else {
-                throw ModelPreviewPayloadError.malformed
-            }
-        }
-
-        var totalKeyframes = 0
-        var clipNames = Set<String>()
-        for clip in animations {
-            guard Self.isValidName(clip.name, maxBytes: limits.maxNameBytes),
-                  clipNames.insert(clip.name).inserted else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard clip.duration.isFinite, clip.duration >= 0, clip.duration <= limits.maxAnimationDuration else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard clip.tracks.count <= jointCount else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            guard clip.events.count <= limits.maxEventsPerClip else {
-                throw ModelPreviewPayloadError.limitExceeded
-            }
-            var seenJoint = [Bool](repeating: false, count: jointCount)
-            for track in clip.tracks {
-                let ji = Int(track.jointIndex)
-                guard ji >= 0, ji < jointCount, !seenJoint[ji] else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                seenJoint[ji] = true
-                let kCount = track.times.count
-                guard kCount >= 1 else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                guard kCount <= limits.maxKeyframesPerTrack else {
-                    throw ModelPreviewPayloadError.limitExceeded
-                }
-                let (nextTotal, kOverflow) = totalKeyframes.addingReportingOverflow(kCount)
-                guard !kOverflow, nextTotal <= limits.maxTotalKeyframes else {
-                    throw ModelPreviewPayloadError.limitExceeded
-                }
-                totalKeyframes = nextTotal
-                let hasT = !track.translations.isEmpty
-                let hasR = !track.rotations.isEmpty
-                let hasS = !track.scales.isEmpty
-                guard hasT || hasR || hasS else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                guard (!hasT || track.translations.count == kCount * 3),
-                      (!hasR || track.rotations.count == kCount * 4),
-                      (!hasS || track.scales.count == kCount * 3) else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                var prev: Float = -1
-                for t in track.times {
-                    guard t.isFinite, t >= 0, t <= clip.duration + 0.01, t >= prev else {
-                        throw ModelPreviewPayloadError.malformed
-                    }
-                    prev = t
-                }
-                guard track.translations.allSatisfy({ $0.isFinite }), track.scales.allSatisfy({ $0.isFinite }) else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                if hasR {
-                    var offset = 0
-                    for _ in 0 ..< kCount {
-                        let q = SIMD4<Float>(track.rotations[offset], track.rotations[offset + 1], track.rotations[offset + 2], track.rotations[offset + 3])
-                        guard Self.isValidQuaternion(q) else {
-                            throw ModelPreviewPayloadError.malformed
-                        }
-                        offset += 4
-                    }
-                }
-            }
-            for event in clip.events {
-                guard Self.isValidName(event.name, maxBytes: limits.maxNameBytes),
-                      event.time.isFinite, event.time >= 0, event.time <= clip.duration + 0.01 else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-            }
-        }
-        try validateMorphs(limits: limits)
     }
 
     public func encoded(forceVersion2: Bool = false) -> Data {
@@ -691,8 +334,8 @@ public struct ModelPreviewPayload: Equatable {
             if material.finishTexture >= 0 { writer.u32(UInt32(bitPattern: material.finishTexture)) }
         }
         for texture in textures {
-            writer.u32(UInt32(texture.width))
-            writer.u32(UInt32(texture.height))
+            writer.u32(UInt32(clamping: texture.width))
+            writer.u32(UInt32(clamping: texture.height))
             writer.bytes(texture.pixels)
         }
         for mesh in meshes {

@@ -47,7 +47,6 @@ final class ModelPayloadTests: XCTestCase {
     func testMorphsSurviveEncoding() throws {
         for value in [full(), payload([]), payload([clip("smile", [0, 1], [0, 1])])] {
             let data = value.encoded()
-            XCTAssertEqual(data.count, value.estimatedEncodedBytes())
             XCTAssertEqual(data[data.startIndex + 4], UInt8(Payload.versionSurfaces))
             let read = try Payload.decode(data, limits: .standard)
             XCTAssertEqual(read, value)

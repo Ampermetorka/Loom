@@ -20,7 +20,6 @@ final class GLTFSurfaceMapTests: XCTestCase {
         let payload = try GLTFImporter.payload(from: w.glb())
         XCTAssertNoThrow(try payload.validate(limits: .standard))
         XCTAssertEqual(try ModelPreviewPayload.decode(payload.encoded(), limits: .standard), payload)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(payload.estimatedEncodedBytes()), payload.encoded().count)
         return payload
     }
 

@@ -36,69 +36,6 @@ extension ModelPreviewPayload {
         }
     }
 
-    func validateMorphs(limits: ModelPreviewLimits) throws {
-        var room = limits.maxPayloadBytes / 4
-        func spend(_ floats: Int) throws {
-            guard floats <= room else { throw ModelPreviewPayloadError.limitExceeded }
-            room -= floats
-        }
-        for mesh in meshes where !mesh.morphTargets.isEmpty || !mesh.morphWeights.isEmpty {
-            guard mesh.morphWeights.count == mesh.morphTargets.count, Self.areMorphWeights(mesh.morphWeights) else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            guard mesh.morphTargets.count <= Self.maxMorphTargets else { throw ModelPreviewPayloadError.limitExceeded }
-            try spend(mesh.morphWeights.count)
-            for target in mesh.morphTargets {
-                guard target.positions.isEmpty || target.positions.count == mesh.positions.count,
-                      target.normals.isEmpty || target.normals.count == mesh.normals.count else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                try spend(target.positions.count)
-                try spend(target.normals.count)
-                guard target.positions.allSatisfy({ abs($0) <= Self.maxPositionMagnitude }),
-                      target.normals.allSatisfy({ abs($0) <= Self.maxPositionMagnitude }) else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-            }
-        }
-        guard morphClips.count <= limits.maxAnimationClips else { throw ModelPreviewPayloadError.limitExceeded }
-        var names = Set<String>()
-        var keyframes = 0
-        for clip in morphClips {
-            guard Self.isValidName(clip.name, maxBytes: limits.maxNameBytes), names.insert(clip.name).inserted,
-                  clip.duration >= 0, clip.duration <= limits.maxAnimationDuration, !clip.tracks.isEmpty else {
-                throw ModelPreviewPayloadError.malformed
-            }
-            var seen = Set<UInt32>()
-            for track in clip.tracks {
-                guard track.meshIndex < UInt32(clamping: meshes.count), seen.insert(track.meshIndex).inserted else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                let targets = meshes[Int(track.meshIndex)].morphTargets.count
-                let keys = track.times.count
-                guard targets > 0, keys > 0, track.weights.count % targets == 0, track.weights.count / targets == keys else {
-                    throw ModelPreviewPayloadError.malformed
-                }
-                guard keys <= limits.maxKeyframesPerTrack, keys <= limits.maxTotalKeyframes - keyframes else {
-                    throw ModelPreviewPayloadError.limitExceeded
-                }
-                keyframes += keys
-                try spend(keys)
-                try spend(track.weights.count)
-                var previous: Float = 0
-                for time in track.times {
-                    guard time >= previous, time <= clip.duration + 0.01 else { throw ModelPreviewPayloadError.malformed }
-                    previous = time
-                }
-                guard Self.areMorphWeights(track.weights) else { throw ModelPreviewPayloadError.malformed }
-            }
-        }
-    }
-
-    private static func areMorphWeights(_ weights: [Float]) -> Bool {
-        weights.allSatisfy { abs($0) <= maxMorphWeight }
-    }
-
     var hasMorphs: Bool { meshes.contains { !$0.morphTargets.isEmpty } }
 
     static func write(_ targets: [MorphTarget], weights: [Float], to writer: inout ModelPreviewWriter) {
