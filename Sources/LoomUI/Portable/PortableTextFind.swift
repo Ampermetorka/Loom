@@ -72,7 +72,7 @@ extension LoomView {
     func showFound(_ steps: inout LoomRustReader, from element: Element?) -> Bool {
         var hasMoved = false, scrolls = sequence(first: element, next: { $0?.parent }).lazy.compactMap { $0 }.filter(\.kind.isScroll).makeIterator()
         while !steps.isAtEnd {
-            guard let at = steps.count(), let across = steps.byte(), let target = steps.double(), let owner = scrolls.next(), owner.kind == (across == 0 ? .scroll : .hscroll) else { return false }
+            guard steps.count() != nil, let across = steps.byte(), let target = steps.double(), let owner = scrolls.next(), owner.kind == (across == 0 ? .scroll : .hscroll) else { return false }
             if across != 0 { scroll(owner, byX: target); continue }
             scroll(owner, toOffset: target, animated: false)
             hasMoved = true
