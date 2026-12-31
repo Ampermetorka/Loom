@@ -29,11 +29,21 @@ impl Found {
 }
 
 pub fn text_links(text: &str, system: Option<Vec<Range<usize>>>, kinds: LinkKinds) -> Vec<Range<usize>> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut found = Found { is_taken: vec![false; units.len()], links: Vec::new() };
-    system.unwrap_or_else(|| links(&units)).into_iter().for_each(|link| found.add(link));
     let mut place = Units::new(text);
     let wallets: Vec<_> = wallet_links(text).into_iter().map(|link| place.range(link)).collect();
+    let (units, length) = if system.is_some() && wallets.is_empty() {
+        (Vec::new(), loom_strings::utf16_count(text))
+    } else {
+        let units: Vec<u16> = if text.is_ascii() {
+            text.bytes().map(u16::from).collect()
+        } else {
+            text.encode_utf16().collect()
+        };
+        let length = units.len();
+        (units, length)
+    };
+    let mut found = Found { is_taken: vec![false; length], links: Vec::new() };
+    system.unwrap_or_else(|| links(&units)).into_iter().for_each(|link| found.add(link));
     let is_whole = |link: &&Range<usize>| found.is_free(link) && has_complete_tail(&units, (*link).clone());
     let mut whole = wallets.iter().filter(is_whole).collect::<Vec<_>>().into_iter().peekable();
     let mut place = Units::new(text);

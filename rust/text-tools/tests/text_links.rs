@@ -153,6 +153,15 @@ fn links_that_the_system_found_come_first_and_never_overlap() {
 }
 
 #[test]
+fn system_ranges_use_utf16_offsets_before_tags_and_wallets() {
+    let text = "🚀 ab.cd @name x.ton";
+    let system = vec![3..8, 4..6, 20..21];
+    assert_eq!(text_links(text, Some(system), TAGS), [3..8, 15..20, 9..14]);
+    assert_eq!(text_links(text, Some(Vec::new()), TAGS), [15..20, 9..14]);
+    assert_eq!(text_links("🚀 tc://?a.ton", Some(Vec::new()), NONE), [3..14]);
+}
+
+#[test]
 fn hostile_texts_end() {
     let addresses = ["a.ton", "a.ton tc://?a ", "a.", "tc://?", "tc://?a)", "-.ton-", "x.tonx"];
     let others = ["\u{301}", ".ton\u{301}", "@a", "#", "/ /"];
