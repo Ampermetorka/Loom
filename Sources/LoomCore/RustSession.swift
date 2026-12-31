@@ -54,7 +54,8 @@ package protocol LoomStepFollower: AnyObject {
     func willStep()
 }
 
-public class LoomRule {
+public typealias LoomRule = LoomRules
+public class LoomRules {
     public let document: Document
     public var imageSizes: ((String) -> CGSize?)?
     public var onEmit: ((String, [Value]) -> Void)?
@@ -102,7 +103,7 @@ public class LoomRule {
 
 /// A page with nothing on it, for the Rust runner in this process to ask about the pure functions
 /// written in Swift. The runner asks on the thread that made the request.
-public final class LoomFunctionHost: LoomRule {
+public final class LoomFunctionHost: LoomRules {
     private let registry: LoomLibraries
 
     /// With the `environment` and `text` of a live page the runner takes its text sizes from them;
@@ -130,7 +131,7 @@ public final class LoomFunctionHost: LoomRule {
     }
 }
 
-public final class LoomTestPage: LoomRule {
+public final class LoomTestPage: LoomRules {
     public let libraries: LoomLibraries?
     public let trust: LoomTrust
     fileprivate let bindings: LoomLibraries.Bindings?
@@ -1229,7 +1230,7 @@ public final class LoomRustSession {
         return handle?.observe(request)
     }
     private let thread = ObjectIdentifier(Thread.current)
-    private weak var rule: LoomRule?
+    private weak var rule: LoomRules?
     package weak var owner: LoomRustSessionHost?
     package var gradientSpaces: (revision: (Int, Int), color: (String) -> ((CGFloat) -> LoomColor)?)?
     package private(set) var handle: LoomBridgeObject?
@@ -1286,7 +1287,7 @@ public final class LoomRustSession {
         })
     }
 
-    package convenience init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, text: TextMeasurer? = nil, settings: Value? = nil) {
+    package convenience init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRules? = nil, text: TextMeasurer? = nil, settings: Value? = nil) {
         self.init(document: document, environment: measurementEnvironment, initialState: initialState, libraries: libraries, trust: trust, text: text, mode: .borrowed)
         self.rule = rule
         guard open(settings, initialState, scope: libraries?.documentScope?.handle) else { return nil }

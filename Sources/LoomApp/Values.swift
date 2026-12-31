@@ -1,7 +1,13 @@
 import Foundation
 import LoomCore
+@_exported import struct LoomCore.Document
 @_exported import struct LoomCore.LoomCall
+@_exported import protocol LoomCore.LoomEnvironment
+@_exported import class LoomCore.LoomLibraries
+@_exported import enum LoomCore.LoomTrust
+@_exported import struct LoomCore.Node
 public typealias DocumentID = String
+public typealias Rules = LoomCore.LoomRules
 public typealias RowID = String
 public typealias Value = LoomCore.Value
 public typealias LoomJSON = LoomCore.LoomJSON

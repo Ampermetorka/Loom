@@ -47,7 +47,7 @@ final class FontFamilyTests: DesktopStageTextTestCase {
         on measure(words) { size = text.measure(words, ["name": "Menlo-Regular", "size": 11.5]) }
         Rect()
         """)
-        let page = LoomRule(document: asks, libraries: .standard, trust: .app)
+        let page = LoomRules(document: asks, libraries: .standard, trust: .app)
         page.handle("measure", [.string(half)])
         XCTAssertEqual(page.value(of: "size")?.asList?.first, .double(type.oneLine(half, faces[0]).size.width.rounded(.up)))
         XCTAssertFalse(palette.hasFonts(of: plain))

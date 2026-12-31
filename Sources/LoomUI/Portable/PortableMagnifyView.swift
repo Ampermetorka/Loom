@@ -8,7 +8,7 @@ import LoomCoreAnimationCA
 #endif
 
 public final class LoomMagnifyView: LoomPlatformView {
-    private let rule: LoomRule
+    private let rule: LoomRules
     public private(set) var contentView: LoomPlatformView
     public var onLayout: (() -> Void)?
     public var onRelease: ((LoomPlatformEvent) -> Void)?
@@ -35,7 +35,7 @@ public final class LoomMagnifyView: LoomPlatformView {
         self.contentView = contentView
         self.contentSize = contentSize
         let size = Value.list([.double(contentSize.width), .double(contentSize.height)])
-        rule = LoomRule(document: LoomPlans.magnify, initialState: ["content": size, "toldSize": size], trust: .app)
+        rule = LoomRules(document: LoomPlans.magnify, initialState: ["content": size, "toldSize": size], trust: .app)
         contentView.setFrameSize(contentSize)
         super.init(frame: .zero)
         #if !LOOM_PORTABLE

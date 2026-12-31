@@ -15,7 +15,7 @@ public final class LoomDocumentValue<Result> {
     public init(document: @escaping () -> Document?, handler: String, value name: String, trust: LoomTrust = .app, _ transform: @escaping (Value?) -> Result) {
         make = {
             guard let document = document() else { return transform(nil) }
-            let rule = LoomRule(document: document, trust: trust)
+            let rule = LoomRules(document: document, trust: trust)
             return transform(rule.run(handler, reading: name) ?? rule.value(of: name))
         }
     }
@@ -87,12 +87,12 @@ public final class LoomDocumentEvaluator {
 
     private final class Session {
         weak var owner: LoomDocumentEvaluator?
-        let rule: LoomRule
+        let rule: LoomRules
         var results: [Query: Value] = [:]
 
         init(_ owner: LoomDocumentEvaluator, document: Document) {
             self.owner = owner
-            rule = LoomRule(document: document, environment: owner.environment(), libraries: owner.libraries, trust: owner.trust)
+            rule = LoomRules(document: document, environment: owner.environment(), libraries: owner.libraries, trust: owner.trust)
         }
     }
 

@@ -42,7 +42,7 @@ final class TextQueriesTests: ScreenTestCase {
         on measure(words, width) { size = text.measure(words, 13, width) }
         Rect()
         """
-        let document = try LoomCompiler.compile(source), hosted = try Screen(document: document, title: "", size: CGSize(width: 10, height: 10), state: [:]), alone = LoomRule(document: document, libraries: .standard, trust: .app)
+        let document = try LoomCompiler.compile(source), hosted = try Screen(document: document, title: "", size: CGSize(width: 10, height: 10), state: [:]), alone = LoomRules(document: document, libraries: .standard, trust: .app)
         for arguments: [Value] in [["One line", 400], ["Several words that need more than one line", 90]] {
             hosted.runtime.handle("measure", arguments)
             alone.handle("measure", arguments)
@@ -146,7 +146,7 @@ final class TextQueriesTests: ScreenTestCase {
             screen.runtime.handle("measure", [font])
             return screen.runtime.value(of: "width")?.text
         }
-        let rule = LoomRule(document: screen.runtime.document, environment: screen.runtime.environment, libraries: .standard, trust: .app)
+        let rule = LoomRules(document: screen.runtime.document, environment: screen.runtime.environment, libraries: .standard, trust: .app)
         func ruled(_ font: Value) -> String? { rule.run("measure", [font], reading: "width")?.text }
         func wear(_ points: CGFloat) {
             var theme = screen.theme, fonts = theme.fonts
@@ -196,7 +196,7 @@ final class TextQueriesTests: ScreenTestCase {
         theme.nativeFonts = ["own": .systemFont(ofSize: 24, weight: .bold), "address": .monospacedSystemFont(ofSize: 17, weight: .regular)]
         func size(_ font: Value) -> Value? {
             let environment = LoomUIContext(theme: theme, localize: { $0 }).makeEnvironment()
-            return LoomRule(document: document, environment: environment, libraries: .standard, trust: .app).run("measure", [font], reading: "size")
+            return LoomRules(document: document, environment: environment, libraries: .standard, trust: .app).run("measure", [font], reading: "size")
         }
         let exact = size(["size": 24, "weight": "bold"])
         XCTAssertNotEqual(exact, size(["size": 13]))
@@ -222,7 +222,7 @@ final class TextQueriesTests: ScreenTestCase {
 
     private func measurements(_ document: Document, _ theme: LoomTheme) throws -> (Screen, ([String: Value]) -> [Value?]) {
         let environments: [LoomEnvironment] = [LoomUIContext(theme: theme, localize: { $0 }).makeEnvironment(), Planner(theme)]
-        let rules = environments.map { LoomRule(document: document, environment: $0, libraries: .standard, trust: .app) }
+        let rules = environments.map { LoomRules(document: document, environment: $0, libraries: .standard, trust: .app) }
         let screen = try Screen(document: document, title: "", size: CGSize(width: 10, height: 10), state: [:], palette: Palette(theme))
         func sizes(_ font: [String: Value]) -> [Value?] {
             screen.runtime.handle("measure", [.record(LoomRecord(font))])
@@ -307,7 +307,7 @@ final class TextQueriesTests: ScreenTestCase {
         var theme = LoomTheme(colors: [:], isDark: false)
         theme.fontFamily = LoomFontFamily(id: "two", font: { size, weight, _ in .systemFont(ofSize: size, weight: weight >= .semibold ? .bold : .regular) })
         let document = try titleDocument()
-        let rule = LoomRule(document: document, environment: LoomUIContext(theme: theme, localize: { $0 }).makeEnvironment(), libraries: .standard, trust: .app)
+        let rule = LoomRules(document: document, environment: LoomUIContext(theme: theme, localize: { $0 }).makeEnvironment(), libraries: .standard, trust: .app)
         func size(_ font: Value) -> Value? { rule.run("measure", [font], reading: "size") }
         for (style, points) in [("body", 13), ("title", 20)] {
             for weight in ["regular", "bold"] {
@@ -334,7 +334,7 @@ final class TextQueriesTests: ScreenTestCase {
     func testAPageWithoutAThemeOfItsOwnHasTheDefaultFonts() throws {
         let document = try titleDocument()
         for environment: LoomEnvironment? in [nil, try Environment(nil)] {
-            let page = LoomRule(document: document, environment: environment, libraries: .standard, trust: .app)
+            let page = LoomRules(document: document, environment: environment, libraries: .standard, trust: .app)
             func size(_ font: Value) -> Value? { page.run("measure", [font], reading: "size") }
             for (style, (points, weight)) in LoomThemeFonts.styles {
                 XCTAssertGreaterThan(size(["style": .string(style)])?.asList?.first?.asDouble ?? 0, 0, style)

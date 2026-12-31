@@ -1,12 +1,12 @@
 import Foundation
 
 public final class LoomLayoutPlan {
-    private let rule: LoomRule
+    private let rule: LoomRules
     private let reusesResults: Bool
     private var recent: [String: (arguments: [Value], result: LoomRecord)] = [:]
 
     public init(document: Document, tokens: Value = .null, reusesResults: Bool = false) {
-        rule = LoomRule(document: document, initialState: ["tokens": tokens], trust: .app)
+        rule = LoomRules(document: document, initialState: ["tokens": tokens], trust: .app)
         self.reusesResults = reusesResults && document.slot(named: "plan") != nil
     }
 

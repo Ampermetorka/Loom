@@ -122,7 +122,7 @@ public final class Environment: LoomEnvironment {
     static let answersClusters: Void = {
         #if os(Linux) || os(Windows)
         LoomStandardLibrary.environmentQueries["text.clusters"] = { args, environment in
-            clusters.flatMap { LoomRule(document: $0, environment: environment, libraries: .standard, trust: .app).run("find", args, reading: "found") } ?? .null
+            clusters.flatMap { LoomRules(document: $0, environment: environment, libraries: .standard, trust: .app).run("find", args, reading: "found") } ?? .null
         }
         #endif
     }()

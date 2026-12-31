@@ -15,7 +15,7 @@ final class RuleWordingTests: XCTestCase {
         on many(n) { output = l10nPlural("item", n) }
         Spacer()
         """)
-        let rules = LoomRule(document: document, environment: Wording(), trust: .app)
+        let rules = LoomRules(document: document, environment: Wording(), trust: .app)
         XCTAssertEqual(rules.run("one", [.int(87)], reading: "output"), .string("votes 87"))
         XCTAssertEqual(rules.run("many", [.int(87)], reading: "output"), .string("item_other 87"))
         XCTAssertEqual(rules.run("many", [.int(3)], reading: "output"), .string("3 items"))
