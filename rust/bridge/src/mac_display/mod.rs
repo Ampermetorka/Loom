@@ -3782,7 +3782,11 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         labels.native_rolls = Some(Vec::new());
         state.pictures.glyph_mask = state.files.enabled.then_some(scene_letters::mask);
         state.pictures.pipelines = Some(scenes::pipelines(sink, ctx));
+        let session = s.session;
         let frame = state.collect_frame(s, scale, &mut command, Some(labels));
+        if next_frame == 0 && labels.direct && (!state.pictures.lists().is_empty() || !state.pictures.images().is_empty()) && session.scene_moving() {
+            next_frame = 4;
+        }
         state.pictures.pipelines = None;
         if frame.is_none() { labels.native_rolls = None; }
         if labels.native_rolls.as_ref().is_some_and(Vec::is_empty) { state.counters.retire_rolls(); }

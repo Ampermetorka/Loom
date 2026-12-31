@@ -494,13 +494,12 @@ pub(super) enum MacPageException {
     PinnedHeader,
     HostedContainer,
     ShaderSource,
-    Simulation,
     AudioPlayback,
 }
 
 pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_WORDS]) -> Option<MacPageException> {
     use MacPageException::*;
-    use loom_compiler::PropKey::{AlongPath, Audio, ContentType, Game, OnFlight, Physics,
+    use loom_compiler::PropKey::{AlongPath, Audio, ContentType, OnFlight,
         Rich, RowPin, SecretField, SecretFormat, SecretText, Secure, Shader, SnapshotSource, Sound};
     use loom_runtime::layout::tree::Kind;
     let has = |kind: Kind| usage[kind as usize / 32] & (1 << (kind as usize % 32)) != 0;
@@ -536,7 +535,6 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
     }
     if uses(RowPin) { return Some(PinnedHeader); }
     if uses(Shader) { return Some(ShaderSource); }
-    if has(Kind::Scene3D) || uses(Physics) || uses(Game) { return Some(Simulation); }
     if uses(Sound) || uses(Audio) { return Some(AudioPlayback); }
     None
 }

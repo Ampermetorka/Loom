@@ -1059,7 +1059,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private func open() -> Bool {
         page = nil; view.pendingChildViews = .init(); mediaStale = true
-        display.sceneModel = LoomPlugins.sceneModel?(view)
+        display.sceneModel = view.sceneModel
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.appliedTheme
         spokenItems.removeAll(); spokenRowName = ""

@@ -72,6 +72,10 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         session.delegate = self
         renderer.hostView = self
         display.glassPress = LoomPageLayers.pressPane
+        if document.uses(.scene3d) {
+            display.sceneModel = LoomPlugins.sceneModel
+            display.sceneChanged = { [weak self] in self?.resourcesChanged() }
+        }
         session.onPageRetired = { [weak self, weak page] in
             self?.display.frameView = nil
             self?.dropReveal()
@@ -559,6 +563,34 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
         return (.list([handle.id, field, lease].map { .int(Int(truncatingIfNeeded: $0)) }), reply)
     }
 
+    private func sceneKey(_ event: NSEvent) -> Bool {
+        guard session.document.uses(.physics, .scene3d), let handle = session.handle else { return false }
+        let name = LoomApp.Value.string(LoomPlugins.keyName(event))
+        let modifiers = Int(event.eventModifiers.rawValue >> 17 & 15) | (event.isARepeat ? 32 : 0)
+        guard var reply = handle.observe([.string("gameKey"), name, .int(modifiers)]), let taken = reply.byte() else { return false }
+        if taken == 1 { session.dirty = true; needsLayout = true }
+        if reply.byte() == 1, session.handle("key", [name, .bool(true)], directInput: true) { return true }
+        return taken == 1
+    }
+
+    private func releaseKeys(_ event: NSEvent?) -> Bool {
+        guard session.document.uses(.physics, .scene3d),
+              var reply = session.handle?.observe([.string("gameKey"), event.map { .string(LoomPlugins.keyName($0)) } ?? .null]) else { return false }
+        let taken = reply.byte() == 1
+        while let event = reply.text(), let args = reply.values() { session.handle(event, args) }
+        return taken
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if !releaseKeys(event) { super.keyUp(with: event) }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        _ = releaseKeys(nil)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
         if let edit = editing {
             if !hasMarkedText() {
@@ -566,6 +598,8 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
                 if send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) { return }
             }
             interpretKeyEvents([event])
+        } else if sceneKey(event) {
+            return
         } else if event.keyCode == 48 {
             send([.int(5), .bool(!event.modifierFlags.contains(.shift))])
         } else if let name = LoomView.shortcutKeyName(event), send([.int(4), .string(name), .bool(event.isARepeat)]) {

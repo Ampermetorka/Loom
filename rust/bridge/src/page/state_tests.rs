@@ -14,6 +14,26 @@ on more() { rows.append(["id": 7, "text": "made here"]) }
 "#;
 
 #[test]
+fn the_first_direct_scene_starts_its_clock_and_delivers_ticks() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let page = PointerPage::at_size(r#"
+        state ticks = 0
+        on tick(dt) { ticks = ticks + 1 }
+        Scene3D(ticks: true, shadows: false) { Mesh(.box) }.frame(width: 100, height: 60)
+    "#, 0, [100, 60], 1., 1 << 25);
+    motion_tests::hosted(page.0);
+    let display = open_with_controls(true).id;
+    for time in [0., 1.01, 1.03, 1.05] {
+        let result = crate::border::loom_ca_present(display, page.0, 1., 0, Some(accept), time);
+        assert_eq!(result & 4, 4, "time {time} status {result}");
+    }
+    crate::with_page_snapshot(page.0, |s| {
+        assert!(s.session.values().integer(s.session.state()[0]).unwrap() > 0);
+    }).unwrap();
+    assert!(crate::free(display));
+}
+
+#[test]
 fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
     use crate::mac_display::{open_with_controls, slide_tests::accept};
     let document = motion_tests::test_document(r##"
