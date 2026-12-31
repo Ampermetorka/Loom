@@ -591,7 +591,7 @@ fn advance<'a>(
 
 struct Walk<'a> {
     op: EachOp,
-    items: Vec<Value>,
+    items: Rc<Vec<Value>>,
     next: usize,
     body: &'a Expr,
     frame: usize,
@@ -616,10 +616,10 @@ impl<'a> Walk<'a> {
         locals: Locals,
         stack: &mut Vec<Value>,
     ) -> Walk<'a> {
-        let items: Vec<Value> = match source {
-            Value::List(values) => values.as_ref().clone(),
-            Value::Record(r) => r.iter().map(|(k, v)| entry(k, v)).collect(),
-            _ => Vec::new(),
+        let items = match source {
+            Value::List(values) => Rc::clone(values),
+            Value::Record(r) => Rc::new(r.iter().map(|(k, v)| entry(k, v)).collect()),
+            _ => Rc::default(),
         };
         let frame = stack.len();
         let kept = base.min(locals.count());
@@ -1004,6 +1004,20 @@ pub fn joined(a: &str, b: &str) -> Value {
 mod tests {
     use super::*;
     use crate::{Builtin, Instr};
+
+    #[test]
+    fn map_walk_shares_the_source_list() {
+        let source = Value::list(vec![Value::Int(7), Value::Int(11)]);
+        let Value::List(items) = &source else { unreachable!() };
+        let body = Expr::new(vec![Instr::Local(0)]);
+        let mut stack = Vec::new();
+        let mut walk = Walk::new(EachOp::Map, &source, Value::Null, &body, 0, Locals::Entry(&[]), &mut stack);
+        assert_eq!(walk.items.as_ptr(), items.as_ptr());
+        walk.advance(&mut stack);
+        assert_eq!(stack[walk.x], Value::Int(7));
+        walk.advance(&mut stack);
+        assert_eq!(stack[walk.x], Value::Int(11));
+    }
 
     fn run_code(code: Vec<Instr>) -> (Value, i64) {
         let mut work = 0;
