@@ -1039,7 +1039,6 @@ final class HostTextTests: HostTextTestCase {
         let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
         let frame = CGRect(x: 0, y: 0, width: 300, height: 300)
         for (presented, states) in [(true, [false, true, false]), (true, [true]), (false, [false, true, false]), (false, [true])] {
-            let spoiler = presented ? "" : "Rect().frame(width: 40, height: 40).particles(style: \"spoiler\", stationary: true, revealed: false)"
             let view = LoomView(document: try LoomCompiler.compile("""
             state locked = false
             state name = ""
@@ -1048,10 +1047,10 @@ final class HostTextTests: HostTextTestCase {
                 if locked { Text("").secretText("s") } else { Text(spans: [["text": "Open", "host": "chat/shown"]]) }
                 Text("Public words").secretText(locked ? "s" : "")
                 TextField("Extra", text: $name)
-                \(spoiler)
             }
             """), context: context, initialState: ["locked": .bool(states[0])], frame: frame, trust: .app)
-            if !presented { view.effectBudget = .plugin }
+            defer { LoomRustPage.isOn = true }
+            if !presented { LoomRustPage.isOn = false; view.redrawAll() }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.setSecretText(secret, for: "s")
