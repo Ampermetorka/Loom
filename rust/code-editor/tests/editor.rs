@@ -225,6 +225,20 @@ fn a_click_places_the_caret_and_a_drag_extends_by_words() {
 }
 
 #[test]
+fn shift_arrow_moves_the_dragged_end_of_a_word_selection() {
+    let mut page = Page::new("one two three", 0, "loom");
+    page.pointer("click", 5., 2);
+    page.pointer("drag", 1., 2);
+    assert_eq!(page.selection(), [0, 7]);
+    page.press("right", &["shift"]);
+    assert_eq!(page.selection(), [1, 7]);
+    page.pointer("click", 5., 2);
+    page.pointer("drag", 9., 2);
+    page.press("left", &["shift"]);
+    assert_eq!(page.selection(), [4, 12]);
+}
+
+#[test]
 fn a_completion_is_asked_shown_moved_and_chosen_once() {
     let mut page = Page::new("VSta", 4, "loom");
     page.insert("c");

@@ -425,8 +425,8 @@ impl CodeEditor {
                 } else {
                     let clicks = value("clicks").map_or(1, |clicks| place(Some(clicks)));
                     let unit = self.buffer.unit(clicks, offset);
-                    self.drag = (clicks > 1).then_some((unit, clicks));
                     self.buffer.select(unit);
+                    self.drag = (clicks > 1).then_some((self.buffer.selection(), clicks));
                 }
                 self.moved(None, page);
             }
@@ -435,8 +435,12 @@ impl CodeEditor {
                 match self.drag {
                     Some((start, clicks)) => {
                         let unit = self.buffer.unit(clicks, offset);
-                        let location = start.location.min(unit.location);
-                        self.buffer.select(NsRange::new(location, start.max().max(unit.max()) - location));
+                        if unit.location < start.location {
+                            self.buffer.move_head(start.max(), false);
+                            self.buffer.move_head(unit.location, true);
+                        } else {
+                            self.buffer.select(NsRange::new(start.location, start.max().max(unit.max()) - start.location));
+                        }
                     }
                     None => self.buffer.move_head(offset, true),
                 }
