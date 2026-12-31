@@ -2165,12 +2165,12 @@ impl PageLayout {
         Ok(())
     }
 
-    fn matches(&self, instances: &[Instance]) -> bool {
+    fn matches(&self, instances: &[Instance], check_rows: bool) -> bool {
         self.elements.len() == instances.len()
             && self.elements.iter().zip(instances).all(|(&e, i)| {
                 let index = i.row_index.unwrap_or(u32::MAX);
                 self.bound[e as usize].identity == i.identity
-                    && (index == u32::MAX || self.layout.tree.n(e).row == index)
+                    && (!check_rows || index == u32::MAX || self.layout.tree.n(e).row == index)
             })
     }
 
@@ -2233,7 +2233,7 @@ impl PageLayout {
             let known = self.dirty.moved.drain(..).filter_map(|id| by_identity.get(&id));
             self.dirty.elements.extend(known);
         }
-        let same = !self.relearned && news.is_none() && (!moved || self.matches(instances));
+        let same = !self.relearned && news.is_none() && (!moved || self.matches(instances, true));
         if moved && news.is_none() && instances.iter().any(|i| Kind::from_code(i.kind).is_none()) {
             return Err(Error::Unsupported("element kind"));
         }
@@ -2527,7 +2527,7 @@ impl PageLayout {
             return;
         }
         self.ensure_by_identity();
-        if self.relearned && self.matches(instances) {
+        if self.relearned && self.matches(instances, false) {
             return;
         }
         let fresh = u32::MAX;
@@ -3957,6 +3957,12 @@ mod tests {
         assert!(page.removed.is_empty());
 
         let mut changed = session.instances().to_vec();
+        let row = changed.iter_mut().find_map(|i| i.row_index.as_mut()).unwrap();
+        *row += 1;
+        assert!(!page.matches(&changed, true));
+        page.adopt(&changed, &[]);
+        assert_eq!(page.elements.as_ptr(), order);
+
         changed.swap(0, 1);
         page.adopt(&changed, &[]);
         for (index, instance) in changed.iter().enumerate() {
