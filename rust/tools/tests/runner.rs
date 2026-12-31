@@ -2714,7 +2714,13 @@ fn desktop_headless_commands_reject_unrelated_options() {
     assert!(budget::command(&args("--width", "320"), fonts).is_err());
     assert!(drive::record(&args("--validate", "true"), fonts).is_err());
     assert!(drive::record(&args("--step", "bad"), fonts).is_err());
-    assert!(contracts::command(&args("--scenario", "dark"), loom_tools::runner::Fonts::Fixed).is_err());
+    assert!(
+        contracts::command(
+            &args("--scenario", "dark"),
+            loom_tools::runner::Fonts::Fixed
+        )
+        .is_err()
+    );
 }
 
 #[test]
