@@ -383,6 +383,14 @@ fn test_command_arguments_are_checked_before_playback() {
     type("input")
     expectEvent("sent", times: 1)
     scroll(20, to: 35)
+    set()
+    tap("send", x: 1)
+    menu("send", y: 1)
+    type("input", false)
+    move("row", to: 0.5)
+    handle("send", args: 1)
+    expectCall(42)
+    focus(state("target"), 2)
     fixture()
     typo()
 }"#;
@@ -397,7 +405,7 @@ fn test_command_arguments_are_checked_before_playback() {
     c.open(&uri, bad);
     let editor = c.issues();
     let errors = &editor[&uri];
-    assert_eq!(issues.len(), 7);
+    assert_eq!(issues.len(), 15);
     assert_eq!(errors.len(), issues.len());
     for (i, (issue, error)) in issues.iter().zip(errors).enumerate() {
         assert_eq!(issue.integer("line"), Some(i as i64 + 2));
@@ -407,16 +415,23 @@ fn test_command_arguments_are_checked_before_playback() {
     let good = r#"test "send" {
     fixture("default")
     set(count: 2)
-    tap("send", x: 1)
+    tap("send", x: 1, y: 2)
     type("input", "hi")
+    focus(state("target"))
     expectEvent("sent", args: [], count: 1)
     scroll(20, id: "list")
     scroll(id: "list", to: 35)
     move("row", to: 2)
+    expect(false)
     expect(state("count") == 3)
 }"#;
     c.change(&uri, &format!(r#"{{"text":{}}}"#, quote(good)));
     assert!(c.issues()[&uri].is_empty());
+    c.change(&uri, r#"{"text":"test \"setup\" { scenario(3) }"}"#);
+    assert_eq!(
+        c.issues()[&uri][0].string("message"),
+        Some("scenario argument 1 must be a string")
+    );
 }
 
 #[test]
