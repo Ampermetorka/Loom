@@ -98,6 +98,15 @@ fn two_hyphens_become_a_dash() {
 }
 
 #[test]
+fn line_breaks_protect_leading_hyphens_and_reset_quote_nesting() {
+    for line_break in ['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
+        let text = format!("«Да{line_break}-- \"Нет\" -- да");
+        let wanted = format!("«Да{line_break}-- «Нет» — да");
+        assert_eq!(applied(&text, "ru", true, true), wanted, "{line_break:?}");
+    }
+}
+
+#[test]
 fn both_kinds_are_found_in_one_pass_quotes_first() {
     let letters = units("\"a\" -- \"b\"");
     let found = changed(&letters, "en", true, true);

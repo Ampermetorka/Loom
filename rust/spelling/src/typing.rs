@@ -93,7 +93,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
 }
 
 fn is_newline(letter: u16) -> bool {
-    matches!(letter, 0x0A | 0x0D | 0x2028 | 0x2029)
+    matches!(letter, 0x0A..=0x0D | 0x85 | 0x2028 | 0x2029)
 }
 
 fn is_space(letter: u16) -> bool {
