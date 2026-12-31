@@ -283,13 +283,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return false
     }
 
-    func followCursor(_ p: CGPoint, scrolling: Bool = false) {
+    func followCursor(_ p: CGPoint, scrolling: Bool = false, pressing: Bool = false) {
         guard !swipePress, !isUnderMenu, hearsPointer, let page = hostedPage, let id = page.handle else { return }
         if scrolling { pointer = p }
         if !page.wheelFrames, heldCursor != nil, runtime.hasPendingChanges { wakeHostedPage() }
-        if let rustLook, rustLook == (id, p, runtime.changeCount, page.scrollGeneration, heldCursor), shownCursor != nil, !page.isMoving || page.scrolling || page.wheelFrames { return }
+        if !pressing, let rustLook, rustLook == (id, p, runtime.changeCount, page.scrollGeneration, heldCursor), shownCursor != nil, !page.isMoving || page.scrolling || page.wheelFrames { return }
         guard var look = page.observe([.string("pointer"), .double(p.x), .double(p.y), .bool(LoomView.buttonPointer)]),
-              let flags = look.byte(), let kind = look.integer(4), let color = look.integer(8), let content = look.integer(8),
+              let flags = look.byte(), let kind = look.integer(4) else { return }
+        let cursor = kind == UInt32.max ? nil : UInt32(kind)
+        let resolved: UInt32?? = heldCursor ?? .some(flags & 2 == 0 ? pointerCursor?(p).map(CursorName.kind) ?? cursor : cursor)
+        if pressing { heldCursor = resolved; return }
+        guard let color = look.integer(8), let content = look.integer(8),
               let tip = look.integer(8), let text = look.text(), look.isAtEnd else { return }
         if page.wheelFrames || runtime.hoverHandlers && (flags & 4 != 0 || !page.scrolls.isEmpty), !painter.bar.isFrozen, parent?.pressedChild == nil, heldCursor == nil {
             if scrolling, flags & 1 != 0 { hostedPointer([[.int(2), .double(p.x), .double(p.y), .null, .bool(true)]], at: p, modifiers: scrollModifiers) }
@@ -298,8 +302,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             else { tooltips.aim(at: showsTooltip ? hostTooltip(p) : nil, p) }
         }
         rustLook = (id, p, runtime.changeCount, page.scrollGeneration, heldCursor)
-        let cursor = kind == UInt32.max ? nil : UInt32(kind)
-        shownCursor = heldCursor ?? .some(flags & 2 == 0 ? pointerCursor?(p).map(CursorName.kind) ?? cursor : cursor)
+        shownCursor = resolved
         RenderWindows.current.show(cursor: pointerCursorKind)
     }
 
@@ -1106,30 +1109,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func open(link: String) { if let opened { opened(link) } else { RenderWindows.current.open(link: link) } }
 
-    private func cursor(at p: CGPoint) -> UInt32? {
-        if painter.menu != nil { return 0 }
-        if let heldCursor { return heldCursor }
-        if painter.bar.shown != nil { return 0 }
-        var firstText: (Element, CGPoint)?
-        var firstTextOrInteractive: (Element, CGPoint)?
-        let field = uncoveredHit(p) { e, local in
-            if Field.takes(e), Field.opens(e), e.kind != .codeField { return true }
-            if firstText == nil, takesText(e) { firstText = (e, local) }
-            if firstTextOrInteractive == nil, takesText(e) || Self.interactive(e) { firstTextOrInteractive = (e, local) }
-            return false
-        }
-        if let (e, local) = field { return isBusy(e) || clears(e, at: local) || token(e, at: local) != nil ? 0 : 2 }
-        let isConcealed = firstTextOrInteractive.map { e, local in
-            !isBusy(e) && e.kind == .text && type.marks(e, at: local).contains { $0.spoiler && $0.shown == 0 }
-        } == true
-        if let pointerCursor, !isConcealed { return (LoomPointerShape.textAction(textActionHit(at: p)?.cursor) ?? pointerCursor(p)).map(CursorName.kind) }
-        let text = firstText.flatMap { isBusy($0.0) ? nil : $0 }
-        if let shape = LoomPointerShape.overText(isConcealed: isConcealed, action: textActionHit(at: p)?.cursor, isLink: text.map { link($0, at: $1) != nil } == true,
-                                                 isSelectable: text.map { $0.style.selectable && type.selectable($0).covers($1) } == true) { return CursorName.kind(shape) }
-        var reply = hostedPage?.observe([.string("cursor"), .double(p.x), .double(p.y), .bool(LoomView.buttonPointer), .bool(false), .null, .bool(false), .bool(false), .bool(false)])
-        return reply?.text().flatMap { $0.isEmpty ? nil : CursorName.kind($0) }
-    }
-
     private func finishPointer(at time: Double, places: (Int, Int, Int?, Bool), drawsAgainSoon: Bool) {
         if places != drawnPlaces || places.3 {
             if places.3 || drawnPlaces.2 != nil || (places.0, places.1) != (drawnPlaces.0, drawnPlaces.1) { frameRoot?.stirred = true }
@@ -1159,7 +1138,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if pinches.values.contains(where: { route in route.child.map { child in !nested.values.contains { $0 === child } } == true }) { cancelPinch() }
         if let p = hoveredChild == nil ? pointer ?? tooltips.pointer : childPointer {
             if cursorChecks.isDue(at: p, time: time, drawsAgainSoon: drawsAgainSoon) {
-                if let pointer, !drawsRustPage { shownCursor = .some(cursor(at: pointer)) }
                 if stirred, pressedChild == nil, restsUnderPointer, !top.showsMenu, !isUnderMenu, !usesWheelFrames { lookAgain(at: p) }
             }
         }
@@ -1169,8 +1147,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var pointerLook: PointerLook { PointerLook(painter, at: pointer, tooltip: tooltips.current(in: runtime.root)) }
 
     var pointerChangesPicture: Bool {
-        guard pointerLook == drawnPointer, (clock.next ?? .infinity) >= (drawnDue ?? .infinity) else { return true }
-        return !drawsRustPage && pointer.map { shownCursor != .some(cursor(at: $0)) } == true
+        pointerLook != drawnPointer || (clock.next ?? .infinity) < (drawnDue ?? .infinity)
     }
 
     private func hostedHover(_ p: CGPoint, content: Bool, modifiers: UInt32) {
@@ -1582,8 +1559,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button != 0, isLiftingRow || painter.bar.isPressed || rustHoldsTab { return }
         cancelGlass()
         if button == 0 {
-            heldCursor = nil
-            heldCursor = pointer == p && shownCursor != nil ? shownCursor : .some(cursor(at: p))
+            heldCursor = pointer == p ? shownCursor : nil
+            if heldCursor == nil {
+                if painter.bar.shown != nil { heldCursor = .some(0) }
+                else { followCursor(p, pressing: true) }
+            }
         }
         pressedAt = p
         menuPoint = p

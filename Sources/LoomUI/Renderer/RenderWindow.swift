@@ -73,7 +73,7 @@ public extension LoomRenderWindow {
     func signal() { loom_host_signal() }
     func setFullScreen(_ wanted: Bool?) { perform { loom_host_full_screen(wanted.map { $0 ? 1 : 0 } ?? 2) } }
     func show(cursor: UInt32) { loom_cursor(cursor) }
-    func hold(cursor: UInt32?) { if let cursor { loom_cursor_hold(cursor) } else { loom_cursor_release() } }
+    func hold(cursor: UInt32?) { loom_cursor_hold(cursor ?? .max) }
     func offerSelection(_ text: String) { loom_host_select(text) }
     func pasteSelection() { loom_host_paste_selection() }
     func copy(_ text: String) { loom_host_copy(text) }

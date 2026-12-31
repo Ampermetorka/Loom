@@ -136,7 +136,6 @@ typedef struct { uint8_t *_Nonnull data; size_t length; } LoomMaskBuffer;
 typedef struct { double *_Nonnull data; size_t length; } LoomSeconds;
 void loom_cursor(uint32_t kind);
 void loom_cursor_hold(uint32_t kind);
-void loom_cursor_release(void);
 void loom_cursor_set(uint32_t kind);
 void loom_cursor_push(uint32_t kind);
 void loom_cursor_pop(void);
