@@ -2352,8 +2352,19 @@ impl PageLayout {
         self.bound.get(element as usize).is_some_and(|b| b.dynamic_layer)
     }
 
-    pub(super) fn reserve_dirty(&mut self, additional: usize) {
+    pub(super) fn reserve_instances(&mut self, additional: usize) {
         self.dirty.elements.reserve(additional);
+        let tree = &mut self.layout.tree;
+        let new = additional.saturating_sub(tree.free_count());
+        if new == 0 {
+            return;
+        }
+        let len = tree.nodes.len();
+        let room = (len + new).next_power_of_two() - len;
+        tree.nodes.reserve(room);
+        let slots = if len == 0 { new } else { room };
+        self.bound.reserve_exact(slots);
+        self.paints.reserve_exact(slots);
     }
 
     pub(super) fn mark_dirty_instances(&mut self, indices: &[u32]) {
@@ -2517,9 +2528,7 @@ impl PageLayout {
         self.removed.clear();
         if self.elements.is_empty() {
             self.elements.reserve(instances.len());
-            self.bound.reserve(instances.len());
-            self.paints.reserve(instances.len());
-            self.dirty.elements.reserve(instances.len());
+            self.reserve_instances(instances.len());
             for (index, instance) in instances.iter().enumerate() {
                 let e = self.create_at(instance, index as u32);
                 self.elements.push(e);
@@ -3728,6 +3737,45 @@ mod tests {
     use crate::document::decode;
     use crate::model::Trust;
     use crate::session::Event;
+
+    #[test]
+    fn a_batch_of_entering_rows_only_needs_room_for_nodes_it_cannot_recycle() {
+        let mut page = PageLayout::default();
+        let add = |page: &mut PageLayout, index: u32| {
+            let instance = Instance {
+                identity: InstanceId(index as u64),
+                node: crate::model::NodeId(0),
+                kind: Kind::Group as u8,
+                parent: None,
+                row_key: None,
+                row_index: None,
+                properties: Default::default(),
+                locals: Default::default(),
+            };
+            page.create_at(&instance, index)
+        };
+        let capacities = |page: &PageLayout| {
+            [page.layout.tree.nodes.capacity(), page.bound.capacity(), page.paints.capacity()]
+        };
+        page.reserve_instances(64);
+        let initial = capacities(&page);
+        let nodes: Vec<_> = (0..64).map(|i| add(&mut page, i)).collect();
+        assert_eq!(capacities(&page), initial);
+        page.layout.tree.remove_batch(&nodes[..48]);
+        page.layout.tree.recycle();
+        page.dirty.elements.clear();
+        page.reserve_instances(48);
+        assert_eq!(capacities(&page), initial);
+        page.reserve_instances(97);
+        let reserved = capacities(&page);
+        assert!(reserved.iter().all(|&n| (113..=128).contains(&n)));
+        for i in 64..161 {
+            add(&mut page, i);
+        }
+        assert_eq!(capacities(&page), reserved);
+        assert_eq!(page.layout.tree.live_count(), 113);
+        assert_eq!(page.dirty.elements.len(), 97);
+    }
 
     #[test]
     fn a_local_batch_reads_only_the_changed_hints() {
