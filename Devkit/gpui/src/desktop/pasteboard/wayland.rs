@@ -1006,14 +1006,15 @@ mod tests {
         assert!(matches!(obs_rx.recv_timeout(wait).unwrap(), Observed::Bound { name: 13, .. }));
         let Observed::CreatedDevice { device: next, .. } = obs_rx.recv_timeout(wait).unwrap() else { panic!("missing replacement") };
         cmd_tx.send(WireCmd::Finished { device }).unwrap();
-        cmd_tx.send(WireCmd::SelectionOffer { device: next, offer: DEVICE_OFFER + 4, mime: "text/html" }).unwrap();
+        let reused = DEVICE_OFFER + 1;
+        cmd_tx.send(WireCmd::SelectionOffer { device: next, offer: reused, mime: "text/html" }).unwrap();
         assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(DEVICE_OFFER));
         assert_eq!(clipboard.formats(), ["text/html"]);
         wait_for_count(published, 8);
 
         assert!(clipboard.offer(vec![("text/plain".into(), payload)]));
         let Observed::CreatedSource { source, .. } = obs_rx.recv_timeout(wait).unwrap() else { panic!("missing clipboard source") };
-        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(DEVICE_OFFER + 4));
+        assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(reused));
         assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::SetSelection { device: next, source });
         cmd_tx.send(WireCmd::Finished { device: next }).unwrap();
         assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(next));
