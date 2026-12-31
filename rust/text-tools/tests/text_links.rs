@@ -38,6 +38,21 @@ fn ton_domains_start_and_end_at_the_edge_of_a_word() {
 }
 
 #[test]
+fn domain_candidates_and_tags_keep_their_utf16_positions_after_skipped_text() {
+    let text = "🚀 Привет. a.b.c.tonx next.TON.ton 🐝 t.ton! @alice #тест /go";
+    for (kinds, extra) in [
+        (NONE, &[][..]),
+        (LinkKinds { mentions: true, ..NONE }, &["@alice"]),
+        (LinkKinds { hashtags: true, ..NONE }, &["#тест"]),
+        (LinkKinds { commands: true, ..NONE }, &["/go"]),
+        (TAGS, &["@alice", "#тест", "/go"]),
+    ] {
+        let expected = [&["next.TON.ton", "t.ton"][..], extra].concat();
+        assert_eq!(cut(text, &text_links(text, Some(Vec::new()), kinds)), expected);
+    }
+}
+
+#[test]
 fn a_ton_connect_link_keeps_the_domains_in_its_query() {
     let links =
         ["before.ton", "tc://?domain=Alice.ton&endpoint=localhost:8080", "tG://?domain=Bob.ToN&v=2", "after.ton"];
