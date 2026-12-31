@@ -577,6 +577,6 @@ impl CodeBuffer {
                 at -= 1;
             }
         }
-        at
+        self.boundary(at, forward)
     }
 }

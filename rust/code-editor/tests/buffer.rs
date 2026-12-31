@@ -151,6 +151,15 @@ fn every_edit_is_undone_and_redone_exactly() {
 }
 
 #[test]
+fn word_right_can_cross_an_accented_last_letter() {
+    let mut code = loom("cafe\u{301} x", 3);
+    code.move_caret(Move::WordRight, true);
+    assert_eq!(code.selected_text(), "e\u{301}");
+    code.move_caret(Move::WordRight, false);
+    assert_eq!(code.head(), code.length());
+}
+
+#[test]
 fn a_word_is_deleted_with_the_marks_of_its_last_letter() {
     let mut code = loom("cafe\u{301} x", 0);
     code.delete(Move::WordRight);
