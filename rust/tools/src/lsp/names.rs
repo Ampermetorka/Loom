@@ -89,8 +89,49 @@ pub struct Names {
     pub references: Vec<Reference>,
     pub(super) labels: Vec<(usize, Reference)>,
     pub(super) parameters: HashMap<usize, usize>,
-    indices: HashMap<String, Vec<usize>>,
+    indices: HashMap<String, Bindings>,
     excluded_moves: HashMap<usize, Range<usize>>,
+}
+#[derive(Default)]
+struct Bindings {
+    globals: Vec<usize>,
+    // Declaration index and the furthest end seen so far among scoped names.
+    scoped: Vec<(usize, usize)>,
+}
+impl Bindings {
+    fn push(&mut self, i: usize, d: &Declaration) {
+        if d.depth == 0 {
+            self.globals.push(i);
+        } else {
+            // A declaration can precede its scope, and outer scopes can outlive inner ones.
+            let end = d.range.end.max(d.scope.end);
+            let previous = self.scoped.last().map_or(0, |&(_, end)| end);
+            self.scoped.push((i, end.max(previous)));
+        }
+    }
+
+    fn candidates(
+        &self,
+        declarations: &[Declaration],
+        offset: usize,
+    ) -> impl Iterator<Item = usize> {
+        let to = self
+            .scoped
+            .partition_point(|&(i, _)| declarations[i].range.start <= offset);
+        let from = self.scoped[..to].partition_point(|&(_, end)| end <= offset);
+        self.ordered(&self.scoped[from..to])
+    }
+
+    // Globals can be referenced before their declaration. Keep source order for ties.
+    fn ordered<'a>(&'a self, scoped: &'a [(usize, usize)]) -> impl Iterator<Item = usize> + 'a {
+        let mut globals = self.globals.iter().copied().peekable();
+        let mut locals = scoped.iter().map(|&(i, _)| i).peekable();
+        std::iter::from_fn(move || match (globals.peek(), locals.peek()) {
+            (Some(g), Some(l)) if l < g => locals.next(),
+            (Some(_), _) => globals.next(),
+            _ => locals.next(),
+        })
+    }
 }
 struct Piece {
     kind: TokenKind,
@@ -889,7 +930,7 @@ impl Scan {
                 .indices
                 .entry(canonical(&d.name).into_owned())
                 .or_default()
-                .push(i)
+                .push(i, d)
         }
         self.names
     }
@@ -920,12 +961,12 @@ impl Names {
         self.references.get(at).filter(|r| r.range.start == start)
     }
     pub(super) fn parameter(&self, owner: &Declaration, name: &str) -> Option<&Declaration> {
-        let indices = self.indices.get(canonical(name).as_ref())?;
-        let at =
-            indices.partition_point(|&i| self.declarations[i].range.start <= owner.range.start);
+        let indices = &self.indices.get(canonical(name).as_ref())?.scoped;
+        let at = indices
+            .partition_point(|&(i, _)| self.declarations[i].range.start <= owner.range.start);
         indices[at..]
             .iter()
-            .map(|&i| &self.declarations[i])
+            .map(|&(i, _)| &self.declarations[i])
             .find(|d| self.parameters.get(&d.range.start) == Some(&owner.range.start))
     }
     pub(super) fn references_in_scope(&self, binding: &Declaration) -> &[Reference] {
@@ -941,8 +982,8 @@ impl Names {
         self.indices
             .get(canonical(name).as_ref())
             .into_iter()
-            .flatten()
-            .map(|&i| &self.declarations[i])
+            .flat_map(|b| b.ordered(&b.scoped))
+            .map(|i| &self.declarations[i])
     }
     pub fn exported(&self, name: &str) -> Option<&Declaration> {
         self.named(name)
@@ -1000,8 +1041,8 @@ impl Names {
         for d in self
             .indices
             .get(canonical(&r.name).as_ref())?
-            .iter()
-            .map(|&i| &self.declarations[i])
+            .candidates(&self.declarations, r.range.start)
+            .map(|i| &self.declarations[i])
         {
             if d.range == r.range {
                 return Some(d);
@@ -1026,6 +1067,38 @@ impl Names {
         }
         best
     }
+}
+
+#[test]
+fn scoped_candidates_preserve_the_full_scan_for_shadowed_names() {
+    let source = r#"func before() { let title = title; return title }
+state title = "🙂"
+func show(title) {
+    if true { let title = title; return title }
+    return title
+}
+func after() { let title = title; return title }
+Text(title)"#;
+    let mut names = Names::new(source);
+    let bindings = &names.indices["title"];
+    let last = names.references.last().unwrap().range.start;
+    assert_eq!(bindings.candidates(&names.declarations, last).count(), 1);
+    assert!(bindings.scoped.len() >= 4);
+    let resolve = |names: &Names| {
+        names
+            .references
+            .iter()
+            .map(|r| names.resolve(r).map(|d| d.range.clone()))
+            .collect::<Vec<_>>()
+    };
+    let indexed = resolve(&names);
+    // Disable pruning without changing the declarations or the resolver's ranking.
+    names.indices.clear();
+    for (i, d) in names.declarations.iter().enumerate() {
+        let key = canonical(&d.name).into_owned();
+        names.indices.entry(key).or_default().globals.push(i);
+    }
+    assert_eq!(indexed, resolve(&names));
 }
 
 #[test]
