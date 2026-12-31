@@ -511,7 +511,15 @@ impl Default for Pose {
     }
 }
 
-pub fn target(id: u64, name: &str, pose: Pose, height: Option<f64>, windows: bool, mac: bool, words: Words<'_>) -> Option<Pose> {
+pub fn target(
+    id: u64,
+    name: &str,
+    pose: Pose,
+    height: Option<f64>,
+    windows: bool,
+    mac: bool,
+    words: Words,
+) -> Option<Pose> {
     edit(id, |editor| {
         let length = editor.layout.text().len();
         if pose.anchor > length || pose.head > length || height.is_some_and(|h| !h.is_finite())

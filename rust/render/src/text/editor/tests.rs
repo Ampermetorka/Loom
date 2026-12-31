@@ -4,7 +4,7 @@ use super::{lines::Paragraph, *};
 use loom_runtime::{controls::Point, layout::host_text::HostTextStep, model::Frame};
 use std::{ops::Range, sync::Arc};
 
-const PLAIN: Words<'static> = Words::Cuts(&[]);
+const PLAIN: Words = Words::Dictionary(|_| Vec::new());
 
 struct Random(u64);
 

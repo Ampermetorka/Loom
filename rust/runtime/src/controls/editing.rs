@@ -286,7 +286,13 @@ pub fn vertical_goal(
 }
 
 impl Editing {
-    pub(super) fn click_range(&mut self, edit: &TextEdit, rules: &impl Characters, offset: usize, clicks: i64) -> Result<Range<usize>, FieldError> {
+    pub fn click_range(
+        &mut self,
+        edit: &TextEdit,
+        rules: &impl Characters,
+        offset: usize,
+        clicks: i64,
+    ) -> Result<Range<usize>, FieldError> {
         if clicks < 2 {
             return Ok(offset..offset);
         }

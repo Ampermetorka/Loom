@@ -231,7 +231,6 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     override func restartBlink() {
         let now = LoomHostMotion.now()
-        caretVisible = true
         carets.forEach { $0.blink = caretBlinkInterval > 0 ? now ..< now + caretBlinkInterval : nil }
     }
 

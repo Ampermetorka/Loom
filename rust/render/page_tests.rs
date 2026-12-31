@@ -6559,6 +6559,92 @@ fn words_written_without_spaces_are_cut_as_in_swift() {
 }
 
 #[test]
+fn the_editor_takes_the_words_of_the_mac_in_texts_without_spaces() {
+    use super::super::desktop_field::words;
+    use loom_render::text::editor::{Editor, Layout, Selection, Settings, Words};
+    let words = Words::Dictionary(words);
+    let open = |text: &str| {
+        let units: Vec<_> = text.encode_utf16().collect();
+        let mut editor = Editor::new(Layout::new(Settings {
+            width: 200.,
+            ..Settings::default()
+        }));
+        editor
+            .layout
+            .replace(0..0, &units, [(units.len(), Default::default())]);
+        editor
+    };
+    let step = |editor: &mut Editor, at, name: &str| {
+        editor
+            .moved(
+                &Selection {
+                    anchor: at,
+                    head: at,
+                    ..Selection::default()
+                },
+                name,
+                0.,
+                &words,
+            )
+            .unwrap()
+    };
+    let mut asked = 0;
+    for line in include_str!("../runtime/tests/fixtures/editor-words.txt").lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let text = fields[0].replace("\\n", "\n");
+        let numbers = |field: &str| {
+            field
+                .split([' ', ':'])
+                .map(|n| n.parse::<usize>().unwrap())
+                .collect::<Vec<_>>()
+        };
+        let mut editor = open(&text);
+        editor.editing.mac = true;
+        let mut walk = |mut at, name, count| {
+            (0..count)
+                .map(|_| {
+                    at = step(&mut editor, at, name).head;
+                    at
+                })
+                .collect::<Vec<_>>()
+        };
+        let [ahead, behind] = [1, 2].map(|at| numbers(fields[at]));
+        assert_eq!(walk(0, "moveWordForward:", ahead.len()), ahead, "{text}");
+        assert_eq!(
+            walk(
+                text.encode_utf16().count(),
+                "moveWordBackward:",
+                behind.len()
+            ),
+            behind,
+            "{text}"
+        );
+        for word in numbers(fields[3]).chunks(3) {
+            let found = step(&mut editor, word[0], "selectWord:");
+            assert_eq!([found.anchor, found.head], word[1..], "{text} {}", word[0]);
+            asked += 1;
+        }
+    }
+    assert_eq!(asked, 200);
+    let mut editor = open("我们公园\n\n \n。\n散步公园");
+    assert_eq!(step(&mut editor, 10, "moveWordBackward:").head, 2);
+    assert_eq!(step(&mut editor, 4, "moveWordForward:").head, 12);
+    let mut erased = |at, name| {
+        editor.erased(
+            &Selection {
+                anchor: at,
+                head: at,
+                ..Selection::default()
+            },
+            name,
+            &words,
+        )
+    };
+    assert_eq!(erased(14, "deleteWordBackward:"), Some(12..14));
+    assert_eq!(erased(0, "deleteWordForward:"), Some(0..2));
+}
+
+#[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
 fn the_mouse_selects_in_a_field_as_in_swift() {
     use super::super::desktop_field::{clusters, laid_room, laid_rows, laid_spot, words};

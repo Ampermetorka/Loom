@@ -175,7 +175,6 @@ extension LoomTextEditor {
             self.externalRefreshPending = false
             self.discardReplacedComposition()
             self.reportAttachmentFrames()
-            self.reportContentSize()
             self.refresh()
         }
     }

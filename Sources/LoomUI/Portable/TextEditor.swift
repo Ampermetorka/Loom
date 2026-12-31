@@ -55,7 +55,6 @@ public class LoomTextEditor: NSObject {
     public var allowsInputChanges: (() -> Bool)?
     public var onFocusChange: ((Bool) -> Void)?
     public var revealHandler: ((CGRect) -> Bool)?
-    public var onContentSizeChange: ((CGSize) -> Void)?
     public var onAttachmentFrames: (([LoomTextAttachmentFrame]) -> Void)?
     public var textContainerTracksViewWidth = true { didSet { layout() } }
     public var scrollsWithinBounds = false { didSet { scrollOffset = 0; refresh() } }
@@ -87,8 +86,6 @@ public class LoomTextEditor: NSObject {
             publishPaint()
         }
     }
-    var caretVisible = true
-    var blinkTimer: Timer?
     var dragOrigin: NSRange?
     var dragGranularity = Granularity.character
     var label: String?
@@ -105,7 +102,6 @@ public class LoomTextEditor: NSObject {
     var characterRevision = 0
     var externalRefreshPending = false
     var compositionWasReplaced = false
-    var reportedContentSize: CGSize?
     var reportedAttachmentFrames: [LoomTextAttachmentFrame] = []
     var bounceTimer: Timer?
 
@@ -126,7 +122,6 @@ public class LoomTextEditor: NSObject {
     private func typeLines() { lines.type(typingAttributes, defaults: defaultAttributes, caret: caretWidth) }
 
     deinit {
-        blinkTimer?.invalidate()
         bounceTimer?.invalidate()
         history.removeActions(of: self)
         breakUndoCoalescing()
@@ -161,13 +156,7 @@ public class LoomTextEditor: NSObject {
         didDetach(from: view)
     }
 
-    func restartBlink() {
-        blinkTimer?.invalidate()
-        blinkTimer = nil
-        caretVisible = true
-        guard showsCaret, caretBlinkInterval > 0, viewport != nil else { return }
-        blinkTimer = startTimer(interval: caretBlinkInterval) { $0.blinkCaret() }
-    }
+    func restartBlink() {}
 
     func startTimer(interval: TimeInterval, _ step: @escaping (LoomTextEditor) -> Void) -> Timer {
         let timer = Timer(fire: Date(timeIntervalSinceNow: interval), interval: interval, repeats: true) { [weak self] _ in
@@ -260,7 +249,6 @@ public class LoomTextEditor: NSObject {
         if textContainerTracksViewWidth, lines.width != width { lines.width = width }
         clampScrollOffset()
         reportAttachmentFrames()
-        reportContentSize()
         refresh()
     }
 
@@ -474,21 +462,12 @@ public class LoomTextEditor: NSObject {
         (characterRevision, selection)
     }
 
-    func reportContentSize() {
-        guard let onContentSizeChange else { return }
-        let size = contentSize
-        guard size != reportedContentSize else { return }
-        reportedContentSize = size
-        onContentSizeChange(size)
-    }
-
     func textDidChange() {
         needsFullRedraw = true
         paintIsCurrent = false
         checkPendingText()
         clampScrollOffset()
         reportAttachmentFrames()
-        reportContentSize()
         onTextChange?()
         announceTextChange()
     }

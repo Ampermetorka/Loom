@@ -24,7 +24,7 @@ extension LoomTextEditor {
     func caretPaint() -> [TextEditorPaint] { caretPaint(caretPlace) }
 
     private func caretPaint(_ place: CGRect?) -> [TextEditorPaint] {
-        guard let place, showsCaret, caretVisible else { return [] }
+        guard let place, showsCaret else { return [] }
         return [.caret(place)]
     }
 
@@ -46,12 +46,6 @@ extension LoomTextEditor {
 
     func refreshSelection() {
         paintIsCurrent = false
-        publishPaint()
-    }
-
-    func blinkCaret() {
-        guard showsCaret else { return restartBlink() }
-        caretVisible.toggle()
         publishPaint()
     }
 

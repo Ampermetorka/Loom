@@ -9,7 +9,13 @@ use loom_runtime::{
     },
     display::Rgba,
 };
-use std::{borrow::Cow, cell::RefCell, collections::HashSet, ops::Range, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    collections::HashSet,
+    ops::{Range, RangeInclusive},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Selection {
@@ -19,42 +25,56 @@ pub struct Selection {
     pub goal: Option<Point>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Words<'a> {
-    Cuts(&'a [usize]),
+#[derive(Clone, Debug)]
+pub enum Words {
+    Dictionary(fn(&str) -> Vec<usize>),
     Edges(Range<usize>),
 }
 
-impl Words<'_> {
+impl Words {
     fn edges(&self) -> Option<&Range<usize>> {
         match self {
             Self::Edges(edges) => Some(edges),
-            Self::Cuts(_) => None,
+            Self::Dictionary(_) => None,
         }
     }
 
-    fn letters(&self) -> Letters<'_> {
-        match self {
-            Self::Cuts(cuts) => Letters(cuts),
-            Self::Edges(_) => Letters(&[]),
+    fn letters(&self, edit: &TextEdit, at: Range<usize>) -> Letters {
+        let before = &edit.text()[..edit.byte(at.start)];
+        let after = &edit.text()[edit.byte(at.end)..];
+        let gap = |letters: &mut dyn Iterator<Item = char>| -> usize {
+            letters
+                .take_while(|letter| !letter.is_alphabetic())
+                .map(char::len_utf16)
+                .sum()
+        };
+        Letters {
+            words: match self {
+                Self::Dictionary(words) => *words,
+                Self::Edges(_) => |_| Vec::new(),
+            },
+            near: at.start - gap(&mut before.chars().rev())..=at.end + gap(&mut after.chars()),
         }
     }
 }
 
-struct Letters<'a>(&'a [usize]);
+struct Letters {
+    words: fn(&str) -> Vec<usize>,
+    near: RangeInclusive<usize>,
+}
 
-impl Characters for Letters<'_> {
+impl Characters for Letters {
     fn breaks_at(&self, start: usize, run: &str) -> Cow<'_, [usize]> {
-        let end = start + run.encode_utf16().count();
-        let first = self.0.partition_point(|&cut| cut <= start);
-        let inside = self.0[first..].iter().take_while(|&&cut| cut < end);
-        Cow::Owned(inside.map(|cut| cut - start).collect())
+        if start > *self.near.end() || start + run.encode_utf16().count() < *self.near.start() {
+            return Cow::Borrowed(&[]);
+        }
+        Cow::Owned((self.words)(run))
     }
 
     fn non_ascii(&self, text: &str) -> Option<Cow<'_, [Grapheme]>> {
         let rules = Segmented {
             clusters: letters,
-            words: |_| Vec::new(),
+            words: self.words,
         };
         let found = rules.non_ascii(text)?.into_owned();
         Some(Cow::Owned(found))
@@ -190,13 +210,29 @@ impl Editor {
         )
     }
 
+    fn word(&mut self, at: usize, words: &Words) -> Option<Selection> {
+        let paragraph = self.layout.paragraph_at(at);
+        let edit = TextEdit::new(&self.layout.text().string(paragraph.clone()), 0, true);
+        let offset = edit.snapped(at.checked_sub(paragraph.start)?);
+        let letters = words.letters(&edit, offset..offset);
+        let word = self.editing.click_range(&edit, &letters, offset, 2).ok()?;
+        Some(Selection {
+            anchor: paragraph.start + word.start,
+            head: paragraph.start + word.end,
+            ..Selection::default()
+        })
+    }
+
     pub fn moved(
         &mut self,
         selection: &Selection,
         name: &str,
         height: f64,
-        words: &Words<'_>,
+        words: &Words,
     ) -> Option<Selection> {
+        if name == "selectWord:" {
+            return self.word(selection.head, words);
+        }
         let motion = Motion::selector(name)?;
         let (mut edit, shown, editing) = self.begin(selection, height);
         let edges = words.edges().filter(|_| motion.kind == MotionKind::Word);
@@ -221,9 +257,8 @@ impl Editor {
                 ..Selection::default()
             });
         }
-        editing
-            .moved(&mut edit, &words.letters(), &shown, motion)
-            .ok()?;
+        let letters = words.letters(&edit, edit.selection());
+        editing.moved(&mut edit, &letters, &shown, motion).ok()?;
         let Caret { index, upstream } = editing.caret(&edit);
         Some(Selection {
             anchor: edit.anchor(),
@@ -237,11 +272,11 @@ impl Editor {
         &mut self,
         selection: &Selection,
         name: &str,
-        words: &Words<'_>,
+        words: &Words,
     ) -> Option<Range<usize>> {
         let (edit, shown, editing) = self.begin(selection, 0.);
         let range = editing
-            .erased(&edit, &words.letters(), &shown, name)
+            .erased(&edit, &words.letters(&edit, edit.selection()), &shown, name)
             .ok()??;
         let Some(words) = words
             .edges()

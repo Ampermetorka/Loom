@@ -138,7 +138,6 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
     }
 
     override func restartBlink() {
-        caretVisible = true
         insertionPoint.removeAnimation(forKey: "blink")
     }
 

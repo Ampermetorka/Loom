@@ -761,7 +761,12 @@ fn play(name: &str, accuracy: f64, apart: &[(usize, &str)]) {
             if command.starts_with("move") {
                 let found = played
                     .editor
-                    .moved(&played.selection, &command, 160., &Words::Cuts(&[]))
+                    .moved(
+                        &played.selection,
+                        &command,
+                        160.,
+                        &Words::Dictionary(|_| Vec::new()),
+                    )
                     .unwrap();
                 goal = found.goal;
                 moves += 1;
@@ -775,7 +780,7 @@ fn play(name: &str, accuracy: f64, apart: &[(usize, &str)]) {
                 let found =
                     played
                         .editor
-                        .erased(&played.selection, &command, &Words::Cuts(&[]));
+                        .erased(&played.selection, &command, &Words::Dictionary(|_| Vec::new()));
                 let found = found.filter(|range| !range.is_empty());
                 deletions += 1;
                 let mut left = played.editor.layout.text().units().to_vec();

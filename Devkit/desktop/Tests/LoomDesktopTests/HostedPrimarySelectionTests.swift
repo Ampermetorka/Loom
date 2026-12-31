@@ -80,6 +80,29 @@ final class HostedPrimarySelectionTests: HostedEditorTestCase {
         XCTAssertEqual(offered.count, 4)
     }
 
+    func testKeysTakeOneWordOfATextWithoutSpaces() {
+        window.makeFirstResponder(view)
+        editor.setAttributedText(NSAttributedString(string: "", attributes: editor.typingAttributes))
+        editor.insert("我们周末去公园散步", replacing: NSRange(location: NSNotFound, length: 0))
+        XCTAssertTrue(stage.takesKey("backspace", modifiers: 16))
+        XCTAssertEqual(editor.string, "我们周末去公园")
+        XCTAssertTrue(stage.takesKey("z", modifiers: 16))
+        XCTAssertEqual(editor.string, "我们周末去公园散步")
+        editor.select(NSRange(location: 2, length: 0))
+        XCTAssertTrue(stage.takesKey("delete", modifiers: 16))
+        XCTAssertEqual(editor.string, "我们去公园散步")
+        XCTAssertTrue(stage.takesKey("right", modifiers: 16))
+        XCTAssertEqual(editor.selection, NSRange(location: 3, length: 0))
+        XCTAssertTrue(stage.takesKey("right", modifiers: 17))
+        XCTAssertEqual(editor.selection, NSRange(location: 3, length: 2))
+        XCTAssertTrue(stage.takesKey("left", modifiers: 16))
+        XCTAssertTrue(stage.takesKey("left", modifiers: 16))
+        XCTAssertEqual(editor.selection, NSRange(location: 2, length: 0))
+        settle()
+        press(point(5), clicks: 2)
+        XCTAssertEqual(editor.selection, NSRange(location: 5, length: 2))
+    }
+
     func testASelectionOfTheAppIsOfferedWhenAPressOrAKeyChangesIt() {
         var kept: String?, released: String? = "from a message"
         for kind in [LoomEventKind.primaryDown, .primaryUp] {

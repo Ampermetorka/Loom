@@ -160,8 +160,6 @@ final class TextKitEditorHostingTests: XCTestCase {
 
     func testContentSizeChangesAndCaretRevealGoThroughTheHost() {
         let (editor, view, window) = makeEditor(width: 200, height: 40)
-        var sizes: [CGSize] = []
-        editor.onContentSizeChange = { sizes.append($0) }
         var revealed: [CGRect] = []
         editor.revealHandler = { rect in
             revealed.append(rect)
@@ -169,14 +167,11 @@ final class TextKitEditorHostingTests: XCTestCase {
         }
         window.makeFirstResponder(view)
         view.insertText("one", replacementRange: notFound)
-        let oneLine = sizes.last?.height ?? 0
+        let oneLine = editor.contentSize.height
         XCTAssertGreaterThan(oneLine, 0)
         view.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertGreaterThan(sizes.last?.height ?? 0, oneLine)
+        XCTAssertGreaterThan(editor.contentSize.height, oneLine)
         XCTAssertEqual(revealed.last, editor.caretRect(at: editor.selection.location))
-        let count = sizes.count
-        editor.layout()
-        XCTAssertEqual(sizes.count, count)
     }
 
     func testCaretRevealScrollsAnEnclosingScrollViewByDefault() {
@@ -184,7 +179,7 @@ final class TextKitEditorHostingTests: XCTestCase {
         let scroll = NSScrollView(frame: view.frame)
         window.contentView?.addSubview(scroll)
         scroll.documentView = view
-        editor.onContentSizeChange = { size in view.frame.size.height = max(40, size.height) }
+        editor.onTextChange = { view.frame.size.height = max(40, editor.contentSize.height) }
         window.makeFirstResponder(view)
         for _ in 0..<6 { view.insertText("line\n", replacementRange: notFound) }
         XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)

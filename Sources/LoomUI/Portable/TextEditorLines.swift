@@ -367,29 +367,13 @@ class TextEditorLines {
         return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y))
     }
 
-    func words(around index: Int) -> (cuts: [Int], edges: NSRange?) {
-        let length = storage.length
-        func paragraph(_ index: Int) -> NSRange { characters.paragraphRange(for: NSRange(location: index, length: 0)) }
-        func isBlank(_ range: NSRange) -> Bool { characters.rangeOfCharacter(from: .alphanumerics, options: [], range: range).location == NSNotFound }
-        var range = paragraph(min(index, length)), before = range, after = range
-        while before.location > 0 {
-            before = paragraph(before.location - 1)
-            range = NSUnionRange(before, range)
-            if !isBlank(before) { break }
-        }
-        while NSMaxRange(after) < length {
-            after = paragraph(NSMaxRange(after))
-            range = NSUnionRange(range, after)
-            if !isBlank(after) { break }
-        }
-        return (LoomTextEdit.dictionaryCuts(characters.substring(with: range)).map { range.location + $0 }, nil)
-    }
+    func words(around index: Int) -> (cuts: [Int], edges: NSRange?) { ([], nil) }
 
     func target(_ name: String, from pose: LoomEditorPose, height: CGFloat? = nil) -> LoomEditorPose? {
         settle()
-        let (cuts, edges): ([Int], NSRange?) = name.contains("Word") ? words(around: pose.head) : ([], nil)
+        let edges = name.contains("Word") ? words(around: pose.head).edges : nil
         let next = loom_editor_target(session, name, name.utf8.count, pose, height != nil, TextEditorPacket.finite(height ?? 0),
-                                      system == .windows, system == .mac, cuts, cuts.count, edges?.location ?? -1, edges?.length ?? 0)
+                                      system == .windows, system == .mac, edges?.location ?? -1, edges?.length ?? 0)
         return next.anchor == NSNotFound ? nil : next
     }
 
@@ -421,10 +405,9 @@ class TextEditorLines {
     }
 
     func word(at index: Int) -> NSRange {
-        let paragraph = characters.paragraphRange(for: NSRange(location: min(index, storage.length), length: 0))
-        guard paragraph.length > 0 else { return NSRange(location: 0, length: 0) }
-        let word = LoomTextEdit(characters.substring(with: paragraph), multiline: true).dictionaryWord(at: index - paragraph.location)
-        return NSRange(location: paragraph.location + word.lowerBound, length: word.count)
+        let origin = LoomEditorPose(anchor: index, head: index, isUpstream: false, hasGoal: false, x: 0, y: 0)
+        guard let word = target("selectWord:", from: origin, height: 0) else { return NSRange(location: index, length: 0) }
+        return NSRange(word.anchor..<word.head)
     }
 
     func attachments(in range: NSRange) -> [TextEditorAttachment] {

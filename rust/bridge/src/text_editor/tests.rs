@@ -35,6 +35,8 @@ impl Packet {
 
 const FONT: [f64; 7] = [10. / 0.62, 400., 15., -5., 0., -2., 1.];
 
+const PLAIN: Words = Words::Dictionary(|_| Vec::new());
+
 fn state(range: Range<usize>, text: &str, width: f64) -> Packet {
     let units: Vec<_> = text.encode_utf16().collect();
     let mut packet = Packet::default().counts(&[range.start, range.end, units.len()]);
@@ -267,7 +269,19 @@ fn a_broken_packet_changes_nothing() {
 fn a_key_moves_the_caret_or_names_what_it_erases() {
     let id = opened("ab cd\nef", 200.);
     let ask = |name: &str, anchor, head, height| {
-        target(id, name, Pose { anchor, head, ..Pose::default() }, height, false, false, Words::Cuts(&[]))
+        target(
+            id,
+            name,
+            Pose {
+                anchor,
+                head,
+                ..Pose::default()
+            },
+            height,
+            false,
+            false,
+            PLAIN,
+        )
     };
     let move_of = |name: &str, anchor, head| {
         ask(name, anchor, head, Some(100.)).map(|p| ((p.anchor, p.head, p.upstream), p.has_goal))
@@ -289,11 +303,41 @@ fn a_key_moves_the_caret_or_names_what_it_erases() {
     assert_eq!(move_of("moveRight:", 9, 9), None);
     assert_eq!(deletion_of("deleteBackward:", 9, 9), None);
     let down = ask("moveDown:", 1, 1, Some(100.)).unwrap();
-    let up = target(id, "moveUp:", down, Some(100.), false, false, Words::Cuts(&[])).unwrap();
+    let up = target(id, "moveUp:", down, Some(100.), false, false, PLAIN).unwrap();
     assert_eq!((up.anchor, up.head, up.has_goal), (1, 1, true));
-    assert_eq!(target(id, "moveUp:", down, Some(f64::NAN), false, false, Words::Cuts(&[])), None);
-    assert_eq!(target(id, "moveUp:", Pose { x: f64::NAN, ..down }, Some(100.), false, false, Words::Cuts(&[])), None);
+    assert_eq!(target(id, "moveUp:", down, Some(f64::NAN), false, false, PLAIN), None);
+    assert_eq!(target(id, "moveUp:", Pose { x: f64::NAN, ..down }, Some(100.), false, false, PLAIN), None);
     assert_eq!(target(id, "deleteWordBackward:", down, None, false, true, Words::Edges(0..9)), None);
+}
+
+#[test]
+fn a_double_click_takes_a_word_of_its_paragraph() {
+    let id = opened("ab cd\n我们周末", 200.);
+    let word = |at, words| {
+        let pose = Pose {
+            anchor: at,
+            head: at,
+            ..Pose::default()
+        };
+        target(id, "selectWord:", pose, Some(0.), false, false, words).map(|p| p.anchor..p.head)
+    };
+    let cut = Words::Dictionary(|text| {
+        if text == "我们周末" {
+            vec![0, 2, 4]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(
+        [0, 2, 4].map(|at| word(at, PLAIN)),
+        [Some(0..2), Some(2..3), Some(3..5)]
+    );
+    assert_eq!(
+        [6, 7, 9].map(|at| word(at, cut.clone())),
+        [Some(6..8), Some(6..8), Some(8..10)]
+    );
+    assert_eq!(word(7, PLAIN), Some(6..10));
+    assert_eq!(word(11, PLAIN), None);
 }
 
 #[test]

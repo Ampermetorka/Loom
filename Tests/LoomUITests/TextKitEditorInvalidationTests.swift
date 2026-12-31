@@ -19,7 +19,6 @@ final class TextKitEditorInvalidationTests: XCTestCase {
         }
         XCTAssertEqual(redraws.count + view.contextPaintCount - paints, 0)
         XCTAssertEqual(view.renderPasses, passes)
-        XCTAssertNil(editor.blinkTimer)
         let caret = try XCTUnwrap(root.sublayers?.first { $0.animation(forKey: "blink") != nil })
         XCTAssertEqual(caret.frame, editor.caretRect(at: 5))
         let blink = try XCTUnwrap(caret.animation(forKey: "blink") as? CAKeyframeAnimation)
@@ -38,7 +37,7 @@ final class TextKitEditorInvalidationTests: XCTestCase {
         view.insertText("hello world", replacementRange: NSRange(location: NSNotFound, length: 0))
         let far = NSRect(x: 250, y: 90, width: 20, height: 20)
 
-        editor.blinkCaret()
+        editor.publishPaint()
         var dirty = try XCTUnwrap(editor.invalidatedArea)
         XCTAssertTrue(dirty.contains(editor.caretRect(at: 11)))
         XCTAssertFalse(dirty.intersects(editor.caretRect(at: 0)))

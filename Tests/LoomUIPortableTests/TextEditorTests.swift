@@ -304,8 +304,6 @@ final class TextEditorTests: XCTestCase {
         editor.send("moveRight:")
         XCTAssertEqual(editor.caret, [.caret(CGRect(x: 10, y: 0, width: 1, height: 20))])
         XCTAssertEqual(editor.invalidatedArea, CGRect(x: -2, y: -2, width: 15, height: 24))
-        editor.blinkCaret()
-        XCTAssertTrue(editor.caret.isEmpty)
         editor.type("x")
         XCTAssertNil(editor.invalidatedArea)
     }

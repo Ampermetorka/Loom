@@ -4,7 +4,7 @@ import Foundation
 extension LoomTextEdit {
     private static let edges = try? NSRegularExpression(pattern: "\\b", options: .useUnicodeWordBoundaries)
 
-    package static func dictionaryCuts(_ text: String) -> [Int] {
+    private static func dictionaryCuts(_ text: String) -> [Int] {
         let length = text.utf16.count
         guard text.utf8.count != length else { return [] }
         return edges?.matches(in: text, range: NSRange(location: 0, length: length)).map { $0.range.location } ?? []

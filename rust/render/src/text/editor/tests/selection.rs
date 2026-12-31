@@ -1,5 +1,6 @@
 use super::*;
 use crate::text::editor::{bidi::Bidi, lines::union};
+use loom_runtime::controls::{characters::WordMap, field::TextEdit, typing::Segmented};
 
 struct Grid {
     editor: Editor,
@@ -340,7 +341,12 @@ fn a_right_to_left_line_answers_with_its_runs_and_carets() {
 #[test]
 fn words_in_several_paragraphs() {
     let mut editor = Editor::new(plain("我们周末去\n\nพรุ่งนี้เรา\nok 公园散步。", 200.));
-    let cuts = Words::Cuts(&[0, 2, 4, 5, 7, 12, 15, 18, 19, 21, 22, 24, 26, 27]);
+    let cuts = Words::Dictionary(|text| match text {
+        "我们周末去" => vec![0, 2, 4, 5],
+        "พรุ่งนี้เรา" => vec![0, 5, 8, 11],
+        "公园散步" => vec![0, 2, 4],
+        _ => Vec::new(),
+    });
     let mut walk = |from: usize, to: usize, name: &str| {
         let mut places = vec![from];
         while places.last() != Some(&to) && places.len() < 30 {
@@ -530,22 +536,84 @@ fn keys_take_one_word_of_a_text_without_spaces() {
         head,
         ..Selection::default()
     };
-    let cuts = Words::Cuts;
-    let erased = editor.erased(&at(9, 9), "deleteWordBackward:", &cuts(&[0, 2, 4, 5, 7, 9]));
+    let whole = Words::Dictionary(|_| vec![0, 2, 4, 5, 7, 9]);
+    let shorter = Words::Dictionary(|_| vec![0, 2, 3, 5, 7]);
+    let erased = editor.erased(&at(9, 9), "deleteWordBackward:", &whole);
     assert_eq!(erased, Some(7..9));
     let erased = editor
-        .erased(&at(2, 2), "deleteWordForward:", &cuts(&[0, 2, 4, 5, 7, 9]))
+        .erased(&at(2, 2), "deleteWordForward:", &whole)
         .unwrap();
     assert_eq!(erased, 2..4);
     editor.layout.replace(erased, &[], []);
     let mut moved = |selection: Selection, name: &str| {
-        let moved = editor
-            .moved(&selection, name, 0., &cuts(&[0, 2, 3, 5, 7]))
-            .unwrap();
+        let moved = editor.moved(&selection, name, 0., &shorter).unwrap();
         (moved.anchor, moved.head)
     };
     assert_eq!(moved(at(2, 2), "moveWordRight:"), (3, 3));
     assert_eq!(moved(at(3, 3), "moveWordRightAndModifySelection:"), (3, 5));
     assert_eq!(moved(at(3, 5), "moveWordLeft:"), (3, 3));
     assert_eq!(moved(at(3, 3), "moveWordLeft:"), (2, 2));
+}
+
+#[test]
+fn words_near_the_caret_equal_the_words_of_the_whole_text() {
+    let cuts: fn(&str) -> Vec<usize> = |run| (0..=run.encode_utf16().count()).step_by(2).collect();
+    let rules = Segmented {
+        clusters: |text| {
+            let mut end = 0;
+            let ends = loom_strings::characters(text).map(|letter| {
+                end += letter.len();
+                end
+            });
+            ends.collect()
+        },
+        words: cuts,
+    };
+    let parts = [
+        "我们周末去",
+        "公园散步",
+        "พรุ่งนี้เรา",
+        "漢字を",
+        "𠮷野家",
+        "。",
+        "\n",
+        "\n\n",
+        " ",
+        "  ",
+        "one",
+        "1",
+        "_",
+        "'",
+        "①",
+        "👍",
+        "Ⓐ",
+        "שלום",
+    ];
+    let mut random = Random(17);
+    for _ in 0..400 {
+        let count = 1 + random.below(9);
+        let text: String = (0..count).map(|_| random.pick(&parts)).collect();
+        let mut editor = Editor::new(plain(&text, 200.));
+        let mut whole = WordMap::default();
+        whole.update_dictionary(&rules, &text).unwrap();
+        for windows in [false, true] {
+            editor.editing.windows = windows;
+            let starts = std::iter::once(0).chain((rules.clusters)(&text));
+            for at in starts.map(|at| text[..at].encode_utf16().count()) {
+                let mut edit = TextEdit::new(&text, 0, true);
+                edit.select(at, at);
+                let place = Selection {
+                    anchor: at,
+                    head: at,
+                    ..Selection::default()
+                };
+                for (name, forward) in [("moveWordForward:", true), ("moveWordBackward:", false)] {
+                    let words = Words::Dictionary(cuts);
+                    let moved = editor.moved(&place, name, 0., &words).unwrap().head;
+                    let expected = whole.dictionary_step(&edit, at, forward, windows);
+                    assert_eq!(moved, expected, "{text:?} {at} {name} {windows}");
+                }
+            }
+        }
+    }
 }
