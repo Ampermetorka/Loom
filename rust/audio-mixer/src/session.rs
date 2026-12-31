@@ -625,7 +625,7 @@ impl Session<'_> {
 
     pub fn expect(&mut self, sound: Sound) {
         if !sound.key.is_empty() {
-            self.stop_voices(0.0, |voice| voice.is_called(&sound.key));
+            self.stop_voices(0.0, |voice| voice.sound.key == sound.key);
             self.state.loading.retain(|(old, _)| old.key != sound.key);
         }
         self.state.loading.push((sound, self.output.now));

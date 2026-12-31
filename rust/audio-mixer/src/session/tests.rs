@@ -347,6 +347,23 @@ fn a_placed_sound_follows_the_listener() {
 }
 
 #[test]
+fn starting_a_loop_replaces_only_the_same_key_not_a_matching_clip_name() {
+    let mut stage = Stage::new();
+    let clip = flat(1.0);
+    for (key, name) in [("left", "engine"), ("engine", "hum"), ("engine", "wind")] {
+        stage.page().expect(Sound {
+            name: name.into(),
+            ..keyed(key, true)
+        });
+        stage.page().arrived(name, Some(&clip));
+    }
+    assert!(stage.page().is_playing("left"));
+    assert!(!stage.page().is_playing("hum"));
+    assert!(stage.page().is_playing("wind"));
+    assert_eq!(stage.page().active_voices(), 2);
+}
+
+#[test]
 fn a_loop_has_no_gap_or_click() {
     let mut stage = Stage::new();
     stage.page().play(&tone(480.0, 0.1), keyed("loop", true));
