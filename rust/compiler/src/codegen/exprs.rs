@@ -401,6 +401,9 @@ impl Codegen<'_> {
                     code.push(Instr::Push(Value::Bool(present == (*op == BinaryOp::Ne))));
                     return self.check_length(code);
                 }
+                if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+                    self.lint_key_name(a, b, scope);
+                }
                 if self.checks_types() && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     self.check_enum_comparison(a, b, scope)?;
                     self.lint_comparison(a, b, scope);

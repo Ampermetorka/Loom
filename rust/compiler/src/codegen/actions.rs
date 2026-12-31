@@ -349,6 +349,9 @@ impl Codegen<'_> {
                 }
                 Stmt::Emit(name, args, loc) => {
                     self.note_event(name, args, &scope, *loc);
+                    if self.lints {
+                        self.key_names.emitted.insert(name.clone());
+                    }
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Emit { name: name.as_str().into(), args });
                 }

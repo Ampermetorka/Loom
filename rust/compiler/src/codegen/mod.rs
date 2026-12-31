@@ -9,6 +9,7 @@ mod known_part;
 mod picture_size;
 mod idle;
 mod inspection;
+mod key_names;
 pub use inspection::{ComponentCall, DebugSymbols, ExpressionSymbol, SourceSite};
 use inspection::ViewSites;
 mod lint;
@@ -549,6 +550,7 @@ pub(crate) struct Codegen<'a> {
     vector_indices: HashMap<Rc<[u8]>, usize>,
     linted_theme: HashSet<(i32, u64, String)>,
     linted_input: HashSet<(i32, u64, String)>,
+    key_names: key_names::KeyNames,
     prelude: prelude::Selection,
     prelude_types_only: bool,
     source_is_module: bool,
@@ -1031,6 +1033,7 @@ impl<'a> Codegen<'a> {
             vector_indices: HashMap::new(),
             linted_theme: HashSet::new(),
             linted_input: HashSet::new(),
+            key_names: Default::default(),
             prelude: Default::default(),
             prelude_types_only: false,
             source_is_module: false,
@@ -1388,13 +1391,16 @@ impl<'a> Codegen<'a> {
             if let Some(notes) = &mut self.notes {
                 notes.handler = vec![None; h.params.len()];
             }
+            self.enter_key_handler(h);
             let action = self.action(&h.body, &scope, h.exclusive)?;
+            self.leave_key_handler();
             if let Some(notes) = &mut self.notes {
                 let found = std::mem::take(&mut notes.handler);
                 notes.handlers.push(found.into_iter().map(|t| t.unwrap_or(LoomType::Unknown)).collect());
             }
             handlers.push(crate::Handler { name: h.name.as_str().into(), parameters: h.params.len(), action });
         }
+        self.report_key_names();
         if self.performance_checks || !self.dynamic_repeat_warnings.is_empty() {
             let written = if self.dynamic_repeat_warnings.is_empty() { HashSet::new() } else { written_slots(&self.actions) };
             let growing = self.prelude_value("growingLists").and_then(Value::as_list)
