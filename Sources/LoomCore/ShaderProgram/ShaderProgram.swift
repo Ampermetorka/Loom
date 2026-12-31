@@ -12,28 +12,6 @@ public enum LoomShaderKind: String, CaseIterable, Sendable {
     case color, distortion, layer, fill, instance, material, place
 }
 
-public enum LoomShaderInput: Int, CaseIterable, Sendable {
-    case position, color, size, time, scale, targetSize
-    case instanceUV, instanceCellUV, instanceOpacity, instanceCell, instanceIndex, instanceArgs, instanceCellRect, instanceCellBox
-    case surfaceWorld, surfaceNormal, surfaceColor, surfaceView, surfaceScreen
-    case camera, light, viewport
-    case surfaceLocal, surfaceLocalNormal, surfaceLocalView, surfaceModel
-
-    var components: Int {
-        switch self {
-        case .position, .size, .targetSize, .instanceUV, .instanceCellUV, .surfaceScreen, .viewport: 2
-        case .time, .scale, .instanceOpacity, .instanceCell, .instanceIndex: 1
-        case .surfaceModel: 9
-        case .color, .instanceArgs, .instanceCellRect, .instanceCellBox, .surfaceColor, .camera, .light: 4
-        case .surfaceWorld, .surfaceNormal, .surfaceView, .surfaceLocal, .surfaceLocalNormal, .surfaceLocalView: 3
-        }
-    }
-}
-
-public enum LoomShaderImage: Int, CaseIterable, Sendable {
-    case input0, input1, layer, source
-}
-
 public struct LoomShaderProgram: Sendable {
     public static let version = 1
     public let kind: LoomShaderKind

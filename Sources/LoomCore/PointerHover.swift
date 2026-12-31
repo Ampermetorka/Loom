@@ -62,22 +62,6 @@ public struct LoomHoverTargets {
     }
 }
 
-struct HoveredElement {
-    private weak var current: Element?
-    private var kept: Element?
-    private let isKept: Bool
-
-    init(isKept: Bool) { self.isKept = isKept }
-
-    var element: Element? {
-        get { current }
-        set {
-            current = newValue
-            if isKept { kept = newValue }
-        }
-    }
-}
-
 public enum LoomPointerShape {
     public static let hand = "pointingHand"
     public static let beam = "iBeam"

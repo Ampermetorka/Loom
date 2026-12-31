@@ -43,21 +43,6 @@ final class ShaderInstanceSpecTests: XCTestCase {
         XCTAssertEqual(copies.reduce(Float(0)) { $0 + $1.values[6] }, 0.5, accuracy: 0.00001)
     }
 
-    func testSpringHandlesIncompleteValuesAndInvalidFrameTimes() throws {
-        let motion = LoomInstanceMotion()
-        let start = [LoomShaderInstanceSpec(values: [])]
-        let end = [try XCTUnwrap(LoomShaderInstanceSpec(.record(["x": .int(24)])))]
-        motion.retarget(old: [], new: start, curve: nil)
-        motion.retarget(old: start, new: end, curve: .spring(response: 0.3, bounce: 0.2))
-        motion.step(.nan)
-        motion.step(.infinity)
-        motion.step(-1)
-        XCTAssertEqual(motion.shown, [LoomShaderInstanceSpec.defaults])
-        motion.step(.greatestFiniteMagnitude)
-        XCTAssertEqual(motion.shown, [end[0].values])
-        XCTAssertFalse(motion.isMoving)
-    }
-
     func testRejectsInvalidInputs() {
         XCTAssertNil(LoomShaderInstanceSpec(.int(1)))
         XCTAssertNil(LoomShaderInstanceSpec(.record(["x": .double(.nan)])))

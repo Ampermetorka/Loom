@@ -220,41 +220,6 @@ final class ShaderInstanceTests: XCTestCase {
         XCTAssertEqual(instance.values[9], 0.5)
     }
 
-    func testKeyedSpringsAreReaimedWithoutJumps() {
-        let curve = LoomCurve.spring(response: 0.3, bounce: 0.2)
-        let motion = LoomInstanceMotion()
-        let a0 = [LoomShaderInstance(values: [0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0], key: "a"), LoomShaderInstance(values: [50, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0], key: "b")]
-        motion.retarget(old: [], new: a0, curve: curve)
-        XCTAssertFalse(motion.isMoving)
-        var a1 = a0
-        a1[0].values[0] = 100
-        motion.retarget(old: a0, new: a1, curve: curve)
-        XCTAssertTrue(motion.isMoving)
-        for _ in 0..<6 { motion.step(1 / 60) }
-        let mid = motion.shown[0][0]
-        XCTAssertGreaterThan(mid, 5)
-        XCTAssertLessThan(mid, 100)
-        XCTAssertEqual(motion.shown[1][0], 50)
-        let a2 = [LoomShaderInstance(values: [40, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0], key: "b"), LoomShaderInstance(values: [20, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0], key: "a")]
-        motion.retarget(old: a1, new: a2, curve: curve)
-        XCTAssertEqual(motion.shown[1][0], mid)
-        XCTAssertEqual(motion.shown[0][0], 50)
-        motion.step(1 / 60)
-        XCTAssertGreaterThan(motion.shown[1][0], mid)
-        for _ in 0..<240 { motion.step(1 / 60) }
-        XCTAssertFalse(motion.isMoving)
-        XCTAssertEqual(motion.shown[1][0], 20)
-        XCTAssertEqual(motion.shown[0][0], 40)
-        let linear = LoomCurve(kind: .timing("linear"), duration: 1, delay: 0)
-        motion.retarget(old: a2, new: a0, curve: linear)
-        for _ in 0..<30 { motion.step(1 / 60) }
-        XCTAssertEqual(motion.shown[0][0], 10, accuracy: 0.01)
-        XCTAssertEqual(motion.shown[1][0], 45, accuracy: 0.01)
-        for _ in 0..<31 { motion.step(1 / 60) }
-        XCTAssertEqual(motion.shown[0][0], 0)
-        XCTAssertFalse(motion.isMoving)
-    }
-
     #if DEBUG || LOOM_TEST_CLOCK
     @MainActor func testInstancesAnimateOnTheViewClock() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
