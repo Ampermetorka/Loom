@@ -294,9 +294,15 @@ impl Server {
                 return;
             }
             let cached = self.preludes.parsed.get_mut().remove(&path).is_some();
+            let previous = self.preludes.open.get(uri);
             let is_nearby_prelude = self.host.prelude_path.is_none()
-                && (cached || path.file_name().is_some_and(|name| name == "prelude.loom"));
-            if opened && is_nearby_prelude {
+                && (cached
+                    || previous.is_some()
+                    || path.file_name().is_some_and(|name| name == "prelude.loom"));
+            if is_nearby_prelude && previous != Some(&path) {
+                if let Some(old) = previous {
+                    self.preludes.parsed.get_mut().remove(old);
+                }
                 self.preludes.open.insert(uri.into(), path);
             }
             for (other, doc) in &self.docs {
@@ -415,6 +421,12 @@ impl Server {
         ) {
             diagnostics::refresh_saved(&mut self.reports);
             self.preludes.parsed.get_mut().clear();
+            // A linked folder can change targets while the editor keeps the same URI.
+            for (uri, path) in &mut self.preludes.open {
+                if let Some(current) = super::navigation::file(uri) {
+                    *path = current;
+                }
+            }
             self.prelude_dirty |= params
                 .field("textDocument")
                 .string("uri")

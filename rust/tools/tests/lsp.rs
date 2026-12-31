@@ -770,7 +770,52 @@ fn a_new_prelude_in_linked_assets_keeps_its_editor_uri() {
         &mut server,
         &[open(&prelude, BADGE), open(&page, "Badge()\n")],
     );
+    assert_eq!(
+        places(&mut server, "definition", &page, 2),
+        std::slice::from_ref(&prelude)
+    );
+    let other = folder.0.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::remove_file(folder.0.join("assets")).unwrap();
+    std::os::unix::fs::symlink(other, folder.0.join("assets")).unwrap();
+    let watched = format!(
+        r#"{{"method":"workspace/didChangeWatchedFiles","params":{{"changes":[{{"uri":{},"type":2}}]}}}}"#,
+        quote(&prelude)
+    );
+    exchange(&mut server, &[watched]);
     assert_eq!(places(&mut server, "definition", &page, 2), [prelude]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_edit_through_a_moved_link_stops_shadowing_the_old_prelude() {
+    let folder = Folder::new(
+        "moved-prelude",
+        &[("old/prelude.loom", CHIP), ("old/page.loom", "Badge()\n")],
+    );
+    let link = folder.0.join("assets");
+    std::os::unix::fs::symlink(folder.0.join("old"), &link).unwrap();
+    let old_page = navigation::uri(&folder.0.join("old/page.loom"));
+    let prelude = navigation::uri(&link.join("prelude.loom"));
+    let mut server = started(Default::default(), Default::default());
+    exchange(
+        &mut server,
+        &[open(&prelude, BADGE), open(&old_page, "Badge()\n")],
+    );
+    assert!(offers(&mut server, &old_page, "Badge"));
+    fs::remove_file(&link).unwrap();
+    fs::create_dir(folder.0.join("new")).unwrap();
+    std::os::unix::fs::symlink(folder.0.join("new"), &link).unwrap();
+    let change = format!(
+        r#"{{"method":"textDocument/didChange","params":{{
+            "textDocument":{{"uri":{},"version":2}},
+            "contentChanges":[{{"text":{}}}]
+        }}}}"#,
+        quote(&prelude),
+        quote(BADGE)
+    );
+    exchange(&mut server, &[change]);
+    assert!(!offers(&mut server, &old_page, "Badge"));
 }
 
 #[test]
