@@ -1535,6 +1535,22 @@ fn round_rays_keep_start_and_end_conventions() {
 }
 
 #[test]
+fn a_ray_just_past_a_box_corner_misses() {
+    let mut w = make_world(1);
+    let b = w.create_body(BodyDef::new(BodyType::Static, V3::ZERO, Quat::IDENTITY));
+    let shape = Geometry::Box {
+        half_extents: V3::splat(1.0),
+    };
+    w.add_shape(b, &shape, ShapeDef::default());
+    let start = V3::new(-1024.0, 0.0, -1022.0);
+    let cast = |z| w.ray_cast_closest(start, V3::new(1024.0, 0.0, z), u32::MAX);
+    assert!(cast(1026.0001).is_none());
+    assert_eq!(cast(1026.0).unwrap().point, V3::new(-1.0, 0.0, 1.0));
+    let hit = cast(1025.9999).unwrap();
+    assert!(hit.point.z < 1.0);
+}
+
+#[test]
 fn box_and_hull_rays_keep_start_and_end_conventions() {
     let wedge = vec![
         V3::new(-1.0, -1.0, -1.0),

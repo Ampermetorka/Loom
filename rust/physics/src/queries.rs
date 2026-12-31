@@ -77,10 +77,6 @@ impl World {
         let xf = self.sims[sh.body as usize].transform().mul(sh.local);
         let a = xf.inv_apply(p1);
         let b = xf.inv_apply(p2);
-        let d = b - a;
-        let mut best_t = max_f;
-        let mut best_n = V3::ZERO;
-        let mut hit = false;
         let hit_at = |t: f64, normal: V3| -> RayHit {
             let start = p1.to_d3();
             let point = (start + (p2.to_d3() - start) * t).to_v3();
@@ -98,6 +94,8 @@ impl World {
                 let direction = b.to_d3() - origin;
                 let radius = sh.radius as f64;
                 let mut limit = max_f as f64;
+                let mut best_n = V3::ZERO;
+                let mut hit = false;
                 let mut intersect = |offset: D3, motion: D3, side: bool| {
                     let length_squared = motion.len_sq();
                     if !(length_squared > 0.0) {
@@ -143,19 +141,19 @@ impl World {
             ShapeKind::Poly => {
                 let poly = self.polys[sh.poly as usize];
                 let p_start = poly.plane_start as usize;
-                let mut lower = f32::NEG_INFINITY;
-                let mut upper = best_t;
+                let origin = a.to_d3();
+                let direction = b.to_d3() - origin;
+                let mut lower = f64::NEG_INFINITY;
+                let mut upper = max_f as f64;
                 let mut normal = V3::ZERO;
-                let mut inside = true;
                 for f in 0..(poly.f_count as usize) {
                     let pl = self.poly_planes[p_start + f];
                     let n = pl.xyz();
-                    let num = pl.0[3] - n.dot(a);
-                    let den = n.dot(d);
+                    let num = pl.0[3] as f64 - n.to_d3().dot(origin);
+                    let den = n.to_d3().dot(direction);
                     if den == 0.0 {
                         if num < 0.0 {
-                            inside = false;
-                            break;
+                            return None;
                         }
                     } else if den < 0.0 && num < lower * den {
                         lower = num / den;
@@ -164,15 +162,11 @@ impl World {
                         upper = num / den;
                     }
                     if upper < lower {
-                        inside = false;
-                        break;
+                        return None;
                     }
                 }
-                if inside && lower >= 0.0 && upper > 0.0 && lower < best_t {
-                    best_t = lower;
-                    best_n = normal;
-                    hit = true;
-                }
+                (lower >= 0.0 && upper > 0.0 && lower < max_f as f64)
+                    .then(|| hit_at(lower, normal))
             }
             ShapeKind::Triangle => {
                 let ray = TriangleRay::new(a, b)?;
@@ -198,17 +192,6 @@ impl World {
                 return Some(hit_at(fraction, normal));
             }
         }
-        if !hit {
-            return None;
-        }
-        let point = p1 + (p2 - p1) * best_t;
-        Some(RayHit {
-            shape: s,
-            body: sh.body,
-            point,
-            normal: rotate(xf.q, best_n),
-            fraction: best_t,
-        })
     }
 
     fn visit_shape_proxies(
