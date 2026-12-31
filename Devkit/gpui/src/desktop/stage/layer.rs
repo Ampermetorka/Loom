@@ -387,12 +387,10 @@ impl Stage {
     }
 }
 
-#[ffi_export]
 pub fn loom_fade_begin() -> bool {
     stage(Stage::open_fade)
 }
 
-#[ffi_export]
 pub fn loom_fade_end(opacity: f32) -> bool {
     fade_end(opacity, false, false)
 }
@@ -401,7 +399,6 @@ pub(super) fn fade_end(opacity: f32, records_fade: bool, hosted: bool) -> bool {
     stage(|s| s.close(opacity, records_fade, usize::MAX, |overlaps| (overlaps || hosted).then_some(Group::Over(opacity))))
 }
 
-#[ffi_export]
 pub fn loom_mix_end(mode: u32, linear: bool, opacity: f32) -> bool {
     stage(|s| {
         let blend = Blend::new(mode, linear);
@@ -409,7 +406,6 @@ pub fn loom_mix_end(mode: u32, linear: bool, opacity: f32) -> bool {
     })
 }
 
-#[ffi_export]
 pub fn loom_cross_end(progress: f32) -> bool {
     stage(|s| {
         let Some((new, old)) = s.layering.fades.pop().zip(s.layering.fades.pop()) else { return false };

@@ -1390,7 +1390,6 @@ pub fn loom_image_keep(id: u32, tint: u32) -> u32 {
     })
 }
 
-#[ffi_export]
 pub fn loom_image_stamp(id: u32) -> u32 {
     STORE.with_borrow(|s| s.items.get(id.wrapping_sub(1) as usize).map_or(0, |media| media.content))
 }

@@ -1603,7 +1603,6 @@ pub fn glass(glass: Glass) {
     stage(|s| s.push(None, Shape::Glass(glass)));
 }
 
-#[ffi_export]
 pub fn loom_clip_push(x: f32, y: f32, w: f32, h: f32) {
     stage(|s| {
         let clip = rect(x, y, w, h);
@@ -1615,7 +1614,6 @@ pub fn loom_clip_push(x: f32, y: f32, w: f32, h: f32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_clip_pop() {
     stage(|s| {
         if s.clips.len() > 1 {
@@ -1772,7 +1770,6 @@ pub fn loom_shadow(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f3
     stage(|s| s.push(None, Shape::Shadow(rect(x, y, w, h), corners(a, b, c, d), shadow)));
 }
 
-#[ffi_export]
 pub fn loom_path_begin() {
     stage(|s| {
         s.steps.clear();
@@ -1806,27 +1803,22 @@ fn step(step: Step) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_move(x: f32, y: f32) {
     step(Step::Move(finite(x), finite(y)));
 }
 
-#[ffi_export]
 pub fn loom_path_line(x: f32, y: f32) {
     step(Step::Line(finite(x), finite(y)));
 }
 
-#[ffi_export]
 pub fn loom_path_cubic(ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
     step(Step::Cubic([ax, ay, bx, by, x, y].map(finite)));
 }
 
-#[ffi_export]
 pub fn loom_path_close() {
     step(Step::Close);
 }
 
-#[ffi_export]
 pub fn loom_path_dash(length: f32) {
     stage(|s| {
         if s.dash.len() < 32 {
@@ -1894,7 +1886,6 @@ impl Stage {
     }
 }
 
-#[ffi_export]
 pub fn loom_path_miter(limit: f32) {
     stage(|s| s.miter = finite(limit).max(1.));
 }
@@ -2126,7 +2117,6 @@ impl Stage {
     }
 }
 
-#[ffi_export]
 pub fn loom_path_fill(color: u32, even_odd: bool) {
     stage(|s| {
         if s.visible_clip(None).is_none() {
@@ -2144,7 +2134,6 @@ pub fn loom_path_fill(color: u32, even_odd: bool) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_stroke(color: u32, width: f32, cap: u32, join: u32) {
     stage(|s| {
         if s.visible_clip(None).is_none() {

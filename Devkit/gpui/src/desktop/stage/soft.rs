@@ -2500,7 +2500,6 @@ fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<fl
     true
 }
 
-#[ffi_export]
 pub fn loom_turn_begin() -> bool {
     begin_layer(Some(vec![boundless()]));
     true
@@ -2514,7 +2513,6 @@ pub fn loom_turn_depth(p: f32, q: f32, r: f32) {
     stage(|s| s.layers.depth = Some([p, q, r]));
 }
 
-#[ffi_export]
 pub fn loom_turn_end(a: f32, b: f32, c: f32, d: f32, tx: f32, ty: f32, opacity: f32) -> bool {
     stage(|s| {
         let depth = s.layers.depth.take().unwrap_or([0., 0., 1.]);
@@ -2763,12 +2761,10 @@ fn finish_snapshot(image: u32, bounds: Bounds<Pixels>, partial: bool) -> bool {
     kept || map.is_some_and(|map| media::show_snapshot(image, map.width(), map.height(), map.take()))
 }
 
-#[ffi_export]
 pub fn loom_blur_begin() {
     begin_layer(None);
 }
 
-#[ffi_export]
 pub fn loom_blur_end(sigma: f32) -> bool {
     let (painted, moves) = stage(|s| {
         let Some(Capture { start, outer: None }) = s.layers.open.last() else { return (false, false) };
