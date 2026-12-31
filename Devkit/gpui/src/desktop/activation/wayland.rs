@@ -60,6 +60,7 @@ struct Seat {
 struct State {
     activation: Option<(u32, XdgActivationV1)>,
     seat: Option<Seat>,
+    waiting: VecDeque<(u32, u32)>,
     press: Option<Press>,
     question: u32,
     answer: Option<String>,
@@ -188,11 +189,11 @@ impl Dispatch<WlRegistry, ()> for State {
                 }
                 state.gestures = Some((name, registry.bind(name, version.min(3), queue, ())));
             }
-            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name && state.seat.is_none() => {
-                let seat = registry.bind(name, version.min(7), queue, ());
-                state.seat = Some(Seat { global: name, seat, pointer: None, keyboard: None, pinch: None, pointed: None, focused: None });
+            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name => {
+                state.waiting.push_back((name, version));
             }
             wl_registry::Event::GlobalRemove { name } => {
+                state.waiting.retain(|(id, _)| *id != name);
                 if let Some((_, activation)) = state.activation.take_if(|(id, _)| *id == name) {
                     activation.destroy();
                     return;
@@ -218,6 +219,10 @@ impl Dispatch<WlRegistry, ()> for State {
                 }
             }
             _ => {}
+        }
+        if state.seat.is_none() && let Some((name, version)) = state.waiting.pop_front() {
+            let seat = registry.bind(name, version.min(7), queue, ());
+            state.seat = Some(Seat { global: name, seat, pointer: None, keyboard: None, pinch: None, pointed: None, focused: None });
         }
     }
 }
@@ -1214,5 +1219,50 @@ mod tests {
         desktop.sync();
         assert_eq!(desktop.takes(TouchPhase::Started), None);
         assert_eq!(desktop.takes(TouchPhase::Moved), Some((TouchPhase::Started, -8.)));
+    }
+
+    #[test]
+    fn binds_replacement_seat_announced_before_old_seat_is_removed() {
+        let mut desktop = Desktop::start();
+        assert!(desktop.shell.keep_awake(true));
+        let (old_seat, old_pointer, old_keyboard, old_pinch) = (desktop.seat, desktop.pointer, desktop.keyboard, desktop.pinch);
+        let window = desktop.window();
+
+        announce(&desktop.socket, desktop.registry, SEAT + 9, "wl_seat", 7);
+        desktop.shell.catch_up().unwrap();
+        assert_eq!(desktop.shell.state.seat.as_ref().map(|seat| seat.global), Some(SEAT));
+
+        emit(&desktop.socket, desktop.registry, wl_registry::EVT_GLOBAL_REMOVE_OPCODE, &[SEAT]);
+        emit(&desktop.socket, old_seat, wl_seat::EVT_CAPABILITIES_OPCODE, &[3]);
+        emit(&desktop.socket, old_pointer, wl_pointer::EVT_ENTER_OPCODE, &[20, window, 0, 0]);
+        emit(&desktop.socket, old_pointer, wl_pointer::EVT_BUTTON_OPCODE, &[21, 0, 0x110, ButtonState::Pressed.into()]);
+        emit(&desktop.socket, old_keyboard, wl_keyboard::EVT_ENTER_OPCODE, &[22, window, 0]);
+        emit(&desktop.socket, old_keyboard, wl_keyboard::EVT_KEY_OPCODE, &[23, 0, 28, KeyState::Pressed.into()]);
+        emit(&desktop.socket, old_pinch, zwp_pointer_gesture_pinch_v1::EVT_BEGIN_OPCODE, &[24, 0, window, 2]);
+        emit(&desktop.socket, old_pinch, zwp_pointer_gesture_pinch_v1::EVT_UPDATE_OPCODE, &[0, 0, 0, 256, (15 * 256) as u32]);
+        desktop.read();
+        desktop.shell.catch_up().unwrap();
+
+        let seat = desktop.shell.state.seat.as_ref().expect("replacement seat was dropped");
+        assert_eq!(seat.global, SEAT + 9);
+        assert!(seat.pointer.is_none());
+        assert!(seat.keyboard.is_none());
+        assert!(seat.pinch.is_none());
+        assert!(seat.pointed.is_none());
+        assert!(seat.focused.is_none());
+        assert!(desktop.shell.state.press.is_none());
+        assert!(desktop.shell.state.turns.gestures.is_empty());
+
+        desktop.find_devices();
+        desktop.enter();
+        assert!(desktop.shell.state.inhibitor.is_some());
+        desktop.click(61, ButtonState::Pressed);
+        assert_eq!(desktop.shell.token().as_deref(), Some("token-1"));
+        assert_eq!(desktop.asked()[0][0], 61);
+        desktop.begin();
+        desktop.turn(7);
+        desktop.sync();
+        assert_eq!(desktop.takes(TouchPhase::Started), None);
+        assert_eq!(desktop.takes(TouchPhase::Moved), Some((TouchPhase::Started, -7.)));
     }
 }
