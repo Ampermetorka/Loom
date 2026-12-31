@@ -173,7 +173,7 @@ pub(super) fn travel(event: &MouseMoveEvent, window: &Window, cx: &mut App) -> b
 }
 
 fn eligible(shown: &Shown, window: &Window) -> bool {
-    shown.paint == super::PaintState::Current && shown.is_open() && shown.window == window.window_handle()
+    shown.takes_changes() && shown.window == window.window_handle()
         && shown.viewport == page_size(window) && shown.scale == window.scale_factor()
 }
 
@@ -308,6 +308,7 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
     HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, pending: previous.is_some_and(|p| p.pending), last: cx.background_executor().now() }));
     super::gather_queued();
     shown.scene.accept_inline();
+    if shown.paint == super::PaintState::Changed { shown.paint = super::PaintState::Current; }
     NEXT.set(Some(shown));
     true
 }

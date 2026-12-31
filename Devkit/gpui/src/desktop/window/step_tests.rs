@@ -3073,6 +3073,7 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
     assert_eq!((ask.kind, ask.count), (2, 2));
     let mut pixels = vec![255u8; (ask.width * ask.height * 8) as usize];
     pixels[0] = 0;
+    SHOWN.with_borrow_mut(|shown| shown.as_mut().unwrap().paint = super::PaintState::Changed);
     assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
     stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
     emoji_tick(&mut stand, 2);
