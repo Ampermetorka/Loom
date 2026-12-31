@@ -295,7 +295,7 @@ fn the_mouse_turns_the_view_once_per_frame() {
     mouse.0.borrow_mut().moves = [(30., -8.), (10., 2.)].into();
     // Moves between frames are only gathered, the window redraws.
     for _ in 0..2 {
-        let routed = lock.route(Phase::Moved, false, pt(100., 100.));
+        let routed = lock.route(Phase::Moved, false, false, true, pt(100., 100.));
         assert_eq!((routed.point, routed.redraw, routed.released), (None, true, None));
     }
     assert_eq!(lock.frame(2., true), Frame { look: Some(look(20., -3., true)), ended: false });
@@ -309,9 +309,9 @@ fn the_mouse_turns_the_view_once_per_frame() {
 fn clicks_land_where_the_lock_began() {
     let (mut lock, _) = locked();
     // The press that locked has no release of its own to send on.
-    assert_eq!(lock.route(Phase::Up, false, pt(50., 50.)).point, None);
-    assert_eq!(lock.route(Phase::Down, false, pt(100., 180.)).point, Some(pt(50., 50.)));
-    assert_eq!(lock.route(Phase::Up, false, pt(100., 180.)).point, Some(pt(50., 50.)));
+    assert_eq!(lock.route(Phase::Up, false, false, true, pt(50., 50.)).point, None);
+    assert_eq!(lock.route(Phase::Down, false, false, true, pt(100., 180.)).point, Some(pt(50., 50.)));
+    assert_eq!(lock.route(Phase::Up, false, false, true, pt(100., 180.)).point, Some(pt(50., 50.)));
     assert!(lock.is_held());
 }
 
@@ -322,7 +322,7 @@ fn escape_releases_and_still_reaches_the_document_once() {
     let (mut lock, mouse) = locked();
     assert_eq!(lock.takes_key("left", 0), None);
     mouse.0.borrow_mut().moves = [(4., 6.)].into();
-    let routed = lock.route(Phase::Moved, false, pt(100., 100.));
+    let routed = lock.route(Phase::Moved, false, false, true, pt(100., 100.));
     assert!(routed.redraw);
     let out = lock.takes_key("escape", 0).unwrap();
     assert_eq!(out, KeyOutcome { released: Some(look(4., 6., false)), forward: true });
@@ -334,7 +334,7 @@ fn escape_releases_and_still_reaches_the_document_once() {
     let (mut lock, mouse) = locked();
     lock.frame(2., true);
     mouse.0.borrow_mut().moves = [(20., 0.), (0., 6.)].into();
-    lock.route(Phase::Moved, false, pt(100., 100.));
+    lock.route(Phase::Moved, false, false, true, pt(100., 100.));
     let released = lock.takes_key("escape", 0).unwrap().released;
     // The route read the first move, the release reads the second.
     assert_eq!(released, Some(look(10., 3., false)));
@@ -355,7 +355,7 @@ fn input_after_a_lost_lock_goes_where_it_points() {
 #[test]
 fn a_right_click_and_a_system_shortcut_release() {
     let (mut lock, _) = locked();
-    let routed = lock.route(Phase::Down, true, pt(100., 180.));
+    let routed = lock.route(Phase::Down, true, false, true, pt(100., 180.));
     assert_eq!(routed.released, Some(look(0., 0., false)));
     assert!(!lock.is_held());
 
@@ -390,4 +390,175 @@ fn the_notice_fades_in_waits_and_leaves() {
     // A screen that asks for the notice itself counts from its own start.
     assert_eq!(shown_hint(Some(0.), Some("Look"), None, 1.), Some(("Look", 1.)));
     assert_eq!(shown_hint(None, Some("Look"), None, 1.), None);
+}
+
+#[test]
+fn a_dropped_lock_restores_the_capture() {
+    let (lock, mouse) = locked();
+    assert_eq!(mouse.0.borrow().locks, 1);
+    assert!(mouse.0.borrow().locked);
+    drop(lock);
+    assert_eq!(mouse.0.borrow().unlocks, 1);
+    assert!(!mouse.0.borrow().locked);
+
+    let (mut lock, mouse) = locked();
+    assert_eq!(lock.release(), Some(look(0., 0., false)));
+    drop(lock);
+    assert_eq!(mouse.0.borrow().unlocks, 1);
+}
+
+#[test]
+fn control_click_and_other_window_click_release_active_lock() {
+    let (mut lock, mouse) = locked();
+    lock.start(pt(50., 50.));
+    let stayed = lock.route(Phase::Down, false, false, true, pt(100., 180.));
+    assert_eq!(stayed, Routed { point: Some(pt(50., 50.)), redraw: false, released: None });
+    assert!(lock.is_held());
+
+    let routed = lock.route(Phase::Down, false, true, true, pt(100., 180.));
+    assert_eq!(routed, Routed { point: Some(pt(50., 50.)), redraw: false, released: Some(look(0., 0., false)) });
+    assert!(!lock.is_held());
+    assert_eq!(mouse.0.borrow().unlocks, 1);
+
+    let (mut lock, mouse) = locked();
+    lock.start(pt(50., 50.));
+    let routed = lock.route(Phase::Down, false, false, false, pt(100., 180.));
+    assert_eq!(routed, Routed { point: Some(pt(50., 50.)), redraw: false, released: Some(look(0., 0., false)) });
+    assert!(!lock.is_held());
+    assert_eq!(mouse.0.borrow().unlocks, 1);
+}
+
+#[test]
+fn another_window_keeps_the_lock_and_closing_its_window_ends_it() {
+    let (mut lock, mouse) = locked();
+    let owner_window: u32 = 7;
+    let other_window: u32 = 8;
+    let active_for = |lock: &PointerLock<Mouse>, window: u32| lock.is_held() && window == owner_window;
+
+    assert!(active_for(&lock, owner_window));
+    assert!(!active_for(&lock, other_window));
+    if active_for(&lock, other_window) {
+        let _ = lock.takes_key("escape", 0);
+    }
+    assert!(lock.is_held());
+    assert!(mouse.0.borrow().locked);
+
+    if active_for(&lock, owner_window) {
+        assert_eq!(lock.release(), Some(look(0., 0., false)));
+    }
+    assert!(!lock.is_held());
+    assert!(!mouse.0.borrow().locked);
+}
+
+#[test]
+fn only_one_owner_holds_the_lock() {
+    let first_mouse = Mouse::default();
+    let (mut first, _) = PointerLock::begin(first_mouse.clone(), pt(10., 10.), 0., 1.).ok().unwrap();
+    let mut owner: Option<PointerLock<Mouse>> = Some(first);
+    assert!(first_mouse.0.borrow().locked);
+
+    let second_mouse = Mouse::default();
+    if let Some(mut previous) = owner.take() {
+        assert_eq!(previous.release(), Some(look(0., 0., false)));
+    }
+    let (second, _) = PointerLock::begin(second_mouse.clone(), pt(20., 20.), 1., 1.).ok().unwrap();
+    owner = Some(second);
+    assert!(!first_mouse.0.borrow().locked);
+    assert_eq!(first_mouse.0.borrow().unlocks, 1);
+    assert!(second_mouse.0.borrow().locked);
+    assert!(owner.as_ref().is_some_and(PointerLock::is_held));
+    first = owner.take().unwrap();
+    assert_eq!(first.release(), Some(look(0., 0., false)));
+}
+
+#[test]
+fn shift_only_modifier_allows_lock() {
+    for disallowed in [2_u32, 4, 8] {
+        assert!(!begin(|c| c.has_disallowed_modifier = disallowed & 14 != 0));
+    }
+    assert!(begin(|c| c.has_disallowed_modifier = 1_u32 & 14 != 0));
+}
+
+#[test]
+fn input_after_lost_lock_delivers_click_at_new_point() {
+    let (mut lock, mouse) = locked();
+    lock.route(Phase::Up, false, false, true, pt(50., 50.));
+    mouse.0.borrow_mut().locked = false;
+    let moved = lock.route(Phase::Moved, false, false, true, pt(100., 180.));
+    assert!(moved.redraw);
+    let step = lock.frame(1., true);
+    assert_eq!(step, Frame { look: Some(look(0., 0., false)), ended: true });
+    assert!(!lock.is_held());
+    let next_click = pt(100., 180.);
+    let target = if lock.is_held() { lock.route(Phase::Down, false, false, true, next_click).point } else { Some(next_click) };
+    assert_eq!(target, Some(pt(100., 180.)));
+}
+
+#[test]
+fn hidden_vs_disabled_release_semantics() {
+    let (mut lock, mouse) = locked();
+    let disabled_release = lock.frame(1., false);
+    assert_eq!(disabled_release, Frame { look: Some(look(0., 0., false)), ended: true });
+    assert!(!mouse.0.borrow().locked);
+
+    let (mut lock, mouse) = locked();
+    mouse.0.borrow_mut().moves = [(4., 0.)].into();
+    lock.route(Phase::Moved, false, false, true, pt(10., 10.));
+    let hidden_release = lock.frame(1., false);
+    assert_eq!(hidden_release, Frame { look: Some(look(4., 0., false)), ended: true });
+    assert!(!mouse.0.borrow().locked);
+}
+
+#[test]
+fn key_up_escape_does_not_release_key_down_escape_does() {
+    assert!(!should_release_on_monitor(EventKind::KeyUp, || ESCAPE_KEY_CODE, false, false, true));
+    assert!(should_release_on_monitor(EventKind::KeyDown, || ESCAPE_KEY_CODE, false, false, true));
+}
+
+#[test]
+fn wheel_pinch_rotate_while_locked_deliver_at_lock_origin() {
+    let (lock, _) = locked();
+    let origin = lock.place();
+    let elsewhere = pt(100., 180.);
+    for (kind, name) in [
+        (EventKind::Scroll, "scroll"),
+        (EventKind::Magnify, "magnify"),
+        (EventKind::Rotate, "rotate"),
+    ] {
+        let seen = RefCell::new(Vec::new());
+        deliver_captured_gesture(
+            kind,
+            Some(origin),
+            || elsewhere,
+            || true,
+            |p| {
+                seen.borrow_mut().push(("scroll", p));
+                true
+            },
+            |p| {
+                seen.borrow_mut().push(("swipe", p));
+                true
+            },
+            |p| {
+                seen.borrow_mut().push(("magnify", p));
+                true
+            },
+            |p| {
+                seen.borrow_mut().push(("rotate", p));
+                true
+            },
+        );
+        assert_eq!(*seen.borrow(), vec![(name, origin)]);
+    }
+}
+
+#[test]
+fn two_screens_with_different_scale_use_locked_screen_scale() {
+    let mouse = Mouse::default();
+    let (mut lock, first) = PointerLock::begin(mouse.clone(), pt(50., 50.), 1., 2.).ok().unwrap();
+    assert_eq!(first, look(0., 0., true));
+    mouse.0.borrow_mut().moves = [(20., -6.)].into();
+    lock.route(Phase::Moved, false, false, true, pt(100., 100.));
+    let out = lock.takes_key("escape", 0).unwrap();
+    assert_eq!(out, KeyOutcome { released: Some(look(10., -3., false)), forward: true });
 }

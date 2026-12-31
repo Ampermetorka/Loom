@@ -1,8 +1,5 @@
-use safer_ffi::prelude::*;
 use std::cell::RefCell;
 
-#[derive_ReprC]
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomPointerMove {
     dx: f32,
@@ -143,8 +140,19 @@ mod desk {
     pub fn show(_: bool) {}
 }
 
-#[ffi_export]
-pub fn loom_pointer_lock() -> bool {
+pub(crate) fn host_capture() -> loom_bridge::PointerCaptureHost {
+    loom_bridge::PointerCaptureHost {
+        lock: loom_pointer_lock,
+        is_locked: loom_pointer_locked,
+        take_move: || {
+            let step = loom_pointer_move();
+            (f64::from(step.dx), f64::from(step.dy))
+        },
+        unlock: loom_pointer_unlock,
+    }
+}
+
+pub(crate) fn loom_pointer_lock() -> bool {
     if loom_pointer_locked() {
         return false;
     }
@@ -162,13 +170,11 @@ pub fn loom_pointer_lock() -> bool {
     true
 }
 
-#[ffi_export]
-pub fn loom_pointer_locked() -> bool {
+pub(crate) fn loom_pointer_locked() -> bool {
     LOCK.with_borrow(Option::is_some)
 }
 
-#[ffi_export]
-pub fn loom_pointer_move() -> LoomPointerMove {
+pub(crate) fn loom_pointer_move() -> LoomPointerMove {
     match LOCK.with_borrow(|lock| lock.as_ref().map(|lock| matches!(lock, Lock::Held))) {
         None => return LoomPointerMove::default(),
         Some(true) => {
@@ -195,8 +201,7 @@ pub fn loom_pointer_move() -> LoomPointerMove {
     step
 }
 
-#[ffi_export]
-pub fn loom_pointer_unlock() {
+pub(crate) fn loom_pointer_unlock() {
     match LOCK.take() {
         Some(Lock::Warp(warp)) => {
             desk::free();

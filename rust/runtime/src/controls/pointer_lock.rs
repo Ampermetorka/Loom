@@ -339,7 +339,7 @@ impl<C: Capture> PointerLock<C> {
     /// A mouse event while locked. A right button releases the lock; the first
     /// press waits for its own release so that the click that locked does not
     /// reach the game.
-    pub fn route(&mut self, phase: Phase, secondary: bool, p: super::Point) -> Routed {
+    pub fn route(&mut self, phase: Phase, secondary: bool, has_control: bool, same_window: bool, p: super::Point) -> Routed {
         match phase {
             Phase::Moved => {
                 let redraw = !self.collect() || !self.travel.is_empty();
@@ -347,7 +347,7 @@ impl<C: Capture> PointerLock<C> {
             }
             Phase::Down => {
                 let kind = if secondary { EventKind::SecondaryDown } else { EventKind::PrimaryDown };
-                let released = should_release_on_monitor(kind, || 0, false, false, true).then(|| self.release()).flatten();
+                let released = should_release_on_monitor(kind, || 0, false, has_control, same_window).then(|| self.release()).flatten();
                 Routed { point: self.spot, redraw: false, released }
             }
             Phase::Up => {
@@ -383,6 +383,15 @@ impl<C: Capture> PointerLock<C> {
     /// The notice and how far along it is, or `None` when it is gone.
     pub fn shown_hint<'a>(&self, screen_hint: Option<&'a str>, fallback: Option<&'a str>, time: f64) -> Option<(&'a str, f64)> {
         shown_hint(Some(self.started_at), screen_hint, fallback, time)
+    }
+}
+
+impl<C: Capture> Drop for PointerLock<C> {
+    fn drop(&mut self) {
+        if self.held {
+            self.held = false;
+            self.capture.unlock();
+        }
     }
 }
 

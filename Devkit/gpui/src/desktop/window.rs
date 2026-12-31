@@ -2008,6 +2008,15 @@ impl Render for Screen {
             .size_full()
             .pb(covered(window))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
+                struct ReleasePointerOnEscape(bool);
+                impl Drop for ReleasePointerOnEscape {
+                    fn drop(&mut self) {
+                        if self.0 {
+                            super::pointer_lock::loom_pointer_unlock();
+                        }
+                    }
+                }
+                let mut release_escape = ReleasePointerOnEscape(event.keystroke.key == "escape");
                 panes::enter(window);
                 #[cfg(target_os = "linux")]
                 let _paste = super::pasteboard::PasteAction::key(&event.keystroke.key, event.is_held);
@@ -2033,6 +2042,7 @@ impl Render for Screen {
                     || canonical(&event.keystroke, shift_held, |base| mapped(base, true, false)),
                     |digit| (digit, event.keystroke.modifiers),
                 );
+                release_escape.0 |= key == "escape";
                 let is_character = event.prefer_character_input;
                 if !is_character && key == "v" && letter_shortcut(modifiers) {
                     paste(modifiers.shift, cx);
@@ -2202,6 +2212,7 @@ pub(super) fn close(window: &mut Window, cx: &mut App) {
 }
 
 fn closes_when_asked(pane: u32, window: &mut Window, cx: &mut App) -> bool {
+    super::pointer_lock::loom_pointer_unlock();
     if stay::takes_close(pane, window) {
         return false;
     }
@@ -2703,6 +2714,7 @@ pub fn loom_host_title(text: char_p::Ref<'_>) {
 pub fn loom_host_attend(work: extern "C" fn()) {
     ATTEND.set(Some(work));
     loom_bridge::set_sound_card(audio::card);
+    loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
     #[cfg(target_os = "windows")]
     prepare(|| gpui_platform::current_platform(false));
 }
@@ -2878,6 +2890,7 @@ pub fn loom_host_run(
     key: extern "C" fn(u32, u32, u32),
 ) -> bool {
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
+    loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
     #[cfg(target_os = "windows")]
     super::trace::install();
     #[cfg(target_os = "windows")]

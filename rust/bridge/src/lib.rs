@@ -55,6 +55,7 @@ mod terrain_particles;
 pub use border::{answer, answer_into, loom_bridge_free, loom_page_advance, loom_page_open, physics_2d_kernels, physics_kernels};
 #[doc(hidden)]
 pub use border::{loom_bridge_read, loom_page_answer, loom_page_input, loom_page_motion, loom_page_observe, loom_page_open_hosted, loom_page_point_out};
+pub use page::pointer_lock::{PointerCaptureHost, set_pointer_capture};
 
 use std::{
     any::Any,
@@ -196,6 +197,9 @@ fn free(id: u64) -> bool {
         .write()
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&id);
+    if freed.is_some() {
+        page::pointer_lock::release_page(id);
+    }
     freed.is_some()
 }
 

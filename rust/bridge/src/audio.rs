@@ -1045,10 +1045,41 @@ mod tests {
 
     #[test]
     fn a_loop_starts_when_its_file_is_decoded_and_nothing_waits_for_it() {
+        struct Release(Option<std::sync::mpsc::Sender<()>>);
+        impl Release {
+            fn release(&mut self) {
+                if let Some(tx) = self.0.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+        impl Drop for Release {
+            fn drop(&mut self) {
+                self.release();
+            }
+        }
         let folder = TestFolder::new();
-        let log = TestLog::new();
+        folder.write("empty.wav", b"");
         folder.write("tone.m4a", &fixture("tone.m4a"));
-        let files = log.open(&folder.0, DEFAULT_MOST_BYTES).unwrap();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let mut release = Release(Some(release_tx));
+        let held_tx = Mutex::new(Some(held_tx));
+        let release_rx = Mutex::new(release_rx);
+        let reporter = Reporter {
+            unknown: Arc::new(Mutex::new(HashSet::new())),
+            warn: Arc::new(move |_| {
+                if let Some(tx) = held_tx.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                    let _ = tx.send(());
+                    let _ = release_rx.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                }
+            }),
+        };
+        let files = Arc::new(
+            SoundFiles::new(&folder.0, false, DEFAULT_MOST_BYTES, "", reporter).unwrap(),
+        );
+        files.prepare();
+        held_rx.recv_timeout(Duration::from_secs(20)).unwrap();
         assert!(files.payload_data("tone").is_none());
         let speaker = speaker_tests::offline();
         let room = speaker.open();
@@ -1066,6 +1097,8 @@ mod tests {
             .request(room, Some(&scope), "tone", Limits::STANDARD)
             .unwrap();
         assert!(request(&scope, "tone", ticket));
+        assert_eq!(loudest(&speaker_tests::listen(&speaker, 0.1)), 0.0);
+        release.release();
         assert!(payload(&files, "tone").is_some());
         speaker_tests::settle(&speaker);
         assert!(loudest(&speaker_tests::listen(&speaker, 0.3)) > 0.2);

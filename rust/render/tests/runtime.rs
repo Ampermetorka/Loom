@@ -12823,6 +12823,70 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn on_look_hidden_or_removed_does_not_deliver_release() {
+    use loom_runtime::{
+        controls::{Point, pointer_lock::Look},
+        model::{SlotId, Value},
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state shown = true
+state calls = 0
+VStack(spacing: 0) {
+    if shown {
+        Rect().frame(width: 160, height: 100).onLook { calls = calls + 1 }
+    }
+}.frame(width: 160, height: 100)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 160.,
+            height: 100.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let target = page.look_target_at(Point { x: 40., y: 40. }).unwrap().unwrap();
+    assert!(
+        page.perform_look(
+            target.target,
+            Look {
+                dx: 0.,
+                dy: 0.,
+                locked: true,
+            },
+            &mut Room,
+        )
+        .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[1], Value::Int(1));
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(false))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert!(
+        !page
+            .perform_look(
+                target.target,
+                Look {
+                    dx: 4.,
+                    dy: 0.,
+                    locked: false,
+                },
+                &mut Room,
+            )
+            .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[1], Value::Int(1));
+}
+
+#[test]
 fn on_look_blocked_by_covering_control_and_passes_through_hit_through_or_child() {
     use loom_runtime::{
         controls::Point,

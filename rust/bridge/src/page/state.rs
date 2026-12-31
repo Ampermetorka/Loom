@@ -316,6 +316,9 @@ pub(super) fn scope_observe(scope: &loom_runtime::DocumentScope, request: Option
 
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     if id == 0 {
+        if let Some(answer) = super::pointer_lock::request(data) {
+            return answer;
+        }
         return scope_create(data);
     }
     let Some(handle) = find::<PageHandle>(id) else {

@@ -145,11 +145,11 @@ extension Screen: LoomViewSurface {
     private func swipeHandler(at p: CGPoint) -> Element? { hit(p, LoomViewSwipe.takes)?.element }
 
     public func capturesGesture(_ kind: LoomEventKind, at p: CGPoint) -> Bool {
-        LoomPointerLockPolicy.gestureCaptureAction(
-            kind: kind, containsPoint: true, hasScrollHandlers: runtime.scrollHandlers, hasScrollHandlerAtPoint: scrollHandler(at: p) != nil,
+        LoomPointerLockBridge.gestureCaptureAction(
+            kind: kind, containsPoint: true, hasScrollHandlers: runtime.scrollHandlers, hasScrollAtPoint: scrollHandler(at: p) != nil,
             hasSwipeAtPoint: swipeHandler(at: p) != nil, hasPinchHandlers: runtime.pinchHandlers, hasMagnifyAtPoint: pinchTarget(.magnify, at: p) != nil,
             hasRotateAtPoint: pinchTarget(.rotate, at: p) != nil
-        ) != .none
+        ) != 0
     }
 
     public func deliverGesture(_ event: LoomInputEvent, at p: CGPoint) {

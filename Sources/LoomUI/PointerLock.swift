@@ -2,24 +2,35 @@ import Foundation
 import LoomCore
 
 final class LoomPointerLock {
+    let id: UInt64
     weak var element: Element?
     weak var window: LoomHostWindow?
     let point: CGPoint
-    var travel = LoomPointerLockPolicy.Travel()
     var monitors: [LoomEventMonitor] = []
     var stopFrames: (() -> Void)?
     private let capture: LoomPointerCapture
     private var captured = true
 
-    init(element: Element, point: CGPoint, window: LoomHostWindow, capture: LoomPointerCapture) {
+    init(element: Element, point: CGPoint, window: LoomHostWindow, capture: LoomPointerCapture, page: UInt64 = 0) {
         self.element = element
         self.point = point
         self.window = window
         self.capture = capture
         capture.lock()
+        id = LoomPointerLockBridge.begin(page: page, window: 0, at: point, time: 0, scale: 1, system: false, locked: true)?.id ?? 0
     }
 
-    func end() {
+    func end() -> [Value]? {
+        guard captured else { return nil }
+        captured = false
+        let look = id == 0 ? nil : LoomPointerLockBridge.release(id: id, external: (0, 0, true)).look
+        Self.release(monitors, stopFrames, capture)
+        monitors = []
+        stopFrames = nil
+        return look
+    }
+
+    func finish() {
         guard captured else { return }
         captured = false
         Self.release(monitors, stopFrames, capture)
@@ -35,8 +46,11 @@ final class LoomPointerLock {
 
     deinit {
         guard captured else { return }
-        if Thread.isMainThread { return end() }
-        DispatchQueue.main.async { [monitors, stopFrames, capture] in Self.release(monitors, stopFrames, capture) }
+        if Thread.isMainThread { _ = end(); return }
+        DispatchQueue.main.async { [id, monitors, stopFrames, capture] in
+            if id != 0 { _ = LoomPointerLockBridge.release(id: id, external: (0, 0, true)) }
+            Self.release(monitors, stopFrames, capture)
+        }
     }
 }
 
@@ -71,11 +85,12 @@ extension LoomView {
 
     func pointerLockMouseDown(_ event: LoomInputEvent, at p: CGPoint) {
         guard let window,
-              LoomPointerLockPolicy.canBeginLock(
+              LoomPointerLockBridge.canBegin(
                 lookHandlers: runtime.lookHandlers,
                 alreadyLocked: pointerLockState != nil,
                 kind: event.eventKind,
-                hasCaptureHint: inputCaptureHint?.isEmpty == false,
+                screenHint: inputCaptureHint,
+                fallbackHint: nil,
                 hasDisallowedModifier: !event.eventModifiers.isDisjoint(with: [.control, .command, .option]),
                 sameWindow: event.eventWindow === window,
                 isKeyWindow: window.isKeyWindow,
@@ -93,7 +108,7 @@ extension LoomView {
 
     private func beginPointerLock(_ e: Element, at p: CGPoint, in window: LoomHostWindow) {
         LoomView.pointerLockOwner?.releasePointerLock()
-        let lock = LoomPointerLock(element: e, point: p, window: window, capture: LoomView.pointerCapture)
+        let lock = LoomPointerLock(element: e, point: p, window: window, capture: LoomView.pointerCapture, page: runtime.handle?.id ?? 0)
         pointerLockState = lock
         LoomView.pointerLockOwner = self
         lock.monitors = [LoomView.input.capturePointer(in: window) { [weak self] in self?.releasePointerLock() },
@@ -102,7 +117,7 @@ extension LoomView {
                              return false
                          }]
         lock.stopFrames = loomFrames(maxFps: 0) { [weak self] _ in self?.flushPointerLook() }
-        deliverLook(e, LoomPointerLockPolicy.Travel(), locked: true)
+        deliverLook(e, [.double(0), .double(0), .bool(true)])
         showInputCaptureHint()
     }
 
@@ -110,15 +125,15 @@ extension LoomView {
         guard let lock = pointerLockState else { return }
         pointerLockState = nil
         if LoomView.pointerLockOwner === self { LoomView.pointerLockOwner = nil }
-        lock.end()
-        if let e = lock.element, e.style.onLook != nil, isAttached(e) {
-            deliverLook(e, lock.travel, locked: false)
+        let look = lock.end()
+        if let e = lock.element, e.style.onLook != nil, isAttached(e), let look {
+            deliverLook(e, look)
         }
     }
 
     func pointerLockMonitor(_ event: LoomInputEvent) {
         guard pointerLockState != nil else { return }
-        if LoomPointerLockPolicy.shouldReleaseOnMonitor(
+        if LoomPointerLockBridge.shouldReleaseOnMonitor(
             kind: event.eventKind,
             keyCode: event.keyCode,
             hasCommand: event.eventModifiers.contains(.command),
@@ -138,34 +153,39 @@ extension LoomView {
 
     public func routeCapturedPointer(_ event: LoomInputEvent) -> Bool {
         guard let lock = pointerLockState else { return false }
-        switch LoomPointerLockPolicy.capturedPointerAction(kind: event.eventKind, hasValidTarget: { validLookElement() != nil }) {
-        case .accumulate:
-            lock.travel.add(event.deltaX, event.deltaY)
+        switch LoomPointerLockBridge.capturedPointerAction(kind: event.eventKind, hasValidTarget: validLookElement() != nil) {
+        case 2:
+            _ = LoomPointerLockBridge.route(id: lock.id, window: 0, phase: 0, secondary: false, hasControl: false, sameWindow: true, at: .zero, external: (Double(event.deltaX), Double(event.deltaY), true))
             return true
-        case .release:
+        case 1:
             releasePointerLock()
             return false
-        case .forwardGesture:
+        case 3:
             deliverCapturedGesture(event)
             return true
-        case .ignore:
+        default:
             return false
         }
     }
 
     @_spi(LoomTools) public func flushPointerLook() {
-        guard let lock = pointerLockState, !lock.travel.isEmpty else { return }
-        guard let e = validLookElement() else {
-            releasePointerLock()
+        guard let lock = pointerLockState else { return }
+        let e = validLookElement()
+        let out = LoomPointerLockBridge.frame(id: lock.id, window: 0, scale: 1, valid: e != nil, external: (0, 0, true))
+        if out.ended {
+            pointerLockState = nil
+            if LoomView.pointerLockOwner === self { LoomView.pointerLockOwner = nil }
+            lock.finish()
+            if let e = lock.element, e.style.onLook != nil, isAttached(e), let look = out.look { deliverLook(e, look) }
             return
         }
-        deliverLook(e, lock.travel.take(), locked: true)
+        if let e, let look = out.look { deliverLook(e, look) }
     }
 
-    private func deliverLook(_ e: Element, _ travel: LoomPointerLockPolicy.Travel, locked: Bool) {
+    private func deliverLook(_ e: Element, _ arguments: [Value]) {
         guard let action = e.style.onLook else { return }
         renderer.tracking = true
-        runtime.perform(action: action, on: e, arguments: travel.arguments(locked: locked))
+        runtime.perform(action: action, on: e, arguments: arguments)
         updateNow()
         renderer.tracking = false
     }
@@ -177,28 +197,40 @@ extension LoomView {
 
     func capturesGesture(_ type: LoomEventKind, at p: CGPoint) -> Bool {
         guard visibleRect.contains(p) else { return false }
-        return LoomPointerLockPolicy.gestureCaptureAction(
+        return LoomPointerLockBridge.gestureCaptureAction(
             kind: type,
             containsPoint: true,
             hasScrollHandlers: hearsScrolls,
-            hasScrollHandlerAtPoint: scrollHandler(at: p) != nil,
+            hasScrollAtPoint: scrollHandler(at: p) != nil,
             hasSwipeAtPoint: swipeTarget(at: p) != nil,
             hasPinchHandlers: hearsPinches,
             hasMagnifyAtPoint: pinchTarget(.magnify, at: p) != nil,
             hasRotateAtPoint: pinchTarget(.rotate, at: p) != nil
-        ) != .none
+        ) != 0
     }
 
     public func deliverCapturedGesture(_ event: LoomInputEvent) {
-        LoomPointerLockPolicy.deliverCapturedGesture(
+        let point = pointerLockState?.point ?? convert(event.locationInWindow, from: nil)
+        switch LoomPointerLockBridge.gestureCaptureAction(
             kind: event.eventKind,
-            lockedPoint: pointerLockState?.point,
-            eventPoint: convert(event.locationInWindow, from: nil),
+            containsPoint: true,
             hasScrollHandlers: hearsScrolls,
-            scroll: { gestureScroll(event, at: $0) },
-            swipe: { swipeScrollWheel(event, at: $0) },
-            magnify: { gestureMagnify(event, at: $0) },
-            rotate: { gestureRotate(event, at: $0) }
-        )
+            hasScrollAtPoint: true,
+            hasSwipeAtPoint: true,
+            hasPinchHandlers: true,
+            hasMagnifyAtPoint: true,
+            hasRotateAtPoint: true
+        ) {
+        case 1:
+            if !gestureScroll(event, at: point) { _ = swipeScrollWheel(event, at: point) }
+        case 2:
+            _ = swipeScrollWheel(event, at: point)
+        case 3:
+            _ = gestureMagnify(event, at: point)
+        case 4:
+            _ = gestureRotate(event, at: point)
+        default:
+            break
+        }
     }
 }

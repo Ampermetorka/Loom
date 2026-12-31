@@ -68,14 +68,6 @@ final class InputGestureSliderRulesTests: XCTestCase {
         XCTAssertEqual(LoomCaptureHintPlan.nextFrameDelay(after: 2.6), 1.0 / 60, accuracy: 0.0001)
     }
 
-    func testResolvedCaptureHintRespectsExplicitEmptyOverride() {
-        XCTAssertEqual(LoomPointerLockPolicy.resolvedCaptureHint(screenHint: nil, fallback: "Press Esc"), "Press Esc")
-        XCTAssertNil(LoomPointerLockPolicy.resolvedCaptureHint(screenHint: nil, fallback: nil))
-        XCTAssertNil(LoomPointerLockPolicy.resolvedCaptureHint(screenHint: nil, fallback: ""))
-        XCTAssertNil(LoomPointerLockPolicy.resolvedCaptureHint(screenHint: "", fallback: "Press Esc"))
-        XCTAssertEqual(LoomPointerLockPolicy.resolvedCaptureHint(screenHint: "Custom", fallback: nil), "Custom")
-    }
-
     func testFocusedControlKeyActivationAndBusyRules() throws {
         let button = try XCTUnwrap(try compile("Button(\"Go\") { }").runtime.root)
         let disabledButton = try XCTUnwrap(try compile("Button(\"Go\") { }.disabled(true)").runtime.root)

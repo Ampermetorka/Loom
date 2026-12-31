@@ -1,17 +1,18 @@
-import CLoomHost
 import Foundation
 import LoomCore
 
 public struct PointerCapture {
-    public static let system = PointerCapture(lock: loom_pointer_lock, isLocked: loom_pointer_locked, move: {
-        let move = loom_pointer_move()
-        return CGSize(width: Double(move.dx), height: Double(move.dy))
-    }, unlock: loom_pointer_unlock)
+    public static let system = PointerCapture()
+    var isSystem = true
+    var lock: () -> Bool = { false }
+    var isLocked: () -> Bool = { false }
+    var move: () -> CGSize = { .zero }
+    var unlock: () -> Void = {}
 
-    var lock: () -> Bool
-    var isLocked: () -> Bool
-    var move: () -> CGSize
-    var unlock: () -> Void
+    init() {}
+    init(lock: @escaping () -> Bool, isLocked: @escaping () -> Bool, move: @escaping () -> CGSize, unlock: @escaping () -> Void) {
+        (isSystem, self.lock, self.isLocked, self.move, self.unlock) = (false, lock, isLocked, move, unlock)
+    }
 }
 
 public final class PointerLock {
@@ -26,28 +27,31 @@ public final class PointerLock {
         return nil
     }
 
+    private let id: UInt64
     private let window = RenderWindows.current
+    private let windowTag: UInt64
     private weak var screen: Screen?
     private weak var root: Screen?
     private weak var element: Element?
     private let place: CGPoint
-    private let startedAt: Double
-    private var scale: Double
-    private var spot: CGPoint?
-    private var awaitsRelease = true
-    private var travel = LoomPointerLockPolicy.Travel()
 
-    private init(_ element: Element, on screen: Screen, at place: CGPoint, time: Double) {
-        (self.element, self.screen, self.place, startedAt) = (element, screen, place, time)
-        scale = Double(screen.painter.scale)
+    private init(_ id: UInt64, _ element: Element, on screen: Screen, at place: CGPoint) {
+        (self.id, self.element, self.screen, self.place) = (id, element, screen, place)
+        windowTag = UInt64(window.id) + 1
         root = Array(sequence(first: screen, next: \.parent)).last
     }
 
     static func begin(_ element: Element, on screen: Screen, at place: CGPoint, time: Double) -> Bool {
-        guard capture.lock() else { return false }
-        let look = PointerLock(element, on: screen, at: place, time: time)
+        let system = capture.isSystem
+        if !system, !capture.lock() { return false }
+        let page = screen.runtime.handle?.id ?? 0
+        guard let started = LoomPointerLockBridge.begin(page: page, window: UInt64(RenderWindows.current.id) + 1, at: place, time: time, scale: Double(screen.painter.scale), system: system, locked: true) else {
+            if !system { capture.unlock() }
+            return false
+        }
+        let look = PointerLock(started.id, element, on: screen, at: place)
         current = look
-        look.report(locked: true)
+        look.report(started.look)
         return true
     }
 
@@ -57,51 +61,50 @@ public final class PointerLock {
     }
 
     private var isValid: Bool {
-        guard Self.capture.isLocked(), let root, RenderWindows.current.screen === root, !root.showsMenu, !root.editing, let element = target?.1 else { return false }
+        let locked = Self.capture.isSystem ? LoomPointerLockBridge.isLocked(id: id, window: windowTag) : Self.capture.isLocked()
+        guard locked, let root, RenderWindows.current.screen === root, !root.showsMenu, !root.editing, let element = target?.1 else { return false }
         return !element.style.disabled
     }
 
-    private func report(locked: Bool) {
-        guard let (screen, element) = target else { return }
-        screen.look(element, travel.take().arguments(locked: locked, scale: scale))
+    private func pollExternal() -> (dx: Double, dy: Double, locked: Bool)? {
+        guard !Self.capture.isSystem else { return nil }
+        let move = Self.capture.isLocked() ? Self.capture.move() : .zero
+        return (Double(move.width), Double(move.height), Self.capture.isLocked())
     }
 
-    private func collect() -> Bool {
-        let move = Self.capture.move()
-        travel.add(move.width, move.height)
-        return Self.capture.isLocked()
+    private func report(_ arguments: [Value]?) {
+        guard let arguments, let (screen, element) = target else { return }
+        screen.look(element, arguments)
+    }
+
+    private func finish(_ look: [Value]?, unlock: Bool) {
+        if Self.current === self { Self.current = nil }
+        if unlock { Self.capture.unlock() }
+        report(look)
+        requestHostFrame(181)
     }
 
     func release() {
         guard Self.current === self else { return }
         Self.current = nil
-        if Self.capture.isLocked() { _ = collect() }
-        Self.capture.unlock()
-        report(locked: false)
-        requestHostFrame(181)
+        let out = LoomPointerLockBridge.release(id: id, external: pollExternal())
+        finish(out.look, unlock: out.unlock)
     }
 
     public static func frame(scale: Double) {
         guard let look = active else { return }
-        look.scale = scale
-        guard look.collect() else { return look.release() }
-        if !look.travel.isEmpty { look.report(locked: true) }
+        let out = LoomPointerLockBridge.frame(id: look.id, window: look.windowTag, scale: scale, valid: true, external: look.pollExternal())
+        if out.ended { return look.finish(out.look, unlock: out.unlock) }
+        look.report(out.look)
     }
 
     public func route(_ kind: UInt32, _ p: CGPoint, button: UInt32) -> CGPoint? {
-        switch kind {
-        case 0:
-            if !collect() || !travel.isEmpty { requestHostFrame(182) }
-            return nil
-        case 1:
-            if LoomPointerLockPolicy.shouldReleaseOnMonitor(kind: button == 1 ? .secondaryDown : .primaryDown, keyCode: 0, hasCommand: false, hasControl: false, sameWindow: true) { release() }
-            return spot
-        case 2:
-            guard awaitsRelease else { return spot }
-            (awaitsRelease, spot) = (false, spot ?? p)
-            return nil
-        default: return nil
-        }
+        guard kind <= 2 else { return nil }
+        let ext = kind == 0 || (kind == 1 && button == 1) ? pollExternal() : nil
+        let out = LoomPointerLockBridge.route(id: id, window: windowTag, phase: Int(kind), secondary: button == 1, hasControl: false, sameWindow: true, at: p, external: ext)
+        if out.released != nil { finish(out.released, unlock: out.unlock) }
+        if out.redraw { requestHostFrame(182) }
+        return out.point
     }
 
     public static func end(in window: LoomRenderWindow) {
@@ -116,20 +119,19 @@ public final class PointerLock {
         current.release()
     }
 
-    public func start(at p: CGPoint) { spot = spot ?? p }
-
+    public func start(at p: CGPoint) { LoomPointerLockBridge.start(id: id, at: p) }
     public func scroll(dx: Double, dy: Double, precise: Bool) { screen?.scrollAction(at: place, dx: dx, dy: dy, precise: precise) }
-
     public func pinch(by magnification: Double, _ phase: Screen.Pinch) { screen?.pinch(place, by: magnification, phase) }
     public func twist(by degrees: Double, _ phase: Screen.Pinch) { screen?.twist(place, by: degrees, phase) }
 
     public static func takesKey(_ name: String, modifiers: UInt32) -> Bool {
         guard let look = active else { return false }
-        let key = name == "escape" ? LoomPointerLockPolicy.escapeKeyCode : 0
-        guard LoomPointerLockPolicy.shouldReleaseOnMonitor(kind: .keyDown, keyCode: key, hasCommand: modifiers & 8 != 0, hasControl: false, sameWindow: true) else { return false }
+        if !capture.isSystem, !LoomPointerLockBridge.shouldReleaseKey(name, modifiers: modifiers) { return false }
         let root = look.root
-        look.release()
-        guard name == "escape" else { return false }
+        let out = LoomPointerLockBridge.takesKey(id: look.id, window: look.windowTag, name: name, modifiers: modifiers, external: look.pollExternal())
+        guard out.took else { return false }
+        look.finish(out.released, unlock: out.unlock)
+        guard out.forward else { return false }
         if RenderWindows.current.stage?.offersKey(name, modifiers: modifiers) != true { _ = root?.takes(name, modifiers: modifiers) }
         return true
     }
@@ -138,21 +140,17 @@ public final class PointerLock {
 
     static func shownHint(on screen: Screen, at time: Double) -> (text: String, elapsed: Double)? {
         let look = current.flatMap { $0.screen === screen ? $0 : nil }
-        guard let start = look?.startedAt ?? screen.captureHintStart,
-              let hint = LoomPointerLockPolicy.resolvedCaptureHint(screenHint: screen.inputCaptureHint, fallback: look == nil ? nil : hint) else { return nil }
-        let elapsed = time - start
-        return LoomCaptureHintPlan.isVisible(after: elapsed) ? (hint, elapsed) : nil
+        return LoomPointerLockBridge.shownHint(id: look?.id ?? 0, screenHint: screen.inputCaptureHint, fallback: look == nil ? nil : hint, start: screen.captureHintStart, time: time)
     }
 }
 
 extension Screen {
     func startsLook(at p: CGPoint, modifiers: UInt32) -> Bool {
-        let hint = LoomPointerLockPolicy.resolvedCaptureHint(screenHint: inputCaptureHint, fallback: PointerLock.hint)
-        guard LoomPointerLockPolicy.canBeginLock(
-            lookHandlers: runtime.lookHandlers, alreadyLocked: PointerLock.current != nil, kind: .primaryDown, hasCaptureHint: hint != nil,
+        guard LoomPointerLockBridge.canBegin(
+            lookHandlers: runtime.lookHandlers, alreadyLocked: nil, kind: .primaryDown,
+            screenHint: inputCaptureHint, fallbackHint: PointerLock.hint,
             hasDisallowedModifier: modifiers & 14 != 0, sameWindow: true, isKeyWindow: true, appActive: painter.isActive(),
-            hasModal: top.showsMenu,
-            playbackActive: true, visible: true, containsPoint: CGRect(origin: .zero, size: size).contains(p)
+            hasModal: top.showsMenu, playbackActive: true, visible: true, containsPoint: CGRect(origin: .zero, size: size).contains(p)
         ), let e = lookTarget(at: p) else { return false }
         return PointerLock.begin(e, on: self, at: p, time: clock.now)
     }
