@@ -131,12 +131,20 @@ impl<T: Copy> WindowTable<T> {
             self.truncate(len);
             return true;
         }
-        let mut next = first;
-        for &(a, b) in spans {
-            if a as usize != next {
-                return false;
+        if let [(_, kept), (added, end), (below, last)] = spans
+            && below == kept
+            && added == last
+            && *end as usize == self.len()
+        {
+            self[*below as usize..].rotate_left((last - below) as usize);
+        } else {
+            let mut next = first;
+            for &(a, b) in spans {
+                if a as usize != next {
+                    return false;
+                }
+                next = b as usize;
             }
-            next = b as usize;
         }
         let offset = first - prefix;
         self.copy_within(..prefix, offset);

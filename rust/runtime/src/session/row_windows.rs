@@ -852,15 +852,20 @@ fn row_windows_preserve_table_order_across_direction_changes() {
             expected.push(next);
             next += 1;
         }
-        let spans = match (round / 20) % 3 {
+        let spans = match (round / 20) % 4 {
             0 => vec![(0, 5), (5 + size, end), (end, end + size)],
             1 => vec![(0, 5), (end, end + size), (5, end - size - 3), (end - 3, end)],
+            2 => vec![(0, 5), (5 + size, end - 3), (end, end + size), (end - 3, end)],
             _ => vec![(0, 5), (end, end + size), (5, end - size)],
         };
         expected = spans.iter().flat_map(|&(a, b)| expected[a as usize..b as usize].iter().copied()).collect();
         compact_spans(&mut table, &spans, expected.len());
         assert_eq!(&*table, expected.as_slice());
     }
+    table.clear();
+    table.extend_from_slice(&[0, 1, 2, 3, 4, 5, 90, 6, 7]);
+    assert!(table.slide(1, &[(3, 6), (7, 9), (6, 7)], 7));
+    assert_eq!(&*table, &[0, 3, 4, 5, 6, 7, 90]);
     table.clear();
     table.extend_from_slice(&[1, 2, 3]);
     compact_spans(&mut table, &[(1, 3)], 2);
