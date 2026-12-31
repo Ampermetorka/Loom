@@ -182,13 +182,13 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn listen(heard: impl Fn(Event) + Send + 'static) -> Option<Self> {
+    pub fn listen(heard: impl Fn(Event) + Send + 'static, lost: impl FnOnce() + Send + 'static) -> Option<Self> {
         let server = Server::connect()?;
         if !server.numbers_keys_like_linux().ok()? {
             return None;
         }
         server.select().ok()?;
-        Self::follow(server, move |_, event| translate(event).into_iter().for_each(&heard))
+        Self::follow(server, move |_, event| translate(event).into_iter().for_each(&heard), lost)
     }
 
     pub fn release(heard: impl Fn() + Send + 'static) -> Option<Self> {
@@ -200,12 +200,16 @@ impl Listener {
             }
         };
         tell(&server);
-        Self::follow(server, move |server, _| tell(server))
+        Self::follow(server, move |server, _| tell(server), || {})
     }
 
-    fn follow(server: Server, heard: impl Fn(&Server, &protocol::Event) + Send + 'static) -> Option<Self> {
+    fn follow(server: Server, heard: impl Fn(&Server, &protocol::Event) + Send + 'static, lost: impl FnOnce() + Send + 'static) -> Option<Self> {
         let (stop, stopped) = UnixStream::pair().ok()?;
-        let listen = move || _ = server.follow(&stopped, |event| heard(&server, event));
+        let listen = move || {
+            if server.follow(&stopped, |event| heard(&server, event)).is_err() {
+                lost();
+            }
+        };
         thread::Builder::new().name("loom-raw-input".into()).spawn(listen).ok()?;
         Some(Self { _stop: stop })
     }
@@ -215,8 +219,8 @@ pub fn scan_code(_: u32) -> u32 {
     0
 }
 
-pub fn is_down(key: u32) -> bool {
-    Server::connect().is_some_and(|server| server.holds(key).unwrap_or(false))
+pub fn is_down(key: u32) -> Option<bool> {
+    Server::connect()?.holds(key).ok()
 }
 
 pub fn is_pulled() -> bool {
@@ -225,8 +229,15 @@ pub fn is_pulled() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::{fs, sync::mpsc, time::Duration};
+    use super::{super::loom_shortcuts_observe, *};
+    use std::{
+        fs,
+        io::{BufRead as _, BufReader},
+        path::Path,
+        process::{Child, Command, Stdio},
+        sync::{Mutex, mpsc},
+        time::Duration,
+    };
     use x11rb::protocol::{
         xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, CreateWindowAux, GrabMode, InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, WindowClass},
         xtest::ConnectionExt as _,
@@ -320,7 +331,7 @@ mod tests {
         let letter = || [heard(0x126, 0x1E, 0), heard(0x126, 0x1E, 0x80)];
         let listen = || {
             let (sender, receiver) = mpsc::channel();
-            (Listener::listen(move |event| _ = sender.send(event)).unwrap(), receiver)
+            (Listener::listen(move |event| _ = sender.send(event), || {}).unwrap(), receiver)
         };
         let next = |receiver: &mpsc::Receiver<Event>| receiver.recv_timeout(Duration::from_secs(5)).unwrap();
 
@@ -334,10 +345,10 @@ mod tests {
         fake(BUTTON_RELEASE_EVENT, 1);
         fake(BUTTON_PRESS_EVENT, 8);
         assert_eq!(next(&events), Event::Button { message: 0x20B, data: 0x10000 });
-        assert!(is_down(0x05) && !is_down(0x04) && !is_down(0x06));
+        assert_eq!([0x05, 0x04, 0x06].map(is_down), [Some(true), Some(false), Some(false)]);
         fake(BUTTON_RELEASE_EVENT, 8);
         assert_eq!(next(&events), Event::Button { message: 0x20C, data: 0x10000 });
-        assert!(!is_down(0x05));
+        assert_eq!(is_down(0x05), Some(false));
 
         let grab = connection.grab_keyboard(false, window, x11rb::CURRENT_TIME, GrabMode::ASYNC, GrabMode::ASYNC).unwrap().reply().unwrap();
         assert_eq!(grab.status, x11rb::protocol::xproto::GrabStatus::SUCCESS);
@@ -347,13 +358,13 @@ mod tests {
         fake(KEY_PRESS_EVENT, 38);
         fake(KEY_PRESS_EVENT, 105);
         assert_eq!([next(&events), next(&events)], [heard(0x126, 0x1E, 0), heard(0xA3, 0x1D, 0x01)]);
-        assert!(is_down(0x126) && is_down(0xA3) && !is_down(0xA2) && !is_down(0x127));
+        assert_eq!([0x126, 0xA3, 0xA2, 0x127].map(is_down), [Some(true), Some(true), Some(false), Some(false)]);
         assert_eq!(threads(), 1);
         drop(listener);
         wait_for_threads(0);
         fake(KEY_RELEASE_EVENT, 105);
         fake(KEY_RELEASE_EVENT, 38);
-        assert!(!is_down(0x126) && !is_down(0xA3));
+        assert_eq!([0x126, 0xA3].map(is_down), [Some(false), Some(false)]);
         assert!(events.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
@@ -401,7 +412,7 @@ mod tests {
         };
         let lights = || connection.get_keyboard_control().unwrap().reply().unwrap().led_mask & 3;
         let (sender, receiver) = mpsc::channel();
-        let _listener = Listener::listen(move |event| _ = sender.send(event)).unwrap();
+        let _listener = Listener::listen(move |event| _ = sender.send(event), || {}).unwrap();
         let next = || receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         let tapped = |code: u32| [key(code, true).unwrap(), key(code, false).unwrap()];
         let letters: Vec<Event> = [38, 80].into_iter().flat_map(tapped).collect();
@@ -432,5 +443,103 @@ mod tests {
         let listener = thread::spawn(move || server.follow(&stopped, |_| {}).is_err());
         Server::connect().unwrap().connection.kill_client(client).unwrap().check().unwrap();
         assert!(listener.join().unwrap());
+    }
+
+    struct Display(Child);
+
+    impl Display {
+        fn start(rights: &[&str]) -> Self {
+            let mut command = Command::new("Xvfb");
+            command.arg(std::env::var("DISPLAY").unwrap()).args(["-nolisten", "tcp", "-maxclients", "64", "-displayfd", "1"]).args(rights);
+            let mut server = command.stdout(Stdio::piped()).spawn().unwrap();
+            let mut ready = String::new();
+            BufReader::new(server.stdout.take().unwrap()).read_line(&mut ready).unwrap();
+            assert!(!ready.is_empty(), "no X server");
+            Self(server)
+        }
+    }
+
+    impl Drop for Display {
+        fn drop(&mut self) {
+            _ = Command::new("kill").arg(self.0.id().to_string()).status();
+            _ = self.0.wait();
+        }
+    }
+
+    static TOLD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+    extern "C" fn tell(_: u32, kind: u32, _: u32, _: u32) {
+        TOLD.lock().unwrap().push(kind);
+    }
+
+    fn told() -> Vec<u32> {
+        thread::sleep(Duration::from_millis(800));
+        std::mem::take(&mut TOLD.lock().unwrap())
+    }
+
+    fn alone(test: &str, display: &str, authority: &Path) -> bool {
+        if std::env::var_os("LOOM_TEST_ALONE").is_some() {
+            return true;
+        }
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args([test, "--include-ignored", "--nocapture"]).env("LOOM_TEST_ALONE", "1").env("DISPLAY", display).env("XAUTHORITY", authority);
+        assert!(command.status().unwrap().success());
+        false
+    }
+
+    fn fake(server: &RustConnection, kind: u8) {
+        let root = server.setup().roots[0].root;
+        server.xtest_fake_input(kind, 37, 0, root, 0, 0, 0).unwrap().check().unwrap();
+    }
+
+    fn held_key_survives(rights: &[&str], refuse: impl FnOnce() -> Vec<RustConnection>) {
+        let _display = Display::start(rights);
+        let server = RustConnection::connect(None).unwrap().0;
+        assert!(loom_shortcuts_observe(1, tell));
+        fake(&server, KEY_PRESS_EVENT);
+        assert_eq!(told(), [6]);
+        let others = refuse();
+        assert!(RustConnection::connect(None).is_err());
+        assert_eq!(told(), Vec::<u32>::new(), "a held key was interrupted");
+        fake(&server, KEY_RELEASE_EVENT);
+        assert_eq!(told(), [7]);
+        drop(others);
+    }
+
+    #[test]
+    #[ignore = "starts a private X11 server with Xvfb"]
+    fn a_held_key_stays_when_the_server_has_no_room_for_another_client() {
+        if alone("a_held_key_stays_when_the_server_has_no_room_for_another_client", ":97", Path::new("/dev/null")) {
+            held_key_survives(&[], || std::iter::from_fn(|| RustConnection::connect(None).ok().map(|other| other.0)).collect());
+        }
+    }
+
+    #[test]
+    #[ignore = "starts a private X11 server with Xvfb"]
+    fn a_held_key_stays_when_the_authority_file_is_gone() {
+        let authority = std::env::temp_dir().join("loom-shortcuts-authority");
+        if alone("a_held_key_stays_when_the_authority_file_is_gone", ":98", &authority) {
+            let cookie = [&[0xFF, 0xFF, 0, 0, 0, 0, 0, 18][..], b"MIT-MAGIC-COOKIE-1", &[0, 16], &[7; 16]].concat();
+            fs::write(&authority, cookie).unwrap();
+            held_key_survives(&["-auth", authority.to_str().unwrap()], || {
+                fs::remove_file(&authority).unwrap();
+                Vec::new()
+            });
+        }
+    }
+
+    #[test]
+    #[ignore = "starts a private X11 server with Xvfb"]
+    fn a_held_key_ends_when_the_server_dies() {
+        if alone("a_held_key_ends_when_the_server_dies", ":96", Path::new("/dev/null")) {
+            let display = Display::start(&[]);
+            let server = RustConnection::connect(None).unwrap().0;
+            assert!(loom_shortcuts_observe(1, tell));
+            fake(&server, KEY_PRESS_EVENT);
+            assert_eq!(told(), [6]);
+            drop(display);
+            assert_eq!(told(), [0], "the hold did not end");
+            assert_eq!(told(), Vec::<u32>::new());
+        }
     }
 }

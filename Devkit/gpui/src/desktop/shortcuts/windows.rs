@@ -1,7 +1,12 @@
-pub use loom_win32_shell::raw_input::{Event, RawInput as Listener, is_down};
+use loom_win32_shell::raw_input;
+pub use loom_win32_shell::raw_input::{Event, RawInput as Listener};
 use winsafe::{MapVirtualKey, co};
 
 const EXTENDED: u32 = 0xE000;
+
+pub fn is_down(key: u32) -> Option<bool> {
+    Some(raw_input::is_down(key))
+}
 
 pub fn scan_code(key: u32) -> u32 {
     let code = MapVirtualKey(key, co::MAPVK::VK_TO_VSC_EX);

@@ -31,13 +31,15 @@ enum Order {
     Observe(u32, Heard, Sender<bool>),
     Stop(u32),
     Input(u64, Event),
+    #[cfg(any(target_os = "linux", test))]
+    Lost(u64),
 }
 
 trait Input {
     type Listener;
     fn listen(&self, number: u64) -> Option<Self::Listener>;
     fn scan_code(&self, key: u32) -> u32;
-    fn is_down(&self, key: u32) -> bool;
+    fn is_down(&self, key: u32) -> Option<bool>;
 }
 
 struct System;
@@ -75,14 +77,19 @@ impl Input for System {
     type Listener = Listener;
 
     fn listen(&self, number: u64) -> Option<Listener> {
-        Listener::listen(move |event| _ = ORDERS.send(Order::Input(number, event)))
+        let heard = move |event| _ = ORDERS.send(Order::Input(number, event));
+        #[cfg(target_os = "windows")]
+        let listener = Listener::listen(heard);
+        #[cfg(target_os = "linux")]
+        let listener = Listener::listen(heard, move || _ = ORDERS.send(Order::Lost(number)));
+        listener
     }
 
     fn scan_code(&self, key: u32) -> u32 {
         scan_code(key)
     }
 
-    fn is_down(&self, key: u32) -> bool {
+    fn is_down(&self, key: u32) -> Option<bool> {
         is_down(key)
     }
 }
@@ -121,11 +128,22 @@ impl<Source: Input> Monitors<Source> {
                 }
             }
             Order::Input(..) => {}
+            #[cfg(any(target_os = "linux", test))]
+            Order::Lost(number) if number == self.number => {
+                if !self.held.is_empty() {
+                    (self.held, self.check) = (Held::default(), None);
+                    self.tell(Change::INTERRUPTED);
+                }
+                self.listen();
+            }
+            #[cfg(any(target_os = "linux", test))]
+            Order::Lost(..) => {}
         }
     }
 
     fn check(&mut self, now: Instant) {
-        if self.held.loses(|key| self.source.is_down(key)) {
+        let listens = self.listener.is_some();
+        if self.held.loses(|key| self.source.is_down(key).unwrap_or(listens)) {
             self.tell(Change::INTERRUPTED);
             self.listen();
         }
@@ -185,6 +203,7 @@ mod tests {
         listened: Cell<u64>,
         listening: Rc<()>,
         down: RefCell<HashSet<u32>>,
+        silent: Cell<bool>,
         scan_codes: HashMap<u32, u32>,
     }
 
@@ -200,8 +219,8 @@ mod tests {
             self.scan_codes.get(&key).copied().unwrap_or(0)
         }
 
-        fn is_down(&self, key: u32) -> bool {
-            self.down.borrow().contains(&key)
+        fn is_down(&self, key: u32) -> Option<bool> {
+            (!self.silent.get()).then(|| self.down.borrow().contains(&key))
         }
     }
 
@@ -416,5 +435,34 @@ mod tests {
         assert!(monitors.observe(2));
         monitors.key(SPACE, 0);
         assert_eq!(HEARD.take().iter().map(|heard| heard.0).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_hold_stays_while_the_server_cannot_be_asked() {
+        let mut monitors = started();
+        monitors.key(SPACE, 0);
+        monitors.source.silent.set(true);
+        for _ in 0..3 {
+            monitors.check(Instant::now());
+        }
+        assert_eq!(told(), [(Kind::KeyDown, 49)]);
+        assert!(monitors.is_listening() && monitors.check.is_some());
+        assert_eq!(monitors.source.listened.get(), 1);
+        monitors.key(SPACE, 0x80);
+        monitors.check(Instant::now());
+        assert_eq!(told(), [(Kind::KeyUp, 49)]);
+        assert!(monitors.check.is_none());
+    }
+
+    #[test]
+    fn a_lost_listener_ends_the_hold_once_and_starts_again() {
+        let mut monitors = started();
+        let first = monitors.number;
+        monitors.key(SPACE, 0);
+        monitors.follow(Order::Lost(first), Instant::now());
+        monitors.follow(Order::Lost(first), Instant::now());
+        assert_eq!(told(), [(Kind::KeyDown, 49), (Kind::Interrupted, 0)]);
+        assert!(monitors.is_listening() && monitors.check.is_none());
+        assert_eq!(monitors.source.listened.get(), 2);
     }
 }
