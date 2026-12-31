@@ -622,6 +622,69 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesPassTheSameClicksToTheHost() throws {
+        final class Box: LoomNativeControl {
+            let view = NSView(), hitPolicy: LoomNativeHitPolicy
+            init(_ policy: LoomNativeHitPolicy) { hitPolicy = policy }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let document = try LoomCompiler.compile("""
+            state late = false
+            ZStack(alignment: .topLeading) {
+                Rect().fill(.accent).frame(width: 40, height: 40)
+                Rect().fill(.clear).frame(width: 40, height: 40).margin(leading: 50).onTap { late = true }
+                Media("native").frame(width: 40, height: 40).margin(leading: 100)
+                Media("passing").frame(width: 40, height: 40).margin(leading: 150)
+            }.frame(width: 200, height: 120, alignment: .topLeading)
+            """)
+        let points = [20.0, 70, 120, 170, 195].flatMap { x in [20.0, 90].map { CGPoint(x: x, y: $0) } }
+        var answers: [[String]] = []
+        for choice in ["off", "clicks"] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "clicks", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 120),
+                                          media: { element, _ in Box(element.style.image == "passing" ? .none : .view) }, trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            let below = NSView(frame: host.frame), root = NSView(frame: host.frame)
+            root.addSubview(below)
+            root.addSubview(host)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = root
+            defer { app.page?.close(); window.close() }
+            var layouts = 0
+            host.onHostLayout = { layouts += 1 }
+            app.startSources()
+            host.updateNow()
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(layouts, 0)
+            XCTAssertEqual(host.measurePage(in: CGSize(width: 200, height: CGFloat.infinity)), CGSize(width: 200, height: 120))
+            func hits() -> [String] {
+                points.map { point in
+                    let hit = root.hitTest(root.convert(host.convert(point, to: nil), from: nil))
+                    return hit === host ? "page" : hit === below ? "below" : hit === root || hit == nil ? "none" : "native"
+                }
+            }
+            var answer = hits()
+            host.backgroundToken = "clear"
+            host.passesThroughUnpainted = true
+            answer += hits()
+            host.claimsUnhandledHit = { $0.x > 190 }
+            answer += hits()
+            (host.claimsUnhandledHit, host.passesThroughUnpainted, host.passesThroughNonInteractive) = (nil, false, true)
+            answer += hits()
+            host.passesThroughNonInteractive = false
+            host.hitTestRegions = [CGRect(x: 0, y: 0, width: 60, height: 60)]
+            answer += hits()
+            answers.append(answer)
+        }
+        XCTAssertEqual(answers[0], answers[1])
+        XCTAssertEqual(Set(answers[0]), ["page", "below", "native"])
+    }
+
+    @available(macOS 14.0, *)
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1

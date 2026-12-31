@@ -153,6 +153,19 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var isTrackingReveal: Bool { get }
     func closeReveal(animated: Bool)
     var allowsHitTest: ((CGPoint) -> Bool)? { get set }
+    var hitTestRegions: [CGRect]? { get set }
+    var claimsHitBeforeSubviews: ((CGPoint) -> Bool)? { get set }
+    var claimsUnhandledHit: ((CGPoint) -> Bool)? { get set }
+    var passesThroughNonInteractive: Bool { get set }
+    var passesThroughUnpainted: Bool { get set }
+    var theme: LoomTheme { get }
+    var backgroundToken: String { get set }
+    var tracksPointerInActiveApp: Bool { get set }
+    var onHostLayout: (() -> Void)? { get set }
+    var onHostScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
+    var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }
+    func measurePage(in size: CGSize) -> CGSize
+    func revealWhenReady(id: String, flash: Bool)
     var windowAttachment: UInt64 { get }
     var hasTextInput: Bool { get }
     func firstTextInputResponder() -> LoomPlatformResponder?
