@@ -122,7 +122,7 @@ thread_local! {
     static TEST_COVERED: Cell<Option<Pixels>> = const { Cell::new(None) };
     #[cfg(test)]
     pub(super) static KEYBOARD_REQUESTS: Cell<usize> = const { Cell::new(0) };
-    static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    pub(super) static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static START: Instant = Instant::now();
     #[cfg(feature = "desktop")]
     static RUST_PAGE: RefCell<stage::runtime_render::DesktopPages> = RefCell::default();
@@ -203,7 +203,7 @@ pub struct Kept {
     held_wheel: Option<wheel::Step>,
     press: Option<wheel_press::Press>,
     finger: loom_render::runtime::FingerDrag,
-    active: bool,
+    pub(super) active: bool,
     shown: Option<Shown>,
     next: Option<Shown>,
     system_layers: bool,
@@ -2532,11 +2532,10 @@ fn report_presence(window: &Window) {
 }
 
 fn note_presence(window: &Window) {
-    ACTIVE.set(window.is_window_active() && window.is_visible());
-    panes::report(window);
+    ACTIVE.set(panes::report(window));
 }
 
-fn tell_presence() {
+pub(super) fn tell_presence() {
     let (active, visible) = panes::presence();
     for changed in PRESENCE.with_borrow(Vec::clone) {
         changed(active, visible);
