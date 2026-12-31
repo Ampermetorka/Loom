@@ -1345,7 +1345,10 @@ impl ExitGroups {
                 };
                 if let Step::Group { effect, .. } = command.step {
                     let container = match effect {
-                        Effect::Clip(_) => Some((start + 1..at, false)),
+                        Effect::Clip(_) => {
+                            let own = commands.get(start..at).and_then(|steps| own_clip(steps, command.element, start, 1));
+                            Some((own.map_or(start + 1..at, |clip| start + clip.start..start + clip.end), false))
+                        }
                         _ if self.marker.contains(&start) => None,
                         _ => commands.get(start..at).and_then(dressed).and_then(|look| {
                             if look.is_turned {

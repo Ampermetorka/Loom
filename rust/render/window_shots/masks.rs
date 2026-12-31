@@ -93,3 +93,58 @@ fn a_reveal_clips_the_text_and_its_background() {
     assert_eq!(end, shot(&format!("{ending}.scrub(by: 1)")));
     assert_ne!(end, shot(text));
 }
+
+const GROWS: &str = "maskWidth: [10.3, 52.6], maskHeight: [10.3, 31.4], maskRadius: [5, 12]";
+const CARD: &str = ".frame(width: 60, height: 40).background(\"#cc6633\")";
+const PAPER: [u8; 3] = [255; 3];
+
+fn near(shot: &Shot, x: f64, y: f64, expected: [u8; 3]) {
+    let shown = shot.rgb(x, y);
+    assert!(shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 3), "{x} {y}: {shown:?}, not {expected:?}");
+}
+
+fn played(body: &str) -> Shown {
+    Shown::open(&format!("state played = false\non play() {{ played = true }}\nZStack {{ {body} }}.frame(width: 200, height: 100).background(\"#ffffff\")"), 200., 100., 1.)
+}
+
+#[test]
+fn a_moving_mask_starts_again_in_the_middle_of_its_way_and_after_it() {
+    let view = format!("Rect().fill(\"#cc6633\").frame(width: 60, height: 40).keyframes({GROWS}, duration: 0.5, restart: played)");
+    let fresh = |time: f64| played(&view).shots(&[0., time]);
+    assert_eq!(distinct(&[fresh(0.), fresh(0.125), fresh(0.25), fresh(0.5)]), 4);
+    for start in [0.25, 0.75] {
+        let mut page = played(&view);
+        page.shots(&[0., start]);
+        page.send_at(start, "play", &[]).shot();
+        assert_eq!(page.at(start + 0.125).shot(), fresh(0.125), "{start}");
+        assert_eq!(page.at(start + 0.5).shot(), fresh(0.5), "{start}");
+    }
+}
+
+#[test]
+fn a_moving_mask_cuts_inside_a_half_transparent_group() {
+    let shot = played(&format!("ZStack {{ Rect().fill(\"#cc6633\").frame(width: 60, height: 40).keyframes({GROWS}, duration: 0.5) }}.opacity(0.5)")).shots(&[0., 0.7]);
+    near(&shot, 100., 50., [230, 179, 153]);
+    near(&shot, 100., 68., PAPER);
+}
+
+#[test]
+fn a_moving_mask_cuts_what_leaves_inside_it() {
+    let child = "if !played { Rect().fill(\"#0000ff\").frame(width: 50, height: 38).transition(\"|fade/0.4/linear\") }";
+    let row = "Rect().fill(i == 1 ? \"#0000ff\" : \"#cc6633\").frame(width: 60, height: 14).transition(\"|fade/0.4/linear\")";
+    let list = format!("ScrollView {{ List(spacing: 0) {{ for i in (played ? [0] : [0, 1]) key i {{ {row} }} }} }}{CARD}");
+    let half = [102, 51, 153];
+    for (body, invert, inside, outside) in [
+        (format!("ZStack {{ {child} }}{CARD}"), "", half, PAPER),
+        (format!("ZStack {{ {child} }}{CARD}"), ", maskInvert: true", PAPER, half),
+        (format!("ZStack {{ {child} }}{CARD}.cornerRadius(6).clip()"), "", half, PAPER),
+        (list, "", half, PAPER),
+    ] {
+        let mut page = played(&format!("{body}.keyframes({GROWS}{invert}, duration: 0.5)"));
+        page.shots(&[0., 1.]);
+        page.send_at(1., "play", &[]).shot();
+        let shot = page.at(1.2).shot();
+        near(&shot, 100., 50., inside);
+        near(&shot, 100., if body.contains("List") { 69. } else { 68. }, outside);
+    }
+}
