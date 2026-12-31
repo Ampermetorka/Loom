@@ -449,14 +449,30 @@ impl Server {
                 self.dirty = self.docs.keys().cloned().collect()
             }
             "textDocument/didChange" => {
-                let mut changes = params.field("contentChanges").as_list().unwrap_or_default();
-                if self.suspended.contains(uri)
+                let Some(mut changes) = params.field("contentChanges").as_list() else {
+                    if self.docs.contains_key(uri) {
+                        self.changed(uri);
+                        self.suspend(uri, LOST);
+                    }
+                    return;
+                };
+                let whole = |v: &Value| !v.contains("range") && !v.contains("rangeLength");
+                let suspended = self.suspended.contains(uri);
+                // A whole document supersedes even a lost edit in this batch.
+                // Ranges after it still apply in order to the new text.
+                if (suspended || changes.len() > 1)
                     && let Some(i) = changes
                         .iter()
-                        .rposition(|v| !v.contains("range") && v.string("text").is_some())
+                        .rposition(|v| whole(v) && v.string("text").is_some())
                 {
-                    self.open(uri, changes[i].string("text").unwrap(), version);
-                    changes = &changes[i + 1..]
+                    changes = &changes[i..];
+                    if suspended {
+                        self.open(uri, changes[0].string("text").unwrap(), version);
+                        changes = &changes[1..];
+                        if changes.is_empty() {
+                            return;
+                        }
+                    }
                 }
                 let Some(mut doc) = self.docs.remove(uri) else {
                     return;
@@ -474,15 +490,15 @@ impl Server {
                         self.suspend(uri, LOST);
                         return;
                     };
-                    let r = change.field("range");
-                    if r.as_record().is_some() {
+                    if whole(change) {
+                        editing.text = Text::from_editor(text.into())
+                    } else {
+                        let r = change.field("range");
                         let positions = position(r.field("start")).zip(position(r.field("end")));
                         if !positions.is_some_and(|(a, b)| editing.text.replace(a, b, text)) {
                             self.suspend(uri, LOST);
                             return;
                         }
-                    } else {
-                        editing.text = Text::from_editor(text.into())
                     }
                     if !self.fits(editing.text.units()) {
                         self.suspend(uri, SIZE);

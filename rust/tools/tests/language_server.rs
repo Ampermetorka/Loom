@@ -2142,12 +2142,63 @@ fn losing_a_module_edit_rechecks_its_callers_against_the_saved_file() {
 }
 
 #[test]
+fn a_full_change_in_the_same_batch_recovers_the_buffer_and_keeps_later_edits() {
+    let mut c = Client::new();
+    let u = "untitled:batch";
+    let lost =
+        r#"{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":0}},"text":""}"#;
+    let full = r#"{"text":"Text(\"🙂\"); Text(old)"}"#;
+    let edit = r#"{"range":{"start":{"line":0,"character":17},"end":{"line":0,"character":20}},"text":"missing"}"#;
+    for suspended in [false, true] {
+        c.open(u, "Text(\"a\")");
+        if suspended {
+            c.change(u, lost);
+            let issues = c.issues();
+            let message = issues[u][0].string("message").unwrap();
+            assert!(message.contains("lost an edit"), "{message}");
+        }
+        c.change(
+            u,
+            &format!(r#"{{"text":"Text(earlier)"}},{lost},{full},{edit}"#),
+        );
+        let issues = c.issues();
+        let errors = &issues[u];
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].string("message"), Some("unknown name missing"));
+        assert_eq!(span(errors[0].field("range")), [0, 17, 0, 24]);
+        c.change(u, &format!("{full},{lost}"));
+        let issues = c.issues();
+        let message = issues[u][0].string("message").unwrap();
+        assert!(message.contains("lost an edit"), "{message}");
+    }
+}
+
+#[test]
+fn a_malformed_change_list_does_not_leave_the_old_text_available() {
+    let mut c = Client::new();
+    let u = "untitled:batch";
+    c.open(u, "Text(\"a\")");
+    c.tell(
+        "textDocument/didChange",
+        r#"{"textDocument":{"uri":"untitled:batch","version":2},"contentChanges":{"text":"a"}}"#,
+    );
+    let issues = c.issues();
+    let message = issues[u][0].string("message").unwrap();
+    assert!(message.contains("lost an edit"), "{message}");
+    assert!(c.ask("textDocument/hover", &at(u, 0, 1)).contains("error"));
+}
+
+#[test]
 fn lost_edits_suspend_a_document_until_full_text_arrives() {
     let mut c = Client::new();
     let u = "untitled:a";
     for invalid in [
         r#"{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":0}},"text":""}"#,
         r#"{"text":false}"#,
+        r#"{"range":[],"text":"Text(1)"}"#,
+        r#"{"range":null,"text":"Text(1)"}"#,
+        r#"{"range":"bad","text":"Text(1)"}"#,
+        r#"{"rangeLength":1,"text":"Text(1)"}"#,
     ] {
         c.open(u, "Text(\"a\")");
         assert!(c.issues()[u].is_empty());
@@ -2524,6 +2575,13 @@ fn oversized_documents_are_refused_until_reopened() {
     );
     c.open(u, "Text(\"a\")");
     assert!(c.issues()[u].is_empty());
+    let large = format!(r#"{{"text":{}}}"#, quote(&"a".repeat((4 << 20) + 1)));
+    c.change(u, &format!(r#"{large},{{"text":"Text(1)"}}"#));
+    assert!(c.issues()[u].is_empty());
+    c.change(u, &format!(r#"{{"text":"Text(1)"}},{large}"#));
+    let issues = c.issues();
+    let message = issues[u][0].string("message").unwrap();
+    assert!(message.contains("too large"), "{message}");
 }
 
 #[test]
