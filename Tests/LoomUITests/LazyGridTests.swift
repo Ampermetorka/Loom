@@ -36,80 +36,7 @@ final class LazyGridTests: LoomUITestCase {
         return try XCTUnwrap(view.runtime.lazyForEaches.first)
     }
 
-    private func resize(_ view: LoomView, to width: CGFloat) throws {
-        view.setFrameSize(CGSize(width: width, height: 400)); view.updateNow(); try gridRows(view)
-    }
-
     private func frame(_ view: LoomView, _ id: Int) -> CGRect? { view.element(id: "c\(id)")?.frame }
-
-    func testCellsFillColumnsLeftToRightAndRowsTopToBottom() throws {
-        let view = try make(plain, keys: Array(0..<7))
-        XCTAssertEqual(frame(view, 0), CGRect(x: 0, y: 0, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 1), CGRect(x: 119, y: 0, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 2), CGRect(x: 238, y: 0, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 3), CGRect(x: 0, y: 110, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 6), CGRect(x: 0, y: 220, width: 109, height: 100))
-        let scroll = try XCTUnwrap(view.firstScroll())
-        XCTAssertEqual(scroll.contentSize.height, 320)
-        let fe = try gridRows(view)
-        XCTAssertEqual(fe.rowOffsets, [0, 0, 0, 110, 110, 110, 220])
-        XCTAssertEqual(fe.gridGeometry?.columns, 3)
-        XCTAssertEqual(fe.gridGeometry?.cellWidth, 109)
-    }
-
-    func testAdaptiveColumnsFollowMinCellWidth() throws {
-        let view = try make("""
-        state items = []
-        ScrollView {
-            LazyGrid(minCellWidth: 90, spacing: 10) {
-                for item in items key item.id { Rect().fill("#3366cc").frame(height: 50).id("c\\(item.id)") }
-            }
-        }
-        """, keys: Array(0..<10), width: 400)
-        let fe = try gridRows(view)
-        XCTAssertEqual(fe.gridGeometry?.columns, 4)
-        XCTAssertEqual(fe.gridGeometry?.cellWidth, 92.5)
-        XCTAssertEqual(frame(view, 5), CGRect(x: 102.5, y: 60, width: 92.5, height: 50))
-    }
-
-    func testRowHeightIsTheTallestCellAndRowSpacingSeparatesRows() throws {
-        let view = try make("""
-        state items = []
-        ScrollView {
-            LazyGrid(columns: 2, spacing: 4, rowSpacing: 12) {
-                for item in items key item.id { Rect().fill("#3366cc").frame(height: item.id == 1 ? 80 : 40).id("c\\(item.id)") }
-            }
-        }
-        """, keys: [0, 1, 2, 3], width: 204)
-        XCTAssertEqual(frame(view, 0), CGRect(x: 0, y: 0, width: 100, height: 40))
-        XCTAssertEqual(frame(view, 1), CGRect(x: 104, y: 0, width: 100, height: 80))
-        XCTAssertEqual(frame(view, 2), CGRect(x: 0, y: 92, width: 100, height: 40))
-        XCTAssertEqual(view.firstScroll()?.contentSize.height, 132)
-    }
-
-    func testSectionHeadersSpanTheWidthAndStartANewRow() throws {
-        let view = try make("""
-        state items = []
-        ScrollView {
-            LazyGrid(columns: 3, spacing: 10, rowSpacing: 10) {
-                for item in items key item.id {
-                    if item.id % 10 == 0 {
-                        Text("Section \\(item.id)").frame(height: 30).fillWidth().section().id("c\\(item.id)")
-                    } else {
-                        Rect().fill("#3366cc").frame(width: 109, height: 100).id("c\\(item.id)")
-                    }
-                }
-            }
-        }
-        """, keys: [0, 1, 2, 3, 4, 10, 11])
-        XCTAssertEqual(frame(view, 0), CGRect(x: 0, y: 0, width: 347, height: 30))
-        XCTAssertEqual(frame(view, 1), CGRect(x: 0, y: 40, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 4), CGRect(x: 0, y: 150, width: 109, height: 100))
-        XCTAssertEqual(frame(view, 10), CGRect(x: 0, y: 260, width: 347, height: 30))
-        XCTAssertEqual(frame(view, 11), CGRect(x: 0, y: 300, width: 109, height: 100))
-        let fe = try gridRows(view)
-        XCTAssertEqual(fe.sectionRows, [0, 5])
-    }
 
     func testStickySectionHeadersPin() throws {
         let view = try make("""
@@ -135,21 +62,6 @@ final class LazyGridTests: LoomUITestCase {
         XCTAssertNotNil(fe.pinnedHeader)
     }
 
-    func testOnlyCellsNearTheViewportAreRealised() throws {
-        let view = try make(plain, keys: Array(0..<6000))
-        let fe = try gridRows(view)
-        XCTAssertLessThan(fe.children.count, 60)
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: 100_000)
-        view.updateNow(); try gridRows(view)
-        let realised = fe.children.compactMap { $0.locals.last?.asInt }
-        XCTAssertLessThan(realised.count, 80)
-        let firstVisible = Int(100_000 / 110) * 3
-        XCTAssertTrue(realised.contains(firstVisible))
-        XCTAssertTrue(realised.contains(firstVisible + 2))
-        XCTAssertEqual(scroll.contentSize.height, 2000 * 110 - 10)
-    }
-
     func testRowStraddlingTheTopRealisesEveryColumn() throws {
         let view = try make(plain, keys: Array(0..<600))
         let scroll = try XCTUnwrap(view.firstScroll())
@@ -159,109 +71,6 @@ final class LazyGridTests: LoomUITestCase {
         let row = Int(2250 / 110) * 3
         XCTAssertTrue(realised.isSuperset(of: [row, row + 1, row + 2]))
         for i in row..<(row + 12) { XCTAssertNotNil(view.attachmentLayers(id: "c\(i)").first, "cell \(i)") }
-    }
-
-    private func fixedSections(
-        columns: String = "minCellWidth: 120",
-        rowSpacing: CGFloat = 8,
-        cellHeight: CGFloat = 96,
-        header: String = #"Text("Album").frame(height: 32)"#
-    ) -> String {
-        """
-        state items = []
-        ScrollView {
-            LazyGrid(\(columns), spacing: 8, rowSpacing: \(rowSpacing), cellHeight: \(cellHeight)) {
-                for item in items key item.id {
-                    if item.id % 61 == 0 {
-                        \(header).fillWidth().sticky().id("c\\(item.id)")
-                    } else {
-                        Rect().fill("#3366cc").frame(height: 96).fillWidth().id("c\\(item.id)")
-                    }
-                }
-            }
-        }
-        """
-    }
-
-    func testWidthOnlyResizeReusesFixedSectionOffsetsUntilColumnsChange() throws {
-        let view = try make(fixedSections(), keys: Array(0..<300), width: 776, window: false)
-        let grid = try gridRows(view)
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: 100)
-        view.updateNow(); try gridRows(view)
-        try resize(view, to: 800)
-        let pin = try XCTUnwrap(grid.pinnedHeader)
-        let offsets = grid.rowOffsets
-        let height = scroll.contentSize.height
-        XCTAssertEqual(grid.gridGeometry?.columns, 6)
-        XCTAssertEqual(offsets[7], 144)
-        try resize(view, to: 848)
-        XCTAssertEqual(grid.rowOffsets, offsets)
-        XCTAssertEqual(scroll.contentSize.height, height)
-        XCTAssertTrue(grid.pinnedHeader?.row === pin.row)
-        XCTAssertEqual(grid.pinnedHeader?.dy, pin.dy)
-        XCTAssertEqual(frame(view, 0)?.width, 848)
-        XCTAssertEqual(frame(view, 7)?.width, grid.gridGeometry?.cellWidth)
-        try resize(view, to: 918)
-        XCTAssertEqual(grid.gridGeometry?.columns, 7)
-        XCTAssertEqual(grid.rowOffsets[7], 40)
-        XCTAssertLessThan(scroll.contentSize.height, height)
-    }
-
-    func testFixedGridReflowsWhenSectionTextWraps() throws {
-        let text = String(repeating: "Trip photos and illustrations ", count: 4)
-        let source = fixedSections(columns: "columns: 6", header: "Text(\"\(text)\").font(size: 16)")
-        let view = try make(source, keys: Array(0..<30), width: 1130, window: false)
-        let grid = try gridRows(view)
-        let first = grid.rowOffsets[1]
-        try resize(view, to: 510)
-        let header = try XCTUnwrap(frame(view, 0))
-        XCTAssertGreaterThan(grid.rowOffsets[1], first)
-        XCTAssertEqual(grid.rowOffsets[1], header.maxY + 8)
-        XCTAssertEqual(frame(view, 1)?.minY, grid.rowOffsets[1])
-    }
-
-    func testFixedGridChangesSectionsDuringResize() throws {
-        var keys = Array(0..<100)
-        let view = try make(fixedSections(), keys: keys, width: 776, window: false)
-        let grid = try gridRows(view)
-        keys.swapAt(4, 61)
-        view.runtime.set("items", items(keys))
-        try resize(view, to: 848)
-        XCTAssertEqual(grid.sectionRows, [0, 4])
-        XCTAssertEqual(grid.rowOffsets[4], 144)
-        XCTAssertEqual(grid.rowOffsets[5], 184)
-        XCTAssertEqual(frame(view, 61)?.width, 848)
-        XCTAssertEqual(frame(view, 5)?.minY, 184)
-    }
-
-    func testFixedGridResizeAfterPartialReflowRestoresFractionalOffsets() throws {
-        let source = fixedSections(rowSpacing: 8.3, cellHeight: 96.1)
-        var keys = Array(0..<120)
-        let view = try make(source, keys: keys, width: 776, window: false)
-        let grid = try gridRows(view)
-        let offsets = grid.rowOffsets
-        keys[100] = 1001
-        set(view, "items", items(keys))
-        try resize(view, to: 848)
-        XCTAssertEqual(grid.rowOffsets, offsets)
-        try resize(view, to: 776)
-        XCTAssertEqual(grid.rowOffsets, offsets)
-    }
-
-    func testUniformCellHeightKnowsEveryOffsetWithoutRealising() throws {
-        let view = try make("""
-        state items = []
-        ScrollView {
-            LazyGrid(columns: 4, spacing: 2, cellHeight: 60) {
-                for item in items key item.id { Rect().fill("#3366cc").id("c\\(item.id)") }
-            }
-        }
-        """, keys: Array(0..<4001), width: 406)
-        let fe = try gridRows(view)
-        XCTAssertEqual(fe.rowOffsets[4000], 1000 * 62)
-        XCTAssertEqual(view.firstScroll()?.contentSize.height, 1001 * 62 - 2)
-        XCTAssertEqual(frame(view, 5), CGRect(x: 102, y: 62, width: 100, height: 60))
     }
 
     func testRowHeightHintPlacesUnrealisedRows() throws {
@@ -338,48 +147,6 @@ final class LazyGridTests: LoomUITestCase {
         set(view, "items", items([-3, -2, -1] + Array(0..<600))); view.rustPage?.flushPendingSync()
         let after = try XCTUnwrap(view.rustPage?.rect(of: "c\(anchor)", skipHidden: false)).minY
         XCTAssertEqual(before, after, accuracy: 0.5)
-    }
-
-    func testEditKeepsWorkProportionalToTheVisibleCells() throws {
-        let view = try make(plain, keys: Array(0..<30000))
-        let fe = try gridRows(view)
-        let created = view.runtime.liveElements
-        set(view, "items", items(Array(1..<30000))); try gridRows(view)
-        XCTAssertLessThan(abs(view.runtime.liveElements - created), 10)
-        XCTAssertLessThan(fe.children.count, 80)
-        XCTAssertEqual(fe.rowOffsets[3], 110)
-    }
-
-    func testFixedWidthGridInsideAListKeepsItsColumns() throws {
-        let view = try make(Self.fixture("platform-scroll-grid"), keys: Array(0..<6), width: 400)
-        XCTAssertEqual(view.element(id: "c1").map { view.rect(of: $0) }?.minX, 16 + 110)
-        XCTAssertEqual(frame(view, 4)?.size.width, 100)
-    }
-
-    func testListWithoutColumnsStaysAList() throws {
-        let view = try make("""
-        state items = []
-        ScrollView { List(spacing: 0) { for item in items key item.id { Rect().frame(height: 20).fillWidth().id("c\\(item.id)") } } }
-        """, keys: [0, 1])
-        XCTAssertNil(try gridRows(view).gridGeometry)
-        XCTAssertEqual(frame(view, 1), CGRect(x: 0, y: 20, width: 347, height: 20))
-    }
-
-    func testLazyGridNeedsColumns() {
-        XCTAssertThrowsError(try LoomCompiler.compile("LazyGrid(spacing: 4) { Text(\"a\") }"))
-        XCTAssertNoThrow(try LoomCompiler.compile("ScrollView { LazyGrid(3) { Text(\"a\") } }"))
-    }
-
-    func testEagerGridWithoutLazyRows() throws {
-        let view = try rendered("""
-        LazyGrid(columns: 2, spacing: 6) {
-            Rect().frame(height: 30).id("a")
-            Rect().frame(height: 30).id("b")
-            Rect().frame(height: 30).id("c")
-        }
-        """, width: 206, height: 200)
-        XCTAssertEqual(view.element(id: "b")?.frame, CGRect(x: 106, y: 0, width: 100, height: 30))
-        XCTAssertEqual(view.element(id: "c")?.frame, CGRect(x: 0, y: 36, width: 100, height: 30))
     }
 
     private func mouse(_ type: NSEvent.EventType, _ p: NSPoint, in view: LoomView) -> NSEvent { event(view, type, p, at: 0) }

@@ -650,3 +650,172 @@ ScrollView {
     view.build([5]);
     assert_eq!(asked.0.load(Relaxed) - before, 1);
 }
+
+fn numbered(source: &str, items: impl IntoIterator<Item = i64>, size: [f64; 2]) -> View {
+    View::new(source, &[("items", ids(items))], Opening { size, ..CHAT })
+}
+
+fn ids(items: impl IntoIterator<Item = i64>) -> Value {
+    list(items.into_iter().map(|id| record([("id", id.into())])))
+}
+
+fn spot(view: &View, id: i64) -> [f64; 4] {
+    view.frame(view.named(&format!("c{id}")))
+}
+
+fn columns(view: &View) -> (usize, f64) {
+    let cells = view.geometry().cells.as_ref().unwrap();
+    (cells.columns, cells.width)
+}
+
+const THREE: &str = "state items = []
+ScrollView {
+    LazyGrid(columns: 3, spacing: 10, rowSpacing: 10) {
+        for item in items key item.id {
+            if item.id % 100 == 99 { Text(\"Section\").frame(height: 30).fillWidth().HEAD.id(\"c\\(item.id)\") }
+            else { Rect().frame(width: 109, height: 100).id(\"c\\(item.id)\") }
+        }
+    }
+}";
+
+#[test]
+fn cells_fill_the_columns_and_a_section_takes_a_row_of_its_own() {
+    let source = THREE.replace("HEAD", "section()");
+    let view = numbered(&source, 0..7, [347., 400.]);
+    let places = [0, 1, 2, 3, 6].map(|id| spot(&view, id));
+    assert_eq!(places, [[0., 0.], [119., 0.], [238., 0.], [0., 110.], [0., 220.]].map(|[x, y]| [x, y, 109., 100.]));
+    assert_eq!(view.geometry().offsets, [0., 0., 0., 110., 110., 110., 220.]);
+    assert_eq!((view.geometry().total, columns(&view)), (320., (3, 109.)));
+    let view = numbered(&source, [99, 1, 2, 3, 4, 199, 11], [347., 400.]);
+    assert_eq!([99, 199].map(|id| spot(&view, id)), [[0., 0., 347., 30.], [0., 260., 347., 30.]]);
+    assert_eq!([1, 4, 11].map(|id| spot(&view, id)), [40., 150., 300.].map(|y| [0., y, 109., 100.]));
+    assert_eq!(view.geometry().headers, [0, 5]);
+    let adaptive = "state items = []
+ScrollView { LazyGrid(minCellWidth: 90, spacing: 10) { for item in items key item.id { Rect().frame(height: 50).id(\"c\\(item.id)\") } } }";
+    let view = numbered(adaptive, 0..10, [400., 400.]);
+    assert_eq!((columns(&view), spot(&view, 5)), ((4, 92.5), [102.5, 60., 92.5, 50.]));
+    let uneven = "state items = []
+ScrollView { LazyGrid(columns: 2, spacing: 4, rowSpacing: 12) { for item in items key item.id { Rect().frame(height: item.id == 1 ? 80 : 40).id(\"c\\(item.id)\") } } }";
+    let view = numbered(uneven, 0..4, [204., 400.]);
+    assert_eq!([0, 1, 2].map(|id| spot(&view, id)), [[0., 0., 100., 40.], [104., 0., 100., 80.], [0., 92., 100., 40.]]);
+    assert_eq!(view.geometry().total, 132.);
+}
+
+#[test]
+fn a_grid_builds_the_whole_rows_near_the_screen_and_pins_the_header_above_them() {
+    let mut view = numbered(&THREE.replace("HEAD", "sticky()"), (0..300).map(|id| (id + 99) % 300), [347., 400.]);
+    view.scroll_to(1_000.);
+    assert_eq!(view.geometry().headers, [0, 100, 200]);
+    assert_eq!(view.facts().sticky, [0, 100, 200]);
+    let list = view.element(view.lists()[0]);
+    let snapshot = view.page.snapshot().unwrap();
+    assert_eq!(snapshot.layout.header_at(list, snapshot.viewport, 1_000.).unwrap().0, 0);
+    let plain = THREE.replace("== 99", "== 100").replace("HEAD", "section()");
+    let mut view = numbered(&plain, 0..6_000, [347., 400.]);
+    assert!(view.rows(0).len() < 60);
+    for top in [2_250., 100_000.] {
+        view.scroll_to(top);
+        let (built, first) = (view.rows(0), (top / 110.) as u32 * 3);
+        assert!(built.len() < 80 && (first..first + 12).all(|row| built.contains(&row)), "{top} {built:?}");
+    }
+    assert_eq!(view.geometry().total, 2_000. * 110. - 10.);
+    let instances = view.session().instances().len();
+    view.change("items", ids(1..6_000));
+    assert!(view.session().instances().len().abs_diff(instances) < 10);
+    assert_eq!(view.geometry().offsets[3], 110.);
+}
+
+fn sections(grid: &str, header: &str) -> String {
+    format!(
+        "state items = []
+ScrollView {{
+    LazyGrid({grid}) {{
+        for item in items key item.id {{
+            if item.id % 61 == 0 {{ {header}.fillWidth().sticky().id(\"c\\(item.id)\") }}
+            else {{ Rect().frame(height: 96).fillWidth().id(\"c\\(item.id)\") }}
+        }}
+    }}
+}}"
+    )
+}
+
+const ALBUM: &str = "Text(\"Album\").frame(height: 32)";
+
+#[test]
+fn a_new_width_moves_the_cells_of_a_section_only_when_the_columns_change() {
+    let mut view = numbered(&sections("minCellWidth: 120, spacing: 8, rowSpacing: 8, cellHeight: 96", ALBUM), 0..300, [776., 400.]);
+    view.scroll_to(100.);
+    let resized = |view: &mut View, width: f64| {
+        view.size[0] = width;
+        view.layout();
+        (view.geometry().offsets.clone(), view.geometry().total, columns(view).0)
+    };
+    let before = resized(&mut view, 800.);
+    assert_eq!((before.0[7], before.2), (144., 6));
+    assert_eq!(resized(&mut view, 848.), before);
+    assert_eq!((spot(&view, 0)[2], spot(&view, 7)[2]), (848., columns(&view).1));
+    let after = resized(&mut view, 918.);
+    assert_eq!((after.0[7], after.2), (40., 7));
+    assert!(after.1 < before.1);
+    let fractional = sections("minCellWidth: 120, spacing: 8, rowSpacing: 8.3, cellHeight: 96.1", ALBUM);
+    let mut view = numbered(&fractional, 0..120, [776., 400.]);
+    let offsets = view.geometry().offsets.clone();
+    view.change("items", ids((0..120).map(|id| if id == 100 { 1_001 } else { id })));
+    for width in [848., 776.] {
+        assert_eq!(resized(&mut view, width).0, offsets);
+    }
+}
+
+#[test]
+fn sections_that_change_or_wrap_during_a_resize_move_the_cells_below_them() {
+    let grid = "minCellWidth: 120, spacing: 8, rowSpacing: 8, cellHeight: 96";
+    let mut view = numbered(&sections(grid, ALBUM), 0..100, [776., 400.]);
+    let mut items: Vec<_> = (0..100).collect();
+    items.swap(4, 61);
+    view.set("items", ids(items));
+    view.size[0] = 848.;
+    view.layout();
+    assert_eq!(view.geometry().headers, [0, 4]);
+    assert_eq!(view.geometry().offsets[4..6], [144., 184.]);
+    assert_eq!((spot(&view, 61)[2], spot(&view, 5)[1]), (848., 184.));
+    let long = format!("Text(\"{}\").font(size: 16)", "Trip photos and illustrations ".repeat(4));
+    let mut view = numbered(&sections("columns: 6, spacing: 8, rowSpacing: 8, cellHeight: 96", &long), 0..30, [1_130., 400.]);
+    let first = view.geometry().offsets[1];
+    view.size[0] = 510.;
+    view.layout();
+    let (second, header) = (view.geometry().offsets[1], spot(&view, 0));
+    assert!(second > first);
+    assert_eq!((second, spot(&view, 1)[1]), (header[3] + 8., second));
+}
+
+#[test]
+fn a_grid_of_a_known_height_an_eager_grid_and_a_list_place_their_views() {
+    let even = "state items = []
+ScrollView { LazyGrid(columns: 4, spacing: 2, cellHeight: 60) { for item in items key item.id { Rect().id(\"c\\(item.id)\") } } }";
+    let view = numbered(even, 0..4_001, [406., 400.]);
+    assert_eq!((view.geometry().offsets[4_000], view.geometry().total), (62_000., 1_001. * 62. - 2.));
+    assert_eq!(spot(&view, 5), [102., 62., 100., 60.]);
+    let eager = "LazyGrid(columns: 2, spacing: 6) { for id in [0, 1, 2] { Rect().frame(height: 30).id(\"c\\(id)\") } }";
+    let view = View::new(eager, &[], Opening { size: [206., 200.], every_row: true, ..CHAT });
+    assert_eq!([1, 2].map(|id| spot(&view, id)), [[106., 0., 100., 30.], [0., 36., 100., 30.]]);
+    let plain = "state items = []
+ScrollView { List(spacing: 0) { for item in items key item.id { Rect().frame(height: 20).fillWidth().id(\"c\\(item.id)\") } } }";
+    let view = numbered(plain, 0..2, [347., 400.]);
+    assert!(view.geometry().cells.is_none());
+    assert_eq!(spot(&view, 1), [0., 20., 347., 20.]);
+    let inside = "state items = []
+ScrollView {
+    List(spacing: 0) {
+        Rect().frame(height: 20).fillWidth()
+        LazyGrid(columns: 3, spacing: 10) {
+            for item in items key item.id { Rect().frame(height: 50).id(\"c\\(item.id)\") }
+        }.frame(width: 320).margin(leading: 16)
+    }
+}";
+    let view = numbered(inside, 0..6, [400., 400.]);
+    let grid = view.tree().n(view.tree().n(view.element(view.lists()[0])).parent).frame;
+    assert_eq!(grid.x, 16.);
+    assert_eq!([1, 4].map(|id| spot(&view, id)), [[110., 0., 100., 50.], [110., 60., 100., 50.]]);
+    assert!(compiled("LazyGrid(spacing: 4) { Text(\"a\") }", &declared(&[])).is_err());
+    assert!(compiled("ScrollView { LazyGrid(3) { Text(\"a\") } }", &declared(&[])).is_ok());
+}

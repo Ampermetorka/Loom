@@ -1,9 +1,0 @@
-state items = []
-ScrollView {
-    List(spacing: 0) {
-        Rect().frame(height: 20).fillWidth()
-        LazyGrid(columns: 3, spacing: 10) {
-            for item in items key item.id { Rect().fill("#3366cc").frame(height: 50).id("c\(item.id)") }
-        }.frame(width: 320).margin(leading: 16)
-    }
-}

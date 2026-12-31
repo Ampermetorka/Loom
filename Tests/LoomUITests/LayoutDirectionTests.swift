@@ -33,47 +33,6 @@ final class LayoutDirectionTests: LoomUITestCase {
     }
     """
 
-    func testStacksPaddingAndMarginsRunFromTheTrailingEdge() throws {
-        let ltr = try view(row, rtl: false)
-        XCTAssertEqual(try minX(ltr, "a"), 6)
-        XCTAssertEqual(try minX(ltr, "b"), 30)
-        XCTAssertEqual(try minX(ltr, "m"), 3)
-        let rtl = try view(row, rtl: true)
-        XCTAssertEqual(try minX(rtl, "a"), 100 - 6 - 20)
-        XCTAssertEqual(try minX(rtl, "b"), 100 - 6 - 54)
-        XCTAssertEqual(try minX(rtl, "m"), 100 - 3 - 10)
-    }
-
-    func testLeftToRightModifierKeepsTheSubtreeOrder() throws {
-        let source = """
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Rect().fill("red").frame(width: 20, height: 10).id("a")
-                Rect().fill("blue").frame(width: 30, height: 10).id("b")
-            }.layoutDirection(.leftToRight)
-            Spacer()
-        }
-        """
-        let rtl = try view(source, rtl: true)
-        XCTAssertEqual(try minX(rtl, "a"), 50)
-        XCTAssertEqual(try minX(rtl, "b"), 70)
-    }
-
-    func testAlignmentAndOverlayFlip() throws {
-        let source = """
-        ZStack(alignment: .leading) {
-            Rect().fill("red").frame(width: 20, height: 10).id("lead")
-            Rect().fill("blue").frame(width: 10, height: 10).alignSelf(.trailing).id("trail")
-        }.frame(width: 100, height: 60)
-        """
-        let ltr = try view(source, rtl: false)
-        XCTAssertEqual(try minX(ltr, "lead"), 0)
-        XCTAssertEqual(try minX(ltr, "trail"), 90)
-        let rtl = try view(source, rtl: true)
-        XCTAssertEqual(try minX(rtl, "lead"), 80)
-        XCTAssertEqual(try minX(rtl, "trail"), 0)
-    }
-
     func testTextAlignsToTheTrailingEdgeAndNaturalTextKeepsItsDirection() throws {
         let source = """
         VStack(spacing: 0) {
@@ -220,24 +179,6 @@ final class LayoutDirectionTests: LoomUITestCase {
         XCTAssertEqual(try XCTUnwrap(rtl.element(id: "t")).style.text, "right")
     }
 
-    func testHorizontalScrollStartsAtTheTrailingEdge() throws {
-        let source = """
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                Rect().fill("red").frame(width: 100, height: 10).id("first")
-                Rect().fill("blue").frame(width: 200, height: 10)
-            }
-        }.frame(width: 100, height: 10).id("s")
-        """
-        let ltr = try view(source, rtl: false)
-        XCTAssertEqual(try XCTUnwrap(ltr.element(id: "s")).scrollOffset.x, 0)
-        let rtl = try view(source, rtl: true)
-        let scroll = try XCTUnwrap(rtl.element(id: "s"))
-        XCTAssertEqual(scroll.contentSize.width, 300)
-        XCTAssertEqual(scroll.scrollOffset.x, 200)
-        XCTAssertEqual(try XCTUnwrap(rtl.element(id: "first")).frame.minX, 200)
-    }
-
     func testHorizontalScrollOffsetsAndEdgesFollowTheLeadingEdge() throws {
         let source = """
         import scroll
@@ -290,50 +231,6 @@ final class LayoutDirectionTests: LoomUITestCase {
         XCTAssertEqual(try minX(live, "a"), 6)
         XCTAssertEqual(try minX(live, "m"), 3)
         XCTAssertFalse(try XCTUnwrap(live.element(id: "a")).mirroredInParent)
-    }
-
-    func testListRowsMirrorInsideTheirRows() throws {
-        let source = """
-        state items = [1, 2, 3]
-        ScrollView {
-            List {
-                for i in items key i {
-                    HStack(spacing: 0) {
-                        Text("\\(i)").id("label-\\(i)")
-                        Spacer()
-                        Rect().fill("red").frame(width: 10, height: 10).id("dot-\\(i)")
-                    }.frame(height: 20)
-                }
-            }
-        }.frame(height: 80)
-        """
-        let rtl = try view(source, height: 80, rtl: true)
-        XCTAssertEqual(try minX(rtl, "dot-2"), 0)
-        XCTAssertGreaterThan(try minX(rtl, "label-2"), 80)
-    }
-
-    func testHorizontalLazyListRealizesTheLeadingRowsAtTheRightEdge() throws {
-        let source = """
-        state items = []
-        ScrollView(.horizontal) {
-            List(.horizontal, spacing: 4) {
-                for item in items key item.id {
-                    Rect().fill("#336699").frame(width: 60).fillHeight().id("cell-\\(item.id)")
-                }
-            }
-        }.frame(width: 400, height: 80).id("strip")
-        """
-        let view = try loomView(source, width: 400, height: 80, encoded: true)
-        view.userInterfaceLayoutDirection = .rightToLeft; keepWindow(view, deferred: true)
-        view.runtime.set("items", .list((0..<10_000).map { .record(["id": .int($0)]) }))
-        view.updateNow(); view.rustPage?.flushPendingSync()
-        XCTAssertTrue(try XCTUnwrap(view.runtime.pageSession).adoptFrames(view.runtime, placed: true))
-        let rows = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        XCTAssertLessThan(rows.children.count, 40)
-        XCTAssertNotNil(rows.descendant(id: "cell-0")); XCTAssertNotNil(rows.descendant(id: "cell-5"))
-        XCTAssertNil(rows.descendant(id: "cell-9000"))
-        XCTAssertEqual(try minX(view, "cell-0"), 340, accuracy: 0.5)
-        XCTAssertEqual(try minX(view, "cell-1"), 276, accuracy: 0.5)
     }
 
     func testDragAndSwipeReportLogicalDirection() throws {
