@@ -991,4 +991,41 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(animatedLetters(in: root).isEmpty)
         XCTAssertTrue(failures.isEmpty)
     }
+
+    @available(macOS 14.0, *)
+    func testAudioDocumentMatchesTheOriginalPageInBothThemes() throws {
+        let document = try LoomCompiler.compile("""
+            import audio
+            on chime() { audio.play("builtin:coin") }
+            VStack(spacing: 12) {
+                Text("Craft").font(size: 18, weight: "semibold").color(.text)
+                Rect().fill(.accent).cornerRadius(12).frame(width: 140, height: 48)
+                    .sound("builtin:engine", loop: true, volume: 0)
+            }.frame(width: 240, height: 180).background(.background).audio(rolloff: 0, range: 240)
+            """)
+        let rect = CGRect(x: 0, y: 0, width: 240, height: 180)
+        for theme in [LoomTheme.light, .dark] {
+            var pictures = [Data]()
+            for original in [true, false] {
+                var context = LoomUIContext(theme: theme, localize: { $0 })
+                context.platform.directPage = original ? "off" : nil
+                let app = LoomApplicationPage(id: "audio-visual", document: document, context: context, initialState: [:], frame: rect, trust: .app)
+                defer { app.page?.close() }
+                XCTAssertEqual(app.view != nil, original)
+                XCTAssertEqual(app.platformView is LoomMacPageView, !original)
+                app.startSources()
+                app.platformView.updateNow()
+                app.view?.waitForBackgroundWork()
+                app.view?.rustPage?.prepareSnapshot()
+                let layer = try XCTUnwrap(app.platformView.layer)
+                let image = try XCTUnwrap(LoomLayerSnapshot.image(of: layer, native: (2, LoomRasterSpace.sRGB)))
+                pictures.append(try XCTUnwrap(image.dataProvider?.data as Data?))
+            }
+            XCTAssertEqual(pictures[0].count, pictures[1].count)
+            XCTAssertTrue(pictures[0].contains { $0 != pictures[0][0] })
+            let maxDiff = zip(pictures[0], pictures[1]).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            XCTAssertEqual(maxDiff, 0)
+        }
+        XCTAssertTrue(failures.isEmpty)
+    }
 }

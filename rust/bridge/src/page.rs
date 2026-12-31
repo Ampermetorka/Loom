@@ -3462,7 +3462,9 @@ pub(crate) fn advance_display(id: u64, now: f64) -> Option<()> {
     let mut guard = page.try_lock().ok()?;
     let live = guard.as_mut()?;
     if !live.display_link { return None }
-    tick(live, now, Output::Advance).map(|_| ())
+    tick(live, now, Output::Advance)?;
+    audio::follow(live);
+    Some(())
 }
 
 fn tick(live: &mut LivePage, now: f64, output: Output) -> Option<Option<Vec<u8>>> {
