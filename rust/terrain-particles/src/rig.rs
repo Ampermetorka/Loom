@@ -1396,7 +1396,7 @@ impl Pose {
             IDENTITY
         };
         self.local[leg.hip].rotation =
-            unit_quat(mul_quat(mul_quat(self.local[leg.hip].rotation, r0), r2));
+            unit_quat(mul_quat(mul_quat(self.local[leg.hip].rotation, r2), r0));
         self.local[leg.knee].rotation = unit_quat(mul_quat(self.local[leg.knee].rotation, r1));
     }
 }
@@ -1693,6 +1693,65 @@ mod tests {
         assert_eq!(rig.legs().next().map(|leg| leg.offset), Some(0.0));
         rig.apply(&animated, frame, None)?;
         assert_eq!(translation(rig.global_pose()[0]), animated[0].translation);
+        Ok(())
+    }
+
+    #[test]
+    fn two_bone_ik_reaches_off_plane_targets_with_rotated_ancestors() -> Result<(), Error> {
+        let local = vec![
+            LocalPose {
+                translation: [0.1, 1.0, -0.1],
+                rotation: axis_angle(0.7, normalized([0.2, 1.0, -0.3], UP)),
+                scale: [1.0; 3],
+            },
+            LocalPose {
+                translation: [0.0, 0.0, 0.0],
+                rotation: axis_angle(-0.4, normalized([1.0, 0.3, 0.2], SIDE)),
+                scale: [1.0; 3],
+            },
+            LocalPose {
+                translation: [0.0, -0.5, 0.05],
+                rotation: axis_angle(0.6, normalized([1.0, -0.1, 0.05], SIDE)),
+                scale: [1.0; 3],
+            },
+            LocalPose {
+                translation: [0.0, -0.45, -0.02],
+                rotation: IDENTITY,
+                scale: [1.0; 3],
+            },
+        ];
+        let leg = Leg {
+            hip: 1,
+            knee: 2,
+            foot: 3,
+            ankle: 0.0,
+            animated: [0.0; 3],
+            animated_rotation: IDENTITY,
+            state: LegState {
+                offset: 0.0,
+                normal: UP,
+                contact: false,
+                landed: None,
+            },
+            settled: true,
+        };
+        let mut pose = Pose::new(&[None, Some(0), Some(1), Some(2)], &local)?;
+        let hip = translation(pose.global[leg.hip]);
+        let upper = length(sub(translation(pose.global[leg.knee]), hip));
+        let lower = length(sub(
+            translation(pose.global[leg.foot]),
+            translation(pose.global[leg.knee]),
+        ));
+        let target = add(hip, [0.3, -0.6, 0.0]);
+        pose.solve_two_bone(&leg, Some(target), FORWARD);
+        pose.compose_subtree(leg.hip);
+        let solved_hip = translation(pose.global[leg.hip]);
+        let solved_knee = translation(pose.global[leg.knee]);
+        let solved_foot = translation(pose.global[leg.foot]);
+        assert!((length(sub(solved_knee, solved_hip)) - upper).abs() < 1e-4);
+        assert!((length(sub(solved_foot, solved_knee)) - lower).abs() < 1e-4);
+        let error = length(sub(solved_foot, target));
+        assert!(error < 1e-4, "foot missed target by {error}: {solved_foot:?} vs {target:?}");
         Ok(())
     }
 
