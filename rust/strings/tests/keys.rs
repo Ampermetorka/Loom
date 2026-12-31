@@ -1,6 +1,25 @@
 use loom_strings::key_order;
 
 #[test]
+fn shared_prefixes_keep_the_whole_number_and_all_tie_breaks() {
+    for prefix in ["settings.notifications.", "настройки.", &"field.".repeat(21)] {
+        for (left, right) in [
+            ("18446744073709551616", "1844674407370955161"),
+            ("00009", "00010"),
+            ("007", "0007"),
+            ("v2a", "v2A"),
+            ("v2", "v2.more"),
+            ("é1", "ê0"),
+        ] {
+            let (a, b) = (format!("{prefix}{left}"), format!("{prefix}{right}"));
+            assert!(key_order(&a, &b).is_lt(), "{a} and {b}");
+            assert!(key_order(&b, &a).is_gt());
+            assert!(key_order(&a, &a).is_eq());
+        }
+    }
+}
+
+#[test]
 fn keys_are_written_in_the_order_of_swift() {
     let blank = ["", "\u{1}", "\u{1f}", "\u{7f}", "\t", "\n", "\r", " "];
     let marks = "_ - , ; : ! ? . ' \" ( ) [ ] { {0} } @ * / \\ & # % ` ^ + < = > | ~ $ $a";
