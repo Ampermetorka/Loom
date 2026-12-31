@@ -88,7 +88,7 @@ fn tiles(bounds: [f64; 2], picture: [f64; 2], tiled: bool) -> Vec<Frame> {
     let (across, down) = (width / picture[0].max(1.0), height / picture[1].max(1.0));
     let fits = across.min(down);
     let tile = [(picture[0] * fits).floor(), (picture[1] * fits).floor()];
-    if !(tiled && tile[0] > 0.0 && tile[0] < width) {
+    if !(tiled && down < across && tile[0] > 0.0) {
         let fills = across.max(down);
         let [w, h] = [(picture[0] * fills).ceil(), (picture[1] * fills).ceil()];
         return vec![Frame { x: ((width - w) / 2.0).round(), y: ((height - h) / 2.0).round(), width: w, height: h }];

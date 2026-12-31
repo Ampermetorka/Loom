@@ -61,6 +61,15 @@ fn tiles_cover_the_width_or_fill_the_frame() {
 }
 
 #[test]
+fn a_pattern_that_fits_the_width_fills_the_chat_even_when_the_width_rounds_down() {
+    let pattern = Pattern::new(4, false, 50.);
+    for width in [414., 414.5] {
+        let chat = frame(10., 20., width, 800.);
+        assert_eq!(pattern.tiles([720., 720.], chat), [frame(-183., 20., 800., 800.)]);
+    }
+}
+
+#[test]
 fn tiles_stand_on_the_edge_they_start_from() {
     let mut pattern =
         Pattern { name: None, size: Some([100.0, 200.0]), tiled: true, blends: false, opacity: 1.0, from_bottom: false };
