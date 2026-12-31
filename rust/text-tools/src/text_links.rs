@@ -51,11 +51,13 @@ pub fn text_links(text: &str, system: Option<Vec<Range<usize>>>, kinds: LinkKind
 
 pub fn may_hold_links(text: &[u8], kinds: LinkKinds) -> bool {
     let (mut digits, mut slashes, mut is_after_dot, mut last) = (0, 0, false, 0);
+    let (mut has_at, mut in_www, mut www) = (false, false, 0u8);
     for &byte in text {
         if byte > b'@' {
             if last == b'.' && is_after_dot {
                 return true;
             }
+            www = if byte | 32 == b'w' { (www + 1).min(3) } else { 0 };
             is_after_dot = false;
             last = byte;
             continue;
@@ -63,24 +65,38 @@ pub fn may_hold_links(text: &[u8], kinds: LinkKinds) -> bool {
         if kinds.mentions && byte == b'@' || kinds.hashtags && byte == b'#' {
             return true;
         }
+        if byte == b'@' {
+            has_at = true;
+        }
         if byte.is_ascii_digit() {
+            if (has_at || in_www) && last == b'.' && is_after_dot {
+                return true;
+            }
             digits += 1;
             if digits >= 6 {
                 return true;
             }
             slashes = 0;
             is_after_dot = false;
-        } else if byte == b' ' {
-            digits = 0;
+        } else if byte <= b' ' {
+            if byte == b' ' {
+                digits = 0;
+            }
+            has_at = false;
+            in_www = false;
         }
         match byte {
             b':' => slashes = 1,
             b'/' if kinds.commands || slashes == 2 => return true,
             b'/' => slashes = if slashes == 1 { 2 } else { 0 },
-            b'.' => is_after_dot = !is_after_dot && last != b' ',
+            b'.' => {
+                is_after_dot = !is_after_dot && last != b' ';
+                in_www |= www == 3;
+            }
             _ if byte != b' ' && last == b'.' && is_after_dot => return true,
             _ => is_after_dot = false,
         }
+        www = 0;
         last = byte;
     }
     false

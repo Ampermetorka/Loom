@@ -109,6 +109,27 @@ fn most_texts_end_at_the_first_look() {
 }
 
 #[test]
+fn prefilter_keeps_numeric_email_and_www_domains() {
+    for (text, expected) in [
+        ("a@b.1", &["a@b.1"][..]),
+        ("a@1.2", &["a@1.2"][..]),
+        ("user@host.1234", &["user@host.1234"][..]),
+        ("mailto:a@b.1", &["mailto:a@b.1"][..]),
+        ("a@b.3g", &["a@b.3g"][..]),
+        ("www.1.2", &["www.1.2"][..]),
+        ("WWW.99.1", &["WWW.99.1"][..]),
+        ("www.1.2com", &["www.1.2com"][..]),
+    ] {
+        assert_eq!(cut(text, &text_links(text, None, NONE)), expected, "text_links {text}");
+        assert!(may_hold_links(text.as_bytes(), NONE), "may_hold_links {text}");
+        check(NONE, text, expected);
+    }
+    for text in ["a.1", "one. Two, 3.5", "@kate 3.5", "www .1.2"] {
+        assert!(!may_hold_links(text.as_bytes(), NONE), "{text}");
+    }
+}
+
+#[test]
 fn links_that_the_system_found_come_first_and_never_overlap() {
     let text = "+7 900 123-45-67 a.ton";
     assert_eq!(text_links(text, Some(vec![0..16]), NONE), [0..16, 17..22]);
