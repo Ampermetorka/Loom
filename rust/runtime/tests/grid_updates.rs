@@ -399,6 +399,26 @@ fn section_fling() {
 }
 
 #[test]
+fn aspect_resize_after_jumping_to_unmeasured_cells() {
+    let items = cells(300);
+    let initial = records(&items);
+    let state = (SlotId(0), Input::List(&initial));
+    let columns = |n| (SlotId(1), Input::Int(n));
+    for (from, to) in [(6, 14), (14, 6)] {
+        let mut grid = Grid::initial(ASPECT_RESIZE_PAGE, &[state, columns(from)], Trust::Untrusted);
+        grid.window(0..60);
+        grid.send(Event::Rows(grid.list, 120..180));
+        grid.send(Event::Set(SlotId(1), Input::Int(to)));
+        grid.layout();
+        let mut fresh = Grid::initial(ASPECT_RESIZE_PAGE, &[state, columns(to)], Trust::Untrusted);
+        fresh.window(120..180);
+        assert_eq!(grid.rows().offsets[120], fresh.rows().offsets[120]);
+        assert_eq!(grid.rows().total, fresh.rows().total);
+        assert_eq!(grid.rows().offsets, fresh.rows().offsets);
+    }
+}
+
+#[test]
 fn aspect_resize() {
     let items: Vec<_> = (0..300).map(|i| cell(i, 50.0, i % 40 == 0)).collect();
     let initial = records(&items);

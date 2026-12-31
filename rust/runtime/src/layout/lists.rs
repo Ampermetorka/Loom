@@ -723,17 +723,12 @@ impl<M: Measurer> Pass<'_, M> {
             }
         }
         let rows = self.rows_mut(c);
-        if width_changed && first_cell > 0.0 {
-            if rows.estimate != first_cell {
-                rows.estimate = first_cell;
-                changed_from = 0;
-            }
-            if cell_height_changed {
-                let elements = std::mem::take(&mut rows.elements);
-                rows.each_cell(|i, old| if elements[i] == NIL { 0.0 } else { old });
-                rows.elements = elements;
-                changed_from = 0;
-            }
+        if width_changed && first_cell > 0.0 && (cell_height_changed || rows.estimate != first_cell) {
+            rows.estimate = first_cell;
+            let elements = std::mem::take(&mut rows.elements);
+            rows.each_cell(|i, old| if elements[i] == NIL { 0.0 } else { old });
+            rows.elements = elements;
+            changed_from = 0;
         }
         if uniform && previous.is_some_and(|p| p.height != g.height) {
             rows.each_cell(|_, old| if is_measured(old) { g.height } else { 0.0 });
