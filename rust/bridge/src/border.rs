@@ -436,20 +436,6 @@ extern "C" fn loom_wire_bytes_unpack_into(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_wire_bytes_checksum(
-    kind: u32,
-    bytes: *const u8,
-    count: usize,
-    start: usize,
-    end: usize,
-    sum: *mut u64,
-) -> u32 {
-    fill(bytes, count, sum, 1, |bytes, sum| {
-        wire_bytes::checksum(kind, &bytes[start..end], sum)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_wire_bytes_json(
     input: *const u8,
     count: usize,
@@ -477,6 +463,11 @@ extern "C" fn loom_asset_values_json(
             asset_values::json(input, limits, requires_record, unique_keys)
         })
     })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_asset_values_archive(input: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || lend(input, length, asset_values::archive))
 }
 
 #[unsafe(no_mangle)]

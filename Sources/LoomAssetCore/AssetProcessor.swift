@@ -3,105 +3,33 @@ import Foundation
 import LoomAssetWire
 import LoomBridge
 
-public final class LoomAssetProcessor {
-    public typealias Status = LoomAssetServiceInterface.Status
-
-    public enum Output: Equatable {
-        case files([String: Data])
-        case value(Data)
-    }
-
-    private let lock = NSLock()
-    private var requests = 0
-    private var pendingBytes = 0
-    private let queue = DispatchQueue(label: "loom.assets", attributes: .concurrent)
-    private let workers = DispatchSemaphore(value: 2)
-    private let watchdog: LoomAssetWatchdog
-
-    public init(terminate: @escaping () -> Void) {
-        watchdog = LoomAssetWatchdog(queue: DispatchQueue(label: "loom.assets.watchdog"), terminate: terminate)
-    }
-
-    public func prepare(_ input: Data, operation rawOperation: Int32, reply: @escaping (Status, Output?) -> Void) {
-        guard let operation = LoomAssetServiceInterface.Operation(rawValue: rawOperation),
-              !input.isEmpty, input.count <= operation.maxInputBytes else {
-            reply(.malformed, nil)
-            return
-        }
-        let reservedBytes = input.count + operation.replyBytes(forInput: input.count)
-        guard reserve(reservedBytes) else { reply(.busy, nil); return }
-        let deadline = DispatchTime.now() + operation.executionSeconds
-        queue.async {
-            defer { self.release(reservedBytes) }
-            guard self.workers.wait(timeout: deadline) == .success else {
-                reply(.busy, nil)
-                return
-            }
-            defer { self.workers.signal() }
-            guard DispatchTime.now() < deadline else {
-                reply(.busy, nil)
-                return
-            }
-            let watch = self.watchdog.begin(until: deadline)
-            defer { self.watchdog.end(watch) }
-            do {
-                let output = try autoreleasepool { try Self.output(input, operation: operation) }
-                reply(.success, output)
-            } catch {
-                reply(.malformed, nil)
-            }
-        }
-    }
-
-    public func prepareMessage(_ requestData: Data, reply: @escaping (Data?) -> Void) {
-        guard let decoded = LoomAssetWireMessage.decodeRequest(requestData) else {
-            reply(nil)
-            return
-        }
-        prepare(decoded.input, operation: decoded.operation.rawValue) { status, output in
-            reply(Self.encode(status, output, operation: decoded.operation, requestId: decoded.requestId, generation: decoded.generation))
-        }
-    }
-
+public enum LoomAssetProcessor {
     public static func answer(_ requestData: Data) -> Data? {
-        guard let decoded = LoomAssetWireMessage.decodeRequest(requestData) else { return nil }
-        let output = try? autoreleasepool { try Self.output(decoded.input, operation: decoded.operation) }
-        return encode(output == nil ? .malformed : .success, output, operation: decoded.operation,
-                      requestId: decoded.requestId, generation: decoded.generation)
+        guard let request = LoomAssetWireMessage.decodeRequest(requestData) else { return nil }
+        let payload = try? autoreleasepool { try payload(request.input, operation: request.operation) }
+        return payload.flatMap {
+            LoomAssetEnvelope(kind: .reply, operation: request.operation, requestId: request.requestId,
+                              generation: request.generation, body: $0)?.encode()
+        } ?? LoomAssetWireMessage.encodeFailureReply(.malformed, operation: request.operation, requestId: request.requestId,
+                                                     generation: request.generation)
     }
 
-    private static func encode(_ status: Status, _ output: Output?, operation: LoomAssetServiceInterface.Operation,
-                               requestId: UInt64, generation: UInt64) -> Data? {
-        let encoded: Data?
-        switch output {
-        case let .files(files)? where status == .success:
-            encoded = LoomAssetWireMessage.encodeFilesReply(files, operation: operation, requestId: requestId, generation: generation)
-        case let .value(payload)? where status == .success:
-            encoded = LoomAssetEnvelope(kind: .reply, operation: operation, requestId: requestId, generation: generation, body: payload)?.encode()
-        default:
-            encoded = nil
-        }
-        return encoded ?? LoomAssetWireMessage.encodeFailureReply(status == .success ? .malformed : status, operation: operation,
-                                                                  requestId: requestId, generation: generation)
-    }
-
-    private static func output(_ input: Data, operation: LoomAssetServiceInterface.Operation) throws -> Output {
+    private static func payload(_ input: Data, operation: LoomAssetServiceInterface.Operation) throws -> Data {
         switch operation {
-        case .archive, .installedPackage:
-            let files = try operation == .archive ? LoomAssetArchiveParser.files(input) : LoomAssetArchiveParser.installedFiles(input)
-            try LoomAssetArchivePayload.checkedSize(files)
-            return .files(files)
+        case .archive:
+            return try LoomAssetArchiveParser.payload(input)
+        case .installedPackage:
+            return try LoomAssetArchivePayload.encode(LoomAssetArchiveParser.installedFiles(input))
         case .json, .widgetState, .pluginMetadata, .widgetCallback:
             guard let limits = operation.valueLimits else { throw LoomAssetValuePayload.Failure.malformed }
-            return .value(try LoomAssetJSONParser.payload(input, limits: limits, requiresRecord: operation == .widgetState || operation == .widgetCallback,
-                                                          uniqueKeys: operation == .pluginMetadata))
+            return try LoomAssetJSONParser.payload(input, limits: limits, requiresRecord: operation == .widgetState || operation == .widgetCallback,
+                                                   uniqueKeys: operation == .pluginMetadata)
         case .storeRegistry, .storeBlob:
             guard let limits = operation.valueLimits else { throw LoomAssetValuePayload.Failure.malformed }
             let bytes = [UInt8](input)
-            let payload = try loom_asset_values_store(bytes, bytes.count, limits.bridged, operation == .storeBlob).bytes()
-            return .value(Data(payload))
+            return Data(try loom_asset_values_store(bytes, bytes.count, limits.bridged, operation == .storeBlob).bytes())
         case .localization:
-            return .value(try localization(input))
+            return try localization(input)
         }
     }
 
@@ -111,23 +39,6 @@ public final class LoomAssetProcessor {
               let strings = try PropertyListSerialization.propertyList(from: input, options: [], format: nil) as? [String: String],
               strings.count < limits.nodes else { throw LoomAssetValuePayload.Failure.malformed }
         return try LoomAssetValuePayload.encode(.record(strings.mapValues(LoomAssetValue.string)), limits: limits)
-    }
-
-    private func reserve(_ count: Int) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard requests < LoomAssetServiceInterface.maxRequests,
-              count <= LoomAssetServiceInterface.maxPendingBytes - pendingBytes else { return false }
-        requests += 1
-        pendingBytes += count
-        return true
-    }
-
-    private func release(_ count: Int) {
-        lock.lock()
-        requests -= 1
-        pendingBytes -= count
-        lock.unlock()
     }
 }
 

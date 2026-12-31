@@ -62,7 +62,7 @@ final class CMSDecoderComparisonTests: XCTestCase {
         let stricter: Set = ["same-name-other-key", "bits-1023", "short-signature", "nested-chunks", "constructed-keyid", "unknown-content-plain", "sha1", "sha384", "deep-attribute"]
         for (name, fixture) in fixtures.messages {
             let certificate = try XCTUnwrap(fixtures.certificates[fixture.certificate])
-            XCTAssertEqual(LoomCMSVerifier.verifySignature(fixture.message, digest: fixtures.digest, certificate: certificate), fixture.valid, name)
+            XCTAssertEqual(LoomCMSSignature.verify(fixture.message, digest: fixtures.digest, certificate: certificate), fixture.valid, name)
             guard !stricter.contains(name) else { continue }
             XCTAssertEqual(systemAccepts(fixture.message, digest: fixtures.digest, certificate: certificate), fixture.valid, name)
         }

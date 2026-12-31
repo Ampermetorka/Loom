@@ -35,7 +35,7 @@ let package = Package(
         .library(name: "LoomGeometry", type: .static, targets: ["LoomGeometry"]),
     ] + [
         "LoomTools", "LoomCommandLine", "Loom2D", "LoomModelPayload", "LoomWireBytes",
-        "LoomSpelling", "LoomAssetWire", "LoomAssetClient", "LoomAssetCore", "LoomAssetServer", "LoomCMSVerifierServer",
+        "LoomSpelling", "LoomAssetWire", "LoomAssetClient", "LoomAssetCore", "LoomCMSVerifierServer",
         "Loom3D", "LoomGLTF", "LoomAudioPayload", "LoomAudio"
     ].map { Product.library(name: $0, targets: [$0]) } + [
     ]
@@ -67,10 +67,8 @@ package.targets = [
         .target(name: "LoomBridge", dependencies: ["CLoomBridge"], linkerSettings: programLink, plugins: portableOnly ? [] : ["LoomRustLibrary"]),
         .target(name: "LoomAssetWire", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes"]),
         .target(name: "LoomAssetClient", dependencies: ["LoomAssetWire", "LoomCore"]),
-        .target(name: "LoomServiceSandbox", linkerSettings: [.linkedFramework("Security")]),
-        .target(name: "LoomAssetCore", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge", "LoomWireBytes"], linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS]))]),
-        .target(name: "LoomAssetServer", dependencies: ["LoomAssetCore", "LoomAssetWire", "LoomServiceSandbox"]),
-        .target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge", "LoomServiceSandbox"]),
+        .target(name: "LoomAssetCore", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
+        .target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
         .target(name: "LoomModelPayload", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes"]),
         .target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"]),
         .target(name: "LoomGLTF", dependencies: ["CLoomBridge", "LoomBridge", "LoomModelPayload"]),
@@ -86,7 +84,7 @@ package.targets = [
         .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomModelPayload", "Loom3D"]),
         .testTarget(name: "LoomAudioPayloadTests", dependencies: ["LoomAudioPayload"]),
         .testTarget(name: "LoomAudioTests", dependencies: ["CLoomBridge", "LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler", "LoomUI"]),
-        .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"]),
+        .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"]),
         .testTarget(name: "LoomGameTests", dependencies: ["LoomWireBytes"]),
         .testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools", "LoomModelPayload"]),
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
@@ -122,10 +120,10 @@ if portableOnly {
     package.products.append(.library(name: "LoomToolsGallery", targets: ["LoomToolsGallery"]))
     package.targets.append(.testTarget(name: "LoomDemoCatalogTests", dependencies: ["LoomToolsGallery", "LoomUI"], path: "Tests/LoomUITests", sources: ["LoomDemoCatalogTests.swift"], swiftSettings: [.define("LOOM_PORTABLE")]))
     #if os(Linux) || os(Windows)
-    package.targets.append(.target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"], exclude: ["CMSVerifier.swift"]))
+    package.targets.append(.target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]))
     package.products.append(.library(name: "LoomCMSVerifierServer", targets: ["LoomCMSVerifierServer"]))
     package.targets.append(.testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"],
-                                       exclude: ["AssetServiceTests.swift", "CMSSignerRecordTests.swift", "CMSDecoderComparisonTests.swift"]))
+                                       exclude: ["CMSSignerRecordTests.swift", "CMSDecoderComparisonTests.swift"]))
     #endif
 }
 if Context.environment["LOOM_OPTIMIZED_DEBUG"] == "1" {

@@ -1,4 +1,3 @@
-import CLoomBridge
 import LoomCore
 import XCTest
 @testable import LoomUI
@@ -32,11 +31,6 @@ final class PortablePNGTests: XCTestCase {
         let idatLen = Int(readBE32(png, at: 33))
         let rawBytes = (w * 4 + 1) * h
         XCTAssertGreaterThan(idatLen, 2 + rawBytes + 4)
-        let idatType = 37
-        let end = idatType + 4 + idatLen
-        var crc: UInt64 = 0
-        XCTAssertEqual(loom_wire_bytes_checksum(LOOM_WIRE_BYTES_CRC32, png, png.count, idatType, end, &crc), LOOM_BRIDGE_DONE)
-        XCTAssertEqual(crc, UInt64(readBE32(png, at: end)))
     }
 
     func testFaceTextureClipsOverflowAndRejectsNonFiniteInputs() throws {

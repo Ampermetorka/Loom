@@ -1,24 +1,11 @@
 import Foundation
 
-#if canImport(ObjectiveC)
-@objc public protocol LoomCMSVerifierProtocol {
-    func verify(_ signature: Data, digest: Data, certificate: Data, reply: @escaping (Data?) -> Void)
-}
-#endif
-
 public enum LoomCMSVerifierInterface {
     public static let bundleName = "LoomCMSVerifier.xpc"
     public static let maxSignatureBytes = 32 << 10
     public static let maxCertificateBytes = 16 << 10
-    public static let maxRequests = 2
     public static let serviceTimeout: TimeInterval = 2
     public static let clientTimeout: TimeInterval = 3
-
-    #if canImport(ObjectiveC)
-    public static func make() -> NSXPCInterface {
-        NSXPCInterface(with: LoomCMSVerifierProtocol.self)
-    }
-    #endif
 
     public static func acceptable(_ signature: Data, digest: Data, certificate: Data) -> Bool {
         !signature.isEmpty && signature.count <= maxSignatureBytes && digest.count == 32 &&

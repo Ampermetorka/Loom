@@ -170,10 +170,7 @@ final class AssetWireMessageTests: XCTestCase {
     }
 
     func testMinimalPluginAndWidgetStateRoundTripThroughClientAndProcessorOverWire() throws {
-        let processor = LoomAssetProcessor { XCTFail("Watchdog fired") }
-        let client = LoomAssetClient { frame, completion in
-            processor.prepareMessage(frame, reply: completion)
-        }
+        let client = LoomAssetClient.wire { ScriptedWireTransport(responder: LoomAssetProcessor.answer) }
         let document = Data(#"Text("Hello")"#.utf8)
         let expectedFiles = ["plugin.json": manifest.body, "documents/main.loom": document]
         let archive = zip([manifest, ZipEntry("documents/main.loom", document)])
@@ -200,10 +197,7 @@ final class AssetWireMessageTests: XCTestCase {
     }
 
     func testClientAndProcessorRejectMalformedInputsPathsExpansionAndForgedPayloadsWithNoPartialPackage() throws {
-        let processor = LoomAssetProcessor { XCTFail("Watchdog fired") }
-        let client = LoomAssetClient { frame, completion in
-            processor.prepareMessage(frame, reply: completion)
-        }
+        let client = LoomAssetClient.wire { ScriptedWireTransport(responder: LoomAssetProcessor.answer) }
 
         onWorker {
             let malformedJSONInputs = [
@@ -293,24 +287,49 @@ final class AssetWireMessageTests: XCTestCase {
         XCTAssertNil(LoomAssetWireMessage.decodeReply(forgedL10nReply.encode(), expectedOperation: .localization, requestId: 1, generation: 1))
     }
 
-    func testTheSynchronousAnswerMatchesTheQueuedOne() throws {
-        let processor = LoomAssetProcessor { XCTFail("Watchdog fired") }
-        let archive = zip([manifest, ZipEntry("documents/main.loom", Data("Text(\"Hello\")".utf8))])
-        let requests: [(Data, Operation)] = [(archive, .archive), (archive.dropLast(), .archive), (Data("{}".utf8), .widgetState),
-                                             (Data("[1]".utf8), .widgetState), (Data("{".utf8), .json), (Data("LST1".utf8), .storeBlob)]
-        for (index, request) in requests.enumerated() {
-            let frame = try XCTUnwrap(LoomAssetWireMessage.encodeRequest(request.0, operation: request.1, requestId: UInt64(index + 1), generation: 3))
-            let queued = expectation(description: "The queued answer")
-            var answer: Data?
-            processor.prepareMessage(frame) {
-                answer = $0
-                queued.fulfill()
-            }
-            wait(for: [queued], timeout: 10)
-            XCTAssertEqual(LoomAssetProcessor.answer(frame), try XCTUnwrap(answer))
+    func testAnAnswerIsTheReplyToItsRequest() throws {
+        let document = Data("Text(\"Hello\")".utf8)
+        let archive = zip([manifest, ZipEntry("documents/main.loom", document)])
+        let files = LoomAssetWireMessage.encodeFilesReply(["plugin.json": manifest.body, "documents/main.loom": document],
+                                                          operation: .archive, requestId: 7, generation: 3)
+        let value = LoomAssetWireMessage.encodeValueReply(.record([:]), operation: .widgetState, requestId: 7, generation: 3)
+        let requests: [(Data, Operation, Data?)] = [(archive, .archive, files), (archive.dropLast(), .archive, nil), (Data("{}".utf8), .widgetState, value),
+                                                    (Data("[1]".utf8), .widgetState, nil), (Data("{".utf8), .json, nil), (Data("LST1".utf8), .storeBlob, nil)]
+        for (input, operation, reply) in requests {
+            let frame = try XCTUnwrap(LoomAssetWireMessage.encodeRequest(input, operation: operation, requestId: 7, generation: 3))
+            let failure = LoomAssetWireMessage.encodeFailureReply(.malformed, operation: operation, requestId: 7, generation: 3)
+            XCTAssertEqual(LoomAssetProcessor.answer(frame), try XCTUnwrap(reply ?? failure))
             XCTAssertNil(LoomAssetProcessor.answer(frame.dropLast()))
         }
         XCTAssertNil(LoomAssetProcessor.answer(Data()))
+    }
+
+    func testPendingReplyBudgetRefusesTheFourthArchive() {
+        let input = zip([manifest])
+        let started = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+        let client = LoomAssetClient.wire {
+            ScriptedWireTransport { frame in
+                started.signal()
+                gate.wait()
+                return LoomAssetProcessor.answer(frame)
+            }
+        }
+        let finished = expectation(description: "The admitted archives finish")
+        finished.expectedFulfillmentCount = 3
+        for _ in 0 ..< 3 {
+            Thread.detachNewThread {
+                XCTAssertEqual(try? client.files(input, operation: .archive), ["plugin.json": self.manifest.body])
+                finished.fulfill()
+            }
+            started.wait()
+        }
+        onWorker {
+            XCTAssertThrowsError(try client.files(input, operation: .archive)) {
+                XCTAssertEqual($0 as? LoomAssetClient.Failure, .busy)
+            }
+        }
+        for _ in 0 ..< 3 { gate.signal() }
+        wait(for: [finished], timeout: 10)
     }
 
     func testTheClientReadsEveryValueReplyUpToTheLimits() throws {

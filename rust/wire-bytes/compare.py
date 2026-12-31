@@ -82,7 +82,6 @@ func answer(_ kind: UInt8, _ option: Int, _ bytes: [UInt8]) -> [UInt8]? {
         guard walker.value(40) else { return nil }
         walker.scanner.skipWhitespace()
         return walker.scanner.isAtEnd ? walker.output : nil
-    case 99: return little(LoomInflater.crc32(bytes[...])) + little(LoomInflater.adler32(bytes)) + little(XXHash64.digest(bytes, bytes.indices))
     case 109: return LoomWireSHA256.hmac(key: Array(bytes[..<option]), message: Array(bytes[option...]))
     default:
         var digests = LoomWireSHA256.digest(bytes)
@@ -212,8 +211,8 @@ def dynamic_block(literal_lengths, distance_lengths, symbols, is_last=True, meta
             stream.code(*distances[distance]).add(distance_bits, max(0, distance // 2 - 1))
     return stream.code(*literals.get(256, (0, 1))).bytes()
 
-inflater_tests = (root / "Tests/LoomGameTests/LoomInflaterTests.swift").read_text()
-for text in re.findall(r'private let \w+ = "([A-Za-z0-9+/=]+)"', inflater_tests):
+inflater_tests = (crate / "tests/inflate.rs").read_text()
+for text in re.findall(r'const \w+: &str = "([A-Za-z0-9+/=]+)"', inflater_tests):
     data = base64.b64decode(text)
     size = raw_size(data[2:-4])
     damage(b"z", size, data)
@@ -368,8 +367,8 @@ def add_frame(size, data, bits=range(8)):
         add(b"s", expected, data + data)
     damage(b"s", size, data, bits)
 
-zstandard_tests = (root / "Tests/LoomGameTests/LoomZstandardTests.swift").read_text()
-for size, text in re.findall(r'\((\d+), 0x\w+, "([A-Za-z0-9+/=]+)"\)', zstandard_tests) + re.findall(r'cellsFrame = ()"([A-Za-z0-9+/=]+)"', zstandard_tests):
+zstandard_tests = (crate / "tests/zstandard.rs").read_text()
+for size, text in re.findall(r'\((\d+), 0x\w+, "([A-Za-z0-9+/=]+)"\)', zstandard_tests) + re.findall(r'CELLS_FRAME: &str =\s+()"([A-Za-z0-9+/=]+)"', zstandard_tests):
     data, size = base64.b64decode(text), int(size or 96)
     add_frame(size, data)
     if data[4] & 4:
@@ -446,7 +445,6 @@ for _ in range(3000):
     add(b"s", size, frame(blocks))
 for count in [*range(140), 5551, 5552, 5553, 70_000]:
     for data in (rng.randbytes(count), b"\xFF" * count):
-        add(b"c", 0, data)
         for piece in (1, 7, 63, 64, 65, 300) if count < 1000 else (4096,):
             add(b"h", piece, data)
         add(b"m", rng.randrange(count + 1), data)
@@ -494,7 +492,8 @@ for index, number in enumerate(numbers):
 
 for line in (root / "rust/wire-bytes/tests/recorded.txt").read_text().splitlines():
     kind, option, data, _ = line.split(" ")
-    add(kind.encode(), int(option), base64.b64decode(data))
+    if kind != "c":
+        add(kind.encode(), int(option), base64.b64decode(data))
 
 cases = list(cases)
 accepted = 0

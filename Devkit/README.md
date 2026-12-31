@@ -99,7 +99,7 @@ A host that runs third-party documents keeps these parts on its side:
 - Decode what comes back with `Document(data:limits:)` and render with `LoomView(document:context:trust:)`. The default trust of a `LoomView` is `.untrusted`.
 - Declare library functions with the lowest access that is safe, implement them to treat every argument as untrusted data, and bind only the functions an instance was granted.
 - Never accept bytecode from outside the app bundle or your own compiler process.
-- Parse plugin archives, metadata and signatures in an App Sandbox helper with `LoomAssetServer` and `LoomCMSVerifierServer`, and read their replies through `LoomAssetClient`, which checks them again.
+- Parse plugin archives, metadata and signatures in a sandboxed helper process of your own with `LoomAssetProcessor.answer` and `LoomCMSVerifierServer`, and give `LoomAssetClient.wire` the transport to it. The client checks every reply again.
 
 ## Further reading
 

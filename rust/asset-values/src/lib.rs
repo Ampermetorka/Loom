@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod archive;
 pub mod document;
 mod json;
 mod record;
@@ -8,6 +9,7 @@ mod store;
 mod values;
 mod writer;
 
+pub use archive::archive;
 pub use json::json;
 pub use save::{Refusal, save, save_blob};
 pub use store::store;

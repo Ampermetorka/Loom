@@ -2,6 +2,7 @@
   "exports": [
     "loom_access_bounds",
     "loom_access_tree",
+    "loom_asset_values_archive",
     "loom_asset_values_check",
     "loom_asset_values_json",
     "loom_asset_values_store",
@@ -678,7 +679,6 @@
     "loom_wheel_hit",
     "loom_wheel_release",
     "loom_wheel_track",
-    "loom_wire_bytes_checksum",
     "loom_wire_bytes_json",
     "loom_wire_bytes_unpack",
     "loom_wire_bytes_unpack_into",
@@ -693,6 +693,7 @@
   "declarations": [
     "loom_access_bounds",
     "loom_access_tree",
+    "loom_asset_values_archive",
     "loom_asset_values_check",
     "loom_asset_values_json",
     "loom_asset_values_store",
@@ -1323,7 +1324,6 @@
     "loom_wheel_hit",
     "loom_wheel_release",
     "loom_wheel_track",
-    "loom_wire_bytes_checksum",
     "loom_wire_bytes_json",
     "loom_wire_bytes_unpack",
     "loom_wire_bytes_unpack_into",

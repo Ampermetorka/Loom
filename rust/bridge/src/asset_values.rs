@@ -26,6 +26,10 @@ pub(crate) fn json(
     bytes(|| loom_asset_values::json(input?, limits.known()?, requires_record, unique_keys))
 }
 
+pub(crate) fn archive(input: Option<&[u8]>) -> LoomBridgeAnswer {
+    bytes(|| loom_asset_values::archive(input?))
+}
+
 pub(crate) fn store(
     input: Option<&[u8]>,
     limits: LoomAssetLimits,

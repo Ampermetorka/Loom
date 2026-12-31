@@ -2,8 +2,8 @@
 
 use crate::{LoomBridgeAnswer, bytes};
 use loom_wire_bytes::{
-    adler32, crc32, decode_base64_into, decode_zstandard, decode_zstandard_into, inflate_raw,
-    inflate_raw_into, inflate_zlib, inflate_zlib_into, xxhash64,
+    decode_base64_into, decode_zstandard, decode_zstandard_into, inflate_raw, inflate_raw_into,
+    inflate_zlib, inflate_zlib_into,
 };
 
 pub(crate) fn unpack(kind: u32, input: Option<&[u8]>, expected: usize) -> LoomBridgeAnswer {
@@ -27,16 +27,6 @@ pub(crate) fn unpack_into(kind: u32, input: &[u8], output: &mut [u8]) -> bool {
         _ => None,
     };
     unpacked.is_some()
-}
-
-pub(crate) fn checksum(kind: u32, bytes: &[u8], sum: &mut [u64]) -> bool {
-    sum[0] = match kind {
-        0 => crc32(bytes).into(),
-        1 => adler32(bytes).into(),
-        2 => xxhash64(bytes),
-        _ => return false,
-    };
-    true
 }
 
 pub(crate) fn write_digest(output: &mut [u8], digest: impl FnOnce() -> [u8; 32]) -> bool {
@@ -80,17 +70,6 @@ mod tests {
         let answer = unpack(0, Some(&STORED), 3);
         assert_eq!((answer.length, answer.state), (3, DONE));
         assert!(free(answer.id));
-    }
-
-    #[test]
-    fn each_kind_of_checksum_has_its_own_number() {
-        let sum = |kind| {
-            let mut sum = [7];
-            checksum(kind, b"123456789", &mut sum).then_some(sum[0])
-        };
-        let sums = [0, 1, 2, 3].map(sum);
-        assert_eq!(sums[..2], [Some(0xCBF4_3926), Some(0x091E_01DE)]);
-        assert_eq!(sums[2..], [Some(xxhash64(b"123456789")), None]);
     }
 
     #[test]
