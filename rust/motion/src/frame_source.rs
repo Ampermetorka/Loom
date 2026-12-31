@@ -808,10 +808,27 @@ impl<P> FrameStore<P> {
         })
     }
 
+    pub fn is_opening(&self, owner: u64, element: u64) -> bool {
+        self.elements.get(&(owner, element)).is_some_and(|item| {
+            item.picture.is_some() && !self.clocks.contains_key(&item.clock)
+                && self.sources.get(&item.frame.key).is_some_and(|source| matches!(source.state, SourceState::Opening(_)))
+        })
+    }
+
+    pub fn starts_with_page(&self, owner: u64, element: u64) -> bool {
+        self.elements.get(&(owner, element)).is_some_and(|item| {
+            !self.clocks.contains_key(&item.clock) && self.sources.get(&item.frame.key).is_none_or(|source| match &source.state {
+                SourceState::Opening(_) => false,
+                SourceState::Ready(info, _) => info.tintable,
+                SourceState::Failed => true,
+            })
+        })
+    }
+
     pub fn start_clip(&mut self, owner: u64, element: u64, now: f64, is_shown: bool) -> Option<bool> {
         let item = self.elements.get(&(owner, element))?;
         let info = self.info(&item.frame.key)?;
-        if item.picture.is_some() || info.tintable && MediaSource::read(&item.name)?.has("tint") { return None; }
+        if item.picture.is_some() && (!is_shown || self.clocks.contains_key(&item.clock)) || info.tintable && MediaSource::read(&item.name)?.has("tint") { return None; }
         let (name, width, height) = (item.name.clone(), item.frame.width, item.frame.height);
 
         let request = self.request;
@@ -1593,6 +1610,37 @@ mod tests {
                 let shown = pass(&mut store, now, &[(1, name, 8)]).remove(0);
                 answer(&mut store);
                 assert_eq!(shown.index, Some(index), "{name} at {now}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_clip_that_kept_its_first_picture_starts_when_its_file_opens_again() {
+        for name in ["frames:a:once", "frames:a:loop", "frames:a:once:tint"] {
+            for tintable in [false, true] {
+                let info = FrameInfo { width: 8, height: 8, frames: 60, rate: 60, tintable };
+                let mut store: FrameStore = FrameStore::default();
+                pass(&mut store, 0., &[(1, name, 8)]);
+                store.opened("a", info);
+                pass(&mut store, 0.1, &[(1, name, 8)]);
+                answer(&mut store);
+                pass(&mut store, 0.1, &[(1, name, 8)]);
+                store.sources.clear();
+                store.clocks.clear();
+                store.elements.clear();
+                assert_eq!(pass(&mut store, 0.2, &[(1, name, 8)])[0].index, Some(0));
+                assert!(store.is_opening(0, 1) && !store.starts_with_page(0, 1));
+                store.opened("a", info);
+                assert_eq!((store.is_opening(0, 1), store.starts_with_page(0, 1)), (false, tintable));
+                if tintable && name.contains("tint") {
+                    assert_eq!(store.start_clip(0, 1, 0.3, true), None);
+                    continue;
+                }
+                assert!(store.start_clip(0, 1, 0.3, true).is_some());
+                answer(&mut store);
+                assert_eq!(store.start_clip(0, 1, 0.4, true), None);
+                store.stream_frame(0, 1, 0.3 + 1.01 / 60.);
+                assert_eq!(store.elements[&(0, 1)].index, Some(1), "{name}");
             }
         }
     }

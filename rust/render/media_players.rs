@@ -125,7 +125,9 @@ impl MediaPlayers {
         let moving = shown.moves && (emits || !shown.identical_frames);
         self.moves |= moving && image.id == 0;
         if image.id != 0 {
-            let streamed = moving && !emits;
+            let opens = in_view && !moving && !emits && (self.is_active || self.options & 1 != 0)
+                && !name.contains(":paused") && frame_pictures::is_opening(self.owner, element);
+            let streamed = moving && !emits || opens;
             if moving && emits {
                 let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
                 cycle.reports = true;
@@ -141,7 +143,11 @@ impl MediaPlayers {
                     return image;
                 }
             }
-            if streamed { self.loops.push((image.id, frame_pictures::ResidentLoop::new(self.owner, element))); }
+            if streamed {
+                let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
+                cycle.opens = opens;
+                self.loops.push((image.id, cycle));
+            }
         }
         image
     }
@@ -271,7 +277,7 @@ impl MediaPlayers {
             }
             self.retained &= if !playing.insert(id) {
                 cycle.shared()
-            } else if cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
+            } else if cycle.opens || cycle.restages || cycle.arrival.is_none() && self.reserved.contains_key(&cycle.address().1) {
                 play(id, cycle, f64::INFINITY) || !cycle.restages
             } else {
                 let wait = wait();
