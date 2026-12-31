@@ -137,6 +137,12 @@ impl FixedClock {
         if !tick_hz.is_finite() || tick_hz <= 0.0 {
             return i64::MAX;
         }
-        ((hz.max(1) as f64 / tick_hz).ceil() as i64).max(1)
+        let hz = hz.max(1) as f64;
+        let steps = hz / tick_hz;
+        let whole = steps.floor();
+        if whole >= 1.0 && hz / whole == tick_hz {
+            return whole as i64;
+        }
+        (steps.ceil() as i64).max(1)
     }
 }

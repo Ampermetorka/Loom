@@ -43,6 +43,15 @@ fn pause_time_scale_and_dropped_steps() {
 }
 
 #[test]
+fn fractional_tick_rates_keep_their_exact_step_interval() {
+    for (hz, rate, steps) in [(84, 5.6_f64, 15), (57, 2.28, 25), (120, 120.0 / 13.0, 13)] {
+        assert_eq!(FixedClock::ticks_every(hz, rate), steps);
+        assert_eq!(FixedClock::ticks_every(hz, rate.next_down()), steps + 1);
+        assert_eq!(FixedClock::ticks_every(hz, rate.next_up()), steps);
+    }
+}
+
+#[test]
 fn alpha_between_steps() {
     let mut clock = FixedClock::new(60, 4);
     assert_eq!(clock.advance(1.0 / 120.0), 0);
