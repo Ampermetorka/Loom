@@ -2514,6 +2514,7 @@ impl PageLayout {
     }
 
     fn adopt(&mut self, instances: &[Instance], kept: &[Kept]) {
+        self.removed.clear();
         if self.elements.is_empty() {
             self.elements.reserve(instances.len());
             self.bound.reserve(instances.len());
@@ -2523,10 +2524,12 @@ impl PageLayout {
                 let e = self.create_at(instance, index as u32);
                 self.elements.push(e);
             }
-            self.removed.clear();
             return;
         }
         self.ensure_by_identity();
+        if self.relearned && self.matches(instances) {
+            return;
+        }
         let fresh = u32::MAX;
         for &e in &self.elements {
             self.bound[e as usize].instance = fresh;
@@ -2553,7 +2556,6 @@ impl PageLayout {
             };
             self.elements.push(e);
         }
-        self.removed.clear();
         for e in old {
             if self.bound[e as usize].instance == fresh {
                 self.by_identity.remove(&self.bound[e as usize].identity);
@@ -3947,6 +3949,22 @@ mod tests {
         assert_eq!(page.by_identity.len(), page.elements.len());
         assert_eq!(page.live(outer), Some(list_elem));
         assert_eq!(page.layout.tree.live_count(), page.elements.len());
+
+        page.relearned = true;
+        let order = page.elements.as_ptr();
+        page.adopt(session.instances(), &[]);
+        assert_eq!(page.elements.as_ptr(), order);
+        assert!(page.removed.is_empty());
+
+        let mut changed = session.instances().to_vec();
+        changed.swap(0, 1);
+        page.adopt(&changed, &[]);
+        for (index, instance) in changed.iter().enumerate() {
+            let e = page.elements[index];
+            assert_eq!(page.identity(e), instance.identity);
+            assert_eq!(page.bound[e as usize].instance, index as u32);
+        }
+        assert!(page.removed.is_empty());
     }
 
     #[test]
