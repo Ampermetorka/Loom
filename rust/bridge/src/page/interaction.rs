@@ -6969,6 +6969,22 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_right_click_names_the_segment_below_it() {
+        use Input::{Int, List, Null};
+        let id = hosted(r#"state log = ""
+            VStack(spacing: 0) {
+                Segments(titles: ["A", "B", "C"], selected: 0).frame(width: 180, height: 20).onMenu { log += segment }
+                Rect().frame(width: 180, height: 20).onMenu { log += segment }
+            }"#);
+        let surface = [Int(180), Int(40), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+        for (x, y) in [(20, 10), (90, 10), (160, 10), (90, 30)] {
+            hosted_input(id, &surface, x as f64, y as f64, &[List(&[Int(15), Int(x), Int(y)])]).unwrap();
+        }
+        assert_eq!(slot(id, 0), "012-1");
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_finger_waits_for_a_movable_row_but_leaves_its_slider_and_fixed_neighbor_alone() {
         use loom_runtime::controls::gesture::Reach;
         let id = open(r#"VStack(spacing: 0) {

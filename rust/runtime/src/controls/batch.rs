@@ -1219,6 +1219,10 @@ impl Controls {
                                 })
                                 .and_then(|(_, x, slots)| {
                                     slots.iter().position(|f| x >= f.x && x < f.x + f.width)
+                                })
+                                .or_else(|| {
+                                    let choice = ChoiceInput::find(scene.choices, hit.instance).filter(|_| t.control.kind == Kind::Segments)?;
+                                    choice.title(choice.on_titles(mirrored(scene, hit.instance, t.control, hit.point)))
                                 });
                             self.changes.push(Change::ContextMenu {
                                 instance: hit.instance,
