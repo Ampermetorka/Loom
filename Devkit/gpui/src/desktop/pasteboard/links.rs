@@ -1,4 +1,4 @@
-use super::{Contents, format::normalized};
+use super::{Contents, format::normalized, packed::FileEntry};
 use idna::uts46::{AsciiDenyList, DnsLength, Hyphens, Uts46};
 use std::sync::Arc;
 
@@ -6,20 +6,7 @@ const URI_LIST: &str = "text/uri-list";
 const GNOME_FILES: &str = "x-special/gnome-copied-files";
 const MOZILLA: &str = "text/x-moz-url";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct FileEntry {
-    pub(super) path: String,
-    pub(super) is_directory: bool,
-}
-
 impl FileEntry {
-    pub(super) fn display_path(&self) -> &str {
-        match self.path.trim_end_matches('/') {
-            "" => "/",
-            trimmed => trimmed,
-        }
-    }
-
     pub(super) fn url_string(&self) -> String {
         file_path_url(&self.path, self.is_directory)
     }

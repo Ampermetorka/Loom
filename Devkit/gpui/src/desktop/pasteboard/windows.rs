@@ -6,6 +6,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod bitmap;
+#[cfg(test)]
+mod checks;
+mod files;
+mod html;
+#[cfg(target_os = "windows")]
+pub(super) mod host;
+mod staged;
+mod text;
+mod types;
+
 const DEVICE_BITMAP: u32 = 2;
 const BITMAP: u32 = 8;
 const TEXT: u32 = 13;
@@ -39,6 +50,7 @@ pub(super) trait System: Send + Sync {
     fn size(&self, format: u32) -> usize;
     fn read(&self, format: u32, size: usize, bytes: &mut [u8]) -> bool;
     fn write(&self, format: u32, bytes: &[u8]) -> bool;
+    fn wide(&self, narrow: &[u8]) -> Option<String>;
 }
 
 type Offers = Vec<(u32, Arc<[u8]>)>;
@@ -52,7 +64,7 @@ enum Stage<O> {
     Pending(O, Offers, Option<u32>),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Turn {
     Over,
     Try,
@@ -91,6 +103,32 @@ impl<S: System> Board<S> {
             }
             _ => Turn::Over,
         }
+    }
+
+    pub(super) fn once<T>(&self, attempt: impl FnOnce() -> Option<T>) -> Option<T> {
+        let end = match self.stage.replace(Stage::Over) {
+            Stage::Busy(end) => {
+                self.stage.set(Stage::Busy(end));
+                return None;
+            }
+            Stage::Trying(end) => end,
+            _ => Instant::now() + PATIENCE,
+        };
+        self.stage.set(Stage::Trying(end));
+        let result = attempt();
+        if self.waits() {
+            return None;
+        }
+        let done = self.turn(false) == Turn::Done;
+        self.stage.set(if done { Stage::Read } else { Stage::Failed });
+        result.filter(|_| done)
+    }
+
+    pub(super) fn waits(&self) -> bool {
+        let stage = self.stage.replace(Stage::Over);
+        let waits = matches!(stage, Stage::Busy(_));
+        self.stage.set(stage);
+        waits
     }
 
     pub(super) fn publish(&self, contents: Contents, expected: Option<u32>) -> bool {
@@ -274,6 +312,8 @@ fn wire(text: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    mod staged;
+
     use super::{
         BITMAP, BITMAP_LIMIT, BITMAP_V5, Board, Contents, DEVICE_BITMAP, FILES, LIMIT, LINK, MARKS, PLAIN, System, TERMINATED, TEXT, Turn, UTF8,
         fits, limit, synthesized, wire,
@@ -299,10 +339,12 @@ mod tests {
         fails: Option<u32>,
         taken: Option<Vec<(u32, Vec<u8>)>>,
         changes_when_read: bool,
+        changes_when_listed: bool,
         lost: bool,
         cancelled: bool,
         cancels_when_opened: Option<usize>,
         cancels_when_read: bool,
+        page: bool,
     }
 
     #[derive(Default)]
@@ -322,7 +364,8 @@ mod tests {
         }
 
         fn formats(&self) -> Vec<u32> {
-            let state = self.state();
+            let mut state = self.state();
+            state.sequence += u32::from(state.changes_when_listed);
             state.order.clone().unwrap_or_else(|| state.offers.iter().map(|(format, _)| *format).collect())
         }
 
@@ -389,6 +432,10 @@ mod tests {
                 state.offers.push((format, bytes.into()));
             }
             taken
+        }
+
+        fn wide(&self, narrow: &[u8]) -> Option<String> {
+            self.state().page.then(|| narrow.iter().map(|byte| char::from(*byte)).collect())
         }
     }
 
@@ -593,6 +640,39 @@ mod tests {
         assert_eq!(counts(&board).0, counts(&board).1);
         board.system.state().lost = true;
         assert!(!copy(&board, b"lost"));
+    }
+
+    #[test]
+    fn one_attempt_waits_for_a_turn_and_a_missing_format_answers_at_once() {
+        let board = board();
+        assert!(copy(&board, b"live"));
+        let (sequence, start) = (board.sequence(), Instant::now());
+        assert_eq!(board.turn(false), Turn::Try);
+        assert_eq!(board.once(|| board.read("HTML Format", usize::MAX)), None);
+        assert!(!board.waits());
+        assert_eq!(board.turn(false), Turn::Over);
+        assert!(start.elapsed() < Duration::from_millis(100));
+        board.system.state().busy_until = Some(Instant::now() + Duration::from_secs(3600));
+        assert_eq!(board.turn(false), Turn::Try);
+        let opens = counts(&board).0;
+        assert_eq!(board.once(|| board.publish(contents(&[(UTF8, b"held")]), None).then_some(())), None);
+        assert!(board.waits());
+        assert_eq!(board.once(|| board.read(PLAIN, usize::MAX)), None);
+        assert_eq!(counts(&board).0, opens + 1);
+        assert_eq!(board.turn(false), Turn::Try);
+        board.system.state().busy_until = None;
+        assert_eq!(board.once(|| board.read(PLAIN, usize::MAX)), Some(encoded("live")));
+        assert_eq!(board.turn(false), Turn::Done);
+        board.system.state().busy_until = Some(Instant::now() + Duration::from_secs(3600));
+        assert_eq!(board.turn(false), Turn::Try);
+        assert_eq!(board.once(|| board.publish(contents(&[(UTF8, b"cancelled")]), None).then_some(())), None);
+        assert_eq!(board.turn(true), Turn::Over);
+        board.system.state().busy_until = None;
+        assert_eq!(board.turn(true), Turn::Over);
+        assert_eq!(board.sequence(), sequence);
+        assert_eq!(board.turn(false), Turn::Try);
+        assert_eq!(board.once(|| board.read(PLAIN, usize::MAX)), Some(encoded("live")));
+        assert_eq!(board.turn(false), Turn::Done);
     }
 
     #[test]

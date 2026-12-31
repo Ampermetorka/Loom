@@ -76,7 +76,7 @@ public final class WindowsPlatform: HostServices {
     public var biometricsAvailable: Bool { base.biometricsAvailable }
     #endif
 
-    init(_ clipboard: WindowsClipboardTransport, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
+    init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
          secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: WindowsKeyboardLanguages? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
          filePreviews: WindowsFilePreviewBus? = nil, links: WindowsLinkHandler? = nil, microphone: WindowsMicrophoneHost? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
          base: PlatformServicing = Platform.current, isolatedHelpers: IsolatedBackend? = nil) {
@@ -102,7 +102,7 @@ public final class WindowsPlatform: HostServices {
             return WindowsAccessibility(appearance: $0, assistive: source)
             #endif
         } ?? base.accessibility
-        pasteboard = WindowsPasteboard(transport: clipboard)
+        self.pasteboard = pasteboard
         #if os(Windows)
         let microphoneHost = microphone ?? HostMicrophone()
         devices = WindowsCaptureDevices(microphone: microphoneHost)
@@ -199,7 +199,7 @@ public final class WindowsPlatform: HostServices {
 
     public static var describeUnread: (Int32) -> String = { "\($0) unread" }
 
-    public static func copy(_ text: String) -> Bool { ClipboardTransport.copy(text) }
+    public static func copy(_ text: String) -> Bool { !text.utf8.contains(0) && HostPasteboard.connect()?.copy(text) == true }
 
     public static func inputReceived() { idle?.inputReceived() }
 
@@ -210,7 +210,7 @@ public final class WindowsPlatform: HostServices {
         loom_input_observe { WindowsPlatform.idle?.inputReceived() }
         if let shaders = place("Shaders", of: app) { loom_host_keep_shaders(shaders.path) }
         let notifications = HostToastBus.connect(app: app, name: name, icon: icon).map { WindowsNotificationCenter(bus: $0, deliver: onMain) }
-        let platform = WindowsPlatform(ClipboardTransport(), notifications: notifications, idle: { idle.current }, tray: NativeTray.shared,
+        let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { idle.current }, tray: NativeTray.shared,
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
                                        keyboard: HostKeyboard.connect(), shortcuts: WindowsGlobalShortcuts(host: HostShortcuts(), onMain: onMain),

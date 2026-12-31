@@ -49,7 +49,7 @@ fn bounded(address: &[u8]) -> Option<&str> {
     std::str::from_utf8(address).ok()
 }
 
-fn file_path(address: &[u8]) -> Option<String> {
+pub(super) fn file_path(address: &[u8]) -> Option<String> {
     let address = bounded(address)?;
     let scheme = address.get(..FILE.len())?;
     if !scheme.eq_ignore_ascii_case(FILE) || address.contains(['?', '#']) {
@@ -121,6 +121,7 @@ mod tests {
             ("file://localhost/C:/photo.jpg", r"C:\photo.jpg"),
             ("file://LOCALHOST/D:/dir/a%20b.txt", r"D:\dir\a b.txt"),
             ("file://localhost/share/two.txt", r"\\localhost\share\two.txt"),
+            ("file://xn--mnchen-3ya/share/a%20b", r"\\xn--mnchen-3ya\share\a b"),
         ] {
             assert_eq!(file_path(address.as_bytes()).as_deref(), Some(path));
         }

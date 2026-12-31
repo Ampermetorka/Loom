@@ -1,12 +1,13 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
+import HostInput
 import PlatformServices
 import WinSDK
 import XCTest
 @testable import WindowsClipboard
 
 final class InteropTests: XCTestCase {
-    private let board: PlatformPasteboard = WindowsPlatform(ClipboardTransport()).pasteboard
+    private let board: PlatformPasteboard = HostPasteboard.connect() ?? MemoryPasteboard()
 
     func testSystemClipboard() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LOOM_CLIPBOARD_SMOKE"] == "1")
@@ -102,7 +103,7 @@ final class InteropTests: XCTestCase {
         try files.createDirectory(at: source, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
         try files.createDirectory(at: target, withIntermediateDirectories: true)
-        func native(_ url: URL) throws -> String { try XCTUnwrap(WindowsFormat.path(url)) }
+        func native(_ url: URL) throws -> String { try XCTUnwrap(SharedContent([.file(url)]).files.first) }
         func run(_ step: String) throws {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: #"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"#)

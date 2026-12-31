@@ -32,7 +32,7 @@ final class NotificationTests: XCTestCase {
         center.setCategories([PlatformNotificationCategory(identifier: "message", reply: reply)])
 
         let desktop = (0..<3).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
-        let script = try XCTUnwrap(WindowsFormat.path(desktop.appendingPathComponent("windows/notifications.ps1")))
+        let script = try XCTUnwrap(SharedContent([.file(desktop.appendingPathComponent("windows/notifications.ps1"))]).files.first)
         func drive(_ step: String, _ title: String, _ text: String = "") throws {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: #"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"#)

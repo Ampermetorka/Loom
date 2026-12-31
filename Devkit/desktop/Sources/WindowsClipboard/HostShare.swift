@@ -16,7 +16,7 @@ struct SharedContent {
             case let .text(string): text.append(string)
             case let .uri(url) where link.isEmpty && url.scheme?.lowercased().hasPrefix("http") == true: link = url.absoluteString
             case let .uri(url): text.append(url.absoluteString)
-            case let .file(url): WindowsFormat.path(url).map { files.append($0) }
+            case let .file(url): files += [HostPasteboard.windowsPath(url)].compactMap { $0 }
             }
         }
     }

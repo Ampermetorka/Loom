@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 use windows::Win32::{
     Foundation::HWND,
+    Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar},
     System::DataExchange::{GetUpdatedClipboardFormats, RegisterClipboardFormatW},
     UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE},
 };
@@ -42,4 +43,13 @@ pub fn updated_formats() -> Vec<u32> {
 
 pub fn register(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }
+}
+
+pub fn wide(page: u32, narrow: &[u8]) -> Option<String> {
+    i32::try_from(narrow.len()).ok()?;
+    let needed = unsafe { MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, narrow, None) };
+    let mut units = vec![0; usize::try_from(needed).ok().filter(|needed| *needed > 0)?];
+    let written = unsafe { MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, narrow, Some(&mut units)) };
+    let written = usize::try_from(written).ok().filter(|written| (1..=units.len()).contains(written))?;
+    Some(String::from_utf16_lossy(&units[..written]))
 }

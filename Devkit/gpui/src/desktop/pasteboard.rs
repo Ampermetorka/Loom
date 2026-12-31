@@ -9,6 +9,8 @@ mod format;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod packed;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
@@ -21,19 +23,21 @@ mod windows;
 mod x11;
 
 #[cfg(target_os = "linux")]
-use board::{Board, pack_items, unpack_files, unpack_strings};
+use board::Board;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use linux::BEGUN;
 #[cfg(target_os = "linux")]
 pub(super) use linux::{Action as PasteAction, png};
 #[cfg(target_os = "linux")]
-use linux::{Changes, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, board as linux_board, clipboard, receive, send};
+use linux::{Changes, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, board as host_board, clipboard, receive, send};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use packed::{pack_items, unpack_files, unpack_strings};
 #[cfg(target_os = "linux")]
 pub use window::follow;
 #[cfg(target_os = "windows")]
-use win32::clipboard;
+use win32::board as host_board;
 #[cfg(target_os = "windows")]
-use windows::Turn;
+use windows::host::png;
 
 type Contents = Vec<(String, Arc<[u8]>)>;
 
@@ -49,38 +53,8 @@ trait Clipboard: Send + Sync {
     fn keep(&self) {}
 }
 
-#[cfg(target_os = "windows")]
-#[derive(Default)]
-struct Exchange {
-    given: Contents,
-    result: Vec<u8>,
-}
-
-#[cfg(target_os = "windows")]
-static EXCHANGE: Mutex<Exchange> = Mutex::new(Exchange { given: Vec::new(), result: Vec::new() });
-
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-#[cfg(target_os = "windows")]
-fn report(formats: &[String], found: extern "C" fn(char_p::Raw)) {
-    if let Ok(formats) = char_p::Box::try_from(formats.join("\n")) {
-        found(formats.as_ref().into());
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn given() -> Contents {
-    locked(&EXCHANGE).given.clone()
-}
-
-#[cfg(target_os = "windows")]
-fn answer(result: Option<Vec<u8>>) -> i64 {
-    let Some(result) = result else { return -1 };
-    let size = result.len().try_into().unwrap_or(-1);
-    locked(&EXCHANGE).result = result;
-    size
 }
 
 #[cfg(target_os = "linux")]
@@ -90,7 +64,7 @@ pub(super) fn keep() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive_ReprC]
 #[repr(C)]
 pub struct LoomPasteboardState {
@@ -106,13 +80,13 @@ pub fn loom_pasteboard_connect(schedule: extern "C" fn(extern "C" fn())) -> bool
     linux::connect(schedule)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_query(
     wanted: c_slice::Ref<'_, u8>,
     items: Option<extern "C" fn(c_slice::Raw<u8>)>,
 ) -> LoomPasteboardState {
-    let Some(board) = linux_board() else {
+    let Some(board) = host_board() else {
         return LoomPasteboardState {
             change_count: 0,
             available: -1,
@@ -140,14 +114,14 @@ pub fn loom_pasteboard_query(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_read(
     kind: char_p::Ref<'_>,
     text: bool,
     found: extern "C" fn(c_slice::Raw<u8>),
 ) -> bool {
-    let Some(board) = linux_board() else {
+    let Some(board) = host_board() else {
         return false;
     };
     let bytes = if text {
@@ -162,10 +136,10 @@ pub fn loom_pasteboard_read(
     true
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_declare(types: c_slice::Ref<'_, u8>, replace: bool) -> i64 {
-    let Some(board) = linux_board() else {
+    let Some(board) = host_board() else {
         return 0;
     };
     let list = unpack_strings(types.as_slice());
@@ -177,20 +151,20 @@ pub fn loom_pasteboard_declare(types: c_slice::Ref<'_, u8>, replace: bool) -> i6
     count as i64
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_set(kind: char_p::Ref<'_>, has_data: bool, bytes: c_slice::Ref<'_, u8>) -> bool {
-    let Some(board) = linux_board() else {
+    let Some(board) = host_board() else {
         return false;
     };
     let data = has_data.then(|| bytes.as_slice().to_vec());
     board.set_data(data, kind.to_str())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_write(files: c_slice::Ref<'_, u8>, png: c_slice::Ref<'_, u8>) -> bool {
-    let Some(board) = linux_board() else {
+    let Some(board) = host_board() else {
         return false;
     };
     let entries = unpack_files(files.as_slice());
@@ -198,7 +172,13 @@ pub fn loom_pasteboard_write(files: c_slice::Ref<'_, u8>, png: c_slice::Ref<'_, 
     board.write_files_and_png(entries, image)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_os = "windows")]
+#[ffi_export]
+pub fn loom_pasteboard_turn(cancelled: bool) -> u32 {
+    win32::turn(cancelled)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[ffi_export]
 pub fn loom_pasteboard_png(
     width: u32,
@@ -206,71 +186,9 @@ pub fn loom_pasteboard_png(
     bytes: c_slice::Ref<'_, u8>,
     found: extern "C" fn(c_slice::Raw<u8>),
 ) -> bool {
-    let Some(encoded) = linux::png(width, height, bytes.as_slice()) else {
+    let Some(encoded) = png(width, height, bytes.as_slice()) else {
         return false;
     };
     found(c_slice::Ref::from(encoded.as_slice()).into());
     true
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_formats(found: extern "C" fn(char_p::Raw)) {
-    report(&clipboard().map(|clipboard| clipboard.formats()).unwrap_or_default(), found);
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_add(format: char_p::Ref<'_>, bytes: c_slice::Ref<'_, u8>) {
-    locked(&EXCHANGE).given.push((format.to_str().into(), bytes.as_slice().into()));
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_offer() -> bool {
-    let contents = given();
-    clipboard().is_some_and(|clipboard| clipboard.offer(contents))
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_read(format: char_p::Ref<'_>, limit: usize) -> i64 {
-    answer(clipboard().and_then(|clipboard| clipboard.read(format.to_str(), limit)))
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_result(mut bytes: c_slice::Mut<'_, u8>) -> bool {
-    let result = std::mem::take(&mut locked(&EXCHANGE).result);
-    let fits = result.len() == bytes.len();
-    if fits {
-        bytes.copy_from_slice(&result);
-    }
-    fits
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_sequence() -> u32 {
-    win32::BOARD.sequence()
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_replace(sequence: u32) -> bool {
-    win32::BOARD.publish(given(), Some(sequence))
-}
-
-#[cfg(target_os = "windows")]
-#[ffi_export]
-pub fn loom_pasteboard_turn(cancelled: bool) -> u32 {
-    let turn = win32::BOARD.turn(cancelled);
-    let mut exchange = locked(&EXCHANGE);
-    if turn != Turn::Try {
-        exchange.given = Vec::new();
-    }
-    if turn == Turn::Over {
-        exchange.result = Vec::new();
-    }
-    turn as u32
 }

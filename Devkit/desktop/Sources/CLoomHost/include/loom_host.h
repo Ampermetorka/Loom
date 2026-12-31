@@ -1178,24 +1178,6 @@ static inline bool loom_secrets_take(size_t index, uint8_t *_Nonnull data, size_
 #endif
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPasteboardBytes;
-typedef struct { uint8_t *_Nonnull data; size_t length; } LoomPasteboardBuffer;
-#ifdef _WIN32
-void loom_pasteboard_formats(void (*_Nonnull found)(const char *_Nonnull formats));
-void loom_pasteboard_add(const char *_Nonnull format, LoomPasteboardBytes bytes);
-bool loom_pasteboard_offer(void);
-int64_t loom_pasteboard_read(const char *_Nonnull format, size_t limit);
-bool loom_pasteboard_result(LoomPasteboardBuffer bytes);
-static inline void loom_pasteboard_give(const char *_Nonnull format, const uint8_t *_Nonnull data, size_t length) {
-    loom_pasteboard_add(format, (LoomPasteboardBytes){data, length});
-}
-static inline bool loom_pasteboard_take(uint8_t *_Nonnull data, size_t length) {
-    return loom_pasteboard_result((LoomPasteboardBuffer){data, length});
-}
-enum { LOOM_PASTEBOARD_OVER = 0, LOOM_PASTEBOARD_TRY = 1, LOOM_PASTEBOARD_DONE = 2 };
-uint32_t loom_pasteboard_turn(bool cancelled);
-uint32_t loom_pasteboard_sequence(void);
-bool loom_pasteboard_replace(uint32_t sequence);
-#else
 typedef struct {
     int64_t change_count;
     int64_t available;
@@ -1204,7 +1186,12 @@ typedef struct {
 } LoomPasteboardState;
 typedef void (*LoomPasteboardOffer)(void);
 typedef void (*LoomPasteboardFound)(LoomPasteboardBytes bytes);
+#ifndef _WIN32
 bool loom_pasteboard_connect(void (*_Nonnull schedule)(LoomPasteboardOffer _Nonnull offer));
+#else
+enum { LOOM_PASTEBOARD_OVER = 0, LOOM_PASTEBOARD_TRY = 1, LOOM_PASTEBOARD_DONE = 2 };
+uint32_t loom_pasteboard_turn(bool cancelled);
+#endif
 LoomPasteboardState loom_pasteboard_query(LoomPasteboardBytes wanted, LoomPasteboardFound _Nullable items);
 bool loom_pasteboard_read(const char *_Nonnull kind, bool text, LoomPasteboardFound _Nonnull found);
 int64_t loom_pasteboard_declare(LoomPasteboardBytes types, bool replace);
@@ -1231,7 +1218,6 @@ static inline bool loom_pasteboard_write_bytes(const uint8_t *_Nullable files, s
 static inline bool loom_pasteboard_encode(uint32_t width, uint32_t height, const uint8_t *_Nonnull data, size_t length, LoomPasteboardFound _Nonnull found) {
     return loom_pasteboard_png(width, height, (LoomPasteboardBytes){data, length}, found);
 }
-#endif
 #endif
 bool loom_host_drag_file(const char *_Nonnull path);
 bool loom_host_drag_text(const char *_Nonnull text);

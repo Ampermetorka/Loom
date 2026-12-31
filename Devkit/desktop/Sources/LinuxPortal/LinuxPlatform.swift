@@ -169,7 +169,7 @@ public final class LinuxPlatform: HostServices {
         let secrets = HostSecretBus.connect()
         let keyboard = HostKeyboard.connect()
         let previewer = HostPreviewer.connect()
-        let pasteboard = HostPasteboard.connect()
+        let pasteboard = HostPasteboard.connect(schedule: HostMainQueue.async)
         let fprint = HostFprintBus.connect()
         let idle = systemIdleTime()
         loom_host_identify(HostLauncher.applicationID())

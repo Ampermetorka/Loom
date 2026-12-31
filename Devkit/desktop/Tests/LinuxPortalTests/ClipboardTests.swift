@@ -1,3 +1,4 @@
+import HostInput
 import PlatformLinux
 import PlatformServices
 import XCTest
