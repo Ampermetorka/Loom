@@ -1779,6 +1779,24 @@ fn only_a_host_that_shields_gets_a_protected_slot_and_it_is_marked() {
 }
 
 #[test]
+fn a_secret_field_is_never_asked_of_the_host() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    let id = test_page(r#"state closed = false
+        state name = "Work"
+        VStack {
+            TextField(text: $name).preventsCapture(closed).frame(width: 90, height: 24)
+            TextField("Password").secretField("auth.password").frame(width: 90, height: 24)
+        }"#);
+    let kinds = [Input::Int(Kind::TextField as i64)];
+    for (closed, given) in [(false, 1u32), (true, 0), (false, 1)] {
+        assert_eq!(step(id, Some(&packet(Some(closed), None)), Output::Advance).state, crate::DONE);
+        let sent = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(0), Input::Bool(true)]).unwrap();
+        assert_eq!(sent[8..12], given.to_le_bytes(), "{closed}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
 fn hosted_controls_stay_mounted_while_an_ancestor_is_busy() {
     use super::{Output, motion_tests::{packet, test_page}, queries, step};
     let kinds = [Input::Int(Kind::Media as i64), Input::Int(Kind::TextField as i64)];
