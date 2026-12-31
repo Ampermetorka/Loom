@@ -897,9 +897,13 @@ final class MacPageTests: XCTestCase, PageEvents {
                 host.updateNow()
             }
             let row = try XCTUnwrap(host.pageRect(id: "spans", skipHidden: true))
+            host.mouseDown(with: try mouse(.leftMouseDown, 250, 75))
+            host.mouseUp(with: try mouse(.leftMouseUp, 250, 75))
+            for _ in 0 ..< 3 { host.updateNow() }
+            let plain = try pixels(app)
             host.mouseDown(with: try mouse(.leftMouseDown, 60, row.midY, clicks: 2))
             host.mouseUp(with: try mouse(.leftMouseUp, 60, row.midY, clicks: 2))
-            host.updateNow()
+            XCTAssertNotEqual(try pixels(app), plain, "\(original)")
             XCTAssertTrue(host.tryToPerform(#selector(NSText.copy(_:)), with: nil))
             told.append(seen)
         }

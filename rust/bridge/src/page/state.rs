@@ -956,11 +956,13 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
+                    let drawn = live.page.revision().ok()?;
                     if (live.display_link || live.calls.is_some()) && super::interaction::mark_field(live).is_none()
                         && (live.selection.is_none() || live.mark_selection().is_none()) {
                         live.page.mark_text(None, Vec::new());
                     }
                     live.show_found();
+                    live.page.show_marks_since(drawn);
                     if let Some(settings) = pins { pins::render(live, surface, settings, &mut layers)?; }
                 }
                 [Input::Text("theme"), colors, backdrop] => theme(live, colors, backdrop)?,

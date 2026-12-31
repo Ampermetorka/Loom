@@ -2788,6 +2788,12 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn show_marks_since(&mut self, revision: u64) {
+        if self.host_changed && self.revision == revision {
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+
     pub fn follow_other_page(&mut self, offset: Option<Option<f64>>) -> Result<()> {
         if offset.flatten().is_some_and(|offset| !offset.is_finite()) {
             return Err(Error::InvalidReference);
