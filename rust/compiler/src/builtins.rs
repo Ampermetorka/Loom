@@ -53,8 +53,26 @@ pub fn cost(f: Builtin, args: &[Value]) -> i64 {
     }
 }
 
-fn clusters(text: &str) -> Vec<&str> {
-    text::clusters(text).into_iter().map(|(s, e)| &text[s as usize..e as usize]).collect()
+fn reversed(text: &Rc<str>) -> Value {
+    if text.len() > STRING_LIMIT {
+        return Value::Null;
+    }
+    if loom_strings::character_length(text) == text.len() {
+        return Value::String(text.clone());
+    }
+    if text::simple(text) {
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.reverse();
+        return std::str::from_utf8(&bytes).map_or(Value::Null, Value::string);
+    }
+    let ranges = text::clusters(text);
+    text::scratch(|out| {
+        out.reserve(text.len());
+        for (start, end) in ranges.into_iter().rev() {
+            out.push_str(&text[start as usize..end as usize]);
+        }
+        Value::string(out)
+    })
 }
 
 pub(crate) fn upper(text: &str) -> String {
@@ -338,7 +356,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         Sum => sum(args, a0, a1),
         Sort => sort(args, a0, a1),
         Reverse => match a0 {
-            Value::String(s) => string(clusters(s).into_iter().rev().collect()),
+            Value::String(s) => reversed(s),
             _ => Value::list(a0.as_list().unwrap_or(&[]).iter().rev().cloned().collect()),
         },
         Slice => {
@@ -758,6 +776,24 @@ mod tests {
         let over_limit = [s("x"), Int((STRING_LIMIT / 2 + 1) as i64), s("é")];
         assert_eq!(call(PadStart, &over_limit), Null);
         assert_eq!(call(PadEnd, &over_limit), Null);
+    }
+
+    #[test]
+    fn reverse_keeps_the_original_graphemes_whole() {
+        for (text, expected) in [
+            ("", ""),
+            ("abc 123", "321 cba"),
+            ("a\r\nb", "b\r\na"),
+            ("👩‍💻", "👩‍💻"),
+            ("a\r\n👩‍💻e\u{301}", "e\u{301}👩‍💻\r\na"),
+            (concat!("🇨🇦", "🇺"), concat!("🇺", "🇨🇦")),
+        ] {
+            assert_eq!(call(Reverse, &[s(text)]), s(expected), "{text:?}");
+        }
+        let mut text = "é".repeat(STRING_LIMIT / 2);
+        assert_eq!(call(Reverse, &[s(&text)]).as_str(), Some(text.as_str()));
+        text.push('x');
+        assert_eq!(call(Reverse, &[s(&text)]), Null);
     }
 
     #[test]
