@@ -7,12 +7,12 @@ import AppKit
 #endif
 
 public final class LoomInteractionView: LoomPlatformView, LoomInteractionProxy {
-    weak var host: LoomView?
+    weak var host: (any LoomPageView)?
     let elementId: String
     var capturesSnapshot = true
     private var hold = LoomInteractionHold()
 
-    init(host: LoomView, elementId: String) {
+    init(host: any LoomPageView, elementId: String) {
         (self.host, self.elementId) = (host, elementId)
         super.init(frame: .zero)
         #if LOOM_PORTABLE
@@ -39,13 +39,14 @@ public final class LoomInteractionView: LoomPlatformView, LoomInteractionProxy {
         let view = NSView(frame: bounds)
         view.wantsLayer = true
         if let layer = view.layer { (layer.contents, layer.contentsGravity, layer.masksToBounds) = (elementSnapshot, .resize, true) }
-        if let host, let element = host.element(id: elementId) { view.layer?.cornerRadius = host.interactionRadius(element) }
+        if let host = host as? LoomView { if let element = host.element(id: elementId) { view.layer?.cornerRadius = host.interactionRadius(element) } }
+        else { view.layer?.cornerRadius = layer?.cornerRadius ?? 0 }
         return view
     }
     #endif
 
     public override var isHidden: Bool { didSet { if isHidden != oldValue { syncHold() } } }
-    public var elementSnapshot: LoomPixelImage? { capturesSnapshot ? host?.snapshot(id: elementId) : nil }
+    public var elementSnapshot: LoomPixelImage? { capturesSnapshot ? host?.snapshot(id: elementId, scale: nil) : nil }
     var isHeld: Bool { hold.isHeld }
 
     private func syncHold() {
@@ -55,7 +56,10 @@ public final class LoomInteractionView: LoomPlatformView, LoomInteractionProxy {
         let opacity = layer?.opacity
         #endif
         guard let held = hold.change(isHidden: isHidden, opacity: opacity, isAttached: host != nil) else { return }
-        host?.holdInteraction(held, id: elementId)
+        #if !LOOM_PORTABLE
+        if let page = host as? LoomMacPageView { return page.conceal(held, id: elementId) }
+        #endif
+        (host as? LoomView)?.holdInteraction(held, id: elementId)
     }
 
     func place(_ frame: CGRect, cornerRadius: CGFloat) {

@@ -633,9 +633,37 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         let scale = scale ?? text.scale
         guard let layer, let frame = pageRect(id: id, skipHidden: true), LoomElementPicturePlan.fits(frame.size, scale: scale),
               let layers = namedLayers(id: id) else { return nil }
-        let shaderFrames = LoomShaders.snapshotFrames(under: layers)
+        let shaderFrames = LoomShaders.snapshotFrames(under: layers), held = concealed[id] ?? []
         defer { LoomLayerTransaction.still { shaderFrames.forEach { $0.removeFromSuperlayer() } } }
-        return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
+        return LoomInteractionRules.whileShown(!held.isEmpty, { hidden in LoomLayerTransaction.still { held.forEach { $0.isHidden = hidden } } }) {
+            LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: layer, scale: scale)
+        }
+    }
+
+    private var proxies: [String: LoomInteractionView] = [:], concealed: [String: Set<CALayer>] = [:]
+    package func interactionView(id: String) -> LoomPlatformView? {
+        updateNow()
+        guard let frame = pageRect(id: id), LoomInteractionRules.hasProxy(frame, in: bounds) else {
+            if proxies[id]?.isHeld == false { proxies.removeValue(forKey: id)?.detach() }
+            return nil
+        }
+        let proxy = proxies[id] ?? LoomInteractionView(host: self, elementId: id)
+        proxies[id] = proxy
+        proxy.place(frame, cornerRadius: attachmentLayers(id: id).roundness(of: frame.size) ?? 0)
+        if proxy.superview !== self { addSubview(proxy) }
+        return proxy
+    }
+    package func setInteractionHidden(_ hidden: Bool, id: String) {
+        conceal(hidden, id: id)
+        if !hidden { proxies.removeValue(forKey: id)?.detach() }
+    }
+    func conceal(_ hidden: Bool, id: String) {
+        let previous = concealed[id] ?? [], layers = hidden ? Set(namedLayers(id: id, captures: false) ?? []) : []
+        concealed[id] = hidden ? layers : nil
+        LoomLayerTransaction.still {
+            for layer in previous.subtracting(layers) { layer.isHidden = false }
+            for layer in layers where !layer.isHidden { layer.isHidden = true }
+        }
     }
 
     package func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
@@ -850,6 +878,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
 
     private func finishPresentedShaders() {
         renderer.sampleGradients()
+        for id in concealed.keys { conceal(true, id: id) }
         finishShaders()
         for (id, layer) in shaders where layer.superlayer == nil {
             layer.endShading()

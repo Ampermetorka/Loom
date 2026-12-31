@@ -6,7 +6,7 @@ import LoomNavigation
 
 extension LoomHostView {
     func picture(in region: CGRect, scale: CGFloat? = nil) -> LoomPixelImage? {
-        guard let proxy = self as? LoomInteractionView, let document = proxy.host else { return LoomViewPicture.image(of: self, in: region, scale: scale) }
+        guard let proxy = self as? LoomInteractionView, let document = proxy.host as? LoomView else { return LoomViewPicture.image(of: self, in: region, scale: scale) }
         document.updateIfPending()
         let element = document.element(id: proxy.elementId), alone = element.flatMap { document.isDrawnAlone($0) ? $0 : nil }
         return document.whileShown(element) { LoomViewPicture.image(of: document, in: region.offsetBy(dx: frame.minX, dy: frame.minY), scale: scale, only: alone) }

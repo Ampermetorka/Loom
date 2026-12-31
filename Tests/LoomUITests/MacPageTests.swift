@@ -1780,6 +1780,37 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesLendAnElementAndHideItWhileItIsAway() throws {
+        try onBothPages("""
+            state wide = 40
+            VStack(spacing: 10) { Rect().fill(.accent).cornerRadius(20).frame(width: 40, height: 40).id("photo") Rect().fill(.separator).frame(width: wide, height: 20) }.fillWidth().fillHeight()
+            """) { app, host, choice in
+            let shown = try pixels(app), view = try XCTUnwrap(host.interactionView(id: "photo") as? LoomInteractionView, choice)
+            XCTAssertNil(host.interactionView(id: "absent"), choice)
+            XCTAssertTrue(host.interactionView(id: "photo") === view, choice)
+            XCTAssertEqual(view.frame, host.pageRect(id: "photo"), choice)
+            XCTAssertEqual(view.layer?.cornerRadius, 20, choice)
+            XCTAssertTrue(view.superview === host, choice)
+            let picture = try XCTUnwrap(view.elementSnapshot?.dataProvider?.data as Data?, choice)
+            view.alphaValue = 0
+            let hidden = try pixels(app)
+            XCTAssertNotEqual(hidden, shown, choice)
+            XCTAssertEqual(view.elementSnapshot?.dataProvider?.data as Data?, picture, choice)
+            app.set(["wide": 80])
+            host.updateNow()
+            XCTAssertTrue(host.attachmentLayers(id: "photo").allSatisfy(\.isHidden), choice)
+            app.set(["wide": 40])
+            XCTAssertEqual(try pixels(app), hidden, choice)
+            view.alphaValue = 1
+            XCTAssertEqual(try pixels(app), shown, choice)
+            host.setInteractionHidden(true, id: "photo")
+            XCTAssertEqual(try pixels(app), hidden, choice)
+            host.setInteractionHidden(false, id: "photo")
+            XCTAssertEqual(try pixels(app), shown, choice)
+            XCTAssertNil(view.superview, choice)
+        }
+    }
+
     func testBothPagesShowTheirNewPlaceAtOnceAfterAJump() throws {
         var pictures: [[Data]] = []
         try onBothPages("ScrollView { VStack(spacing: 10) { for r in range(0, 12) key r { Rect().fill(.accent).frame(width: 160, height: 50) } } }.fillWidth().fillHeight()") { app, host, _ in

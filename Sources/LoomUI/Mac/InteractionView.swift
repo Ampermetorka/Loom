@@ -8,6 +8,12 @@ final class LoomInteractionLayer: CALayer {
     override var opacity: Float { didSet { if opacity != oldValue { onOpacity?() } } }
 }
 
+extension [CALayer] {
+    func roundness(of size: CGSize) -> CGFloat? {
+        flatMap { [$0] + ($0.sublayers ?? []) }.first { $0.cornerRadius > 0 && $0.bounds.size == size }?.cornerRadius
+    }
+}
+
 private extension CALayer {
     var interactionContents: CGImage? {
         guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
@@ -20,8 +26,7 @@ extension LoomView: LoomInteractionHost {
     func interactionFrame(_ element: Element) -> CGRect { rect(of: element) }
     func interactionRadius(_ element: Element) -> CGFloat {
         guard showsRustRows else { return element.appKitLayer?.cornerRadius ?? 0 }
-        let drawn = attachmentLayers(id: element.style.id).flatMap { [$0] + ($0.sublayers ?? []) }.first { $0.cornerRadius > 0 && $0.bounds.size == element.frame.size }
-        return drawn?.cornerRadius ?? (element.kind == .image ? min(element.style.cornerRadius, min(element.frame.width, element.frame.height) / 2) : 0)
+        return attachmentLayers(id: element.style.id).roundness(of: element.frame.size) ?? (element.kind == .image ? min(element.style.cornerRadius, min(element.frame.width, element.frame.height) / 2) : 0)
     }
     func interactionDidChange() { invalidateRenderedText() }
 
