@@ -44,8 +44,14 @@ pub fn text_links(text: &str, system: Option<Vec<Range<usize>>>, kinds: LinkKind
         }
     }
     wallets.into_iter().for_each(|link| found.add(link));
-    let mut place = Units::new(text);
-    each_tag(text, kinds, |tag| found.add(place.range(tag)));
+    let bytes = text.as_bytes();
+    if kinds.mentions && bytes.contains(&b'@')
+        || kinds.hashtags && bytes.contains(&b'#')
+        || kinds.commands && bytes.contains(&b'/')
+    {
+        let mut place = Units::new(text);
+        each_tag(text, kinds, |tag| found.add(place.range(tag)));
+    }
     found.links
 }
 
@@ -155,8 +161,12 @@ fn ton_domains(text: &str) -> impl Iterator<Item = Range<usize>> {
     let mut from = 0;
     std::iter::from_fn(move || {
         while from < bytes.len() {
-            let start = from + bytes[from..].iter().position(is_inside)?;
-            let end = start + bytes[start..].iter().take_while(|byte| is_inside(byte)).count();
+            let (dot, _) = text[from..].match_indices('.').find(|&(i, _)| {
+                bytes[from + i..].get(..4).is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".ton"))
+            })?;
+            let dot = from + dot;
+            let start = dot - bytes[from..dot].iter().rev().take_while(|byte| is_inside(byte)).count();
+            let end = dot + 4 + bytes[dot + 4..].iter().take_while(|byte| is_inside(byte)).count();
             from = end;
             let zone = (start + 5..=end)
                 .rev()
