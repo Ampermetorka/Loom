@@ -119,6 +119,69 @@ fn rows_moved_together_with_the_scroll_offset_stay_in_place() {
 }
 
 #[test]
+fn an_edit_and_the_whole_list_leave_the_other_rows_as_they_are() {
+    use Input::{Double, List, Null, Record, Text};
+    let records = |rows: &[(i64, i64)]| rows.iter().map(|&(key, height)| [("k", Int(key)), ("h", Int(height))]).collect::<Vec<_>>();
+    let rows: Vec<_> = (0..60).map(|key| (key, 20)).collect();
+    for (at, removed, inserted) in [(24, 1, Some((24, 30))), (50, 1, Some((50, 30))), (5, 1, Some((5, 30))), (60, 0, Some((60, 20))), (0, 0, Some((60, 20))), (59, 1, None), (5, 1, None)] {
+        let mut changed = rows.clone();
+        changed.splice(at..at + removed, inserted);
+        let looks = [false, true].map(|whole| {
+            let mut stage = Stage::open(r#"
+                state rows = []
+                state on = false
+                ScrollView { List(spacing: 0) { for row in rows key row.k {
+                    Rect().frame(width: 40, height: row.h).opacity(on ? 1 : 0.5).animation(duration: 1, curve: "linear").id("r\(row.k)")
+                } } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
+            "#);
+            let set = |stage: &mut Stage, time, rows: &[(i64, i64)]| {
+                let records = records(rows);
+                stage.draw(time, &[("rows", List(&records.iter().map(|row| Record(row)).collect::<Vec<_>>()))]);
+            };
+            let anchor = |stage: &Stage, known| {
+                let revision = stage.page(|live| live.page.snapshot().unwrap().revision);
+                assert!(super::page_presented(stage.id, revision));
+                query(stage.id, &[Text("popoverAnchor"), Text("r26"), Null, Int(0), known])
+            };
+            let known = |stage: &Stage| (20..29).filter(|&key| key != at as i64).map(|key| {
+                let name = format!("r{key}");
+                (stage.identity(&name), stage.element(&name))
+            }).collect::<Vec<_>>();
+            set(&mut stage, 0., &rows);
+            stage.scroll("scroll", 400.);
+            stage.draw(1., &[]);
+            stage.draw(2., &[("on", Bool(true))]);
+            stage.draw(2.25, &[]);
+            let before = known(&stage);
+            let opened = anchor(&stage, Null).unwrap();
+            let receipt = [Int(stage.id as i64), Int(i64::from_le_bytes(opened[8..16].try_into().unwrap()))];
+            if whole {
+                set(&mut stage, 2.5, &changed);
+            } else {
+                let record = inserted.map(|row| records(&[row]).remove(0));
+                let key = Int(at as i64);
+                let place = Int(at as i64);
+                let edit = match &record {
+                    None => vec![Int(3), key, place],
+                    Some(record) if removed == 0 => vec![Int(0), place, Record(record)],
+                    Some(record) => vec![Int(1), key, Record(record), place],
+                };
+                stage.ask(&[Text("send"), Double(2.5), List(&[Int(7), Int(0), Null, Null, List(&[List(&edit)])])]);
+                stage.draw(2.5, &[]);
+            }
+            assert_eq!(known(&stage), before, "{at} {whole}");
+            let menu = anchor(&stage, List(&receipt)).unwrap();
+            assert_eq!(menu[8..16], opened[8..16], "{at} {whole}");
+            let looks: Vec<_> = (20..29).map(|key| stage.look(&format!("r{key}"))).collect();
+            assert!(looks.iter().all(|look| look.opacity == 0.75), "{at} {whole} {looks:?}");
+            (looks, stage.offset("scroll"), menu[16..].to_vec())
+        });
+        assert_eq!(looks[0], looks[1], "{at}");
+        assert_eq!(looks[0].0[0].frame.y - looks[0].1, 0., "{at}");
+    }
+}
+
+#[test]
 fn drawn_instances_take_the_curve_of_the_update_unless_they_have_their_own() {
     let view = r#"MetalView("quad", "red", instances: [["x": on ? 72 : 12, "y": 10, "width": 4, "height": 4]]).frame(width: 100, height: 20)"#;
     for own in [false, true] {

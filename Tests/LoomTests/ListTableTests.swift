@@ -1,5 +1,4 @@
 import XCTest
-import LoomCompiler
 @testable import LoomCore
 
 final class ListTableTests: XCTestCase {
@@ -24,28 +23,6 @@ final class ListTableTests: XCTestCase {
         XCTAssertEqual(index[4], 0)
         XCTAssertEqual(index[1], 1)
         XCTAssertNil(index[2])
-    }
-
-    func testFullAndSparsePatchesAgree() {
-        let keys = [1, 3, 4]
-        var rows = keys.map(Value.int)
-        let updated: [Value] = [.int(1), .int(2), .int(30), .int(4)]
-        let patch = LoomListPatch(at: 1, removing: 0, inserting: [.int(2)], updates: [(1, 2, 3, .int(30))])
-        let full = LoomListPatch.operations(from: rows, keys: keys, to: updated, keys: [1, 2, 3, 4], sameOrder: false)
-        XCTAssertEqual(full, [.insert(at: 1, record: .int(2)), .update(key: .int(3), record: .int(30), at: 2)])
-        XCTAssertEqual(full, patch.operations(order: keys, rows: rows))
-        patch.apply(to: &rows)
-        XCTAssertEqual(rows, updated)
-        let deletion = LoomListPatch.operations(from: rows, keys: [1, 2, 3, 4], to: [.int(1), .int(4)], keys: [1, 4], sameOrder: false)
-        XCTAssertEqual(deletion, [.remove(key: .int(3), at: 2), .remove(key: .int(2), at: 1)])
-        XCTAssertNil(LoomListPatch.operations(from: rows, keys: [1, 2, 3, 4], to: [.int(4), .int(1)], keys: [4, 1], sameOrder: false))
-    }
-
-    func testRejectedPatchResetsTheSlot() throws {
-        let runtime = LoomTestPage(document: try LoomCompiler.compile("state rows = []\nList { for row in rows key row { Text(str(row)) } }"), trust: .app)
-        let result = runtime.publishList("rows", updates: [.remove(key: .int(4), at: 4)], count: 1) { [.int(1)] }
-        XCTAssertFalse(result.incremental)
-        XCTAssertEqual(runtime.value(of: "rows")?.asList, [.int(1)])
     }
 
     func testCompactRowsRetainExactIntegerKeysAndFallbackForFractionalHeights() {
@@ -105,8 +82,10 @@ final class ListTableTests: XCTestCase {
             }
         XCTAssertEqual(invalidated, [2])
         XCTAssertEqual(touched, [4, 2, 1])
-        XCTAssertNil(batch.replacement(for: []))
-        XCTAssertEqual(batch.replacement(for: values), [1, 20, 3, 5, 6, 4].map(Value.int))
+        XCTAssertEqual(batch.operations, [.insert(at: 3, record: .int(5)), .insert(at: 4, record: .int(6)), .update(key: .int(2), record: .int(20), at: 1)])
+        var rows = values
+        batch.apply(to: &rows)
+        XCTAssertEqual(rows, [1, 20, 3, 5, 6, 4].map(Value.int))
         batch.install(order: &order, positions: &positions)
         XCTAssertEqual(order, next.reversed())
         XCTAssertEqual(positions[2], 4)
@@ -115,7 +94,9 @@ final class ListTableTests: XCTestCase {
             return (0, .null)
         }
         reset.install(order: &order, positions: &positions)
-        XCTAssertEqual(reset.completeRows, [])
+        reset.apply(to: &rows)
+        XCTAssertEqual(rows, [])
+        XCTAssertNil(reset.operations)
         XCTAssertEqual(order, [])
         XCTAssertNil(positions[2])
     }

@@ -105,101 +105,19 @@ public struct LoomReversedListIndex {
     }
 }
 
-public struct LoomListPatch {
-    public typealias Update = (oldPos: Int, newPos: Int, key: Int, value: Value)
-
-    private static let limit = 16
-    private let start: Int
-    private let removed: Int
-    private let inserted: [Value]
-    private let updates: [Update]
-
-    public init(at start: Int, removing: Int, inserting: [Value], updates: [Update]) {
-        self.start = start
-        removed = removing
-        inserted = inserting
-        self.updates = updates
-    }
-
-    public func apply(to rows: inout [Value]) {
-        for update in updates {
-            rows[update.oldPos] = update.value
-        }
-        if removed != 0 || !inserted.isEmpty {
-            rows.replaceSubrange(start ..< start + removed, with: inserted)
-        }
-    }
-
-    public func operations(order: [Int], rows: [Value]) -> [LoomListOp]? {
-        let count = rows.count - removed + inserted.count
-        guard rows.count == order.count, count > 0, !rows.isEmpty, count <= VM.collectionLimit,
-              start >= 0, removed >= 0, start <= rows.count - removed, removed + inserted.count <= Self.limit else { return nil }
-        var ops: [LoomListOp] = []
-        ops.reserveCapacity(min(Self.limit, removed + inserted.count + updates.count))
-        for index in (start ..< start + removed).reversed() {
-            ops.append(.remove(key: .int(order[index]), at: index))
-        }
-        for (offset, value) in inserted.enumerated() {
-            ops.append(.insert(at: start + offset, record: value))
-        }
-        for update in updates {
-            guard rows.indices.contains(update.oldPos), order[update.oldPos] == update.key,
-                  update.newPos >= 0, update.newPos < count else { return nil }
-            if rows[update.oldPos] == update.value { continue }
-            guard ops.count < Self.limit else { return nil }
-            ops.append(.update(key: .int(update.key), record: update.value, at: update.newPos))
-        }
-        return ops
-    }
-
-    public static func operations(from old: [Value], keys before: [Int], to rows: [Value], keys after: [Int], sameOrder: Bool) -> [LoomListOp]? {
-        let common = min(old.count, rows.count)
-        let delta = rows.count - old.count
-        guard old.count == before.count, rows.count == after.count, rows.count <= VM.collectionLimit,
-              sameOrder ? delta == 0 : (common > 0 && delta != 0 && abs(delta) <= limit) else { return nil }
-        var start = common
-        if !sameOrder {
-            start = 0
-            while start < common, before[start] == after[start] { start += 1 }
-        }
-        var updates: [Update] = []
-        for i in rows.indices where i < start || i >= start + max(0, delta) {
-            let previous = i < start ? i : i - delta
-            guard before[previous] == after[i] else { return nil }
-            if old[previous] != rows[i] {
-                guard updates.count + abs(delta) < limit else { return nil }
-                updates.append((previous, i, after[i], rows[i]))
-            }
-        }
-        let patch = Self(at: start, removing: max(0, -delta), inserting: Array(rows[start ..< start + max(0, delta)]), updates: updates)
-        return patch.operations(order: before, rows: old)
-    }
-}
-
 public protocol LoomListPublisher: AnyObject {
     func value(of name: String) -> Value?
     func set(_ name: String, _ value: Value)
     @discardableResult func applyListOps(_ name: String, _ edits: [LoomListOp]) -> Bool
-    func publishList(_ slot: String, updates: [LoomListOp]?, count: Int, fallback: () -> [Value]) -> (rows: [Value], incremental: Bool)
+    func listCount(of name: String) -> Int?
 }
 
 extension LoomRustSession: LoomListPublisher {}
 extension LoomTestPage: LoomListPublisher {
+    public func listCount(of name: String) -> Int? { pageSession?.listCount(of: name) }
     public func applyListOps(_ name: String, _ edits: [LoomListOp]) -> Bool {
         guard let slot = document.slot(named: name), !edits.isEmpty else { return false }
         return pageSession?.send(LoomRustSession.listEvent(slot, nil, edits)).contains(slot) == true
-    }
-}
-
-public extension LoomListPublisher {
-    func publishList(_ slot: String, updates: [LoomListOp]?, count: Int, fallback: () -> [Value]) -> (rows: [Value], incremental: Bool) {
-        if count <= VM.collectionLimit, let updates, applyListOps(slot, updates),
-           let applied = value(of: slot)?.asList, applied.count == count {
-            return (applied, true)
-        }
-        let rows = fallback()
-        set(slot, .list(rows))
-        return (rows, false)
     }
 }
 
@@ -277,7 +195,8 @@ public struct LoomReversedTableBatch {
     private let change: LoomListChange?
     private let keys: [Int]
     private let values: [Value]
-    private let patch: LoomListPatch?
+    private let updates: [(index: Int, value: Value)]
+    private let replaced: Range<Int>
     public let operations: [LoomListOp]?
     public let changesOrder: Bool
     public let previousCount: Int
@@ -285,24 +204,30 @@ public struct LoomReversedTableBatch {
     public init(count: Int, order: [Int], rows: [Value], change: LoomListChange? = nil,
                 invalidating: (Int) -> Void = { _ in }, row: (Int) -> Row) {
         previousCount = rows.count
-        var keys: [Int] = []
-        var values: [Value] = []
-        var modified: [LoomListPatch.Update] = []
+        var updates: [(index: Int, value: Value)] = []
+        var edits: [LoomListOp]? = []
         let range: Range<Int>
         if let change, change.sourceCount == rows.count, order.count == rows.count, count - rows.count == change.shift {
             self.change = change
-            modified.reserveCapacity(change.positions.count)
+            updates.reserveCapacity(change.positions.count)
             for index in change.positions.reversed() {
                 let old = rows.count - 1 - change.previousIndex(for: index)
                 invalidating(order[old])
                 let result = row(index)
-                modified.append((old, count - 1 - index, result.key, result.value))
+                updates.append((old, result.value))
+                if result.key != order[old] { edits = nil }
+                if result.value != rows[old] { edits?.append(.update(key: .int(result.key), record: result.value, at: count - 1 - index)) }
             }
             range = change.head ..< change.head + max(0, change.shift)
+            let end = rows.count - change.head
+            replaced = end + min(0, change.shift) ..< end
         } else {
             self.change = nil
+            edits = nil
             range = 0 ..< count
+            replaced = 0 ..< 0
         }
+        var keys: [Int] = [], values: [Value] = []
         keys.reserveCapacity(range.count)
         values.reserveCapacity(range.count)
         for index in range.reversed() {
@@ -310,18 +235,16 @@ public struct LoomReversedTableBatch {
             keys.append(result.key)
             values.append(result.value)
         }
+        let start = replaced.lowerBound
         self.keys = keys
         self.values = values
-        if let change = self.change {
-            changesOrder = change.shift != 0
-            let patch = LoomListPatch(at: rows.count - change.head + min(0, change.shift),
-                                      removing: max(0, -change.shift), inserting: values, updates: modified)
-            self.patch = patch
-            operations = patch.operations(order: order, rows: rows)
+        self.updates = updates
+        changesOrder = self.change.map { $0.shift != 0 } ?? (keys != order)
+        if let edits, !rows.isEmpty, count <= VM.collectionLimit, replaced.count + values.count + edits.count <= 16 {
+            operations = replaced.reversed().map { .remove(key: .int(order[$0]), at: $0) }
+                + values.enumerated().map { .insert(at: start + $0.offset, record: $0.element) } + edits
         } else {
-            changesOrder = keys != order
-            patch = nil
-            operations = LoomListPatch.operations(from: rows, keys: order, to: values, keys: keys, sameOrder: !changesOrder)
+            operations = nil
         }
     }
 
@@ -335,13 +258,9 @@ public struct LoomReversedTableBatch {
         }
     }
 
-    public func replacement(for rows: [Value]) -> [Value]? {
-        guard let patch else { return values }
-        guard rows.count == previousCount else { return nil }
-        var result = rows
-        patch.apply(to: &result)
-        return result
+    public func apply(to rows: inout [Value]) {
+        guard change != nil else { return rows = values }
+        for update in updates { rows[update.index] = update.value }
+        rows.replaceSubrange(replaced, with: values)
     }
-
-    public var completeRows: [Value]? { patch == nil ? values : nil }
 }
