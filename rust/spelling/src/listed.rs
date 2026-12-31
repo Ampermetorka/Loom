@@ -1,4 +1,4 @@
-use crate::letters::{Letters, composed};
+use crate::letters::{Letters, composed, joins_hangul};
 use std::{borrow::Cow, collections::HashSet};
 
 #[derive(Default)]
@@ -33,7 +33,10 @@ impl Listed<'_> {
 }
 
 fn whole(word: &[u16]) -> Cow<'_, [u16]> {
-    if word.iter().any(|letter| (0x300..=0x36F).contains(letter)) {
+    if word
+        .iter()
+        .any(|&letter| (0x300..=0x36F).contains(&letter) || joins_hangul(letter))
+    {
         Cow::Owned(composed(word.iter().copied()))
     } else {
         Cow::Borrowed(word)

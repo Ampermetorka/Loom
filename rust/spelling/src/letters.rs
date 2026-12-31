@@ -268,9 +268,15 @@ impl LetterSet {
     }
 }
 
+pub(crate) fn joins_hangul(letter: u16) -> bool {
+    matches!(letter, 0x1161..=0x1175 | 0x11A8..=0x11C2)
+}
+
 pub(crate) fn composed(letters: impl IntoIterator<Item = u16>) -> Vec<u16> {
     let mut result = Vec::new();
+    let mut has_jamo = false;
     for letter in letters {
+        has_jamo |= joins_hangul(letter);
         if (0x300..=0x36F).contains(&letter)
             && let Some(last) = result.last_mut()
             && let Some(whole) = composition(*last, letter)
@@ -279,6 +285,9 @@ pub(crate) fn composed(letters: impl IntoIterator<Item = u16>) -> Vec<u16> {
         } else {
             result.push(letter);
         }
+    }
+    if has_jamo && let Ok(text) = String::from_utf16(&result) {
+        return loom_strings::canonical(&text).encode_utf16().collect();
     }
     result
 }

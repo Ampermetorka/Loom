@@ -29,6 +29,22 @@ fn ignored_words_are_exact_and_learned_words_also_start_with_a_capital() {
 }
 
 #[test]
+fn korean_words_keep_their_source_ranges_and_match_their_learned_spelling() {
+    let syllables = units("한글");
+    let jamo = units("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}");
+    let ignored = WordList::new(vec![&syllables]);
+    let learned = WordList::new(vec![&jamo]);
+    for spelling in [&jamo, &syllables, &units("하\u{11ab}글")] {
+        let tokens = words(spelling, 0..spelling.len());
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].range, 0..spelling.len());
+        assert!(ignored.contains(&tokens[0].letters));
+        assert!(learned.contains(&tokens[0].letters));
+    }
+    assert!(!learned.contains(&units("한굴")));
+}
+
+#[test]
 fn a_turn_is_widened_to_words_and_cut_after_a_word() {
     let text = units("one two-three, @four five");
     assert_eq!(widened(&text, 6..6, usize::MAX), 4..14);
