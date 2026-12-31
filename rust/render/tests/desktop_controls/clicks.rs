@@ -655,3 +655,37 @@ fn a_click_and_a_screen_reader_find_the_new_place_while_a_matched_view_moves() {
     let boxes: Vec<_> = screen.spoken_rows().iter().map(|row| row.frame).filter(|frame| frame.width == 40.).map(|frame| (frame.x, frame.y)).collect();
     assert_eq!(boxes, [(150., 100.)]);
 }
+
+#[test]
+fn a_click_and_a_screen_reader_meet_the_new_content_during_a_swap() {
+    let mut screen = open(r#"
+        state page = 0
+        ZStack {
+            ZStack {
+                if page == 0 { Text("one").frame(width: 80, height: 40).onTap { emit("old") } }
+                else { Text("two").frame(width: 80, height: 40).onTap { emit("new") } }
+            }.contentTransition("pushFromRight")
+        }.fillWidth().fillHeight()"#, 200., 120.);
+    screen.set("page", Input::Int(1));
+    screen.frame_at(1.);
+    screen.click(100., 60.);
+    assert_eq!(screen.take(), ["new"]);
+    assert_eq!(screen.spoken_rows().iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["two"]);
+
+    let mut screen = open("state text = \"one\"\nVStack { Text(text).contentTransition(\"push\").frame(width: 200, height: 100) }", 200., 100.);
+    screen.set("text", Input::Text("two"));
+    screen.frame_at(1.);
+    assert_eq!(screen.spoken_rows().iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["two"]);
+}
+
+#[test]
+fn an_empty_counter_says_nothing() {
+    let mut screen = open("VStack { Text(\"\").counter() }", 200., 100.);
+    assert_eq!(screen.spoken_rows().len(), 0);
+}
+
+#[test]
+fn a_rolling_text_is_read_as_its_end() {
+    let mut screen = open("VStack { Text(\"$1,234.56\").roll(pending: true, at: 0) }", 200., 100.);
+    assert_eq!(screen.spoken_rows().iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["$1,234.56"]);
+}

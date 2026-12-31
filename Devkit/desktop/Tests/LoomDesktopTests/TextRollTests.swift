@@ -7,30 +7,11 @@ import XCTest
 
 final class TextRollTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 320, height: 160) }
-    private let mono = ".font(size: 30, design: .monospaced)"
-
-    private func stage(_ body: String) throws -> PaintStage { try PaintStage("VStack(alignment: .leading) { \(body) }.padding(20)", size) }
-
-    private func text(_ value: String, _ roll: String = "") throws -> PaintStage { try stage("Text(\"\(value)\")\(mono)\(roll)") }
 
     private func element(_ screen: Screen) throws -> Element {
         var found: Element?
         screen.runtime.root.forEachDescendant { if $0.kind == .text { found = found ?? $0 } }
         return try XCTUnwrap(found)
-    }
-
-    func testTheSizeAndTheReadTextStayFinal() throws {
-        let source = "VStack { Text(\"$1,234.56\").font(size: 34).id(\"sum\")%@ }"
-        func open(_ roll: String) throws -> Screen {
-            let screen = try Screen(document: LoomCompiler.compile(source.replacingOccurrences(of: "%@", with: roll)), title: "", size: size, state: [:])
-            screen.frame(size, scale: 1, time: 0)
-            return screen
-        }
-        let plain = try open(""), pending = try open(".roll(pending: true, at: 0)")
-        XCTAssertEqual(try element(pending).frame, try element(plain).frame)
-        let read = String(decoding: try pending.elementTree(), as: UTF8.self)
-        XCTAssertTrue(read.contains("$1,234.56"))
-        XCTAssertFalse(read.contains("$0,000.00"))
     }
 
     func testASecretTextRollsAndIsNotRemembered() throws {

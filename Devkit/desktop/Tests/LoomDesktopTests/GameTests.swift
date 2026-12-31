@@ -13,26 +13,6 @@ final class GameTests: SteppedScreenTestCase {
         return try super.open(source)
     }
 
-    private func rect(_ color: String, _ x: Double, _ y: Double, _ width: Double, _ height: Double) -> String {
-        "Rect().fill(\"\(color)\").frame(width: \(width), height: \(height)).offset(x: \(x), y: \(y))\n"
-    }
-
-    func testAPictureFromAFileIsShownOnceItIsRead() throws {
-        let folder = try temporaryFolder()
-        try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNgYGD4//8/AAYBAv4CsjmuAAAAAElFTkSuQmCC")).write(to: folder.appendingPathComponent("two.png"))
-        try Data(#"{"two": "two.png"}"#.utf8).write(to: folder.appendingPathComponent("media.json"))
-        func shot(_ body: String) throws -> Data {
-            let page = "import p2d\nspritesheet two(image: \"two\", frame: [2, 1], clips: [\"idle\": [\"frames\": [0]]], columns: 1)\nZStack(align: .topLeading) { \(body) }.frame(width: 160, height: 120)"
-            try Data(page.utf8).write(to: folder.appendingPathComponent("page.loom"))
-            let picture = folder.appendingPathComponent("out.png")
-            let options = try Options([folder.appendingPathComponent("page.loom").path, "--media", folder.appendingPathComponent("media.json").path,
-                                       "--size", "160x120", "--scale", "1", "--wait", "0.2", "--shot", picture.path])
-            XCTAssertTrue(try Desktop.run(Screen(options), options))
-            return try Data(contentsOf: picture)
-        }
-        XCTAssertEqual(try shot("Sprite(\"two\", scale: 32).offset(x: 8, y: 8)"), try shot(rect("#000000", 8, 8, 32, 32) + rect("#ffffff", 40, 8, 32, 32)))
-    }
-
     func testTheCameraMovesPressesWithTheViews() throws {
         let screen = try open("""
         import p2d

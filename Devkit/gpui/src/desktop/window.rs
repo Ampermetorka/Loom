@@ -840,28 +840,6 @@ pub fn loom_host_scene_draw_ms(ms: f64) {
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct LoomSwapPicture {
-    pub available: bool,
-    pub departing: bool,
-    pub visible: bool,
-    pub alive: bool,
-    pub same: bool,
-}
-
-#[cfg(feature = "desktop")]
-#[ffi_export]
-pub fn loom_host_page_swap_picture(handle: u64, remember: bool) -> LoomSwapPicture {
-    #[cfg(feature = "capture")]
-    if let Some([departing, visible, alive, same]) = RUST_PAGE.with_borrow_mut(|pages| pages.watch_swap(handle, remember)) {
-        return LoomSwapPicture { available: true, departing, visible, alive, same };
-    }
-    LoomSwapPicture::default()
-}
-
-#[cfg(feature = "desktop")]
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub struct LoomSceneFrame {
     pub count: usize,
     pub bytes: usize,

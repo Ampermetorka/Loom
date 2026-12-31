@@ -4,6 +4,15 @@ import CLoomHost
 import LoomCore
 import XCTest
 
+func paintedImages(_ names: [String], _ draw: () throws -> Void) rethrows -> [Drawn] {
+    for (index, name) in names.enumerated() { loom_host_watch_image(UInt32(index + 1), name) }
+    defer { loom_host_watch_image(0, "") }
+    try draw()
+    return (0..<UInt32.max).lazy.map(loom_host_painted_image).prefix { $0.tag != 0 }.map {
+        Drawn(name: names[Int($0.tag) - 1], alpha: $0.alpha, rect: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height))
+    }
+}
+
 final class InlineImageInkTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 300, height: 100) }
 

@@ -581,3 +581,22 @@ fn a_card_that_leaned_when_its_page_was_hidden_settles_after_the_page_is_shown_a
         for _ in 0..5 { assert!(!card.step(FRAME)); }
     }
 }
+
+#[test]
+fn a_leaning_view_is_hit_where_it_is_drawn() {
+    let mut view = Screen::open(r#"
+        ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 100).pointerTransform(reference: "card", parallaxX: 100, raw: true).id("layer") }
+            .frame(width: 200, height: 100).id("card")"#, surface(200., 100.));
+    let hit = |view: &mut Screen, x: f64| {
+        let layer = view.page.named_instance("layer").unwrap();
+        view.page.hits_at(Point { x, y: 50. }).unwrap().iter().find(|hit| hit.instance == layer).map(|hit| (hit.point.x, hit.point.y))
+    };
+    assert!(hit(&mut view, 10.).is_some() && hit(&mut view, 120.).is_none());
+    view.input(&[Touch::Hover { point: Point { x: 199., y: 50. }, leave_local: None, content_changed: false }]);
+    for step in 1..=100 {
+        view.frame_at(f64::from(step) * FRAME);
+    }
+    assert!(hit(&mut view, 10.).is_none());
+    let (x, y) = hit(&mut view, 120.).unwrap();
+    assert!((x - 21.).abs() < 0.01 && y == 50., "{x} {y}");
+}

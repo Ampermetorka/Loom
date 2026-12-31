@@ -5,10 +5,6 @@ import LoomCore
 import XCTest
 
 final class FontFeatureTests: TypesetterTestCase {
-    private func shot(_ body: String) throws -> Data {
-        return try pictureData(body, CGSize(width: 80, height: 40))
-    }
-
     func testTextIsMeasuredWithTheFeaturesOfItsFont() throws {
         func width(_ features: String?) -> Double {
             let face = type.palette.face(FontSpec(size: 20, features: features))
@@ -31,11 +27,5 @@ final class FontFeatureTests: TypesetterTestCase {
         #else
         throw XCTSkip("the fonts of the system have their own widths")
         #endif
-    }
-
-    func testAViewDrawsTheFeaturesItInherits() throws {
-        let raised = try shot("VStack { Text(\"1234\") }.fontFeatures([\"sups\"])")
-        XCTAssertEqual(raised, try shot("VStack { Text(\"1234\").fontFeatures([\"none\", \"sups\"]) }"))
-        XCTAssertNotEqual(raised, try shot("VStack { Text(\"1234\") }"))
     }
 }

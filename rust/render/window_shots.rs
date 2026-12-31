@@ -1,5 +1,6 @@
 use super::*;
 use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}, wheel::Phase};
+use loom_render::text::{NamedPicture, PictureLook};
 use loom_render::runtime::{Grid, Page, PageEvent, PageSurface, Size, StateInput};
 
 #[path = "window_shots/bands.rs"]
@@ -18,12 +19,20 @@ mod game;
 mod glass_content;
 #[path = "window_shots/glyphs.rs"]
 mod glyphs;
+#[path = "window_shots/images.rs"]
+mod images;
+#[path = "window_shots/light.rs"]
+mod light;
+#[path = "window_shots/looks.rs"]
+mod looks;
 #[path = "window_shots/masks.rs"]
 mod masks;
 #[path = "window_shots/matched.rs"]
 mod matched;
 #[path = "window_shots/programs.rs"]
 mod programs;
+#[path = "window_shots/records.rs"]
+mod records;
 #[path = "window_shots/replicate.rs"]
 mod replicate;
 #[path = "window_shots/roll.rs"]
@@ -32,6 +41,10 @@ mod roll;
 mod scroll_paths;
 #[path = "window_shots/shapes.rs"]
 mod shapes;
+#[path = "window_shots/strokes.rs"]
+mod strokes;
+#[path = "window_shots/swaps.rs"]
+mod swaps;
 #[path = "window_shots/tab_lens.rs"]
 mod tab_lens;
 #[path = "window_shots/textures.rs"]
@@ -63,6 +76,46 @@ impl Shot {
 
     pub(super) fn differs(&self, other: &Self) -> u8 {
         self.picture.iter().zip(other.picture.iter()).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+    }
+}
+
+pub(super) struct Pictures {
+    folder: std::path::PathBuf,
+    named: std::collections::HashMap<String, NamedPicture>,
+}
+
+impl Pictures {
+    pub(super) fn new() -> Self {
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("loom-window-shots-{}-{made}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        Self { folder, named: std::collections::HashMap::new() }
+    }
+
+    pub(super) fn bitmap(mut self, name: &str, [width, height]: [u32; 2], scale: f64, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Self {
+        let path = self.folder.join(format!("{name}.png"));
+        image::RgbaImage::from_fn(width, height, |x, y| image::Rgba(pixel(x, y))).save(&path).unwrap();
+        self.named.insert(name.to_owned(), NamedPicture::File { path, scale });
+        self
+    }
+
+    pub(super) fn icon(mut self, name: &str, svg: &str, look: PictureLook) -> Self {
+        let vector = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        self.named.insert(name.to_owned(), NamedPicture::Vector(vector.into(), look));
+        self
+    }
+
+    pub(super) fn show(&self) {
+        let named = self.named.clone();
+        crate::desktop::media::named_pictures::set_own(Some(std::rc::Rc::new(move |name| named.get(name).cloned())));
+    }
+}
+
+impl Drop for Pictures {
+    fn drop(&mut self) {
+        crate::desktop::media::named_pictures::set_own(None);
+        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
@@ -166,6 +219,12 @@ impl Shown {
         self.surface.flat_glass = false;
         self.surface.resources += 1;
         self.at(self.surface.now)
+    }
+
+    pub(super) fn size_of(&mut self, id: &str) -> [f64; 2] {
+        let instance = self.page.named_instance(id).unwrap();
+        let frame = self.page.inspected_frame(instance).unwrap();
+        [frame.width, frame.height]
     }
 
     pub(super) fn moves(&mut self, now: f64) -> bool {

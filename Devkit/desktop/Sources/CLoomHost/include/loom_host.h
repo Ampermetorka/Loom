@@ -467,8 +467,6 @@ size_t loom_host_scene_count(uint64_t handle);
 double loom_host_scene_tick(uint64_t handle, size_t index, double elapsed);
 void loom_host_scene_draw_ms(double ms);
 typedef struct { size_t count, bytes, width, height; } LoomSceneFrame;
-typedef struct { bool available, departing, visible, alive, same; } LoomSwapPicture;
-LoomSwapPicture loom_host_page_swap_picture(uint64_t handle, bool remember);
 typedef struct { uint32_t tag; double x, y, width, height, alpha; } LoomPaintedImage;
 void loom_host_watch_image(uint32_t tag, const char *_Nonnull name);
 LoomPaintedImage loom_host_painted_image(uint32_t index);

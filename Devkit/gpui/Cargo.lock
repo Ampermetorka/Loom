@@ -3231,6 +3231,7 @@ dependencies = [
  "loom-render",
  "loom-runtime",
  "loom-strings",
+ "loom-svg",
  "loom-tools",
  "loom-wire-bytes",
  "loom_media",

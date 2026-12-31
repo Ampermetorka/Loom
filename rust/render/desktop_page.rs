@@ -1268,8 +1268,6 @@ pub(crate) struct DesktopPages {
     attached: std::collections::HashSet<u64>,
     clips: Vec<RoundedRect>,
     split: Split,
-    #[cfg(feature = "capture")]
-    watched: (u64, std::rc::Weak<super::super::Frame>),
     pages: Vec<(u64, bool, DesktopPage)>,
     last: Option<usize>,
 }
@@ -1753,18 +1751,6 @@ impl DesktopPages {
 
     pub(crate) fn next_frame(&self) -> Option<f64> {
         self.last().and_then(DesktopPage::next_frame)
-    }
-
-    #[cfg(feature = "capture")]
-    pub(crate) fn watch_swap(&mut self, handle: u64, remember: bool) -> Option<[bool; 4]> {
-        let (_, _, page) = self.pages.iter().find(|(id, _, page)| *id == handle && !page.is_guarded())?;
-        let shown = page.presenter.swaps.departing();
-        if remember {
-            self.watched = (handle, std::rc::Rc::downgrade(shown?.0));
-        }
-        let held = (self.watched.0 == handle).then(|| self.watched.1.upgrade()).flatten();
-        let same = shown.zip(held.as_ref()).is_some_and(|((now, _), old)| std::rc::Rc::ptr_eq(now, old));
-        Some([shown.is_some(), shown.is_some_and(|(_, drawn)| drawn), held.is_some(), same])
     }
 
     #[cfg(feature = "capture")]

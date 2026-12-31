@@ -339,7 +339,7 @@ impl Groups {
         }
     }
 
-    #[cfg(feature = "capture")]
+    #[cfg(test)]
     pub(super) fn departing(&self) -> Option<(&Rc<Recorded>, bool)> {
         let mut old = self.kept.values().filter_map(|item| item.old.as_ref());
         let image = old.next()?;

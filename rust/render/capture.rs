@@ -188,6 +188,12 @@ impl Capture {
         self.presenter.borrow().rows[0].replayed()
     }
 
+    #[cfg(test)]
+    pub(super) fn departing(&self) -> Option<(Rc<super::super::Frame>, bool)> {
+        let presenter = self.presenter.borrow();
+        presenter.swaps.departing().map(|(record, drawn)| (record.clone(), drawn))
+    }
+
     pub fn retried_media(&self) -> Vec<loom_render::runtime::DisplayLayer> {
         self.presenter.borrow().retried_media.clone()
     }
