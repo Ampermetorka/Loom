@@ -27,7 +27,7 @@ final class HostMainQueueTests: XCTestCase {
 
     func testAnswersOfThePortalAndOfNotificationsWakeTheWindow() {
         let portal = ClosedPortal()
-        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), locationHost: HostLocation(bus: HostPortalBus(connected: false)))
+        let platform = LinuxPlatform(portal: portal, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), filePanelsHost: HostFilePanels.make(bus: HostPortalBus(connected: false)), locationHost: HostLocation(bus: HostPortalBus(connected: false)))
         let camera = PortalCapturePermissions(bus: ClosedPortal())
         assertWakes("file panel") { kept.append(platform.filePanels.open(PlatformOpenPanelRequest(), host: .modal) { _ in }) }
         assertWakes("location") { kept.append(platform.location.requestFix(accuracy: .street) { _ in }) }
@@ -54,10 +54,13 @@ final class HostMainQueueTests: XCTestCase {
         }
         var sent: [UInt32] = []
         let bus = HostPortalBus(connected: true) { sent.append($0) }
+        let filePanels = HostFilePanels.make(bus: bus, deliver: { $0() }, cancel: { _ in })
         let location = HostLocation(bus: bus, deliver: { $0() }, cancel: { _ in })
         let answers = Collector()
         let shortcut = try XCTUnwrap(PortalShortcut(id: "talk", description: "Talk", preferredTrigger: nil))
-        bus.send(PortalFileChooserRequest(open: PlatformOpenPanelRequest(), host: .modal, token: "open")) { answers.append($0 == nil ? "chooser:nil" : "chooser:ok") }
+        kept.append(filePanels.open(PlatformOpenPanelRequest(), host: .modal) {
+            if case .failed = $0 { answers.append("chooser:failed") } else { answers.append("chooser:other") }
+        })
         kept.append(location.requestFix(accuracy: .street) {
             answers.append($0 == .failure(.unavailable) ? "loc:unavailable" : "loc:other")
         })
@@ -83,7 +86,7 @@ final class HostMainQueueTests: XCTestCase {
 
         XCTAssertEqual(bus.pendingReplyCount, 0)
         XCTAssertEqual(answers.values.sorted(), [
-            "bind:nil", "cam:nil", "cast:nil", "chooser:nil",
+            "bind:nil", "cam:nil", "cast:nil", "chooser:failed",
             "inhibit:nil", "loc:unavailable", "net:nil", "proxy:failed", "sc:nil",
         ])
         XCTAssertGreaterThan(wakes, 0)
@@ -115,6 +118,63 @@ final class HostMainQueueTests: XCTestCase {
         XCTAssertEqual(platform.application.effectiveAppearance, .dark)
         XCTAssertTrue(platform.accessibility.reduceMotion)
         XCTAssertTrue(platform.accessibility.reduceTransparency)
+    }
+
+    func testHostFilePanelsMapsRepliesCancellationAndFilters() throws {
+        var sent: [UInt32] = []
+        var cancelled: [UInt32] = []
+        let bus = HostPortalBus(connected: true) { sent.append($0) }
+        let panels = HostFilePanels.make(bus: bus, deliver: { $0() }, cancel: { cancelled.append($0) })
+        var results: [String] = []
+
+        func describe<T>(_ result: PlatformPanelResult<T>) -> String {
+            switch result {
+            case .chosen: "chosen"
+            case .cancelled: "cancelled"
+            case .failed: "failed"
+            }
+        }
+
+        for (code, expected): (UInt32, String) in [(1, "cancelled"), (.max, "failed"), (0, "failed")] {
+            _ = panels.open(PlatformOpenPanelRequest(), host: .modal) { results.append(describe($0)) }
+            var reply = LoomPortalEvent()
+            reply.kind = .replied
+            reply.id = try XCTUnwrap(sent.last)
+            reply.code = code
+            bus.receive(reply)
+            XCTAssertEqual(results.last, expected)
+        }
+
+        results = []
+        let savePanel = panels.save(PlatformSavePanelRequest(nameFieldStringValue: "a.txt"), host: .modal) { results.append(describe($0)) }
+        let saveID = try XCTUnwrap(sent.last)
+        savePanel.cancel()
+        XCTAssertEqual(results, ["cancelled"])
+        XCTAssertEqual(cancelled, [saveID])
+        XCTAssertEqual(bus.pendingReplyCount, 0)
+
+        final class ParentWindow: PortalParentWindow {
+            let portalIdentifier = "x11:2b"
+            var onClose: (() -> Void)?
+            func observeClose(_ handler: @escaping () -> Void) -> PlatformObservation {
+                onClose = handler
+                return PlatformBlockObservation { [weak self] in self?.onClose = nil }
+            }
+        }
+        let window = ParentWindow()
+        results = []
+        _ = panels.open(PlatformOpenPanelRequest(), host: .sheet(window: window)) { results.append(describe($0)) }
+        let sheetID = try XCTUnwrap(sent.last)
+        window.onClose?()
+        XCTAssertEqual(results, ["cancelled"])
+        XCTAssertEqual(cancelled, [saveID, sheetID])
+        XCTAssertNil(window.onClose)
+
+        XCTAssertEqual(HostFilePanels.encodeFilters(directory: true, extensions: ["png"], contentTypes: nil), "")
+        XCTAssertEqual(HostFilePanels.encodeFilters(directory: false, extensions: ["png", "bad\next", "a\0b", "jpg"], contentTypes: ["public.image"]), "e:png\ne:jpg")
+        XCTAssertEqual(HostFilePanels.encodeFilters(directory: false, extensions: [], contentTypes: ["public.image"]), "")
+        XCTAssertEqual(HostFilePanels.encodeFilters(directory: false, extensions: nil, contentTypes: ["public.image", "public.movie"]), "t:public.image\nt:public.movie")
+        XCTAssertEqual(HostFilePanels.encodeFilters(directory: false, extensions: nil, contentTypes: ["public.image", "bad\nkind"]), "t:public.image\nt:invalid")
     }
 
     func testHostLocationMapsRepliesAndCancellation() throws {

@@ -13,7 +13,6 @@ pub enum LoomPortalEventKind {
     Connected,
     Replied,
     Answered,
-    Chosen,
     Closed,
     Pressed,
     Released,
