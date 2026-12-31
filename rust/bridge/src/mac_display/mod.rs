@@ -689,6 +689,29 @@ fn build_mac_rows(verbs: &[u8], points: &[[f64; 2]], whole: bool) -> Option<Vec<
     Some(rows)
 }
 
+fn selection_ink(theme: &loom_runtime::display::Theme, color: u32) -> [f64; 4] {
+    if color != 0 {
+        return color.to_be_bytes().map(|part| f64::from(part) / 255.);
+    }
+    theme.resolve_color("selection").unwrap_or_else(|| {
+        let [r, g, b, _] = theme.token("accent");
+        [r, g, b, 0.3]
+    })
+}
+
+fn selection_rows(lines: &[Frame]) -> Vec<[f64; 7]> {
+    use loom_render::selection_shape::{Step, path, radius};
+    let height = lines.iter().map(|line| line.height).reduce(f64::min).unwrap_or(0.);
+    let mut rows = Vec::new();
+    path(lines, radius(height), |step| rows.push(match step {
+        Step::Move([x, y]) => [0., x, y, 0., 0., 0., 0.],
+        Step::Line([x, y]) => [1., x, y, 0., 0., 0., 0.],
+        Step::Curve(a, b, to) => [3., a[0], a[1], b[0], b[1], to[0], to[1]],
+        Step::Close => [4., 0., 0., 0., 0., 0., 0.],
+    }));
+    rows
+}
+
 fn cutout([w, h]: [f64; 2], Frame { x, y, width, height }: Frame, r: f64) -> [[f64; 7]; 15] {
     let far = w + h + width + height + x.abs() + y.abs();
     let (right, bottom) = (x + width, y + height);
@@ -3466,7 +3489,17 @@ impl Presenter {
                 };
                 let caret = caret.into_iter().chain(["fieldCaret", "indicator"]).filter(|_| mark.from == mark.to);
                 let ink = caret.filter_map(|name| s.layout.theme.resolve_color(name)).next();
-                for rect in s.layout.marked_rects(cmd.element) {
+                let lines = s.layout.marked_rects(cmd.element);
+                let selects = item.kind == Kind::Text as u8;
+                if selects {
+                    let mut style = Style { kind: 20, flags: 4, color: selection_ink(&s.layout.theme, mark.color), ..Style::default() };
+                    style.rect(origin);
+                    let path = PathRows::Owned(selection_rows(lines));
+                    let (place, id) = reserve(node.identity, style.kind)?;
+                    tree.add(id, Node { identity: node.identity, instance: cmd.instance, style, path, ..Node::default() }, place);
+                    tree.push_child(parent, id)?;
+                }
+                for rect in lines.iter().filter(|_| !selects) {
                     let mut color = ink.unwrap_or_else(|| s.layout.theme.token("accent"));
                     if mark.from != mark.to && rect.height > 1. { color[3] *= 0.25; }
                     let mut style = Style { kind: 28, color, ..Style::default() };

@@ -4978,7 +4978,7 @@ mod tests {
                 units: 0..10,
                 y: 0.,
                 height: 20.,
-                right_to_left: false,
+                right_to_left: false, band: None,
                 places: CaretPlaces::new(&letters, false, false),
             }],
             area: Frame { x: 0., y: 0., width: 120., height: 24. },

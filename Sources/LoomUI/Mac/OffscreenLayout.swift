@@ -60,7 +60,8 @@ extension TextSystem: LoomRustMeasurer {
                     }
                     let metrics = line.metrics
                     return .list([.int(range.location), .double(area.minY + offset.y + origin.y - metrics.ascent),
-                                  .double(metrics.ascent + metrics.descent), .list(places)])
+                                  .double(metrics.ascent + metrics.descent), .list(places),
+                                  .double(metrics.ascent), .double(metrics.leading), .double(box.lineHeight)])
                 }
                 return LoomRustPacket(.list(rows)).bytes
             }

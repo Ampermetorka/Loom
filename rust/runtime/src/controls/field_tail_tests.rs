@@ -81,6 +81,7 @@ fn one_line(length: usize) -> Rows {
         units: 0..length,
         y: 0.,
         height: 16.,
+        band: None,
         right_to_left: false,
         places: CaretPlaces::new(&letters, false, false),
     };
@@ -281,6 +282,7 @@ fn command_right_stays_at_the_end_of_a_wrapped_line() {
                 units,
                 y: f64::from(line) * 16.,
                 height: 16.,
+                band: None,
                 right_to_left: false,
                 places: CaretPlaces::new(&letters, false, false),
             }

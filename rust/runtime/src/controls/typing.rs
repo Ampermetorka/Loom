@@ -62,6 +62,7 @@ pub struct Row {
     pub units: Range<usize>,
     pub y: f64,
     pub height: f64,
+    pub band: Option<[f64; 2]>,
     pub right_to_left: bool,
     pub places: CaretPlaces,
 }
@@ -892,7 +893,7 @@ mod tests {
         let row = |units, y, letters: &[Letter]| Row {
             units,
             y,
-            height: 20.,
+            band: None, height: 20.,
             right_to_left: false,
             places: CaretPlaces::new(letters, false, false),
         };
@@ -935,7 +936,7 @@ mod tests {
             let leading = f64::from(i) * 10.;
             Letter { start, end: start + 1, leading, trailing: leading + 10., rtl: false }
         }).collect();
-        Row { units, y, height: 16., right_to_left: false, places: CaretPlaces::new(&letters, false, false) }
+        Row { units, y, height: 16., band: None, right_to_left: false, places: CaretPlaces::new(&letters, false, false) }
     }
 
     fn rtl_row(units: Range<usize>, continued: bool) -> Row {

@@ -697,6 +697,58 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesMarkASelectionInOneRoundedShape() throws {
+        final class Front: NSWindow {
+            var key = true
+            override var isKeyWindow: Bool { key }
+        }
+        let document = try LoomCompiler.compile("""
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Several plain words that take more than one line of this narrow page").font(size: 15).selectable().id("body").frame(width: 160)
+            }.padding(12)
+            """)
+        for theme in [LoomTheme.light, .dark] {
+            var pictures: [[Data]] = [], marked: [String?] = []
+            for original in [true, false] {
+                let app = LoomApplicationPage(id: "marks", document: document, context: context(theme, original ? "off" : nil), initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app)
+                let host = try XCTUnwrap(app.platformView)
+                let window = Front(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                defer { app.page?.close(); window.close() }
+                app.startSources()
+                let plain = try pixels(app), frame = try XCTUnwrap(host.pageRect(id: "body", skipHidden: true))
+                func mouse(_ type: NSEvent.EventType, _ at: CGPoint) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: host.convert(at, to: nil), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                }
+                let start = CGPoint(x: frame.minX + 60, y: frame.minY + 8), end = CGPoint(x: frame.minX + 90, y: frame.minY + 44)
+                host.mouseDown(with: try mouse(.leftMouseDown, start))
+                host.mouseDragged(with: try mouse(.leftMouseDragged, end))
+                host.mouseUp(with: try mouse(.leftMouseUp, end))
+                marked.append(host.selectedPageText?.text)
+                let front = try pixels(app)
+                window.key = false
+                NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+                let behind = try pixels(app)
+                XCTAssertEqual(Set([plain, front, behind]).count, 3, "\(original)")
+                window.key = true
+                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+                XCTAssertEqual(try pixels(app), front, "\(original)")
+                pictures.append([plain, front, behind])
+            }
+            XCTAssertNotNil(marked[0])
+            XCTAssertEqual(marked[0], marked[1])
+            for (old, new) in zip(pictures[0], pictures[1]) {
+                XCTAssertEqual(old.count, new.count)
+                XCTAssertLessThan(zip(old, new).filter { abs(Int($0) - Int($1)) > 1 }.count, 100)
+                XCTAssertLessThan(zip(old, new).reduce(into: 0) { $0 = max($0, abs(Int($1.0) - Int($1.1))) }, 20)
+            }
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testBothPagesScrollWhereTheirDocumentAsks() throws {
         let document = try LoomCompiler.compile("""
             import scroll

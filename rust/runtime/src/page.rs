@@ -61,6 +61,7 @@ pub struct Surface {
     pub raises_thumbs: bool,
     pub overflows_viewport: bool,
     pub inactive: bool,
+    pub behind: bool,
     pub app_active: bool,
     pub app_pointer: bool,
     pub draws_below: f64,

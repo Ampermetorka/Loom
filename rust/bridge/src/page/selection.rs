@@ -13,6 +13,7 @@ use std::ops::Range;
 
 const GLYPHS: u32 = 10;
 const SELECTABLE: u16 = 56;
+const BEHIND: u32 = 0xaaaa_aaff;
 
 const CHARACTER: u8 = 0;
 const WORD: u8 = 1;
@@ -141,9 +142,10 @@ impl Selection {
                     byte += ch.len();
                 }
                 for g in &mut self.glyphs[first..] { g.left -= left; g.right -= left; }
+                let [y, height] = row.band.unwrap_or([row.y, row.height]);
                 self.lines.push(Line {
                     start, end: byte, end_x: end_x - left, left, width: right - left,
-                    middle: row.y + row.height / 2., y: row.y, height: row.height, glyphs: first..self.glyphs.len(),
+                    middle: row.y + row.height / 2., y, height, glyphs: first..self.glyphs.len(),
                 });
             }
             return Some((top, height));
@@ -451,7 +453,8 @@ impl LivePage {
         let from = s.spot.text[..s.range.start].encode_utf16().count() as u32;
         let to = from + s.spot.text[s.range.clone()].encode_utf16().count() as u32;
         let rects = s.rects().into_iter().map(|[x, y, width, height]| Frame { x, y, width, height }).collect();
-        self.page.mark_text(Some((s.identity, MarkedText { from, to, color: 0, stamp: 0 })), rects);
+        let color = if self.surface.behind { BEHIND } else { 0 };
+        self.page.mark_text(Some((s.identity, MarkedText { from, to, color, stamp: 0 })), rects);
         Some(())
     }
 

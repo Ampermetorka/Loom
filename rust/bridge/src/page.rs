@@ -386,6 +386,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         overflows_viewport: flags & 524288 != 0,
         button_feedback: loom_runtime::page::ButtonFeedback { enabled: flags & 16384 != 0, hover: flags & 32768 != 0, keeps_size: flags & 2097152 != 0 },
         inactive: flags & 64 != 0,
+        behind: flags & (1 << 26) != 0,
         app_active: flags & 512 != 0,
         app_pointer: flags & 8388608 != 0,
         draws_below: match list(value)?.get(15) {

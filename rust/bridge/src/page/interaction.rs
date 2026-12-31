@@ -476,7 +476,17 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
         let mut characters = loom_strings::characters(text);
         let mut unit = 0;
         for &line in list(value)? {
-            let &[at, y, height, positions] = list(line)? else { return None };
+            let &[at, y, height, positions, ref look @ ..] = list(line)? else { return None };
+            let (y, height) = (scalar(y)?, scalar(height)?);
+            let band = match look {
+                [] => None,
+                &[ascent, leading, line_height] => {
+                    let ascent = scalar(ascent)?;
+                    let band = crate::find_text::selection_band(y + ascent, scalar(line_height)?, height - ascent, scalar(leading)?);
+                    Some([band.y, band.height])
+                }
+                _ => return None,
+            };
             let first: usize = integer(at)?;
             let xs = list(positions)?;
             let last = first.checked_add(xs.len().checked_sub(1)?)?;
@@ -490,7 +500,7 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
                 letters.push(Letter { start, end: unit, leading, trailing, rtl: leading > trailing });
             }
             let rtl = letters.first().is_some_and(|l| l.rtl);
-            rows.push(Row { units: first..last, y: scalar(y)?, height: scalar(height)?, right_to_left: rtl, places: CaretPlaces::new(&letters, rtl, false) });
+            rows.push(Row { units: first..last, y, height, band, right_to_left: rtl, places: CaretPlaces::new(&letters, rtl, false) });
         }
         Some(Rows { rows, area })
     }))
@@ -7386,7 +7396,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         let live = guard.as_mut().unwrap();
         let area = Frame { x: 0., y: 0., width: 200., height: 50. };
         let letters = [Letter { start: 0, end: 5, leading: 0., trailing: 50., rtl: false }];
-        let row = Row { units: 0..5, y: 0., height: 50., right_to_left: false, places: CaretPlaces::new(&letters, false, false) };
+        let row = Row { units: 0..5, height: 50., places: CaretPlaces::new(&letters, false, false), ..Row::default() };
         let press = Press { point: Point { x: 10., y: 25. }, clicks: 1, extends: false };
         let field = live.page.typing().unwrap();
         assert!(field.hold_selection(press, 1, &Rows { rows: vec![row], area }));

@@ -462,7 +462,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     func windowStateChanged() {
         syncInactivePause()
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
-        guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) else { return }
+        guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
         needsLayout = true
     }
@@ -676,6 +676,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if reducedMotion { flags |= 4 }
         if liftsContentOverMedia, media != nil { flags |= 2097152 }
         if makeHostField != nil { flags |= 128 }
+        if window?.isKeyWindow == false { flags |= 1 << 26 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(Date().timeIntervalSince1970), .int(1),
                                        .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ shaderGeneration) & Int.max)]
         values += [scrollInsets.map { .double($0.top) } ?? .null, scrollInsets.map { .double($0.bottom) } ?? .null, .list([]),

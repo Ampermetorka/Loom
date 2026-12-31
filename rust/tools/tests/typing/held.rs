@@ -30,6 +30,7 @@ fn rows(lines: &Lines) -> Rows {
     let rows = lines.rows().enumerate().map(|(row, (units, letters, right_to_left))| Row {
         units,
         y: row as f64 * 10.,
+        band: None,
         height: 10.,
         right_to_left,
         places: CaretPlaces::new(letters, right_to_left, false),
