@@ -635,3 +635,23 @@ fn an_explicit_long_press_on_a_transparent_target_still_works() {
     assert_eq!(screen.take(), ["hold"]);
     screen.up(100., 100.);
 }
+
+#[test]
+fn a_click_and_a_screen_reader_find_the_new_place_while_a_matched_view_moves() {
+    let place = "Rect().fill(\"#0000ff\").matchedGeometry(\"m\").accessibility(\"Box\", role: \"button\").frame(width: 40, height: 40)";
+    let source = format!(
+        "state on = false
+        ZStack(alignment: .topLeading) {{
+            if on {{ {place}.margin(leading: 150, top: 100).animation(\"linear\", duration: 1).onTap {{ emit(\"tap\") }} }} else {{ {place} }}
+        }}.fillWidth().fillHeight()"
+    );
+    let mut screen = open(&source, 200., 160.);
+    screen.set_at(1., "on", Input::Bool(true));
+    screen.frame_at(1.1);
+    screen.click(20., 20.);
+    assert!(screen.events.is_empty(), "{:?}", screen.events);
+    screen.click(170., 120.);
+    assert_eq!(screen.events, ["tap"]);
+    let boxes: Vec<_> = screen.spoken_rows().iter().map(|row| row.frame).filter(|frame| frame.width == 40.).map(|frame| (frame.x, frame.y)).collect();
+    assert_eq!(boxes, [(150., 100.)]);
+}

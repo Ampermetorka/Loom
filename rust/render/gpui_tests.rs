@@ -1327,6 +1327,9 @@ mod field_view_tests;
 #[path = "page_tests.rs"]
 pub(super) mod page_tests;
 
+#[path = "window_shots.rs"]
+mod window_shots;
+
 #[test]
 fn retained_text_pieces_reassemble_the_original_line() {
     let _guard = media::tests::exclusive();

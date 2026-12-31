@@ -1,0 +1,130 @@
+use super::*;
+use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}};
+use loom_render::runtime::{Grid, Page, PageEvent, PageSurface, Size, StateInput};
+
+#[path = "window_shots/bend.rs"]
+mod bend;
+#[path = "window_shots/glyphs.rs"]
+mod glyphs;
+#[path = "window_shots/masks.rs"]
+mod masks;
+#[path = "window_shots/matched.rs"]
+mod matched;
+#[path = "window_shots/replicate.rs"]
+mod replicate;
+#[path = "window_shots/roll.rs"]
+mod roll;
+#[path = "window_shots/turned.rs"]
+mod turned;
+#[path = "window_shots/vector.rs"]
+mod vector;
+
+#[derive(PartialEq)]
+pub(super) struct Shot {
+    pub(super) picture: image::RgbaImage,
+    pub(super) scale: f64,
+}
+
+impl std::fmt::Debug for Shot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a picture of {:?}", self.picture.dimensions())
+    }
+}
+
+impl Shot {
+    pub(super) fn rgb(&self, x: f64, y: f64) -> [u8; 3] {
+        let [r, g, b, _] = self.picture.get_pixel((x * self.scale) as u32, (y * self.scale) as u32).0;
+        [r, g, b]
+    }
+
+    pub(super) fn differs(&self, other: &Self) -> u8 {
+        self.picture.iter().zip(other.picture.iter()).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+    }
+}
+
+pub(super) struct Shown {
+    page: Page<'static>,
+    measure: DesktopMeasurer,
+    native: NativePage,
+    surface: PageSurface,
+    window: Capture,
+}
+
+pub(super) fn compiled(source: &str) -> Vec<u8> {
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    loom_compiler::compile(source, &options).unwrap_or_else(|error| panic!("{source}: {error:?}")).document.encoded().unwrap()
+}
+
+impl Shown {
+    pub(super) fn open(source: &str, width: f64, height: f64, scale: f32) -> Self {
+        Self::open_at(source, [width, height], scale, 0.)
+    }
+
+    pub(super) fn open_at(source: &str, [width, height]: [f64; 2], scale: f32, now: f64) -> Self {
+        if crate::desktop::text::platform().is_none() {
+            crate::desktop::text::tests::install_bundled();
+        }
+        let grid = Grid { backing: scale.into(), ..Grid::default() };
+        let surface = PageSurface { viewport: Size { width, height }, now, grid, flat_glass: true, renders_frames: true, ..PageSurface::default() };
+        let mut measure = DesktopMeasurer::new(scale.into());
+        let mut page = Page::open_owned(&compiled(source), Trust::App, &[], &[], surface, &mut measure).unwrap();
+        page.set_scene_only(true);
+        let window = Capture::open(width as f32, height as f32, scale).unwrap();
+        Self { page, measure, native: NativePage::default(), surface, window }
+    }
+
+    pub(super) fn at(&mut self, now: f64) -> &mut Self {
+        self.surface.now = now;
+        self.page.step(&[], &[], self.surface, &mut self.measure).unwrap();
+        self
+    }
+
+    pub(super) fn input(&mut self, events: &[Touch<'_>]) -> &mut Self {
+        let inputs: Vec<_> = events.iter().map(|&event| TimedInput { time: self.surface.now, event }).collect();
+        self.page.step_inputs(&[], &inputs, self.surface, &mut self.measure, |_, _, _| Tap::default()).unwrap();
+        self
+    }
+
+    pub(super) fn hover(&mut self, x: f64, y: f64) -> &mut Self {
+        self.input(&[Touch::Hover { point: Point { x, y }, leave_local: None, content_changed: false }])
+    }
+
+    pub(super) fn dark(&mut self, on: bool) -> &mut Self {
+        self.surface.dark = on;
+        self.surface.resources += 1;
+        self.at(self.surface.now)
+    }
+
+    pub(super) fn moves(&mut self, now: f64) -> bool {
+        self.at(now);
+        self.shot();
+        self.page.snapshot().unwrap().moves_on
+    }
+
+    pub(super) fn shots(&mut self, times: &[f64]) -> Shot {
+        for &now in &times[..times.len() - 1] {
+            self.at(now).shot();
+        }
+        self.at(times[times.len() - 1]).shot()
+    }
+
+    pub(super) fn send(&mut self, name: &str, values: &[StateInput<'_>]) -> &mut Self {
+        self.page.step(&[PageEvent::Handler(name, values)], &[], self.surface, &mut self.measure).unwrap();
+        self
+    }
+
+    pub(super) fn shot(&mut self) -> Shot {
+        let Self { page, native, surface, window, .. } = self;
+        let snapshot = page.snapshot().unwrap();
+        let scene = native.shot_scene(&snapshot).unwrap();
+        window.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        Shot { picture: window.expose().unwrap(), scale: surface.grid.backing }
+    }
+}
+
+pub(super) fn distinct(shots: &[Shot]) -> usize {
+    shots.iter().map(|shot| shot.picture.as_raw()).collect::<std::collections::HashSet<_>>().len()
+}

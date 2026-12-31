@@ -284,6 +284,78 @@ mod tests {
         assert!(data.chunks_exact(4).all(|p| p[0] == p[3] && p[1] == 0 && p[2] == 0));
     }
 
+    fn painted(view_box: &str, body: &str, width: usize, height: usize) -> impl Fn(usize, usize) -> [u8; 4] + use<> {
+        let svg = format!("<svg viewBox='{view_box}'>{body}</svg>");
+        let source = loom_svg::compile(&svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let pixels = vector(width, height, 0xff, u64::MAX, &source).unwrap();
+        assert_eq!(pixels.len(), width * height * 4);
+        move |x, y| pixels.as_chunks::<4>().0[y * width + x]
+    }
+
+    #[test]
+    fn vector_pixels_paint_blurs_and_shadows() {
+        const RED: [u8; 4] = [0, 0, 255, 255];
+        const BLUE: [u8; 4] = [255, 0, 0, 255];
+        let near = |alpha: i32, expected: i32, accuracy: i32| (alpha - expected).abs() <= accuracy;
+        let square = "<rect x='10' y='10' width='20' height='20' fill='red'";
+        let at = painted("0 0 40 40", &format!("{square} filter='blur(2px)'/>"), 80, 80);
+        let alpha = |x: usize| i32::from(at(x, 40)[3]);
+        assert_eq!((at(40, 40), at(5, 40)), (RED, [0; 4]));
+        assert!(near(alpha(19) + alpha(20), 255, 4) && near(alpha(23), 206, 6), "{} {} {}", alpha(19), alpha(20), alpha(23));
+        let at = painted("0 0 40 40", &format!("{square} filter='drop-shadow(5px 3px 0 blue)'/>"), 80, 80);
+        assert_eq!([at(58, 58), at(65, 60), at(65, 24), at(72, 40)], [RED, BLUE, [0; 4], [0; 4]]);
+        let group = "<clipPath id='c'><rect width='32' height='40'/></clipPath><g opacity='.5' clip-path='url(#c)' filter='drop-shadow(5px 0 0 blue)'>";
+        let at = painted("0 0 40 40", &format!("{group}{square}/></g>"), 80, 80);
+        assert_eq!([at(40, 40), at(62, 40), at(66, 40)], [[0, 0, 128, 128], [128, 0, 0, 128], [0; 4]]);
+    }
+
+    #[test]
+    fn small_effects_in_a_large_picture_pay_for_their_groups() {
+        let shapes: String = (0..80).map(|at| format!("<rect x='{}' y='10' width='4' height='4' fill='red' filter='blur(2px)'/>", at * 24 + 10)).collect();
+        let at = painted("0 0 2000 2000", &shapes, 2000, 2000);
+        let soft: Vec<_> = (0..80).filter(|shape| at(shape * 24 + 12, 12)[3] < 255).collect();
+        assert_eq!(soft, (0..66).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_group_past_the_limit_is_drawn_without_its_effect_and_not_left_out() {
+        let shape = |color: &str| format!("<rect x='100' y='100' width='1800' height='1300' fill='{color}' filter='blur(3px)'/>");
+        let first = painted("0 0 2000 1500", &shape("red"), 2000, 1500);
+        let both = painted("0 0 2000 1500", &(shape("red") + &shape("blue")), 2000, 1500);
+        assert_ne!(first(100, 700)[3], 255);
+        assert_eq!([both(1000, 700), both(100, 700)], [[255, 0, 0, 255]; 2]);
+        assert_eq!(both(99, 700), first(99, 700));
+    }
+
+    #[test]
+    fn a_picture_keeps_the_aspect_ratio_of_its_drawing() {
+        for (ratio, filled) in [("xMidYMid", [false, true, false]), ("xMinYMid", [true, false, false]), ("none", [true, true, true])] {
+            let at = painted(&format!("0 0 10 10' width='40' height='20' preserveAspectRatio='{ratio}"), "<rect width='10' height='10' fill='red'/>", 40, 20);
+            assert_eq!([5, 20, 35].map(|x| at(x, 10)[3] == 255), filled, "{ratio}");
+        }
+    }
+
+    #[test]
+    fn a_shadow_of_a_stretched_shape_is_not_cut() {
+        let at = painted("0 0 100 100", "<g transform='scale(4 .25)'><rect x='2' y='40' width='5' height='40' fill='red' filter='drop-shadow(10px 0 0 blue)'/></g>", 100, 100);
+        assert_eq!([18, 38, 49, 66, 70].map(|x| at(x, 15)), [[0, 0, 255, 255], [0; 4], [255, 0, 0, 255], [255, 0, 0, 255], [0; 4]]);
+    }
+
+    #[test]
+    fn extreme_transforms_around_an_effect_are_drawn() {
+        for transform in ["scale(1e30)", "scale(1e-30)", "scale(0)", "matrix(1e30 -1e30 1e30 1e30 1e30 -1e30)"] {
+            let nested = format!("<g transform='{transform}'>").repeat(14);
+            let shape = "<rect width='9' height='9' filter='drop-shadow(1e5px -1e5px 1e4px red) blur(9px)'/>";
+            painted("0 0 20 20", &format!("{nested}{shape}{}", "</g>".repeat(14)), 20, 20);
+        }
+    }
+
+    #[test]
+    fn the_view_box_of_a_picture_can_start_anywhere() {
+        let at = painted("30 20 10 10", "<rect x='30' y='20' width='5' height='5' fill='red'/>", 20, 20);
+        assert_eq!([at(0, 0), at(15, 15)], [[0, 0, 255, 255], [0; 4]]);
+    }
+
     #[test]
     fn vector_pixels_preserve_the_clip_tint_and_row_order() {
         let svg =
