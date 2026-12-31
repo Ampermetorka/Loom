@@ -647,6 +647,26 @@ fn marked_text_takes_backspace_and_escape_and_is_cut_when_it_is_committed() {
 }
 
 #[test]
+fn backspace_restores_the_selection_replaced_by_a_field_preedit() {
+    for (anchor, caret) in [(1, 3), (3, 1)] {
+        let app = App::open(r#"
+            state draft = "a😀b"
+            TextField("", text: $draft).id("draft")
+        "#, FIELD, 0, 30);
+        app.focus(Some(app.named("draft")));
+        app.edit(&[Int(18), Int(anchor), Int(caret)]);
+        let selected = app.ask(&[Text("editing")]).unwrap();
+        app.edit(&[Int(14), Text("한"), Int(1), Int(1)]);
+        assert_ne!(app.ask(&[Text("editing")]).unwrap(), selected);
+        app.edit(&[Int(11), Text("backspace"), Null, Int(0)]);
+        assert_eq!(app.slot(0), "a😀b");
+        assert_eq!(app.ask(&[Text("editing")]).unwrap(), selected);
+        app.edit(&[Int(12), Text("x")]);
+        assert_eq!(app.slot(0), "axb");
+    }
+}
+
+#[test]
 fn a_command_does_not_change_the_field_that_took_the_focus() {
     let app = App::open(r#"
         state query = ""

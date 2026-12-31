@@ -524,7 +524,11 @@ impl Editing {
                 }
                 let was_marked = edit.marked().is_some();
                 if self.field && was_marked && backward {
-                    edit.cancel();
+                    if !self.secure && edit.preedit_replaces_selection() {
+                        edit.undo();
+                    } else {
+                        edit.cancel();
+                    }
                     self.reset_selection();
                     return Ok(Answer::Handled);
                 }
