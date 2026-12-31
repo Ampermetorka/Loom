@@ -683,7 +683,7 @@ struct RareLayout: StylePart {
     package var isDirectText: Bool {
         guard isPlainLeaf else { return false }
         guard let t = rare?.v.text else { return true }
-        return t.v.counter.isEmpty && t.v.roll == .null && t.v.alongPath == .null && t.v.glyphRange == .null
+        return t.v.counter.isEmpty && t.v.roll == .null && t.v.alongPath == .null
     }
     package var hasCounter: Bool { !(rare?.v.text?.v.counter.isEmpty ?? true) }
     package var followsPath: Bool { rare?.v.text.map { $0.v.alongPath != .null } ?? false }
@@ -700,6 +700,7 @@ struct RareLayout: StylePart {
     public var markdownInk: ColorRef? { get { self[dynamicMember: \RareText.markdownInk] } set { self[dynamicMember: \RareText.markdownInk] = newValue } }
     public var markdownLink: String { get { self[dynamicMember: \RareText.markdownLink] } set { self[dynamicMember: \RareText.markdownLink] = newValue } }
     public var truncation: UInt8 { get { self[dynamicMember: \RareText.truncation] } set { self[dynamicMember: \RareText.truncation] = newValue } }
+    package var glyphRange: Value { get { self[dynamicMember: \RareText.glyphRange] } set { self[dynamicMember: \RareText.glyphRange] = newValue } }
     public var kerning: CGFloat { get { self[dynamicMember: \RareText.kerning] } set { self[dynamicMember: \RareText.kerning] = newValue } }
     public var linear: Value { get { self[dynamicMember: \RareControl.linear] } set { self[dynamicMember: \RareControl.linear] = newValue } }
     public var playback: Value { get { self[dynamicMember: \RareControl.playback] } set { self[dynamicMember: \RareControl.playback] = newValue } }
