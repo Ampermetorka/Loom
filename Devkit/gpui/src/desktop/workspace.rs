@@ -32,8 +32,12 @@ fn opens(open: impl FnOnce() -> bool + Send + 'static) -> bool {
     worker(move || _ = send.send(open())) && opened.recv_timeout(PATIENCE).unwrap_or_else(|error| error == RecvTimeoutError::Timeout)
 }
 
+fn local_path(path: &str) -> Option<String> {
+    (!path.starts_with(r"\\")).then(|| path.to_owned())
+}
+
 fn open_file(path: &str) -> bool {
-    let path = path.to_owned();
+    let Some(path) = local_path(path) else { return false };
     opens(move || loom_win32_shell::open(&path).is_ok())
 }
 
@@ -111,16 +115,19 @@ pub fn loom_workspace_program(scheme: char_p::Ref<'_>, found: extern "C" fn(char
     }
 }
 
+fn recycled(id: u32, mut event: impl FnMut(u32, u32, char_p::Ref<'_>), (moved, all): (Vec<String>, bool)) {
+    if !all || !emit(&mut event, id, 1, &moved.join("\n")) {
+        emit(event, id, 2, "");
+    }
+}
+
 #[ffi_export]
-pub fn loom_workspace_recycle(id: u32, paths: char_p::Ref<'_>, event: extern "C" fn(u32, u32, char_p::Raw)) -> bool {
+pub fn loom_workspace_recycle(id: u32, paths: char_p::Ref<'_>, event: extern "C" fn(u32, u32, char_p::Raw)) {
     let paths = lines(paths.to_str());
-    worker(move || {
-        let (moved, all) = recycle(&paths);
-        for path in &moved {
-            emit(event, id, 0, path);
-        }
-        emit(event, id, if all { 1 } else { 2 }, "");
-    })
+    let reply = move |id, kind, text: char_p::Ref<'_>| event(id, kind, text.into());
+    if !worker(move || recycled(id, reply, recycle(&paths))) {
+        recycled(id, reply, (Vec::new(), false));
+    }
 }
 
 #[cfg(test)]
@@ -144,6 +151,24 @@ mod tests {
         fs::remove_file(path).unwrap();
         let (folder, name) = path.rsplit_once('\\').unwrap();
         fs::remove_file(format!(r"{folder}\{}", name.replacen("$R", "$I", 1))).unwrap();
+    }
+
+    #[test]
+    fn only_local_paths_reach_the_file_opener() {
+        assert_eq!(local_path(r"C:\two words").as_deref(), Some(r"C:\two words"));
+        assert_eq!(local_path(r"\\server\share\file"), None);
+        assert_eq!(local_path(r"\\?\C:\file"), None);
+    }
+
+    #[test]
+    fn recycling_answers_once_and_never_sends_a_partial_move() {
+        let mut answers = Vec::new();
+        let mut record = |id, kind, text: char_p::Ref<'_>| answers.push((id, kind, text.to_string()));
+        recycled(1, &mut record, (vec!["two words".into(), "東京".into()], true));
+        recycled(2, &mut record, (vec!["one".into()], false));
+        recycled(3, &mut record, (vec!["bad\0path".into()], true));
+        recycled(4, &mut record, (Vec::new(), false));
+        assert_eq!(answers, [(1, 1, "two words\n東京".into()), (2, 2, "".into()), (3, 2, "".into()), (4, 2, "".into())]);
     }
 
     #[test]

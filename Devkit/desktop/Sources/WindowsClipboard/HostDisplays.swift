@@ -16,7 +16,7 @@ final class HostDisplays: WindowsDisplaySource {
     })
     private static var placement: PlatformObservation?
     private static let lock = NSLock()
-    private static var listed: [(entry: Listed, device: Int)] = []
+    private static var listed: [Listed?] = []
 
     private let list: () -> [Listed]
 
@@ -51,24 +51,20 @@ final class HostDisplays: WindowsDisplaySource {
         }
     }
 
-    static func monitors() -> [Listed] { numbered().map(\.entry) }
+    static func monitors() -> [Listed] { list(byDevice: false).compactMap { $0 } }
 
-    static func monitorsOfDisplayDevices() -> [WindowsMonitor?] {
-        let monitors = numbered().filter { $0.device >= 0 }
-        var devices = [WindowsMonitor?](repeating: nil, count: (monitors.map(\.device).max() ?? -1) + 1)
-        for monitor in monitors { devices[monitor.device] = monitor.entry.monitor }
-        return devices
-    }
+    static func monitorsOfDisplayDevices() -> [WindowsMonitor?] { list(byDevice: true).map { $0?.monitor } }
 
-    private static func numbered() -> [(entry: Listed, device: Int)] {
+    private static func list(byDevice: Bool) -> [Listed?] {
         lock.withLock {
             listed = []
-            loom_displays_list { path, display in
+            loom_displays_list(byDevice) { path, display in
+                guard let path else { return HostDisplays.listed.append(nil) }
                 let bounds = WindowsRect(left: Int(display.left), top: Int(display.top), right: Int(display.right), bottom: Int(display.bottom))
                 let work = WindowsRect(left: Int(display.work_left), top: Int(display.work_top), right: Int(display.work_right), bottom: Int(display.work_bottom))
                 let monitor = WindowsMonitor(devicePath: String(cString: path), bounds: bounds, workArea: work, dpi: Int(display.dpi),
                                              refreshRate: Double(display.refresh), isPrimary: display.primary)
-                HostDisplays.listed.append(((monitor, display.active), Int(display.device)))
+                HostDisplays.listed.append((monitor, display.active))
             }
             return listed
         }

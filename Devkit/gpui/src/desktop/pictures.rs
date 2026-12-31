@@ -49,13 +49,24 @@ struct Queue {
 }
 
 impl Queue {
-    fn run(&mut self, request: Request) -> bool {
+    fn run(&mut self, request: Request, start: impl FnOnce(Request) -> bool) -> bool {
         let id = request.id;
-        let runs = worker(move || serve(request));
+        let runs = start(request);
         if runs {
             self.running.push(id);
         }
         runs
+    }
+
+    fn submit(&mut self, request: Request) -> bool {
+        if self.running.len() < WORKERS {
+            return self.run(request, start);
+        }
+        if self.waiting.len() == WAITING {
+            return false;
+        }
+        self.waiting.push_back(request);
+        true
     }
 
     fn leave(&mut self, id: u32) -> bool {
@@ -72,6 +83,10 @@ thread_local! {
 
 fn queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn start(request: Request) -> bool {
+    worker(move || serve(request))
 }
 
 fn serve(mut request: Request) {
@@ -122,27 +137,34 @@ pub fn loom_file_icon_picture(index: i32, side: u32) -> LoomShellPicture {
 }
 
 #[ffi_export]
-pub fn loom_thumbnail_start(id: u32, path: char_p::Ref<'_>, side: i32, flags: i32, reply: extern "C" fn(u32, LoomShellPicture)) -> bool {
+pub fn loom_thumbnail_start(id: u32, path: char_p::Ref<'_>, side: i32, flags: i32, reply: extern "C" fn(u32, LoomShellPicture)) {
     let request = Request { id, path: path.to_string(), side, flags, reply };
-    let mut queue = queue();
-    if queue.running.len() < WORKERS {
-        return queue.run(request);
+    if !queue().submit(request) {
+        reply(id, LoomShellPicture::default());
     }
-    let fits = queue.waiting.len() < WAITING;
-    if fits {
-        queue.waiting.push_back(request);
-    }
-    fits
 }
 
 #[ffi_export]
 pub fn loom_thumbnail_cancel(id: u32) {
-    let mut queue = queue();
+    cancel(queue(), id, start);
+}
+
+fn cancel(mut queue: MutexGuard<'_, Queue>, id: u32, start: impl FnOnce(Request) -> bool) {
     queue.waiting.retain(|request| request.id != id);
-    if queue.leave(id)
-        && let Some(next) = queue.waiting.pop_front()
-    {
-        queue.run(next);
+    if !queue.leave(id) {
+        return;
+    }
+    let Some(next) = queue.waiting.pop_front() else { return };
+    let mut refused = vec![(next.id, next.reply)];
+    if queue.run(next, start) {
+        return;
+    }
+    if queue.running.is_empty() {
+        refused.extend(queue.waiting.drain(..).map(|request| (request.id, request.reply)));
+    }
+    drop(queue);
+    for (id, reply) in refused {
+        reply(id, LoomShellPicture::default());
     }
 }
 
@@ -328,14 +350,39 @@ mod tests {
         let start = |id| loom_thumbnail_start(id, path.as_ref(), 64, ONLY, reply);
         let gate = GATE.lock().unwrap();
         let (stuck, last) = (WORKERS as u32, (WORKERS + WAITING) as u32);
-        assert!((0..last).all(start));
-        assert!(!start(last));
+        for id in 0..=last {
+            start(id);
+        }
+        let refused = std::mem::take(&mut *ANSWERS.lock().unwrap());
+        assert_eq!(refused, [(last, 0)]);
         loom_thumbnail_cancel(stuck);
         assert!(ANSWERS.lock().unwrap().is_empty());
         (0..stuck).for_each(|id| loom_thumbnail_cancel(id));
         answered((stuck + 1..last).collect());
         drop(gate);
         answered((0..last).filter(|id| *id != stuck).collect());
+    }
+
+    #[test]
+    fn a_failed_replacement_replies_once_after_unlocking() {
+        static QUEUE: Mutex<Queue> = Mutex::new(Queue { waiting: VecDeque::new(), running: Vec::new() });
+        static ANSWERS: Mutex<Vec<(u32, LoomShellPicture, bool)>> = Mutex::new(Vec::new());
+        extern "C" fn reply(id: u32, picture: LoomShellPicture) {
+            ANSWERS.lock().unwrap().push((id, picture, QUEUE.try_lock().is_ok()));
+        }
+        let mut queue = QUEUE.lock().unwrap();
+        queue.running.extend([1, 2]);
+        assert!(queue.submit(Request { id: 3, path: String::new(), side: 64, flags: ONLY, reply }));
+        cancel(queue, 1, |_| false);
+        assert_eq!(*ANSWERS.lock().unwrap(), [(3, LoomShellPicture::default(), true)]);
+        let mut queue = QUEUE.lock().unwrap();
+        assert!(queue.waiting.is_empty());
+        assert_eq!(queue.running, [2]);
+        queue.waiting.extend([4, 5].map(|id| Request { id, path: String::new(), side: 64, flags: ONLY, reply }));
+        cancel(queue, 2, |_| false);
+        assert_eq!(ANSWERS.lock().unwrap()[1..], [4, 5].map(|id| (id, LoomShellPicture::default(), true)));
+        let queue = QUEUE.lock().unwrap();
+        assert!(queue.waiting.is_empty() && queue.running.is_empty());
     }
 
     #[test]

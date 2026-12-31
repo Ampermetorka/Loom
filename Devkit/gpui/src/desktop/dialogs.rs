@@ -24,8 +24,6 @@ const OPTIONS: [co::FOS; 8] = [
     co::FOS::FILEMUSTEXIST,
 ];
 
-type Event = extern "C" fn(u32, u32, char_p::Raw);
-
 struct Request {
     save: bool,
     owner: u64,
@@ -52,8 +50,8 @@ fn is_cancelled(id: u32) -> bool {
     lock().as_ref().and_then(|dialogs| dialogs.get(&id).copied()).unwrap_or(true)
 }
 
-pub(super) fn emit(event: Event, id: u32, kind: u32, text: &str) -> bool {
-    char_p::Box::try_from(text.to_owned()).map(|text| event(id, kind, text.as_ref().into())).is_ok()
+pub(super) fn emit(event: impl FnOnce(u32, u32, char_p::Ref<'_>), id: u32, kind: u32, text: &str) -> bool {
+    char_p::Box::try_from(text.to_owned()).map(|text| event(id, kind, text.as_ref())).is_ok()
 }
 
 fn options(bits: u32) -> co::FOS {
@@ -139,13 +137,12 @@ fn run(id: u32, request: &Request) -> HrResult<Option<Vec<String>>> {
     dialog.GetResults()?.iter()?.map(|item| path(item?)).collect::<HrResult<_>>().map(Some)
 }
 
-fn finish(id: u32, event: Event, paths: Option<Option<Vec<String>>>) {
-    let kind = match paths {
-        Some(Some(paths)) if paths.iter().all(|path| emit(event, id, 0, path)) => 1,
-        Some(None) => 2,
-        _ => 3,
-    };
-    emit(event, id, kind, "");
+fn finish(id: u32, mut event: impl FnMut(u32, u32, char_p::Ref<'_>), paths: Option<Option<Vec<String>>>) {
+    match paths {
+        Some(Some(paths)) if !paths.is_empty() && emit(&mut event, id, 1, &paths.join("\n")) => {}
+        Some(None) => { emit(event, id, 2, ""); }
+        _ => { emit(event, id, 3, ""); }
+    }
 }
 
 #[ffi_export]
@@ -177,7 +174,7 @@ pub fn loom_dialog_show(
     let started = thread::Builder::new().name("loom-dialog".into()).spawn(move || {
         let paths = panic::catch_unwind(|| run(id, &request).ok()).ok().flatten();
         lock().as_mut().map(|dialogs| dialogs.remove(&id));
-        finish(id, event, paths);
+        finish(id, |id, kind, text| event(id, kind, text.into()), paths);
     });
     if started.is_err() {
         lock().as_mut().map(|dialogs| dialogs.remove(&id));
@@ -195,6 +192,18 @@ pub fn loom_dialog_cancel(id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dialog_answers_once_for_the_whole_selection_or_for_no_selection() {
+        let mut answers = Vec::new();
+        let mut record = |id, kind, text: char_p::Ref<'_>| answers.push((id, kind, text.to_string()));
+        finish(1, &mut record, Some(Some(vec!["two words".into(), "東京".into()])));
+        finish(2, &mut record, Some(None));
+        finish(3, &mut record, None);
+        finish(4, &mut record, Some(Some(vec!["ok".into(), "bad\0path".into()])));
+        finish(5, &mut record, Some(Some(Vec::new())));
+        assert_eq!(answers, [(1, 1, "two words\n東京".into()), (2, 2, "".into()), (3, 3, "".into()), (4, 3, "".into()), (5, 3, "".into())]);
+    }
 
     #[test]
     fn only_known_options_and_complete_filters_reach_the_dialog() {

@@ -170,12 +170,16 @@ impl Toasts {
     }
 }
 
+fn connect_once<T>(connected: &mut Option<T>, connect: impl FnOnce() -> Option<T>) -> bool {
+    if connected.is_none() {
+        *connected = connect();
+    }
+    connected.is_some()
+}
+
 #[ffi_export]
 pub fn loom_toasts_connect(app: char_p::Ref<'_>, name: char_p::Ref<'_>, icon: char_p::Ref<'_>, input: char_p::Ref<'_>, activated: extern "C" fn(char_p::Raw, char_p::Raw)) -> bool {
-    let connected = Toasts::connect(app.to_str(), name.to_str(), icon.to_str(), input.to_str(), activated).ok();
-    let available = connected.is_some();
-    *lock() = connected;
-    available
+    connect_once(&mut lock(), || Toasts::connect(app.to_str(), name.to_str(), icon.to_str(), input.to_str(), activated).ok())
 }
 
 #[ffi_export]
@@ -218,6 +222,15 @@ pub fn loom_toasts_clear() {
 mod tests {
     use super::*;
     use winsafe::HPROCESS;
+
+    #[test]
+    fn only_the_first_successful_notification_connection_is_used() {
+        let mut connection = None;
+        assert!(!connect_once(&mut connection, || None));
+        assert!(connect_once(&mut connection, || Some("first")));
+        assert!(connect_once(&mut connection, || panic!("already connected")));
+        assert_eq!(connection, Some("first"));
+    }
 
     extern "C" fn ignore(_: char_p::Raw, _: char_p::Raw) {}
 

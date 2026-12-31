@@ -52,28 +52,21 @@ pub fn loom_file_preview_show(
     path: char_p::Ref<'_>,
     title: char_p::Ref<'_>,
     reply: ShowReply,
-) -> bool {
-    let path_str = path.to_str();
-    let title_str = title.to_str();
-    let can_preview = validate_path(path_str)
-        .filter(|ext| is_safe_regular_file(path_str) && preview_handler_clsid(ext).is_some())
-        .is_some();
-    let mut guard = lock(&HOST);
-    if !can_preview && guard.is_none() {
-        return false;
+) {
+    let path = path.to_str();
+    let can_preview = validate_path(path)
+        .is_some_and(|ext| is_safe_regular_file(path) && preview_handler_clsid(&ext).is_some());
+    let mut host = lock(&HOST);
+    if host.is_none() && can_preview {
+        *host = PreviewHost::start(emit_visibility);
     }
-    if guard.is_none() {
-        let Some(started) = PreviewHost::start(emit_visibility) else {
-            return false;
-        };
-        *guard = Some(started);
+    let started = host.as_ref().is_some_and(|host| {
+        host.show(path.to_owned(), title.to_string(), owner, dpi(owner), move |shown| reply(id, shown))
+    });
+    drop(host);
+    if !started {
+        reply(id, false);
     }
-    let Some(host) = guard.as_ref() else {
-        return false;
-    };
-    host.show(path_str.to_owned(), title_str.to_owned(), owner, dpi(owner), move |shown| {
-        reply(id, shown);
-    })
 }
 
 #[ffi_export]
@@ -125,14 +118,24 @@ mod tests {
         loom_file_preview_stop();
         assert!(loom_file_preview_observe(on_visibility));
         let title = char_p::Box::try_from("Title".to_owned()).unwrap();
+        let (send, replies) = mpsc::channel();
+        *lock(&REPLY_TX) = Some(send);
+        VISIBILITY_CALLS.store(0, Ordering::SeqCst);
+        let unknown = std::env::temp_dir().join(format!("loom-{}.loom_nonexistent_ext_999", std::process::id()));
+        fs::write(&unknown, "unknown").unwrap();
         for bad in [
+            unknown.to_str().unwrap(),
             r"\\server\share\doc.pdf",
             r"C:\folder\..\doc.pdf",
             r"C:\nonexistent\missing.rtf",
         ] {
             let path = char_p::Box::try_from(bad.to_owned()).unwrap();
-            assert!(!loom_file_preview_show(1, 0, path.as_ref(), title.as_ref(), on_reply));
+            loom_file_preview_show(1, 0, path.as_ref(), title.as_ref(), on_reply);
         }
+        fs::remove_file(unknown).unwrap();
+        *lock(&REPLY_TX) = None;
+        assert_eq!(replies.try_iter().collect::<Vec<_>>(), [(1, false); 4]);
+        assert_eq!(VISIBILITY_CALLS.load(Ordering::SeqCst), 0);
         assert!(lock(&HOST).is_none());
         loom_file_preview_stop();
     }
@@ -153,7 +156,7 @@ mod tests {
         let path = char_p::Box::try_from(file.to_string_lossy().into_owned()).unwrap();
         let title = char_p::Box::try_from(name.clone()).unwrap();
         let show = |id| {
-            assert!(loom_file_preview_show(id, 0, path.as_ref(), title.as_ref(), on_reply));
+            loom_file_preview_show(id, 0, path.as_ref(), title.as_ref(), on_reply);
             assert_eq!(reply_rx.recv_timeout(Duration::from_secs(10)), Ok((id, true)));
         };
 
@@ -192,7 +195,7 @@ mod tests {
 
         let path = char_p::Box::try_from(file.to_string_lossy().into_owned()).unwrap();
         let title = char_p::Box::try_from("FFI Preview".to_owned()).unwrap();
-        assert!(loom_file_preview_show(42, 0, path.as_ref(), title.as_ref(), on_reply));
+        loom_file_preview_show(42, 0, path.as_ref(), title.as_ref(), on_reply);
         assert_eq!(reply_rx.recv_timeout(Duration::from_secs(10)), Ok((42, true)));
         assert_eq!(vis_rx.recv_timeout(Duration::from_secs(5)), Ok(true));
         assert_eq!(REPLY_ID.load(Ordering::SeqCst), 42);
@@ -202,6 +205,7 @@ mod tests {
         loom_file_preview_hide();
         assert_eq!(vis_rx.recv_timeout(Duration::from_secs(5)), Ok(false));
         assert!(!LAST_VISIBLE.load(Ordering::SeqCst));
+        assert_eq!(VISIBILITY_CALLS.load(Ordering::SeqCst), 2);
 
         loom_file_preview_stop();
         *lock(&REPLY_TX) = None;

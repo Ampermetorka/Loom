@@ -1,26 +1,20 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
+import HostInput
 import class LoomCore.LoomAlignedClock
 import PlatformServices
 import PlatformWindows
 import WinSDK
 
 final class HostShell: WindowsBrowserShell {
-    private struct Recycling {
-        let paths: [String]
-        let completion: (Result<[String: String], Error>) -> Void
-        var moved: [String] = []
-    }
-
     private static let lock = NSLock()
-    private static var lastID: UInt32 = 0
-    private static var recycling: [UInt32: Recycling] = [:]
+    private static let recycling = HostReplies<[String]?>()
     private static var program: String?
 
     func openURI(_ uri: String) -> Bool { loom_workspace_visit(uri, "") }
 
-    func openFile(_ path: String) -> Bool { !path.hasPrefix(#"\\"#) && loom_workspace_open(path) }
+    func openFile(_ path: String) -> Bool { loom_workspace_open(path) }
 
     func openBrowserItem(_ uri: String, progID: String) { _ = loom_workspace_visit(uri, progID) }
 
@@ -37,20 +31,13 @@ final class HostShell: WindowsBrowserShell {
     }
 
     func recycle(_ paths: [String], completion: @escaping (Result<[String: String], Error>) -> Void) {
-        let id = Self.lock.withLock { () -> UInt32 in
-            Self.lastID &+= 1
-            Self.recycling[Self.lastID] = Recycling(paths: paths, completion: completion)
-            return Self.lastID
+        let id = Self.recycling.add { moved in
+            guard let moved else { return completion(.failure(WindowsWorkspaceError.recycleFailed)) }
+            completion(.success(Dictionary(zip(paths, moved), uniquingKeysWith: { first, _ in first })))
         }
-        let started = loom_workspace_recycle(id, paths.joined(separator: "\n")) { HostShell.receive($0, $1, String(cString: $2)) }
-        if !started { Self.receive(id, 2, "") }
-    }
-
-    private static func receive(_ id: UInt32, _ kind: UInt32, _ path: String) {
-        if kind == 0 { return lock.withLock { recycling[id]?.moved.append(path) } }
-        guard let done = lock.withLock({ recycling.removeValue(forKey: id) }) else { return }
-        guard kind == 1 else { return done.completion(.failure(WindowsWorkspaceError.recycleFailed)) }
-        done.completion(.success(Dictionary(zip(done.paths, done.moved), uniquingKeysWith: { first, _ in first })))
+        loom_workspace_recycle(id, paths.joined(separator: "\n")) { id, kind, text in
+            HostShell.recycling.answer(id, kind == 1 ? String(cString: text).split(separator: "\n").map(String.init) : nil)
+        }
     }
 }
 

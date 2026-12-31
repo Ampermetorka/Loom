@@ -749,9 +749,20 @@ impl PreviewHost {
         dpi: u32,
         reply: impl FnOnce(bool) + Send + 'static,
     ) -> bool {
+        let command = Command::Show {
+            path,
+            title,
+            owner,
+            dpi,
+            reply: Box::new(reply),
+        };
+        Self::enqueue(&self.queue, command, || self.post())
+    }
+
+    fn enqueue(queue: &Mutex<VecDeque<Command>>, command: Command, post: impl FnOnce() -> bool) -> bool {
         let mut superseded = Vec::new();
-        {
-            let mut queue = lock_queue(&self.queue);
+        let posted = {
+            let mut queue = lock_queue(queue);
             let mut kept = VecDeque::with_capacity(queue.len() + 1);
             while let Some(item) = queue.pop_front() {
                 match item {
@@ -759,18 +770,21 @@ impl PreviewHost {
                     other => kept.push_back(other),
                 }
             }
-            kept.push_back(Command::Show {
-                path,
-                title,
-                owner,
-                dpi,
-                reply: Box::new(reply),
-            });
+            kept.push_back(command);
             *queue = kept;
-        }
+            let posted = post();
+            if !posted && matches!(queue.back(), Some(Command::Show { .. })) {
+                queue.pop_back();
+            }
+            posted
+        };
         for stale in superseded {
             stale(false);
         }
+        posted
+    }
+
+    fn post(&self) -> bool {
         unsafe {
             PostMessageW(
                 Some(HWND(self.hwnd as _)),
@@ -783,30 +797,7 @@ impl PreviewHost {
     }
 
     pub fn hide(&self) {
-        let mut superseded = Vec::new();
-        {
-            let mut queue = lock_queue(&self.queue);
-            let mut kept = VecDeque::with_capacity(queue.len() + 1);
-            while let Some(item) = queue.pop_front() {
-                match item {
-                    Command::Show { reply, .. } => superseded.push(reply),
-                    other => kept.push_back(other),
-                }
-            }
-            kept.push_back(Command::Hide);
-            *queue = kept;
-        }
-        for stale in superseded {
-            stale(false);
-        }
-        let _ = unsafe {
-            PostMessageW(
-                Some(HWND(self.hwnd as _)),
-                WM_PREVIEW_COMMAND,
-                WPARAM(0),
-                LPARAM(0),
-            )
-        };
+        Self::enqueue(&self.queue, Command::Hide, || self.post());
     }
 
     #[cfg(test)]
@@ -1047,6 +1038,49 @@ mod tests {
         let start = Instant::now();
         assert!(start_previewer(slow.class, PATIENCE * 2).is_none());
         assert!(start.elapsed() < PATIENCE);
+    }
+
+    #[test]
+    fn a_failed_post_leaves_only_the_caller_to_reply() {
+        let queue = Mutex::new(VecDeque::from([Command::Hide]));
+        let (send, answers) = mpsc::channel();
+        let reply = send.clone();
+        let command = Command::Show {
+            path: String::new(),
+            title: String::new(),
+            owner: 0,
+            dpi: 96,
+            reply: Box::new(move |shown| reply.send(shown).unwrap()),
+        };
+        let mut locked = false;
+        if !PreviewHost::enqueue(&queue, command, || {
+            locked = queue.try_lock().is_err();
+            false
+        }) {
+            send.send(false).unwrap();
+        }
+        PreviewHost::enqueue(&queue, Command::Hide, || true);
+        assert_eq!(answers.try_iter().collect::<Vec<_>>(), [false]);
+        assert!(locked);
+        assert_eq!(lock_queue(&queue).len(), 2);
+    }
+
+    #[test]
+    fn a_hide_that_could_not_be_posted_waits_for_the_message_of_the_show_before_it() {
+        let queue = Mutex::new(VecDeque::new());
+        let (send, answers) = mpsc::channel();
+        let command = Command::Show {
+            path: String::new(),
+            title: String::new(),
+            owner: 0,
+            dpi: 96,
+            reply: Box::new(move |shown| send.send(shown).unwrap()),
+        };
+        assert!(PreviewHost::enqueue(&queue, command, || true));
+        assert!(!PreviewHost::enqueue(&queue, Command::Hide, || false));
+        assert_eq!(answers.try_iter().collect::<Vec<_>>(), [false]);
+        let queue = lock_queue(&queue);
+        assert!(queue.len() == 1 && matches!(queue[0], Command::Hide));
     }
 
     #[test]

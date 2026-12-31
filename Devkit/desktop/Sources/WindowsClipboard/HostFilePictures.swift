@@ -41,10 +41,9 @@ final class HostFileThumbnails: WindowsThumbnailShell {
 
     func thumbnail(_ request: WindowsThumbnailRequest, reply: @escaping (PlatformImage?) -> Void) -> PlatformObservation {
         let id = Self.replies.add(reply)
-        let started = loom_thumbnail_start(id, request.path, request.pixels, request.flags) { id, picture in
+        loom_thumbnail_start(id, request.path, request.pixels, request.flags) { id, picture in
             HostFileThumbnails.replies.remove(id)?(image(picture))
         }
-        if !started { Self.replies.answer(id, nil) }
         return PlatformBlockObservation {
             if Self.replies.remove(id) != nil { loom_thumbnail_cancel(id) }
         }

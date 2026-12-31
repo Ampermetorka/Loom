@@ -107,14 +107,16 @@ fn tell(text: Option<String>, found: extern "C" fn(char_p::Raw)) {
     }
 }
 
-#[ffi_export]
-pub fn loom_process_start(process: u32) -> i64 {
-    open(process).and_then(|process| start(&process)).unwrap_or(-1)
+fn running(process: u32) -> Option<(i64, Option<String>)> {
+    let process = open(process)?;
+    Some((start(&process)?, name(&process)))
 }
 
 #[ffi_export]
-pub fn loom_process_name(process: u32, found: extern "C" fn(char_p::Raw)) {
-    tell(open(process).and_then(|process| name(&process)), found);
+pub fn loom_process_start(process: u32, found: extern "C" fn(char_p::Raw)) -> i64 {
+    let Some((started, name)) = running(process) else { return -1 };
+    tell(name, found);
+    started
 }
 
 #[ffi_export]
@@ -165,10 +167,17 @@ pub fn loom_process_foreground() -> LoomProcessWindow {
     HWND::GetForegroundWindow().map(|window| describe(&window)).unwrap_or_default()
 }
 
+fn display_name(frame: Option<String>, fallback: u32) -> Option<String> {
+    frame.filter(|title| !title.is_empty()).or_else(|| {
+        if fallback == 0 { None } else { running(fallback)?.1 }
+    })
+}
+
 #[ffi_export]
-pub fn loom_process_frame_title(window: u64, found: extern "C" fn(char_p::Raw)) {
+pub fn loom_process_frame_title(window: u64, fallback: u32, found: extern "C" fn(char_p::Raw)) {
     let framed = find(window).filter(|window| window.GetClassName().is_ok_and(|class| class == FRAME));
-    tell(framed.map(|window| loom_win32_shell::window_title(handle(&window))), found);
+    let frame = framed.map(|window| loom_win32_shell::window_title(handle(&window)));
+    tell(display_name(frame, fallback), found);
 }
 
 #[ffi_export]
@@ -203,10 +212,27 @@ mod tests {
 
     #[test]
     fn only_a_running_process_has_a_start() {
-        let own = loom_process_start(process::id());
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NAMES: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn named(_: char_p::Raw) {
+            NAMES.fetch_add(1, Ordering::Relaxed);
+        }
+        let own = loom_process_start(process::id(), named);
         assert!(own > 0);
-        assert_eq!(own, loom_process_start(process::id()));
-        assert_eq!((loom_process_start(0), loom_process_start(u32::MAX)), (-1, -1));
+        assert_eq!(own, loom_process_start(process::id(), named));
+        assert_eq!((loom_process_start(0, named), loom_process_start(u32::MAX, named)), (-1, -1));
+        assert_eq!(NAMES.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn only_window_details_fall_back_to_the_running_program() {
+        let own = process::id();
+        let name = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
+        assert_eq!(display_name(Some("frame".into()), own).as_deref(), Some("frame"));
+        assert_eq!(display_name(Some(String::new()), own), Some(name.clone()));
+        assert_eq!(display_name(None, own), Some(name));
+        assert_eq!(display_name(None, 0), None);
+        assert_eq!(display_name(None, u32::MAX), None);
     }
 
     #[test]

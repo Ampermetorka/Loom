@@ -8,45 +8,35 @@ import PlatformWindows
 final class HostFilePreviews: WindowsFilePreviewBus {
     #if os(Windows)
     private static let replies = HostReplies<Bool>()
-    private static let nativeObservers = HostEventObservers<Bool>(
-        start: { _ = loom_file_preview_observe { isVisible in HostFilePreviews.visibilityChanged(isVisible) } },
+    private static let nativeObservers: HostEventObservers<Bool> = HostEventObservers(
+        start: {
+            _ = loom_file_preview_observe { visible in
+                WindowsPlatform.onMain { HostFilePreviews.nativeObservers.notify(visible) }
+            }
+        },
         stop: { loom_file_preview_stop() }
     )
-
-    static func visibilityChanged(_ isVisible: Bool) {
-        WindowsPlatform.onMain { nativeObservers.notify(isVisible) }
-    }
     #endif
 
     private let showHandler: (UInt64, String, String, @escaping (Bool) -> Void) -> Void
     private let hideHandler: () -> Void
-    private let observeHandler: (@escaping (Bool) -> Void) -> PlatformObservation
+    private let observers: HostEventObservers<Bool>
     private let window: () -> UInt64
 
-    convenience init(window: @escaping () -> UInt64 = { 0 }) {
+    init(window: @escaping () -> UInt64 = { 0 }) {
+        self.window = window
         #if os(Windows)
-        self.init(
-            show: { owner, path, title, reply in
-                let id = Self.replies.add(reply)
-                let started = loom_file_preview_show(id, owner, path, title) { id, shown in
-                    WindowsPlatform.onMain { HostFilePreviews.replies.answer(id, shown) }
-                }
-                if !started {
-                    WindowsPlatform.onMain { HostFilePreviews.replies.answer(id, false) }
-                }
-            },
-            hide: { loom_file_preview_hide() },
-            observe: { handler in Self.nativeObservers.add(handler) },
-            window: window
-        )
+        observers = Self.nativeObservers
+        showHandler = { owner, path, title, reply in
+            loom_file_preview_show(Self.replies.add(reply), owner, path, title) { id, shown in
+                WindowsPlatform.onMain { HostFilePreviews.replies.answer(id, shown) }
+            }
+        }
+        hideHandler = { loom_file_preview_hide() }
         #else
-        self.init(
-            show: { _, _, _, reply in reply(false) },
-            hide: {},
-            start: { _ in },
-            stop: {},
-            window: window
-        )
+        observers = HostEventObservers()
+        showHandler = { _, _, _, reply in reply(false) }
+        hideHandler = {}
         #endif
     }
 
@@ -62,19 +52,7 @@ final class HostFilePreviews: WindowsFilePreviewBus {
         notify = { [weak observers] isVisible in observers?.notify(isVisible) }
         showHandler = show
         hideHandler = hide
-        observeHandler = { observers.add($0) }
-        self.window = window
-    }
-
-    private init(
-        show: @escaping (UInt64, String, String, @escaping (Bool) -> Void) -> Void,
-        hide: @escaping () -> Void,
-        observe: @escaping (@escaping (Bool) -> Void) -> PlatformObservation,
-        window: @escaping () -> UInt64
-    ) {
-        showHandler = show
-        hideHandler = hide
-        observeHandler = observe
+        self.observers = observers
         self.window = window
     }
 
@@ -87,7 +65,7 @@ final class HostFilePreviews: WindowsFilePreviewBus {
     }
 
     func observePreviewer(_ isVisible: @escaping (Bool) -> Void) -> PlatformObservation {
-        observeHandler(isVisible)
+        observers.add(isVisible)
     }
 }
 #endif

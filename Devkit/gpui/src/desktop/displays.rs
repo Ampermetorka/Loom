@@ -17,7 +17,7 @@ thread_local! {
 
 #[derive_ReprC]
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoomDisplay {
     left: i32,
     top: i32,
@@ -156,11 +156,29 @@ pub fn loom_displays_place(left: i32, top: i32, scale: f32, frame: LoomWindowPla
     }
 }
 
+fn listed(monitors: Vec<(String, LoomDisplay)>, device_order: bool) -> Vec<Option<(String, LoomDisplay)>> {
+    if !device_order {
+        return monitors.into_iter().map(Some).collect();
+    }
+    let mut devices = Vec::new();
+    for (path, display) in monitors {
+        if let Ok(index) = usize::try_from(display.device) {
+            devices.resize_with(devices.len().max(index + 1), || None);
+            devices[index] = Some((path, display));
+        }
+    }
+    devices
+}
+
 #[ffi_export]
-pub fn loom_displays_list(display: extern "C" fn(char_p::Raw, LoomDisplay)) {
-    for (path, value) in displays() {
+pub fn loom_displays_list(device_order: bool, display: extern "C" fn(Option<char_p::Raw>, LoomDisplay)) {
+    for entry in listed(displays(), device_order) {
+        let Some((path, value)) = entry else {
+            display(None, LoomDisplay::default());
+            continue;
+        };
         if let Ok(path) = char_p::Box::try_from(path) {
-            display(path.as_ref().into(), value);
+            display(Some(path.as_ref().into()), value);
         }
     }
 }
@@ -228,6 +246,33 @@ mod tests {
             sender.send(path("no such display")).unwrap();
         });
         assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).as_deref(), Ok("no such display"));
+    }
+
+    #[test]
+    fn display_devices_keep_gaps_and_the_last_monitor_at_each_number() {
+        let monitor = |name: &str, device| (name.to_owned(), LoomDisplay { device, ..Default::default() });
+        let unnumbered = monitor("WinDisc", -1);
+        assert!(listed(vec![unnumbered.clone()], true).is_empty());
+        let monitors = vec![monitor("old", 2), unnumbered, monitor("first", 0), monitor("last", 2)];
+        assert_eq!(listed(monitors.clone(), false).into_iter().flatten().collect::<Vec<_>>(), monitors);
+        let devices = listed(monitors, true);
+        assert_eq!(devices, [Some(monitor("first", 0)), None, Some(monitor("last", 2))]);
+    }
+
+    #[test]
+    fn every_monitor_has_the_number_of_its_display_device() {
+        let monitors = displays();
+        let count = monitors.iter().filter(|(path, _)| path != "WinDisc").count();
+        let devices = listed(monitors, true);
+        assert_eq!(devices.iter().flatten().count(), count);
+        for (index, entry) in devices.into_iter().enumerate() {
+            let Some((path, _)) = entry else { continue };
+            let device = EnumDisplayDevices(None, None).nth(index).unwrap().unwrap();
+            assert!(device.StateFlags.has(co::DISPLAY_DEVICE::ATTACHED_TO_DESKTOP));
+            let name = device.DeviceName();
+            let mut attached = EnumDisplayDevices(Some(&name), Some(co::EDD::GET_DEVICE_INTERFACE_NAME)).map_while(Result::ok);
+            assert!(path == name || attached.any(|monitor| monitor.DeviceID() == path));
+        }
     }
 
     #[test]

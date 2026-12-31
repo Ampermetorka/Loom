@@ -20,12 +20,6 @@ struct SharedContent {
             }
         }
     }
-
-    var title: String {
-        let lines = text.flatMap { $0.split(whereSeparator: \.isNewline) }
-        let name = files.first?.split(separator: "\\").last ?? lines.first { !$0.allSatisfy(\.isWhitespace) }
-        return name.map(String.init) ?? link
-    }
 }
 
 final class HostShare: DesktopShareTransport {
@@ -34,9 +28,9 @@ final class HostShare: DesktopShareTransport {
     func showShareUI(_ request: DesktopShareRequest, for window: AnyObject, completion: @escaping (Bool) -> Void) {
         let content = SharedContent(request.items)
         let id = Self.replies.add(completion)
-        let shown = !content.title.isEmpty && loom_share_show(id, (window as? WindowsParentWindow)?.windowHandle ?? 0, content.title,
-                                                              content.text.joined(separator: "\n"), content.link,
-                                                              content.files.joined(separator: "\n")) { id, shared in
+        let windowHandle = (window as? WindowsParentWindow)?.windowHandle ?? 0
+        let shown = loom_share_show(id, windowHandle, content.text.joined(separator: "\n"), content.link,
+                                    content.files.joined(separator: "\n")) { id, shared in
             WindowsPlatform.onMain { HostShare.replies.answer(id, shared) }
         }
         if !shown { Self.replies.answer(id, false) }

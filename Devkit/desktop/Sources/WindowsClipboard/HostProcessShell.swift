@@ -10,8 +10,11 @@ final class HostProcessShell: WindowsProcessShell {
     var currentProcessIdentifier: Int32 { ProcessInfo.processInfo.processIdentifier }
 
     func process(_ processIdentifier: Int32) -> WindowsProcessRecord? {
-        guard let id = UInt32(exactly: processIdentifier), let start = UInt64(exactly: loom_process_start(id)) else { return nil }
-        return WindowsProcessRecord(startTime: start, displayName: Self.read { loom_process_name(id) { HostProcessShell.text = String(cString: $0) } },
+        guard let id = UInt32(exactly: processIdentifier) else { return nil }
+        var started: Int64 = -1
+        let name = Self.read { started = loom_process_start(id) { HostProcessShell.text = String(cString: $0) } }
+        guard let start = UInt64(exactly: started) else { return nil }
+        return WindowsProcessRecord(startTime: start, displayName: name,
                                     appUserModelID: Self.read { loom_process_app(id) { HostProcessShell.text = String(cString: $0) } })
     }
 
@@ -33,9 +36,9 @@ final class HostProcessShell: WindowsProcessShell {
                                    isLastActive: window.last_active)
     }
 
-    private func record(_ window: LoomProcessWindow) -> WindowsWindowRecord? {
+    private func record(_ window: LoomProcessWindow, fallbackProcess: UInt32 = 0) -> WindowsWindowRecord? {
         guard var record = described(window) else { return nil }
-        record.displayName = Self.read { loom_process_frame_title(window.handle) { HostProcessShell.text = String(cString: $0) } }
+        record.displayName = Self.read { loom_process_frame_title(window.handle, fallbackProcess) { HostProcessShell.text = String(cString: $0) } }
         record.appUserModelID = Self.read { loom_process_window_app(window.handle) { HostProcessShell.text = String(cString: $0) } }
         return record
     }
@@ -70,8 +73,7 @@ final class HostProcessShell: WindowsProcessShell {
 extension HostProcessShell: WindowsWindowSource {
     func window(_ handle: UInt) -> WindowsWindowDetails? {
         let window = loom_process_find_window(UInt64(handle))
-        guard var found = record(window) else { return nil }
-        found.displayName = found.displayName ?? process(found.processIdentifier)?.displayName
+        guard let found = record(window, fallbackProcess: window.process) else { return nil }
         return WindowsWindowDetails(window: found, title: title(of: handle), visibleBounds: Self.bounds(window), isTopmost: window.topmost)
     }
 }

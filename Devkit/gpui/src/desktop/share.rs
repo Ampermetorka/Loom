@@ -1,4 +1,5 @@
 use super::workspace::lines;
+use icu_segmenter::GraphemeClusterSegmenter;
 use safer_ffi::prelude::*;
 use std::{
     cell::RefCell,
@@ -24,6 +25,25 @@ struct Content {
     text: String,
     link: String,
     files: Vec<String>,
+}
+
+impl Content {
+    fn new(text: &str, link: &str, files: &str) -> Option<Self> {
+        let files = lines(files);
+        let title = files.first().and_then(|path| path.rsplit('\\').find(|part| !part.is_empty()))
+            .or_else(|| {
+                text.split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']).find(|line| {
+                    GraphemeClusterSegmenter::new().segment_str(line)
+                        .filter_map(|start| line[start..].chars().next())
+                        .any(|first| !first.is_whitespace())
+                })
+            })
+            .unwrap_or(link);
+        if title.is_empty() {
+            return None;
+        }
+        Some(Self { title: title.to_owned(), text: text.to_owned(), link: link.to_owned(), files })
+    }
 }
 
 struct Share {
@@ -101,14 +121,13 @@ fn offer(window: u64, content: Content, id: u32, reply: Reply) -> Result<()> {
 pub fn loom_share_show(
     id: u32,
     window: u64,
-    title: char_p::Ref<'_>,
     text: char_p::Ref<'_>,
     link: char_p::Ref<'_>,
     files: char_p::Ref<'_>,
     reply: extern "C" fn(u32, bool),
 ) -> bool {
+    let Some(content) = Content::new(text.to_str(), link.to_str(), files.to_str()) else { return false };
     let front = HWND::GetForegroundWindow().map_or(0, |front| front.ptr() as u64);
-    let content = Content { title: title.to_string(), text: text.to_string(), link: link.to_string(), files: lines(files.to_str()) };
     (window == 0 || window == front) && loom_win32_shell::show_share(front).and_then(|()| offer(front, content, id, reply)).is_ok()
 }
 
@@ -124,6 +143,18 @@ mod tests {
 
     fn content(link: &str, files: &[&str]) -> Content {
         Content { title: "Title".into(), text: "Text 👋".into(), link: link.into(), files: files.iter().map(|path| path.to_string()).collect() }
+    }
+
+    #[test]
+    fn share_titles_prefer_a_filename_then_a_nonblank_line_then_the_link() {
+        let link = "https://telegram.org/blog";
+        let text = "\n \nFirst\r\nsecond\nmailto:a@example.org\nhttps://telegram.org/blog";
+        assert_eq!(Content::new(text, link, "").unwrap().title, "First");
+        assert_eq!(Content::new(" \u{200D}\nReport", "", "").unwrap().title, "Report");
+        assert_eq!(Content::new("", link, "").unwrap().title, link);
+        assert_eq!(Content::new("caption", link, "C:\\folder\\a #1.txt\nC:\\b.txt").unwrap().title, "a #1.txt");
+        assert_eq!(Content::new("\u{a0}\u{2028}  One 👋 \u{85}two", "", "").unwrap().title, "  One 👋 ");
+        assert!(Content::new(" \n", "", "").is_none());
     }
 
     #[test]

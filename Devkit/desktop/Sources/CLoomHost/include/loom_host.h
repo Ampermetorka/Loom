@@ -746,10 +746,10 @@ bool loom_workspace_reveal(const char *_Nonnull folder, const char *_Nonnull pat
 bool loom_workspace_open(const char *_Nonnull path);
 bool loom_workspace_visit(const char *_Nonnull link, const char *_Nonnull program);
 void loom_workspace_program(const char *_Nonnull scheme, void (*_Nonnull found)(const char *_Nonnull program));
-bool loom_workspace_recycle(uint32_t id, const char *_Nonnull paths, void (*_Nonnull event)(uint32_t id, uint32_t kind, const char *_Nonnull text));
+void loom_workspace_recycle(uint32_t id, const char *_Nonnull paths, void (*_Nonnull event)(uint32_t id, uint32_t kind, const char *_Nonnull text));
 LoomFileState loom_file_state(const char *_Nonnull path);
 LoomShellPicture loom_file_icon_picture(int32_t index, uint32_t side);
-bool loom_thumbnail_start(uint32_t id, const char *_Nonnull path, int32_t side, int32_t flags, void (*_Nonnull reply)(uint32_t id, LoomShellPicture picture));
+void loom_thumbnail_start(uint32_t id, const char *_Nonnull path, int32_t side, int32_t flags, void (*_Nonnull reply)(uint32_t id, LoomShellPicture picture));
 void loom_thumbnail_cancel(uint32_t id);
 bool loom_shell_picture_read(LoomClipboardBuffer bytes);
 static inline bool loom_copy_picture(uint8_t *_Nonnull data, size_t length) {
@@ -763,12 +763,12 @@ void loom_keyboard_layouts(void (*_Nonnull found)(uint64_t handle, const char *_
 void loom_displays_reset(void);
 void loom_displays_place(int32_t left, int32_t top, float scale, LoomWindowPlace frame, LoomWindowPlace work);
 void loom_displays_observe(void (*_Nonnull changed)(void));
-void loom_displays_list(void (*_Nonnull display)(const char *_Nonnull path, LoomDisplay display));
+void loom_displays_list(bool device_order, void (*_Nonnull display)(const char *_Nullable path, LoomDisplay display));
 bool loom_dialog_show(uint32_t id, bool save, uint64_t owner, uint32_t options, const char *_Nonnull title, const char *_Nonnull button,
                       const char *_Nonnull folder, const char *_Nonnull name, const char *_Nonnull extension, const char *_Nonnull filters,
                       void (*_Nonnull event)(uint32_t id, uint32_t kind, const char *_Nonnull text));
 void loom_dialog_cancel(uint32_t id);
-bool loom_share_show(uint32_t id, uint64_t window, const char *_Nonnull title, const char *_Nonnull text, const char *_Nonnull link, const char *_Nonnull files,
+bool loom_share_show(uint32_t id, uint64_t window, const char *_Nonnull text, const char *_Nonnull link, const char *_Nonnull files,
                      void (*_Nonnull reply)(uint32_t id, bool shared));
 void loom_transport_observe(void (*_Nonnull event)(uint32_t kind, int64_t value));
 bool loom_transport_show(LoomTransport state, uint32_t changes, const char *_Nonnull title, const char *_Nonnull artist, LoomClipboardBytes artwork);
@@ -788,8 +788,7 @@ void loom_capability_request(uint32_t id, const char *_Nonnull name, void (*_Non
 void loom_location_access(uint32_t id, void (*_Nonnull reply)(uint32_t id, int32_t status));
 void loom_location_find(uint32_t id, uint32_t meters, int64_t age, int64_t timeout, void (*_Nonnull reply)(uint32_t id, LoomPlace place));
 void loom_location_cancel(uint32_t id);
-int64_t loom_process_start(uint32_t process);
-void loom_process_name(uint32_t process, void (*_Nonnull found)(const char *_Nonnull name));
+int64_t loom_process_start(uint32_t process, void (*_Nonnull found)(const char *_Nonnull name));
 void loom_process_app(uint32_t process, void (*_Nonnull found)(const char *_Nonnull app));
 uint32_t loom_process_windows(uint32_t process);
 uint32_t loom_process_visible_windows(void);
@@ -797,7 +796,7 @@ LoomProcessWindow loom_process_window(uint32_t index);
 void loom_process_window_class(uint32_t index, void (*_Nonnull found)(const char *_Nonnull name));
 LoomProcessWindow loom_process_find_window(uint64_t window);
 LoomProcessWindow loom_process_foreground(void);
-void loom_process_frame_title(uint64_t window, void (*_Nonnull found)(const char *_Nonnull title));
+void loom_process_frame_title(uint64_t window, uint32_t fallbackProcess, void (*_Nonnull found)(const char *_Nonnull title));
 void loom_process_window_title(uint64_t window, void (*_Nonnull found)(const char *_Nonnull title));
 void loom_process_window_app(uint64_t window, void (*_Nonnull found)(const char *_Nonnull app));
 bool loom_process_restore(uint64_t window);
@@ -810,7 +809,7 @@ void loom_appearance_observe(void (*_Nonnull changed)(void));
 void loom_time_zone(void (*_Nonnull found)(const char *_Nonnull name));
 bool loom_file_preview_observe(void (*_Nonnull changed)(bool visible));
 void loom_file_preview_stop(void);
-bool loom_file_preview_show(uint32_t id, uint64_t owner, const char *_Nonnull path, const char *_Nonnull title,
+void loom_file_preview_show(uint32_t id, uint64_t owner, const char *_Nonnull path, const char *_Nonnull title,
                             void (*_Nonnull reply)(uint32_t id, bool shown));
 void loom_file_preview_hide(void);
 void loom_sound_beep(void);
