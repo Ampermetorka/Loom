@@ -9,7 +9,7 @@ extension Screen {
             known.element?.textLayout = nil
             (known.element?.renderObject as? Look)?.forgetText()
         }
-        runtime.root.invalidateSubtreeLayout()
+        runtime.invalidateAllLayout()
         requestHostFrame(260)
     }
 

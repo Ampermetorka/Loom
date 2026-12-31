@@ -42,6 +42,7 @@ package protocol LoomRustMeasurer: TextMeasurer {
 }
 
 package protocol LoomHostLinkMeasurer: TextMeasurer {
+    var secrets: [String: String] { get }
     func hostedControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
     func hostedLetters(_ element: Element, _ bytes: [Int]) -> [Value]
     func hostedParts(_ element: Element, in area: CGRect, actions: Bool) -> [Value]

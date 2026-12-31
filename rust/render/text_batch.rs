@@ -73,13 +73,14 @@ pub(in crate::desktop) fn prepare(
     base: Face<'_>,
     spans: &[Span<'_>],
     rows: &[RenderRow],
+    private: bool,
 ) -> u32 {
     super::STATE.with_borrow_mut(|s| {
         let Some(system) = s.system.clone() else {
             return 0;
         };
         let mut known_miss = None;
-        if !source.contains('\0') {
+        if !private && !source.contains('\0') {
             let key = raw_text_key(source, spans, base);
             let newest = s
                 .texts
@@ -216,7 +217,12 @@ pub(in crate::desktop) fn prepare(
                 cut,
             });
         }
-        super::finish_block(s, system, base_style, known_miss)
+        if private {
+            s.base = Some(base_style);
+            super::finish_private(s)
+        } else {
+            super::finish_block(s, system, base_style, known_miss)
+        }
     })
 }
 
@@ -402,7 +408,7 @@ pub(in crate::desktop) fn shape_joined(source: &str, spans: &[Span<'_>]) -> std:
             super::Span { range, style }
         })
         .collect();
-    let count = super::system().filter(|_| source.len() <= super::MAX_TEXT).map_or(0, |system| super::shape_spans(&system, source, &built));
+    let count = super::system().filter(|_| source.len() <= super::MAX_TEXT).map_or(0, |system| super::shape_spans(&system, source, &built, false));
     let shaped = super::STATE.with_borrow_mut(|s| {
         let shaped: std::rc::Rc<[super::LoomTextCluster]> =
             std::rc::Rc::from(&s.clusters[..count as usize]);

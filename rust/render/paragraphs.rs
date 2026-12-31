@@ -294,7 +294,11 @@ impl Paragraphs {
             return Err(Error::Limit);
         }
         Ok(Self::split(source, |line| {
-            self.lookup(line, face, kern, remember, || text::batch::shape(line, face, kern))
+            if remember {
+                self.lookup(line, face, kern, true, || text::batch::shape(line, face, kern))
+            } else {
+                text::batch::owned_clusters(line, face, kern, true)
+            }
         }))
     }
 

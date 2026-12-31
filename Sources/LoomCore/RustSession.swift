@@ -1451,6 +1451,13 @@ public final class LoomRustSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 29:
+            guard let page = session?.handle?.id, let host = session?.text as? LoomHostLinkMeasurer, !host.secrets.isEmpty, let name = reader.text(), reader.isAtEnd else { return }
+            let text = host.secrets[name]
+            var value = Array((text ?? "").utf8)
+            value.append(text == nil ? 0 : 1)
+            for shift in stride(from: 0, to: 64, by: 8) { value.append(UInt8(truncatingIfNeeded: page &>> shift)) }
+            answer = value
         case 23:
             guard let session, let runtime, let measurer = session.text, !(measurer is LoomRustMeasurer),
                   let index = reader.count(), let node = reader.count(), let row = reader.count(), let operation = reader.byte(),

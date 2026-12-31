@@ -230,7 +230,7 @@ final class RowReplayTests: ScreenTestCase {
             case 0:
                 var rows = screen.runtime.pageSession?.handle?.observe([.string("mountedRowCount")])
                 XCTAssertEqual(rows?.count(), 20)
-                screen.runtime.root.forEachDescendant { if $0.kind == .text { texts.append(screen.painter.look($0).text($0, screen.type, width: $0.frame.width).block.id) } }
+                texts = screen.privateBlocks
                 screen.scroll(CGPoint(x: 60, y: 60), dx: 0, dy: -200, precise: true)
             case 2: screen.setSecretText(nil, for: "code")
             case 5: kept = texts.filter { loom_text_ascent($0) > 0 }

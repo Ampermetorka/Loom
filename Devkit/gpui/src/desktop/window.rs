@@ -4296,13 +4296,12 @@ pub(crate) mod tests {
         }).unwrap();
         let rows = text_instances(page);
         assert_eq!(rows.len(), 3);
-        loom_text_private_begin(page, 0.);
         let blocks: Vec<_> = rows.iter().zip([c"abandon", c"ability", c"able"]).map(|(&row, word)| {
             let block = private_line(word);
-            loom_text_private_bind(page, row, block, word.into());
+            place(page, row, block, word.to_str().unwrap().to_owned());
             block
         }).collect();
-        loom_text_private_end_frame(page, false);
+        loom_text_private_end_frame(page, 0., false, false);
         let drawn: Vec<_> = (0..4).map(|at| loom_text_private_block(page, at)).collect();
         loom_text_private_forget(page);
         assert!(blocks.iter().all(|&block| block != 0));
@@ -4337,9 +4336,8 @@ pub(crate) mod tests {
             let counter = text_instances(page)[0];
             let bind = |time, text: &'static std::ffi::CStr| {
                 let block = private_line(text);
-                loom_text_private_begin(page, time);
-                loom_text_private_bind(page, counter, block, text.into());
-                assert_eq!(loom_text_private_end_frame(page, false), time >= 1.);
+                place(page, counter, block, text.to_str().unwrap().to_owned());
+                assert_eq!(loom_text_private_end_frame(page, time, false, false), time >= 1.);
                 block
             };
             let first = bind(0., c"1234");

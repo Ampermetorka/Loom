@@ -1,5 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
+import CLoomHost
 import LoomCore
 import XCTest
 
@@ -29,7 +30,7 @@ final class SecretFlightTests: DesktopTextTestCase {
             }
             owner.setSecretText("a1234", for: "code")
             stageFrames(size, step: 0.1)
-            XCTAssertFalse(owner.privateBlocks.isEmpty, mode)
+            let held = try XCTUnwrap(owner.privateBlocks.first, mode)
             if mode == "slide" {
                 screen.show(["on": .bool(false)])
                 stageFrames(size, step: 1)
@@ -37,7 +38,8 @@ final class SecretFlightTests: DesktopTextTestCase {
             if mode == "slide" || flying {
                 stageFrames(size, step: 0.99)
                 XCTAssertTrue(flying ? screen.isFlightLanding("back") : screen.hostedPage?.hasLeavingViews == true)
-                XCTAssertFalse(flying ? owner.privateBlocks.isEmpty : owner.type.departingSecrets.isEmpty)
+                XCTAssertGreaterThan(loom_text_ascent(held), 0, mode)
+                if flying { XCTAssertFalse(owner.privateBlocks.isEmpty) }
             }
             XCTAssertFalse(screen.canCapture(screen.runtime.root), mode)
             owner.setSecretText(nil, for: "code")

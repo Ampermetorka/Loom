@@ -174,7 +174,7 @@ public final class TextBlock {
     var speech: (text: String, turned: Bool, runs: LoomFieldTextRuns)?
     private(set) var strikes: [(line: Int, rect: CGRect, ink: Ink)] = []
     var stamp = 0 { didSet { layout.stamp = stamp } }
-    private var secretPieces: [Range<Int>: (piece: LoomTextPiece, stamp: Int)] = [:]
+
 
     var lines: Int { bounds.count }
     public var size: CGSize { layout.size }
@@ -260,21 +260,6 @@ public final class TextBlock {
 
     deinit {
         loom_text_free(id)
-        for entry in secretPieces.values { loom_text_free(entry.piece.id) }
-    }
-
-    fileprivate func secretPiece(_ range: Range<Int>, at frame: Int, _ make: () -> LoomTextPiece) -> LoomTextPiece {
-        if let known = secretPieces[range]?.piece {
-            secretPieces[range]?.stamp = frame
-            return known
-        }
-        for (range, entry) in secretPieces where entry.stamp + 2 < frame {
-            loom_text_free(entry.piece.id)
-            secretPieces[range] = nil
-        }
-        let made = make()
-        if made.id != 0 { secretPieces[range] = (made, frame) }
-        return made
     }
 
     func x(_ line: Int, _ byte: Int) -> Double { Double(loom_text_x(id, UInt32(line), UInt32(byte))) }
@@ -492,22 +477,17 @@ public final class Typesetter: LoomHostLinkMeasurer {
     var grown: [(field: Element, untouched: Bool, end: CGFloat)] = []
     private(set) var blocks: [Key: TextBlock] = [:]
     var recorded: [TextBlock]?
-    private struct PieceKey: Hashable {
-        let id: UInt32, from: Int, to: Int
-    }
-    private var pieces: [PieceKey: (piece: LoomTextPiece, stamp: Int)] = [:]
     private(set) var layouts: [Key: TextLayout] = [:]
     private(set) var splits: [Int: [Split]] = [:]
     private var olderSplits: [Int: [Split]] = [:]
     private var starts: [Int: Split] = [:], olderStarts: [Int: Split] = [:]
     private var splitLength = 0
     static let splitCapacity = 1 << 15
-    private(set) var secrets: [String: String] = [:]
+    package private(set) var secrets: [String: String] = [:]
     struct SecretText {
         weak var element: Element?
         let name: String
     }
-    var departingSecrets: [TextBlock] = []
     var privatePage: UInt64 = 0 { willSet { if privatePage != 0 && privatePage != newValue { loom_text_private_forget(privatePage) } } }
     private(set) var secretTexts: [ObjectIdentifier: SecretText] = [:]
     private var frame = 0
@@ -521,7 +501,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     deinit {
         if privatePage != 0 { loom_text_private_forget(privatePage) }
-        for entry in pieces.values { loom_text_free(entry.piece.id) }
     }
 
     func sweep() {
@@ -529,13 +508,8 @@ public final class Typesetter: LoomHostLinkMeasurer {
         if surfaceSession != session {
             surfaceSession = session
             blocks.removeAll()
-            pieces.removeAll()
             generation += 1
             surface += 1
-        }
-        for (key, entry) in pieces where entry.stamp + 2 < frame {
-            loom_text_free(entry.piece.id)
-            pieces[key] = nil
         }
         for (key, (element, names)) in waiting where !names.allSatisfy(images.loading) {
             element?.invalidateLayout()
@@ -570,7 +544,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     func setSecret(_ text: String?, for name: String) -> Bool {
         guard secrets[name] != text else { return false }
-        departingSecrets.removeAll()
         if text == nil { privatePage = 0 }
         (secrets[name], generation) = (text, generation + 1)
         return true
@@ -622,57 +595,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
     func keep(_ block: TextBlock) {
         block.stamp = frame
         recorded?.append(block)
-    }
-
-    func piece(_ value: Value, of placed: Placed) -> LoomTextPiece? {
-        guard case let .list(bounds) = value, bounds.count == 2,
-              let from = bounds[0].asInt, let to = bounds[1].asInt,
-              (-1_048_576...1_048_576).contains(from), (-1_048_576...1_048_576).contains(to), placed.content.splits else { return nil }
-        guard from < to else { return LoomTextPiece(id: 0, count: 0) }
-        return piece(of: placed.block, from: from, to: to, token: from <= -1 && to > -1) { Self.bytes(of: placed.text, from: from, to: to) }
-    }
-
-    func piece(_ bytes: Range<Int>, units: Range<Int>, of block: TextBlock) -> LoomTextPiece {
-        piece(of: block, from: units.lowerBound, to: units.upperBound, token: false) { UInt32(bytes.lowerBound)..<UInt32(bytes.upperBound) }
-    }
-
-    func piece(_ units: Range<Int>, of placed: Placed) -> LoomTextPiece {
-        piece(of: placed.block, from: units.lowerBound, to: units.upperBound, token: false) { Self.bytes(of: placed.text, from: units.lowerBound, to: units.upperBound) }
-    }
-
-    private func piece(of block: TextBlock, from: Int, to: Int, token: Bool, bytes: () -> Range<UInt32>) -> LoomTextPiece {
-        func make() -> LoomTextPiece {
-            let bytes = bytes()
-            return loom_text_piece(block.id, bytes.lowerBound, bytes.upperBound, token)
-        }
-        if block.secret { return block.secretPiece(from..<to, at: frame, make) }
-        let key = PieceKey(id: block.id, from: from, to: to)
-        if let known = pieces[key] {
-            pieces[key]?.stamp = frame
-            return known.piece
-        }
-        let piece = make()
-        if piece.id != 0 { pieces[key] = (piece, frame) }
-        return piece
-    }
-
-    static func bytes(of text: String, from: Int, to: Int) -> Range<UInt32> {
-        let utf8Count = text.utf8.count
-        if utf8Count == text.utf16.count {
-            let low = max(0, min(from, utf8Count))
-            let high = max(low, min(to, utf8Count))
-            return UInt32(clamping: low)..<UInt32(clamping: high)
-        }
-        let scalars = text.unicodeScalars
-        var cursor = scalars.startIndex, units = 0
-        func byte(_ bound: Int) -> UInt32 {
-            while units < bound, cursor < scalars.endIndex {
-                units += scalars[cursor].value > 0xffff ? 2 : 1
-                scalars.formIndex(after: &cursor)
-            }
-            return UInt32(clamping: text.utf8.distance(from: text.startIndex, to: cursor))
-        }
-        return byte(from)..<byte(to)
     }
 
     func line(_ text: String, _ face: Face, _ ink: Ink, width: Double = .infinity) -> TextBlock {

@@ -163,11 +163,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func bindPrivateText(_ time: Double) {
         guard !type.secrets.isEmpty, let page = runtime.handle?.id else { return }
         (type.privatePage, painter.time) = (page, time)
-        loom_text_private_begin(page, time)
-        for (id, _, e) in type.secretTexts.values.compactMap(\.element).flatMap({ hostedPage?.handles([$0]) ?? [] }) {
-            if let block = e.textLayout as? TextBlock, block.secret { loom_text_private_bind(page, UInt64(truncatingIfNeeded: id), block.id, type.secret(e.style)) }
-        }
-        if loom_text_private_end_frame(page, parent == nil) { redraw(49) }
+        if loom_text_private_end_frame(page, time, parent == nil, hostedPage?.hasLeavingViews == true) { redraw(49) }
     }
 
     func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double, forPicture: Bool = false) -> DisplayPage? {
@@ -179,10 +175,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if document.uses(.physics, .game), !setPhysicsBudget() { return nil }
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
         guard let handle = hostedPage?.handle else { _ = decline("hosted page lost"); return nil }
-        if !type.secrets.isEmpty, document.uses(.transition) {
-            if hostedPage?.hasLeavingViews != true { type.departingSecrets.removeAll() }
-            else if type.departingSecrets.isEmpty { type.departingSecrets = type.secretTexts.values.compactMap { $0.element?.textLayout as? TextBlock } }
-        }
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         guard hostedPage?.framesCurrent == true || hostedPage?.wheelFrames == true || runtime.adoptFrames(runtime) else { _ = decline("host frames unavailable"); return nil }
@@ -197,6 +189,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if document.uses(.steps) {
             runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
         }
+        bindPrivateText(time)
         syncInputState()
         if let page = hostedPage { checkSpelling(page) }
         if document.uses(.physics) { painter.bodies = hostedPage }
@@ -939,8 +932,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             relayout()
             forgetOldSecrets()
         }
-        if !type.secrets.isEmpty && hostedPage == nil { _ = updateHostedPage(size, scale: scale, time: time) }
-        bindPrivateText(time)
+        if !type.secrets.isEmpty && !permitsRustDisplay {
+            if hostedPage == nil { _ = updateHostedPage(size, scale: scale, time: time) }
+            bindPrivateText(time)
+        }
         #endif
     }
 

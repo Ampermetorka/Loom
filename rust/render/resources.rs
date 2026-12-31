@@ -47,7 +47,7 @@ pub use blocks::TextBlocks;
 pub struct ShapedText {
     pub(super) truncated: bool,
     rows: usize,
-    handle: u32,
+    pub(super) handle: u32,
     owner: PhantomData<Rc<()>>,
 }
 
@@ -58,6 +58,10 @@ impl ShapedText {
         spans: &[Span<'_>],
         rows: &[Row],
     ) -> Result<Self, Error> {
+        Self::shape(source, base, spans, rows, false)
+    }
+
+    pub(super) fn shape(source: &str, base: Face<'_>, spans: &[Span<'_>], rows: &[Row], private: bool) -> Result<Self, Error> {
         if source.len() > 1 << 20
             || spans.len() > super::MAX_COMMANDS
             || rows.len() > super::MAX_COMMANDS
@@ -99,7 +103,7 @@ impl ShapedText {
             }
         }
 
-        let handle = text::batch::prepare(source, base, spans, rows);
+        let handle = text::batch::prepare(source, base, spans, rows, private);
         if handle == 0 {
             return Err(Error::Resource);
         }
@@ -179,7 +183,7 @@ impl Drop for TextPiece {
 
 impl Drop for ShapedText {
     fn drop(&mut self) {
-        text::batch::release(self.handle);
+        if self.handle != 0 { text::batch::release(self.handle); }
     }
 }
 

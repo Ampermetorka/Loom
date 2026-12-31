@@ -714,7 +714,7 @@ impl Hosted {
     }
 
     fn measures(&self, instance: u32, session: &Session<'_>) -> bool {
-        self.measures_texts() && !find::is_secret(session, instance) && session.instances().get(instance as usize)
+        self.measures_texts() && session.instances().get(instance as usize)
             .and_then(|item| item.properties.slice(session.properties()))
             .is_some_and(|props| loom_runtime::layout::host_text::host_text_ref(props, session.values()).is_none())
     }
@@ -767,6 +767,11 @@ impl Hosted {
     fn text(&mut self, item: &TextItem<'_>, width: f64, session: &Session<'_>, line_breaks: Option<bool>) -> Option<TextAnswer> {
         let floored = if line_breaks.is_some() { width } else { floored_text_width(width) };
         let key_width = if width.is_finite() { floored } else { f64::INFINITY };
+        if find::is_secret(session, item.instance) && self.measures_texts() {
+            let ([width, height], broke, _) = self.own_text(item.instance, key_width, session)?;
+            self.last_broke = Some((session.instances().get(item.instance as usize)?.identity, broke));
+            return Some(TextAnswer { size: Size { width, height }, reusable: false });
+        }
         self.reset_scratch();
         self.scratch.extend_from_slice(&key_width.to_le_bytes());
         self.scratch.extend_from_slice(&item.line_limit.to_le_bytes());
@@ -1043,6 +1048,17 @@ impl Hosted {
             self.texts.insert(key, TextCache::new(sample, baseline));
         }
         Some(size)
+    }
+
+    pub fn private_label(&self, name: &str) -> Option<(u64, Option<String>)> {
+        let mut request = host::named(name)?;
+        let mut reply = Vec::new();
+        if !self.asker.ask_into(host::PRIVATE_LABEL, &mut request, &mut reply) { return None; }
+        let end = reply.len().checked_sub(8)?;
+        let page = u64::from_le_bytes(reply[end..].try_into().ok()?);
+        reply.truncate(end);
+        let present = reply.pop()? != 0;
+        Some((page, if present { Some(String::from_utf8(reply).ok()?) } else { None }))
     }
 
     pub fn icon(&self, name: &str) -> Option<Size> {
@@ -1420,6 +1436,9 @@ impl TextHost for Measurements {
 
     fn text_baseline(&mut self, session: &Session<'_>, instance: u32) -> Option<f64> {
         let host = self.hosted.as_mut()?;
+        if find::is_secret(session, instance) && host.measures_texts() {
+            return host.own_text(instance, f64::INFINITY, session)?.2;
+        }
         let item = session.instances().get(instance as usize)?;
         let limit = item.properties.slice(session.properties())?.iter().rev()
             .find(|p| p.key == 27 && p.action.is_none())

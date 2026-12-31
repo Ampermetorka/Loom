@@ -26,32 +26,24 @@ final class SecretReleaseTests: DesktopTextTestCase {
         screen.frame(size, scale: 1, time: time)
     }
 
-    private func block(_ screen: Screen) throws -> TextBlock {
-        let e = try element(screen, "word")
-        return screen.painter.look(e).text(e, screen.type, width: e.frame.width).block
-    }
-
-    private func drawnSecret(_ screen: Screen) throws -> (texts: [UInt32], piece: UInt32) {
-        screen.type.recorded = []
-        defer { screen.type.recorded = nil }
+    private func drawnSecret(_ screen: Screen) -> [UInt32] {
         draw(screen, secret: "a1234", at: 1)
-        let block = try block(screen)
-        let piece = screen.type.piece(1..<3, units: 1..<3, of: block).id
-        XCTAssertTrue(isKept(block.id) && isKept(piece))
-        return (screen.type.recorded?.map(\.id) ?? [], piece)
+        let blocks = screen.privateBlocks
+        XCTAssertFalse(blocks.isEmpty)
+        XCTAssertTrue(blocks.allSatisfy(isKept))
+        return blocks
     }
 
     func testNothingKeepsASecretThatTheHostTookBack() throws {
         for modifiers in ["", ".counter()", ".contentTransition(\"fade\")", ".contentTransition(\"stream\")", ".contentTransition(\"textMorph\")", ".shadow(radius: 4)",
                           ".glyphRange(0, 3)", ".alongPath(radius: 20)", ".roll(pending: waits, at: 0)"] {
             for gone in ["", "view", "text"] {
-                let screen = try open(modifiers), secret = try drawnSecret(screen), name = "\(modifiers) gone: \(gone)"
+                let screen = try open(modifiers), secret = drawnSecret(screen), name = "\(modifiers) gone: \(gone)"
                 screen.show(["waits": .bool(false), "gone": .string(gone)])
                 screen.frame(size, scale: 1, time: 2)
                 draw(screen, secret: nil, at: 3)
                 screen.frame(size, scale: 1, time: 6)
-                XCTAssertEqual(secret.texts.filter(isKept).count, 0, name)
-                XCTAssertFalse(isKept(secret.piece), name)
+                XCTAssertEqual(secret.filter(isKept).count, 0, name)
             }
         }
     }
@@ -60,11 +52,11 @@ final class SecretReleaseTests: DesktopTextTestCase {
         for modifiers in [".counter()", ".contentTransition(\"fade\")", ".contentTransition(\"stream\")", ".contentTransition(\"textMorph\")"] {
             for next in [nil, "a1734"] {
                 for gone in ["view", "text"] {
-                    let screen = try open(modifiers), secret = try drawnSecret(screen)
+                    let screen = try open(modifiers), secret = drawnSecret(screen)
                     draw(screen, secret: next, at: 2)
                     screen.show(["gone": .string(gone)])
                     for time in [2.05, 6] { screen.frame(size, scale: 1, time: time) }
-                    XCTAssertEqual(secret.texts.filter(isKept).count, 0, "\(modifiers) to \(next ?? "nothing") gone: \(gone)")
+                    XCTAssertEqual(secret.filter(isKept).count, 0, "\(modifiers) to \(next ?? "nothing") gone: \(gone)")
                 }
             }
         }
@@ -105,23 +97,21 @@ final class SecretReleaseTests: DesktopTextTestCase {
 
     func testAPlainTextLetsGoOfASecretBeforeTheNextFrame() throws {
         for modifiers in ["", ".shadow(radius: 4)", ".glyphRange(0, 3)"] {
-            let screen = try open(modifiers), secret = try drawnSecret(screen)
+            let screen = try open(modifiers), secret = drawnSecret(screen)
             screen.setSecretText(nil, for: "code")
-            XCTAssertEqual(secret.texts.filter(isKept).count, 0, modifiers)
-            XCTAssertFalse(isKept(secret.piece), modifiers)
+            XCTAssertEqual(secret.filter(isKept).count, 0, modifiers)
         }
     }
 
     func testAHiddenTextThatMovedToAnotherSecretLetsGoOfTheOldOne() throws {
         for modifiers in ["", ".counter()", ".contentTransition(\"fade\")", ".glyphRange(0, 3)"] {
             for gone in ["view", "text"] {
-                let screen = try open(modifiers), secret = try drawnSecret(screen), name = "\(modifiers) gone: \(gone)"
+                let screen = try open(modifiers), secret = drawnSecret(screen), name = "\(modifiers) gone: \(gone)"
                 screen.show(["slot": .string("other"), "gone": .string(gone)])
                 screen.frame(size, scale: 1, time: 2)
                 draw(screen, secret: nil, at: 3)
                 screen.frame(size, scale: 1, time: 6)
-                XCTAssertEqual(secret.texts.filter(isKept).count, 0, name)
-                XCTAssertFalse(isKept(secret.piece), name)
+                XCTAssertEqual(secret.filter(isKept).count, 0, name)
             }
         }
     }
@@ -132,24 +122,12 @@ final class SecretReleaseTests: DesktopTextTestCase {
         VStack { if on { Text("").secretText("code").id("word").transition("|fade/9/linear") } }
         """), title: "", size: size, state: [:])
         screen.frame(size, scale: 1, time: 0)
-        let secret = try drawnSecret(screen)
+        let secret = drawnSecret(screen)
         screen.show(["on": .bool(false)])
         for time in [2.0, 3] { screen.frame(size, scale: 1, time: time) }
-        XCTAssertFalse(secret.texts.filter(isKept).isEmpty)
+        XCTAssertFalse(secret.filter(isKept).isEmpty)
         screen.setSecretText(nil, for: "code")
-        XCTAssertEqual(secret.texts.filter(isKept).count, 0)
-        XCTAssertFalse(isKept(secret.piece))
-    }
-
-    func testASecretKeepsOnlyThePiecesOfTheLastFrames() throws {
-        let screen = try open("")
-        draw(screen, secret: "a1234", at: 1)
-        let block = try block(screen), old = screen.type.piece(0..<1, units: 0..<1, of: block).id
-        XCTAssertTrue(isKept(old))
-        for time in 2..<6 { screen.frame(size, scale: 1, time: Double(time)) }
-        let new = screen.type.piece(0..<2, units: 0..<2, of: block).id
-        XCTAssertFalse(isKept(old))
-        XCTAssertTrue(isKept(block.id) && isKept(new))
+        XCTAssertEqual(secret.filter(isKept).count, 0)
     }
 
     func testTheWordBreaksOfASecretAreForgotten() throws {

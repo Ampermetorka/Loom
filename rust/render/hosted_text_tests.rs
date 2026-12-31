@@ -1,5 +1,4 @@
 use super::{letters::fonts, *};
-#[cfg(target_os = "linux")]
 use crate::desktop::text::tests as engine;
 use std::{mem, sync::Mutex};
 
@@ -89,6 +88,7 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
     for content in [
         r#"Text(spans: [["text": "x", "image": "photo"], ["text": " and words"]])"#,
         r#"Text { Span("🙂").emoji("photo") }"#,
+        r#"Text("").secretText("word")"#,
         r#"Text("Plain words").font(.title)"#,
         r#"Text("**Bold** and `code`").markdown()"#,
         r#"Text(spans: [["text": "a link", "link": "x"], ["text": "quoted", "quote": ["id": "q"]], ["text": "hidden", "spoiler": true]])"#,
@@ -98,11 +98,101 @@ fn a_page_asks_its_app_only_for_the_texts_that_rust_does_not_lay_out() {
         assert_eq!(open(content), 0, "{content}");
     }
     for content in [
-        r#"Text("").secretText("word")"#,
         r#"Text(spans: [["text": "x", "host": "caption", "gen": 1]])"#,
     ] {
         assert!(open(content) > 0, "{content}");
     }
+}
+
+const CANARY: &str = "qz7-Σαβ-\u{5d0}🏔";
+
+#[cfg(target_os = "linux")]
+#[test]
+fn private_labels_leave_no_text_in_output_diagnostics_or_disk_caches() {
+    use std::{env, fs, process::Command};
+    let folder = crate::desktop::test_folder::TestFolder::new();
+    let home = folder.path("");
+    fs::create_dir(&home).unwrap();
+    let case = format!("{}::a_private_label_never_becomes_a_shared_text_or_a_host_diagnostic", module_path!().split_once("::").unwrap().1);
+    let result = Command::new(env::current_exe().unwrap())
+        .args([&case, "--exact", "--nocapture"])
+        .current_dir(&home)
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", &home)
+        .env("TMPDIR", &home)
+        .env("RUST_BACKTRACE", "1")
+        .output().unwrap();
+    let clean = |bytes: &[u8]| !bytes.windows(CANARY.len()).any(|part| part == CANARY.as_bytes());
+    assert!(clean(&result.stdout) && clean(&result.stderr));
+    assert!(result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+    let mut folders = vec![std::path::PathBuf::from(home)];
+    while let Some(dir) = folders.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let file = entry.unwrap();
+            let kind = file.file_type().unwrap();
+            if kind.is_dir() {
+                folders.push(file.path());
+            } else if kind.is_file() {
+                assert!(clean(&fs::read(file.path()).unwrap()));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_private_label_never_becomes_a_shared_text_or_a_host_diagnostic() {
+    use crate::desktop::text::private::*;
+    thread_local! {
+        static OWNER: Cell<u64> = const { Cell::new(0) };
+        static LEAKED: Cell<bool> = const { Cell::new(false) };
+    }
+    extern "C" fn private(page: u64, kind: u32, request: u64, length: usize) {
+        let mut bytes = vec![0; length];
+        if !loom_bridge::loom_bridge_read(request, bytes.as_mut_ptr(), length)
+            || bytes.windows(CANARY.len()).any(|part| part == CANARY.as_bytes())
+        {
+            LEAKED.set(true);
+        }
+        if kind == 29 && OWNER.get() != 0 {
+            let mut value = CANARY.as_bytes().to_vec();
+            value.push(1);
+            value.extend(OWNER.get().to_le_bytes());
+            loom_bridge::loom_page_answer(request, value.as_ptr(), value.len());
+        } else {
+            app(page, kind, request, length);
+        }
+    }
+    let _guard = exclusive();
+    engine::install_bundled();
+    crate::desktop::fonts::loom_host_on_fonts(changed);
+    ASKED.lock().unwrap().clear();
+    let open = |supplied| {
+        let args = test_page::open_with(r#"VStack(alignment: .leading) {
+            Text("").secretText("pin", format: "[%@] %@")
+            Text("").secretText("pin").lineLimit(1).lineBreak(.middle).frame(width: 32)
+        }"#, &[], vec![0], private, &["drawsTexts"]);
+        OWNER.set(if supplied { args.0 } else { 0 });
+        let page = placed(Page::shown(PAGE, args));
+        loom_text_private_end_frame(page.id, 0., false, false);
+        page
+    };
+    let a = open(true);
+    let b = open(false);
+    assert!(places(&a)[0][2] > places(&b)[0][2]);
+    let first = loom_text_private_block(a.id, 0);
+    assert_ne!(first, 0);
+    assert_eq!(loom_text_private_block(b.id, 0), 0);
+    engine::assert_private(CANARY);
+    let c = open(true);
+    assert_ne!(loom_text_private_block(c.id, 0), first);
+    assert_eq!(places(&a), places(&c));
+    assert_eq!(asked_texts(), 0);
+    assert!(!LEAKED.get());
+    loom_text_private_forget(a.id);
+    assert_eq!(crate::desktop::text::loom_text_ascent(first), 0.);
+    assert_ne!(loom_text_private_block(c.id, 0), 0);
+    loom_text_private_forget(c.id);
+    engine::assert_private(CANARY);
 }
 
 #[test]

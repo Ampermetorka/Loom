@@ -84,6 +84,7 @@ impl Cut {
 #[derive(Clone, Copy)]
 pub(super) enum Flow<'a> {
     Page(&'a loom_bridge::Hosted),
+    Private,
     Drawn,
     Contained,
     Shaped,
@@ -242,17 +243,23 @@ fn range(start: u32, end: u32) -> TableRange {
     }
 }
 
-fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>]) -> Result<Rc<[Cluster]>, Error> {
+fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], private: bool) -> Result<Rc<[Cluster]>, Error> {
     let generation = crate::desktop::text::generation();
-    let cached = CLUSTERS.with_borrow_mut(|table| {
+    let cached = if private { None } else { CLUSTERS.with_borrow_mut(|table| {
         table.sync(generation);
         let hash = table.encode(text, spans)?;
         Some((hash, table.lookup(hash)))
-    });
+    }) };
     if let Some((_, Some(hit))) = cached {
         return Ok(hit);
     }
-    let breaks = resources::line_breaks_rc(text)?;
+    let breaks = if private {
+        let mut breaks = Vec::new();
+        crate::desktop::text::line_breaks(text, 0, |_, units| breaks.push(units));
+        Rc::from(breaks)
+    } else {
+        resources::line_breaks_rc(text)?
+    };
     let mut result = Vec::new();
     let mut end_idx = 0usize;
     let mut utf16 = 0;
@@ -283,7 +290,9 @@ fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>]) -> Result<Rc
             continue;
         }
         let shaped = if count == 1 {
-            cache.clusters(part, first.face, first.kern, true)?
+            cache.clusters(part, first.face, first.kern, !private)?
+        } else if private {
+            return Err(Error::Index);
         } else {
             cache.joined(part, group)?
         };
@@ -420,22 +429,24 @@ fn fit_joined(
     }
     while end > start {
         let bytes = range(byte(start), byte(end));
-        let ink = if matches!(flow, Flow::Page(_)) && let [span] = spans && span.gap == 0.
+        let ink = if matches!(flow, Flow::Page(_) | Flow::Private) && let [span] = spans && span.gap == 0.
             && let Some(row) = text.get(byte(start) as usize..byte(end) as usize)
         {
             if row.contains('\t') {
                 let run = Span { bytes: range(0, row.len() as u32), ..*span };
-                held(&clusters(cache, row, &[run])?, rtl)
+                held(&clusters(cache, row, &[run], matches!(flow, Flow::Private))?, rtl)
             } else {
-                cache.clusters(row.trim_end(), span.face, span.kern, true)?
+                cache.clusters(row.trim_end(), span.face, span.kern, !matches!(flow, Flow::Private))?
                     .iter().map(|c| f64::from(c.advance)).sum()
             }
+        } else if matches!(flow, Flow::Private) {
+            return Err(Error::Index);
         } else {
             resources::ShapedText::prepare(text, face, spans, &[Row { bytes, cut: None }])?
                 .measured_line(0, false)?.width
         };
         if ink <= width || end == start + 1
-            || !matches!(flow, Flow::Drawn | Flow::Page(_)) && cs[start + 1..end].iter().all(|c| c.whitespace())
+            || !matches!(flow, Flow::Drawn | Flow::Page(_) | Flow::Private) && cs[start + 1..end].iter().all(|c| c.whitespace())
         {
             return Ok((end, Some(ink)));
         }
@@ -492,7 +503,7 @@ fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'
         let (mut start, mut count) = (0, 0usize);
         while start < cs.len() && count <= limit {
             let end = next(cs, start, w, rtl);
-            start = if matches!(flow, Flow::Page(_)) {
+            start = if matches!(flow, Flow::Page(_) | Flow::Private) {
                 fit_joined(cache, text, spans, face, cs, start, end, w, flow, rtl)?.0
             } else { end };
             count += 1;
@@ -529,7 +540,8 @@ pub(super) fn rows(
     cut: Cut,
     flow: Flow<'_>,
 ) -> Result<(Vec<Row>, u32, Option<f64>, f64, u32), Error> {
-    let mut cs = clusters(cache, text, spans)?;
+    let private = matches!(flow, Flow::Private);
+    let mut cs = clusters(cache, text, spans, private)?;
     if matches!(flow, Flow::Measured) && text.contains(['\n', '\r']) {
         let mut start = 0;
         cs = cs.iter().map(|c| {
@@ -543,7 +555,7 @@ pub(super) fn rows(
             Cluster { advance: part.len() as f64 * kern.max(0.), ..*c }
         }).collect();
     }
-    let page = matches!(flow, Flow::Page(_));
+    let page = matches!(flow, Flow::Page(_) | Flow::Private);
     let drawn = page || matches!(flow, Flow::Drawn);
     let cut = match cut {
         Cut::Clip | Cut::Balance if !drawn => Cut::End,
@@ -627,7 +639,7 @@ pub(super) fn rows(
                 let shaped;
                 let (line, offset) = if page && let [span] = spans && splits_run(&cs, start, spans) {
                     let piece = text.get(byte(start) as usize..byte(stop) as usize).ok_or(Error::Index)?;
-                    shaped = clusters(cache, piece, &[Span { bytes: range(0, bytes.count), ..*span }])?;
+                    shaped = clusters(cache, piece, &[Span { bytes: range(0, bytes.count), ..*span }], private)?;
                     (&*shaped, bytes.start)
                 } else {
                     (&cs[start..stop], 0)
@@ -1012,7 +1024,7 @@ pub(super) fn lay<'a>(
         }
     }
     if limit == 0 {
-        limit = if matches!(flow, Flow::Drawn | Flow::Page(_)) && matches!(cut, Cut::Middle | Cut::Start) {
+        limit = if matches!(flow, Flow::Drawn | Flow::Page(_) | Flow::Private) && matches!(cut, Cut::Middle | Cut::Start) {
             1
         } else {
             usize::MAX
@@ -1065,7 +1077,7 @@ pub(super) fn lay<'a>(
     let block = if request.text.is_empty() && field_lines.is_none() {
         super::desktop_counter::single("\u{200b}", font, desktop_text::kerning(request))?
     } else {
-        resources::ShapedText::prepare(&request.text, Face { color: token_color, ..font }, &spans, &rows)?
+        resources::ShapedText::shape(&request.text, Face { color: token_color, ..font }, &spans, &rows, matches!(flow, Flow::Private))?
     };
     let line_height = fixed.unwrap_or(height);
     let quotes = (!quotes.ranges.is_empty())
@@ -1482,7 +1494,7 @@ mod tests {
             for scale in 10..=20 {
                 let face = Face { family, size: size * scale as f32 / 10., weight: 400., flags: 0, color: 255 };
                 let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
-                let cs = clusters(&mut cache, text, &spans).unwrap();
+                let cs = clusters(&mut cache, text, &spans, false).unwrap();
                 let row = Row { bytes: range(0, cs[end - 1].end), cut: None };
                 let block = resources::ShapedText::prepare(text, face, &spans, &[row]).unwrap();
                 let ink = block.measured_line(0, false).unwrap().width;
@@ -1610,7 +1622,7 @@ mod tests {
                 .sum::<f64>();
             let mut from = 0;
             let mut visible = mark;
-            for cluster in clusters(&mut cache, source, &[span, colored]).unwrap().iter() {
+            for cluster in clusters(&mut cache, source, &[span, colored], false).unwrap().iter() {
                 if cluster.end <= hidden.start || from >= hidden.start + hidden.count {
                     visible += cluster.advance;
                 }

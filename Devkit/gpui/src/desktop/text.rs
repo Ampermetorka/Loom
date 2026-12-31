@@ -787,7 +787,7 @@ fn has_right_to_left_letter(text: &str) -> bool {
     right_to_left(text) && text.chars().any(|c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL))
 }
 
-fn line_breaks(text: &str, start: usize, mut found: impl FnMut(usize, u32)) {
+pub(in crate::desktop) fn line_breaks(text: &str, start: usize, mut found: impl FnMut(usize, u32)) {
     use LineBreak as Class;
     let is_syllable = |class| matches!(class, Class::Ideographic | Class::H2 | Class::H3);
     let is_letter = |class| is_syllable(class) || matches!(class, Class::Alphabetic | Class::Numeric | Class::HebrewLetter);
@@ -2782,18 +2782,23 @@ fn private_layout(system: &WindowTextSystem) -> WindowTextSystem {
     WindowTextSystem::new(Arc::clone(system))
 }
 
+fn finish_private(s: &mut State) -> u32 {
+    let text = std::mem::take(&mut s.text);
+    let spans = std::mem::take(&mut s.spans);
+    let Some(base) = s.base.take().or_else(|| spans.first().map(|span| span.style.clone())) else { return 0 };
+    let Some(system) = &s.system else { return 0 };
+    let mut block = Shaper::new(&private_layout(system), &text, &spans).block(&s.rows, &base, None);
+    s.clusters.clear();
+    s.broken.clear();
+    s.breaks.clear();
+    s.order = None;
+    block.source = Storage::Private(Box::new(base));
+    store(s, Rc::new(block))
+}
+
 #[ffi_export]
 pub fn loom_text_private_end() -> u32 {
-    STATE.with_borrow_mut(|s| {
-        let text = std::mem::take(&mut s.text);
-        let spans = std::mem::take(&mut s.spans);
-        let Some(base) = s.base.take().or_else(|| spans.first().map(|span| span.style.clone())) else { return 0 };
-        let Some(system) = &s.system else { return 0 };
-        let mut block = Shaper::new(&private_layout(system), &text, &spans).block(&s.rows, &base, None);
-        s.clusters.clear();
-        block.source = Storage::Private(Box::new(base));
-        store(s, Rc::new(block))
-    })
+    STATE.with_borrow_mut(finish_private)
 }
 
 #[ffi_export]
@@ -2821,10 +2826,8 @@ fn store(s: &mut State, block: Rc<Block>) -> u32 {
     id
 }
 
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct LoomTextPiece {
+#[derive(Default)]
+pub(in crate::desktop) struct LoomTextPiece {
     pub id: u32,
     pub count: u32,
 }
@@ -2836,8 +2839,7 @@ pub struct LoomTextPass {
     pub right: f32,
 }
 
-#[ffi_export]
-pub fn loom_text_piece(id: u32, start: u32, end: u32, token: bool) -> LoomTextPiece {
+pub(in crate::desktop) fn loom_text_piece(id: u32, start: u32, end: u32, token: bool) -> LoomTextPiece {
     STATE.with_borrow_mut(|s| {
         let Some(source) = s.blocks.get(&id).cloned() else { return LoomTextPiece::default() };
         if matches!(&source.source, Storage::Piece(..)) {
@@ -2904,11 +2906,15 @@ fn shape_layout(text: &str, family: &str, size: f32, weight: f32, flags: u32, ke
     let mut style = text_style(family, size, weight, flags, 0, 0., kern);
     add_fallbacks(&mut style.font, text);
     let layout = private.then(|| private_layout(&system));
-    shape_spans(layout.as_ref().unwrap_or(&system), text, &[Span { range: 0..text.len(), style }])
+    shape_spans(layout.as_ref().unwrap_or(&system), text, &[Span { range: 0..text.len(), style }], private)
 }
 
-fn shape_spans(system: &WindowTextSystem, text: &str, spans: &[Span]) -> u32 {
-    let shaper = Shaper { system, text, spans, order: ReadingOrder::of(text), has_tabs: text.contains('\t') };
+fn shape_spans(system: &WindowTextSystem, text: &str, spans: &[Span], private: bool) -> u32 {
+    let shaper = if private {
+        Shaper::new(system, text, spans)
+    } else {
+        Shaper { system, text, spans, order: ReadingOrder::of(text), has_tabs: text.contains('\t') }
+    };
     STATE.with_borrow_mut(|s| {
         shaper.clusters(&mut s.clusters);
         s.clusters.len() as u32
@@ -3993,6 +3999,17 @@ pub mod tests {
         }
         assert_eq!(bars, 2);
         assert!(glyphs > 0);
+    }
+
+    pub fn assert_private(value: &str) {
+        STATE.with_borrow(|s| {
+            assert!(!s.broken.contains(value) && !s.text.contains(value));
+            assert!(!s.break_cache.values().any(|(text, _)| text.contains(value)));
+            assert!(!s.cluster_cache.values().any(|entry| entry.text.contains(value)));
+            assert!(!s.blocks.values().chain(s.recent.values()).any(|block| {
+                block.source.as_ref().is_some_and(|source| source.text.contains(value))
+            }));
+        });
     }
 
     #[test]

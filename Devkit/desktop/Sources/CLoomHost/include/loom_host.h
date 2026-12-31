@@ -99,11 +99,9 @@ void loom_text_line(uint32_t start, uint32_t end, bool truncated, uint32_t head,
 uint32_t loom_text_end(void);
 uint32_t loom_text_private_end(void);
 void loom_text_private_forget(uint64_t page);
-void loom_text_private_begin(uint64_t page, double time);
-void loom_text_private_bind(uint64_t page, uint64_t instance, uint32_t block, const char *_Nonnull text);
-bool loom_text_private_end_frame(uint64_t page, bool root);
+bool loom_text_private_end_frame(uint64_t page, double time, bool root, bool leaving);
 uint32_t loom_text_private_block(uint64_t page, size_t index);
-bool loom_text_private_rolling(uint64_t page, uint32_t block, double time);
+bool loom_text_private_rolling(uint64_t page, uint64_t instance, double time);
 bool loom_text_private_roll_matches(uint64_t page, uint32_t block, const char *_Nonnull expected);
 void loom_text_free(uint32_t id);
 bool loom_text_is_outdated(uint32_t id);
@@ -113,12 +111,6 @@ float loom_text_x(uint32_t id, uint32_t line, uint32_t byte);
 LoomTextExtent loom_text_extent(uint32_t id, uint32_t line, uint32_t start, uint32_t end);
 LoomTextGlyph loom_text_glyph(uint32_t id, uint32_t line, uint32_t byte);
 uint32_t loom_text_byte(uint32_t id, uint32_t line, float x);
-typedef struct {
-    uint32_t id;
-    uint32_t count;
-} LoomTextPiece;
-
-LoomTextPiece loom_text_piece(uint32_t id, uint32_t start, uint32_t end, bool token);
 bool loom_text_right_to_left(uint32_t id, uint32_t line);
 uint32_t loom_text_extents(uint32_t id, uint32_t line, uint32_t from, uint32_t to);
 float loom_text_extent_edge(uint32_t id, uint32_t line, uint32_t from, uint32_t to, uint32_t index, bool end);

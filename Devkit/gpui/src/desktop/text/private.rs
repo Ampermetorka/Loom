@@ -4,15 +4,14 @@ use loom_render::motion::{ContentPose, CounterLine, CounterRoll, RollingDigit, s
 #[derive(Default)]
 pub(super) struct Frame {
     current: HashMap<u64, Track>,
-    last: HashMap<u64, Track>,
     glyphs: Vec<Glyph>,
     blocks: Vec<u32>,
-    time: f64,
 }
 
 #[derive(Default)]
 struct Track {
     block: u32,
+    text: String,
     line: Option<CounterLine>,
     roll: Option<CounterRoll>,
     digits: Vec<RollingDigit>,
@@ -29,34 +28,33 @@ struct Glyph {
     clip: [f32; 4],
 }
 
-fn clear(s: &mut State, tracks: &mut HashMap<u64, Track>) {
-    for (_, track) in tracks.drain() {
-        for id in track.pieces.into_values() {
-            s.blocks.remove(&id);
-        }
-    }
-}
-
 #[ffi_export]
 pub fn loom_text_private_forget(page: u64) {
     STATE.with_borrow_mut(|s| {
-        if let Some(mut frame) = s.private.remove(&page) {
-            clear(s, &mut frame.last);
-            clear(s, &mut frame.current);
+        if let Some(frame) = s.private.remove(&page) {
+            for track in frame.current.into_values() {
+                s.blocks.remove(&track.block);
+                for id in track.pieces.into_values() {
+                    s.blocks.remove(&id);
+                }
+            }
         }
     });
 }
 
-#[ffi_export]
-pub fn loom_text_private_begin(page: u64, time: f64) {
+pub(in crate::desktop) fn place(page: u64, instance: u64, block: u32, text: String) {
     STATE.with_borrow_mut(|s| {
-        let mut frame = s.private.remove(&page).unwrap_or_default();
-        clear(s, &mut frame.last);
-        std::mem::swap(&mut frame.last, &mut frame.current);
-        frame.glyphs.clear();
-        frame.blocks.clear();
-        frame.time = time;
-        s.private.insert(page, frame);
+        let frame = s.private.entry(page).or_default();
+        if block == 0 {
+            if let Some(old) = frame.current.remove(&instance) {
+                s.blocks.remove(&old.block);
+                for id in old.pieces.values() { s.blocks.remove(id); }
+            }
+            return;
+        }
+        let track = frame.current.entry(instance).or_default();
+        s.blocks.remove(&track.block);
+        (track.block, track.text) = (block, text);
     });
 }
 
@@ -74,7 +72,8 @@ fn shape(s: &mut State, system: &WindowTextSystem, base: &Style, text: &str) -> 
 }
 
 impl Track {
-    fn update(&mut self, text: &str, line: &Line, now: f64) {
+    fn update(&mut self, line: &Line, now: f64) {
+        let text = self.text.as_str();
         let breaks: Vec<_> = GraphemeClusterSegmenter::new().segment_str(text).collect();
         let parts = segments(text, text, &breaks);
         let mut at = 0;
@@ -96,46 +95,42 @@ impl Track {
 }
 
 #[ffi_export]
-pub fn loom_text_private_bind(page: u64, instance: u64, block: u32, value: char_p::Ref<'_>) {
-    let text = value.to_str();
-    if text.is_empty() || text.len() > 4800 {
-        return;
+pub fn loom_text_private_end_frame(page: u64, time: f64, root: bool, leaving: bool) -> bool {
+    if root {
+        LIVE.set(Some(page));
     }
-    loom_bridge::with_page_snapshot(page, |snapshot| {
+    loom_bridge::with_page_snapshot(page, |snapshot| STATE.with_borrow_mut(|s| {
+        let Some(mut frame) = s.private.remove(&page) else { return false };
         let instances = snapshot.session.instances();
-        let Some(index) = instances.iter().position(|i| i.identity.0 == instance) else { return };
-        let item = &instances[index];
-        if item.kind != loom_render::Kind::Text as u8 {
-            return;
-        }
-        let Some(props) = item.properties.slice(snapshot.session.properties()) else {
-            return;
-        };
-        let has = |key| props.iter().any(|p| p.key == key && p.action.is_none());
-        if !has(244) {
-            return;
-        }
         let layout = snapshot.layout;
-        let Some(element) = layout.element(index) else { return };
-        if !layout.layout.tree.is_live(element) || layout.is_hidden(element) {
-            return;
-        }
-        let area = layout.text_frame_in_page(element);
-        let rolling = layout.text_roll(element);
-        STATE.with_borrow_mut(|s| {
-            let Some(source) = s.blocks.get(&block).cloned() else { return };
-            let Storage::Private(base) = &source.source else { return };
-            let [line] = &source.lines[..] else { return };
-            let Some(mut frame) = s.private.remove(&page) else { return };
-            let mut held = frame.last.remove(&instance).unwrap_or_default();
+        frame.glyphs.clear();
+        frame.blocks.clear();
+        let mut moves = false;
+        for (index, item) in instances.iter().enumerate() {
+            let Some(held) = frame.current.get_mut(&item.identity.0) else { continue };
+            if item.kind != loom_render::Kind::Text as u8 { continue; }
+            let Some(props) = item.properties.slice(snapshot.session.properties()) else { continue };
+            let has = |key| props.iter().any(|p| p.key == key && p.action.is_none());
+            if !has(244) { continue; }
+            let Some(element) = layout.element(index) else { continue };
+            if !layout.layout.tree.is_live(element) || layout.is_hidden(element) { continue; }
+            let area = layout.text_frame_in_page(element);
+            let rolling = layout.text_roll(element);
+            let block = held.block;
+            let Some(source) = s.blocks.get(&block).cloned() else { continue };
+            let Storage::Private(base) = &source.source else { continue };
+            let [line] = &source.lines[..] else { continue };
+            if held.text.len() > 4800 { continue; }
             let mut pieces = std::mem::take(&mut held.pieces);
-            let time = frame.time;
             if has(131) {
-                held.update(text, line, time);
+                held.update(line, time);
+                moves |= held.roll.is_some();
             } else {
-                held = Track::default();
+                held.roll = None;
+                held.line = None;
+                held.digits.clear();
             }
-            held.block = block;
+            let text = held.text.as_str();
             let mut lines = Vec::new();
             let mut isolated = None;
             let mut push = |part: &str, x: f64, advance: f64, pose: ContentPose| {
@@ -226,24 +221,18 @@ pub fn loom_text_private_bind(page: u64, instance: u64, block: u32, value: char_
                     }
                 }
             }
-            frame.current.insert(instance, held);
-            s.private.insert(page, frame);
-        });
-    });
-}
-
-#[ffi_export]
-pub fn loom_text_private_end_frame(page: u64, root: bool) -> bool {
-    if root {
-        LIVE.set(Some(page));
-    }
-    STATE.with_borrow_mut(|s| {
-        let Some(mut frame) = s.private.remove(&page) else { return false };
-        clear(s, &mut frame.last);
-        let moves = frame.current.values().any(|track| track.roll.is_some());
+        }
+        if !leaving {
+            frame.current.retain(|_, held| {
+                if frame.blocks.contains(&held.block) { return true; }
+                s.blocks.remove(&held.block);
+                for id in held.pieces.values() { s.blocks.remove(id); }
+                false
+            });
+        }
         s.private.insert(page, frame);
         moves
-    })
+    })).unwrap_or(false)
 }
 
 #[ffi_export]
@@ -252,14 +241,10 @@ pub fn loom_text_private_block(page: u64, index: usize) -> u32 {
 }
 
 #[ffi_export]
-pub fn loom_text_private_rolling(page: u64, block: u32, time: f64) -> bool {
+pub fn loom_text_private_rolling(page: u64, instance: u64, time: f64) -> bool {
     STATE.with_borrow(|s| {
-        s.private.get(&page).is_some_and(|frame| {
-            frame
-                .current
-                .values()
-                .any(|track| track.block == block && track.roll.as_ref().is_some_and(|roll| roll.is_running(time)))
-        })
+        s.private.get(&page).and_then(|frame| frame.current.get(&instance))
+            .is_some_and(|track| track.roll.as_ref().is_some_and(|roll| roll.is_running(time)))
     })
 }
 

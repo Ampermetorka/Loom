@@ -599,12 +599,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         let source = "HStack { Text(\"\").secretText(\"phrase.0\").id(\"word\") }"
         for changes in [false, true] {
             let (window, view, stage) = try makeStage(source, size: CGSize(width: 200, height: 40), title: "Secret")
-            let type = try XCTUnwrap(view.surface as? Screen).type
+            let screen = try XCTUnwrap(view.surface as? Screen)
             view.setSecretText("abandon", for: "phrase.0")
-            type.recorded = []
             stage.draw(in: window.root.frame.size)
-            let drawn = type.recorded?.map(\.id) ?? []
-            type.recorded = nil
+            let drawn = screen.privateBlocks
             XCTAssertTrue(drawn.contains { loom_text_ascent($0) > 0 })
             if changes { view.update(context: view.context, document: try LoomCompiler.compile(source.replacingOccurrences(of: "HStack", with: "VStack"))) }
             view.setSecretText(nil, for: "phrase.0")

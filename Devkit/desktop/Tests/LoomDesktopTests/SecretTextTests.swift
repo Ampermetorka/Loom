@@ -7,7 +7,10 @@ import XCTest
 
 extension Screen {
     var privateBlocks: [UInt32] { (0...).lazy.map { loom_text_private_block(self.type.privatePage, $0) }.prefix { $0 != 0 }.map { $0 } }
-    func rolling(_ e: Element, at time: Double) -> Bool { loom_text_private_rolling(type.privatePage, (e.textLayout as? TextBlock)?.id ?? 0, time) }
+    func rolling(_ e: Element, at time: Double) -> Bool {
+        guard let id = hostedPage?.handles([e]).first?.id else { return false }
+        return loom_text_private_rolling(type.privatePage, UInt64(truncatingIfNeeded: id), time)
+    }
 }
 
 final class SecretTextTests: DesktopTextTestCase {
@@ -83,6 +86,43 @@ final class SecretTextTests: DesktopTextTestCase {
         XCTAssertEqual(try drawn(screen, "word"), "2. abandon %@")
     }
 
+    func testThePageMeasuresTheFormattedLabelAtItsOwnBaseline() throws {
+        let screen = try open("""
+        HStack(alignment: .firstBaseline) {
+            Text("").secretText("phrase.0", format: "[%@] %@").id("word")
+            Text("[طلب 🙂] %@").id("plain")
+        }
+        """)
+        set(screen, "طلب 🙂")
+        let word = try element(screen, "word"), plain = try element(screen, "plain")
+        XCTAssertEqual(word.frame.size, plain.frame.size)
+        XCTAssertEqual(word.frame.minY, plain.frame.minY)
+        XCTAssertFalse(screen.privateBlocks.isEmpty)
+        XCTAssertNil(word.textLayout)
+    }
+
+    func testAnEmptyOrMissingValueClearsOnlyItsLabel() throws {
+        let screen = try open("""
+        state slot = "phrase.0"
+        VStack { Text("").secretText(slot) Text("").secretText("other") }
+        """)
+        screen.setSecretText("other", for: "other")
+        set(screen, "123")
+        XCTAssertEqual(screen.privateBlocks.count, 2)
+        set(screen, "")
+        XCTAssertEqual(screen.privateBlocks.count, 1)
+        set(screen, "456")
+        XCTAssertEqual(screen.privateBlocks.count, 2)
+        screen.show(["slot": .string("absent")])
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertEqual(screen.privateBlocks.count, 1)
+        screen.show(["slot": .string("phrase.0")])
+        screen.frame(size, scale: 1, time: 2)
+        XCTAssertEqual(screen.privateBlocks.count, 2)
+        set(screen, nil, at: 3)
+        XCTAssertEqual(screen.privateBlocks.count, 1)
+    }
+
     func testTheTextStaysOutOfStateAndTheAccessibilityTree() throws {
         let screen = try open()
         set(screen, "abandon")
@@ -101,17 +141,17 @@ final class SecretTextTests: DesktopTextTestCase {
 
     func testNoCacheKeepsTheText() throws {
         let screen = try open()
-        weak var block: TextBlock?
         set(screen, "abandon")
-        block = try element(screen, "word").textLayout as? TextBlock
-        XCTAssertNotNil(block)
+        XCTAssertNil(try element(screen, "word").textLayout)
+        let block = try XCTUnwrap(screen.privateBlocks.first)
+        XCTAssertTrue(isKept(block))
         let plain = try element(screen, "plain")
         XCTAssertFalse(screen.type.isOutdated(plain))
         _ = screen.type.placed(plain)
         XCTAssertFalse(holds(screen, "abandon"))
         XCTAssertTrue(holds(screen, "plain"))
         set(screen, nil)
-        XCTAssertNil(block)
+        XCTAssertFalse(isKept(block))
     }
 
     func testACounterKeepsItsSecretDigitsOutOfTheCaches() throws {

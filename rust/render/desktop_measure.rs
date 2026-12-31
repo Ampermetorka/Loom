@@ -42,16 +42,38 @@ pub(super) fn page_text(host: &loom_bridge::Hosted, instance: u32, width: f64, s
     if item.kind != Kind::Text as u8 {
         return None;
     }
-    let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
+    let values = session.values();
+    let string = |key| {
+        let p = props.iter().rev().find(|p| p.key == key && p.action.is_none())?;
+        let Value::String(id) = p.value else { return None };
+        values.string(id).ok()
+    };
+    let private = string(244).filter(|s| !s.is_empty());
+    let (text, spans) = if private.is_some() { (String::new(), Value::Null) } else { content(values, Kind::Text, props).ok()? };
     measuring(|paragraphs, theme| {
         requested(session, instance, props, text, spans, place(width), |mut request| {
+            let mut page = None;
+            let flow = if let Some(name) = private {
+                if let Some((owner, supplied)) = host.private_label(name) {
+                    page = Some(owner);
+                    if let Some(mut text) = supplied {
+                        if let Some((before, after)) = string(286).and_then(|s| s.split_once("%@")) {
+                            text.insert_str(0, before);
+                            text.push_str(after);
+                        }
+                        request.text = text;
+                    }
+                }
+                request.spans = Value::Null;
+                Flow::Private
+            } else { Flow::Page(host) };
             let empty = request.text.is_empty();
-            if empty && super::desktop_text::kerning(&request) != 0. {
+            if empty && (private.is_some() || super::desktop_text::kerning(&request) != 0.) {
                 request.text.push('\u{200b}');
             }
             let unknown = |_: &str, _: &str| Err(super::Error::Resource);
-            let laid = desktop_rows::lay(paragraphs, Flow::Page(host), &request, theme, None, |_| Err(super::Error::Resource), unknown);
-            let laid = laid.ok()?;
+            let laid = desktop_rows::lay(paragraphs, flow, &request, theme, None, |_| Err(super::Error::Resource), unknown);
+            let mut laid = laid.ok()?;
             let size = if let Some(quotes) = &laid.quotes {
                 quotes.size
             } else {
@@ -62,6 +84,11 @@ pub(super) fn page_text(host: &loom_bridge::Hosted, instance: u32, width: f64, s
                 }
             };
             let shape = shape(&laid, if empty { "" } else { &request.text });
+            if let Some(page) = page {
+                let block = if empty { 0 } else { std::mem::take(&mut laid.block.handle) };
+                let rolls = props.iter().any(|p| matches!(p.key, 131 | 173) && p.action.is_none());
+                crate::desktop::text::private::place(page, item.identity.0, block, if rolls { request.text } else { String::new() });
+            }
             Some(PageText { size, broke: shape.broke.filter(|_| laid.indent.width() == 0.), baseline: shape.baseline })
         })
         .ok()?
