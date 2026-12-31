@@ -2161,6 +2161,47 @@ fn a_local_library_changed_by_a_watcher_refreshes_language_features() {
 }
 
 #[test]
+fn repeated_edits_and_saves_keep_pending_diagnostics_in_order() {
+    let root = Folder::new(&[]);
+    let parts = root.uri("parts.loom");
+    let a = root.uri("a.loom");
+    let b = root.uri("b.loom");
+    let mut c = Client::new();
+    c.open(&parts, "component Tile() { Text(\"one\") }");
+    for page in [&a, &b] {
+        c.open(page, "import \"./parts.loom\"\nTile()");
+    }
+    assert!(c.issues().values().all(Vec::is_empty));
+    let edit = r#"{"text":"component Tile() { Text(\"two\") }"}"#;
+    let next = |c: &mut Client, expected: &str| {
+        let report = c.0.work().unwrap();
+        let params = report.field("params");
+        assert_eq!(params.string("uri"), Some(expected));
+        assert!(params.field("diagnostics").as_list().unwrap().is_empty());
+    };
+    c.change(&parts, edit);
+    c.change(&parts, edit);
+    next(&mut c, &parts);
+    next(&mut c, &a);
+    // Only b is still waiting. The next edit puts parts first and appends a.
+    c.change(&parts, edit);
+    next(&mut c, &parts);
+    next(&mut c, &b);
+    next(&mut c, &a);
+    assert!(!c.0.has_work());
+
+    c.change(&parts, edit);
+    next(&mut c, &parts);
+    next(&mut c, &a);
+    c.tell("workspace/didChangeWatchedFiles", r#"{"changes":[]}"#);
+    c.tell("textDocument/didSave", &at(&parts, 0, 0));
+    next(&mut c, &b);
+    next(&mut c, &a);
+    next(&mut c, &parts);
+    assert!(!c.0.has_work());
+}
+
+#[test]
 fn losing_a_module_edit_rechecks_its_callers_against_the_saved_file() {
     let root = Folder::new(&[("parts.loom", "component Tile() { Text(\"ready\") }")]);
     let parts = root.uri("parts.loom");
