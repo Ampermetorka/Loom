@@ -101,6 +101,7 @@ final class ProfileMembersTests: XCTestCase {
         let plain = try photo("")
         XCTAssertTrue(plain.view.snapshot(id: "photo") === plain.image)
         XCTAssertTrue(plain.surface.asked.isEmpty)
+        XCTAssertEqual(plain.view.snapshot(id: "photo", scale: 3)?.width, 120)
         for look in [".tint(\"accent\")", ".grayscale(linear: true)", ".contentMode(\"nine 0\")"] {
             let changed = try photo(look)
             XCTAssertEqual(changed.view.snapshot(id: "photo")?.width, 40, look)
