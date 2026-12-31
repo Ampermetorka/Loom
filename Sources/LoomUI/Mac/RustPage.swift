@@ -1376,7 +1376,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 inputsChanged = true
             }
         }
-        guard inputsChanged || !view.editedKeyFields.isEmpty || !view.nativeSnapshots.isEmpty else { return }
+        guard inputsChanged || !view.editedKeyFields.isEmpty else { return }
         inputsChanged = false
         if hasUpperPlane { raisePlane() }
         view.syncFields(resizeOnly: true)

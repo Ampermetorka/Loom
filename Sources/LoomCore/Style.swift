@@ -425,7 +425,6 @@ struct RareFx: StylePart {
     var game: Value = .null
     var sound: Value = .null
     var audio: Value = .null
-    var snapshotSource: Value = .null
     static let defaults = RareFx()
 }
 
@@ -1088,7 +1087,7 @@ struct RareLayout: StylePart {
         case .game: self.game = v
         case .sound: self.sound = v
         case .audio: self.audio = v
-        case .snapshotSource: self.snapshotSource = v
+        case .snapshotSource: break
         case .reveal: self.reveal = v
         case .firstLineIndent: self.firstLineIndent = Style.scalar(key, v)
         case .kerning: self.kerning = Style.scalar(key, v)

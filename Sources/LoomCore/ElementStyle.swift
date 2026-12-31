@@ -137,7 +137,6 @@ public struct ElementStyle {
     public var panel3d: Value { element.storedStyle.panel3d }
     public var sound: Value { element.storedStyle.sound }
     public var audio: Value { element.storedStyle.audio }
-    public var snapshotSource: Value { element.storedStyle.snapshotSource }
     public var particles: Value { element.storedStyle.particles }
     public var replicate: Value { element.storedStyle.replicate }
     public var transform: Value { element.storedStyle.transform }
