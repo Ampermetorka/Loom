@@ -838,13 +838,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("sceneMotion")] => w.byte(page.snapshot().ok()?.session.scene_moving().into())?,
-        [Input::Text("sceneUsage"), Input::Bool(redraw)] => {
-            let snapshot = page.snapshot().ok()?;
-            let scene = snapshot.display.drawing()?;
-            w.u64(scene.turn())?;
-            w.count(scene.kept_commands())?;
-            if redraw { page.show_rows_again(); }
-        }
         [Input::Text("listChildren"), Input::Bool(enabled)] => page.list_children(enabled, true),
         [Input::Text("listChildren"), Input::Bool(enabled), Input::Bool(reuse)] => page.list_children(enabled, reuse),
         [Input::Text("rowReplay")] => {
@@ -853,15 +846,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.count(scene.resting_rows)?;
         }
         [Input::Text("listedChildren")] => w.count(page.snapshot().ok()?.display.drawing()?.listed)?,
-        [Input::Text("fillDraws")] => w.u64(page.snapshot().ok()?.display.drawing()?.fill_draws.load(std::sync::atomic::Ordering::Relaxed))?,
-        [Input::Text("particleLayer")] => {
-            let s = page.snapshot().ok()?;
-            let scene = s.display.drawing()?;
-            let item = s.session.instances().iter().enumerate().find(|(at, _)| {
-                s.layout.element(*at).is_some_and(|e| s.layout.draws_particles(e) && scene.has_particles(s.layout, e))
-            })?.1;
-            w.u64(item.identity.0)?;
-        }
         [Input::Text("needsHostTexts")] => w.byte((!page.needed_host_texts().is_empty()).into())?,
         [Input::Text("neededHostTexts"), ref args @ ..] => {
             match args {

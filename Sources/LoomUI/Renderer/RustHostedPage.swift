@@ -223,14 +223,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return reply?.double()
     }
 
-    func sceneUsage(redraw: Bool) -> (UInt64, Int)? {
-        guard var answer = observe([.string("sceneUsage"), .bool(redraw)]), let turn = answer.integer(8), let count = answer.count() else { return nil }
-        if redraw { session?.dirty = true }
-        return (turn, count)
-    }
-
-    var particleLayer: UInt64? { var answer = observe([.string("particleLayer")]); return answer?.integer(8) }
-    var fillDraws: UInt64? { var answer = observe([.string("fillDraws")]); return answer?.integer(8) }
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
     func advanceSlots(at time: Double) -> Bool {

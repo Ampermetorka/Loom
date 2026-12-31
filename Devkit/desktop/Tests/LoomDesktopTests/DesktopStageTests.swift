@@ -3724,22 +3724,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
-    func testParticlesGoOnInAHostAndOverHostedViews() throws {
-        for look in ["", ".aboveNatives()"] {
-            let (view, _, part) = try presented(inside: "Rect().frame(width: 10, height: 10)\(look).particles(style: \"spoiler\")"), screen = try XCTUnwrap(view.surface as? Screen)
-            func goesOn(_ place: String) throws {
-                draw()
-                let overlay = try XCTUnwrap(screen.hostedPage?.particleLayer, look + place)
-                for _ in 0..<3 {
-                    draw(after: 0.1)
-                    XCTAssertEqual(screen.hostedPage?.particleLayer, overlay, look + place)
-                }
-            }
-            try goesOn("document")
-            try forEachPlace(of: part, in: view, goesOn)
-        }
-    }
-
     func testACheckmarkMovesInAHostWhoseDocumentIsHidden() throws {
         let (view, _, part) = try presented(states: "state checked = false", inside: "Image(\"box\").checkmark(\"tick\").selected(checked).frame(width: 10, height: 10)")
         let painter = try XCTUnwrap(view.surface as? Screen).painter

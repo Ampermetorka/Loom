@@ -2167,6 +2167,8 @@ fn endless_marks_stand_still_in_an_inactive_window_and_resume_without_a_jump() {
         assert!(moving || due.is_finite(), "{mark} should schedule while active");
         page.step(&[], &[], surface(1.7, true), &mut Lines).unwrap();
         let held = picture(&page);
+        let turn = |page: &Page<'_>| page.snapshot().unwrap().display.drawing().unwrap().turn();
+        let held_turn = turn(&page);
         let mut inactive_frames = 0usize;
         let mut now = 1.7;
         loop {
@@ -2188,6 +2190,7 @@ fn endless_marks_stand_still_in_an_inactive_window_and_resume_without_a_jump() {
             page.step(&[], &[], surface(time, true), &mut Lines).unwrap();
             assert_eq!(page.motion_schedule(), (false, f64::INFINITY), "{mark} at {time}");
             assert_eq!(picture(&page), held, "{mark} drifted at {time}");
+            assert_eq!(turn(&page), held_turn, "{mark} was drawn again at {time}");
         }
         page.step(&[], &[], surface(3.1, false), &mut Lines).unwrap();
         assert_eq!(picture(&page), held, "{mark} jumped on resume");

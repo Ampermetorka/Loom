@@ -269,7 +269,7 @@ final class InactivePauseTests: OpenStageTestCase {
         })))
     }
 
-    func testMarksInRowsStandAndGoOnBesideReplayedRows() throws {
+    func testMarksInRowsStandAndGoOn() throws {
         let source = """
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -282,25 +282,20 @@ final class InactivePauseTests: OpenStageTestCase {
             }
         }.fillWidth().fillHeight()
         """
-        func shown(_ steps: [(Double, Bool)]) throws -> (lefts: [Int], replayed: Int) {
-            let screen = try XCTUnwrap(try show(source).surface as? Screen)
-            let page = try XCTUnwrap(screen.hostedPage)
-            var heldTurns: [UInt64] = []
+        func shown(_ steps: [(Double, Bool)]) throws -> [Int] {
+            _ = try show(source)
             let picture = try film(steps.map { moment, isKey in { [unowned self] in
-                if !window.isKeyWindow, let turn = page.sceneUsage(redraw: false)?.0 { heldTurns.append(turn) }
                 (time, window.isKeyWindow) = (moment, isKey)
             } })
             func isRed(_ x: Int, _ y: Int) -> Bool { picture.rgb(x, y).r > 150 && picture.rgb(x, y).g < 110 && picture.rgb(x, y).b < 110 }
-            let lefts = [5, 45, 85].compactMap { y in (0 ..< picture.width).first { isRed($0, y) } }
-            return (lefts, zip(heldTurns, heldTurns.dropFirst()).filter(==).count)
+            return [5, 45, 85].compactMap { y in (0 ..< picture.width).first { isRed($0, y) } }
         }
         let inFront = [(0.2, true), (0.4, true)], behind = inFront + [(0.4, false), (0.9, false), (1.3, false)]
-        let before = try shown(inFront).lefts, held = try shown(behind)
+        let before = try shown(inFront), held = try shown(behind)
         XCTAssertEqual(before.count, 3)
-        XCTAssertEqual(held.lefts, before)
+        XCTAssertEqual(held, before)
         XCTAssertNil(frames.asked)
-        XCTAssertGreaterThan(held.replayed, 0)
-        XCTAssertEqual(try shown(behind + [(1.3, true), (1.7, true)]).lefts, before.map { $0 + 20 })
+        XCTAssertEqual(try shown(behind + [(1.3, true), (1.7, true)]), before.map { $0 + 20 })
         XCTAssertNotNil(frames.asked)
     }
 }

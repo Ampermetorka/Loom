@@ -568,52 +568,6 @@ final class FlightTests: XCTestCase {
         }
     }
 
-    func testRowsOfTheLastFrameAreNotReusedDuringAFlight() throws {
-        let list = """
-        state rows = [1]
-        ScrollView { VStack(alignment: .leading, spacing: 10) {
-            for k in rows key k {
-                ZStack(alignment: .topLeading) {
-                    Rect().fill("#0000ff").frame(width: 100 + k * 10, height: 30).flightSource("row\\(k)").flightTarget(k == 5 ? "send" : "", hold: 0.1)
-                }.frame(width: 200, height: 30, alignment: .topLeading)
-            }
-        } }.frame(width: 400, height: 300)
-        """
-        func film(_ steps: Int, reuses: Bool) throws -> (picture: Data, replayed: Int) {
-            let scene = try open(list), screen = scene["list"]
-            let page = try XCTUnwrap(screen.hostedPage)
-            var turn = try XCTUnwrap(page.sceneUsage(redraw: !reuses)).0, replayed = 0
-            screen.runtime.set("rows", rows(1...4))
-            var time = 0.0
-            let picture = try shot(advance: { step in
-                guard step < steps else { return false }
-                time = Double(step + 1) / 60
-                if step == 4 { XCTAssertTrue(screen.launchFlight("row2", timeout: 0.1, conceals: true)) }
-                if step == 14 {
-                    XCTAssertTrue(scene["input"].launchFlight("send"))
-                    screen.runtime.set("rows", self.rows(1...5))
-                }
-                return true
-            }) {
-                scene.frame(time)
-                guard let (next, kept) = page.sceneUsage(redraw: !reuses) else { return XCTFail() }
-                replayed += next == turn ? 1 : kept
-                turn = next
-            }
-            return (picture, replayed)
-        }
-        var pictures: [Data] = []
-        for steps in [4, 6, 8, 13, 16, 18, 26] {
-            let painted = try film(steps, reuses: false), reused = try film(steps, reuses: true)
-            XCTAssertEqual(painted.replayed, 0)
-            XCTAssertGreaterThan(reused.replayed, 0)
-            XCTAssertEqual(reused.picture, painted.picture, "\(steps)")
-            pictures.append(reused.picture)
-        }
-        XCTAssertNotEqual(pictures[0], pictures[1])
-        XCTAssertEqual(pictures[0], pictures[3])
-    }
-
     func testATargetInsideAnotherTargetFliesOnItsOwn() throws {
         let input = """
         ZStack(alignment: .topLeading) {
@@ -636,19 +590,6 @@ final class FlightTests: XCTestCase {
             scene.frame(0.45)
             XCTAssertTrue(scene.isAtRest)
         }
-    }
-
-    func testAViewInTheAirKeepsWhatItAnimates() throws {
-        let scene = try open(Self.list(Self.target + ".particles(style: \"spoiler\")")), list = scene["list"]
-        launch(scene)
-        let overlay = try XCTUnwrap(list.hostedPage?.particleLayer)
-        for time in [0.2, 0.3, 0.7, 0.8] {
-            scene.frame(time)
-            XCTAssertEqual(list.hostedPage?.particleLayer, overlay, "\(time)")
-        }
-        XCTAssertFalse(list.isFlightLanding("send"))
-        showRows(1, in: scene, at: 0.9)
-        XCTAssertNil(list.hostedPage?.particleLayer)
     }
 
     func testThePointerAsksForAFrameOnlyWhenItChangesTheTargetInTheAir() throws {
@@ -712,22 +653,6 @@ final class FlightTests: XCTestCase {
         XCTAssertGreaterThan(ticks, 0)
         XCTAssertLessThanOrEqual(ticks, Int((time - start) * 60) + 1)
         XCTAssertLessThan(height, 4)
-    }
-
-    func testAShaderFillInTheAirIsComputedOnce() throws {
-        let halves = "shader halves \"\"\"\nLOOM_FILL(halves) { return position.x < u.size.x * 0.5 ? half4(1, 0, 0, 1) : half4(0, 0, 1, 1); }\n\"\"\"\n"
-        let view = "MetalView(\"halves\").frame(width: 50, height: 40).margin(leading: 30, top: 20).flightTarget(\"send\", hold: 0.5)"
-        let expected = try shot(of: Self.source, Self.box("#ff0000", 30, 120, 25, 40), Self.box("#0000ff", 55, 120, 25, 40))
-        for steps in 1...3 {
-            let scene = try open(halves + Self.list(view)), list = scene["list"]
-            XCTAssertTrue(scene["input"].launchFlight("send"))
-            list.runtime.set("rows", rows(1...2))
-            var frame = 1
-            let photo = try shot(advance: { _ in frame += 1; return frame <= steps }) { scene.frame(Double(frame) / 10) }
-            XCTAssertEqual(photo, expected)
-            XCTAssertTrue(list.isFlightLanding("send"))
-            XCTAssertEqual(list.hostedPage?.fillDraws, 1)
-        }
     }
 
     private static let placement = "import p2d\non place(x, y, angle) { p2d.place(\"box\", x, y, angle) }\n"

@@ -10,6 +10,7 @@ use super::{
 };
 use loom_compiler::{Options, Trust, libraries::Libraries};
 use loom_render::Kind;
+use loom_runtime::session::Instance;
 use safer_ffi::prelude::char_p;
 use std::{
     cell::RefCell,
@@ -703,46 +704,31 @@ impl HostPage {
         ok
     }
 
-    fn conceal_rects(&mut self, hide: bool) {
-        self.needs_render = true;
-        if !hide {
-            let _ = self.observe(&[text("conceal"), list(&[])]);
-            return;
-        }
+    fn ways(&self, picks: impl Fn(&[Instance], usize) -> bool) -> Vec<u8> {
         let ways = loom_bridge::with_page_snapshot(self.id, |s| {
             let items = s.session.instances();
-            let mut out = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                if item.kind != Kind::Rect as u8 {
-                    continue;
-                }
-                let mut steps = Vec::new();
-                let mut next = Some(index as u32);
-                while let Some(at) = next {
-                    let cur = &items[at as usize];
-                    let is_row = cur
-                        .parent
-                        .is_some_and(|parent| items[parent as usize].kind == Kind::ForEach as u8);
-                    let (nth, key) = if is_row {
-                        let key = i64::from(cur.row_index.unwrap());
-                        (-1, int(key))
-                    } else {
-                        let twins = items[..at as usize]
-                            .iter()
-                            .filter(|other| (other.parent, other.node) == (cur.parent, cur.node))
-                            .count();
-                        (twins as i64, vec![0])
-                    };
-                    steps.push([int(cur.node.0.into()), int(nth), key]);
-                    next = cur.parent;
-                }
-                let flat: Vec<Vec<u8>> = steps.into_iter().rev().flatten().collect();
-                out.push(list(&flat));
-            }
-            out
-        })
-        .unwrap();
-        let _ = self.observe(&[text("conceal"), list(&ways)]);
+            let picked = (0..items.len()).filter(|&at| picks(items, at));
+            picked.map(|at| way(items, at)).collect::<Vec<_>>()
+        });
+        list(&ways.unwrap())
+    }
+
+    fn conceal_rects(&mut self, hide: bool) {
+        let hidden = self.ways(|items, at| hide && items[at].kind == Kind::Rect as u8);
+        self.needs_render = true;
+        let _ = self.observe(&[text("conceal"), hidden]);
+    }
+
+    fn fly(&mut self, hidden: Option<u32>, lifted: Option<u32>) {
+        let rect_of = |row: Option<u32>| {
+            self.ways(|items, at| {
+                let mut above = std::iter::successors(Some(at), |&at| items[at].parent.map(|parent| parent as usize));
+                items[at].kind == Kind::Rect as u8 && row.is_some() && above.any(|at| items[at].row_index == row)
+            })
+        };
+        let (hidden, lifted) = (rect_of(hidden), rect_of(lifted));
+        let changes = self.observe(&[text("conceal"), hidden, lifted, num(0.), num(0.), list(&[])]);
+        self.needs_render |= changes == [1];
     }
 
     fn read_motion(&mut self) {
@@ -828,6 +814,24 @@ impl Drop for HostPage {
     fn drop(&mut self) {
         loom_bridge::loom_bridge_free(self.id);
     }
+}
+
+fn way(items: &[Instance], at: usize) -> Vec<u8> {
+    let mut steps = Vec::new();
+    let mut next = Some(at as u32);
+    while let Some(at) = next {
+        let item = &items[at as usize];
+        let is_row = item.parent.is_some_and(|parent| items[parent as usize].kind == Kind::ForEach as u8);
+        let (nth, key) = if is_row {
+            (-1, int(item.row_index.unwrap().into()))
+        } else {
+            let twins = items[..at as usize].iter().filter(|other| (other.parent, other.node) == (item.parent, item.node));
+            (twins.count() as i64, vec![0])
+        };
+        steps.push([int(item.node.0.into()), int(nth), key]);
+        next = item.parent;
+    }
+    list(&steps.into_iter().rev().flatten().collect::<Vec<_>>())
 }
 
 fn kept_pictures(handle: u64) -> Vec<LoomKeptPicture> {
@@ -1293,6 +1297,112 @@ fn compare(source: &str, steps: &[usize], scale: f64, act: impl Fn(usize, &mut H
         let painted = play(source, count, scale, false, act);
         let replayed = play(source, count, scale, true, act);
         assert_eq!(replayed.0, painted.0, "step {count} at {scale}x");
+    }
+}
+
+#[test]
+fn rows_of_the_last_frame_are_not_replayed_where_a_view_flies() {
+    let source = r#"
+state rows = []
+ScrollView {
+    VStack(alignment: .leading, spacing: 10) {
+        for row in rows key row {
+            ZStack(alignment: .topLeading) {
+                Rect().fill("accent").frame(width: 100 + row, height: 30)
+            }.frame(width: 90, height: 24, alignment: .topLeading).clip()
+        }
+    }
+}.fillWidth().fillHeight()
+"#;
+    let act = |step: usize, page: &mut HostPage| match step {
+        4 => page.fly(Some(2), None),
+        10 => page.fly(None, None),
+        14 => page.set("rows", numbers([90].into_iter().chain(0..40))),
+        15 => page.fly(None, Some(0)),
+        22 => page.fly(None, None),
+        _ => page.scroll([100., 100.], 0., if step % 2 == 0 { -1. } else { 1. }, true),
+    };
+    let mut pictures = Vec::new();
+    for steps in [4, 6, 8, 14, 16, 20, 26] {
+        let (painted, none) = play(source, steps, 1., false, act);
+        let (replayed, rows) = play(source, steps, 1., true, act);
+        assert!(none.iter().all(|&rows| rows == 0));
+        assert!(rows.iter().any(|&rows| rows > 0), "{rows:?}");
+        assert_eq!(replayed, painted, "step {steps}");
+        pictures.push(replayed);
+    }
+    assert_ne!(pictures[0], pictures[1]);
+    assert_eq!(pictures[0], pictures[3]);
+    assert_ne!(pictures[5], pictures[6]);
+}
+
+#[test]
+fn a_shader_fill_in_the_air_is_computed_once() {
+    let source = r##"
+shader halves """
+LOOM_FILL(halves) { return position.x < u.size.x * 0.5 ? half4(1, 0, 0, 1) : half4(0, 0, 1, 1); }
+"""
+state rows = []
+state beat = 0
+ZStack(alignment: .topLeading) {
+    for row in rows key row {
+        ZStack { MetalView("halves").frame(width: 50, height: 40) }.frame(width: 50, height: 20).clip()
+    }
+    Rect().fill("#00ff00").frame(width: 10 + beat, height: 10).margin(top: 100)
+}.fillWidth().fillHeight()
+"##;
+    let _images = install_images(ActiveImage::Absent);
+    for steps in 1..=3 {
+        let fly = |lifts: bool| {
+            let page = HostPage::open(source, [100., 120.], 1., &[("rows", numbers(0..1))]);
+            run_capture(page, [100., 120.], steps, 60., None, move |page, step| {
+                if step == 0 && lifts { page.fly(None, Some(0)); }
+                page.set("beat", int(step as i64));
+            }, |_| {})
+        };
+        let ((resting, _), (flying, page)) = (fly(false), fly(true));
+        let at = |picture: &[u8], x: usize, y: usize| picture[(y * 100 + x) * 4..][..4].to_vec();
+        for (x, color) in [(10, [255, 0, 0, 255]), (40, [0, 0, 255, 255])] {
+            assert_eq!([at(&resting, x, 10), at(&flying, x, 10), at(&flying, x, 30)], [color; 3]);
+            assert_ne!(at(&resting, x, 30), color);
+        }
+        let draws = loom_bridge::with_page_snapshot(page.id, |s| {
+            s.display.drawing().unwrap().fill_draws.load(Ordering::Relaxed)
+        });
+        assert_eq!(draws, Some(1), "{steps} frames");
+    }
+}
+
+#[test]
+fn a_view_keeps_its_particles_above_other_views_and_in_the_air() {
+    for look in ["", ".aboveNatives()"] {
+        let source = format!(r##"
+state rows = []
+ZStack(alignment: .topLeading) {{
+    for row in rows key row {{ Rect().fill("#0000ff").frame(width: 50, height: 40){look}.particles(style: "spoiler") }}
+}}.fillWidth().fillHeight()
+"##);
+        let mut page = HostPage::open(&source, [100., 120.], 1., &[("rows", numbers(0..1))]);
+        let emitting = |page: &HostPage| {
+            loom_bridge::with_page_snapshot(page.id, |s| {
+                let scene = s.display.drawing()?;
+                s.session.instances().iter().enumerate().find_map(|(at, item)| {
+                    let element = s.layout.element(at)?;
+                    (s.layout.draws_particles(element) && scene.has_particles(s.layout, element)).then_some(item.identity)
+                })
+            }).unwrap()
+        };
+        page.frame(0.1);
+        let dust = emitting(&page);
+        assert!(dust.is_some(), "{look}");
+        for (time, lifted) in [(0.2, None), (0.3, Some(0)), (0.4, Some(0)), (0.7, Some(0)), (0.8, None)] {
+            page.fly(None, lifted);
+            page.frame(time);
+            assert_eq!(emitting(&page), dust, "{look} {time}");
+        }
+        page.set("rows", numbers(0..0));
+        page.frame(0.9);
+        assert_eq!(emitting(&page), None, "{look}");
     }
 }
 
