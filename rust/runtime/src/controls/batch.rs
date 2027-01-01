@@ -2782,9 +2782,15 @@ impl Controls {
         };
         let point = self.pointer.unwrap_or(middle);
         let under = self.walk.first(&scene.tree, scene.root, point, |hit| scrolled(hit.instance).is_some());
-        if let Some(instance) = under.map(|hit| hit.instance).or(first)
-            && let Some(scroll) = scrolled(instance)
-            && let Some(step) = scroll_step(key, back, scroll.page_length, true)
+        let step = |id: u32| {
+            let scroll = scrolled(id)?;
+            Some((scroll, scroll_step(key, back, scroll.page_length, true)?))
+        };
+        let moves = |&id: &u32| step(id).is_some_and(|(scroll, step)| scroll.clamp(scroll.value + step) != scroll.value);
+        if let Some(nearest) = under.map(|hit| hit.instance).or(first)
+            && let mut chain = scene.above(nearest).take_while(|&id| !scene.targets[id as usize].swallows_scroll)
+            && let instance = chain.find(moves).unwrap_or(nearest)
+            && let Some((_, step)) = step(instance)
         {
             self.dynamics.forget(instance);
             if glides {
