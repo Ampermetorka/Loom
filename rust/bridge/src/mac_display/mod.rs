@@ -3819,7 +3819,10 @@ fn with_named<T>(
     })?
 }
 
-pub(crate) fn letters(handle: u64, page: u64, node: u32, ordinal: u32) -> Option<u64> {
+pub(crate) fn anchor(handle: u64, page: u64, node: u32, ordinal: u32) -> Option<u64> {
+    if node == u32::MAX {
+        return last_layer(handle, page, ordinal);
+    }
     let identity = named(page, node, ordinal)?;
     let state = find::<Mutex<Presenter>>(handle)?;
     let state = state.try_lock().ok()?;
@@ -3839,7 +3842,7 @@ pub(crate) fn frame_on_page(tree: &loom_runtime::layout::tree::Tree, element: u3
     frame
 }
 
-pub(crate) fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
+fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let state = state.try_lock().ok()?;
     let nodes = &state.previous.nodes;
@@ -5135,12 +5138,12 @@ fn the_layer_of_a_text_is_found_by_its_name() {
         let list = s.session.instances();
         (0..list.len()).map(|at| (list[at].kind == Kind::Text as u8, list[at].node.0, name(list, at))).collect::<Vec<_>>()
     }).unwrap();
-    assert!(names.iter().all(|&(_, node, ordinal)| letters(id.id, page, node, ordinal).is_none()));
+    assert!(names.iter().all(|&(_, node, ordinal)| anchor(id.id, page, node, ordinal).is_none()));
     assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
-    let shown = |wanted: bool| names.iter().filter(move |name| name.0 == wanted).map(|&(_, node, ordinal)| letters(id.id, page, node, ordinal)).collect::<Vec<_>>();
+    let shown = |wanted: bool| names.iter().filter(move |name| name.0 == wanted).map(|&(_, node, ordinal)| anchor(id.id, page, node, ordinal)).collect::<Vec<_>>();
     let found = shown(true);
     assert!(shown(false).iter().all(Option::is_none));
-    assert!(names.iter().all(|&(_, node, _)| letters(id.id, page, node, 4000).is_none()));
+    assert!(names.iter().all(|&(_, node, _)| anchor(id.id, page, node, 4000).is_none()));
     let state = find::<Mutex<Presenter>>(id.id).unwrap();
     let state = state.lock().unwrap();
     let texts: Vec<_> = state.previous.nodes.iter().filter(|(_, node)| node.style.kind == 9).map(|(id, _)| Some(*id)).collect();

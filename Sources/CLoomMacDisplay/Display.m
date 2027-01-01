@@ -13,8 +13,7 @@ extern uint32_t loom_ca_present(uint64_t,uint64_t,double,bool,uintptr_t,Sink,dou
 extern LoomMacSlideTurn loom_ca_slide(uint64_t,uint64_t,const LoomMacSlideMove *,size_t,uint32_t,double,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
-extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_import));
-extern uint64_t loom_ca_letters(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
+extern uint64_t loom_ca_anchor(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
 typedef struct { size_t count; double place[4]; bool stretches; } PictureFit;
@@ -2024,14 +2023,9 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
 
-- (CALayer *)lettersOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal {
-    if (!_handle || !loom_ca_letters) return nil;
-    return getLayer(_layers, loom_ca_letters(_handle,page,node,ordinal));
-}
-
-- (CALayer *)lastLayerOnPage:(uint64_t)page scroll:(uint32_t)scroll {
-    if (!_handle || !loom_ca_last) return nil;
-    return getLayer(_layers, loom_ca_last(_handle,page,scroll));
+- (CALayer *)anchorOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal {
+    if (!_handle || !loom_ca_anchor) return nil;
+    return getLayer(_layers, loom_ca_anchor(_handle,page,node,ordinal));
 }
 
 - (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal {

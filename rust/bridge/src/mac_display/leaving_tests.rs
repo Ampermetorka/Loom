@@ -1,4 +1,4 @@
-use super::{Node, Presenter, Style, UPPER_ROOT, last_layer, open, present};
+use super::{Node, Presenter, Style, UPPER_ROOT, anchor, open, present};
 use crate::page::{Output, motion_tests, step};
 use std::{cell::RefCell, sync::Mutex};
 
@@ -391,7 +391,7 @@ fn a_row_that_leaves_stays_below_the_scroll_bar_and_a_view_over_the_list_above_i
             s.session.instances().iter().position(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8).unwrap() as u32
         });
         let frame = crate::page::scroll_frame(shown.page, scroll.unwrap(), Default::default()).unwrap();
-        (last_layer(shown.handle, shown.page, scroll.unwrap()).unwrap(), [frame.x, frame.y, frame.width, frame.height])
+        (anchor(shown.handle, shown.page, u32::MAX, scroll.unwrap()).unwrap(), [frame.x, frame.y, frame.width, frame.height])
     };
     for (row, over) in [(leaving.as_str(), ""), ("", leaving.as_str())] {
         let shown = list(row, over);

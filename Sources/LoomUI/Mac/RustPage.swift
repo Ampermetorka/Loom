@@ -1860,7 +1860,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if ordinal == nil {
             forEachName(where: { $0 === element }) { _, name in ordinal = Int(name) }
         }
-        guard let ordinal, let layer = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: UInt32(ordinal)),
+        guard let ordinal, let layer = display.anchor(page: page.id, node: UInt32(bitPattern: element.node), ordinal: UInt32(ordinal)),
               let media = LoomMacKeptMedia(layer) as? LoomMorphingText else { return nil }
         return media.morph
     }
@@ -1870,9 +1870,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if isLive, let page, let element = view.activeTextSelection?.element {
             if let id = textTargets.first(where: { $0.value.element === element })?.key {
                 guard text(identity: id) === element, let name = textTargets[id]?.ordinal else { view.clearTextSelection(); return }
-                found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+                found = display.anchor(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
             } else {
-                forEachName(where: { $0 === element }) { found = display.letters(page: page.id, node: UInt32(bitPattern: $0.node), ordinal: $1) }
+                forEachName(where: { $0 === element }) { found = display.anchor(page: page.id, node: UInt32(bitPattern: $0.node), ordinal: $1) }
             }
         }
         guard let letters = found, let parent = letters.superlayer, let (element, range) = view.activeTextSelection, let box = view.textBox(element), let path = box.selectionPath(range) else {
@@ -1896,7 +1896,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
 
     func lastLayer(of element: Element) -> CALayer? {
         guard let page, let place = places.first(where: { $0.element === element }) else { return nil }
-        return display.lastLayer(page: page.id, scroll: UInt32(place.instance))
+        return display.anchor(page: page.id, node: .max, ordinal: UInt32(place.instance))
     }
 
     private func detachRoute(_ index: Int) {
@@ -2409,7 +2409,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
               let x = reader.double(), let y = reader.double(), let text = textTarget(&reader) else { return nil }
         return (text, CGPoint(x: x + text.style.padding.leading, y: y + text.style.padding.top))
     }
-    func letters(_ node: Int, _ ordinal: Int) -> CALayer? { page.flatMap { display.letters(page: $0.id, node: UInt32(node), ordinal: UInt32(ordinal)) } }
+    func letters(_ node: Int, _ ordinal: Int) -> CALayer? { page.flatMap { display.anchor(page: $0.id, node: UInt32(node), ordinal: UInt32(ordinal)) } }
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession else { return nil }
         flushPendingSync(); settleSlide()

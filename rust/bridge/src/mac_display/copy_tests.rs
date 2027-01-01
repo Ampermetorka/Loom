@@ -1,4 +1,4 @@
-use super::{Copies, Presenter, ROOTS, Style, is_root, last_layer, open, present, route, slide};
+use super::{Copies, Presenter, ROOTS, Style, is_root, anchor, open, present, route, slide};
 use crate::page::{Output, motion_tests, step};
 use std::sync::Mutex;
 
@@ -129,9 +129,9 @@ fn a_scroll_area_knows_its_frame_and_its_last_layer() {
         ((0..list.len()).find(kind).unwrap() as u32, list.len() as u32)
     })
     .unwrap();
-    assert_eq!(last_layer(id.id, page, scroll), None);
+    assert_eq!(anchor(id.id, page, u32::MAX, scroll), None);
     assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
-    let last = last_layer(id.id, page, scroll).unwrap();
+    let last = anchor(id.id, page, u32::MAX, scroll).unwrap();
     let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
     let state = state.lock().unwrap();
     let nodes = &state.previous.nodes;
@@ -139,7 +139,7 @@ fn a_scroll_area_knows_its_frame_and_its_last_layer() {
     assert_eq!((holder.1.instance, holder.1.children.last()), (scroll, Some(&last)));
     assert_eq!(Some(holder.1.style.frame), frame(page, scroll));
     drop(state);
-    assert_eq!((last_layer(id.id, page, count), frame(page, count)), (None, None));
+    assert_eq!((anchor(id.id, page, u32::MAX, count), frame(page, count)), (None, None));
     assert!(crate::free(id.id) && crate::free(page));
 }
 

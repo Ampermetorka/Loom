@@ -1025,8 +1025,8 @@ extern "C" fn loom_ca_route(handle: u64, page: u64, index: u32, node: u32, ordin
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -> u64 {
-    guard(0, || crate::mac_display::letters(handle, page, node, ordinal).unwrap_or(0))
+extern "C" fn loom_ca_anchor(handle: u64, page: u64, node: u32, ordinal: u32) -> u64 {
+    guard(0, || crate::mac_display::anchor(handle, page, node, ordinal).unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
@@ -1053,11 +1053,6 @@ extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
             s.session.scene_clock(tick)
         }
     }).flatten().unwrap_or(0.))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_last(handle: u64, page: u64, scroll: u32) -> u64 {
-    guard(0, || crate::mac_display::last_layer(handle, page, scroll).unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
