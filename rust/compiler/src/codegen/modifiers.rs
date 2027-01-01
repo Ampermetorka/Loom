@@ -510,6 +510,19 @@ impl Codegen<'_> {
         self.spend(1, Some(m.loc))?;
         self.branches.note_modifier(m, scope);
         self.effect_options(m, scope);
+        if m.name == "onTap" {
+            for arg in &m.args {
+                if arg.label.is_none() && matches!(arg.value, ArgValue::Expr(_)) {
+                    self.push_input(
+                        ".onTap takes an action block, so this argument is ignored; write .onTap { … }".into(),
+                        arg.loc.unwrap_or(m.loc),
+                        scope,
+                        false,
+                        Some("ignored-argument"),
+                    );
+                }
+            }
+        }
         if self.app_modifier(m, props, scope)? {
             return Ok(());
         }
