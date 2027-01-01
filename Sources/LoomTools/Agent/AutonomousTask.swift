@@ -16,7 +16,7 @@ extension LoomAgentTools {
         guard let best = result.removeValue(forKey: "accepted") as? String, args["dry_run"] as? Bool != true else { return result }
         guard host.source(of: id) == original, host.draft(of: id) == nil else { throw LoomToolError("Screen changed during task") }
         let written = try host.writeScreen(id: id, source: best, request: goal, from: original)
-        result.merge(applied((written.cursor, result["diff"] as? String ?? ""))) { _, new in new }
+        result.merge(written.merging(["diff": result["diff"] as? String ?? ""]) { $1 }) { $1 }
         result["installed"] = true
         return result
     }

@@ -166,7 +166,8 @@ public struct LoomScreenResolver {
 
     public func signature(of url: URL) -> LoomOverrideSignature {
         guard let data = try? Data(contentsOf: url) else { return .unsigned }
-        let answer = try? edit("signature", id: LoomOverrideHistory.componentsID, ["path": url.path, "data": data.base64EncodedString()])
+        let isSigned = FileManager.default.fileExists(atPath: LoomScreenResolver.signatureURL(url).path)
+        let answer = try? edit("signature", id: LoomOverrideHistory.componentsID, ["path": url.path, "data": data.base64EncodedString()], signs: isSigned)
         return (answer?["signature"] as? String).flatMap(LoomOverrideSignature.init) ?? .mismatch
     }
 
@@ -310,12 +311,6 @@ public struct LoomScreenResolver {
     public func warm(id: String) {
         guard let source = activeOverrideSource(id: id) else { return }
         _ = try? compileOverride(id: id, source: source)
-    }
-
-    func readSource(_ url: URL) throws -> Data {
-        let answer = try edit("bytes", id: LoomOverrideHistory.componentsID, ["path": url.path], signs: false)
-        guard let data = (answer["data"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw LoomOverrideError("no bytes of \(url.lastPathComponent)") }
-        return data
     }
 
     public static func contractViolation(_ candidate: Document, against bundled: Document) -> String? {

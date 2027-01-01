@@ -116,7 +116,12 @@ final class OverrideVersioningTests: XCTestCase {
         XCTAssertEqual(pending.first?["id"] as? String, "s")
         XCTAssertEqual(pending.first?["request"] as? String, "rename the title")
         XCTAssertTrue((pending.first?["diff"] as? String)?.contains("+    Text(\"my title\")") == true)
+        XCTAssertEqual(pending.first.map { Set($0.keys) }, ["id", "state", "request", "reason", "changed", "made", "base", "baseNow", "diff"])
+        XCTAssertEqual((pending.first?["base"] as? [String: Any])?["build"] as? String, "100")
+        XCTAssertEqual((pending.first?["baseNow"] as? [String: Any])?["build"] as? String, "101")
         let failed = try XCTUnwrap(tools.call("loom_pending_changes", ["failed": "s", "reason": "no title"])["changes"] as? [[String: Any]])
         XCTAssertEqual(failed.first?["state"] as? String, "failed")
+        try FileManager.default.removeItem(at: base)
+        XCTAssertThrowsError(try host.writeScreen(id: "s", source: mine(v2), request: "", from: nil)) { XCTAssertEqual("\($0)", "no baseline source for s") }
     }
 }

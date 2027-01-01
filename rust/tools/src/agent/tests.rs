@@ -1602,6 +1602,7 @@ fn pending_changes_list_records_that_wait_and_move_on() {
     let entry = &failed.field("changes").as_list().unwrap()[0];
     assert_eq!(entry.string("state"), Some("failed"));
     assert_eq!(entry.string("reason"), Some("no title"));
+    assert!(entry.string("changed") > Some("2026"), "{entry:?}");
     let retried = repo.tool("pending_changes", r#"{"retry":"shop.empty"}"#);
     assert_eq!(
         retried.field("changes").as_list().unwrap()[0].string("state"),

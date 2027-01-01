@@ -48,7 +48,6 @@ public struct LoomOverrideRecord {
     public var id: String { text("id") }
     public var request: String { text("request") }
     public var reason: String { text("reason") }
-    public var diff: String { text("diff") }
     public var redoRequested: Date? { (json["redoRequested"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
 
     private func text(_ field: String) -> String { json[field] as? String ?? "" }

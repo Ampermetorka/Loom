@@ -6,7 +6,7 @@ import LoomCompiler
 extension LoomPreviewSheet {
     static func candidates(_ variants: [Row], source: String, file: URL?, skins: [String]) throws -> [Candidate] {
         try candidates(variants, source: source, scenarios: file.map { try LoomScenarioFile.load(beside: $0) }, skins: skins) {
-            try LoomAgentTools.apply($0, to: $1)
+            try LoomPortableAST.apply($0, to: $1)
         }
     }
 }

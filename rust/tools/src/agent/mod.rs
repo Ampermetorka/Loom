@@ -11,6 +11,7 @@ use crate::{
     live::paths::path_text,
     overrides::{
         checks::{LibraryCheck, sensitive_functions},
+        components,
         module_overrides::{ModuleResolver, file_resolver, may_import_modules},
         storage::Folder,
     },
@@ -33,12 +34,8 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 type Screens = BTreeMap<String, PathBuf>;
 
-fn specs() -> Vec<Value> {
-    catalog::specs(catalog::Scope::Command)
-}
-
 fn schemas(extra: &str) -> Value {
-    catalog::schemas(specs(), extra)
+    catalog::schemas(catalog::specs(), extra)
 }
 
 fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
@@ -70,20 +67,6 @@ fn folder() -> PathBuf {
             .unwrap_or_else(|| home.join(".local/share"))
     }
     .join("Loom Screens")
-}
-
-fn constants(source: &str) -> impl Iterator<Item = (&str, &str)> {
-    let lines = source.split([
-        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-    ]);
-    lines.filter_map(|line| {
-        let (key, value) = line.strip_prefix("let ")?.split_once('=')?;
-        let (key, value) = (key.trim(), value.trim());
-        (key.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && key.chars().all(|c| c.is_alphanumeric() || c == '_')
-            && !value.is_empty())
-        .then_some((key, value))
-    })
 }
 
 pub(super) struct Baseline {
@@ -1253,22 +1236,11 @@ impl Host {
             }
             "loom_read_components" => {
                 let source = self.components();
-                let user: BTreeMap<_, _> = constants(&source).collect();
                 let prelude = self.config.prelude.as_ref().map_or("", |(_, s)| s.as_str());
-                let items = constants(prelude)
-                    .map(|(k, v)| {
-                        let mut e = Record::empty();
-                        e.set("name", Value::string(k));
-                        e.set("value", Value::string(v));
-                        if let Some(text) = user.get(k) {
-                            e.set("user", Value::string(text))
-                        }
-                        Value::Record(e)
-                    })
-                    .collect();
+                let constants = components::overridden(prelude, &source);
                 Ok(object([
                     ("source", Value::string(&source)),
-                    ("constants", Value::list(items)),
+                    ("constants", constants),
                 ]))
             }
             "loom_check" => {
@@ -1332,16 +1304,13 @@ impl Host {
                 self.trace(name, args)
             }
             _ => {
-                let tools = specs();
-                let names = tools
-                    .iter()
-                    .filter_map(|t| t.string("name"))
-                    .collect::<Vec<_>>();
-                if names.contains(&name) {
-                    Err(format!("{name} is unavailable on this host"))
+                let tools = catalog::specs();
+                let known = tools.iter().any(|tool| tool.string("name") == Some(name));
+                Err(if known {
+                    format!("{name} is unavailable on this host")
                 } else {
-                    Err(format!("unknown tool {name}; tools: {}", names.join(", ")))
-                }
+                    catalog::unknown(name, &tools)
+                })
             }
         }
     }
@@ -1403,16 +1372,10 @@ pub(crate) fn command_with_desktop(
             if let Some(root) = config.root.as_deref() {
                 bundled = files::screens(root, true)
             }
-            if let Ok(entries) = fs::read_dir(&overrides) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.extension().is_some_and(|ext| ext == "loom")
-                        && let Some(id) = path.file_stem().and_then(|s| s.to_str())
-                        && files::valid_id(id)
-                        && !path.is_symlink()
-                    {
-                        changes.insert(id.to_owned(), path);
-                    }
+            for id in Folder::new(&overrides, None, false).changed_ids() {
+                let path = overrides.join(format!("{id}.loom"));
+                if !path.is_symlink() {
+                    changes.insert(id, path);
                 }
             }
         }

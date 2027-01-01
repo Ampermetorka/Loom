@@ -59,12 +59,6 @@ public final class LoomOverrideReconciler {
         records().filter { $0.state == .pending }
     }
 
-    public func previousSource(id: String) -> String? {
-        guard let directory = resolver.directory, LoomScreenResolver.isValidScreenId(id),
-              let data = try? resolver.readSource(directory.appendingPathComponent(id + ".loom")) else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
     public func markRedoRequested(id: String) { _ = try? resolver.edit("requested", id: id) }
 
     public func markFailed(id: String, reason: String) throws { _ = try resolver.edit("failed", id: id, ["reason": reason]) }

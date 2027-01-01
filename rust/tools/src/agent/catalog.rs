@@ -3,66 +3,33 @@ use std::rc::Rc;
 
 const CATALOG: &str = include_str!("../../resources/agent.json");
 
-#[derive(Clone, Copy)]
-pub(super) enum Scope {
-    Reading,
-    Editing,
-    Agent,
-    Command,
-}
-
-impl Scope {
-    fn includes(self, name: &str) -> bool {
-        match name {
-            "loom_docs" | "loom_strings" | "loom_list_screens" | "loom_read_screen"
-            | "loom_check" | "loom_graph" => true,
-            "loom_write_screen"
-            | "loom_edit_screen"
-            | "loom_revert_screen"
-            | "loom_history"
-            | "loom_undo"
-            | "loom_redo"
-            | "loom_goto"
-            | "loom_read_components"
-            | "loom_write_components"
-            | "loom_revert_components" => !matches!(self, Self::Reading),
-            "loom_ast" | "loom_budget" | "loom_contract_test" | "loom_diff" | "loom_task"
-            | "loom_previews" | "loom_render" | "loom_query" | "loom_tree" | "loom_why"
-            | "loom_record_start" | "loom_record_stop" | "loom_replay" | "loom_step" => {
-                matches!(self, Self::Agent | Self::Command)
-            }
-            _ => {
-                matches!(self, Self::Agent)
-                    || matches!(self, Self::Command) && cfg!(target_os = "macos")
-            }
-        }
+/// The tools that a command line lists. Three of them it lists only on the Mac.
+pub(super) fn specs() -> Vec<Value> {
+    let mut specs = entries("app.settings");
+    if !cfg!(target_os = "macos") {
+        let hosted = ["loom_version", "loom_pending_changes", "loom_demo"];
+        specs.retain(|spec| {
+            !spec
+                .string("name")
+                .is_some_and(|name| hosted.contains(&name))
+        });
     }
+    specs
 }
 
-pub(super) fn specs(scope: Scope) -> Vec<Value> {
-    let example = if matches!(scope, Scope::Command) {
-        "app.settings"
-    } else {
-        ""
-    };
-    entries(scope, example)
-}
-
-fn entries(scope: Scope, example: &str) -> Vec<Value> {
+fn entries(example: &str) -> Vec<Value> {
     let mut quoted = String::new();
     json::write_value(&Value::string(example), &mut quoted);
-    let all =
-        json::parse(&CATALOG.replace("{exampleScreenID}", &quoted[1..quoted.len() - 1])).unwrap();
-    all.as_list()
-        .unwrap()
+    let all = json::parse(&CATALOG.replace("{exampleScreenID}", &quoted[1..quoted.len() - 1]));
+    all.unwrap().as_list().unwrap().to_vec()
+}
+
+pub(super) fn unknown(name: &str, specs: &[Value]) -> String {
+    let names: Vec<_> = specs
         .iter()
-        .filter(|entry| {
-            entry
-                .string("name")
-                .is_some_and(|name| scope.includes(name))
-        })
-        .cloned()
-        .collect()
+        .filter_map(|spec| spec.string("name"))
+        .collect();
+    format!("unknown tool {name}; tools: {}", names.join(", "))
 }
 
 pub(super) fn topics<'a>(pages: impl Iterator<Item = (&'a str, &'a str)>) -> String {
@@ -130,7 +97,12 @@ pub(super) fn schemas(entries: Vec<Value>, extra: &str) -> Value {
     )
 }
 
-pub fn bind(request: &Value) -> Result<String, String> {
+/// The schemas of every tool, or what to say about the tool `unknown`.
+pub fn bind(request: &Value) -> String {
+    let entries = entries(request.string("example").unwrap_or_default());
+    if let Some(name) = request.string("unknown") {
+        return unknown(name, &entries);
+    }
     let extra = topics(
         request
             .field("topics")
@@ -144,35 +116,9 @@ pub fn bind(request: &Value) -> Result<String, String> {
                 Some((name.as_str()?, page.as_str()?))
             }),
     );
-    let scope = match request.string("scope") {
-        Some("reading") => Scope::Reading,
-        Some("editing") => Scope::Editing,
-        Some("agent") => Scope::Agent,
-        _ => return Err("unknown tool catalog".into()),
-    };
-    let mut entries = entries(scope, request.string("example").unwrap_or_default());
-    let result = if request.field("schemas").is_truthy() {
-        schemas(entries, &extra)
-    } else {
-        if !extra.is_empty() {
-            let docs = entries
-                .iter_mut()
-                .find(|entry| entry.string("name") == Some("loom_docs"))
-                .ok_or("missing loom_docs")?;
-            let description = format!("{}{extra}", docs.string("description").unwrap_or_default());
-            if let Value::Record(row) = docs {
-                row.set("description", Value::string(&description));
-            }
-        }
-        Value::list(entries)
-    };
     let mut output = String::new();
-    json::write_value(&result, &mut output);
-    Ok(output)
-}
-
-pub fn host(scope: &str) -> Result<String, String> {
-    bind(&object([("scope", Value::string(scope))]))
+    json::write_value(&schemas(entries, &extra), &mut output);
+    output
 }
 
 #[cfg(test)]
@@ -182,8 +128,6 @@ mod tests {
     #[test]
     fn schema_uses_host_topic_titles_and_quoted_example_id() {
         let request = object([
-            ("scope", Value::string("reading")),
-            ("schemas", Value::Bool(true)),
             ("example", Value::string("a\"b")),
             (
                 "topics",
@@ -196,7 +140,7 @@ mod tests {
                 ]),
             ),
         ]);
-        let data = bind(&request).unwrap();
+        let data = bind(&request);
         let result = json::parse(&data).unwrap();
         let rows = result.as_list().unwrap();
         assert!(
@@ -216,64 +160,70 @@ mod tests {
     }
 
     #[test]
-    fn the_portable_tools_keep_their_names_and_order() {
-        let entries = json::parse(&host("editing").unwrap()).unwrap();
-        let rows = entries.as_list().unwrap().iter();
-        let names: Vec<_> = rows.map(|row| row.string("name").unwrap()).collect();
+    fn the_app_has_every_tool_in_one_order_and_names_them_for_an_unknown_one() {
+        let names = [
+            "loom_docs",
+            "loom_strings",
+            "loom_list_screens",
+            "loom_read_screen",
+            "loom_check",
+            "loom_diff",
+            "loom_record_start",
+            "loom_record_stop",
+            "loom_replay",
+            "loom_step",
+            "loom_task",
+            "loom_ast",
+            "loom_contract_test",
+            "loom_previews",
+            "loom_graph",
+            "loom_budget",
+            "loom_query",
+            "loom_tree",
+            "loom_why",
+            "loom_render",
+            "loom_write_screen",
+            "loom_edit_screen",
+            "loom_revert_screen",
+            "loom_history",
+            "loom_undo",
+            "loom_redo",
+            "loom_goto",
+            "loom_version",
+            "loom_pending_changes",
+            "loom_read_components",
+            "loom_write_components",
+            "loom_revert_components",
+            "loom_demo",
+        ];
+        let data = json::parse(&bind(&object([]))).unwrap();
+        let rows = data.as_list().unwrap();
         assert_eq!(
-            names,
-            [
-                "loom_docs",
-                "loom_strings",
-                "loom_list_screens",
-                "loom_read_screen",
-                "loom_check",
-                "loom_graph",
-                "loom_write_screen",
-                "loom_edit_screen",
-                "loom_revert_screen",
-                "loom_history",
-                "loom_undo",
-                "loom_redo",
-                "loom_goto",
-                "loom_read_components",
-                "loom_write_components",
-                "loom_revert_components",
-            ]
+            rows.iter()
+                .map(|row| row.string("name").unwrap())
+                .collect::<Vec<_>>(),
+            names
         );
+        assert_eq!(
+            bind(&object([("unknown", Value::string("loom_other"))])),
+            format!("unknown tool loom_other; tools: {}", names.join(", "))
+        );
+        let listed = specs();
+        let listed: Vec<_> = listed.iter().filter_map(|tool| tool.string("name")).collect();
+        let mac = ["loom_version", "loom_pending_changes", "loom_demo"];
+        let mut expected = names.to_vec();
+        expected.retain(|name| cfg!(target_os = "macos") || !mac.contains(name));
+        assert_eq!(listed, expected);
     }
 
     #[test]
-    fn host_catalogs_keep_tool_and_parameter_order() {
-        for (scope, count) in [("reading", 6), ("editing", 16), ("agent", 33)] {
-            let data = host(scope).unwrap();
-            let entries = json::parse(&data).unwrap();
-            let rows = entries.as_list().unwrap();
-            assert_eq!(rows.len(), count);
-            assert_eq!(rows[0].string("name"), Some("loom_docs"));
-            assert_eq!(rows[3].string("name"), Some("loom_read_screen"));
-            assert_eq!(
-                rows[3].field("parameters").as_list().unwrap()[0]
-                    .as_list()
-                    .unwrap()[2]
-                    .as_str(),
-                Some("screen id, e.g. ")
-            );
-            assert_eq!(
-                rows[1].field("parameters").as_list().unwrap()[0]
-                    .as_list()
-                    .unwrap()[0]
-                    .as_str(),
-                Some("query")
-            );
-            for row in rows {
-                for parameter in row.field("parameters").as_list().unwrap() {
-                    let fields = parameter.as_list().unwrap();
-                    assert_eq!(fields.len(), 3);
-                    assert!(fields.iter().all(|field| field.as_str().is_some()));
-                }
+    fn every_parameter_has_a_name_a_type_and_a_description() {
+        for row in entries("") {
+            for parameter in row.field("parameters").as_list().unwrap() {
+                let fields = parameter.as_list().unwrap();
+                assert_eq!(fields.len(), 3);
+                assert!(fields.iter().all(|field| field.as_str().is_some()));
             }
         }
-        assert!(host("other").is_err());
     }
 }

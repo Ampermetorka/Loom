@@ -1,39 +1,25 @@
 //! The editing tools of `loomc tool`: `loom_write_screen`, `loom_edit_screen`, `loom_revert_screen`,
 //! `loom_history`, `loom_undo`, `loom_redo`, `loom_goto`, `loom_version` and `loom_pending_changes`.
 //!
-//! Port of `Sources/LoomTools/Portable/PortableEditingTools.swift` and `EditingDirectoryHost.swift` for the
-//! command line host: no editor drafts, no signing key, no module catalog and no running build whose
-//! version could be recorded. The versions, the files and the clock come from `loom_tools::overrides`.
+//! The app answers the same tools in `Sources/LoomTools/Agent`. A command line has no editor drafts, no signing key,
+//! no module catalog and no running build whose version could be recorded. The versions, the files and the clock come
+//! from `loom_tools::overrides`.
 
 use super::{Host, Result, count, required};
 use crate::{
     Record, Value,
     overrides::{
-        Folder, History, HistoryStore, Move, State,
+        Folder, History, HistoryStore, Move, State, components,
         decoders::is_valid_screen_id,
         history::{COMPONENTS_ID, summary},
-        record::{MAX_REASON, bounded},
     },
     protocol::{Fields, object},
 };
-use loom_compiler::{Lexer, Prelude, TokenKind, Trust};
+use loom_compiler::{Prelude, Trust};
 use std::{
-    path::PathBuf,
+    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
-
-const MAX_REPORTED_TEXT: usize = 64 * 1024;
-
-fn reported_text(text: &str) -> Value {
-    if text.len() <= MAX_REPORTED_TEXT {
-        return Value::string(text);
-    }
-    let end = loom_strings::characters(text)
-        .take(MAX_REPORTED_TEXT)
-        .map(str::len)
-        .sum::<usize>();
-    Value::string(&text[..end])
-}
 
 fn now() -> f64 {
     SystemTime::now()
@@ -50,21 +36,6 @@ fn described(error: &loom_compiler::CompileError) -> String {
     format!("{}:{}: {}", error.line, error.column, error.message)
 }
 
-fn component_names(source: &str) -> Vec<String> {
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let (tokens, _) = Lexer::new(source, 0, 1).tokens_without_invalid();
-    let mut names = Vec::new();
-    let mut tokens = tokens.iter().map(|t| &t.kind);
-    while let Some(token) = tokens.next() {
-        if matches!(token, TokenKind::Ident(word) if word == "component")
-            && let Some(TokenKind::Ident(name)) = tokens.next()
-        {
-            names.push(name.clone());
-        }
-    }
-    names
-}
-
 fn record_of(value: Value) -> Record {
     match value {
         Value::Record(record) => record,
@@ -74,7 +45,11 @@ fn record_of(value: Value) -> Record {
 
 impl Host {
     pub(super) fn store(&self) -> HistoryStore {
-        HistoryStore::new(Folder::new(&self.overrides, None, false), now)
+        let folder = Folder {
+            now: Some(Rc::new(now)),
+            ..Folder::new(&self.overrides, None, false)
+        };
+        HistoryStore::new(folder, now)
     }
 
     /// Why a screen can't be changed (a sensitive screen), as `LoomScreenResolver.changeRefusal` says.
@@ -338,8 +313,8 @@ impl Host {
                 3,
             )
             .unwrap_or_default();
-            let names = component_names(source);
-            let consts = super::constants(source).map(|(k, _)| k);
+            let names = components::names(source);
+            let consts = components::constants(source).map(|(k, _)| k);
             return Ok(object([
                 ("written", Value::Bool(false)),
                 ("components", super::list(names.iter().map(String::as_str))),
@@ -358,7 +333,7 @@ impl Host {
         Ok(Value::Record(self.applied(COMPONENTS_ID, &diff)))
     }
 
-    /// `LoomEditingTools.componentsProblem`: the library must compile as source and as a prelude.
+    /// The library must compile as source and as a prelude.
     fn components_problem(&self, source: &str) -> Option<String> {
         let compiled = match self.compile_source_unchecked(
             &format!("{source}\nText(\"\")"),
@@ -404,58 +379,15 @@ impl Host {
     /// `loom_pending_changes`: the changes that could not follow a newer screen; `failed` and `retry` move one on.
     pub(super) fn pending(&self, args: &Value) -> Result<Value> {
         let folder = self.store().folder;
-        if let Some(id) = args.string("failed").filter(|id| !id.is_empty()) {
-            let mut record = folder
-                .record(id)
-                .ok_or_else(|| format!("{id} has no change waiting to be redone"))?;
-            if !matches!(record.state, State::Pending | State::Failed) {
-                return Err(format!(
-                    "{id} is {}, not waiting to be redone",
-                    record.state.raw_value()
-                ));
-            }
-            let reason = args.string("reason").unwrap_or("");
-            record.state = State::Failed;
-            record.reason = bounded(
-                if reason.is_empty() {
-                    "the redo did not succeed"
-                } else {
-                    reason
-                },
-                MAX_REASON,
-            );
-            record.updated = now();
-            folder.write_record(&record).map_err(failure)?;
+        let named = |key: &str| args.string(key).filter(|id| !id.is_empty());
+        if let Some(id) = named("failed") {
+            folder
+                .mark_failed(id, args.string("reason").unwrap_or(""))
+                .map_err(failure)?;
         }
-        if let Some(id) = args.string("retry").filter(|id| !id.is_empty()) {
-            let mut record = folder
-                .record(id)
-                .filter(|record| record.state == State::Failed)
-                .ok_or_else(|| format!("{id} has no failed change to retry"))?;
-            record.state = State::Pending;
-            record.redo_requested = None;
-            record.updated = now();
-            folder.write_record(&record).map_err(failure)?;
+        if let Some(id) = named("retry") {
+            folder.retry(id).map_err(failure)?;
         }
-        let changes = folder
-            .records()
-            .into_iter()
-            .filter(|record| !record.state.is_active())
-            .map(|record| {
-                let mut entry = record_of(record.report());
-                if !record.diff.is_empty() {
-                    entry.set("diff", reported_text(&record.diff));
-                } else if let Some(previous) = self.source_file(&record.id) {
-                    entry.set("previousSource", reported_text(&previous));
-                }
-                Value::Record(entry)
-            })
-            .collect();
-        Ok(object([("changes", Value::list(changes))]))
-    }
-
-    fn source_file(&self, id: &str) -> Option<String> {
-        let path: PathBuf = self.overrides.join(format!("{id}.loom"));
-        String::from_utf8(self.store().folder.read_source(&path).ok()?).ok()
+        Ok(object([("changes", Value::list(folder.waiting()))]))
     }
 }

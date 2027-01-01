@@ -3,37 +3,7 @@ import LoomCompiler
 import LoomCore
 import LoomUI
 
-public class LoomReadingDirectoryHost {
-    public let resolver: LoomScreenResolver
-    public var vocabulary: LoomDocs.HostVocabulary
-    let bundled: () -> [String: URL]
-    let table: () -> [String: String]
-    private let overrides: URL
-    private let makeContext: () -> LoomUIContext
-
-    init(resolver: LoomScreenResolver, bundled: @escaping () -> [String: URL], overrides: URL, vocabulary: LoomDocs.HostVocabulary, context: @escaping () -> LoomUIContext, strings: @escaping () -> [String: String]) {
-        self.overrides = overrides
-        self.bundled = bundled
-        var resolver = resolver
-        resolver.libraries = context().libraries
-        resolver.baselineSource = { bundled()[$0] }
-        self.resolver = resolver
-        self.vocabulary = vocabulary
-        self.makeContext = context
-        self.table = strings
-    }
-
-    convenience init(overrides: URL, root: URL?, profile: LoomHostProfile, libraries: [LoomLibrary]) {
-        lazy var bundledScreens = root.map { LoomPortableCheck.repositoryScreens(root: $0) } ?? [:]
-        let themeDirectory = Self.themeDirectory(overrides: overrides, root: root, tooling: profile.tooling)
-        let theme = themeDirectory.flatMap { LoomThemeArtifact.themes(in: $0).first?.theme } ?? .light
-        let strings = root.flatMap { root in profile.tooling.stringsPath.map { LoomPortableCheck.loadStrings(root.appendingPathComponent($0)) } } ?? [:]
-        var context = LoomUIContext(theme: theme, localize: { strings[$0] ?? $0 })
-        context.libraries = LoomPortableCheck.buildRegistry(profile: profile, libraries: libraries)
-        self.init(resolver: LoomScreenResolver(directory: overrides, prelude: profile.prelude), bundled: { bundledScreens }, overrides: overrides,
-                  vocabulary: Self.vocabulary(theme, themeDirectory: themeDirectory), context: { context }, strings: { strings })
-    }
-
+extension LoomDirectoryHost {
     public static func themeDirectory(overrides: URL, root: URL?, tooling: LoomHostTooling) -> URL? {
         let directories = [overrides.appendingPathComponent("theme")] + (root.flatMap { root in tooling.themeDirectory.map { [root.appendingPathComponent($0)] } } ?? [])
         return directories.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("themes.json").path) }
@@ -76,7 +46,7 @@ public class LoomReadingDirectoryHost {
                 }
                 checked.append(entry.screen)
             case let .failure(error as LoomCompilation.Failure):
-                return ["errors": [LoomReadingTools.errorEntry(error, message: "\(entry.screen) does not compile with this change: \(error.message)", source: source)]]
+                return ["errors": [LoomAgentTools.errorEntry(error, message: "\(entry.screen) does not compile with this change: \(error.message)", source: source)]]
             case let .failure(error):
                 return ["errors": [["line": 0, "column": 0, "message": "\(entry.screen) does not compile with this change: \(error)"]]]
             }
@@ -84,8 +54,6 @@ public class LoomReadingDirectoryHost {
         out["checked"] = checked
         return out
     }
-
-    public func draft(of id: String) -> String? { nil }
 
     public var prelude: String? { resolver.prelude }
 
@@ -98,8 +66,6 @@ public class LoomReadingDirectoryHost {
             return (id, resolver.activeOverrideSource(id: id) == nil ? refused : "override")
         }
     }
-
-    func bundledOrigin(_ id: String) -> String { "bundled" }
 
     public func source(of id: String) -> String? {
         guard LoomScreenResolver.isValidScreenId(id) else { return nil }

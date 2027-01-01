@@ -179,7 +179,7 @@ final class OverrideAccessTests: XCTestCase {
         build = "101"
         refreshVersioning()
         XCTAssertEqual(reconciler.reconcile(id: "player"), .reapplied)
-        let merged = try XCTUnwrap(reconciler.previousSource(id: "player"))
+        let merged = try XCTUnwrap(resolver.activeOverrideSource(id: "player"))
         XCTAssertTrue(merged.contains("Performer") && merged.contains("host.share"), merged)
 
         let sneaky = merged.replacingOccurrences(of: "host.share(\"snow\")", with: "host.logout()")
@@ -229,7 +229,8 @@ final class OverrideAccessTests: XCTestCase {
         XCTAssertEqual(second["version"] as? Int, 2, "\(second)")
         let record = try XCTUnwrap(host.resolver.record(id: "player"))
         XCTAssertEqual(record.request, "falling snow\nmore snow")
-        XCTAssertTrue(record.diff.contains("-    Text(\"Track\")") == false && record.diff.contains("+    Text(\"more snow\")"), record.diff)
+        let diff = try XCTUnwrap(record.json["diff"] as? String)
+        XCTAssertTrue(diff.contains("-    Text(\"Track\")") == false && diff.contains("+    Text(\"more snow\")"), diff)
         XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(base))
     }
 
@@ -256,9 +257,9 @@ final class OverrideAccessTests: XCTestCase {
     }
 
     func testEditsApplyInOrderAndExactlyOnce() throws {
-        XCTAssertEqual(try LoomAgentTools.apply([["old": "a", "new": "b"], ["old": "bc", "new": "x"]], to: "ac"), "x")
-        XCTAssertThrowsError(try LoomAgentTools.apply([["old": "aa", "new": "b"]], to: "aaa"))
-        XCTAssertThrowsError(try LoomAgentTools.apply([["old": "a", "new": "a"]], to: "a"))
+        XCTAssertEqual(try LoomPortableAST.apply([["old": "a", "new": "b"], ["old": "bc", "new": "x"]], to: "ac"), "x")
+        XCTAssertThrowsError(try LoomPortableAST.apply([["old": "aa", "new": "b"]], to: "aaa"))
+        XCTAssertThrowsError(try LoomPortableAST.apply([["old": "a", "new": "a"]], to: "a"))
     }
 
     func navigateLibraries(onLink: @escaping () -> Void) -> LoomLibraries {

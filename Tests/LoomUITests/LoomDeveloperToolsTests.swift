@@ -552,11 +552,4 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertNotNil(reimported.colors["accent"])
         XCTAssertNotNil(reimported.colors["gray"])
     }
-
-
-    func testConstantsAreReadFromSourcesWithCRLFLineEndings() {
-        let constants = LoomAgentTools.constants(in: "let inset = 20\r\nlet gap = 8\r\ncomponent Row() { Text(\"a\") }\r\n")
-        XCTAssertEqual(constants.map(\.name), ["inset", "gap"])
-        XCTAssertEqual(constants.map(\.value), ["20", "8"])
-    }
 }

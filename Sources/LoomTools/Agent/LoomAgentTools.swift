@@ -3,8 +3,9 @@ import LoomCompiler
 @_spi(LoomTools) import LoomUI
 import LoomCore
 
-public final class LoomAgentTools: LoomEditingTools {
+public final class LoomAgentTools {
     public let host: LoomDirectoryHost
+    let contracts: Set<String>
 
     public var previewSkins: (() -> [String: () throws -> LoomPreviewSkin])?
     public var previewContracts = LoomHostProfile.current.previewContracts
@@ -13,13 +14,10 @@ public final class LoomAgentTools: LoomEditingTools {
 
     public init(host: LoomDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
         self.host = host
-        super.init(editing: host, contracts: contracts)
+        self.contracts = contracts
     }
 
-    private static let agentCatalog = LoomToolSpec.Catalog("agent")
-    override class var catalog: LoomToolSpec.Catalog { agentCatalog }
-
-    override func reviewChange(id: String, original: String, source: String, into report: inout [String: Any]) -> Bool {
+    func reviewChange(id: String, original: String, source: String, into report: inout [String: Any]) -> Bool {
         do {
             var review = try transaction(id, original, source)
             if var previews = review["previews"] as? [[String: Any]], !previews.isEmpty {
@@ -34,7 +32,7 @@ public final class LoomAgentTools: LoomEditingTools {
         }
     }
 
-    override func dispatch(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
+    func dispatch(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
         switch name {
         case "loom_contract_test": return try contractTest(args)
         case "loom_previews": return try previews(args)
@@ -72,19 +70,19 @@ public final class LoomAgentTools: LoomEditingTools {
             return host.versionReport() ?? ["tracked": false]
         case "loom_pending_changes":
             if let id = args["failed"] as? String, !id.isEmpty {
-                try host.markChangeFailed(id: id, reason: (args["reason"] as? String) ?? "")
+                try host.reconciler.markFailed(id: id, reason: (args["reason"] as? String) ?? "")
             }
             if let id = args["retry"] as? String, !id.isEmpty {
-                try host.retryChange(id: id)
+                try host.reconciler.retry(id: id)
             }
-            return ["changes": host.pendingChanges()]
+            return ["changes": try host.pendingChanges()]
         case "loom_demo":
             let id = try args["id"] == nil ? nil : screenId(args)
             guard let source = (args["source"] as? String) ?? id.flatMap({ host.source(of: $0) }) else { throw LoomToolError("pass source or id") }
             host.demo(source: source, title: (args["title"] as? String) ?? id ?? "Loom demo", id: id)
             return ["shown": true]
         default:
-            return try super.dispatch(name, args)
+            return try change(name, args)
         }
     }
 

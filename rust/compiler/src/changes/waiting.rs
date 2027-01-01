@@ -9,7 +9,11 @@ use super::{
     signing::OverrideError,
     storage::Folder,
 };
+use crate::Value;
+use loom_strings::characters;
 use std::{collections::BTreeMap, fs, path::PathBuf};
+
+const MAX_REPORTED_TEXT: usize = 64 * 1024;
 
 /// The answer for a change, or the merged source that has to pass the checks first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +145,24 @@ impl Folder {
 
     pub fn records(&self) -> Vec<OverrideRecord> {
         self.override_ids().iter().filter_map(|id| self.record(id)).collect()
+    }
+
+    /// The changes that are not shown, each with what a new attempt starts from: the difference to the old screen, or
+    /// the whole text when there is none.
+    pub fn waiting(&self) -> Vec<Value> {
+        let text = |text: &str| Value::string(&characters(text).take(MAX_REPORTED_TEXT).collect::<String>());
+        let report = |record: OverrideRecord| {
+            let mut report = record.report();
+            if let Value::Record(report) = &mut report {
+                if !record.diff.is_empty() {
+                    report.set("diff", text(&record.diff));
+                } else if let Some(previous) = self.previous_source(&record.id) {
+                    report.set("previousSource", text(previous.strip_prefix('\u{feff}').unwrap_or(&previous)));
+                }
+            }
+            report
+        };
+        self.records().into_iter().filter(|record| !record.state.is_active()).map(report).collect()
     }
 
     /// The text of a change, whether it may be shown or not.

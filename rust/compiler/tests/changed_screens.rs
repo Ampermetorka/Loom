@@ -323,8 +323,6 @@ fn a_link_is_no_changed_screen_no_components_and_no_record() {
     assert_eq!(folder.read(&[]).unwrap_err(), REGULAR);
     assert_eq!(folder.read(&components()).unwrap_err(), REGULAR);
     assert_eq!(folder.run("record", &[]).unwrap(), Record::empty());
-    let path = |name: &str| [("path", text(folder.0.join(name).to_str().unwrap()))];
-    assert_eq!(folder.run("bytes", &path("home.loom")).unwrap_err(), REGULAR);
 }
 
 #[test]
@@ -340,14 +338,6 @@ fn nothing_outside_the_folder_is_read() {
         assert_eq!(folder.run("record", &[("id", text(id))]).unwrap(), Record::empty(), "{id}");
     }
     assert_eq!(folder.read(&[("id", text("components"))]).unwrap_err(), "bad screen id");
-    folder.sign("home.loom", b"Text(1)");
-    let bytes = |path: PathBuf| folder.run("bytes", &[("path", text(path.to_str().unwrap()))]);
-    assert_eq!(bytes(folder.0.join("home.loom")).unwrap().get("data"), Some(&text(&base64(b"Text(1)"))));
-    assert_eq!(bytes(folder.0.join("..")).unwrap_err(), REGULAR);
-    for path in ["../home.loom", "deep/home.loom"] {
-        assert_eq!(bytes(folder.0.join(path)).unwrap_err(), "the file is not in the folder of changes", "{path}");
-    }
-    assert!(folder.run("bytes", &[("folder", Value::Null), ("path", text("home.loom"))]).is_err());
 }
 
 #[test]
@@ -548,6 +538,78 @@ fn a_waiting_change_is_answered_with_its_request_its_reason_and_its_base() {
     assert_eq!(part("record").get("redoRequested"), Some(&Value::Double(1_700_000_000.25)));
     assert_eq!(part("report").get("redoAttempts"), Some(&Value::Int(1)));
     assert_eq!(part("report").get("changed"), Some(&text("2023-11-14T22:13:20Z")));
+}
+
+#[test]
+fn a_change_that_is_not_shown_is_reported_with_its_difference_or_its_whole_text() {
+    let folder = Folder::new();
+    let changed = BASE.replace("one", "1");
+    let pending = |more: &[(&str, Value)]| {
+        let answer = folder.run("pending", &[&components()[..], more].concat()).unwrap();
+        answer.get("changes").and_then(Value::as_list).unwrap().to_vec()
+    };
+    let part = |changes: &[Value], name: &str| changes[0].as_record().unwrap().get(name).cloned();
+    folder.write(&changed);
+    assert!(pending(&[]).is_empty(), "the change is shown");
+    let clash = [("base", base("101")), ("base source", text(&BASE.replace("one", "uno")))];
+    folder.run("follow", &clash).unwrap();
+    let waiting = pending(&[]);
+    assert_eq!(waiting.len(), 1);
+    let report = folder.run("record", &[]).unwrap().get("report").unwrap().clone();
+    for (name, value) in report.as_record().unwrap().iter() {
+        assert_eq!(part(&waiting, name).as_ref(), Some(value), "{name}");
+    }
+    let Some(Value::String(diff)) = part(&waiting, "diff") else { panic!("{waiting:?}") };
+    assert!(diff.contains("+Text(\"1\")") && diff.contains("-Text(\"one\")"), "{diff}");
+    assert_eq!(part(&waiting, "previousSource"), None);
+    folder.run("failed", &[("reason", text("no title"))]).unwrap();
+    assert_eq!(part(&pending(&[]), "reason"), Some(text("no title")));
+    folder.sign("home.loom.record", b"{}");
+    assert!(pending(&[]).is_empty(), "there is no record");
+
+    let unknown = [("source", text(&changed)), ("base source", Value::Null)];
+    folder.run("write", &unknown).unwrap();
+    folder.run("follow", &[("base", base("101")), ("base source", Value::Null)]).unwrap();
+    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)));
+    fs::remove_file(folder.0.join("home.loom.sig")).unwrap();
+    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)), "the text is read, not used");
+    folder.sign("home.loom", format!("\u{feff}{changed}").as_bytes());
+    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)), "without its mark");
+    #[cfg(unix)]
+    {
+        let elsewhere = Folder::new();
+        fs::rename(folder.0.join("home.loom"), elsewhere.0.join("home.loom")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.0.join("home.loom"), folder.0.join("home.loom")).unwrap();
+        assert_eq!(part(&pending(&[]), "previousSource"), None, "a link leaves the folder");
+    }
+}
+
+#[test]
+fn components_are_answered_with_their_names_and_the_constants_they_replace() {
+    let source = "let gap = 3\r\nlet gap = 7\nlet mine = 1\nlet = 2\nlet a b = 3\nlet none =\n\
+                  component Pill(label) { Text(label) }\ncomponent Badge(component) {\n    \
+                  ForEach(component) { component in Text(\"component Other\") }\n}\n";
+    let folder = Folder::new();
+    let names = |names: &[&str]| Value::list(names.iter().map(|name| text(name)).collect());
+    let declared = |source: &str| folder.run("declared", &[("source", text(source))]).unwrap();
+    let constants = |source: &str, prelude: &str| {
+        let answer = folder.run("overridden", &[("source", text(source)), ("prelude", text(prelude))]).unwrap();
+        answer.get("constants").unwrap().clone()
+    };
+    assert_eq!(declared(source).get("components"), Some(&names(&["Pill", "Badge"])));
+    assert_eq!(declared(source).get("constants"), Some(&names(&["gap", "gap", "mine"])));
+    let replaced = json::parse(r#"[{"name":"gap","value":"1","user":"7"},{"name":"pad","value":"2"}]"#).unwrap();
+    assert_eq!(constants(source, "let gap = 1\nlet pad = 2\n"), replaced);
+    let marked = json::parse(r#"[{"name":"gap","value":"1","user":"3"}]"#).unwrap();
+    assert_eq!(constants("\u{feff}let gap = 3", "let gap = 1"), marked);
+    for (name, other) in [("край", "краи\u{306}"), ("краи\u{306}", "край")] {
+        let source = format!("let {name} = 3");
+        assert_eq!(declared(&source).get("constants"), Some(&names(&[name])));
+        let replaced = json::parse(&format!(r#"[{{"name":"{other}","value":"1","user":"3"}}]"#)).unwrap();
+        assert_eq!(constants(&source, &format!("let {other} = 1")), replaced);
+    }
+    assert!(declared("").iter().all(|(_, value)| *value == names(&[])));
+    assert_eq!(constants("", ""), names(&[]));
 }
 
 #[test]

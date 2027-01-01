@@ -5,9 +5,15 @@ import LoomCompiler
 @_spi(LoomTools) import LoomUI
 import LoomCore
 
-public final class LoomDirectoryHost: LoomEditingDirectoryHost {
+public final class LoomDirectoryHost {
+    public let resolver: LoomScreenResolver
+    public var vocabulary: LoomDocs.HostVocabulary
     public let renderDirectory: URL
     public var drafts: (read: (String) -> String?, write: (String, String) -> Bool)?
+    let bundled: () -> [String: URL]
+    let table: () -> [String: String]
+    let overrides: URL
+    let makeContext: () -> LoomUIContext
     private let makeThemes: () -> [(name: String, theme: LoomTheme)]
 
     public init(bundled: @escaping () -> [String: URL], overrides: URL, renderDirectory: URL, prelude: String?, vocabulary: LoomDocs.HostVocabulary = LoomDocs.HostVocabulary(), context: @escaping () -> LoomUIContext, themes: @escaping () -> [(name: String, theme: LoomTheme)] = { [] }, strings: @escaping () -> [String: String] = { [:] }, signer: LoomOverrideSigner? = nil, requireSignatures: Bool = false, grantsAppAccess: Bool = false, userPrelude: LoomUserPrelude? = nil) {
@@ -16,20 +22,27 @@ public final class LoomDirectoryHost: LoomEditingDirectoryHost {
         var resolver = LoomScreenResolver(directory: overrides, prelude: prelude, signer: signer, requireSignatures: requireSignatures)
         resolver.grantsAppAccess = grantsAppAccess
         resolver.userPrelude = userPrelude
-        super.init(resolver: resolver, bundled: bundled, overrides: overrides, vocabulary: vocabulary, context: context, strings: strings)
+        resolver.libraries = context().libraries
+        resolver.baselineSource = { bundled()[$0] }
+        self.resolver = resolver
+        self.bundled = bundled
+        self.overrides = overrides
+        self.vocabulary = vocabulary
+        self.makeContext = context
+        self.table = strings
     }
 
-    public override func draft(of id: String) -> String? {
+    public func draft(of id: String) -> String? {
         drafts?.read(id)
     }
 
-    public override func writeDraft(id: String, source: String) -> Bool {
+    public func writeDraft(id: String, source: String) -> Bool {
         drafts?.write(id, source) ?? false
     }
 
     public var themes: [(name: String, theme: LoomTheme)] { makeThemes() }
 
-    override func bundledOrigin(_ id: String) -> String {
+    func bundledOrigin(_ id: String) -> String {
         switch resolver.userPrelude?.status(id: id) ?? .inactive {
         case .inactive: return "bundled"
         case .applied: return "bundled, with the user's components"
@@ -54,27 +67,11 @@ public final class LoomDirectoryHost: LoomEditingDirectoryHost {
         return ["flavour": versioning.flavour, "build": versioning.build, "loomRevision": NSNumber(value: versioning.revision()), "abi": versioning.abi, "changes": changes]
     }
 
-    public func pendingChanges() -> [[String: Any]] {
-        reconciler.records().filter { !$0.state.isActive }.map { record in
-            var entry = record.report
-            entry["baseNow"] = resolver.currentBase(id: record.id)
-            if !record.diff.isEmpty {
-                entry["diff"] = String(record.diff.prefix(LoomDirectoryHost.maxReportedText))
-            } else if let previous = reconciler.previousSource(id: record.id) {
-                entry["previousSource"] = String(previous.prefix(LoomDirectoryHost.maxReportedText))
-            }
-            return entry
+    func pendingChanges() throws -> [[String: Any]] {
+        let answer = try resolver.edit("pending", id: LoomOverrideHistory.componentsID, signs: resolver.requireSignatures)
+        return (answer["changes"] as? [[String: Any]] ?? []).map { change in
+            change.merging((change["id"] as? String).flatMap(resolver.currentBase).map { ["baseNow": $0] } ?? [:]) { $1 }
         }
-    }
-
-    static let maxReportedText = 64 * 1024
-
-    public func markChangeFailed(id: String, reason: String) throws {
-        do { try reconciler.markFailed(id: id, reason: reason) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
-    }
-
-    public func retryChange(id: String) throws {
-        do { try reconciler.retry(id: id) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
     }
 
     public func demo(source: String, title: String, id: String?) {

@@ -78,9 +78,4 @@ public enum LoomCompletion {
             return LoomBrowserSection(title: title, libraryName: library, imported: imported != 0, items: items)
         } ?? []
     }
-
-    package static func componentNames(_ source: String) -> [String] {
-        let sections = browserSections(source: source, data: LoomCompletionData(libraries: []))
-        return sections.first { $0.title == "This Document" }?.items.filter { $0.kind == .component }.map(\.name) ?? []
-    }
 }

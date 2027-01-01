@@ -3,70 +3,10 @@ import LoomCompiler
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
-public struct LoomToolSpec {
-    public let name: String
-    public let description: String
-    public let parameters: [(name: String, type: String, description: String)]
-    public let required: [String]
-
-    final class Catalog {
-        private struct Entry: Decodable {
-            let name, description: String
-            let parameters: [[String]]
-            let required: [String]
-        }
-
-        private let scope: String
-        private let lock = NSLock()
-        private var cached: (String, [[String]], [LoomToolSpec])?
-
-        init(_ scope: String) { self.scope = scope }
-
-        private var topics: [[String]] {
-            LoomDocs.hostTopics.map { [$0, LoomHostProfile.current.doc($0) ?? ""] }
-        }
-
-        func data(schemas: Bool, topics: [[String]]? = nil) throws -> Data {
-            try LoomToolRequest.run("toolSpecs", ["scope": scope, "example": LoomHostProfile.current.tooling.exampleScreenID,
-                                                  "topics": topics ?? self.topics, "schemas": schemas])
-        }
-
-        var bound: [LoomToolSpec] {
-            let example = LoomHostProfile.current.tooling.exampleScreenID
-            let topics = self.topics
-            lock.lock()
-            defer { lock.unlock() }
-            if let cached, cached.0 == example, cached.1 == topics { return cached.2 }
-            do {
-                let entries = try JSONDecoder().decode([Entry].self, from: data(schemas: false, topics: topics))
-                guard entries.allSatisfy({ $0.parameters.allSatisfy { $0.count == 3 } }) else { throw LoomToolError("Malformed tool catalog") }
-                let tools = entries.map { entry in
-                    LoomToolSpec(name: entry.name, description: entry.description, parameters: entry.parameters.map { ($0[0], $0[1], $0[2]) }, required: entry.required)
-                }
-                cached = (example, topics, tools)
-                return tools
-            } catch {
-                preconditionFailure("Invalid embedded tool catalog: \(error)")
-            }
-        }
-    }
-}
-
-public class LoomReadingTools {
-    private let host: LoomReadingDirectoryHost
-    let contracts: Set<String>
-
-    init(reading host: LoomReadingDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
-        self.host = host
-        self.contracts = contracts
-    }
-
-    private static let reading = LoomToolSpec.Catalog("reading")
-    class var catalog: LoomToolSpec.Catalog { reading }
-    public class var specs: [LoomToolSpec] { catalog.bound }
-
-    public class var schemas: String {
-        guard let raw = try? catalog.data(schemas: true), let values = try? JSONSerialization.jsonObject(with: raw),
+extension LoomAgentTools {
+    public static var schemas: String {
+        let topics = LoomDocs.hostTopics.map { [$0, LoomHostProfile.current.doc($0) ?? ""] }
+        guard let raw = try? LoomToolRequest.run("toolSpecs", ["example": LoomHostProfile.current.tooling.exampleScreenID, "topics": topics]), let values = try? JSONSerialization.jsonObject(with: raw),
               let data = try? JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys]) else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
@@ -92,11 +32,11 @@ public class LoomReadingTools {
         [host.prelude, host.components()].compactMap { $0 }.joined(separator: "\n")
     }
 
-    func dispatch(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
+    func read(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
         switch name {
         case "loom_docs":
             guard let topic = args["topic"] as? String, !topic.isEmpty else { return ["topics": LoomDocs.topics] }
-            guard let text = Self.docsText(topic, host: host) else { throw LoomToolError("nothing named \(topic) in the docs; \"search \(topic)\" finds lines that mention it. Topics: \(LoomDocs.topics.joined(separator: ", ")); also a view, modifier or function name, \"<topic> <heading>\" or \"search <words>\"") }
+            guard let text = LoomDocs.answer(topic, prelude: host.prelude, components: host.components(), host: host.vocabulary, libraries: host.libraries) else { throw LoomToolError("nothing named \(topic) in the docs; \"search \(topic)\" finds lines that mention it. Topics: \(LoomDocs.topics.joined(separator: ", ")); also a view, modifier or function name, \"<topic> <heading>\" or \"search <words>\"") }
             return ["text": text]
         case "loom_strings":
             let query = try string(args, "query")
@@ -143,7 +83,7 @@ public class LoomReadingTools {
                 return try compile(source, id: id, useCurrentSource: true, prelude: prelude)
             }
         default:
-            throw LoomToolError("unknown tool \(name); tools: \(type(of: self).specs.map { $0.name }.joined(separator: ", "))")
+            throw try LoomToolError(String(decoding: LoomToolRequest.run("toolSpecs", ["unknown": name]), as: UTF8.self))
         }
     }
 
@@ -158,10 +98,6 @@ public class LoomReadingTools {
         let id = try string(args, "id")
         guard LoomScreenResolver.isValidScreenId(id), host.screens().contains(where: { $0.id == id }) else { throw LoomToolError("unknown screen \(id); see loom_list_screens") }
         return id
-    }
-
-    static func docsText(_ topic: String, host: LoomReadingDirectoryHost) -> String? {
-        LoomDocs.answer(topic, prelude: host.prelude, components: host.components(), host: host.vocabulary, libraries: host.libraries)
     }
 
     func string(_ args: [String: Any], _ key: String) throws -> String {
@@ -221,7 +157,7 @@ public class LoomReadingTools {
             document.symbols = symbols
         }
         if let problem = libraries.violation(document, trust: trust) {
-            throw LoomCompilation.Failure(message: problem, line: LoomReadingTools.firstLine(mentioning: problem, in: source), column: 1)
+            throw LoomCompilation.Failure(message: problem, line: Self.firstLine(mentioning: problem, in: source), column: 1)
         }
         return document
     }

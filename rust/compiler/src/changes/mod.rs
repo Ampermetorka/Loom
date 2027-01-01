@@ -9,8 +9,10 @@
 //! * `rules`: which screen a file name belongs to.
 //! * `policy`: what to do with a change when its screen has moved on.
 //! * `prelude_cache`: the signed compiled copies of screens on disk, and the index a start reads them by.
+//! * `components`: what the shared components declare.
 //! * `waiting`: the changes of a folder that wait, are applied again or have failed.
 
+pub mod components;
 pub mod decoders;
 mod drafts;
 pub mod edit;

@@ -203,10 +203,10 @@ final class OverrideHistoryTests: XCTestCase {
             matched = fields["op"] == "replace"
             return result
         }
-        let changed = try LoomAgentTools.apply([["old": #"Text("before")"#, "new": #"Text("after")"#]], to: source)
+        let changed = try LoomPortableAST.apply([["old": #"Text("before")"#, "new": #"Text("after")"#]], to: source)
         XCTAssertTrue(matched)
         XCTAssertEqual(changed, #"HStack { Text("🦆") Text("after") }"#)
-        XCTAssertEqual(try LoomAgentTools.apply([["old": "after", "new": "before"]], to: changed), source)
+        XCTAssertEqual(try LoomPortableAST.apply([["old": "after", "new": "before"]], to: changed), source)
     }
 
     func testStructuralTransaction() throws {

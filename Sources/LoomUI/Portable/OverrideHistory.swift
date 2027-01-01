@@ -8,12 +8,6 @@ public struct LoomOverrideHistory {
         public let source: String
     }
 
-    public enum Move: Equatable {
-        case undo(Int)
-        case redo(Int)
-        case goto(Int)
-    }
-
     public static let componentsID = "components"
 
     public let report: [String: Any]

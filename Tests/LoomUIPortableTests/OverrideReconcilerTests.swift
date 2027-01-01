@@ -82,7 +82,7 @@ final class OverrideReconcilerTests: XCTestCase {
         XCTAssertEqual(reconciler.staleIDs(), ["s"])
         XCTAssertEqual(reconciler.reconcile(), ["s": .reapplied])
         XCTAssertTrue(reconciler.staleIDs().isEmpty)
-        let merged = try XCTUnwrap(reconciler.previousSource(id: "s"))
+        let merged = try XCTUnwrap(resolver.activeOverrideSource(id: "s"))
         XCTAssertEqual(merged, mine(v2))
         let record = try XCTUnwrap(resolver.record(id: "s"))
         XCTAssertEqual(record.state, .reapplied)
@@ -104,7 +104,7 @@ final class OverrideReconcilerTests: XCTestCase {
         refreshVersioning()
         let reconciler = reconciler(resolver)
         XCTAssertEqual(reconciler.reconcile(id: "s"), .reapplied, "a new state slot merges cleanly")
-        XCTAssertTrue(reconciler.previousSource(id: "s")?.contains("state count = 0") == true)
+        XCTAssertTrue(resolver.activeOverrideSource(id: "s")?.contains("state count = 0") == true)
 
         bases["s"] = v2.replacingOccurrences(of: "state on = false", with: "state enabled = false").replacingOccurrences(of: "Toggle(value: on)", with: "Toggle(value: enabled)")
         abi = String(repeating: "f", count: 64)

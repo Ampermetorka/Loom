@@ -3,11 +3,12 @@
 //! handed back with its hash, and the request that finishes names that hash and the hash of what it was made from.
 
 use super::{
+    components,
     drafts::{self, Draft, Edit as DraftEdit},
     history::{self, COMPONENTS_ID, History, Move},
     merge,
     policy::Outcome,
-    record::{Date, OverrideRecord, State, Versioning, base64, number_date, number_int, object, sha256_text},
+    record::{Date, OverrideRecord, State, Versioning, number_date, number_int, object, sha256_text},
     signing::{OverrideError, Signature, Signer},
     storage::{Folder, HistoryStore},
     waiting::Step,
@@ -219,15 +220,6 @@ impl<'a> Edit<'a> {
         Ok(outcome(folder.settle(id, &candidate, base.unwrap_or_default(), self.text("problem"))))
     }
 
-    /// The bytes of a file that lies in the folder itself, whether they may be used or not.
-    fn bytes(&self) -> Reply {
-        let (path, folder) = (PathBuf::from(self.need("path")?), self.folder());
-        if folder.directory.is_none() || path.parent() != folder.directory.as_deref() {
-            return Err(OverrideError::new("the file is not in the folder of changes"));
-        }
-        Ok(object(vec![("data", Value::string(&base64(&folder.read_source(&path)?)))]))
-    }
-
     /// The signature of a file over these very bytes, which the caller has read and goes on to use.
     fn signature(&self) -> Reply {
         let path = PathBuf::from(self.need("path")?);
@@ -350,6 +342,17 @@ impl<'a> Edit<'a> {
             "records" => self.records(),
             "ids" => Self::ids(&self.folder().override_ids()),
             "changed" => Self::ids(&self.folder().changed_ids()),
+            "pending" => Ok(object(vec![("changes", Value::list(self.folder().waiting()))])),
+            "overridden" => {
+                let prelude = self.text("prelude").unwrap_or_default();
+                Ok(object(vec![("constants", components::overridden(prelude, self.need("source")?))]))
+            }
+            "declared" => {
+                let source = self.need("source")?;
+                let names = components::names(source).iter().map(|name| Value::string(name)).collect();
+                let constants = components::constants(source).map(|(name, _)| Value::string(name)).collect();
+                Ok(object(vec![("components", Value::list(names)), ("constants", Value::list(constants))]))
+            }
             "scan" => self.scan(),
             "stale" => self.stale(),
             "history" => self.history(),
@@ -357,7 +360,6 @@ impl<'a> Edit<'a> {
                 let diff = self.difference(self.need("before")?, self.need("after")?, self.need("name")?);
                 Ok(object(vec![("diff", diff)]))
             }
-            "bytes" => self.bytes(),
             "check" => self.check(),
             "signature" => self.signature(),
             "write" => self.write(),
